@@ -376,8 +376,12 @@ pub enum StmtKind {
     },
     /// `loop: …`
     Loop(Block),
-    /// `then` / `then label`: ends an atomic step in a process.
-    Then { label: Option<Ident> },
+    /// `then` / `then label` / `then label (progress)`: ends an atomic step in
+    /// a process; the modifiers apply to the step that follows.
+    Then {
+        label: Option<Ident>,
+        modifiers: Vec<Modifier>,
+    },
     /// `stop`
     Stop,
     /// `fail "message"`
@@ -598,8 +602,6 @@ pub enum ExprKind {
         lhs: Box<Expr>,
         rhs: Box<Expr>,
     },
-    /// Placeholder for an expression that failed to parse (already reported).
-    Error,
 }
 
 impl Expr {
@@ -782,6 +784,5 @@ pub fn sexpr(e: &Expr) -> String {
                 format!("(then-without {} {} {})", sexpr(w), sexpr(lhs), sexpr(rhs))
             }
         },
-        ExprKind::Error => "<error>".into(),
     }
 }

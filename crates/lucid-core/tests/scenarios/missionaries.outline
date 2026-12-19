@@ -1,0 +1,18 @@
+model "Missionaries and cannibals"
+type Bank = east | west
+var boat: Bank = east
+var missionaries: map (Bank) to (0..3) = (map east: 3 west: 0)
+var cannibals: map (Bank) to (0..3) = (map east: 3 west: 0)
+def other(b: Bank) = (if (== b east) west east)
+def safe(b: Bank) = (or (== ([] missionaries b) 0) (>= ([] missionaries b) ([] cannibals b)))
+action Cross(m: 0..2, c: 0..2):
+  when (and (<= 1 (+ m c)) (<= (+ m c) 2))
+  when (and (>= ([] missionaries boat) m) (>= ([] cannibals boat) c))
+  let to = (call other boat)
+  ([] missionaries boat) -= m
+  ([] cannibals boat) -= c
+  ([] missionaries to) += m
+  ([] cannibals to) += c
+  boat = to
+expect "nobody is eaten": (always (and (call safe east) (call safe west)))
+expect "everyone can cross": (possible (and (== ([] missionaries west) 3) (== ([] cannibals west) 3)))

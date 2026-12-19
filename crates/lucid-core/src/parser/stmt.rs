@@ -122,8 +122,9 @@ impl<'a> Parser<'a> {
                 } else {
                     None
                 };
+                let modifiers = self.modifiers()?;
                 self.end_line()?;
-                StmtKind::Then { label }
+                StmtKind::Then { label, modifiers }
             }
             T::Stop => {
                 self.bump();

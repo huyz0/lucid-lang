@@ -1,0 +1,39 @@
+model "Two-phase commit"
+const RM = (set r1 r2 r3)
+type Vote = Prepared(rm: RM) | Abort(rm: RM)
+type Decision = DoCommit | DoAbort
+type RMState = working | prepared | committed | aborted
+channel to_tm: Vote max 3 (reorder)
+channel to_rm per Manager: Decision max 1
+actor Manager in RM:
+  var state: RMState = working
+  action Prepare:
+    when (== state working)
+    state = prepared
+    send (call Prepared rm: me) on to_tm
+  action ChooseToAbort:
+    when (== state working)
+    state = aborted
+    send (call Abort rm: me) on to_tm
+  on DoCommit from ([] to_rm me):
+    state = committed
+  on DoAbort from ([] to_rm me):
+    state = aborted
+actor Coordinator:
+  var prepared: set of (RM) = {}
+  var decided: bool = false
+  on (call Prepared rm: r) from to_tm:
+    prepared = (| prepared (set r))
+    if (and (== prepared RM) (not decided)):
+      decided = true
+      broadcast DoCommit on to_rm
+  on (call Abort rm: r) from to_tm:
+    if (not decided):
+      decided = true
+      broadcast DoAbort on to_rm
+def committed(r: RM) = (== (. ([] Manager r) state) committed)
+def aborted(r: RM) = (== (. ([] Manager r) state) aborted)
+done when (all [r in RM] (in (. ([] Manager r) state) (set committed aborted)))
+expect "consistent": (never (and (some [r in RM] (call committed r)) (some [r in RM] (call aborted r))))
+expect "commit is possible": (possible (all [r in RM] (call committed r)))
+expect "everyone decides": (eventually (all [r in RM] (!= (. ([] Manager r) state) working)))

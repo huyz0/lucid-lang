@@ -49,6 +49,15 @@ impl<'a> Parser<'a> {
 
     /// A full expression (level 11).
     pub(crate) fn expr(&mut self) -> PResult<Expr> {
+        // A full expression only appears at the start of a line part or inside
+        // brackets, where `(` is always a call.
+        let saved = std::mem::replace(&mut self.no_calls, false);
+        let e = self.expr_inner();
+        self.no_calls = saved;
+        e
+    }
+
+    fn expr_inner(&mut self) -> PResult<Expr> {
         let start = self.start();
         if let Some(kind) = self.quantifier_kind() {
             return self.quantifier(kind);
@@ -69,7 +78,7 @@ impl<'a> Parser<'a> {
             let rhs = self.expr()?;
             return Ok(self.binary(BinaryOp::Until, lhs, rhs));
         }
-        if self.at_word("leads") && self.nth(1) == T::To {
+        if self.at_word("leads") && self.nth_is_word(1, "to") {
             self.bump();
             self.bump();
             let rhs = self.expr()?;
@@ -103,8 +112,17 @@ impl<'a> Parser<'a> {
         match self.kind() {
             T::All if binder_follows(1) => Some(QuantKind::All),
             T::KwSome if binder_follows(1) => Some(QuantKind::Some),
-            T::Count if binder_follows(1) => Some(QuantKind::Count),
-            T::Sum if binder_follows(1) => Some(QuantKind::Sum),
+            T::Ident
+                if (self.at_word("count") || self.at_word("sum"))
+                    && binder_follows(1)
+                    && matches!(self.nth(2), T::In | T::Comma) =>
+            {
+                Some(if self.at_word("count") {
+                    QuantKind::Count
+                } else {
+                    QuantKind::Sum
+                })
+            }
             T::Map if binder_follows(1) && matches!(self.nth(2), T::In | T::Comma) => {
                 Some(QuantKind::Map)
             }
@@ -281,7 +299,7 @@ impl<'a> Parser<'a> {
             }
             T::Is => {
                 self.bump();
-                if self.eat(T::Done) {
+                if self.eat_word("done") {
                     return Ok((self.mk(ExprKind::IsDone(Box::new(lhs)), start), true));
                 }
                 if self.eat_word("at") {
@@ -435,7 +453,7 @@ impl<'a> Parser<'a> {
                         start,
                     );
                 }
-                T::LParen => {
+                T::LParen if !self.no_calls => {
                     self.bump();
                     let args = self.args()?;
                     e = self.mk(
@@ -499,6 +517,21 @@ impl<'a> Parser<'a> {
     pub(super) fn primary(&mut self) -> PResult<Expr> {
         let start = self.start();
         match self.kind() {
+            T::All | T::KwSome | T::Ident | T::Map | T::For if self.quantifier_kind().is_some() => {
+                // Parse it anyway so the rest of the line still makes sense.
+                let kind = self.quantifier_kind().unwrap();
+                let e = self.quantifier(kind)?;
+                self.diags.push(
+                    crate::diagnostic::Diagnostic::error(
+                        e.span,
+                        "this needs parentheses because it is part of a larger expression",
+                    )
+                    .with_help(
+                        "forms like `all x in S: P` reach to the end of the line; write `(all x in S: P)`",
+                    ),
+                );
+                Ok(e)
+            }
             T::Int => self.primary_atom(),
             T::Str => {
                 let s = self.string("")?;
@@ -609,23 +642,6 @@ impl<'a> Parser<'a> {
                 Ok(self.mk(ExprKind::Set(items), start))
             }
             T::Always | T::Eventually | T::Never | T::Possible | T::Conserved => self.expr(),
-            T::All | T::KwSome | T::Count | T::Sum | T::Map | T::For
-                if self.quantifier_kind().is_some() =>
-            {
-                // Parse it anyway so the rest of the line still makes sense.
-                let kind = self.quantifier_kind().unwrap();
-                let e = self.quantifier(kind)?;
-                self.diags.push(
-                    crate::diagnostic::Diagnostic::error(
-                        e.span,
-                        "this needs parentheses because it is part of a larger expression",
-                    )
-                    .with_help(
-                        "forms like `all x in S: P` reach to the end of the line; write `(all x in S: P)`",
-                    ),
-                );
-                Ok(e)
-            }
             T::Any => {
                 let span = self.span();
                 Err(self.error_help(
@@ -734,8 +750,6 @@ fn token_starts_expr(kind: T) -> bool {
             | T::Conserved
             | T::All
             | T::KwSome
-            | T::Count
-            | T::Sum
             | T::Map
             | T::For
     )

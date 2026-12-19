@@ -1,0 +1,20 @@
+# N queens as a configuration search: no actions, only a starting state that
+# must satisfy `assume`, and a `possible` that asks for a witness.
+# Ported from tlaplus/Examples specifications/N-Queens.
+model "N queens"
+
+const N = 5
+
+# queen[r] is the column of the queen in row r.
+var queen: map 1..N to 1..N = any
+
+def attacks(r: 1..N, s: 1..N) = queen[r] == queen[s] or abs(queen[r] - queen[s]) == abs(r - s)
+
+assume all r in 1..N: (all s in 1..N: r == s or not attacks(r, s))
+
+expect "a solution exists": possible true
+
+check:
+    N in 4..6
+    engine symbolic
+    deadlock off

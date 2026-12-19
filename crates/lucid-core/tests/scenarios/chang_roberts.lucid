@@ -1,0 +1,34 @@
+# Chang and Roberts leader election on a unidirectional ring.
+# Ported from tlaplus/Examples specifications/chang_roberts.
+model "Chang-Roberts"
+
+const N = 4
+type Msg = Elect(id: 1..N) | Leader(id: 1..N)
+
+channel inbox per Node: Msg max N
+
+def succ(n: Node) = Node[n.id mod N + 1]
+
+actor Node count N:
+    var initiated: bool = false
+    var leader: 1..N or none = none
+    action Initiate:
+        when not initiated
+        initiated = true
+        send Elect(id: me.id) on inbox[succ(me)]
+    on Elect(id: i) from inbox[me]:
+        if i > me.id:
+            send Elect(id: i) on inbox[succ(me)]
+        elif i == me.id:
+            leader = me.id
+            send Leader(id: me.id) on inbox[succ(me)]
+        # smaller ids are swallowed
+    on Leader(id: i) from inbox[me]:
+        if leader == none:
+            leader = i
+            send Leader(id: i) on inbox[succ(me)]
+
+expect "one leader": for each a, b in Node:
+    always (a.leader != none and b.leader != none implies a.leader == b.leader)
+expect "the largest id wins": always (all n in Node: n.leader == none or n.leader == N)
+expect "everyone learns the leader": eventually (all n in Node: n.leader == N)

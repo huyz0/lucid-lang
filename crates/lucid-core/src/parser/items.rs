@@ -57,7 +57,7 @@ impl<'a> Parser<'a> {
                     pattern,
                 }
             }
-            T::Done => {
+            T::Ident if self.at_word("done") && self.nth(1) == T::When => {
                 self.bump();
                 self.expect(T::When, "after 'done'")?;
                 let e = self.expr()?;
@@ -281,27 +281,24 @@ impl<'a> Parser<'a> {
         })
     }
 
-    /// A count or bound: `3`, `N`, or `(N + 1)`. Kept this small so that a
-    /// following `(options)` is not read as a function call.
+    /// A count, capacity or collection after `count`, `in`, `pool` or `max`:
+    /// `3`, `2 * N`, `Names`, `{a, b}`. A `(` after it starts a list of
+    /// options (`max 3 (lossy)`), so calls are only allowed inside brackets.
     pub(super) fn bound(&mut self) -> PResult<Expr> {
-        let start = self.start();
-        match self.kind() {
-            T::Int | T::Ident => self.primary_atom(),
-            T::LParen => {
-                self.bump();
-                let e = self.expr()?;
-                self.expect(T::RParen, "")?;
-                Ok(Expr::new(e.kind, self.since(start)))
-            }
-            _ => Err(self.unexpected("a number or a constant")),
+        if !self.at_expr_start() {
+            return Err(self.unexpected("a number, a constant or a set"));
         }
+        let saved = std::mem::replace(&mut self.no_calls, true);
+        let e = self.additive();
+        self.no_calls = saved;
+        e
     }
 
     fn actor_decl(&mut self) -> PResult<ActorDecl> {
         let start = self.start();
         self.expect(T::Actor, "")?;
         let name = self.ident("a name for the actor")?;
-        let multiplicity = if self.eat(T::Count) {
+        let multiplicity = if self.eat_word("count") {
             Multiplicity::Count(self.bound()?)
         } else if self.eat(T::In) {
             Multiplicity::In(self.bound()?)

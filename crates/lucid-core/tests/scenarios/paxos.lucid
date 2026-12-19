@@ -1,0 +1,57 @@
+# Single-decree Paxos, with one set of sent messages per message kind.
+# Ported from tlaplus/Examples specifications/Paxos and quint classic/distributed/Paxos.
+model "Paxos"
+
+const Acceptors = {a1, a2, a3}
+const Values = {v1, v2}
+const Ballots = 0..2
+
+type Promise = { acc: Acceptors, bal: Ballots, mbal: Ballots or none, mval: Values or none }
+type Vote = { acc: Acceptors, bal: Ballots, val: Values }
+
+var prepares: set of Ballots = {}
+var promises: set of Promise = {}
+var proposals: set of (Ballots, Values) = {}
+var votes: set of Vote = {}
+var max_bal: map Acceptors to Ballots or none = map a in Acceptors: none
+var max_vbal: map Acceptors to Ballots or none = map a in Acceptors: none
+var max_val: map Acceptors to Values or none = map a in Acceptors: none
+
+def quorums = {q for q in powerset(Acceptors) if 2 * len(q) > len(Acceptors)}
+def voted_for(a: Acceptors, b: Ballots, v: Values) = Vote { acc: a, bal: b, val: v } in votes
+def chosen(v: Values) = some b in Ballots: (some q in quorums: (all a in q: voted_for(a, b, v)))
+
+action Phase1a(b: Ballots):
+    prepares = prepares | {b}
+
+action Phase1b(a: Acceptors):
+    pick b from prepares
+    when max_bal[a] == none or b > max_bal[a]
+    max_bal[a] = b
+    promises = with(promises, Promise { acc: a, bal: b, mbal: max_vbal[a], mval: max_val[a] })
+
+action Phase2a(b: Ballots, v: Values):
+    when not (some p in proposals: p[0] == b)
+    pick q from quorums
+    let replies = {p for p in promises if p.bal == b and p.acc in q}
+    when len(replies) == len(q)
+    let voted = {p for p in replies if p.mbal != none}
+    when voted == {} or (some p in voted: p.mval == v and (all r in voted: r.mbal <= p.mbal))
+    proposals = with(proposals, (b, v))
+
+action Phase2b(a: Acceptors):
+    pick p from proposals
+    let (b, v) = p
+    when max_bal[a] == none or b >= max_bal[a]
+    max_bal[a] = b
+    max_vbal[a] = b
+    max_val[a] = v
+    votes = with(votes, Vote { acc: a, bal: b, val: v })
+
+expect "only one value is chosen": for each v, w in Values where v != w:
+    never (chosen(v) and chosen(w))
+expect "a value can be chosen": possible (some v in Values: chosen(v))
+
+check:
+    symmetry auto
+    memory approximate

@@ -1,0 +1,10 @@
+model "N queens"
+const N = 5
+var queen: map (1..N) to (1..N) = any
+def attacks(r: 1..N, s: 1..N) = (or (== ([] queen r) ([] queen s)) (== (call abs (- ([] queen r) ([] queen s))) (call abs (- r s))))
+assume (all [r in (.. 1 N)] (all [s in (.. 1 N)] (or (== r s) (not (call attacks r s)))))
+expect "a solution exists": (possible true)
+check:
+  N in (.. 4 6)
+  engine symbolic
+  deadlock off

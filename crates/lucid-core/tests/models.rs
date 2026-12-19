@@ -23,7 +23,7 @@ fn find<'m, T>(model: &'m Model, f: impl Fn(&'m ItemKind) -> Option<T>) -> T {
 #[test]
 fn everything_parses() {
     let model = parse_ok(EVERYTHING);
-    assert_eq!(model.items.len(), 38);
+    assert_eq!(model.items.len(), 39);
 }
 
 #[test]
@@ -176,8 +176,8 @@ fn process_steps() {
         .iter()
         .map(|s| match &s.kind {
             StmtKind::StartTimer { .. } => "start".into(),
-            StmtKind::Then { label: Some(l) } => format!("then {}", l.name),
-            StmtKind::Then { label: None } => "then".into(),
+            StmtKind::Then { label: Some(l), .. } => format!("then {}", l.name),
+            StmtKind::Then { label: None, .. } => "then".into(),
             StmtKind::When(_) => "when".into(),
             StmtKind::Receive { .. } => "receive".into(),
             StmtKind::Broadcast { .. } => "broadcast".into(),
@@ -264,4 +264,21 @@ fn empty_and_comment_only_files() {
     assert!(parse_ok("# nothing here\n\n   # still nothing\n")
         .items
         .is_empty());
+}
+
+/// The whole tree for `everything.lucid`, pinned as text. Regenerate with
+/// `UPDATE_OUTLINES=1 cargo test -p lucid-core --test models` after an
+/// intended change and review the diff.
+#[test]
+fn everything_matches_its_outline() {
+    let actual = lucid_core::outline(&parse_ok(EVERYTHING));
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/models/everything.outline"
+    );
+    if std::env::var_os("UPDATE_OUTLINES").is_some() {
+        std::fs::write(path, &actual).unwrap();
+    }
+    let expected = std::fs::read_to_string(path).unwrap();
+    assert_eq!(expected, actual);
 }

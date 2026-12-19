@@ -1,0 +1,14 @@
+model "Tower of Hanoi"
+const Disks = 3
+type Peg = a | b | c
+var pegs: map (Peg) to (list of (1..Disks) max Disks) = (map a: (list 3 2 1) b: (list) c: (list))
+def top(p: Peg) = (call last ([] pegs p))
+action Move(from_peg: Peg, to_peg: Peg):
+  when (!= from_peg to_peg)
+  when (> (call len ([] pegs from_peg)) 0)
+  when (or (== (call len ([] pegs to_peg)) 0) (> (call top to_peg) (call top from_peg)))
+  let disk = (call top from_peg)
+  ([] pegs from_peg) = (list-for ([] ([] pegs from_peg) i) [i in (call range 0 (- (call len ([] pegs from_peg)) 1))])
+  ([] pegs to_peg) = (call append ([] pegs to_peg) disk)
+expect "solvable": (possible (== ([] pegs c) (list 3 2 1)))
+expect "disks stay sorted": (always (all [p in (set a b c)] (all [i in (call range 1 (call len ([] pegs p)))] (> ([] ([] pegs p) (- i 1)) ([] ([] pegs p) i)))))

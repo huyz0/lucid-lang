@@ -1,0 +1,25 @@
+model "Alternating bit"
+type Msg = Data(bit: 0..1, item: 0..2) | Ack(bit: 0..1)
+channel to_receiver: Msg max 1 (lossy)
+channel to_sender: Msg max 1 (lossy)
+actor Sender:
+  var bit: 0..1 = 0
+  var item: 0..2 = 0
+  action Transmit:
+    send (call Data bit: bit item: item) on to_receiver
+  on (call Ack bit: b) from to_sender:
+    if (== b bit):
+      bit = (- 1 bit)
+      item = (mod (+ item 1) 3)
+actor Receiver:
+  var expected: 0..1 = 0
+  var delivered: list of (0..2) max 3 = (list)
+  on (call Data bit: b item: x) from to_receiver:
+    if (== b expected):
+      if (< (call len delivered) 3):
+        delivered = (call append delivered x)
+      expected = (- 1 expected)
+    send (call Ack bit: b) on to_sender
+expect "delivered in order": (always (all [i in (call range 0 (call len (. Receiver delivered)))] (== ([] (. Receiver delivered) i) i)))
+expect "progress": (eventually (== (call len (. Receiver delivered)) 3))
+scenario "a lost message is resent": (then (then (. Sender Transmit) (. Sender Transmit)) (receives Receiver Data))

@@ -73,6 +73,9 @@ pub(crate) struct Parser<'a> {
     /// End offset of the last consumed token that is not layout.
     last_end: usize,
     pub(crate) diags: Vec<Diagnostic>,
+    /// Set while parsing a bound such as `max 2 * N (lossy)`, where a `(` after
+    /// the expression starts a list of options, not a call.
+    pub(crate) no_calls: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -84,6 +87,7 @@ impl<'a> Parser<'a> {
             pos: 0,
             last_end: 0,
             diags,
+            no_calls: false,
         }
     }
 

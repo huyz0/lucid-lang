@@ -1,0 +1,21 @@
+# Tower of Hanoi with three pegs. Ported from tlaplus/Examples tower_of_hanoi.
+model "Tower of Hanoi"
+
+const Disks = 3
+type Peg = a | b | c
+
+# Each peg holds its disks from bottom to top.
+var pegs: map Peg to list of 1..Disks max Disks = {a: [3, 2, 1], b: [], c: []}
+
+def top(p: Peg) = last(pegs[p])
+
+action Move(from_peg: Peg, to_peg: Peg):
+    when from_peg != to_peg
+    when len(pegs[from_peg]) > 0
+    when len(pegs[to_peg]) == 0 or top(to_peg) > top(from_peg)
+    let disk = top(from_peg)
+    pegs[from_peg] = [pegs[from_peg][i] for i in range(0, len(pegs[from_peg]) - 1)]
+    pegs[to_peg] = append(pegs[to_peg], disk)
+
+expect "solvable": possible pegs[c] == [3, 2, 1]
+expect "disks stay sorted": always (all p in {a, b, c}: all i in range(1, len(pegs[p])): pegs[p][i - 1] > pegs[p][i])

@@ -1,0 +1,38 @@
+model "Raft leader election"
+const N = 3
+const MaxTerm = 3
+type Role = follower | candidate | leader
+type Msg = RequestVote(term: 1..MaxTerm, from: 1..N) | Vote(term: 1..MaxTerm, from: 1..N, granted: bool)
+channel inbox per Server: Msg max (* 2 N) (reorder, duplicate)
+actor Server count N (may crash, restart resetting role votes):
+  var term: 0..MaxTerm = 0
+  var role: Role = follower
+  var voted_for: 1..N or none = none
+  var votes: set of (1..N) = {}
+  timer election: 0..2
+  action Timeout:
+    when (and (!= role leader) (< term MaxTerm))
+    term += 1
+    role = candidate
+    voted_for = (. me id)
+    votes = (set (. me id))
+    for s in Server:
+      if (!= s me):
+        send (call RequestVote term: term from: (. me id)) on ([] inbox s)
+  on (call RequestVote term: t from: c) from ([] inbox me):
+    if (> t term):
+      term = t
+      role = follower
+      voted_for = none
+    let grant = (and (== t term) (or (== voted_for none) (== voted_for c)))
+    if grant:
+      voted_for = c
+    send (call Vote term: t from: (. me id) granted: grant) on ([] inbox ([] Server c))
+  on (call Vote term: t from: v granted: g) from ([] inbox me):
+    if (and (and (== t term) (== role candidate)) g):
+      votes = (| votes (set v))
+      if (> (* 2 (call len votes)) N):
+        role = leader
+expect "one leader per term": (for-each [a b in Server] where (!= a b) (never (and (and (== (. a role) leader) (== (. b role) leader)) (== (. a term) (. b term)))))
+expect "a leader can be elected": (possible (some [s in Server] (== (. s role) leader)))
+expect "can always elect again": (always (possible (some [s in Server] (== (. s role) leader))))

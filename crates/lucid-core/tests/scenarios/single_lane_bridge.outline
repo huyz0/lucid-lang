@@ -1,0 +1,15 @@
+model "Single lane bridge"
+type Side = left | right
+var on_bridge: map (Side) to (0..2) = (map left: 0 right: 0)
+actor Car count 4:
+  var side: Side = (if (<= (. me id) 2) left right)
+  process:
+    loop:
+      when (== ([] on_bridge (if (== side left) right left)) 0)
+      ([] on_bridge side) += 1
+      then crossing
+      ([] on_bridge side) -= 1
+      side = (if (== side left) right left)
+      then arrived
+expect "no head-on collision": (never (and (> ([] on_bridge left) 0) (> ([] on_bridge right) 0)))
+expect "every car crosses": (for-each [c in Car] (leads-to (is-at c start) (is-at c arrived)))

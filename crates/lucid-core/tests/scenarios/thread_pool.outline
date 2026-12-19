@@ -1,0 +1,19 @@
+model "Thread pool"
+const Jobs = 4
+var pending: list of (1..Jobs) max Jobs = (list 1 2 3 4)
+var finished: set of (1..Jobs) = {}
+actor Worker pool 2:
+  var job: 1..Jobs = 1
+  process:
+    when (not-in job finished)
+    then work
+    finished = (call with finished job)
+actor Dispatcher:
+  action Dispatch:
+    when (!= pending (list))
+    spawn (call Worker job: (call first pending))
+    pending = (call rest pending)
+done when (== finished (set-for j [j in (.. 1 Jobs)]))
+expect "every job finishes": (eventually (== (call len finished) Jobs))
+expect "no job twice": (always (<= (call len finished) Jobs))
+scenario "two workers at once": (then-immediately (. Dispatcher Dispatch) (. Dispatcher Dispatch))

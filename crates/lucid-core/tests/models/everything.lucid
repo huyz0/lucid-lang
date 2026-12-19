@@ -10,6 +10,9 @@ type Colour = red | yellow | green
 type Msg = Request(from: Client, amount: 1..3) | Reply(ok: bool) | Ping
 type Account = { owner: Names, money: 0..100 }
 type Small = 0..5
+type Signal = Start
+    | Stop
+    | Pause(seconds: 1..3)
 
 var light: Colour = any
 var start_light: Colour = any of {red, green}
@@ -75,6 +78,8 @@ actor Server in Names is Lock.User:
 
 actor Worker pool 4:
     var job: 0..3 = 0
+    var note: bool
+    def busy = job > 0
     process:
         job = 0
 

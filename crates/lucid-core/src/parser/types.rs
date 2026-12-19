@@ -42,8 +42,8 @@ impl<'a> Parser<'a> {
             T::Map => {
                 self.bump();
                 let key = self.type_expr()?;
-                self.expect(
-                    T::To,
+                self.expect_word(
+                    "to",
                     "between the key and value types, like `map 1..3 to bool`",
                 )?;
                 let value = self.type_expr()?;
@@ -106,12 +106,16 @@ impl<'a> Parser<'a> {
         }
         let is_union = self.at(T::Ident)
             && (matches!(self.nth(1), T::Pipe | T::LParen)
+                || (self.nth(1) == T::Newline
+                    && self.nth(2) == T::Indent
+                    && self.nth(3) == T::Pipe)
                 || (matches!(self.nth(1), T::Newline | T::Eof)
                     && self.text().starts_with(|c: char| c.is_ascii_lowercase())));
         if !is_union {
             return Ok(TypeDef::Alias(self.type_expr()?));
         }
         let mut variants = Vec::new();
+        let mut continued = false;
         loop {
             let start = self.start();
             let name = self.ident("a variant name")?;
@@ -127,8 +131,28 @@ impl<'a> Parser<'a> {
                 fields,
                 span: self.since(start),
             });
-            if !self.eat(T::Pipe) {
-                break;
+            if self.eat(T::Pipe) {
+                continue;
+            }
+            // A long union may continue on indented lines that start with `|`.
+            if self.at(T::Newline) && self.nth(1) == T::Indent && self.nth(2) == T::Pipe {
+                self.bump();
+                self.bump();
+                self.bump();
+                continued = true;
+                continue;
+            }
+            if continued && self.at(T::Newline) && self.nth(1) == T::Pipe {
+                self.bump();
+                self.bump();
+                continue;
+            }
+            break;
+        }
+        if continued {
+            self.eat(T::Newline);
+            if !self.eat(T::Dedent) {
+                return Err(self.unexpected("another `| Variant` line or the end of the type"));
             }
         }
         Ok(TypeDef::Union(variants))

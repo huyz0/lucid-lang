@@ -1,0 +1,21 @@
+model "Die Hard"
+var small: 0..3 = 0
+var big: 0..5 = 0
+action FillSmall:
+  small = 3
+action FillBig:
+  big = 5
+action EmptySmall:
+  small = 0
+action EmptyBig:
+  big = 0
+action SmallToBig:
+  let pour = (call min small (- 5 big))
+  small -= pour
+  big += pour
+action BigToSmall:
+  let pour = (call min big (- 3 small))
+  big -= pour
+  small += pour
+expect "big jug never holds 4": (always (!= big 4))
+expect "4 gallons is reachable": (possible (== big 4))

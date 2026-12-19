@@ -1,0 +1,18 @@
+model "Coffee can"
+const MaxBeans = 6
+var black: 0..MaxBeans = any
+var white: 0..MaxBeans = any
+assume (<= 1 (+ black white))
+action TwoBlack:
+  when (>= black 2)
+  black -= 1
+action TwoWhite:
+  when (>= white 2)
+  white -= 2
+  black += 1
+action Mixed:
+  when (and (>= black 1) (>= white 1))
+  black -= 1
+expect "the can empties to one bean": (eventually (== (+ black white) 1))
+expect "white parity is preserved": (conserved (mod white 2))
+expect "beans only go down": (always (or (< (+ black white) (was (+ black white))) (== (+ black white) 1)))

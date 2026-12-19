@@ -1,0 +1,25 @@
+# A dispatcher hands jobs to a bounded pool of workers created on demand.
+# Exercises pools and `spawn` (Promela `run`, P `new`).
+model "Thread pool"
+
+const Jobs = 4
+var pending: list of 1..Jobs max Jobs = [1, 2, 3, 4]
+var finished: set of 1..Jobs = {}
+
+actor Worker pool 2:
+    var job: 1..Jobs = 1
+    process:
+        when job not in finished
+        then work
+        finished = with(finished, job)
+
+actor Dispatcher:
+    action Dispatch:
+        when pending != []
+        spawn Worker(job: first(pending))
+        pending = rest(pending)
+
+done when finished == {j for j in 1..Jobs}
+expect "every job finishes": eventually len(finished) == Jobs
+expect "no job twice": always len(finished) <= Jobs
+scenario "two workers at once" : Dispatcher.Dispatch then immediately Dispatcher.Dispatch

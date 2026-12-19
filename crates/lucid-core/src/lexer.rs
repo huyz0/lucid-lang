@@ -102,16 +102,12 @@ pub enum TokenKind {
     Set,
     List,
     Map,
-    To,
     Is,
     As,
     Was,
-    Done,
     Where,
     All,
     KwSome,
-    Count,
-    Sum,
     Enabled,
     Conserved,
     Always,
@@ -222,16 +218,12 @@ const KEYWORDS: &[(&str, TokenKind)] = &[
     ("set", TokenKind::Set),
     ("list", TokenKind::List),
     ("map", TokenKind::Map),
-    ("to", TokenKind::To),
     ("is", TokenKind::Is),
     ("as", TokenKind::As),
     ("was", TokenKind::Was),
-    ("done", TokenKind::Done),
     ("where", TokenKind::Where),
     ("all", TokenKind::All),
     ("some", TokenKind::KwSome),
-    ("count", TokenKind::Count),
-    ("sum", TokenKind::Sum),
     ("enabled", TokenKind::Enabled),
     ("conserved", TokenKind::Conserved),
     ("always", TokenKind::Always),
@@ -621,6 +613,65 @@ mod tests {
         assert!(diags.is_empty());
         let s = tokens[1].span;
         assert_eq!(unescape(&src[s.range()]), "say \"hi\"");
+    }
+
+    #[test]
+    fn every_token_has_a_description() {
+        let src = "( ) [ ] { } , : . .. = += -= == != < <= > >= + - * / | & x 1 \"s\" model until";
+        let (tokens, diags) = lex(src);
+        assert!(diags.is_empty());
+        for t in &tokens {
+            let d = t.kind.describe();
+            let text = &src[t.span.range()];
+            match t.kind {
+                Ident => assert_eq!(d, "name"),
+                Int => assert_eq!(d, "number"),
+                Str => assert_eq!(d, "text in quotes"),
+                Newline => assert_eq!(d, "end of line"),
+                Eof => assert_eq!(d, "end of file"),
+                k if k.is_keyword() => assert_eq!(d, text),
+                _ => assert_eq!(d, format!("'{text}'")),
+            }
+        }
+        assert_eq!(Indent.describe(), "indented block");
+        assert_eq!(Dedent.describe(), "end of indented block");
+        assert_eq!(Error.describe(), "invalid text");
+        assert!(!Ident.is_keyword() && !Error.is_keyword() && Model.is_keyword());
+    }
+
+    #[test]
+    fn bad_characters_explain_themselves() {
+        for (src, part) in [
+            ("x = 'a'", "double quotes"),
+            ("x ~ y", "math symbols"),
+            ("x ^ y", "math symbols"),
+            ("x @ y", "unexpected character"),
+            ("x = é", "unexpected character"),
+        ] {
+            let (tokens, diags) = lex(src);
+            assert!(diags[0].message.contains(part), "{src}: {diags:?}");
+            assert!(tokens.iter().any(|t| t.kind == Error));
+        }
+    }
+
+    #[test]
+    fn windows_line_endings() {
+        assert_eq!(
+            kinds("a:\r\n    b\r\n"),
+            vec![Ident, Colon, Newline, Indent, Ident, Newline, Dedent, Eof]
+        );
+    }
+
+    #[test]
+    fn escapes() {
+        assert_eq!(unescape(r#""a\nb\tc\\""#), "a\nb\tc\\");
+        assert_eq!(unescape(r#""trailing\"#), "trailing");
+    }
+
+    #[test]
+    fn comment_at_end_of_file_without_newline() {
+        assert_eq!(kinds("x\n# done"), vec![Ident, Newline, Eof]);
+        assert_eq!(kinds("x # done"), vec![Ident, Newline, Eof]);
     }
 
     #[test]

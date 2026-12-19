@@ -1,0 +1,47 @@
+# Lamport's distributed mutual exclusion with logical clocks.
+# Ported from tlaplus/Examples lamport_mutex and quint classic/distributed/LamportMutex.
+model "Lamport mutex"
+
+const N = 3
+const MaxClock = 4
+type Msg = Request(clock: 0..MaxClock, from: 1..N) | Ack(from: 1..N) | Release(from: 1..N)
+
+channel net per Proc: Msg max 2 * N
+
+def before(a: (0..MaxClock, 1..N), b: (0..MaxClock, 1..N)) = a[0] < b[0] or (a[0] == b[0] and a[1] < b[1])
+
+actor Proc count N:
+    var clock: 0..MaxClock = 0
+    var queue: map 1..N to 0..MaxClock or none = map i in 1..N: none
+    var acks: set of 1..N = {}
+    process:
+        loop:
+            clock += 1
+            queue[me.id] = clock
+            acks = {me.id}
+            for p in Proc:
+                if p != me:
+                    send Request(clock: clock, from: me.id) on net[p]
+            then wait
+            when len(acks) == N
+            when all j in 1..N: queue[j] == none or j == me.id or before((queue[me.id], me.id), (queue[j], j))
+            then critical
+            queue[me.id] = none
+            for p in Proc:
+                if p != me:
+                    send Release(from: me.id) on net[p]
+            then released
+    on Request(clock: c, from: j) from net[me]:
+        clock = max(clock, c) + 1
+        queue[j] = c
+        send Ack(from: me.id) on net[Proc[j]]
+    on Ack(from: j) from net[me]:
+        acks = acks | {j}
+    on Release(from: j) from net[me]:
+        queue[j] = none
+
+check:
+    explore only where all p in Proc: p.clock < MaxClock
+
+expect "mutual exclusion": for each p, q in Proc where p != q:
+    never (p is at critical and q is at critical)

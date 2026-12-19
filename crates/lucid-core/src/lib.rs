@@ -16,9 +16,11 @@
 pub mod ast;
 pub mod diagnostic;
 pub mod lexer;
+pub mod outline;
 pub mod parser;
 pub mod span;
 
 pub use diagnostic::{Diagnostic, Severity};
+pub use outline::outline;
 pub use parser::{parse, parse_expr, ParseResult};
 pub use span::{LineIndex, Span};

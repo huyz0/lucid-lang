@@ -1,0 +1,49 @@
+# Two-phase commit with a coordinator and resource managers.
+# Ported from tlaplus/Examples transaction_commit/TwoPhase and
+# p-org/P Tutorial/2_TwoPhaseCommit.
+model "Two-phase commit"
+
+const RM = {r1, r2, r3}
+
+type Vote = Prepared(rm: RM) | Abort(rm: RM)
+type Decision = DoCommit | DoAbort
+type RMState = working | prepared | committed | aborted
+
+channel to_tm: Vote max 3 (reorder)
+channel to_rm per Manager: Decision max 1
+
+actor Manager in RM:
+    var state: RMState = working
+    action Prepare:
+        when state == working
+        state = prepared
+        send Prepared(rm: me) on to_tm
+    action ChooseToAbort:
+        when state == working
+        state = aborted
+        send Abort(rm: me) on to_tm
+    on DoCommit from to_rm[me]:
+        state = committed
+    on DoAbort from to_rm[me]:
+        state = aborted
+
+actor Coordinator:
+    var prepared: set of RM = {}
+    var decided: bool = false
+    on Prepared(rm: r) from to_tm:
+        prepared = prepared | {r}
+        if prepared == RM and not decided:
+            decided = true
+            broadcast DoCommit on to_rm
+    on Abort(rm: r) from to_tm:
+        if not decided:
+            decided = true
+            broadcast DoAbort on to_rm
+
+def committed(r: RM) = Manager[r].state == committed
+def aborted(r: RM) = Manager[r].state == aborted
+
+done when all r in RM: Manager[r].state in {committed, aborted}
+expect "consistent": never (some r in RM: committed(r)) and (some r in RM: aborted(r))
+expect "commit is possible": possible (all r in RM: committed(r))
+expect "everyone decides": eventually (all r in RM: Manager[r].state != working)

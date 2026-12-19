@@ -1,0 +1,20 @@
+model "Readers and writers"
+var readers: set of (Reader) = {}
+var writer: Writer or none = none
+actor Reader count 3:
+  process:
+    loop:
+      when (== writer none)
+      readers = (| readers (set me))
+      then reading
+      readers = (- readers (set me))
+actor Writer count 2:
+  process:
+    loop:
+      when (and (== writer none) (== readers {}))
+      writer = me
+      then writing
+      writer = none
+expect "writers are alone": (always (or (== writer none) (== readers {})))
+expect "one writer at a time": (for-each [w v in Writer] where (!= w v) (never (and (is-at w writing) (is-at v writing))))
+expect "writers may starve": (possible (some [w in Writer] (is-at w start)))
