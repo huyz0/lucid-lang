@@ -3,19 +3,19 @@
 version = 4
 
 [[package]]
-name = "marble-checker"
+name = "lucid-checker"
 version = "0.0.1"
 dependencies = [
- "marble-core",
+ "lucid-core",
 ]
 
 [[package]]
-name = "marble-core"
+name = "lucid-core"
 version = "0.0.1"
 
 [[package]]
-name = "marble-wasm-viz"
+name = "lucid-wasm-viz"
 version = "0.0.1"
 dependencies = [
- "marble-core",
+ "lucid-core",
 ]

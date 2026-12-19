@@ -1,8 +1,12 @@
 [package]
-name = "marble-core"
+name = "lucid-wasm-viz"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[lib]
+crate-type = ["cdylib", "rlib"]
+
 [dependencies]
+lucid-core = { path = "../lucid-core" }

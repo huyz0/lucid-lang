@@ -1,6 +1,6 @@
 # Proposals
 
-Each proposal explores one language style for Marble. Name files `NN-style-name.md` (for example `03-block-based.md`).
+Each proposal explores one language style for Lucid. Name files `NN-style-name.md` (for example `03-block-based.md`).
 
 Suggested sections for every proposal:
 

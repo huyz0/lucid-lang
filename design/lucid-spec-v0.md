@@ -1,22 +1,22 @@
-# Marble language specification, v0
+# Lucid language specification, v0
 
 > Status: draft v0, 2026-12-19. Concluded from the ten style proposals; see [`evaluation.md`](evaluation.md) for how and why.
-> Marble is a formal modeling language in the spirit of TLA+ that a teenager can read, written in Rust and run in the browser.
+> Lucid is a formal modeling language in the spirit of TLA+ that a teenager can read, written in Rust and run in the browser.
 
-**One-line pitch:** write your system like a short Python program; Marble plays every possible order of events and shows you, as a comic strip, the one where it goes wrong.
+**One-line pitch:** write your system like a short Python program; Lucid plays every possible order of events and shows you, as a comic strip, the one where it goes wrong.
 
 ---
 
 ## 1. Principles
 
 1. **Read it aloud.** Keywords are ordinary English words. No `/\`, `\/`, `'`, `[]`, `<>`, `~>`, `\E`, `UNCHANGED`.
-2. **One new idea.** Everything looks like ordinary code except one thing: a step is atomic, and `then` marks where someone else can cut in. That is where race conditions live, and Marble makes it visible in the source.
+2. **One new idea.** Everything looks like ordinary code except one thing: a step is atomic, and `then` marks where someone else can cut in. That is where race conditions live, and Lucid makes it visible in the source.
 3. **Finite and honest.** Every value has a declared, small range, so the checker always finishes. Results say exactly what was checked: "No bug found in 12,480 situations with 2 ATMs. Not a proof for 3 ATMs."
 4. **Everything not changed stays the same.** No frame conditions.
 5. **Every model is a picture, every bug is a story.** The browser draws the state automatically and plays back the shortest counterexample as panels, lanes and arrows tied to source lines.
 6. **Beginner core, expert depth.** A teen learns the core in an afternoon (§2 to §5). Advanced features (§6) appear only when a model uses them, so the beginner never sees them and the expert never runs out of room.
-7. **Generic core, no forced metaphor.** The core is plain typed variables, guarded atomic actions and actors, the same general shape as TLA+ and Quint. Metaphors from the proposals (bowls of marbles, board games, letters) are used only for teaching and pictures, never as the way you must write a model. "Marble" is the name of the tool, after marble diagrams of events on a timeline, not a modeling style.
-8. **Exit ramps.** Models export to TLA+ and traces to standard JSON, so Marble is a stepping stone, not a dead end.
+7. **Generic core, no forced metaphor.** The core is plain typed variables, guarded atomic actions and actors, the same general shape as TLA+ and Quint. Metaphors from the proposals (bowls of marbles, board games, letters) are used only for teaching and pictures, never as the way you must write a model. "Lucid" is the name of the tool, after marble diagrams of events on a timeline, not a modeling style.
+8. **Exit ramps.** Models export to TLA+ and traces to standard JSON, so Lucid is a stepping stone, not a dead end.
 
 ---
 
@@ -24,9 +24,9 @@
 
 ### 2.1 Shape of a file
 
-A model is one `.marble` file. Indentation (4 spaces) groups lines. Comments start with `#`.
+A model is one `.lucid` file. Indentation (4 spaces) groups lines. Comments start with `#`.
 
-```marble
+```lucid
 model "Name of the model"
 
 const N = 3                       # a parameter; the UI shows a slider
@@ -67,7 +67,7 @@ Operators: `+ - * / mod`, `== != < <= > >=`, `and or not`, `in`, `not in`. Built
 
 ### 2.3 State
 
-```marble
+```lucid
 var balance: 0..100 = 100          # one start value
 var mode: Colour = any             # every value is a possible start
 var seen: map ATM to 0..100 = map a in ATM to 0
@@ -77,7 +77,7 @@ var seen: map ATM to 0..100 = map a in ATM to 0
 
 ### 2.4 Actions: atomic steps
 
-```marble
+```lucid
 action Name:
     when <condition>             # optional guard, must come first
     <statements>                 # all of these happen as ONE step
@@ -93,7 +93,7 @@ Parameters are explored, not passed: `action Deposit(amount: 1..5):` is sugar fo
 
 ### 2.5 Actors: many copies of the same thing
 
-```marble
+```lucid
 actor ATM count 2:               # makes ATM[1], ATM[2]
     has seen: 0..100 = 0         # private state, one copy per ATM
     action Read:
@@ -107,9 +107,9 @@ actor ATM count 2:               # makes ATM[1], ATM[2]
 
 ### 2.6 Processes and `then`: where interleaving happens
 
-The one idea Marble exists to teach. A `process` is a little program with its own position marker. **Each `then` is a pause point where any other actor may run.** Lines between two `then`s are one atomic step.
+The one idea Lucid exists to teach. A `process` is a little program with its own position marker. **Each `then` is a pause point where any other actor may run.** Lines between two `then`s are one atomic step.
 
-```marble
+```lucid
 actor Transfer count 2:
     has a: 0..100 = 0
     process:
@@ -130,7 +130,7 @@ Lowering: each step becomes a guarded action on `at`. This is exactly what PlusC
 
 ### 2.7 Helpers
 
-```marble
+```lucid
 def free(f: Fork) = holder[f] == none
 def total = alice + bob
 ```
@@ -143,7 +143,7 @@ def total = alice + bob
 
 Distributed systems are about messages, so channels are built in (from P, SPIN and the actor proposals).
 
-```marble
+```lucid
 type Msg = Request(from: Client, amount: 1..3) | Reply(ok: yes/no)
 
 channel net: Msg max 3 (lossy, duplicate, reorder)
@@ -174,7 +174,7 @@ Every property has a quoted message; the message, not the formula, is what the c
 
 ### 4.1 Safety
 
-```marble
+```lucid
 always "money is never created": alice + bob == 100
 never  "overdrawn": alice < 0
 always "no skipping yellow": not (was light == green and light == red)
@@ -189,14 +189,14 @@ Deadlock is always checked: a situation where no step is possible is a bug, unle
 
 ### 4.3 Liveness and fairness
 
-```marble
+```lucid
 eventually "the walker gets across": Walker is at across
 whenever "hungry philosophers eat": Phil[p] is at hungry then eventually Phil[p] is at eating
 again and again "the light keeps cycling": light == green
 from some point always "the system settles": mode == stable
 ```
 
-| Marble | Temporal logic |
+| Lucid | Temporal logic |
 |---|---|
 | `always P`, `never P` | `[]P`, `[]~P` |
 | `eventually P` | `<>P` |
@@ -214,7 +214,7 @@ A free variable in a property (`p` above) is checked for every value.
 
 From the timeline proposal: rules over *sequences of events*, which no mainstream tool offers this directly. An event is a step (`ATM[1].Read`, `Transfer[2].write`), a message (`Client[1] -> Server: Request`), or a moment (`moment where alice < 10`).
 
-```marble
+```lucid
 never "double withdraw": a.Withdraw then a.Withdraw  for a in ATM
 never "stale write": a.Read then b.Write then a.Write  for a, b in ATM where a != b
 ```
@@ -223,21 +223,21 @@ never "stale write": a.Read then b.Write then a.Write  for a, b in ATM where a !
 
 ### 4.5 Reachability, stories and tests
 
-Models that pass because *nothing can happen* are the classic beginner trap. Marble asks you to show the good path exists:
+Models that pass because *nothing can happen* are the classic beginner trap. Lucid asks you to show the good path exists:
 
-```marble
+```lucid
 can happen "both ATMs pay": ATM[1] is done and ATM[2] is done
 story "happy path": Client[1].Ask, Server receives Request, Client[1] receives Reply
 forbidden story "pay twice": ATM[1].Pay, ATM[1].Pay
 ```
 
 - `can happen P` passes when a witness trace exists, and the witness is drawn (like Alloy `run`, CTL `EF P`).
-- `story` must be possible, `forbidden story` must be impossible. `marble test` runs all of them; they are the model's unit tests.
+- `story` must be possible, `forbidden story` must be impossible. `lucid test` runs all of them; they are the model's unit tests.
 - **Coverage:** after every check the editor greys out actions and steps that never ran, and warns about them.
 
 ### 4.6 Conservation laws
 
-```marble
+```lucid
 conserved "forks are never lost": count f in Fork where holder[f] == none + 2 * count p in Phil where p is at eating
 ```
 
@@ -249,7 +249,7 @@ A linear quantity that no step changes. The checker first tries to prove it per 
 
 ### 5.1 The `check` block
 
-```marble
+```lucid
 check:
     N in 2..4                 # sweep: check every value of N
     depth up to 40            # optional bound; result says "not a proof" if hit
@@ -291,9 +291,9 @@ All views are linked: clicking a panel, lane marble or source line selects the s
 
 ### 5.4 Pictures
 
-With no `picture` block, Marble auto-draws: enums as coloured chips, ranges as counters or bars, sets and lists as rows of tokens, maps as rows of labelled boxes, actors as lanes, channels as queues of envelopes. A `picture` block nudges it:
+With no `picture` block, Lucid auto-draws: enums as coloured chips, ranges as counters or bars, sets and lists as rows of tokens, maps as rows of labelled boxes, actors as lanes, channels as queues of envelopes. A `picture` block nudges it:
 
-```marble
+```lucid
 picture:
     light as traffic light
     Phil arranged in a circle, Fork between neighbours
@@ -313,10 +313,10 @@ Built-in widgets: `traffic light`, `counter`, `bar`, `chip`, `queue`, `table`, `
 | Assumptions | `assume N >= 2` | TLA+ `ASSUME`, Alloy facts |
 | Refinement | `refines "simple-bank.marble" where money means alice + bob` (checked: every step maps to an abstract step or a stutter) | TLA+ refinement |
 | Statechart hierarchy | `scene Hungry:` with nested scenes, `on enter` / `on exit` (nesting only; no history states) | Harel statecharts, P |
-| Runtime monitoring | `marble monitor log.jsonl` checks a real system's event log against the model's history rules | P PObserve |
-| Model-based testing | `marble gen-tests --lang rust,ts,python` turns traces and stories into test skeletons and drivers | Quint MBT, P |
-| Trace export | Marble Trace JSON, also Quint ITF-compatible | Quint ITF |
-| TLA+ export | `marble export --tla` lowers to TLA+ for TLC, Apalache or TLAPS; also used to cross-check the checker | Quint, PlusCal |
+| Runtime monitoring | `lucid monitor log.jsonl` checks a real system's event log against the model's history rules | P PObserve |
+| Model-based testing | `lucid gen-tests --lang rust,ts,python` turns traces and stories into test skeletons and drivers | Quint MBT, P |
+| Trace export | Lucid Trace JSON, also Quint ITF-compatible | Quint ITF |
+| TLA+ export | `lucid export --tla` lowers to TLA+ for TLC, Apalache or TLAPS; also used to cross-check the checker | Quint, PlusCal |
 | Blocks editor | Scratch-style blocks, 1:1 with the text form (same AST) | proposal 03 |
 
 ---
@@ -325,7 +325,7 @@ Built-in widgets: `traffic light`, `counter`, `bar`, `chip`, `queue`, `table`, `
 
 ### 7.1 Traffic light and walker (hello world)
 
-```marble
+```lucid
 model "Crossing"
 
 type Colour = red | green | yellow
@@ -361,7 +361,7 @@ can happen "people do get to walk": walking
 
 ### 7.2 Bank transfer race (the "aha" model)
 
-```marble
+```lucid
 model "Two transfers"
 
 var alice: 0..100 = 50
@@ -386,7 +386,7 @@ never "stale write": t.start then u.write then t.write  for t, u in Transfer whe
 
 ### 7.3 Dining philosophers (deadlock)
 
-```marble
+```lucid
 model "Dining philosophers"
 
 const N = 3
@@ -415,7 +415,7 @@ whenever "every hungry philosopher eats": Phil[p] is at take_right then eventual
 
 ### 7.4 Lossy network (distributed)
 
-```marble
+```lucid
 model "At-least-once delivery"
 
 type Msg = Data(n: 0..2) | Ack(n: 0..2)
@@ -445,24 +445,24 @@ eventually "everything arrives": Receiver.got == {0, 1, 2}
 
 ## 8. Implementation (Rust + WASM)
 
-Cargo workspace, matching the repo scaffold (`crates/marble-core`, `marble-checker`, `marble-wasm-viz`) and splitting further as it grows:
+Cargo workspace, matching the repo scaffold (`crates/lucid-core`, `lucid-checker`, `lucid-wasm-viz`) and splitting further as it grows:
 
 ```
 crates/
-  marble-syntax    lexer (logos) + indentation-aware hand-written recursive-descent
+  lucid-syntax    lexer (logos) + indentation-aware hand-written recursive-descent
                    parser; lossless CST with spans; Elm-style error messages
-  marble-core      AST, name resolution, type checker (ranges, enums, records),
+  lucid-core      AST, name resolution, type checker (ranges, enums, records),
                    state-space size estimate, desugaring (process/then → actions on `at`,
                    channels → bounded queues, faults → extra actions)
-  marble-ir        flat transition system: packed state layout, guard/effect bytecode
-  marble-checker   BFS + fingerprint set + parent table, SCC liveness with fairness,
+  lucid-ir        flat transition system: packed state layout, guard/effect bytecode
+  lucid-checker   BFS + fingerprint set + parent table, SCC liveness with fairness,
                    symmetry canonicalisation, POR, simulation, history-rule watchers;
                    no_std-friendly core so it builds for wasm32
-  marble-symbolic  (native) SMT encoding via z3, bounded + k-induction
-  marble-trace     counterexample → Trace JSON (panels, diffs, provenance, narration)
-  marble-wasm-viz  wasm-bindgen API: parse, check (streaming progress), step, enabled
-  marble-cli       marble check | sim | test | export | monitor | gen-tests
-  marble-lsp       tower-lsp server: diagnostics, hover, go-to-definition, rename, format
+  lucid-symbolic  (native) SMT encoding via z3, bounded + k-induction
+  lucid-trace     counterexample → Trace JSON (panels, diffs, provenance, narration)
+  lucid-wasm-viz  wasm-bindgen API: parse, check (streaming progress), step, enabled
+  lucid-cli       marble check | sim | test | export | monitor | gen-tests
+  lucid-lsp       tower-lsp server: diagnostics, hover, go-to-definition, rename, format
 web/
   Svelte + TypeScript app; CodeMirror 6 editor with a Lezer grammar;
   ELK.js for statechart and lane layout; SVG rendering; share-by-URL
@@ -479,9 +479,9 @@ Key choices:
 
 ## 9. Feature comparison
 
-Legend: ✅ built in, ◐ partial / via another tool / awkward, ❌ missing. Marble columns describe the target for v1.0; the roadmap says when each lands. Other tools verified against their docs in December 2026 (sources in `evaluation.md` §4).
+Legend: ✅ built in, ◐ partial / via another tool / awkward, ❌ missing. Lucid columns describe the target for v1.0; the roadmap says when each lands. Other tools verified against their docs in December 2026 (sources in `evaluation.md` §4).
 
-| Feature | **Marble** | TLA+ (TLC) | Quint | Alloy 6 | P | SPIN |
+| Feature | **Lucid** | TLA+ (TLC) | Quint | Alloy 6 | P | SPIN |
 |---|---|---|---|---|---|---|
 | Beginner-readable syntax | ✅ | ❌ | ◐ | ◐ | ◐ | ◐ |
 | Exhaustive checking in the browser | ✅ | ❌ (web explorer is an interpreter, not a checker) | ❌ | ❌ | ❌ | ❌ |
@@ -512,9 +512,9 @@ Legend: ✅ built in, ◐ partial / via another tool / awkward, ❌ missing. Mar
 | LSP / editor support | ✅ | ✅ | ✅ | ◐ | ✅ | ◐ |
 | Plain-language errors and results | ✅ | ❌ | ◐ | ◐ | ◐ | ❌ |
 
-**Where Marble wins:** approachability, fast exhaustive checking in the browser with no install, linked visual traces, history rules and stories, one-word network faults, automatic symmetry and POR together, and honest plain-language results.
+**Where Lucid wins:** approachability, fast exhaustive checking in the browser with no install, linked visual traces, history rules and stories, one-word network faults, automatic symmetry and POR together, and honest plain-language results.
 
-**Where it deliberately loses:** machine-checked proofs (TLAPS, PVerifier) and unbounded mathematical specifications. Covered by `--tla` export so a model that outgrows Marble moves to TLC, Apalache or TLAPS.
+**Where it deliberately loses:** machine-checked proofs (TLAPS, PVerifier) and unbounded mathematical specifications. Covered by `--tla` export so a model that outgrows Lucid moves to TLC, Apalache or TLAPS.
 
 ---
 
@@ -533,6 +533,6 @@ Legend: ✅ built in, ◐ partial / via another tool / awkward, ❌ missing. Mar
 
 1. **Sequential vs simultaneous assignment inside a step.** v0 chooses sequential (it matches how the code looks); the English-style proposals preferred simultaneous. Revisit after user tests with teens.
 2. **Default fairness.** Weak fairness on by default is friendlier but differs from TLA+; the TLA+ exporter must emit it explicitly.
-3. **Indentation.** Friendly to read, fragile to paste. The playground auto-fixes indentation and `marble fmt` is canonical.
+3. **Indentation.** Friendly to read, fragile to paste. The playground auto-fixes indentation and `lucid fmt` is canonical.
 4. **History-rule cost.** Watchers multiply the state space; checked in separate passes by default.
 5. **Symbolic engine in the browser.** z3 has a WASM build but it is large; v0.4 ships it native-first.
