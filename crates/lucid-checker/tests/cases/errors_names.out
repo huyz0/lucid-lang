@@ -21,40 +21,46 @@ error: `cuont` is not defined
 12 |     cuont = 1
    |     ^^^^^
    = help: did you mean `count`?
-error: `undefined_thing` is not defined
-  --> 13:13
+error: `cuont` is not defined
+  --> 13:5
    |
-13 |     let x = undefined_thing
+13 |     cuont = 2
+   |     ^^^^^
+   = help: did you mean `count`?
+error: `undefined_thing` is not defined
+  --> 14:13
+   |
+14 |     let x = undefined_thing
    |             ^^^^^^^^^^^^^^^
    = help: declare it with `var`, `const`, `def` or `type`
 error: `Go` is not a variable, so it cannot be assigned
-  --> 16:5
+  --> 17:5
    |
-16 |     Go = 1
+17 |     Go = 1
    |     ^^
 error: `nowhere` is not a channel
-  --> 17:17
+  --> 18:17
    |
-17 |     send red on nowhere
+18 |     send red on nowhere
    |                 ^^^^^^^
 error: `Nobody` is not an actor
-  --> 18:11
+  --> 19:11
    |
-18 |     spawn Nobody(x: 1)
+19 |     spawn Nobody(x: 1)
    |           ^^^^^^
 error: an actor needs at least one copy, not 0
-  --> 20:15
+  --> 21:15
    |
-20 | actor A count 0:
+21 | actor A count 0:
    |               ^
 error: `Stop` is not an event; expected an action like `Go`, a step like `A[1].Send`, a message like `A sends M`, or `[condition]`
-  --> 23:28
-   |
-23 | expect "bad event": never (Stop then Go)
-   |                            ^^^^
-error: `B` is not defined
   --> 24:28
    |
-24 | expect "bad actor": always B[1].v == 0
+24 | expect "bad event": never (Stop then Go)
+   |                            ^^^^
+error: `B` is not defined
+  --> 25:28
+   |
+25 | expect "bad actor": always B[1].v == 0
    |                            ^
    = help: declare it with `var`, `const`, `def` or `type`

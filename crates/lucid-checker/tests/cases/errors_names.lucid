@@ -10,6 +10,7 @@ var bad: Shade = red
 action Go:
     light = grean
     cuont = 1
+    cuont = 2
     let x = undefined_thing
 
 action Go2:

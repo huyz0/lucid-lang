@@ -1,5 +1,6 @@
 # Edge cases: a constant in a `case`, a global inside `Node[...]` in a pattern,
-# and a local that names an actor copy while a global has the same name.
+# a local that names an actor copy while a global has the same name, and an
+# `assert` without a message.
 model "Edges"
 
 const Limit = 2
@@ -21,3 +22,7 @@ actor Node count 2:
 expect "x stays small": always x < 2
 expect "only copy 1 bumps": never (Node[who].Bump then Node[who].Bump)
 expect "copy 2 marked": possible Node[2].v == 1
+
+action Check:
+    when x == 2
+    assert x == 0
