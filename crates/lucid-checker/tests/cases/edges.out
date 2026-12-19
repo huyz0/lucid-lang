@@ -1,0 +1,13 @@
+Checking "Edges"
+  ✗ "x stays small" fails after 2 steps:
+    0. initial state: x = 0, who = 2, Node[1].v = 0, Node[2].v = 0
+    1. Node[1].Bump: x = 1
+    2. Node[1].Bump: x = 2
+  ✓ "only copy 1 bumps" holds
+  ✓ "copy 2 marked" holds; it is reached in 1 step:
+    0. initial state: x = 0, who = 2, Node[1].v = 0, Node[2].v = 0
+    1. Node[1].Mark: Node[2].v = 1
+  ✓ no runtime errors
+  ✓ no deadlock
+6 reachable states, 15 steps, longest shortest path 3.
+Never happened: Node[2].Bump.

@@ -22,10 +22,6 @@ fn temporal(e: &ast::Expr) -> bool {
         ExprKind::Binary { op, lhs, rhs } => {
             matches!(op, BinaryOp::Until | BinaryOp::LeadsTo) || temporal(lhs) || temporal(rhs)
         }
-        ExprKind::Quantifier {
-            kind: QuantKind::ForEach,
-            ..
-        } => true,
         ExprKind::Seq { .. } | ExprKind::Message { .. } => true,
         _ => false,
     }

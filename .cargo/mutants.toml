@@ -8,4 +8,6 @@ exclude_re = [
     "replace << with >> in advance",
     # A weaker hash mixes bits worse but finds the same states.
     "in FxHasher::add",
+    # `_` bound as a name also matches anything, and `_` cannot be read.
+    "replace match guard n.name == \"_\" with false in Compiler<'_>::pattern",
 ]

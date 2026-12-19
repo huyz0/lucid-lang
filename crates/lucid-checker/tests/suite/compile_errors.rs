@@ -180,6 +180,7 @@ fn events_and_properties() {
         "`nowhere` is not an action or a process step",
     );
     t.rejects("expect \"e\": never (3 then 4)", "expected an event: an action like `Go`, a step like `A[1].Send`, a message like `A sends M`, or `[condition]`");
+    t.rejects("expect \"e\": never ([x == 1, x == 0] then Node[1].Middle)", "expected an event: an action like `Go`, a step like `A[1].Send`, a message like `A sends M`, or `[condition]`");
     t.rejects(
         "expect \"e\": always (last step is Node[1].midle)",
         "`midle` is not an action or a process step",
