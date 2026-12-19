@@ -454,6 +454,14 @@ mod tests {
             (3, vec![]),
         ]));
         assert!(over.values().is_err());
+        let list = |max| Ty::List(Box::new(Ty::Bool), max);
+        assert_eq!(list(19).values().map(|v| v.len()), Ok(MAX_ENUMERATION - 1));
+        assert!(list(20).values().is_err());
+        let pair = Ty::Tuple(vec![Ty::Range(0, 1023), Ty::Range(0, 1023)]);
+        assert_eq!(pair.values().map(|v| v.len()), Ok(MAX_ENUMERATION));
+        assert!(Ty::Tuple(vec![Ty::Range(0, 1024), Ty::Range(0, 1023)])
+            .values()
+            .is_err());
     }
 
     #[test]
@@ -484,6 +492,18 @@ mod tests {
             copies: 2,
         };
         assert_eq!(actor.coerce(copy.clone(), &key), copy);
+        let tuple = Ty::Tuple(vec![Ty::Bool]);
+        assert_eq!(
+            tuple.coerce(Value::tuple(vec![copy.clone()]), &key),
+            Value::tuple(vec![Value::Sym(10)])
+        );
+        assert!(needs_coercion(&Value::list(vec![copy.clone()])));
+        assert!(needs_coercion(&Value::map([(copy.clone(), Value::Int(1))])));
+        assert!(needs_coercion(&Value::map([(Value::Int(1), copy.clone())])));
+        assert!(!needs_coercion(&Value::map([(
+            Value::Int(1),
+            Value::Int(1)
+        )])));
         assert!(needs_coercion(&Value::empty_set()));
         assert!(!needs_coercion(&Value::set([Value::Bool(true)])));
     }
