@@ -2,4 +2,8 @@
 exclude_re = [
     # Folding constant definitions is only an optimisation.
     "fold_constant_defs",
+    # Only `fold_constant_defs` asks whether an expression reads no state.
+    "state_free",
+    # Stopping early once a pattern is complete only saves work.
+    "replace << with >> in advance",
 ]

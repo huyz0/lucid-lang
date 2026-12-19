@@ -754,7 +754,6 @@ fn step_matches(
     state: &[Value],
     events: &[Event],
     progress: bool,
-    initial: bool,
 ) -> Result<bool, EvalError> {
     let env = Env {
         m,
@@ -770,7 +769,7 @@ fn step_matches(
             let v = eval(&env, c, frame)?;
             as_bool(&env, &v, c.span)
         }
-        EventPat::Progress => Ok(!initial && progress),
+        // `any progress step` is only used by `last step is`, never in patterns.
         _ => {
             for ev in events {
                 if eval::match_event(&env, pat, ev, frame)? {
@@ -792,7 +791,6 @@ fn advance(
     state: &[Value],
     events: &[Event],
     progress: bool,
-    initial: bool,
 ) -> Result<u64, EvalError> {
     let n = p.events.len();
     let full = 1u64 << (n - 1);
@@ -803,18 +801,7 @@ fn advance(
     let mut out = 0u64;
     for i in 0..n {
         let prior = i == 0 || mask & (1 << (i - 1)) != 0;
-        if prior
-            && step_matches(
-                m,
-                &p.events[i],
-                &mut frame,
-                prev,
-                state,
-                events,
-                progress,
-                initial,
-            )?
-        {
+        if prior && step_matches(m, &p.events[i], &mut frame, prev, state, events, progress)? {
             out |= 1 << i;
         }
     }
@@ -825,9 +812,7 @@ fn advance(
         let keep = match &p.links[i] {
             Link::Then => true,
             Link::Immediately => false,
-            Link::Without(w) => {
-                !step_matches(m, w, &mut frame, prev, state, events, progress, initial)?
-            }
+            Link::Without(w) => !step_matches(m, w, &mut frame, prev, state, events, progress)?,
         };
         if keep {
             out |= 1 << i;
@@ -850,7 +835,7 @@ pub fn find_pattern(m: &Model, ex: &Exploration, p: &Pattern) -> Result<Option<T
     let mut queue = VecDeque::new();
     for &s in &g.init {
         let st = &g.states[s as usize];
-        let mask = advance(m, p, 0, st, st, &[], false, true)?;
+        let mask = advance(m, p, 0, st, st, &[], false)?;
         if seen.contains_key(&(s, mask)) {
             continue;
         }
@@ -888,7 +873,6 @@ pub fn find_pattern(m: &Model, ex: &Exploration, p: &Pattern) -> Result<Option<T
                 &g.states[e.to as usize],
                 events,
                 *progress,
-                false,
             )?;
             if seen.contains_key(&(e.to, next)) {
                 continue;
@@ -900,4 +884,87 @@ pub fn find_pattern(m: &Model, ex: &Exploration, p: &Pattern) -> Result<Option<T
         }
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lucid_core::ast::{BinaryOp, QuantKind};
+    use lucid_core::Span;
+
+    fn e(k: K) -> E {
+        E::new(k, Span::default())
+    }
+    fn lit() -> E {
+        e(K::Lit(Value::Bool(true)))
+    }
+    fn was() -> E {
+        e(K::Was(Box::new(lit())))
+    }
+    fn b(x: E) -> Box<E> {
+        Box::new(x)
+    }
+
+    /// Each form is step-sensitive exactly when one of its parts is, wherever
+    /// that part sits.
+    #[test]
+    fn step_sensitive_looks_into_every_part() {
+        assert!(!step_sensitive(&lit()));
+        assert!(step_sensitive(&was()));
+        for (x, y) in [(was(), lit()), (lit(), was())] {
+            assert!(step_sensitive(&e(K::Binary(
+                BinaryOp::And,
+                b(x.clone()),
+                b(y.clone())
+            ))));
+            assert!(step_sensitive(&e(K::Index(b(x.clone()), b(y.clone())))));
+            assert!(step_sensitive(&e(K::MapLit(vec![(x.clone(), y.clone())]))));
+        }
+        assert!(!step_sensitive(&e(K::Binary(
+            BinaryOp::And,
+            b(lit()),
+            b(lit())
+        ))));
+        for c in [
+            e(K::Cond(b(was()), b(lit()), b(lit()))),
+            e(K::Cond(b(lit()), b(was()), b(lit()))),
+            e(K::Cond(b(lit()), b(lit()), b(was()))),
+        ] {
+            assert!(step_sensitive(&c));
+        }
+        assert!(!step_sensitive(&e(K::Cond(b(lit()), b(lit()), b(lit())))));
+        let comp = |el: E, value: Option<E>, domain: E, filter: Option<E>| {
+            e(K::Comprehension {
+                kind: Comp::Set,
+                element: b(el),
+                value: value.map(b),
+                binds: vec![],
+                domain: b(domain),
+                filter: filter.map(b),
+            })
+        };
+        assert!(step_sensitive(&comp(was(), None, lit(), None)));
+        assert!(step_sensitive(&comp(lit(), Some(was()), lit(), None)));
+        assert!(step_sensitive(&comp(lit(), None, was(), None)));
+        assert!(step_sensitive(&comp(lit(), None, lit(), Some(was()))));
+        assert!(!step_sensitive(&comp(
+            lit(),
+            Some(lit()),
+            lit(),
+            Some(lit())
+        )));
+        let quant = |domain: E, filter: Option<E>, body: E| {
+            e(K::Quant {
+                kind: QuantKind::All,
+                binds: vec![],
+                domain: b(domain),
+                filter: filter.map(b),
+                body: b(body),
+            })
+        };
+        assert!(step_sensitive(&quant(was(), None, lit())));
+        assert!(step_sensitive(&quant(lit(), Some(was()), lit())));
+        assert!(step_sensitive(&quant(lit(), None, was())));
+        assert!(!step_sensitive(&quant(lit(), Some(lit()), lit())));
+    }
 }
