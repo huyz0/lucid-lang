@@ -1,0 +1,23 @@
+model "Prisoners"
+const N = 4
+var light_on: bool = false
+var tally: 0..(* 2 N) = 0
+var visited: set of (Prisoner) = {}
+var announced: bool = false
+def counter = ([] Prisoner 1)
+actor Prisoner count N:
+  var switched: 0..2 = 0
+  action Visit:
+    when (not announced)
+    visited = (call with visited me)
+    if (== me counter):
+      if light_on:
+        light_on = false
+        tally += 1
+        if (== tally (- (* 2 N) 3)):
+          announced = true
+    elif (and (not light_on) (< switched 2)):
+      light_on = true
+      switched += 1
+expect "no false announcement": (always (implies announced (== visited (set-for p [p in Prisoner]))))
+expect "eventually announced": (eventually announced)

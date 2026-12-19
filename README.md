@@ -24,12 +24,12 @@ Design phase. Ten design proposals explore different language styles; they will 
 | [`proposals/`](proposals/) | Competing language design proposals, one file each: `NN-style-name.md` |
 | [`research/`](research/) | Prior-art notes: TLA+, PlusCal, Alloy, P, Quint, Promela/SPIN, Scratch, statecharts |
 | [`design/`](design/) | The final, chosen language spec and its rationale |
-| [`crates/`](crates/) | Rust workspace for the implementation (placeholder for now) |
+| [`crates/`](crates/) | Rust workspace for the implementation: the parser is in `lucid-core`; the checker and browser crates are placeholders |
 
 ## Planned architecture
 
     crates/
-      lucid-core      parser, AST, type checker, semantics
+      lucid-core      lexer, parser and AST (done); type checker, semantics (next)
       lucid-checker   explicit-state model checker (BFS/DFS, invariants, liveness later)
       lucid-wasm-viz  WebAssembly bindings + browser visualization of states and traces
 

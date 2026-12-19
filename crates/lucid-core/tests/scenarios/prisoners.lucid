@@ -1,0 +1,30 @@
+# 100 prisoners and a light switch, scaled down. Ported from tlaplus/Examples
+# specifications/Prisoners and quint examples/puzzles/prisoners.
+model "Prisoners"
+
+const N = 4
+
+var light_on: bool = false
+var tally: 0..2 * N = 0
+var visited: set of Prisoner = {}
+var announced: bool = false
+
+def counter = Prisoner[1]
+
+actor Prisoner count N:
+    var switched: 0..2 = 0
+    action Visit:
+        when not announced
+        visited = with(visited, me)
+        if me == counter:
+            if light_on:
+                light_on = false
+                tally += 1
+                if tally == 2 * N - 3:
+                    announced = true
+        elif not light_on and switched < 2:
+            light_on = true
+            switched += 1
+
+expect "no false announcement": always (announced implies visited == {p for p in Prisoner})
+expect "eventually announced": eventually announced

@@ -1,0 +1,31 @@
+# Bounded blocking queue with producers and consumers.
+# Ported from tlaplus/Examples specifications/BlockingQueue.
+model "Blocking queue"
+
+const Capacity = 2
+const Producers = 2
+const Consumers = 2
+
+var buffer: list of 0..3 max Capacity = []
+var waiting: set of (bool, 1..4) = {}
+
+actor Producer count Producers:
+    var next_item: 0..3 = 0
+    process:
+        loop:
+            when len(buffer) < Capacity
+            buffer = append(buffer, next_item)
+            next_item = (next_item + 1) mod 4
+            then produced
+
+actor Consumer count Consumers:
+    var got: 0..3 or none = none
+    process:
+        loop:
+            when len(buffer) > 0
+            got = first(buffer)
+            buffer = rest(buffer)
+            then consumed (progress)
+
+expect "never over capacity": always len(buffer) <= Capacity
+expect "items keep flowing": always eventually (some c in Consumer: last step is c.consumed)

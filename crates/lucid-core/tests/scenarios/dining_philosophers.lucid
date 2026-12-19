@@ -1,0 +1,33 @@
+# Dining philosophers with the last philosopher picking up forks in the other
+# order. Ported from tlaplus/Examples DiningPhilosophers and
+# quint examples/classic/distributed/DiningPhilosophers.
+model "Dining philosophers (ordered forks)"
+
+const N = 5
+var holder: map 1..N to Phil or none = map f in 1..N: none
+
+def left(p: Phil) = p.id
+def right(p: Phil) = p.id mod N + 1
+def first_fork(p: Phil) = right(p) if p.id == N else left(p)
+def second_fork(p: Phil) = left(p) if p.id == N else right(p)
+
+actor Phil count N:
+    var meals: 0..3 = 0
+    process:
+        loop:
+            when holder[first_fork(me)] == none
+            holder[first_fork(me)] = me
+            then take_second
+            when holder[second_fork(me)] == none
+            holder[second_fork(me)] = me
+            then eat (progress)
+            meals = (meals + 1) mod 4
+            holder[first_fork(me)] = none
+            holder[second_fork(me)] = none
+            then think
+
+expect "a fork has one holder": for each p, q in Phil where p != q:
+    never (p is at eat and q is at eat and (left(p) == right(q) or right(p) == left(q)))
+expect "every hungry philosopher eats": for each p in Phil:
+    p is at take_second leads to p is at eat
+expect "no deadlock possible": always possible (some p in Phil: p is at eat)

@@ -1,0 +1,26 @@
+# Patil's cigarette smokers problem. Ported from tlaplus/Examples CigaretteSmokers.
+model "Cigarette smokers"
+
+type Ingredient = tobacco | paper | matches
+
+var table: set of Ingredient = {}
+
+actor Agent:
+    action Deal:
+        when table == {}
+        pick missing from {tobacco, paper, matches}
+        table = {i for i in {tobacco, paper, matches} if i != missing}
+
+actor Smoker in {tobacco, paper, matches}:
+    var smoking: bool = false
+    action Take:
+        when not smoking
+        when table == {i for i in {tobacco, paper, matches} if i != me}
+        table = {}
+        smoking = true
+    action Finish:
+        when smoking
+        smoking = false
+
+expect "at most one smoker": always (count s in Smoker: s.smoking) <= 1
+expect "the table is always cleared": always eventually table == {}

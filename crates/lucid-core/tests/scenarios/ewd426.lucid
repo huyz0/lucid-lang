@@ -1,0 +1,23 @@
+# Dijkstra's self-stabilizing token ring (EWD 426), K-state version.
+# Ported from tlaplus/Examples ewd426 and quint classic/distributed/ewd426.
+model "EWD 426"
+
+const N = 3
+const K = 4
+
+var c: map 0..N - 1 to 0..K - 1 = any
+
+def privileged(i: 0..N - 1) = (c[0] == c[N - 1]) if i == 0 else (c[i] != c[i - 1])
+def tokens = count i in 0..N - 1: privileged(i)
+
+action Bottom:
+    when privileged(0)
+    c[0] = (c[N - 1] + 1) mod K
+
+action Other(i: 1..N - 1):
+    when privileged(i)
+    c[i] = c[i - 1]
+
+expect "always some token": always tokens >= 1
+expect "stabilizes": eventually always tokens == 1
+expect "can always stabilize": always possible tokens == 1

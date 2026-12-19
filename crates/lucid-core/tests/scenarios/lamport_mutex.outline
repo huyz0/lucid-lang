@@ -1,0 +1,38 @@
+model "Lamport mutex"
+const N = 3
+const MaxClock = 4
+type Msg = Request(clock: 0..MaxClock, from: 1..N) | Ack(from: 1..N) | Release(from: 1..N)
+channel net per Proc: Msg max (* 2 N)
+def before(a: (0..MaxClock, 1..N), b: (0..MaxClock, 1..N)) = (or (< ([] a 0) ([] b 0)) (and (== ([] a 0) ([] b 0)) (< ([] a 1) ([] b 1))))
+actor Proc count N:
+  var clock: 0..MaxClock = 0
+  var queue: map (1..N) to (0..MaxClock or none) = (map-of [i in (.. 1 N)] none)
+  var acks: set of (1..N) = {}
+  process:
+    loop:
+      clock += 1
+      ([] queue (. me id)) = clock
+      acks = (set (. me id))
+      for p in Proc:
+        if (!= p me):
+          send (call Request clock: clock from: (. me id)) on ([] net p)
+      then wait
+      when (== (call len acks) N)
+      when (all [j in (.. 1 N)] (or (or (== ([] queue j) none) (== j (. me id))) (call before (tuple ([] queue (. me id)) (. me id)) (tuple ([] queue j) j))))
+      then critical
+      ([] queue (. me id)) = none
+      for p in Proc:
+        if (!= p me):
+          send (call Release from: (. me id)) on ([] net p)
+      then released
+  on (call Request clock: c from: j) from ([] net me):
+    clock = (+ (call max clock c) 1)
+    ([] queue j) = c
+    send (call Ack from: (. me id)) on ([] net ([] Proc j))
+  on (call Ack from: j) from ([] net me):
+    acks = (| acks (set j))
+  on (call Release from: j) from ([] net me):
+    ([] queue j) = none
+check:
+  explore only where (all [p in Proc] (< (. p clock) MaxClock))
+expect "mutual exclusion": (for-each [p q in Proc] where (!= p q) (never (and (is-at p critical) (is-at q critical))))

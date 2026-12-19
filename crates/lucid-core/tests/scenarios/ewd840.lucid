@@ -1,0 +1,42 @@
+# Dijkstra's termination detection on a ring (EWD 840).
+# Ported from tlaplus/Examples specifications/ewd840 and quint classic/distributed/ewd840.
+model "EWD 840"
+
+const N = 4
+type Colour = white | black
+
+var active: map 0..N - 1 to bool = any
+var colour: map 0..N - 1 to Colour = any
+var token_at: 0..N - 1 = any
+var token_colour: Colour = black
+
+action InitiateProbe:
+    when token_at == 0
+    when token_colour == black or colour[0] == black
+    token_at = N - 1
+    token_colour = white
+    colour[0] = white
+
+action PassToken(i: 1..N - 1):
+    when token_at == i
+    when not active[i] or colour[i] == black or token_colour == black
+    token_at = i - 1
+    token_colour = black if colour[i] == black else token_colour
+    colour[i] = white
+
+action SendMsg(i: 0..N - 1) (unfair):
+    when active[i]
+    pick j from {k for k in 0..N - 1 if k != i}
+    active[j] = true
+    if j > i:
+        colour[i] = black
+
+action Deactivate(i: 0..N - 1) (unfair):
+    when active[i]
+    active[i] = false
+
+def terminated = all i in 0..N - 1: not active[i]
+def termination_detected = token_at == 0 and token_colour == white and colour[0] == white and not active[0]
+
+expect "detection is correct": always (termination_detected implies terminated)
+expect "termination is detected": terminated leads to termination_detected

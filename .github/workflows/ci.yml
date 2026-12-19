@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy, llvm-tools-preview
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+      - name: Build for the browser
+        run: cargo build -p lucid-core --target wasm32-unknown-unknown --release
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - name: Coverage (at least 95% of lines)
+        run: cargo llvm-cov -p lucid-core --fail-under-lines 95 --summary-only
+
+  # Mutation testing on the lines a pull request changes: every mutant that
+  # still compiles must make some test fail. Run the whole crate locally with
+  # `cargo mutants -p lucid-core`.
+  mutants:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@cargo-mutants
+      - name: Diff against the base branch
+        run: git diff origin/${{ github.base_ref }}...HEAD > pr.diff
+      - name: Mutation testing (changed lines only)
+        run: |
+          # A mutant can loop forever while allocating; cap memory per process.
+          ulimit -v 4000000
+          # Exit code 2 means a mutant survived. 3 means some mutants made the
+          # tests hang until the timeout, which also counts as caught.
+          status=0
+          cargo mutants -p lucid-core --in-diff pr.diff --timeout 30 -j 4 || status=$?
+          if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then exit "$status"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutants.out
+          path: mutants.out

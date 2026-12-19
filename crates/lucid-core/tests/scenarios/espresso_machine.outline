@@ -1,0 +1,51 @@
+model "Espresso machine"
+type Mode = warming | ready | grinding | brewing | steaming | error
+type Request = WarmUp | Grind | Brew | SteamOn | SteamOff
+type Response = WarmedUp | Ground | Brewed | NoWater | NoBeans | HeaterBroken
+channel to_maker: Request max 1
+channel to_panel: Response max 1
+actor Panel:
+  var mode: Mode = warming
+  var cups: 0..3 = 0
+  process:
+    send WarmUp on to_maker
+    then wait_warm
+    receive WarmedUp from to_panel
+    mode = ready
+    then idle
+    loop:
+      when (== mode ready)
+      pick wants_steam from (set true false)
+      if wants_steam:
+        mode = steaming
+        send SteamOn on to_maker
+        then steam
+        send SteamOff on to_maker
+        mode = ready
+      else:
+        mode = grinding
+        send Grind on to_maker
+        then wait_grind
+        receive Ground from to_panel
+        mode = brewing
+        send Brew on to_maker
+        then wait_brew
+        receive Brewed from to_panel
+        cups = (call min (+ cups 1) 3)
+        mode = ready
+      then idle
+actor Maker:
+  on WarmUp from to_maker:
+    send WarmedUp on to_panel
+  on Grind from to_maker:
+    pick has_beans from (set true false) weighted (map true: 9 false: 1)
+    send (if has_beans Ground NoBeans) on to_panel
+  on Brew from to_maker:
+    send Brewed on to_panel
+  on SteamOn from to_maker:
+    pass_through = true
+  on SteamOff from to_maker:
+    pass_through = false
+  var pass_through: bool = false
+expect "never brews while steaming": (never (and (== (. Panel mode) brewing) (. Maker pass_through)))
+expect "coffee is possible": (possible (== (. Panel cups) 1))

@@ -1,0 +1,44 @@
+model "Paxos"
+const Acceptors = (set a1 a2 a3)
+const Values = (set v1 v2)
+const Ballots = (.. 0 2)
+type Promise = { acc: Acceptors, bal: Ballots, mbal: Ballots or none, mval: Values or none }
+type Vote = { acc: Acceptors, bal: Ballots, val: Values }
+var prepares: set of (Ballots) = {}
+var promises: set of (Promise) = {}
+var proposals: set of ((Ballots, Values)) = {}
+var votes: set of (Vote) = {}
+var max_bal: map (Acceptors) to (Ballots or none) = (map-of [a in Acceptors] none)
+var max_vbal: map (Acceptors) to (Ballots or none) = (map-of [a in Acceptors] none)
+var max_val: map (Acceptors) to (Values or none) = (map-of [a in Acceptors] none)
+def quorums = (set-for q [q in (call powerset Acceptors)] if (> (* 2 (call len q)) (call len Acceptors)))
+def voted_for(a: Acceptors, b: Ballots, v: Values) = (in (record Vote acc: a bal: b val: v) votes)
+def chosen(v: Values) = (some [b in Ballots] (some [q in quorums] (all [a in q] (call voted_for a b v))))
+action Phase1a(b: Ballots):
+  prepares = (| prepares (set b))
+action Phase1b(a: Acceptors):
+  pick b from prepares
+  when (or (== ([] max_bal a) none) (> b ([] max_bal a)))
+  ([] max_bal a) = b
+  promises = (call with promises (record Promise acc: a bal: b mbal: ([] max_vbal a) mval: ([] max_val a)))
+action Phase2a(b: Ballots, v: Values):
+  when (not (some [p in proposals] (== ([] p 0) b)))
+  pick q from quorums
+  let replies = (set-for p [p in promises] if (and (== (. p bal) b) (in (. p acc) q)))
+  when (== (call len replies) (call len q))
+  let voted = (set-for p [p in replies] if (!= (. p mbal) none))
+  when (or (== voted {}) (some [p in voted] (and (== (. p mval) v) (all [r in voted] (<= (. r mbal) (. p mbal))))))
+  proposals = (call with proposals (tuple b v))
+action Phase2b(a: Acceptors):
+  pick p from proposals
+  let (b, v) = p
+  when (or (== ([] max_bal a) none) (>= b ([] max_bal a)))
+  ([] max_bal a) = b
+  ([] max_vbal a) = b
+  ([] max_val a) = v
+  votes = (call with votes (record Vote acc: a bal: b val: v))
+expect "only one value is chosen": (for-each [v w in Values] where (!= v w) (never (and (call chosen v) (call chosen w))))
+expect "a value can be chosen": (possible (some [v in Values] (call chosen v)))
+check:
+  symmetry auto
+  memory approximate

@@ -1,0 +1,39 @@
+# Lamport's bakery algorithm. Ported from tlaplus/Examples Bakery-Boulangerie
+# and quint examples/classic/distributed/Bakery.
+model "Bakery"
+
+const N = 3
+const MaxTicket = 4
+
+actor Proc count N:
+    var choosing: bool = false
+    var number: 0..MaxTicket = 0
+    var unchecked: set of Proc = {}
+    process:
+        loop:
+            choosing = true
+            then take_ticket
+            number = max({q.number for q in Proc}) + 1
+            then done_choosing
+            choosing = false
+            unchecked = {q for q in Proc if q != me}
+            then wait
+            loop:
+                when unchecked != {}
+                pick q from unchecked
+                when not q.choosing
+                when q.number == 0 or (number, me.id) < (q.number, q.id)
+                unchecked = without(unchecked, q)
+                then wait
+            then critical
+            when unchecked == {}
+            then exit
+            number = 0
+
+check:
+    N in 2..3
+    explore only where all p in Proc: p.number < MaxTicket
+
+expect "mutual exclusion": for each p, q in Proc where p != q:
+    never (p is at critical and q is at critical)
+expect "deadlock free": always possible (some p in Proc: p is at critical)

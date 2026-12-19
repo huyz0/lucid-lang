@@ -1,0 +1,25 @@
+# Missionaries and cannibals. Ported from tlaplus/Examples
+# MissionariesAndCannibals and quint examples/puzzles/river.
+model "Missionaries and cannibals"
+
+type Bank = east | west
+
+var boat: Bank = east
+var missionaries: map Bank to 0..3 = {east: 3, west: 0}
+var cannibals: map Bank to 0..3 = {east: 3, west: 0}
+
+def other(b: Bank) = west if b == east else east
+def safe(b: Bank) = missionaries[b] == 0 or missionaries[b] >= cannibals[b]
+
+action Cross(m: 0..2, c: 0..2):
+    when 1 <= m + c and m + c <= 2
+    when missionaries[boat] >= m and cannibals[boat] >= c
+    let to = other(boat)
+    missionaries[boat] -= m
+    cannibals[boat] -= c
+    missionaries[to] += m
+    cannibals[to] += c
+    boat = to
+
+expect "nobody is eaten": always (safe(east) and safe(west))
+expect "everyone can cross": possible missionaries[west] == 3 and cannibals[west] == 3

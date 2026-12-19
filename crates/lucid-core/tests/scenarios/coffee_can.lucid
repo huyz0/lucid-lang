@@ -1,0 +1,27 @@
+# Gries's coffee can problem. Ported from tlaplus/Examples specifications/CoffeeCan.
+# Take two beans: if they match, throw both out and put a black bean back;
+# if they differ, put the white one back.
+model "Coffee can"
+
+const MaxBeans = 6
+var black: 0..MaxBeans = any
+var white: 0..MaxBeans = any
+
+assume 1 <= black + white
+
+action TwoBlack:
+    when black >= 2
+    black -= 1
+
+action TwoWhite:
+    when white >= 2
+    white -= 2
+    black += 1
+
+action Mixed:
+    when black >= 1 and white >= 1
+    black -= 1
+
+expect "the can empties to one bean": eventually black + white == 1
+expect "white parity is preserved": conserved white mod 2
+expect "beans only go down": always (black + white < was (black + white) or black + white == 1)

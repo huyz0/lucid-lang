@@ -1,0 +1,20 @@
+# Cars crossing a single-lane bridge. Ported from tlaplus/Examples SingleLaneBridge.
+model "Single lane bridge"
+
+type Side = left | right
+
+var on_bridge: map Side to 0..2 = {left: 0, right: 0}
+
+actor Car count 4:
+    var side: Side = left if me.id <= 2 else right
+    process:
+        loop:
+            when on_bridge[right if side == left else left] == 0
+            on_bridge[side] += 1
+            then crossing
+            on_bridge[side] -= 1
+            side = right if side == left else left
+            then arrived
+
+expect "no head-on collision": never (on_bridge[left] > 0 and on_bridge[right] > 0)
+expect "every car crosses": for each c in Car: c is at start leads to c is at arrived
