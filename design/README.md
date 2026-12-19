@@ -1,9 +1,6 @@
 # Design
 
-The final Marble language specification will live here once the proposals in [`../proposals/`](../proposals/) are compared and merged.
+The concluded Marble language design, synthesised from the ten style proposals in [`../proposals/`](../proposals/).
 
-Planned documents:
-
-- `spec.md`: syntax and semantics
-- `rationale.md`: why each choice was made, with links to the proposals it came from
-- `visualization.md`: how models and traces render in the browser
+- [`marble-spec-v0.md`](marble-spec-v0.md): the v0 language specification (syntax, semantics, properties, checker engines, browser visualization, feature comparison, roadmap).
+- [`evaluation.md`](evaluation.md): how the ten proposals were scored, verified facts about TLA+, Quint, Alloy 6, P and SPIN, and which ideas were taken from which proposal.
