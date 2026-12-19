@@ -1,0 +1,25 @@
+Checking "Sweep and int" (N = 1)
+  ✓ "reaches the top" holds; it is reached in 6 steps:
+    0. initial state: x = 0
+    1. Up: x = 1
+    2. Up: x = 2
+    3. Up: x = 3
+    4. Up: x = 4
+    5. Up: x = 5
+    6. Up: x = 6
+  ✓ no runtime errors
+  ✓ no deadlock
+All 3 properties hold in all 7 reachable states (N = 1).
+Checking "Sweep and int" (N = 2)
+  ✓ "reaches the top" holds; it is reached in 7 steps:
+    0. initial state: x = 0
+    1. Up: x = 1
+    2. Up: x = 2
+    3. Up: x = 3
+    4. Up: x = 4
+    5. Up: x = 5
+    6. Up: x = 6
+    7. Up: x = 7
+  ✓ no runtime errors
+  ✓ no deadlock
+All 3 properties hold in all 8 reachable states (N = 2).

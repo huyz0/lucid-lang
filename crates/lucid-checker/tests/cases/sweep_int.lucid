@@ -1,0 +1,15 @@
+# A sweep of a constant does not change the `int` range (default -8..8).
+model "Sweep and int"
+
+const N = 1
+var x: int = 0
+
+action Up:
+    when x < 5 + N
+    x += 1
+
+expect "reaches the top": possible x == 5 + N
+done when x == 5 + N
+
+check:
+    N in 1..2

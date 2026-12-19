@@ -12,6 +12,29 @@ fn first_error(src: &str) -> String {
 struct Expect(Vec<String>);
 
 impl Expect {
+    fn accepts(&mut self, snippet: &str) {
+        let src = format!("{PRE}{snippet}\n");
+        if let Err(d) = lucid_checker::check(&src) {
+            self.0.push(format!(
+                "snippet:\n{snippet}\n  want: no error\n  got:  {}",
+                d[0].message
+            ));
+        }
+    }
+
+    fn rejects_with_help(&mut self, snippet: &str, want: &str) {
+        let src = format!("{PRE}{snippet}\n");
+        let got = match lucid_checker::check(&src) {
+            Ok(_) => "(the model compiled)".into(),
+            Err(d) => d[0].help.clone().unwrap_or_default(),
+        };
+        if got != want {
+            self.0.push(format!(
+                "snippet:\n{snippet}\n  want help: {want}\n  got:  {got}"
+            ));
+        }
+    }
+
     fn rejects(&mut self, snippet: &str, want: &str) {
         let src = format!("{PRE}{snippet}\n");
         let got = first_error(&src);
@@ -196,7 +219,10 @@ fn assignments() {
         "`k` is a name for a value, not a variable; it cannot be assigned",
     );
     t.rejects("action A:\n    Node[1].w = 1", "`Node` has no variable `w`");
-    t.rejects("action A:\n    if x == 0:\n        let y = 1\n    x = y", "`y` is not defined");
+    t.rejects(
+        "action A:\n    if x == 0:\n        let y = 1\n    x = y",
+        "`y` is not defined",
+    );
     t.rejects("action A:\n    x = Node[1].w", "`Node` has no variable `w`");
     t.rejects(
         "actor B:\n    var y: 0..1 = 0\n    def busy = y > 0\nexpect \"e\": always not B.busy",
@@ -333,4 +359,28 @@ fn temporal_formulas() {
         "expect \"e\": for each n in {1, 2} where n: always x == n",
         "a `where` condition must be true or false",
     );
+}
+
+#[test]
+fn boundaries() {
+    let mut t = Expect::default();
+    t.accepts("var y: 1..1 = 1");
+    t.accepts("var y: list of bool max 0 = []");
+    t.rejects(
+        "const S = {x, zed}",
+        "`x` is a variable, so it cannot be used here",
+    );
+    t.rejects(
+        "var colour: 0..1 = 0\nvar colours: 0..1 = 0\naction B:\n    colou = 1",
+        "`colou` is not defined",
+    );
+    t.rejects_with_help(
+        "var colour: 0..1 = 0\nvar colours: 0..1 = 0\naction B:\n    colou = 1",
+        "did you mean `colour`?",
+    );
+    t.rejects_with_help(
+        "var colours: 0..1 = 0\nvar colour: 0..1 = 0\naction B:\n    colou = 1",
+        "did you mean `colour`?",
+    );
+    t.rejects_with_help("action B:\n    q = 1", "declare it with `var`");
 }

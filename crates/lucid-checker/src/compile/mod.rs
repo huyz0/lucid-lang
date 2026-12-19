@@ -487,7 +487,16 @@ impl<'a> Compiler<'a> {
                 _ => {}
             }
         }
-        // `const Names = {ana, ben}` creates the names it lists.
+        // `const Names = {ana, ben}` creates the names it lists, unless one of
+        // them is already something else (variables are declared later).
+        let vars: HashSet<&str> = ast
+            .items
+            .iter()
+            .filter_map(|i| match &i.kind {
+                ItemKind::Var(v) => Some(v.name.name.as_str()),
+                _ => None,
+            })
+            .collect();
         for item in &ast.items {
             if let ItemKind::Const { value, .. } = &item.kind {
                 if let ExprKind::Set(elems) = &value.kind {
@@ -499,7 +508,9 @@ impl<'a> Compiler<'a> {
                         })
                         .collect();
                     if fresh.len() == elems.len()
-                        && fresh.iter().all(|n| !self.globals.contains_key(&n.name))
+                        && fresh.iter().all(|n| {
+                            !self.globals.contains_key(&n.name) && !vars.contains(n.name.as_str())
+                        })
                     {
                         for n in fresh {
                             let sym = self.syms.intern(&n.name);
