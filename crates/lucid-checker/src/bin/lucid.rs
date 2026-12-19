@@ -4,18 +4,13 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (cmd, files) = match args.split_first() {
-        Some((c, rest)) if c == "check" => (c.as_str(), rest),
+    let files = match args.split_first() {
+        Some((cmd, files)) if cmd == "check" && !files.is_empty() => files,
         _ => {
             eprintln!("usage: lucid check <model.lucid>...");
             return ExitCode::from(2);
         }
     };
-    let _ = cmd;
-    if files.is_empty() {
-        eprintln!("usage: lucid check <model.lucid>...");
-        return ExitCode::from(2);
-    }
     let mut ok = true;
     for path in files {
         let src = match std::fs::read_to_string(path) {

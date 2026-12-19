@@ -376,17 +376,29 @@ mod tests {
     fn check_rejects_mismatched_shapes() {
         let b = (-8, 8);
         let union = Ty::Union(Arc::new(vec![(0, vec![(1, Ty::Range(0, 1))]), (2, vec![])]));
-        assert!(union.check(&Value::Variant(0, Arc::new(vec![int(1)])), b).is_ok());
-        assert!(union.check(&Value::Variant(0, Arc::new(vec![])), b).is_err());
-        assert!(union.check(&Value::Variant(9, Arc::new(vec![])), b).is_err());
+        assert!(union
+            .check(&Value::Variant(0, Arc::new(vec![int(1)])), b)
+            .is_ok());
+        assert!(union
+            .check(&Value::Variant(0, Arc::new(vec![])), b)
+            .is_err());
+        assert!(union
+            .check(&Value::Variant(9, Arc::new(vec![])), b)
+            .is_err());
         assert!(union.check(&Value::Sym(2), b).is_ok());
         assert!(union.check(&Value::Sym(0), b).is_err());
         let record = Ty::Record(Arc::new(vec![(1, Ty::Bool)]));
-        assert!(record.check(&Value::Record(Arc::new(vec![(1, Value::Bool(true))])), b).is_ok());
-        assert!(record.check(&Value::Record(Arc::new(vec![(2, Value::Bool(true))])), b).is_err());
+        assert!(record
+            .check(&Value::Record(Arc::new(vec![(1, Value::Bool(true))])), b)
+            .is_ok());
+        assert!(record
+            .check(&Value::Record(Arc::new(vec![(2, Value::Bool(true))])), b)
+            .is_err());
         assert!(record.check(&Value::Record(Arc::new(vec![])), b).is_err());
         let tuple = Ty::Tuple(vec![Ty::Bool, Ty::Bool]);
-        assert!(tuple.check(&Value::tuple(vec![Value::Bool(true)]), b).is_err());
+        assert!(tuple
+            .check(&Value::tuple(vec![Value::Bool(true)]), b)
+            .is_err());
         assert_eq!(Ty::Int.check(&int(9), b), Err(Misfit::IntBound));
         assert_eq!(Ty::Int.check(&int(8), b), Ok(()));
     }
@@ -396,7 +408,14 @@ mod tests {
         assert_eq!(Ty::Bool.cardinality(), Some(2));
         assert_eq!(Ty::Int.cardinality(), None);
         assert_eq!(Ty::Range(3, 1).cardinality(), Some(0));
-        assert_eq!(Ty::Actor { actor: 0, copies: 3 }.cardinality(), Some(3));
+        assert_eq!(
+            Ty::Actor {
+                actor: 0,
+                copies: 3
+            }
+            .cardinality(),
+            Some(3)
+        );
         assert_eq!(Ty::Optional(Box::new(Ty::Bool)).cardinality(), Some(3));
         assert_eq!(Ty::Set(Box::new(Ty::Range(0, 2))).cardinality(), Some(8));
         assert_eq!(Ty::List(Box::new(Ty::Bool), 2).cardinality(), Some(7));
@@ -424,10 +443,19 @@ mod tests {
             Value::map([(Value::Sym(10), Value::Sym(10))])
         );
         let list = Ty::List(Box::new(Ty::Bool), 2);
-        assert_eq!(list.coerce(Value::list(vec![copy.clone()]), &key), Value::list(vec![Value::Sym(10)]));
+        assert_eq!(
+            list.coerce(Value::list(vec![copy.clone()]), &key),
+            Value::list(vec![Value::Sym(10)])
+        );
         let set = Ty::Set(Box::new(Ty::Bool));
-        assert_eq!(set.coerce(Value::set([copy.clone()]), &key), Value::set([Value::Sym(10)]));
-        let actor = Ty::Actor { actor: 1, copies: 2 };
+        assert_eq!(
+            set.coerce(Value::set([copy.clone()]), &key),
+            Value::set([Value::Sym(10)])
+        );
+        let actor = Ty::Actor {
+            actor: 1,
+            copies: 2,
+        };
         assert_eq!(actor.coerce(copy.clone(), &key), copy);
         assert!(needs_coercion(&Value::empty_set()));
         assert!(!needs_coercion(&Value::set([Value::Bool(true)])));

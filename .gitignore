@@ -3,3 +3,6 @@
 /pkg
 node_modules/
 mutants.out*
+# TLC output when cross-checking
+*_TTrace_*
+states/

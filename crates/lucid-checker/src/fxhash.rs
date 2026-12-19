@@ -75,7 +75,10 @@ mod tests {
 
     #[test]
     fn equal_values_hash_equally_and_bytes_matter() {
-        assert_eq!(hash("a long string of bytes"), hash("a long string of bytes"));
+        assert_eq!(
+            hash("a long string of bytes"),
+            hash("a long string of bytes")
+        );
         // Differences in the full 8-byte chunks and in the remainder both count.
         assert_ne!(hash("abcdefgh-x"), hash("abcdefgi-x"));
         assert_ne!(hash("abcdefgh-x"), hash("abcdefgh-y"));

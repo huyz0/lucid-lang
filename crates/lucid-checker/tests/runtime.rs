@@ -6,7 +6,10 @@ fn runtime_error(src: &str) -> String {
     let reports = lucid_checker::check(src).unwrap_or_else(|d| {
         panic!(
             "model does not compile:\n{}",
-            d.iter().map(|d| d.render(src)).collect::<Vec<_>>().join("\n")
+            d.iter()
+                .map(|d| d.render(src))
+                .collect::<Vec<_>>()
+                .join("\n")
         )
     });
     let out = lucid_checker::render(&reports[0]);
@@ -25,8 +28,14 @@ fn expect_error(src: &str, want: &str) {
 
 #[test]
 fn arithmetic() {
-    expect_error("var x: 0..3 = 0\naction A:\n    x = 1 / x\n", "division by zero");
-    expect_error("var x: 0..3 = 0\naction A:\n    x = 1 mod x\n", "`mod` by zero");
+    expect_error(
+        "var x: 0..3 = 0\naction A:\n    x = 1 / x\n",
+        "division by zero",
+    );
+    expect_error(
+        "var x: 0..3 = 0\naction A:\n    x = 1 mod x\n",
+        "`mod` by zero",
+    );
     expect_error(
         "var x: 0..3 = 0\naction A:\n    x = 4\n",
         "`x` would become 4; its type is 0..3",
@@ -142,7 +151,11 @@ fn type_names_in_messages() {
     let cases = [
         ("set of 0..1 = {}", "{5}", "set of 0..1"),
         ("list of bool max 2 = []", "[1]", "list of bool max 2"),
-        ("map 0..1 to bool = {0: true, 1: true}", "{0: 1, 1: true}", "map 0..1 to bool"),
+        (
+            "map 0..1 to bool = {0: true, 1: true}",
+            "{0: 1, 1: true}",
+            "map 0..1 to bool",
+        ),
         ("(bool, 0..1) = (true, 0)", "(true, 2)", "(bool, 0..1)"),
         ("0..1 or none = none", "2", "0..1 or none"),
         ("Shape = Empty", "3", "Dot(n: 0..1) | Empty"),
@@ -175,20 +188,32 @@ fn values_of_the_wrong_kind() {
         ("x = len(3)", "`len` needs a collection, got 3"),
         ("b = 1 in 3", "`in` needs a set, list or map, got 3"),
         ("x = p.y", "{ x: 0 } has no field `y`"),
-        ("let d = Data(n: 1)\n    x = d.z", "Data(n: 1) has no field `z`"),
+        (
+            "let d = Data(n: 1)\n    x = d.z",
+            "Data(n: 1) has no field `z`",
+        ),
         ("x = Ping.n", "Ping has no field `n`"),
         ("x = Node[3].v", "`Node` has copies 1 to 2, not 3"),
         ("x = Named[3].w", "`Named` has no copy 3"),
         ("b = 1 < true", "cannot compare 1 with true by size"),
-        ("b = (1, true) < (2, false)", "tuples are compared by their numbers; (1, true) and (2, false) hold other values"),
+        (
+            "b = (1, true) < (2, false)",
+            "tuples are compared by their numbers; (1, true) and (2, false) hold other values",
+        ),
         ("x = len(range(0, 2000000))", "this range is too large"),
         ("x = len(0..2000000)", "this range is too large"),
         ("x = 4611686018427387904 * 4", "the number is too large"),
         ("x = 9223372036854775807 + 1", "the number is too large"),
-        ("x = -(x - 9223372036854775807 - 1)", "the number is too large"),
+        (
+            "x = -(x - 9223372036854775807 - 1)",
+            "the number is too large",
+        ),
         ("b = Idle is at start", "`Idle` has no process"),
         ("b = 3 is at start", "expected an actor copy, got 3"),
-        ("x = abs(-9223372036854775807 - 1)", "the number is too large"),
+        (
+            "x = abs(-9223372036854775807 - 1)",
+            "the number is too large",
+        ),
         ("x = p.x.y", "0 has no field `y`"),
     ];
     let mut wrong = Vec::new();
@@ -211,7 +236,10 @@ fn statements() {
                var o: Point or none = Point { x: 0 }\nvar m: map Names to 0..1 = {ana: 0, ben: 0}\n";
     let cases = [
         ("let (a, b) = 3", "expected a tuple of 2 values, got 3"),
-        ("for a, b in {1}:\n        x = a", "expected a tuple of 2 values, got 1"),
+        (
+            "for a, b in {1}:\n        x = a",
+            "expected a tuple of 2 values, got 1",
+        ),
         ("let n = 3\n    n.v = 1", "expected an actor copy, got 3"),
         ("let n = Node[1]\n    n.w = 1", "`Node` has no variable `w`"),
         ("l[true] = 1", "a list position must be a number, not true"),
@@ -220,8 +248,14 @@ fn statements() {
         ("o.x = 2", "`o.x` would become 2; its type is 0..1"),
         ("o.y = 1", "`o` has no field `y`"),
         ("x.y = 1", "0 cannot be updated this way"),
-        ("m[Named[ana]] = 1\n    m[Node[1]] = 1", "Node[1] is not a key of this map"),
-        ("Node[1].v = 2", "`Node[1].v` would become 2; its type is 0..1"),
+        (
+            "m[Named[ana]] = 1\n    m[Node[1]] = 1",
+            "Node[1] is not a key of this map",
+        ),
+        (
+            "Node[1].v = 2",
+            "`Node[1].v` would become 2; its type is 0..1",
+        ),
     ];
     let mut wrong = Vec::new();
     for (body, want) in cases {
@@ -237,7 +271,10 @@ fn statements() {
 
 #[test]
 fn fail_and_loops_over_pairs() {
-    assert_eq!(runtime_error("var x: 0..3 = 0\naction A:\n    fail \"boom\"\n"), "boom");
+    assert_eq!(
+        runtime_error("var x: 0..3 = 0\naction A:\n    fail \"boom\"\n"),
+        "boom"
+    );
     let src = "var x: 0..3 = 0\naction A:\n    for a, b in {(1, true), (2, false)}:\n        if b:\n            x = a\n    x = x + 3\n";
     assert_eq!(runtime_error(src), "`x` would become 4; its type is 0..3");
     let src = "var x: 0..3 = any of {1, 2}\naction A:\n    x = x * 2\n";

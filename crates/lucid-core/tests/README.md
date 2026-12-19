@@ -50,4 +50,4 @@ Coverage must stay at or above 95% of lines (CI runs `cargo llvm-cov -p lucid-co
 | `coffee_can` | tlaplus/Examples `CoffeeCan` | `conserved`, `was (…)` |
 | `thread_pool` | Promela `run`, P `new` | `pool` and `spawn`, `then immediately` |
 
-The ports are faithful in spirit, not line by line: they are parser tests, and they have not been model-checked yet. Once the checker exists, each should get its expected result (holds or fails, and state count) checked against TLC or the original tool.
+The ports are faithful in spirit, not line by line. They are also model-checked: `lucid-checker/tests/golden.rs` pins each one's full report in `lucid-checker/tests/expected/`, and the models with a TLA+ mirror in `lucid-checker/tests/tlc/` have the same state counts as TLC. Checking them found twelve bugs in the first ports (overflows, deadlocks without `done when`, unsafe moves, starvation under weak fairness); the fixes are in the files, and the comments say why where it is not obvious.

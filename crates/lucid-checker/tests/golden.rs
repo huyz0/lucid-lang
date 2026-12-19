@@ -64,9 +64,8 @@ fn golden(dir: &str, expected: &str) {
                         return None;
                     }
                     let want = std::fs::read_to_string(&out).unwrap_or_default();
-                    (got != want).then(|| {
-                        format!("--- {name}: expected\n{want}\n--- {name}: got\n{got}")
-                    })
+                    (got != want)
+                        .then(|| format!("--- {name}: expected\n{want}\n--- {name}: got\n{got}"))
                 })
             })
             .collect();

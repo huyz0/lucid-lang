@@ -24,18 +24,45 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
+      - name: Test the slow models (optimised build)
+        run: cargo test --release -p lucid-checker --test golden
       - name: Build for the browser
-        run: cargo build -p lucid-core --target wasm32-unknown-unknown --release
+        run: cargo build -p lucid-core -p lucid-checker --lib --target wasm32-unknown-unknown --release
       - uses: taiki-e/install-action@cargo-llvm-cov
-      - name: Coverage (at least 95% of lines)
+      - name: Coverage of the parser (at least 95% of lines)
         run: cargo llvm-cov -p lucid-core --fail-under-lines 95 --summary-only
+      - name: Coverage of the checker (at least 95% of lines)
+        run: cargo llvm-cov -p lucid-checker --fail-under-lines 95 --summary-only
+
+  # The checker must agree with TLC on the models mirrored in TLA+.
+  tlc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Download TLC
+        run: curl -sSfL -o tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+      - name: Build the checker
+        run: cargo build --release -p lucid-checker
+      - name: Compare with TLC
+        run: python3 crates/lucid-checker/tests/tlc/cross_check.py tla2tools.jar target/release/lucid
 
   # Mutation testing on the lines a pull request changes: every mutant that
-  # still compiles must make some test fail. Run the whole crate locally with
-  # `cargo mutants -p lucid-core`.
+  # still compiles must make some test fail. Run a whole crate locally with
+  # `cargo mutants -p lucid-core` or `cargo mutants -p lucid-checker`.
+  # Split into shards so a large pull request still finishes in time.
   mutants:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,10 +79,10 @@ jobs:
           # Exit code 2 means a mutant survived. 3 means some mutants made the
           # tests hang until the timeout, which also counts as caught.
           status=0
-          cargo mutants -p lucid-core --in-diff pr.diff --timeout 30 -j 4 || status=$?
+          cargo mutants -p lucid-core -p lucid-checker --in-diff pr.diff --shard ${{ matrix.shard }}/4 --timeout 60 -j 2 || status=$?
           if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then exit "$status"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mutants.out
+          name: mutants.out-${{ matrix.shard }}
           path: mutants.out

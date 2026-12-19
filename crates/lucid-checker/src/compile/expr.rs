@@ -628,7 +628,8 @@ impl Compiler<'_> {
                 } else {
                     if let Some(a) = self.static_actor(cx, base) {
                         if !self.actor_scopes[a as usize].vars.contains_key(&field.name) {
-                            let ItemKind::Actor(act) = &self.ast.items[self.actor_scopes[a as usize].item].kind
+                            let ItemKind::Actor(act) =
+                                &self.ast.items[self.actor_scopes[a as usize].item].kind
                             else {
                                 unreachable!("actor scope of a non-actor item")
                             };

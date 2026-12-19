@@ -24,9 +24,16 @@ fn passing_model_exits_zero() {
 
 #[test]
 fn failing_model_exits_one() {
-    let (code, out, _) = lucid(&["check", "tests/cases/actions.lucid", "tests/cases/deadlock.lucid"]);
+    let (code, out, _) = lucid(&[
+        "check",
+        "tests/cases/actions.lucid",
+        "tests/cases/deadlock.lucid",
+    ]);
     assert_eq!(code, 1);
-    assert!(out.contains("Checking \"Actions\"") && out.contains("✗ no deadlock"), "{out}");
+    assert!(
+        out.contains("Checking \"Actions\"") && out.contains("✗ no deadlock"),
+        "{out}"
+    );
 }
 
 #[test]
@@ -34,7 +41,12 @@ fn model_errors_exit_two() {
     let (code, out, err) = lucid(&["check", "tests/cases/errors_names.lucid"]);
     assert_eq!(code, 2);
     assert!(out.is_empty());
-    assert!(err.starts_with("tests/cases/errors_names.lucid:\nerror: `count` is declared more than once"), "{err}");
+    assert!(
+        err.starts_with(
+            "tests/cases/errors_names.lucid:\nerror: `count` is declared more than once"
+        ),
+        "{err}"
+    );
 }
 
 #[test]

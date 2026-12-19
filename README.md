@@ -17,20 +17,27 @@ TLA+, Alloy, Promela and friends are powerful but hard to approach: unfamiliar m
 
 ## Status
 
-Design phase. Ten design proposals explore different language styles; they will be compared and merged into one final spec.
+The language spec is written ([`design/lucid-spec-v0.md`](design/lucid-spec-v0.md)), the parser is done, and the first model checker works from the command line:
+
+```text
+cargo run --release -p lucid-checker -- check crates/lucid-core/tests/scenarios/peterson.lucid
+```
+
+The browser front end is next.
 
 | Folder | What lives there |
 | --- | --- |
 | [`proposals/`](proposals/) | Competing language design proposals, one file each: `NN-style-name.md` |
 | [`research/`](research/) | Prior-art notes: TLA+, PlusCal, Alloy, P, Quint, Promela/SPIN, Scratch, statecharts |
 | [`design/`](design/) | The final, chosen language spec and its rationale |
-| [`crates/`](crates/) | Rust workspace for the implementation: the parser is in `lucid-core`; the checker and browser crates are placeholders |
+| [`crates/`](crates/) | Rust workspace for the implementation: the parser is in `lucid-core`, the checker in `lucid-checker`; the browser crate is a placeholder |
 
 ## Planned architecture
 
     crates/
-      lucid-core      lexer, parser and AST (done); type checker, semantics (next)
-      lucid-checker   explicit-state model checker (BFS/DFS, invariants, liveness later)
+      lucid-core      lexer, parser and AST (done)
+      lucid-checker   explicit-state model checker: invariants, deadlock, patterns,
+                      `possible` and `always possible`, liveness under fairness (done)
       lucid-wasm-viz  WebAssembly bindings + browser visualization of states and traces
 
 ## License

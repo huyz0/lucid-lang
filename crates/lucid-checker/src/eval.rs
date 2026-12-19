@@ -885,7 +885,13 @@ fn builtin(env: &Env, b: Builtin, mut args: Vec<Value>, span: Span) -> R<Value> 
             let x = if b == First { s.first() } else { s.last() };
             match x {
                 Some(x) => Ok(x.clone()),
-                None => err(span, format!("`{}` of an empty set", if b == First { "first" } else { "last" })),
+                None => err(
+                    span,
+                    format!(
+                        "`{}` of an empty set",
+                        if b == First { "first" } else { "last" }
+                    ),
+                ),
             }
         }
         First | Last | Rest => {
