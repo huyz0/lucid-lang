@@ -35,6 +35,19 @@ Checking "Liveness"
     4. Next: light = red
     5. Next (back to step 2; repeats forever)
   ✓ "always yellow" holds
+  ✗ "cars clear and lights cycle" fails after 5 steps (a run that repeats forever):
+    0. initial state: light = red, cars = 0
+    1. Arrive: cars = 1
+    2. Next: light = green
+    3. Next: light = yellow
+    4. Next: light = red
+    5. Next (back to step 2; repeats forever)
+  ✗ "lights cycle and cars pile up" fails after 4 steps (a run that repeats forever):
+    0. initial state: light = red, cars = 0
+    1. Next: light = green
+    2. Next: light = yellow
+    3. Next: light = red
+    4. Next (back to step 1; repeats forever)
   ✓ no runtime errors
   ✓ no deadlock
 9 reachable states, 17 steps, longest shortest path 4.

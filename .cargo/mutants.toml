@@ -6,4 +6,6 @@ exclude_re = [
     "state_free",
     # Stopping early once a pattern is complete only saves work.
     "replace << with >> in advance",
+    # A weaker hash mixes bits worse but finds the same states.
+    "in FxHasher::add",
 ]
