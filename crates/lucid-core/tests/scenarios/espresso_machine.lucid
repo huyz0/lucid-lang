@@ -32,13 +32,18 @@ actor Panel:
                 mode = grinding
                 send Grind on to_maker
                 then wait_grind
-                receive Ground from to_panel
-                mode = brewing
-                send Brew on to_maker
-                then wait_brew
-                receive Brewed from to_panel
-                cups = min(cups + 1, 3)
-                mode = ready
+                receive result from to_panel
+                if result == Ground:
+                    mode = brewing
+                    send Brew on to_maker
+                    then wait_brew
+                    receive Brewed from to_panel
+                    cups = min(cups + 1, 3)
+                    mode = ready
+                else:
+                    mode = error
+                    then clear_error
+                    mode = ready
             then idle
 
 actor Maker:

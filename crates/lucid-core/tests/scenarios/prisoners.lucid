@@ -26,5 +26,7 @@ actor Prisoner count N:
             light_on = true
             switched += 1
 
+done when announced
+
 expect "no false announcement": always (announced implies visited == {p for p in Prisoner})
 expect "eventually announced": eventually announced

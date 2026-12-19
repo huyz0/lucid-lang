@@ -1,0 +1,365 @@
+//! Resolved types: which values a variable may hold.
+
+use crate::value::{Names, Sym, Value};
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+/// One variant of a union: its name and named fields.
+pub type Variant = (Sym, Vec<(Sym, Ty)>);
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ty {
+    Bool,
+    /// Any whole number; the explicit checker bounds it (`check: int in a..b`).
+    Int,
+    Range(i64, i64),
+    /// A finite set of values: an enum, or a constant set used as a type.
+    OneOf(Arc<BTreeSet<Value>>),
+    /// Tagged union with fields: variant name and its fields.
+    Union(Arc<Vec<Variant>>),
+    /// Record fields sorted by name symbol.
+    Record(Arc<Vec<(Sym, Ty)>>),
+    Tuple(Vec<Ty>),
+    Set(Box<Ty>),
+    List(Box<Ty>, usize),
+    Map(Box<Ty>, Box<Ty>),
+    Optional(Box<Ty>),
+    /// A copy of the actor with this index; `copies` is how many there are.
+    Actor {
+        actor: u32,
+        copies: u32,
+    },
+}
+
+/// Why a value does not fit a type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Misfit {
+    /// The value is outside the type.
+    Outside,
+    /// An `int` left the range the checker explores (`check: int in a..b`).
+    IntBound,
+}
+
+/// The largest number of values a type may have when it is enumerated.
+pub const MAX_ENUMERATION: usize = 1 << 20;
+
+impl Ty {
+    /// Checks that `v` is a value of this type. `int_bound` is the range explored
+    /// for unbounded `int`.
+    pub fn check(&self, v: &Value, int_bound: (i64, i64)) -> Result<(), Misfit> {
+        let ok = |b: bool| if b { Ok(()) } else { Err(Misfit::Outside) };
+        match (self, v) {
+            (Ty::Bool, Value::Bool(_)) => Ok(()),
+            (Ty::Int, Value::Int(i)) => {
+                if *i < int_bound.0 || *i > int_bound.1 {
+                    Err(Misfit::IntBound)
+                } else {
+                    Ok(())
+                }
+            }
+            (Ty::Range(lo, hi), Value::Int(i)) => ok(lo <= i && i <= hi),
+            (Ty::OneOf(s), v) => ok(s.contains(v)),
+            (Ty::Union(variants), Value::Variant(name, vals)) => {
+                let Some((_, fields)) = variants.iter().find(|(n, _)| n == name) else {
+                    return Err(Misfit::Outside);
+                };
+                if fields.len() != vals.len() {
+                    return Err(Misfit::Outside);
+                }
+                for ((_, t), x) in fields.iter().zip(vals.iter()) {
+                    t.check(x, int_bound)?;
+                }
+                Ok(())
+            }
+            (Ty::Union(variants), Value::Sym(name)) => {
+                ok(variants.iter().any(|(n, f)| n == name && f.is_empty()))
+            }
+            (Ty::Record(fields), Value::Record(vals)) => {
+                if fields.len() != vals.len() {
+                    return Err(Misfit::Outside);
+                }
+                for ((f, t), (g, x)) in fields.iter().zip(vals.iter()) {
+                    if f != g {
+                        return Err(Misfit::Outside);
+                    }
+                    t.check(x, int_bound)?;
+                }
+                Ok(())
+            }
+            (Ty::Tuple(ts), Value::Tuple(vals)) => {
+                if ts.len() != vals.len() {
+                    return Err(Misfit::Outside);
+                }
+                for (t, x) in ts.iter().zip(vals.iter()) {
+                    t.check(x, int_bound)?;
+                }
+                Ok(())
+            }
+            (Ty::Set(t), Value::Set(vals)) => {
+                for x in vals.iter() {
+                    t.check(x, int_bound)?;
+                }
+                Ok(())
+            }
+            (Ty::List(t, max), Value::List(vals)) => {
+                if vals.len() > *max {
+                    return Err(Misfit::Outside);
+                }
+                for x in vals.iter() {
+                    t.check(x, int_bound)?;
+                }
+                Ok(())
+            }
+            (Ty::Map(k, t), Value::Map(vals)) => {
+                for (key, x) in vals.iter() {
+                    k.check(key, int_bound)?;
+                    t.check(x, int_bound)?;
+                }
+                // A map is total: every key of a finite key type is present.
+                match k.cardinality() {
+                    Some(n) if n != vals.len() as u128 => Err(Misfit::Outside),
+                    _ => Ok(()),
+                }
+            }
+            (Ty::Optional(_), Value::None) => Ok(()),
+            (Ty::Optional(t), v) => t.check(v, int_bound),
+            (Ty::Actor { actor, copies }, Value::Actor(a, c)) => ok(a == actor && c < copies),
+            _ => Err(Misfit::Outside),
+        }
+    }
+
+    /// How many values the type has, when it is finite and small enough to say.
+    pub fn cardinality(&self) -> Option<u128> {
+        match self {
+            Ty::Bool => Some(2),
+            Ty::Int => None,
+            Ty::Range(lo, hi) => Some(if hi < lo { 0 } else { (hi - lo) as u128 + 1 }),
+            Ty::OneOf(s) => Some(s.len() as u128),
+            Ty::Actor { copies, .. } => Some(*copies as u128),
+            Ty::Optional(t) => t.cardinality().map(|n| n + 1),
+            _ => self.values().ok().map(|v| v.len() as u128),
+        }
+    }
+
+    /// Every value of the type, in order. Fails for `int` and for types with
+    /// more than [`MAX_ENUMERATION`] values.
+    pub fn values(&self) -> Result<Vec<Value>, String> {
+        let too_big = || format!("has more than {MAX_ENUMERATION} values");
+        Ok(match self {
+            Ty::Bool => vec![Value::Bool(false), Value::Bool(true)],
+            Ty::Int => return Err("is unbounded".into()),
+            Ty::Range(lo, hi) => {
+                if hi.saturating_sub(*lo) >= MAX_ENUMERATION as i64 {
+                    return Err(too_big());
+                }
+                (*lo..=*hi).map(Value::Int).collect()
+            }
+            Ty::OneOf(s) => s.iter().cloned().collect(),
+            Ty::Union(variants) => {
+                let mut out = Vec::new();
+                for (name, fields) in variants.iter() {
+                    if fields.is_empty() {
+                        out.push(Value::Sym(*name));
+                        continue;
+                    }
+                    let tys: Vec<Ty> = fields.iter().map(|(_, t)| t.clone()).collect();
+                    for vals in product(&tys)? {
+                        out.push(Value::Variant(*name, Arc::new(vals)));
+                    }
+                    if out.len() > MAX_ENUMERATION {
+                        return Err(too_big());
+                    }
+                }
+                out.sort();
+                out
+            }
+            Ty::Record(fields) => {
+                let tys: Vec<Ty> = fields.iter().map(|(_, t)| t.clone()).collect();
+                product(&tys)?
+                    .into_iter()
+                    .map(|vals| {
+                        Value::Record(Arc::new(fields.iter().map(|(f, _)| *f).zip(vals).collect()))
+                    })
+                    .collect()
+            }
+            Ty::Tuple(ts) => product(ts)?.into_iter().map(Value::tuple).collect(),
+            Ty::Set(t) => {
+                let elems = t.values()?;
+                if elems.len() > 20 {
+                    return Err(too_big());
+                }
+                let mut out = Vec::new();
+                for mask in 0u64..(1u64 << elems.len()) {
+                    out.push(Value::set(
+                        (0..elems.len())
+                            .filter(|i| mask & (1 << i) != 0)
+                            .map(|i| elems[i].clone()),
+                    ));
+                }
+                out.sort();
+                out
+            }
+            Ty::List(t, max) => {
+                let elems = t.values()?;
+                let mut out = vec![Value::list(vec![])];
+                let mut layer: Vec<Vec<Value>> = vec![vec![]];
+                for _ in 0..*max {
+                    let mut next = Vec::new();
+                    for l in &layer {
+                        for e in &elems {
+                            let mut l2 = l.clone();
+                            l2.push(e.clone());
+                            next.push(l2);
+                        }
+                    }
+                    if out.len() + next.len() > MAX_ENUMERATION {
+                        return Err(too_big());
+                    }
+                    out.extend(next.iter().cloned().map(Value::list));
+                    layer = next;
+                }
+                out.sort();
+                out
+            }
+            Ty::Map(k, v) => {
+                let keys = k.values()?;
+                let tys = vec![(**v).clone(); keys.len()];
+                product(&tys)?
+                    .into_iter()
+                    .map(|vals| Value::map(keys.iter().cloned().zip(vals)))
+                    .collect()
+            }
+            Ty::Optional(t) => {
+                let mut out = vec![Value::None];
+                out.extend(t.values()?);
+                out
+            }
+            Ty::Actor { actor, copies } => (0..*copies).map(|c| Value::Actor(*actor, c)).collect(),
+        })
+    }
+
+    /// Converts a value into the form this type stores: an empty set becomes an
+    /// empty map, and a copy of an `actor A in S` becomes its element of `S`
+    /// where the type expects plain values. `key` gives that element.
+    pub fn coerce(&self, v: Value, key: &dyn Fn(u32, u32) -> Option<Value>) -> Value {
+        match (self, v) {
+            (Ty::Actor { .. }, v) => v,
+            (Ty::Optional(_), Value::None) => Value::None,
+            (Ty::Optional(t), v) => t.coerce(v, key),
+            (_, Value::Actor(a, c)) => match key(a, c) {
+                Some(k) => k,
+                None => Value::Actor(a, c),
+            },
+            (Ty::Map(..), Value::Set(s)) if s.is_empty() => Value::map([]),
+            (Ty::Set(t), Value::Set(s)) => {
+                if s.iter().any(needs_coercion) {
+                    Value::set(s.iter().map(|x| t.coerce(x.clone(), key)))
+                } else {
+                    Value::Set(s)
+                }
+            }
+            (Ty::List(t, _), Value::List(l)) => {
+                if l.iter().any(needs_coercion) {
+                    Value::list(l.iter().map(|x| t.coerce(x.clone(), key)).collect())
+                } else {
+                    Value::List(l)
+                }
+            }
+            (Ty::Map(kt, vt), Value::Map(m)) => {
+                if m.iter()
+                    .any(|(k, x)| needs_coercion(k) || needs_coercion(x))
+                {
+                    Value::map(
+                        m.iter()
+                            .map(|(k, x)| (kt.coerce(k.clone(), key), vt.coerce(x.clone(), key))),
+                    )
+                } else {
+                    Value::Map(m)
+                }
+            }
+            (Ty::Tuple(ts), Value::Tuple(items)) if ts.len() == items.len() => Value::tuple(
+                ts.iter()
+                    .zip(items.iter())
+                    .map(|(t, x)| t.coerce(x.clone(), key))
+                    .collect(),
+            ),
+            (_, v) => v,
+        }
+    }
+
+    /// The type written as in a model, for messages: `0..100`, `set of Colour`.
+    pub fn show(&self, n: &dyn Names) -> String {
+        match self {
+            Ty::Bool => "bool".into(),
+            Ty::Int => "int".into(),
+            Ty::Range(lo, hi) => format!("{lo}..{hi}"),
+            Ty::OneOf(s) => crate::value::show(&Value::Set(s.clone()), n),
+            Ty::Union(vs) => vs
+                .iter()
+                .map(|(name, fields)| {
+                    if fields.is_empty() {
+                        n.sym(*name).to_string()
+                    } else {
+                        let fs: Vec<String> = fields
+                            .iter()
+                            .map(|(f, t)| format!("{}: {}", n.sym(*f), t.show(n)))
+                            .collect();
+                        format!("{}({})", n.sym(*name), fs.join(", "))
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" | "),
+            Ty::Record(fs) => {
+                let fs: Vec<String> = fs
+                    .iter()
+                    .map(|(f, t)| format!("{}: {}", n.sym(*f), t.show(n)))
+                    .collect();
+                format!("{{ {} }}", fs.join(", "))
+            }
+            Ty::Tuple(ts) => {
+                let ts: Vec<String> = ts.iter().map(|t| t.show(n)).collect();
+                format!("({})", ts.join(", "))
+            }
+            Ty::Set(t) => format!("set of {}", t.show(n)),
+            Ty::List(t, max) => format!("list of {} max {max}", t.show(n)),
+            Ty::Map(k, v) => format!("map {} to {}", k.show(n), v.show(n)),
+            Ty::Optional(t) => format!("{} or none", t.show(n)),
+            Ty::Actor { actor, .. } => n.actor_name(*actor).to_string(),
+        }
+    }
+}
+
+/// Whether [`Ty::coerce`] could change the value.
+pub fn needs_coercion(v: &Value) -> bool {
+    match v {
+        Value::Actor(..) => true,
+        Value::Set(s) => s.is_empty() || s.iter().any(needs_coercion),
+        Value::List(l) => l.iter().any(needs_coercion),
+        Value::Tuple(l) => l.iter().any(needs_coercion),
+        Value::Map(m) => m
+            .iter()
+            .any(|(k, x)| needs_coercion(k) || needs_coercion(x)),
+        _ => false,
+    }
+}
+
+/// Every combination of one value from each type.
+fn product(tys: &[Ty]) -> Result<Vec<Vec<Value>>, String> {
+    let mut out: Vec<Vec<Value>> = vec![vec![]];
+    for t in tys {
+        let vals = t.values()?;
+        if out.len().saturating_mul(vals.len()) > MAX_ENUMERATION {
+            return Err(format!("has more than {MAX_ENUMERATION} values"));
+        }
+        let mut next = Vec::with_capacity(out.len() * vals.len());
+        for prefix in &out {
+            for v in &vals {
+                let mut p = prefix.clone();
+                p.push(v.clone());
+                next.push(p);
+            }
+        }
+        out = next;
+    }
+    Ok(out)
+}

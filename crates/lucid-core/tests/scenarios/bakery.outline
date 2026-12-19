@@ -14,16 +14,13 @@ actor Proc count N:
       choosing = false
       unchecked = (set-for q [q in Proc] if (!= q me))
       then wait
-      loop:
-        when (!= unchecked {})
+      for k in (.. 1 (- N 1)):
         pick q from unchecked
         when (not (. q choosing))
         when (or (== (. q number) 0) (< (tuple number (. me id)) (tuple (. q number) (. q id))))
         unchecked = (call without unchecked q)
         then wait
       then critical
-      when (== unchecked {})
-      then exit
       number = 0
 check:
   N in (.. 2 3)

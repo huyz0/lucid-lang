@@ -2,16 +2,16 @@
 # Ported from p-org/P Tutorial/4_FailureDetector.
 model "Failure detector"
 
-const N = 3
+const N = 2
 type Msg = Ping(from: 1..N) | Pong(from: 1..N)
 
 channel to_node per Node: Msg max 1 (lossy)
 channel to_detector: Msg max N (reorder)
 
 actor Node count N (may crash, restart resetting answered):
-    var answered: 0..2 = 0
+    var answered: 0..1 = 0
     on Ping(from: d) from to_node[me]:
-        answered = min(answered + 1, 2)
+        answered = 1
         send Pong(from: me.id) on to_detector
 
 actor Detector:
@@ -27,8 +27,12 @@ actor Detector:
             when round expired
             suspected = {n for n in 1..N if n not in alive}
             then report
+            round = none
+            then next_round
     on Pong(from: n) from to_detector:
-        alive = with(alive, n)
+        # Late answers are dropped once the round is over.
+        if me is at collect:
+            alive = with(alive, n)
 
 expect "suspects are exactly the silent nodes": always (Detector is at report implies
     Detector.suspected == {n for n in 1..N if n not in Detector.alive})

@@ -28,6 +28,8 @@ actor Node count N:
             leader = i
             send Leader(id: i) on inbox[succ(me)]
 
+done when all n in Node: n.leader == N
+
 expect "one leader": for each a, b in Node:
     always (a.leader != none and b.leader != none implies a.leader == b.leader)
 expect "the largest id wins": always (all n in Node: n.leader == none or n.leader == N)

@@ -3,7 +3,7 @@ model "Single lane bridge"
 
 type Side = left | right
 
-var on_bridge: map Side to 0..2 = {left: 0, right: 0}
+var on_bridge: map Side to 0..4 = {left: 0, right: 0}
 
 actor Car count 4:
     var side: Side = left if me.id <= 2 else right

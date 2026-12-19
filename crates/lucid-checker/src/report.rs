@@ -1,0 +1,459 @@
+//! Running every check of a model and writing the results in plain language.
+
+use crate::explore::{self, Exploration, Limits, PropResult, Trace, Verdict};
+use crate::ir::*;
+use crate::live;
+use crate::value::Value;
+use std::fmt::Write as _;
+
+/// Everything found about one model (one combination of swept constants).
+#[derive(Clone, Debug)]
+pub struct Report {
+    pub model: Model,
+    pub results: Vec<PropResult>,
+    pub states: usize,
+    pub steps: usize,
+    pub depth: u32,
+    pub limits: Limits,
+    /// Steps taken per unit, by unit name.
+    pub fired: Vec<(String, u64)>,
+    /// A model error found while checking (for example a bad initial value).
+    pub error: Option<String>,
+}
+
+impl Report {
+    /// Whether every property holds and the check was complete.
+    pub fn all_hold(&self) -> bool {
+        self.error.is_none()
+            && self
+                .results
+                .iter()
+                .all(|r| matches!(r.verdict, Verdict::Holds | Verdict::Witnessed(_)))
+    }
+
+    pub fn result(&self, name: &str) -> Option<&PropResult> {
+        self.results.iter().find(|r| r.name == name)
+    }
+}
+
+/// Checks a compiled model.
+pub fn run(m: Model) -> Report {
+    let init = match explore::initial_states(&m) {
+        Ok(i) => i,
+        Err(e) => {
+            return Report {
+                error: Some(e.0.message),
+                model: m,
+                results: vec![],
+                states: 0,
+                steps: 0,
+                depth: 0,
+                limits: Limits::default(),
+                fired: vec![],
+            }
+        }
+    };
+    let (ex, mut found) = explore::explore(&m, init);
+    let mut results = Vec::new();
+    for (pi, p) in m.properties.iter().enumerate() {
+        let mut verdicts: Vec<(String, Verdict)> = Vec::new();
+        for (ii, inst) in p.instances.iter().enumerate() {
+            let v = match found[pi][ii].take() {
+                Some((v, _)) => v,
+                None => decide(&m, &ex, &inst.check, inst.frame),
+            };
+            verdicts.push((inst.binding.clone(), v));
+        }
+        results.push(combine(&p.name, verdicts));
+    }
+    if let Some((s, u, e)) = &ex.runtime_error {
+        let g = &ex.graph;
+        let mut t = Trace::from_path(g, &g.path_to(*s));
+        t.failure = Some(format!(
+            "{} tried a step and hit an error: {}",
+            m.units[*u as usize].name, e.message
+        ));
+        results.push(PropResult {
+            name: "no runtime errors".into(),
+            binding: String::new(),
+            verdict: Verdict::Fails(t),
+        });
+    } else {
+        results.push(PropResult {
+            name: "no runtime errors".into(),
+            binding: String::new(),
+            verdict: Verdict::Holds,
+        });
+    }
+    if m.settings.deadlock {
+        let v = match ex.deadlock {
+            Some(s) => {
+                let g = &ex.graph;
+                let mut t = Trace::from_path(g, &g.path_to(s));
+                t.failure =
+                    Some("no step is possible here, and this is not a finished state".into());
+                Verdict::Fails(t)
+            }
+            None => Verdict::Holds,
+        };
+        results.push(PropResult {
+            name: "no deadlock".into(),
+            binding: String::new(),
+            verdict: v,
+        });
+    }
+    let fired = m
+        .units
+        .iter()
+        .zip(&ex.fired)
+        .map(|(u, n)| (u.name.clone(), *n))
+        .collect();
+    Report {
+        results,
+        states: ex.graph.states.len(),
+        steps: ex
+            .graph
+            .edges
+            .iter()
+            .filter(|e| e.unit != explore::STUTTER)
+            .count(),
+        depth: ex.max_depth,
+        limits: ex.limits.clone(),
+        fired,
+        error: None,
+        model: m,
+    }
+}
+
+fn decide(m: &Model, ex: &Exploration, check: &Check, frame: usize) -> Verdict {
+    match check {
+        // Invariants not broken during exploration hold.
+        Check::Invariant(_) => Verdict::Holds,
+        Check::Possible(_) => {
+            let mut t = Trace {
+                steps: vec![],
+                loop_start: None,
+                failure: None,
+            };
+            t.failure = Some("no reachable state satisfies it".into());
+            Verdict::Fails(t)
+        }
+        Check::AlwaysPossible(c) => explore::always_possible(m, ex, c, frame),
+        Check::Conserved(e) => explore::conserved(m, ex, e, frame),
+        Check::Never(p) => match explore::find_pattern(m, ex, p) {
+            Ok(Some(mut t)) => {
+                t.failure = Some("the pattern is complete here".into());
+                Verdict::Fails(t)
+            }
+            Ok(None) => Verdict::Holds,
+            Err(e) => Verdict::Unknown(e.message),
+        },
+        Check::Witness(p) => match explore::find_pattern(m, ex, p) {
+            Ok(Some(t)) => Verdict::Witnessed(t),
+            Ok(None) => Verdict::Fails(Trace {
+                steps: vec![],
+                loop_start: None,
+                failure: Some("no run contains this sequence of events".into()),
+            }),
+            Err(e) => Verdict::Unknown(e.message),
+        },
+        Check::Ltl(f) => live::check_ltl(m, ex, f, frame),
+    }
+}
+
+/// One verdict for a property from the verdicts of its instances: the first
+/// failure with the shortest trace, else the first witness, else holds.
+fn combine(name: &str, verdicts: Vec<(String, Verdict)>) -> PropResult {
+    let mut best: Option<(String, Verdict)> = None;
+    let rank = |v: &Verdict| match v {
+        Verdict::Fails(t) => (0, t.steps.len()),
+        Verdict::Unknown(_) => (1, 0),
+        Verdict::Witnessed(_) => (2, 0),
+        Verdict::Holds => (3, 0),
+    };
+    for (b, v) in verdicts {
+        let better = match &best {
+            None => true,
+            Some((_, bv)) => {
+                let (r1, l1) = rank(&v);
+                let (r2, l2) = rank(bv);
+                r1 < r2 || (r1 == r2 && r1 == 0 && l1 < l2)
+            }
+        };
+        if better {
+            best = Some((b, v));
+        }
+    }
+    let (binding, verdict) = best.unwrap_or((String::new(), Verdict::Holds));
+    let binding = match verdict {
+        Verdict::Fails(_) | Verdict::Unknown(_) => binding,
+        _ => String::new(),
+    };
+    PropResult {
+        name: name.to_string(),
+        binding,
+        verdict,
+    }
+}
+
+/// Whether a slot is shown in traces (process locals are not).
+fn visible(m: &Model, slot: usize) -> bool {
+    !m.actors.iter().any(|a| match a.frame {
+        Some((base, n)) => slot >= base as usize && slot < (base + n * a.copies) as usize,
+        None => false,
+    })
+}
+
+/// How a slot's value is written: a process position as its step name.
+fn show_slot(m: &Model, slot: usize, v: &Value) -> String {
+    for (ai, a) in m.actors.iter().enumerate() {
+        let Some(pc) = a.pc else { continue };
+        for c in 0..a.copies {
+            if a.slot(c, pc) == slot {
+                let who = m.actor_copy_name(ai as u32, c);
+                return match v {
+                    Value::Int(-1) => format!("{who} is done"),
+                    Value::Int(p) => {
+                        let label = a
+                            .process
+                            .as_ref()
+                            .and_then(|pr| pr.label_at.get(&(*p as usize)))
+                            .map_or("?".to_string(), |s| m.syms.name(*s).to_string());
+                        format!("{who} is at {label}")
+                    }
+                    _ => format!("{who} at ?"),
+                };
+            }
+        }
+    }
+    format!("{} = {}", m.slots[slot].name, m.show(v))
+}
+
+impl Model {
+    pub fn actor_copy_name(&self, a: u32, c: u32) -> String {
+        crate::value::Names::actor_copy(self, a, c)
+    }
+}
+
+/// A one-line description of a step.
+pub fn describe_step(m: &Model, unit: Option<u32>, events: &[Event]) -> String {
+    let Some(u) = unit else {
+        return "nothing more happens (the run stays here)".into();
+    };
+    let unit = &m.units[u as usize];
+    let mut parts = Vec::new();
+    let mut named = false;
+    for ev in events {
+        match ev {
+            Event::Step { who, name } => {
+                if matches!(unit.kind, UnitKind::Process) {
+                    let who = who
+                        .map(|(a, c)| m.actor_copy_name(a, c))
+                        .unwrap_or_default();
+                    parts.push(format!("{who} ran step {}", m.syms.name(*name)));
+                } else {
+                    parts.push(unit.name.clone());
+                }
+                named = true;
+            }
+            Event::Receive { who, msg } => {
+                let who = who
+                    .map(|(a, c)| m.actor_copy_name(a, c))
+                    .unwrap_or_default();
+                parts.push(format!("{who} received {}", m.show(msg)));
+                named = true;
+            }
+            Event::Send { .. } => {}
+        }
+    }
+    if !named {
+        parts.push(unit.name.clone());
+    }
+    for ev in events {
+        if let Event::Send { msg, .. } = ev {
+            parts.push(format!("sent {}", m.show(msg)));
+        }
+    }
+    parts.join(", ")
+}
+
+/// Writes a trace, one step per line with the variables it changed.
+pub fn render_trace(m: &Model, t: &Trace, out: &mut String) {
+    let mut prev: Option<&[Value]> = None;
+    for (i, step) in t.steps.iter().enumerate() {
+        let mut changes = Vec::new();
+        for (slot, v) in step.state.iter().enumerate() {
+            if !visible(m, slot) {
+                continue;
+            }
+            if prev.is_none_or(|p| p[slot] != *v) {
+                changes.push(show_slot(m, slot, v));
+            }
+        }
+        let what = if i == 0 {
+            "initial state".to_string()
+        } else {
+            describe_step(m, step.unit, &step.events)
+        };
+        let back = match t.loop_start {
+            Some(l) if i + 1 == t.steps.len() && i > l => {
+                format!(" (back to step {l}; repeats forever)")
+            }
+            _ => String::new(),
+        };
+        let _ = write!(out, "    {i}. {what}{back}");
+        if !changes.is_empty() && back.is_empty() {
+            let _ = write!(out, ": {}", changes.join(", "));
+        }
+        out.push('\n');
+        prev = Some(&step.state);
+    }
+    if let Some(f) = &t.failure {
+        let _ = writeln!(out, "    {f}");
+    }
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    let words = if n == 1 { one } else { many };
+    format!("{} {words}", group(n))
+}
+
+/// 4812 → "4,812".
+pub fn group(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// The whole report in plain text.
+pub fn render(r: &Report) -> String {
+    let m = &r.model;
+    let mut out = String::new();
+    let title = if m.name.is_empty() {
+        "model".to_string()
+    } else {
+        format!("\"{}\"", m.name)
+    };
+    let sweep = if m.sweep.is_empty() {
+        String::new()
+    } else {
+        let parts: Vec<String> = m
+            .sweep
+            .iter()
+            .map(|(n, v)| format!("{n} = {}", m.show(v)))
+            .collect();
+        format!(" ({})", parts.join(", "))
+    };
+    let _ = writeln!(out, "Checking {title}{sweep}");
+    if let Some(e) = &r.error {
+        let _ = writeln!(out, "  Model error: {e}");
+        return out;
+    }
+    for res in &r.results {
+        let label = if res.binding.is_empty() {
+            format!("\"{}\"", res.name)
+        } else {
+            format!("\"{}\" (for {})", res.name, res.binding)
+        };
+        let label = if res.name == "no runtime errors" || res.name == "no deadlock" {
+            res.name.clone()
+        } else {
+            label
+        };
+        match &res.verdict {
+            Verdict::Holds if label == res.name => {
+                let _ = writeln!(out, "  ✓ {label}");
+            }
+            Verdict::Holds => {
+                let _ = writeln!(out, "  ✓ {label} holds");
+            }
+            Verdict::Witnessed(t) => {
+                let _ = writeln!(
+                    out,
+                    "  ✓ {label} holds; it is reached in {}:",
+                    plural(t.steps.len() - 1, "step", "steps")
+                );
+                render_trace(m, t, &mut out);
+            }
+            Verdict::Fails(t) if t.steps.is_empty() => {
+                let why = t.failure.clone().unwrap_or_default();
+                let _ = writeln!(out, "  ✗ {label} fails: {why}");
+            }
+            Verdict::Fails(t) => {
+                let kind = if t.loop_start.is_some() {
+                    " (a run that repeats forever)"
+                } else {
+                    ""
+                };
+                let _ = writeln!(
+                    out,
+                    "  ✗ {label} fails after {}{kind}:",
+                    plural(t.steps.len() - 1, "step", "steps")
+                );
+                render_trace(m, t, &mut out);
+            }
+            Verdict::Unknown(why) => {
+                let _ = writeln!(out, "  ? {label} could not be checked: {why}");
+            }
+        }
+    }
+    let passed = r.all_hold();
+    let n_props = r.results.len();
+    if passed && !r.limits.any() {
+        let _ = writeln!(
+            out,
+            "All {} hold in all {} reachable {}{sweep}.",
+            plural(n_props, "property", "properties"),
+            group(r.states),
+            if r.states == 1 { "state" } else { "states" }
+        );
+    } else {
+        let _ = writeln!(
+            out,
+            "{} reachable {}, {}, longest shortest path {}.",
+            group(r.states),
+            if r.states == 1 { "state" } else { "states" },
+            plural(r.steps, "step", "steps"),
+            r.depth
+        );
+    }
+    if r.limits.any() {
+        let mut why = Vec::new();
+        if r.limits.depth {
+            why.push("the maximum depth");
+        }
+        if r.limits.constraint {
+            why.push("`explore only where`");
+        }
+        if r.limits.int_bound {
+            why.push("the `int` range");
+        }
+        if r.limits.max_states {
+            why.push("the maximum number of states");
+        }
+        let _ = writeln!(
+            out,
+            "Incomplete: exploration stopped at {}. Results cover only the explored part; a pass is not a proof.",
+            why.join(" and ")
+        );
+    }
+    let never: Vec<&str> = r
+        .fired
+        .iter()
+        .filter(|(_, n)| *n == 0)
+        .map(|(name, _)| name.as_str())
+        .collect();
+    if !never.is_empty() {
+        let _ = writeln!(out, "Never happened: {}.", never.join(", "));
+    }
+    for n in &m.notes {
+        let _ = writeln!(out, "Note: {n}");
+    }
+    out
+}

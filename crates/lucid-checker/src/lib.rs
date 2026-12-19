@@ -1,1 +1,45 @@
-//! Lucid model checker: explores every reachable state. (Placeholder.)
+//! The Lucid model checker.
+//!
+//! [`check`] parses a model, compiles it to a transition system
+//! ([`ir::Model`]), explores every reachable state, and decides each
+//! property: invariants, deadlock and runtime errors, `possible` and
+//! `always possible`, `conserved`, event patterns and scenarios, and
+//! temporal formulas under fairness (with lasso counterexamples).
+//!
+//! ```
+//! let src = "var x: 0..3 = 0\naction Up:\n    when x < 3\n    x += 1\nexpect \"small\": always x <= 3\n";
+//! let reports = lucid_checker::check(src).unwrap();
+//! assert!(reports[0].all_hold() || reports[0].result("small").is_some());
+//! ```
+//!
+//! The crate has no dependencies beyond `lucid-core` and does no I/O, so it
+//! runs unchanged in the browser.
+
+#![forbid(unsafe_code)]
+
+pub mod compile;
+pub mod eval;
+pub mod exec;
+pub mod explore;
+pub mod fxhash;
+pub mod ir;
+pub mod live;
+pub mod report;
+pub mod ty;
+pub mod value;
+
+pub use explore::{PropResult, Trace, Verdict};
+pub use report::{render, Report};
+
+use lucid_core::Diagnostic;
+
+/// Parses, compiles and checks a model. A `check:` sweep gives one report per
+/// combination of constants. Syntax and model errors come back as diagnostics.
+pub fn check(src: &str) -> Result<Vec<Report>, Vec<Diagnostic>> {
+    let parsed = lucid_core::parse(src);
+    if parsed.has_errors() {
+        return Err(parsed.diagnostics);
+    }
+    let models = compile::compile(src, &parsed.model)?;
+    Ok(models.into_iter().map(report::run).collect())
+}

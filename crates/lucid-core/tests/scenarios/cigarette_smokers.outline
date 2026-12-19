@@ -3,7 +3,7 @@ type Ingredient = tobacco | paper | matches
 var table: set of (Ingredient) = {}
 actor Agent:
   action Deal:
-    when (== table {})
+    when (and (== table {}) (not (some [s in Smoker] (. s smoking))))
     pick missing from (set tobacco paper matches)
     table = (set-for i [i in (set tobacco paper matches)] if (!= i missing))
 actor Smoker in (set tobacco paper matches):

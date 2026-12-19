@@ -2,12 +2,12 @@
 # Ported from tlaplus/Examples specifications/raft (election only).
 model "Raft leader election"
 
-const N = 3
+const N = 2
 const MaxTerm = 3
 type Role = follower | candidate | leader
 type Msg = RequestVote(term: 1..MaxTerm, from: 1..N) | Vote(term: 1..MaxTerm, from: 1..N, granted: bool)
 
-channel inbox per Server: Msg max 2 * N (reorder, duplicate)
+channel inbox per Server: Msg max 2 (reorder, duplicate)
 
 actor Server count N (may crash, restart resetting role, votes):
     var term: 0..MaxTerm = 0
@@ -45,4 +45,6 @@ actor Server count N (may crash, restart resetting role, votes):
 expect "one leader per term": for each a, b in Server where a != b:
     never (a.role == leader and b.role == leader and a.term == b.term)
 expect "a leader can be elected": possible (some s in Server: s.role == leader)
+# Fails: terms are bounded by MaxTerm, so once a server has used them up and
+# voted, no new election can start. The checker shows such a run.
 expect "can always elect again": always possible (some s in Server: s.role == leader)

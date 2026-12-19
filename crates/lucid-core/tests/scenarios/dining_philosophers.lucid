@@ -13,7 +13,9 @@ def second_fork(p: Phil) = left(p) if p.id == N else right(p)
 
 actor Phil count N:
     var meals: 0..3 = 0
-    process:
+    # Weak fairness lets a neighbour grab the shared fork every time it is
+    # free, so a philosopher could starve; strong fairness rules that out.
+    process (strongly fair):
         loop:
             when holder[first_fork(me)] == none
             holder[first_fork(me)] = me

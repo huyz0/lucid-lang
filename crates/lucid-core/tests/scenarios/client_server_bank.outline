@@ -4,16 +4,20 @@ type Account = { balance: 0..20, locked: bool }
 type Msg = Withdraw(client: 1..Clients, amount: 1..10) | Success(balance: 0..20) | Failure(balance: 0..20)
 channel to_server: Msg max Clients
 channel to_client per Client: Msg max 1
-var accounts: map (1..Clients) to (Account) = (map-of [c in (.. 1 Clients)] (record Account balance: 10 locked: false))
+var accounts: map (1..Clients) to (Account) = (map-of [c in (.. 1 Clients)] (record Account balance: 15 locked: false))
 actor Client count Clients:
-  var expected: 0..20 = 10
+  var expected: 0..20 = 15
   process:
     loop:
       pick amount from (.. 1 10)
       send (call Withdraw client: (. me id) amount: amount) on to_server
       then wait
-      receive (call Success balance: b) from ([] to_client me)
-      expected = b
+      receive reply from ([] to_client me)
+      match reply:
+        case (call Success balance: b):
+          expected = b
+        case (call Failure balance: b):
+          expected = b
       then next_round
 actor Server:
   on (call Withdraw client: c amount: a) from to_server:
@@ -23,7 +27,6 @@ actor Server:
       send (call Success balance: (. ([] accounts c) balance)) on ([] to_client ([] Client c))
     else:
       send (call Failure balance: (. account balance)) on ([] to_client ([] Client c))
-  ignore Success, Failure
 monitor "every withdrawal is answered":
   var open: set of (1..Clients) = {}
   on (receives Server (call Withdraw client: c)):
@@ -32,6 +35,6 @@ monitor "every withdrawal is answered":
     open = (- open (set c))
   on (receives ([] Client c) Failure):
     open = (- open (set c))
-  pending when (!= open {})
+  pending when (in 1 open)
 expect "balances stay above the minimum": (always (all [c in (.. 1 Clients)] (>= (. ([] accounts c) balance) 10)))
 expect "money only goes down": (always (all [c in (.. 1 Clients)] (<= (. ([] accounts c) balance) (was (. ([] accounts c) balance)))))

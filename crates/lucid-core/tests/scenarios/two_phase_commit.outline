@@ -31,9 +31,9 @@ actor Coordinator:
     if (not decided):
       decided = true
       broadcast DoAbort on to_rm
-def committed(r: RM) = (== (. ([] Manager r) state) committed)
-def aborted(r: RM) = (== (. ([] Manager r) state) aborted)
+def has_committed(r: RM) = (== (. ([] Manager r) state) committed)
+def has_aborted(r: RM) = (== (. ([] Manager r) state) aborted)
 done when (all [r in RM] (in (. ([] Manager r) state) (set committed aborted)))
-expect "consistent": (never (and (some [r in RM] (call committed r)) (some [r in RM] (call aborted r))))
-expect "commit is possible": (possible (all [r in RM] (call committed r)))
+expect "consistent": (never (and (some [r in RM] (call has_committed r)) (some [r in RM] (call has_aborted r))))
+expect "commit is possible": (possible (all [r in RM] (call has_committed r)))
 expect "everyone decides": (eventually (all [r in RM] (!= (. ([] Manager r) state) working)))
