@@ -110,7 +110,8 @@ impl<'a> Parser<'a> {
                     && self.nth(2) == T::Indent
                     && self.nth(3) == T::Pipe)
                 || (matches!(self.nth(1), T::Newline | T::Eof)
-                    && self.text().starts_with(|c: char| c.is_ascii_lowercase())));
+                    && self.text().starts_with(|c: char| c.is_ascii_lowercase())
+                    && !matches!(self.text(), "bool" | "int")));
         if !is_union {
             return Ok(TypeDef::Alias(self.type_expr()?));
         }

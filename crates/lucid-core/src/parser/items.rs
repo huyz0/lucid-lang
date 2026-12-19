@@ -532,17 +532,24 @@ impl<'a> Parser<'a> {
                 span: self.since(start),
             });
         }
-        let mut words = Vec::new();
-        while self.at_name_like() {
-            let w = self.name_like("a setting")?;
-            let is_where = w.name == "where";
-            words.push(w);
-            if is_where {
+        // The setting's name is one or more words; whatever follows the last
+        // word is its value: `max depth 40`, `max depth N + 1`, `symmetry auto`,
+        // `explore only where P`.
+        if !self.at_name_like() {
+            return Err(self.unexpected("a setting such as `max depth 40` or `N in 2..4`"));
+        }
+        let mut words = vec![self.name_like("a setting")?];
+        while self.at_name_like() && words.last().is_some_and(|w| w.name != "where") {
+            let next_starts_value = self.nth(1) == T::Ident
+                || self.nth(1).is_keyword()
+                || matches!(
+                    self.nth(1),
+                    T::Int | T::Str | T::LParen | T::LBracket | T::LBrace | T::Minus
+                );
+            if !next_starts_value && self.at_expr_start() {
                 break;
             }
-        }
-        if words.is_empty() {
-            return Err(self.unexpected("a setting such as `max depth 40` or `N in 2..4`"));
+            words.push(self.name_like("a setting")?);
         }
         let value = if self.at(T::Newline) || self.at(T::Eof) {
             None

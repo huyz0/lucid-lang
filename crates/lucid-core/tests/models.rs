@@ -242,8 +242,9 @@ fn view_and_check_blocks() {
     let CheckItem::Setting { words, value, .. } = &check[4] else {
         panic!()
     };
-    assert_eq!(words.len(), 2);
-    assert!(value.is_none());
+    // `deadlock off`: the last word is the value.
+    assert_eq!(words.len(), 1);
+    assert_eq!(sexpr(value.as_ref().unwrap()), "off");
 }
 
 #[test]

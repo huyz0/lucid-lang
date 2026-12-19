@@ -76,7 +76,13 @@ pub(crate) struct Parser<'a> {
     /// Set while parsing a bound such as `max 2 * N (lossy)`, where a `(` after
     /// the expression starts a list of options, not a call.
     pub(crate) no_calls: bool,
+    /// Current nesting of expressions and blocks, limited by [`MAX_DEPTH`].
+    depth: u32,
 }
+
+/// How deeply expressions and blocks may nest. Deeper input is reported as an
+/// error instead of overflowing the stack (which would abort a browser tab).
+pub(crate) const MAX_DEPTH: u32 = 64;
 
 impl<'a> Parser<'a> {
     fn new(src: &'a str) -> Self {
@@ -88,6 +94,7 @@ impl<'a> Parser<'a> {
             last_end: 0,
             diags,
             no_calls: false,
+            depth: 0,
         }
     }
 
@@ -173,6 +180,22 @@ impl<'a> Parser<'a> {
 
     fn prev_kind(&self) -> Option<TokenKind> {
         self.pos.checked_sub(1).map(|i| self.tokens[i].kind)
+    }
+
+    /// Runs `f` one nesting level deeper, failing past [`MAX_DEPTH`].
+    pub(crate) fn nested<T>(&mut self, f: impl FnOnce(&mut Self) -> PResult<T>) -> PResult<T> {
+        if self.depth >= MAX_DEPTH {
+            let span = self.span();
+            return Err(self.error_help(
+                span,
+                "this is nested too deeply",
+                format!("Lucid allows at most {MAX_DEPTH} levels of brackets, operators or blocks; split it up with `def`"),
+            ));
+        }
+        self.depth += 1;
+        let result = f(self);
+        self.depth -= 1;
+        result
     }
 
     // --- Errors -----------------------------------------------------------
@@ -304,7 +327,6 @@ impl<'a> Parser<'a> {
                 self.bump();
                 Ok(())
             }
-            TokenKind::Eof | TokenKind::Dedent => Ok(()),
             _ if self.prev_kind() == Some(TokenKind::Dedent) => Ok(()),
             TokenKind::Assign => {
                 let span = self.span();
@@ -321,7 +343,6 @@ impl<'a> Parser<'a> {
     /// Skips the rest of the current line, and the indented block under it if
     /// there is one, so parsing can resume at the next line.
     pub(crate) fn recover_line(&mut self) {
-        let start = self.pos;
         let mut depth = 0u32;
         loop {
             match self.kind() {
@@ -350,9 +371,6 @@ impl<'a> Parser<'a> {
                     self.bump();
                 }
             }
-        }
-        if self.pos == start && !self.at(TokenKind::Eof) && !self.at(TokenKind::Dedent) {
-            self.bump();
         }
     }
 
@@ -444,5 +462,23 @@ impl<'a> Parser<'a> {
             }
         }
         Model { items }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lookahead_and_recovery_stop_at_the_end() {
+        let mut p = Parser::new("x");
+        while !p.at(TokenKind::Eof) {
+            p.bump();
+        }
+        assert_eq!(p.nth(0), TokenKind::Eof);
+        assert_eq!(p.nth(5), TokenKind::Eof);
+        assert_eq!(p.nth_text(5), "");
+        p.recover_line();
+        assert!(p.at(TokenKind::Eof));
     }
 }

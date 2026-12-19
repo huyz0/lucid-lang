@@ -16,6 +16,10 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn stmt(&mut self) -> PResult<Stmt> {
+        self.nested(Self::stmt_inner)
+    }
+
+    fn stmt_inner(&mut self) -> PResult<Stmt> {
         let start = self.start();
         let kind = match self.kind() {
             T::When => {

@@ -52,7 +52,7 @@ impl<'a> Parser<'a> {
         // A full expression only appears at the start of a line part or inside
         // brackets, where `(` is always a call.
         let saved = std::mem::replace(&mut self.no_calls, false);
-        let e = self.expr_inner();
+        let e = self.nested(Self::expr_inner);
         self.no_calls = saved;
         e
     }
@@ -90,7 +90,12 @@ impl<'a> Parser<'a> {
     /// `next` is a temporal operator only when an operand follows it; otherwise
     /// it is an ordinary name (`var next: 0..3`, `next += 1`, `Sender.next`).
     fn next_is_temporal(&self) -> bool {
-        self.at_word("next") && token_starts_expr(self.nth(1)) && self.nth(1) != T::Minus
+        // Tokens that more likely continue an expression about a variable named
+        // `next` (`next - 1`, `next[i]`, `next not in S`) keep it a name.
+        self.at_word("next")
+            && token_starts_expr(self.nth(1))
+            && !matches!(self.nth(1), T::Minus | T::LBracket)
+            && !(self.nth(1) == T::Not && self.nth(2) == T::In)
     }
 
     fn temporal_prefix(&self) -> Option<UnaryOp> {
@@ -197,7 +202,7 @@ impl<'a> Parser<'a> {
         self.bump();
         let cond = self.implies()?;
         self.expect(T::Else, "in `a if c else b`")?;
-        let otherwise = self.cond()?;
+        let otherwise = self.nested(Self::cond)?;
         let span = then.span.to(otherwise.span);
         Ok(Expr::new(
             ExprKind::Cond {
@@ -212,7 +217,7 @@ impl<'a> Parser<'a> {
     pub(super) fn implies(&mut self) -> PResult<Expr> {
         let lhs = self.or()?;
         if self.eat(T::Implies) {
-            let rhs = self.implies()?;
+            let rhs = self.nested(Self::implies)?;
             return Ok(self.binary(BinaryOp::Implies, lhs, rhs));
         }
         Ok(lhs)
@@ -240,7 +245,7 @@ impl<'a> Parser<'a> {
         if self.at(T::Not) {
             let start = self.start();
             self.bump();
-            let operand = self.not()?;
+            let operand = self.nested(Self::not)?;
             return Ok(self.mk(
                 ExprKind::Unary {
                     op: UnaryOp::Not,
@@ -388,7 +393,7 @@ impl<'a> Parser<'a> {
         if self.at(T::Minus) {
             let start = self.start();
             self.bump();
-            let operand = self.unary()?;
+            let operand = self.nested(Self::unary)?;
             // Fold `-5` into a literal so ranges like `-5..5` stay simple.
             if let ExprKind::Int(n) = operand.kind {
                 return Ok(self.mk(ExprKind::Int(-n), start));
@@ -414,7 +419,7 @@ impl<'a> Parser<'a> {
         };
         let start = self.start();
         self.bump();
-        let operand = self.prefix()?;
+        let operand = self.nested(Self::prefix)?;
         Ok(self.mk(
             ExprKind::Unary {
                 op,

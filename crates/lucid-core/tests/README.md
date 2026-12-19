@@ -6,13 +6,16 @@
 | `expressions.rs` | Operator precedence and every expression form, compared as S-expressions. |
 | `models.rs` | `models/everything.lucid` uses every construct; its tree is pinned in `models/everything.outline`. |
 | `scenarios.rs` | 26 classic models ported from other tools (below), each pinned by a golden `.outline`. |
-| `errors.rs`, `edge_cases.rs` | Error messages, recovery, and no panics on truncated or damaged input. |
+| `errors.rs`, `edge_cases.rs` | Error messages, recovery, deep nesting, and no panics on truncated or damaged input. |
+| `mutation_killers.rs` | Behaviours that mutation testing showed no other test pinned down. |
 
 After an intended parser change, regenerate the golden outlines and review the diff:
 
 ```text
 UPDATE_OUTLINES=1 cargo test -p lucid-core
 ```
+
+Mutation testing: `cargo mutants -p lucid-core` (about 15 minutes on 4 cores) must report 0 missed mutants; CI runs it on the lines each pull request changes. When a mutant survives, add a test that fails under it (or delete the code if it cannot matter).
 
 Coverage must stay at or above 95% of lines (CI runs `cargo llvm-cov -p lucid-core --fail-under-lines 95`).
 

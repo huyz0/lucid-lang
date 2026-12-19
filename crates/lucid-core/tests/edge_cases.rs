@@ -200,3 +200,132 @@ fn stray_tokens_between_items() {
     assert!(r.has_errors());
     assert!(r.model.items.len() >= 2);
 }
+
+/// Deep nesting is an error, not a stack overflow that would abort the browser
+/// tab. At the depth limit a release build needs under 512 KiB of stack (wasm
+/// gets 1 MiB); this debug-build test allows 4 MiB.
+#[test]
+fn deep_nesting_is_an_error_not_a_crash() {
+    let run = |src: String| {
+        std::thread::Builder::new()
+            .stack_size(4 * 1024 * 1024)
+            .spawn(move || {
+                parse(&src)
+                    .diagnostics
+                    .into_iter()
+                    .map(|d| d.message)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap()
+            .join()
+            .expect("parser overflowed its stack")
+    };
+    let deep = 100_000;
+    for src in [
+        format!("expect \"x\": {}x{}\n", "(".repeat(deep), ")".repeat(deep)),
+        format!("expect \"x\": {}x\n", "not ".repeat(deep)),
+        format!("expect \"x\": {}x\n", "- ".repeat(deep)),
+        format!("expect \"x\": {}x\n", "was ".repeat(deep)),
+        format!("expect \"x\": {}x\n", "always ".repeat(deep)),
+        format!("expect \"x\": {}1{}\n", "[".repeat(deep), "]".repeat(deep)),
+        format!("expect \"x\": {}1{}\n", "{".repeat(deep), "}".repeat(deep)),
+        format!("expect \"x\": {}x\n", "a if b else ".repeat(deep)),
+        format!("expect \"x\": x{}\n", " implies x".repeat(deep)),
+    ] {
+        let msgs = run(src);
+        assert!(
+            msgs.iter().any(|m| m.contains("nested too deeply")),
+            "{msgs:?}"
+        );
+    }
+    let mut block = String::from("action A:\n");
+    for i in 1..200 {
+        block.push_str(&format!("{}if x:\n", "    ".repeat(i)));
+    }
+    block.push_str(&format!("{}x = 1\n", "    ".repeat(200)));
+    let msgs = run(block);
+    assert!(
+        msgs.iter().any(|m| m.contains("nested too deeply")),
+        "{msgs:?}"
+    );
+
+    // Ordinary nesting is fine.
+    let msgs = run(format!(
+        "expect \"x\": {}x{}\n",
+        "(".repeat(20),
+        ")".repeat(20)
+    ));
+    assert!(msgs.is_empty(), "{msgs:?}");
+}
+
+#[test]
+fn review_fixes() {
+    let check = |src: &str, want: &str| {
+        let (e, d) = parse_expr(src);
+        assert!(d.is_empty(), "{src}: {d:?}");
+        assert_eq!(sexpr(&e.unwrap()), want);
+    };
+    // `next` as a variable in front of `[` and `not in`.
+    check("next[0]", "([] next 0)");
+    check("next not in S", "(not-in next S)");
+    check("next not x", "(next (not x))");
+
+    // A backslash at the end of a line does not swallow the line break.
+    let r = parse("expect \"a\\\nvar y: 0..1 = 0\n");
+    assert!(r.diagnostics[0].message.contains("missing its closing"));
+    assert!(r
+        .model
+        .items
+        .iter()
+        .any(|i| matches!(i.kind, lucid_core::ast::ItemKind::Var(_))));
+
+    // `type Flag = bool` is an alias, not an enum with a value called `bool`.
+    let r = parse("type Flag = bool\ntype Id = int\ntype On = on_only\n");
+    let defs: Vec<String> = r
+        .model
+        .items
+        .iter()
+        .map(|i| match &i.kind {
+            lucid_core::ast::ItemKind::Type { def, .. } => {
+                format!("{def:?}").chars().take(5).collect()
+            }
+            _ => String::new(),
+        })
+        .collect();
+    assert_eq!(defs, ["Alias", "Alias", "Union"]);
+}
+
+#[test]
+fn check_setting_values() {
+    let r = parse("check:\n    max depth N\n    max depth N + 1\n    seed SEED\n    symmetry auto\n    deadlock on\n    max depth 40\n    explore only where x\n");
+    assert!(!r.has_errors(), "{:?}", r.diagnostics);
+    let out = lucid_core::outline(&r.model);
+    assert_eq!(
+        out,
+        "check:\n  max depth N\n  max depth (+ N 1)\n  seed SEED\n  symmetry auto\n  deadlock on\n  max depth 40\n  explore only where x\n"
+    );
+    let lucid_core::ast::ItemKind::Check(items) = &r.model.items[0].kind else {
+        panic!()
+    };
+    let shape: Vec<(usize, bool)> = items
+        .iter()
+        .map(|i| match i {
+            lucid_core::ast::CheckItem::Setting { words, value, .. } => {
+                (words.len(), value.is_some())
+            }
+            _ => (0, false),
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            (2, true),
+            (2, true),
+            (1, true),
+            (1, true),
+            (2, false),
+            (2, true),
+            (3, true)
+        ]
+    );
+}

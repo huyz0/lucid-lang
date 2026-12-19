@@ -29,3 +29,29 @@ jobs:
       - uses: taiki-e/install-action@cargo-llvm-cov
       - name: Coverage (at least 95% of lines)
         run: cargo llvm-cov -p lucid-core --fail-under-lines 95 --summary-only
+
+  # Mutation testing on the lines a pull request changes: every mutant that
+  # still compiles must make some test fail. Run the whole crate locally with
+  # `cargo mutants -p lucid-core`.
+  mutants:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@cargo-mutants
+      - name: Diff against the base branch
+        run: git diff origin/${{ github.base_ref }}...HEAD > pr.diff
+      - name: Mutation testing (changed lines only)
+        run: |
+          # A mutant can loop forever while allocating; cap memory per process.
+          ulimit -v 4000000
+          cargo mutants -p lucid-core --in-diff pr.diff --timeout 60 -j 2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutants.out
+          path: mutants.out

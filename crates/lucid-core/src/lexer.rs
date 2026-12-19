@@ -351,11 +351,7 @@ impl<'a> Lexer<'a> {
                 }
                 Some(b'#') => {
                     self.skip_comment();
-                    if self.pos < self.bytes.len() {
-                        self.pos += 1;
-                        continue;
-                    }
-                    return;
+                    continue;
                 }
                 Some(_) => {}
             }
@@ -370,7 +366,7 @@ impl<'a> Lexer<'a> {
             if width > current {
                 self.indents.push(width);
                 self.push(TokenKind::Indent, line_start, here);
-            } else if width < current {
+            } else {
                 while width < *self.indents.last().unwrap() {
                     self.indents.pop();
                     self.push(TokenKind::Dedent, here, here);
@@ -398,7 +394,7 @@ impl<'a> Lexer<'a> {
         let two = |s: &Self, next: u8| s.bytes.get(start + 1) == Some(&next);
         let (kind, len) = match c {
             b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
-                let mut end = start + 1;
+                let mut end = start;
                 while end < self.bytes.len()
                     && (self.bytes[end].is_ascii_alphanumeric() || self.bytes[end] == b'_')
                 {
@@ -408,7 +404,7 @@ impl<'a> Lexer<'a> {
                 (keyword(text).unwrap_or(Ident), end - start)
             }
             b'0'..=b'9' => {
-                let mut end = start + 1;
+                let mut end = start;
                 while end < self.bytes.len() && self.bytes[end].is_ascii_digit() {
                     end += 1;
                 }
@@ -489,7 +485,7 @@ impl<'a> Lexer<'a> {
                     );
                     break;
                 }
-                Some(b'\\') => end += 2,
+                Some(b'\\') if !matches!(self.bytes.get(end + 1), None | Some(b'\n')) => end += 2,
                 Some(b'"') => {
                     end += 1;
                     break;
