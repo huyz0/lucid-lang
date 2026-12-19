@@ -1,4 +1,4 @@
-# Proposal 10: Marble as Tokens and Places
+# Proposal 10: Lucid as Tokens and Places
 
 > Style: **tokens and places**, inspired by Petri nets. The model is a table of
 > bowls. Marbles sit in bowls. Moves pick marbles up from some bowls and drop
@@ -30,7 +30,7 @@ Design principles:
 
 Vocabulary (kept deliberately small; no Greek, no symbols a teen has to look up):
 
-| Marble word | Petri net term | TLA+ analogue |
+| Lucid word | Petri net term | TLA+ analogue |
 |---|---|---|
 | `bowl` | place | a variable (a bag of values) |
 | `marble` | token | a value |
@@ -46,7 +46,7 @@ Vocabulary (kept deliberately small; no Greek, no symbols a teen has to look up)
 
 ### 2.1 Shape of a file
 
-```marble
+```lucid
 model TrafficLight
 
 kinds                        -- optional: names for marble labels
@@ -77,7 +77,7 @@ to balance. Comments start with `--`.
 
 ### 2.2 Bowls and marbles
 
-```marble
+```lucid
 bowls
   queue  : Name              -- holds labelled marbles
   tokens                     -- holds plain marbles
@@ -94,7 +94,7 @@ bowls
 
 ### 2.3 Moves
 
-```marble
+```lucid
 move name(p : Kind, q : Kind)       -- parameters are picked by the checker
   when  p != q                      -- optional guard on labels
   take  p from a                    -- take one marble labelled p from bowl a
@@ -120,10 +120,10 @@ race, you split one move into two (see the bank example).
 
 ### 2.4 Number marbles
 
-Sometimes a bowl is "a number" (a balance, a counter). Marble allows a
+Sometimes a bowl is "a number" (a balance, a counter). Lucid allows a
 **number bowl**, which holds exactly one marble with a number on it:
 
-```marble
+```lucid
 bowls
   balance : number, start 100
 ```
@@ -136,7 +136,7 @@ number bowl as a single big marble with the value printed on it.
 
 Repeated structure is written once with `for each`:
 
-```marble
+```lucid
 kinds
   Phil = 1..5
 
@@ -152,7 +152,7 @@ Arithmetic on labels supports `+`, `-`, `mod`, comparisons, and `next(p)` /
 
 Rules are written as sentences about bowls:
 
-```marble
+```lucid
 rules
   always  count(crossing) <= 1
   always  count(fork) + 2 * count(eating) == 5     -- a conservation law
@@ -180,7 +180,7 @@ Two extras that fall out of Petri nets for free and are great for teaching:
 
 ### 4.1 Traffic light (two directions)
 
-```marble
+```lucid
 model Crossroads
 
 kinds
@@ -232,7 +232,7 @@ marbles at once with the broken rule glowing red.
 Two transfers run at once. Each reads the balance, then writes it back. The
 bug: both read before either writes.
 
-```marble
+```lucid
 model BankRace
 
 kinds
@@ -276,12 +276,12 @@ Counterexample, shown as a filmstrip of boards:
  5. write_balance t2 balance=70   done={t1,t2}   ✗ rule broken: expected 40
 ```
 
-**The fix in Marble is visual:** add a `lock` bowl with one plain marble.
+**The fix in Lucid is visual:** add a `lock` bowl with one plain marble.
 `read_balance` takes it, `write_balance` puts it back. On the board the student
 literally sees there is only one key on the table, and the checker confirms
 the rule now holds in all 6 reachable boards.
 
-```marble
+```lucid
 bowls
   lock                           -- one plain marble = the key
 
@@ -298,7 +298,7 @@ move write_balance(...)
 
 ### 4.3 Dining philosophers
 
-```marble
+```lucid
 model Philosophers
 
 kinds
@@ -396,18 +396,18 @@ trace path highlighted, for students ready to see "the space of all futures".
 ## 6. Implementation sketch (Rust + WASM)
 
 ```
-marble/
+lucid/
   crates/
-    marble-syntax    -- lexer (logos), indentation-aware parser (hand-written
+    lucid-syntax    -- lexer (logos), indentation-aware parser (hand-written
                         recursive descent for good errors), AST, pretty-printer
-    marble-core      -- type check, desugar to a coloured net IR
-    marble-net       -- IR: places, transitions, arc expressions, guards;
+    lucid-core      -- type check, desugar to a coloured net IR
+    lucid-net       -- IR: places, transitions, arc expressions, guards;
                         unfolding to a plain P/T net where finite
-    marble-check     -- explorer (BFS, fingerprints), POR, symmetry,
+    lucid-check     -- explorer (BFS, fingerprints), POR, symmetry,
                         liveness (SCC, fairness), invariants (Farkas/LP)
-    marble-trace     -- counterexample format (JSON), what-if replay
-    marble-cli       -- `marble check model.mbl`
-    marble-wasm      -- wasm-bindgen API: parse, check (incremental, in a Web
+    lucid-trace     -- counterexample format (JSON), what-if replay
+    lucid-cli       -- `lucid check model.mbl`
+    lucid-wasm      -- wasm-bindgen API: parse, check (incremental, in a Web
                         Worker), step, ready_moves(board)
   web/
     TypeScript + SVG board renderer, layout via ELK (layered) with
@@ -516,12 +516,12 @@ comparison.
   `--symbolic` mode encodes `k` steps to SMT (Z3 via `z3-sys`, or the pure-Rust
   `rsmt2` driver) like Apalache, for models with large number ranges. Same
   counterexample viewer.
-- **Random simulation and swarm testing (new).** `marble run --random 10000`
+- **Random simulation and swarm testing (new).** `lucid run --random 10000`
   for models too big to search fully, as in TLC simulation mode and Quint's
   `run`.
 - **Scenario tests (new).** `test "both transfers finish" { expect reach
   count(done) == 2 }` and `test ... { expect never ... }`, so models live in CI.
-- **Trace conformance (new).** Feed a JSON log from a real system; Marble
+- **Trace conformance (new).** Feed a JSON log from a real system; Lucid
   replays it on the board and flags the first step the model doesn't allow.
   This is P's and Quint's model-based testing story, made visual.
 - **Ghost bowls (new).** Bowls marked `ghost` exist only to state rules
@@ -537,7 +537,7 @@ comparison.
 
 Legend: ✅ yes, 🟡 partial or via add-on, ❌ no.
 
-| Feature | Marble (this proposal) | TLA+ / TLC | PlusCal | Apalache | Quint | Alloy 6 | P | Promela / SPIN | CPN Tools / LoLA |
+| Feature | Lucid (this proposal) | TLA+ / TLC | PlusCal | Apalache | Quint | Alloy 6 | P | Promela / SPIN | CPN Tools / LoLA |
 |---|---|---|---|---|---|---|---|---|---|
 | Readable by a teenager | ✅ | ❌ | 🟡 | ❌ | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
 | Diagram is the model (round-trip) | ✅ | ❌ | ❌ | ❌ | ❌ | 🟡 (instance viz) | ❌ | ❌ | ✅ |
@@ -569,18 +569,18 @@ Notes on the cells: these reflect each tool's mainstream release as of late
 2026 to the best of this proposal's knowledge; the synthesis thread should
 re-verify any cell it relies on.
 
-### 8.3 Where Marble still loses
+### 8.3 Where Lucid still loses
 
-- **Proofs.** TLAPS can prove properties for unbounded systems; Marble only
+- **Proofs.** TLAPS can prove properties for unbounded systems; Lucid only
   gets that for structural rules (conservation, boundedness). Plan: export to
   TLA+ so TLAPS can be used later.
 - **Pure relational modeling.** Alloy is better for "find me a weird
   structure" problems (file systems, access control) that aren't about steps.
-  Marble could add a `find` command over a single board later.
-- **Code generation.** P compiles models to running C# code; Marble does not.
+  Lucid could add a `find` command over a single board later.
+- **Code generation.** P compiles models to running C# code; Lucid does not.
   Trace conformance covers the testing half of that.
 
-With the additions in 8.1, Marble matches TLA+ + TLC + Apalache on checking
+With the additions in 8.1, Lucid matches TLA+ + TLC + Apalache on checking
 power for bounded models, matches P and SPIN on concurrency and channels,
 and beats all of them on readability, visual debugging, and running with
 zero install in a browser.

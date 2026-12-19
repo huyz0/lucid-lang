@@ -1,18 +1,18 @@
-# Proposal 06: Marble as a minimal, Python-like language
+# Proposal 06: Lucid as a minimal, Python-like language
 
-> One of ten parallel design proposals for **Marble**: a formal modeling language in the spirit of TLA+ that a teenager can read, written in Rust and visualised in the browser.
+> One of ten parallel design proposals for **Lucid**: a formal modeling language in the spirit of TLA+ that a teenager can read, written in Rust and visualised in the browser.
 > Style assigned to this proposal: **minimal and indentation-based**. Think "PlusCal, but it looks like the Python you learned at school".
 
 ---
 
 ## 1. Philosophy
 
-1. **If you can read a Python `for` loop, you can read a Marble model.** Indentation is structure. No braces, no `/\` and `\/`, no primes (`x'`), no `UNCHANGED`.
+1. **If you can read a Python `for` loop, you can read a Lucid model.** Indentation is structure. No braces, no `/\` and `\/`, no primes (`x'`), no `UNCHANGED`.
 2. **Tiny keyword set.** 18 keywords in total, and most of them already mean the right thing in English. A beginner's cheat sheet fits on one index card.
 3. **A model is a story about marbles in boxes.** State is a handful of named boxes (variables). An action picks marbles up and moves them. A rule (invariant) says something that must *always* be true about the boxes. The checker shakes the bag in every possible order and tells you if a rule ever breaks.
 4. **Every step is atomic unless you say otherwise.** An `action` runs as one indivisible step. Concurrency bugs appear exactly where you split work across several steps, which is where they appear in real life.
 5. **The error message is a comic strip.** When a rule breaks, you get a short, numbered, animated trace of boxes changing, not a wall of text.
-6. **No hidden maths, but no lies either.** Under the hood Marble is a labelled transition system with temporal properties, the same thing TLA+ checks. The surface hides notation, not meaning.
+6. **No hidden maths, but no lies either.** Under the hood Lucid is a labelled transition system with temporal properties, the same thing TLA+ checks. The surface hides notation, not meaning.
 
 ### The whole keyword list
 
@@ -28,7 +28,7 @@ if      else    for     and/or/not (operators, not counted)
 
 ## 2. Syntax in one page
 
-```marble
+```lucid
 model Name                      # one model per file
 
 const N = 3                      # fixed for a run, can be overridden in the UI
@@ -49,7 +49,7 @@ eventually x == N                # liveness: every run gets here at some point
 
 Rules:
 
-| Concept | Marble | TLA+ equivalent |
+| Concept | Lucid | TLA+ equivalent |
 |---|---|---|
 | State variable | `var x = 0` | `VARIABLE x` + `Init == x = 0` |
 | Guard | `when cond` | `cond /\ ...` |
@@ -65,7 +65,7 @@ Rules:
 
 `pick` is the only source of non-determinism inside an action. The checker tries **every** choice.
 
-```marble
+```lucid
 action Deposit:
     pick amount from 1..5
     balance = balance + amount
@@ -77,7 +77,7 @@ An action with a parameter is sugar for a `pick`: `action Move(p in Players):` t
 
 A `process` is a little program that runs one *step* at a time. Each `then` marks where another process is allowed to cut in. This is the one idea a learner has to absorb, and it is the idea the whole language exists to teach.
 
-```marble
+```lucid
 process Worker in {"A", "B"}:
     var tmp = 0                  # local box, one per worker
     tmp = counter                # step 1: read
@@ -91,7 +91,7 @@ Each worker gets an automatic program counter (`Worker["A"].at`) that the visual
 
 ### Properties
 
-```marble
+```lucid
 always total == 100                       # safety
 never  len(eating) > 1 and ...            # same as always not (...)
 eventually light == "green"              # liveness (needs fairness to be meaningful)
@@ -100,7 +100,7 @@ hungry(p) leads_to eating(p)  for p in Phils   # quantified leads-to
 
 Properties can have a name and a friendly message that is shown in the counterexample:
 
-```marble
+```lucid
 always "money is never created or destroyed": alice + bob == 100
 ```
 
@@ -110,7 +110,7 @@ always "money is never created or destroyed": alice + bob == 100
 
 ### 3.1 Traffic light
 
-```marble
+```lucid
 model TrafficLight
 
 var light = "red"
@@ -134,7 +134,7 @@ eventually light == "green"
 
 What the learner sees: three circles connected in a loop in the **state graph** panel, a light icon that changes colour as you step, and three green ticks. Then the exercise: add a pedestrian button and a rule "never green while people are walking".
 
-```marble
+```lucid
 var walking = false
 
 action PressButton:
@@ -152,7 +152,7 @@ The checker finds it in 3 steps: `PressButton`, `Go`. The fix (`when light == "r
 
 ### 3.2 Bank transfer race condition
 
-```marble
+```lucid
 model BankTransfer
 
 var alice = 50
@@ -190,7 +190,7 @@ In the browser this is a timeline with two lanes (one per transfer), coloured bl
 
 The fix teaches atomicity by deleting the `then`s and turning it into one `action`, or teaches locks:
 
-```marble
+```lucid
 var lock = none
 
 process Transfer in {1, 2}:
@@ -204,7 +204,7 @@ process Transfer in {1, 2}:
 
 ### 3.3 Dining philosophers
 
-```marble
+```lucid
 model DiningPhilosophers
 
 const N = 3
@@ -234,7 +234,7 @@ always for p in Phils: not (fork[left(p)] == p and fork[right(p)] != p and Phil[
 
 Fix exercise: make the last philosopher pick up the right fork first.
 
-```marble
+```lucid
         var first  = right(self) if self == N-1 else left(self)
         var second = left(self)  if self == N-1 else right(self)
 ```
@@ -264,7 +264,7 @@ The browser UI has four panels, all driven by the same trace:
 
 Optional **picture blocks** let a model draw itself, with a tiny declarative scene format:
 
-```marble
+```lucid
 draw:
     for p in Phils:
         circle at ring(p, N) label p colour ("red" if stuck else "white")
@@ -284,7 +284,7 @@ The beginner surface above is the first 20%. Everything below is opt-in and uses
 
 ### 5.1 Messaging and channels (P, Promela)
 
-```marble
+```lucid
 channel inbox: queue of Msg (capacity 2, lossy, reorder)    # bounded FIFO; faults are flags
 
 process Client:
@@ -304,7 +304,7 @@ process Client:
 
 ### 5.3 Refinement (TLA+'s super-power)
 
-```marble
+```lucid
 model QueueImpl implements Queue:      # Queue is another .mbl file
     map items = buffer[head:tail]      # refinement mapping
 ```
@@ -313,7 +313,7 @@ The checker verifies that every step of `QueueImpl` is either a step of `Queue` 
 
 ### 5.4 Structural / relational modelling (Alloy)
 
-```marble
+```lucid
 sig Person
 sig Group: members: set of Person
 
@@ -342,12 +342,12 @@ Reductions: symmetry sets, **partial-order reduction** for processes (SPIN-style
 - Enums and tagged unions: `type Light = Red | Yellow | Green`, `match` with exhaustiveness checks.
 - Modules: `import queue`, `from raft import Log`, parameterised instances `use Queue(capacity = 3) as Q`.
 - Standard library: sets, sequences, maps, bags, `sum`, `min`, `max`, `sorted`, quantifiers `any`/`all`.
-- **REPL** (`marble repl`) and an in-browser console to fire actions by hand.
+- **REPL** (`lucid repl`) and an in-browser console to fire actions by hand.
 - **LSP server** (hover types, go-to-definition, inline "this step is atomic" hints) for VS Code and the web editor.
-- **Formatter** (`marble fmt`), canonical.
+- **Formatter** (`lucid fmt`), canonical.
 - **Test blocks**: `test "transfer works": run Transfer(1) to end; assert alice == 40` (Quint `run`).
 - **Trace export** in ITF JSON (Quint/Apalache interop) and TLA+ trace format; **TLA+ export** of the lowered IR so serious users can hand a model to TLC/TLAPS.
-- **Model-based testing**: `marble gen-tests --target rust|ts|python` emits traces as test cases against a real implementation through a small adapter, like P's test harness and Quint connect.
+- **Model-based testing**: `lucid gen-tests --target rust|ts|python` emits traces as test cases against a real implementation through a small adapter, like P's test harness and Quint connect.
 - **Coverage report**: which actions and lines were never enabled, highlighted in red in the editor (catches vacuous models).
 - **Shareable playground links**: model + constants + trace encoded in the URL.
 
@@ -355,7 +355,7 @@ Reductions: symmetry sets, **partial-order reduction** for processes (SPIN-style
 
 ✓ = built-in, ◐ = partial or via add-on, ✗ = not available.
 
-| Feature | **Marble** | TLA+/TLC | PlusCal | Apalache | Quint | Alloy 6 | P | Promela/SPIN |
+| Feature | **Lucid** | TLA+/TLC | PlusCal | Apalache | Quint | Alloy 6 | P | Promela/SPIN |
 |---|---|---|---|---|---|---|---|---|
 | Beginner-readable syntax | ✓ | ✗ | ◐ | ✗ | ◐ | ◐ | ◐ | ◐ |
 | Automatic frame (no `UNCHANGED`) | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | ✓ | ✓ |
@@ -384,33 +384,33 @@ Reductions: symmetry sets, **partial-order reduction** for processes (SPIN-style
 | Machine-checked proofs | ✗ | ✓ (TLAPS) | ✓ (TLAPS) | ✗ | ✗ | ✗ | ✗ | ✗ |
 | Interop / export | TLA+, ITF | — | TLA+ | ITF | ITF, TLA+ | — | C#/C | C |
 
-Marble's honest gap is **deductive proofs**: TLAPS has no counterpart. The plan is to export the lowered model to TLA+ so a team can move to TLAPS if they need proofs, rather than build a prover.
+Lucid's honest gap is **deductive proofs**: TLAPS has no counterpart. The plan is to export the lowered model to TLA+ so a team can move to TLAPS if they need proofs, rather than build a prover.
 
 ---
 
 ## 6. Rust / WASM implementation sketch
 
 ```
-marble/
+lucid/
   crates/
-    marble-syntax/    # lexer (indent → INDENT/DEDENT tokens), parser (hand-written, recursive descent), AST, spans
-    marble-check/     # name resolution, type inference (simple: int, bool, str, set, list, map, record, none)
-    marble-ir/        # lowers processes to plain guarded actions with explicit pc variables
-    marble-eval/      # interpreter over the IR; Value enum with structural hashing
-    marble-mc/        # BFS explorer, fingerprint set, SCC liveness, POR, symmetry, simulation, trace reconstruction
-    marble-smt/       # symbolic engine: BMC + k-induction via Z3/cvc5 (CLI) or z3.wasm (browser)
-    marble-sat/       # relational engine for sig/fact/find (Alloy-style)
-    marble-lsp/       # language server (tower-lsp)
-    marble-export/    # TLA+ and ITF trace export, test generation
-    marble-cli/       # `marble check model.mbl`, `marble trace --json`
-    marble-wasm/      # wasm-bindgen API: parse, check (streaming progress), step, trace
+    lucid-syntax/    # lexer (indent → INDENT/DEDENT tokens), parser (hand-written, recursive descent), AST, spans
+    lucid-check/     # name resolution, type inference (simple: int, bool, str, set, list, map, record, none)
+    lucid-ir/        # lowers processes to plain guarded actions with explicit pc variables
+    lucid-eval/      # interpreter over the IR; Value enum with structural hashing
+    lucid-mc/        # BFS explorer, fingerprint set, SCC liveness, POR, symmetry, simulation, trace reconstruction
+    lucid-smt/       # symbolic engine: BMC + k-induction via Z3/cvc5 (CLI) or z3.wasm (browser)
+    lucid-sat/       # relational engine for sig/fact/find (Alloy-style)
+    lucid-lsp/       # language server (tower-lsp)
+    lucid-export/    # TLA+ and ITF trace export, test generation
+    lucid-cli/       # `lucid check model.mbl`, `lucid trace --json`
+    lucid-wasm/      # wasm-bindgen API: parse, check (streaming progress), step, trace
   web/                # TypeScript + Svelte (or Solid) UI; canvas/SVG renderer for boxes, timeline, graph
 ```
 
 Key decisions:
 
 - **Indentation lexer** in the style of CPython: a stack of indent widths emits `INDENT`/`DEDENT`. Tabs are an error with a friendly message.
-- **Processes are sugar.** `marble-ir` turns each `process` into a set of actions guarded by `pc[self] == "label_k"`. Each `then` boundary is a label; the user never sees labels unless they name them (`then "eat"`). This keeps the model checker tiny: it only ever sees guarded atomic actions, exactly like TLA+'s `Next`.
+- **Processes are sugar.** `lucid-ir` turns each `process` into a set of actions guarded by `pc[self] == "label_k"`. Each `then` boundary is a label; the user never sees labels unless they name them (`then "eat"`). This keeps the model checker tiny: it only ever sees guarded atomic actions, exactly like TLA+'s `Next`.
 - **Values** are an enum (`Int(i64)`, `Bool`, `Str(Rc<str>)`, `Set(BTreeSet)`, `List(Vec)`, `Map(BTreeMap)`, `Record`, `None`). Ordered collections give canonical hashing for free.
 - **State** is a `Vec<Value>` indexed by variable slot; fingerprint with `ahash`/`xxh3`.
 - **Explorer** runs in a Web Worker so the UI never freezes; it streams progress (`states`, `depth`, `queue`) every 50 ms. Native CLI uses `rayon` for parallel BFS by level.
@@ -447,4 +447,4 @@ Roadmap: (1) parser + interpreter + random simulation, (2) BFS safety checker + 
 
 ## 8. One-line verdict
 
-Marble-minimal bets that the fastest route to "I get formal methods" is **Python-shaped code plus one new idea (`then`)**, with the checker's output drawn as an animated comic strip. It keeps a language a 14-year-old can read on day one, then grows into a toolkit that matches TLA+, Quint, Alloy, P and SPIN feature for feature, except machine-checked proofs.
+Lucid-minimal bets that the fastest route to "I get formal methods" is **Python-shaped code plus one new idea (`then`)**, with the checker's output drawn as an animated comic strip. It keeps a language a 14-year-old can read on day one, then grows into a toolkit that matches TLA+, Quint, Alloy, P and SPIN feature for feature, except machine-checked proofs.

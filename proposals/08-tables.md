@@ -1,7 +1,7 @@
-# Proposal 08: Marble as Tables
+# Proposal 08: Lucid as Tables
 
 > **Style:** the model *is* a handful of spreadsheet-like tables.
-> Every behaviour is a row. Every condition is a cell. If you can read a bus timetable, you can read a Marble model.
+> Every behaviour is a row. Every condition is a cell. If you can read a bus timetable, you can read a Lucid model.
 
 ---
 
@@ -9,13 +9,13 @@
 
 TLA+ asks you to write a formula like `Next == \E p \in Procs : Take(p) \/ Eat(p)` and then imagine the state graph in your head. Most people, teenagers included, already know a different tool for describing "in this situation, do that": **the table**. Timetables, game rule cards, school timetables, Excel sheets and decision tables in business software all use it.
 
-Marble-Tables builds on that habit:
+Lucid-Tables builds on that habit:
 
 1. **A model is a document of tables.** There are a few kinds, each with a fixed shape: *Things* (the state), *Moves* (the actions), *Always* / *Never* (safety), *Eventually* (liveness), and *Players* (who runs in parallel).
 2. **One row = one possible step.** A row's `when` cells must all match; its `then` cells say what changes. Anything not mentioned stays the same. That rule is the whole semantics. There is no separate "UNCHANGED" bookkeeping.
 3. **Blank means "don't care".** An empty `when` cell matches anything; an empty `then` cell changes nothing.
 4. **The table is the visualisation.** When the checker runs, it lights up the rows that fired, greys out rows that can *never* fire, and replays bugs as a new table of steps with the changed cells highlighted. The source and the picture are the same object.
-5. **Plain text first, grid editor second.** The file format is Markdown pipe tables (`.marble.md`), so it diffs nicely in Git and renders on GitHub as-is. The browser app is a spreadsheet editor over the same file. CSV/XLSX import is a bonus.
+5. **Plain text first, grid editor second.** The file format is Markdown pipe tables (`.lucid.md`), so it diffs nicely in Git and renders on GitHub as-is. The browser app is a spreadsheet editor over the same file. CSV/XLSX import is a bonus.
 
 The design target: a 14-year-old opens a model on GitHub, *before* installing anything, and can say what it does.
 
@@ -290,15 +290,15 @@ The textbook fix is one row edit: give philosopher `Cy` a mirrored `take left`/`
 ## 5. Implementation sketch (Rust → WASM)
 
 ```
-marble/
+lucid/
 ├─ crates/
-│  ├─ marble-tables   # parse .marble.md (pulldown-cmark tables) + CSV/XLSX (calamine)
+│  ├─ lucid-tables   # parse .lucid.md (pulldown-cmark tables) + CSV/XLSX (calamine)
 │  │                  # → typed AST with source spans per cell
-│  ├─ marble-expr     # the tiny cell language: lexer, Pratt parser, type check
-│  ├─ marble-ir       # flat guarded-command IR shared with other syntaxes
-│  ├─ marble-check    # BFS, fingerprints, symmetry, SCC liveness, diagnostics
-│  ├─ marble-wasm     # wasm-bindgen API: compile(), check(cb), step(), explain()
-│  └─ marble-cli      # `marble check model.marble.md` for CI
+│  ├─ lucid-expr     # the tiny cell language: lexer, Pratt parser, type check
+│  ├─ lucid-ir       # flat guarded-command IR shared with other syntaxes
+│  ├─ lucid-check    # BFS, fingerprints, symmetry, SCC liveness, diagnostics
+│  ├─ lucid-wasm     # wasm-bindgen API: compile(), check(cb), step(), explain()
+│  └─ lucid-cli      # `lucid check model.lucid.md` for CI
 └─ web/               # TS + Svelte (or Solid) grid editor, runs checker in a Web Worker
 ```
 
@@ -308,7 +308,7 @@ Key choices:
 * **State encoding.** `Vec<u16>` slots, packed to `u64` words when every slot fits in its bit width. Fingerprint with `ahash`/`xxh3`. The visited set is `hashbrown::HashSet<u64>` (with a fallback to a full-state set for exactness on small models).
 * **Guard compilation.** Each `when` cell becomes a predicate on one slot (most are `slot == k` or a range), so rows compile to bitmask checks. That is fast enough for a few million states per second in WASM.
 * **Streaming results.** The worker posts progress (`states`, `depth`, `queue`) every 50 ms. The UI can show "explored 41,233 states" live, and cancel.
-* **Shared IR.** `marble-ir` is deliberately syntax-agnostic. If the final Marble picks a different main syntax, tables can survive as an *alternative view*: any guarded-command model whose guards are per-slot patterns can be rendered back as a Moves table.
+* **Shared IR.** `lucid-ir` is deliberately syntax-agnostic. If the final Lucid picks a different main syntax, tables can survive as an *alternative view*: any guarded-command model whose guards are per-slot patterns can be rendered back as a Moves table.
 * **Round-tripping.** The grid editor edits the AST and re-prints Markdown with aligned columns, so Git diffs stay minimal and humans can still hand-edit.
 
 Size estimate for a first usable version: parser + cell language about 1.5k LOC, checker about 2k LOC, WASM glue about 300 LOC, editor about 3k LOC TS.
@@ -337,7 +337,7 @@ Size estimate for a first usable version: parser + cell language about 1.5k LOC,
 
 ## 7. Feature comparison and the features this proposal adds
 
-Marble must not be a toy, so the table format grows **extra table kinds** that cover what the serious tools offer, while keeping one rule: *every feature is a table with fixed columns*. Rows marked **v1** ship in the first checker; **v2** rows are designed now (the IR reserves room for them) and built after.
+Lucid must not be a toy, so the table format grows **extra table kinds** that cover what the serious tools offer, while keeping one rule: *every feature is a table with fixed columns*. Rows marked **v1** ship in the first checker; **v2** rows are designed now (the IR reserves room for them) and built after.
 
 ### 7.1 Extra table kinds
 
@@ -347,7 +347,7 @@ Marble must not be a toy, so the table format grows **extra table kinds** that c
 | `## Mailboxes` | typed message channels between players: `name, from, to, carries, size, order (fifo/bag/lossy)`. Moves get `send box` / `receive box` columns. | Promela/SPIN, P | v1 |
 | `## Steps` (per player) | a **program-counter view**: an ordered list of labelled steps (`read → write → done`) that compiles to Moves rows, for algorithm-style models | PlusCal, P state machines | v1 |
 | `## Helpers` | named reusable expressions (`free(f) = fork[f] = nobody`), non-recursive only, so cells stay small | TLA+ operators, Quint `def` | v1 |
-| `## Scenarios` | **tests**: a sequence of moves (+ expected values) that must be possible / impossible; run in CI with `marble test` | Quint `run`, P tests | v1 |
+| `## Scenarios` | **tests**: a sequence of moves (+ expected values) that must be possible / impossible; run in CI with `lucid test` | Quint `run`, P tests | v1 |
 | `## Explore` | goals to *reach* ("show me a state where both are eating"), producing an example trace instead of a bug | Alloy `run`, TLC `-simulate` | v1 |
 | `## Matches` | **refinement**: map this model's Things onto a more abstract model's Things, then check every step is an abstract step or a stutter | TLA+ refinement mappings | v2 |
 | `## Assume` | constraints on initial values and parameters (`count >= 2`), with `any` letting the checker try every allowed setting | TLA+ `ASSUME`, Alloy facts | v1 |
@@ -363,14 +363,14 @@ Marble must not be a toy, so the table format grows **extra table kinds** that c
 | random simulation | thousands of random runs for models too big to exhaust, with a seed for replay | TLC `-simulate`, Quint `run`, P | v1 |
 | bounded symbolic (SMT) | encode the IR into Z3 for k steps, so wide number ranges don't explode | Apalache, Alloy (SAT), Quint `verify` | v2 |
 | parameter sweep | `count 1..4` reruns per size and shows a pass/fail grid | TLC model sets | v1 |
-| CI / headless | `marble check`, `marble test`, JSON + SARIF output, exit codes | Quint CLI, Apalache | v1 |
+| CI / headless | `lucid check`, `lucid test`, JSON + SARIF output, exit codes | Quint CLI, Apalache | v1 |
 | LSP + formatter | hover types per cell, go-to-row, column alignment | Quint, TLA+ VS Code ext. | v1 |
 
 ### 7.3 Head-to-head
 
 ✔ = built in · ◐ = partial / awkward · ✘ = missing
 
-| feature | TLA+/TLC | PlusCal | Quint | Alloy | P | SPIN | Apalache | **Marble-Tables** |
+| feature | TLA+/TLC | PlusCal | Quint | Alloy | P | SPIN | Apalache | **Lucid-Tables** |
 |---------|:-------:|:-------:|:-----:|:-----:|:-:|:----:|:--------:|:-----------------:|
 | readable by beginners | ✘ | ◐ | ◐ | ◐ | ◐ | ✘ | ✘ | **✔** |
 | renders without tools (GitHub) | ✘ | ✘ | ◐ | ✘ | ✘ | ✘ | ✘ | **✔** |
@@ -392,7 +392,7 @@ Marble must not be a toy, so the table format grows **extra table kinds** that c
 
 ¹ Quint relies on Apalache for `verify` and on TLC for exhaustive checking through its tooling.
 
-**Where Marble-Tables wins:** readability, no tooling needed to read a model, per-row and per-cell diagnostics, browser-native visualisation, and built-in tests and simulation. **Where it ties:** channels, fairness, bounded data, simulation. **Where it loses on purpose:** unbounded data and theorem proving. Marble targets finite, explainable models, and TLA+/TLAPS remains the expert escape hatch. A `marble export tla` command (v2) can translate the IR to TLA+ so a model can "graduate".
+**Where Lucid-Tables wins:** readability, no tooling needed to read a model, per-row and per-cell diagnostics, browser-native visualisation, and built-in tests and simulation. **Where it ties:** channels, fairness, bounded data, simulation. **Where it loses on purpose:** unbounded data and theorem proving. Lucid targets finite, explainable models, and TLA+/TLAPS remains the expert escape hatch. A `lucid export tla` command (v2) can translate the IR to TLA+ so a model can "graduate".
 
 ## 8. Tables as a view in the final design
 

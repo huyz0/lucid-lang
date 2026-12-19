@@ -1,4 +1,4 @@
-# Proposal 03: Marble as Visual Blocks
+# Proposal 03: Lucid as Visual Blocks
 
 > Style: Scratch-like snap-together blocks with an exact 1:1 text form.
 > Author: design thread 3 of 10. Status: proposal, for comparison against the other nine.
@@ -7,7 +7,7 @@
 
 A formal model is a description of a little world: some **things** that hold values, some **moves**
 that change them, and some **rules** that must never break. TLA+ writes that world in set theory,
-and that is the wall a teenager hits first. Marble writes it with blocks they already know how to
+and that is the wall a teenager hits first. Lucid writes it with blocks they already know how to
 read, because Scratch, MakeCode and App Inventor taught a whole generation what an `if` block
 and a `forever` block look like.
 
@@ -26,7 +26,7 @@ Four ideas drive the design:
    blocks that ran light up step by step, values animate on the state board, and the broken rule
    flashes red.
 
-What Marble deliberately does **not** expose: sets of sets, primed variables, `[][Next]_vars`,
+What Lucid deliberately does **not** expose: sets of sets, primed variables, `[][Next]_vars`,
 stuttering, temporal formulas. All of these exist inside the checker; the student sees "moves",
 "always" and "eventually".
 
@@ -368,19 +368,19 @@ a teacher can post "here's the bug" in a class chat.
 ## 9. Rust / WASM implementation sketch
 
 ```
-marble/
+lucid/
   crates/
-    marble-syntax/     # lexer + parser for the text form (logos + hand-written recursive descent)
-    marble-ast/        # typed AST; every node carries a stable BlockId
-    marble-blocks/     # AST <-> block tree (JSON) mapping, layout hints, round-trip tests
-    marble-types/      # type checker: bounded ranges, enum chips, maps, bags
-    marble-ir/         # lowered IR: compiled guards & updates over a packed state vector
-    marble-check/      # explicit-state model checker
-    marble-wasm/       # wasm-bindgen facade used by the web app
-    marble-cli/        # `marble check model.marble` for CI and power users
+    lucid-syntax/     # lexer + parser for the text form (logos + hand-written recursive descent)
+    lucid-ast/        # typed AST; every node carries a stable BlockId
+    lucid-blocks/     # AST <-> block tree (JSON) mapping, layout hints, round-trip tests
+    lucid-types/      # type checker: bounded ranges, enum chips, maps, bags
+    lucid-ir/         # lowered IR: compiled guards & updates over a packed state vector
+    lucid-check/      # explicit-state model checker
+    lucid-wasm/       # wasm-bindgen facade used by the web app
+    lucid-cli/        # `lucid check model.lucid` for CI and power users
   web/
     editor/            # Blockly-style block canvas (custom SVG renderer, not Blockly itself,
-                       #   to keep shapes and colours fully Marble's own) + CodeMirror text view
+                       #   to keep shapes and colours fully Lucid's own) + CodeMirror text view
     stage/             # state board renderer (SVG; canvas fallback for big maps)
     timeline/          # trace player
 ```
@@ -390,7 +390,7 @@ that maps 1:1 to AST nodes (`BlockId` is stored in both), and the text view pret
 AST. Edits in either view produce AST patches; a property test (`proptest`) checks
 `parse(print(ast)) == ast` and `blocks_to_ast(ast_to_blocks(ast)) == ast` for random ASTs.
 
-**Checker core (`marble-check`):**
+**Checker core (`lucid-check`):**
 
 - State = `Box<[u32]>` packed vector; each variable gets a fixed slot range computed from its
   bounded type, so hashing and equality are a memcmp.
@@ -432,13 +432,13 @@ on the offending block, not a line number.
 
 ### Strengths
 
-- **Lowest possible entry cost.** Anyone who has used Scratch can read a Marble model in minutes.
+- **Lowest possible entry cost.** Anyone who has used Scratch can read a Lucid model in minutes.
   Shape-checking removes most syntax errors before the checker ever runs.
 - **Semantics a teenager can state in one sentence** ("pick any possible move, do all its sets at
   once, try every choice"), with no primes, `UNCHANGED`, or stuttering to explain.
 - **Counterexamples are animations, not text dumps,** tied back to the exact blocks that ran.
 - **`can reach` witnesses and "what if?" mode** make exploration playful, which TLC does not offer.
-- **Text form is real code**: diffable, reviewable, LLM-friendly, usable in CI via `marble-cli`.
+- **Text form is real code**: diffable, reviewable, LLM-friendly, usable in CI via `lucid-cli`.
 - **Runs entirely in the browser** (WASM), no Java install, shareable via URL.
 
 ### Weaknesses
@@ -459,7 +459,7 @@ on the offending block, not a line number.
 - **Visual polish is the product.** If the stage auto-layout is poor, the main advantage disappears;
   that UI is a large part of the effort.
 
-## 11. What this proposal contributes to the final Marble, whatever style wins
+## 11. What this proposal contributes to the final Lucid, whatever style wins
 
 Even if the final language is text-first, these ideas are cheap to keep and high value:
 
@@ -472,8 +472,8 @@ Even if the final language is text-first, these ideas are cheap to keep and high
 
 ## 12. Feature richness: comparison with other languages and tools
 
-Easy to read must not mean toy. The goal is that a Marble model can do what people reach for TLA+,
-Quint, Alloy, P or SPIN to do, with the advanced parts kept out of the beginner palette. Marble is
+Easy to read must not mean toy. The goal is that a Lucid model can do what people reach for TLA+,
+Quint, Alloy, P or SPIN to do, with the advanced parts kept out of the beginner palette. Lucid is
 organised in three tiers that share one AST, one text form and one checker:
 
 - **Core** (teen palette, sections 3 to 8): world, moves, rules, goals, crowds, bounded types.
@@ -486,10 +486,10 @@ Every Advanced and Pro feature still has a block, so the 1:1 rule holds.
 
 ### 12.1 Feature matrix
 
-Legend: ✅ built in, 🟡 partial or via another tool, ❌ not available. Marble columns show the
+Legend: ✅ built in, 🟡 partial or via another tool, ❌ not available. Lucid columns show the
 tier where the feature lives and whether it is v1 or later (roadmap).
 
-| Feature | TLA+ / TLC | PlusCal | Quint | Apalache | Alloy 6 | P | Promela / SPIN | FizzBee | **Marble** |
+| Feature | TLA+ / TLC | PlusCal | Quint | Apalache | Alloy 6 | P | Promela / SPIN | FizzBee | **Lucid** |
 |---|---|---|---|---|---|---|---|---|---|
 | Readable by a beginner | ❌ math notation | 🟡 | 🟡 programmer syntax | ❌ | 🟡 | 🟡 | 🟡 C-like | ✅ Python-like | ✅ blocks + plain words (Core) |
 | Visual / block editing | ❌ | ❌ | ❌ | ❌ | 🟡 instance viewer only | ❌ | ❌ | 🟡 diagrams | ✅ full editor (Core, v1) |
@@ -528,11 +528,11 @@ tier where the feature lives and whether it is v1 or later (roadmap).
 | Trace links / sharing | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | 🟡 | ✅ model + trace in a URL (Core, v1) |
 | Teaching material built in | ❌ | ❌ | 🟡 | ❌ | 🟡 | ❌ | ❌ | 🟡 | ✅ guided levels, hints on broken rules (Core, v1) |
 
-Also considered: NuSMV/nuXmv (BDD and IC3 symbolic checking, CTL; Marble's SMT backend and
+Also considered: NuSMV/nuXmv (BDD and IC3 symbolic checking, CTL; Lucid's SMT backend and
 inductive check cover the same ground for its use case), UPPAAL (dense-time timed automata with a
-graphical editor; Marble only offers discrete time, so hard real-time models stay in UPPAAL),
-mCRL2 (process algebra; more theory than Marble wants to show), and Event-B/Rodin (refinement-
-first with proofs; Marble's `implements` + TLA+ export is the lighter route).
+graphical editor; Lucid only offers discrete time, so hard real-time models stay in UPPAAL),
+mCRL2 (process algebra; more theory than Lucid wants to show), and Event-B/Rodin (refinement-
+first with proofs; Lucid's `implements` + TLA+ export is the lighter route).
 
 ### 12.2 What the Advanced and Pro blocks look like in text
 
@@ -565,24 +565,24 @@ spec Account implements AbstractBank
 end
 ```
 
-### 12.3 Where Marble is still behind, honestly
+### 12.3 Where Lucid is still behind, honestly
 
-- **Proofs:** TLAPS and Event-B can prove properties for every size; Marble v1 can only check
+- **Proofs:** TLAPS and Event-B can prove properties for every size; Lucid v1 can only check
   bounded instances. The export path closes this for experts, not for beginners.
 - **Dense real time:** UPPAAL remains the right tool for timed automata with continuous clocks.
-- **Code conformance:** P and Coyote test real implementation code against the model. Marble has
-  no runtime monitoring in v1; a `marble-monitor` crate that replays production traces against a
+- **Code conformance:** P and Coyote test real implementation code against the model. Lucid has
+  no runtime monitoring in v1; a `lucid-monitor` crate that replays production traces against a
   model is a good roadmap item.
-- **Maturity:** TLC and SPIN have decades of optimisation. Marble's checker will be slower per state
+- **Maturity:** TLC and SPIN have decades of optimisation. Lucid's checker will be slower per state
   at first; the Rust core and symmetry reduction narrow the gap for typical teaching-sized models.
 
 ### 12.4 Implementation impact
 
 The extra features add these crates to section 9:
 
-- `marble-smt` (Pro): lowers the IR to SMT-LIB for Z3 (native CLI only; the browser calls a server
+- `lucid-smt` (Pro): lowers the IR to SMT-LIB for Z3 (native CLI only; the browser calls a server
   or shows "run this in the CLI").
-- `marble-sim`: random and seeded simulation, shared with the "Shake it" button.
-- `marble-export`: TLA+ and Quint pretty-printers from the AST.
-- `marble-lsp`: language server for the text form, using `tower-lsp`.
-- `marble-monitor` (roadmap): checks recorded real-system traces against a model.
+- `lucid-sim`: random and seeded simulation, shared with the "Shake it" button.
+- `lucid-export`: TLA+ and Quint pretty-printers from the AST.
+- `lucid-lsp`: language server for the text form, using `tower-lsp`.
+- `lucid-monitor` (roadmap): checks recorded real-system traces against a model.

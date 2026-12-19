@@ -1,4 +1,4 @@
-# Proposal 09: Marble as a board game
+# Proposal 09: Lucid as a board game
 
 > Style: **board-game metaphor**. A model is a board game. The board is the state, the pieces sit on the board, moves change the board, and "you lose if" rules are the things that must never happen. The model checker is a tireless player who tries every possible sequence of moves, looking for a way to lose.
 
@@ -37,7 +37,7 @@ The second rule: **every model can be drawn.** The language is designed so the b
 
 ## 2. The language at a glance
 
-```marble
+```lucid
 game "Name"
 
 board:                       -- what exists (state)
@@ -67,7 +67,7 @@ A file is read top to bottom like a rulebook. Each section has a fixed heading, 
 
 ### 2.1 Pieces (types)
 
-```marble
+```lucid
 pieces:
   color is one of red, yellow, green          -- enum
   coin is a number from 0 to 10               -- bounded integer
@@ -81,7 +81,7 @@ All types are **finite** (bounded). This is a deliberate restriction: the checke
 
 ### 2.2 The board (state)
 
-```marble
+```lucid
 board:
   light: color                                 -- a single slot
   account A: coin                              -- named slots
@@ -95,7 +95,7 @@ board:
 
 ### 2.3 Setup (Init)
 
-```marble
+```lucid
 setup:
   light is red
   account A is 10
@@ -107,7 +107,7 @@ setup:
 
 ### 2.4 Players (processes)
 
-```marble
+```lucid
 players:
   philosopher 1..5
   teller T1, T2
@@ -118,7 +118,7 @@ Players exist so moves can be grouped and so fairness can be stated per player. 
 
 ### 2.5 Moves (actions)
 
-```marble
+```lucid
 move "take left fork" by philosopher p:
   only if fork[p] is empty
       and p is thinking
@@ -139,14 +139,14 @@ Splitting a real operation into several moves is how you **model race conditions
 
 By default **any player may take any allowed move on any turn** (interleaving). Two optional modifiers:
 
-```marble
+```lucid
 turns: take turns in order        -- round-robin, rarely used
 turns: anyone may move            -- default
 ```
 
 ### 2.7 Rules (properties)
 
-```marble
+```lucid
 you lose if account A + account B is not 20         -- safety
 you lose if two philosophers hold the same fork
 you lose if nobody can move                           -- deadlock (on by default)
@@ -165,7 +165,7 @@ it must always be possible to reach light is red      -- reachability ("always c
 
 Liveness needs fairness. Board-game wording:
 
-```marble
+```lucid
 fair play: every player who can keep moving will get a turn    -- weak fairness for all
 fair play for philosopher: ...                                  -- per-role
 ```
@@ -176,7 +176,7 @@ Default is **no fairness**, and the checker says so when a liveness counterexamp
 
 The board draws itself, but authors can nudge it:
 
-```marble
+```lucid
 look:
   fork[1..5] arranged in a circle
   philosopher p sits between fork[p] and fork[p+1]
@@ -190,7 +190,7 @@ look:
 
 ### 3.1 Traffic light
 
-```marble
+```lucid
 game "Traffic light"
 
 pieces:
@@ -243,7 +243,7 @@ look:
 
 Two tellers each move 5 coins from A to B. Each transfer is split into "look at the balance" and "write the balance", which is how real code behaves without locks.
 
-```marble
+```lucid
 game "Two tellers, one bank"
 
 pieces:
@@ -301,7 +301,7 @@ The visual replay draws the two tellers as figures with notepads, and the two ac
 
 **Fix**, written the way a student would discover it, by merging the two moves into one turn:
 
-```marble
+```lucid
 move "transfer" by teller t:
   only if progress of t is idle and account A >= 5
   then
@@ -314,7 +314,7 @@ Now the checker says *"9 boards reached, you never lose."* The lesson, "make it 
 
 ### 3.3 Dining philosophers
 
-```marble
+```lucid
 game "Dining philosophers"
 
 pieces:
@@ -377,7 +377,7 @@ The browser draws a round table, five forks and five philosophers, and plays the
 
 **Fix** (the classic "one philosopher is left-handed"):
 
-```marble
+```lucid
 move "pick up left" by philosopher p:
   only if mood of p is hungry and p is not 5 and left of p is empty
   then left of p becomes p
@@ -434,15 +434,15 @@ Messages are written for people:
 ## 5. Rust / WASM implementation sketch
 
 ```
-marble/
+lucid/
   crates/
-    marble-syntax/    lexer + parser → AST (logos + hand-written Pratt/recursive descent; chumsky is an option)
-    marble-check/     name resolution, type/bounds check, "stays put" frame inference
-    marble-ir/        lowering: board → slot layout, moves → guarded update bytecode
-    marble-engine/    BFS explorer, fingerprint set, SCC liveness, symmetry, trace reconstruction
-    marble-explain/   "where it went wrong", dead-move detection, human messages
-    marble-wasm/      wasm-bindgen API for the browser
-    marble-cli/       `marble check game.marble`
+    lucid-syntax/    lexer + parser → AST (logos + hand-written Pratt/recursive descent; chumsky is an option)
+    lucid-check/     name resolution, type/bounds check, "stays put" frame inference
+    lucid-ir/        lowering: board → slot layout, moves → guarded update bytecode
+    lucid-engine/    BFS explorer, fingerprint set, SCC liveness, symmetry, trace reconstruction
+    lucid-explain/   "where it went wrong", dead-move detection, human messages
+    lucid-wasm/      wasm-bindgen API for the browser
+    lucid-cli/       `lucid check game.lucid`
   web/
     TypeScript + SVG/Canvas board renderer, replay UI, game map (e.g. elkjs or d3-force layout)
 ```
@@ -471,9 +471,9 @@ marble/
 
 ### Strengths
 
-- **Zero-math entry.** No quantifier symbols, primes, or `UNCHANGED`. A 13-year-old who has read a Monopoly rulebook can read a Marble model.
+- **Zero-math entry.** No quantifier symbols, primes, or `UNCHANGED`. A 13-year-old who has read a Monopoly rulebook can read a Lucid model.
 - **The concurrency lesson is built in.** "Nobody can move in the middle of your turn" is intuitive, and splitting a move in two visibly creates a race. Atomicity becomes a design choice the student can see.
-- **Counterexamples are game replays**, with a "where it went wrong" marker and what-if play. TLC gives a text trace; Marble gives a playable puzzle.
+- **Counterexamples are game replays**, with a "where it went wrong" marker and what-if play. TLC gives a text trace; Lucid gives a playable puzzle.
 - **Deadlock and dead moves are detected by default**, with friendly wording.
 - **Frame problem solved by default** ("everything else stays put"), removing TLA+'s most common beginner bug (forgetting `UNCHANGED`).
 - **Always drawable**: because all state is declared as board slots with finite types, the renderer never needs custom code.
@@ -482,7 +482,7 @@ marble/
 ### Weaknesses
 
 - **Less expressive.** Only finite, bounded types; no unbounded sets, functions-as-values, or refinement mappings. Big systems need abstraction that TLA+ expresses more directly.
-- **No refinement / proofs.** TLA+ can check that one spec implements another, and TLAPS can prove things. Marble can only explore.
+- **No refinement / proofs.** TLA+ can check that one spec implements another, and TLAPS can prove things. Lucid can only explore.
 - **Wordy.** Multi-word keywords are friendly but verbose, and experts may find them slow to write. Mitigation: an editor with autocompletion and snippets.
 - **The metaphor strains for some systems.** Network messages, clocks, and distributed protocols are not obviously "board games". (Messages can be modelled as pieces in a `mailbox` slot, which works, but it's a stretch.)
 - **Natural-language-ish syntax risks ambiguity**, e.g. `A + B is not 20` vs `A + (B is not 20)`. It needs a carefully specified grammar with fixed precedence and good error messages, and it is harder to parse than a symbolic language.
@@ -493,7 +493,7 @@ marble/
 
 ## 7. Going feature-rich: the "expansion packs"
 
-The core above is the "base game" that a teenager learns in an afternoon. To match or beat professional tools, Marble ships **expansion packs**: features that use the same board-game vocabulary and are switched on only when a model needs them. A beginner never sees them; an expert never runs out of room.
+The core above is the "base game" that a teenager learns in an afternoon. To match or beat professional tools, Lucid ships **expansion packs**: features that use the same board-game vocabulary and are switched on only when a model needs them. A beginner never sees them; an expert never runs out of room.
 
 ### 7.1 Richer pieces (data)
 - **Sets, lists, maps, records, tuples, tagged unions** (`shape is circle(radius) or square(side)`), with friendly operators: `x is in S`, `S with x`, `S without x`, `size of S`, `every x in S has ...`, `some x in S has ...`.
@@ -503,7 +503,7 @@ The core above is the "base game" that a teenager learns in an afternoon. To mat
 
 ### 7.2 Richer moves (actions)
 - **Turn scripts** (like PlusCal, P state machines, and Promela processes): a player can be written as a sequence of steps with labels, and every label is a place where another player may cut in:
-  ```marble
+  ```lucid
   script for teller t:
     step look:  notepad of t becomes account A
     step write: account A becomes notepad of t - 5
@@ -523,7 +523,7 @@ The core above is the "base game" that a teenager learns in an afternoon. To mat
 - **Win conditions as goals**: `show me a game where ...` asks the checker to find a *witness* (like Alloy `run` or Quint's `--invariant` negation trick) and replay it. This is great for "can this even happen?" questions.
 
 ### 7.4 Bigger models
-- **Rulebook chapters (modules)**: `use "bank.marble"`, with parameters and renaming, like TLA+ `INSTANCE`.
+- **Rulebook chapters (modules)**: `use "bank.lucid"`, with parameters and renaming, like TLA+ `INSTANCE`.
 - **Refinement ("same game, more detail")**: `this game plays like "Simple bank" when account A + account B shows as total`. The checker verifies that every detailed game, seen through the mapping, is a legal simple game. This gives TLA+-style refinement checking in plain words.
 - **Symmetry** (`players are interchangeable`), **partial-order reduction** for independent moves, and **state constraints** (`only look at boards where ...`) to keep the search small.
 
@@ -553,7 +553,7 @@ The core above is the "base game" that a teenager learns in an afternoon. To mat
 
 ✅ = built in, ◐ = partial or by workaround, ❌ = not available.
 
-| Feature | **Marble (board game)** | TLA+ / TLC | PlusCal | Apalache | Quint | Alloy 6 | P | Promela / SPIN |
+| Feature | **Lucid (board game)** | TLA+ / TLC | PlusCal | Apalache | Quint | Alloy 6 | P | Promela / SPIN |
 |---|---|---|---|---|---|---|---|---|
 | Readable by a teenager | ✅ | ❌ | ◐ | ❌ | ◐ | ◐ | ◐ | ◐ |
 | Auto-drawn state, no extra code | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ (instances) | ❌ | ❌ |
@@ -586,9 +586,9 @@ The core above is the "base game" that a teenager learns in an afternoon. To mat
 | Trace export (ITF JSON) and test generation | ✅ | ◐ | ◐ | ✅ | ✅ | ◐ | ✅ | ◐ |
 | Interop / export to other tools | ✅ (TLA+, ITF, DOT, Mermaid) | — | → TLA+ | ← TLA+ | → TLA+ | ❌ | ❌ | ❌ |
 
-**Where Marble wins:** approachability, visualization, explanation of failures, and browser-native interactive play. It also brings together in one tool what is currently split across several (explicit-state and symbolic checking, simulation, witnesses, tests, and refinement).
+**Where Lucid wins:** approachability, visualization, explanation of failures, and browser-native interactive play. It also brings together in one tool what is currently split across several (explicit-state and symbolic checking, simulation, witnesses, tests, and refinement).
 
-**Where Marble does not win:** mechanized proof (TLAPS), and Alloy's relational logic for structural (non-temporal) modelling. Proof is handled by exporting to TLA+. Relational modelling is out of scope for the base game, but the `show me` witness mode covers the most common Alloy use ("find me an example").
+**Where Lucid does not win:** mechanized proof (TLAPS), and Alloy's relational logic for structural (non-temporal) modelling. Proof is handled by exporting to TLA+. Relational modelling is out of scope for the base game, but the `show me` witness mode covers the most common Alloy use ("find me an example").
 
 **Risk:** this is a lot of surface. The core plus `check`, `simulate`, `play` and `explain` is the v1; mailboxes, turn scripts and refinement are v2; and the symbolic backend and partial-order reduction are v3.
 
@@ -596,4 +596,4 @@ The core above is the "base game" that a teenager learns in an afternoon. To mat
 
 ## 9. Summary
 
-Marble-as-a-board-game treats a model as a rulebook: **board, setup, players, moves (`only if` / `then`), and `you lose if` rules**. The checker is a robot that plays every possible game and, when it finds a way to lose, shows the shortest losing game as an animated replay, with a marker on the move where things went wrong and the chance to try other moves by hand. The base game gives up TLA+'s mathematical generality in exchange for a model anyone can read and a counterexample anyone can watch, and the expansion packs (rich data, turn scripts, mailboxes, full temporal logic, refinement, symbolic checking, simulation, tests, LSP and exports) match or beat TLA+, Quint, P, SPIN, Apalache and Alloy on everything except mechanized proof.
+Lucid-as-a-board-game treats a model as a rulebook: **board, setup, players, moves (`only if` / `then`), and `you lose if` rules**. The checker is a robot that plays every possible game and, when it finds a way to lose, shows the shortest losing game as an animated replay, with a marker on the move where things went wrong and the chance to try other moves by hand. The base game gives up TLA+'s mathematical generality in exchange for a model anyone can read and a counterexample anyone can watch, and the expansion packs (rich data, turn scripts, mailboxes, full temporal logic, refinement, symbolic checking, simulation, tests, LSP and exports) match or beat TLA+, Quint, P, SPIN, Apalache and Alloy on everything except mechanized proof.

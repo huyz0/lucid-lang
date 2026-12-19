@@ -1,6 +1,6 @@
 # Design
 
-The final Marble language specification will live here once the proposals in [`../proposals/`](../proposals/) are compared and merged.
+The final Lucid language specification will live here once the proposals in [`../proposals/`](../proposals/) are compared and merged.
 
 Planned documents:
 
