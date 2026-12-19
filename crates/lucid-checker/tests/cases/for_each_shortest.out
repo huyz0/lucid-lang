@@ -1,0 +1,8 @@
+Checking "Shortest instance"
+  ✗ "below" (for k = 2) fails after 2 steps:
+    0. initial state: x = 0
+    1. Up: x = 1
+    2. Up: x = 2
+  ✓ no runtime errors
+  ✓ no deadlock
+4 reachable states, 3 steps, longest shortest path 3.

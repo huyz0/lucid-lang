@@ -1,0 +1,11 @@
+# When several `for each` instances fail, the shortest counterexample is shown.
+model "Shortest instance"
+
+var x: 0..3 = 0
+
+action Up:
+    when x < 3
+    x += 1
+
+expect "below": for each k in {3, 2}: always x < k
+done when x == 3

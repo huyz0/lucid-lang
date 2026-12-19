@@ -1,0 +1,20 @@
+# `int` values may reach both ends of the range in `check` without the result
+# becoming incomplete.
+model "Int bounds"
+
+var x: int = -2
+var y: int = 2
+
+action Down:
+    when x > -3
+    x -= 1
+
+action Up:
+    when y < 3
+    y += 1
+
+done when x == -3 and y == 3
+expect "both ends": possible x == -3 and y == 3
+
+check:
+    int in -3..3

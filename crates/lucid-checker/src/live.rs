@@ -617,7 +617,8 @@ pub fn check_ltl(m: &Model, ex: &Exploration, f: &Formula, frame: usize) -> Verd
     for set in &need.accept {
         let set = &b.accept[*set];
         let visited = |n: u32| set[p.nodes[n as usize].1 as usize];
-        if !cycle.is_empty() && (visited(at) || cycle.iter().any(|&(n, _)| visited(n))) {
+        // Already visited by the cycle so far (which ends at `at`)?
+        if cycle.iter().any(|&(n, _)| visited(n)) {
             continue;
         }
         if let Some(path) = path_within(&p, &in_comp, at, &|t, _| {
@@ -675,19 +676,8 @@ pub fn check_ltl(m: &Model, ex: &Exploration, f: &Formula, frame: usize) -> Verd
         steps.push(step(*node, *ei));
     }
     let loop_start = steps.len() - 1;
-    // The cycle ends where it began; drop the repeated last state.
-    let cycle_len = cycle.len();
-    for (k, (node, ei)) in cycle.into_iter().enumerate() {
-        if k + 1 == cycle_len && node == entry {
-            let s = step(node, Some(ei));
-            // Record the closing step's action on a marker without repeating the state.
-            steps.push(TraceStep {
-                unit: s.unit,
-                events: s.events,
-                state: s.state,
-            });
-            break;
-        }
+    // The cycle ends at `entry`, the step `loop_start` points back to.
+    for (node, ei) in cycle {
         steps.push(step(node, Some(ei)));
     }
     Verdict::Fails(Trace {

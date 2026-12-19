@@ -160,11 +160,11 @@ impl Ty {
                 for (name, fields) in variants.iter() {
                     if fields.is_empty() {
                         out.push(Value::Sym(*name));
-                        continue;
-                    }
-                    let tys: Vec<Ty> = fields.iter().map(|(_, t)| t.clone()).collect();
-                    for vals in product(&tys)? {
-                        out.push(Value::Variant(*name, Arc::new(vals)));
+                    } else {
+                        let tys: Vec<Ty> = fields.iter().map(|(_, t)| t.clone()).collect();
+                        for vals in product(&tys)? {
+                            out.push(Value::Variant(*name, Arc::new(vals)));
+                        }
                     }
                     if out.len() > MAX_ENUMERATION {
                         return Err(too_big());
@@ -185,7 +185,7 @@ impl Ty {
             Ty::Tuple(ts) => product(ts)?.into_iter().map(Value::tuple).collect(),
             Ty::Set(t) => {
                 let elems = t.values()?;
-                if elems.len() > 20 {
+                if elems.len() > 16 {
                     return Err(too_big());
                 }
                 let mut out = Vec::new();
@@ -427,6 +427,33 @@ mod tests {
             vec![(1, Ty::Range(0, 2047)), (2, Ty::Range(0, 1023))],
         )]));
         assert!(big.values().is_err());
+    }
+
+    #[test]
+    fn enumeration_limits_are_inclusive() {
+        let big = 1i64 << 40;
+        assert_eq!(Ty::Range(0, big).cardinality(), Some(big as u128 + 1));
+        assert_eq!(
+            Ty::Optional(Box::new(Ty::Range(0, big))).cardinality(),
+            Some(big as u128 + 2)
+        );
+        assert_eq!(
+            Ty::Set(Box::new(Ty::Range(1, 16)))
+                .values()
+                .map(|v| v.len()),
+            Ok(1 << 16)
+        );
+        assert!(Ty::Set(Box::new(Ty::Range(1, 17))).values().is_err());
+        let exactly = Ty::Union(Arc::new(vec![(
+            0,
+            vec![(1, Ty::Range(0, 1023)), (2, Ty::Range(0, 1023))],
+        )]));
+        assert_eq!(exactly.values().map(|v| v.len()), Ok(MAX_ENUMERATION));
+        let over = Ty::Union(Arc::new(vec![
+            (0, vec![(1, Ty::Range(0, 1023)), (2, Ty::Range(0, 1023))]),
+            (3, vec![]),
+        ]));
+        assert!(over.values().is_err());
     }
 
     #[test]

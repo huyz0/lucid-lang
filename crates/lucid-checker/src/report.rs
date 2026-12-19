@@ -196,12 +196,16 @@ fn combine(name: &str, verdicts: Vec<(String, Verdict)>) -> PropResult {
     }
 }
 
-/// Whether a slot is shown in traces (process locals are not).
+/// Whether a slot is shown in traces. Process locals are not; they are laid
+/// out after every other slot.
 fn visible(m: &Model, slot: usize) -> bool {
-    !m.actors.iter().any(|a| match a.frame {
-        Some((base, n)) => slot >= base as usize && slot < (base + n * a.copies) as usize,
-        None => false,
-    })
+    let first_local = m
+        .actors
+        .iter()
+        .filter_map(|a| a.frame)
+        .map(|(base, _)| base as usize)
+        .min();
+    first_local.is_none_or(|f| slot < f)
 }
 
 /// How a slot's value is written: a process position as its step name.
@@ -296,7 +300,8 @@ pub fn render_trace(m: &Model, t: &Trace, out: &mut String) {
             describe_step(m, step.unit, &step.events)
         };
         let back = match t.loop_start {
-            Some(l) if i + 1 == t.steps.len() && i > l => {
+            // The last step closes the cycle back to step `l`.
+            Some(l) if i + 1 == t.steps.len() => {
                 format!(" (back to step {l}; repeats forever)")
             }
             _ => String::new(),

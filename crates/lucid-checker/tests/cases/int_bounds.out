@@ -1,0 +1,8 @@
+Checking "Int bounds"
+  ✓ "both ends" holds; it is reached in 2 steps:
+    0. initial state: x = -2, y = 2
+    1. Down: x = -3
+    2. Up: y = 3
+  ✓ no runtime errors
+  ✓ no deadlock
+All 3 properties hold in all 4 reachable states.
