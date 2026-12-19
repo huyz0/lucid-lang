@@ -1,6 +1,6 @@
 # Lucid language specification, v0
 
-> Status: draft v0.2, 2026-12-19. Concluded from the ten style proposals (see [`evaluation.md`](evaluation.md)), then reviewed and tightened (see §13, "Changes in this revision").
+> Status: draft v0.3, 2026-12-19. Concluded from the ten style proposals (see [`evaluation.md`](evaluation.md)), tightened in v0.2, then checked feature by feature against TLA+, Quint, Alloy, P, SPIN, UPPAAL and nuXmv in v0.3 (see [`gap-review.md`](gap-review.md) and §13).
 > Lucid is a formal modeling language in the spirit of TLA+, written in Rust and run in the browser. It is built from simple, familiar concepts, so anyone who can read a short Python program can read a Lucid model.
 
 **In one line:** describe your system as state plus the steps that change it; Lucid tries every possible order of steps and shows you, step by step, the run where a property breaks.
@@ -80,7 +80,7 @@ That is the whole workflow: declare state, declare actions, state what you expec
 
 ### 3.1 Files and layout
 
-One model per `.lucid` file. Indentation (4 spaces, tabs rejected) groups lines; `lucid fmt` is canonical. Comments start with `#`. Top-level items may appear in any order and may refer to each other: `model`, `const`, `type`, `var`, `def`, `action`, `actor`, `channel`, `expect`, `scenario`, `view`, `check`, `use`, `assume`.
+One model per `.lucid` file. Indentation (4 spaces, tabs rejected) groups lines; `lucid fmt` is canonical. Comments start with `#`. Top-level items may appear in any order and may refer to each other: `model`, `const`, `type`, `var`, `def`, `action`, `actor`, `channel`, `monitor`, `expect`, `scenario`, `done when`, `view`, `check`, `use`, `assume`.
 
 ### 3.2 Types and values
 
@@ -92,6 +92,7 @@ One model per `.lucid` file. Indentation (4 spaces, tabs rejected) groups lines;
 | `type Colour = red \| yellow \| green` | `red` … | enumeration |
 | `type Msg = Data(n: 0..3) \| Ack(n: 0..3) \| Ping` | `Data(n: 2)`, `Ping` | tagged union (variants with fields) |
 | `type Account = { owner: Name, money: 0..100 }` | `Account { owner: ana, money: 5 }` | record |
+| `(T, U)` | `(ana, 3)` | tuple; `t[0]`, `t[1]`, or `let (a, b) = t` |
 | `set of T` | `{}`, `{1, 2}` | `T` must be finite |
 | `list of T max N` | `[]`, `[a, b]` | ordered, at most N long |
 | `map K to V` | `{a: 0, b: 3}`, `map k in K: expr` | total function from finite `K` |
@@ -121,6 +122,12 @@ The editor shows the upper bound on state-space size implied by the types, befor
 Comparisons do not chain (`a < b < c` is an error). **Quantifier-like forms** `all x in S: P`, `some x in S: P`, `count x in S: P`, `sum x in S: e` extend as far right as possible, and must be parenthesised when used inside a larger expression; the compiler rejects an unparenthesised one instead of guessing.
 
 **Built-ins:** `len`, `min`, `max`, `abs`, `first`, `last`, `rest`, `append(l, x)`, `with(s, x)` / `without(s, x)` (pure set update), `keys`, `values`, `range(a, b)`.
+
+**Collections:** set union `a | b`, intersection `a & b`, difference `a - b`, `a subset of b`, `powerset(S)`. Comprehensions work like Python: `{p.id for p in Phil if p is at eat}`, `[x * 2 for x in l]`, `{k: 0 for k in Names}`.
+
+**Relations and graphs:** a relation is a `set of (T, T)`. `closure(R)` is its transitive closure and `reachable(R, a, b)` asks whether `b` can be reached from `a` (Alloy's `^`). Useful for "no cycles in the wait-for graph" or "every node is connected".
+
+**`enabled A`** is true when action `A` (for example `ATM[1].Withdraw`) could take a step in the current state (TLA+ `ENABLED`).
 
 **Runtime errors are violations, not crashes.** Leaving a declared range, indexing outside a list, `first` of an empty list, division by zero and overflowing `list … max N` each end the run with a counterexample that names the line ("`balance` would become -20; its type is 0..100"). The checker also warns when a value reaches the edge of its range, since the real bug may sit just beyond it.
 
@@ -155,6 +162,7 @@ Statements:
 | `if c: … elif c: … else: …`, `match e: case …` | branching |
 | `for x in S: …` | loop over a finite collection (bounded, so it always ends) |
 | `fail "message"` | reaching this line is a violation |
+| `assert P, "message"` | violation if `P` is false here (same as `if not P: fail "message"`) |
 
 Parameters are sugar for `pick`: `action Deposit(amount: 1..5):` means `pick amount from 1..5` at the start of the body.
 
@@ -175,6 +183,8 @@ actor ATM count 2:                   # copies ATM[1] and ATM[2]
 - Inside an actor, `me` is the copy taking the step, `me.id` its id, and an unqualified name refers to this copy's variable before a global one. Another copy's variable is `A[i].x`.
 - An action inside an actor exists once per copy. All copies of all actors interleave.
 - Every model is the same thing underneath: a set of variables and a set of actions. Actors are a naming and drawing convenience, plus the unit of fairness (§5.4) and of symmetry (§8.3).
+
+**Creating actors while running.** `actor Worker pool 4:` declares up to four copies that start *not alive*. `spawn Worker(job: j)` (a statement in any step) brings one unused copy alive with its variables set from the arguments; it is disabled if the pool is full. A copy that finishes its process or runs `stop` returns to the pool. This matches Promela `run` and P `new`, but bounded, and it desugars to a fixed set of copies with an `alive` flag.
 
 ### 3.6 Processes
 
@@ -261,7 +271,48 @@ expect "no skipping yellow": never (was light == green and light == red)
 
 `possible P` passes if *some* run reaches a state where P holds; the passing run is shown as a witness. It guards against the classic modeling mistake, a model whose properties pass because nothing can happen. Allowed only at the top level of `expect` (it is a branching-time property, `EF P`).
 
-### 4.5 Event patterns
+### 4.5 Recoverability
+
+`always possible P` passes if, from **every** reachable state, some continuation can still reach a state where P holds (`AG EF P` in branching-time logic). It answers "can the system always get back to normal?", for example after a crash or a full queue:
+
+```lucid
+expect "can always return to idle": always possible (all t in Transfer: t is done)
+```
+
+LTL-based tools (TLA+/TLC, SPIN, Alloy, Quint) cannot state this directly; nuXmv and mCRL2 can. The explicit engine checks it with one backward search over the state graph. A failure shows the shortest path to a state from which P is unreachable, and marks that state "no way back".
+
+### 4.6 Properties about steps
+
+`last step is E` is true in a state when the step that produced it was the event `E` (an action, process step or message event, as in §4.9). It can appear in any formula:
+
+```lucid
+expect "commits keep happening": always eventually (last step is Server.Commit)
+```
+
+**Progress (livelock).** Marking an action or process step `(progress)` declares it as useful work. The checker then reports any fair cycle containing no progress step: the system runs forever without doing anything useful (SPIN's non-progress cycles, FDR's divergence). Shorthand for `always eventually (last step is any progress step)`.
+
+### 4.7 Monitors
+
+A `monitor` watches events without changing the model, keeps its own variables, and reports problems. It is the general form of an event pattern (P's spec machines, SPIN's never claims):
+
+```lucid
+monitor "every request is answered":
+    var open: set of Client = {}
+    on Server receives Request(from: c):
+        open = open | {c}
+    on Client[c] receives Reply:
+        open = open - {c}
+    pending when open != {}           # must not stay pending forever (liveness)
+    assert len(open) <= 2, "too many open requests"   # safety
+```
+
+`on E:` runs in the same step as event `E`; names in the event (`c` above) are bound to the values that occurred. `pending when P` means "a fair run must not have P true forever from some point" (P's hot states). Monitors may read model state but not write it.
+
+### 4.8 Vacuity
+
+A property that passes for a trivial reason is reported with a warning: `A leads to B` where `A` never holds, `P implies Q` where `P` is never true, a `when` guard of a property-relevant action that never holds, or a `monitor` handler that never runs. The warning includes the part that was never exercised.
+
+### 4.9 Event patterns
 
 An **event** is a step of a named action or process step (`ATM[1].Withdraw`, `Transfer[2].write`), a message (`Client[1] sends Request`, `Server receives Request`), or a state condition in brackets (`[alice < 10]`). Patterns join events with `then` (other events may occur in between), `then immediately` (no event in between) or `then, without E,`.
 
@@ -273,7 +324,7 @@ expect "no stale write": for each t, u in Transfer where t != u:
 
 `never (pattern)` is a safety property: no run contains the pattern. Each pattern compiles to a small monitor automaton checked alongside the model.
 
-### 4.6 Scenarios
+### 4.10 Scenarios
 
 A scenario is a pattern that some run must contain (or, marked `impossible`, that no run may contain). Scenarios are the model's tests; `lucid test` runs them and draws each witness.
 
@@ -282,11 +333,11 @@ scenario "happy path": Client[1].Ask then Server receives Request then Client[1]
 scenario "pay twice" (impossible): ATM[1].Pay then ATM[1].Pay
 ```
 
-### 4.7 Deadlock and termination
+### 4.11 Deadlock and termination
 
 A state with no enabled step is a **deadlock**, reported automatically, unless it is a **legitimate end**: every process is done, or the model declares `done when P` and P holds. (`check: deadlock off` disables the check.) Deadlock traces show the wait-for cycle: which actor is waiting for which condition or message.
 
-### 4.8 Conservation laws
+### 4.12 Conservation laws
 
 ```lucid
 expect "forks are never lost": conserved (count f in 1..N: holder[f] == none) + (count p in Phil: p is at take_right) + 2 * (count p in Phil: p is at eat)
@@ -342,6 +393,8 @@ An invariant holds if every reachable state satisfies it. A temporal formula hol
 | `possible`, `scenario` witness | complete | shortest path |
 | any LTL formula with fairness | complete | lasso: a path, then a cycle that "repeats forever" |
 | `conserved` | proof attempt, then complete | shortest path |
+| `always possible P` | complete (backward search) | path to a state from which P is unreachable |
+| progress, monitors with `pending` | complete | lasso |
 
 "Complete" means for the finite state space defined by the types and the `check` settings. If a bound is hit (depth, `int` range, memory), the result says the check was incomplete.
 
@@ -364,6 +417,8 @@ channel inbox per Server: Msg max 2          # one channel per Server copy: inbo
 - `on Pattern from c:` is an action, guarded by "a message matching `Pattern` is deliverable", that removes it and binds its fields: `on Request(from: x, amount: a) from net:`. Inside a process, `receive Pattern from c` is a step that waits for such a message.
 - Deliverable means: the head of the queue (FIFO, default); any message (`reorder`).
 - Options, each of which only adds steps: `reorder`; `lossy` (an extra action may delete any message); `duplicate` (an extra action may copy any message); `sync` (no buffer: `send` and a matching `receive` happen as one joint step).
+- `broadcast m on inbox` sends `m` to every copy's channel of a `per` channel in one step (UPPAAL-style broadcast). It is disabled if any of them is full, unless the channel drops when full.
+- **Unmatched messages.** On a FIFO channel only the head is deliverable. If an actor has no handler matching the head message, the channel is stuck, which shows up as a deadlock or a liveness failure. Inside an actor, `ignore Msg` drops such messages and `defer Msg` lets later messages be delivered first (P's `ignore` and `defer`).
 - **Fair loss.** On a `lossy` channel, a message that is sent again and again is eventually delivered (the standard fair-loss link assumption). Without it, every liveness property over a lossy channel would fail trivially. `(unfair loss)` removes the assumption.
 
 ### 6.2 Faults
@@ -501,7 +556,16 @@ check:
     symmetry auto             # auto | off
     engine explore            # explore | simulate | symbolic | induct
     deadlock on
+    explore only where len(log) <= 3     # state constraint: do not expand other states
+    ignore history                        # leave variables out of state identity (TLC VIEW)
+    memory exact              # exact | approximate (bitstate hashing; result marked incomplete)
+    strategy random           # simulate only: random | pct | coverage
+    seed 42                   # simulate only: reproducible runs
 ```
+
+- `explore only where P` (TLC `CONSTRAINT`) keeps states where P is false but does not explore their successors, which makes models with growing logs or counters checkable. Results are marked as covering only that part of the state space.
+- `ignore x` treats states that differ only in `x` as the same (TLC `VIEW`). It is sound only if no property or guard depends on `x`; the checker warns when one does.
+- The checker does not stop at the first violation: it reports one shortest counterexample per property and keeps checking the others.
 
 ### 8.2 Engines
 
@@ -521,7 +585,7 @@ The explicit engine is the reference: every other engine is tested against it on
 
 ### 8.3 Symmetry, stated precisely
 
-Copies of an actor are interchangeable when nothing in the model distinguishes them: no literal index (`Phil[1]`), no arithmetic or ordering on `id`, and no initial value or `assume` that depends on the copy. The checker detects this from the compiled model and applies full symmetry (up to N! fewer states); where copies are distinguished only by ring arithmetic (`id mod N + 1`) it applies rotational symmetry; otherwise none. The result banner reports which was used.
+Copies of an actor are interchangeable when nothing in the model distinguishes them: no literal index (`Phil[1]`), no arithmetic or ordering on `id`, and no initial value or `assume` that depends on the copy. The checker detects this from the compiled model and applies full symmetry (up to N! fewer states); where copies are distinguished only by ring arithmetic (`id mod N + 1`) it applies rotational symmetry; otherwise none. The result banner reports which was used. For liveness, symmetry is applied only when the property and the fairness assumptions are themselves symmetric (TLC disallows liveness checking with symmetry altogether); otherwise it is switched off for that property.
 
 ### 8.4 Results
 
@@ -532,7 +596,7 @@ Every run ends in one of four plain statements:
 - **Incomplete:** "Stopped at depth 40 / memory limit / `int` bound. No violation found so far; this is not a proof."
 - **Model error:** a type or syntax error with the line, the problem, and a suggestion ("`Grean` is not a value of `Colour`. Did you mean `green`?").
 
-Coverage is reported with every result: actions and steps that never ran are greyed in the editor.
+Coverage and statistics are reported with every result: states, depth, steps per action, and actions that never ran (greyed in the editor). When a `possible` property or `scenario` fails, the editor shows **why not**: the guards along the way that were never true in any reachable state.
 
 ---
 
@@ -548,6 +612,11 @@ Coverage is reported with every result: actions and steps that never ran are gre
 | Trace export | Lucid Trace JSON, also Quint ITF-compatible | Quint ITF |
 | TLA+ export | `lucid export --tla` for TLC, Apalache or TLAPS; also used to cross-check the checker | Quint, PlusCal |
 | Block editor | blocks that map 1:1 to the text syntax (same AST), for classrooms | proposal 03 |
+| Weighted choice | `pick v from S weighted {a: 9, b: 1}` gives `simulate` estimates such as "violated in 0.3% of runs"; exhaustive engines treat it as plain choice | UPPAAL SMC, PRISM (simulation only) |
+| REPL | `lucid repl`: load a model, run actions by name, evaluate expressions | Quint REPL |
+| Breakpoints | `pause when P` in explore mode stops a simulation when P becomes true | TLA+ debugger |
+| State-graph export | `lucid graph --dot`, `--json` | TLC `-dump dot` |
+| Configuration search | a model with `any` initial values, `assume` and `possible`, and no actions, finds configurations (best with `engine symbolic`) | Alloy `run` |
 
 ---
 
@@ -576,6 +645,7 @@ view:
     holder as edges from key to value      # draws a map as arrows
     alice, bob as bars
     light as chip colours {red: "#d33", yellow: "#eb0", green: "#2a2"}
+    show total = alice + bob               # a derived value shown in every trace step (TLC ALIAS)
 ```
 
 Widgets: `chip`, `number`, `bar`, `table`, `list`, `queue`, `grid`, `ring`, `edges`, `card`. No coordinates or custom drawing code in v0, so every model stays drawable.
@@ -632,15 +702,23 @@ Legend: ✅ built in, ◐ partial / via another tool / awkward, ❌ missing. Luc
 | Event-sequence properties | ✅ (patterns) | ◐ (history variables) | ◐ | ✅ (past LTL) | ◐ (monitors) | ◐ (never claims) |
 | Reachability witnesses / scenario tests | ✅ | ◐ | ✅ (`run`, `test`) | ✅ (`run`) | ✅ (test drivers) | ◐ |
 | Automatic deadlock check | ✅ | ✅ | ◐ | ❌ | ✅ | ✅ |
+| Recoverability (`always possible`, CTL `AG EF`) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Livelock / non-progress detection | ✅ (`progress`) | ✅ (via LTL) | ◐ | ✅ (via LTL) | ✅ (hot states) | ✅ (progress labels) |
+| Observer monitors with state | ✅ (`monitor`) | ◐ (history variables) | ◐ | ◐ | ✅ (spec machines) | ✅ (never claims) |
+| Dynamic creation of processes | ✅ (bounded pools) | ◐ (by hand) | ◐ (by hand) | ◐ | ✅ (`new`) | ✅ (`run`) |
 | Processes with explicit interleaving points | ✅ (`then`) | ✅ (PlusCal labels) | ◐ | ◐ | ✅ | ✅ |
 | Channels with loss / duplication / reordering | ✅ (one option each) | ◐ (by hand) | ◐ (by hand) | ◐ | ✅ | ✅ (loss by hand) |
 | Crash / restart faults | ✅ | ◐ | ◐ | ◐ | ✅ | ◐ |
+| Broadcast send; defer / ignore unhandled messages | ✅ | ◐ (by hand) | ◐ (by hand) | ◐ | ◐ (defer/ignore built in, broadcast by loop) | ◐ |
 | Discrete timers | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ |
 | Rich data (records, unions, sets, maps, lists) | ✅ | ✅ | ✅ | ✅ | ✅ | ◐ |
 | Unbounded integers | ◐ (symbolic, induct) | ✅ (spec) / ◐ (TLC) | ◐ | ◐ | ◐ | ❌ |
 | Symmetry reduction | ✅ (detected automatically) | ✅ (declared by hand) | ❌ | ✅ | ❌ | ◐ |
 | Partial-order reduction | ✅ | ❌ | ❌ | ❌ | ◐ | ✅ |
 | Random simulation | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ |
+| Exploration controls (state constraints, views, approximate hashing) | ✅ | ✅ (`CONSTRAINT`, `VIEW`) | ◐ | ◐ (scopes) | ◐ | ✅ (bitstate) |
+| Vacuity warnings / "why not reachable" | ✅ | ❌ | ❌ | ◐ (unsat core) | ❌ | ❌ |
+| REPL / interactive simulation | ✅ | ◐ (web explorer) | ✅ | ✅ (evaluator, trace forking) | ❌ | ✅ (interactive mode) |
 | Symbolic (SMT/SAT) checking | ◐ (native first) | ◐ (via Apalache) | ✅ (Apalache) | ✅ | ✅ (PSym) | ❌ |
 | Inductive invariants / proofs | ◐ (k-induction) | ✅ (TLAPS, Apalache) | ◐ (Apalache) | ◐ (unbounded via nuXmv) | ✅ (PVerifier) | ❌ |
 | Refinement checking | ◐ (bounded) | ✅ | ◐ | ◐ | ❌ | ❌ |
@@ -651,13 +729,26 @@ Legend: ✅ built in, ◐ partial / via another tool / awkward, ❌ missing. Luc
 | LSP / editor support | ✅ | ✅ | ✅ | ◐ | ✅ | ◐ |
 | Plain-language errors and results | ✅ | ❌ | ◐ | ◐ | ◐ | ❌ |
 
-**Where Lucid leads:** readability, exhaustive checking in the browser with nothing to install, linked visual traces, event patterns and scenarios, one-option network faults, automatic symmetry plus POR, and precise plain-language results.
+**Where Lucid leads:** readability, exhaustive checking in the browser with nothing to install, linked visual traces, recoverability (`always possible`) alongside full LTL, monitors and scenarios, one-option network faults with fair loss, automatic symmetry plus POR, vacuity warnings, and precise plain-language results.
 
-**Where it deliberately does less:** machine-checked proofs (TLAPS, PVerifier) and unbounded mathematical specifications. `--tla` export hands a model that outgrows Lucid to TLC, Apalache or TLAPS.
+**Where it deliberately does less:** machine-checked proofs (TLAPS, PVerifier), unbounded mathematical specifications, dense real-time clocks (UPPAAL) and exact probabilistic checking (PRISM). `--tla` export hands a model that outgrows Lucid to TLC, Apalache or TLAPS; [`gap-review.md`](gap-review.md) lists every rejected feature and why.
 
 ---
 
-## 13. Changes in this revision (v0.2)
+## 13. Changes
+
+### v0.3: gap review against other tools
+
+Every feature of TLA+/TLC, Quint, Alloy 6, P, SPIN, UPPAAL and nuXmv was checked; [`gap-review.md`](gap-review.md) has the full table with sources and reasons. Added:
+
+1. **Data:** tuples, set algebra, Python-style comprehensions, `closure` / `reachable` for relations, `enabled A`.
+2. **Behaviour:** `assert`, bounded actor pools with `spawn`, `broadcast`, `ignore` / `defer` for unhandled messages.
+3. **Properties:** `always possible P` (recoverability), `last step is E`, `progress` for livelock detection, stateful `monitor`s with `pending` (liveness) and `assert` (safety), vacuity warnings.
+4. **Checker:** `explore only where`, `ignore x`, approximate hashing, simulation strategies and seeds, one counterexample per property by default, symmetry rules for liveness, statistics and "why not reachable".
+5. **Tooling (advanced):** weighted choice for statistical simulation, REPL, breakpoints, state-graph export, configuration search, derived values in traces.
+6. **Explicitly rejected:** dense real-time clocks, interactive theorem proving, strings, recursive data, process-algebra syntax, exact probabilistic checking.
+
+### v0.2: generic core and precise semantics
 
 Review goals: a generic core built from familiar concepts, and semantics precise enough to implement without guessing.
 
@@ -675,10 +766,10 @@ Review goals: a generic core built from familiar concepts, and semantics precise
 
 | Version | Scope | Done when |
 |---|---|---|
-| **v0.1 Core** | parser, type checker, actions, actors, invariants, deadlock, `possible`, BFS in WASM, trace timeline, CLI | §2 and §7.1 check in the browser and in CI |
-| **v0.2 Concurrency** | processes, LTL + fairness, lassos, symmetry, simulation, sequence diagram, provenance, explore mode | §7.2 including liveness; ~1M states/min in the browser |
-| **v0.3 Distributed** | channels, faults, timers, event patterns, scenarios, coverage, POR, `conserved` | §7.3; pattern monitors tested |
-| **v0.4 Pro** | modules, refinement, symbolic + induction (native), TLA+ export cross-checked against TLC, LSP | a 20-model corpus agrees with TLC |
+| **v0.1 Core** | parser, type checker, actions, actors, invariants, deadlock, `possible`, `always possible`, `assert`, BFS in WASM, trace timeline, statistics, CLI | §2 and §7.1 check in the browser and in CI |
+| **v0.2 Concurrency** | processes, LTL + fairness, `last step is`, `progress`, lassos, symmetry, simulation (strategies, seeds), sequence diagram, provenance, explore mode, vacuity warnings | §7.2 including liveness; ~1M states/min in the browser |
+| **v0.3 Distributed** | channels (broadcast, defer/ignore), faults, pools and `spawn`, timers, event patterns, monitors, scenarios, coverage, POR, `conserved`, exploration controls | §7.3; pattern monitors tested |
+| **v0.4 Pro** | modules, refinement, symbolic + induction (native), configuration search, TLA+ export cross-checked against TLC, LSP, REPL, graph export | a 20-model corpus agrees with TLC |
 | **v0.5 Classroom** | block editor, action table, guided exercises, share links, multicore, disk spill | new users finish five exercises unaided in a usability session |
 | **v1.0** | stable syntax, runtime monitoring, test generation, docs and tutorial | |
 
