@@ -1,0 +1,60 @@
+error: `count` is declared more than once
+ --> 7:5
+  |
+7 | var count: 0..3 = 0
+  |     ^^^^^
+error: there is no type named `Shade`
+ --> 8:10
+  |
+8 | var bad: Shade = red
+  |          ^^^^^
+  = help: declare it with `type`
+error: `grean` is not defined
+  --> 11:13
+   |
+11 |     light = grean
+   |             ^^^^^
+   = help: did you mean `green`?
+error: `cuont` is not defined
+  --> 12:5
+   |
+12 |     cuont = 1
+   |     ^^^^^
+   = help: did you mean `count`?
+error: `undefined_thing` is not defined
+  --> 13:13
+   |
+13 |     let x = undefined_thing
+   |             ^^^^^^^^^^^^^^^
+   = help: declare it with `var`, `const`, `def` or `type`
+error: `Go` is not a variable, so it cannot be assigned
+  --> 16:5
+   |
+16 |     Go = 1
+   |     ^^
+error: `nowhere` is not a channel
+  --> 17:17
+   |
+17 |     send red on nowhere
+   |                 ^^^^^^^
+error: `Nobody` is not an actor
+  --> 18:11
+   |
+18 |     spawn Nobody(x: 1)
+   |           ^^^^^^
+error: an actor needs at least one copy, not 0
+  --> 20:15
+   |
+20 | actor A count 0:
+   |               ^
+error: `Stop` is not an event; expected an action like `Go`, a step like `A[1].Send`, a message like `A sends M`, or `[condition]`
+  --> 23:28
+   |
+23 | expect "bad event": never (Stop then Go)
+   |                            ^^^^
+error: `B` is not defined
+  --> 24:28
+   |
+24 | expect "bad actor": always B[1].v == 0
+   |                            ^
+   = help: declare it with `var`, `const`, `def` or `type`

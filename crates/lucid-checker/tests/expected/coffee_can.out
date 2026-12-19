@@ -1,0 +1,7 @@
+Checking "Coffee can"
+  ✓ "the can empties to one bean" holds
+  ✓ "white parity is preserved" holds
+  ✓ "beans only go down" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 5 properties hold in all 27 reachable states.

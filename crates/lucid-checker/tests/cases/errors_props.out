@@ -1,0 +1,25 @@
+error: this constant is defined in terms of itself
+ --> 4:11
+  |
+4 | const N = N + 1
+  |           ^
+error: `possible` takes a condition on one state
+  --> 12:41
+   |
+12 | expect "possible of temporal": possible (always x == 1)
+   |                                         ^^^^^^^^^^^^^^^
+error: `x` is a variable, so it cannot be used here
+  --> 13:51
+   |
+13 | expect "for each over a variable": for each v in {x}: always v == 0
+   |                                                   ^
+error: `Down` is not an event; expected an action like `Go`, a step like `A[1].Send`, a message like `A sends M`, or `[condition]`
+  --> 14:39
+   |
+14 | expect "unknown step": never (Up then Down)
+   |                                       ^^^^
+error: unknown scenario option `sometimes`; expected impossible
+  --> 15:17
+   |
+15 | scenario "odd" (sometimes): Up then Up
+   |                 ^^^^^^^^^

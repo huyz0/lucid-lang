@@ -1,0 +1,2 @@
+Checking "Bad initial value"
+  Model error: the initial value of `x` is 5, outside its type 0..3

@@ -1,0 +1,8 @@
+Checking "Readers and writers"
+  ✓ "writers are alone" holds
+  ✓ "one writer at a time" holds
+  ✓ "writers may starve" holds; it is reached in 0 steps:
+    0. initial state: readers = {}, writer = none, Reader[1] is at start, Reader[2] is at start, Reader[3] is at start, Writer[1] is at start, Writer[2] is at start
+  ✓ no runtime errors
+  ✓ no deadlock
+All 5 properties hold in all 10 reachable states.

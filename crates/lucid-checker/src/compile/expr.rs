@@ -4,7 +4,7 @@ use super::{Bind, BindKind, Compiler, Cx, G};
 use crate::ir::*;
 use crate::ty::Ty;
 use crate::value::Value;
-use lucid_core::ast::{self, BinaryOp, ExprKind, QuantKind, UnaryOp};
+use lucid_core::ast::{self, BinaryOp, ExprKind, ItemKind, QuantKind, UnaryOp};
 
 fn builtin(name: &str) -> Option<(Builtin, usize, usize)> {
     use Builtin::*;
@@ -609,6 +609,19 @@ impl Compiler<'_> {
                     lv.span = e.span;
                     Some(lv)
                 } else {
+                    if let Some(a) = self.static_actor(cx, base) {
+                        if !self.actor_scopes[a as usize].vars.contains_key(&field.name) {
+                            let ItemKind::Actor(act) = &self.ast.items[self.actor_scopes[a as usize].item].kind
+                            else {
+                                unreachable!("actor scope of a non-actor item")
+                            };
+                            self.error(
+                                field.span,
+                                format!("`{}` has no variable `{}`", act.name.name, field.name),
+                            );
+                            return None;
+                        }
+                    }
                     let b = self.expr(cx, base);
                     Some(LVal {
                         root: Root::ActorVar(b, sym),
@@ -705,6 +718,31 @@ impl Compiler<'_> {
     }
 }
 
+impl Compiler<'_> {
+    /// The actor that `e` names a copy of, when that is known before running:
+    /// `A[i]`, a single actor `A`, or `me`.
+    fn static_actor(&self, cx: &Cx, e: &ast::Expr) -> Option<u32> {
+        let name = match &e.kind {
+            ExprKind::Name(n) => n,
+            ExprKind::Index { base, .. } => match &base.kind {
+                ExprKind::Name(n) => n,
+                _ => return None,
+            },
+            _ => return None,
+        };
+        if name.name == "me" {
+            return cx.actor;
+        }
+        if cx.lookup(&name.name).is_some() {
+            return None;
+        }
+        match self.globals.get(&name.name) {
+            Some(G::Actor(a)) => Some(*a),
+            _ => None,
+        }
+    }
+}
+
 /// Whether `e` names a variable (so `e.f = …` updates a record field) rather
 /// than an actor copy (so `e.f = …` sets that copy's variable).
 fn is_place(cx: &Cx, e: &ast::Expr, c: &Compiler) -> bool {
@@ -735,7 +773,8 @@ fn is_place(cx: &Cx, e: &ast::Expr, c: &Compiler) -> bool {
             }
             is_place(cx, base, c)
         }
-        ExprKind::Field { base, .. } => is_place(cx, base, c) || !is_place(cx, base, c),
+        // `x.f.g` and `A[1].v.g`: a field of a field is part of a value.
+        ExprKind::Field { .. } => true,
         _ => false,
     }
 }

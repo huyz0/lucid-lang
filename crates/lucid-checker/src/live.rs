@@ -616,7 +616,8 @@ pub fn check_ltl(m: &Model, ex: &Exploration, f: &Formula, frame: usize) -> Verd
     let units = m.units.len();
     for set in &need.accept {
         let set = &b.accept[*set];
-        if set[p.nodes[at as usize].1 as usize] && !cycle.is_empty() {
+        let visited = |n: u32| set[p.nodes[n as usize].1 as usize];
+        if !cycle.is_empty() && (visited(at) || cycle.iter().any(|&(n, _)| visited(n))) {
             continue;
         }
         if let Some(path) = path_within(&p, &in_comp, at, &|t, _| {
@@ -627,6 +628,9 @@ pub fn check_ltl(m: &Model, ex: &Exploration, f: &Formula, frame: usize) -> Verd
         }
     }
     for &u in &need.take {
+        if cycle.iter().any(|&(_, ei)| g.edges[ei as usize].unit == u) {
+            continue;
+        }
         let goal = |_: u32, e: Option<u32>| e.is_some_and(|ei| g.edges[ei as usize].unit == u);
         if let Some(path) = path_within(&p, &in_comp, at, &goal) {
             at = path.last().expect("non-empty").0;

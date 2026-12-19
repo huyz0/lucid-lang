@@ -1,0 +1,16 @@
+Checking "Pools"
+  ✓ "never more than two at once" holds
+  ✓ "all finish" holds; it is reached in 9 steps:
+    0. initial state: jobs = 0, finished = 0, Worker[1].job = 0, Worker[1] is at start, Worker[1] alive = false, Worker[2].job = 0, Worker[2] is at start, Worker[2] alive = false
+    1. Start: jobs = 1, Worker[1].job = 1, Worker[1] alive = true
+    2. Start: jobs = 2, Worker[2].job = 2, Worker[2] alive = true
+    3. Worker[1] ran step start: Worker[1] is at work
+    4. Worker[1] ran step work: finished = 1, Worker[1].job = 0, Worker[1] is at start, Worker[1] alive = false
+    5. Start: jobs = 3, Worker[1].job = 3, Worker[1] alive = true
+    6. Worker[1] ran step start: Worker[1] is at work
+    7. Worker[1] ran step work: finished = 2, Worker[1].job = 0, Worker[1] is at start, Worker[1] alive = false
+    8. Worker[2] ran step start: Worker[2] is at work
+    9. Worker[2] ran step work: finished = 3, Worker[2].job = 0, Worker[2] is at start, Worker[2] alive = false
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 38 reachable states.

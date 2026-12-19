@@ -1,0 +1,5 @@
+error: there are no values of `N` to check
+ --> 8:10
+  |
+8 |     N in {}
+  |          ^^

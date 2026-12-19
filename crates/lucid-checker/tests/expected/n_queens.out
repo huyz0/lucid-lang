@@ -1,0 +1,18 @@
+Checking "N queens" (N = 4)
+  ✓ "a solution exists" holds; it is reached in 0 steps:
+    0. initial state: queen = {1: 2, 2: 4, 3: 1, 4: 3}
+  ✓ no runtime errors
+All 2 properties hold in all 2 reachable states (N = 4).
+Note: The `symbolic` engine is not available yet; the exhaustive `explore` engine was used.
+Checking "N queens" (N = 5)
+  ✓ "a solution exists" holds; it is reached in 0 steps:
+    0. initial state: queen = {1: 1, 2: 3, 3: 5, 4: 2, 5: 4}
+  ✓ no runtime errors
+All 2 properties hold in all 10 reachable states (N = 5).
+Note: The `symbolic` engine is not available yet; the exhaustive `explore` engine was used.
+Checking "N queens" (N = 6)
+  ✓ "a solution exists" holds; it is reached in 0 steps:
+    0. initial state: queen = {1: 2, 2: 4, 3: 6, 4: 1, 5: 3, 6: 5}
+  ✓ no runtime errors
+All 2 properties hold in all 4 reachable states (N = 6).
+Note: The `symbolic` engine is not available yet; the exhaustive `explore` engine was used.

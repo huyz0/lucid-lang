@@ -1,0 +1,7 @@
+Checking "Chang-Roberts"
+  ✓ "one leader" holds
+  ✓ "the largest id wins" holds
+  ✓ "everyone learns the leader" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 5 properties hold in all 324 reachable states.

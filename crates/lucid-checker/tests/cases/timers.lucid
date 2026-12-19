@@ -1,0 +1,19 @@
+# Discrete time: timers, ticks and expiry.
+model "Timers"
+
+actor Node:
+    var fired: 0..2 = 0
+    timer wait: 0..3
+    process:
+        start wait for 2
+        then ready
+        when wait expired
+        fired += 1
+        then again
+        start wait for 1
+        then done
+        when wait expired
+        fired += 1
+
+expect "fires twice": eventually Node.fired == 2
+expect "not before time": never (Node.fired == 1 and Node is at ready)

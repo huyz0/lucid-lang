@@ -61,3 +61,26 @@ impl Hasher for FxHasher {
 pub type FxBuild = BuildHasherDefault<FxHasher>;
 pub type FxHashMap<K, V> = HashMap<K, V, FxBuild>;
 pub type FxHashSet<K> = HashSet<K, FxBuild>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::hash::{Hash, Hasher};
+
+    fn hash<T: Hash + ?Sized>(x: &T) -> u64 {
+        let mut h = FxHasher::default();
+        x.hash(&mut h);
+        h.finish()
+    }
+
+    #[test]
+    fn equal_values_hash_equally_and_bytes_matter() {
+        assert_eq!(hash("a long string of bytes"), hash("a long string of bytes"));
+        // Differences in the full 8-byte chunks and in the remainder both count.
+        assert_ne!(hash("abcdefgh-x"), hash("abcdefgi-x"));
+        assert_ne!(hash("abcdefgh-x"), hash("abcdefgh-y"));
+        assert_ne!(hash(&[1u8, 2][..]), hash(&[2u8, 1][..]));
+        assert_ne!(hash(&1u32), hash(&2u32));
+        assert_ne!(hash(&(1u64, 2u64)), hash(&(2u64, 1u64)));
+    }
+}

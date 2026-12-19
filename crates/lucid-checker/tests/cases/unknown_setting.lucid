@@ -1,0 +1,8 @@
+# Unknown settings are errors.
+model "Unknown setting"
+
+var x: 0..1 = 0
+
+check:
+    colour blind
+    deadlock off

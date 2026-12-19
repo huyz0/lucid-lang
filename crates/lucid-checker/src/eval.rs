@@ -180,10 +180,7 @@ pub fn field(env: &Env, v: &Value, f: Sym, span: Span) -> R<Value> {
         Value::Actor(a, c) => {
             let actor = &env.m.actors[*a as usize];
             if env.m.syms.name(f) == "id" {
-                return Ok(match &actor.keys {
-                    Some(k) => k[*c as usize].clone(),
-                    None => Value::Int(*c as i64 + 1),
-                });
+                return Ok(env.key(*a, *c).unwrap_or(Value::Int(*c as i64 + 1)));
             }
             match actor.var_index.get(&f) {
                 Some(&var) => read(env, actor.slot(*c, var), span),
@@ -882,6 +879,15 @@ fn builtin(env: &Env, b: Builtin, mut args: Vec<Value>, span: Span) -> R<Value> 
                 None => err(span, "the number is too large"),
             }
         }
+        First | Last if matches!(a0, Value::Set(_)) => {
+            // On a set, `first` is the smallest element and `last` the largest.
+            let Value::Set(s) = &a0 else { unreachable!() };
+            let x = if b == First { s.first() } else { s.last() };
+            match x {
+                Some(x) => Ok(x.clone()),
+                None => err(span, format!("`{}` of an empty set", if b == First { "first" } else { "last" })),
+            }
+        }
         First | Last | Rest => {
             let Value::List(l) = &a0 else {
                 return err(span, format!("expected a list, got {}", env.show(&a0)));
@@ -932,7 +938,8 @@ fn builtin(env: &Env, b: Builtin, mut args: Vec<Value>, span: Span) -> R<Value> 
             v => err(span, format!("`keys` needs a map, got {}", env.show(v))),
         },
         Values => match &a0 {
-            Value::Map(m) => Ok(Value::set(m.values().cloned())),
+            // A list in key order, so `sum v in values(m): v` counts repeats.
+            Value::Map(m) => Ok(Value::list(m.values().cloned().collect())),
             v => err(span, format!("`values` needs a map, got {}", env.show(v))),
         },
         Range => {
@@ -1040,13 +1047,7 @@ fn match_who(env: &Env, who: &Who, actual: Option<(u32, u32)>, frame: &mut Vec<V
             if *a != b {
                 return Ok(false);
             }
-            let id = field(
-                env,
-                &Value::Actor(b, c),
-                env.m.syms.get("id").unwrap_or(u32::MAX),
-                Span::default(),
-            )
-            .unwrap_or(Value::Int(c as i64 + 1));
+            let id = env.key(b, c).unwrap_or(Value::Int(c as i64 + 1));
             set_local(frame, *l, id);
             Ok(true)
         }

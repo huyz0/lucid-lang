@@ -1,0 +1,6 @@
+Checking "EWD 840"
+  ✓ "detection is correct" holds
+  ✓ "termination is detected" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 1,566 reachable states.

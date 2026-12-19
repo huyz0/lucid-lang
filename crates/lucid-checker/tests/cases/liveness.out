@@ -1,0 +1,40 @@
+Checking "Liveness"
+  ✓ "keeps cycling" holds
+  ✗ "green then yellow" fails after 6 steps (a run that repeats forever):
+    0. initial state: light = red, cars = 0
+    1. Next: light = green
+    2. Arrive: cars = 1
+    3. Next: light = yellow
+    4. Next: light = red
+    5. Next: light = green
+    6. Next (back to step 3; repeats forever)
+  ✓ "red until green" holds
+  ✗ "cars leave" fails after 5 steps (a run that repeats forever):
+    0. initial state: light = red, cars = 0
+    1. Arrive: cars = 1
+    2. Next: light = green
+    3. Next: light = yellow
+    4. Next: light = red
+    5. Next (back to step 2; repeats forever)
+  ✗ "settles" fails after 8 steps (a run that repeats forever):
+    0. initial state: light = red, cars = 0
+    1. Arrive: cars = 1
+    2. Next: light = green
+    3. Next: light = yellow
+    4. Next: light = red
+    5. Next: light = green
+    6. Leave: cars = 0
+    7. Next: light = yellow
+    8. Next (back to step 0; repeats forever)
+  ✓ "never stuck at red" holds
+  ✗ "next is green" fails after 5 steps (a run that repeats forever):
+    0. initial state: light = red, cars = 0
+    1. Arrive: cars = 1
+    2. Next: light = green
+    3. Next: light = yellow
+    4. Next: light = red
+    5. Next (back to step 2; repeats forever)
+  ✓ "always yellow" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+9 reachable states, 17 steps, longest shortest path 4.

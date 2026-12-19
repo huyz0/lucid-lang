@@ -1,0 +1,12 @@
+# `fail` and `assert` produce violations.
+model "Fail and assert"
+
+var x: 0..5 = 0
+
+action Up:
+    x += 1
+    assert x != 3, "x must skip 3"
+
+action Boom:
+    when x == 5
+    fail "reached the end"

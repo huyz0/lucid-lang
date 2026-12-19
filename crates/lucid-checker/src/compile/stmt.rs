@@ -327,7 +327,7 @@ impl Compiler<'_> {
                     let Some(n) = &arg.name else {
                         self.error(
                             arg.value.span,
-                            "name the variable to set, like `spawn Worker(job: j)`",
+                            format!("name the variable to set, like `spawn {}(var: value)`", name.name),
                         );
                         continue;
                     };

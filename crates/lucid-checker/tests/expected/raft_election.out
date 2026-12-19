@@ -1,0 +1,18 @@
+Checking "Raft leader election"
+  ✓ "one leader per term" holds
+  ✓ "a leader can be elected" holds; it is reached in 3 steps:
+    0. initial state: Server[1].term = 0, Server[1].role = follower, Server[1].voted_for = none, Server[1].votes = {}, Server[1].election = none, Server[1] crashed = false, Server[2].term = 0, Server[2].role = follower, Server[2].voted_for = none, Server[2].votes = {}, Server[2].election = none, Server[2] crashed = false, inbox[Server[1]] = [], inbox[Server[2]] = []
+    1. Server[1].Timeout, sent RequestVote(term: 1, from: 1): Server[1].term = 1, Server[1].role = candidate, Server[1].voted_for = 1, Server[1].votes = {1}, inbox[Server[2]] = [RequestVote(term: 1, from: 1)]
+    2. Server[2] received RequestVote(term: 1, from: 1), sent Vote(term: 1, from: 2, granted: true): Server[2].term = 1, Server[2].voted_for = 1, inbox[Server[1]] = [Vote(term: 1, from: 2, granted: true)], inbox[Server[2]] = []
+    3. Server[1] received Vote(term: 1, from: 2, granted: true): Server[1].role = leader, Server[1].votes = {1, 2}, inbox[Server[1]] = []
+  ✗ "can always elect again" fails after 4 steps:
+    0. initial state: Server[1].term = 0, Server[1].role = follower, Server[1].voted_for = none, Server[1].votes = {}, Server[1].election = none, Server[1] crashed = false, Server[2].term = 0, Server[2].role = follower, Server[2].voted_for = none, Server[2].votes = {}, Server[2].election = none, Server[2] crashed = false, inbox[Server[1]] = [], inbox[Server[2]] = []
+    1. Server[1].Timeout, sent RequestVote(term: 1, from: 1): Server[1].term = 1, Server[1].role = candidate, Server[1].voted_for = 1, Server[1].votes = {1}, inbox[Server[2]] = [RequestVote(term: 1, from: 1)]
+    2. Server[1].Timeout, sent RequestVote(term: 2, from: 1): Server[1].term = 2, inbox[Server[2]] = [RequestVote(term: 1, from: 1), RequestVote(term: 2, from: 1)]
+    3. Server[2].Timeout, sent RequestVote(term: 1, from: 2): Server[2].term = 1, Server[2].role = candidate, Server[2].voted_for = 2, Server[2].votes = {2}, inbox[Server[1]] = [RequestVote(term: 1, from: 2)]
+    4. Server[2].Timeout, sent RequestVote(term: 2, from: 2): Server[2].term = 2, inbox[Server[1]] = [RequestVote(term: 1, from: 2), RequestVote(term: 2, from: 2)]
+    from here, the condition can never become true again
+  ✓ no runtime errors
+  ✓ no deadlock
+41,588 reachable states, 151,236 steps, longest shortest path 23.
+Never happened: time passes.

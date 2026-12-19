@@ -1,0 +1,18 @@
+# Runtime errors end the run with a trace that names the line.
+model "Runtime errors"
+
+var n: 0..3 = 0
+var l: list of 0..3 max 2 = []
+var d: 0..3 = 0
+
+action Grow:
+    n += 1
+
+action Push:
+    l = append(l, 1)
+
+action Divide:
+    when n == 2
+    d = 4 / (n - 2)
+
+expect "n small": always n <= 3

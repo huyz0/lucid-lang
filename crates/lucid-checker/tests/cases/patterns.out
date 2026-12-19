@@ -1,0 +1,60 @@
+Checking "Patterns"
+  ✗ "no double pay" (for a = ATM[1]) fails after 2 steps:
+    0. initial state: x = 0, ATM[1].paid = 0, ATM[2].paid = 0
+    1. ATM[1].Pay: x = 1, ATM[1].paid = 1
+    2. ATM[1].Pay: x = 2, ATM[1].paid = 2
+    the pattern is complete here
+  ✗ "no immediate repeat" fails after 2 steps:
+    0. initial state: x = 0, ATM[1].paid = 0, ATM[2].paid = 0
+    1. ATM[1].Pay: x = 1, ATM[1].paid = 1
+    2. ATM[1].Pay: x = 2, ATM[1].paid = 2
+    the pattern is complete here
+  ✗ "no pay without reset" fails after 2 steps:
+    0. initial state: x = 0, ATM[1].paid = 0, ATM[2].paid = 0
+    1. ATM[1].Pay: x = 1, ATM[1].paid = 1
+    2. ATM[2].Pay: x = 2, ATM[2].paid = 1
+    the pattern is complete here
+  ✗ "no full then pay" fails after 5 steps:
+    0. initial state: x = 0, ATM[1].paid = 0, ATM[2].paid = 0
+    1. ATM[1].Pay: x = 1, ATM[1].paid = 1
+    2. ATM[2].Pay: x = 2, ATM[2].paid = 1
+    3. ATM[2].Pay: x = 3, ATM[2].paid = 2
+    4. Reset: x = 0
+    5. ATM[1].Pay: x = 1, ATM[1].paid = 2
+    the pattern is complete here
+  ✗ "pairs" (for a = ATM[1], b = ATM[2]) fails after 3 steps:
+    0. initial state: x = 0, ATM[1].paid = 0, ATM[2].paid = 0
+    1. ATM[1].Pay: x = 1, ATM[1].paid = 1
+    2. ATM[2].Pay: x = 2, ATM[2].paid = 1
+    3. ATM[1].Pay: x = 3, ATM[1].paid = 2
+    the pattern is complete here
+  ✓ "scenario: both pay" holds; it is reached in 2 steps:
+    0. initial state: x = 0, ATM[1].paid = 0, ATM[2].paid = 0
+    1. ATM[1].Pay: x = 1, ATM[1].paid = 1
+    2. ATM[2].Pay: x = 2, ATM[2].paid = 1
+  ✓ "scenario: reset after three" holds; it is reached in 4 steps:
+    0. initial state: x = 0, ATM[1].paid = 0, ATM[2].paid = 0
+    1. ATM[1].Pay: x = 1, ATM[1].paid = 1
+    2. ATM[1].Pay: x = 2, ATM[1].paid = 2
+    3. ATM[2].Pay: x = 3, ATM[2].paid = 1
+    4. Reset: x = 0
+  ✓ "scenario: three from one" holds
+  ✗ "scenario: pay after reset" fails after 5 steps:
+    0. initial state: x = 0, ATM[1].paid = 0, ATM[2].paid = 0
+    1. ATM[1].Pay: x = 1, ATM[1].paid = 1
+    2. ATM[2].Pay: x = 2, ATM[2].paid = 1
+    3. ATM[2].Pay: x = 3, ATM[2].paid = 2
+    4. Reset: x = 0
+    5. ATM[1].Pay: x = 1, ATM[1].paid = 2
+    the pattern is complete here
+  ✗ "scenario: never happens" fails: no run contains this sequence of events
+  ✓ no runtime errors
+  ✗ no deadlock fails after 5 steps:
+    0. initial state: x = 0, ATM[1].paid = 0, ATM[2].paid = 0
+    1. ATM[1].Pay: x = 1, ATM[1].paid = 1
+    2. ATM[1].Pay: x = 2, ATM[1].paid = 2
+    3. ATM[2].Pay: x = 3, ATM[2].paid = 1
+    4. Reset: x = 0
+    5. ATM[2].Pay: x = 1, ATM[2].paid = 2
+    no step is possible here, and this is not a finished state
+11 reachable states, 14 steps, longest shortest path 5.

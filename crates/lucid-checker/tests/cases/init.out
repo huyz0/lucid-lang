@@ -1,0 +1,11 @@
+Checking "Initial states"
+  ✓ "three colours minus one" holds
+  ✓ "n grows" holds
+  ✓ "never jumps" holds
+  ✓ "k unchanged" holds
+  ✓ no runtime errors
+  ✗ no deadlock fails after 1 step:
+    0. initial state: c = red, n = 2, k = 0
+    1. Step: n = 3
+    no step is possible here, and this is not a finished state
+18 reachable states, 12 steps, longest shortest path 2.

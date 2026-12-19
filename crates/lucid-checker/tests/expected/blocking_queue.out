@@ -1,0 +1,7 @@
+Checking "Blocking queue"
+  ✓ "never over capacity" holds
+  ✓ "items keep flowing" holds
+  ✓ "progress: no cycle without a progress step" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 5 properties hold in all 1,310 reachable states.

@@ -1,0 +1,10 @@
+Checking "Runtime errors"
+  ✓ "n small" holds
+  ✗ no runtime errors fails after 2 steps:
+    0. initial state: n = 0, l = [], d = 0
+    1. Grow: n = 1
+    2. Grow: n = 2
+    Divide tried a step and hit an error: division by zero
+  ✓ no deadlock
+12 reachable states, 17 steps, longest shortest path 5.
+Never happened: Divide.

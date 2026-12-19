@@ -1,0 +1,15 @@
+Checking "Espresso machine"
+  ✓ "never brews while steaming" holds
+  ✓ "coffee is possible" holds; it is reached in 8 steps:
+    0. initial state: Panel.mode = warming, Panel.cups = 0, Panel is at start, Maker.pass_through = false, to_maker = [], to_panel = []
+    1. Panel ran step start, sent WarmUp: Panel is at wait_warm, to_maker = [WarmUp]
+    2. Maker received WarmUp, sent WarmedUp: to_maker = [], to_panel = [WarmedUp]
+    3. Panel ran step wait_warm, Panel received WarmedUp: Panel.mode = ready, Panel is at idle, to_panel = []
+    4. Panel ran step idle, sent Grind: Panel.mode = grinding, Panel is at wait_grind, to_maker = [Grind]
+    5. Maker received Grind, sent Ground: to_maker = [], to_panel = [Ground]
+    6. Panel ran step wait_grind, Panel received Ground, sent Brew: Panel.mode = brewing, Panel is at wait_brew, to_maker = [Brew], to_panel = []
+    7. Maker received Brew, sent Brewed: to_maker = [], to_panel = [Brewed]
+    8. Panel ran step wait_brew, Panel received Brewed: Panel.mode = ready, Panel.cups = 1, Panel is at idle, to_panel = []
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 43 reachable states.

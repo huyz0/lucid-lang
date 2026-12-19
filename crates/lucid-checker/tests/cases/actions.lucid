@@ -1,0 +1,39 @@
+# Actions: parameters, pick, let, if/elif/else, match, for, assert.
+model "Actions"
+
+type Mode = low | mid | high
+var x: 0..6 = 0
+var mode: Mode = low
+var hits: map Mode to 0..3 = map m in {low, mid, high}: 0
+
+action Add(n: 1..2):
+    let y = x + n
+    when y <= 6
+    x = y
+    if x < 2:
+        mode = low
+    elif x < 4:
+        mode = mid
+    else:
+        mode = high
+
+action Count:
+    pick m from {low, mid, high}
+    when hits[m] < 3 and m == mode
+    match m:
+        case low:
+            hits[low] += 1
+        case _:
+            hits[m] = hits[m] + 1
+    for k in {low, mid}:
+        assert hits[k] <= 3, "too many"
+
+action Reset:
+    when x == 6
+    x -= 6
+    mode = low
+
+expect "x stays in range": always 0 <= x and x <= 6
+expect "mode follows x": always (mode == high) == (x >= 4)
+expect "high is possible": possible mode == high
+expect "all counted": possible (all m in {low, mid, high}: hits[m] == 3)

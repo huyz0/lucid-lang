@@ -1,0 +1,25 @@
+# FIFO channels, per-actor channels, handlers and receive in a process.
+model "Channels"
+
+type Msg = Ping(n: 0..2) | Pong(n: 0..2) | Noise
+
+channel requests: Msg max 2
+channel replies per Client: Msg max 1
+
+actor Client count 2:
+    var got: 0..2 or none = none
+    process:
+        send Ping(n: me.id) on requests
+        then wait
+        receive Pong(n: k) from replies[me]
+        got = k
+
+actor Server:
+    var served: 0..2 = 0
+    on Ping(n: k) from requests:
+        send Pong(n: k) on replies[Client[k]]
+        served += 1
+
+expect "every client gets its own reply": always (all c in Client: c.got == none or c.got == c.id)
+expect "all served": eventually Server.served == 2
+expect "replies arrive": for each c in Client: eventually c.got != none

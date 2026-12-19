@@ -301,12 +301,12 @@ monitor "every request is answered":
     on Server receives Request(from: c):
         open = open | {c}
     on Client[c] receives Reply:
-        open = open - {c}
+        open = open - {Client[c]}
     pending when open != {}           # must not stay pending forever (liveness)
     assert len(open) <= 2, "too many open requests"   # safety
 ```
 
-`on E:` runs in the same step as event `E`; names in the event (`c` above) are bound to the values that occurred. `pending when P` means "a fair run must not have P true forever from some point" (P's hot states). Monitors may read model state but not write it.
+`on E:` runs in the same step as event `E`; names in the event (`c` above) are bound to the values that occurred. In `Client[c]` the name is bound to the copy's id, so the copy itself is `Client[c]`. `pending when P` means "a fair run must not have P true forever from some point" (P's hot states). Monitors may read model state but not write it.
 
 ### 4.8 Vacuity
 

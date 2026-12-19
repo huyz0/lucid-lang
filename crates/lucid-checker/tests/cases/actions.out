@@ -1,0 +1,23 @@
+Checking "Actions"
+  ✓ "x stays in range" holds
+  ✓ "mode follows x" holds
+  ✓ "high is possible" holds; it is reached in 2 steps:
+    0. initial state: x = 0, mode = low, hits = {low: 0, mid: 0, high: 0}
+    1. Add: x = 2, mode = mid
+    2. Add: x = 4, mode = high
+  ✓ "all counted" holds; it is reached in 11 steps:
+    0. initial state: x = 0, mode = low, hits = {low: 0, mid: 0, high: 0}
+    1. Count: hits = {low: 1, mid: 0, high: 0}
+    2. Count: hits = {low: 2, mid: 0, high: 0}
+    3. Count: hits = {low: 3, mid: 0, high: 0}
+    4. Add: x = 2, mode = mid
+    5. Count: hits = {low: 3, mid: 1, high: 0}
+    6. Count: hits = {low: 3, mid: 2, high: 0}
+    7. Count: hits = {low: 3, mid: 3, high: 0}
+    8. Add: x = 4, mode = high
+    9. Count: hits = {low: 3, mid: 3, high: 1}
+    10. Count: hits = {low: 3, mid: 3, high: 2}
+    11. Count: hits = {low: 3, mid: 3, high: 3}
+  ✓ no runtime errors
+  ✓ no deadlock
+All 6 properties hold in all 448 reachable states.

@@ -466,6 +466,7 @@ pub fn explore(m: &Model, init: Vec<Vec<Value>>) -> (Exploration, Vec<Vec<Early>
         expanded: Vec::new(),
     };
     let empty = g.intern_events(vec![], false);
+    let ended = g.intern_events(vec![], true);
     let mut ex_limits = Limits::default();
     let mut runtime_error: Option<(u32, u32, EvalError)> = None;
     let mut deadlock = None;
@@ -614,10 +615,12 @@ pub fn explore(m: &Model, init: Vec<Vec<Value>>) -> (Exploration, Vec<Vec<Early>
         }
         if g.edges.len() == start {
             // Nothing can happen: the run stays here forever.
+            // A run that has ended is not a livelock, so staying put counts
+            // as progress (only `(progress)` checks look at this flag).
             g.edges.push(Edge {
                 to: i as u32,
                 unit: STUTTER,
-                ev: empty,
+                ev: ended,
             });
             if m.settings.deadlock && deadlock.is_none() && !any_error && !legit_end(m, &s) {
                 deadlock = Some(i as u32);

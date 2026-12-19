@@ -1,0 +1,35 @@
+error: the range 5..1 is empty
+ --> 5:12
+  |
+5 | type Big = 5..1
+  |            ^^^^
+error: missing field `y` of `Point`
+ --> 7:16
+  |
+7 | var p: Point = Point { x: 0 }
+  |                ^^^^^^^^^^^^^^
+error: `Point` has no field `z`
+ --> 8:36
+  |
+8 | var q: Point = Point { x: 0, y: 0, z: 1 }
+  |                                    ^
+error: a map's keys must come from a finite type
+ --> 9:12
+  |
+9 | var m: map int to bool = {}
+  |            ^^^
+error: `any` needs a type with a small, fixed set of values, but this type is unbounded
+  --> 11:14
+   |
+11 | var w: int = any
+   |              ^^^
+error: `f` takes 1 argument(s), not 2
+  --> 16:9
+   |
+16 |     r = f(1, 2)
+   |         ^^^^^^^
+error: `Point` cannot be called
+  --> 18:9
+   |
+18 |     r = Point(x: 1)
+   |         ^^^^^^^^^^^

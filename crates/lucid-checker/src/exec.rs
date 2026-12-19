@@ -796,11 +796,20 @@ impl Run<'_> {
                     };
                 }
                 (PathStep::Field(f), _) => {
-                    shown_name = format!("{shown_name}.{}", self.m.syms.name(*f));
+                    let fname = self.m.syms.name(*f);
                     ty = match ty {
-                        Ty::Record(fs) => fs.iter().find(|(s, _)| s == f).map_or(ty, |(_, t)| t),
+                        Ty::Record(fs) => match fs.iter().find(|(s, _)| s == f) {
+                            Some((_, t)) => t,
+                            None => {
+                                return Err(EvalError::new(
+                                    span,
+                                    format!("`{shown_name}` has no field `{fname}`"),
+                                ))
+                            }
+                        },
                         _ => ty,
                     };
+                    shown_name = format!("{shown_name}.{fname}");
                 }
                 _ => {}
             }

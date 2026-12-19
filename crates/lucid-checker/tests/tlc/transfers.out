@@ -1,0 +1,20 @@
+Checking "Two transfers"
+  ✗ "money is conserved" fails after 6 steps:
+    0. initial state: alice = 50, bob = 50, Transfer[1].a = 0, Transfer[1].b = 0, Transfer[1] is at start, Transfer[2].a = 0, Transfer[2].b = 0, Transfer[2] is at start
+    1. Transfer[1] ran step start: Transfer[1].a = 50, Transfer[1] is at read_bob
+    2. Transfer[1] ran step read_bob: Transfer[1].b = 50, Transfer[1] is at write
+    3. Transfer[2] ran step start: Transfer[2].a = 50, Transfer[2] is at read_bob
+    4. Transfer[1] ran step write: alice = 40, bob = 60, Transfer[1] is done
+    5. Transfer[2] ran step read_bob: Transfer[2].b = 60, Transfer[2] is at write
+    6. Transfer[2] ran step write: bob = 70, Transfer[2] is done
+  ✓ "both transfers can finish" holds; it is reached in 6 steps:
+    0. initial state: alice = 50, bob = 50, Transfer[1].a = 0, Transfer[1].b = 0, Transfer[1] is at start, Transfer[2].a = 0, Transfer[2].b = 0, Transfer[2] is at start
+    1. Transfer[1] ran step start: Transfer[1].a = 50, Transfer[1] is at read_bob
+    2. Transfer[1] ran step read_bob: Transfer[1].b = 50, Transfer[1] is at write
+    3. Transfer[1] ran step write: alice = 40, bob = 60, Transfer[1] is done
+    4. Transfer[2] ran step start: Transfer[2].a = 40, Transfer[2] is at read_bob
+    5. Transfer[2] ran step read_bob: Transfer[2].b = 60, Transfer[2] is at write
+    6. Transfer[2] ran step write: alice = 30, bob = 70, Transfer[2] is done
+  ✓ no runtime errors
+  ✓ no deadlock
+26 reachable states, 30 steps, longest shortest path 6.

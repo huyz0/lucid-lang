@@ -1,0 +1,9 @@
+# Features the checker does not support yet are reported, not ignored.
+model "Unsupported"
+
+var x: 0..1 = 0
+
+action A:
+    x = 1
+
+expect "enabled": always (enabled A or x == 1)

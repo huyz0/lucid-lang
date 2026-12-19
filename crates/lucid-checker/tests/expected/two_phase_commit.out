@@ -1,0 +1,17 @@
+Checking "Two-phase commit"
+  ✓ "consistent" holds
+  ✓ "commit is possible" holds; it is reached in 9 steps:
+    0. initial state: Manager[r1].state = working, Manager[r2].state = working, Manager[r3].state = working, Coordinator.prepared = {}, Coordinator.decided = false, to_tm = [], to_rm[Manager[r1]] = [], to_rm[Manager[r2]] = [], to_rm[Manager[r3]] = []
+    1. Manager[r1].Prepare, sent Prepared(rm: r1): Manager[r1].state = prepared, to_tm = [Prepared(rm: r1)]
+    2. Manager[r2].Prepare, sent Prepared(rm: r2): Manager[r2].state = prepared, to_tm = [Prepared(rm: r1), Prepared(rm: r2)]
+    3. Manager[r3].Prepare, sent Prepared(rm: r3): Manager[r3].state = prepared, to_tm = [Prepared(rm: r1), Prepared(rm: r2), Prepared(rm: r3)]
+    4. Coordinator received Prepared(rm: r1): Coordinator.prepared = {r1}, to_tm = [Prepared(rm: r2), Prepared(rm: r3)]
+    5. Coordinator received Prepared(rm: r2): Coordinator.prepared = {r1, r2}, to_tm = [Prepared(rm: r3)]
+    6. Coordinator received Prepared(rm: r3), sent DoCommit: Coordinator.prepared = {r1, r2, r3}, Coordinator.decided = true, to_tm = [], to_rm[Manager[r1]] = [DoCommit], to_rm[Manager[r2]] = [DoCommit], to_rm[Manager[r3]] = [DoCommit]
+    7. Manager[r1] received DoCommit: Manager[r1].state = committed, to_rm[Manager[r1]] = []
+    8. Manager[r2] received DoCommit: Manager[r2].state = committed, to_rm[Manager[r2]] = []
+    9. Manager[r3] received DoCommit: Manager[r3].state = committed, to_rm[Manager[r3]] = []
+  ✓ "everyone decides" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 5 properties hold in all 457 reachable states.

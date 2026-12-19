@@ -50,23 +50,6 @@ impl Value {
     pub fn empty_set() -> Value {
         Value::Set(Arc::new(BTreeSet::new()))
     }
-
-    /// A short name for the kind of value, for error messages.
-    pub fn kind(&self) -> &'static str {
-        match self {
-            Value::Bool(_) => "a true/false value",
-            Value::Int(_) => "a number",
-            Value::None => "none",
-            Value::Sym(_) => "a name",
-            Value::Variant(..) => "a message or variant",
-            Value::Actor(..) => "an actor",
-            Value::Tuple(_) => "a tuple",
-            Value::Record(_) => "a record",
-            Value::Set(_) => "a set",
-            Value::List(_) => "a list",
-            Value::Map(_) => "a map",
-        }
-    }
 }
 
 /// Names needed to print values.

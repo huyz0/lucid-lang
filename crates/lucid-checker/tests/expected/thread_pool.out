@@ -1,0 +1,10 @@
+Checking "Thread pool"
+  ✓ "every job finishes" holds
+  ✓ "no job twice" holds
+  ✓ "scenario: two workers at once" holds; it is reached in 2 steps:
+    0. initial state: pending = [1, 2, 3, 4], finished = {}, Worker[1].job = 1, Worker[1] is at start, Worker[1] alive = false, Worker[2].job = 1, Worker[2] is at start, Worker[2] alive = false
+    1. Dispatcher.Dispatch: pending = [2, 3, 4], Worker[1] alive = true
+    2. Dispatcher.Dispatch: pending = [3, 4], Worker[2].job = 2, Worker[2] alive = true
+  ✓ no runtime errors
+  ✓ no deadlock
+All 5 properties hold in all 73 reachable states.

@@ -1,0 +1,6 @@
+Checking "Any values"
+  ✓ "every shape" holds; it is reached in 0 steps:
+    0. initial state: b = false, s = {0, 1}, l = [true], t = (false, 0), r = { x: 0 }, m = {0: false, 1: false}, o = none, u = Dot(n: 1), a = W[2], W[1].z = false, W[2].z = false
+  ✓ "maps are total" holds
+  ✓ no runtime errors
+All 3 properties hold in all 13,824 reachable states.

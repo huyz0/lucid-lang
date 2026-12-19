@@ -1,0 +1,8 @@
+Checking "Deadlock"
+  ✓ no runtime errors
+  ✗ no deadlock fails after 2 steps:
+    0. initial state: x = 0, y = 0
+    1. IncX: x = 1
+    2. IncX: x = 2
+    no step is possible here, and this is not a finished state
+7 reachable states, 6 steps, longest shortest path 4.

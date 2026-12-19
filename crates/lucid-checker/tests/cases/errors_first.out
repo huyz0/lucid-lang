@@ -1,0 +1,7 @@
+Checking "First of empty"
+  ✗ no runtime errors fails after 1 step:
+    0. initial state: l = [1], x = 0
+    1. Pop: l = []
+    Peek tried a step and hit an error: `first` of an empty list
+  ✓ no deadlock
+4 reachable states, 4 steps, longest shortest path 2.

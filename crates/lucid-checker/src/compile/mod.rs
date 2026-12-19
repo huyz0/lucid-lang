@@ -141,6 +141,12 @@ pub fn compile(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
                 format!("`{}` is not a constant, so it cannot be swept", name.name),
             )]);
         }
+        if values.is_empty() {
+            return Err(vec![Diagnostic::error(
+                domain.span,
+                format!("there are no values of `{}` to check", name.name),
+            )]);
+        }
         let mut next = Vec::new();
         for combo in &combos {
             for v in &values {
@@ -760,6 +766,20 @@ impl<'a> Compiler<'a> {
         self.layout_globals();
         self.layout_channels();
         self.layout_monitors();
+        // Every constant and type is evaluated, used or not (after the actors,
+        // whose sizes types may need), so its errors show.
+        let ast = self.ast;
+        for (i, item) in ast.items.iter().enumerate() {
+            match item.kind {
+                ItemKind::Const { .. } => {
+                    self.const_value(i, item.span);
+                }
+                ItemKind::Type { .. } => {
+                    self.type_item(i, item.span);
+                }
+                _ => {}
+            }
+        }
         self.compile_defs();
         self.compile_units();
         self.compile_rest();
@@ -895,7 +915,12 @@ impl<'a> Compiler<'a> {
                     _ => self.error(m.span, format!("unknown actor option `{}`", m.text())),
                 }
             }
-            let _ = pause;
+            if pause {
+                self.m.notes.push(format!(
+                    "`may pause` is not implemented yet; copies of `{}` are still assumed fair.",
+                    a.name.name
+                ));
+            }
             self.m.actors.push(Actor {
                 name: a.name.name.clone(),
                 copies,
@@ -1613,7 +1638,35 @@ impl<'a> Compiler<'a> {
         }
         self.monitors();
         self.properties();
+        self.progress_property();
         self.m.has_processes = self.m.actors.iter().any(|a| a.process.is_some());
+    }
+
+    /// When any action or step is marked `(progress)`, every fair run must
+    /// take progress steps again and again: no livelock (§4.6).
+    fn progress_property(&mut self) {
+        let marked = self.m.units.iter().any(|u| match &u.kind {
+            UnitKind::Program { progress, .. } => *progress,
+            _ => false,
+        }) || self
+            .m
+            .actors
+            .iter()
+            .any(|a| a.process.as_ref().is_some_and(|p| !p.progress.is_empty()));
+        if !marked {
+            return;
+        }
+        let atom = E::new(K::LastStep(Box::new(EventPat::Progress)), Span::default());
+        let f = Formula::Always(Box::new(Formula::Eventually(Box::new(Formula::Atom(atom)))));
+        self.m.properties.push(Property {
+            name: "progress: no cycle without a progress step".into(),
+            span: Span::default(),
+            instances: vec![Instance {
+                binding: String::new(),
+                check: Check::Ltl(f),
+                frame: 0,
+            }],
+        });
     }
 
     fn finish(mut self) -> Model {

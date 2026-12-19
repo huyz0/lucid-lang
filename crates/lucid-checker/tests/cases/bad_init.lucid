@@ -1,0 +1,4 @@
+# An initial value outside its type is reported before exploring.
+model "Bad initial value"
+
+var x: 0..3 = 5

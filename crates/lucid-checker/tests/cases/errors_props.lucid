@@ -1,0 +1,15 @@
+# Errors in properties.
+model "Property errors"
+
+const N = N + 1
+var x: 0..3 = 0
+
+action Up:
+    when x < 3
+    x += 1
+
+expect "possible inside": always (possible x == 1)
+expect "possible of temporal": possible (always x == 1)
+expect "for each over a variable": for each v in {x}: always v == 0
+expect "unknown step": never (Up then Down)
+scenario "odd" (sometimes): Up then Up

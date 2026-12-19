@@ -1,0 +1,11 @@
+Checking "Crossing"
+  ✗ "cars and people never move together" fails after 2 steps:
+    0. initial state: light = red, walking = false
+    1. StartWalking: walking = true
+    2. Go: light = green
+  ✓ "people can walk" holds; it is reached in 1 step:
+    0. initial state: light = red, walking = false
+    1. StartWalking: walking = true
+  ✓ no runtime errors
+  ✓ no deadlock
+6 reachable states, 10 steps, longest shortest path 3.

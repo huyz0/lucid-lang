@@ -1,0 +1,9 @@
+Checking "Fail and assert"
+  ✗ no runtime errors fails after 2 steps:
+    0. initial state: x = 0
+    1. Up: x = 1
+    2. Up: x = 2
+    Up tried a step and hit an error: x must skip 3
+  ✓ no deadlock
+3 reachable states, 2 steps, longest shortest path 2.
+Never happened: Boom.
