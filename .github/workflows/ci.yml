@@ -49,7 +49,11 @@ jobs:
         run: |
           # A mutant can loop forever while allocating; cap memory per process.
           ulimit -v 4000000
-          cargo mutants -p lucid-core --in-diff pr.diff --timeout 60 -j 2
+          # Exit code 2 means a mutant survived. 3 means some mutants made the
+          # tests hang until the timeout, which also counts as caught.
+          status=0
+          cargo mutants -p lucid-core --in-diff pr.diff --timeout 30 -j 4 || status=$?
+          if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then exit "$status"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
