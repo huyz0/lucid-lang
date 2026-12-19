@@ -1,0 +1,10 @@
+Checking "Steps"
+  ✓ "line names" holds; it is reached in 3 steps:
+    0. initial state: x = 0, P is at start
+    1. P ran step start: x = 1, P is at line 10
+    2. P ran step line 10: x = 2, P is at line 13
+    3. P ran step line 13: P is done
+  ✓ "never three" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 4 reachable states.

@@ -1,0 +1,17 @@
+# A property that hits an error while it is evaluated fails with that error.
+model "Property errors"
+
+var x: 0..2 = 0
+
+action Up:
+    when x < 2
+    x += 1
+
+expect "invariant": always 4 / x >= 0
+expect "possible": possible 4 / x == 9
+expect "always possible": always possible 4 / (x - 1) == 2
+expect "conserved": conserved 4 / (2 - x)
+expect "temporal": eventually 4 / (x - 1) == 2
+expect "pattern": never ([4 / (x - 2) == 1] then Up)
+expect "step": always (last step is Up implies 4 / (x - 2) > 0)
+done when x == 2

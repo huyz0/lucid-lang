@@ -51,6 +51,23 @@ impl Compiler<'_> {
             }
             ExprKind::Name(n) => return self.name(cx, n, e),
             ExprKind::Field { base, field } => {
+                if let Some(a) = self.static_actor(cx, base) {
+                    let scope = &self.actor_scopes[a as usize];
+                    if field.name != "id" && !scope.vars.contains_key(&field.name) {
+                        let ItemKind::Actor(act) = &self.ast.items[scope.item].kind else {
+                            unreachable!("actor scope of a non-actor item")
+                        };
+                        let msg = if scope.defs.contains_key(&field.name) {
+                            format!(
+                                "`{}` is a definition inside `{}`; it can only be used inside the actor",
+                                field.name, act.name.name
+                            )
+                        } else {
+                            format!("`{}` has no variable `{}`", act.name.name, field.name)
+                        };
+                        return self.bad(e, msg);
+                    }
+                }
                 let base = self.expr(cx, base);
                 K::Field(b(base), self.syms.intern(&field.name))
             }

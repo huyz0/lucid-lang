@@ -1,0 +1,23 @@
+Checking "Property errors"
+  ✗ "invariant" fails after 0 steps:
+    0. initial state: x = 0
+    division by zero
+  ✗ "possible" fails after 0 steps:
+    0. initial state: x = 0
+    division by zero
+  ✗ "always possible" fails after 1 step:
+    0. initial state: x = 0
+    1. Up: x = 1
+    division by zero
+  ✗ "conserved" fails after 1 step:
+    0. initial state: x = 0
+    1. Up: x = 1
+    this step changes the value from 2 to 4
+  ? "temporal" could not be checked: a condition could not be evaluated: division by zero
+  ? "pattern" could not be checked: division by zero
+  ✗ "step" fails after 1 step:
+    0. initial state: x = 0
+    1. Up: x = 1
+  ✓ no runtime errors
+  ✓ no deadlock
+3 reachable states, 2 steps, longest shortest path 2.

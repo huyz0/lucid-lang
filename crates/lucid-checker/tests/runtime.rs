@@ -234,3 +234,12 @@ fn statements() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+#[test]
+fn fail_and_loops_over_pairs() {
+    assert_eq!(runtime_error("var x: 0..3 = 0\naction A:\n    fail \"boom\"\n"), "boom");
+    let src = "var x: 0..3 = 0\naction A:\n    for a, b in {(1, true), (2, false)}:\n        if b:\n            x = a\n    x = x + 3\n";
+    assert_eq!(runtime_error(src), "`x` would become 4; its type is 0..3");
+    let src = "var x: 0..3 = any of {1, 2}\naction A:\n    x = x * 2\n";
+    assert_eq!(runtime_error(src), "`x` would become 4; its type is 0..3");
+}

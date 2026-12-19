@@ -204,6 +204,9 @@ impl Ty {
                 let mut out = vec![Value::list(vec![])];
                 let mut layer: Vec<Vec<Value>> = vec![vec![]];
                 for _ in 0..*max {
+                    if out.len() + layer.len() * elems.len() > MAX_ENUMERATION {
+                        return Err(too_big());
+                    }
                     let mut next = Vec::new();
                     for l in &layer {
                         for e in &elems {
@@ -211,9 +214,6 @@ impl Ty {
                             l2.push(e.clone());
                             next.push(l2);
                         }
-                    }
-                    if out.len() + next.len() > MAX_ENUMERATION {
-                        return Err(too_big());
                     }
                     out.extend(next.iter().cloned().map(Value::list));
                     layer = next;
@@ -362,4 +362,74 @@ fn product(tys: &[Ty]) -> Result<Vec<Vec<Value>>, String> {
         out = next;
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn int(i: i64) -> Value {
+        Value::Int(i)
+    }
+
+    #[test]
+    fn check_rejects_mismatched_shapes() {
+        let b = (-8, 8);
+        let union = Ty::Union(Arc::new(vec![(0, vec![(1, Ty::Range(0, 1))]), (2, vec![])]));
+        assert!(union.check(&Value::Variant(0, Arc::new(vec![int(1)])), b).is_ok());
+        assert!(union.check(&Value::Variant(0, Arc::new(vec![])), b).is_err());
+        assert!(union.check(&Value::Variant(9, Arc::new(vec![])), b).is_err());
+        assert!(union.check(&Value::Sym(2), b).is_ok());
+        assert!(union.check(&Value::Sym(0), b).is_err());
+        let record = Ty::Record(Arc::new(vec![(1, Ty::Bool)]));
+        assert!(record.check(&Value::Record(Arc::new(vec![(1, Value::Bool(true))])), b).is_ok());
+        assert!(record.check(&Value::Record(Arc::new(vec![(2, Value::Bool(true))])), b).is_err());
+        assert!(record.check(&Value::Record(Arc::new(vec![])), b).is_err());
+        let tuple = Ty::Tuple(vec![Ty::Bool, Ty::Bool]);
+        assert!(tuple.check(&Value::tuple(vec![Value::Bool(true)]), b).is_err());
+        assert_eq!(Ty::Int.check(&int(9), b), Err(Misfit::IntBound));
+        assert_eq!(Ty::Int.check(&int(8), b), Ok(()));
+    }
+
+    #[test]
+    fn cardinality_and_enumeration() {
+        assert_eq!(Ty::Bool.cardinality(), Some(2));
+        assert_eq!(Ty::Int.cardinality(), None);
+        assert_eq!(Ty::Range(3, 1).cardinality(), Some(0));
+        assert_eq!(Ty::Actor { actor: 0, copies: 3 }.cardinality(), Some(3));
+        assert_eq!(Ty::Optional(Box::new(Ty::Bool)).cardinality(), Some(3));
+        assert_eq!(Ty::Set(Box::new(Ty::Range(0, 2))).cardinality(), Some(8));
+        assert_eq!(Ty::List(Box::new(Ty::Bool), 2).cardinality(), Some(7));
+        assert!(Ty::Range(0, 1 << 30).values().is_err());
+        assert!(Ty::Set(Box::new(Ty::Range(0, 30))).values().is_err());
+        assert!(Ty::List(Box::new(Ty::Range(0, 99)), 4).values().is_err());
+        let big = Ty::Union(Arc::new(vec![(
+            0,
+            vec![(1, Ty::Range(0, 2047)), (2, Ty::Range(0, 1023))],
+        )]));
+        assert!(big.values().is_err());
+    }
+
+    #[test]
+    fn coerce_replaces_keyed_copies_and_empty_sets() {
+        let key = |a: u32, c: u32| (a == 1).then(|| Value::Sym(10 + c));
+        let copy = Value::Actor(1, 0);
+        let plain = Value::Actor(0, 0);
+        assert_eq!(Ty::Bool.coerce(copy.clone(), &key), Value::Sym(10));
+        assert_eq!(Ty::Bool.coerce(plain.clone(), &key), plain);
+        let map = Ty::Map(Box::new(Ty::Bool), Box::new(Ty::Bool));
+        assert_eq!(map.coerce(Value::empty_set(), &key), Value::map([]));
+        assert_eq!(
+            map.coerce(Value::map([(copy.clone(), copy.clone())]), &key),
+            Value::map([(Value::Sym(10), Value::Sym(10))])
+        );
+        let list = Ty::List(Box::new(Ty::Bool), 2);
+        assert_eq!(list.coerce(Value::list(vec![copy.clone()]), &key), Value::list(vec![Value::Sym(10)]));
+        let set = Ty::Set(Box::new(Ty::Bool));
+        assert_eq!(set.coerce(Value::set([copy.clone()]), &key), Value::set([Value::Sym(10)]));
+        let actor = Ty::Actor { actor: 1, copies: 2 };
+        assert_eq!(actor.coerce(copy.clone(), &key), copy);
+        assert!(needs_coercion(&Value::empty_set()));
+        assert!(!needs_coercion(&Value::set([Value::Bool(true)])));
+    }
 }

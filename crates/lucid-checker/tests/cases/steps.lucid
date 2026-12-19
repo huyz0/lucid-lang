@@ -1,0 +1,18 @@
+# Unlabelled steps are named by their line; a process may end anywhere.
+model "Steps"
+
+var x: 0..3 = 0
+
+actor P:
+    process:
+        x = 1
+        then
+        when x == 1
+        x = 2
+        then
+        if x == 2:
+            stop
+        x = 3
+
+expect "line names": possible P is done
+expect "never three": always x != 3

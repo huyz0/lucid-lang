@@ -1,0 +1,2 @@
+Checking "Too many initial states"
+  Model error: there are 4 initial states, more than the limit of 2

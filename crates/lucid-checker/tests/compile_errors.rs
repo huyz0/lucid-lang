@@ -101,6 +101,8 @@ fn assignments() {
     t.rejects("action A:\n    double(1) = 2", "this cannot be assigned; expected a variable like `x`, `m[k]` or `r.f`");
     t.rejects("action A:\n    let k = 1\n    k = 2", "`k` is a name for a value, not a variable; it cannot be assigned");
     t.rejects("action A:\n    Node[1].w = 1", "`Node` has no variable `w`");
+    t.rejects("action A:\n    x = Node[1].w", "`Node` has no variable `w`");
+    t.rejects("actor B:\n    var y: 0..1 = 0\n    def busy = y > 0\nexpect \"e\": always not B.busy", "`busy` is a definition inside `B`; it can only be used inside the actor");
 }
 
 #[test]

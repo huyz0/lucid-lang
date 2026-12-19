@@ -935,6 +935,8 @@ fn builtin(env: &Env, b: Builtin, mut args: Vec<Value>, span: Span) -> R<Value> 
         }
         Keys => match &a0 {
             Value::Map(m) => Ok(Value::set(m.keys().cloned())),
+            // `{}` is also the empty map.
+            Value::Set(s) if s.is_empty() => Ok(a0.clone()),
             v => err(span, format!("`keys` needs a map, got {}", env.show(v))),
         },
         Values => match &a0 {
