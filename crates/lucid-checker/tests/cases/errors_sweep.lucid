@@ -1,0 +1,15 @@
+# An error is reported once, not once per swept value; the same mistake on two
+# lines is reported twice.
+model "Errors in a sweep"
+
+const N = 1
+var x: 0..N = 0
+
+action A:
+    x = zz
+
+action B:
+    x = zz
+
+check:
+    N in 1..3

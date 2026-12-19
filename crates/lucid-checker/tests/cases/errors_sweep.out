@@ -1,0 +1,12 @@
+error: `zz` is not defined
+ --> 9:9
+  |
+9 |     x = zz
+  |         ^^
+  = help: declare it with `var`, `const`, `def` or `type`
+error: `zz` is not defined
+  --> 12:9
+   |
+12 |     x = zz
+   |         ^^
+   = help: declare it with `var`, `const`, `def` or `type`

@@ -12,3 +12,8 @@ repository = "https://github.com/huyz0/lucid-lang"
 # optimisation keeps debug test runs (and coverage and mutation runs) fast.
 [profile.dev.package.lucid-checker]
 opt-level = 1
+
+# For `cargo mutants --profile mutants`: no debug info, so each mutant links faster.
+[profile.mutants]
+inherits = "test"
+debug = 0

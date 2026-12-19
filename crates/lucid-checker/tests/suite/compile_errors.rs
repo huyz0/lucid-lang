@@ -196,6 +196,7 @@ fn assignments() {
         "`k` is a name for a value, not a variable; it cannot be assigned",
     );
     t.rejects("action A:\n    Node[1].w = 1", "`Node` has no variable `w`");
+    t.rejects("action A:\n    if x == 0:\n        let y = 1\n    x = y", "`y` is not defined");
     t.rejects("action A:\n    x = Node[1].w", "`Node` has no variable `w`");
     t.rejects(
         "actor B:\n    var y: 0..1 = 0\n    def busy = y > 0\nexpect \"e\": always not B.busy",
