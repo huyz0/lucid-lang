@@ -9,7 +9,16 @@ Checking "Processes"
     3. Worker[1] ran step pass: turn = 2, Worker[1] is at again
     4. Worker[2] ran step start: Worker[2] is at work
     5. Worker[2] ran step work: log = [1, 2], Worker[2].rounds = 1, Worker[2] is at pass
+  ✓ "steps in a match can be named" holds; it is reached in 7 steps:
+    0. initial state: turn = 1, log = [], Worker[1].rounds = 0, Worker[1] is at start, Worker[2].rounds = 0, Worker[2] is at start
+    1. Worker[1] ran step start: Worker[1] is at work
+    2. Worker[1] ran step work: log = [1], Worker[1].rounds = 1, Worker[1] is at pass
+    3. Worker[1] ran step pass: turn = 2, Worker[1] is at again
+    4. Worker[2] ran step start: Worker[2] is at work
+    5. Worker[2] ran step work: log = [1, 2], Worker[2].rounds = 1, Worker[2] is at pass
+    6. Worker[2] ran step pass: turn = 1, Worker[2] is at again
+    7. Worker[1] ran step again: Worker[1].rounds = 2, Worker[1] is at finish
   ✓ "progress: no cycle without a progress step" holds
   ✓ no runtime errors
   ✓ no deadlock
-All 7 properties hold in all 11 reachable states.
+All 8 properties hold in all 11 reachable states.

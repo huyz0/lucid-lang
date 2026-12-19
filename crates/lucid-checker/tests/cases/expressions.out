@@ -1,6 +1,7 @@
 Checking "Expressions"
   ✓ "membership" holds
   ✓ "keyed actors" holds
+  ✓ "maps go through their keys" holds
   ✓ "negation" holds
   ✓ "comprehensions" holds
   ✓ "chatty" holds; it is reached in 3 steps:
@@ -24,5 +25,5 @@ Checking "Expressions"
     4. Listener received Hi(from: ana): Listener.heard = {ana: 2, ben: 0}, net = []
   ✓ "pool copies are not at work until spawned" holds
   ✓ no runtime errors
-All 11 properties hold in all 21 reachable states.
+All 12 properties hold in all 21 reachable states.
 Never happened: Helper[1] process.

@@ -1,21 +1,23 @@
 Checking "Monitors"
-  ✗ "every request is answered (not pending forever)" fails after 9 steps (a run that repeats forever):
-    0. initial state: Client[1].waiting = false, Client[2].waiting = false, net = [], back[Client[1]] = [], back[Client[2]] = [], open (monitor) = {}
+  ✗ "every request is answered (not pending forever)" fails after 11 steps (a run that repeats forever):
+    0. initial state: Client[1].waiting = false, Client[2].waiting = false, net = [], back[Client[1]] = [], back[Client[2]] = [], open (monitor) = {}, replies (monitor) = 0
     1. Client[1].Ask, sent Request(from: Client[1]): Client[1].waiting = true, net = [Request(from: Client[1])]
-    2. Server received Request(from: Client[1]), sent Reply: net = [], back[Client[1]] = [Reply], open (monitor) = {Client[1]}
-    3. Client[2].Ask, sent Request(from: Client[2]): Client[2].waiting = true, net = [Request(from: Client[2])]
+    2. Client[2].Ask, sent Request(from: Client[2]): Client[2].waiting = true, net = [Request(from: Client[1]), Request(from: Client[2])]
+    3. Server received Request(from: Client[1]), sent Reply: net = [Request(from: Client[2])], back[Client[1]] = [Reply], open (monitor) = {Client[1]}
     4. Server received Request(from: Client[2]), sent Reply: net = [], back[Client[2]] = [Reply], open (monitor) = {Client[1], Client[2]}
-    5. Client[1] received Reply: Client[1].waiting = false, back[Client[1]] = [], open (monitor) = {Client[2]}
+    5. Client[1] received Reply: Client[1].waiting = false, back[Client[1]] = [], open (monitor) = {Client[2]}, replies (monitor) = 1
     6. Client[1].Ask, sent Request(from: Client[1]): Client[1].waiting = true, net = [Request(from: Client[1])]
     7. Server received Request(from: Client[1]), sent Reply: net = [], back[Client[1]] = [Reply], open (monitor) = {Client[1], Client[2]}
     8. Client[2] received Reply: Client[2].waiting = false, back[Client[2]] = [], open (monitor) = {Client[1]}
-    9. Client[2].Ask, sent Request(from: Client[2]) (back to step 3; repeats forever)
+    9. Client[2].Ask, sent Request(from: Client[2]): Client[2].waiting = true, net = [Request(from: Client[2])]
+    10. Server received Request(from: Client[2]), sent Reply: net = [], back[Client[2]] = [Reply], open (monitor) = {Client[1], Client[2]}
+    11. Client[1] received Reply (back to step 5; repeats forever)
   ✗ "every request is answered: both clients are waiting" fails after 4 steps:
-    0. initial state: Client[1].waiting = false, Client[2].waiting = false, net = [], back[Client[1]] = [], back[Client[2]] = [], open (monitor) = {}
+    0. initial state: Client[1].waiting = false, Client[2].waiting = false, net = [], back[Client[1]] = [], back[Client[2]] = [], open (monitor) = {}, replies (monitor) = 0
     1. Client[1].Ask, sent Request(from: Client[1]): Client[1].waiting = true, net = [Request(from: Client[1])]
     2. Client[2].Ask, sent Request(from: Client[2]): Client[2].waiting = true, net = [Request(from: Client[1]), Request(from: Client[2])]
     3. Server received Request(from: Client[1]), sent Reply: net = [Request(from: Client[2])], back[Client[1]] = [Reply], open (monitor) = {Client[1]}
     4. Server received Request(from: Client[2]), sent Reply: net = [], back[Client[2]] = [Reply], open (monitor) = {Client[1], Client[2]}
   ✓ no runtime errors
   ✓ no deadlock
-10 reachable states, 18 steps, longest shortest path 4.
+20 reachable states, 36 steps, longest shortest path 7.
