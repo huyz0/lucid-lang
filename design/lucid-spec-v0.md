@@ -309,9 +309,9 @@ Built-in widgets: `traffic light`, `counter`, `bar`, `chip`, `queue`, `table`, `
 
 | Feature | Syntax | Inspired by |
 |---|---|---|
-| Modules | `use "lock.marble" as Lock`, `actor Client is Lock.User`, `with N = 4` | TLA+ `INSTANCE`, Quint modules |
+| Modules | `use "lock.lucid" as Lock`, `actor Client is Lock.User`, `with N = 4` | TLA+ `INSTANCE`, Quint modules |
 | Assumptions | `assume N >= 2` | TLA+ `ASSUME`, Alloy facts |
-| Refinement | `refines "simple-bank.marble" where money means alice + bob` (checked: every step maps to an abstract step or a stutter) | TLA+ refinement |
+| Refinement | `refines "simple-bank.lucid" where money means alice + bob` (checked: every step maps to an abstract step or a stutter) | TLA+ refinement |
 | Statechart hierarchy | `scene Hungry:` with nested scenes, `on enter` / `on exit` (nesting only; no history states) | Harel statecharts, P |
 | Runtime monitoring | `lucid monitor log.jsonl` checks a real system's event log against the model's history rules | P PObserve |
 | Model-based testing | `lucid gen-tests --lang rust,ts,python` turns traces and stories into test skeletons and drivers | Quint MBT, P |
@@ -461,7 +461,7 @@ crates/
   lucid-symbolic  (native) SMT encoding via z3, bounded + k-induction
   lucid-trace     counterexample → Trace JSON (panels, diffs, provenance, narration)
   lucid-wasm-viz  wasm-bindgen API: parse, check (streaming progress), step, enabled
-  lucid-cli       marble check | sim | test | export | monitor | gen-tests
+  lucid-cli       lucid check | sim | test | export | monitor | gen-tests
   lucid-lsp       tower-lsp server: diagnostics, hover, go-to-definition, rename, format
 web/
   Svelte + TypeScript app; CodeMirror 6 editor with a Lezer grammar;
