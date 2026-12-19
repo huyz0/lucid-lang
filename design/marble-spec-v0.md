@@ -15,7 +15,8 @@
 4. **Everything not changed stays the same.** No frame conditions.
 5. **Every model is a picture, every bug is a story.** The browser draws the state automatically and plays back the shortest counterexample as panels, lanes and arrows tied to source lines.
 6. **Beginner core, expert depth.** A teen learns the core in an afternoon (§2 to §5). Advanced features (§6) appear only when a model uses them, so the beginner never sees them and the expert never runs out of room.
-7. **Exit ramps.** Models export to TLA+ and traces to standard JSON, so Marble is a stepping stone, not a dead end.
+7. **Generic core, no forced metaphor.** The core is plain typed variables, guarded atomic actions and actors, the same general shape as TLA+ and Quint. Metaphors from the proposals (bowls of marbles, board games, letters) are used only for teaching and pictures, never as the way you must write a model. "Marble" is the name of the tool, after marble diagrams of events on a timeline, not a modeling style.
+8. **Exit ramps.** Models export to TLA+ and traces to standard JSON, so Marble is a stepping stone, not a dead end.
 
 ---
 
