@@ -1,6 +1,6 @@
 //! Properties (`expect`, `scenario`) and monitors.
 
-use super::{BindKind, Compiler, Cx};
+use super::{Compiler, Cx};
 use crate::ir::*;
 use crate::value::Value;
 use lucid_core::ast::{self, BinaryOp, ExprKind, ItemKind, QuantKind, SeqKind, UnaryOp};
@@ -416,6 +416,11 @@ impl Compiler<'_> {
             }
         }
         flatten(e, &mut parts, &mut links_ast);
+        if parts.len() > 63 {
+            self.error(e.span, "a pattern can have at most 63 events");
+            parts.truncate(63);
+            links_ast.truncate(62);
+        }
         cx.pattern = true;
         let events = parts.iter().map(|p| self.event(cx, p)).collect();
         let links = links_ast
@@ -427,7 +432,6 @@ impl Compiler<'_> {
             })
             .collect();
         cx.pattern = false;
-        let _ = BindKind::Scoped;
         Pattern {
             events,
             links,

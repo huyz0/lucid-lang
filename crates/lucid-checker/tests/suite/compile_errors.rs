@@ -383,4 +383,11 @@ fn boundaries() {
         "did you mean `colour`?",
     );
     t.rejects_with_help("action B:\n    q = 1", "declare it with `var`");
+    let long = vec!["Node[1].middle"; 64].join(" then ");
+    t.rejects(
+        &format!("expect \"e\": never ({long})"),
+        "a pattern can have at most 63 events",
+    );
+    let ok = vec!["Node[1].middle"; 63].join(" then ");
+    t.accepts(&format!("expect \"e\": never ({ok})"));
 }

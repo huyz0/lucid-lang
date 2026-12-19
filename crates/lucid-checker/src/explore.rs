@@ -805,11 +805,11 @@ fn advance(
             out |= 1 << i;
         }
     }
-    for i in 0..n - 1 {
+    for (i, link) in p.links.iter().enumerate() {
         if mask & (1 << i) == 0 {
             continue;
         }
-        let keep = match &p.links[i] {
+        let keep = match link {
             Link::Then => true,
             Link::Immediately => false,
             Link::Without(w) => !step_matches(m, w, &mut frame, prev, state, events, progress)?,
@@ -824,9 +824,7 @@ fn advance(
 /// Searches for the shortest run containing the pattern.
 pub fn find_pattern(m: &Model, ex: &Exploration, p: &Pattern) -> Result<Option<Trace>, EvalError> {
     let g = &ex.graph;
-    if p.events.is_empty() || p.events.len() > 63 {
-        return Ok(None);
-    }
+    // A pattern has 1 to 63 events (checked when compiling).
     let full = 1u64 << (p.events.len() - 1);
     let mut seen: FxHashMap<(u32, u64), u32> = FxHashMap::default();
     // (state, matched-events mask, how many steps in, parent node and edge)
