@@ -1,0 +1,5 @@
+# Mutants that cannot change behaviour, so no test can catch them.
+exclude_re = [
+    # Folding constant definitions is only an optimisation.
+    "fold_constant_defs",
+]

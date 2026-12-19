@@ -40,6 +40,8 @@ struct Run<'a> {
     progress: bool,
     /// Running a process step (so the end of the body ends the process).
     process: bool,
+    /// The events of the step, for monitor handlers (`last step is`).
+    events: &'a [Event],
 }
 
 fn env<'a>(r: &'a Run<'a>, state: &'a [Value]) -> Env<'a> {
@@ -48,7 +50,7 @@ fn env<'a>(r: &'a Run<'a>, state: &'a [Value]) -> Env<'a> {
         state,
         prev: r.start,
         me: r.me,
-        events: &[],
+        events: r.events,
         progress: false,
         depth: Cell::new(0),
     }
@@ -100,6 +102,7 @@ pub fn successors(m: &Model, state: &[Value], u: usize) -> Vec<Outcome> {
                 out: vec![],
                 progress: *progress,
                 process: false,
+                events: &[],
             };
             r.exec(
                 0,
@@ -357,6 +360,7 @@ fn process_step(m: &Model, state: &[Value], unit: &Unit) -> Vec<Outcome> {
         out: vec![],
         progress: p.progress.contains(&pc),
         process: true,
+        events: &[],
     };
     r.exec(
         pc,
@@ -405,6 +409,7 @@ fn run_monitors(m: &Model, start: &[Value], o: Outcome) -> Outcome {
                     out: vec![],
                     progress: false,
                     process: false,
+                    events: &events,
                 };
                 r.exec(
                     0,
@@ -448,17 +453,9 @@ impl Run<'_> {
 
     /// Runs instructions from `pc`, forking at every `pick`.
     fn exec(&mut self, mut pc: usize, mut w: Work<'_>) {
-        let mut budget: u32 = 1_000_000;
+        // Every loop inside a step is a bounded `for`, and every process loop
+        // ends a step, so this always finishes.
         loop {
-            budget -= 1;
-            if budget == 0 {
-                let span = self.prog.code[pc].span;
-                self.error(EvalError::new(
-                    span,
-                    "this step runs too long (a loop that never ends?)",
-                ));
-                return;
-            }
             let ins = &self.prog.code[pc];
             let span = ins.span;
             match &ins.i {
@@ -789,8 +786,19 @@ impl Run<'_> {
                     ty = match ty {
                         Ty::Map(_, t) | Ty::List(t, _) => t,
                         Ty::Tuple(ts) => match k {
-                            Value::Int(i) if (*i as usize) < ts.len() => &ts[*i as usize],
-                            _ => ty,
+                            Value::Int(i) if *i >= 0 && (*i as usize) < ts.len() => {
+                                &ts[*i as usize]
+                            }
+                            _ => {
+                                return Err(EvalError::new(
+                                    span,
+                                    format!(
+                                        "position {} is outside a tuple of length {}",
+                                        self.m.show(k),
+                                        ts.len()
+                                    ),
+                                ))
+                            }
                         },
                         _ => ty,
                     };

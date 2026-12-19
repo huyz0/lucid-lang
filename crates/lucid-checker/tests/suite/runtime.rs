@@ -195,6 +195,7 @@ fn values_of_the_wrong_kind() {
         ("x = Ping.n", "Ping has no field `n`"),
         ("x = Node[3].v", "`Node` has copies 1 to 2, not 3"),
         ("x = Named[3].w", "`Named` has no copy 3"),
+        ("x = Node[Idle].v", "`Node` has copies 1 to 2, not Idle"),
         ("b = 1 < true", "cannot compare 1 with true by size"),
         (
             "b = (1, true) < (2, false)",
@@ -236,6 +237,13 @@ fn statements() {
                var o: Point or none = Point { x: 0 }\nvar m: map Names to 0..1 = {ana: 0, ben: 0}\n";
     let cases = [
         ("let (a, b) = 3", "expected a tuple of 2 values, got 3"),
+        (
+            "let (a, b) = (1, 2, 3)",
+            "expected a tuple of 2 values, got (1, 2, 3)",
+        ),
+        ("t[2] = 1", "position 2 is outside a tuple of length 2"),
+        ("t[-1] = 1", "position -1 is outside a tuple of length 2"),
+        ("l[-1] = 1", "position -1 is outside a list of length 1"),
         (
             "for a, b in {1}:\n        x = a",
             "expected a tuple of 2 values, got 1",
@@ -279,4 +287,30 @@ fn fail_and_loops_over_pairs() {
     assert_eq!(runtime_error(src), "`x` would become 4; its type is 0..3");
     let src = "var x: 0..3 = any of {1, 2}\naction A:\n    x = x * 2\n";
     assert_eq!(runtime_error(src), "`x` would become 4; its type is 0..3");
+}
+
+/// Checks `src` and asserts that it hits no runtime error.
+fn no_runtime_error(src: &str) {
+    let reports =
+        lucid_checker::check(src).unwrap_or_else(|_| panic!("model does not compile:\n{src}"));
+    let out = lucid_checker::render(&reports[0]);
+    assert!(out.contains("✓ no runtime errors"), "{out}");
+}
+
+#[test]
+fn limits_are_inclusive() {
+    let def = "def f(n: 0..300) = 0 if n == 0 else f(n - 1)\nvar x: 0..300 = 0\n";
+    no_runtime_error(&format!(
+        "{def}action A:\n    when x == 0\n    x = 1 + f(200)\n"
+    ));
+    assert_eq!(
+        runtime_error(&format!("{def}action A:\n    x = f(201)\n")),
+        "`f` calls itself too deeply"
+    );
+    no_runtime_error(
+        "var b: bool = false\naction A:\n    when not b\n    b = len(0..1000000) > 5\n",
+    );
+    no_runtime_error(
+        "var b: bool = false\naction A:\n    when not b\n    b = len(powerset({1, 2, 3})) == 8 and {1, 3} in powerset({1, 2, 3}) and {} in powerset({1})\n    assert b, \"powerset\"\n",
+    );
 }

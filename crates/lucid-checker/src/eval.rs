@@ -963,16 +963,18 @@ fn builtin(env: &Env, b: Builtin, mut args: Vec<Value>, span: Span) -> R<Value> 
             if s.len() > 16 {
                 return err(span, "`powerset` of more than 16 elements is too large");
             }
-            let items: Vec<Value> = s.iter().cloned().collect();
-            let mut out = BTreeSet::new();
-            for mask in 0u32..(1 << items.len()) {
-                out.insert(Value::set(
-                    (0..items.len())
-                        .filter(|i| mask & (1 << i) != 0)
-                        .map(|i| items[i].clone()),
-                ));
+            // Each element doubles the subsets: those without it and with it.
+            let mut subsets: Vec<BTreeSet<Value>> = vec![BTreeSet::new()];
+            for x in s.iter() {
+                for i in 0..subsets.len() {
+                    let mut with = subsets[i].clone();
+                    with.insert(x.clone());
+                    subsets.push(with);
+                }
             }
-            Ok(Value::Set(Arc::new(out)))
+            Ok(Value::set(
+                subsets.into_iter().map(|t| Value::Set(Arc::new(t))),
+            ))
         }
         Closure | Reachable => {
             let rel = set_of(env, a0, span)?;

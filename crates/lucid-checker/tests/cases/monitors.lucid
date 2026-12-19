@@ -27,3 +27,9 @@ monitor "every request is answered":
         open = open - {Client[c]}
     pending when open != {}
     assert len(open) <= 1, "both clients are waiting"
+
+monitor "handlers see the step":
+    var replies: 0..1 = 0
+    on Client[c] receives Reply:
+        assert last step is Client[c] receives Reply, "the event is the last step"
+        replies = 1

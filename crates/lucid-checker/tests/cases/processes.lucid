@@ -29,4 +29,5 @@ expect "two entries each at most": always len(log) <= 4
 expect "workers finish": eventually (all w in Worker: w is done)
 expect "alternate": always (Worker[1] is at work implies turn == 1)
 expect "the log fills": possible log == [1, 2]
+expect "steps in a match can be named": possible Worker[1] is at finish
 done when all w in Worker: w is done

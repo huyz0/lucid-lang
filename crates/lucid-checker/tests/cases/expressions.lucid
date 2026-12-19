@@ -29,6 +29,7 @@ var m: map Names to bool = {ana: true, ben: false}
 expect "membership": always (1 in l and ana in m and not (bob_absent() in l) and len(m) == 2 and {} == keys({}))
 def bob_absent = 0
 expect "keyed actors": always (Person[ana] in {Person[ana]} and Listener.heard[Person[ana]] == Listener.heard[ana])
+expect "maps go through their keys": always ((all k in m: k in {ana, ben}) and (count k in m: m[k]) == 1)
 expect "negation": always -Person[ana].said <= 0 and -(-1) == 1
 expect "comprehensions": always ([x for x in l if x > 1] == [2] and {k: 1 for k in Names if m[k]} == {ana: 1} and (sum x in l: x) == 3)
 expect "chatty": possible (some p in Person: p.said == 2)
