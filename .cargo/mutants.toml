@@ -37,6 +37,13 @@ exclude_re = [
     # Speed only: whether to number a batch's new states with many threads
     # (one by one gives the same numbers).
     "replace > with (==|<|>=) in explore_with",
+    # How often a checkpoint's write buffer is flushed does not change what
+    # is written.
+    "replace == with != in Out<W>::u32s_from",
+    # Unmapping state files only returns memory, and syncing them only makes
+    # a checkpoint survive a power cut: nothing a test can observe.
+    "<impl Drop for Mapped>::drop",
+    "replace Spill::sync -> ",
     # Speed only: reusing call frames.
     "(in|replace) give_frame",
     # Speed only: borrowed reads fall back to the general evaluator, which

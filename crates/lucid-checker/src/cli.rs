@@ -1,7 +1,7 @@
 //! Helpers of the `lucid` command line that are worth testing on their own:
-//! durations, progress lines and when to print them.
+//! durations, progress lines and when to print them, disk options.
 
-use crate::explore::Progress;
+use crate::explore::{DiskOptions, Progress};
 use crate::report::group;
 use std::time::{Duration, Instant};
 
@@ -19,6 +19,45 @@ pub fn parse_duration(t: &str) -> Option<Duration> {
         _ => return None,
     };
     Some(Duration::from_secs(secs))
+}
+
+/// The disk options of `lucid check`: `--disk DIR`, `--resume` and
+/// `--checkpoint-every T`, for `files` model files.
+pub fn disk_options(
+    dir: Option<&str>,
+    resume: bool,
+    every: Option<&str>,
+    files: usize,
+) -> Result<Option<DiskOptions>, String> {
+    let Some(dir) = dir else {
+        if resume || every.is_some() {
+            return Err("--resume and --checkpoint-every need --disk DIR".into());
+        }
+        return Ok(None);
+    };
+    if !cfg!(unix) {
+        return Err("--disk is only available on Unix systems".into());
+    }
+    if files > 1 {
+        return Err("--disk takes one model file at a time".into());
+    }
+    let every = match every {
+        None => Duration::from_secs(600),
+        Some(t) => match parse_duration(t) {
+            Some(d) if d > Duration::ZERO => d,
+            _ => {
+                return Err(format!(
+                    "--checkpoint-every: expected a duration such as 90s, 10m or 2h, not `{t}`"
+                ))
+            }
+        },
+    };
+    Ok(Some(DiskOptions {
+        dir: dir.into(),
+        resume,
+        every,
+        model: 0,
+    }))
 }
 
 /// One line of progress.
@@ -90,6 +129,25 @@ mod tests {
         ] {
             assert_eq!(parse_duration(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn disk_options_need_a_directory_and_one_file() {
+        assert!(disk_options(None, false, None, 3).unwrap().is_none());
+        assert!(disk_options(None, true, None, 1).is_err());
+        assert!(disk_options(None, false, Some("5m"), 1).is_err());
+        let d = disk_options(Some("run"), false, None, 1).unwrap().unwrap();
+        assert_eq!(d.dir, std::path::PathBuf::from("run"));
+        assert!(!d.resume);
+        assert_eq!(d.every, Duration::from_secs(600));
+        let d = disk_options(Some("run"), true, Some("90s"), 1)
+            .unwrap()
+            .unwrap();
+        assert!(d.resume);
+        assert_eq!(d.every, Duration::from_secs(90));
+        assert!(disk_options(Some("run"), false, None, 2).is_err());
+        assert!(disk_options(Some("run"), false, Some("0"), 1).is_err());
+        assert!(disk_options(Some("run"), false, Some("soon"), 1).is_err());
     }
 
     #[test]

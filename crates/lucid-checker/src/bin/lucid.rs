@@ -8,7 +8,10 @@
 //!   standard error every few seconds when it is a terminal or `--progress`
 //!   is given. `--simulate` follows random runs instead of every state
 //!   (`--runs`, `--seed`, `--max-depth` steps each); `--max-states` and
-//!   `--max-depth` replace the model's own limits.
+//!   `--max-depth` replace the model's own limits. `--disk DIR` keeps
+//!   explored states in DIR instead of memory and writes a checkpoint there
+//!   every `--checkpoint-every` (default 10m) and when the time limit
+//!   stops the search; `--resume` continues from it.
 //! - `lucid verify [--json] [--gap N] model.lucid log…` checks logged runs of
 //!   real code against a model (trace checking, §8.5 of the spec).
 //! - `lucid tests [--cover steps|states|transitions] [--max N] [-o file]
@@ -19,6 +22,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "usage: lucid check [--json] [--workers N] [--time-limit T] [--progress]
                    [--max-states N] [--max-depth N] [--no-symmetry]
+                   [--disk DIR [--resume] [--checkpoint-every T]]
                    [--simulate [--runs N] [--seed N]] <model.lucid>...
        lucid verify [--json] [--gap N] <model.lucid> <log>...
        lucid tests [--cover steps|states|transitions] [--max N] [-o <file>] <model.lucid>";
@@ -97,7 +101,13 @@ impl Args {
 fn check(rest: &[String]) -> ExitCode {
     let Some(args) = parse_args(
         rest,
-        &["--json", "--progress", "--simulate", "--no-symmetry"],
+        &[
+            "--json",
+            "--progress",
+            "--simulate",
+            "--no-symmetry",
+            "--resume",
+        ],
         &[
             "--workers",
             "--time-limit",
@@ -105,6 +115,8 @@ fn check(rest: &[String]) -> ExitCode {
             "--seed",
             "--max-depth",
             "--max-states",
+            "--disk",
+            "--checkpoint-every",
         ],
     ) else {
         return usage();
@@ -137,6 +149,18 @@ fn check(rest: &[String]) -> ExitCode {
         match v.parse::<u64>() {
             Ok(n) => opts.seed = Some(n),
             Err(_) => return usage(),
+        }
+    }
+    match lucid_checker::cli::disk_options(
+        args.value("--disk"),
+        args.flag("--resume"),
+        args.value("--checkpoint-every"),
+        args.files.len(),
+    ) {
+        Ok(d) => opts.disk = d,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(2);
         }
     }
     let start = std::time::Instant::now();

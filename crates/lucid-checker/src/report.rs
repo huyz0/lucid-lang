@@ -108,7 +108,38 @@ pub fn run_with(mut m: Model, opts: &explore::Options) -> Report {
             m.symmetry = Some(std::sync::Arc::new(sym));
         }
     }
-    let (ex, mut found) = explore::explore_with(&m, init, opts);
+    // A checkpoint also depends on the settings (after the overrides).
+    let with_settings;
+    let opts = match &opts.disk {
+        Some(d) => {
+            let mut d = d.clone();
+            let id = format!("{}\0{:?}\0{}", d.model, m.settings, m.symmetry.is_some());
+            d.model = crate::store::hash(id.as_bytes());
+            with_settings = explore::Options {
+                disk: Some(d),
+                ..opts.clone()
+            };
+            &with_settings
+        }
+        None => opts,
+    };
+    let (ex, mut found) = match explore::explore_with(&m, init, opts) {
+        Ok(r) => r,
+        Err(e) => {
+            return Report {
+                error: Some(e),
+                model: m,
+                results: vec![],
+                states: 0,
+                steps: 0,
+                depth: 0,
+                limits: Limits::default(),
+                fired: vec![],
+                graph: None,
+            }
+        }
+    };
+    m.notes.extend(ex.notes.iter().cloned());
     // Properties not settled during exploration are decided now, several at
     // a time, sharing the workers between them.
     let pending: Vec<(usize, usize)> = m

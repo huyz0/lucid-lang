@@ -14,7 +14,13 @@
 //! is split by hash into `SHARDS` independent tables, so a batch of new
 //! states can be numbered by many threads at once ([`StateStore::insert_batch`]).
 
+use crate::checkpoint::{bad, In, Out};
+#[cfg(unix)]
+pub use crate::disk::Spill;
 use crate::sorted::{SortedMap as BTreeMap, SortedSet as BTreeSet};
+#[cfg(not(unix))]
+/// No spill file without Unix.
+pub enum Spill {}
 use crate::value::Value;
 use std::sync::Arc;
 
@@ -573,15 +579,62 @@ const SEGMENT: usize = if cfg!(test) { 1 << 12 } else { 1 << 26 };
 /// The size of the first segment (1 KiB in unit tests).
 const FIRST_SEGMENT: usize = if cfg!(test) { 1 << 10 } else { 1 << 16 };
 
+/// A segment of encoded states: in memory, or written to the spill file and
+/// mapped back (see [`crate::disk`]).
+enum Seg {
+    Mem(Vec<u8>),
+    #[cfg(unix)]
+    Disk {
+        map: crate::disk::Mapped,
+        /// Where it is in the file, and the hash of its bytes.
+        at: u64,
+        sum: u64,
+    },
+}
+
+impl Seg {
+    #[inline]
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Seg::Mem(v) => v,
+            #[cfg(unix)]
+            Seg::Disk { map, .. } => map.bytes(),
+        }
+    }
+
+    /// Bytes reserved for it.
+    fn size(&self) -> usize {
+        match self {
+            Seg::Mem(v) => v.capacity(),
+            #[cfg(unix)]
+            Seg::Disk { map, .. } => map.bytes().len(),
+        }
+    }
+
+    /// Bytes of memory it holds (a mapped segment is paged by the system).
+    fn memory(&self) -> usize {
+        match self {
+            Seg::Mem(v) => v.capacity(),
+            #[cfg(unix)]
+            Seg::Disk { .. } => 0,
+        }
+    }
+}
+
 /// Every explored state, numbered in the order they were added.
 pub struct StateStore {
     layout: Layout,
-    segments: Vec<Vec<u8>>,
+    segments: Vec<Seg>,
     /// Per state: its segment, and where it starts and ends there.
     spans: Vec<(u32, u32, u32)>,
     /// Per state, when some slots are ignored: the length of its view.
     views: Vec<u32>,
     tables: Vec<Table>,
+    /// Where full segments go, when states are kept on disk.
+    #[cfg(unix)]
+    spill: Option<crate::disk::Spill>,
+    /// Why states stopped going to disk, if writing failed.
+    disk_error: Option<String>,
 }
 
 impl StateStore {
@@ -593,6 +646,39 @@ impl StateStore {
             spans: vec![],
             views: vec![],
             tables: (0..SHARDS).map(|_| Table::new(256)).collect(),
+            #[cfg(unix)]
+            spill: None,
+            disk_error: None,
+        }
+    }
+
+    /// From now on, moves full segments to `spill`.
+    #[cfg(unix)]
+    pub fn spill_to(&mut self, spill: crate::disk::Spill) {
+        self.spill = Some(spill);
+    }
+
+    /// Why states stopped going to disk, if writing them failed (they are
+    /// then kept in memory).
+    pub fn disk_error(&self) -> Option<&str> {
+        self.disk_error.as_deref()
+    }
+
+    /// Writes the last segment, if in memory and states go to disk.
+    #[cfg(unix)]
+    fn seal(&mut self) {
+        let (Some(spill), Some(Seg::Mem(v))) = (&mut self.spill, self.segments.last()) else {
+            return;
+        };
+        match spill.put(v) {
+            Ok((at, map)) => {
+                let sum = hash(v);
+                *self.segments.last_mut().expect("a last segment") = Seg::Disk { map, at, sum };
+            }
+            Err(e) => {
+                self.disk_error = Some(e.to_string());
+                self.spill = None;
+            }
         }
     }
 
@@ -612,7 +698,7 @@ impl StateStore {
     #[inline]
     pub fn bytes(&self, i: u32) -> &[u8] {
         let (seg, start, end) = self.spans[i as usize];
-        &self.segments[seg as usize][start as usize..end as usize]
+        &self.segments[seg as usize].bytes()[start as usize..end as usize]
     }
 
     /// State `i`, decoded.
@@ -664,23 +750,25 @@ impl StateStore {
     /// small models reserve little memory; a state that does not fit gets
     /// its own.
     fn segment_size(&self, len: usize) -> usize {
-        let stored: usize = self.segments.iter().map(Vec::capacity).sum();
+        let stored: usize = self.segments.iter().map(Seg::size).sum();
         SEGMENT.min(stored.max(FIRST_SEGMENT)).max(len)
     }
 
     /// Adds the encoding of a state to the end, without indexing it.
     fn push(&mut self, bytes: &[u8], view: usize) -> u32 {
         let id = self.spans.len() as u32;
-        let fits = self
-            .segments
-            .last()
-            .is_some_and(|s| s.capacity() - s.len() >= bytes.len());
+        let fits = matches!(self.segments.last(),
+            Some(Seg::Mem(s)) if s.capacity() - s.len() >= bytes.len());
         if !fits {
-            self.segments
-                .push(Vec::with_capacity(self.segment_size(bytes.len())));
+            #[cfg(unix)]
+            self.seal();
+            let v = Vec::with_capacity(self.segment_size(bytes.len()));
+            self.segments.push(Seg::Mem(v));
         }
         let seg = self.segments.len() - 1;
-        let buf = &mut self.segments[seg];
+        let Some(Seg::Mem(buf)) = self.segments.last_mut() else {
+            unreachable!("the last segment is in memory");
+        };
         let start = buf.len();
         buf.extend_from_slice(bytes);
         self.spans
@@ -794,9 +882,117 @@ impl StateStore {
         out
     }
 
+    /// Writes the store to a checkpoint: segments on disk by place (the
+    /// spill file is flushed first), the rest in full; then where each state
+    /// is. The table is not written: [`StateStore::load`] rebuilds it.
+    pub fn save<W: std::io::Write>(&self, o: &mut Out<W>) -> std::io::Result<()> {
+        #[cfg(unix)]
+        match &self.spill {
+            Some(spill) => {
+                spill.sync()?;
+                o.u64(spill.end())?;
+            }
+            None => o.u64(0)?,
+        }
+        #[cfg(not(unix))]
+        o.u64(0)?;
+        o.len(self.segments.len())?;
+        for seg in &self.segments {
+            match seg {
+                Seg::Mem(v) => {
+                    o.u8(0)?;
+                    o.len(v.capacity())?;
+                    o.bytes(v)?;
+                }
+                #[cfg(unix)]
+                Seg::Disk { map, at, sum } => {
+                    o.u8(1)?;
+                    o.u64(*at)?;
+                    o.len(map.bytes().len())?;
+                    o.u64(*sum)?;
+                }
+            }
+        }
+        let spans = self.spans.iter().flat_map(|&(a, b, c)| [a, b, c]);
+        o.u32s_from(self.spans.len() * 3, spans)?;
+        o.u32s(&self.views)
+    }
+
+    /// Reads a store written by [`StateStore::save`]. `spill` opens the
+    /// spill file keeping the given number of bytes; it is asked for only if
+    /// the store had one (and on Unix).
+    pub fn load<R: std::io::Read>(
+        layout: Layout,
+        i: &mut In<R>,
+        spill: impl FnOnce(u64) -> std::io::Result<Spill>,
+    ) -> std::io::Result<StateStore> {
+        let mut st = StateStore::new(layout);
+        let end = i.u64()?;
+        #[cfg(unix)]
+        if end > 0 {
+            st.spill = Some(spill(end)?);
+        }
+        #[cfg(not(unix))]
+        let _ = (end, spill);
+        let n = i.len(u32::MAX as u64)?;
+        for _ in 0..n {
+            let seg = match i.u8()? {
+                0 => {
+                    let cap = i.len(u32::MAX as u64)?;
+                    let bytes = i.bytes()?;
+                    if bytes.len() > cap {
+                        return Err(bad("segment"));
+                    }
+                    let mut v = Vec::with_capacity(cap);
+                    v.extend_from_slice(&bytes);
+                    Seg::Mem(v)
+                }
+                #[cfg(unix)]
+                1 => {
+                    let at = i.u64()?;
+                    let len = i.len(u32::MAX as u64)?;
+                    let sum = i.u64()?;
+                    let spill = st.spill.as_ref().ok_or_else(|| bad("no state file"))?;
+                    let map = spill.map(at, len)?;
+                    if hash(map.bytes()) != sum {
+                        return Err(bad("state file changed"));
+                    }
+                    Seg::Disk { map, at, sum }
+                }
+                _ => return Err(bad("segment kind")),
+            };
+            st.segments.push(seg);
+        }
+        st.spans = i.triples()?;
+        st.views = i.u32s()?;
+        let views = if st.layout.whole() { 0 } else { st.spans.len() };
+        if st.views.len() != views {
+            return Err(bad("views"));
+        }
+        for (k, &(seg, a, b)) in st.spans.iter().enumerate() {
+            let fits = st
+                .segments
+                .get(seg as usize)
+                .is_some_and(|s| a <= b && b as usize <= s.bytes().len());
+            if !(fits && st.views.get(k).is_none_or(|&v| v <= b - a)) {
+                return Err(bad("state"));
+            }
+        }
+        // Rebuild the table, in order, so lookups find the same numbers.
+        let hashes: Vec<u64> = (0..st.spans.len() as u32)
+            .map(|k| hash(st.view(k)))
+            .collect();
+        for (k, &h) in hashes.iter().enumerate() {
+            let t = &mut st.tables[shard(h)];
+            let pos = t.find(h, |_| false).expect_err("nothing is the same");
+            t.put(pos, h, k as u32);
+        }
+        Ok(st)
+    }
+
     /// Memory held, in bytes (for statistics).
     pub fn memory(&self) -> usize {
-        self.segments.iter().map(|s| s.capacity()).sum::<usize>()
+        self.segments.iter().map(Seg::memory).sum::<usize>()
             + self.spans.capacity() * 12
             + self.views.capacity() * 4
             + self.tables.iter().map(Table::bytes).sum::<usize>()
@@ -1127,6 +1323,183 @@ mod tests {
         }
     }
 
+    /// A store of `n` states with an ignored slot, then `more` added.
+    fn filled(st: &mut StateStore, from: i64, to: i64) {
+        for i in from..to {
+            let mut b = Vec::new();
+            let view = encode(&[Value::Int(i), Value::Int(-i)], st.layout(), &mut b);
+            st.insert(&b, view, hash(&b[..view]));
+        }
+    }
+
+    fn same_store(a: &StateStore, b: &StateStore) {
+        assert_eq!(a.len(), b.len());
+        for i in 0..a.len() as u32 {
+            assert_eq!(a.bytes(i), b.bytes(i));
+            let (bytes, view) = (a.bytes(i), a.view(i).len());
+            let h = hash(&bytes[..view]);
+            assert_eq!(b.find(bytes, view, h), Some(i));
+        }
+    }
+
+    fn saved(st: &StateStore) -> Vec<u8> {
+        let mut o = Out::new(Vec::new());
+        st.save(&mut o).unwrap();
+        o.finish().unwrap()
+    }
+
+    #[test]
+    fn a_saved_store_loads_the_same() {
+        for layout in [Layout::new(2, &[1]), lay(2)] {
+            let mut st = StateStore::new(layout.clone());
+            filled(&mut st, 0, 700);
+            assert!(st.segments.len() > 2);
+            let data = saved(&st);
+            let mut back =
+                StateStore::load(layout.clone(), &mut In(&data[..]), |_| unreachable!()).unwrap();
+            same_store(&st, &back);
+            let sizes = |s: &StateStore| s.segments.iter().map(Seg::size).collect::<Vec<_>>();
+            assert_eq!(sizes(&back), sizes(&st));
+            // It carries on as the original does.
+            filled(&mut st, 650, 800);
+            filled(&mut back, 650, 800);
+            same_store(&st, &back);
+            // Cut short, it fails.
+            for n in [0, 9, data.len() / 2, data.len() - 9] {
+                assert!(
+                    StateStore::load(layout.clone(), &mut In(&data[..n]), |_| unreachable!())
+                        .is_err()
+                );
+            }
+        }
+        let empty = StateStore::new(lay(1));
+        let back =
+            StateStore::load(lay(1), &mut In(&saved(&empty)[..]), |_| unreachable!()).unwrap();
+        assert!(back.is_empty());
+    }
+
+    #[test]
+    fn inconsistent_checkpoints_are_refused() {
+        let layout = Layout::new(2, &[1]);
+        let mut st = StateStore::new(layout.clone());
+        filled(&mut st, 0, 10);
+        let load = |st: &StateStore, layout: &Layout| {
+            let data = saved(st);
+            StateStore::load(layout.clone(), &mut In(&data[..]), |_| unreachable!()).map(drop)
+        };
+        // Views missing, or present where nothing is ignored.
+        assert!(load(&st, &lay(2)).is_err());
+        let mut whole = StateStore::new(lay(2));
+        filled(&mut whole, 0, 3);
+        assert!(load(&whole, &layout).is_err());
+        let mut bad = StateStore::new(layout.clone());
+        filled(&mut bad, 0, 3);
+        bad.spans[1].0 = 9;
+        assert!(load(&bad, &layout).is_err());
+        let mut bad = StateStore::new(layout.clone());
+        filled(&mut bad, 0, 3);
+        bad.spans[1] = (0, 5, 4);
+        assert!(load(&bad, &layout).is_err());
+        let mut bad = StateStore::new(layout.clone());
+        filled(&mut bad, 0, 3);
+        bad.spans[2].2 = 60_000;
+        assert!(load(&bad, &layout).is_err());
+        let mut bad = StateStore::new(layout.clone());
+        filled(&mut bad, 0, 3);
+        bad.views[0] = 99;
+        assert!(load(&bad, &layout).is_err());
+        // One byte too long, for a state that does not start its segment.
+        let mut longer = StateStore::new(layout.clone());
+        filled(&mut longer, 0, 3);
+        longer.views[2] = longer.bytes(2).len() as u32 + 1;
+        assert!(load(&longer, &layout).is_err());
+        // (A view as long as the whole state would be allowed.)
+        bad.views[0] = bad.bytes(0).len() as u32;
+        assert!(load(&bad, &layout).is_ok());
+        // A full segment loads; one that claims more bytes than room does not.
+        let mut o = Out::new(Vec::new());
+        o.u64(0).unwrap();
+        o.len(1).unwrap();
+        o.u8(0).unwrap();
+        o.len(2).unwrap();
+        o.bytes(&[1, 2]).unwrap();
+        o.u32s(&[]).unwrap();
+        o.u32s(&[]).unwrap();
+        let data = o.finish().unwrap();
+        let full = StateStore::load(lay(1), &mut In(&data[..]), |_| unreachable!()).unwrap();
+        assert_eq!(full.segments[0].bytes(), &[1, 2]);
+        let mut o = Out::new(Vec::new());
+        o.u64(0).unwrap();
+        o.len(1).unwrap();
+        o.u8(0).unwrap();
+        o.len(1).unwrap();
+        o.bytes(&[1, 2]).unwrap();
+        let data = o.finish().unwrap();
+        assert!(StateStore::load(lay(1), &mut In(&data[..]), |_| unreachable!()).is_err());
+        let mut o = Out::new(Vec::new());
+        o.u64(0).unwrap();
+        o.len(1).unwrap();
+        o.u8(7).unwrap();
+        let data = o.finish().unwrap();
+        assert!(StateStore::load(lay(1), &mut In(&data[..]), |_| unreachable!()).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn states_can_live_on_disk_and_come_back() {
+        use crate::disk::{tests::temp_dir, Spill};
+        let d = temp_dir("store");
+        let path = d.join("states.bin");
+        let layout = Layout::new(2, &[1]);
+        let mut mem = StateStore::new(layout.clone());
+        let mut st = StateStore::new(layout.clone());
+        st.spill_to(Spill::open(&path, 0).unwrap());
+        filled(&mut mem, 0, 900);
+        filled(&mut st, 0, 900);
+        same_store(&mem, &st);
+        let on_disk = st
+            .segments
+            .iter()
+            .filter(|s| matches!(s, Seg::Disk { .. }))
+            .count();
+        assert_eq!(on_disk, st.segments.len() - 1, "all but the last");
+        assert!(st.memory() < mem.memory());
+        assert_eq!(st.disk_error(), None);
+        let data = saved(&st);
+        let open = |keep| Spill::open(&path, keep);
+        let mut back = StateStore::load(layout.clone(), &mut In(&data[..]), open).unwrap();
+        same_store(&st, &back);
+        filled(&mut back, 800, 1200);
+        filled(&mut mem, 800, 1200);
+        same_store(&mem, &back);
+        // A state file that changed since is refused, as is one that
+        // cannot be opened.
+        let mut f = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        std::io::Write::write_all(&mut f, &[0xAB; 8]).unwrap();
+        drop(f);
+        let open = |keep| Spill::open(&path, keep);
+        assert!(StateStore::load(layout.clone(), &mut In(&data[..]), open).is_err());
+        let missing = |_| Spill::open(&d.join("no/such"), 0);
+        assert!(StateStore::load(layout.clone(), &mut In(&data[..]), missing).is_err());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_full_disk_keeps_states_in_memory() {
+        let mut st = StateStore::new(lay(2));
+        st.spill_to(crate::disk::Spill::full());
+        filled(&mut st, 0, 900);
+        assert!(st.disk_error().is_some());
+        assert!(st.segments.iter().all(|s| matches!(s, Seg::Mem(_))));
+        let mut mem = StateStore::new(lay(2));
+        filled(&mut mem, 0, 900);
+        same_store(&mem, &st);
+        let data = saved(&st);
+        let back = StateStore::load(lay(2), &mut In(&data[..]), |_| unreachable!()).unwrap();
+        same_store(&mem, &back);
+    }
+
     #[test]
     fn segments_grow_with_the_store() {
         let mut st = StateStore::new(lay(1));
@@ -1135,7 +1508,7 @@ mod tests {
             encode(&[Value::Int(i + 1000)], &lay(1), &mut b);
             st.insert(&b, b.len(), hash(&b));
         }
-        let caps: Vec<usize> = st.segments.iter().map(Vec::capacity).collect();
+        let caps: Vec<usize> = st.segments.iter().map(Seg::size).collect();
         assert_eq!(caps[..4], [1024, 1024, 2048, 4096]);
         assert!(caps[4..].iter().all(|&c| c == SEGMENT), "{caps:?}");
         assert_eq!(st.segment_size(SEGMENT + 1), SEGMENT + 1);
@@ -1245,7 +1618,7 @@ mod tests {
         }
         assert!(!st.is_empty());
         assert_eq!(st.len(), seen);
-        let segments: usize = st.segments.iter().map(|s| s.capacity()).sum();
+        let segments: usize = st.segments.iter().map(Seg::memory).sum();
         assert!(st.segments.len() > 1, "small test segments fill up");
         assert!(st.segments.len() < 10);
         assert_eq!(
