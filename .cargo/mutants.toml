@@ -28,6 +28,12 @@ exclude_re = [
     # Memory only: the size of the store's segments (a state that does not
     # fit gets a segment of its own).
     "store\\.rs:\\d+:\\d+: replace << with >>$",
+    # Speed only: reused per-thread buffers (a fresh buffer works the same),
+    # prefetching table entries, and how far ahead to prefetch.
+    " pool::",
+    "replace <impl Drop for Work<'_>>::drop with \\(\\)",
+    "StateStore::prefetch",
+    "replace \\+ with \\* in explore_with",
     # Speed only: reusing call frames.
     "(in|replace) give_frame",
     # Speed only: borrowed reads fall back to the general evaluator, which

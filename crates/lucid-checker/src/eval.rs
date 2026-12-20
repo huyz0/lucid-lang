@@ -1,13 +1,13 @@
 //! Evaluating expressions in a state.
 
 use crate::ir::*;
+use crate::sorted::{SortedMap as BTreeMap, SortedSet as BTreeSet};
 use crate::ty::Misfit;
 use crate::value::{Sym, Value};
 use lucid_core::ast::{BinaryOp, QuantKind};
 use lucid_core::Span;
 use std::borrow::Cow;
 use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// A runtime error: a violation with the line that caused it.
@@ -32,10 +32,67 @@ impl EvalError {
 
 pub type R<T> = Result<T, EvalError>;
 
+/// A state: a full state with some slots replaced, as in the middle or at
+/// the end of a step, which writes only the slots it changes (each once).
+#[derive(Clone, Copy)]
+pub struct St<'a> {
+    pub base: &'a [Value],
+    /// Replaced slots, each at most once, with their new values.
+    pub over: &'a [(u32, Value)],
+}
+
+impl<'a> St<'a> {
+    #[inline]
+    pub fn get(self, i: usize) -> Option<&'a Value> {
+        match self.over.iter().find(|(s, _)| *s as usize == i) {
+            Some((_, v)) => Some(v),
+            None => self.base.get(i),
+        }
+    }
+
+    /// The whole state, with the replaced slots written in.
+    pub fn to_vec(self) -> Vec<Value> {
+        let mut v = self.base.to_vec();
+        for (s, x) in self.over {
+            v[*s as usize] = x.clone();
+        }
+        v
+    }
+}
+
+impl std::ops::Index<usize> for St<'_> {
+    type Output = Value;
+    #[inline]
+    fn index(&self, i: usize) -> &Value {
+        self.get(i).expect("a slot of the state")
+    }
+}
+
+impl<'a> From<&'a [Value]> for St<'a> {
+    #[inline]
+    fn from(base: &'a [Value]) -> St<'a> {
+        St { base, over: &[] }
+    }
+}
+
+impl<'a> From<&'a std::sync::Arc<[Value]>> for St<'a> {
+    #[inline]
+    fn from(base: &'a std::sync::Arc<[Value]>) -> St<'a> {
+        St { base, over: &[] }
+    }
+}
+
+impl<'a> From<&'a Vec<Value>> for St<'a> {
+    #[inline]
+    fn from(base: &'a Vec<Value>) -> St<'a> {
+        St { base, over: &[] }
+    }
+}
+
 /// Everything an expression may look at.
 pub struct Env<'a> {
     pub m: &'a Model,
-    pub state: &'a [Value],
+    pub state: St<'a>,
     /// The state before the most recent step (`was`); the state itself in an
     /// initial state.
     pub prev: &'a [Value],
@@ -52,7 +109,7 @@ impl<'a> Env<'a> {
     pub fn new(m: &'a Model, state: &'a [Value]) -> Env<'a> {
         Env {
             m,
-            state,
+            state: state.into(),
             prev: state,
             me: None,
             events: &[],
@@ -771,7 +828,7 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
         K::Was(x) => {
             let before = Env {
                 m: env.m,
-                state: env.prev,
+                state: env.prev.into(),
                 prev: env.prev,
                 me: env.me,
                 events: &[],
@@ -806,7 +863,8 @@ fn copy_of(env: &Env, subject: &E, frame: &mut Vec<Value>) -> R<(u32, u32)> {
 }
 
 /// Whether a copy is alive (always, unless it belongs to a pool).
-pub fn alive(m: &Model, state: &[Value], a: u32, c: u32) -> bool {
+pub fn alive<'a>(m: &Model, state: impl Into<St<'a>>, a: u32, c: u32) -> bool {
+    let state = state.into();
     let actor = &m.actors[a as usize];
     match actor.alive {
         Some(off) => state[actor.slot(c, off)] == Value::Bool(true),
@@ -815,7 +873,8 @@ pub fn alive(m: &Model, state: &[Value], a: u32, c: u32) -> bool {
 }
 
 /// Whether a copy has finished its process (or is an unused pool copy).
-pub fn copy_done(m: &Model, state: &[Value], a: u32, c: u32) -> bool {
+pub fn copy_done<'a>(m: &Model, state: impl Into<St<'a>>, a: u32, c: u32) -> bool {
+    let state = state.into();
     let actor = &m.actors[a as usize];
     if !alive(m, state, a, c) {
         return true;
@@ -1100,7 +1159,7 @@ fn builtin(env: &Env, b: Builtin, mut args: Vec<Value>, span: Span) -> R<Value> 
             loop {
                 let mut added = Vec::new();
                 for (a, b) in &edges {
-                    for (c, d) in edges.range((b.clone(), Value::Bool(false))..) {
+                    for (c, d) in edges.starting_at(&(b.clone(), Value::Bool(false))) {
                         if c != b {
                             break;
                         }

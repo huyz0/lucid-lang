@@ -263,12 +263,22 @@ pub fn negated_automaton(f: &Formula) -> Buchi {
 struct Product {
     /// (graph state, automaton node)
     nodes: Vec<(u32, u32)>,
-    /// Edges: target product node and graph edge index (or `u32::MAX` for the
-    /// edge into an initial node).
-    succ: Vec<Vec<(u32, u32)>>,
+    /// Edges: target product node and graph edge index, those of node `x`
+    /// at `succ[succ_start[x]..succ_start[x + 1]]` (one flat array, so the
+    /// component searches walk memory in order).
+    succ: Vec<(u32, u32)>,
+    succ_start: Vec<u32>,
     /// Breadth-first parent, for the shortest prefix.
     parent: Vec<(u32, u32)>,
     init_count: usize,
+}
+
+impl Product {
+    #[inline]
+    fn out(&self, x: u32) -> &[(u32, u32)] {
+        let x = x as usize;
+        &self.succ[self.succ_start[x] as usize..self.succ_start[x + 1] as usize]
+    }
 }
 
 fn letter_ok(b: &Buchi, node: u32, mask: u64) -> bool {
@@ -289,6 +299,7 @@ fn build_product(
     let mut p = Product {
         nodes: vec![],
         succ: vec![],
+        succ_start: vec![],
         parent: vec![],
         init_count: 0,
     };
@@ -373,7 +384,6 @@ fn build_product(
                 let id = p.nodes.len() as u32;
                 index.insert((s, q), id);
                 p.nodes.push((s, q));
-                p.succ.push(vec![]);
                 p.parent.push((u32::MAX, u32::MAX));
                 queue.push_back(id);
             }
@@ -382,6 +392,10 @@ fn build_product(
     p.init_count = p.nodes.len();
     let next_of: Vec<Vec<u32>> = (0..b.nodes.len() as u32).map(successors_of).collect();
     while let Some(id) = queue.pop_front() {
+        // Nodes are numbered in the order they are queued, so they are
+        // expanded in order and their edges laid out one after another.
+        debug_assert_eq!(id as usize, p.succ_start.len());
+        p.succ_start.push(p.succ.len() as u32);
         let (s, q) = p.nodes[id as usize];
         let start = g.edge_start[s as usize] as usize;
         for (k, e) in g.out(s).iter().enumerate() {
@@ -400,16 +414,16 @@ fn build_product(
                         let t = p.nodes.len() as u32;
                         index.insert((e.to, q2), t);
                         p.nodes.push((e.to, q2));
-                        p.succ.push(vec![]);
                         p.parent.push((id, ei as u32));
                         queue.push_back(t);
                         t
                     }
                 };
-                p.succ[id as usize].push((t, ei as u32));
+                p.succ.push((t, ei as u32));
             }
         }
     }
+    p.succ_start.push(p.succ.len() as u32);
     Ok(p)
 }
 
@@ -423,52 +437,60 @@ fn sccs(p: &Product, nodes: &[u32], pos: &mut [u32]) -> Vec<Vec<u32>> {
     for (i, &x) in nodes.iter().enumerate() {
         pos[x as usize] = i as u32;
     }
-    let mut index = vec![u32::MAX; n];
+    // `index` is `NEW` for a node not reached yet and `DONE` once its
+    // component is found; otherwise the node is on the stack.
+    const NEW: u32 = u32::MAX;
+    const DONE: u32 = u32::MAX - 1;
+    let mut index = vec![NEW; n];
     let mut low = vec![0u32; n];
-    let mut on_stack = vec![false; n];
     let mut stack: Vec<u32> = Vec::new();
     let mut out = Vec::new();
     let mut counter = 0u32;
+    // Call frames: local node, and the rest of its edges (`p.succ[at..end]`).
+    let mut call: Vec<(u32, u32, u32)> = Vec::new();
+    let frame = |v: usize| {
+        let x = nodes[v] as usize;
+        (v as u32, p.succ_start[x], p.succ_start[x + 1])
+    };
     for root in 0..n {
-        if index[root] != u32::MAX {
+        if index[root] != NEW {
             continue;
         }
-        let mut call: Vec<(u32, usize)> = vec![(root as u32, 0)];
+        call.push(frame(root));
         index[root] = counter;
         low[root] = counter;
         counter += 1;
         stack.push(root as u32);
-        on_stack[root] = true;
-        while let Some(&mut (v, ref mut i)) = call.last_mut() {
-            let succ = &p.succ[nodes[v as usize] as usize];
-            if *i < succ.len() {
-                let (w, _) = succ[*i];
-                *i += 1;
+        while let Some(&mut (v, ref mut at, end)) = call.last_mut() {
+            if *at < end {
+                let (w, _) = p.succ[*at as usize];
+                *at += 1;
                 let w = pos[w as usize];
                 if w == u32::MAX {
                     continue;
                 }
                 let w = w as usize;
-                if index[w] == u32::MAX {
-                    index[w] = counter;
-                    low[w] = counter;
-                    counter += 1;
-                    stack.push(w as u32);
-                    on_stack[w] = true;
-                    call.push((w as u32, 0));
-                } else if on_stack[w] {
-                    low[v as usize] = low[v as usize].min(index[w]);
+                match index[w] {
+                    NEW => {
+                        index[w] = counter;
+                        low[w] = counter;
+                        counter += 1;
+                        stack.push(w as u32);
+                        call.push(frame(w));
+                    }
+                    DONE => {}
+                    iw => low[v as usize] = low[v as usize].min(iw),
                 }
             } else {
                 call.pop();
-                if let Some(&(parent, _)) = call.last() {
+                if let Some(&(parent, _, _)) = call.last() {
                     low[parent as usize] = low[parent as usize].min(low[v as usize]);
                 }
                 if low[v as usize] == index[v as usize] {
                     let mut comp = Vec::new();
                     loop {
                         let w = stack.pop().expect("tarjan stack");
-                        on_stack[w as usize] = false;
+                        index[w as usize] = DONE;
                         comp.push(nodes[w as usize]);
                         if w == v {
                             break;
@@ -478,7 +500,7 @@ fn sccs(p: &Product, nodes: &[u32], pos: &mut [u32]) -> Vec<Vec<u32>> {
                     let internal = if comp.len() > 1 {
                         true
                     } else {
-                        p.succ[gv as usize].iter().any(|(w, _)| *w == gv)
+                        p.out(gv).iter().any(|(w, _)| *w == gv)
                     };
                     if internal {
                         out.push(comp);
@@ -547,7 +569,7 @@ fn fair_component(
         }
         let mut taken = vec![false; units];
         for &x in &comp {
-            for &(t, ei) in &p.succ[x as usize] {
+            for &(t, ei) in p.out(x) {
                 if in_comp[t as usize] {
                     let u = g.edges[ei as usize].unit;
                     if u != STUTTER {
@@ -632,7 +654,7 @@ fn path_within(
     let mut seen = FxHashMap::default();
     seen.insert(from, ());
     while let Some(x) = queue.pop_front() {
-        for &(t, ei) in &p.succ[x as usize] {
+        for &(t, ei) in p.out(x) {
             if !in_comp[t as usize] {
                 continue;
             }

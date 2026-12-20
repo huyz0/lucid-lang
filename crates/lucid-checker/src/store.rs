@@ -13,8 +13,8 @@
 //! when a state is encoded, which happens on the worker threads; the table
 //! itself is only touched by the thread that numbers states.
 
+use crate::sorted::{SortedMap as BTreeMap, SortedSet as BTreeSet};
 use crate::value::Value;
-use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 const FALSE: u8 = 0;
@@ -111,6 +111,8 @@ pub struct Layout {
     order: Vec<usize>,
     /// The first `view` slots of `order` make up the identity.
     view: usize,
+    /// The position of each slot in `order`.
+    pos: Vec<u32>,
 }
 
 impl Layout {
@@ -121,7 +123,11 @@ impl Layout {
         let mut order: Vec<usize> = (0..slots).filter(|i| !skip(i)).collect();
         let view = order.len();
         order.extend((0..slots).filter(skip));
-        Layout { order, view }
+        let mut pos = vec![0; slots];
+        for (k, &i) in order.iter().enumerate() {
+            pos[i] = k as u32;
+        }
+        Layout { order, view, pos }
     }
 
     pub fn slots(&self) -> usize {
@@ -159,19 +165,21 @@ pub fn encode(state: &[Value], layout: &Layout, out: &mut Vec<u8>) -> usize {
 pub struct SlotBytes<'a> {
     state: &'a [Value],
     layout: &'a Layout,
-    bytes: Vec<u8>,
+    bytes: &'a [u8],
     /// `bytes[ends[k - 1]..ends[k]]` encodes the `k`th slot of the layout.
-    ends: Vec<usize>,
+    ends: &'a [usize],
 }
 
 impl<'a> SlotBytes<'a> {
-    pub fn new(state: &'a [Value], layout: &'a Layout) -> SlotBytes<'a> {
-        let mut bytes = Vec::new();
-        let mut ends = Vec::with_capacity(state.len());
-        for &i in &layout.order {
-            put_value(&mut bytes, &state[i]);
-            ends.push(bytes.len());
-        }
+    /// The encoding `bytes` of `state`, with the ends of its slots (as
+    /// [`decode_into`] or [`encode_slots`] give them).
+    pub fn new(
+        state: &'a [Value],
+        layout: &'a Layout,
+        bytes: &'a [u8],
+        ends: &'a [usize],
+    ) -> SlotBytes<'a> {
+        debug_assert_eq!(ends.len(), layout.slots());
         SlotBytes {
             state,
             layout,
@@ -202,6 +210,43 @@ impl<'a> SlotBytes<'a> {
             view = out.len() - begin;
         }
         view
+    }
+}
+
+impl SlotBytes<'_> {
+    /// Appends the encoding of the state with `changes` (slots and their new
+    /// values, each slot once) made to this one to `out`, and returns the
+    /// length of its view, as [`encode`] does. Unchanged slots are copied
+    /// in runs. Sorts `changes` into encoding order.
+    pub fn encode_changes(&self, changes: &mut [(u32, Value)], out: &mut Vec<u8>) -> usize {
+        let pos = &self.layout.pos;
+        changes.sort_unstable_by_key(|(s, _)| pos[*s as usize]);
+        let begin = out.len();
+        let n = self.ends.len();
+        // Where slot `k`'s bytes start in the parent's encoding.
+        let start = |k: usize| if k == 0 { 0 } else { self.ends[k - 1] };
+        let mut cursor = 0;
+        let mut view = None;
+        for (slot, v) in changes.iter() {
+            let k = pos[*slot as usize] as usize;
+            if view.is_none() && k >= self.layout.view {
+                let to = start(self.layout.view);
+                out.extend_from_slice(&self.bytes[cursor..to]);
+                cursor = to;
+                view = Some(out.len() - begin);
+            }
+            out.extend_from_slice(&self.bytes[cursor..start(k)]);
+            put_value(out, v);
+            cursor = self.ends[k];
+        }
+        if view.is_none() {
+            let to = start(self.layout.view);
+            out.extend_from_slice(&self.bytes[cursor..to]);
+            cursor = to;
+            view = Some(out.len() - begin);
+        }
+        out.extend_from_slice(&self.bytes[cursor..start(n)]);
+        view.expect("the view ends somewhere")
     }
 }
 
@@ -283,7 +328,7 @@ impl Reader<'_> {
             LIST => Value::List(Arc::new(self.many())),
             // Elements were written in order, so building the set from the
             // sorted sequence is linear.
-            SET => Value::Set(Arc::new(self.many().into_iter().collect::<BTreeSet<_>>())),
+            SET => Value::Set(Arc::new(BTreeSet::from_sorted(self.many()))),
             RECORD => {
                 let n = self.varint() as usize;
                 let mut v = Vec::with_capacity(n);
@@ -300,10 +345,52 @@ impl Reader<'_> {
                     let k = self.value();
                     v.push((k, self.value()));
                 }
-                Value::Map(Arc::new(v.into_iter().collect::<BTreeMap<_, _>>()))
+                Value::Map(Arc::new(BTreeMap::from_sorted(v)))
             }
             small => Value::Int((small - SMALL) as i64 - SMALL_ZERO),
         }
+    }
+}
+
+/// [`encode`], also pushing to `ends` where each slot's bytes end (in
+/// layout order, counted from the start of this state's encoding).
+pub fn encode_slots(
+    state: &[Value],
+    layout: &Layout,
+    out: &mut Vec<u8>,
+    ends: &mut Vec<usize>,
+) -> usize {
+    let start = out.len();
+    let mut view = 0;
+    for (k, &i) in layout.order.iter().enumerate() {
+        if k == layout.view {
+            view = out.len() - start;
+        }
+        put_value(out, &state[i]);
+        ends.push(out.len() - start);
+    }
+    if layout.whole() {
+        view = out.len() - start;
+    }
+    view
+}
+
+/// Decodes a state encoded with `layout` into `out` (which is empty), and
+/// pushes to `ends` where each slot's bytes end, as [`encode_slots`] does.
+pub fn decode_into(bytes: &[u8], layout: &Layout, out: &mut Vec<Value>, ends: &mut Vec<usize>) {
+    let mut r = Reader { bytes, pos: 0 };
+    if layout.whole() {
+        out.reserve(layout.slots());
+        for _ in 0..layout.slots() {
+            out.push(r.value());
+            ends.push(r.pos);
+        }
+        return;
+    }
+    out.resize(layout.slots(), Value::None);
+    for &i in &layout.order {
+        out[i] = r.value();
+        ends.push(r.pos);
     }
 }
 
@@ -501,6 +588,25 @@ impl StateStore {
             .ok()
     }
 
+    /// Asks the processor to start loading the table entry where a state
+    /// with hash `h` would be, so a later [`StateStore::insert`] does not
+    /// wait for memory (the table is far larger than the caches).
+    #[inline]
+    pub fn prefetch(&self, h: u64) {
+        #[cfg(target_arch = "x86_64")]
+        {
+            let pos = (h >> 32) as usize & self.table.mask();
+            // SAFETY: `pos` is masked to the table's length, so the address
+            // is inside the table; a prefetch reads nothing and cannot fault.
+            unsafe {
+                use std::arch::x86_64::{_mm_prefetch, _MM_HINT_T0};
+                _mm_prefetch::<_MM_HINT_T0>(self.table.entries.as_ptr().add(pos) as *const i8);
+            }
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        let _ = h;
+    }
+
     /// The number of the state encoded as `bytes` (whose view is
     /// `bytes[..view]`, with hash `h` of the view), and whether it was added
     /// now. A state whose view is stored already is that state.
@@ -564,6 +670,79 @@ mod tests {
         Layout::new(n, &[])
     }
 
+    /// Every way of changing a few slots of `sample()`, encoded from the
+    /// parent's bytes, gives the encoding of the changed state.
+    #[test]
+    fn changes_encode_like_whole_states() {
+        let s = sample();
+        let n = s.len();
+        let layouts = [
+            lay(n),
+            Layout::new(n, &[0]),
+            Layout::new(n, &[3, 9]),
+            Layout::new(n, &[(n - 1) as u32]),
+            Layout::new(n, &(0..n as u32).collect::<Vec<_>>()),
+        ];
+        let news = [
+            Value::Int(1000),
+            Value::Bool(true),
+            Value::list(vec![Value::None]),
+        ];
+        let picks: [&[usize]; 8] = [
+            &[],
+            &[0],
+            &[n - 1],
+            &[5, 2],
+            &[9, 3, 0],
+            &[n - 1, 0, 8],
+            &[1, 2, 3, 4],
+            &[10, 15, 16, 17, 11],
+        ];
+        for l in &layouts {
+            let (mut pb, mut pe) = (Vec::new(), Vec::new());
+            let pv = encode_slots(&s, l, &mut pb, &mut pe);
+            assert_eq!((pv, pe.len()), (encode(&s, l, &mut Vec::new()), n));
+            let parent = SlotBytes::new(&s, l, &pb, &pe);
+            for pick in picks {
+                let mut changes: Vec<(u32, Value)> = pick
+                    .iter()
+                    .enumerate()
+                    .map(|(k, &i)| (i as u32, news[k % news.len()].clone()))
+                    .collect();
+                let mut next = s.clone();
+                for (i, v) in &changes {
+                    next[*i as usize] = v.clone();
+                }
+                let mut want = vec![7u8];
+                let view = encode(&next, l, &mut want);
+                let mut got = vec![7u8];
+                assert_eq!(
+                    parent.encode_changes(&mut changes, &mut got),
+                    view,
+                    "{pick:?}"
+                );
+                assert_eq!(got, want, "{pick:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn decoding_gives_slot_ends() {
+        let s = sample();
+        for l in [lay(s.len()), Layout::new(s.len(), &[2, 4])] {
+            let (mut bytes, mut ends) = (Vec::new(), Vec::new());
+            encode_slots(&s, &l, &mut bytes, &mut ends);
+            let (mut out, mut ends2) = (Vec::new(), Vec::new());
+            decode_into(&bytes, &l, &mut out, &mut ends2);
+            assert_eq!((out, ends2), (s.clone(), ends.clone()));
+            // Ends and views count from the start of this state's bytes.
+            let (mut after, mut ends3) = (vec![9, 9, 9], Vec::new());
+            let view = encode_slots(&s, &l, &mut after, &mut ends3);
+            assert_eq!(view, encode(&s, &l, &mut Vec::new()));
+            assert_eq!((&after[3..], ends3), (&bytes[..], ends));
+        }
+    }
+
     fn sample() -> Vec<Value> {
         vec![
             Value::Bool(false),
@@ -613,7 +792,9 @@ mod tests {
     fn a_next_state_encodes_as_if_from_scratch() {
         let s = sample();
         let l = lay(s.len());
-        let sb = SlotBytes::new(&s, &l);
+        let (mut pb, mut pe) = (Vec::new(), Vec::new());
+        encode_slots(&s, &l, &mut pb, &mut pe);
+        let sb = SlotBytes::new(&s, &l, &pb, &pe);
         // Unchanged (shared) slots, changed slots, and equal but unshared ones.
         let mut next = s.clone();
         next[3] = Value::Int(5);
@@ -722,7 +903,9 @@ mod tests {
             assert_eq!(st.insert(&bytes, view, hash(&bytes[..view])), (id, new));
             assert_eq!(st.find(&bytes, view, hash(&bytes[..view])), Some(id));
             // Incremental encoding gives the same bytes and view.
-            let parent = SlotBytes::new(&a, &l);
+            let (mut pb, mut pe) = (Vec::new(), Vec::new());
+            encode_slots(&a, &l, &mut pb, &mut pe);
+            let parent = SlotBytes::new(&a, &l, &pb, &pe);
             let mut again = Vec::new();
             assert_eq!(parent.encode_next(s, &mut again), view);
             assert_eq!(again, bytes);
