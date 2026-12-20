@@ -471,6 +471,11 @@ struct Watch {
     done: bool,
 }
 
+/// Receives progress reports.
+pub type ProgressFn = Arc<dyn Fn(&Progress) + Send + Sync>;
+/// Says whether to stop.
+pub type StopFn = Arc<dyn Fn() -> bool + Send + Sync>;
+
 /// How to run an exploration. The default uses one thread and never stops
 /// early, which is what the browser needs.
 #[derive(Clone, Default)]
@@ -479,9 +484,9 @@ pub struct Options {
     /// calling thread only). Results do not depend on the number.
     pub workers: usize,
     /// Called after each batch of states with the numbers so far.
-    pub progress: Option<Arc<dyn Fn(&Progress) + Send + Sync>>,
+    pub progress: Option<ProgressFn>,
     /// Asked after each batch; `true` stops the exploration (a time limit).
-    pub stop: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+    pub stop: Option<StopFn>,
     /// Settings that replace the model's own (from the command line).
     pub engine: Option<Engine>,
     pub runs: Option<usize>,

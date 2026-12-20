@@ -757,7 +757,7 @@ mod tests {
                 .collect(),
         );
         let mut b = Vec::new();
-        encode(&[big.clone()], &lay(1), &mut b);
+        encode(std::slice::from_ref(&big), &lay(1), &mut b);
         assert!(b.len() > SEGMENT);
         let mut small = Vec::new();
         encode(&[Value::Int(1)], &lay(1), &mut small);

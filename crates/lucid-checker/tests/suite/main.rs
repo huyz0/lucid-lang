@@ -8,3 +8,4 @@ mod json;
 mod report;
 mod runtime;
 mod symmetry;
+mod visit;

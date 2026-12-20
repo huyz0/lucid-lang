@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 const CASE: &str = include_str!("../cases/symmetry.lucid");
+const LOCALS: &str = include_str!("../cases/locals_hidden.lucid");
 const READERS: &str = include_str!("../../../lucid-core/tests/scenarios/readers_writers.lucid");
 
 const LOCK: &str = "model \"Broken lock\"
@@ -58,7 +59,7 @@ fn states(m: &Model) -> Vec<Vec<Value>> {
 /// The reduced search keeps exactly one state of each class of the full one.
 #[test]
 fn one_state_is_kept_per_class() {
-    for src in [CASE, READERS, LOCK] {
+    for src in [CASE, READERS, LOCK, LOCALS] {
         let mut m = model(src);
         let sym = symmetry_of(&m).expect("copies are interchangeable");
         let full = states(&m);
@@ -83,7 +84,7 @@ fn the_form_of_a_state_does_not_depend_on_its_arrangement() {
 
 #[test]
 fn verdicts_are_the_same_with_and_without_symmetry() {
-    for src in [CASE, READERS, LOCK] {
+    for src in [CASE, READERS, LOCK, LOCALS] {
         let with = &lucid_checker::check(src).unwrap()[0];
         let off = Options {
             symmetry: Some(false),
@@ -176,6 +177,10 @@ fn copies_told_apart_are_not_reduced() {
     let base = "var holder: Client or none = none
 var order: list of Client max 3 = []
 var n: 0..3 = 0
+var votes: map Client to 0..3 = map c in Client: 0
+type Pt = { x: 0..3, y: 0..3 }
+var pt: Pt = Pt { x: 0, y: 0 }
+var inside: set of Client = {}
 
 actor Client count 3:
     var v: 0..3 = 0
@@ -194,6 +199,10 @@ actor Client count 3:
         "expect \"x\": always (holder == none or holder != Client[2])\n",
         "action Line:\n    when len(order) == 0\n    for c in Client:\n        order = append(order, c)\n",
         "monitor \"m\":\n    var seen: 0..3 = 0\n    on Client[k].Go:\n        seen = 1\n",
+        "expect \"x\": always (holder == none or max(holder, holder) == holder)\n",
+        "expect \"x\": always len([c for c in inside]) <= 3\n",
+        "expect \"x\": always (order[0] < order[0] or true)\n",
+        "expect \"x\": always ((holder if n > 1 else none) < holder or true)\n",
     ];
     for extra in cases {
         let src = format!("{base}{extra}");
@@ -213,6 +222,14 @@ actor Client count 3:
         "expect \"x\": always (all i in 1..3: i < 4)\n",
         "expect \"x\": always max(n, 1) >= 1\n",
         "expect \"x\": always (holder == none or holder in Client)\n",
+        "expect \"x\": always (all i in 1..3: all j in 1..3: i < j or i >= j)\n",
+        "expect \"x\": always (all c in Client: c.v + 1 > 0 and c.v * 2 >= 0 and 3 - c.v >= 0 and -c.v <= 0)\n",
+        "expect \"x\": always (len(order) < 4 and abs(n) < 4 and votes[holder] < 4 or holder == none)\n",
+        "expect \"x\": always (pt.x <= pt.y or pt.x > pt.y)\n",
+        "expect \"x\": always ((n if n > 1 else 0) < 4)\n",
+        "expect \"x\": always (was n < 4 and (not (n > 3)) < true)\n",
+        "expect \"x\": always (n + 0 < 4)\n",
+        "monitor \"m\":\n    var seen: 0..3 = 0\n    on Client sends x:\n        seen = 1\n",
     ];
     for extra in fine {
         let m = model(&format!("{base}{extra}"));

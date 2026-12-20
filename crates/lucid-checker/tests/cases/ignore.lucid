@@ -1,0 +1,25 @@
+# `ignore x`: states that differ only in ignored variables count as one.
+# `log` is only written, so ignoring it is safe; `turns` steers the model,
+# so ignoring it gets a note.
+model "Ignore"
+
+var pos: 0..3 = 0
+var log: list of 0..3 max 6 = []
+var turns: 0..3 = 0
+
+action Step:
+    when pos < 3
+    pos += 1
+    log = append(log, pos) if len(log) < 6 else log
+
+action Back:
+    when pos > 0 and turns < 3
+    pos -= 1
+    turns += 1
+
+expect "in range": always pos <= 3
+expect "back home": possible pos == 0 and turns > 0
+
+check:
+    ignore log
+    ignore turns

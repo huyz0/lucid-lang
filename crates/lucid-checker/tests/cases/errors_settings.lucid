@@ -1,0 +1,13 @@
+# Errors in checker settings.
+model "Setting errors"
+
+const N = 2
+var x: 0..3 = 0
+
+action A:
+    x = (x + 1) mod 4
+
+check:
+    ignore N
+    ignore x + 1
+    symmetry maybe

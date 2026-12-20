@@ -394,7 +394,8 @@ impl Scan<'_> {
                     let num = |x: &E| matches!(self.ty_of(x), Some(Ty::Int | Ty::Range(..)));
                     (num(a) || num(b)).then_some(Ty::Int)
                 }
-                BinaryOp::Intersect | BinaryOp::Union | BinaryOp::Range => None,
+                BinaryOp::Range => Some(Ty::Set(Box::new(Ty::Int))),
+                BinaryOp::Intersect | BinaryOp::Union => None,
                 _ => Some(Ty::Bool),
             },
             K::Builtin(Builtin::Len | Builtin::Abs, _) => Some(Ty::Int),
@@ -474,13 +475,8 @@ impl Scan<'_> {
                 domain,
                 ..
             } => self.order(domain),
-            K::Enabled(units) => {
-                for &u in units {
-                    if let Some((a, _)) = self.m.units[u as usize].owner {
-                        self.broken.insert(a);
-                    }
-                }
-            }
+            // Names steps of particular copies.
+            K::Enabled(_) => self.all = true,
             K::LastStep(p) => self.event(p),
             _ => {}
         }
@@ -809,15 +805,12 @@ impl Symmetry {
                     })
                 })
                 .flatten();
-            match found {
-                Some(s) => steps.push(s),
-                // A stutter step (or, never expected, no match) stays put.
-                None => steps.push(TraceStep {
-                    unit: step.unit,
-                    events: step.events.clone(),
-                    state: prev,
-                }),
-            }
+            // A stutter step stays put (and no other step is expected to
+            // lack a match, since the trace's steps were found this way).
+            steps.push(found.unwrap_or_else(|| TraceStep {
+                state: prev,
+                ..step.clone()
+            }));
         }
         Trace {
             steps,
@@ -839,25 +832,133 @@ fn permutations_of_runs(
         return;
     }
     let (start, end) = runs[r];
-    permute_range(o, start, end, start, &mut |o| {
+    permute_range(o, end, start, &mut |o| {
         permutations_of_runs(o, runs, r + 1, f)
     });
 }
 
-fn permute_range(
-    o: &mut Vec<u32>,
-    start: usize,
-    end: usize,
-    k: usize,
-    f: &mut dyn FnMut(&mut Vec<u32>),
-) {
+fn permute_range(o: &mut Vec<u32>, end: usize, k: usize, f: &mut dyn FnMut(&mut Vec<u32>)) {
     if k + 1 >= end {
         f(o);
         return;
     }
     for i in k..end {
         o.swap(k, i);
-        permute_range(o, start, end, k + 1, f);
+        permute_range(o, end, k + 1, f);
         o.swap(k, i);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn a(c: u32) -> Value {
+        Value::Actor(0, c)
+    }
+
+    #[test]
+    fn renaming_reaches_into_every_kind_of_value() {
+        let p = [1, 0, 2];
+        let other = Value::Actor(1, 0);
+        let plain = [
+            Value::Bool(true),
+            Value::Int(3),
+            Value::None,
+            Value::Sym(4),
+            other.clone(),
+            a(2),
+            Value::list(vec![a(2), other.clone()]),
+            Value::set([a(2)]),
+            Value::map([(a(2), Value::Int(1))]),
+            Value::Record(Arc::new(vec![(1, a(2))])),
+        ];
+        for v in &plain {
+            assert_eq!(rename(v, 0, &p, false), None, "{v:?}");
+        }
+        let cases = [
+            (a(0), a(1)),
+            (
+                Value::Variant(7, Arc::new(vec![Value::Int(1), a(1)])),
+                Value::Variant(7, Arc::new(vec![Value::Int(1), a(0)])),
+            ),
+            (
+                Value::tuple(vec![a(2), a(0)]),
+                Value::tuple(vec![a(2), a(1)]),
+            ),
+            (
+                Value::Record(Arc::new(vec![(1, Value::Int(0)), (2, a(0)), (3, a(1))])),
+                Value::Record(Arc::new(vec![(1, Value::Int(0)), (2, a(1)), (3, a(0))])),
+            ),
+            (Value::set([a(0), a(2)]), Value::set([a(1), a(2)])),
+            (
+                Value::map([(a(0), Value::Int(5)), (Value::Int(9), a(1))]),
+                Value::map([(a(1), Value::Int(5)), (Value::Int(9), a(0))]),
+            ),
+        ];
+        for (v, want) in cases {
+            assert_eq!(rename(&v, 0, &p, false), Some(want.clone()), "{v:?}");
+            let mut seen = HashSet::new();
+            actors_in(&v, &mut seen);
+            assert_eq!(seen, HashSet::from([0]));
+        }
+        // A channel that reorders stays sorted.
+        let q = Value::list(vec![a(0), a(1), a(2)]);
+        assert_eq!(
+            rename(&q, 0, &p, false),
+            Some(Value::list(vec![a(1), a(0), a(2)]))
+        );
+        assert_eq!(
+            rename(&q, 0, &p, true),
+            Some(Value::list(vec![a(0), a(1), a(2)]))
+        );
+    }
+
+    #[test]
+    fn types_that_may_hold_copies() {
+        let actor = Ty::Actor {
+            actor: 2,
+            copies: 3,
+        };
+        let holds = |t: Ty| {
+            let mut out = HashSet::new();
+            actors_of(&t, &mut out);
+            out.contains(&2)
+        };
+        assert!(holds(actor.clone()));
+        assert!(holds(Ty::OneOf(Arc::new([Value::Actor(2, 0)].into()))));
+        assert!(holds(Ty::Union(Arc::new(vec![(
+            1,
+            vec![(2, actor.clone())]
+        )]))));
+        assert!(holds(Ty::Record(Arc::new(vec![(1, actor.clone())]))));
+        assert!(holds(Ty::Tuple(vec![Ty::Int, actor.clone()])));
+        assert!(holds(Ty::Set(Box::new(actor.clone()))));
+        assert!(holds(Ty::List(Box::new(actor.clone()), 2)));
+        assert!(holds(Ty::Optional(Box::new(actor.clone()))));
+        assert!(holds(Ty::Map(Box::new(actor.clone()), Box::new(Ty::Int))));
+        assert!(holds(Ty::Map(Box::new(Ty::Int), Box::new(actor))));
+        for t in [
+            Ty::Bool,
+            Ty::Int,
+            Ty::Range(0, 3),
+            Ty::Set(Box::new(Ty::Int)),
+        ] {
+            assert!(!holds(t));
+        }
+    }
+
+    #[test]
+    fn every_order_within_runs_is_tried() {
+        let mut seen = Vec::new();
+        let mut o = vec![0, 1, 2, 3, 4];
+        permutations_of_runs(&mut o, &[(0, 2), (2, 5)], 0, &mut |x| seen.push(x.to_vec()));
+        assert_eq!(seen.len(), 12);
+        let distinct: HashSet<Vec<u32>> = seen.iter().cloned().collect();
+        assert_eq!(distinct.len(), 12);
+        assert!(seen
+            .iter()
+            .all(|x| x[..2].contains(&0) && x[..2].contains(&1)));
+        assert_eq!(o, vec![0, 1, 2, 3, 4]);
     }
 }
