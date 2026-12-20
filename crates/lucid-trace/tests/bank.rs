@@ -219,15 +219,18 @@ fn trace_checking_passes_the_locked_bank() {
 
 #[test]
 fn trace_checking_finds_the_lost_update() {
-    // Both tellers read 30 before either writes, so both log alice = 20.
+    // Both tellers read before either writes, so one of them logs a state
+    // the model cannot reach. Usually both read 30 and the second event
+    // repeats alice = 20; on a slow machine a teller can instead read alice
+    // before and bob after the other's write, and its event, logged first,
+    // already has the wrong bob. Either way a logged state disagrees.
     let outcome = concurrent_run(|t| Box::new(racy(t)));
     let verify::Conformance::Deviates(d) = outcome else {
         panic!("expected a deviation, got {outcome:?}")
     };
-    assert_eq!(d.line, 2);
+    assert!(d.line <= 2, "deviation at line {}", d.line);
     assert!(
-        d.reason
-            .contains("the model has alice = 10, the log has 20"),
+        d.reason.contains("the model has") && d.reason.contains("the log has"),
         "{}",
         d.reason
     );

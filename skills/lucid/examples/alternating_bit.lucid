@@ -1,0 +1,32 @@
+# Alternating bit protocol over lossy channels.
+# Ported from nimble-code/Spin Examples/abp.pml.
+model "Alternating bit"
+
+type Msg = Data(bit: 0..1, item: 0..2) | Ack(bit: 0..1)
+
+channel to_receiver: Msg max 1 (lossy)
+channel to_sender: Msg max 1 (lossy)
+
+actor Sender:
+    var bit: 0..1 = 0
+    var item: 0..2 = 0
+    action Transmit:
+        send Data(bit: bit, item: item) on to_receiver
+    on Ack(bit: b) from to_sender:
+        if b == bit:
+            bit = 1 - bit
+            item = (item + 1) mod 3
+
+actor Receiver:
+    var expected: 0..1 = 0
+    var delivered: list of 0..2 max 3 = []
+    on Data(bit: b, item: x) from to_receiver:
+        if b == expected:
+            if len(delivered) < 3:
+                delivered = append(delivered, x)
+            expected = 1 - expected
+        send Ack(bit: b) on to_sender
+
+expect "delivered in order": always (all i in range(0, len(Receiver.delivered)): Receiver.delivered[i] == i)
+expect "progress": eventually len(Receiver.delivered) == 3
+scenario "a lost message is resent": Sender.Transmit then Sender.Transmit then Receiver receives Data
