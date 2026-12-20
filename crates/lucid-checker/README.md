@@ -51,6 +51,12 @@ report), 1 when one fails or could not be checked, 2 for a model error.
      segmented arena and found through an open-addressing hash table; a
      successor reuses the bytes of the slots it did not change. `ignore x`
      encodes `x` after the state's identity, so it is kept but not compared.
+   - **Speed**: a step records only the slots it writes (`exec.rs`), so trying
+     a step copies nothing and its successor is encoded by copying the
+     parent's stored bytes in runs; sets and maps are flat sorted arrays
+     (`sorted.rs`); states, frames and change lists reuse per-thread buffers;
+     runs of 32 states share their result buffers; the table entries a run
+     will probe are prefetched before the (serial) merge.
    - **Symmetry** (`symmetry.rs`): copies of an actor that nothing tells apart
      (no `A[i]`, `.id`, ordering on copies, asymmetric initial state) are
      interchangeable; each state is stored in a canonical arrangement. Not used
@@ -63,7 +69,8 @@ report), 1 when one fails or could not be checked, 2 for a model error.
    per edge, event patterns and scenarios with a product search.
 4. **Liveness** (`live.rs`): the negated formula becomes a generalized Büchi
    automaton (GPVW tableau); the product with the state graph is searched for a
-   fair strongly connected component (weak and strong fairness per unit), and
+   fair strongly connected component (weak and strong fairness per unit; the
+   product's edges are one flat array), and
    the result is a lasso trace ("repeats forever").
 5. **Report** (`report.rs`): plain-language results as in §8.4 of the spec.
 

@@ -1,7 +1,7 @@
 //! Resolved types: which values a variable may hold.
 
+use crate::sorted::SortedSet as BTreeSet;
 use crate::value::{Names, Sym, Value};
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// One variant of a union: its name and named fields.

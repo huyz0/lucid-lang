@@ -4,7 +4,7 @@
 //! copied on write. Sets and maps are ordered, so equal values always look the
 //! same and hash the same.
 
-use std::collections::{BTreeMap, BTreeSet};
+use crate::sorted::{SortedMap as BTreeMap, SortedSet as BTreeSet};
 use std::fmt::Write as _;
 use std::sync::Arc;
 

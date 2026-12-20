@@ -5,9 +5,9 @@
 
 use super::jsonv::Json;
 use crate::ir::Model;
+use crate::sorted::{SortedMap as BTreeMap, SortedSet as BTreeSet};
 use crate::ty::{Misfit, Ty};
 use crate::value::{Names, Value};
-use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// Writes a value as plain JSON.
