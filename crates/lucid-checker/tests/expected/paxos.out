@@ -1,0 +1,15 @@
+Checking "Paxos"
+  ✓ "only one value is chosen" holds
+  ✓ "a value can be chosen" holds; it is reached in 6 steps:
+    0. initial state: prepares = {}, promises = {}, proposals = {}, votes = {}, max_bal = {a1: none, a2: none, a3: none}, max_vbal = {a1: none, a2: none, a3: none}, max_val = {a1: none, a2: none, a3: none}
+    1. Phase1a: prepares = {0}
+    2. Phase1b: promises = {{ acc: a1, bal: 0, mbal: none, mval: none }}, max_bal = {a1: 0, a2: none, a3: none}
+    3. Phase1b: promises = {{ acc: a1, bal: 0, mbal: none, mval: none }, { acc: a2, bal: 0, mbal: none, mval: none }}, max_bal = {a1: 0, a2: 0, a3: none}
+    4. Phase2a: proposals = {(0, v1)}
+    5. Phase2b: votes = {{ acc: a1, bal: 0, val: v1 }}, max_vbal = {a1: 0, a2: none, a3: none}, max_val = {a1: v1, a2: none, a3: none}
+    6. Phase2b: votes = {{ acc: a1, bal: 0, val: v1 }, { acc: a2, bal: 0, val: v1 }}, max_vbal = {a1: 0, a2: 0, a3: none}, max_val = {a1: v1, a2: v1, a3: none}
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 185,369 reachable states.
+Note: Symmetry reduction is not implemented yet; every state was explored.
+Note: Approximate memory is not implemented yet; states were stored exactly.
