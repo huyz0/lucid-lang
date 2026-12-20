@@ -29,6 +29,8 @@ Options of `lucid check`:
 | `--max-states N`, `--max-depth N` | override the model's `max states` and `max depth` |
 | `--simulate [--runs N] [--seed N]` | random runs instead of every state (`engine simulate`) |
 | `--no-symmetry` | turn symmetry reduction off (`symmetry off`) |
+| `--disk DIR` | keep explored states in `DIR/states.bin` instead of memory, and write a checkpoint to `DIR/checkpoint.bin` every 10 minutes (`--checkpoint-every T`) and when `--time-limit` stops the search (Unix only) |
+| `--disk DIR --resume` | continue from the checkpoint in `DIR`; refused if the model, its settings or the state file changed |
 
 Exit status: 0 when every property holds (or every run conforms) (an incomplete check says so in the
 report), 1 when one fails or could not be checked, 2 for a model error.
@@ -58,6 +60,18 @@ report), 1 when one fails or could not be checked, 2 for a model error.
      (`sorted.rs`); states, frames and change lists reuse per-thread buffers;
      runs of 32 states share their result buffers; table entries are
      prefetched ahead of their lookups.
+   - **On disk** (`disk.rs`, `checkpoint.rs`): with `--disk`, each full
+     segment of states is appended to a file and mapped back read-only, so
+     the system pages states in and out while the hash table, the spans of
+     states and the graph stay in memory; comparisons and expansion read the
+     bytes as before. If writing fails the states stay in memory and the
+     report says so. A checkpoint is taken between batches: the states (by
+     place in the state file, plus a hash of each segment), the graph,
+     where each invariant or `possible` was settled (replayed on resume to
+     rebuild its trace), the state conditions and counts. It ends with a
+     checksum, is written to a new file and renamed into place, and is tied
+     to a hash of the source, the model's place in a sweep and its
+     settings. A resumed run reports exactly what an uninterrupted one does.
    - **Many cores**: workers also look up each step's kind, so the merge
      does not. A batch's new states are entered in the table by all threads
      at once, one shard each, under provisional numbers; the merge then

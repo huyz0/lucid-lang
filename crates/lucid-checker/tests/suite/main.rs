@@ -3,6 +3,7 @@
 mod cli;
 mod compile_errors;
 mod conform;
+mod disk;
 mod golden;
 mod json;
 mod report;

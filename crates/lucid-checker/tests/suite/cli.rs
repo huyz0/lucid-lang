@@ -17,10 +17,67 @@ fn lucid(args: &[&str]) -> (i32, String, String) {
 
 const USAGE: &str = "usage: lucid check [--json] [--workers N] [--time-limit T] [--progress]
                    [--max-states N] [--max-depth N] [--no-symmetry]
+                   [--disk DIR [--resume] [--checkpoint-every T]]
                    [--simulate [--runs N] [--seed N]] <model.lucid>...
        lucid verify [--json] [--gap N] <model.lucid> <log>...
        lucid tests [--cover steps|states|transitions] [--max N] [-o <file>] <model.lucid>
 ";
+
+/// `--disk`: a run cut short by its time limit, then resumed.
+#[cfg(unix)]
+#[test]
+fn check_on_disk_and_resume() {
+    let dir = std::env::temp_dir().join(format!("lucid-cli-disk-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let d = dir.to_str().unwrap();
+    let model = "bench/models/bank3.lucid";
+    let (code, out, _) = lucid(&[
+        "check",
+        "--disk",
+        d,
+        "--max-states",
+        "30000",
+        "--time-limit",
+        "0",
+        model,
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("time limit"), "{out}");
+    let (code, out, _) = lucid(&[
+        "check",
+        "--disk",
+        d,
+        "--max-states",
+        "30000",
+        "--resume",
+        "--checkpoint-every",
+        "1h",
+        model,
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("resumed from a checkpoint") && !out.contains("time limit"),
+        "{out}"
+    );
+    let (code, _, err) = lucid(&[
+        "check",
+        "--disk",
+        d,
+        "--resume",
+        "tests/cases/actions.lucid",
+    ]);
+    assert_eq!(code, 1, "{err}");
+    std::fs::remove_dir_all(&dir).unwrap();
+    for bad in [
+        &["check", "--resume", model][..],
+        &["check", "--disk", d, model, model],
+        &["check", "--disk", d, "--checkpoint-every", "never", model],
+    ] {
+        let (code, out, err) = lucid(bad);
+        assert_eq!((code, out.as_str()), (2, ""), "{bad:?}");
+        assert!(!err.is_empty());
+    }
+}
 
 #[test]
 fn check_options() {

@@ -3,6 +3,7 @@
 //! `possible`, then `always possible`, `conserved` and event patterns on the
 //! finished graph.
 
+use crate::checkpoint::{In, Out};
 use crate::eval::{self, as_bool, eval, Env, EvalError};
 use crate::exec::Step;
 use crate::fxhash::FxHashMap;
@@ -212,6 +213,8 @@ impl Limits {
 
 pub struct Exploration {
     pub graph: Graph,
+    /// What happened with disk storage and checkpoints, if used.
+    pub notes: Vec<String>,
     pub limits: Limits,
     /// First runtime error: path to the state, the unit, and the error.
     pub runtime_error: Option<(u32, u32, EvalError)>,
@@ -478,7 +481,13 @@ struct Watch {
     possible: bool,
     on_edges: bool,
     done: bool,
+    /// Where it was settled: the step into the state, the state, and what
+    /// was found (kept for checkpoints, which replay it).
+    settled: Option<Settled>,
 }
+
+/// Where a watch was settled (see [`Watch::settled`]).
+type Settled = (Option<(u32, u32, u32)>, u32, Hit);
 
 /// Receives progress reports.
 pub type ProgressFn = Arc<dyn Fn(&Progress) + Send + Sync>;
@@ -504,6 +513,25 @@ pub struct Options {
     pub max_states: Option<usize>,
     /// `Some(false)` turns symmetry reduction off.
     pub symmetry: Option<bool>,
+    /// Keep explored states on disk and write checkpoints (Unix only;
+    /// elsewhere states stay in memory and no checkpoint is written).
+    pub disk: Option<DiskOptions>,
+}
+
+/// Where and how to keep states on disk (see [`Options::disk`]).
+#[derive(Clone, Debug)]
+pub struct DiskOptions {
+    /// The directory for the state file (`states.bin`) and the checkpoint
+    /// (`checkpoint.bin`).
+    pub dir: std::path::PathBuf,
+    /// Continue from the checkpoint in `dir` instead of starting over.
+    pub resume: bool,
+    /// How often to write a checkpoint. One is also written when a stop
+    /// signal (a time limit) ends the search.
+    pub every: std::time::Duration,
+    /// Identifies the model and settings: a checkpoint written for another
+    /// is refused.
+    pub model: u64,
 }
 
 impl std::fmt::Debug for Options {
@@ -659,6 +687,7 @@ struct Expansion {
 
 /// What a watch found at a state or step: it triggered (an invariant
 /// failed or a `possible` was witnessed) or could not be evaluated.
+#[derive(Clone, Debug, PartialEq)]
 enum Hit {
     Triggered,
     Error(String),
@@ -928,6 +957,7 @@ fn settle(
         return;
     }
     watch.done = true;
+    watch.settled = Some((from, to, hit.clone()));
     let mut path = match from {
         Some((p, _, _)) => g.path_to(p),
         None => vec![],
@@ -949,7 +979,7 @@ fn settle(
 /// Returns the exploration and one result slot per property (filled for the
 /// properties decided here).
 pub fn explore(m: &Model, init: Vec<Vec<Value>>) -> (Exploration, Vec<Vec<Early>>) {
-    explore_with(m, init, &Options::default())
+    explore_with(m, init, &Options::default()).expect("nothing on disk")
 }
 
 /// The exploration being built: the graph so far and what was found.
@@ -987,6 +1017,7 @@ impl<'m> Builder<'m> {
                     possible,
                     on_edges: step_sensitive(cond),
                     done: false,
+                    settled: None,
                 });
             }
         }
@@ -1209,9 +1240,206 @@ impl<'m> Builder<'m> {
         }
     }
 
+    /// Writes everything found so far to a checkpoint, at a point where
+    /// states `0..done` are expanded and no others: the states, the graph,
+    /// where watches were settled, state conditions and counts. `model`
+    /// identifies the model and settings.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    fn save<W: std::io::Write>(
+        &self,
+        o: &mut Out<W>,
+        model: u64,
+        done: usize,
+    ) -> std::io::Result<()> {
+        let g = &self.g;
+        o.u64(u64::from_le_bytes(*crate::checkpoint::MAGIC))?;
+        o.u64(model)?;
+        o.len(done)?;
+        g.states.save(o)?;
+        o.u32s(&g.depth)?;
+        let triples = |v: &[(u32, u32, u32)]| -> Vec<u32> {
+            v.iter().flat_map(|&(a, b, c)| [a, b, c]).collect()
+        };
+        o.u32s(&triples(&g.parent))?;
+        o.u32s(&g.edge_start)?;
+        o.u32s_from(
+            g.edges.len() * 3,
+            g.edges.iter().flat_map(|e| [e.to, e.unit, e.ev]),
+        )?;
+        o.len(g.events.len())?;
+        for (evs, progress) in &g.events {
+            o.len(evs.len())?;
+            for e in evs {
+                o.event(e)?;
+            }
+            o.bool(*progress)?;
+        }
+        o.u32s(&g.init)?;
+        o.bytes(&g.expanded.iter().map(|&x| x as u8).collect::<Vec<_>>())?;
+        o.len(self.watches.len())?;
+        for w in &self.watches {
+            match &w.settled {
+                None => o.u8(0)?,
+                Some((from, to, hit)) => {
+                    o.u8(1)?;
+                    match from {
+                        Some((p, u, ev)) => {
+                            o.bool(true)?;
+                            o.u32s(&[*p, *u, *ev])?;
+                        }
+                        None => o.bool(false)?,
+                    }
+                    o.u32(*to)?;
+                    match hit {
+                        Hit::Triggered => o.u8(0)?,
+                        Hit::Error(msg) => {
+                            o.u8(1)?;
+                            o.str(msg)?;
+                        }
+                    }
+                }
+            }
+        }
+        o.len(self.conds.bits.len())?;
+        for b in &self.conds.bits {
+            o.u64s(b)?;
+        }
+        let mut errors: Vec<_> = self.conds.errors.iter().collect();
+        errors.sort_unstable_by_key(|(k, _)| **k);
+        o.len(errors.len())?;
+        for (&(c, st), e) in errors {
+            o.u32(c)?;
+            o.u32(st)?;
+            o.error(e)?;
+        }
+        let l = &self.limits;
+        for flag in [l.depth, l.constraint, l.int_bound, l.max_states] {
+            o.bool(flag)?;
+        }
+        match &self.runtime_error {
+            Some((st, u, e)) => {
+                o.bool(true)?;
+                o.u32(*st)?;
+                o.u32(*u)?;
+                o.error(e)?;
+            }
+            None => o.bool(false)?,
+        }
+        o.opt_u32(self.deadlock)?;
+        o.u64s(&self.fired)?;
+        o.u32(self.max_depth)
+    }
+
+    /// Reads a checkpoint written by [`Builder::save`] for `model`, with
+    /// the state file opened by `spill` (see [`StateStore::load`]). Returns
+    /// the builder and how many states were expanded.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    fn load<R: std::io::Read>(
+        m: &'m Model,
+        init: Vec<Vec<Value>>,
+        i: &mut In<R>,
+        model: u64,
+        spill: impl FnOnce(u64) -> std::io::Result<crate::store::Spill>,
+    ) -> std::io::Result<(Builder<'m>, usize)> {
+        use crate::checkpoint::bad;
+        if i.u64()? != u64::from_le_bytes(*crate::checkpoint::MAGIC) {
+            return Err(bad("not a checkpoint of this version"));
+        }
+        if i.u64()? != model {
+            return Err(std::io::Error::other(
+                "the checkpoint is for another model or other settings",
+            ));
+        }
+        let done = i.len(u32::MAX as u64)?;
+        let mut b = Builder::new(m, init);
+        let layout = b.g.states.layout().clone();
+        let mut g = Graph {
+            states: StateStore::load(layout, i, spill)?,
+            depth: i.u32s()?,
+            parent: i.triples()?,
+            edge_start: i.u32s()?,
+            edges: i
+                .triples()?
+                .into_iter()
+                .map(|(to, unit, ev)| Edge { to, unit, ev })
+                .collect(),
+            events: Vec::new(),
+            event_index: FxHashMap::default(),
+            init: Vec::new(),
+            expanded: Vec::new(),
+        };
+        for _ in 0..i.len(u32::MAX as u64)? {
+            let n = i.len(u32::MAX as u64)?;
+            let evs = (0..n)
+                .map(|_| i.event())
+                .collect::<std::io::Result<Vec<_>>>()?;
+            let progress = i.bool()?;
+            g.intern_events(&evs, progress);
+        }
+        g.init = i.u32s()?;
+        g.expanded = i.bytes()?.into_iter().map(|x| x != 0).collect();
+        // The checksum vouches for the data and the model hash (which
+        // includes the checker's version) for its meaning, so the graph is
+        // taken as written; the kinds of step the builder interned first
+        // come first in it as well.
+        b.g = g;
+        i.len(u32::MAX as u64)?;
+        for r in b.results.iter_mut().flatten() {
+            *r = None;
+        }
+        for w in 0..b.watches.len() {
+            b.watches[w].done = false;
+            b.watches[w].settled = None;
+            if i.u8()? == 0 {
+                continue;
+            }
+            let from = if i.bool()? {
+                match i.u32s()?[..] {
+                    [p, u, ev] => Some((p, u, ev)),
+                    _ => return Err(bad("watch")),
+                }
+            } else {
+                None
+            };
+            let to = i.u32()?;
+            let hit = match i.u8()? {
+                0 => Hit::Triggered,
+                1 => Hit::Error(i.str()?),
+                _ => return Err(bad("watch")),
+            };
+            settle(&b.g, &mut b.watches[w], &mut b.results, from, to, hit);
+        }
+        i.len(u32::MAX as u64)?;
+        for bits in &mut b.conds.bits {
+            *bits = i.u64s()?;
+        }
+        for _ in 0..i.len(u32::MAX as u64)? {
+            let key = (i.u32()?, i.u32()?);
+            b.conds.errors.insert(key, i.error()?);
+        }
+        b.limits.depth = i.bool()?;
+        b.limits.constraint = i.bool()?;
+        b.limits.int_bound = i.bool()?;
+        b.limits.max_states = i.bool()?;
+        b.runtime_error = if i.bool()? {
+            Some((i.u32()?, i.u32()?, i.error()?))
+        } else {
+            None
+        };
+        b.deadlock = i.opt_u32()?;
+        b.fired = i.u64s()?;
+        b.max_depth = i.u32()?;
+        Ok((b, done))
+    }
+
     fn finish(self, workers: usize) -> (Exploration, Vec<Vec<Early>>) {
         (
             Exploration {
+                notes: self.g.states.disk_error().map_or_else(Vec::new, |e| {
+                    vec![format!(
+                        "states were kept in memory after writing them to disk failed: {e}"
+                    )]
+                }),
                 graph: self.g,
                 limits: self.limits,
                 runtime_error: self.runtime_error,
@@ -1232,17 +1460,29 @@ impl<'m> Builder<'m> {
 /// number) where it triggers, one that looks at steps at the first step (in
 /// the order steps are added). With `engine simulate`, random runs replace
 /// the breadth-first search (see [`simulate`]).
+///
+/// With [`Options::disk`], states are kept on disk and checkpoints written;
+/// the only error is a checkpoint that cannot be resumed from (or a
+/// directory that cannot be used).
 pub fn explore_with(
     m: &Model,
     init: Vec<Vec<Value>>,
     opts: &Options,
-) -> (Exploration, Vec<Vec<Early>>) {
+) -> Result<(Exploration, Vec<Vec<Early>>), String> {
     if m.settings.engine == Engine::Simulate {
-        return simulate(m, init, opts);
+        return Ok(simulate(m, init, opts));
     }
     let workers = opts.workers.max(1);
-    let mut b = Builder::new(m, init);
-    let mut i = 0usize;
+    #[cfg(unix)]
+    let (mut b, mut i, mut disk) = match &opts.disk {
+        Some(d) => {
+            let (b, i, c) = Checkpoints::start(m, init, d)?;
+            (b, i, Some(c))
+        }
+        None => (Builder::new(m, init), 0, None),
+    };
+    #[cfg(not(unix))]
+    let (mut b, mut i) = (Builder::new(m, init), 0usize);
     let mut stopped = false;
     let mut edges = Vec::new();
     while i < b.g.states.len() {
@@ -1293,14 +1533,111 @@ pub fn explore_with(
             }
         }
         b.progress(opts, i);
-        if !stopped && i < b.g.states.len() && opts.stop.as_ref().is_some_and(|s| s()) {
+        let stop = !stopped && i < b.g.states.len() && opts.stop.as_ref().is_some_and(|s| s());
+        #[cfg(unix)]
+        if let Some(c) = &mut disk {
+            if !stopped && (stop || c.due()) {
+                c.save(&b, i);
+            }
+        }
+        if stop {
             // Out of time: the rest is only evaluated, not expanded.
             stopped = true;
             b.limits.time = true;
         }
     }
     b.g.edge_start.push(b.g.edges.len() as u32);
-    b.finish(workers)
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let (mut ex, early) = b.finish(workers);
+    #[cfg(unix)]
+    if let Some(c) = disk {
+        ex.notes.splice(0..0, c.notes);
+    }
+    Ok((ex, early))
+}
+
+/// Writing checkpoints for [`explore_with`].
+#[cfg(unix)]
+struct Checkpoints<'o> {
+    d: &'o DiskOptions,
+    last: std::time::Instant,
+    notes: Vec<String>,
+    failed: bool,
+}
+
+#[cfg(unix)]
+impl<'o> Checkpoints<'o> {
+    /// A new run keeping its states in `d.dir`, or one resumed from the
+    /// checkpoint there; also returns how many states are expanded.
+    fn start<'m>(
+        m: &'m Model,
+        init: Vec<Vec<Value>>,
+        d: &'o DiskOptions,
+    ) -> Result<(Builder<'m>, usize, Checkpoints<'o>), String> {
+        use crate::store::Spill;
+        let dir = &d.dir;
+        let states = dir.join("states.bin");
+        let checkpoint = dir.join("checkpoint.bin");
+        let mut c = Checkpoints {
+            d,
+            last: std::time::Instant::now(),
+            notes: vec![],
+            failed: false,
+        };
+        if d.resume {
+            let err =
+                |e: std::io::Error| format!("cannot resume from {}: {e}", checkpoint.display());
+            let open = || std::fs::File::open(&checkpoint).map(std::io::BufReader::new);
+            crate::checkpoint::verify(open().map_err(err)?).map_err(err)?;
+            let (b, done) =
+                Builder::load(m, init, &mut In(open().map_err(err)?), d.model, |keep| {
+                    Spill::open(&states, keep)
+                })
+                .map_err(err)?;
+            c.notes.push(format!(
+                "resumed from a checkpoint with {} states, {} of them explored",
+                crate::report::group(b.g.states.len()),
+                crate::report::group(done)
+            ));
+            return Ok((b, done, c));
+        }
+        let err = |e: std::io::Error| format!("cannot keep states in {}: {e}", dir.display());
+        std::fs::create_dir_all(dir).map_err(err)?;
+        // An older checkpoint no longer matches the state file.
+        match std::fs::remove_file(&checkpoint) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(err(e)),
+            _ => {}
+        }
+        let mut b = Builder::new(m, init);
+        b.g.states.spill_to(Spill::open(&states, 0).map_err(err)?);
+        Ok((b, 0, c))
+    }
+
+    fn due(&self) -> bool {
+        self.last.elapsed() >= self.d.every
+    }
+
+    /// Writes a checkpoint (to a new file, then renamed over the old one, so
+    /// a crash while writing leaves the previous one).
+    fn save(&mut self, b: &Builder, done: usize) {
+        let tmp = self.d.dir.join("checkpoint.tmp");
+        let write = || -> std::io::Result<()> {
+            let f = std::fs::File::create(&tmp)?;
+            let mut o = Out::new(std::io::BufWriter::with_capacity(1 << 20, f));
+            b.save(&mut o, self.d.model, done)?;
+            let f = o.finish()?.into_inner().map_err(|e| e.into_error())?;
+            f.sync_all()?;
+            std::fs::rename(&tmp, self.d.dir.join("checkpoint.bin"))
+        };
+        if let Err(e) = write() {
+            if !self.failed {
+                self.notes
+                    .push(format!("a checkpoint could not be written: {e}"));
+                self.failed = true;
+            }
+        }
+        self.last = std::time::Instant::now();
+    }
 }
 
 /// A small, fast random number generator (SplitMix64), so simulations are
@@ -1899,7 +2236,7 @@ mod engine_tests {
             progress: Some(Arc::new(move |p: &Progress| log.lock().unwrap().push(*p))),
             ..Options::default()
         };
-        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &opts);
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &opts).unwrap();
         let seen = seen.lock().unwrap();
         let last = seen.last().expect("some progress");
         assert_eq!(last.states, ex.graph.states.len());
@@ -1917,11 +2254,11 @@ mod engine_tests {
             stop: Some(Arc::new(|| true)),
             ..Options::default()
         };
-        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &stop);
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &stop).unwrap();
         assert!(!ex.limits.time);
         // A bigger search is cut after its first batch.
         let m = model("var x: 0..9999 = 0\naction Up:\n    when x < 9999\n    x += 1\n");
-        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &stop);
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &stop).unwrap();
         assert!(ex.limits.time);
         assert!(ex.graph.states.len() < 10000);
     }
@@ -1947,7 +2284,7 @@ mod simulation_tests {
     fn runs_end_after_the_default_depth_without_a_search_limit() {
         let mut m = model(LINE);
         m.settings.runs = 1;
-        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &Options::default());
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &Options::default()).unwrap();
         // States 0..=100 are visited; the last is not expanded.
         assert_eq!(ex.graph.states.len(), DEFAULT_SIM_DEPTH + 1);
         assert!(!ex.limits.depth && !ex.limits.time && !ex.limits.max_states);
@@ -1962,11 +2299,11 @@ mod simulation_tests {
             stop: Some(Arc::new(|| true)),
             ..Options::default()
         };
-        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &stop);
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &stop).unwrap();
         assert!(ex.limits.time && !ex.limits.max_states);
         assert!(ex.limits.runs < 100);
         m.settings.max_states = 10;
-        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &Options::default());
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &Options::default()).unwrap();
         assert!(ex.limits.max_states && !ex.limits.time);
     }
 }

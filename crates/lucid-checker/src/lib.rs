@@ -17,9 +17,12 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
+pub mod checkpoint;
 pub mod cli;
 pub mod compile;
 pub mod conform;
+#[cfg(unix)]
+pub mod disk;
 pub mod eval;
 pub mod exec;
 pub mod explore;
@@ -54,8 +57,29 @@ pub fn check_with(src: &str, opts: &explore::Options) -> Result<Vec<Report>, Vec
         return Err(parsed.diagnostics);
     }
     let models = compile::compile(src, &parsed.model)?;
+    let n = models.len();
     Ok(models
         .into_iter()
-        .map(|m| report::run_with(m, opts))
+        .enumerate()
+        .map(|(k, m)| match &opts.disk {
+            // Each model of a sweep gets its own directory, and checkpoints
+            // know the checker's version, the source and which model they
+            // are for.
+            Some(d) => {
+                let mut d = d.clone();
+                if n > 1 {
+                    d.dir = d.dir.join(format!("model-{}", k + 1));
+                }
+                let version = env!("CARGO_PKG_VERSION");
+                let id = format!("{}\0{version}\0{k}\0{src}", d.model);
+                d.model = store::hash(id.as_bytes());
+                let opts = explore::Options {
+                    disk: Some(d),
+                    ..opts.clone()
+                };
+                report::run_with(m, &opts)
+            }
+            None => report::run_with(m, opts),
+        })
         .collect())
 }
