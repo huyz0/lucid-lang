@@ -13,8 +13,11 @@ exclude_re = [
     # A signature that names the copy 1 and the others 0 tells copies apart
     # just as well as the reverse.
     "replace != with == in Symmetry::signature",
-    # At exactly the limit, sorting alone is also a sound reduction.
-    "replace > with >= in Symmetry::canon_group",
+    # Sorting alone and trying every order are both sound reductions, so
+    # where the limit falls, and searching when there is a single order,
+    # only change speed (or how many states merge).
+    "replace > with (>=|==) in Symmetry::canon_group",
+    "replace \\|\\| with && in Symmetry::canon_group",
     # Speed only: the batch size and whether to use threads do not change
     # results, which are the same for any number of workers.
     "replace \\* with [+/] in (explore_with|simulate)",
