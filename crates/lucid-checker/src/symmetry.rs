@@ -180,12 +180,7 @@ fn group(m: &Model, a: u32) -> Group {
     let orbits = (0..k)
         .map(|i| per_copy.iter().map(|us| us[i]).collect())
         .collect();
-    let mut owned = HashSet::new();
-    for &(base, stride, len) in &segs {
-        for c in 0..x.copies {
-            owned.extend((0..len).map(|k| base + c * stride + k));
-        }
-    }
+    let owned: HashSet<u32> = (0..x.copies).flat_map(|c| copy_slots(&segs, c)).collect();
     let refs = (0..m.slots.len() as u32)
         .filter(|s| !owned.contains(s))
         .filter(|&s| {
@@ -201,6 +196,13 @@ fn group(m: &Model, a: u32) -> Group {
         orbits,
         refs,
     }
+}
+
+/// The slots copy `c` owns, segment by segment, in the same order for
+/// every copy.
+fn copy_slots(segs: &[(u32, u32, u32)], c: u32) -> impl Iterator<Item = u32> + '_ {
+    segs.iter()
+        .flat_map(move |&(base, stride, len)| (0..len).map(move |k| base + c * stride + k))
 }
 
 /// Walks the model, marking actors whose copies it tells apart.
@@ -639,18 +641,15 @@ impl Symmetry {
         for (i, v) in s.iter().enumerate() {
             out.push(rename(v, g.actor, p, self.sorted[i]).unwrap_or_else(|| v.clone()));
         }
-        for &(base, stride, len) in &g.segs {
-            for c in 0..g.copies {
-                let to = p[c as usize];
-                if to == c {
-                    continue;
-                }
-                for k in 0..len {
-                    let from = (base + c * stride + k) as usize;
-                    let v = &s[from];
-                    out[(base + to * stride + k) as usize] =
-                        rename(v, g.actor, p, self.sorted[from]).unwrap_or_else(|| v.clone());
-                }
+        for c in 0..g.copies {
+            let to = p[c as usize];
+            if to == c {
+                continue;
+            }
+            for (from, into) in copy_slots(&g.segs, c).zip(copy_slots(&g.segs, to)) {
+                let v = &s[from as usize];
+                out[into as usize] =
+                    rename(v, g.actor, p, self.sorted[from as usize]).unwrap_or_else(|| v.clone());
             }
         }
         out
@@ -663,11 +662,7 @@ impl Symmetry {
         let g = &self.groups[gi];
         let p: Vec<u32> = (0..g.copies).map(|x| u32::from(x != c)).collect();
         let mut out = Vec::new();
-        let slots = g
-            .segs
-            .iter()
-            .flat_map(|&(base, stride, len)| (0..len).map(move |k| base + c * stride + k))
-            .chain(g.refs.iter().copied());
+        let slots = copy_slots(&g.segs, c).chain(g.refs.iter().copied());
         for i in slots {
             let v = &s[i as usize];
             out.push(rename(v, g.actor, &p, self.sorted[i as usize]).unwrap_or_else(|| v.clone()));
@@ -690,20 +685,12 @@ impl Symmetry {
         order.sort_by(|&x, &y| sigs[x as usize].cmp(&sigs[y as usize]));
         // Runs of copies that look alike: every order of each run is tried.
         let mut runs: Vec<(usize, usize)> = Vec::new();
-        let mut i = 0;
         let mut count = 1usize;
-        while i < order.len() {
-            let mut j = i + 1;
-            while j < order.len() && sigs[order[j] as usize] == sigs[order[i] as usize] {
-                j += 1;
-            }
-            if j - i > 1 {
-                runs.push((i, j));
-                for f in 2..=(j - i) {
-                    count = count.saturating_mul(f);
-                }
-            }
-            i = j;
+        let mut start = 0;
+        for run in order.chunk_by(|&x, &y| sigs[x as usize] == sigs[y as usize]) {
+            runs.push((start, start + run.len()));
+            count = (2..=run.len()).fold(count, usize::saturating_mul);
+            start += run.len();
         }
         let place = |order: &[u32]| -> Vec<u32> {
             let mut p = vec![0; order.len()];
@@ -712,20 +699,20 @@ impl Symmetry {
             }
             p
         };
-        if runs.is_empty() || count > MAX_CANDIDATES {
-            let p = place(&order);
-            if p.iter().enumerate().all(|(c, &x)| c as u32 == x) {
+        if count == 1 || count > MAX_CANDIDATES {
+            if order.iter().copied().eq(0..n) {
                 return s;
             }
-            return self.permute(gi, &s, &p);
+            return self.permute(gi, &s, &place(&order));
         }
         let mut best: Option<Vec<Value>> = None;
         let mut cand = order.clone();
         permutations_of_runs(&mut cand, &runs, 0, &mut |o| {
             let t = self.permute(gi, &s, &place(o));
-            if best.as_ref().is_none_or(|b| t < *b) {
-                best = Some(t);
-            }
+            best = Some(match best.take() {
+                Some(b) => b.min(t),
+                None => t,
+            });
         });
         best.unwrap_or(s)
     }
@@ -782,12 +769,10 @@ impl Symmetry {
                     })
                 })
                 .flatten();
-            // A stutter step stays put (and no other step is expected to
-            // lack a match, since the trace's steps were found this way).
-            steps.push(found.unwrap_or_else(|| TraceStep {
-                state: prev,
-                ..step.clone()
-            }));
+            // Every real step has a match, since the trace was found this
+            // way; a stutter step (only in lassos, which symmetry never
+            // produces) is kept as it is.
+            steps.push(found.unwrap_or_else(|| step.clone()));
         }
         Trace {
             steps,
@@ -815,7 +800,7 @@ fn permutations_of_runs(
 }
 
 fn permute_range(o: &mut Vec<u32>, end: usize, k: usize, f: &mut dyn FnMut(&mut Vec<u32>)) {
-    if k + 1 >= end {
+    if k == end {
         f(o);
         return;
     }
@@ -1073,6 +1058,7 @@ actor Client count 3:
             assert_eq!(scan.ty_of(&x), want, "{x:?}");
         }
         assert_eq!(scan.may_hold(&e(K::Lit(Value::Int(1)))), None);
+        assert_eq!(scan.may_hold(&e(K::Lit(Value::set([Value::Int(1)])))), None);
         assert_eq!(scan.may_hold(&e(K::Lit(Value::Actor(0, 1)))), Some(vec![0]));
         assert_eq!(scan.may_hold(&e(K::Local(7))), None);
         assert_eq!(scan.may_hold(&e(holder())), Some(vec![0]));

@@ -10,4 +10,9 @@ exclude_re = [
     "in FxHasher::add",
     # `_` bound as a name also matches anything, and `_` cannot be read.
     "replace match guard n.name == \"_\" with false in Compiler<'_>::pattern",
+    # A signature that names the copy 1 and the others 0 tells copies apart
+    # just as well as the reverse.
+    "replace != with == in Symmetry::signature",
+    # At exactly the limit, sorting alone is also a sound reduction.
+    "replace > with >= in Symmetry::canon_group",
 ]

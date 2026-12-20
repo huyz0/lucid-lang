@@ -35,6 +35,23 @@ expect \"one inside\": always len(inside) <= 1
 expect \"two can be inside\": possible len(inside) == 2
 ";
 
+/// Copies that point at each other: alike one by one, told apart only by
+/// how they are linked, so the order of look-alike copies matters.
+const FRIENDS: &str = "model \"Friends\"
+
+actor Client count 4:
+    var friend: Client or none = none
+    action Befriend:
+        pick c from Client
+        when friend == none and c != me
+        friend = c
+    action Stuck:
+        when friend == me
+        friend = none
+
+expect \"no one befriends themselves\": always (all c in Client: c.friend != c)
+";
+
 fn model(src: &str) -> Model {
     let parsed = lucid_core::parse(src);
     assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
@@ -59,7 +76,7 @@ fn states(m: &Model) -> Vec<Vec<Value>> {
 /// The reduced search keeps exactly one state of each class of the full one.
 #[test]
 fn one_state_is_kept_per_class() {
-    for src in [CASE, READERS, LOCK, LOCALS] {
+    for src in [CASE, READERS, LOCK, LOCALS, FRIENDS] {
         let mut m = model(src);
         let sym = symmetry_of(&m).expect("copies are interchangeable");
         let full = states(&m);
@@ -91,7 +108,7 @@ fn orders(n: u32) -> Vec<Vec<u32>> {
 /// undone by the inverse renaming, and a form is its own form.
 #[test]
 fn the_form_of_a_state_does_not_depend_on_its_arrangement() {
-    for src in [CASE, LOCK, LOCALS] {
+    for src in [CASE, LOCK, LOCALS, FRIENDS] {
         let m = model(src);
         let sym = symmetry_of(&m).expect("copies are interchangeable");
         let n = sym.groups[0].copies;
@@ -130,6 +147,20 @@ fn fired_counts_add_up() {
         assert!(client.iter().all(|&n| n > 0));
         assert!(client.iter().max().unwrap() - client.iter().min().unwrap() <= 1);
     }
+    // A step no copy takes stays at zero for every copy.
+    let r = &lucid_checker::check(FRIENDS).unwrap()[0];
+    let stuck: Vec<u64> = r
+        .fired
+        .iter()
+        .filter(|(u, _)| u.ends_with(".Stuck"))
+        .map(|(_, n)| *n)
+        .collect();
+    assert_eq!(stuck, vec![0; 4]);
+    assert!(
+        render(r).contains("Never happened: Client[1].Stuck"),
+        "{}",
+        render(r)
+    );
 }
 
 #[test]
