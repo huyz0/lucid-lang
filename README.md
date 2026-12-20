@@ -53,6 +53,12 @@ has the bank example: a correct implementation, one with a lost update that
 trace checking catches, and one with an off-by-one guard that the generated
 tests catch.
 
+AI coding agents can learn Lucid from the skill in [`skills/lucid`](skills/lucid):
+
+```text
+npx skills add huyz0/lucid-lang
+```
+
 The browser editor is next.
 
 | Folder | What lives there |
@@ -63,6 +69,7 @@ The browser editor is next.
 | [`crates/`](crates/) | Rust workspace for the implementation: the parser is in `lucid-core`, the checker in `lucid-checker`, and `lucid-wasm-viz` exposes the checker to the browser |
 | [`web/`](web/) | TypeScript: the React renderer, the `lucid-render` image tool, a demo viewer page and the `@lucid-lang/trace` library |
 | [`libs/`](libs/) | Libraries for checking real code against a model: Go and Java/Kotlin |
+| [`skills/lucid/`](skills/lucid/) | Agent skill that teaches Lucid to AI coding agents; its models are checked in CI |
 | [`examples/`](examples/) | Small models with bugs to find, used by the renderer's tests |
 
 ## Planned architecture

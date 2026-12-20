@@ -1,0 +1,27 @@
+# Peterson's mutual exclusion for two processes.
+# Ported from nimble-code/Spin Examples/peterson.pml.
+model "Peterson"
+
+var flag: map 1..2 to bool = map i in 1..2: false
+var turn: 1..2 = 1
+var in_critical: 0..2 = 0
+
+def other(p: P) = 3 - p.id
+
+actor P count 2:
+    process:
+        loop:
+            flag[me.id] = true
+            then set_turn
+            turn = other(me)
+            then wait
+            when not flag[other(me)] or turn == me.id
+            in_critical += 1
+            then critical
+            assert in_critical == 1, "two processes in the critical section"
+            in_critical -= 1
+            then leave
+            flag[me.id] = false
+
+expect "mutual exclusion": always in_critical <= 1
+expect "no starvation": for each p in P: p is at wait leads to p is at critical

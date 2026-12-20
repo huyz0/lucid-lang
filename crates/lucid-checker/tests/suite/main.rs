@@ -7,3 +7,4 @@ mod golden;
 mod json;
 mod report;
 mod runtime;
+mod skill;
