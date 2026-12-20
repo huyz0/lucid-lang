@@ -750,6 +750,13 @@ impl Symmetry {
     /// replayed from the real state before it, taking a step whose result
     /// has the same representative as the trace's next state.
     pub fn concretize(&self, m: &Model, t: &Trace) -> Trace {
+        // Ignored variables (`ignore x`) are not part of a state's identity.
+        let same = |a: &[Value], b: &[Value]| {
+            a.iter()
+                .zip(b)
+                .enumerate()
+                .all(|(i, (x, y))| x == y || m.settings.ignore.contains(&(i as Slot)))
+        };
         let mut steps: Vec<TraceStep> = Vec::with_capacity(t.steps.len());
         for (i, step) in t.steps.iter().enumerate() {
             if i == 0 {
@@ -762,7 +769,7 @@ impl Symmetry {
                     (0..m.units.len()).find_map(|u| {
                         successors(m, &prev, u).into_iter().find_map(|o| match o {
                             Outcome::Next { state, events, .. }
-                                if self.canon(state.clone()).as_slice() == &*step.state =>
+                                if same(&self.canon(state.clone()), &step.state) =>
                             {
                                 Some(TraceStep {
                                     unit: Some(u as u32),

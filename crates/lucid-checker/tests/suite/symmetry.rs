@@ -162,7 +162,22 @@ fn verdicts_are_the_same_with_and_without_symmetry() {
 /// Traces found in the reduced space are replayed into real runs.
 #[test]
 fn traces_are_real_runs() {
-    let r = &lucid_checker::check(LOCK).unwrap()[0];
+    // An ignored variable may differ between the stored state and the run.
+    let ticking = LOCK
+        .replace(
+            "            then enter\n",
+            "            ticks = (ticks + 1) mod 4\n            then enter\n",
+        )
+        .replace("var inside", "var ticks: 0..3 = 0\nvar inside")
+        + "\ncheck:\n    ignore ticks\n";
+    for src in [LOCK.to_string(), ticking] {
+        traces_replay(&src);
+    }
+}
+
+fn traces_replay(src: &str) {
+    let r = &lucid_checker::check(src).unwrap()[0];
+    assert!(render(r).contains("Note: symmetry: the copies"));
     let m = &r.model;
     let mut checked = 0;
     for p in &r.results {
