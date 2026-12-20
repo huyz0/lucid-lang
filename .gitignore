@@ -6,3 +6,8 @@ mutants.out*
 # TLC output when cross-checking
 *_TTrace_*
 states/
+# Gradle output of the JVM library
+libs/jvm/.gradle/
+libs/jvm/**/build/
+# Go coverage profiles
+libs/go/*.out

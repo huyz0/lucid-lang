@@ -45,6 +45,14 @@ lucid verify examples/bank.lucid app.log
 lucid tests examples/bank.lucid -o bank-tests.json
 ```
 
+Libraries for writing the events and running the generated tests plug into
+each language's usual logging: [Rust](crates/lucid-trace) (`tracing`),
+[Go](libs/go) (`slog`), [Java and Kotlin](libs/jvm) (SLF4J) and
+[TypeScript](web/lucid-trace) (pino, winston, console, OpenTelemetry). Each
+has the bank example: a correct implementation, one with a lost update that
+trace checking catches, and one with an off-by-one guard that the generated
+tests catch.
+
 The browser editor is next.
 
 | Folder | What lives there |
@@ -53,7 +61,8 @@ The browser editor is next.
 | [`research/`](research/) | Prior-art notes: TLA+, PlusCal, Alloy, P, Quint, Promela/SPIN, Scratch, statecharts |
 | [`design/`](design/) | The final, chosen language spec and its rationale |
 | [`crates/`](crates/) | Rust workspace for the implementation: the parser is in `lucid-core`, the checker in `lucid-checker`, and `lucid-wasm-viz` exposes the checker to the browser |
-| [`web/`](web/) | TypeScript: the React renderer, the `lucid-render` image tool and a demo viewer page |
+| [`web/`](web/) | TypeScript: the React renderer, the `lucid-render` image tool, a demo viewer page and the `@lucid-lang/trace` library |
+| [`libs/`](libs/) | Libraries for checking real code against a model: Go and Java/Kotlin |
 | [`examples/`](examples/) | Small models with bugs to find, used by the renderer's tests |
 
 ## Planned architecture
@@ -63,10 +72,15 @@ The browser editor is next.
       lucid-checker   explicit-state model checker: invariants, deadlock, patterns,
                       `possible` and `always possible`, liveness under fairness (done)
       lucid-wasm-viz  WebAssembly binding: check(source) -> Lucid View JSON (done)
+      lucid-trace     Rust library: step events through `tracing`, generated-test runner (done)
+    libs/
+      go              Go library: step events through `slog`, generated-test runner (done)
+      jvm             Java/Kotlin library: SLF4J, JUnit 5 dynamic tests (done)
     web/
       lucid-react     React components that draw models, states and traces as SVG (done)
       lucid-render    lucid-render command: any view as SVG or PNG (done)
       demo            a page with the interactive viewer over the test models
+      lucid-trace     TypeScript library: pino/winston/OTel sinks, test runner (done)
 
 ## License
 

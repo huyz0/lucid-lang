@@ -4,12 +4,13 @@
   "workspaces": [
     "lucid-react",
     "lucid-render",
+    "lucid-trace",
     "demo"
   ],
   "scripts": {
-    "build": "npm run build -w lucid-react && npm run build -w lucid-render && npm run build -w demo",
-    "test": "npm test -w lucid-react -w lucid-render",
-    "coverage": "npm run coverage -w lucid-react -w lucid-render",
+    "build": "npm run build -w lucid-react && npm run build -w lucid-render && npm run build -w lucid-trace && npm run build -w demo",
+    "test": "npm test -w lucid-react -w lucid-render -w lucid-trace",
+    "coverage": "npm run coverage -w lucid-react -w lucid-render -w lucid-trace",
     "typecheck": "npm run typecheck --workspaces"
   }
 }
