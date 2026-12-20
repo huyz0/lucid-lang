@@ -1,39 +1,103 @@
-//! `lucid check model.lucid`: checks a model and prints the results.
-//! `lucid check --json model.lucid` prints them as Lucid View JSON instead,
-//! for the renderer (`web/lucid-react`) and the `lucid-render` image tool.
+//! The `lucid` command.
+//!
+//! - `lucid check [--json] model.lucid…` checks models and prints the results
+//!   (as Lucid View JSON with `--json`, for the renderer in `web/`).
+//! - `lucid verify [--json] [--gap N] model.lucid log…` checks logged runs of
+//!   real code against a model (trace checking, §8.5 of the spec).
+//! - `lucid tests [--cover steps|states|transitions] [--max N] [-o file]
+//!   model.lucid` writes test cases generated from a model.
 
+use lucid_checker::conform::{events, testgen, verify};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: lucid check <model.lucid>...\n       lucid check --json <model.lucid>";
+const USAGE: &str = "usage: lucid check [--json] <model.lucid>...
+       lucid verify [--json] [--gap N] <model.lucid> <log>...
+       lucid tests [--cover steps|states|transitions] [--max N] [-o <file>] <model.lucid>";
+
+fn usage() -> ExitCode {
+    eprintln!("{USAGE}");
+    ExitCode::from(2)
+}
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (json, files) = match args.split_first() {
-        Some((cmd, rest)) if cmd == "check" => match rest.split_first() {
-            Some((flag, files)) if flag == "--json" && files.len() == 1 => (true, files),
-            Some((flag, _)) if flag == "--json" => {
-                eprintln!("{USAGE}");
-                return ExitCode::from(2);
-            }
-            _ if !rest.is_empty() => (false, rest),
-            _ => {
-                eprintln!("{USAGE}");
-                return ExitCode::from(2);
-            }
-        },
-        _ => {
-            eprintln!("{USAGE}");
-            return ExitCode::from(2);
-        }
+    match args.split_first() {
+        Some((cmd, rest)) if cmd == "check" => check(rest),
+        Some((cmd, rest)) if cmd == "verify" => verify_cmd(rest),
+        Some((cmd, rest)) if cmd == "tests" => tests_cmd(rest),
+        _ => usage(),
+    }
+}
+
+fn read(path: &str) -> Result<String, ExitCode> {
+    std::fs::read_to_string(path).map_err(|e| {
+        eprintln!("{path}: {e}");
+        ExitCode::from(2)
+    })
+}
+
+/// Options and positional arguments. `flags` take no value; `valued` take one.
+struct Args {
+    flags: Vec<String>,
+    values: Vec<(String, String)>,
+    files: Vec<String>,
+}
+
+fn parse_args(rest: &[String], flags: &[&str], valued: &[&str]) -> Option<Args> {
+    let mut out = Args {
+        flags: vec![],
+        values: vec![],
+        files: vec![],
     };
+    let mut it = rest.iter();
+    while let Some(a) = it.next() {
+        if flags.contains(&a.as_str()) {
+            out.flags.push(a.clone());
+        } else if valued.contains(&a.as_str()) {
+            out.values.push((a.clone(), it.next()?.clone()));
+        } else if a.starts_with('-') {
+            return None;
+        } else {
+            out.files.push(a.clone());
+        }
+    }
+    Some(out)
+}
+
+impl Args {
+    fn flag(&self, f: &str) -> bool {
+        self.flags.iter().any(|x| x == f)
+    }
+
+    fn value(&self, k: &str) -> Option<&str> {
+        self.values
+            .iter()
+            .rev()
+            .find(|(x, _)| x == k)
+            .map(|(_, v)| v.as_str())
+    }
+
+    fn number(&self, k: &str, default: usize) -> Option<usize> {
+        match self.value(k) {
+            None => Some(default),
+            Some(v) => v.parse().ok(),
+        }
+    }
+}
+
+fn check(rest: &[String]) -> ExitCode {
+    let Some(args) = parse_args(rest, &["--json"], &[]) else {
+        return usage();
+    };
+    let json = args.flag("--json");
+    if args.files.is_empty() || (json && args.files.len() != 1) {
+        return usage();
+    }
     let mut ok = true;
-    for path in files {
-        let src = match std::fs::read_to_string(path) {
+    for path in &args.files {
+        let src = match read(path) {
             Ok(s) => s,
-            Err(e) => {
-                eprintln!("{path}: {e}");
-                return ExitCode::from(2);
-            }
+            Err(code) => return code,
         };
         match lucid_checker::check(&src) {
             Ok(reports) => {
@@ -64,4 +128,141 @@ fn main() -> ExitCode {
     } else {
         ExitCode::from(1)
     }
+}
+
+/// Compiles a model; a `check:` sweep uses its first combination.
+fn model(path: &str) -> Result<(String, lucid_checker::ir::Model), ExitCode> {
+    let src = read(path)?;
+    let parsed = lucid_core::parse(&src);
+    let compiled = if parsed.has_errors() {
+        Err(parsed.diagnostics)
+    } else {
+        lucid_checker::compile::compile(&src, &parsed.model)
+    };
+    match compiled {
+        Ok(mut models) => {
+            if models.len() > 1 {
+                eprintln!(
+                    "note: {path} sweeps {} combinations of constants; using the first",
+                    models.len()
+                );
+            }
+            Ok((src, models.swap_remove(0)))
+        }
+        Err(diags) => {
+            for d in diags {
+                eprintln!("{path}:\n{}\n", d.render(&src));
+            }
+            Err(ExitCode::from(2))
+        }
+    }
+}
+
+fn verify_cmd(rest: &[String]) -> ExitCode {
+    let Some(args) = parse_args(rest, &["--json"], &["--gap"]) else {
+        return usage();
+    };
+    let Some(gap) = args.number("--gap", 0) else {
+        return usage();
+    };
+    let Some((model_path, logs)) = args.files.split_first() else {
+        return usage();
+    };
+    if logs.is_empty() {
+        return usage();
+    }
+    let (src, m) = match model(model_path) {
+        Ok(x) => x,
+        Err(code) => return code,
+    };
+    let mut all = Vec::new();
+    for (i, path) in logs.iter().enumerate() {
+        let text = match read(path) {
+            Ok(t) => t,
+            Err(code) => return code,
+        };
+        match events::scan(i, &text) {
+            Ok(found) => all.extend(found),
+            Err(e) => {
+                eprintln!("{path} line {}: {}", e.line, e.message);
+                return ExitCode::from(2);
+            }
+        }
+    }
+    if all.is_empty() {
+        eprintln!("no Lucid step events found in {}", logs.join(", "));
+        return ExitCode::from(2);
+    }
+    let opts = verify::Options {
+        gap,
+        ..Default::default()
+    };
+    let results = match verify::verify(&m, events::runs(all), &opts) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("{model_path}: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    if args.flag("--json") {
+        print!(
+            "{}",
+            lucid_checker::json::document(&src, &[verify::report(&m, &results)])
+        );
+    } else {
+        print!("{}", verify::render(&m, logs, &results));
+    }
+    if results
+        .iter()
+        .all(|r| r.outcome == verify::Conformance::Conforms)
+    {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+fn tests_cmd(rest: &[String]) -> ExitCode {
+    let Some(args) = parse_args(rest, &[], &["--cover", "--max", "-o"]) else {
+        return usage();
+    };
+    let Some(cover) = testgen::Cover::parse(args.value("--cover").unwrap_or("transitions")) else {
+        return usage();
+    };
+    let Some(max) = args.number("--max", 1000) else {
+        return usage();
+    };
+    let [path] = args.files.as_slice() else {
+        return usage();
+    };
+    let (_, m) = match model(path) {
+        Ok(x) => x,
+        Err(code) => return code,
+    };
+    let generated = match testgen::generate(&m, cover, max) {
+        Ok(g) => g,
+        Err(e) => {
+            eprintln!("{path}: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let mut text = generated.doc.text();
+    text.push('\n');
+    match args.value("-o") {
+        Some(out) => {
+            if let Err(e) = std::fs::write(out, text) {
+                eprintln!("{out}: {e}");
+                return ExitCode::from(2);
+            }
+        }
+        None => print!("{text}"),
+    }
+    eprintln!("{} tests written", generated.tests);
+    if generated.truncated {
+        eprintln!("note: more tests were needed; raise --max to cover everything");
+    }
+    if generated.incomplete {
+        eprintln!("note: the model was not fully explored (a bound was reached), so the tests cover only the explored part");
+    }
+    ExitCode::SUCCESS
 }

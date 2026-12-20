@@ -35,6 +35,16 @@ cd web && npm ci && npm run build
 LUCID=../target/release/lucid node lucid-render/dist/bin.js ../examples/transfer.lucid --all --format png
 ```
 
+Real code can be checked against a model too (§8.5 of the spec). The code
+logs a small JSON event at each step through its usual logger, `lucid verify`
+checks every logged run against the model, and `lucid tests` writes test
+cases from the model for the code's own test suite:
+
+```text
+lucid verify examples/bank.lucid app.log
+lucid tests examples/bank.lucid -o bank-tests.json
+```
+
 The browser editor is next.
 
 | Folder | What lives there |

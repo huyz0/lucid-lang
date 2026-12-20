@@ -1,0 +1,28 @@
+# A process with labelled and unlabelled steps, a local and a lossy channel.
+model "Process"
+
+type Msg = Note(n: 0..1)
+channel net: Msg max 1 (lossy)
+
+var x: 0..2 = 0
+var got: 0..1 = 0
+var checked: bool = false
+
+actor Worker:
+    var mine: 0..2 = 0
+    process:
+        let k = x + 1
+        mine = k
+        then write
+        x = mine
+        send Note(n: 1) on net
+
+actor Reader:
+    on Note(n: v) from net:
+        got = v
+
+action Check:
+    when x == 1 and not checked
+    checked = true
+
+expect "x stays small": always x <= 1

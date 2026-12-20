@@ -1,6 +1,6 @@
 # Lucid language specification, v0
 
-> Status: draft v0.3, 2026-12-19. Concluded from the ten style proposals (see [`evaluation.md`](evaluation.md)), tightened in v0.2, then checked feature by feature against TLA+, Quint, Alloy, P, SPIN, UPPAAL and nuXmv in v0.3 (see [`gap-review.md`](gap-review.md) and §13).
+> Status: draft v0.4, 2026-12-20. Concluded from the ten style proposals (see [`evaluation.md`](evaluation.md)), tightened in v0.2, then checked feature by feature against TLA+, Quint, Alloy, P, SPIN, UPPAAL and nuXmv in v0.3 (see [`gap-review.md`](gap-review.md) and §13).
 > Lucid is a formal modeling language in the spirit of TLA+, written in Rust and run in the browser. It is built from simple, familiar concepts, so anyone who can read a short Python program can read a Lucid model.
 
 **In one line:** describe your system as state plus the steps that change it; Lucid tries every possible order of steps and shows you, step by step, the run where a property breaks.
@@ -598,6 +598,74 @@ Every run ends in one of four plain statements:
 
 Coverage and statistics are reported with every result: states, depth, steps per action, and actions that never ran (greyed in the editor). When a `possible` property or `scenario` fails, the editor shows **why not**: the guards along the way that were never true in any reachable state.
 
+### 8.5 Checking real code against a model
+
+A model describes a design. Two commands check that real code follows it, in any language, without parsing that language:
+
+- **`lucid verify model.lucid run.log …`** (trace checking) reads step events that the running code wrote into its ordinary logs and checks that each run is a run of the model.
+- **`lucid tests model.lucid -o tests.json`** (test generation) writes test cases from the model. A small adapter in the code's own test suite drives the real code through each case and compares its state with the model's.
+
+Both use the same event format, so a test case is exactly the log a correct implementation would write. The libraries in `libs/` (Go, Rust, Java/Kotlin, TypeScript) write events and run test cases; they write through the host's own logger (Go `slog`, Rust `tracing`, SLF4J, pino or `console`, OpenTelemetry span events) rather than bringing one.
+
+#### Step events
+
+A step event is a JSON object stored under the key `lucid` anywhere inside a JSON log record:
+
+```json
+{"time": "2026-12-20T05:00:00Z", "level": "INFO", "msg": "lucid step",
+ "lucid": {"step": "transfer", "actor": "Teller", "id": 1, "state": {"alice": 40, "bob": 10}}}
+```
+
+| Field | Meaning |
+|---|---|
+| `step` | The step taken: an action's name (`transfer`), a process step's label (`start`, `write`, or `line 12` for an unlabelled step), or a message handler (`on Reply`, or just `Reply`). |
+| `actor`, `id` | The actor copy that took it: `"actor": "Client", "id": 2` is `Client[2]`. `id` is the copy's number for `count N` actors and its key for `actor A in S`; it is left out for a single actor and both are left out for a top-level action. `"actor": "Client[2]"` also works. |
+| `state` | Optional. Variables observed right after the step, by the names traces use: `alice`, `Transfer[1].a`, `net`. Inside an actor's event, a bare name that is not a global means the copy's own variable (in an event of `Transfer[1]`, `a` is `Transfer[1].a`). Any subset may be given; the rest are inferred. |
+| `init` | `true` for an event that gives the initial state (with `state`) instead of a step. |
+| `run` | Optional. Separates independent runs written to the same log, such as one per test. |
+| `seq` | Optional number. When every event of a run has one, events are checked in `seq` order instead of file order, so logs from several threads or machines can be merged. |
+
+The value under `lucid` may also be a string holding that object, for loggers whose fields are flat strings (Rust `tracing`, SLF4J key-values, OpenTelemetry attributes; the OTLP JSON form `{"key": "lucid", "value": {"stringValue": "…"}}` is recognised). Lines that are not JSON, and JSON without a `lucid` key, are skipped, so `verify` runs on normal application logs.
+
+Values are plain JSON: numbers for integers, `true`/`false`, `null` for `none`, strings for enum constants and variants without fields (`"Idle"`), `{"Send": {"to": 2}}` for a variant with fields, strings for actor copies (`"Client[2]"`, `"Server"`), objects for records, arrays for lists, tuples and sets (sets in any order), and objects for maps (keys written as strings: `{"1": true}`, `{"Client[2]": 0}`) or arrays of `[key, value]` pairs.
+
+#### Trace checking
+
+`verify` keeps the set of model states that agree with the events so far. It starts from every initial state that matches the first `init` event (or every initial state), and for each event keeps the states reached by the named step of the named copy that agree with the event's `state`. The run **conforms** if the set never becomes empty. Otherwise the result names the first event that no model step explains and why:
+
+- the step does not exist (an unknown actor, copy or step name);
+- the model does not allow that step there: its guard is false or the process is at another step (the result lists the steps that were possible);
+- the step is allowed but leads elsewhere: "after `transfer`, the model has `bob = 20`; the log has `bob = 10`";
+- a value does not fit its variable's type.
+
+Invariants (`expect … always P` without temporal operators) are also checked on the way: if every state that matches the log breaks one, the run is reported as breaking it. Message loss, duplication, ignored messages and clock ticks are never logged by code, so they may happen between any two events. `--gap N` also allows up to N unlogged steps of any kind between two events, for code that logs only some steps. A failing run is shown as a trace in the usual views, ending at the event that does not fit (`--json` gives Lucid View JSON). Exit status: 0 when every run conforms, 1 when one does not, 2 for a model or log error.
+
+Trace checking checks safety only: a run that stops early conforms. Liveness and missing behaviour are what generated tests are for.
+
+#### Test generation
+
+`lucid tests` explores the model and writes paths that together cover it:
+
+| `--cover` | Every … is reached by some test |
+|---|---|
+| `steps` | step of every actor copy that can happen |
+| `states` | reachable state |
+| `transitions` (default) | reachable step from every state |
+
+The file holds the model's name, each variable's type (so runners can compare sets without regard to order) and the tests:
+
+```json
+{"lucid_tests": 1, "model": "Bank",
+ "types": {"alice": "int", "bob": "int", "seen": {"set": "int"}},
+ "tests": [{"name": "test 1", "steps": [
+   {"init": true, "state": {"alice": 30, "bob": 0}},
+   {"step": "transfer", "actor": "Teller", "id": 1, "state": {"alice": 20, "bob": 10}}]}]}
+```
+
+Each step's `state` is the whole state after it, without process positions and process locals. A step marked `"open": true` has more than one possible outcome in the model; the adapter should make the code take the one in the test (for example by choosing the same value), or record the run and check it with `verify`. `--max N` caps the number of tests (default 1,000).
+
+A runner takes an adapter with three operations: `reset(initial state)`, `run(step)` and `observe()` (the variables the code can report, by name). For each test it resets, runs each step and compares the observed variables with the expected state, reporting the first difference. Variables the adapter does not observe are not compared. Model-based tests find missing behaviour (the code refuses a step the model allows) and wrong results; trace checking finds bad interleavings that only happen under real concurrency. Use both.
+
 ---
 
 ## 9. Advanced features
@@ -607,8 +675,8 @@ Coverage and statistics are reported with every result: states, depth, steps per
 | Modules | `use "lock.lucid" as Lock`, `actor Client is Lock.User`, `use … with N = 4` | TLA+ `INSTANCE`, Quint modules |
 | Refinement | `refines "simple-bank.lucid" where money means alice + bob` (every step maps to an abstract step or a no-op) | TLA+ refinement |
 | Hierarchical states | `state Hungry:` blocks with `on enter` / `on exit` inside an actor, as an alternative to `process` for event-driven designs (nesting only, no history states) | Harel statecharts, P state machines |
-| Runtime monitoring | `lucid monitor events.jsonl` checks a real system's event log against the model's patterns and invariants | P PObserve |
-| Model-based testing | `lucid gen-tests --lang rust,ts,python` turns scenarios and counterexamples into test drivers | Quint MBT, P |
+| Trace checking (built, §8.5) | `lucid verify model.lucid app.log` checks a real system's logged runs against the model and its invariants | TLA+ trace validation, P PObserve |
+| Model-based testing (built, §8.5) | `lucid tests model.lucid` writes test cases; runners for Go, Rust, Java/Kotlin and TypeScript drive real code through them | Quint MBT, P |
 | Trace export | Lucid Trace JSON, also Quint ITF-compatible | Quint ITF |
 | TLA+ export | `lucid export --tla` for TLC, Apalache or TLAPS; also used to cross-check the checker | Quint, PlusCal |
 | Block editor | blocks that map 1:1 to the text syntax (same AST), for classrooms | proposal 03 |
@@ -723,7 +791,7 @@ Legend: ✅ built in, ◐ partial / via another tool / awkward, ❌ missing. Luc
 | Inductive invariants / proofs | ◐ (k-induction) | ✅ (TLAPS, Apalache) | ◐ (Apalache) | ◐ (unbounded via nuXmv) | ✅ (PVerifier) | ❌ |
 | Refinement checking | ◐ (bounded) | ✅ | ◐ | ◐ | ❌ | ❌ |
 | Coverage / dead actions | ✅ | ✅ | ◐ | ❌ | ◐ | ✅ (unreached code) |
-| Runtime log monitoring | ◐ | ❌ | ◐ | ❌ | ✅ (PObserve) | ❌ |
+| Runtime log monitoring | ✅ (`lucid verify`, §8.5) | ◐ (trace validation with TLC) | ◐ | ❌ | ✅ (PObserve) | ❌ |
 | Model-based test generation | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ |
 | Export to other tools | ✅ (TLA+, ITF JSON) | n/a | ✅ (to TLA+) | ❌ | ❌ | ❌ |
 | LSP / editor support | ✅ | ✅ | ✅ | ◐ | ✅ | ◐ |
@@ -736,6 +804,10 @@ Legend: ✅ built in, ◐ partial / via another tool / awkward, ❌ missing. Luc
 ---
 
 ## 13. Changes
+
+### v0.4: checking real code
+
+- New §8.5: step events in ordinary JSON logs, `lucid verify` (trace checking, in the style of TLA+ trace validation and P's PObserve) and `lucid tests` (model-based test generation, in the style of Quint/Modelator), with libraries for Go, Rust, Java/Kotlin and TypeScript that write through the host's logger.
 
 ### v0.3.1: details settled while building the checker
 
@@ -781,7 +853,7 @@ Review goals: a generic core built from familiar concepts, and semantics precise
 | **v0.3 Distributed** | channels (broadcast, defer/ignore), faults, pools and `spawn`, timers, event patterns, monitors, scenarios, coverage, POR, `conserved`, exploration controls | §7.3; pattern monitors tested |
 | **v0.4 Pro** | modules, refinement, symbolic + induction (native), configuration search, TLA+ export cross-checked against TLC, LSP, REPL, graph export | a 20-model corpus agrees with TLC |
 | **v0.5 Classroom** | block editor, action table, guided exercises, share links, multicore, disk spill | new users finish five exercises unaided in a usability session |
-| **v1.0** | stable syntax, runtime monitoring, test generation, docs and tutorial | |
+| **v1.0** | stable syntax, docs and tutorial (trace checking and test generation arrived early, §8.5) | |
 
 ## 15. Open questions
 

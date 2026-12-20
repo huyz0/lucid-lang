@@ -12,7 +12,14 @@ steps, channels with their senders and receivers, `view` hints), every result
 with its trace, and the whole state graph of small models. The renderer in
 `web/lucid-react` reads it.
 
-Exit status: 0 when every property holds (an incomplete check says so in the
+`lucid verify model.lucid run.log …` checks runs of real code, logged as step
+events (§8.5 of the spec), against the model; `--gap N` allows up to N unlogged
+steps between events and `--json` writes the result as Lucid View JSON.
+`lucid tests model.lucid [-o tests.json]` writes test cases that cover the
+model's steps, states or transitions (`--cover`), capped by `--max`. Both live
+in `src/conform/`.
+
+Exit status: 0 when every property holds (or every run conforms) (an incomplete check says so in the
 report), 1 when one fails or could not be checked, 2 for a model error.
 
 ## How it works
@@ -47,6 +54,7 @@ checker says so when a model asks for them instead of ignoring the request.
 | `tests/golden.rs` | Full reports of the small feature models in `tests/cases/`, the 26 ported classics (`tests/expected/`) and the TLA+ mirrors (`tests/tlc/`). `UPDATE_GOLDEN=1` rewrites them; review the diff. |
 | `tests/runtime.rs` | Every runtime error message, one tiny model each. |
 | `tests/compile_errors.rs` | Model errors, one snippet each. |
+| `tests/conform.rs` | Trace checking and test generation with the models in `tests/conform/`; generated tests of every example and classic are checked as logs and must conform. |
 | `tests/cli.rs` | Exit codes and output of the `lucid` command. |
 | `tests/json.rs` | Lucid View JSON of the examples, the classics and some feature cases, saved as the renderer's fixtures in `web/lucid-react/test/fixtures` (`UPDATE_GOLDEN=1` rewrites them). |
 | `tests/tlc/cross_check.py` | Compares state counts and counterexample lengths with TLC: `python3 tests/tlc/cross_check.py tla2tools.jar target/release/lucid`. |
