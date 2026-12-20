@@ -86,10 +86,15 @@ impl Args {
 }
 
 fn check(rest: &[String]) -> ExitCode {
-    let Some(args) = parse_args(rest, &["--json"], &[]) else {
+    let Some(args) = parse_args(rest, &["--json"], &["--workers"]) else {
         return usage();
     };
     let json = args.flag("--json");
+    let mut opts = lucid_checker::explore::Options::all_cores();
+    match args.number("--workers", opts.workers) {
+        Some(n) if n >= 1 => opts.workers = n,
+        _ => return usage(),
+    }
     if args.files.is_empty() || (json && args.files.len() != 1) {
         return usage();
     }
@@ -99,7 +104,7 @@ fn check(rest: &[String]) -> ExitCode {
             Ok(s) => s,
             Err(code) => return code,
         };
-        match lucid_checker::check(&src) {
+        match lucid_checker::check_with(&src, &opts) {
             Ok(reports) => {
                 if json {
                     print!("{}", lucid_checker::json::document(&src, &reports));

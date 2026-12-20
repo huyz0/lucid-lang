@@ -276,7 +276,13 @@ fn letter_ok(b: &Buchi, node: u32, mask: u64) -> bool {
     n.pos.iter().all(|&i| mask & (1 << i) != 0) && n.neg.iter().all(|&i| mask & (1 << i) == 0)
 }
 
-fn build_product(m: &Model, g: &Graph, b: &Buchi, frame: usize) -> Result<Product, EvalError> {
+fn build_product(
+    m: &Model,
+    g: &Graph,
+    b: &Buchi,
+    frame: usize,
+    workers: usize,
+) -> Result<Product, EvalError> {
     let mut index: FxHashMap<(u32, u32), u32> = FxHashMap::default();
     let mut p = Product {
         nodes: vec![],
@@ -285,7 +291,6 @@ fn build_product(m: &Model, g: &Graph, b: &Buchi, frame: usize) -> Result<Produc
         init_count: 0,
     };
     // Atoms are evaluated once per edge (letters are read on edges).
-    let mut edge_mask: Vec<u64> = vec![u64::MAX; g.edges.len()];
     let eval_mask = |prev: &[crate::value::Value],
                      s: &[crate::value::Value],
                      ev: u32|
@@ -307,11 +312,76 @@ fn build_product(m: &Model, g: &Graph, b: &Buchi, frame: usize) -> Result<Produc
             .map(|(i, _)| i as u32)
             .collect()
     };
+    // Letters of every edge, computed in parallel, one state at a time.
+    // Conditions that do not look at the step are computed once per state
+    // (`state_part`); the others once per edge. As in a sequential search,
+    // the conditions of an edge are evaluated in order and the first error
+    // is kept; it is reported only if the search reaches that edge, and the
+    // edges after it in the same state are never reached.
+    let step_atom: Vec<bool> = b.atoms.iter().map(crate::explore::step_sensitive).collect();
+    let state_part = crate::explore::par_map(workers, g.states.len(), 64, |s| {
+        let st = g.state(s as u32);
+        let mut mask = 0u64;
+        for (i, a) in b.atoms.iter().enumerate() {
+            if step_atom[i] {
+                continue;
+            }
+            match holds(m, a, frame, &st, &st, &[], false) {
+                Ok(true) => mask |= 1 << i,
+                Ok(false) => {}
+                Err(e) => return (mask, Some((i, e))),
+            }
+        }
+        (mask, None)
+    });
+    let any_step_atom = step_atom.iter().any(|&x| x);
+    let per_state = crate::explore::par_map(workers, g.states.len(), 64, |s| {
+        let from = any_step_atom.then(|| g.state(s as u32));
+        let mut masks = Vec::with_capacity(g.out(s as u32).len());
+        for e in g.out(s as u32) {
+            let (to_mask, to_err) = &state_part[e.to as usize];
+            let to = any_step_atom.then(|| g.state(e.to));
+            let (events, progress) = &g.events[e.ev as usize];
+            let mut mask = 0u64;
+            for (i, a) in b.atoms.iter().enumerate() {
+                let bit = if step_atom[i] {
+                    let (from, to) = (
+                        from.as_ref().expect("decoded"),
+                        to.as_ref().expect("decoded"),
+                    );
+                    holds(m, a, frame, from, to, events, *progress)
+                } else {
+                    match to_err {
+                        Some((k, err)) if *k == i => Err(err.clone()),
+                        _ => Ok(to_mask & (1 << i) != 0),
+                    }
+                };
+                match bit {
+                    Ok(true) => mask |= 1 << i,
+                    Ok(false) => {}
+                    Err(err) => return (masks, Some(err)),
+                }
+            }
+            masks.push(mask);
+        }
+        (masks, None)
+    });
+    let mut edge_mask: Vec<u64> = Vec::with_capacity(g.edges.len());
+    let mut edge_error: FxHashMap<usize, EvalError> = FxHashMap::default();
+    for (s, (masks, err)) in per_state.into_iter().enumerate() {
+        let start = g.edge_start[s] as usize;
+        let k = masks.len();
+        edge_mask.extend(masks);
+        if let Some(e) = err {
+            edge_error.insert(start + k, e);
+        }
+        edge_mask.resize(g.edge_start[s + 1] as usize, 0);
+    }
     let init_nodes = successors_of(INIT);
     let mut queue = VecDeque::new();
     for &s in &g.init {
-        let st = &g.states[s as usize];
-        let mask = eval_mask(st, st, 0)?;
+        let st = g.state(s);
+        let mask = eval_mask(&st, &st, 0)?;
         for &q in &init_nodes {
             if letter_ok(b, q, mask) && !index.contains_key(&(s, q)) {
                 let id = p.nodes.len() as u32;
@@ -330,8 +400,8 @@ fn build_product(m: &Model, g: &Graph, b: &Buchi, frame: usize) -> Result<Produc
         let start = g.edge_start[s as usize] as usize;
         for (k, e) in g.out(s).iter().enumerate() {
             let ei = start + k;
-            if edge_mask[ei] == u64::MAX {
-                edge_mask[ei] = eval_mask(&g.states[s as usize], &g.states[e.to as usize], e.ev)?;
+            if let Some(err) = edge_error.remove(&ei) {
+                return Err(err);
             }
             let mask = edge_mask[ei];
             for &q2 in &next_of[q as usize] {
@@ -359,15 +429,21 @@ fn build_product(m: &Model, g: &Graph, b: &Buchi, frame: usize) -> Result<Produc
 
 /// Strongly connected components of the product restricted to `alive`
 /// nodes (iterative Tarjan). Only components with at least one internal edge.
-fn sccs(p: &Product, alive: &[bool]) -> Vec<Vec<u32>> {
-    let n = p.nodes.len();
+fn sccs(p: &Product, nodes: &[u32], pos: &mut [u32]) -> Vec<Vec<u32>> {
+    // Tarjan's algorithm on the subgraph of `nodes` (ascending), with local
+    // numbers so the cost is that of the subgraph. `pos` maps a product node
+    // to its local number (u32::MAX outside); it is restored on return.
+    let n = nodes.len();
+    for (i, &x) in nodes.iter().enumerate() {
+        pos[x as usize] = i as u32;
+    }
     let mut index = vec![u32::MAX; n];
     let mut low = vec![0u32; n];
     let mut on_stack = vec![false; n];
     let mut stack: Vec<u32> = Vec::new();
     let mut out = Vec::new();
     let mut counter = 0u32;
-    for root in (0..n).filter(|&r| alive[r]) {
+    for root in 0..n {
         if index[root] != u32::MAX {
             continue;
         }
@@ -378,14 +454,15 @@ fn sccs(p: &Product, alive: &[bool]) -> Vec<Vec<u32>> {
         stack.push(root as u32);
         on_stack[root] = true;
         while let Some(&mut (v, ref mut i)) = call.last_mut() {
-            let succ = &p.succ[v as usize];
+            let succ = &p.succ[nodes[v as usize] as usize];
             if *i < succ.len() {
                 let (w, _) = succ[*i];
                 *i += 1;
-                let w = w as usize;
-                if !alive[w] {
+                let w = pos[w as usize];
+                if w == u32::MAX {
                     continue;
                 }
+                let w = w as usize;
                 if index[w] == u32::MAX {
                     index[w] = counter;
                     low[w] = counter;
@@ -406,15 +483,16 @@ fn sccs(p: &Product, alive: &[bool]) -> Vec<Vec<u32>> {
                     loop {
                         let w = stack.pop().expect("tarjan stack");
                         on_stack[w as usize] = false;
-                        comp.push(w);
+                        comp.push(nodes[w as usize]);
                         if w == v {
                             break;
                         }
                     }
+                    let gv = nodes[v as usize];
                     let internal = if comp.len() > 1 {
                         true
                     } else {
-                        p.succ[v as usize].iter().any(|(w, _)| *w == v)
+                        p.succ[gv as usize].iter().any(|(w, _)| *w == gv)
                     };
                     if internal {
                         out.push(comp);
@@ -422,6 +500,9 @@ fn sccs(p: &Product, alive: &[bool]) -> Vec<Vec<u32>> {
                 }
             }
         }
+    }
+    for &x in nodes {
+        pos[x as usize] = u32::MAX;
     }
     out
 }
@@ -435,6 +516,12 @@ fn enabled(g: &Graph, s: u32, units: usize) -> Vec<bool> {
         }
     }
     v
+}
+
+/// Buffers as large as the product, shared by the nested searches.
+struct Scratch {
+    pos: Vec<u32>,
+    in_comp: Vec<bool>,
 }
 
 /// What a fair accepting cycle must visit.
@@ -452,23 +539,24 @@ fn fair_component(
     g: &Graph,
     b: &Buchi,
     p: &Product,
-    alive: &[bool],
+    nodes: &[u32],
+    scratch: &mut Scratch,
 ) -> Option<(Vec<u32>, Need)> {
     let units = m.units.len();
-    for comp in sccs(p, alive) {
-        let in_comp: Vec<bool> = {
-            let mut v = vec![false; p.nodes.len()];
-            for &x in &comp {
-                v[x as usize] = true;
-            }
-            v
-        };
+    for comp in sccs(p, nodes, &mut scratch.pos) {
+        for &x in &comp {
+            scratch.in_comp[x as usize] = true;
+        }
+        let in_comp = &scratch.in_comp;
         // Acceptance: every set meets the component.
         let accept_ok = b
             .accept
             .iter()
             .all(|set| comp.iter().any(|&x| set[p.nodes[x as usize].1 as usize]));
         if !accept_ok {
+            for &x in &comp {
+                scratch.in_comp[x as usize] = false;
+            }
             continue;
         }
         let mut taken = vec![false; units];
@@ -481,6 +569,9 @@ fn fair_component(
                     }
                 }
             }
+        }
+        for &x in &comp {
+            scratch.in_comp[x as usize] = false;
         }
         let mut everywhere = vec![true; units];
         let mut somewhere = vec![false; units];
@@ -525,13 +616,16 @@ fn fair_component(
         }
         // Drop states where a starved strongly fair unit is enabled, and look
         // again inside what remains.
-        let mut sub = vec![false; p.nodes.len()];
-        for &x in &comp {
-            let s = p.nodes[x as usize].0;
-            let en = enabled(g, s, units);
-            sub[x as usize] = !strong_bad.iter().any(|&u| en[u]);
-        }
-        if let Some(found) = fair_component(m, g, b, p, &sub) {
+        let mut sub: Vec<u32> = comp
+            .iter()
+            .copied()
+            .filter(|&x| {
+                let en = enabled(g, p.nodes[x as usize].0, units);
+                !strong_bad.iter().any(|&u| en[u])
+            })
+            .collect();
+        sub.sort_unstable();
+        if let Some(found) = fair_component(m, g, b, p, &sub, scratch) {
             return Some(found);
         }
     }
@@ -577,20 +671,31 @@ fn path_within(
 }
 
 /// Checks one temporal formula. `frame` is the number of locals its atoms use.
-pub fn check_ltl(m: &Model, ex: &Exploration, f: &Formula, frame: usize) -> Verdict {
+/// `workers` threads evaluate the conditions.
+pub fn check_ltl(
+    m: &Model,
+    ex: &Exploration,
+    f: &Formula,
+    frame: usize,
+    workers: usize,
+) -> Verdict {
     let g = &ex.graph;
     let b = negated_automaton(f);
     if b.atoms.len() > 63 {
         return Verdict::Unknown("this formula has too many conditions (at most 63)".into());
     }
-    let p = match build_product(m, g, &b, frame) {
+    let p = match build_product(m, g, &b, frame, workers) {
         Ok(p) => p,
         Err(e) => {
             return Verdict::Unknown(format!("a condition could not be evaluated: {}", e.message))
         }
     };
-    let alive = vec![true; p.nodes.len()];
-    let Some((comp, need)) = fair_component(m, g, &b, &p, &alive) else {
+    let all: Vec<u32> = (0..p.nodes.len() as u32).collect();
+    let mut scratch = Scratch {
+        pos: vec![u32::MAX; p.nodes.len()],
+        in_comp: vec![false; p.nodes.len()],
+    };
+    let Some((comp, need)) = fair_component(m, g, &b, &p, &all, &mut scratch) else {
         return Verdict::Holds;
     };
     let mut in_comp = vec![false; p.nodes.len()];
@@ -669,7 +774,7 @@ pub fn check_ltl(m: &Model, ex: &Exploration, f: &Formula, frame: usize) -> Verd
         TraceStep {
             unit,
             events,
-            state: g.states[s as usize].clone(),
+            state: g.state(s),
         }
     };
     for (node, ei) in &prefix {

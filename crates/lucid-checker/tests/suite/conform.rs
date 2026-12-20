@@ -554,11 +554,7 @@ fn every_transition_is_covered() {
         for s in 0..g.states.len() as u32 {
             for e in g.out(s) {
                 if e.unit != lucid_checker::explore::STUTTER {
-                    want.insert((
-                        g.states[s as usize].clone(),
-                        g.states[e.to as usize].clone(),
-                        e.unit,
-                    ));
+                    want.insert((g.state(s), g.state(e.to), e.unit));
                 }
             }
         }

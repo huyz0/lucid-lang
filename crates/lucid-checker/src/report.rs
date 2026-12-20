@@ -48,7 +48,7 @@ fn small_graph(g: &explore::Graph) -> Option<StateGraph> {
         }
     }
     Some(StateGraph {
-        states: g.states.clone(),
+        states: (0..g.states.len() as u32).map(|s| g.state(s)).collect(),
         init: g.init.clone(),
         edges,
     })
@@ -71,6 +71,11 @@ impl Report {
 
 /// Checks a compiled model.
 pub fn run(m: Model) -> Report {
+    run_with(m, &explore::Options::default())
+}
+
+/// Checks a compiled model with options: threads, progress, a stop signal.
+pub fn run_with(m: Model, opts: &explore::Options) -> Report {
     let init = match explore::initial_states(&m) {
         Ok(i) => i,
         Err(e) => {
@@ -87,15 +92,31 @@ pub fn run(m: Model) -> Report {
             }
         }
     };
-    let (ex, mut found) = explore::explore(&m, init);
+    let (ex, mut found) = explore::explore_with(&m, init, opts);
+    // Properties not settled during exploration are decided now, several at
+    // a time, sharing the workers between them.
+    let pending: Vec<(usize, usize)> = m
+        .properties
+        .iter()
+        .enumerate()
+        .flat_map(|(pi, p)| (0..p.instances.len()).map(move |ii| (pi, ii)))
+        .filter(|&(pi, ii)| found[pi][ii].is_none())
+        .collect();
+    let outer = ex.workers.min(pending.len()).max(1);
+    let inner = (ex.workers / outer).max(1);
+    let decided = explore::par_map(outer, pending.len(), 1, |k| {
+        let (pi, ii) = pending[k];
+        let inst = &m.properties[pi].instances[ii];
+        decide(&m, &ex, &inst.check, inst.frame, inner)
+    });
+    for ((pi, ii), v) in pending.into_iter().zip(decided) {
+        found[pi][ii] = Some((v, String::new()));
+    }
     let mut results = Vec::new();
     for (pi, p) in m.properties.iter().enumerate() {
         let mut verdicts: Vec<(String, Verdict)> = Vec::new();
         for (ii, inst) in p.instances.iter().enumerate() {
-            let v = match found[pi][ii].take() {
-                Some((v, _)) => v,
-                None => decide(&m, &ex, &inst.check, inst.frame),
-            };
+            let (v, _) = found[pi][ii].take().expect("every instance is decided");
             verdicts.push((inst.binding.clone(), v));
         }
         results.push(combine(&p.name, verdicts));
@@ -160,7 +181,7 @@ pub fn run(m: Model) -> Report {
     }
 }
 
-fn decide(m: &Model, ex: &Exploration, check: &Check, frame: usize) -> Verdict {
+fn decide(m: &Model, ex: &Exploration, check: &Check, frame: usize, workers: usize) -> Verdict {
     match check {
         // Invariants not broken during exploration hold.
         Check::Invariant(_) => Verdict::Holds,
@@ -173,8 +194,8 @@ fn decide(m: &Model, ex: &Exploration, check: &Check, frame: usize) -> Verdict {
             t.failure = Some("no reachable state satisfies it".into());
             Verdict::Fails(t)
         }
-        Check::AlwaysPossible(c) => explore::always_possible(m, ex, c, frame),
-        Check::Conserved(e) => explore::conserved(m, ex, e, frame),
+        Check::AlwaysPossible(c) => explore::always_possible(m, ex, c, frame, workers),
+        Check::Conserved(e) => explore::conserved(m, ex, e, frame, workers),
         Check::Never(p) => match explore::find_pattern(m, ex, p) {
             Ok(Some(mut t)) => {
                 t.failure = Some("the pattern is complete here".into());
@@ -192,7 +213,7 @@ fn decide(m: &Model, ex: &Exploration, check: &Check, frame: usize) -> Verdict {
             }),
             Err(e) => Verdict::Unknown(e.message),
         },
-        Check::Ltl(f) => live::check_ltl(m, ex, f, frame),
+        Check::Ltl(f) => live::check_ltl(m, ex, f, frame, workers),
     }
 }
 

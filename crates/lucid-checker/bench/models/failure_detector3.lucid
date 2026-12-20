@@ -1,0 +1,39 @@
+# Heartbeat failure detector with crashing nodes and timers.
+# Ported from p-org/P Tutorial/4_FailureDetector.
+model "Failure detector"
+
+const N = 3
+type Msg = Ping(from: 1..N) | Pong(from: 1..N)
+
+channel to_node per Node: Msg max 1 (lossy)
+channel to_detector: Msg max N (reorder)
+
+actor Node count N (may crash, restart resetting answered):
+    var answered: 0..1 = 0
+    on Ping(from: d) from to_node[me]:
+        answered = 1
+        send Pong(from: me.id) on to_detector
+
+actor Detector:
+    var alive: set of 1..N = {}
+    var suspected: set of 1..N = {}
+    timer round: 0..3
+    process:
+        loop:
+            alive = {}
+            broadcast Ping(from: 1) on to_node
+            start round for 3
+            then collect
+            when round expired
+            suspected = {n for n in 1..N if n not in alive}
+            then report
+            round = none
+            then next_round
+    on Pong(from: n) from to_detector:
+        # Late answers are dropped once the round is over.
+        if me is at collect:
+            alive = with(alive, n)
+
+expect "suspects are exactly the silent nodes": always (Detector is at report implies
+    Detector.suspected == {n for n in 1..N if n not in Detector.alive})
+expect "a crash is noticed": possible Detector.suspected != {}
