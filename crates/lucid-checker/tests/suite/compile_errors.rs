@@ -384,6 +384,12 @@ fn boundaries() {
         "did you mean `colour`?",
     );
     t.rejects_with_help("action B:\n    q = 1", "declare it with `var`");
+    // Two edits away, but as long as the name itself: no suggestion.
+    t.rejects_with_help("action B:\n    zz = 1", "declare it with `var`");
+    t.rejects(
+        "check:\n    int in 5..1",
+        "`int in` needs a range, like `int in -8..8`",
+    );
     let long = vec!["Node[1].middle"; 64].join(" then ");
     t.rejects(
         &format!("expect \"e\": never ({long})"),

@@ -57,7 +57,7 @@ def run_lucid(lucid, path):
 
 
 def main():
-    jar, lucid = sys.argv[1], os.path.abspath(sys.argv[2])
+    jar, lucid = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
     failures = 0
     for module, lfile, witness in PAIRS:
         lstates, lout = run_lucid(lucid, lucid_file(lfile))

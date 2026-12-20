@@ -799,9 +799,9 @@ fn advance(
     }
     let mut frame = vec![Value::None; p.frame.max(1)];
     let mut out = 0u64;
-    for i in 0..n {
+    for (i, event) in p.events.iter().enumerate() {
         let prior = i == 0 || mask & (1 << (i - 1)) != 0;
-        if prior && step_matches(m, &p.events[i], &mut frame, prev, state, events, progress)? {
+        if prior && step_matches(m, event, &mut frame, prev, state, events, progress)? {
             out |= 1 << i;
         }
     }

@@ -841,7 +841,8 @@ impl<'a> Compiler<'a> {
                                     }
                                 }
                             }
-                            (["deadlock"], Some("on")) => self.m.settings.deadlock = true,
+                            // `on` is a keyword, so the parser keeps it as a word of the key.
+                            (["deadlock", "on"], None) => self.m.settings.deadlock = true,
                             (["deadlock"], Some("off")) => self.m.settings.deadlock = false,
                             (["explore", "only", "where"], _) => {
                                 // Compiled once actors are laid out.
@@ -858,9 +859,12 @@ impl<'a> Compiler<'a> {
                             (["memory"], _) => self.m.notes.push(
                                 "Approximate memory is not implemented yet; states were stored exactly.".into(),
                             ),
-                            (["strategy"], _) | (["seed"], _) => self.m.notes.push(
-                                "`strategy` and `seed` apply to simulation, which is not available yet.".into(),
-                            ),
+                            (["strategy"], _) | (["seed"], _) => {
+                                let note = "`strategy` and `seed` apply to simulation, which is not available yet.";
+                                if !self.m.notes.iter().any(|n| n == note) {
+                                    self.m.notes.push(note.into());
+                                }
+                            }
                             _ => self.error_help(
                                 *span,
                                 format!("unknown check setting `{}`", key.join(" ")),
