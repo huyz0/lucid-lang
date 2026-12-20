@@ -29,7 +29,7 @@ use crate::explore::{Trace, TraceStep};
 use crate::ir::*;
 use crate::ty::Ty;
 use crate::value::Value;
-use lucid_core::ast::BinaryOp;
+use lucid_core::ast::{BinaryOp, QuantKind};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -91,12 +91,7 @@ pub fn detect(m: &Model, init: &[Vec<Value>]) -> Found {
     scan.model();
     let all = scan.all;
     cands.retain(|a| !all && !broken.contains(a));
-    let mut groups = Vec::new();
-    for a in cands {
-        if let Some(g) = group(m, a) {
-            groups.push(g);
-        }
-    }
+    let groups: Vec<Group> = cands.into_iter().map(|a| group(m, a)).collect();
     let sorted = (0..m.slots.len())
         .map(|s| {
             m.channels.iter().any(|ch| {
@@ -159,15 +154,12 @@ pub fn detect(m: &Model, init: &[Vec<Value>]) -> Found {
     }
 }
 
-/// The slots and steps of each copy of actor `a`, if every copy has the same
-/// steps.
-fn group(m: &Model, a: u32) -> Option<Group> {
+/// The slots and steps of each copy of actor `a`.
+fn group(m: &Model, a: u32) -> Group {
     let x = &m.actors[a as usize];
     let mut segs = vec![(x.base, x.stride, x.stride)];
     if let Some((base, n)) = x.frame {
-        if n > 0 {
-            segs.push((base, n, n));
-        }
+        segs.push((base, n, n));
     }
     for ch in &m.channels {
         if ch.per == Some(a) {
@@ -181,17 +173,10 @@ fn group(m: &Model, a: u32) -> Option<Group> {
                 .collect()
         })
         .collect();
+    // Copies of one actor are compiled from the same declaration, so they
+    // have the same steps in the same order.
     let k = per_copy[0].len();
-    let kind = |u: u32| std::mem::discriminant(&m.units[u as usize].kind);
-    let same = per_copy.iter().all(|us| {
-        us.len() == k
-            && us.iter().zip(&per_copy[0]).all(|(&u, &v)| {
-                kind(u) == kind(v) && m.units[u as usize].fairness == m.units[v as usize].fairness
-            })
-    });
-    if !same {
-        return None;
-    }
+    debug_assert!(per_copy.iter().all(|us| us.len() == k));
     let orbits = (0..k)
         .map(|i| per_copy.iter().map(|us| us[i]).collect())
         .collect();
@@ -209,13 +194,13 @@ fn group(m: &Model, a: u32) -> Option<Group> {
             out.contains(&a)
         })
         .collect();
-    Some(Group {
+    Group {
         actor: a,
         copies: x.copies,
         segs,
         orbits,
         refs,
-    })
+    }
 }
 
 /// Walks the model, marking actors whose copies it tells apart.
@@ -238,13 +223,6 @@ impl Scan<'_> {
                     self.order(dom);
                 }
                 crate::visit::instruction(&ins.i, &mut |e, _| self.expr(e));
-                match &ins.i {
-                    I::Match { pat, .. } | I::Receive { pat, .. } => self.pat(pat),
-                    I::Spawn { actor, .. } => {
-                        self.broken.insert(*actor);
-                    }
-                    _ => {}
-                }
             }
         }
         for d in &m.defs {
@@ -286,31 +264,15 @@ impl Scan<'_> {
     }
 
     fn event(&mut self, p: &EventPat) {
-        match p {
-            EventPat::Step { who, .. }
-            | EventPat::Send { who, .. }
-            | EventPat::Receive { who, .. } => {
-                if let Who::Bind(a, _) = who {
-                    self.broken.insert(*a);
-                }
-                if let Who::Expr(e) = who {
-                    self.expr(e);
-                }
+        if let EventPat::Step { who, .. }
+        | EventPat::Send { who, .. }
+        | EventPat::Receive { who, .. } = p
+        {
+            if let Who::Bind(a, _) = who {
+                self.broken.insert(*a);
             }
-            EventPat::State(e) => self.expr(e),
-            EventPat::Progress => {}
         }
-        if let EventPat::Send { pat, .. } | EventPat::Receive { pat, .. } = p {
-            self.pat(pat);
-        }
-    }
-
-    fn pat(&mut self, p: &Pat) {
-        match p {
-            Pat::Any | Pat::Bind(_) => {}
-            Pat::Eq(e) => self.expr(e),
-            Pat::Variant(_, fs) => fs.iter().for_each(|(_, q)| self.pat(q)),
-        }
+        crate::visit::event_pat(p, &mut |e| self.expr(e));
     }
 
     /// Types that single out some copies (`one of {A[1], A[2]}`).
@@ -363,7 +325,6 @@ impl Scan<'_> {
         let mut out = HashSet::new();
         match &e.k {
             K::Lit(v) => actors_in(v, &mut out),
-            K::Local(l) if self.numeric.contains(l) => {}
             _ => match self.ty_of(e) {
                 Some(t) => actors_of(&t, &mut out),
                 None => return Some((0..self.m.actors.len() as u32).collect()),
@@ -380,6 +341,15 @@ impl Scan<'_> {
             K::Own { actor, var } => Some(m.actors[*actor as usize].vars[*var as usize].ty.clone()),
             K::Local(l) if self.numeric.contains(l) => Some(Ty::Int),
             K::Lit(Value::Int(_)) | K::Neg(_) => Some(Ty::Int),
+            K::Quant {
+                kind: QuantKind::Count | QuantKind::Sum,
+                ..
+            } => Some(Ty::Int),
+            // `map k in K: e` builds a map, which may hold copies.
+            K::Quant {
+                kind: QuantKind::Map,
+                ..
+            } => None,
             K::Lit(Value::Bool(_))
             | K::Not(_)
             | K::Quant { .. }
@@ -663,7 +633,7 @@ fn rename_all(xs: &[Value], a: u32, p: &[u32]) -> Option<Vec<Value>> {
 impl Symmetry {
     /// State `s` with the copies of group `gi` renamed: copy `c` becomes
     /// copy `p[c]`, taking its slots along.
-    fn permute(&self, gi: usize, s: &[Value], p: &[u32]) -> Vec<Value> {
+    pub fn permute(&self, gi: usize, s: &[Value], p: &[u32]) -> Vec<Value> {
         let g = &self.groups[gi];
         let mut out: Vec<Value> = Vec::with_capacity(s.len());
         for (i, v) in s.iter().enumerate() {
@@ -946,6 +916,299 @@ mod tests {
         ] {
             assert!(!holds(t));
         }
+    }
+
+    const BASE: &str = "type Pt = { x: 0..3, y: 0..3 }
+var n: 0..3 = 0
+var pt: Pt = Pt { x: 0, y: 0 }
+var holder: Client or none = none
+var order: list of Client max 3 = []
+var votes: map Client to 0..3 = map c in Client: 0
+
+actor Client count 3:
+    var v: 0..3 = 0
+    action Go:
+        when holder == none
+        holder = me
+";
+
+    fn base() -> Model {
+        let parsed = lucid_core::parse(BASE);
+        assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+        crate::compile::compile(BASE, &parsed.model)
+            .expect("compiles")
+            .remove(0)
+    }
+
+    fn e(k: K) -> E {
+        E::new(k, lucid_core::Span { start: 0, end: 0 })
+    }
+
+    fn b(k: K) -> Box<E> {
+        Box::new(e(k))
+    }
+
+    fn global(m: &Model, name: &str) -> K {
+        K::Global(m.slots.iter().position(|s| s.name == name).expect("a slot") as Slot)
+    }
+
+    #[test]
+    fn plain_types_of_expressions() {
+        let m = base();
+        let mut broken = HashSet::new();
+        let mut scan = Scan {
+            m: &m,
+            broken: &mut broken,
+            all: false,
+            numeric: HashSet::from([7]),
+        };
+        let int = Some(Ty::Int);
+        let boolean = Some(Ty::Bool);
+        let n = || global(&m, "n");
+        let holder = || global(&m, "holder");
+        let range = Some(Ty::Range(0, 3));
+        let client = Some(Ty::Actor {
+            actor: 0,
+            copies: 3,
+        });
+        let bin = |op, x: K, y: K| K::Binary(op, b(x), b(y));
+        let lit = |i| K::Lit(Value::Int(i));
+        let cases: Vec<(K, Option<Ty>)> = vec![
+            (n(), range.clone()),
+            (K::Own { actor: 0, var: 0 }, range.clone()),
+            (K::Local(7), int.clone()),
+            (K::Local(8), None),
+            (lit(1), int.clone()),
+            (K::Neg(b(holder())), int.clone()),
+            (K::Lit(Value::Bool(true)), boolean.clone()),
+            (K::Not(b(holder())), boolean.clone()),
+            (K::IsDone(b(holder())), boolean.clone()),
+            (bin(BinaryOp::Mul, holder(), holder()), int.clone()),
+            (bin(BinaryOp::Div, holder(), holder()), int.clone()),
+            (bin(BinaryOp::Mod, holder(), holder()), int.clone()),
+            (bin(BinaryOp::Sub, holder(), holder()), int.clone()),
+            (bin(BinaryOp::Add, n(), holder()), int.clone()),
+            (bin(BinaryOp::Add, holder(), n()), int.clone()),
+            (bin(BinaryOp::Add, holder(), holder()), None),
+            (
+                bin(BinaryOp::Range, holder(), holder()),
+                Some(Ty::Set(Box::new(Ty::Int))),
+            ),
+            (bin(BinaryOp::Union, n(), n()), None),
+            (bin(BinaryOp::Intersect, n(), n()), None),
+            (bin(BinaryOp::Lt, holder(), holder()), boolean.clone()),
+            (K::Builtin(Builtin::Len, vec![e(holder())]), int.clone()),
+            (K::Builtin(Builtin::Abs, vec![e(holder())]), int.clone()),
+            (
+                K::Builtin(Builtin::Range, vec![e(n()), e(n())]),
+                Some(Ty::Set(Box::new(Ty::Int))),
+            ),
+            (K::Builtin(Builtin::First, vec![e(n())]), None),
+            (
+                K::Field(b(global(&m, "pt")), m.syms.get("x").expect("x")),
+                range.clone(),
+            ),
+            (
+                K::Field(b(global(&m, "pt")), m.syms.get("v").expect("v")),
+                None,
+            ),
+            (K::Field(b(holder()), m.syms.get("v").expect("v")), None),
+            (K::Index(b(global(&m, "votes")), b(holder())), range.clone()),
+            (K::Index(b(global(&m, "order")), b(n())), client.clone()),
+            (K::Index(b(n()), b(n())), None),
+            (K::Was(b(n())), range.clone()),
+            (K::Cond(b(holder()), b(n()), b(lit(2))), range.clone()),
+            (K::Cond(b(n()), b(holder()), b(n())), None),
+            (K::Cond(b(n()), b(n()), b(K::Local(8))), None),
+            (
+                K::Quant {
+                    kind: QuantKind::Count,
+                    binds: vec![],
+                    domain: b(holder()),
+                    filter: None,
+                    body: b(holder()),
+                },
+                int.clone(),
+            ),
+            (
+                K::Quant {
+                    kind: QuantKind::Sum,
+                    binds: vec![],
+                    domain: b(holder()),
+                    filter: None,
+                    body: b(holder()),
+                },
+                int.clone(),
+            ),
+            (
+                K::Quant {
+                    kind: QuantKind::Map,
+                    binds: vec![],
+                    domain: b(holder()),
+                    filter: None,
+                    body: b(holder()),
+                },
+                None,
+            ),
+            (
+                K::Quant {
+                    kind: QuantKind::All,
+                    binds: vec![],
+                    domain: b(holder()),
+                    filter: None,
+                    body: b(holder()),
+                },
+                boolean.clone(),
+            ),
+        ];
+        for (k, want) in cases {
+            let x = e(k);
+            assert_eq!(scan.ty_of(&x), want, "{x:?}");
+        }
+        assert_eq!(scan.may_hold(&e(K::Lit(Value::Int(1)))), None);
+        assert_eq!(scan.may_hold(&e(K::Lit(Value::Actor(0, 1)))), Some(vec![0]));
+        assert_eq!(scan.may_hold(&e(K::Local(7))), None);
+        assert_eq!(scan.may_hold(&e(holder())), Some(vec![0]));
+        assert_eq!(scan.may_hold(&e(K::Local(8))).map(|v| v.len()), Some(1));
+        // Nothing above names a copy.
+        scan.expr(&e(n()));
+        assert!(!scan.all && scan.broken.is_empty());
+    }
+
+    /// Runs the analysis on one expression of the base model.
+    fn breaks(k: K) -> (bool, HashSet<u32>) {
+        let m = base();
+        let mut broken = HashSet::new();
+        let mut scan = Scan {
+            m: &m,
+            broken: &mut broken,
+            all: false,
+            numeric: HashSet::new(),
+        };
+        scan.expr(&e(k));
+        let all = scan.all;
+        (all, broken)
+    }
+
+    #[test]
+    fn what_tells_copies_apart() {
+        let m = base();
+        let holder = || global(&m, "holder");
+        let n = || global(&m, "n");
+        let two = |x: K, y: K| vec![e(x), e(y)];
+        let none = (false, HashSet::new());
+        let client = (false, HashSet::from([0]));
+        assert_eq!(breaks(K::Enabled(vec![0])), (true, HashSet::new()));
+        assert_eq!(
+            breaks(K::Builtin(Builtin::Max, two(holder(), holder()))),
+            client
+        );
+        assert_eq!(breaks(K::Builtin(Builtin::Max, two(holder(), n()))), none);
+        assert_eq!(breaks(K::Builtin(Builtin::Max, two(n(), holder()))), none);
+        assert_eq!(
+            breaks(K::Builtin(Builtin::Max, vec![e(global(&m, "order"))])),
+            client
+        );
+        assert_eq!(
+            breaks(K::Builtin(Builtin::First, vec![e(global(&m, "order"))])),
+            none
+        );
+        assert_eq!(
+            breaks(K::Builtin(Builtin::Min, vec![e(global(&m, "votes"))])),
+            client
+        );
+        assert_eq!(
+            breaks(K::Binary(BinaryOp::Lt, b(holder()), b(holder()))),
+            client
+        );
+        assert_eq!(breaks(K::Binary(BinaryOp::Lt, b(holder()), b(n()))), none);
+        assert_eq!(breaks(K::Binary(BinaryOp::Ge, b(n()), b(holder()))), none);
+        let bind = EventPat::Step {
+            who: Who::Bind(0, 3),
+            name: 0,
+        };
+        assert_eq!(breaks(K::LastStep(Box::new(bind))), client);
+        let any = EventPat::Step {
+            who: Who::AnyCopy(0),
+            name: 0,
+        };
+        assert_eq!(breaks(K::LastStep(Box::new(any))), none);
+        let named = EventPat::Send {
+            who: Who::Top,
+            pat: Pat::Eq(e(K::ActorIndex(0, b(K::Lit(Value::Int(1)))))),
+        };
+        assert_eq!(breaks(K::LastStep(Box::new(named))), client);
+        // A binder over numbers is a number only inside its scope.
+        let over_numbers = K::Quant {
+            kind: QuantKind::All,
+            binds: vec![5],
+            domain: b(K::Builtin(Builtin::Range, vec![e(n()), e(n())])),
+            filter: None,
+            body: b(K::Binary(BinaryOp::Lt, b(K::Local(5)), b(K::Local(5)))),
+        };
+        assert_eq!(breaks(over_numbers.clone()), none);
+        let after = K::Binary(
+            BinaryOp::And,
+            b(over_numbers),
+            b(K::Binary(BinaryOp::Lt, b(K::Local(5)), b(K::Local(5)))),
+        );
+        assert_eq!(breaks(after).1.len(), 1);
+    }
+
+    #[test]
+    fn types_and_constants_that_name_some_copies() {
+        let m = base();
+        let mut broken = HashSet::new();
+        let mut scan = Scan {
+            m: &m,
+            broken: &mut broken,
+            all: false,
+            numeric: HashSet::new(),
+        };
+        let all3 = Value::set([Value::Actor(0, 0), Value::Actor(0, 1), Value::Actor(0, 2)]);
+        scan.lit(&all3);
+        scan.ty(&Ty::OneOf(Arc::new(
+            [Value::Actor(0, 0), Value::Actor(0, 1), Value::Actor(0, 2)].into(),
+        )));
+        assert!(scan.broken.is_empty());
+        // Swapping the first two copies keeps {1, 2}, but rotating does not.
+        scan.lit(&Value::set([Value::Actor(0, 0), Value::Actor(0, 1)]));
+        assert_eq!(*scan.broken, HashSet::from([0]));
+        scan.broken.clear();
+        // Rotating keeps a ring order, but swapping does not.
+        let ring = Value::map([
+            (Value::Actor(0, 0), Value::Actor(0, 1)),
+            (Value::Actor(0, 1), Value::Actor(0, 2)),
+            (Value::Actor(0, 2), Value::Actor(0, 0)),
+        ]);
+        scan.lit(&ring);
+        assert_eq!(*scan.broken, HashSet::from([0]));
+        scan.broken.clear();
+        let one = Ty::OneOf(Arc::new([Value::Actor(0, 1)].into()));
+        for t in [
+            Ty::Union(Arc::new(vec![(1, vec![(2, one.clone())])])),
+            Ty::Record(Arc::new(vec![(1, one.clone())])),
+            Ty::Tuple(vec![Ty::Int, one.clone()]),
+            Ty::Set(Box::new(one.clone())),
+            Ty::Map(Box::new(one.clone()), Box::new(Ty::Int)),
+            Ty::Map(Box::new(Ty::Int), Box::new(one.clone())),
+        ] {
+            scan.ty(&t);
+            assert_eq!(*scan.broken, HashSet::from([0]), "{t:?}");
+            scan.broken.clear();
+        }
+        // An actor with one copy has nothing to swap.
+        let mut m1 = base();
+        m1.actors[0].copies = 1;
+        let mut broken = HashSet::new();
+        let mut scan = Scan {
+            m: &m1,
+            broken: &mut broken,
+            all: false,
+            numeric: HashSet::new(),
+        };
+        scan.lit(&Value::Actor(0, 0));
+        assert!(scan.broken.is_empty());
     }
 
     #[test]

@@ -71,14 +71,64 @@ fn one_state_is_kept_per_class() {
     }
 }
 
-/// Every state is replaced by the same form, whatever arrangement it is in.
+/// Every order of `0..n`.
+fn orders(n: u32) -> Vec<Vec<u32>> {
+    if n == 0 {
+        return vec![vec![]];
+    }
+    let mut out = Vec::new();
+    for o in orders(n - 1) {
+        for i in 0..n as usize {
+            let mut x = o.clone();
+            x.insert(i, n - 1);
+            out.push(x);
+        }
+    }
+    out
+}
+
+/// Every arrangement of a state has the same form, renaming copies is
+/// undone by the inverse renaming, and a form is its own form.
 #[test]
 fn the_form_of_a_state_does_not_depend_on_its_arrangement() {
-    let m = model(LOCK);
-    let sym = symmetry_of(&m).expect("copies are interchangeable");
-    for s in states(&m) {
-        let c = sym.canon(s.clone());
-        assert_eq!(sym.canon(c.clone()), c);
+    for src in [CASE, LOCK, LOCALS] {
+        let m = model(src);
+        let sym = symmetry_of(&m).expect("copies are interchangeable");
+        let n = sym.groups[0].copies;
+        let all = orders(n);
+        assert_eq!(all.len(), (1..=n as usize).product::<usize>());
+        for s in states(&m) {
+            let c = sym.canon(s.clone());
+            assert_eq!(sym.canon(c.clone()), c);
+            for p in &all {
+                let t = sym.permute(0, &s, p);
+                assert_eq!(sym.canon(t.clone()), c);
+                let mut inv = vec![0; p.len()];
+                for (i, &x) in p.iter().enumerate() {
+                    inv[x as usize] = i as u32;
+                }
+                assert_eq!(sym.permute(0, &t, &inv), s);
+            }
+        }
+    }
+}
+
+/// Counts of steps are shared out between the copies, and add up to the
+/// number of steps.
+#[test]
+fn fired_counts_add_up() {
+    for src in [CASE, LOCK] {
+        let r = &lucid_checker::check(src).unwrap()[0];
+        let total: u64 = r.fired.iter().map(|(_, n)| n).sum();
+        assert_eq!(total, r.steps as u64, "{:?}", r.fired);
+        let client: Vec<u64> = r
+            .fired
+            .iter()
+            .filter(|(u, _)| u.starts_with("Client["))
+            .map(|(_, n)| *n)
+            .collect();
+        assert!(client.iter().all(|&n| n > 0));
+        assert!(client.iter().max().unwrap() - client.iter().min().unwrap() <= 1);
     }
 }
 
@@ -241,14 +291,19 @@ actor Client count 3:
 #[test]
 fn initial_states_must_be_alike_for_every_copy() {
     let m = model(LOCK);
-    let mut init = explore::initial_states(&m).expect("initial states");
+    let init = explore::initial_states(&m).expect("initial states");
     let holder = m
         .slots
         .iter()
         .position(|s| s.name == "holder")
         .expect("a holder slot");
-    init[0][holder] = Value::Actor(0, 1);
-    assert!(detect(&m, &init).symmetry.is_none());
+    // Copy 2 is moved by swapping copies 1 and 2; copy 3 only by rotating.
+    for c in [1, 2] {
+        let mut init = init.clone();
+        init[0][holder] = Value::Actor(0, c);
+        assert!(detect(&m, &init).symmetry.is_none());
+    }
+    assert!(detect(&m, &init).symmetry.is_some());
 }
 
 /// Liveness keeps every state, and says why.
