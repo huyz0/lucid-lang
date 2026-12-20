@@ -30,7 +30,7 @@ jobs:
       - name: Test
         run: cargo test --workspace
       - name: Test the slow models (optimised build)
-        run: cargo test --release -p lucid-checker --test golden
+        run: cargo test --release -p lucid-checker --test suite golden
       - name: Build for the browser
         run: cargo build -p lucid-core -p lucid-checker --lib --target wasm32-unknown-unknown --release
       - uses: taiki-e/install-action@cargo-llvm-cov
