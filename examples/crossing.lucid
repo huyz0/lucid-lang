@@ -1,0 +1,33 @@
+# The spec's first model (section 2): a road crossing with a bug.
+model "Crossing"
+
+type Colour = red | yellow | green
+
+var light: Colour = red
+var walking: bool = false
+
+action Go:
+    when light == red
+    light = green
+
+action Slow:
+    when light == green
+    light = yellow
+
+action Stop:
+    when light == yellow
+    light = red
+
+action StartWalking:
+    when light == red and not walking
+    walking = true
+
+action FinishWalking:
+    when walking
+    walking = false
+
+expect "cars and people never move together": never (light == green and walking)
+expect "people can walk": possible walking
+
+view:
+    light as chip colours {red: "#d33", yellow: "#eb0", green: "#2a2"}

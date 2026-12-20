@@ -3,5 +3,6 @@
 mod cli;
 mod compile_errors;
 mod golden;
+mod json;
 mod report;
 mod runtime;

@@ -1,0 +1,31 @@
+# Clients ask a server over a network that can lose messages; a client
+# that gives up too early never hears back.
+model "Request and reply"
+
+type Phase = idle | waiting | served
+type Msg = Request(from: Client) | Reply(to: Client)
+
+channel net: Msg max 2 (lossy)
+channel back per Client: Msg max 1
+
+actor Client count 2:
+    var state: Phase = idle
+    action Ask:
+        when state == idle
+        send Request(from: me) on net
+        state = waiting
+    on Reply from back[me]:
+        state = served
+
+actor Server:
+    var handled: 0..2 = 0
+    on Request(from: c) from net:
+        handled += 1
+        send Reply(to: c) on back[c]
+
+expect "every client is served": for each c in Client: eventually c.state == served
+scenario "both are served": Client[1] receives Reply then Client[2] receives Reply
+
+view:
+    Client as card
+    net as queue
