@@ -1,0 +1,4 @@
+w=7.199999999999999 h=22
+<svg>
+<text x="10" y="35" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">2</text>
+</svg>

@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="399" height="266" viewBox="0 0 399 266" role="img" aria-label="State" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif">
+<title>State</title>
+<defs>
+<marker id="l_R_0_-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#656d76">
+</path>
+</marker>
+<marker id="l_R_0_-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#0969da">
+</path>
+</marker>
+<marker id="l_R_0_-arrow-fail" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#cf222e">
+</path>
+</marker>
+</defs>
+<rect width="399" height="266" fill="#ffffff">
+</rect>
+<text x="20" y="40" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#1f2328" text-anchor="start">State</text>
+<text x="20" y="72" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="10" font-weight="700" fill="#8c959f" text-anchor="start">VARIABLES</text>
+<text x="56" y="94" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end">p</text>
+<g>
+<text x="68" y="94" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">{ x: 3, y: 0 }</text>
+</g>
+<text x="56" y="118" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end">pair</text>
+<g>
+<g>
+<g>
+<rect x="68" y="105" width="18.6" height="18" rx="3" fill="#ffffff" stroke="#d0d7de">
+</rect>
+<text x="77.3" y="118" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">3</text>
+</g>
+<g>
+<rect x="90.6" y="105" width="38.4" height="18" rx="3" fill="#ffffff" stroke="#d0d7de">
+</rect>
+<text x="109.8" y="118" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">true</text>
+</g>
+</g>
+</g>
+<text x="56" y="142" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end">path</text>
+<g>
+<g>
+<g>
+<rect x="68" y="129" width="18.6" height="18" rx="3" fill="#ffffff" stroke="#d0d7de">
+</rect>
+<text x="77.3" y="142" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">1</text>
+</g>
+<g>
+<rect x="90.6" y="129" width="18.6" height="18" rx="3" fill="#ffffff" stroke="#d0d7de">
+</rect>
+<text x="99.9" y="142" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">2</text>
+</g>
+<g>
+<rect x="113.2" y="129" width="18.6" height="18" rx="3" fill="#ffffff" stroke="#d0d7de">
+</rect>
+<text x="122.5" y="142" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">3</text>
+</g>
+</g>
+</g>
+<text x="56" y="166" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end">seen</text>
+<g>
+<g>
+<g>
+<rect x="68" y="153" width="18.6" height="18" rx="9" fill="#ffffff" stroke="#d0d7de">
+</rect>
+<text x="77.3" y="166" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">1</text>
+</g>
+<g>
+<rect x="90.6" y="153" width="18.6" height="18" rx="9" fill="#ffffff" stroke="#d0d7de">
+</rect>
+<text x="99.9" y="166" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">2</text>
+</g>
+<g>
+<rect x="113.2" y="153" width="18.6" height="18" rx="9" fill="#ffffff" stroke="#d0d7de">
+</rect>
+<text x="122.5" y="166" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">3</text>
+</g>
+</g>
+</g>
+<text x="56" y="190" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end">best</text>
+<g>
+<text x="68" y="190" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">3</text>
+</g>
+<text x="56" y="214" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end">shape</text>
+<g>
+<text x="68" y="214" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">Line(a: { x: 0, y: 0 }, b: { x: 3, y: 0 })</text>
+</g>
+<text x="56" y="238" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end">edges</text>
+<g>
+<g>
+<g>
+<rect x="68" y="225" width="51.6" height="18" rx="9" fill="#ffffff" stroke="#d0d7de">
+</rect>
+<text x="93.8" y="238" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">(0, 1)</text>
+</g>
+<g>
+<rect x="123.6" y="225" width="51.6" height="18" rx="9" fill="#ffffff" stroke="#d0d7de">
+</rect>
+<text x="149.4" y="238" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">(1, 2)</text>
+</g>
+</g>
+</g>
+</svg>

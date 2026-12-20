@@ -1,0 +1,26 @@
+w=74.4 h=44
+<svg>
+<g>
+<path d="M 35.2 22 V 62" stroke="#d0d7de">
+</path>
+<g>
+<text x="29.2" y="35" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">a</text>
+<text x="43.2" y="35" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">1</text>
+</g>
+<g>
+<text x="29.2" y="57" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">bb</text>
+<g>
+<g>
+<rect x="43.2" y="44" width="18.6" height="18" rx="3" fill="#ffffff" stroke="#d0d7de">
+</rect>
+<text x="52.5" y="57" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">1</text>
+</g>
+<g>
+<rect x="65.8" y="44" width="18.6" height="18" rx="3" fill="#ffffff" stroke="#d0d7de">
+</rect>
+<text x="75.1" y="57" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">2</text>
+</g>
+</g>
+</g>
+</g>
+</svg>

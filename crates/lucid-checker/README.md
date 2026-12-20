@@ -6,6 +6,12 @@ The explicit-state model checker for Lucid.
 cargo run --release -p lucid-checker -- check model.lucid [more.lucid …]
 ```
 
+`lucid check --json model.lucid` prints the same results as Lucid View JSON
+(`src/json.rs`): the model's structure (variables, actors and their process
+steps, channels with their senders and receivers, `view` hints), every result
+with its trace, and the whole state graph of small models. The renderer in
+`web/lucid-react` reads it.
+
 Exit status: 0 when every property holds (an incomplete check says so in the
 report), 1 when one fails or could not be checked, 2 for a model error.
 
@@ -42,6 +48,7 @@ checker says so when a model asks for them instead of ignoring the request.
 | `tests/runtime.rs` | Every runtime error message, one tiny model each. |
 | `tests/compile_errors.rs` | Model errors, one snippet each. |
 | `tests/cli.rs` | Exit codes and output of the `lucid` command. |
+| `tests/json.rs` | Lucid View JSON of the examples, the classics and some feature cases, saved as the renderer's fixtures in `web/lucid-react/test/fixtures` (`UPDATE_GOLDEN=1` rewrites them). |
 | `tests/tlc/cross_check.py` | Compares state counts and counterexample lengths with TLC: `python3 tests/tlc/cross_check.py tla2tools.jar target/release/lucid`. |
 
 Coverage must stay at or above 95% of lines, and `cargo mutants -p lucid-checker`

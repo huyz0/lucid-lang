@@ -23,6 +23,7 @@ pub mod exec;
 pub mod explore;
 pub mod fxhash;
 pub mod ir;
+pub mod json;
 pub mod live;
 pub mod report;
 pub mod ty;

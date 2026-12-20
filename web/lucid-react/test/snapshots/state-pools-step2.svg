@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="349" height="238" viewBox="0 0 349 238" role="img" aria-label="Pools" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif">
+<title>Pools</title>
+<defs>
+<marker id="l_R_0_-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#656d76">
+</path>
+</marker>
+<marker id="l_R_0_-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#0969da">
+</path>
+</marker>
+<marker id="l_R_0_-arrow-fail" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#cf222e">
+</path>
+</marker>
+</defs>
+<rect width="349" height="238" fill="#ffffff">
+</rect>
+<text x="20" y="40" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#1f2328" text-anchor="start">Pools</text>
+<text x="20" y="72" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="10" font-weight="700" fill="#8c959f" text-anchor="start">VARIABLES</text>
+<rect x="16" y="78" width="84.8" height="24" rx="4" fill="#fff1b8" stroke="#d4a72c">
+</rect>
+<text x="77.6" y="94" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end">jobs</text>
+<g>
+<text x="89.6" y="94" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">2</text>
+</g>
+<text x="77.6" y="118" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end">finished</text>
+<g>
+<text x="89.6" y="118" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">0</text>
+</g>
+<text x="20" y="144" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="10" font-weight="700" fill="#8c959f" text-anchor="start">ACTORS</text>
+<g opacity="1">
+<rect x="20" y="152" width="148.3" height="66" rx="8" fill="#ffffff" stroke="#d0d7de">
+</rect>
+<text x="32" y="173" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#1f2328" text-anchor="start">Worker[1]</text>
+<g>
+<rect x="107.3" y="160" width="49" height="18" rx="9" fill="#ddf4ff" stroke="#0969da">
+</rect>
+<text x="131.8" y="173" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">start</text>
+</g>
+<g>
+<text x="53.6" y="202" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end">job</text>
+<text x="65.6" y="202" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">1</text>
+</g>
+</g>
+<g opacity="1">
+<rect x="180.3" y="152" width="148.3" height="66" rx="8" fill="#ffffff" stroke="#d0d7de">
+</rect>
+<text x="192.2833344" y="173" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#1f2328" text-anchor="start">Worker[2]</text>
+<g>
+<rect x="267.6" y="160" width="49" height="18" rx="9" fill="#fff1b8" stroke="#d4a72c">
+</rect>
+<text x="292.1" y="173" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">start</text>
+</g>
+<g>
+<rect x="186.2833344" y="186" width="136.3" height="24" rx="4" fill="#fff1b8" stroke="#d4a72c">
+</rect>
+<text x="213.9" y="202" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end">job</text>
+<text x="225.9" y="202" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">2</text>
+</g>
+</g>
+</svg>

@@ -19,6 +19,39 @@ pub struct Report {
     pub fired: Vec<(String, u64)>,
     /// A model error found while checking (for example a bad initial value).
     pub error: Option<String>,
+    /// The whole reachable graph, kept only for small models (for drawing).
+    pub graph: Option<StateGraph>,
+}
+
+/// The reachable state graph of a small model.
+#[derive(Clone, Debug)]
+pub struct StateGraph {
+    pub states: Vec<explore::State>,
+    pub init: Vec<u32>,
+    /// From, to and the unit that took the step.
+    pub edges: Vec<(u32, u32, u32)>,
+}
+
+/// Graphs with more states than this are not kept in a [`Report`].
+pub const MAX_GRAPH_STATES: usize = 64;
+
+fn small_graph(g: &explore::Graph) -> Option<StateGraph> {
+    if g.states.len() > MAX_GRAPH_STATES {
+        return None;
+    }
+    let mut edges = Vec::new();
+    for s in 0..g.states.len() as u32 {
+        for e in g.out(s) {
+            if e.unit != explore::STUTTER {
+                edges.push((s, e.to, e.unit));
+            }
+        }
+    }
+    Some(StateGraph {
+        states: g.states.clone(),
+        init: g.init.clone(),
+        edges,
+    })
 }
 
 impl Report {
@@ -50,6 +83,7 @@ pub fn run(m: Model) -> Report {
                 depth: 0,
                 limits: Limits::default(),
                 fired: vec![],
+                graph: None,
             }
         }
     };
@@ -121,6 +155,7 @@ pub fn run(m: Model) -> Report {
         limits: ex.limits.clone(),
         fired,
         error: None,
+        graph: small_graph(&ex.graph),
         model: m,
     }
 }

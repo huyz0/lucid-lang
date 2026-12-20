@@ -32,12 +32,79 @@ jobs:
       - name: Test the slow models (optimised build)
         run: cargo test --release -p lucid-checker --test suite golden
       - name: Build for the browser
-        run: cargo build -p lucid-core -p lucid-checker --lib --target wasm32-unknown-unknown --release
+        run: cargo build -p lucid-core -p lucid-checker -p lucid-wasm-viz --lib --target wasm32-unknown-unknown --release
       - uses: taiki-e/install-action@cargo-llvm-cov
       - name: Coverage of the parser (at least 95% of lines)
         run: cargo llvm-cov -p lucid-core --fail-under-lines 95 --summary-only
       - name: Coverage of the checker (at least 95% of lines)
         run: cargo llvm-cov -p lucid-checker --fail-under-lines 95 --summary-only
+
+  # The React renderer, the lucid-render command and the demo page.
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Fonts for PNG export
+        run: sudo apt-get install -y fonts-liberation
+      - name: Install
+        run: npm ci
+      - name: Type check
+        run: npm run typecheck
+      - name: Tests with coverage (at least 95% of lines)
+        run: npm run coverage
+      - name: Build
+        run: npm run build
+      - name: Build the checker
+        run: cargo build --release -p lucid-checker
+      - name: Draw the examples with the built command
+        run: |
+          for m in ../examples/*.lucid; do
+            LUCID=../target/release/lucid node lucid-render/dist/bin.js "$m" --all --format png --out-dir images
+          done
+          ls images
+      - uses: actions/upload-artifact@v4
+        with:
+          name: example-images
+          path: web/images
+
+  # Mutation testing of the TypeScript packages: every mutant must make a
+  # test fail, except the share allowed by each package's stryker.config.json.
+  web-mutants:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [lucid-react, lucid-render]
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build -w lucid-react
+      - name: Mutation testing
+        run: npm run mutants -w ${{ matrix.package }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stryker-${{ matrix.package }}
+          path: web/${{ matrix.package }}/reports
 
   # The checker must agree with TLC on the models mirrored in TLA+.
   tlc:

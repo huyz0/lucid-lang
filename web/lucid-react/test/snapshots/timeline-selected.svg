@@ -1,0 +1,174 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1197" height="296" viewBox="0 0 1197 296" role="img" aria-label="Trace" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif">
+<title>Trace</title>
+<defs>
+<marker id="l_R_0_-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#656d76">
+</path>
+</marker>
+<marker id="l_R_0_-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#0969da">
+</path>
+</marker>
+<marker id="l_R_0_-arrow-fail" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#cf222e">
+</path>
+</marker>
+</defs>
+<rect width="1197" height="296" fill="#ffffff">
+</rect>
+<text x="20" y="38" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#1f2328" text-anchor="start">Trace</text>
+<text x="26" y="159" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="start">Client[1].state</text>
+<rect x="20" y="166" width="1156.4" height="22" fill="#f6f8fa">
+</rect>
+<text x="26" y="181" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="start">Client[2].state</text>
+<text x="26" y="203" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="start">Server.handled</text>
+<rect x="20" y="210" width="1156.4" height="22" fill="#f6f8fa">
+</rect>
+<text x="26" y="225" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="start">net</text>
+<text x="26" y="247" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="start">back[Client[1]]</text>
+<rect x="20" y="254" width="1156.4" height="22" fill="#f6f8fa">
+</rect>
+<text x="26" y="269" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="start">back[Client[2]]</text>
+<g style="cursor:pointer">
+<title>initial state</title>
+<rect x="144" y="80" width="96" height="196" fill="transparent">
+</rect>
+<text x="150" y="96" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#1f2328" text-anchor="start">0</text>
+<text x="150" y="112" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="start">initial state</text>
+<text x="150" y="159" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">idle</text>
+<text x="150" y="181" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">idle</text>
+<text x="150" y="203" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">0</text>
+<text x="150" y="225" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">[]</text>
+<text x="150" y="247" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">[]</text>
+<text x="150" y="269" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">[]</text>
+<path d="M 144 80 V 276" stroke="#d0d7de">
+</path>
+</g>
+<g style="cursor:pointer">
+<title>1. Client[1].Ask, sent Request(from: Client[1])</title>
+<rect x="240" y="80" width="190" height="196" fill="transparent">
+</rect>
+<text x="246" y="96" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#1f2328" text-anchor="start">1</text>
+<text x="246" y="112" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="start">Client[1].Ask, sent Request(from:</text>
+<text x="246" y="126" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="start">Client[1])</text>
+<rect x="242" y="146" width="186" height="18" rx="3" fill="#fff1b8" stroke="#d4a72c">
+</rect>
+<text x="246" y="159" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">waiting</text>
+<text x="246" y="181" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">idle</text>
+<text x="246" y="203" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">0</text>
+<rect x="242" y="212" width="186" height="18" rx="3" fill="#fff1b8" stroke="#d4a72c">
+</rect>
+<text x="246" y="225" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">[Request(from: Client[1…</text>
+<text x="246" y="247" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">[]</text>
+<text x="246" y="269" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">[]</text>
+<path d="M 240 80 V 276" stroke="#d0d7de">
+</path>
+</g>
+<g style="cursor:pointer">
+<title>2. Client[2].Ask, sent Request(from: Client[2])</title>
+<rect x="430" y="80" width="190" height="196" fill="transparent">
+</rect>
+<text x="436" y="96" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#1f2328" text-anchor="start">2</text>
+<text x="436" y="112" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="start">Client[2].Ask, sent Request(from:</text>
+<text x="436" y="126" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="start">Client[2])</text>
+<text x="436" y="159" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">waiting</text>
+<rect x="432" y="168" width="186" height="18" rx="3" fill="#fff1b8" stroke="#d4a72c">
+</rect>
+<text x="436" y="181" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">waiting</text>
+<text x="436" y="203" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">0</text>
+<rect x="432" y="212" width="186" height="18" rx="3" fill="#fff1b8" stroke="#d4a72c">
+</rect>
+<text x="436" y="225" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">[Request(from: Client[1…</text>
+<text x="436" y="247" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">[]</text>
+<text x="436" y="269" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">[]</text>
+<path d="M 430 80 V 276" stroke="#d0d7de">
+</path>
+</g>
+<g style="cursor:pointer">
+<title>3. lose a message from net</title>
+<rect x="620" y="80" width="190" height="196" fill="transparent">
+</rect>
+<rect x="620" y="80" width="190" height="196" fill="#ddf4ff" opacity="0.6">
+</rect>
+<text x="626" y="96" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#0969da" text-anchor="start">3</text>
+<text x="626" y="112" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="start">lose a message from net</text>
+<text x="626" y="159" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">waiting</text>
+<text x="626" y="181" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">waiting</text>
+<text x="626" y="203" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">0</text>
+<rect x="622" y="212" width="186" height="18" rx="3" fill="#fff1b8" stroke="#d4a72c">
+</rect>
+<text x="626" y="225" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">[Request(from: Client[2…</text>
+<text x="626" y="247" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">[]</text>
+<text x="626" y="269" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">[]</text>
+<path d="M 620 80 V 276" stroke="#d0d7de">
+</path>
+</g>
+<g style="cursor:pointer">
+<title>4. Server received Request(from: Client[2]), sent Reply(to: Client[2])</title>
+<rect x="810" y="80" width="174.4" height="196" fill="transparent">
+</rect>
+<text x="816" y="96" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#1f2328" text-anchor="start">4</text>
+<text x="816" y="112" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="start">Server received Request(from:</text>
+<text x="816" y="126" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="start">Client[2]), sent Reply(to:</text>
+<text x="816" y="140" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="start">Client[2])</text>
+<text x="816" y="159" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">waiting</text>
+<text x="816" y="181" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">waiting</text>
+<rect x="812" y="190" width="170.4" height="18" rx="3" fill="#fff1b8" stroke="#d4a72c">
+</rect>
+<text x="816" y="203" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">1</text>
+<rect x="812" y="212" width="170.4" height="18" rx="3" fill="#fff1b8" stroke="#d4a72c">
+</rect>
+<text x="816" y="225" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">[]</text>
+<text x="816" y="247" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">[]</text>
+<rect x="812" y="256" width="170.4" height="18" rx="3" fill="#fff1b8" stroke="#d4a72c">
+</rect>
+<text x="816" y="269" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">[Reply(to: Client[2])]</text>
+<path d="M 810 80 V 276" stroke="#d0d7de">
+</path>
+</g>
+<g style="cursor:pointer">
+<title>5. Client[2] received Reply(to: Client[2])</title>
+<rect x="984.4" y="80" width="96" height="196" fill="transparent">
+</rect>
+<text x="990.4" y="96" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#1f2328" text-anchor="start">5</text>
+<text x="990.4" y="112" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="start">Client[2]</text>
+<text x="990.4" y="126" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="start">received</text>
+<text x="990.4" y="140" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="start">Reply(to:</text>
+<text x="990.4" y="159" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">waiting</text>
+<rect x="986.4" y="168" width="92" height="18" rx="3" fill="#fff1b8" stroke="#d4a72c">
+</rect>
+<text x="990.4" y="181" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">served</text>
+<text x="990.4" y="203" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">1</text>
+<text x="990.4" y="225" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">[]</text>
+<text x="990.4" y="247" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">[]</text>
+<rect x="986.4" y="256" width="92" height="18" rx="3" fill="#fff1b8" stroke="#d4a72c">
+</rect>
+<text x="990.4" y="269" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">[]</text>
+<path d="M 984.4 80 V 276" stroke="#d0d7de">
+</path>
+</g>
+<g style="cursor:pointer">
+<title>6. nothing more happens (the run stays here)</title>
+<rect x="1080.4" y="80" width="96" height="196" fill="transparent">
+</rect>
+<text x="1086.4" y="96" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#1f2328" text-anchor="start">6</text>
+<text x="1086.4" y="112" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="start">nothing more</text>
+<text x="1086.4" y="126" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="start">happens (the</text>
+<text x="1086.4" y="140" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="start">run stays here)</text>
+<text x="1086.4" y="159" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">waiting</text>
+<text x="1086.4" y="181" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">served</text>
+<text x="1086.4" y="203" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">1</text>
+<text x="1086.4" y="225" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">[]</text>
+<text x="1086.4" y="247" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">[]</text>
+<text x="1086.4" y="269" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#8c959f" text-anchor="start">[]</text>
+<path d="M 1080.4 80 V 276" stroke="#d0d7de">
+</path>
+</g>
+<path d="M 20 144 H 1176.4" stroke="#d0d7de">
+</path>
+<rect x="20" y="80" width="1156.4" height="196" fill="none" stroke="#d0d7de" rx="4">
+</rect>
+<path d="M 1128.4 78 C 1128.4 54 1032.4 54 1032.4 78" fill="none" stroke="#cf222e" stroke-width="1.5" marker-end="url(#l_R_0_-arrow-fail)">
+</path>
+<text x="1080.4" y="56" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#cf222e" text-anchor="middle">repeats forever</text>
+</svg>

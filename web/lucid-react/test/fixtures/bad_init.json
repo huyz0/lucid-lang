@@ -1,0 +1,1 @@
+{"version":1,"models":[{"name":"Bad initial value","sweep":[],"globals":[{"name":"x","type":"0..3"}],"monitors":[],"actors":[],"channels":[],"units":[],"properties":[],"view":[],"check":{"states":0,"steps":0,"depth":0,"incomplete":[],"error":"the initial value of `x` is 5, outside its type 0..3","notes":[],"all_hold":false,"fired":[],"results":[],"graph":null}}]}

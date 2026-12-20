@@ -23,14 +23,28 @@ The language spec is written ([`design/lucid-spec-v0.md`](design/lucid-spec-v0.m
 cargo run --release -p lucid-checker -- check crates/lucid-core/tests/scenarios/peterson.lucid
 ```
 
-The browser front end is next.
+Models can also be drawn: `lucid check --json` writes the model's structure and
+every trace as JSON, the React components in [`web/lucid-react`](web/lucid-react)
+draw it (model diagram, state view, trace timeline, sequence diagram, state
+graph, and an interactive viewer that links them), and
+[`lucid-render`](web/lucid-render) saves any of those views as SVG or PNG:
+
+```text
+cargo build --release -p lucid-checker
+cd web && npm ci && npm run build
+LUCID=../target/release/lucid node lucid-render/dist/bin.js ../examples/transfer.lucid --all --format png
+```
+
+The browser editor is next.
 
 | Folder | What lives there |
 | --- | --- |
 | [`proposals/`](proposals/) | Competing language design proposals, one file each: `NN-style-name.md` |
 | [`research/`](research/) | Prior-art notes: TLA+, PlusCal, Alloy, P, Quint, Promela/SPIN, Scratch, statecharts |
 | [`design/`](design/) | The final, chosen language spec and its rationale |
-| [`crates/`](crates/) | Rust workspace for the implementation: the parser is in `lucid-core`, the checker in `lucid-checker`; the browser crate is a placeholder |
+| [`crates/`](crates/) | Rust workspace for the implementation: the parser is in `lucid-core`, the checker in `lucid-checker`, and `lucid-wasm-viz` exposes the checker to the browser |
+| [`web/`](web/) | TypeScript: the React renderer, the `lucid-render` image tool and a demo viewer page |
+| [`examples/`](examples/) | Small models with bugs to find, used by the renderer's tests |
 
 ## Planned architecture
 
@@ -38,7 +52,11 @@ The browser front end is next.
       lucid-core      lexer, parser and AST (done)
       lucid-checker   explicit-state model checker: invariants, deadlock, patterns,
                       `possible` and `always possible`, liveness under fairness (done)
-      lucid-wasm-viz  WebAssembly bindings + browser visualization of states and traces
+      lucid-wasm-viz  WebAssembly binding: check(source) -> Lucid View JSON (done)
+    web/
+      lucid-react     React components that draw models, states and traces as SVG (done)
+      lucid-render    lucid-render command: any view as SVG or PNG (done)
+      demo            a page with the interactive viewer over the test models
 
 ## License
 

@@ -1,0 +1,413 @@
+<div tabindex="0" style="font-family:&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif;color:#1f2328;outline:none">
+<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:12px">
+<h2 style="font-size:20px;margin:0">Request and reply</h2>
+<span style="font-size:13px;color:#656d76">26 states</span>
+</div>
+<div style="display:flex;gap:16px;align-items:flex-start">
+<aside style="width:280px;flex:none">
+<ul style="list-style:none;margin:0;padding:0;font-family:&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif;font-size:13px">
+<li style="margin:2px 0">
+<button type="button" aria-pressed="true" style="display:flex;gap:8px;width:100%;text-align:left;padding:6px 8px;border:1px solid #0969da;border-radius:6px;background:#ddf4ff;cursor:pointer;font:inherit;color:#1f2328">
+<span style="color:#cf222e;font-weight:700;width:12px" aria-hidden="true">✗</span>
+<span>
+<span style="display:block">every client is served (for c = Client[1])</span>
+<span style="display:block;color:#656d76;font-size:12px">fails after 6 steps (repeats forever)</span>
+</span>
+</button>
+</li>
+<li style="margin:2px 0">
+<button type="button" aria-pressed="false" style="display:flex;gap:8px;width:100%;text-align:left;padding:6px 8px;border:1px solid transparent;border-radius:6px;background:transparent;cursor:pointer;font:inherit;color:#1f2328">
+<span style="color:#1a7f37;font-weight:700;width:12px" aria-hidden="true">✓</span>
+<span>
+<span style="display:block">scenario: both are served</span>
+<span style="display:block;color:#656d76;font-size:12px">holds; reached in 6 steps</span>
+</span>
+</button>
+</li>
+<li style="margin:2px 0">
+<button type="button" disabled="" aria-pressed="false" style="display:flex;gap:8px;width:100%;text-align:left;padding:6px 8px;border:1px solid transparent;border-radius:6px;background:transparent;cursor:default;font:inherit;color:#1f2328">
+<span style="color:#1a7f37;font-weight:700;width:12px" aria-hidden="true">✓</span>
+<span>
+<span style="display:block">no runtime errors</span>
+<span style="display:block;color:#656d76;font-size:12px">holds</span>
+</span>
+</button>
+</li>
+<li style="margin:2px 0">
+<button type="button" aria-pressed="false" style="display:flex;gap:8px;width:100%;text-align:left;padding:6px 8px;border:1px solid transparent;border-radius:6px;background:transparent;cursor:pointer;font:inherit;color:#1f2328">
+<span style="color:#cf222e;font-weight:700;width:12px" aria-hidden="true">✗</span>
+<span>
+<span style="display:block">no deadlock</span>
+<span style="display:block;color:#656d76;font-size:12px">fails after 4 steps</span>
+</span>
+</button>
+</li>
+</ul>
+</aside>
+<main style="flex:1;min-width:0">
+<div role="tablist" style="display:flex;gap:4px;margin-bottom:8px">
+<button type="button" role="tab" aria-selected="false" style="font:inherit;padding:4px 10px;border:1px solid #d0d7de;border-radius:6px;background:#ffffff;color:#1f2328;cursor:pointer">Model</button>
+<button type="button" role="tab" aria-selected="false" style="font:inherit;padding:4px 10px;border:1px solid #d0d7de;border-radius:6px;background:#ffffff;color:#1f2328;cursor:pointer">State</button>
+<button type="button" role="tab" aria-selected="false" style="font:inherit;padding:4px 10px;border:1px solid #d0d7de;border-radius:6px;background:#ffffff;color:#1f2328;cursor:pointer">Timeline</button>
+<button type="button" role="tab" aria-selected="false" style="font:inherit;padding:4px 10px;border:1px solid #d0d7de;border-radius:6px;background:#ffffff;color:#1f2328;cursor:pointer">Sequence</button>
+<button type="button" role="tab" aria-selected="true" style="font:inherit;padding:4px 10px;border:1px solid #d0d7de;border-radius:6px;background:#0969da;color:#fff;cursor:pointer">State graph</button>
+</div>
+<div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;font-size:13px">
+<button type="button" style="font:inherit;padding:4px 10px;border:1px solid #d0d7de;border-radius:6px;background:#ffffff;color:#1f2328;cursor:pointer" aria-label="First step">⏮</button>
+<button type="button" style="font:inherit;padding:4px 10px;border:1px solid #d0d7de;border-radius:6px;background:#ffffff;color:#1f2328;cursor:pointer" aria-label="Previous step">◀</button>
+<button type="button" style="font:inherit;padding:4px 10px;border:1px solid #d0d7de;border-radius:6px;background:#ffffff;color:#1f2328;cursor:pointer" aria-label="Play">▶</button>
+<button type="button" style="font:inherit;padding:4px 10px;border:1px solid #d0d7de;border-radius:6px;background:#ffffff;color:#1f2328;cursor:pointer" aria-label="Next step">▶|</button>
+<button type="button" style="font:inherit;padding:4px 10px;border:1px solid #d0d7de;border-radius:6px;background:#ffffff;color:#1f2328;cursor:pointer" aria-label="Last step">⏭</button>
+<input type="range" min="0" max="6" aria-label="Step" style="flex:0 1 240px" value="0"/>
+<span aria-live="polite">0. initial state</span>
+</div>
+<div style="overflow:auto;border:1px solid #d0d7de;border-radius:8px">
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="532" viewBox="0 0 520 532" role="img" aria-label="State graph" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif">
+<title>State graph</title>
+<defs>
+<marker id="l_R_bq_-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#656d76">
+</path>
+</marker>
+<marker id="l_R_bq_-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#0969da">
+</path>
+</marker>
+<marker id="l_R_bq_-arrow-fail" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#cf222e">
+</path>
+</marker>
+</defs>
+<rect width="520" height="532" fill="#ffffff">
+</rect>
+<text x="20" y="38" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#1f2328" text-anchor="start">State graph</text>
+<text x="20" y="56" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="start">26 states, 42 steps; thick border: initial state</text>
+<g>
+<path d="M 293.9 86.4 Q 228.7 115 228.7 126.5 L 228.7 138" fill="none" stroke="#0969da" stroke-width="2" marker-end="url(#l_R_bq_-arrow-accent)">
+</path>
+</g>
+<g>
+<path d="M 323.1 85.7 Q 397.6 115 397.6 126.5 L 397.6 138" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 222.6 162 Q 210.8 185 210.8 196.5 L 210.8 208" fill="none" stroke="#0969da" stroke-width="2" marker-end="url(#l_R_bq_-arrow-accent)">
+</path>
+</g>
+<g>
+<path d="M 214.1 152.7 Q 40.5 185 40.5 196.5 L 40.5 208" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 240.8 162 Q 264 185 264 196.5 L 264 208" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 383 156.4 Q 317.2 185 317.2 196.5 L 317.2 208" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 389.4 162 Q 373.7 185 373.7 196.5 L 373.7 208" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 412.2 156.4 Q 478 185 478 196.5 L 478 208" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 196.2 223.7 Q 72.2 255 79.5 266.5 L 86.8 278" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 225.4 226.9 Q 284.5 255 286.5 266.5 L 288.4 278" fill="none" stroke="#0969da" stroke-width="2" marker-end="url(#l_R_bq_-arrow-accent)">
+</path>
+</g>
+<g>
+<path d="M 225.4 223.6 Q 352.4 255 368.3 266.5 L 384.3 278" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 39.6 232 Q 37.9 255 37.9 266.5 L 37.9 278" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 55.1 225.1 Q 141.6 255 125.3 267.1 L 109 279.2" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 277.9 232 Q 304.6 255 300 266.5 L 295.3 278" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 302.6 223.1 Q 153.6 255 178.9 267.9 L 204.1 280.8" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 331.8 227.5 Q 385.7 255 390.7 266.5 L 395.7 278" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 325.2 232 Q 340.4 255 324 266.5 L 307.6 278" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 359.1 225 Q 272.5 255 255.9 266.5 L 239.3 278" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 388.3 224.7 Q 481.3 255 481.3 266.5 L 481.3 278" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 467.7 232 Q 448.1 255 432.6 266.5 L 417.1 278" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 79.8 298.2 Q 31.9 325 33.9 336.5 L 35.8 348" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 96.5 302 Q 100.4 325 102.4 336.5 L 104.3 348" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 109 300.7 Q 142.3 325 150.2 336.5 L 158 348" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 272.6 297.6 Q 208.1 325 231.4 337.6 L 254.7 350.3" fill="none" stroke="#0969da" stroke-width="2" marker-end="url(#l_R_bq_-arrow-accent)">
+</path>
+</g>
+<g>
+<path d="M 306.9 302 Q 338.4 325 344.3 336.5 L 350.2 348" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 383 293.1 Q 196.1 325 186.3 336.5 L 176.5 348" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 410 302 Q 427.5 325 400.9 338.1 L 374.2 351.2" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 40 302 Q 43.9 325 41.9 336.5 L 40 348" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 239.9 292.7 Q 454.1 325 459.1 336.5 L 464.1 348" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 204.1 296.8 Q 130.3 325 122.4 336.5 L 114.6 348" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 239.9 301.1 Q 278.6 325 276.6 336.5 L 274.7 348" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 481.3 302 Q 481.3 325 477.4 336.5 L 473.4 348" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 37.9 372 Q 37.9 395 46.1 406.5 L 54.2 418" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 55.8 367.8 Q 118.4 395 126.3 406.5 L 134.1 418" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 106.4 372 Q 106.4 395 92.1 406.5 L 77.7 418" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 124.3 368.7 Q 178.2 395 186.1 406.5 L 193.9 418" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 166.2 372 Q 166.2 395 158.3 406.5 L 150.5 418" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 272.6 372 Q 272.6 395 356.1 410.8 L 439.5 426.6" fill="none" stroke="#0969da" stroke-width="2" marker-end="url(#l_R_bq_-arrow-accent)">
+</path>
+</g>
+<g>
+<path d="M 451.4 362.6 Q 226 395 218.1 406.5 L 210.3 418" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 473.4 372 Q 481.3 395 473.4 406.5 L 465.6 418" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 62.7 442 Q 62.7 465 64.2 476.5 L 65.6 488" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<path d="M 202.1 442 Q 202.1 465 143.6 480.2 L 85 495.4" fill="none" stroke="#8c959f" stroke-width="1" marker-end="url(#l_R_bq_-arrow)">
+</path>
+</g>
+<g>
+<title>s0: Client[1].state = idle, Client[2].state = idle, Server.handled = 0, net = [], back[Client[1]] = [], back[Client[2]] = []</title>
+<rect x="293.9" y="68" width="29.2" height="24" rx="12" fill="#0969da" stroke="#0969da" stroke-width="2.5">
+</rect>
+<text x="308.5" y="84" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#fff" text-anchor="middle">s0</text>
+</g>
+<g>
+<title>s1: Client[1].state = waiting, Client[2].state = idle, Server.handled = 0, net = [Request(from: Client[1])], back[Client[1]] = [], back[Client[2]] = []</title>
+<rect x="214.1" y="138" width="29.2" height="24" rx="12" fill="#ddf4ff" stroke="#0969da" stroke-width="1">
+</rect>
+<text x="228.7" y="154" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s1</text>
+</g>
+<g>
+<title>s2: Client[1].state = idle, Client[2].state = waiting, Server.handled = 0, net = [Request(from: Client[2])], back[Client[1]] = [], back[Client[2]] = []</title>
+<rect x="383" y="138" width="29.2" height="24" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1">
+</rect>
+<text x="397.6" y="154" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s2</text>
+</g>
+<g>
+<title>s3: Client[1].state = waiting, Client[2].state = waiting, Server.handled = 0, net = [Request(from: Client[1]), Request(from: Client[2])], back[Client[1]] = [], back[Client[2]] = []</title>
+<rect x="196.2" y="208" width="29.2" height="24" rx="12" fill="#ddf4ff" stroke="#0969da" stroke-width="1">
+</rect>
+<text x="210.8" y="224" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s3</text>
+</g>
+<g>
+<title>s4: Client[1].state = waiting, Client[2].state = idle, Server.handled = 1, net = [], back[Client[1]] = [Reply(to: Client[1])], back[Client[2]] = []</title>
+<rect x="25.9" y="208" width="29.2" height="24" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1">
+</rect>
+<text x="40.5" y="224" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s4</text>
+</g>
+<g>
+<title>s5: Client[1].state = waiting, Client[2].state = idle, Server.handled = 0, net = [], back[Client[1]] = [], back[Client[2]] = []</title>
+<rect x="249.4" y="208" width="29.2" height="24" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1">
+</rect>
+<text x="264" y="224" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s5</text>
+</g>
+<g>
+<title>s6: Client[1].state = waiting, Client[2].state = waiting, Server.handled = 0, net = [Request(from: Client[2]), Request(from: Client[1])], back[Client[1]] = [], back[Client[2]] = []</title>
+<rect x="302.6" y="208" width="29.2" height="24" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1">
+</rect>
+<text x="317.2" y="224" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s6</text>
+</g>
+<g>
+<title>s7: Client[1].state = idle, Client[2].state = waiting, Server.handled = 1, net = [], back[Client[1]] = [], back[Client[2]] = [Reply(to: Client[2])]</title>
+<rect x="359.1" y="208" width="29.2" height="24" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1">
+</rect>
+<text x="373.7" y="224" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s7</text>
+</g>
+<g>
+<title>s8: Client[1].state = idle, Client[2].state = waiting, Server.handled = 0, net = [], back[Client[1]] = [], back[Client[2]] = []</title>
+<rect x="463.4" y="208" width="29.2" height="24" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1">
+</rect>
+<text x="478" y="224" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s8</text>
+</g>
+<g>
+<title>s9: Client[1].state = waiting, Client[2].state = waiting, Server.handled = 1, net = [Request(from: Client[2])], back[Client[1]] = [Reply(to: Client[1])], back[Client[2]] = []</title>
+<rect x="79.8" y="278" width="29.2" height="24" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1">
+</rect>
+<text x="94.4" y="294" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s9</text>
+</g>
+<g>
+<title>s10: Client[1].state = waiting, Client[2].state = waiting, Server.handled = 0, net = [Request(from: Client[2])], back[Client[1]] = [], back[Client[2]] = []</title>
+<rect x="272.6" y="278" width="35.8" height="24" rx="12" fill="#ddf4ff" stroke="#0969da" stroke-width="1">
+</rect>
+<text x="290.5" y="294" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s10</text>
+</g>
+<g>
+<title>s11: Client[1].state = waiting, Client[2].state = waiting, Server.handled = 0, net = [Request(from: Client[1])], back[Client[1]] = [], back[Client[2]] = []</title>
+<rect x="383" y="278" width="35.8" height="24" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1">
+</rect>
+<text x="400.9" y="294" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s11</text>
+</g>
+<g>
+<title>s12: Client[1].state = served, Client[2].state = idle, Server.handled = 1, net = [], back[Client[1]] = [], back[Client[2]] = []</title>
+<rect x="20" y="278" width="35.8" height="24" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1">
+</rect>
+<text x="37.9" y="294" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s12</text>
+</g>
+<g>
+<title>s13: Client[1].state = waiting, Client[2].state = waiting, Server.handled = 1, net = [Request(from: Client[1])], back[Client[1]] = [], back[Client[2]] = [Reply(to: Client[2])]</title>
+<rect x="204.1" y="278" width="35.8" height="24" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1">
+</rect>
+<text x="222" y="294" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s13</text>
+</g>
+<g>
+<title>s14: Client[1].state = idle, Client[2].state = served, Server.handled = 1, net = [], back[Client[1]] = [], back[Client[2]] = []</title>
+<rect x="463.4" y="278" width="35.8" height="24" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1">
+</rect>
+<text x="481.3" y="294" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s14</text>
+</g>
+<g>
+<title>s15: Client[1].state = served, Client[2].state = waiting, Server.handled = 1, net = [Request(from: Client[2])], back[Client[1]] = [], back[Client[2]] = []</title>
+<rect x="20" y="348" width="35.8" height="24" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1">
+</rect>
+<text x="37.9" y="364" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s15</text>
+</g>
+<g>
+<title>s16: Client[1].state = waiting, Client[2].state = waiting, Server.handled = 2, net = [], back[Client[1]] = [Reply(to: Client[1])], back[Client[2]] = [Reply(to: Client[2])]</title>
+<rect x="88.5" y="348" width="35.8" height="24" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1">
+</rect>
+<text x="106.4" y="364" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s16</text>
+</g>
+<g>
+<title>s17: Client[1].state = waiting, Client[2].state = waiting, Server.handled = 1, net = [], back[Client[1]] = [Reply(to: Client[1])], back[Client[2]] = []</title>
+<rect x="148.3" y="348" width="35.8" height="24" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1">
+</rect>
+<text x="166.2" y="364" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s17</text>
+</g>
+<g>
+<title>s18: Client[1].state = waiting, Client[2].state = waiting, Server.handled = 1, net = [], back[Client[1]] = [], back[Client[2]] = [Reply(to: Client[2])]</title>
+<rect x="254.7" y="348" width="35.8" height="24" rx="12" fill="#ddf4ff" stroke="#0969da" stroke-width="1">
+</rect>
+<text x="272.6" y="364" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s18</text>
+</g>
+<g>
+<title>s19: Client[1].state = waiting, Client[2].state = waiting, Server.handled = 0, net = [], back[Client[1]] = [], back[Client[2]] = []</title>
+<rect x="338.4" y="348" width="35.8" height="24" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1">
+</rect>
+<text x="356.3" y="364" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s19</text>
+</g>
+<g>
+<title>s20: Client[1].state = waiting, Client[2].state = served, Server.handled = 1, net = [Request(from: Client[1])], back[Client[1]] = [], back[Client[2]] = []</title>
+<rect x="451.4" y="348" width="35.8" height="24" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1">
+</rect>
+<text x="469.3" y="364" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s20</text>
+</g>
+<g>
+<title>s21: Client[1].state = served, Client[2].state = waiting, Server.handled = 2, net = [], back[Client[1]] = [], back[Client[2]] = [Reply(to: Client[2])]</title>
+<rect x="44.8" y="418" width="35.8" height="24" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1">
+</rect>
+<text x="62.7" y="434" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s21</text>
+</g>
+<g>
+<title>s22: Client[1].state = served, Client[2].state = waiting, Server.handled = 1, net = [], back[Client[1]] = [], back[Client[2]] = []</title>
+<rect x="124.4" y="418" width="35.8" height="24" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1">
+</rect>
+<text x="142.3" y="434" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s22</text>
+</g>
+<g>
+<title>s23: Client[1].state = waiting, Client[2].state = served, Server.handled = 2, net = [], back[Client[1]] = [Reply(to: Client[1])], back[Client[2]] = []</title>
+<rect x="184.2" y="418" width="35.8" height="24" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1">
+</rect>
+<text x="202.1" y="434" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s23</text>
+</g>
+<g>
+<title>s24: Client[1].state = waiting, Client[2].state = served, Server.handled = 1, net = [], back[Client[1]] = [], back[Client[2]] = []</title>
+<rect x="439.5" y="418" width="35.8" height="24" rx="12" fill="#ddf4ff" stroke="#0969da" stroke-width="1">
+</rect>
+<text x="457.4" y="434" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s24</text>
+</g>
+<g>
+<title>s25: Client[1].state = served, Client[2].state = served, Server.handled = 2, net = [], back[Client[1]] = [], back[Client[2]] = []</title>
+<rect x="49.2" y="488" width="35.8" height="24" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1">
+</rect>
+<text x="67.1" y="504" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">s25</text>
+</g>
+</svg>
+</div>
+</main>
+</div>
+</div>

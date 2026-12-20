@@ -1,0 +1,40 @@
+{
+  "name": "@lucid-lang/render",
+  "version": "0.0.1",
+  "description": "lucid-render: draw a Lucid model, state or trace as an SVG or PNG image",
+  "license": "MIT OR Apache-2.0",
+  "repository": "https://github.com/huyz0/lucid-lang",
+  "type": "module",
+  "bin": {
+    "lucid-render": "dist/bin.js"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage",
+    "mutants": "stryker run"
+  },
+  "dependencies": {
+    "@lucid-lang/react": "0.0.1",
+    "@resvg/resvg-js": "^2.6.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@stryker-mutator/core": "^10.2.0",
+    "@stryker-mutator/vitest-runner": "^10.2.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

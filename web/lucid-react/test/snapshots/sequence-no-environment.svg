@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="334" height="244" viewBox="0 0 334 244" role="img" aria-label="Sequence" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif">
+<title>Sequence</title>
+<defs>
+<marker id="l_R_0_-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#656d76">
+</path>
+</marker>
+<marker id="l_R_0_-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#0969da">
+</path>
+</marker>
+<marker id="l_R_0_-arrow-fail" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#cf222e">
+</path>
+</marker>
+</defs>
+<rect width="334" height="244" fill="#ffffff">
+</rect>
+<text x="20" y="38" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#1f2328" text-anchor="start">Sequence</text>
+<g>
+<rect x="62" y="54" width="114" height="26" rx="6" fill="#f6f8fa" stroke="#d0d7de">
+</rect>
+<text x="119" y="71" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#1f2328" text-anchor="middle">A</text>
+<path d="M 119 80 V 224" stroke="#d0d7de" stroke-dasharray="3 3">
+</path>
+</g>
+<g>
+<rect x="192" y="54" width="114" height="26" rx="6" fill="#f6f8fa" stroke="#d0d7de">
+</rect>
+<text x="249" y="71" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#1f2328" text-anchor="middle">B</text>
+<path d="M 249 80 V 224" stroke="#d0d7de" stroke-dasharray="3 3">
+</path>
+</g>
+<g>
+<title>m1: sent at step 1, lost at step 2</title>
+<path d="M 126 124 L 197 154" fill="none" stroke="#cf222e" stroke-width="1.4" stroke-dasharray="5 3">
+</path>
+<path d="M 192 149 L 202 159 M 192 159 L 202 149" stroke="#cf222e" stroke-width="2">
+</path>
+</g>
+<g>
+<title>1. A.go</title>
+<rect x="20" y="94" width="294" height="40" fill="transparent">
+</rect>
+<text x="46" y="118" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">1</text>
+<rect x="105.4" y="104" width="27.2" height="20" rx="4" fill="#ffffff" stroke="#1f2328">
+</rect>
+<text x="119" y="118" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">go</text>
+</g>
+<g>
+<title>2. crash B</title>
+<rect x="20" y="134" width="294" height="40" fill="transparent">
+</rect>
+<text x="46" y="158" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">2</text>
+<rect x="225.5" y="144" width="47" height="20" rx="4" fill="#ffffff" stroke="#1f2328">
+</rect>
+<text x="249" y="158" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">crash</text>
+</g>
+<g>
+<title>3. restart B</title>
+<rect x="20" y="174" width="294" height="40" fill="transparent">
+</rect>
+<text x="46" y="198" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">3</text>
+<rect x="218.9" y="184" width="60.2" height="20" rx="4" fill="#ffffff" stroke="#1f2328">
+</rect>
+<text x="249" y="198" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">restart</text>
+</g>
+<text x="146.3" y="138.5" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#cf222e" text-anchor="middle" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">m1</text>
+</svg>
