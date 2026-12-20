@@ -739,7 +739,7 @@ impl StateStore {
             mine.iter()
                 .enumerate()
                 .map(|(k, &c)| {
-                    if let Some(&next) = mine.get(k + AHEAD) {
+                    if let Some(&next) = mine[k..].get(AHEAD) {
                         t.prefetch(cands[next as usize].2);
                     }
                     let (bytes, view, h) = cands[c as usize];
