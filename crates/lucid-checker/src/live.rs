@@ -278,11 +278,13 @@ fn letter_ok(b: &Buchi, node: u32, mask: u64) -> bool {
 
 fn build_product(
     m: &Model,
-    g: &Graph,
+    ex: &Exploration,
     b: &Buchi,
     frame: usize,
     workers: usize,
+    conds: &[Option<usize>],
 ) -> Result<Product, EvalError> {
+    let g = &ex.graph;
     let mut index: FxHashMap<(u32, u32), u32> = FxHashMap::default();
     let mut p = Product {
         nodes: vec![],
@@ -313,48 +315,31 @@ fn build_product(
             .collect()
     };
     // Letters of every edge, computed in parallel, one state at a time.
-    // Conditions that do not look at the step are computed once per state
-    // (`state_part`); the others once per edge. As in a sequential search,
-    // the conditions of an edge are evaluated in order and the first error
-    // is kept; it is reported only if the search reaches that edge, and the
-    // edges after it in the same state are never reached.
-    let step_atom: Vec<bool> = b.atoms.iter().map(crate::explore::step_sensitive).collect();
-    let state_part = crate::explore::par_map(workers, g.states.len(), 64, |s| {
-        let st = g.state(s as u32);
-        let mut mask = 0u64;
-        for (i, a) in b.atoms.iter().enumerate() {
-            if step_atom[i] {
-                continue;
-            }
-            match holds(m, a, frame, &st, &st, &[], false) {
-                Ok(true) => mask |= 1 << i,
-                Ok(false) => {}
-                Err(e) => return (mask, Some((i, e))),
-            }
-        }
-        (mask, None)
-    });
+    // Conditions that look only at states were evaluated during the
+    // exploration (`conds`); the others are evaluated here, once per edge.
+    // As in a sequential search, the conditions of an edge are taken in
+    // order and the first error is kept; it is reported only if the search
+    // reaches that edge, and the edges after it in the same state are never
+    // reached.
+    let step_atom: Vec<bool> = conds.iter().map(Option::is_none).collect();
     let any_step_atom = step_atom.iter().any(|&x| x);
     let per_state = crate::explore::par_map(workers, g.states.len(), 64, |s| {
         let from = any_step_atom.then(|| g.state(s as u32));
         let mut masks = Vec::with_capacity(g.out(s as u32).len());
         for e in g.out(s as u32) {
-            let (to_mask, to_err) = &state_part[e.to as usize];
             let to = any_step_atom.then(|| g.state(e.to));
             let (events, progress) = &g.events[e.ev as usize];
             let mut mask = 0u64;
             for (i, a) in b.atoms.iter().enumerate() {
-                let bit = if step_atom[i] {
-                    let (from, to) = (
-                        from.as_ref().expect("decoded"),
-                        to.as_ref().expect("decoded"),
-                    );
-                    holds(m, a, frame, from, to, events, *progress)
-                } else {
-                    match to_err {
-                        Some((k, err)) if *k == i => Err(err.clone()),
-                        _ => Ok(to_mask & (1 << i) != 0),
+                let bit = match conds[i] {
+                    None => {
+                        let (from, to) = (
+                            from.as_ref().expect("decoded"),
+                            to.as_ref().expect("decoded"),
+                        );
+                        holds(m, a, frame, from, to, events, *progress)
                     }
+                    Some(c) => ex.conds.value(c, e.to).map_err(Clone::clone),
                 };
                 match bit {
                     Ok(true) => mask |= 1 << i,
@@ -678,13 +663,14 @@ pub fn check_ltl(
     f: &Formula,
     frame: usize,
     workers: usize,
+    key: (usize, usize),
 ) -> Verdict {
     let g = &ex.graph;
     let b = negated_automaton(f);
     if b.atoms.len() > 63 {
         return Verdict::Unknown("this formula has too many conditions (at most 63)".into());
     }
-    let p = match build_product(m, g, &b, frame, workers) {
+    let p = match build_product(m, ex, &b, frame, workers, &ex.conds.of[&key]) {
         Ok(p) => p,
         Err(e) => {
             return Verdict::Unknown(format!("a condition could not be evaluated: {}", e.message))

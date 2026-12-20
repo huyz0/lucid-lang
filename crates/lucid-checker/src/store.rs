@@ -112,6 +112,60 @@ pub fn encode(state: &[Value], out: &mut Vec<u8>) {
     }
 }
 
+/// The encoding of a state, slot by slot, so that the states after a step,
+/// which share most slots with the state before, are encoded by copying the
+/// unchanged slots' bytes.
+pub struct SlotBytes<'a> {
+    state: &'a [Value],
+    bytes: Vec<u8>,
+    /// `bytes[ends[i - 1]..ends[i]]` encodes slot `i`.
+    ends: Vec<usize>,
+}
+
+impl<'a> SlotBytes<'a> {
+    pub fn new(state: &'a [Value]) -> SlotBytes<'a> {
+        let mut bytes = Vec::new();
+        let mut ends = Vec::with_capacity(state.len());
+        for v in state {
+            put_value(&mut bytes, v);
+            ends.push(bytes.len());
+        }
+        SlotBytes { state, bytes, ends }
+    }
+
+    /// Appends the encoding of `next` (a state with the same slots) to `out`.
+    pub fn encode_next(&self, next: &[Value], out: &mut Vec<u8>) {
+        let mut start = 0;
+        for (i, v) in next.iter().enumerate() {
+            let end = self.ends[i];
+            if same(&self.state[i], v) {
+                out.extend_from_slice(&self.bytes[start..end]);
+            } else {
+                put_value(out, v);
+            }
+            start = end;
+        }
+    }
+}
+
+/// Cheaply known to be equal: equal plain values, or collections that
+/// share their storage (a step copies the state, so unchanged collections
+/// still share it). `false` only means "not known".
+#[inline]
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Variant(x, p), Value::Variant(y, q)) => x == y && Arc::ptr_eq(p, q),
+        (Value::Tuple(p), Value::Tuple(q)) | (Value::List(p), Value::List(q)) => Arc::ptr_eq(p, q),
+        (Value::Record(p), Value::Record(q)) => Arc::ptr_eq(p, q),
+        (Value::Set(p), Value::Set(q)) => Arc::ptr_eq(p, q),
+        (Value::Map(p), Value::Map(q)) => Arc::ptr_eq(p, q),
+        (Value::Bool(_) | Value::Int(_) | Value::None | Value::Sym(_) | Value::Actor(..), _) => {
+            a == b
+        }
+        _ => false,
+    }
+}
+
 /// Reads values written by [`encode`]. The bytes always come from `encode`,
 /// so a malformed string is a bug, and reading past the end panics.
 struct Reader<'a> {
@@ -449,6 +503,39 @@ mod tests {
         let mut b = Vec::new();
         encode(&[Value::Int(SMALL_MAX + 1)], &mut b);
         assert_eq!(b.len(), 3);
+    }
+
+    #[test]
+    fn a_next_state_encodes_as_if_from_scratch() {
+        let s = sample();
+        let sb = SlotBytes::new(&s);
+        // Unchanged (shared) slots, changed slots, and equal but unshared ones.
+        let mut next = s.clone();
+        next[3] = Value::Int(5);
+        next[0] = Value::Bool(true);
+        next[15] = Value::set([Value::Int(3), Value::Int(-40), Value::Sym(1)]);
+        next[16] = Value::list(vec![Value::Int(1)]);
+        next[11] = Value::Variant(8, Arc::new(vec![]));
+        next[12] = Value::Int(3);
+        let mut a = Vec::new();
+        sb.encode_next(&next, &mut a);
+        let mut b = Vec::new();
+        encode(&next, &mut b);
+        assert_eq!(a, b);
+        let mut c = Vec::new();
+        sb.encode_next(&s, &mut c);
+        let mut d = Vec::new();
+        encode(&s, &mut d);
+        assert_eq!(c, d);
+        // Every kind is cheaply equal to itself when shared.
+        for v in &s {
+            assert!(same(v, &v.clone()));
+        }
+        assert!(!same(&Value::Int(1), &Value::Int(2)));
+        assert!(!same(&Value::list(vec![]), &Value::list(vec![])));
+        assert!(!same(&Value::list(vec![]), &Value::tuple(vec![])));
+        let r = Arc::new(vec![Value::None]);
+        assert!(!same(&Value::Variant(1, r.clone()), &Value::Variant(2, r)));
     }
 
     #[test]

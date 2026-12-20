@@ -107,7 +107,7 @@ pub fn run_with(m: Model, opts: &explore::Options) -> Report {
     let decided = explore::par_map(outer, pending.len(), 1, |k| {
         let (pi, ii) = pending[k];
         let inst = &m.properties[pi].instances[ii];
-        decide(&m, &ex, &inst.check, inst.frame, inner)
+        decide(&m, &ex, &inst.check, inst.frame, inner, (pi, ii))
     });
     for ((pi, ii), v) in pending.into_iter().zip(decided) {
         found[pi][ii] = Some((v, String::new()));
@@ -181,7 +181,14 @@ pub fn run_with(m: Model, opts: &explore::Options) -> Report {
     }
 }
 
-fn decide(m: &Model, ex: &Exploration, check: &Check, frame: usize, workers: usize) -> Verdict {
+fn decide(
+    m: &Model,
+    ex: &Exploration,
+    check: &Check,
+    frame: usize,
+    workers: usize,
+    key: (usize, usize),
+) -> Verdict {
     match check {
         // Invariants not broken during exploration hold.
         Check::Invariant(_) => Verdict::Holds,
@@ -194,7 +201,7 @@ fn decide(m: &Model, ex: &Exploration, check: &Check, frame: usize, workers: usi
             t.failure = Some("no reachable state satisfies it".into());
             Verdict::Fails(t)
         }
-        Check::AlwaysPossible(c) => explore::always_possible(m, ex, c, frame, workers),
+        Check::AlwaysPossible(_) => explore::always_possible(ex, key),
         Check::Conserved(e) => explore::conserved(m, ex, e, frame, workers),
         Check::Never(p) => match explore::find_pattern(m, ex, p) {
             Ok(Some(mut t)) => {
@@ -213,7 +220,7 @@ fn decide(m: &Model, ex: &Exploration, check: &Check, frame: usize, workers: usi
             }),
             Err(e) => Verdict::Unknown(e.message),
         },
-        Check::Ltl(f) => live::check_ltl(m, ex, f, frame, workers),
+        Check::Ltl(f) => live::check_ltl(m, ex, f, frame, workers, key),
     }
 }
 

@@ -88,6 +88,13 @@ impl Graph {
         i
     }
 
+    /// The step by which state `s` was first reached (none for an initial
+    /// state): previous state, unit, events.
+    pub fn edge_to(&self, s: u32) -> Option<(u32, u32, u32)> {
+        let (p, u, ev) = self.parent[s as usize];
+        (p != u32::MAX).then_some((p, u, ev))
+    }
+
     /// The path from an initial state to `s`: states and the edges between.
     pub fn path_to(&self, s: u32) -> Vec<(u32, Option<(u32, u32)>)> {
         let mut out = Vec::new();
@@ -199,6 +206,8 @@ pub struct Exploration {
     pub max_depth: u32,
     /// Threads the later checks may use (from [`Options::workers`]).
     pub workers: usize,
+    /// State conditions evaluated for the later checks.
+    pub conds: StateConds,
 }
 
 /// A model error found while computing initial states.
@@ -546,6 +555,7 @@ enum Expand {
     Yes,
     Depth,
     Constraint,
+    Stopped,
 }
 
 /// A successor found by a worker, encoded.
@@ -572,6 +582,10 @@ struct Expansion {
     /// No successors and the state is a legitimate end (`done when`, every
     /// process finished).
     legit_end: bool,
+    /// What the watches that look only at states found in this state.
+    hits: Vec<(usize, Hit)>,
+    /// The state conditions (see [`StateConds`]) in this state.
+    conds: Vec<Result<bool, EvalError>>,
 }
 
 /// What a watch found at a state or step: it triggered (an invariant
@@ -582,7 +596,6 @@ enum Hit {
 }
 
 /// Evaluates watch `w` after a step (or in an initial state).
-#[allow(clippy::too_many_arguments)]
 fn watch_hit(
     m: &Model,
     w: &Watch,
@@ -601,16 +614,92 @@ fn watch_hit(
     }
 }
 
-/// Computes the successors of a state (on a worker thread). Watches that
-/// look at the step (`was`, `last step is`) are evaluated here, on every
-/// step, while its states are at hand; `step_watches` lists them.
-fn expand_state(
-    m: &Model,
-    s: &[Value],
-    depth: u32,
-    watches: &[Watch],
-    step_watches: &[usize],
-) -> Expansion {
+/// Conditions on single states that the checks after the exploration need:
+/// the condition of `always possible`, and the conditions of temporal
+/// formulas that do not look at steps. They are evaluated during the
+/// exploration, while each state is decoded anyway.
+#[derive(Default)]
+pub struct StateConds {
+    /// For each property instance (property, instance): the number of the
+    /// condition behind each of its conditions, `None` for one that looks at
+    /// steps (for a temporal formula, in the order of its automaton's atoms).
+    pub of: FxHashMap<(usize, usize), Vec<Option<usize>>>,
+    exprs: Vec<(E, usize)>,
+    /// Per condition, one bit per state.
+    bits: Vec<Vec<u64>>,
+    /// Conditions that could not be evaluated, by (condition, state).
+    errors: FxHashMap<(u32, u32), EvalError>,
+}
+
+impl StateConds {
+    fn plan(m: &Model) -> StateConds {
+        let mut c = StateConds::default();
+        for (pi, p) in m.properties.iter().enumerate() {
+            for (ii, inst) in p.instances.iter().enumerate() {
+                let atoms: Vec<E> = match &inst.check {
+                    Check::AlwaysPossible(e) => vec![e.clone()],
+                    Check::Ltl(f) => crate::live::negated_automaton(f).atoms,
+                    _ => continue,
+                };
+                let ids = atoms
+                    .into_iter()
+                    .map(|e| {
+                        (!step_sensitive(&e)).then(|| {
+                            c.exprs.push((e, inst.frame));
+                            c.exprs.len() - 1
+                        })
+                    })
+                    .collect();
+                c.of.insert((pi, ii), ids);
+            }
+        }
+        c.bits = vec![Vec::new(); c.exprs.len()];
+        c
+    }
+
+    /// Condition `c` in state `s`.
+    pub fn value(&self, c: usize, s: u32) -> Result<bool, &EvalError> {
+        match self.errors.get(&(c as u32, s)) {
+            Some(e) => Err(e),
+            None => Ok(self.bits[c]
+                .get(s as usize / 64)
+                .is_some_and(|w| w & (1 << (s % 64)) != 0)),
+        }
+    }
+
+    fn record(&mut self, s: u32, values: Vec<Result<bool, EvalError>>) {
+        for (c, v) in values.into_iter().enumerate() {
+            let bits = &mut self.bits[c];
+            if bits.len() <= s as usize / 64 {
+                bits.resize(s as usize / 64 + 1, 0);
+            }
+            match v {
+                Ok(true) => bits[s as usize / 64] |= 1 << (s % 64),
+                Ok(false) => {}
+                Err(e) => {
+                    self.errors.insert((c as u32, s), e);
+                }
+            }
+        }
+    }
+}
+
+/// What a worker needs besides the state.
+struct Ctx<'a> {
+    watches: &'a [Watch],
+    /// Watches still open that look at steps, and those that look only at
+    /// states.
+    step_watches: Vec<usize>,
+    state_watches: Vec<usize>,
+    conds: &'a [(E, usize)],
+    /// Out of time: only evaluate, do not expand.
+    stopped: bool,
+}
+
+/// Computes the successors of a state (on a worker thread), and evaluates
+/// what needs the state or its steps while they are at hand: the watches
+/// (those that look at steps on every step) and the state conditions.
+fn expand_state(m: &Model, s: &[Value], depth: u32, cx: &Ctx) -> Expansion {
     let mut x = Expansion {
         expand: Expand::Yes,
         succs: vec![],
@@ -618,7 +707,21 @@ fn expand_state(
         error: None,
         int_bound: false,
         legit_end: false,
+        hits: cx
+            .state_watches
+            .iter()
+            .filter_map(|&w| watch_hit(m, &cx.watches[w], s, s, &[], false).map(|h| (w, h)))
+            .collect(),
+        conds: cx
+            .conds
+            .iter()
+            .map(|(e, frame)| holds(m, e, *frame, s, s, &[], false))
+            .collect(),
     };
+    if cx.stopped {
+        x.expand = Expand::Stopped;
+        return x;
+    }
     if m.settings.max_depth.is_some_and(|md| depth as usize >= md) {
         x.expand = Expand::Depth;
         return x;
@@ -629,6 +732,7 @@ fn expand_state(
             return x;
         }
     }
+    let parent = crate::store::SlotBytes::new(s);
     for u in 0..m.units.len() {
         for o in successors(m, s, u) {
             match o {
@@ -638,12 +742,14 @@ fn expand_state(
                     progress,
                 } => {
                     let start = x.bytes.len();
-                    crate::store::encode(&state, &mut x.bytes);
+                    parent.encode_next(&state, &mut x.bytes);
                     let end = x.bytes.len();
-                    let hits = step_watches
+                    let hits = cx
+                        .step_watches
                         .iter()
                         .filter_map(|&w| {
-                            watch_hit(m, &watches[w], s, &state, &events, progress).map(|h| (w, h))
+                            watch_hit(m, &cx.watches[w], s, &state, &events, progress)
+                                .map(|h| (w, h))
                         })
                         .collect();
                     x.succs.push(Succ {
@@ -671,72 +777,35 @@ fn expand_state(
     x
 }
 
-/// A place where watches look: a new state, or a step.
-struct Job {
-    /// The step that led here: from, unit, events (none for an initial state).
+/// Settles watch `w` with a hit after the step `from` into state `to`
+/// (unless an earlier hit settled it).
+fn settle(
+    g: &Graph,
+    watch: &mut Watch,
+    results: &mut [Vec<Early>],
     from: Option<(u32, u32, u32)>,
     to: u32,
-    is_new: bool,
-    /// Hits of the step watches, found by the worker.
-    hits: Vec<(usize, Hit)>,
-}
-
-/// Evaluates the watches that look only at states on the new states among
-/// the jobs (on worker threads; every watch on initial states), then
-/// settles each watch at its first hit in job order, as a sequential search
-/// would.
-fn run_watches(
-    m: &Model,
-    g: &Graph,
-    workers: usize,
-    watches: &mut [Watch],
-    results: &mut [Vec<Early>],
-    jobs: Vec<Job>,
+    hit: Hit,
 ) {
-    let ws: &[Watch] = watches;
-    let state_watches: Vec<usize> = (0..ws.len())
-        .filter(|&w| !ws[w].done && !ws[w].on_edges)
-        .collect();
-    let all: Vec<usize> = (0..ws.len()).filter(|&w| !ws[w].done).collect();
-    let found: Vec<Vec<(usize, Hit)>> = par_map(workers, jobs.len(), 128, |j| {
-        let job = &jobs[j];
-        let list = match job.from {
-            None => &all,
-            Some(_) if job.is_new => &state_watches,
-            Some(_) => return vec![],
-        };
-        if list.is_empty() {
-            return vec![];
-        }
-        let st = g.state(job.to);
-        list.iter()
-            .filter_map(|&w| watch_hit(m, &ws[w], &st, &st, &[], false).map(|h| (w, h)))
-            .collect()
-    });
-    for (job, more) in jobs.into_iter().zip(found) {
-        for (w, hit) in job.hits.into_iter().chain(more) {
-            let watch = &mut watches[w];
-            if watch.done {
-                continue;
-            }
-            watch.done = true;
-            let mut path = match job.from {
-                Some((p, _, _)) => g.path_to(p),
-                None => vec![],
-            };
-            path.push((job.to, job.from.map(|(_, u, ev)| (u, ev))));
-            let mut t = Trace::from_path(g, &path);
-            let verdict = match hit {
-                Hit::Triggered if watch.possible => Verdict::Witnessed(t),
-                Hit::Triggered => Verdict::Fails(t),
-                Hit::Error(msg) => {
-                    t.failure = Some(msg);
-                    Verdict::Fails(t)
-                }
-            };
-            results[watch.prop][watch.inst] = Some((verdict, String::new()));
-        }
+    if watch.done {
+        return;
     }
+    watch.done = true;
+    let mut path = match from {
+        Some((p, _, _)) => g.path_to(p),
+        None => vec![],
+    };
+    path.push((to, from.map(|(_, u, ev)| (u, ev))));
+    let mut t = Trace::from_path(g, &path);
+    let verdict = match hit {
+        Hit::Triggered if watch.possible => Verdict::Witnessed(t),
+        Hit::Triggered => Verdict::Fails(t),
+        Hit::Error(msg) => {
+            t.failure = Some(msg);
+            Verdict::Fails(t)
+        }
+    };
+    results[watch.prop][watch.inst] = Some((verdict, String::new()));
 }
 
 /// Explores the model and decides the properties that need only reachability.
@@ -747,7 +816,10 @@ pub fn explore(m: &Model, init: Vec<Vec<Value>>) -> (Exploration, Vec<Vec<Early>
 }
 
 /// [`explore`] with options: threads, progress reports and a stop signal.
-/// States are numbered, and properties decided, exactly as with one thread.
+/// States are numbered, and properties decided, exactly as with one thread:
+/// a watch that looks only at states is settled at the first state (by
+/// number) where it triggers, one that looks at steps at the first step (in
+/// the order steps are added).
 pub fn explore_with(
     m: &Model,
     init: Vec<Vec<Value>>,
@@ -778,6 +850,7 @@ pub fn explore_with(
             });
         }
     }
+    let mut conds = StateConds::plan(m);
     let mut g = Graph {
         states: StateStore::new(m.slots.len()),
         depth: Vec::new(),
@@ -796,7 +869,6 @@ pub fn explore_with(
     let mut deadlock = None;
     let mut fired = vec![0u64; m.units.len()];
 
-    let mut jobs = Vec::new();
     let mut buf = Vec::new();
     for s in init {
         buf.clear();
@@ -808,39 +880,52 @@ pub fn explore_with(
         g.depth.push(0);
         g.parent.push((u32::MAX, 0, empty));
         g.init.push(id);
-        jobs.push(Job {
-            from: None,
-            to: id,
-            is_new: true,
-            hits: vec![],
-        });
+        // Watches that look at steps see an initial state as a step from
+        // itself; the others see it when it is expanded.
+        for w in watches.iter_mut().filter(|w| w.on_edges) {
+            if let Some(hit) = watch_hit(m, w, &s, &s, &[], false) {
+                settle(&g, w, &mut results, None, id, hit);
+            }
+        }
     }
-    run_watches(m, &g, workers, &mut watches, &mut results, jobs);
 
     let mut i = 0usize;
     let mut max_depth = 0;
     let mut stopped = false;
     while i < g.states.len() {
-        if stopped {
-            // Out of time: the rest stays unexpanded.
-            g.edge_start.push(g.edges.len() as u32);
-            g.expanded.push(false);
-            i += 1;
-            continue;
-        }
         let batch_end = g.states.len().min(i + 4096 * workers);
-        let step_watches: Vec<usize> = (0..watches.len())
-            .filter(|&w| !watches[w].done && watches[w].on_edges)
-            .collect();
-        let watching = watches.iter().any(|w| !w.done);
-        let (gr, ws) = (&g, &watches);
+        let open = |step: bool| -> Vec<usize> {
+            (0..watches.len())
+                .filter(|&w| !watches[w].done && watches[w].on_edges == step)
+                .collect()
+        };
+        let cx = Ctx {
+            watches: &watches,
+            step_watches: open(true),
+            state_watches: open(false),
+            conds: &conds.exprs,
+            stopped,
+        };
+        let gr = &g;
         let expansions = par_map(workers, batch_end - i, 32, |k| {
             let s = gr.state((i + k) as u32);
-            expand_state(m, &s, gr.depth[i + k], ws, &step_watches)
+            expand_state(m, &s, gr.depth[i + k], &cx)
         });
+        let watching = !cx.step_watches.is_empty();
         let mut jobs = Vec::new();
         for x in expansions {
             g.edge_start.push(g.edges.len() as u32);
+            conds.record(i as u32, x.conds);
+            for (w, hit) in x.hits {
+                settle(
+                    &g,
+                    &mut watches[w],
+                    &mut results,
+                    g.edge_to(i as u32),
+                    i as u32,
+                    hit,
+                );
+            }
             let d = g.depth[i];
             max_depth = max_depth.max(d);
             let mut expand = true;
@@ -853,6 +938,7 @@ pub fn explore_with(
                     expand = false;
                     ex_limits.constraint = true;
                 }
+                Expand::Stopped => expand = false,
                 Expand::Yes => {}
             }
             if expand && g.states.len() >= m.settings.max_states {
@@ -881,13 +967,8 @@ pub fn explore_with(
                 };
                 if !g.edges[start..].contains(&e) {
                     g.edges.push(e);
-                    if watching && (is_new || !sc.hits.is_empty()) {
-                        jobs.push(Job {
-                            from: Some((i as u32, u as u32, ev)),
-                            to,
-                            is_new,
-                            hits: sc.hits,
-                        });
+                    if watching && !sc.hits.is_empty() {
+                        jobs.push((Some((i as u32, u as u32, ev)), to, sc.hits));
                     }
                 }
             }
@@ -915,8 +996,10 @@ pub fn explore_with(
             }
             i += 1;
         }
-        if watching {
-            run_watches(m, &g, workers, &mut watches, &mut results, jobs);
+        for (from, to, hits) in jobs {
+            for (w, hit) in hits {
+                settle(&g, &mut watches[w], &mut results, from, to, hit);
+            }
         }
         if let Some(p) = &opts.progress {
             p(&Progress {
@@ -927,7 +1010,8 @@ pub fn explore_with(
                 memory: g.memory(),
             });
         }
-        if i < g.states.len() && opts.stop.as_ref().is_some_and(|s| s()) {
+        if !stopped && i < g.states.len() && opts.stop.as_ref().is_some_and(|s| s()) {
+            // Out of time: the rest is only evaluated, not expanded.
             stopped = true;
             ex_limits.time = true;
         }
@@ -942,34 +1026,27 @@ pub fn explore_with(
             fired,
             max_depth,
             workers,
+            conds,
         },
         results,
     )
 }
 
 /// `always possible P`: from every explored state some path reaches P.
-/// `workers` threads evaluate the condition.
-pub fn always_possible(
-    m: &Model,
-    ex: &Exploration,
-    cond: &E,
-    frame: usize,
-    workers: usize,
-) -> Verdict {
+/// `key` names the property instance (its condition was evaluated during
+/// the exploration).
+pub fn always_possible(ex: &Exploration, key: (usize, usize)) -> Verdict {
     let g = &ex.graph;
     let n = g.states.len();
+    let c = ex.conds.of[&key][0].expect("the condition looks only at states");
     let mut good = vec![false; n];
     let mut queue = VecDeque::new();
-    let values = par_map(workers, n, 256, |s| {
-        let st = g.state(s as u32);
-        holds(m, cond, frame, &st, &st, &[], false)
-    });
-    for (s, v) in values.into_iter().enumerate() {
-        let ok = match v {
+    for s in 0..n {
+        let ok = match ex.conds.value(c, s as u32) {
             Ok(b) => b,
             Err(e) => {
                 let mut t = Trace::from_path(g, &g.path_to(s as u32));
-                t.failure = Some(e.message);
+                t.failure = Some(e.message.clone());
                 return Verdict::Fails(t);
             }
         };
