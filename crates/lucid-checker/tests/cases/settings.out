@@ -8,9 +8,10 @@ Checking "Settings" (N = 1, Top = 2)
     4. Down: y = 2
   ✓ no runtime errors
   ✓ no deadlock
-Simulated 1,000 random runs (seed 1): 12 states and 18 steps seen, up to 5 steps deep.
+Simulated 20 random runs (seed 1): 12 states and 18 steps seen, up to 5 steps deep.
 Incomplete: a simulation follows only some runs. Each failure shown is real; a pass is not a proof.
 Incomplete: exploration stopped at the `int` range. Results cover only the explored part; a pass is not a proof.
+Note: Only the `random` simulation strategy is available yet; it was used.
 Note: Approximate memory is not implemented yet; states were stored exactly.
 Checking "Settings" (N = 1, Top = 3)
   ✓ "x small" holds
@@ -23,9 +24,10 @@ Checking "Settings" (N = 1, Top = 3)
     5. Down: y = 3
   ✓ no runtime errors
   ✓ no deadlock
-Simulated 1,000 random runs (seed 1): 14 states and 18 steps seen, up to 5 steps deep.
+Simulated 20 random runs (seed 1): 14 states and 18 steps seen, up to 5 steps deep.
 Incomplete: a simulation follows only some runs. Each failure shown is real; a pass is not a proof.
 Incomplete: exploration stopped at `explore only where` and the `int` range. Results cover only the explored part; a pass is not a proof.
+Note: Only the `random` simulation strategy is available yet; it was used.
 Note: Approximate memory is not implemented yet; states were stored exactly.
 Checking "Settings" (N = 2, Top = 2)
   ✓ "x small" holds
@@ -37,9 +39,10 @@ Checking "Settings" (N = 2, Top = 2)
     4. Down: y = 2
   ✓ no runtime errors
   ✓ no deadlock
-Simulated 1,000 random runs (seed 1): 13 states and 29 steps seen, up to 4 steps deep.
+Simulated 20 random runs (seed 1): 13 states and 26 steps seen, up to 4 steps deep.
 Incomplete: a simulation follows only some runs. Each failure shown is real; a pass is not a proof.
 Incomplete: exploration stopped at the `int` range. Results cover only the explored part; a pass is not a proof.
+Note: Only the `random` simulation strategy is available yet; it was used.
 Note: Approximate memory is not implemented yet; states were stored exactly.
 Checking "Settings" (N = 2, Top = 3)
   ✓ "x small" holds
@@ -52,7 +55,8 @@ Checking "Settings" (N = 2, Top = 3)
     5. Down: y = 3
   ✓ no runtime errors
   ✓ no deadlock
-Simulated 1,000 random runs (seed 1): 17 states and 29 steps seen, up to 5 steps deep.
+Simulated 20 random runs (seed 1): 16 states and 26 steps seen, up to 5 steps deep.
 Incomplete: a simulation follows only some runs. Each failure shown is real; a pass is not a proof.
-Incomplete: exploration stopped at `explore only where` and the `int` range. Results cover only the explored part; a pass is not a proof.
+Incomplete: exploration stopped at the `int` range. Results cover only the explored part; a pass is not a proof.
+Note: Only the `random` simulation strategy is available yet; it was used.
 Note: Approximate memory is not implemented yet; states were stored exactly.

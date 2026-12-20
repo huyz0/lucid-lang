@@ -433,8 +433,9 @@ impl Table {
     }
 }
 
-/// Segments hold 64 MiB of encoded states; a state never spans two.
-const SEGMENT: usize = 1 << 26;
+/// Segments hold 64 MiB of encoded states (4 KiB in unit tests, to test
+/// filling them); a state never spans two.
+const SEGMENT: usize = if cfg!(test) { 1 << 12 } else { 1 << 26 };
 
 /// Every explored state, numbered in the order they were added.
 pub struct StateStore {
@@ -768,5 +769,89 @@ mod tests {
         let (id2, new) = st.insert(&[TRUE], 1, 5);
         assert!(new);
         assert_eq!(st.bytes(id2), &[TRUE]);
+    }
+
+    /// Fixed values, so the hash (and with it the table layout) does not
+    /// change by accident; every length class is covered.
+    #[test]
+    fn hashes_are_stable() {
+        let data: Vec<u8> = (0..100u8).map(|i| i.wrapping_mul(37) ^ 0x5a).collect();
+        let want: [(usize, u64); 12] = [
+            (0, 0x5ec06f4c67f353ef),
+            (1, 0xcca7f8cad58a020f),
+            (7, 0x4644530342f5c581),
+            (8, 0xc21213e7af54d003),
+            (9, 0xa08bec8a60b68626),
+            (31, 0x862f5ebc40bfba82),
+            (32, 0x31842f5b0b002515),
+            (33, 0x21ede003bf7830d8),
+            (40, 0xdd7d634baefcc5d6),
+            (63, 0xaba70b6686d4309a),
+            (64, 0x4e25c5fdaebe5d11),
+            (100, 0x27635acb0aff297e),
+        ];
+        for (n, h) in want {
+            assert_eq!(hash(&data[..n]), h, "{n}");
+        }
+    }
+
+    #[test]
+    fn the_table_stays_between_three_eighths_and_three_quarters_full() {
+        let mut t = Table::new();
+        assert_eq!(t.bytes(), 1024 * 8);
+        for id in 0..5000u32 {
+            let h = hash(&id.to_le_bytes());
+            let pos = t.find(h, |_| false).expect_err("new");
+            t.put(pos, h, id);
+            let cap = t.entries.len();
+            assert!(cap.is_power_of_two());
+            assert_eq!(t.bytes(), cap * 8);
+            assert!(t.len * 4 < cap * 3, "{} of {cap}", t.len);
+            assert!(cap == 1024 || t.len * 8 >= cap * 3, "{} of {cap}", t.len);
+            let e = t.entries[pos..].iter().chain(&t.entries[..pos]);
+            assert!(e
+                .clone()
+                .any(|&e| e == (h >> 32) << 32 | (u64::from(id) + 1)));
+        }
+    }
+
+    #[test]
+    fn memory_counts_every_part() {
+        let mut st = StateStore::new(Layout::new(2, &[1]));
+        assert!(st.is_empty());
+        let mut seen = 0;
+        for i in 0..2000i64 {
+            let mut b = Vec::new();
+            let view = encode(&[Value::Int(i), Value::Int(-i)], st.layout(), &mut b);
+            st.insert(&b, view, hash(&b[..view]));
+            seen += 1;
+        }
+        assert!(!st.is_empty());
+        assert_eq!(st.len(), seen);
+        let segments: usize = st.segments.iter().map(|s| s.capacity()).sum();
+        assert!(st.segments.len() > 1, "small test segments fill up");
+        assert!(st.segments.len() < 10);
+        assert_eq!(
+            st.memory(),
+            segments + st.spans.capacity() * 12 + st.views.capacity() * 4 + st.table.bytes()
+        );
+        for i in 0..2000i64 {
+            let v = st.get(i as u32);
+            assert_eq!(&*v, &[Value::Int(i), Value::Int(-i)]);
+        }
+    }
+
+    #[test]
+    fn encoding_appends_to_what_is_there() {
+        let two = Layout::new(2, &[1]);
+        let mut alone = Vec::new();
+        let v1 = encode(&[Value::Int(5), Value::Int(6)], &two, &mut alone);
+        let mut after = vec![9, 9, 9];
+        let v2 = encode(&[Value::Int(5), Value::Int(6)], &two, &mut after);
+        assert_eq!(v1, v2);
+        assert_eq!(&after[3..], &alone[..]);
+        let mut whole = vec![7];
+        let v3 = encode(&[Value::Int(5)], &lay(1), &mut whole);
+        assert_eq!(v3, whole.len() - 1);
     }
 }

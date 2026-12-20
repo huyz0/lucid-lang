@@ -77,7 +77,7 @@ impl Graph {
         if let Some(ids) = self.event_index.get(&h) {
             for &i in ids {
                 let (e, p) = &self.events[i as usize];
-                if *p == progress && e.as_slice() == ev {
+                if (e.as_slice(), *p) == (ev, progress) {
                     return i;
                 }
             }
@@ -714,11 +714,12 @@ impl StateConds {
     fn record(&mut self, s: u32, values: Vec<Result<bool, EvalError>>) {
         for (c, v) in values.into_iter().enumerate() {
             let bits = &mut self.bits[c];
-            if bits.len() <= s as usize / 64 {
-                bits.resize(s as usize / 64 + 1, 0);
+            let word = s as usize / 64;
+            if word >= bits.len() {
+                bits.resize(word + 1, 0);
             }
             match v {
-                Ok(true) => bits[s as usize / 64] |= 1 << (s % 64),
+                Ok(true) => bits[word] |= 1 << (s % 64),
                 Ok(false) => {}
                 Err(e) => {
                     self.errors.insert((c as u32, s), e);
@@ -823,7 +824,9 @@ fn expand_state(m: &Model, s: &[Value], depth: u32, cx: &Ctx) -> Expansion {
             }
         }
     }
-    if x.succs.is_empty() && x.error.is_none() && m.settings.deadlock {
+    // Whether a state with no steps is a proper end (only asked about
+    // states with no steps; errors and `deadlock off` are handled later).
+    if x.succs.is_empty() {
         x.legit_end = legit_end(m, s);
     }
     x
@@ -1173,12 +1176,11 @@ impl Rng {
 }
 
 /// One step of a simulated run: the state (encoded, with its view length
-/// and hash), its depth in the run, and what expanding it found.
+/// and hash) and what expanding it found.
 struct RunStep {
     bytes: Vec<u8>,
     view: usize,
     hash: u64,
-    depth: u32,
     x: Expansion,
 }
 
@@ -1201,7 +1203,6 @@ fn walk(m: &Model, init: &[State], cx: &Ctx, seed: u64, r: usize, depth: usize) 
             bytes,
             view,
             hash,
-            depth: d as u32,
             x,
         });
         match next {
@@ -1232,19 +1233,10 @@ pub fn simulate(
     // Steps of each state, once expanded.
     let mut out: Vec<Option<Vec<Edge>>> = Vec::new();
     let mut done = 0;
-    let mut sim_settings = m.settings.clone();
-    // A run ends at its last step; that is not a depth limit of the search.
-    sim_settings.max_depth = Some(depth);
-    let sim_model;
-    let ms: &Model = if m.settings.max_depth == Some(depth) {
-        m
-    } else {
-        sim_model = Model {
-            settings: sim_settings,
-            ..m.clone()
-        };
-        &sim_model
-    };
+    // Runs stop at `depth` steps.
+    let mut ms = m.clone();
+    ms.settings.max_depth = Some(depth);
+    let ms = &ms;
     while done < runs && !starts.is_empty() {
         let batch = (runs - done).min(16 * workers);
         let cx = b.ctx(false);
@@ -1264,8 +1256,9 @@ pub fn simulate(
                 out.resize(b.g.states.len(), None);
                 if out[id as usize].is_none() {
                     let mut x = step.x;
-                    if x.expand == Expand::Depth && step.depth as usize == depth {
-                        // The run's last state: evaluated, not a search limit.
+                    if x.expand == Expand::Depth {
+                        // The run's last state (runs are cut only at
+                        // `depth`): evaluated, not a search limit.
                         x.expand = Expand::Stopped;
                     }
                     if let Some(edges) = b.absorb(id, x) {
@@ -1636,5 +1629,163 @@ mod tests {
         assert!(step_sensitive(&quant(lit(), Some(was()), lit())));
         assert!(step_sensitive(&quant(lit(), None, was())));
         assert!(!step_sensitive(&quant(lit(), Some(lit()), lit())));
+    }
+}
+
+#[cfg(test)]
+mod engine_tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    fn model(src: &str) -> Model {
+        let parsed = lucid_core::parse(src);
+        assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+        crate::compile::compile(src, &parsed.model)
+            .expect("compiles")
+            .remove(0)
+    }
+
+    const COUNTER: &str = "var x: 0..200 = 0\nvar y: 0..3 = 0\naction Up:\n    when x < 200\n    x += 1\naction Spin:\n    y = (y + 1) mod 4\nexpect \"small\": always x <= 200\n";
+
+    #[test]
+    fn random_numbers_are_reproducible() {
+        let mut r = Rng::new(42);
+        let first: Vec<u64> = (0..3).map(|_| r.next_u64()).collect();
+        let mut again = Rng::new(42);
+        assert_eq!(first, (0..3).map(|_| again.next_u64()).collect::<Vec<_>>());
+        assert_eq!(first, PRINTED.to_vec());
+        let mut r = Rng::new(7);
+        for n in [1, 2, 3, 10, 1000] {
+            for _ in 0..50 {
+                assert!(r.below(n) < n);
+            }
+        }
+    }
+
+    const PRINTED: [u64; 3] = [
+        13679457532755275413,
+        2949826092126892291,
+        5139283748462763858,
+    ];
+
+    #[test]
+    fn limits_say_whether_anything_was_cut() {
+        assert!(!Limits::default().any());
+        assert!(Limits {
+            runs: 3,
+            ..Limits::default()
+        }
+        .any());
+        assert!(Limits {
+            time: true,
+            ..Limits::default()
+        }
+        .any());
+    }
+
+    #[test]
+    fn options_show_their_workers() {
+        let o = Options {
+            workers: 3,
+            ..Options::default()
+        };
+        assert!(format!("{o:?}").contains("workers: 3"));
+    }
+
+    #[test]
+    fn graph_memory_counts_every_part() {
+        let m = model(COUNTER);
+        let (ex, _) = explore(&m, initial_states(&m).unwrap());
+        let g = &ex.graph;
+        assert_eq!(
+            g.memory(),
+            g.states.memory()
+                + g.depth.capacity() * 4
+                + g.parent.capacity() * 12
+                + g.edge_start.capacity() * 4
+                + g.edges.capacity() * std::mem::size_of::<Edge>()
+                + g.expanded.capacity()
+        );
+    }
+
+    #[test]
+    fn progress_is_reported_and_ends_with_nothing_left() {
+        let m = model(COUNTER);
+        let seen: Arc<Mutex<Vec<Progress>>> = Arc::default();
+        let log = seen.clone();
+        let opts = Options {
+            workers: 1,
+            progress: Some(Arc::new(move |p: &Progress| log.lock().unwrap().push(*p))),
+            ..Options::default()
+        };
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &opts);
+        let seen = seen.lock().unwrap();
+        let last = seen.last().expect("some progress");
+        assert_eq!(last.states, ex.graph.states.len());
+        assert_eq!(last.queue, 0);
+        assert_eq!(last.edges, ex.graph.edges.len());
+        assert!(last.memory > 0);
+        assert_eq!(last.depth, ex.max_depth);
+    }
+
+    #[test]
+    fn stopping_cuts_only_unfinished_searches() {
+        // Everything fits in the first batch: nothing is left to cut.
+        let m = model("var x: 0..1 = 0\naction A:\n    x = 0\n");
+        let stop = Options {
+            stop: Some(Arc::new(|| true)),
+            ..Options::default()
+        };
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &stop);
+        assert!(!ex.limits.time);
+        // A bigger search is cut after its first batch.
+        let m = model("var x: 0..9999 = 0\naction Up:\n    when x < 9999\n    x += 1\n");
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &stop);
+        assert!(ex.limits.time);
+        assert!(ex.graph.states.len() < 10000);
+    }
+}
+
+#[cfg(test)]
+mod simulation_tests {
+    use super::*;
+
+    fn model(src: &str) -> Model {
+        let parsed = lucid_core::parse(src);
+        assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+        let mut m = crate::compile::compile(src, &parsed.model)
+            .expect("compiles")
+            .remove(0);
+        m.settings.engine = Engine::Simulate;
+        m
+    }
+
+    const LINE: &str = "var x: 0..500 = 0\naction Up:\n    when x < 500\n    x += 1\n";
+
+    #[test]
+    fn runs_end_after_the_default_depth_without_a_search_limit() {
+        let mut m = model(LINE);
+        m.settings.runs = 1;
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &Options::default());
+        // States 0..=100 are visited; the last is not expanded.
+        assert_eq!(ex.graph.states.len(), DEFAULT_SIM_DEPTH + 1);
+        assert!(!ex.limits.depth && !ex.limits.time && !ex.limits.max_states);
+        assert_eq!(ex.limits.runs, 1);
+    }
+
+    #[test]
+    fn simulation_stops_on_request_or_at_the_state_limit() {
+        let mut m = model(LINE);
+        m.settings.runs = 100;
+        let stop = Options {
+            stop: Some(Arc::new(|| true)),
+            ..Options::default()
+        };
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &stop);
+        assert!(ex.limits.time && !ex.limits.max_states);
+        assert!(ex.limits.runs < 100);
+        m.settings.max_states = 10;
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &Options::default());
+        assert!(ex.limits.max_states && !ex.limits.time);
     }
 }

@@ -71,3 +71,23 @@ fn a_counter_only_read_to_update_itself_does_not_steer() {
     assert!(visit::steers(&m, 0));
     assert!(!visit::steers(&m, 1));
 }
+
+/// Reads in temporal formulas and in assignment targets count too.
+#[test]
+fn reads_in_formulas_and_targets_steer() {
+    let steers = |src: &str| {
+        let parsed = lucid_core::parse(src);
+        assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+        let m = lucid_checker::compile::compile(src, &parsed.model)
+            .unwrap()
+            .remove(0);
+        let x = m.slots.iter().position(|s| s.name == "x").unwrap() as u32;
+        visit::steers(&m, x)
+    };
+    let base = "var x: 0..1 = 0\nvar m: map 0..1 to bool = map k in 0..1: false\naction A:\n    x = 1 - x\n";
+    assert!(!steers(base));
+    assert!(steers(&format!(
+        "{base}expect \"e\": always eventually x == 0\n"
+    )));
+    assert!(steers(&format!("{base}action B:\n    m[x] = true\n")));
+}

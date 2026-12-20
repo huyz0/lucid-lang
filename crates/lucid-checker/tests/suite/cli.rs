@@ -57,7 +57,7 @@ fn check_options() {
         "tests/cases/symmetry.lucid",
     ]);
     assert!(out.contains("Simulated 3 random runs (seed 7)"), "{out}");
-    let (_, out, _) = lucid(&[
+    let (_, out, err) = lucid(&[
         "check",
         "--time-limit",
         "0",
@@ -65,6 +65,12 @@ fn check_options() {
         "tests/cases/symmetry.lucid",
     ]);
     assert!(out.contains("the time limit"), "{out}");
+    assert!(
+        err.contains(" states (") && err.contains("to explore"),
+        "{err}"
+    );
+    let (_, out, err) = lucid(&["check", "--time-limit", "1h", "tests/cases/symmetry.lucid"]);
+    assert!(!out.contains("time limit") && err.is_empty(), "{out}{err}");
     let (code, _, err) = lucid(&["check", "--time-limit", "5x", "tests/cases/symmetry.lucid"]);
     assert_eq!(code, 2);
     assert!(

@@ -354,11 +354,12 @@ fn build_product(
     let mut edge_mask: Vec<u64> = Vec::with_capacity(g.edges.len());
     let mut edge_error: FxHashMap<usize, EvalError> = FxHashMap::default();
     for (s, (masks, err)) in per_state.into_iter().enumerate() {
-        let start = g.edge_start[s] as usize;
-        let k = masks.len();
+        // The masks of state `s` start at its first edge; an error belongs
+        // to the edge after the last mask computed.
+        debug_assert_eq!(edge_mask.len(), g.edge_start[s] as usize);
         edge_mask.extend(masks);
         if let Some(e) = err {
-            edge_error.insert(start + k, e);
+            edge_error.insert(edge_mask.len(), e);
         }
         edge_mask.resize(g.edge_start[s + 1] as usize, 0);
     }

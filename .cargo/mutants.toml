@@ -15,4 +15,20 @@ exclude_re = [
     "replace != with == in Symmetry::signature",
     # At exactly the limit, sorting alone is also a sound reduction.
     "replace > with >= in Symmetry::canon_group",
+    # Speed only: the batch size and whether to use threads do not change
+    # results, which are the same for any number of workers.
+    "replace \\* with [+/] in (explore_with|simulate)",
+    "replace / with [%*] in run_with",
+    "replace <= with > in par_map",
+    # Speed only: the hash of a kind of step just finds it faster.
+    "replace events_hash -> u64 with",
+    # Speed only: reusing call frames.
+    "in give_frame",
+    # Speed only: borrowed reads fall back to the general evaluator, which
+    # gives the same value.
+    "delete match arm .* in eval_ref",
+    "replace match guard \\*n >= 0 with (true|false) in eval_ref",
+    "replace >= with < in eval_ref",
+    # The two halves of a table entry do not overlap, so `|` and `^` agree.
+    "replace \\| with \\^ in Table::put",
 ]

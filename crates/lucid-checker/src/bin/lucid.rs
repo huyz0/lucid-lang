@@ -141,7 +141,7 @@ fn check(rest: &[String]) -> ExitCode {
     }
     let start = std::time::Instant::now();
     if let Some(t) = args.value("--time-limit") {
-        let Some(limit) = parse_duration(t) else {
+        let Some(limit) = lucid_checker::cli::parse_duration(t) else {
             eprintln!("--time-limit: expected a duration such as 90s, 10m or 2h, not `{t}`");
             return ExitCode::from(2);
         };
@@ -150,8 +150,27 @@ fn check(rest: &[String]) -> ExitCode {
             std::time::Instant::now() >= deadline
         }));
     }
-    if args.flag("--progress") || std::io::IsTerminal::is_terminal(&std::io::stderr()) {
-        opts.progress = Some(std::sync::Arc::new(progress_printer(start)));
+    // Asked for, progress is printed from the start; in a terminal, only
+    // for checks that take more than two seconds.
+    let delay = if args.flag("--progress") {
+        Some(std::time::Duration::ZERO)
+    } else if std::io::IsTerminal::is_terminal(&std::io::stderr()) {
+        Some(std::time::Duration::from_secs(2))
+    } else {
+        None
+    };
+    if let Some(delay) = delay {
+        let gate = std::sync::Mutex::new(lucid_checker::cli::Gate::new(
+            start,
+            delay,
+            std::time::Duration::from_secs(5),
+        ));
+        opts.progress = Some(std::sync::Arc::new(move |p| {
+            let now = std::time::Instant::now();
+            if gate.lock().expect("not poisoned").due(now) {
+                eprintln!("{}", lucid_checker::cli::progress_line(p, now - start));
+            }
+        }));
     }
     if args.files.is_empty() || (json && args.files.len() != 1) {
         return usage();
@@ -191,54 +210,6 @@ fn check(rest: &[String]) -> ExitCode {
     } else {
         ExitCode::from(1)
     }
-}
-
-/// `90`, `90s`, `10m` or `2h`.
-fn parse_duration(t: &str) -> Option<std::time::Duration> {
-    let (num, unit) = match t.find(|c: char| !c.is_ascii_digit()) {
-        Some(i) => t.split_at(i),
-        None => (t, "s"),
-    };
-    let n: u64 = num.parse().ok()?;
-    let secs = match unit {
-        "s" => n,
-        "m" => n.checked_mul(60)?,
-        "h" => n.checked_mul(3600)?,
-        _ => return None,
-    };
-    Some(std::time::Duration::from_secs(secs))
-}
-
-/// Prints how far a check has come on standard error, at most every five
-/// seconds and not before the check has run for two.
-fn progress_printer(start: std::time::Instant) -> impl Fn(&lucid_checker::explore::Progress) {
-    let last = std::sync::Mutex::new(start - std::time::Duration::from_secs(3));
-    move |p| {
-        let now = std::time::Instant::now();
-        let mut last = last.lock().expect("not poisoned");
-        if now.duration_since(start).as_secs_f64() < 2.0
-            || now.duration_since(*last).as_secs_f64() < 5.0
-        {
-            return;
-        }
-        *last = now;
-        eprintln!("{}", progress_line(p, now.duration_since(start)));
-    }
-}
-
-fn progress_line(p: &lucid_checker::explore::Progress, elapsed: std::time::Duration) -> String {
-    use lucid_checker::report::group;
-    let secs = elapsed.as_secs_f64().max(0.001);
-    format!(
-        "  {:>4.0}s: {} states ({}/s), {} to explore, depth {}, {} steps, {} MB",
-        secs,
-        group(p.states),
-        group((p.states as f64 / secs) as usize),
-        group(p.queue),
-        p.depth,
-        group(p.edges),
-        p.memory / (1 << 20)
-    )
 }
 
 /// Compiles a model; a `check:` sweep uses its first combination.
@@ -376,58 +347,4 @@ fn tests_cmd(rest: &[String]) -> ExitCode {
         eprintln!("note: the model was not fully explored (a bound was reached), so the tests cover only the explored part");
     }
     ExitCode::SUCCESS
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::Duration;
-
-    #[test]
-    fn durations() {
-        assert_eq!(parse_duration("90"), Some(Duration::from_secs(90)));
-        assert_eq!(parse_duration("90s"), Some(Duration::from_secs(90)));
-        assert_eq!(parse_duration("10m"), Some(Duration::from_secs(600)));
-        assert_eq!(parse_duration("2h"), Some(Duration::from_secs(7200)));
-        for bad in [
-            "",
-            "m",
-            "5x",
-            "1.5h",
-            "-3",
-            "99999999999999999999h",
-            "6148914691236517206h",
-        ] {
-            assert_eq!(parse_duration(bad), None, "{bad}");
-        }
-    }
-
-    #[test]
-    fn progress_lines() {
-        let p = lucid_checker::explore::Progress {
-            states: 1_234_567,
-            queue: 4_321,
-            edges: 9_876_543,
-            depth: 17,
-            memory: 3 << 20,
-        };
-        assert_eq!(
-            progress_line(&p, Duration::from_secs(10)),
-            "    10s: 1,234,567 states (123,456/s), 4,321 to explore, depth 17, 9,876,543 steps, 3 MB"
-        );
-        assert!(progress_line(&p, Duration::ZERO).contains("1,234,567,000/s"));
-    }
-
-    #[test]
-    fn progress_waits_two_seconds_then_every_five() {
-        // Only checks that early calls print nothing (and do not panic).
-        let print = progress_printer(std::time::Instant::now());
-        print(&lucid_checker::explore::Progress {
-            states: 1,
-            queue: 0,
-            edges: 0,
-            depth: 0,
-            memory: 0,
-        });
-    }
 }

@@ -202,11 +202,11 @@ fn traces_are_real_runs() {
         .replace("var inside", "var ticks: 0..3 = 0\nvar inside")
         + "\ncheck:\n    ignore ticks\n";
     for src in [LOCK.to_string(), ticking] {
-        traces_replay(&src);
+        traces_replay(&src, 8);
     }
 }
 
-fn traces_replay(src: &str) {
+fn traces_replay(src: &str, min_steps: usize) {
     let r = &lucid_checker::check(src).unwrap()[0];
     assert!(render(r).contains("Note: symmetry: the copies"));
     let m = &r.model;
@@ -226,7 +226,7 @@ fn traces_replay(src: &str) {
             checked += 1;
         }
     }
-    assert!(checked >= 8);
+    assert!(checked >= min_steps, "{checked}");
 }
 
 #[test]
@@ -367,4 +367,40 @@ fn properties_about_runs_turn_it_off() {
         r.states,
         lucid_checker::check_with(&src, &off).unwrap()[0].states
     );
+}
+
+/// A runtime error is reported for a copy that hits it in the real run.
+#[test]
+fn runtime_errors_name_a_copy_that_hits_them() {
+    let src = "model \"Crash\"
+
+actor Client count 3:
+    var friend: Client or none = none
+    var v: 0..3 = 0
+    action Befriend:
+        pick c from Client
+        when friend == none and c != me
+        friend = c
+    action Divide:
+        when friend != none and friend.friend != none
+        v = 3 / (v - v)
+";
+    let r = &lucid_checker::check(src).unwrap()[0];
+    assert!(render(r).contains("Note: symmetry: the copies"));
+    let p = r.result("no runtime errors").expect("a result");
+    let Verdict::Fails(t) = &p.verdict else {
+        panic!("{:?}", p.verdict)
+    };
+    let failure = t.failure.as_deref().expect("a message");
+    let unit = r
+        .model
+        .units
+        .iter()
+        .position(|u| failure.starts_with(&format!("{} tried", u.name)))
+        .expect("a unit named");
+    let last = &t.steps.last().unwrap().state;
+    assert!(lucid_checker::exec::successors(&r.model, last, unit)
+        .iter()
+        .any(|o| matches!(o, lucid_checker::exec::Outcome::Error(_))));
+    traces_replay(src, 2);
 }
