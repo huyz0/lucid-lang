@@ -19,6 +19,17 @@ steps between events and `--json` writes the result as Lucid View JSON.
 model's steps, states or transitions (`--cover`), capped by `--max`. Both live
 in `src/conform/`.
 
+Options of `lucid check`:
+
+| Option | Effect |
+|---|---|
+| `--workers N` | threads (default: every core); results are the same for any number |
+| `--progress` | progress lines on standard error every 5 s (on by default in a terminal) |
+| `--time-limit T` | stop exploring after `90s`, `10m` or `2h`; the report says it is incomplete |
+| `--max-states N`, `--max-depth N` | override the model's `max states` and `max depth` |
+| `--simulate [--runs N] [--seed N]` | random runs instead of every state (`engine simulate`) |
+| `--no-symmetry` | turn symmetry reduction off (`symmetry off`) |
+
 Exit status: 0 when every property holds (or every run conforms) (an incomplete check says so in the
 report), 1 when one fails or could not be checked, 2 for a model error.
 
@@ -31,8 +42,23 @@ report), 1 when one fails or could not be checked, 2 for a model error.
    pass. Sweeps in `check` produce one model per combination of constants.
 2. **Explore** (`explore.rs`, `exec.rs`, `eval.rs`): breadth-first search over
    states (vectors of values), so every counterexample is a shortest one.
-   Invariants, `possible`, runtime errors and deadlock are decided during the
-   search. The state graph is kept (compressed edges) for the later checks.
+   States are expanded in batches on all workers and merged in state order, so
+   numbering and results do not depend on the number of threads. Invariants,
+   `possible`, runtime errors and deadlock are decided during the search, as
+   are the state conditions later checks need. The state graph is kept
+   (compressed edges) for the later checks.
+   - **Storage** (`store.rs`): each state is encoded to compact bytes in a
+     segmented arena and found through an open-addressing hash table; a
+     successor reuses the bytes of the slots it did not change. `ignore x`
+     encodes `x` after the state's identity, so it is kept but not compared.
+   - **Symmetry** (`symmetry.rs`): copies of an actor that nothing tells apart
+     (no `A[i]`, `.id`, ordering on copies, asymmetric initial state) are
+     interchangeable; each state is stored in a canonical arrangement. Not used
+     with liveness or event-pattern properties. Traces are replayed into real
+     runs.
+   - **Simulation** (`engine simulate`): random runs, computed in parallel and
+     merged in run order; every visited state is fully expanded, so failures
+     are real, but a pass is not a proof.
 3. **Graph checks**: `always possible` with one backward search, `conserved`
    per edge, event patterns and scenarios with a product search.
 4. **Liveness** (`live.rs`): the negated formula becomes a generalized Büchi
@@ -43,8 +69,10 @@ report), 1 when one fails or could not be checked, 2 for a model error.
 
 ## Not implemented yet
 
-`enabled`, `sync` channels, `defer`, modules (`use`), symmetry reduction,
-partial-order reduction, simulation, approximate memory, `may pause`. The
+`enabled`, `sync` channels, `defer`, modules (`use`), symmetry for liveness
+and for sets of named values, rotational symmetry, partial-order reduction,
+simulation strategies other than `random`, approximate memory, disk storage and
+resuming, `may pause`. The
 checker says so when a model asks for them instead of ignoring the request.
 
 ## Tests
@@ -55,8 +83,11 @@ checker says so when a model asks for them instead of ignoring the request.
 | `tests/runtime.rs` | Every runtime error message, one tiny model each. |
 | `tests/compile_errors.rs` | Model errors, one snippet each. |
 | `tests/conform.rs` | Trace checking and test generation with the models in `tests/conform/`; generated tests of every example and classic are checked as logs and must conform. |
+| `tests/symmetry.rs` | Symmetry reduction keeps one state per class, keeps verdicts, replays real traces, and stays off where copies are told apart. |
+| `tests/visit.rs` | The expression walker behind `ignore` warnings. |
 | `tests/cli.rs` | Exit codes and output of the `lucid` command. |
 | `tests/json.rs` | Lucid View JSON of the examples, the classics and some feature cases, saved as the renderer's fixtures in `web/lucid-react/test/fixtures` (`UPDATE_GOLDEN=1` rewrites them). |
+| `bench/bench.py` | Times and peak memory of larger models in `bench/models/` (not run in CI). |
 | `tests/tlc/cross_check.py` | Compares state counts and counterexample lengths with TLC: `python3 tests/tlc/cross_check.py tla2tools.jar target/release/lucid`. |
 
 Coverage must stay at or above 95% of lines, and `cargo mutants -p lucid-checker`

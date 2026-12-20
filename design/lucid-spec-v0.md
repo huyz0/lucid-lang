@@ -587,6 +587,8 @@ The explicit engine is the reference: every other engine is tested against it on
 
 Copies of an actor are interchangeable when nothing in the model distinguishes them: no literal index (`Phil[1]`), no arithmetic or ordering on `id`, and no initial value or `assume` that depends on the copy. The checker detects this from the compiled model and applies full symmetry (up to N! fewer states); where copies are distinguished only by ring arithmetic (`id mod N + 1`) it applies rotational symmetry; otherwise none. The result banner reports which was used. For liveness, symmetry is applied only when the property and the fairness assumptions are themselves symmetric (TLC disallows liveness checking with symmetry altogether); otherwise it is switched off for that property.
 
+*Implementation status (checker v0.1):* full symmetry over actor copies is implemented, detected conservatively (copies are also told apart by any ordering on values that may hold copies, `for` loops and list comprehensions over them, and event patterns that bind a copy). Rotational symmetry and symmetry for liveness are not implemented yet: a model with liveness or event-pattern properties is checked without reduction, and a note says so.
+
 ### 8.4 Results
 
 Every run ends in one of four plain statements:

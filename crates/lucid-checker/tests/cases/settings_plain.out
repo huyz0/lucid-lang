@@ -6,4 +6,3 @@ Checking "Plain settings"
     2. Up: x = 2
     no step is possible here, and this is not a finished state
 3 reachable states, 2 steps, longest shortest path 2.
-Note: `strategy` and `seed` apply to simulation, which is not available yet.

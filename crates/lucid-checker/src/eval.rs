@@ -5,6 +5,7 @@ use crate::ty::Misfit;
 use crate::value::{Sym, Value};
 use lucid_core::ast::{BinaryOp, QuantKind};
 use lucid_core::Span;
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -98,10 +99,15 @@ pub fn as_int(env: &Env, v: &Value, span: Span) -> R<i64> {
 
 /// The elements a collection is iterated over: set and list elements, map keys.
 pub fn elements(env: &Env, v: &Value, span: Span) -> R<Vec<Value>> {
+    element_refs(env, v, span).map(|xs| xs.into_iter().cloned().collect())
+}
+
+/// [`elements`], by reference.
+fn element_refs<'v>(env: &Env, v: &'v Value, span: Span) -> R<Vec<&'v Value>> {
     match v {
-        Value::Set(s) => Ok(s.iter().cloned().collect()),
-        Value::List(l) => Ok(l.as_ref().clone()),
-        Value::Map(m) => Ok(m.keys().cloned().collect()),
+        Value::Set(s) => Ok(s.iter().collect()),
+        Value::List(l) => Ok(l.iter().collect()),
+        Value::Map(m) => Ok(m.keys().collect()),
         _ => err(
             span,
             format!(
@@ -110,6 +116,29 @@ pub fn elements(env: &Env, v: &Value, span: Span) -> R<Vec<Value>> {
             ),
         ),
     }
+}
+
+thread_local! {
+    /// Frames of finished calls, reused by the next ones.
+    static FRAMES: std::cell::RefCell<Vec<Vec<Value>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A frame of `n` locals for a call.
+fn take_frame(n: usize) -> Vec<Value> {
+    let mut f = FRAMES.with(|p| p.borrow_mut().pop()).unwrap_or_default();
+    f.resize(n, Value::None);
+    f
+}
+
+/// Returns a call's frame for reuse.
+fn give_frame(mut f: Vec<Value>) {
+    f.clear();
+    FRAMES.with(|p| {
+        let mut p = p.borrow_mut();
+        if p.len() < 64 {
+            p.push(f);
+        }
+    });
 }
 
 /// Equality, where a copy of `actor A in S` equals its element of `S`.
@@ -141,6 +170,16 @@ fn contains(env: &Env, coll: &Value, x: &Value, span: Span) -> R<bool> {
             span,
             format!("`in` needs a set, list or map, got {}", env.show(coll)),
         ),
+    }
+}
+
+/// The set a value is, by reference (`{}` is also the empty map).
+fn set_ref<'v>(env: &Env, v: &'v Value, span: Span) -> R<&'v BTreeSet<Value>> {
+    static EMPTY: BTreeSet<Value> = BTreeSet::new();
+    match v {
+        Value::Set(s) => Ok(s),
+        Value::Map(m) if m.is_empty() => Ok(&EMPTY),
+        v => err(span, format!("expected a set, got {}", env.show(v))),
     }
 }
 
@@ -351,7 +390,7 @@ impl Odometer {
         false
     }
 
-    fn bind(&self, binds: &[Local], elems: &[Value], frame: &mut Vec<Value>) {
+    fn bind(&self, binds: &[Local], elems: &[&Value], frame: &mut Vec<Value>) {
         for (l, &i) in binds.iter().zip(&self.idx) {
             set_local(frame, *l, elems[i].clone());
         }
@@ -382,6 +421,62 @@ fn get_local(frame: &[Value], l: Local) -> Value {
     frame.get(l as usize).cloned().unwrap_or(Value::None)
 }
 
+/// Evaluates an expression, borrowing the result when it is a value stored
+/// in the state or written in the model (a variable, a field or element of
+/// one, a literal), so reading it touches no reference counts; other
+/// expressions are computed as by [`eval`].
+pub fn eval_ref<'x>(env: &Env<'x>, e: &'x E, frame: &mut Vec<Value>) -> R<Cow<'x, Value>> {
+    let span = e.span;
+    match &e.k {
+        K::Lit(v) => Ok(Cow::Borrowed(v)),
+        K::Global(s) => match env.state.get(*s as usize) {
+            Some(v) => Ok(Cow::Borrowed(v)),
+            None => read(env, *s as usize, span).map(Cow::Owned),
+        },
+        K::Own { actor, var } => match env.me {
+            Some((_, copy)) => {
+                let slot = env.m.actors[*actor as usize].slot(copy, *var);
+                match env.state.get(slot) {
+                    Some(v) => Ok(Cow::Borrowed(v)),
+                    None => read(env, slot, span).map(Cow::Owned),
+                }
+            }
+            None => eval(env, e, frame).map(Cow::Owned),
+        },
+        K::Field(base, f) => match eval_ref(env, base, frame)? {
+            Cow::Borrowed(b) => match b {
+                Value::Record(fields) => match fields.iter().find(|(s, _)| s == f) {
+                    Some((_, x)) => Ok(Cow::Borrowed(x)),
+                    None => field(env, b, *f, span).map(Cow::Owned),
+                },
+                _ => field(env, b, *f, span).map(Cow::Owned),
+            },
+            Cow::Owned(b) => field(env, &b, *f, span).map(Cow::Owned),
+        },
+        K::Index(base, i) => {
+            let b = eval_ref(env, base, frame)?;
+            let i = eval_ref(env, i, frame)?;
+            match b {
+                Cow::Borrowed(b) => {
+                    let found = match (b, &*i) {
+                        (Value::Map(m), k) => m.get(k),
+                        (Value::List(l) | Value::Tuple(l), Value::Int(n)) if *n >= 0 => {
+                            l.get(*n as usize)
+                        }
+                        _ => None,
+                    };
+                    match found {
+                        Some(x) => Ok(Cow::Borrowed(x)),
+                        None => index(env, b, &i, span).map(Cow::Owned),
+                    }
+                }
+                Cow::Owned(b) => index(env, &b, &i, span).map(Cow::Owned),
+            }
+        }
+        _ => eval(env, e, frame).map(Cow::Owned),
+    }
+}
+
 pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
     let span = e.span;
     match &e.k {
@@ -401,15 +496,7 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             Some((a, c)) => Ok(Value::Actor(a, c)),
             None => err(span, "`me` is only meaningful inside an actor"),
         },
-        K::Field(base, f) => {
-            let b = eval(env, base, frame)?;
-            field(env, &b, *f, span)
-        }
-        K::Index(base, i) => {
-            let b = eval(env, base, frame)?;
-            let i = eval(env, i, frame)?;
-            index(env, &b, &i, span)
-        }
+        K::Field(..) | K::Index(..) => eval_ref(env, e, frame).map(Cow::into_owned),
         K::ActorIndex(a, i) => {
             let i = eval(env, i, frame)?;
             actor_index(env, *a, &i, span)
@@ -437,17 +524,25 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
         }
         K::Call(id, args) => {
             let def = &env.m.defs[*id as usize];
-            let mut f = vec![Value::None; def.frame.max(args.len())];
+            let mut f = take_frame(def.frame.max(args.len()));
             for (i, a) in args.iter().enumerate() {
-                f[i] = eval(env, a, frame)?;
+                match eval(env, a, frame) {
+                    Ok(v) => f[i] = v,
+                    Err(e) => {
+                        give_frame(f);
+                        return Err(e);
+                    }
+                }
             }
             let d = env.depth.get();
             if d > 200 {
+                give_frame(f);
                 return err(span, format!("`{}` calls itself too deeply", def.name));
             }
             env.depth.set(d + 1);
             let r = eval(env, &def.body, &mut f);
             env.depth.set(d);
+            give_frame(f);
             r
         }
         K::Builtin(b, args) => {
@@ -551,8 +646,8 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             domain,
             filter,
         } => {
-            let d = eval(env, domain, frame)?;
-            let elems = elements(env, &d, domain.span)?;
+            let d = eval_ref(env, domain, frame)?;
+            let elems = element_refs(env, &d, domain.span)?;
             let mut list = Vec::new();
             let mut set = BTreeSet::new();
             let mut map = BTreeMap::new();
@@ -593,8 +688,8 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             filter,
             body,
         } => {
-            let d = eval(env, domain, frame)?;
-            let elems = elements(env, &d, domain.span)?;
+            let d = eval_ref(env, domain, frame)?;
+            let elems = element_refs(env, &d, domain.span)?;
             let mut count = 0i64;
             let mut sum = 0i64;
             let mut map = BTreeMap::new();
@@ -731,7 +826,14 @@ pub fn copy_done(m: &Model, state: &[Value], a: u32, c: u32) -> bool {
     }
 }
 
-fn binary(env: &Env, op: BinaryOp, l: &E, r: &E, span: Span, frame: &mut Vec<Value>) -> R<Value> {
+fn binary<'x>(
+    env: &Env<'x>,
+    op: BinaryOp,
+    l: &'x E,
+    r: &'x E,
+    span: Span,
+    frame: &mut Vec<Value>,
+) -> R<Value> {
     match op {
         BinaryOp::And => {
             let a = eval(env, l, frame)?;
@@ -759,16 +861,25 @@ fn binary(env: &Env, op: BinaryOp, l: &E, r: &E, span: Span, frame: &mut Vec<Val
         }
         _ => {}
     }
-    let a = eval(env, l, frame)?;
-    let b = eval(env, r, frame)?;
+    let a = eval_ref(env, l, frame)?;
+    let b = eval_ref(env, r, frame)?;
     match op {
-        BinaryOp::Eq => Ok(Value::Bool(values_eq(env, &a, &b))),
-        BinaryOp::Ne => Ok(Value::Bool(!values_eq(env, &a, &b))),
+        BinaryOp::Eq => return Ok(Value::Bool(values_eq(env, &a, &b))),
+        BinaryOp::Ne => return Ok(Value::Bool(!values_eq(env, &a, &b))),
         BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
-            Ok(Value::Bool(compare(env, op, &a, &b, span)?))
+            return Ok(Value::Bool(compare(env, op, &a, &b, span)?))
         }
-        BinaryOp::In => Ok(Value::Bool(contains(env, &b, &a, span)?)),
-        BinaryOp::NotIn => Ok(Value::Bool(!contains(env, &b, &a, span)?)),
+        BinaryOp::In => return Ok(Value::Bool(contains(env, &b, &a, span)?)),
+        BinaryOp::NotIn => return Ok(Value::Bool(!contains(env, &b, &a, span)?)),
+        BinaryOp::Subset => {
+            let x = set_ref(env, &a, l.span)?;
+            let y = set_ref(env, &b, r.span)?;
+            return Ok(Value::Bool(x.is_subset(y)));
+        }
+        _ => {}
+    }
+    let (a, b) = (a.into_owned(), b.into_owned());
+    match op {
         BinaryOp::Add => match (&a, &b) {
             (Value::List(x), Value::List(y)) => {
                 let mut v = x.as_ref().clone();
@@ -810,11 +921,6 @@ fn binary(env: &Env, op: BinaryOp, l: &E, r: &E, span: Span, frame: &mut Vec<Val
             let y = set_of(env, b, r.span)?;
             Ok(Value::set(x.iter().filter(|v| y.contains(v)).cloned()))
         }
-        BinaryOp::Subset => {
-            let x = set_of(env, a, l.span)?;
-            let y = set_of(env, b, r.span)?;
-            Ok(Value::Bool(x.is_subset(&y)))
-        }
         BinaryOp::Range => {
             let x = as_int(env, &a, l.span)?;
             let y = as_int(env, &b, r.span)?;
@@ -823,7 +929,18 @@ fn binary(env: &Env, op: BinaryOp, l: &E, r: &E, span: Span, frame: &mut Vec<Val
             }
             Ok(Value::set((x..=y).map(Value::Int)))
         }
-        BinaryOp::And | BinaryOp::Or | BinaryOp::Implies => unreachable!("handled above"),
+        BinaryOp::And
+        | BinaryOp::Or
+        | BinaryOp::Implies
+        | BinaryOp::Eq
+        | BinaryOp::Ne
+        | BinaryOp::Lt
+        | BinaryOp::Le
+        | BinaryOp::Gt
+        | BinaryOp::Ge
+        | BinaryOp::In
+        | BinaryOp::NotIn
+        | BinaryOp::Subset => unreachable!("handled above"),
         BinaryOp::Until | BinaryOp::LeadsTo => {
             err(span, "temporal operators are only allowed in `expect`")
         }

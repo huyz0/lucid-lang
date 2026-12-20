@@ -15,8 +15,9 @@
 //! The crate has no dependencies beyond `lucid-core` and does no I/O, so it
 //! runs unchanged in the browser.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_op_in_unsafe_fn)]
 
+pub mod cli;
 pub mod compile;
 pub mod conform;
 pub mod eval;
@@ -27,8 +28,11 @@ pub mod ir;
 pub mod json;
 pub mod live;
 pub mod report;
+pub mod store;
+pub mod symmetry;
 pub mod ty;
 pub mod value;
+pub mod visit;
 
 pub use explore::{PropResult, Trace, Verdict};
 pub use report::{render, Report};
@@ -38,10 +42,19 @@ use lucid_core::Diagnostic;
 /// Parses, compiles and checks a model. A `check:` sweep gives one report per
 /// combination of constants. Syntax and model errors come back as diagnostics.
 pub fn check(src: &str) -> Result<Vec<Report>, Vec<Diagnostic>> {
+    check_with(src, &explore::Options::default())
+}
+
+/// [`check`] with options: worker threads, progress reports, a stop signal.
+/// The reports are the same whatever the number of workers.
+pub fn check_with(src: &str, opts: &explore::Options) -> Result<Vec<Report>, Vec<Diagnostic>> {
     let parsed = lucid_core::parse(src);
     if parsed.has_errors() {
         return Err(parsed.diagnostics);
     }
     let models = compile::compile(src, &parsed.model)?;
-    Ok(models.into_iter().map(report::run).collect())
+    Ok(models
+        .into_iter()
+        .map(|m| report::run_with(m, opts))
+        .collect())
 }

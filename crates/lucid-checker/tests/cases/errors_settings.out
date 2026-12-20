@@ -1,0 +1,17 @@
+error: `ignore` takes a global variable
+  --> 11:12
+   |
+11 |     ignore N
+   |            ^
+   = help: write `ignore x` with one variable per line
+error: `ignore` takes a global variable
+  --> 12:12
+   |
+12 |     ignore x + 1
+   |            ^^^^^
+   = help: write `ignore x` with one variable per line
+error: `symmetry` is `auto` or `off`
+  --> 13:5
+   |
+13 |     symmetry maybe
+   |     ^^^^^^^^^^^^^^

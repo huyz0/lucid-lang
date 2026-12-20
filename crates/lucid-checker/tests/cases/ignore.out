@@ -1,0 +1,7 @@
+Checking "Ignore"
+  ✓ "in range" holds
+  ✗ "back home" fails: no reachable state satisfies it
+  ✓ no runtime errors
+  ✓ no deadlock
+4 reachable states, 6 steps, longest shortest path 3.
+Note: `ignore turns`: something other than `turns` itself reads `turns`, so states that differ only in it may behave differently; treating them as the same can hide or invent failures.

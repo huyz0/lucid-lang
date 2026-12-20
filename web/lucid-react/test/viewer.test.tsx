@@ -13,7 +13,7 @@ describe("LucidViewer", () => {
   it("opens on the first failure and moves through its steps", () => {
     render(<LucidViewer doc={fixture("transfer")} />);
     expect(screen.getByRole("heading").textContent).toBe("Two transfers");
-    expect(screen.getByText("26 states")).toBeTruthy();
+    expect(screen.getByText("15 states")).toBeTruthy();
     expect(stepText()).toBe("0. initial state");
     fireEvent.click(screen.getByLabelText("Next step"));
     expect(stepText()).toBe("1. Transfer[1] ran step start");
@@ -27,7 +27,7 @@ describe("LucidViewer", () => {
     fireEvent.click(screen.getByLabelText("Previous step"));
     expect(stepText()).toBe("0. initial state");
     fireEvent.change(screen.getByLabelText("Step"), { target: { value: "3" } });
-    expect(stepText()).toBe("3. Transfer[2] ran step start");
+    expect(stepText()).toBe("3. Transfer[1] ran step read_bob");
   });
 
   it("follows the arrow keys", () => {

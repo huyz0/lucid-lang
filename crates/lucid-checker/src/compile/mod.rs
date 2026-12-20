@@ -95,6 +95,7 @@ impl Model {
             notes: vec![],
             sweep: vec![],
             variant_fields: HashMap::new(),
+            symmetry: None,
         }
     }
 
@@ -847,28 +848,47 @@ impl<'a> Compiler<'a> {
                             (["explore", "only", "where"], _) => {
                                 // Compiled once actors are laid out.
                             }
-                            (["symmetry"], Some("off")) => {}
-                            (["symmetry"], _) => self.m.notes.push(
-                                "Symmetry reduction is not implemented yet; every state was explored.".into(),
-                            ),
-                            (["engine"], Some("explore")) => {}
+                            (["symmetry"], Some("off")) => self.m.settings.symmetry = false,
+                            (["symmetry"], Some("auto")) => self.m.settings.symmetry = true,
+                            (["symmetry"], _) => {
+                                self.error(*span, "`symmetry` is `auto` or `off`")
+                            }
+                            (["engine"], Some("explore")) => self.m.settings.engine = Engine::Explore,
+                            (["engine"], Some("simulate")) => {
+                                self.m.settings.engine = Engine::Simulate
+                            }
                             (["engine"], Some(e)) => self.m.notes.push(format!(
                                 "The `{e}` engine is not available yet; the exhaustive `explore` engine was used."
                             )),
+                            (["runs"], _) => {
+                                if let Some(v) = value {
+                                    if let Some(n) = self.const_int(v) {
+                                        self.m.settings.runs = n.max(1) as usize;
+                                    }
+                                }
+                            }
+                            (["seed"], _) => {
+                                if let Some(v) = value {
+                                    if let Some(n) = self.const_int(v) {
+                                        self.m.settings.seed = n as u64;
+                                    }
+                                }
+                            }
+                            (["strategy"], Some("random")) => {}
+                            (["strategy"], _) => self.m.notes.push(
+                                "Only the `random` simulation strategy is available yet; it was used.".into(),
+                            ),
+                            (["ignore"], _) => {
+                                // Resolved once variables are laid out.
+                            }
                             (["memory"], Some("exact")) => {}
                             (["memory"], _) => self.m.notes.push(
                                 "Approximate memory is not implemented yet; states were stored exactly.".into(),
                             ),
-                            (["strategy"], _) | (["seed"], _) => {
-                                let note = "`strategy` and `seed` apply to simulation, which is not available yet.";
-                                if !self.m.notes.iter().any(|n| n == note) {
-                                    self.m.notes.push(note.into());
-                                }
-                            }
                             _ => self.error_help(
                                 *span,
                                 format!("unknown check setting `{}`", key.join(" ")),
-                                "settings are: max depth, max states, deadlock on/off, explore only where, symmetry, engine, memory, int in a..b",
+                                "settings are: max depth, max states, deadlock on/off, explore only where, ignore, symmetry, engine, runs, seed, strategy, memory, int in a..b",
                             ),
                         }
                     }
@@ -1633,13 +1653,28 @@ impl<'a> Compiler<'a> {
                             ..
                         } = ci
                         {
-                            if words.iter().map(|w| w.name.as_str()).collect::<Vec<_>>()
-                                == ["explore", "only", "where"]
-                            {
+                            let key: Vec<&str> = words.iter().map(|w| w.name.as_str()).collect();
+                            if key == ["explore", "only", "where"] {
                                 let mut cx = Cx::new(None);
                                 cx.property = true;
                                 let c = self.expr(&mut cx, v);
                                 self.m.settings.constraint = Some(c);
+                            } else if key == ["ignore"] {
+                                let mut cx = Cx::new(None);
+                                cx.property = true;
+                                let c = self.expr(&mut cx, v);
+                                match c.k {
+                                    K::Global(slot) => {
+                                        if !self.m.settings.ignore.contains(&slot) {
+                                            self.m.settings.ignore.push(slot);
+                                        }
+                                    }
+                                    _ => self.error_help(
+                                        v.span,
+                                        "`ignore` takes a global variable",
+                                        "write `ignore x` with one variable per line",
+                                    ),
+                                }
                             }
                         }
                     }
@@ -1687,6 +1722,14 @@ impl<'a> Compiler<'a> {
     fn finish(mut self) -> Model {
         self.sync_model();
         self.fold_constant_defs();
+        for &slot in &self.m.settings.ignore {
+            if crate::visit::steers(&self.m, slot) {
+                let name = &self.m.slots[slot as usize].name;
+                self.m.notes.push(format!(
+                    "`ignore {name}`: something other than `{name}` itself reads `{name}`, so states that differ only in it may behave differently; treating them as the same can hide or invent failures."
+                ));
+            }
+        }
         self.m.syms = self.syms;
         self.m
     }

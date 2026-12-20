@@ -48,7 +48,7 @@ fn small_graph(g: &explore::Graph) -> Option<StateGraph> {
         }
     }
     Some(StateGraph {
-        states: g.states.clone(),
+        states: (0..g.states.len() as u32).map(|s| g.state(s)).collect(),
         init: g.init.clone(),
         edges,
     })
@@ -71,6 +71,13 @@ impl Report {
 
 /// Checks a compiled model.
 pub fn run(m: Model) -> Report {
+    run_with(m, &explore::Options::default())
+}
+
+/// Checks a compiled model with options: threads, progress, a stop signal,
+/// and settings that override the model's `check:` block.
+pub fn run_with(mut m: Model, opts: &explore::Options) -> Report {
+    opts.apply(&mut m.settings);
     let init = match explore::initial_states(&m) {
         Ok(i) => i,
         Err(e) => {
@@ -87,14 +94,49 @@ pub fn run(m: Model) -> Report {
             }
         }
     };
-    let (ex, mut found) = explore::explore(&m, init);
+    let mut init = init;
+    if m.settings.symmetry {
+        let found = crate::symmetry::detect(&m, &init);
+        m.notes.extend(found.note);
+        if let Some(sym) = found.symmetry {
+            let mut seen = std::collections::HashSet::new();
+            init = init
+                .into_iter()
+                .map(|s| sym.canon(s))
+                .filter(|s| seen.insert(s.clone()))
+                .collect();
+            m.symmetry = Some(std::sync::Arc::new(sym));
+        }
+    }
+    let (ex, mut found) = explore::explore_with(&m, init, opts);
+    // Properties not settled during exploration are decided now, several at
+    // a time, sharing the workers between them.
+    let pending: Vec<(usize, usize)> = m
+        .properties
+        .iter()
+        .enumerate()
+        .flat_map(|(pi, p)| (0..p.instances.len()).map(move |ii| (pi, ii)))
+        .filter(|&(pi, ii)| found[pi][ii].is_none())
+        .collect();
+    let outer = ex.workers.min(pending.len()).max(1);
+    let inner = (ex.workers / outer).max(1);
+    let decided = explore::par_map(outer, pending.len(), 1, |k| {
+        let (pi, ii) = pending[k];
+        let inst = &m.properties[pi].instances[ii];
+        decide(&m, &ex, &inst.check, inst.frame, inner, (pi, ii))
+    });
+    for ((pi, ii), v) in pending.into_iter().zip(decided) {
+        found[pi][ii] = Some((v, String::new()));
+    }
     let mut results = Vec::new();
     for (pi, p) in m.properties.iter().enumerate() {
         let mut verdicts: Vec<(String, Verdict)> = Vec::new();
         for (ii, inst) in p.instances.iter().enumerate() {
-            let v = match found[pi][ii].take() {
-                Some((v, _)) => v,
-                None => decide(&m, &ex, &inst.check, inst.frame),
+            let (v, _) = found[pi][ii].take().expect("every instance is decided");
+            let v = match (&m.symmetry, v) {
+                (Some(sym), Verdict::Fails(t)) => Verdict::Fails(sym.concretize(&m, &t)),
+                (Some(sym), Verdict::Witnessed(t)) => Verdict::Witnessed(sym.concretize(&m, &t)),
+                (_, v) => v,
             };
             verdicts.push((inst.binding.clone(), v));
         }
@@ -103,9 +145,25 @@ pub fn run(m: Model) -> Report {
     if let Some((s, u, e)) = &ex.runtime_error {
         let g = &ex.graph;
         let mut t = Trace::from_path(g, &g.path_to(*s));
+        let (mut unit, mut message) = (*u as usize, e.message.clone());
+        if let Some(sym) = &m.symmetry {
+            // The same error, as some copy hits it in the real last state.
+            t = sym.concretize(&m, &t);
+            let last = &t.steps.last().expect("a path has a state").state;
+            if let Some((v, msg)) = (0..m.units.len()).find_map(|v| {
+                crate::exec::successors(&m, last, v)
+                    .into_iter()
+                    .find_map(|o| match o {
+                        crate::exec::Outcome::Error(e) => Some((v, e.message)),
+                        _ => None,
+                    })
+            }) {
+                (unit, message) = (v, msg);
+            }
+        }
         t.failure = Some(format!(
             "{} tried a step and hit an error: {}",
-            m.units[*u as usize].name, e.message
+            m.units[unit].name, message
         ));
         results.push(PropResult {
             name: "no runtime errors".into(),
@@ -130,16 +188,24 @@ pub fn run(m: Model) -> Report {
             }
             None => Verdict::Holds,
         };
+        let v = match (&m.symmetry, v) {
+            (Some(sym), Verdict::Fails(t)) => Verdict::Fails(sym.concretize(&m, &t)),
+            (_, v) => v,
+        };
         results.push(PropResult {
             name: "no deadlock".into(),
             binding: String::new(),
             verdict: v,
         });
     }
+    let mut fired_n = ex.fired.clone();
+    if let Some(sym) = &m.symmetry {
+        sym.share_fired(&mut fired_n);
+    }
     let fired = m
         .units
         .iter()
-        .zip(&ex.fired)
+        .zip(&fired_n)
         .map(|(u, n)| (u.name.clone(), *n))
         .collect();
     Report {
@@ -160,7 +226,14 @@ pub fn run(m: Model) -> Report {
     }
 }
 
-fn decide(m: &Model, ex: &Exploration, check: &Check, frame: usize) -> Verdict {
+fn decide(
+    m: &Model,
+    ex: &Exploration,
+    check: &Check,
+    frame: usize,
+    workers: usize,
+    key: (usize, usize),
+) -> Verdict {
     match check {
         // Invariants not broken during exploration hold.
         Check::Invariant(_) => Verdict::Holds,
@@ -173,8 +246,8 @@ fn decide(m: &Model, ex: &Exploration, check: &Check, frame: usize) -> Verdict {
             t.failure = Some("no reachable state satisfies it".into());
             Verdict::Fails(t)
         }
-        Check::AlwaysPossible(c) => explore::always_possible(m, ex, c, frame),
-        Check::Conserved(e) => explore::conserved(m, ex, e, frame),
+        Check::AlwaysPossible(_) => explore::always_possible(ex, key),
+        Check::Conserved(e) => explore::conserved(m, ex, e, frame, workers),
         Check::Never(p) => match explore::find_pattern(m, ex, p) {
             Ok(Some(mut t)) => {
                 t.failure = Some("the pattern is complete here".into());
@@ -192,7 +265,7 @@ fn decide(m: &Model, ex: &Exploration, check: &Check, frame: usize) -> Verdict {
             }),
             Err(e) => Verdict::Unknown(e.message),
         },
-        Check::Ltl(f) => live::check_ltl(m, ex, f, frame),
+        Check::Ltl(f) => live::check_ltl(m, ex, f, frame, workers, key),
     }
 }
 
@@ -445,7 +518,18 @@ pub fn render(r: &Report) -> String {
     }
     let passed = r.all_hold();
     let n_props = r.results.len();
-    if passed && !r.limits.any() {
+    let states = |n: usize| format!("{} {}", group(n), if n == 1 { "state" } else { "states" });
+    if r.limits.runs > 0 {
+        let _ = writeln!(
+            out,
+            "Simulated {} (seed {}): {} and {} seen, up to {} steps deep.",
+            plural(r.limits.runs, "random run", "random runs"),
+            m.settings.seed,
+            states(r.states),
+            plural(r.steps, "step", "steps"),
+            r.depth
+        );
+    } else if passed && !r.limits.any() {
         let _ = writeln!(
             out,
             "All {} hold in all {} reachable {}{sweep}.",
@@ -477,11 +561,22 @@ pub fn render(r: &Report) -> String {
         if r.limits.max_states {
             why.push("the maximum number of states");
         }
-        let _ = writeln!(
-            out,
-            "Incomplete: exploration stopped at {}. Results cover only the explored part; a pass is not a proof.",
-            why.join(" and ")
-        );
+        if r.limits.time {
+            why.push("the time limit");
+        }
+        if r.limits.runs > 0 {
+            let _ = writeln!(
+                out,
+                "Incomplete: a simulation follows only some runs. Each failure shown is real; a pass is not a proof."
+            );
+        }
+        if !why.is_empty() {
+            let _ = writeln!(
+                out,
+                "Incomplete: exploration stopped at {}. Results cover only the explored part; a pass is not a proof.",
+                why.join(" and ")
+            );
+        }
     }
     let never: Vec<&str> = r
         .fired

@@ -1,0 +1,50 @@
+# Leader election from Raft: terms, votes, crashes and restarts.
+# Ported from tlaplus/Examples specifications/raft (election only).
+model "Raft leader election"
+
+const N = 3
+const MaxTerm = 2
+type Role = follower | candidate | leader
+type Msg = RequestVote(term: 1..MaxTerm, from: 1..N) | Vote(term: 1..MaxTerm, from: 1..N, granted: bool)
+
+channel inbox per Server: Msg max 2 (reorder, duplicate)
+
+actor Server count N (may crash, restart resetting role, votes):
+    var term: 0..MaxTerm = 0
+    var role: Role = follower
+    var voted_for: 1..N or none = none
+    var votes: set of 1..N = {}
+    timer election: 0..2
+
+    action Timeout:
+        when role != leader and term < MaxTerm
+        term += 1
+        role = candidate
+        voted_for = me.id
+        votes = {me.id}
+        for s in Server:
+            if s != me:
+                send RequestVote(term: term, from: me.id) on inbox[s]
+
+    on RequestVote(term: t, from: c) from inbox[me]:
+        if t > term:
+            term = t
+            role = follower
+            voted_for = none
+        let grant = t == term and (voted_for == none or voted_for == c)
+        if grant:
+            voted_for = c
+        send Vote(term: t, from: me.id, granted: grant) on inbox[Server[c]]
+
+    on Vote(term: t, from: v, granted: g) from inbox[me]:
+        if t == term and role == candidate and g:
+            votes = votes | {v}
+            if 2 * len(votes) > N:
+                role = leader
+
+expect "one leader per term": for each a, b in Server where a != b:
+    never (a.role == leader and b.role == leader and a.term == b.term)
+expect "a leader can be elected": possible (some s in Server: s.role == leader)
+# Fails: terms are bounded by MaxTerm, so once a server has used them up and
+# voted, no new election can start. The checker shows such a run.
+expect "can always elect again": always possible (some s in Server: s.role == leader)

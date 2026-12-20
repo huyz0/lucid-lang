@@ -24,5 +24,7 @@ check:
     max depth 5
     symmetry auto
     engine simulate
+    runs 20
+    strategy dfs
     memory approximate
     explore only where y < 3

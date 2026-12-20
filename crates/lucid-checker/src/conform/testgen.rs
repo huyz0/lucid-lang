@@ -256,7 +256,7 @@ fn state_json(m: &Model, s: &[Value], hidden: &HashSet<usize>) -> Json {
 fn steps(m: &Model, g: &Graph, path: &Path, hidden: &HashSet<usize>) -> Vec<Json> {
     let mut out = Vec::new();
     for (i, (s, step)) in path.iter().enumerate() {
-        let state = state_json(m, &g.states[*s as usize], hidden);
+        let state = state_json(m, &g.state(*s), hidden);
         let Some((u, ev)) = step else {
             out.push(Json::Obj(vec![
                 ("init".into(), Json::Bool(true)),
@@ -278,7 +278,7 @@ fn steps(m: &Model, g: &Graph, path: &Path, hidden: &HashSet<usize>) -> Vec<Json
             }
         }
         fields.push(("state".into(), state));
-        let from = &g.states[path[i - 1].0 as usize];
+        let from = &g.state(path[i - 1].0);
         let outcomes: HashSet<Vec<Value>> = successors(m, from, *u as usize)
             .into_iter()
             .filter_map(|o| match o {

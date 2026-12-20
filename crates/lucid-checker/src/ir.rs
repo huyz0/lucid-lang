@@ -504,6 +504,15 @@ pub enum SlotInit {
     Fixed(Value),
 }
 
+/// How the state space is searched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Engine {
+    /// Every reachable state, breadth first.
+    Explore,
+    /// Random runs (`runs` of them, up to `max depth` steps each).
+    Simulate,
+}
+
 #[derive(Clone, Debug)]
 pub struct Settings {
     pub max_depth: Option<usize>,
@@ -511,7 +520,19 @@ pub struct Settings {
     pub deadlock: bool,
     pub int_bound: (i64, i64),
     pub max_states: usize,
+    pub engine: Engine,
+    /// Number of runs when simulating.
+    pub runs: usize,
+    /// Seed of the random choices when simulating.
+    pub seed: u64,
+    /// Symmetry reduction (`symmetry auto`, the default) or not (`off`).
+    pub symmetry: bool,
+    /// Slots left out of state identity (`ignore x`, TLC's VIEW).
+    pub ignore: Vec<Slot>,
 }
+
+/// Steps per run when simulating without `max depth`.
+pub const DEFAULT_SIM_DEPTH: usize = 100;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -521,6 +542,11 @@ impl Default for Settings {
             deadlock: true,
             int_bound: (-8, 8),
             max_states: 5_000_000,
+            engine: Engine::Explore,
+            runs: 1000,
+            seed: 1,
+            symmetry: true,
+            ignore: vec![],
         }
     }
 }
@@ -547,4 +573,7 @@ pub struct Model {
     pub sweep: Vec<(String, Value)>,
     /// Variant name to field names, for printing.
     pub variant_fields: HashMap<Sym, Vec<Sym>>,
+    /// Interchangeable actor copies, when the check uses symmetry reduction
+    /// (set by [`crate::report::run_with`]).
+    pub symmetry: Option<std::sync::Arc<crate::symmetry::Symmetry>>,
 }

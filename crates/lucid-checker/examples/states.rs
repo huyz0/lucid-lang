@@ -11,7 +11,8 @@ fn main() {
     for m in models {
         let init = lucid_checker::explore::initial_states(&m).expect("initial states");
         let (ex, _) = lucid_checker::explore::explore(&m, init);
-        for s in &ex.graph.states {
+        for i in 0..ex.graph.states.len() as u32 {
+            let s = ex.graph.state(i);
             let parts: Vec<String> = s
                 .iter()
                 .enumerate()

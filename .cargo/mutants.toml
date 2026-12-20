@@ -10,4 +10,31 @@ exclude_re = [
     "in FxHasher::add",
     # `_` bound as a name also matches anything, and `_` cannot be read.
     "replace match guard n.name == \"_\" with false in Compiler<'_>::pattern",
+    # A signature that names the copy 1 and the others 0 tells copies apart
+    # just as well as the reverse.
+    "replace != with == in Symmetry::signature",
+    # Sorting alone and trying every order are both sound reductions, so
+    # where the limit falls, and searching when there is a single order,
+    # only change speed (or how many states merge).
+    "replace > with (>=|==) in Symmetry::canon_group",
+    "replace \\|\\| with && in Symmetry::canon_group",
+    # Speed only: the batch size and whether to use threads do not change
+    # results, which are the same for any number of workers.
+    "replace \\* with [+/] in (explore_with|simulate)",
+    "replace / with [%*] in run_with",
+    "replace <= with > in par_map",
+    # Speed only: the hash of a kind of step just finds it faster.
+    "replace events_hash -> u64 with",
+    # Memory only: the size of the store's segments (a state that does not
+    # fit gets a segment of its own).
+    "store\\.rs:\\d+:\\d+: replace << with >>$",
+    # Speed only: reusing call frames.
+    "(in|replace) give_frame",
+    # Speed only: borrowed reads fall back to the general evaluator, which
+    # gives the same value.
+    "delete match arm .* in eval_ref",
+    "replace match guard \\*n >= 0 with (true|false) in eval_ref",
+    "replace >= with < in eval_ref",
+    # The two halves of a table entry do not overlap, so `|` and `^` agree.
+    "replace \\| with \\^ in Table::put",
 ]

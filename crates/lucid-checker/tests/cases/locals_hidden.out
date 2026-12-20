@@ -3,12 +3,13 @@ Checking "Hidden locals"
     0. initial state: after = 0, P[1].seen = 0, P[1] is at start, P[2].seen = 0, P[2] is at start, Q.q = 0
     1. Flip: after = 1
     2. P[1] ran step start: P[1] is at remember
-    3. P[1] ran step remember: P[1].seen = 1
-    4. P[1] ran step remember: P[1].seen = 2, P[1] is done
-    5. P[2] ran step start: P[2] is at remember
-    6. P[2] ran step remember: P[2].seen = 1
+    3. P[2] ran step start: P[2] is at remember
+    4. P[1] ran step remember: P[1].seen = 1
+    5. P[2] ran step remember: P[2].seen = 1
+    6. P[1] ran step remember: P[1].seen = 2, P[1] is done
     7. P[2] ran step remember: P[2].seen = 2, P[2] is done
     8. Q.Set: Q.q = 1
   ✓ no runtime errors
   ✓ no deadlock
-All 3 properties hold in all 64 reachable states.
+All 3 properties hold in all 40 reachable states.
+Note: symmetry: the copies of `P` are interchangeable, so states that differ only in which copy is which were checked once (`symmetry off` checks every one).

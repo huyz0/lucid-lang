@@ -51,7 +51,7 @@ def run_tlc(jar, module, cfg):
 
 
 def run_lucid(lucid, path):
-    out = subprocess.run([lucid, "check", path], capture_output=True, text=True).stdout
+    out = subprocess.run([lucid, "check", "--no-symmetry", path], capture_output=True, text=True).stdout
     m = re.search(r"([\d,]+) reachable states", out)
     return (int(m.group(1).replace(",", "")) if m else None), out
 
