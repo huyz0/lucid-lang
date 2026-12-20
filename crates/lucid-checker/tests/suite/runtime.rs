@@ -85,6 +85,22 @@ fn collections() {
         "expected a set, got 2",
     );
     expect_error(
+        "var x: 0..3 = 0\naction A:\n    x = len(keys({1}))\n",
+        "`keys` needs a map, got {1}",
+    );
+    expect_error(
+        "var b: bool = false\naction A:\n    b = (1, 2) < (1, 2, 3)\n",
+        "cannot compare (1, 2) with (1, 2, 3) by size",
+    );
+    expect_error(
+        "type Pt = { x: 0..1 }\nvar p: Pt = Pt { x: 0 }\naction A:\n    p = Pt { x: 2 }\n",
+        "field `x` would be 2; its type is 0..1",
+    );
+    expect_error(
+        "var s: set of 0..3 = {}\nvar m: map 0..1 to 0..1 = {0: 1, 1: 0}\naction A:\n    s = s | m\n",
+        "expected a set, got {0: 1, 1: 0}",
+    );
+    expect_error(
         "var x: 0..3 = 0\naction A:\n    x = len(keys(3))\n",
         "`keys` needs a map, got 3",
     );

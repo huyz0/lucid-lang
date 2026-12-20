@@ -384,8 +384,17 @@ fn boundaries() {
         "did you mean `colour`?",
     );
     t.rejects_with_help("action B:\n    q = 1", "declare it with `var`");
+    // A tie goes to the first name in alphabetical order.
+    t.rejects_with_help(
+        "var car: 0..1 = 0\nvar bat: 0..1 = 0\naction B:\n    cat = 1",
+        "did you mean `bat`?",
+    );
     // Two edits away, but as long as the name itself: no suggestion.
     t.rejects_with_help("action B:\n    zz = 1", "declare it with `var`");
+    t.rejects(
+        "actor D count 1:\n    defer Ping\n    var w: 0..1 = 0",
+        "`defer` is not supported by the checker yet",
+    );
     t.rejects(
         "check:\n    int in 5..1",
         "`int in` needs a range, like `int in -8..8`",

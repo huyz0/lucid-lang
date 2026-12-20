@@ -1782,7 +1782,28 @@ pub fn edit_distance(a: &str, b: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::edit_distance;
+    use super::{dedup, edit_distance};
+    use lucid_core::{Diagnostic, Span};
+
+    #[test]
+    fn dedup_drops_only_exact_repeats() {
+        let at = |start| Span {
+            start,
+            end: start + 1,
+        };
+        let ds = vec![
+            Diagnostic::error(at(4), "b"),
+            Diagnostic::error(at(4), "a"),
+            Diagnostic::error(at(4), "a"),
+            Diagnostic::error(at(9), "a"),
+        ];
+        let got: Vec<_> = dedup(ds)
+            .into_iter()
+            .map(|d| (d.span.start, d.message))
+            .collect();
+        let want = [(4, "a"), (4, "b"), (9, "a")].map(|(s, m)| (s, m.to_string()));
+        assert_eq!(got, want);
+    }
 
     #[test]
     fn edit_distances() {

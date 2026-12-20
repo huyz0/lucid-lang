@@ -118,7 +118,6 @@ pub fn values_eq(env: &Env, a: &Value, b: &Value) -> bool {
         return true;
     }
     match (a, b) {
-        (Value::Actor(..), Value::Actor(..)) => false,
         (Value::Actor(x, c), other) | (other, Value::Actor(x, c)) => {
             env.key(*x, *c).as_ref() == Some(other)
         }
