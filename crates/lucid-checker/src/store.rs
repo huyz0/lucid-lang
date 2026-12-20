@@ -103,13 +103,54 @@ fn put_seq<'a>(out: &mut Vec<u8>, tag: u8, xs: impl ExactSizeIterator<Item = &'a
     }
 }
 
-/// Appends the encoding of a state to `out`. Equal states have equal
-/// encodings and different states different ones, because sets, maps and
-/// records keep their elements in a fixed order.
-pub fn encode(state: &[Value], out: &mut Vec<u8>) {
-    for v in state {
-        put_value(out, v);
+/// The order in which a state's slots are encoded. Slots left out of state
+/// identity (`ignore x`) come last, so a state's identity is a prefix of its
+/// encoding (its *view*).
+#[derive(Clone, Debug)]
+pub struct Layout {
+    order: Vec<usize>,
+    /// The first `view` slots of `order` make up the identity.
+    view: usize,
+}
+
+impl Layout {
+    /// A layout for states of `slots` slots, without the `ignored` ones in
+    /// their identity.
+    pub fn new(slots: usize, ignored: &[u32]) -> Layout {
+        let skip = |i: &usize| ignored.contains(&(*i as u32));
+        let mut order: Vec<usize> = (0..slots).filter(|i| !skip(i)).collect();
+        let view = order.len();
+        order.extend((0..slots).filter(skip));
+        Layout { order, view }
     }
+
+    pub fn slots(&self) -> usize {
+        self.order.len()
+    }
+
+    /// Whether every slot is part of the identity.
+    pub fn whole(&self) -> bool {
+        self.view == self.order.len()
+    }
+}
+
+/// Appends the encoding of a state to `out`, and returns the length of its
+/// view (the whole encoding unless some slots are ignored). Equal states have
+/// equal encodings and different states different ones, because sets, maps
+/// and records keep their elements in a fixed order.
+pub fn encode(state: &[Value], layout: &Layout, out: &mut Vec<u8>) -> usize {
+    let start = out.len();
+    let mut view = 0;
+    for (k, &i) in layout.order.iter().enumerate() {
+        if k == layout.view {
+            view = out.len() - start;
+        }
+        put_value(out, &state[i]);
+    }
+    if layout.whole() {
+        view = out.len() - start;
+    }
+    view
 }
 
 /// The encoding of a state, slot by slot, so that the states after a step,
@@ -117,34 +158,50 @@ pub fn encode(state: &[Value], out: &mut Vec<u8>) {
 /// unchanged slots' bytes.
 pub struct SlotBytes<'a> {
     state: &'a [Value],
+    layout: &'a Layout,
     bytes: Vec<u8>,
-    /// `bytes[ends[i - 1]..ends[i]]` encodes slot `i`.
+    /// `bytes[ends[k - 1]..ends[k]]` encodes the `k`th slot of the layout.
     ends: Vec<usize>,
 }
 
 impl<'a> SlotBytes<'a> {
-    pub fn new(state: &'a [Value]) -> SlotBytes<'a> {
+    pub fn new(state: &'a [Value], layout: &'a Layout) -> SlotBytes<'a> {
         let mut bytes = Vec::new();
         let mut ends = Vec::with_capacity(state.len());
-        for v in state {
-            put_value(&mut bytes, v);
+        for &i in &layout.order {
+            put_value(&mut bytes, &state[i]);
             ends.push(bytes.len());
         }
-        SlotBytes { state, bytes, ends }
+        SlotBytes {
+            state,
+            layout,
+            bytes,
+            ends,
+        }
     }
 
-    /// Appends the encoding of `next` (a state with the same slots) to `out`.
-    pub fn encode_next(&self, next: &[Value], out: &mut Vec<u8>) {
+    /// Appends the encoding of `next` (a state with the same slots) to `out`
+    /// and returns the length of its view, as [`encode`] does.
+    pub fn encode_next(&self, next: &[Value], out: &mut Vec<u8>) -> usize {
+        let begin = out.len();
+        let mut view = 0;
         let mut start = 0;
-        for (i, v) in next.iter().enumerate() {
-            let end = self.ends[i];
-            if same(&self.state[i], v) {
+        for (k, &i) in self.layout.order.iter().enumerate() {
+            if k == self.layout.view {
+                view = out.len() - begin;
+            }
+            let end = self.ends[k];
+            if same(&self.state[i], &next[i]) {
                 out.extend_from_slice(&self.bytes[start..end]);
             } else {
-                put_value(out, v);
+                put_value(out, &next[i]);
             }
             start = end;
         }
+        if self.layout.whole() {
+            view = out.len() - begin;
+        }
+        view
     }
 }
 
@@ -250,14 +307,20 @@ impl Reader<'_> {
     }
 }
 
-/// Decodes a state of `slots` values.
-pub fn decode(bytes: &[u8], slots: usize) -> Vec<Value> {
+/// Decodes a state encoded with `layout`.
+pub fn decode(bytes: &[u8], layout: &Layout) -> Vec<Value> {
     let mut r = Reader { bytes, pos: 0 };
-    let mut out = Vec::with_capacity(slots);
-    for _ in 0..slots {
-        out.push(r.value());
+    if layout.whole() {
+        let mut out = Vec::with_capacity(layout.slots());
+        for _ in 0..layout.slots() {
+            out.push(r.value());
+        }
+        return out;
     }
-    debug_assert_eq!(r.pos, bytes.len(), "a state decodes to its whole encoding");
+    let mut out = vec![Value::None; layout.slots()];
+    for &i in &layout.order {
+        out[i] = r.value();
+    }
     out
 }
 
@@ -375,22 +438,29 @@ const SEGMENT: usize = 1 << 26;
 
 /// Every explored state, numbered in the order they were added.
 pub struct StateStore {
-    slots: usize,
+    layout: Layout,
     segments: Vec<Vec<u8>>,
     /// Per state: its segment, and where it starts and ends there.
     spans: Vec<(u32, u32, u32)>,
+    /// Per state, when some slots are ignored: the length of its view.
+    views: Vec<u32>,
     table: Table,
 }
 
 impl StateStore {
-    /// An empty store for states of `slots` values.
-    pub fn new(slots: usize) -> StateStore {
+    /// An empty store for states encoded with `layout`.
+    pub fn new(layout: Layout) -> StateStore {
         StateStore {
-            slots,
+            layout,
             segments: vec![],
             spans: vec![],
+            views: vec![],
             table: Table::new(),
         }
+    }
+
+    pub fn layout(&self) -> &Layout {
+        &self.layout
     }
 
     pub fn len(&self) -> usize {
@@ -410,23 +480,44 @@ impl StateStore {
 
     /// State `i`, decoded.
     pub fn get(&self, i: u32) -> Arc<[Value]> {
-        decode(self.bytes(i), self.slots).into()
+        decode(self.bytes(i), &self.layout).into()
     }
 
-    /// The number of the state encoded as `bytes` (with hash `h`), if stored.
-    pub fn find(&self, bytes: &[u8], h: u64) -> Option<u32> {
-        self.table.find(h, |id| self.bytes(id) == bytes).ok()
+    /// The identity part of state `i`'s encoding.
+    fn view(&self, i: u32) -> &[u8] {
+        let b = self.bytes(i);
+        match self.views.get(i as usize) {
+            Some(&v) => &b[..v as usize],
+            None => b,
+        }
     }
 
-    /// The number of the state encoded as `bytes` (with hash `h`), and
-    /// whether it was added now.
-    pub fn insert(&mut self, bytes: &[u8], h: u64) -> (u32, bool) {
+    /// The number of the state encoded as `bytes` (whose view is
+    /// `bytes[..view]`, with hash `h`), if a state with that view is stored.
+    pub fn find(&self, bytes: &[u8], view: usize, h: u64) -> Option<u32> {
+        self.table
+            .find(h, |id| self.view(id) == &bytes[..view])
+            .ok()
+    }
+
+    /// The number of the state encoded as `bytes` (whose view is
+    /// `bytes[..view]`, with hash `h` of the view), and whether it was added
+    /// now. A state whose view is stored already is that state.
+    pub fn insert(&mut self, bytes: &[u8], view: usize, h: u64) -> (u32, bool) {
+        let whole = self.layout.whole();
         let pos = {
             let segments = &self.segments;
             let spans = &self.spans;
+            let views = &self.views;
+            let key = &bytes[..view];
             let same = |id: u32| {
                 let (seg, start, end) = spans[id as usize];
-                &segments[seg as usize][start as usize..end as usize] == bytes
+                let end = if whole {
+                    end
+                } else {
+                    start + views[id as usize]
+                };
+                &segments[seg as usize][start as usize..end as usize] == key
             };
             match self.table.find(h, same) {
                 Ok(id) => return (id, false),
@@ -448,6 +539,9 @@ impl StateStore {
         buf.extend_from_slice(bytes);
         self.spans
             .push((seg as u32, start as u32, (start + bytes.len()) as u32));
+        if !whole {
+            self.views.push(view as u32);
+        }
         self.table.put(pos, h, id);
         (id, true)
     }
@@ -456,6 +550,7 @@ impl StateStore {
     pub fn memory(&self) -> usize {
         self.segments.iter().map(|s| s.capacity()).sum::<usize>()
             + self.spans.capacity() * 12
+            + self.views.capacity() * 4
             + self.table.bytes()
     }
 }
@@ -463,6 +558,10 @@ impl StateStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn lay(n: usize) -> Layout {
+        Layout::new(n, &[])
+    }
 
     fn sample() -> Vec<Value> {
         vec![
@@ -494,21 +593,26 @@ mod tests {
     fn values_survive_encoding() {
         let s = sample();
         let mut bytes = Vec::new();
-        encode(&s, &mut bytes);
-        assert_eq!(decode(&bytes, s.len()), s);
+        encode(&s, &lay(s.len()), &mut bytes);
+        assert_eq!(decode(&bytes, &lay(s.len())), s);
         // Small numbers take one byte, booleans and `none` too.
         let mut b = Vec::new();
-        encode(&[Value::Int(0), Value::Bool(true), Value::None], &mut b);
+        encode(
+            &[Value::Int(0), Value::Bool(true), Value::None],
+            &lay(3),
+            &mut b,
+        );
         assert_eq!(b.len(), 3);
         let mut b = Vec::new();
-        encode(&[Value::Int(SMALL_MAX + 1)], &mut b);
+        encode(&[Value::Int(SMALL_MAX + 1)], &lay(1), &mut b);
         assert_eq!(b.len(), 3);
     }
 
     #[test]
     fn a_next_state_encodes_as_if_from_scratch() {
         let s = sample();
-        let sb = SlotBytes::new(&s);
+        let l = lay(s.len());
+        let sb = SlotBytes::new(&s, &l);
         // Unchanged (shared) slots, changed slots, and equal but unshared ones.
         let mut next = s.clone();
         next[3] = Value::Int(5);
@@ -520,12 +624,12 @@ mod tests {
         let mut a = Vec::new();
         sb.encode_next(&next, &mut a);
         let mut b = Vec::new();
-        encode(&next, &mut b);
+        encode(&next, &lay(next.len()), &mut b);
         assert_eq!(a, b);
         let mut c = Vec::new();
         sb.encode_next(&s, &mut c);
         let mut d = Vec::new();
-        encode(&s, &mut d);
+        encode(&s, &lay(s.len()), &mut d);
         assert_eq!(c, d);
         // Every kind is cheaply equal to itself when shared.
         for v in &s {
@@ -545,7 +649,7 @@ mod tests {
         for i in 0..s.len() {
             for j in 0..s.len() {
                 let mut b = Vec::new();
-                encode(&[s[i].clone(), s[j].clone()], &mut b);
+                encode(&[s[i].clone(), s[j].clone()], &lay(2), &mut b);
                 all.push(b);
             }
         }
@@ -577,60 +681,91 @@ mod tests {
 
     #[test]
     fn the_store_numbers_states_in_order_and_finds_them_again() {
-        let mut st = StateStore::new(1);
+        let mut st = StateStore::new(lay(1));
         assert!(st.is_empty());
         let mut ids = Vec::new();
         for i in 0..5000i64 {
             let mut b = Vec::new();
-            encode(&[Value::Int(i * 7)], &mut b);
-            let (id, new) = st.insert(&b, hash(&b));
+            encode(&[Value::Int(i * 7)], &lay(1), &mut b);
+            let (id, new) = st.insert(&b, b.len(), hash(&b));
             assert!(new);
             ids.push(id);
         }
         assert_eq!(ids, (0..5000).collect::<Vec<u32>>());
         for i in 0..5000i64 {
             let mut b = Vec::new();
-            encode(&[Value::Int(i * 7)], &mut b);
-            assert_eq!(st.insert(&b, hash(&b)), (i as u32, false));
-            assert_eq!(st.find(&b, hash(&b)), Some(i as u32));
+            encode(&[Value::Int(i * 7)], &lay(1), &mut b);
+            assert_eq!(st.insert(&b, b.len(), hash(&b)), (i as u32, false));
+            assert_eq!(st.find(&b, b.len(), hash(&b)), Some(i as u32));
             assert_eq!(&*st.get(i as u32), &[Value::Int(i * 7)]);
         }
         let mut b = Vec::new();
-        encode(&[Value::Int(1)], &mut b);
-        assert_eq!(st.find(&b, hash(&b)), None);
+        encode(&[Value::Int(1)], &lay(1), &mut b);
+        assert_eq!(st.find(&b, b.len(), hash(&b)), None);
         assert_eq!(st.len(), 5000);
         assert!(st.memory() > 5000 * 8);
     }
 
     #[test]
+    fn ignored_slots_are_kept_but_left_out_of_identity() {
+        let l = Layout::new(3, &[1]);
+        assert!(!l.whole());
+        let a = [Value::Int(1), Value::Int(100), Value::Bool(true)];
+        let b = [Value::Int(1), Value::Int(200), Value::Bool(true)];
+        let c = [Value::Int(2), Value::Int(100), Value::Bool(true)];
+        let mut st = StateStore::new(l.clone());
+        for (s, id, new) in [(&a, 0, true), (&b, 0, false), (&c, 1, true)] {
+            let mut bytes = Vec::new();
+            let view = encode(s, &l, &mut bytes);
+            assert_eq!(view, 2, "the view leaves out the ignored number");
+            assert_eq!(st.insert(&bytes, view, hash(&bytes[..view])), (id, new));
+            assert_eq!(st.find(&bytes, view, hash(&bytes[..view])), Some(id));
+            // Incremental encoding gives the same bytes and view.
+            let parent = SlotBytes::new(&a, &l);
+            let mut again = Vec::new();
+            assert_eq!(parent.encode_next(s, &mut again), view);
+            assert_eq!(again, bytes);
+        }
+        // The first state with a view is the one kept, ignored slot included.
+        assert_eq!(&*st.get(0), &a[..]);
+        assert_eq!(&*st.get(1), &c[..]);
+        assert_eq!(decode(st.bytes(1), &l), c.to_vec());
+        // Every slot ignored: the view is empty.
+        let all = Layout::new(2, &[0, 1]);
+        let mut bytes = Vec::new();
+        assert_eq!(encode(&[Value::Int(1), Value::Int(2)], &all, &mut bytes), 0);
+        assert_eq!(all.slots(), 2);
+    }
+
+    #[test]
     fn equal_hashes_are_told_apart_by_the_bytes() {
-        let mut st = StateStore::new(1);
+        let mut st = StateStore::new(lay(1));
         let (a, b) = (vec![FALSE], vec![TRUE]);
         // The same hash for both: the table must compare the bytes.
-        assert_eq!(st.insert(&a, 42), (0, true));
-        assert_eq!(st.insert(&b, 42), (1, true));
-        assert_eq!(st.insert(&b, 42), (1, false));
-        assert_eq!(st.find(&a, 42), Some(0));
+        assert_eq!(st.insert(&a, a.len(), 42), (0, true));
+        assert_eq!(st.insert(&b, b.len(), 42), (1, true));
+        assert_eq!(st.insert(&b, b.len(), 42), (1, false));
+        assert_eq!(st.find(&a, a.len(), 42), Some(0));
     }
 
     #[test]
     fn a_state_larger_than_a_segment_gets_its_own() {
-        let mut st = StateStore::new(1);
+        let mut st = StateStore::new(lay(1));
         let big = Value::list(
             (0..(SEGMENT as i64 / 2))
                 .map(|_| Value::Int(1000))
                 .collect(),
         );
         let mut b = Vec::new();
-        encode(&[big.clone()], &mut b);
+        encode(&[big.clone()], &lay(1), &mut b);
         assert!(b.len() > SEGMENT);
         let mut small = Vec::new();
-        encode(&[Value::Int(1)], &mut small);
-        st.insert(&small, hash(&small));
-        let (id, _) = st.insert(&b, hash(&b));
+        encode(&[Value::Int(1)], &lay(1), &mut small);
+        st.insert(&small, small.len(), hash(&small));
+        let (id, _) = st.insert(&b, b.len(), hash(&b));
         assert_eq!(st.bytes(id), &b[..]);
-        st.insert(&small, 3);
-        let (id2, new) = st.insert(&[TRUE], 5);
+        st.insert(&small, small.len(), 3);
+        let (id2, new) = st.insert(&[TRUE], 1, 5);
         assert!(new);
         assert_eq!(st.bytes(id2), &[TRUE]);
     }

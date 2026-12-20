@@ -30,6 +30,7 @@ pub mod report;
 pub mod store;
 pub mod ty;
 pub mod value;
+pub mod visit;
 
 pub use explore::{PropResult, Trace, Verdict};
 pub use report::{render, Report};

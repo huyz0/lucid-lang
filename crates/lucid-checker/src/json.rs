@@ -577,6 +577,12 @@ fn check(w: &mut W, m: &Model, roles: &[Role], r: &Report) {
     if r.limits.max_states {
         why.push("max states");
     }
+    if r.limits.time {
+        why.push("time");
+    }
+    if r.limits.runs > 0 {
+        why.push("simulation");
+    }
     w.strs(why);
     w.key("error");
     w.opt_str(r.error.as_deref());

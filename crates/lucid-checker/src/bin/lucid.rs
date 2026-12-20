@@ -1,7 +1,14 @@
 //! The `lucid` command.
 //!
-//! - `lucid check [--json] model.lucid…` checks models and prints the results
-//!   (as Lucid View JSON with `--json`, for the renderer in `web/`).
+//! - `lucid check [--json] [--workers N] [--time-limit T] [--progress]
+//!   model.lucid…` checks models and prints the results (as Lucid View JSON
+//!   with `--json`, for the renderer in `web/`). Exploration uses every core
+//!   unless `--workers` says otherwise; `--time-limit` (`90s`, `10m`, `2h`)
+//!   stops it and reports what was found so far; progress is printed on
+//!   standard error every few seconds when it is a terminal or `--progress`
+//!   is given. `--simulate` follows random runs instead of every state
+//!   (`--runs`, `--seed`, `--max-depth` steps each); `--max-states` and
+//!   `--max-depth` replace the model's own limits.
 //! - `lucid verify [--json] [--gap N] model.lucid log…` checks logged runs of
 //!   real code against a model (trace checking, §8.5 of the spec).
 //! - `lucid tests [--cover steps|states|transitions] [--max N] [-o file]
@@ -10,7 +17,8 @@
 use lucid_checker::conform::{events, testgen, verify};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: lucid check [--json] <model.lucid>...
+const USAGE: &str = "usage: lucid check [--json] [--workers N] [--time-limit T] [--progress]
+                   [--max-states N] [--max-depth N] [--simulate [--runs N] [--seed N]] <model.lucid>...
        lucid verify [--json] [--gap N] <model.lucid> <log>...
        lucid tests [--cover steps|states|transitions] [--max N] [-o <file>] <model.lucid>";
 
@@ -86,7 +94,18 @@ impl Args {
 }
 
 fn check(rest: &[String]) -> ExitCode {
-    let Some(args) = parse_args(rest, &["--json"], &["--workers"]) else {
+    let Some(args) = parse_args(
+        rest,
+        &["--json", "--progress", "--simulate"],
+        &[
+            "--workers",
+            "--time-limit",
+            "--runs",
+            "--seed",
+            "--max-depth",
+            "--max-states",
+        ],
+    ) else {
         return usage();
     };
     let json = args.flag("--json");
@@ -94,6 +113,41 @@ fn check(rest: &[String]) -> ExitCode {
     match args.number("--workers", opts.workers) {
         Some(n) if n >= 1 => opts.workers = n,
         _ => return usage(),
+    }
+    if args.flag("--simulate") {
+        opts.engine = Some(lucid_checker::ir::Engine::Simulate);
+    }
+    for (flag, slot) in [
+        ("--runs", &mut opts.runs),
+        ("--max-depth", &mut opts.max_depth),
+        ("--max-states", &mut opts.max_states),
+    ] {
+        if let Some(v) = args.value(flag) {
+            match v.parse::<usize>() {
+                Ok(n) if n >= 1 => *slot = Some(n),
+                _ => return usage(),
+            }
+        }
+    }
+    if let Some(v) = args.value("--seed") {
+        match v.parse::<u64>() {
+            Ok(n) => opts.seed = Some(n),
+            Err(_) => return usage(),
+        }
+    }
+    let start = std::time::Instant::now();
+    if let Some(t) = args.value("--time-limit") {
+        let Some(limit) = parse_duration(t) else {
+            eprintln!("--time-limit: expected a duration such as 90s, 10m or 2h, not `{t}`");
+            return ExitCode::from(2);
+        };
+        let deadline = start + limit;
+        opts.stop = Some(std::sync::Arc::new(move || {
+            std::time::Instant::now() >= deadline
+        }));
+    }
+    if args.flag("--progress") || std::io::IsTerminal::is_terminal(&std::io::stderr()) {
+        opts.progress = Some(std::sync::Arc::new(progress_printer(start)));
     }
     if args.files.is_empty() || (json && args.files.len() != 1) {
         return usage();
@@ -133,6 +187,54 @@ fn check(rest: &[String]) -> ExitCode {
     } else {
         ExitCode::from(1)
     }
+}
+
+/// `90`, `90s`, `10m` or `2h`.
+fn parse_duration(t: &str) -> Option<std::time::Duration> {
+    let (num, unit) = match t.find(|c: char| !c.is_ascii_digit()) {
+        Some(i) => t.split_at(i),
+        None => (t, "s"),
+    };
+    let n: u64 = num.parse().ok()?;
+    let secs = match unit {
+        "s" => n,
+        "m" => n.checked_mul(60)?,
+        "h" => n.checked_mul(3600)?,
+        _ => return None,
+    };
+    Some(std::time::Duration::from_secs(secs))
+}
+
+/// Prints how far a check has come on standard error, at most every five
+/// seconds and not before the check has run for two.
+fn progress_printer(start: std::time::Instant) -> impl Fn(&lucid_checker::explore::Progress) {
+    let last = std::sync::Mutex::new(start - std::time::Duration::from_secs(3));
+    move |p| {
+        let now = std::time::Instant::now();
+        let mut last = last.lock().expect("not poisoned");
+        if now.duration_since(start).as_secs_f64() < 2.0
+            || now.duration_since(*last).as_secs_f64() < 5.0
+        {
+            return;
+        }
+        *last = now;
+        eprintln!("{}", progress_line(p, now.duration_since(start)));
+    }
+}
+
+fn progress_line(p: &lucid_checker::explore::Progress, elapsed: std::time::Duration) -> String {
+    use lucid_checker::report::group;
+    let secs = elapsed.as_secs_f64().max(0.001);
+    format!(
+        "  {:>4.0}s: {} states ({}/s), {} to explore, depth {}, {} steps, {} MB",
+        secs,
+        group(p.states),
+        group((p.states as f64 / secs) as usize),
+        group(p.queue),
+        p.depth,
+        group(p.edges),
+        p.memory / (1 << 20)
+    )
 }
 
 /// Compiles a model; a `check:` sweep uses its first combination.

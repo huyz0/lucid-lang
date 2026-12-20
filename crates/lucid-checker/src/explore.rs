@@ -186,11 +186,18 @@ pub struct Limits {
     pub max_states: bool,
     /// Stopped by a time limit.
     pub time: bool,
+    /// Runs simulated (`engine simulate`); 0 for a full search.
+    pub runs: usize,
 }
 
 impl Limits {
     pub fn any(&self) -> bool {
-        self.depth || self.constraint || self.int_bound || self.max_states || self.time
+        self.depth
+            || self.constraint
+            || self.int_bound
+            || self.max_states
+            || self.time
+            || self.runs > 0
     }
 }
 
@@ -475,6 +482,12 @@ pub struct Options {
     pub progress: Option<Arc<dyn Fn(&Progress) + Send + Sync>>,
     /// Asked after each batch; `true` stops the exploration (a time limit).
     pub stop: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+    /// Settings that replace the model's own (from the command line).
+    pub engine: Option<Engine>,
+    pub runs: Option<usize>,
+    pub seed: Option<u64>,
+    pub max_depth: Option<usize>,
+    pub max_states: Option<usize>,
 }
 
 impl std::fmt::Debug for Options {
@@ -486,6 +499,25 @@ impl std::fmt::Debug for Options {
 }
 
 impl Options {
+    /// Replaces the model's settings with those given here.
+    pub fn apply(&self, s: &mut Settings) {
+        if let Some(e) = self.engine {
+            s.engine = e;
+        }
+        if let Some(n) = self.runs {
+            s.runs = n;
+        }
+        if let Some(n) = self.seed {
+            s.seed = n;
+        }
+        if let Some(n) = self.max_depth {
+            s.max_depth = Some(n);
+        }
+        if let Some(n) = self.max_states {
+            s.max_states = n;
+        }
+    }
+
     /// One worker per available core (one where threads are not available).
     pub fn all_cores() -> Options {
         Options {
@@ -564,6 +596,8 @@ struct Succ {
     /// Its bytes are `Expansion::bytes[start..end]`.
     start: usize,
     end: usize,
+    /// Length of its view (see [`crate::store::Layout`]).
+    view: usize,
     hash: u64,
     events: Vec<Event>,
     progress: bool,
@@ -692,6 +726,7 @@ struct Ctx<'a> {
     step_watches: Vec<usize>,
     state_watches: Vec<usize>,
     conds: &'a [(E, usize)],
+    layout: &'a crate::store::Layout,
     /// Out of time: only evaluate, do not expand.
     stopped: bool,
 }
@@ -732,7 +767,7 @@ fn expand_state(m: &Model, s: &[Value], depth: u32, cx: &Ctx) -> Expansion {
             return x;
         }
     }
-    let parent = crate::store::SlotBytes::new(s);
+    let parent = crate::store::SlotBytes::new(s, cx.layout);
     for u in 0..m.units.len() {
         for o in successors(m, s, u) {
             match o {
@@ -742,7 +777,7 @@ fn expand_state(m: &Model, s: &[Value], depth: u32, cx: &Ctx) -> Expansion {
                     progress,
                 } => {
                     let start = x.bytes.len();
-                    parent.encode_next(&state, &mut x.bytes);
+                    let view = parent.encode_next(&state, &mut x.bytes);
                     let end = x.bytes.len();
                     let hits = cx
                         .step_watches
@@ -756,7 +791,8 @@ fn expand_state(m: &Model, s: &[Value], depth: u32, cx: &Ctx) -> Expansion {
                         unit: u as u32,
                         start,
                         end,
-                        hash: crate::store::hash(&x.bytes[start..end]),
+                        view,
+                        hash: crate::store::hash(&x.bytes[start..start + view]),
                         events,
                         progress,
                         hits,
@@ -815,221 +851,442 @@ pub fn explore(m: &Model, init: Vec<Vec<Value>>) -> (Exploration, Vec<Vec<Early>
     explore_with(m, init, &Options::default())
 }
 
+/// The exploration being built: the graph so far and what was found.
+struct Builder<'m> {
+    m: &'m Model,
+    g: Graph,
+    watches: Vec<Watch>,
+    results: Vec<Vec<Early>>,
+    conds: StateConds,
+    limits: Limits,
+    runtime_error: Option<(u32, u32, EvalError)>,
+    deadlock: Option<u32>,
+    fired: Vec<u64>,
+    max_depth: u32,
+    /// The kind of step of a state's stutter step.
+    ended: u32,
+}
+
+impl<'m> Builder<'m> {
+    /// An empty graph with the initial states added.
+    fn new(m: &'m Model, init: Vec<Vec<Value>>) -> Builder<'m> {
+        let mut watches = Vec::new();
+        for (pi, p) in m.properties.iter().enumerate() {
+            for (ii, inst) in p.instances.iter().enumerate() {
+                let (cond, possible) = match &inst.check {
+                    Check::Invariant(c) => (c, false),
+                    Check::Possible(c) => (c, true),
+                    _ => continue,
+                };
+                watches.push(Watch {
+                    prop: pi,
+                    inst: ii,
+                    cond: cond.clone(),
+                    frame: inst.frame,
+                    possible,
+                    on_edges: step_sensitive(cond),
+                    done: false,
+                });
+            }
+        }
+        let layout = crate::store::Layout::new(m.slots.len(), &m.settings.ignore);
+        let mut b = Builder {
+            m,
+            g: Graph {
+                states: StateStore::new(layout),
+                depth: Vec::new(),
+                parent: Vec::new(),
+                edge_start: Vec::new(),
+                edges: Vec::new(),
+                events: Vec::new(),
+                event_index: FxHashMap::default(),
+                init: Vec::new(),
+                expanded: Vec::new(),
+            },
+            watches,
+            results: m
+                .properties
+                .iter()
+                .map(|p| vec![None; p.instances.len()])
+                .collect(),
+            conds: StateConds::plan(m),
+            limits: Limits::default(),
+            runtime_error: None,
+            deadlock: None,
+            fired: vec![0u64; m.units.len()],
+            max_depth: 0,
+            ended: 0,
+        };
+        let empty = b.g.intern_events(&[], false);
+        b.ended = b.g.intern_events(&[], true);
+        let mut buf = Vec::new();
+        for s in init {
+            buf.clear();
+            let view = crate::store::encode(&s, b.g.states.layout(), &mut buf);
+            let (id, new) =
+                b.g.states
+                    .insert(&buf, view, crate::store::hash(&buf[..view]));
+            if !new {
+                continue;
+            }
+            b.g.depth.push(0);
+            b.g.parent.push((u32::MAX, 0, empty));
+            b.g.init.push(id);
+            // Watches that look at steps see an initial state as a step from
+            // itself; the others see it when it is expanded.
+            for w in b.watches.iter_mut().filter(|w| w.on_edges) {
+                if let Some(hit) = watch_hit(m, w, &s, &s, &[], false) {
+                    settle(&b.g, w, &mut b.results, None, id, hit);
+                }
+            }
+        }
+        b
+    }
+
+    /// What workers need to expand states now.
+    fn ctx(&self, stopped: bool) -> Ctx<'_> {
+        let open = |step: bool| -> Vec<usize> {
+            (0..self.watches.len())
+                .filter(|&w| !self.watches[w].done && self.watches[w].on_edges == step)
+                .collect()
+        };
+        Ctx {
+            watches: &self.watches,
+            step_watches: open(true),
+            state_watches: open(false),
+            conds: &self.conds.exprs,
+            layout: self.g.states.layout(),
+            stopped,
+        }
+    }
+
+    /// Takes in what a worker found about state `i`: records its state
+    /// conditions and watch hits, and, if it is to be expanded, adds its
+    /// successors and returns its steps (with a stutter step if it has none).
+    /// `None` when it is not expanded.
+    fn absorb(&mut self, i: u32, x: Expansion) -> Option<Vec<Edge>> {
+        let m = self.m;
+        self.conds.record(i, x.conds);
+        for (w, hit) in x.hits {
+            let from = self.g.edge_to(i);
+            settle(
+                &self.g,
+                &mut self.watches[w],
+                &mut self.results,
+                from,
+                i,
+                hit,
+            );
+        }
+        let d = self.g.depth[i as usize];
+        self.max_depth = self.max_depth.max(d);
+        match x.expand {
+            Expand::Depth => self.limits.depth = true,
+            Expand::Constraint => self.limits.constraint = true,
+            Expand::Stopped | Expand::Yes => {}
+        }
+        if x.expand != Expand::Yes {
+            return None;
+        }
+        if self.g.states.len() >= m.settings.max_states {
+            self.limits.max_states = true;
+            return None;
+        }
+        let mut edges: Vec<Edge> = Vec::with_capacity(x.succs.len());
+        for sc in x.succs {
+            let u = sc.unit as usize;
+            self.fired[u] += 1;
+            let ev = self.g.intern_events(&sc.events, sc.progress);
+            let (to, is_new) = self
+                .g
+                .states
+                .insert(&x.bytes[sc.start..sc.end], sc.view, sc.hash);
+            if is_new {
+                self.g.depth.push(d + 1);
+                self.g.parent.push((i, u as u32, ev));
+            }
+            let e = Edge {
+                to,
+                unit: u as u32,
+                ev,
+            };
+            if !edges.contains(&e) {
+                edges.push(e);
+                for (w, hit) in sc.hits {
+                    let from = Some((i, u as u32, ev));
+                    settle(
+                        &self.g,
+                        &mut self.watches[w],
+                        &mut self.results,
+                        from,
+                        to,
+                        hit,
+                    );
+                }
+            }
+        }
+        let any_error = x.error.is_some();
+        if let Some((u, e)) = x.error {
+            if self.runtime_error.is_none() {
+                self.runtime_error = Some((i, u, e));
+            }
+        }
+        if x.int_bound {
+            self.limits.int_bound = true;
+        }
+        if edges.is_empty() {
+            // Nothing can happen: the run stays here forever.
+            // A run that has ended is not a livelock, so staying put counts
+            // as progress (only `(progress)` checks look at this flag).
+            edges.push(Edge {
+                to: i,
+                unit: STUTTER,
+                ev: self.ended,
+            });
+            if m.settings.deadlock && self.deadlock.is_none() && !any_error && !x.legit_end {
+                self.deadlock = Some(i);
+            }
+        }
+        Some(edges)
+    }
+
+    fn progress(&self, opts: &Options, done: usize) {
+        if let Some(p) = &opts.progress {
+            p(&Progress {
+                states: self.g.states.len(),
+                queue: self.g.states.len() - done,
+                edges: self.g.edges.len(),
+                depth: self.max_depth,
+                memory: self.g.memory(),
+            });
+        }
+    }
+
+    fn finish(self, workers: usize) -> (Exploration, Vec<Vec<Early>>) {
+        (
+            Exploration {
+                graph: self.g,
+                limits: self.limits,
+                runtime_error: self.runtime_error,
+                deadlock: self.deadlock,
+                fired: self.fired,
+                max_depth: self.max_depth,
+                workers,
+                conds: self.conds,
+            },
+            self.results,
+        )
+    }
+}
+
 /// [`explore`] with options: threads, progress reports and a stop signal.
 /// States are numbered, and properties decided, exactly as with one thread:
 /// a watch that looks only at states is settled at the first state (by
 /// number) where it triggers, one that looks at steps at the first step (in
-/// the order steps are added).
+/// the order steps are added). With `engine simulate`, random runs replace
+/// the breadth-first search (see [`simulate`]).
 pub fn explore_with(
     m: &Model,
     init: Vec<Vec<Value>>,
     opts: &Options,
 ) -> (Exploration, Vec<Vec<Early>>) {
+    if m.settings.engine == Engine::Simulate {
+        return simulate(m, init, opts);
+    }
     let workers = opts.workers.max(1);
-    let mut results: Vec<Vec<Early>> = m
-        .properties
-        .iter()
-        .map(|p| vec![None; p.instances.len()])
-        .collect();
-    let mut watches = Vec::new();
-    for (pi, p) in m.properties.iter().enumerate() {
-        for (ii, inst) in p.instances.iter().enumerate() {
-            let (cond, possible) = match &inst.check {
-                Check::Invariant(c) => (c, false),
-                Check::Possible(c) => (c, true),
-                _ => continue,
-            };
-            watches.push(Watch {
-                prop: pi,
-                inst: ii,
-                cond: cond.clone(),
-                frame: inst.frame,
-                possible,
-                on_edges: step_sensitive(cond),
-                done: false,
-            });
-        }
-    }
-    let mut conds = StateConds::plan(m);
-    let mut g = Graph {
-        states: StateStore::new(m.slots.len()),
-        depth: Vec::new(),
-        parent: Vec::new(),
-        edge_start: Vec::new(),
-        edges: Vec::new(),
-        events: Vec::new(),
-        event_index: FxHashMap::default(),
-        init: Vec::new(),
-        expanded: Vec::new(),
-    };
-    let empty = g.intern_events(&[], false);
-    let ended = g.intern_events(&[], true);
-    let mut ex_limits = Limits::default();
-    let mut runtime_error: Option<(u32, u32, EvalError)> = None;
-    let mut deadlock = None;
-    let mut fired = vec![0u64; m.units.len()];
-
-    let mut buf = Vec::new();
-    for s in init {
-        buf.clear();
-        crate::store::encode(&s, &mut buf);
-        let (id, new) = g.states.insert(&buf, crate::store::hash(&buf));
-        if !new {
-            continue;
-        }
-        g.depth.push(0);
-        g.parent.push((u32::MAX, 0, empty));
-        g.init.push(id);
-        // Watches that look at steps see an initial state as a step from
-        // itself; the others see it when it is expanded.
-        for w in watches.iter_mut().filter(|w| w.on_edges) {
-            if let Some(hit) = watch_hit(m, w, &s, &s, &[], false) {
-                settle(&g, w, &mut results, None, id, hit);
-            }
-        }
-    }
-
+    let mut b = Builder::new(m, init);
     let mut i = 0usize;
-    let mut max_depth = 0;
     let mut stopped = false;
-    while i < g.states.len() {
-        let batch_end = g.states.len().min(i + 4096 * workers);
-        let open = |step: bool| -> Vec<usize> {
-            (0..watches.len())
-                .filter(|&w| !watches[w].done && watches[w].on_edges == step)
-                .collect()
-        };
-        let cx = Ctx {
-            watches: &watches,
-            step_watches: open(true),
-            state_watches: open(false),
-            conds: &conds.exprs,
-            stopped,
-        };
-        let gr = &g;
+    while i < b.g.states.len() {
+        let batch_end = b.g.states.len().min(i + 4096 * workers);
+        let cx = b.ctx(stopped);
+        let g = &b.g;
         let expansions = par_map(workers, batch_end - i, 32, |k| {
-            let s = gr.state((i + k) as u32);
-            expand_state(m, &s, gr.depth[i + k], &cx)
+            let s = g.state((i + k) as u32);
+            expand_state(m, &s, g.depth[i + k], &cx)
         });
-        let watching = !cx.step_watches.is_empty();
-        let mut jobs = Vec::new();
+        drop(cx);
         for x in expansions {
-            g.edge_start.push(g.edges.len() as u32);
-            conds.record(i as u32, x.conds);
-            for (w, hit) in x.hits {
-                settle(
-                    &g,
-                    &mut watches[w],
-                    &mut results,
-                    g.edge_to(i as u32),
-                    i as u32,
-                    hit,
-                );
-            }
-            let d = g.depth[i];
-            max_depth = max_depth.max(d);
-            let mut expand = true;
-            match x.expand {
-                Expand::Depth => {
-                    expand = false;
-                    ex_limits.depth = true;
+            b.g.edge_start.push(b.g.edges.len() as u32);
+            match b.absorb(i as u32, x) {
+                Some(edges) => {
+                    b.g.edges.extend(edges);
+                    b.g.expanded.push(true);
                 }
-                Expand::Constraint => {
-                    expand = false;
-                    ex_limits.constraint = true;
-                }
-                Expand::Stopped => expand = false,
-                Expand::Yes => {}
-            }
-            if expand && g.states.len() >= m.settings.max_states {
-                expand = false;
-                ex_limits.max_states = true;
-            }
-            g.expanded.push(expand);
-            if !expand {
-                i += 1;
-                continue;
-            }
-            let start = g.edges.len();
-            for sc in x.succs {
-                let u = sc.unit as usize;
-                fired[u] += 1;
-                let ev = g.intern_events(&sc.events, sc.progress);
-                let (to, is_new) = g.states.insert(&x.bytes[sc.start..sc.end], sc.hash);
-                if is_new {
-                    g.depth.push(d + 1);
-                    g.parent.push((i as u32, u as u32, ev));
-                }
-                let e = Edge {
-                    to,
-                    unit: u as u32,
-                    ev,
-                };
-                if !g.edges[start..].contains(&e) {
-                    g.edges.push(e);
-                    if watching && !sc.hits.is_empty() {
-                        jobs.push((Some((i as u32, u as u32, ev)), to, sc.hits));
-                    }
-                }
-            }
-            let any_error = x.error.is_some();
-            if let Some((u, e)) = x.error {
-                if runtime_error.is_none() {
-                    runtime_error = Some((i as u32, u, e));
-                }
-            }
-            if x.int_bound {
-                ex_limits.int_bound = true;
-            }
-            if g.edges.len() == start {
-                // Nothing can happen: the run stays here forever.
-                // A run that has ended is not a livelock, so staying put counts
-                // as progress (only `(progress)` checks look at this flag).
-                g.edges.push(Edge {
-                    to: i as u32,
-                    unit: STUTTER,
-                    ev: ended,
-                });
-                if m.settings.deadlock && deadlock.is_none() && !any_error && !x.legit_end {
-                    deadlock = Some(i as u32);
-                }
+                None => b.g.expanded.push(false),
             }
             i += 1;
         }
-        for (from, to, hits) in jobs {
-            for (w, hit) in hits {
-                settle(&g, &mut watches[w], &mut results, from, to, hit);
-            }
-        }
-        if let Some(p) = &opts.progress {
-            p(&Progress {
-                states: g.states.len(),
-                queue: g.states.len() - i,
-                edges: g.edges.len(),
-                depth: g.depth[i - 1],
-                memory: g.memory(),
-            });
-        }
-        if !stopped && i < g.states.len() && opts.stop.as_ref().is_some_and(|s| s()) {
+        b.progress(opts, i);
+        if !stopped && i < b.g.states.len() && opts.stop.as_ref().is_some_and(|s| s()) {
             // Out of time: the rest is only evaluated, not expanded.
             stopped = true;
-            ex_limits.time = true;
+            b.limits.time = true;
         }
     }
-    g.edge_start.push(g.edges.len() as u32);
-    (
-        Exploration {
-            graph: g,
-            limits: ex_limits,
-            runtime_error,
-            deadlock,
-            fired,
-            max_depth,
-            workers,
-            conds,
-        },
-        results,
-    )
+    b.g.edge_start.push(b.g.edges.len() as u32);
+    b.finish(workers)
+}
+
+/// A small, fast random number generator (SplitMix64), so simulations are
+/// reproducible from their seed on every platform.
+#[derive(Clone)]
+pub struct Rng(u64);
+
+impl Rng {
+    pub fn new(seed: u64) -> Rng {
+        Rng(seed)
+    }
+
+    pub fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// A number in `0..n` (`n > 0`).
+    pub fn below(&mut self, n: usize) -> usize {
+        ((self.next_u64() as u128 * n as u128) >> 64) as usize
+    }
+}
+
+/// One step of a simulated run: the state (encoded, with its view length
+/// and hash), its depth in the run, and what expanding it found.
+struct RunStep {
+    bytes: Vec<u8>,
+    view: usize,
+    hash: u64,
+    depth: u32,
+    x: Expansion,
+}
+
+/// Simulated run number `r`: from a random initial state, a random step at a
+/// time, until `max depth` steps, a state with no steps, or an error.
+fn walk(m: &Model, init: &[State], cx: &Ctx, seed: u64, r: usize, depth: usize) -> Vec<RunStep> {
+    let mut rng = Rng::new(seed ^ (r as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93));
+    let mut s: Vec<Value> = init[rng.below(init.len())].to_vec();
+    let mut out = Vec::new();
+    for d in 0..=depth {
+        let mut bytes = Vec::new();
+        let view = crate::store::encode(&s, cx.layout, &mut bytes);
+        let hash = crate::store::hash(&bytes[..view]);
+        let x = expand_state(m, &s, d as u32, cx);
+        let next = (!x.succs.is_empty() && x.error.is_none()).then(|| {
+            let sc = &x.succs[rng.below(x.succs.len())];
+            crate::store::decode(&x.bytes[sc.start..sc.end], cx.layout)
+        });
+        out.push(RunStep {
+            bytes,
+            view,
+            hash,
+            depth: d as u32,
+            x,
+        });
+        match next {
+            Some(n) => s = n,
+            None => break,
+        }
+    }
+    out
+}
+
+/// `engine simulate`: random runs instead of every state. The runs are
+/// computed on the workers (run `r` from a generator seeded by the seed and
+/// `r`, so results do not depend on the number of workers) and merged in
+/// order into a graph of the states they visited. Every visited state is
+/// expanded fully, so each failure found is real: a path to a bad state, a
+/// state with no steps, a cycle every one of whose states had all its
+/// steps explored. A pass only means no run found a failure.
+pub fn simulate(
+    m: &Model,
+    init: Vec<Vec<Value>>,
+    opts: &Options,
+) -> (Exploration, Vec<Vec<Early>>) {
+    let workers = opts.workers.max(1);
+    let starts: Vec<State> = init.iter().map(|s| State::from(s.as_slice())).collect();
+    let mut b = Builder::new(m, init);
+    let depth = m.settings.max_depth.unwrap_or(DEFAULT_SIM_DEPTH);
+    let runs = m.settings.runs;
+    // Steps of each state, once expanded.
+    let mut out: Vec<Option<Vec<Edge>>> = Vec::new();
+    let mut done = 0;
+    let mut sim_settings = m.settings.clone();
+    // A run ends at its last step; that is not a depth limit of the search.
+    sim_settings.max_depth = Some(depth);
+    let sim_model;
+    let ms: &Model = if m.settings.max_depth == Some(depth) {
+        m
+    } else {
+        sim_model = Model {
+            settings: sim_settings,
+            ..m.clone()
+        };
+        &sim_model
+    };
+    while done < runs && !starts.is_empty() {
+        let batch = (runs - done).min(16 * workers);
+        let cx = b.ctx(false);
+        let walks = par_map(workers, batch, 1, |k| {
+            walk(ms, &starts, &cx, m.settings.seed, done + k, depth)
+        });
+        drop(cx);
+        'merge: for run in walks {
+            for step in run {
+                if b.limits.max_states {
+                    break 'merge;
+                }
+                // The first state is initial; every later one was added as a
+                // successor when the state before it was expanded.
+                let (id, new) = b.g.states.insert(&step.bytes, step.view, step.hash);
+                debug_assert!(!new, "a run only visits states already found");
+                out.resize(b.g.states.len(), None);
+                if out[id as usize].is_none() {
+                    let mut x = step.x;
+                    if x.expand == Expand::Depth && step.depth as usize == depth {
+                        // The run's last state: evaluated, not a search limit.
+                        x.expand = Expand::Stopped;
+                    }
+                    if let Some(edges) = b.absorb(id, x) {
+                        out.resize(b.g.states.len(), None);
+                        out[id as usize] = Some(edges);
+                    }
+                }
+            }
+        }
+        done += batch;
+        b.progress(opts, b.g.states.len());
+        if b.limits.max_states || opts.stop.as_ref().is_some_and(|s| s()) {
+            b.limits.time |= !b.limits.max_states;
+            break;
+        }
+    }
+    // States found but never visited by a run: evaluate their watches and
+    // conditions too.
+    let n = b.g.states.len();
+    out.resize(n, None);
+    let todo: Vec<u32> = (0..n as u32)
+        .filter(|&s| out[s as usize].is_none())
+        .collect();
+    let cx = b.ctx(true);
+    let g = &b.g;
+    let rest = par_map(workers, todo.len(), 32, |k| {
+        let s = g.state(todo[k]);
+        expand_state(m, &s, g.depth[todo[k] as usize], &cx)
+    });
+    drop(cx);
+    for (s, x) in todo.into_iter().zip(rest) {
+        b.absorb(s, x);
+    }
+    for edges in out {
+        b.g.edge_start.push(b.g.edges.len() as u32);
+        b.g.expanded.push(edges.is_some());
+        b.g.edges.extend(edges.unwrap_or_default());
+    }
+    b.g.edge_start.push(b.g.edges.len() as u32);
+    b.limits.runs = done;
+    b.finish(workers)
 }
 
 /// `always possible P`: from every explored state some path reaches P.

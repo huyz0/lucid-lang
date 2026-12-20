@@ -74,8 +74,10 @@ pub fn run(m: Model) -> Report {
     run_with(m, &explore::Options::default())
 }
 
-/// Checks a compiled model with options: threads, progress, a stop signal.
-pub fn run_with(m: Model, opts: &explore::Options) -> Report {
+/// Checks a compiled model with options: threads, progress, a stop signal,
+/// and settings that override the model's `check:` block.
+pub fn run_with(mut m: Model, opts: &explore::Options) -> Report {
+    opts.apply(&mut m.settings);
     let init = match explore::initial_states(&m) {
         Ok(i) => i,
         Err(e) => {
@@ -473,7 +475,18 @@ pub fn render(r: &Report) -> String {
     }
     let passed = r.all_hold();
     let n_props = r.results.len();
-    if passed && !r.limits.any() {
+    let states = |n: usize| format!("{} {}", group(n), if n == 1 { "state" } else { "states" });
+    if r.limits.runs > 0 {
+        let _ = writeln!(
+            out,
+            "Simulated {} (seed {}): {} and {} seen, up to {} steps deep.",
+            plural(r.limits.runs, "random run", "random runs"),
+            m.settings.seed,
+            states(r.states),
+            plural(r.steps, "step", "steps"),
+            r.depth
+        );
+    } else if passed && !r.limits.any() {
         let _ = writeln!(
             out,
             "All {} hold in all {} reachable {}{sweep}.",
@@ -505,11 +518,22 @@ pub fn render(r: &Report) -> String {
         if r.limits.max_states {
             why.push("the maximum number of states");
         }
-        let _ = writeln!(
-            out,
-            "Incomplete: exploration stopped at {}. Results cover only the explored part; a pass is not a proof.",
-            why.join(" and ")
-        );
+        if r.limits.time {
+            why.push("the time limit");
+        }
+        if r.limits.runs > 0 {
+            let _ = writeln!(
+                out,
+                "Incomplete: a simulation follows only some runs. Each failure shown is real; a pass is not a proof."
+            );
+        }
+        if !why.is_empty() {
+            let _ = writeln!(
+                out,
+                "Incomplete: exploration stopped at {}. Results cover only the explored part; a pass is not a proof.",
+                why.join(" and ")
+            );
+        }
     }
     let never: Vec<&str> = r
         .fired

@@ -15,7 +15,8 @@ fn lucid(args: &[&str]) -> (i32, String, String) {
     )
 }
 
-const USAGE: &str = "usage: lucid check [--json] <model.lucid>...
+const USAGE: &str = "usage: lucid check [--json] [--workers N] [--time-limit T] [--progress]
+                   [--max-states N] [--max-depth N] [--simulate [--runs N] [--seed N]] <model.lucid>...
        lucid verify [--json] [--gap N] <model.lucid> <log>...
        lucid tests [--cover steps|states|transitions] [--max N] [-o <file>] <model.lucid>
 ";
