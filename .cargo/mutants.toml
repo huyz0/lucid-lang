@@ -23,7 +23,7 @@ exclude_re = [
     # Speed only: the hash of a kind of step just finds it faster.
     "replace events_hash -> u64 with",
     # Speed only: reusing call frames.
-    "in give_frame",
+    "(in|replace) give_frame",
     # Speed only: borrowed reads fall back to the general evaluator, which
     # gives the same value.
     "delete match arm .* in eval_ref",
