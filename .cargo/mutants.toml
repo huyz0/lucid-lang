@@ -32,8 +32,11 @@ exclude_re = [
     # prefetching table entries, and how far ahead to prefetch.
     " pool::",
     "replace <impl Drop for Work<'_>>::drop with \\(\\)",
-    "StateStore::prefetch",
+    "(StateStore|Table)::prefetch",
     "replace \\+ with \\* in explore_with",
+    # Speed only: whether to number a batch's new states with many threads
+    # (one by one gives the same numbers).
+    "replace > with (==|<|>=) in explore_with",
     # Speed only: reusing call frames.
     "(in|replace) give_frame",
     # Speed only: borrowed reads fall back to the general evaluator, which
@@ -41,6 +44,4 @@ exclude_re = [
     "delete match arm .* in eval_ref",
     "replace match guard \\*n >= 0 with (true|false) in eval_ref",
     "replace >= with < in eval_ref",
-    # The two halves of a table entry do not overlap, so `|` and `^` agree.
-    "replace \\| with \\^ in Table::put",
 ]
