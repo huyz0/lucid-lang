@@ -371,16 +371,6 @@ impl Compiler<'_> {
                     }
                 }
             }
-            ExprKind::Quantifier {
-                kind: QuantKind::ForEach,
-                ..
-            } => {
-                self.error(
-                    f.span,
-                    "`for each` is only allowed at the start of a property",
-                );
-                return None;
-            }
             ExprKind::Seq { .. } | ExprKind::Message { .. } => {
                 self.error(
                     f.span,

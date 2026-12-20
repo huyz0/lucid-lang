@@ -48,6 +48,19 @@ Checking "Liveness"
     2. Next: light = yellow
     3. Next: light = red
     4. Next (back to step 1; repeats forever)
+  ✗ "green comes and cars never pile up" fails after 10 steps (a run that repeats forever):
+    0. initial state: light = red, cars = 0
+    1. Arrive: cars = 1
+    2. Arrive: cars = 2
+    3. Next: light = green
+    4. Next: light = yellow
+    5. Next: light = red
+    6. Next: light = green
+    7. Leave: cars = 1
+    8. Leave: cars = 0
+    9. Next: light = yellow
+    10. Next (back to step 0; repeats forever)
+  ✓ "trivially" holds
   ✓ no runtime errors
   ✓ no deadlock
 9 reachable states, 17 steps, longest shortest path 4.

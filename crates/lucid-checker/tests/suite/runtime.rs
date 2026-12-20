@@ -351,6 +351,9 @@ fn limits_are_inclusive() {
         "var b: bool = false\naction A:\n    when not b\n    b = len(0..1000000) > 5\n",
     );
     no_runtime_error(
+        "type In = { v: 0..1 }\ntype Out = { i: In }\nvar o: Out = Out { i: In { v: 0 } }\naction A:\n    when o.i.v == 0\n    o.i.v = 1\n",
+    );
+    no_runtime_error(
         "var b: bool = false\naction A:\n    when not b\n    b = len(range(0, 1000000)) > 5 and len(powerset(0..15)) > 5\n",
     );
     no_runtime_error(

@@ -46,10 +46,11 @@ pub struct Graph {
 impl Graph {
     pub fn out(&self, s: u32) -> &[Edge] {
         let i = s as usize;
-        if i + 1 >= self.edge_start.len() {
-            return &[];
+        // A state still being expanded has no end yet, so no edges to show.
+        match self.edge_start.get(i + 1) {
+            Some(&end) => &self.edges[self.edge_start[i] as usize..end as usize],
+            None => &[],
         }
-        &self.edges[self.edge_start[i] as usize..self.edge_start[i + 1] as usize]
     }
 
     fn intern_events(&mut self, ev: Vec<Event>, progress: bool) -> u32 {
@@ -792,11 +793,6 @@ fn advance(
     events: &[Event],
     progress: bool,
 ) -> Result<u64, EvalError> {
-    let n = p.events.len();
-    let full = 1u64 << (n - 1);
-    if mask & full != 0 {
-        return Ok(mask);
-    }
     let mut frame = vec![Value::None; p.frame.max(1)];
     let mut out = 0u64;
     for (i, event) in p.events.iter().enumerate() {

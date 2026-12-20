@@ -1,0 +1,5 @@
+Checking "Initial states at the limit"
+  ✓ no runtime errors
+  ✓ no deadlock
+2 reachable states, 0 steps, longest shortest path 0.
+Incomplete: exploration stopped at the maximum number of states. Results cover only the explored part; a pass is not a proof.

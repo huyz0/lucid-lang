@@ -485,18 +485,13 @@ impl Compiler<'_> {
             progress,
             fairness,
         });
-        if frame > 0 {
-            self.add_frame_slots(a, frame);
-        }
+        self.add_frame_slots(a, frame);
         // The process starts at its entry step.
         let actor = self.m.actors[a as usize].clone();
         if let Some(pc) = actor.pc {
             for copy in 0..actor.copies {
                 let slot = actor.slot(copy, pc);
-                if slot < self.m.slots.len() {
-                    self.m.slots[slot].init =
-                        SlotInit::Fixed(crate::value::Value::Int(entry as i64));
-                }
+                self.m.slots[slot].init = SlotInit::Fixed(crate::value::Value::Int(entry as i64));
             }
         }
     }

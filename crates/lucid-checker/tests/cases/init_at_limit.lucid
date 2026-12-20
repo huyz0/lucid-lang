@@ -1,0 +1,7 @@
+# Exactly `max states` initial states is allowed.
+model "Initial states at the limit"
+
+var a: 0..1 = any
+
+check:
+    max states 2

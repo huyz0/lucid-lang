@@ -29,3 +29,5 @@ expect "next is green": next light == green
 expect "always yellow": eventually light == yellow and always (light != yellow implies eventually light == yellow)
 expect "cars clear and lights cycle": (always eventually cars == 0) and (always eventually light == green)
 expect "lights cycle and cars pile up": (always eventually light == green) and (eventually always cars == 2)
+expect "green comes and cars never pile up": eventually light == green and not (eventually cars == 2)
+expect "trivially": always eventually true

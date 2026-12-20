@@ -384,6 +384,32 @@ fn boundaries() {
         "did you mean `colour`?",
     );
     t.rejects_with_help("action B:\n    q = 1", "declare it with `var`");
+    // A change in any branch counts for a later `when`.
+    let late = "`when` must come before any change in a step";
+    t.rejects(
+        "action B:\n    if x == 0:\n        x = 1\n    when x > 0",
+        late,
+    );
+    t.rejects(
+        "action B:\n    if x == 0:\n        let k = 1\n    else:\n        x = 1\n    when x > 0",
+        late,
+    );
+    t.rejects(
+        "action B:\n    match x:\n        case 0:\n            x = 1\n    when x > 0",
+        late,
+    );
+    t.accepts("action B:\n    if x == 0:\n        let k = 1\n    when x > 0\n    x = 1");
+    // Step names get suggestions only when they are close.
+    t.rejects_with_help(
+        "expect \"e\": possible Node[1] is at midle",
+        "did you mean `middle`?",
+    );
+    t.rejects_with_help(
+        "expect \"e\": possible Node[1] is at elsewhere",
+        "name a step with `then name` in a process",
+    );
+    t.accepts("actor W pool 1:\n    var w: 0..1 = 0\naction S:\n    spawn W");
+    t.accepts("expect \"e\": never (eventually x == 3)");
     // A tie goes to the first name in alphabetical order.
     t.rejects_with_help(
         "var car: 0..1 = 0\nvar bat: 0..1 = 0\naction B:\n    cat = 1",

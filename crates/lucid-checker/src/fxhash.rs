@@ -84,5 +84,7 @@ mod tests {
         assert_ne!(hash(&[1u8, 2][..]), hash(&[2u8, 1][..]));
         assert_ne!(hash(&1u32), hash(&2u32));
         assert_ne!(hash(&(1u64, 2u64)), hash(&(2u64, 1u64)));
+        assert_ne!(hash(&1u8), hash(&2u8));
+        assert_ne!(hash(&1usize), hash(&2usize));
     }
 }

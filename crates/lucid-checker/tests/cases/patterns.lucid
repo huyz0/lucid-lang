@@ -19,6 +19,7 @@ expect "no immediate repeat": never (ATM[1].Pay then immediately ATM[1].Pay)
 expect "no pay without reset": never (ATM[1].Pay then, without Reset, ATM[2].Pay)
 expect "no full then pay": never ([x == 3] then ATM[1].Pay)
 expect "pairs": for each a, b in ATM where a != b: never (a.Pay then b.Pay then a.Pay)
+expect "zero stays until reset": never ([x == 0] then, without Reset, [x == 2])
 scenario "both pay": ATM[1].Pay then ATM[2].Pay
 scenario "reset after three": ATM[1].Pay then [x == 3] then immediately Reset
 scenario "three from one" (impossible): ATM[1].Pay then ATM[1].Pay then ATM[1].Pay

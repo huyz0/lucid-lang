@@ -694,12 +694,6 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
                     return Ok(Value::Bool(true));
                 }
             }
-            if let EventPat::State(c) = &**pat {
-                if !env.events.is_empty() {
-                    let v = eval(env, c, frame)?;
-                    return Ok(Value::Bool(as_bool(env, &v, c.span)?));
-                }
-            }
             Ok(Value::Bool(false))
         }
         K::Enabled(_) => err(span, "`enabled` is not supported yet"),

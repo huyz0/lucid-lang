@@ -367,8 +367,8 @@ fn sccs(p: &Product, alive: &[bool]) -> Vec<Vec<u32>> {
     let mut stack: Vec<u32> = Vec::new();
     let mut out = Vec::new();
     let mut counter = 0u32;
-    for root in 0..n {
-        if !alive[root] || index[root] != u32::MAX {
+    for root in (0..n).filter(|&r| alive[r]) {
+        if index[root] != u32::MAX {
             continue;
         }
         let mut call: Vec<(u32, usize)> = vec![(root as u32, 0)];
