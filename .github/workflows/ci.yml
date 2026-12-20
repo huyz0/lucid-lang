@@ -38,6 +38,8 @@ jobs:
         run: cargo llvm-cov -p lucid-core --fail-under-lines 95 --summary-only
       - name: Coverage of the checker (at least 95% of lines)
         run: cargo llvm-cov -p lucid-checker --fail-under-lines 95 --summary-only
+      - name: Coverage of the Rust trace library (at least 95% of lines)
+        run: cargo llvm-cov -p lucid-trace --fail-under-lines 95 --summary-only
 
   # The React renderer, the lucid-render command and the demo page.
   web:
@@ -60,12 +62,15 @@ jobs:
         run: npm ci
       - name: Type check
         run: npm run typecheck
-      - name: Tests with coverage (at least 95% of lines)
-        run: npm run coverage
-      - name: Build
-        run: npm run build
+      # The lucid-trace bank example runs the built command.
       - name: Build the checker
         run: cargo build --release -p lucid-checker
+      - name: Tests with coverage (at least 95% of lines)
+        run: npm run coverage
+        env:
+          LUCID: ${{ github.workspace }}/target/release/lucid
+      - name: Build
+        run: npm run build
       - name: Draw the examples with the built command
         run: |
           for m in ../examples/*.lucid; do
@@ -85,7 +90,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [lucid-react, lucid-render]
+        package: [lucid-react, lucid-render, lucid-trace]
     defaults:
       run:
         working-directory: web
@@ -151,7 +156,7 @@ jobs:
           # Exit code 2 means a mutant survived. 3 means some mutants made the
           # tests hang until the timeout, which also counts as caught.
           status=0
-          cargo mutants -p lucid-core -p lucid-checker --profile mutants --in-diff pr.diff --shard ${{ matrix.shard }}/8 --timeout 60 -j 2 || status=$?
+          cargo mutants -p lucid-core -p lucid-checker -p lucid-trace --profile mutants --in-diff pr.diff --shard ${{ matrix.shard }}/8 --timeout 60 -j 2 || status=$?
           if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then exit "$status"; fi
           # With timeouts the exit code is 3 even if some mutants survived.
           if [ -s mutants.out/missed.txt ]; then
@@ -162,3 +167,71 @@ jobs:
         with:
           name: mutants.out-${{ matrix.shard }}
           path: mutants.out
+
+  # The Go library: tests (with the bank example against the built command),
+  # at least 95% of statements covered, and mutation testing with Gremlins.
+  go:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: libs/go
+    env:
+      LUCID: ${{ github.workspace }}/target/release/lucid
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: libs/go/go.mod
+      - name: Build the checker
+        run: cargo build --release -p lucid-checker
+      - name: Vet
+        run: go vet ./...
+      - name: Tests
+        run: go test ./...
+      - name: Coverage of the library (at least 95% of statements)
+        run: |
+          go test -coverprofile=cover.out .
+          go tool cover -func=cover.out | awk '/^total:/ { sub("%", "", $3); print "coverage " $3 "%"; if ($3 < 95) exit 1 }'
+      - name: Mutation testing
+        run: |
+          go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.9.2
+          # One mutant in Same is equivalent (a variant compared with a non-object).
+          gremlins unleash -E 'examples/.*' --threshold-efficacy 95 .
+
+  # The Java library and the Kotlin example: tests, at least 95% of lines
+  # covered (JaCoCo), and mutation testing with PIT on pull requests.
+  jvm:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: libs/jvm
+    env:
+      LUCID: ${{ github.workspace }}/target/release/lucid
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: Build the checker
+        run: cargo build --release -p lucid-checker
+      - name: Tests and coverage
+        run: gradle check
+      - name: Mutation testing
+        if: github.event_name == 'pull_request'
+        run: gradle :lucid-trace:pitest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jvm-reports
+          path: |
+            libs/jvm/lucid-trace/build/reports
+            libs/jvm/examples/bank-kotlin/build/reports
