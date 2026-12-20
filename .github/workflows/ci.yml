@@ -86,6 +86,10 @@ jobs:
           status=0
           cargo mutants -p lucid-core -p lucid-checker --profile mutants --in-diff pr.diff --shard ${{ matrix.shard }}/8 --timeout 60 -j 2 || status=$?
           if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then exit "$status"; fi
+          # With timeouts the exit code is 3 even if some mutants survived.
+          if [ -s mutants.out/missed.txt ]; then
+            echo "Surviving mutants:"; cat mutants.out/missed.txt; exit 2
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

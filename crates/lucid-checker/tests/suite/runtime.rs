@@ -85,6 +85,30 @@ fn collections() {
         "expected a set, got 2",
     );
     expect_error(
+        "var l: list of 0..1 max 2 = [0, 1]\naction A:\n    l[0] = 1\n    l[1] = 0\n    l[2] = 1\n",
+        "position 2 is outside a list of length 2",
+    );
+    expect_error(
+        "var l: list of 0..1 max 2 = [0, 1]\naction A:\n    l[-1] = 1\n",
+        "position -1 is outside a list of length 2",
+    );
+    expect_error(
+        "var x: 0..3 = 0\naction A:\n    for a, b in [(1, 2, 3)]:\n        x = a\n",
+        "expected a tuple of 2 values, got (1, 2, 3)",
+    );
+    expect_error(
+        "const Names = {ana, ben}\nactor P in Names:\n    var v: 0..1 = 0\nconst One = {ana}\nvar h: map One to 0..1 = {ana: 0}\naction A:\n    h[P[ben]] = 1\n",
+        "P[ben] is not a key of this map",
+    );
+    expect_error(
+        "var b: bool = false\naction A:\n    b = (1, 3) in closure({(1, 2, 3)})\n",
+        "a relation is a set of pairs (a, b)",
+    );
+    expect_error(
+        "var b: bool = false\naction A:\n    b = len(range(0, 1000001)) > 1\n",
+        "this range is too large",
+    );
+    expect_error(
         "var x: 0..3 = 0\naction A:\n    x = len(keys({1}))\n",
         "`keys` needs a map, got {1}",
     );
@@ -325,6 +349,9 @@ fn limits_are_inclusive() {
     );
     no_runtime_error(
         "var b: bool = false\naction A:\n    when not b\n    b = len(0..1000000) > 5\n",
+    );
+    no_runtime_error(
+        "var b: bool = false\naction A:\n    when not b\n    b = len(range(0, 1000000)) > 5 and len(powerset(0..15)) > 5\n",
     );
     no_runtime_error(
         "var b: bool = false\naction A:\n    when not b\n    b = len(powerset({1, 2, 3})) == 8 and {1, 3} in powerset({1, 2, 3}) and {} in powerset({1})\n    assert b, \"powerset\"\n",

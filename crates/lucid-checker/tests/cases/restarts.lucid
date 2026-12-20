@@ -1,0 +1,12 @@
+# Restarts: a reset variable gets its copy's own initial value again, and a
+# restarted process forgets where it was in a loop.
+model "Restarts"
+
+actor Node count 2 (may crash, restart resetting v):
+    var v: 0..3 = me.id
+    process:
+        for k in [3, 1]:
+            v = k
+            then next
+
+expect "copies keep their own values": possible (Node[1].v == 1 and Node[2].v == 3)

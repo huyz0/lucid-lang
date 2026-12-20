@@ -131,11 +131,8 @@ impl Ty {
     /// How many values the type has, when it is finite and small enough to say.
     pub fn cardinality(&self) -> Option<u128> {
         match self {
-            Ty::Bool => Some(2),
-            Ty::Int => None,
+            // Counted directly, so a huge range still has a size.
             Ty::Range(lo, hi) => Some(if hi < lo { 0 } else { (hi - lo) as u128 + 1 }),
-            Ty::OneOf(s) => Some(s.len() as u128),
-            Ty::Actor { copies, .. } => Some(*copies as u128),
             Ty::Optional(t) => t.cardinality().map(|n| n + 1),
             _ => self.values().ok().map(|v| v.len() as u128),
         }
@@ -188,14 +185,16 @@ impl Ty {
                 if elems.len() > 16 {
                     return Err(too_big());
                 }
-                let mut out = Vec::new();
-                for mask in 0u64..(1u64 << elems.len()) {
-                    out.push(Value::set(
-                        (0..elems.len())
-                            .filter(|i| mask & (1 << i) != 0)
-                            .map(|i| elems[i].clone()),
-                    ));
+                // Each element doubles the subsets: those without it and with it.
+                let mut subsets: Vec<Vec<Value>> = vec![vec![]];
+                for e in &elems {
+                    let with: Vec<Vec<Value>> = subsets
+                        .iter()
+                        .map(|s| s.iter().chain([e]).cloned().collect())
+                        .collect();
+                    subsets.extend(with);
                 }
+                let mut out: Vec<Value> = subsets.into_iter().map(Value::set).collect();
                 out.sort();
                 out
             }
@@ -506,5 +505,82 @@ mod tests {
         )])));
         assert!(needs_coercion(&Value::empty_set()));
         assert!(!needs_coercion(&Value::set([Value::Bool(true)])));
+    }
+
+    #[test]
+    fn maps_are_total_and_copies_belong_to_their_actor() {
+        let b = (-8, 8);
+        let map = Ty::Map(Box::new(Ty::Range(0, 1)), Box::new(Ty::Bool));
+        let t = Value::Bool(true);
+        assert!(map.check(&Value::map([(int(0), t.clone())]), b).is_err());
+        assert!(map
+            .check(&Value::map([(int(0), t.clone()), (int(1), t.clone())]), b)
+            .is_ok());
+        let node = Ty::Actor {
+            actor: 0,
+            copies: 2,
+        };
+        assert!(node.check(&Value::Actor(0, 1), b).is_ok());
+        assert!(node.check(&Value::Actor(0, 2), b).is_err());
+        assert!(node.check(&Value::Actor(1, 0), b).is_err());
+    }
+
+    #[test]
+    fn cardinalities() {
+        assert_eq!(Ty::Bool.cardinality(), Some(2));
+        assert_eq!(Ty::Int.cardinality(), None);
+        assert_eq!(Ty::Range(1, 1).cardinality(), Some(1));
+        assert_eq!(Ty::Range(2, 1).cardinality(), Some(0));
+        assert_eq!(Ty::Range(0, 1 << 40).cardinality(), Some((1 << 40) + 1));
+        let node = Ty::Actor {
+            actor: 0,
+            copies: 3,
+        };
+        assert_eq!(node.cardinality(), Some(3));
+        assert_eq!(Ty::Set(Box::new(Ty::Range(0, 2))).cardinality(), Some(8));
+        assert_eq!(Ty::Optional(Box::new(Ty::Bool)).cardinality(), Some(3));
+    }
+
+    #[test]
+    fn subsets_are_listed_once_each() {
+        let sets = Ty::Set(Box::new(Ty::Range(0, 1))).values().unwrap();
+        let want = [
+            Value::empty_set(),
+            Value::set([int(0)]),
+            Value::set([int(0), int(1)]),
+            Value::set([int(1)]),
+        ];
+        let mut want = want.to_vec();
+        want.sort();
+        assert_eq!(sets, want);
+    }
+
+    #[test]
+    fn list_enumeration_stops_exactly_at_the_limit() {
+        // One empty list plus one list per element: exactly the limit.
+        let n = MAX_ENUMERATION as i64 - 1;
+        let at_limit = Ty::List(Box::new(Ty::Range(1, n)), 1);
+        assert_eq!(at_limit.values().map(|v| v.len()), Ok(MAX_ENUMERATION));
+        let over = Ty::List(Box::new(Ty::Range(0, n)), 1);
+        assert!(over.values().is_err());
+    }
+
+    #[test]
+    fn coercion_leaves_other_shapes_alone() {
+        let key = |_: u32, _: u32| None;
+        let map = Ty::Map(Box::new(Ty::Bool), Box::new(Ty::Bool));
+        let full = Value::set([int(1)]);
+        assert_eq!(map.coerce(full.clone(), &key), full);
+        // A value that needs coercion under a key that does not.
+        let nested = Ty::Map(Box::new(Ty::Bool), Box::new(map.clone()));
+        assert_eq!(
+            nested.coerce(Value::map([(Value::Bool(true), Value::empty_set())]), &key),
+            Value::map([(Value::Bool(true), Value::map([]))])
+        );
+        let pair = Value::tuple(vec![Value::empty_set(), int(1)]);
+        let single = Ty::Tuple(vec![map]);
+        assert_eq!(single.coerce(pair.clone(), &key), pair);
+        assert!(needs_coercion(&Value::tuple(vec![Value::empty_set()])));
+        assert!(!needs_coercion(&Value::tuple(vec![int(1)])));
     }
 }

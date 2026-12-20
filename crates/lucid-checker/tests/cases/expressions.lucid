@@ -34,6 +34,7 @@ expect "negation": always -Person[ana].said <= 0 and -(-1) == 1
 expect "comprehensions": always ([x for x in l if x > 1] == [2] and {k: 1 for k in Names if m[k]} == {ana: 1} and (sum x in l: x) == 3)
 expect "chatty": possible (some p in Person: p.said == 2)
 expect "sends and receives": never (Person[ana] sends Hi then Listener receives Bye)
+expect "the message must match too": never (Person[ana] sends Bye)
 expect "anyone receives": possible last step is Listener receives Hi(from: ben)
 expect "any person sends": possible last step is Person sends Hi(from: ana)
 expect "state event": possible last step is [Listener.heard[ana] == 2]

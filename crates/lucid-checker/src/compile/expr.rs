@@ -74,15 +74,9 @@ impl Compiler<'_> {
             ExprKind::Index { base, index } => {
                 if let ExprKind::Name(n) = &base.kind {
                     if cx.lookup(&n.name).is_none() {
-                        match self.globals.get(&n.name).cloned() {
-                            Some(G::Actor(a)) => {
-                                let i = self.expr(cx, index);
-                                return E::new(K::ActorIndex(a, b(i)), span);
-                            }
-                            Some(G::Channel(_)) => {
-                                return self.bad(e, format!("`{}` is a channel; use it with `send … on` or `from`", n.name))
-                            }
-                            _ => {}
+                        if let Some(G::Actor(a)) = self.globals.get(&n.name).cloned() {
+                            let i = self.expr(cx, index);
+                            return E::new(K::ActorIndex(a, b(i)), span);
                         }
                     }
                 }

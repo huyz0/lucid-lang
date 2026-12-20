@@ -1,0 +1,9 @@
+Checking "Monitor state events"
+  ✗ "rises: the handler ran" fails after 2 steps:
+    0. initial state: x = 0, net = [], seen (monitor) = 0, n (monitor) = 0
+    1. Up, sent Ping: x = 1, net = [Ping], n (monitor) = 1
+    2. Up, sent Ping: x = 2, net = [Ping, Ping], seen (monitor) = 1, n (monitor) = 2
+  ✓ "once a step: a condition handler runs once a step" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+3 reachable states, 2 steps, longest shortest path 2.

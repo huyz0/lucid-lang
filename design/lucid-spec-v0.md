@@ -744,6 +744,8 @@ Legend: ✅ built in, ◐ partial / via another tool / awkward, ❌ missing. Luc
 - A run that has ended counts as progress for the livelock check (§4.6).
 - In a monitor, `on Client[c] receives …` binds `c` to the copy's id (§4.7).
 - A `def` inside an actor is used only inside that actor (§3.7).
+- A monitor handler can watch a condition, `on [x == 2 and was x == 1]:`; it runs at most once a step (§4.7).
+- `never (A sends M)` with a single event is a pattern, like a longer one.
 
 ### v0.3: gap review against other tools
 

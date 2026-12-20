@@ -27,8 +27,10 @@ fn temporal(e: &ast::Expr) -> bool {
     }
 }
 
+/// Whether `never (…)` holds an event pattern: a sequence, or one message
+/// event such as `A sends M`.
 fn has_seq(e: &ast::Expr) -> bool {
-    matches!(e.kind, ExprKind::Seq { .. })
+    matches!(e.kind, ExprKind::Seq { .. } | ExprKind::Message { .. })
 }
 
 impl Compiler<'_> {

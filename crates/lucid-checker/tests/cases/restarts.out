@@ -1,0 +1,7 @@
+Checking "Restarts"
+  ✓ "copies keep their own values" holds; it is reached in 1 step:
+    0. initial state: Node[1].v = 1, Node[1] is at start, Node[1] crashed = false, Node[2].v = 2, Node[2] is at start, Node[2] crashed = false
+    1. Node[2] ran step start: Node[2].v = 3, Node[2] is at next
+  ✓ no runtime errors
+  ✓ no deadlock
+All 3 properties hold in all 64 reachable states.

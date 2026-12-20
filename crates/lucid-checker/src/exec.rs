@@ -384,7 +384,12 @@ fn run_monitors(m: &Model, start: &[Value], o: Outcome) -> Outcome {
     };
     for mon in &m.monitors {
         for h in &mon.handlers {
-            for ev in &events {
+            // A `[condition]` handler runs at most once a step, not once per event.
+            let watched = match h.event {
+                EventPat::State(_) => &events[..events.len().min(1)],
+                _ => &events[..],
+            };
+            for ev in watched {
                 let prog = &m.programs[h.prog as usize];
                 let mut frame = vec![Value::None; prog.frame];
                 let matched = {
@@ -513,9 +518,10 @@ impl Run<'_> {
                         Ok(v) => v,
                         Err(e) => return self.error(e),
                     };
-                    let n = vals.len();
-                    for (i, v) in vals.into_iter().enumerate() {
-                        let mut w2 = if i + 1 == n {
+                    // The last choice reuses `w`; the others work on copies.
+                    let mut vals = vals.into_iter().peekable();
+                    while let Some(v) = vals.next() {
+                        let mut w2 = if vals.peek().is_none() {
                             std::mem::replace(
                                 &mut w,
                                 Work {

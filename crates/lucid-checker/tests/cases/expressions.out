@@ -10,6 +10,7 @@ Checking "Expressions"
     2. Listener received Hi(from: ana): Listener.heard = {ana: 1, ben: 0}, net = []
     3. Person[ana].Talk, sent Hi(from: ana): Person[ana].said = 2, net = [Hi(from: ana)]
   ✓ "sends and receives" holds
+  ✓ "the message must match too" holds
   ✓ "anyone receives" holds; it is reached in 2 steps:
     0. initial state: l = [1, 2], m = {ana: true, ben: false}, Person[ana].said = 0, Person[ben].said = 0, Listener.heard = {ana: 0, ben: 0}, Helper[1] is at start, Helper[1] alive = false, net = []
     1. Person[ben].Talk, sent Hi(from: ben): Person[ben].said = 1, net = [Hi(from: ben)]
@@ -25,5 +26,5 @@ Checking "Expressions"
     4. Listener received Hi(from: ana): Listener.heard = {ana: 2, ben: 0}, net = []
   ✓ "pool copies are not at work until spawned" holds
   ✓ no runtime errors
-All 12 properties hold in all 21 reachable states.
+All 13 properties hold in all 21 reachable states.
 Never happened: Helper[1] process.

@@ -1079,6 +1079,11 @@ pub fn match_event(env: &Env, pat: &EventPat, ev: &Event, frame: &mut Vec<Value>
         (EventPat::Receive { who, pat }, Event::Receive { who: w, msg }) => {
             Ok(match_who(env, who, *w, frame)? && match_pat(env, pat, msg, frame)?)
         }
+        // `[condition]`: a fact about the step's states, whatever happened.
+        (EventPat::State(c), _) => {
+            let v = eval(env, c, frame)?;
+            as_bool(env, &v, c.span)
+        }
         _ => Ok(false),
     }
 }
