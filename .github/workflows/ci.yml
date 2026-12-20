@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
 
+# A new push to a pull request cancels the older run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -62,7 +67,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,7 +84,7 @@ jobs:
           # Exit code 2 means a mutant survived. 3 means some mutants made the
           # tests hang until the timeout, which also counts as caught.
           status=0
-          cargo mutants -p lucid-core -p lucid-checker --in-diff pr.diff --shard ${{ matrix.shard }}/4 --timeout 60 -j 2 || status=$?
+          cargo mutants -p lucid-core -p lucid-checker --profile mutants --in-diff pr.diff --shard ${{ matrix.shard }}/8 --timeout 60 -j 2 || status=$?
           if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then exit "$status"; fi
       - uses: actions/upload-artifact@v4
         if: always()
