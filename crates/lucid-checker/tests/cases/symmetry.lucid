@@ -1,0 +1,38 @@
+# Symmetry reduction: interchangeable copies (clients that name each other
+# only through `me`, sets and messages) are checked once per arrangement.
+model "Symmetry"
+
+type Msg = Want(from: Client) | Grant(to: Client)
+
+channel requests: Msg max 3 (reorder)
+channel grants per Client: Msg max 1
+
+var holder: Client or none = none
+var inside: set of Client = {}
+var served: 0..3 = 0
+
+actor Client count 3:
+    var visits: 0..2 = 0
+    process:
+        loop:
+            send Want(from: me) on requests
+            then asked
+            receive Grant(to: who) from grants[me]
+            inside = inside | {who}
+            then enter
+            inside = inside - {me}
+            visits = (visits + 1) mod 2
+            holder = none
+            then leave
+
+actor Lock:
+    on Want(from: c) from requests:
+        when holder == none
+        holder = c
+        served = (served + 1) mod 3
+        send Grant(to: c) on grants[c]
+
+expect "one inside": always len(inside) <= 1
+expect "anyone can get in": always possible holder != none
+expect "the holder is inside or leaving": always (all c in Client: c in inside implies holder == c)
+expect "two visits": possible (some c in Client: c.visits == 1)

@@ -5,3 +5,4 @@ Checking "Blocking queue"
   ✓ no runtime errors
   ✓ no deadlock
 All 5 properties hold in all 1,310 reachable states.
+Note: symmetry: the copies of `Producer`, `Consumer` are interchangeable, but symmetry reduction was not used because the model has properties about runs (liveness or event patterns). `symmetry off` checks the same and drops this note.

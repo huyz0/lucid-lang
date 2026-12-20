@@ -573,4 +573,7 @@ pub struct Model {
     pub sweep: Vec<(String, Value)>,
     /// Variant name to field names, for printing.
     pub variant_fields: HashMap<Sym, Vec<Sym>>,
+    /// Interchangeable actor copies, when the check uses symmetry reduction
+    /// (set by [`crate::report::run_with`]).
+    pub symmetry: Option<std::sync::Arc<crate::symmetry::Symmetry>>,
 }

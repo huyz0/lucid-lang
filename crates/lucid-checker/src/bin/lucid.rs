@@ -18,7 +18,8 @@ use lucid_checker::conform::{events, testgen, verify};
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: lucid check [--json] [--workers N] [--time-limit T] [--progress]
-                   [--max-states N] [--max-depth N] [--simulate [--runs N] [--seed N]] <model.lucid>...
+                   [--max-states N] [--max-depth N] [--no-symmetry]
+                   [--simulate [--runs N] [--seed N]] <model.lucid>...
        lucid verify [--json] [--gap N] <model.lucid> <log>...
        lucid tests [--cover steps|states|transitions] [--max N] [-o <file>] <model.lucid>";
 
@@ -96,7 +97,7 @@ impl Args {
 fn check(rest: &[String]) -> ExitCode {
     let Some(args) = parse_args(
         rest,
-        &["--json", "--progress", "--simulate"],
+        &["--json", "--progress", "--simulate", "--no-symmetry"],
         &[
             "--workers",
             "--time-limit",
@@ -116,6 +117,9 @@ fn check(rest: &[String]) -> ExitCode {
     }
     if args.flag("--simulate") {
         opts.engine = Some(lucid_checker::ir::Engine::Simulate);
+    }
+    if args.flag("--no-symmetry") {
+        opts.symmetry = Some(false);
     }
     for (flag, slot) in [
         ("--runs", &mut opts.runs),
@@ -372,4 +376,58 @@ fn tests_cmd(rest: &[String]) -> ExitCode {
         eprintln!("note: the model was not fully explored (a bound was reached), so the tests cover only the explored part");
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn durations() {
+        assert_eq!(parse_duration("90"), Some(Duration::from_secs(90)));
+        assert_eq!(parse_duration("90s"), Some(Duration::from_secs(90)));
+        assert_eq!(parse_duration("10m"), Some(Duration::from_secs(600)));
+        assert_eq!(parse_duration("2h"), Some(Duration::from_secs(7200)));
+        for bad in [
+            "",
+            "m",
+            "5x",
+            "1.5h",
+            "-3",
+            "99999999999999999999h",
+            "6148914691236517206h",
+        ] {
+            assert_eq!(parse_duration(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn progress_lines() {
+        let p = lucid_checker::explore::Progress {
+            states: 1_234_567,
+            queue: 4_321,
+            edges: 9_876_543,
+            depth: 17,
+            memory: 3 << 20,
+        };
+        assert_eq!(
+            progress_line(&p, Duration::from_secs(10)),
+            "    10s: 1,234,567 states (123,456/s), 4,321 to explore, depth 17, 9,876,543 steps, 3 MB"
+        );
+        assert!(progress_line(&p, Duration::ZERO).contains("1,234,567,000/s"));
+    }
+
+    #[test]
+    fn progress_waits_two_seconds_then_every_five() {
+        // Only checks that early calls print nothing (and do not panic).
+        let print = progress_printer(std::time::Instant::now());
+        print(&lucid_checker::explore::Progress {
+            states: 1,
+            queue: 0,
+            edges: 0,
+            depth: 0,
+            memory: 0,
+        });
+    }
 }

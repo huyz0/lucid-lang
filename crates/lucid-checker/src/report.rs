@@ -94,6 +94,20 @@ pub fn run_with(mut m: Model, opts: &explore::Options) -> Report {
             }
         }
     };
+    let mut init = init;
+    if m.settings.symmetry {
+        let found = crate::symmetry::detect(&m, &init);
+        m.notes.extend(found.note);
+        if let Some(sym) = found.symmetry {
+            let mut seen = std::collections::HashSet::new();
+            init = init
+                .into_iter()
+                .map(|s| sym.canon(s))
+                .filter(|s| seen.insert(s.clone()))
+                .collect();
+            m.symmetry = Some(std::sync::Arc::new(sym));
+        }
+    }
     let (ex, mut found) = explore::explore_with(&m, init, opts);
     // Properties not settled during exploration are decided now, several at
     // a time, sharing the workers between them.
@@ -119,6 +133,11 @@ pub fn run_with(mut m: Model, opts: &explore::Options) -> Report {
         let mut verdicts: Vec<(String, Verdict)> = Vec::new();
         for (ii, inst) in p.instances.iter().enumerate() {
             let (v, _) = found[pi][ii].take().expect("every instance is decided");
+            let v = match (&m.symmetry, v) {
+                (Some(sym), Verdict::Fails(t)) => Verdict::Fails(sym.concretize(&m, &t)),
+                (Some(sym), Verdict::Witnessed(t)) => Verdict::Witnessed(sym.concretize(&m, &t)),
+                (_, v) => v,
+            };
             verdicts.push((inst.binding.clone(), v));
         }
         results.push(combine(&p.name, verdicts));
@@ -126,9 +145,25 @@ pub fn run_with(mut m: Model, opts: &explore::Options) -> Report {
     if let Some((s, u, e)) = &ex.runtime_error {
         let g = &ex.graph;
         let mut t = Trace::from_path(g, &g.path_to(*s));
+        let (mut unit, mut message) = (*u as usize, e.message.clone());
+        if let Some(sym) = &m.symmetry {
+            // The same error, as some copy hits it in the real last state.
+            t = sym.concretize(&m, &t);
+            let last = &t.steps.last().expect("a path has a state").state;
+            if let Some((v, msg)) = (0..m.units.len()).find_map(|v| {
+                crate::exec::successors(&m, last, v)
+                    .into_iter()
+                    .find_map(|o| match o {
+                        crate::exec::Outcome::Error(e) => Some((v, e.message)),
+                        _ => None,
+                    })
+            }) {
+                (unit, message) = (v, msg);
+            }
+        }
         t.failure = Some(format!(
             "{} tried a step and hit an error: {}",
-            m.units[*u as usize].name, e.message
+            m.units[unit].name, message
         ));
         results.push(PropResult {
             name: "no runtime errors".into(),
@@ -153,16 +188,24 @@ pub fn run_with(mut m: Model, opts: &explore::Options) -> Report {
             }
             None => Verdict::Holds,
         };
+        let v = match (&m.symmetry, v) {
+            (Some(sym), Verdict::Fails(t)) => Verdict::Fails(sym.concretize(&m, &t)),
+            (_, v) => v,
+        };
         results.push(PropResult {
             name: "no deadlock".into(),
             binding: String::new(),
             verdict: v,
         });
     }
+    let mut fired_n = ex.fired.clone();
+    if let Some(sym) = &m.symmetry {
+        sym.share_fired(&mut fired_n);
+    }
     let fired = m
         .units
         .iter()
-        .zip(&ex.fired)
+        .zip(&fired_n)
         .map(|(u, n)| (u.name.clone(), *n))
         .collect();
     Report {

@@ -95,6 +95,7 @@ impl Model {
             notes: vec![],
             sweep: vec![],
             variant_fields: HashMap::new(),
+            symmetry: None,
         }
     }
 

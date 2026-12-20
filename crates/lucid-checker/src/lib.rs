@@ -28,6 +28,7 @@ pub mod json;
 pub mod live;
 pub mod report;
 pub mod store;
+pub mod symmetry;
 pub mod ty;
 pub mod value;
 pub mod visit;

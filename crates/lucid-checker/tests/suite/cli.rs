@@ -16,10 +16,76 @@ fn lucid(args: &[&str]) -> (i32, String, String) {
 }
 
 const USAGE: &str = "usage: lucid check [--json] [--workers N] [--time-limit T] [--progress]
-                   [--max-states N] [--max-depth N] [--simulate [--runs N] [--seed N]] <model.lucid>...
+                   [--max-states N] [--max-depth N] [--no-symmetry]
+                   [--simulate [--runs N] [--seed N]] <model.lucid>...
        lucid verify [--json] [--gap N] <model.lucid> <log>...
        lucid tests [--cover steps|states|transitions] [--max N] [-o <file>] <model.lucid>
 ";
+
+#[test]
+fn check_options() {
+    let (_, out, _) = lucid(&[
+        "check",
+        "--workers",
+        "2",
+        "--max-states",
+        "5",
+        "tests/cases/symmetry.lucid",
+    ]);
+    assert!(
+        out.contains("stopped at the maximum number of states"),
+        "{out}"
+    );
+    let (_, out, _) = lucid(&[
+        "check",
+        "--no-symmetry",
+        "--max-depth",
+        "2",
+        "tests/cases/symmetry.lucid",
+    ]);
+    assert!(
+        out.contains("the maximum depth") && !out.contains("Note: symmetry"),
+        "{out}"
+    );
+    let (_, out, _) = lucid(&[
+        "check",
+        "--simulate",
+        "--runs",
+        "3",
+        "--seed",
+        "7",
+        "tests/cases/symmetry.lucid",
+    ]);
+    assert!(out.contains("Simulated 3 random runs (seed 7)"), "{out}");
+    let (_, out, _) = lucid(&[
+        "check",
+        "--time-limit",
+        "0",
+        "--progress",
+        "tests/cases/symmetry.lucid",
+    ]);
+    assert!(out.contains("the time limit"), "{out}");
+    let (code, _, err) = lucid(&["check", "--time-limit", "5x", "tests/cases/symmetry.lucid"]);
+    assert_eq!(code, 2);
+    assert!(
+        err.starts_with("--time-limit: expected a duration"),
+        "{err}"
+    );
+    for bad in [
+        &["--workers", "0"][..],
+        &["--workers", "many"],
+        &["--runs", "0"],
+        &["--max-states", "x"],
+        &["--seed", "-1"],
+        &["--runs"],
+    ] {
+        let mut args = vec!["check"];
+        args.extend_from_slice(bad);
+        args.push("tests/cases/symmetry.lucid");
+        let (code, _, err) = lucid(&args);
+        assert_eq!((code, err.as_str()), (2, USAGE), "{bad:?}");
+    }
+}
 
 #[test]
 fn passing_model_exits_zero() {

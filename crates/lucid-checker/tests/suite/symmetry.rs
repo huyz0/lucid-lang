@@ -1,0 +1,252 @@
+//! Symmetry reduction: one state per class, the same verdicts, real traces,
+//! and no reduction where the model tells copies apart.
+
+use lucid_checker::explore::{self, Options};
+use lucid_checker::ir::Model;
+use lucid_checker::symmetry::{detect, Symmetry};
+use lucid_checker::value::Value;
+use lucid_checker::{render, Verdict};
+use std::collections::HashSet;
+use std::sync::Arc;
+
+const CASE: &str = include_str!("../cases/symmetry.lucid");
+const READERS: &str = include_str!("../../../lucid-core/tests/scenarios/readers_writers.lucid");
+
+const LOCK: &str = "model \"Broken lock\"
+
+var holder: Client or none = none
+var inside: set of Client = {}
+
+actor Client count 4:
+    var visits: 0..2 = 0
+    process:
+        loop:
+            when holder == none or visits == 1
+            holder = me
+            inside = inside | {me}
+            then enter
+            inside = inside - {me}
+            visits = (visits + 1) mod 2
+            holder = none
+            then leave
+
+expect \"one inside\": always len(inside) <= 1
+expect \"two can be inside\": possible len(inside) == 2
+";
+
+fn model(src: &str) -> Model {
+    let parsed = lucid_core::parse(src);
+    assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+    lucid_checker::compile::compile(src, &parsed.model)
+        .expect("model compiles")
+        .remove(0)
+}
+
+fn symmetry_of(m: &Model) -> Option<Symmetry> {
+    let init = explore::initial_states(m).expect("initial states");
+    detect(m, &init).symmetry
+}
+
+fn states(m: &Model) -> Vec<Vec<Value>> {
+    let init = explore::initial_states(m).expect("initial states");
+    let (ex, _) = explore::explore(m, init);
+    (0..ex.graph.states.len() as u32)
+        .map(|i| ex.graph.state(i).to_vec())
+        .collect()
+}
+
+/// The reduced search keeps exactly one state of each class of the full one.
+#[test]
+fn one_state_is_kept_per_class() {
+    for src in [CASE, READERS, LOCK] {
+        let mut m = model(src);
+        let sym = symmetry_of(&m).expect("copies are interchangeable");
+        let full = states(&m);
+        let classes: HashSet<Vec<Value>> = full.iter().map(|s| sym.canon(s.clone())).collect();
+        m.symmetry = Some(Arc::new(sym));
+        let reduced: HashSet<Vec<Value>> = states(&m).into_iter().collect();
+        assert!(reduced.len() < full.len());
+        assert_eq!(reduced, classes);
+    }
+}
+
+/// Every state is replaced by the same form, whatever arrangement it is in.
+#[test]
+fn the_form_of_a_state_does_not_depend_on_its_arrangement() {
+    let m = model(LOCK);
+    let sym = symmetry_of(&m).expect("copies are interchangeable");
+    for s in states(&m) {
+        let c = sym.canon(s.clone());
+        assert_eq!(sym.canon(c.clone()), c);
+    }
+}
+
+#[test]
+fn verdicts_are_the_same_with_and_without_symmetry() {
+    for src in [CASE, READERS, LOCK] {
+        let with = &lucid_checker::check(src).unwrap()[0];
+        let off = Options {
+            symmetry: Some(false),
+            ..Options::default()
+        };
+        let without = &lucid_checker::check_with(src, &off).unwrap()[0];
+        assert!(with.states < without.states);
+        let verdict = |r: &lucid_checker::Report| -> Vec<(String, u8, usize)> {
+            r.results
+                .iter()
+                .map(|p| match &p.verdict {
+                    Verdict::Holds => (p.name.clone(), 0, 0),
+                    Verdict::Witnessed(t) => (p.name.clone(), 1, t.steps.len()),
+                    Verdict::Fails(t) => (p.name.clone(), 2, t.steps.len()),
+                    Verdict::Unknown(_) => (p.name.clone(), 3, 0),
+                })
+                .collect()
+        };
+        assert_eq!(verdict(with), verdict(without));
+        assert!(render(with).contains("Note: symmetry: the copies of"));
+        assert!(!render(without).contains("Note: symmetry"));
+    }
+}
+
+/// Traces found in the reduced space are replayed into real runs.
+#[test]
+fn traces_are_real_runs() {
+    let r = &lucid_checker::check(LOCK).unwrap()[0];
+    let m = &r.model;
+    let mut checked = 0;
+    for p in &r.results {
+        let (Verdict::Fails(t) | Verdict::Witnessed(t)) = &p.verdict else {
+            continue;
+        };
+        for w in t.steps.windows(2) {
+            let u = w[1].unit.expect("a step") as usize;
+            let next = lucid_checker::exec::successors(m, &w[0].state, u);
+            assert!(next.iter().any(|o| matches!(
+                o,
+                lucid_checker::exec::Outcome::Next { state, events, .. }
+                    if state.as_slice() == &*w[1].state && *events == w[1].events
+            )));
+            checked += 1;
+        }
+    }
+    assert!(checked >= 8);
+}
+
+#[test]
+fn reports_do_not_depend_on_the_number_of_workers() {
+    for src in [CASE, LOCK] {
+        let one = render(&lucid_checker::check(src).unwrap()[0]);
+        let four = Options {
+            workers: 4,
+            ..Options::default()
+        };
+        let many = render(&lucid_checker::check_with(src, &four).unwrap()[0]);
+        assert_eq!(one, many);
+    }
+}
+
+/// With many alike copies only sorting is used: still one state per
+/// arrangement it reaches, and the same verdicts.
+#[test]
+fn many_copies_are_sorted() {
+    let src = LOCK.replace("count 4", "count 7");
+    let with = &lucid_checker::check(&src).unwrap()[0];
+    let off = Options {
+        symmetry: Some(false),
+        ..Options::default()
+    };
+    let without = &lucid_checker::check_with(&src, &off).unwrap()[0];
+    assert!(with.states * 100 < without.states);
+    assert_eq!(
+        with.results
+            .iter()
+            .map(|p| matches!(p.verdict, Verdict::Holds | Verdict::Witnessed(_)))
+            .collect::<Vec<_>>(),
+        without
+            .results
+            .iter()
+            .map(|p| matches!(p.verdict, Verdict::Holds | Verdict::Witnessed(_)))
+            .collect::<Vec<_>>()
+    );
+}
+
+/// Things that tell copies apart turn the reduction off.
+#[test]
+fn copies_told_apart_are_not_reduced() {
+    let base = "var holder: Client or none = none
+var order: list of Client max 3 = []
+var n: 0..3 = 0
+
+actor Client count 3:
+    var v: 0..3 = 0
+    action Go:
+        when holder == none
+        holder = me
+";
+    let cases = [
+        "expect \"x\": always (Client[1].v == 0 or true)\n",
+        "expect \"x\": always (all c in Client: c.id >= 1)\n",
+        "expect \"x\": always (all c in Client: all d in Client: c < d or c == d or d < c)\n",
+        "expect \"x\": always (holder == none or min(Client) == min(Client))\n",
+        "expect \"x\": always len([c for c in Client]) == 3\n",
+        "expect \"x\": always (holder == none or first(Client) != holder or true)\n",
+        "expect \"x\": for each c in Client: always c.v <= 3\n",
+        "expect \"x\": always (holder == none or holder != Client[2])\n",
+        "action Line:\n    when len(order) == 0\n    for c in Client:\n        order = append(order, c)\n",
+        "monitor \"m\":\n    var seen: 0..3 = 0\n    on Client[k].Go:\n        seen = 1\n",
+    ];
+    for extra in cases {
+        let src = format!("{base}{extra}");
+        let parsed = lucid_core::parse(&src);
+        if parsed.has_errors() {
+            panic!("{extra}: {:?}", parsed.diagnostics);
+        }
+        let ms = match lucid_checker::compile::compile(&src, &parsed.model) {
+            Ok(ms) => ms,
+            Err(d) => panic!("{extra}: {d:?}"),
+        };
+        assert!(symmetry_of(&ms[0]).is_none(), "{extra}");
+    }
+    // Comparing with numbers, or over numbers, is fine.
+    let fine = [
+        "expect \"x\": always (all c in Client: c.v < 3 or c.v == 3)\n",
+        "expect \"x\": always (all i in 1..3: i < 4)\n",
+        "expect \"x\": always max(n, 1) >= 1\n",
+        "expect \"x\": always (holder == none or holder in Client)\n",
+    ];
+    for extra in fine {
+        let m = model(&format!("{base}{extra}"));
+        assert!(symmetry_of(&m).is_some(), "{extra}");
+    }
+}
+
+/// Initial states that single out a copy turn the reduction off.
+#[test]
+fn initial_states_must_be_alike_for_every_copy() {
+    let m = model(LOCK);
+    let mut init = explore::initial_states(&m).expect("initial states");
+    let holder = m
+        .slots
+        .iter()
+        .position(|s| s.name == "holder")
+        .expect("a holder slot");
+    init[0][holder] = Value::Actor(0, 1);
+    assert!(detect(&m, &init).symmetry.is_none());
+}
+
+/// Liveness keeps every state, and says why.
+#[test]
+fn properties_about_runs_turn_it_off() {
+    let src = format!("{LOCK}expect \"someone enters\": eventually len(inside) == 1\n");
+    let r = &lucid_checker::check(&src).unwrap()[0];
+    let text = render(r);
+    assert!(text.contains("symmetry reduction was not used"), "{text}");
+    let off = Options {
+        symmetry: Some(false),
+        ..Options::default()
+    };
+    assert_eq!(
+        r.states,
+        lucid_checker::check_with(&src, &off).unwrap()[0].states
+    );
+}

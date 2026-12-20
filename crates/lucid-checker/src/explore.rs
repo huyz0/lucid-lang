@@ -488,6 +488,8 @@ pub struct Options {
     pub seed: Option<u64>,
     pub max_depth: Option<usize>,
     pub max_states: Option<usize>,
+    /// `Some(false)` turns symmetry reduction off.
+    pub symmetry: Option<bool>,
 }
 
 impl std::fmt::Debug for Options {
@@ -515,6 +517,9 @@ impl Options {
         }
         if let Some(n) = self.max_states {
             s.max_states = n;
+        }
+        if let Some(b) = self.symmetry {
+            s.symmetry = b;
         }
     }
 
@@ -776,9 +781,8 @@ fn expand_state(m: &Model, s: &[Value], depth: u32, cx: &Ctx) -> Expansion {
                     events,
                     progress,
                 } => {
-                    let start = x.bytes.len();
-                    let view = parent.encode_next(&state, &mut x.bytes);
-                    let end = x.bytes.len();
+                    // Watches see the real step; the state is then stored as
+                    // the representative of its symmetry class.
                     let hits = cx
                         .step_watches
                         .iter()
@@ -787,6 +791,13 @@ fn expand_state(m: &Model, s: &[Value], depth: u32, cx: &Ctx) -> Expansion {
                                 .map(|h| (w, h))
                         })
                         .collect();
+                    let state = match &m.symmetry {
+                        Some(sym) => sym.canon(state),
+                        None => state,
+                    };
+                    let start = x.bytes.len();
+                    let view = parent.encode_next(&state, &mut x.bytes);
+                    let end = x.bytes.len();
                     x.succs.push(Succ {
                         unit: u as u32,
                         start,
@@ -921,6 +932,10 @@ impl<'m> Builder<'m> {
         b.ended = b.g.intern_events(&[], true);
         let mut buf = Vec::new();
         for s in init {
+            let s = match &m.symmetry {
+                Some(sym) => sym.canon(s),
+                None => s,
+            };
             buf.clear();
             let view = crate::store::encode(&s, b.g.states.layout(), &mut buf);
             let (id, new) =

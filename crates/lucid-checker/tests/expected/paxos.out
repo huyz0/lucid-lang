@@ -11,5 +11,4 @@ Checking "Paxos"
   ✓ no runtime errors
   ✓ no deadlock
 All 4 properties hold in all 185,369 reachable states.
-Note: Symmetry reduction is not implemented yet; every state was explored.
 Note: Approximate memory is not implemented yet; states were stored exactly.
