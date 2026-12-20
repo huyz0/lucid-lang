@@ -596,6 +596,13 @@ fn open_steps_and_keyed_copies() {
         !choice.contains(r#""step":"Up","state":{"a":2,"b":false},"open""#),
         "{choice}"
     );
+    // Open is decided in the state before the step: after Pick sets b, Pick
+    // is disabled, but the step that got there had two outcomes.
+    let all = doc("choice.lucid", Cover::Transitions, 100).doc.text();
+    assert!(
+        all.contains(r#"{"step":"Pick","state":{"a":1,"b":true},"open":true}"#),
+        "{all}"
+    );
     let kinds = doc("kinds.lucid", Cover::Steps, 100).doc.text();
     assert!(
         kinds.contains(r#""step":"speak","actor":"Person","id":"ana""#),
