@@ -18,6 +18,7 @@
 #![forbid(unsafe_code)]
 
 pub mod compile;
+pub mod conform;
 pub mod eval;
 pub mod exec;
 pub mod explore;

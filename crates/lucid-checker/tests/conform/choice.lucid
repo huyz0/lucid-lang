@@ -1,0 +1,23 @@
+# Several initial states, a choice inside a step, a runtime error and an
+# invariant that a run can break.
+model "Choice"
+
+var a: 0..9 = any of {1, 2}
+var b: bool = false
+
+action Up:
+    when a < 6
+    a += 1
+
+action Pick:
+    when not b
+    pick v from {true, false}
+    b = v
+    if v:
+        a = 1
+
+action Crash:
+    when a == 1
+    fail "boom"
+
+expect "a stays below 4": always a < 4

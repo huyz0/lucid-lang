@@ -1,0 +1,13 @@
+# Nothing can happen, and a bound cuts the exploration short.
+model "Still"
+
+var x: int = 0
+const Pairs = {(0, 1), (1, 0)}
+var c: Pairs = (0, 1)
+
+action Grow:
+    when x > 0
+    x += 1
+
+check:
+    max depth 0

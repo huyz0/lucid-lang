@@ -1,0 +1,47 @@
+# Every kind of value a log can carry, for trace checking and test files.
+model "Kinds"
+
+const Names = {ana, ben}
+type Colour = red | green
+type Point = { x: 0..1, y: 0..1 }
+type Shape = Dot(at: Point) | Empty
+
+var b: bool = false
+var n: int = 0
+var c: Colour = red
+var p: Point = Point { x: 0, y: 0 }
+var s: Shape = Empty
+var t: (0..1, bool) = (0, false)
+var l: list of 0..2 max 2 = []
+var e: set of 0..2 = {}
+var m: map Names to 0..1 = map k in Names: 0
+var k: map 0..1 to bool = {0: false, 1: false}
+var o: 0..1 or none = none
+var who: Person or none = none
+var one: Names = ana
+
+actor Person in Names:
+    var said: 0..1 = 0
+    action speak:
+        when said == 0
+        said = 1
+        who = me
+
+action change:
+    when not b
+    b = true
+    n = 2
+    c = green
+    p = Point { x: 1, y: 0 }
+    s = Dot(at: Point { x: 0, y: 1 })
+    t = (1, true)
+    l = [2, 1]
+    e = {2, 0}
+    m[ben] = 1
+    k[1] = true
+    o = 1
+    one = ben
+
+check:
+    int in -2..2
+    deadlock off
