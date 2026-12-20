@@ -567,9 +567,11 @@ fn shard(h: u64) -> usize {
 /// length of its view and the hash of its view.
 pub type Candidate<'a> = (&'a [u8], usize, u64);
 
-/// Segments hold 64 MiB of encoded states (4 KiB in unit tests, to test
-/// filling them); a state never spans two.
+/// Segments hold up to 64 MiB of encoded states (4 KiB in unit tests, to
+/// test filling them); a state never spans two.
 const SEGMENT: usize = if cfg!(test) { 1 << 12 } else { 1 << 26 };
+/// The size of the first segment (1 KiB in unit tests).
+const FIRST_SEGMENT: usize = if cfg!(test) { 1 << 10 } else { 1 << 16 };
 
 /// Every explored state, numbered in the order they were added.
 pub struct StateStore {
@@ -657,6 +659,15 @@ impl StateStore {
         (id, true)
     }
 
+    /// The capacity of a new segment for a state of `len` bytes: as much as
+    /// all segments so far (at least `FIRST_SEGMENT`), up to `SEGMENT`, so
+    /// small models reserve little memory; a state that does not fit gets
+    /// its own.
+    fn segment_size(&self, len: usize) -> usize {
+        let stored: usize = self.segments.iter().map(Vec::capacity).sum();
+        SEGMENT.min(stored.max(FIRST_SEGMENT)).max(len)
+    }
+
     /// Adds the encoding of a state to the end, without indexing it.
     fn push(&mut self, bytes: &[u8], view: usize) -> u32 {
         let id = self.spans.len() as u32;
@@ -666,7 +677,7 @@ impl StateStore {
             .is_some_and(|s| s.capacity() - s.len() >= bytes.len());
         if !fits {
             self.segments
-                .push(Vec::with_capacity(SEGMENT.max(bytes.len())));
+                .push(Vec::with_capacity(self.segment_size(bytes.len())));
         }
         let seg = self.segments.len() - 1;
         let buf = &mut self.segments[seg];
@@ -1114,6 +1125,20 @@ mod tests {
             );
             assert_eq!(many.insert_batch(&[], workers), vec![]);
         }
+    }
+
+    #[test]
+    fn segments_grow_with_the_store() {
+        let mut st = StateStore::new(lay(1));
+        for i in 0..3000i64 {
+            let mut b = Vec::new();
+            encode(&[Value::Int(i + 1000)], &lay(1), &mut b);
+            st.insert(&b, b.len(), hash(&b));
+        }
+        let caps: Vec<usize> = st.segments.iter().map(Vec::capacity).collect();
+        assert_eq!(caps[..4], [1024, 1024, 2048, 4096]);
+        assert!(caps[4..].iter().all(|&c| c == SEGMENT), "{caps:?}");
+        assert_eq!(st.segment_size(SEGMENT + 1), SEGMENT + 1);
     }
 
     #[test]
