@@ -1,0 +1,45 @@
+# Values: records, tuples, lists, maps, optionals, sets and built-ins.
+model "Values"
+
+type Point = { x: 0..3, y: 0..3 }
+type Shape = Dot(at: Point) | Line(a: Point, b: Point) | Empty
+
+var p: Point = Point { x: 0, y: 0 }
+var pair: (0..3, bool) = (0, false)
+var path: list of 0..3 max 3 = []
+var seen: set of 0..3 = {}
+var best: 0..3 or none = none
+var shape: Shape = Empty
+var edges: set of (0..3, 0..3) = {(0, 1), (1, 2)}
+
+action Move:
+    when p.x < 3 and len(path) < 3
+    p.x += 1
+    let (n, flag) = pair
+    pair = (n + 1 if n < 3 else 0, not flag)
+    path = append(path, p.x)
+    seen = with(seen, p.x)
+    best = max(seen)
+    shape = Dot(at: p) if len(path) == 1 else Line(a: Point { x: 0, y: 0 }, b: p)
+
+action Shrink:
+    when len(path) > 1
+    path = rest(path)
+    seen = without(seen, first(seen))
+
+def total = sum v in seen: v
+expect "first and last": always (len(path) == 0 or first(path) <= last(path))
+expect "best is the largest": always (best == none or best == max(seen))
+expect "sets": always (seen subset of {0, 1, 2, 3} and seen & {9} == {} and seen - seen == {} and (seen | {0}) != {})
+expect "builtins": always (abs(-2) == 2 and min({3, 1}) == 1 and 7 / 2 == 3 and 7 mod 2 == 1 and range(1, 3) == [1, 2])
+expect "maps": always (keys({1: true, 2: false}) == {1, 2} and values({1: true}) == [true])
+expect "powerset": always len(powerset({1, 2})) == 4
+expect "closure": always ((0, 2) in closure(edges) and reachable(edges, 0, 2) and not reachable(edges, 2, 0))
+expect "counts": always (count v in seen: v > 0) <= 3 and total <= 6
+expect "comprehensions": always ({v * 2 for v in seen if v > 0} subset of {2, 4, 6} and [v + 1 for v in path] != [9] and {k: 0 for k in seen} == (map k in seen: 0))
+expect "some": possible (some v in seen: v == 3)
+expect "a line is drawn": possible (match_line(shape))
+def match_line(s: Shape) = s != Empty and s != Dot(at: p)
+
+check:
+    deadlock off

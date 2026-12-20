@@ -38,5 +38,7 @@ action Deactivate(i: 0..N - 1) (unfair):
 def terminated = all i in 0..N - 1: not active[i]
 def termination_detected = token_at == 0 and token_colour == white and colour[0] == white and not active[0]
 
+done when termination_detected
+
 expect "detection is correct": always (termination_detected implies terminated)
 expect "termination is detected": terminated leads to termination_detected

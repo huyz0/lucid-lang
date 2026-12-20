@@ -1,0 +1,19 @@
+# Several initial states: any, any of, assume, and `was`.
+model "Initial states"
+
+type Colour = red | green | blue
+var c: Colour = any
+var n: 0..3 = any of {1, 2}
+var k: 0..2 = any
+
+assume c != blue
+assume n + k <= 3
+
+action Step:
+    when n < 3
+    n += 1
+
+expect "three colours minus one": always c != blue
+expect "n grows": always n >= was n
+expect "never jumps": always n <= was n + 1
+expect "k unchanged": always k == was k

@@ -1,0 +1,6 @@
+Checking "Lamport mutex"
+  ✓ "mutual exclusion" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+4,826 reachable states, 7,642 steps, longest shortest path 28.
+Incomplete: exploration stopped at `explore only where`. Results cover only the explored part; a pass is not a proof.

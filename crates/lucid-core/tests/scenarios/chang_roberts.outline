@@ -20,6 +20,7 @@ actor Node count N:
     if (== leader none):
       leader = i
       send (call Leader id: i) on ([] inbox (call succ me))
+done when (all [n in Node] (== (. n leader) N))
 expect "one leader": (for-each [a b in Node] (always (implies (and (!= (. a leader) none) (!= (. b leader) none)) (== (. a leader) (. b leader)))))
 expect "the largest id wins": (always (all [n in Node] (or (== (. n leader) none) (== (. n leader) N))))
 expect "everyone learns the leader": (eventually (all [n in Node] (== (. n leader) N)))

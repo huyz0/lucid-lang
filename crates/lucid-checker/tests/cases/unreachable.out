@@ -1,0 +1,5 @@
+Checking "Unreachable"
+  ✗ "two is possible" fails: no reachable state satisfies it
+  ✓ no runtime errors
+  ✓ no deadlock
+2 reachable states, 1 step, longest shortest path 1.

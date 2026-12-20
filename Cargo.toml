@@ -7,3 +7,13 @@ version = "0.0.1"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/huyz0/lucid-lang"
+
+# The checker explores hundreds of thousands of states in its tests; light
+# optimisation keeps debug test runs (and coverage and mutation runs) fast.
+[profile.dev.package.lucid-checker]
+opt-level = 1
+
+# For `cargo mutants --profile mutants`: no debug info, so each mutant links faster.
+[profile.mutants]
+inherits = "test"
+debug = 0

@@ -1,0 +1,6 @@
+Checking "Too many conditions"
+  ? "64 conditions" could not be checked: this formula has too many conditions (at most 63)
+  ✓ "63 conditions" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+64 reachable states, 63 steps, longest shortest path 63.

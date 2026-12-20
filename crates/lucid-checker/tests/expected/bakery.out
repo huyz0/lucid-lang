@@ -1,0 +1,14 @@
+Checking "Bakery" (N = 2)
+  ✓ "mutual exclusion" holds
+  ✓ "deadlock free" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+92 reachable states, 142 steps, longest shortest path 19.
+Incomplete: exploration stopped at `explore only where`. Results cover only the explored part; a pass is not a proof.
+Checking "Bakery" (N = 3)
+  ✓ "mutual exclusion" holds
+  ✓ "deadlock free" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+1,052 reachable states, 2,076 steps, longest shortest path 23.
+Incomplete: exploration stopped at `explore only where`. Results cover only the explored part; a pass is not a proof.

@@ -1,0 +1,6 @@
+Checking "Prisoners"
+  ✓ "no false announcement" holds
+  ✓ "eventually announced" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 124 reachable states.

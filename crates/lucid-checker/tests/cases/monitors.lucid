@@ -1,0 +1,35 @@
+# Monitors watch events and keep their own variables.
+model "Monitors"
+
+type Msg = Request(from: Client) | Reply
+
+channel net: Msg max 2
+channel back per Client: Msg max 1
+
+actor Client count 2:
+    var waiting: bool = false
+    action Ask:
+        when not waiting
+        send Request(from: me) on net
+        waiting = true
+    on Reply from back[me]:
+        waiting = false
+
+actor Server:
+    on Request(from: c) from net:
+        send Reply on back[c]
+
+monitor "every request is answered":
+    var open: set of Client = {}
+    on Server receives Request(from: c):
+        open = open | {c}
+    on Client[c] receives Reply:
+        open = open - {Client[c]}
+    pending when open != {}
+    assert len(open) <= 1, "both clients are waiting"
+
+monitor "handlers see the step":
+    var replies: 0..1 = 0
+    on Client[c] receives Reply:
+        assert last step is Client[c] receives Reply, "the event is the last step"
+        replies = 1

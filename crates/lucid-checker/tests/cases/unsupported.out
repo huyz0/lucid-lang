@@ -1,0 +1,5 @@
+error: `enabled` is not supported by the checker yet
+ --> 9:27
+  |
+9 | expect "enabled": always (enabled A or x == 1)
+  |                           ^^^^^^^^^

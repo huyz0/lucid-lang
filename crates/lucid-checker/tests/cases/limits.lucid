@@ -1,0 +1,15 @@
+# Stopping at `max states`.
+model "Limits"
+
+var a: 0..3 = any
+var b: 0..3 = 0
+
+action Up:
+    when b < 3
+    b += 1
+
+expect "small": always b <= 3
+done when b == 3
+
+check:
+    max states 6

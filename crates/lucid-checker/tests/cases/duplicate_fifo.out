@@ -1,0 +1,12 @@
+Checking "Duplicate keeps order"
+  ✓ "first in, first out" holds
+  ✓ "a copy arrives" holds; it is reached in 6 steps:
+    0. initial state: sent = 0, got = [], d = []
+    1. Send, sent Data(n: 1): sent = 1, d = [Data(n: 1)]
+    2. Send, sent Data(n: 0): sent = 2, d = [Data(n: 1), Data(n: 0)]
+    3. duplicate a message in d: d = [Data(n: 1), Data(n: 1), Data(n: 0)]
+    4. Sink received Data(n: 1): got = [1], d = [Data(n: 1), Data(n: 0)]
+    5. Sink received Data(n: 1): got = [1, 1], d = [Data(n: 0)]
+    6. Sink received Data(n: 0): got = [1, 1, 0], d = []
+  ✓ no runtime errors
+All 3 properties hold in all 49 reachable states.

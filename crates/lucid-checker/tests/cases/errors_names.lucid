@@ -1,0 +1,25 @@
+# Name errors, with suggestions.
+model "Name errors"
+
+type Colour = red | green
+var light: Colour = red
+var count: 0..3 = 0
+var count: 0..3 = 0
+var bad: Shade = red
+
+action Go:
+    light = grean
+    cuont = 1
+    cuont = 2
+    let x = undefined_thing
+
+action Go2:
+    Go = 1
+    send red on nowhere
+    spawn Nobody(x: 1)
+
+actor A count 0:
+    var v: 0..1 = 0
+
+expect "bad event": never (Stop then Go)
+expect "bad actor": always B[1].v == 0

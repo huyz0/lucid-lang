@@ -7,7 +7,7 @@ var table: set of Ingredient = {}
 
 actor Agent:
     action Deal:
-        when table == {}
+        when table == {} and not (some s in Smoker: s.smoking)
         pick missing from {tobacco, paper, matches}
         table = {i for i in {tobacco, paper, matches} if i != missing}
 

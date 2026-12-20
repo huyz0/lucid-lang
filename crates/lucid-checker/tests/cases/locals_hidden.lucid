@@ -1,0 +1,24 @@
+# A process's loop variable is part of the state but not shown in traces;
+# variables laid out after it are shown.
+model "Hidden locals"
+
+actor P count 2:
+    var seen: 0..2 = 0
+    process:
+        for k in 1..2:
+            then remember
+            seen = k
+
+actor Q:
+    var q: 0..1 = 0
+    action Set:
+        when q == 0
+        q = 1
+
+var after: 0..1 = 0
+
+action Flip:
+    when after == 0
+    after = 1
+
+expect "both remember": possible (all p in P: p.seen == 2) and after == 1 and Q.q == 1

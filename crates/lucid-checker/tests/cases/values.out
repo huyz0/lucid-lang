@@ -1,0 +1,13 @@
+Checking "Values"
+  ✓ "copies are members" holds
+  ✓ "empty is empty" holds
+  ✓ "a full map is not empty" holds
+  ✓ "variant field" holds
+  ✓ "step in an if" holds; it is reached in 1 step:
+    0. initial state: e = {}, m = {0: 1, 1: 0}, msg = Data(n: 1), x = 0, Person[ana].said = 0, Person[ben].said = 0, P is at start
+    1. P ran step start: P is at inside
+  ✓ "map with a filter" holds
+  ✓ "an empty map is the empty set" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 9 properties hold in all 3 reachable states.

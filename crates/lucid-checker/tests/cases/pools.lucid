@@ -1,0 +1,21 @@
+# Pools of copies brought alive with spawn.
+model "Pools"
+
+var jobs: 0..3 = 0
+var finished: 0..3 = 0
+
+actor Worker pool 2:
+    var job: 0..3 = 0
+    process:
+        when job > 0
+        then work
+        finished += 1
+
+action Start:
+    when jobs < 3
+    jobs += 1
+    spawn Worker(job: jobs)
+
+expect "never more than two at once": always (count w in Worker: w.job > 0 and not (w is done)) <= 2
+expect "all finish": possible finished == 3
+done when finished == 3

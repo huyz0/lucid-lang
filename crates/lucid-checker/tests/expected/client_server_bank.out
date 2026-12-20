@@ -1,0 +1,7 @@
+Checking "Bank"
+  ✓ "every withdrawal is answered (not pending forever)" holds
+  ✓ "balances stay above the minimum" holds
+  ✓ "money only goes down" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 5 properties hold in all 11,169 reachable states.

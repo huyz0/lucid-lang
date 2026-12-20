@@ -1,0 +1,21 @@
+Checking "Values"
+  ✓ "first and last" holds
+  ✓ "best is the largest" holds
+  ✓ "sets" holds
+  ✓ "builtins" holds
+  ✓ "maps" holds
+  ✓ "powerset" holds
+  ✓ "closure" holds
+  ✓ "counts" holds
+  ✓ "comprehensions" holds
+  ✓ "some" holds; it is reached in 3 steps:
+    0. initial state: p = { x: 0, y: 0 }, pair = (0, false), path = [], seen = {}, best = none, shape = Empty, edges = {(0, 1), (1, 2)}
+    1. Move: p = { x: 1, y: 0 }, pair = (1, true), path = [1], seen = {1}, best = 1, shape = Dot(at: { x: 1, y: 0 })
+    2. Move: p = { x: 2, y: 0 }, pair = (2, false), path = [1, 2], seen = {1, 2}, best = 2, shape = Line(a: { x: 0, y: 0 }, b: { x: 2, y: 0 })
+    3. Move: p = { x: 3, y: 0 }, pair = (3, true), path = [1, 2, 3], seen = {1, 2, 3}, best = 3, shape = Line(a: { x: 0, y: 0 }, b: { x: 3, y: 0 })
+  ✓ "a line is drawn" holds; it is reached in 2 steps:
+    0. initial state: p = { x: 0, y: 0 }, pair = (0, false), path = [], seen = {}, best = none, shape = Empty, edges = {(0, 1), (1, 2)}
+    1. Move: p = { x: 1, y: 0 }, pair = (1, true), path = [1], seen = {1}, best = 1, shape = Dot(at: { x: 1, y: 0 })
+    2. Move: p = { x: 2, y: 0 }, pair = (2, false), path = [1, 2], seen = {1, 2}, best = 2, shape = Line(a: { x: 0, y: 0 }, b: { x: 2, y: 0 })
+  ✓ no runtime errors
+All 12 properties hold in all 7 reachable states.

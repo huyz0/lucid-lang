@@ -9,6 +9,8 @@ action Cross(m: 0..2, c: 0..2):
   when (and (<= 1 (+ m c)) (<= (+ m c) 2))
   when (and (>= ([] missionaries boat) m) (>= ([] cannibals boat) c))
   let to = (call other boat)
+  when (or (== (- ([] missionaries boat) m) 0) (>= (- ([] missionaries boat) m) (- ([] cannibals boat) c)))
+  when (or (== (+ ([] missionaries to) m) 0) (>= (+ ([] missionaries to) m) (+ ([] cannibals to) c)))
   ([] missionaries boat) -= m
   ([] cannibals boat) -= c
   ([] missionaries to) += m

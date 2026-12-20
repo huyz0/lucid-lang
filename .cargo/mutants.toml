@@ -1,0 +1,13 @@
+# Mutants that cannot change behaviour, so no test can catch them.
+exclude_re = [
+    # Folding constant definitions is only an optimisation.
+    "fold_constant_defs",
+    # Only `fold_constant_defs` asks whether an expression reads no state.
+    "state_free",
+    # Stopping early once a pattern is complete only saves work.
+    "replace << with >> in advance",
+    # A weaker hash mixes bits worse but finds the same states.
+    "in FxHasher::add",
+    # `_` bound as a name also matches anything, and `_` cannot be read.
+    "replace match guard n.name == \"_\" with false in Compiler<'_>::pattern",
+]

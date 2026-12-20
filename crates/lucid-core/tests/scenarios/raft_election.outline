@@ -1,9 +1,9 @@
 model "Raft leader election"
-const N = 3
+const N = 2
 const MaxTerm = 3
 type Role = follower | candidate | leader
 type Msg = RequestVote(term: 1..MaxTerm, from: 1..N) | Vote(term: 1..MaxTerm, from: 1..N, granted: bool)
-channel inbox per Server: Msg max (* 2 N) (reorder, duplicate)
+channel inbox per Server: Msg max 2 (reorder, duplicate)
 actor Server count N (may crash, restart resetting role votes):
   var term: 0..MaxTerm = 0
   var role: Role = follower

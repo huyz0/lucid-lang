@@ -28,5 +28,6 @@ action Deactivate(i: 0..(- N 1)) (unfair):
   ([] active i) = false
 def terminated = (all [i in (.. 0 (- N 1))] (not ([] active i)))
 def termination_detected = (and (and (and (== token_at 0) (== token_colour white)) (== ([] colour 0) white)) (not ([] active 0)))
+done when termination_detected
 expect "detection is correct": (always (implies termination_detected terminated))
 expect "termination is detected": (leads-to terminated termination_detected)

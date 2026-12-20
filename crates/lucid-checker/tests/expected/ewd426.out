@@ -1,0 +1,7 @@
+Checking "EWD 426"
+  ✓ "always some token" holds
+  ✓ "stabilizes" holds
+  ✓ "can always stabilize" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 5 properties hold in all 64 reachable states.

@@ -1,0 +1,13 @@
+# Crashes and restarts.
+model "Faults"
+
+actor Server count 2 (may crash, restart resetting count, may pause):
+    var count: 0..2 = 0
+    var disk: 0..2 = 0
+    action Work:
+        when count < 2
+        count += 1
+        disk = count
+
+expect "disk survives a restart": possible (some s in Server: s.disk == 2 and s.count == 0)
+expect "work keeps happening": always eventually (all s in Server: s.count == 2)

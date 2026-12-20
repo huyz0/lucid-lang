@@ -7,7 +7,7 @@ const MaxBeans = 6
 var black: 0..MaxBeans = any
 var white: 0..MaxBeans = any
 
-assume 1 <= black + white
+assume 1 <= black + white and black + white <= MaxBeans
 
 action TwoBlack:
     when black >= 2
@@ -24,4 +24,6 @@ action Mixed:
 
 expect "the can empties to one bean": eventually black + white == 1
 expect "white parity is preserved": conserved white mod 2
-expect "beans only go down": always (black + white < was (black + white) or black + white == 1)
+done when black + white == 1
+
+expect "beans only go down": always black + white <= was (black + white)

@@ -1,0 +1,18 @@
+Checking "Missionaries and cannibals"
+  ✓ "nobody is eaten" holds
+  ✓ "everyone can cross" holds; it is reached in 11 steps:
+    0. initial state: boat = east, missionaries = {east: 3, west: 0}, cannibals = {east: 3, west: 0}
+    1. Cross: boat = west, cannibals = {east: 1, west: 2}
+    2. Cross: boat = east, cannibals = {east: 2, west: 1}
+    3. Cross: boat = west, cannibals = {east: 0, west: 3}
+    4. Cross: boat = east, cannibals = {east: 1, west: 2}
+    5. Cross: boat = west, missionaries = {east: 1, west: 2}
+    6. Cross: boat = east, missionaries = {east: 2, west: 1}, cannibals = {east: 2, west: 1}
+    7. Cross: boat = west, missionaries = {east: 0, west: 3}
+    8. Cross: boat = east, cannibals = {east: 3, west: 0}
+    9. Cross: boat = west, cannibals = {east: 1, west: 2}
+    10. Cross: boat = east, cannibals = {east: 2, west: 1}
+    11. Cross: boat = west, cannibals = {east: 0, west: 3}
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 16 reachable states.

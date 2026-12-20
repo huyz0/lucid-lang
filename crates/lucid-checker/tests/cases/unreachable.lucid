@@ -1,0 +1,11 @@
+# A `possible` that no state satisfies.
+model "Unreachable"
+
+var x: 0..2 = 0
+
+action Up:
+    when x < 1
+    x += 1
+
+expect "two is possible": possible x == 2
+done when x == 1

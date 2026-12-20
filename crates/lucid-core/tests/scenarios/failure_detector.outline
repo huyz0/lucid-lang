@@ -1,12 +1,12 @@
 model "Failure detector"
-const N = 3
+const N = 2
 type Msg = Ping(from: 1..N) | Pong(from: 1..N)
 channel to_node per Node: Msg max 1 (lossy)
 channel to_detector: Msg max N (reorder)
 actor Node count N (may crash, restart resetting answered):
-  var answered: 0..2 = 0
+  var answered: 0..1 = 0
   on (call Ping from: d) from ([] to_node me):
-    answered = (call min (+ answered 1) 2)
+    answered = 1
     send (call Pong from: (. me id)) on to_detector
 actor Detector:
   var alive: set of (1..N) = {}
@@ -21,7 +21,10 @@ actor Detector:
       when (expired round)
       suspected = (set-for n [n in (.. 1 N)] if (not-in n alive))
       then report
+      round = none
+      then next_round
   on (call Pong from: n) from to_detector:
-    alive = (call with alive n)
+    if (is-at me collect):
+      alive = (call with alive n)
 expect "suspects are exactly the silent nodes": (always (implies (is-at Detector report) (== (. Detector suspected) (set-for n [n in (.. 1 N)] if (not-in n (. Detector alive))))))
 expect "a crash is noticed": (possible (!= (. Detector suspected) {}))

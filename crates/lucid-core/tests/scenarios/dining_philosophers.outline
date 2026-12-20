@@ -7,7 +7,7 @@ def first_fork(p: Phil) = (if (== (. p id) N) (call right p) (call left p))
 def second_fork(p: Phil) = (if (== (. p id) N) (call left p) (call right p))
 actor Phil count N:
   var meals: 0..3 = 0
-  process:
+  process (strongly fair):
     loop:
       when (== ([] holder (call first_fork me)) none)
       ([] holder (call first_fork me)) = me

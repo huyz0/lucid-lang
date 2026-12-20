@@ -1,0 +1,20 @@
+Checking "Die Hard"
+  ✗ "big jug never holds 4" fails after 6 steps:
+    0. initial state: small = 0, big = 0
+    1. FillBig: big = 5
+    2. BigToSmall: small = 3, big = 2
+    3. EmptySmall: small = 0
+    4. BigToSmall: small = 2, big = 0
+    5. FillBig: big = 5
+    6. BigToSmall: small = 3, big = 4
+  ✓ "4 gallons is reachable" holds; it is reached in 6 steps:
+    0. initial state: small = 0, big = 0
+    1. FillBig: big = 5
+    2. BigToSmall: small = 3, big = 2
+    3. EmptySmall: small = 0
+    4. BigToSmall: small = 2, big = 0
+    5. FillBig: big = 5
+    6. BigToSmall: small = 3, big = 4
+  ✓ no runtime errors
+  ✓ no deadlock
+16 reachable states, 96 steps, longest shortest path 7.

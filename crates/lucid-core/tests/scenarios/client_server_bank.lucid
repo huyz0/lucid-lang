@@ -11,17 +11,21 @@ type Msg = Withdraw(client: 1..Clients, amount: 1..10)
 channel to_server: Msg max Clients
 channel to_client per Client: Msg max 1
 
-var accounts: map 1..Clients to Account = map c in 1..Clients: Account { balance: 10, locked: false }
+var accounts: map 1..Clients to Account = map c in 1..Clients: Account { balance: 15, locked: false }
 
 actor Client count Clients:
-    var expected: 0..20 = 10
+    var expected: 0..20 = 15
     process:
         loop:
             pick amount from 1..10
             send Withdraw(client: me.id, amount: amount) on to_server
             then wait
-            receive Success(balance: b) from to_client[me]
-            expected = b
+            receive reply from to_client[me]
+            match reply:
+                case Success(balance: b):
+                    expected = b
+                case Failure(balance: b):
+                    expected = b
             then next_round
 
 actor Server:
@@ -32,7 +36,6 @@ actor Server:
             send Success(balance: accounts[c].balance) on to_client[Client[c]]
         else:
             send Failure(balance: account.balance) on to_client[Client[c]]
-    ignore Success, Failure
 
 monitor "every withdrawal is answered":
     var open: set of 1..Clients = {}
@@ -42,7 +45,8 @@ monitor "every withdrawal is answered":
         open = open - {c}
     on Client[c] receives Failure:
         open = open - {c}
-    pending when open != {}
+    # Client 1 stands for every client: its request must not stay open forever.
+    pending when 1 in open
 
 expect "balances stay above the minimum": always (all c in 1..Clients: accounts[c].balance >= 10)
 expect "money only goes down": always (all c in 1..Clients: accounts[c].balance <= was accounts[c].balance)

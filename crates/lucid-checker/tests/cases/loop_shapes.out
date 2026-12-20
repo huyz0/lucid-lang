@@ -1,0 +1,4 @@
+Checking "Loop shapes"
+  ✓ no runtime errors
+  ✓ no deadlock
+All 2 properties hold in all 64 reachable states.

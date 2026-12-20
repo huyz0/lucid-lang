@@ -1,0 +1,67 @@
+error: `when` must come before any change in a step
+  --> 11:5
+   |
+11 |     when x == 1
+   |     ^^^^^^^^^^^
+   = help: move this `when` above the assignments, or start a new step with `then`
+error: `receive` is only allowed in a process
+  --> 14:5
+   |
+14 |     receive Ping from net
+   |     ^^^^^^^^^^^^^^^^^^^^^
+   = help: in an actor, handle messages with `on Message from channel:`
+error: `Data` needs its fields, like `Data(…)`
+  --> 17:10
+   |
+17 |     send Data on net
+   |          ^^^^
+error: `Ping` has no fields; write it without parentheses
+  --> 18:10
+   |
+18 |     send Ping(n: 1) on net
+   |          ^^^^^^^^^^
+error: this channel has one queue per actor copy; say which, like `inbox[s]`
+  --> 19:18
+   |
+19 |     send Ping on inbox
+   |                  ^^^^^
+error: `broadcast` needs a channel with one queue per actor copy, without `[…]`
+  --> 20:23
+   |
+20 |     broadcast Ping on net
+   |                       ^^^
+error: `restart` needs `may crash`
+  --> 22:7
+   |
+22 | actor Node count 2 (may wobble, restart resetting x):
+   |       ^^^^
+error: unknown actor option `may wobble`
+  --> 22:21
+   |
+22 | actor Node count 2 (may wobble, restart resetting x):
+   |                     ^^^^^^^^^^
+error: `x` is not a variable of `Node`
+  --> 22:51
+   |
+22 | actor Node count 2 (may wobble, restart resetting x):
+   |                                                   ^
+error: `k` was set in an earlier step; a `let` or `pick` lasts only until the next `then`
+  --> 26:13
+   |
+26 |         x = k
+   |             ^
+error: `start` needs one of this actor's timers
+  --> 27:15
+   |
+27 |         start nothing for 2
+   |               ^^^^^^^
+error: an actor may have only one process
+  --> 28:5
+   |
+28 |     process:
+   |     ^^^^^^^^
+error: a message handler needs `from channel`
+  --> 30:5
+   |
+30 |     on Ping:
+   |     ^^^^^^^^

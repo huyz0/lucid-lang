@@ -1,0 +1,6 @@
+Checking "Cigarette smokers"
+  ✓ "at most one smoker" holds
+  ✓ "the table is always cleared" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 7 reachable states.

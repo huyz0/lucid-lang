@@ -1,0 +1,7 @@
+# More initial states than `max states` allows.
+model "Too many initial states"
+
+var a: 0..3 = any
+
+check:
+    max states 2

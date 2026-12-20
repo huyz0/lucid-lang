@@ -1,0 +1,14 @@
+Checking "Tower of Hanoi"
+  ✓ "solvable" holds; it is reached in 7 steps:
+    0. initial state: pegs = {a: [3, 2, 1], b: [], c: []}
+    1. Move: pegs = {a: [3, 2], b: [], c: [1]}
+    2. Move: pegs = {a: [3], b: [2], c: [1]}
+    3. Move: pegs = {a: [3], b: [2, 1], c: []}
+    4. Move: pegs = {a: [], b: [2, 1], c: [3]}
+    5. Move: pegs = {a: [1], b: [2], c: [3]}
+    6. Move: pegs = {a: [1], b: [], c: [3, 2]}
+    7. Move: pegs = {a: [], b: [], c: [3, 2, 1]}
+  ✓ "disks stay sorted" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 27 reachable states.

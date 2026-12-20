@@ -1,0 +1,33 @@
+# Rules about steps, guards and processes.
+model "Rule errors"
+
+type Msg = Data(n: 0..1) | Ping
+channel net: Msg max 1
+channel inbox per Node: Msg max 1
+var x: 0..3 = 0
+
+action Late:
+    x = 1
+    when x == 1
+
+action Receives:
+    receive Ping from net
+
+action Wrong:
+    send Data on net
+    send Ping(n: 1) on net
+    send Ping on inbox
+    broadcast Ping on net
+
+actor Node count 2 (may wobble, restart resetting x):
+    process:
+        pick k from 0..1
+        then next
+        x = k
+        start nothing for 2
+    process:
+        x = 0
+    on Ping:
+        x = 0
+
+

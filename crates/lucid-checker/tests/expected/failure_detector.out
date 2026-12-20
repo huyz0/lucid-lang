@@ -1,0 +1,12 @@
+Checking "Failure detector"
+  ✓ "suspects are exactly the silent nodes" holds
+  ✓ "a crash is noticed" holds; it is reached in 5 steps:
+    0. initial state: Node[1].answered = 0, Node[1] crashed = false, Node[2].answered = 0, Node[2] crashed = false, Detector.alive = {}, Detector.suspected = {}, Detector.round = none, Detector is at next_round, to_node[Node[1]] = [], to_node[Node[2]] = [], to_detector = []
+    1. Detector ran step next_round, sent Ping(from: 1): Detector.round = 3, Detector is at collect, to_node[Node[1]] = [Ping(from: 1)], to_node[Node[2]] = [Ping(from: 1)]
+    2. time passes: Detector.round = 2
+    3. time passes: Detector.round = 1
+    4. time passes: Detector.round = 0
+    5. Detector ran step collect: Detector.suspected = {1, 2}, Detector is at report
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 21,604 reachable states.

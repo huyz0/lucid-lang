@@ -1,0 +1,7 @@
+Checking "Channels"
+  ✓ "every client gets its own reply" holds
+  ✓ "all served" holds
+  ✓ "replies arrive" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 5 properties hold in all 17 reachable states.

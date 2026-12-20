@@ -18,16 +18,14 @@ actor Proc count N:
             choosing = false
             unchecked = {q for q in Proc if q != me}
             then wait
-            loop:
-                when unchecked != {}
+            # Wait for every other process in turn, in any order.
+            for k in 1..N - 1:
                 pick q from unchecked
                 when not q.choosing
                 when q.number == 0 or (number, me.id) < (q.number, q.id)
                 unchecked = without(unchecked, q)
                 then wait
             then critical
-            when unchecked == {}
-            then exit
             number = 0
 
 check:

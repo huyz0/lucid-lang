@@ -1,0 +1,29 @@
+# Value corners: empty `{}` as a set, keyed copies in their key set,
+# variant fields and step names inside `if`.
+model "Values"
+
+const Names = {ana, ben}
+type Msg = Data(n: 0..1) | Ping
+
+var e: set of 0..2 = {}
+var m: map 0..1 to 0..1 = {0: 1, 1: 0}
+var msg: Msg = Data(n: 1)
+var x: 0..1 = 0
+
+actor Person in Names:
+    var said: 0..1 = 0
+
+actor P:
+    process:
+        if x == 0:
+            then inside
+            x = 1
+
+expect "copies are members": always Person[ana] in Names
+expect "empty is empty": always (e == {} and {} == e and e - {} == e)
+expect "a full map is not empty": always not (e == m)
+expect "variant field": always msg.n == 1
+expect "step in an if": possible P is at inside
+expect "map with a filter": always (map k in {0, 1} where k == 1: 1) == {1: 1}
+def no_entries = map k in {0, 1} where k > 5: 1
+expect "an empty map is the empty set": always (no_entries == {} and {} == no_entries and e - no_entries == e)

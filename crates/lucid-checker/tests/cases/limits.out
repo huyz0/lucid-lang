@@ -1,0 +1,6 @@
+Checking "Limits"
+  ✓ "small" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+6 reachable states, 2 steps, longest shortest path 1.
+Incomplete: exploration stopped at the maximum number of states. Results cover only the explored part; a pass is not a proof.

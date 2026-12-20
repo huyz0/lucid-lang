@@ -1,0 +1,17 @@
+# Check settings that keep the defaults add no notes; `strategy` and `seed`
+# share one note.
+model "Plain settings"
+
+var x: 0..2 = 0
+
+action Up:
+    when x < 2
+    x += 1
+
+check:
+    deadlock on
+    symmetry off
+    engine explore
+    memory exact
+    strategy random
+    seed 7

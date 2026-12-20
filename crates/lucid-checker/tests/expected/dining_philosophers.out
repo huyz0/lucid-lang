@@ -1,0 +1,8 @@
+Checking "Dining philosophers (ordered forks)"
+  ✓ "a fork has one holder" holds
+  ✓ "every hungry philosopher eats" holds
+  ✓ "no deadlock possible" holds
+  ✓ "progress: no cycle without a progress step" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 6 properties hold in all 71,680 reachable states.

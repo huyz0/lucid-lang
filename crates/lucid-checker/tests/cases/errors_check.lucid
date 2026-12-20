@@ -1,0 +1,9 @@
+# Errors in the check block.
+model "Check errors"
+
+var x: 0..3 = 0
+const N = 2
+
+check:
+    N in {}
+

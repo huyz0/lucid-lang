@@ -1,0 +1,14 @@
+# `for each` reports the worst instance: a failure beats a pass, and among
+# failures the shortest counterexample is shown, whatever the order.
+model "Shortest instance"
+
+var x: 0..3 = 0
+
+action Up:
+    when x < 3
+    x += 1
+
+expect "below": for each k in {3, 2}: always x < k
+expect "a later failure wins": for each k in {0, 3}: always x + k < 4
+expect "a later, shorter failure wins": for each k in {1, 2}: always x + k < 4
+done when x == 3

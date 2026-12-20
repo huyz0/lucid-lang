@@ -1,0 +1,30 @@
+# always possible, conserved, last step is, progress.
+model "Branching"
+
+var x: 0..3 = 0
+var y: 0..3 = 3
+var stuck: bool = false
+
+action Move (progress):
+    when x < 3 and not stuck
+    x += 1
+    y -= 1
+
+action Back:
+    when x > 0 and not stuck
+    x -= 1
+    y += 1
+
+action Jam:
+    when x == 2
+    stuck = true
+
+action Spin:
+    when stuck
+    stuck = true
+
+expect "sum": conserved x + y
+expect "bad sum": conserved x + 2 * y
+expect "can return": always possible x == 0
+expect "moves recorded": always (last step is Move implies x > 0)
+expect "spins happen": possible last step is Spin

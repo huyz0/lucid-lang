@@ -1,0 +1,33 @@
+# Processes: labels, branches, loops, stop, `is at` and `is done`.
+model "Processes"
+
+var turn: 1..2 = 1
+var log: list of 0..2 max 4 = []
+
+actor Worker count 2:
+    var rounds: 0..2 = 0
+    process:
+        when turn == me.id
+        then work
+        if rounds == 2:
+            stop
+        log = append(log, me.id)
+        rounds += 1
+        then pass (progress)
+        turn = 3 - turn
+        match rounds:
+            case 1:
+                then again
+                loop:
+                    when turn == me.id
+                    rounds += 1
+                    then finish
+                    turn = 3 - turn
+                    stop
+
+expect "two entries each at most": always len(log) <= 4
+expect "workers finish": eventually (all w in Worker: w is done)
+expect "alternate": always (Worker[1] is at work implies turn == 1)
+expect "the log fills": possible log == [1, 2]
+expect "steps in a match can be named": possible Worker[1] is at finish
+done when all w in Worker: w is done

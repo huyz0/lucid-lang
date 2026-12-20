@@ -1,0 +1,23 @@
+Checking "Tic-tac-toe"
+  ✓ "both cannot win" holds
+  ✓ "x can win" holds; it is reached in 5 steps:
+    0. initial state: board = {1: {1: none, 2: none, 3: none}, 2: {1: none, 2: none, 3: none}, 3: {1: none, 2: none, 3: none}}, turn = x
+    1. Play: board = {1: {1: x, 2: none, 3: none}, 2: {1: none, 2: none, 3: none}, 3: {1: none, 2: none, 3: none}}, turn = o
+    2. Play: board = {1: {1: x, 2: o, 3: none}, 2: {1: none, 2: none, 3: none}, 3: {1: none, 2: none, 3: none}}, turn = x
+    3. Play: board = {1: {1: x, 2: o, 3: none}, 2: {1: x, 2: none, 3: none}, 3: {1: none, 2: none, 3: none}}, turn = o
+    4. Play: board = {1: {1: x, 2: o, 3: o}, 2: {1: x, 2: none, 3: none}, 3: {1: none, 2: none, 3: none}}, turn = x
+    5. Play: board = {1: {1: x, 2: o, 3: o}, 2: {1: x, 2: none, 3: none}, 3: {1: x, 2: none, 3: none}}, turn = o
+  ✓ "a draw is possible" holds; it is reached in 9 steps:
+    0. initial state: board = {1: {1: none, 2: none, 3: none}, 2: {1: none, 2: none, 3: none}, 3: {1: none, 2: none, 3: none}}, turn = x
+    1. Play: board = {1: {1: x, 2: none, 3: none}, 2: {1: none, 2: none, 3: none}, 3: {1: none, 2: none, 3: none}}, turn = o
+    2. Play: board = {1: {1: x, 2: o, 3: none}, 2: {1: none, 2: none, 3: none}, 3: {1: none, 2: none, 3: none}}, turn = x
+    3. Play: board = {1: {1: x, 2: o, 3: x}, 2: {1: none, 2: none, 3: none}, 3: {1: none, 2: none, 3: none}}, turn = o
+    4. Play: board = {1: {1: x, 2: o, 3: x}, 2: {1: o, 2: none, 3: none}, 3: {1: none, 2: none, 3: none}}, turn = x
+    5. Play: board = {1: {1: x, 2: o, 3: x}, 2: {1: o, 2: x, 3: none}, 3: {1: none, 2: none, 3: none}}, turn = o
+    6. Play: board = {1: {1: x, 2: o, 3: x}, 2: {1: o, 2: x, 3: none}, 3: {1: o, 2: none, 3: none}}, turn = x
+    7. Play: board = {1: {1: x, 2: o, 3: x}, 2: {1: o, 2: x, 3: x}, 3: {1: o, 2: none, 3: none}}, turn = o
+    8. Play: board = {1: {1: x, 2: o, 3: x}, 2: {1: o, 2: x, 3: x}, 3: {1: o, 2: none, 3: o}}, turn = x
+    9. Play: board = {1: {1: x, 2: o, 3: x}, 2: {1: o, 2: x, 3: x}, 3: {1: o, 2: x, 3: o}}, turn = o
+  ✓ no runtime errors
+  ✓ no deadlock
+All 5 properties hold in all 5,478 reachable states.

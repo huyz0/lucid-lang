@@ -1,0 +1,6 @@
+Checking "Single lane bridge"
+  ✓ "no head-on collision" holds
+  ✓ "every car crosses" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 146 reachable states.

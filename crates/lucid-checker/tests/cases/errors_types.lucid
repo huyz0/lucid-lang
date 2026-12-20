@@ -1,0 +1,18 @@
+# Type errors.
+model "Type errors"
+
+type Point = { x: 0..3, y: 0..3 }
+type Big = 5..1
+var big: Big = 5
+var p: Point = Point { x: 0 }
+var q: Point = Point { x: 0, y: 0, z: 1 }
+var m: map int to bool = {}
+var r: 0..3 = any
+var w: int = any
+
+def f(a: 0..1) = a
+
+action Use:
+    r = f(1, 2)
+    r = p.z
+    r = Point(x: 1)

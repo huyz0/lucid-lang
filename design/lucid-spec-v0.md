@@ -121,7 +121,7 @@ The editor shows the upper bound on state-space size implied by the types, befor
 
 Comparisons do not chain (`a < b < c` is an error). **Quantifier-like forms** `all x in S: P`, `some x in S: P`, `count x in S: P`, `sum x in S: e` extend as far right as possible, and must be parenthesised when used inside a larger expression; the compiler rejects an unparenthesised one instead of guessing.
 
-**Built-ins:** `len`, `min`, `max`, `abs`, `first`, `last`, `rest`, `append(l, x)`, `with(s, x)` / `without(s, x)` (pure set update), `keys`, `values`, `range(a, b)`.
+**Built-ins:** `len`, `min`, `max`, `abs`, `first`, `last` (of a list, or the smallest and largest of a set), `rest`, `append(l, x)`, `with(s, x)` / `without(s, x)` (pure set update), `keys` (a set), `values` (a list in key order, so repeated values are kept), `range(a, b)`.
 
 **Collections:** set union `a | b`, intersection `a & b`, difference `a - b`, `a subset of b`, `powerset(S)`. Comprehensions work like Python: `{p.id for p in Phil if p is at eat}`, `[x * 2 for x in l]`, `{k: 0 for k in Names}`.
 
@@ -205,7 +205,7 @@ actor Transfer count 2:
 
 - `then name` labels the step that follows. The first step is `start`; unlabelled steps are named by line number.
 - `when c` at the start of a step means "this step waits until `c` holds".
-- `loop:` repeats forever; `if`, `match`, `for` may contain `then`, so the process is a control-flow graph whose nodes are steps. `for` over a collection with a `then` inside unrolls at compile time.
+- `loop:` repeats forever, and each pass ends a step: going round the loop again starts a new step at the top of the body, as if the body ended with `then`. So a loop never runs two passes in one atomic step. `if`, `match`, `for` may contain `then`, so the process is a control-flow graph whose nodes are steps. `for` over a collection with a `then` inside unrolls at compile time.
 - `stop` ends the process; so does reaching the end of its body.
 - The current step is ordinary state, readable in properties as `Transfer[1] is at write` and `Transfer[1] is done`.
 - An actor may have a process, free actions, and message handlers together.
@@ -219,7 +219,7 @@ def total = alice + bob
 def free(f: 1..N) = holder[f] == none
 ```
 
-`def` names a pure expression. Recursion is allowed only on an argument that strictly decreases in a bounded type, so evaluation always ends.
+`def` names a pure expression. Recursion is allowed only on an argument that strictly decreases in a bounded type, so evaluation always ends. A `def` inside an actor may read that copy's variables and `me`, so it is used only inside the actor.
 
 ---
 
@@ -289,7 +289,7 @@ LTL-based tools (TLA+/TLC, SPIN, Alloy, Quint) cannot state this directly; nuXmv
 expect "commits keep happening": always eventually (last step is Server.Commit)
 ```
 
-**Progress (livelock).** Marking an action or process step `(progress)` declares it as useful work. The checker then reports any fair cycle containing no progress step: the system runs forever without doing anything useful (SPIN's non-progress cycles, FDR's divergence). Shorthand for `always eventually (last step is any progress step)`.
+**Progress (livelock).** Marking an action or process step `(progress)` declares it as useful work. The checker then reports any fair cycle containing no progress step: the system runs forever without doing anything useful (SPIN's non-progress cycles, FDR's divergence). Shorthand for `always eventually (last step is any progress step)`; a run that has ended (no step is possible) is not a livelock, so staying put counts as progress.
 
 ### 4.7 Monitors
 
@@ -301,12 +301,12 @@ monitor "every request is answered":
     on Server receives Request(from: c):
         open = open | {c}
     on Client[c] receives Reply:
-        open = open - {c}
+        open = open - {Client[c]}
     pending when open != {}           # must not stay pending forever (liveness)
     assert len(open) <= 2, "too many open requests"   # safety
 ```
 
-`on E:` runs in the same step as event `E`; names in the event (`c` above) are bound to the values that occurred. `pending when P` means "a fair run must not have P true forever from some point" (P's hot states). Monitors may read model state but not write it.
+`on E:` runs in the same step as event `E`; names in the event (`c` above) are bound to the values that occurred. In `Client[c]` the name is bound to the copy's id, so the copy itself is `Client[c]`. `pending when P` means "a fair run must not have P true forever from some point" (P's hot states). Monitors may read model state but not write it.
 
 ### 4.8 Vacuity
 
@@ -736,6 +736,16 @@ Legend: ✅ built in, ◐ partial / via another tool / awkward, ❌ missing. Luc
 ---
 
 ## 13. Changes
+
+### v0.3.1: details settled while building the checker
+
+- Each pass of a `loop` ends a step (§3.6). Without this, the last step of one pass and the first step of the next ran as one atomic step, and Peterson's algorithm had 24 states instead of TLC's 26.
+- `values(m)` is a list in key order; `first` and `last` also work on sets (§3.2).
+- A run that has ended counts as progress for the livelock check (§4.6).
+- In a monitor, `on Client[c] receives …` binds `c` to the copy's id (§4.7).
+- A `def` inside an actor is used only inside that actor (§3.7).
+- A monitor handler can watch a condition, `on [x == 2 and was x == 1]:`; it runs at most once a step (§4.7).
+- `never (A sends M)` with a single event is a pattern, like a longer one.
 
 ### v0.3: gap review against other tools
 

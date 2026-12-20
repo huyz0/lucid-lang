@@ -1,0 +1,24 @@
+# `any` enumerates every value of a type: 2 * 4 * 3 * 4 * 2 * 4 * 3 * 3 * 2 initial states.
+model "Any values"
+
+type Shape = Dot(n: 0..1) | Empty
+type Point = { x: 0..1 }
+
+actor W count 2:
+    var z: bool = false
+
+var b: bool = any
+var s: set of 0..1 = any
+var l: list of bool max 1 = any
+var t: (bool, 0..1) = any
+var r: Point = any
+var m: map 0..1 to bool = any
+var o: 0..1 or none = any
+var u: Shape = any
+var a: W = any
+
+expect "every shape": possible u == Dot(n: 1) and o == none and a == W[2] and l == [true] and s == {0, 1}
+expect "maps are total": always len(keys(m)) == 2
+
+check:
+    deadlock off

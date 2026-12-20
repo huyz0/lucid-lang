@@ -1,0 +1,28 @@
+# Monitor handlers on `[condition]`: they see the previous state and the
+# step, and run once a step even when the step has several events.
+# The first assert fails on purpose: it shows that the handler ran.
+model "Monitor state events"
+
+type Msg = Ping | Pong
+channel net: Msg max 2
+
+var x: 0..2 = 0
+
+action Up:
+    when x < 2
+    x += 1
+    send Ping on net
+
+monitor "rises":
+    var seen: 0..1 = 0
+    on [x == 2 and was x == 1 and last step is Up]:
+        seen = 1
+    assert seen == 0, "the handler ran"
+
+monitor "once a step":
+    var n: 0..4 = 0
+    on [x > 0]:
+        n += 1
+    assert n <= 2, "a condition handler runs once a step"
+
+done when x == 2
