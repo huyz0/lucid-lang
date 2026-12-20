@@ -1,0 +1,35 @@
+# Lost update: FAILS ON PURPOSE. Two transfers read the balances in one step
+# and write them in a later one, so another transfer can run in between.
+#
+# `lucid check` prints (abridged):
+#   ✗ "money is conserved" fails after 6 steps:
+#     0. initial state: alice = 50, bob = 50, Transfer[1].a = 0, ...
+#     1. Transfer[1] ran step start: Transfer[1].a = 50, Transfer[1] is at read_bob
+#     2. Transfer[1] ran step read_bob: Transfer[1].b = 50, Transfer[1] is at write
+#     3. Transfer[2] ran step start: Transfer[2].a = 50, ...     <- stale read
+#     4. Transfer[1] ran step write: alice = 40, bob = 60, Transfer[1] is done
+#     5. Transfer[2] ran step read_bob: Transfer[2].b = 60, ...
+#     6. Transfer[2] ran step write: bob = 70, Transfer[2] is done
+#
+# Read it as: step 3 read alice before step 4 wrote it, so step 6 overwrote
+# Transfer[1]'s update. Fixes: delete both `then` lines (one atomic step), or
+# take a lock in the first step (`when lock == none` / `lock = me`) and
+# release it in the last (`lock = none`), with `var lock: Transfer or none = none`.
+model "Two transfers"
+
+var alice: 0..100 = 50
+var bob: 0..100 = 50
+
+actor Transfer count 2:
+    var a: 0..100 = 0
+    var b: 0..100 = 0
+    process:
+        a = alice
+        then read_bob
+        b = bob
+        then write
+        alice = a - 10
+        bob = b + 10
+
+expect "money is conserved": always alice + bob == 100
+expect "both transfers can finish": possible (all t in Transfer: t is done)

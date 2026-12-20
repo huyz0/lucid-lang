@@ -7,5 +7,6 @@ mod golden;
 mod json;
 mod report;
 mod runtime;
+mod skill;
 mod symmetry;
 mod visit;
