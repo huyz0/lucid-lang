@@ -530,59 +530,25 @@ fn unit(w: &mut W, m: &Model, u: &Unit) {
     w.close('}');
 }
 
-/// What each slot of the state holds.
+/// What each slot of the state holds, for the slots written by name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Role {
     Global,
     Monitor,
-    /// Actor, copy, and what: a variable (index), the step, alive or crashed.
-    Actor(u32, u32, Part),
-    Channel(u32),
-    Hidden,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Part {
-    Var(u32),
-    Step,
-    Alive,
-    Crashed,
+    /// Actor variables, positions, channel queues and process locals, which
+    /// are written per actor copy and per channel instead.
+    Other,
 }
 
 fn roles(m: &Model) -> Vec<Role> {
-    let mut out: Vec<Role> = m
-        .slots
+    m.slots
         .iter()
         .map(|s| match s.init {
             SlotInit::Var(_, None) if s.name.ends_with(" (monitor)") => Role::Monitor,
             SlotInit::Var(_, None) => Role::Global,
-            _ => Role::Hidden,
+            _ => Role::Other,
         })
-        .collect();
-    for (ai, a) in m.actors.iter().enumerate() {
-        for c in 0..a.copies {
-            let mut set =
-                |off: u32, part: Part| out[a.slot(c, off)] = Role::Actor(ai as u32, c, part);
-            for v in 0..a.vars.len() as u32 {
-                set(v, Part::Var(v));
-            }
-            if let Some(o) = a.pc {
-                set(o, Part::Step);
-            }
-            if let Some(o) = a.alive {
-                set(o, Part::Alive);
-            }
-            if let Some(o) = a.crashed {
-                set(o, Part::Crashed);
-            }
-        }
-    }
-    for (ci, c) in m.channels.iter().enumerate() {
-        for i in 0..c.instances {
-            out[(c.base + i) as usize] = Role::Channel(ci as u32);
-        }
-    }
-    out
+        .collect()
 }
 
 fn role(roles: &[Role], slot: usize) -> Role {
@@ -810,17 +776,15 @@ fn state(w: &mut W, m: &Model, roles: &[Role], s: &State) {
             }
             w.close('}');
             w.key("at");
-            match a.pc.map(|o| &s[a.slot(c, o)]) {
-                Some(Value::Int(p)) if *p >= 0 => {
-                    let label = a
-                        .process
-                        .as_ref()
-                        .and_then(|pr| pr.label_at.get(&(*p as usize)))
-                        .map(|l| m.syms.name(*l));
-                    w.opt_str(label);
-                }
-                _ => w.raw("null"),
-            }
+            // A position of -1 means done.
+            let label = match a.pc.map(|o| &s[a.slot(c, o)]) {
+                Some(Value::Int(p)) => usize::try_from(*p)
+                    .ok()
+                    .and_then(|p| a.process.as_ref()?.label_at.get(&p))
+                    .map(|l| m.syms.name(*l)),
+                _ => None,
+            };
+            w.opt_str(label);
             w.key("done");
             w.bool(matches!(
                 a.pc.map(|o| &s[a.slot(c, o)]),

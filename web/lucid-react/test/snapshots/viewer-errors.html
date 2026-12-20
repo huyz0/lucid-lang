@@ -1,0 +1,38 @@
+<div style="font-family:&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif;color:#1f2328">
+<h2 style="font-size:18px">The model has errors</h2>
+<pre style="background:#ffebe9;padding:12px;border-radius:6px;overflow-x:auto">error: the range 5..1 is empty
+ --&gt; 5:12
+  |
+5 | type Big = 5..1
+  |            ^^^^</pre>
+<pre style="background:#ffebe9;padding:12px;border-radius:6px;overflow-x:auto">error: missing field `y` of `Point`
+ --&gt; 7:16
+  |
+7 | var p: Point = Point { x: 0 }
+  |                ^^^^^^^^^^^^^^</pre>
+<pre style="background:#ffebe9;padding:12px;border-radius:6px;overflow-x:auto">error: `Point` has no field `z`
+ --&gt; 8:36
+  |
+8 | var q: Point = Point { x: 0, y: 0, z: 1 }
+  |                                    ^</pre>
+<pre style="background:#ffebe9;padding:12px;border-radius:6px;overflow-x:auto">error: a map&#x27;s keys must come from a finite type
+ --&gt; 9:12
+  |
+9 | var m: map int to bool = {}
+  |            ^^^</pre>
+<pre style="background:#ffebe9;padding:12px;border-radius:6px;overflow-x:auto">error: `any` needs a type with a small, fixed set of values, but this type is unbounded
+  --&gt; 11:14
+   |
+11 | var w: int = any
+   |              ^^^</pre>
+<pre style="background:#ffebe9;padding:12px;border-radius:6px;overflow-x:auto">error: `f` takes 1 argument(s), not 2
+  --&gt; 16:9
+   |
+16 |     r = f(1, 2)
+   |         ^^^^^^^</pre>
+<pre style="background:#ffebe9;padding:12px;border-radius:6px;overflow-x:auto">error: `Point` cannot be called
+  --&gt; 18:9
+   |
+18 |     r = Point(x: 1)
+   |         ^^^^^^^^^^^</pre>
+</div>

@@ -270,8 +270,11 @@ export function SequenceDiagram({ model, trace, title = "Sequence", selected = n
     } else if (m.fate === "lost") {
       const y2 = rowY(m.ended!);
       const env = laneX.get(ENVIRONMENT);
-      const lostBy = owners[m.ended!] === ENVIRONMENT && env !== undefined && env !== x1;
-      const x2 = lostBy ? env - (env > x1 ? 1 : -1) * (boxW(m.ended!) / 2 + 8) : x1 + laneW * 0.6;
+      const lostBy = owners[m.ended!] === ENVIRONMENT && env !== undefined;
+      // Lost by the environment: towards its step. Else away from the step, and
+      // to the left from the last lane so the cross stays in the picture.
+      const away = m.from === lanes[lanes.length - 1] ? -1 : 1;
+      const x2 = lostBy ? env - (env >= x1 ? 1 : -1) * (boxW(m.ended!) / 2 + 8) : x1 + away * laneW * 0.6;
       const dir = x2 >= x1 ? 1 : -1;
       lines.push(
         <g key={`m${mi}`}>

@@ -1,0 +1,193 @@
+<div tabindex="0" style="font-family:&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif;color:#1f2328;outline:none">
+<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:12px">
+<h2 style="font-size:20px;margin:0">Request and reply</h2>
+<span style="font-size:13px;color:#656d76">26 states</span>
+</div>
+<div style="display:flex;gap:16px;align-items:flex-start">
+<aside style="width:280px;flex:none">
+<ul style="list-style:none;margin:0;padding:0;font-family:&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif;font-size:13px">
+<li style="margin:2px 0">
+<button type="button" aria-pressed="true" style="display:flex;gap:8px;width:100%;text-align:left;padding:6px 8px;border:1px solid #0969da;border-radius:6px;background:#ddf4ff;cursor:pointer;font:inherit;color:#1f2328">
+<span style="color:#cf222e;font-weight:700;width:12px" aria-hidden="true">✗</span>
+<span>
+<span style="display:block">every client is served (for c = Client[1])</span>
+<span style="display:block;color:#656d76;font-size:12px">fails after 6 steps (repeats forever)</span>
+</span>
+</button>
+</li>
+<li style="margin:2px 0">
+<button type="button" aria-pressed="false" style="display:flex;gap:8px;width:100%;text-align:left;padding:6px 8px;border:1px solid transparent;border-radius:6px;background:transparent;cursor:pointer;font:inherit;color:#1f2328">
+<span style="color:#1a7f37;font-weight:700;width:12px" aria-hidden="true">✓</span>
+<span>
+<span style="display:block">scenario: both are served</span>
+<span style="display:block;color:#656d76;font-size:12px">holds; reached in 6 steps</span>
+</span>
+</button>
+</li>
+<li style="margin:2px 0">
+<button type="button" disabled="" aria-pressed="false" style="display:flex;gap:8px;width:100%;text-align:left;padding:6px 8px;border:1px solid transparent;border-radius:6px;background:transparent;cursor:default;font:inherit;color:#1f2328">
+<span style="color:#1a7f37;font-weight:700;width:12px" aria-hidden="true">✓</span>
+<span>
+<span style="display:block">no runtime errors</span>
+<span style="display:block;color:#656d76;font-size:12px">holds</span>
+</span>
+</button>
+</li>
+<li style="margin:2px 0">
+<button type="button" aria-pressed="false" style="display:flex;gap:8px;width:100%;text-align:left;padding:6px 8px;border:1px solid transparent;border-radius:6px;background:transparent;cursor:pointer;font:inherit;color:#1f2328">
+<span style="color:#cf222e;font-weight:700;width:12px" aria-hidden="true">✗</span>
+<span>
+<span style="display:block">no deadlock</span>
+<span style="display:block;color:#656d76;font-size:12px">fails after 4 steps</span>
+</span>
+</button>
+</li>
+</ul>
+</aside>
+<main style="flex:1;min-width:0">
+<div role="tablist" style="display:flex;gap:4px;margin-bottom:8px">
+<button type="button" role="tab" aria-selected="false" style="font:inherit;padding:4px 10px;border:1px solid #d0d7de;border-radius:6px;background:#ffffff;color:#1f2328;cursor:pointer">Model</button>
+<button type="button" role="tab" aria-selected="false" style="font:inherit;padding:4px 10px;border:1px solid #d0d7de;border-radius:6px;background:#ffffff;color:#1f2328;cursor:pointer">State</button>
+<button type="button" role="tab" aria-selected="false" style="font:inherit;padding:4px 10px;border:1px solid #d0d7de;border-radius:6px;background:#ffffff;color:#1f2328;cursor:pointer">Timeline</button>
+<button type="button" role="tab" aria-selected="true" style="font:inherit;padding:4px 10px;border:1px solid #d0d7de;border-radius:6px;background:#0969da;color:#fff;cursor:pointer">Sequence</button>
+<button type="button" role="tab" aria-selected="false" style="font:inherit;padding:4px 10px;border:1px solid #d0d7de;border-radius:6px;background:#ffffff;color:#1f2328;cursor:pointer">State graph</button>
+</div>
+<div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;font-size:13px">
+<button type="button" style="font:inherit;padding:4px 10px;border:1px solid #d0d7de;border-radius:6px;background:#ffffff;color:#1f2328;cursor:pointer" aria-label="First step">⏮</button>
+<button type="button" style="font:inherit;padding:4px 10px;border:1px solid #d0d7de;border-radius:6px;background:#ffffff;color:#1f2328;cursor:pointer" aria-label="Previous step">◀</button>
+<button type="button" style="font:inherit;padding:4px 10px;border:1px solid #d0d7de;border-radius:6px;background:#ffffff;color:#1f2328;cursor:pointer" aria-label="Play">▶</button>
+<button type="button" style="font:inherit;padding:4px 10px;border:1px solid #d0d7de;border-radius:6px;background:#ffffff;color:#1f2328;cursor:pointer" aria-label="Next step">▶|</button>
+<button type="button" style="font:inherit;padding:4px 10px;border:1px solid #d0d7de;border-radius:6px;background:#ffffff;color:#1f2328;cursor:pointer" aria-label="Last step">⏭</button>
+<input type="range" min="0" max="6" aria-label="Step" style="flex:0 1 240px" value="0"/>
+<span aria-live="polite">0. initial state</span>
+</div>
+<div style="overflow:auto;border:1px solid #d0d7de;border-radius:8px">
+<svg xmlns="http://www.w3.org/2000/svg" width="594" height="364" viewBox="0 0 594 364" role="img" aria-label="Sequence" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif">
+<title>Sequence</title>
+<defs>
+<marker id="l_R_9q_-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#656d76">
+</path>
+</marker>
+<marker id="l_R_9q_-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#0969da">
+</path>
+</marker>
+<marker id="l_R_9q_-arrow-fail" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#cf222e">
+</path>
+</marker>
+</defs>
+<rect width="594" height="364" fill="#ffffff">
+</rect>
+<text x="20" y="38" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#1f2328" text-anchor="start">Sequence</text>
+<g>
+<rect x="62" y="54" width="114" height="26" rx="6" fill="#f6f8fa" stroke="#d0d7de">
+</rect>
+<text x="119" y="71" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#1f2328" text-anchor="middle">Client[1]</text>
+<path d="M 119 80 V 344" stroke="#d0d7de" stroke-dasharray="3 3">
+</path>
+</g>
+<g>
+<rect x="192" y="54" width="114" height="26" rx="6" fill="#f6f8fa" stroke="#d0d7de">
+</rect>
+<text x="249" y="71" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#1f2328" text-anchor="middle">Client[2]</text>
+<path d="M 249 80 V 344" stroke="#d0d7de" stroke-dasharray="3 3">
+</path>
+</g>
+<g>
+<rect x="322" y="54" width="114" height="26" rx="6" fill="#f6f8fa" stroke="#d0d7de">
+</rect>
+<text x="379" y="71" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#1f2328" text-anchor="middle">Server</text>
+<path d="M 379 80 V 344" stroke="#d0d7de" stroke-dasharray="3 3">
+</path>
+</g>
+<g>
+<rect x="452" y="54" width="114" height="26" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-dasharray="4 3">
+</rect>
+<text x="509" y="71" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#656d76" text-anchor="middle">environment</text>
+<path d="M 509 80 V 344" stroke="#d0d7de" stroke-dasharray="3 3">
+</path>
+</g>
+<g>
+<title>steps 5 to 6 repeat forever</title>
+<path d="M 28 258 H 22 V 330 H 28" fill="none" stroke="#cf222e" stroke-width="2">
+</path>
+</g>
+<g>
+<title>Request(from: Client[1]): sent at step 1, lost at step 3</title>
+<path d="M 126 124 L 480.8 194" fill="none" stroke="#cf222e" stroke-width="1.4" stroke-dasharray="5 3">
+</path>
+<path d="M 475.8 189 L 485.8 199 M 475.8 199 L 485.8 189" stroke="#cf222e" stroke-width="2">
+</path>
+</g>
+<g>
+<title>Request(from: Client[2]): sent at step 2, received at step 4</title>
+<path d="M 256 164 L 372 224" fill="none" stroke="#0969da" stroke-width="1.4" marker-end="url(#l_R_9q_-arrow-accent)">
+</path>
+</g>
+<g>
+<title>Reply(to: Client[2]): sent at step 4, received at step 5</title>
+<path d="M 372 244 L 256 264" fill="none" stroke="#0969da" stroke-width="1.4" marker-end="url(#l_R_9q_-arrow-accent)">
+</path>
+</g>
+<g style="cursor:pointer">
+<title>1. Client[1].Ask, sent Request(from: Client[1])</title>
+<rect x="20" y="94" width="554" height="40" fill="transparent">
+</rect>
+<text x="46" y="118" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">1</text>
+<rect x="102.1" y="104" width="33.8" height="20" rx="4" fill="#ffffff" stroke="#1f2328">
+</rect>
+<text x="119" y="118" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">Ask</text>
+</g>
+<g style="cursor:pointer">
+<title>2. Client[2].Ask, sent Request(from: Client[2])</title>
+<rect x="20" y="134" width="554" height="40" fill="transparent">
+</rect>
+<text x="46" y="158" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">2</text>
+<rect x="232.1" y="144" width="33.8" height="20" rx="4" fill="#ffffff" stroke="#1f2328">
+</rect>
+<text x="249" y="158" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">Ask</text>
+</g>
+<g style="cursor:pointer">
+<title>3. lose a message from net</title>
+<rect x="20" y="174" width="554" height="40" fill="transparent">
+</rect>
+<text x="46" y="198" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">3</text>
+<rect x="488.8" y="184" width="40.4" height="20" rx="4" fill="#fff8c5" stroke="#9a6700">
+</rect>
+<text x="509" y="198" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">lose</text>
+</g>
+<g style="cursor:pointer">
+<title>4. Server received Request(from: Client[2]), sent Reply(to: Client[2])</title>
+<rect x="20" y="214" width="554" height="40" fill="transparent">
+</rect>
+<text x="46" y="238" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">4</text>
+<rect x="339" y="224" width="80" height="20" rx="4" fill="#ffffff" stroke="#1f2328">
+</rect>
+<text x="379" y="238" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">on Request</text>
+</g>
+<g style="cursor:pointer">
+<title>5. Client[2] received Reply(to: Client[2])</title>
+<rect x="20" y="254" width="554" height="40" fill="transparent">
+</rect>
+<text x="46" y="278" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">5</text>
+<rect x="215.6" y="264" width="66.8" height="20" rx="4" fill="#ffffff" stroke="#1f2328">
+</rect>
+<text x="249" y="278" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">on Reply</text>
+</g>
+<g style="cursor:pointer">
+<title>6. nothing more happens (the run stays here)</title>
+<rect x="20" y="294" width="554" height="40" fill="transparent">
+</rect>
+<text x="46" y="318" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">6</text>
+<text x="60" y="318" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#8c959f" text-anchor="start">nothing more happens</text>
+</g>
+<text x="245.6" y="152.5" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#cf222e" text-anchor="middle" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">Request(from: Client[1])</text>
+<text x="294.5" y="189" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#0969da" text-anchor="middle" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">Request(from: Client[2])</text>
+<text x="333.5" y="255" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#0969da" text-anchor="middle" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">Reply(to: Client[2])</text>
+</svg>
+</div>
+</main>
+</div>
+</div>

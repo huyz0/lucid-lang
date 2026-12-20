@@ -1,0 +1,203 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="464" height="626" viewBox="0 0 464 626" role="img" aria-label="Sequence" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif">
+<title>Sequence</title>
+<defs>
+<marker id="l_R_0_-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#656d76">
+</path>
+</marker>
+<marker id="l_R_0_-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#0969da">
+</path>
+</marker>
+<marker id="l_R_0_-arrow-fail" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#cf222e">
+</path>
+</marker>
+</defs>
+<rect width="464" height="626" fill="#ffffff">
+</rect>
+<text x="20" y="38" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#1f2328" text-anchor="start">Sequence</text>
+<rect x="112" y="274" width="14" height="40" fill="#eef1f4">
+</rect>
+<rect x="112" y="314" width="14" height="40" fill="#eef1f4">
+</rect>
+<rect x="112" y="354" width="14" height="40" fill="#eef1f4">
+</rect>
+<g>
+<rect x="62" y="54" width="114" height="26" rx="6" fill="#f6f8fa" stroke="#d0d7de">
+</rect>
+<text x="119" y="71" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#1f2328" text-anchor="middle">A</text>
+<path d="M 119 80 V 584" stroke="#d0d7de" stroke-dasharray="3 3">
+</path>
+</g>
+<g>
+<rect x="192" y="54" width="114" height="26" rx="6" fill="#f6f8fa" stroke="#d0d7de">
+</rect>
+<text x="249" y="71" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#1f2328" text-anchor="middle">B</text>
+<path d="M 249 80 V 584" stroke="#d0d7de" stroke-dasharray="3 3">
+</path>
+</g>
+<g>
+<rect x="322" y="54" width="114" height="26" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-dasharray="4 3">
+</rect>
+<text x="379" y="71" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#656d76" text-anchor="middle">environment</text>
+<path d="M 379 80 V 584" stroke="#d0d7de" stroke-dasharray="3 3">
+</path>
+</g>
+<g>
+<title>steps 2 to 12 repeat forever</title>
+<path d="M 28 138 H 22 V 570 H 28" fill="none" stroke="#cf222e" stroke-width="2">
+</path>
+</g>
+<text x="20" y="604" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="400" fill="#cf222e" text-anchor="start">the queue never empties</text>
+<g>
+<title>m1: sent at step 1, lost at step 2</title>
+<path d="M 126 124 L 350.8 154" fill="none" stroke="#cf222e" stroke-width="1.4" stroke-dasharray="5 3">
+</path>
+<path d="M 345.8 149 L 355.8 159 M 345.8 159 L 355.8 149" stroke="#cf222e" stroke-width="2">
+</path>
+</g>
+<g>
+<title>m2: sent at step 1, received at step 4</title>
+<path d="M 126 124 L 242 224" fill="none" stroke="#0969da" stroke-width="1.4" marker-end="url(#l_R_0_-arrow-accent)">
+</path>
+</g>
+<g>
+<title>self: sent at step 1, received at step 5</title>
+<path d="M 119 124 C 169 124 169 264 121 264" fill="none" stroke="#0969da" stroke-width="1.4" marker-end="url(#l_R_0_-arrow-accent)">
+</path>
+</g>
+<g>
+<title>m2: sent at step 3, lost at step 6</title>
+<path d="M 372 204 L 350.8 314" fill="none" stroke="#cf222e" stroke-width="1.4" stroke-dasharray="5 3">
+</path>
+<path d="M 345.8 309 L 355.8 319 M 345.8 319 L 355.8 309" stroke="#cf222e" stroke-width="2">
+</path>
+</g>
+<g>
+<title>late: sent at step 4, lost at step 7</title>
+<path d="M 256 244 L 327 354" fill="none" stroke="#cf222e" stroke-width="1.4" stroke-dasharray="5 3">
+</path>
+<path d="M 322 349 L 332 359 M 322 359 L 332 349" stroke="#cf222e" stroke-width="2">
+</path>
+</g>
+<g>
+<title>end: sent at step 5, still queued at the end</title>
+<path d="M 126 284 L 177.5 580" fill="none" stroke="#656d76" stroke-width="1.2" stroke-dasharray="2 3" marker-end="url(#l_R_0_-arrow)">
+</path>
+</g>
+<g style="cursor:pointer">
+<title>1. A.go</title>
+<rect x="20" y="94" width="424" height="40" fill="transparent">
+</rect>
+<text x="46" y="118" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">1</text>
+<rect x="105.4" y="104" width="27.2" height="20" rx="4" fill="#ffffff" stroke="#1f2328">
+</rect>
+<text x="119" y="118" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">go</text>
+</g>
+<g style="cursor:pointer">
+<title>2. lose net</title>
+<rect x="20" y="134" width="424" height="40" fill="transparent">
+</rect>
+<text x="46" y="158" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">2</text>
+<rect x="358.8" y="144" width="40.4" height="20" rx="4" fill="#fff8c5" stroke="#9a6700">
+</rect>
+<text x="379" y="158" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">lose</text>
+</g>
+<g style="cursor:pointer">
+<title>3. duplicate net</title>
+<rect x="20" y="174" width="424" height="40" fill="transparent">
+</rect>
+<text x="46" y="198" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">3</text>
+<rect x="342.3" y="184" width="73.4" height="20" rx="4" fill="#fff8c5" stroke="#9a6700">
+</rect>
+<text x="379" y="198" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">duplicate</text>
+</g>
+<g style="cursor:pointer">
+<title>4. B.get</title>
+<rect x="20" y="214" width="424" height="40" fill="transparent">
+</rect>
+<text x="46" y="238" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">4</text>
+<rect x="232.1" y="224" width="33.8" height="20" rx="4" fill="#ffffff" stroke="#1f2328">
+</rect>
+<text x="249" y="238" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">get</text>
+</g>
+<g style="cursor:pointer">
+<title>5. A: work</title>
+<rect x="20" y="254" width="424" height="40" fill="transparent">
+</rect>
+<rect x="20" y="254" width="424" height="40" fill="#ddf4ff" opacity="0.6">
+</rect>
+<text x="46" y="278" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#0969da" text-anchor="end">5</text>
+<rect x="98.8" y="264" width="40.4" height="20" rx="4" fill="#ffffff" stroke="#1f2328">
+</rect>
+<text x="119" y="278" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">work</text>
+</g>
+<g style="cursor:pointer">
+<title>6. lose net</title>
+<rect x="20" y="294" width="424" height="40" fill="transparent">
+</rect>
+<text x="46" y="318" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">6</text>
+<rect x="358.8" y="304" width="40.4" height="20" rx="4" fill="#fff8c5" stroke="#9a6700">
+</rect>
+<text x="379" y="318" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">lose</text>
+</g>
+<g style="cursor:pointer">
+<title>7. crash B</title>
+<rect x="20" y="334" width="424" height="40" fill="transparent">
+</rect>
+<text x="46" y="358" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">7</text>
+<rect x="225.5" y="344" width="47" height="20" rx="4" fill="#ffffff" stroke="#1f2328">
+</rect>
+<text x="249" y="358" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">crash</text>
+</g>
+<g style="cursor:pointer">
+<title>8. restart B</title>
+<rect x="20" y="374" width="424" height="40" fill="transparent">
+</rect>
+<text x="46" y="398" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">8</text>
+<rect x="218.9" y="384" width="60.2" height="20" rx="4" fill="#ffffff" stroke="#1f2328">
+</rect>
+<text x="249" y="398" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">restart</text>
+</g>
+<g style="cursor:pointer">
+<title>9. tick</title>
+<rect x="20" y="414" width="424" height="40" fill="transparent">
+</rect>
+<text x="46" y="438" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">9</text>
+<rect x="358.8" y="424" width="40.4" height="20" rx="4" fill="#fff8c5" stroke="#9a6700">
+</rect>
+<text x="379" y="438" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">tick</text>
+</g>
+<g style="cursor:pointer">
+<title>10. poke</title>
+<rect x="20" y="454" width="424" height="40" fill="transparent">
+</rect>
+<text x="46" y="478" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">10</text>
+<rect x="358.8" y="464" width="40.4" height="20" rx="4" fill="#fff8c5" stroke="#9a6700">
+</rect>
+<text x="379" y="478" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">poke</text>
+</g>
+<g style="cursor:pointer">
+<title>11. A</title>
+<rect x="20" y="494" width="424" height="40" fill="transparent">
+</rect>
+<text x="46" y="518" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">11</text>
+<rect x="108.7" y="504" width="20.6" height="20" rx="4" fill="#ffffff" stroke="#1f2328">
+</rect>
+<text x="119" y="518" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">A</text>
+</g>
+<g style="cursor:pointer">
+<title>12. stutter</title>
+<rect x="20" y="534" width="424" height="40" fill="transparent">
+</rect>
+<text x="46" y="558" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#656d76" text-anchor="end">12</text>
+<text x="60" y="558" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#8c959f" text-anchor="start">nothing more happens</text>
+</g>
+<text x="200.1" y="138.5" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#cf222e" text-anchor="middle" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">m1</text>
+<text x="164.5" y="163" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#0969da" text-anchor="middle" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">m2</text>
+<text x="173" y="198" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#0969da" text-anchor="start" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">self</text>
+<text x="369.1" y="246.5" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#cf222e" text-anchor="middle" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">m2</text>
+<text x="276.3" y="286.5" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#cf222e" text-anchor="middle" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">late</text>
+<text x="129" y="298" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#656d76" text-anchor="start" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">end</text>
+</svg>

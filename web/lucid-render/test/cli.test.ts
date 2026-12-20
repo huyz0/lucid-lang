@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -18,12 +18,17 @@ function fakeLucid(): string {
   writeFileSync(
     path,
     `#!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { readFileSync, writeSync } from "node:fs";
 const [cmd, flag, model] = process.argv.slice(2);
 if (cmd !== "check" || flag !== "--json") { console.error("bad args"); process.exit(2); }
 const name = model.split("/").pop().replace(/\\.lucid$/, "");
 if (name === "crash") { console.error("boom"); process.exit(101); }
 if (name === "garbage") { process.stdout.write("not json"); process.exit(0); }
+const doc = readFileSync(${JSON.stringify(fixtures)} + "/" + (name.split("-")[1] ?? "crossing") + ".json", "utf8");
+if (name.startsWith("exit3-")) { process.stdout.write(doc); process.exit(3); }
+if (name.startsWith("blank-")) { process.stdout.write("  \\n"); process.exit(1); }
+if (name.startsWith("killed-")) { writeSync(1, doc); process.kill(process.pid, "SIGKILL"); }
+if (name.startsWith("big-")) { writeSync(1, doc + " ".repeat(3 * 1024 * 1024)); process.exit(0); }
 process.stdout.write(readFileSync(${JSON.stringify(fixtures)} + "/" + name + ".json", "utf8"));
 process.exit(name === "errors_types" ? 2 : name === "transfer" ? 1 : 0);
 `,
@@ -107,7 +112,10 @@ describe("lucid-render", () => {
     const r = await run(fx("peterson"), "--view", "timeline");
     expect(r).toMatchObject({ code: 1, stderr: "lucid-render: the timeline needs a trace, and no result has one (every property holds)\n" });
     expect((await run(fx("crossing"), "--step", "x")).stderr).toBe('lucid-render: --step takes a whole number, not "x"\n');
-    expect((await run(fx("crossing"), "--model=-1")).code).toBe(1);
+    expect((await run(fx("crossing"), "--step", "1.5")).code).toBe(1);
+    expect((await run(fx("crossing"), "--model", "x")).stderr).toBe('lucid-render: --model takes a whole number, not "x"\n');
+    expect((await run(fx("crossing"), "--view", "state", "--step", "0")).code).toBe(0);
+    expect((await run(fx("crossing"), "--model=-1")).stderr).toBe('lucid-render: --model takes a whole number, not "-1"\n');
     expect((await run(fx("crossing"), "-o", join(tmp, "x.png"), "--scale", "0")).stderr).toBe("lucid-render: scale must be between 0 and 16, not 0\n");
     expect((await run(join(tmp, "missing.json"))).stderr).toBe(`lucid-render: cannot read ${join(tmp, "missing.json")}: ENOENT\n`);
   });
@@ -128,6 +136,7 @@ describe("lucid-render", () => {
     const quiet = await run(fx("chang_roberts"), "--all", "--out-dir", dir);
     expect(quiet.code).toBe(0);
     expect(quiet.stdout.trim().split("\n")).toEqual([join(dir, "chang_roberts-model.svg")]);
+    expect(readFileSync(join(dir, "chang_roberts-model.svg"), "utf8")).toMatch(/^<\?xml/);
     expect(quiet.stderr).toContain("skipped state: the state view needs a trace");
     expect(quiet.stderr).toContain("skipped graph: the state graph is drawn only for small models");
     const none = await run(fx("errors_types"), "--all", "--out-dir", dir);
@@ -136,13 +145,12 @@ describe("lucid-render", () => {
   });
 
   it("writes --all into the current folder by default", async () => {
-    const cwd = process.cwd();
-    process.chdir(tmp);
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(tmp);
     try {
       expect((await run(fx("die_hard"), "--all")).code).toBe(0);
       expect(existsSync(join(tmp, "die_hard-model.svg"))).toBe(true);
     } finally {
-      process.chdir(cwd);
+      cwd.mockRestore();
     }
   });
 
@@ -159,6 +167,30 @@ describe("lucid-render", () => {
     expect(garbage.stderr).toMatch(/is not Lucid View JSON: /);
     const missing = await run(join(tmp, "x.lucid"), "--lucid", join(tmp, "no-such-lucid"));
     expect(missing.stderr).toBe(`lucid-render: cannot run "${join(tmp, "no-such-lucid")}": install the Lucid checker or pass --lucid <path>\n`);
+  });
+
+  it("accepts only clean output from the lucid command", async () => {
+    const fail = (name: string) => loadDocument(join(tmp, `${name}.lucid`), { lucid });
+    await expect(fail("exit3-crossing")).rejects.toThrow(RenderError);
+    await expect(fail("blank-crossing")).rejects.toThrow(/failed/);
+    await expect(fail("killed-crossing")).rejects.toThrow(/failed/);
+    expect((await fail("big-crossing")).models[0].name).toBe("Crossing");
+  });
+
+  it("finds the lucid command on the PATH", async () => {
+    const bin = join(tmp, "bin");
+    mkdirSync(bin, { recursive: true });
+    copyFileSync(lucid, join(bin, "lucid"));
+    chmodSync(join(bin, "lucid"), 0o755);
+    const before = { path: process.env.PATH, lucid: process.env.LUCID };
+    process.env.PATH = `${bin}:${before.path}`;
+    delete process.env.LUCID;
+    try {
+      expect((await loadDocument(join(tmp, "crossing.lucid"))).models[0].name).toBe("Crossing");
+    } finally {
+      process.env.PATH = before.path;
+      if (before.lucid !== undefined) process.env.LUCID = before.lucid;
+    }
   });
 
   it("finds the lucid command in $LUCID", async () => {
@@ -211,6 +243,19 @@ describe("library", () => {
     expect(w).toBeGreaterThan(50);
     expect(h).toBeGreaterThan(20);
     expect(() => toPng(svg, { scale: 17 })).toThrow(RenderError);
+    const tiny = '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="1"></svg>';
+    expect(pngSize(toPng(tiny, { scale: 16 }))).toEqual([32, 16]);
     expect(() => toPng(svg, { scale: Number.NaN })).toThrow(RenderError);
+  });
+});
+
+describe("fonts", () => {
+  const dir = "/usr/share/fonts/truetype/liberation";
+  const fonts = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".ttf")).slice(0, 2) : [];
+  it.skipIf(fonts.length < 2)("takes several --font files", async () => {
+    const out = join(tmp, "fonts.png");
+    const args = fonts.flatMap((f) => ["--font", join(dir, f)]);
+    expect((await run(fx("crossing"), ...args, "-o", out)).code).toBe(0);
+    pngSize(readFileSync(out));
   });
 });

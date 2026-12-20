@@ -26,6 +26,7 @@ export interface LoadOptions {
  */
 export async function loadDocument(path: string, opts: LoadOptions = {}): Promise<LucidDocument> {
   if (extname(path) === ".json") {
+    // Stryker disable next-line StringLiteral: JSON.parse reads a Buffer the same way.
     const text = await readFile(path, "utf8").catch((e: NodeJS.ErrnoException) => {
       throw new RenderError(`cannot read ${path}: ${e.code ?? e.message}`);
     });
@@ -35,10 +36,11 @@ export async function loadDocument(path: string, opts: LoadOptions = {}): Promis
   const out = await new Promise<string>((resolve, reject) => {
     execFile(lucid, ["check", "--json", path], { maxBuffer: 256 * 1024 * 1024 }, (err, stdout, stderr) => {
       // 1 means some property fails and 2 a model error; both still print JSON.
-      const code = err && typeof err.code === "number" ? err.code : err ? -1 : 0;
+      // A process killed by a signal has no exit code.
+      const code = err ? err.code : 0;
       if (code === 0 || ((code === 1 || code === 2) && stdout.trim() !== "")) {
         resolve(stdout);
-      } else if (err && err.code === "ENOENT") {
+      } else if (code === "ENOENT") {
         reject(new RenderError(`cannot run "${lucid}": install the Lucid checker or pass --lucid <path>`));
       } else {
         reject(new RenderError(`${lucid} check --json ${path} failed: ${(stderr || String(err)).trim()}`));
@@ -55,7 +57,7 @@ function parse(text: string, path: string): LucidDocument {
   } catch (e) {
     throw new RenderError(`${path} is not Lucid View JSON: ${(e as Error).message}`);
   }
-  if (doc === null || typeof doc !== "object" || doc.version !== 1 || !Array.isArray(doc.models)) {
+  if (doc?.version !== 1 || !Array.isArray(doc.models)) {
     throw new RenderError(`${path} is not Lucid View JSON version 1`);
   }
   return doc;
@@ -79,6 +81,8 @@ export function toPng(svg: string, opts: PngOptions = {}): Buffer {
   if (!(scale > 0 && scale <= 16)) {
     throw new RenderError(`scale must be between 0 and 16, not ${scale}`);
   }
+  // Stryker disable all: which fonts draw the text is checked by eye on the
+  // images CI uploads, not by tests.
   const resvg = new Resvg(svg, {
     fitTo: { mode: "zoom", value: scale },
     font: {
@@ -89,5 +93,6 @@ export function toPng(svg: string, opts: PngOptions = {}): Buffer {
       monospaceFamily: "Liberation Mono",
     },
   });
+  // Stryker restore all
   return resvg.render().asPng();
 }

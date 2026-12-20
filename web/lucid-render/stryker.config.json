@@ -12,14 +12,16 @@
   "reporters": [
     "clear-text",
     "progress",
-    "html"
+    "html",
+    "json"
   ],
-  "concurrency": 3,
+  "concurrency": 2,
   "timeoutMS": 20000,
   "thresholds": {
     "high": 95,
     "low": 90,
     "break": 90
   },
-  "ignoreStatic": true
+  "ignoreStatic": true,
+  "inPlace": true
 }

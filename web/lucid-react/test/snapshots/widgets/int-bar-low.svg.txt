@@ -1,0 +1,10 @@
+w=142.4 h=22
+<svg>
+<g>
+<rect x="10" y="25" width="120" height="12" rx="3" fill="#f6f8fa" stroke="#d0d7de">
+</rect>
+<rect x="10" y="25" width="0" height="12" rx="3" fill="#0969da">
+</rect>
+<text x="138" y="35" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">-5</text>
+</g>
+</svg>

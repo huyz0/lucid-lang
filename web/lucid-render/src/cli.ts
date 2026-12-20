@@ -63,6 +63,7 @@ export async function main(argv: string[], io: Io = defaultIo): Promise<number> 
         "out-dir": { type: "string" },
         format: { type: "string" },
         scale: { type: "string" },
+        // Stryker disable next-line BooleanLiteral: resvg takes one font path or several.
         font: { type: "string", multiple: true },
         lucid: { type: "string" },
         help: { type: "boolean", short: "h" },
@@ -99,7 +100,7 @@ export async function main(argv: string[], io: Io = defaultIo): Promise<number> 
     const png = (svg: string) => toPng(svg, { scale, fonts: o.font });
     const doc = await loadDocument(input, { lucid: o.lucid });
     if (o.all) {
-      const dir = o["out-dir"] ?? ".";
+      const dir = o["out-dir"] ?? process.cwd();
       await mkdir(dir, { recursive: true });
       const stem = basename(input, extname(input));
       let wrote = 0;
