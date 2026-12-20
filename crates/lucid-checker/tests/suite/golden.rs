@@ -15,8 +15,12 @@ use std::path::{Path, PathBuf};
 /// Models too slow for an unoptimised build; checked in release runs only.
 const SLOW: &[&str] = &["paxos"];
 
-fn output(src: &str) -> String {
-    match lucid_checker::check(src) {
+fn output(src: &str, workers: usize) -> String {
+    let opts = lucid_checker::explore::Options {
+        workers,
+        ..Default::default()
+    };
+    match lucid_checker::check_with(src, &opts) {
         Ok(reports) => reports.iter().map(lucid_checker::render).collect(),
         Err(diags) => diags
             .iter()
@@ -35,7 +39,8 @@ fn lucid_files(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// Checks each model in `dir` against `<expected>/<name>.out`, in parallel.
+/// Checks each model in `dir` against `<expected>/<name>.out`, in parallel,
+/// with one worker thread and with three (which must not change anything).
 fn golden(dir: &str, expected: &str) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let dir = root.join(dir);
@@ -56,7 +61,7 @@ fn golden(dir: &str, expected: &str) {
                 let expected = &expected;
                 s.spawn(move || {
                     let src = std::fs::read_to_string(path).unwrap();
-                    let got = output(&src);
+                    let got = output(&src, 1);
                     let name = path.file_stem().unwrap().to_str().unwrap();
                     let out = expected.join(format!("{name}.out"));
                     if update {
@@ -64,8 +69,10 @@ fn golden(dir: &str, expected: &str) {
                         return None;
                     }
                     let want = std::fs::read_to_string(&out).unwrap_or_default();
-                    (got != want)
-                        .then(|| format!("--- {name}: expected\n{want}\n--- {name}: got\n{got}"))
+                    let threads = if got == want { output(&src, 3) } else { got };
+                    (threads != want).then(|| {
+                        format!("--- {name}: expected\n{want}\n--- {name}: got\n{threads}")
+                    })
                 })
             })
             .collect();

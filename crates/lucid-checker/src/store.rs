@@ -10,8 +10,9 @@
 //! States are found again by a hash table of 8-byte entries (`Table`) that
 //! holds the upper half of each state's hash beside its number, so a lookup
 //! touches the stored bytes only when the hashes agree. Hashes are computed
-//! when a state is encoded, which happens on the worker threads; the table
-//! itself is only touched by the thread that numbers states.
+//! when a state is encoded, which happens on the worker threads. The table
+//! is split by hash into `SHARDS` independent tables, so a batch of new
+//! states can be numbered by many threads at once ([`StateStore::insert_batch`]).
 
 use crate::sorted::{SortedMap as BTreeMap, SortedSet as BTreeSet};
 use crate::value::Value;
@@ -457,10 +458,18 @@ struct Table {
 }
 
 impl Table {
-    fn new() -> Table {
+    fn new(entries: usize) -> Table {
         Table {
-            entries: vec![0; 1024],
+            entries: vec![0; entries],
             len: 0,
+        }
+    }
+
+    /// Grows the table now, if need be, so `more` entries can be put
+    /// without it growing (and moving entries).
+    fn reserve(&mut self, more: usize) {
+        while (self.len + more) * 4 >= self.entries.len() * 3 {
+            self.grow();
         }
     }
 
@@ -495,7 +504,7 @@ impl Table {
     /// Puts a new entry at `pos` (from [`Table::find`]); grows the table
     /// when it is three quarters full.
     fn put(&mut self, pos: usize, h: u64, id: u32) {
-        self.entries[pos] = (h >> 32) << 32 | (id as u64 + 1);
+        self.entries[pos] = entry(h, id);
         self.len += 1;
         if self.len * 4 >= self.entries.len() * 3 {
             self.grow();
@@ -518,11 +527,51 @@ impl Table {
     fn bytes(&self) -> usize {
         self.entries.len() * 8
     }
+
+    /// Asks the processor to start loading the entry where a state with
+    /// hash `h` would be, so a later lookup does not wait for memory (the
+    /// table is far larger than the caches).
+    #[inline]
+    fn prefetch(&self, h: u64) {
+        #[cfg(target_arch = "x86_64")]
+        {
+            let pos = (h >> 32) as usize & self.mask();
+            // SAFETY: `pos` is masked to the table's length, so the address
+            // is inside the table; a prefetch reads nothing and cannot fault.
+            unsafe {
+                use std::arch::x86_64::{_mm_prefetch, _MM_HINT_T0};
+                _mm_prefetch::<_MM_HINT_T0>(self.entries.as_ptr().add(pos) as *const i8);
+            }
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        let _ = h;
+    }
 }
 
-/// Segments hold 64 MiB of encoded states (4 KiB in unit tests, to test
-/// filling them); a state never spans two.
+/// The table entry for a state with hash `h` and number `id`.
+#[inline]
+fn entry(h: u64, id: u32) -> u64 {
+    (h & !0xFFFF_FFFF) + (id as u64 + 1)
+}
+
+/// The number of independent tables, picked by the low bits of the hash
+/// (the table itself uses the high half).
+const SHARDS: usize = 64;
+
+#[inline]
+fn shard(h: u64) -> usize {
+    h as usize & (SHARDS - 1)
+}
+
+/// A state to add with [`StateStore::insert_batch`]: its encoding, the
+/// length of its view and the hash of its view.
+pub type Candidate<'a> = (&'a [u8], usize, u64);
+
+/// Segments hold up to 64 MiB of encoded states (4 KiB in unit tests, to
+/// test filling them); a state never spans two.
 const SEGMENT: usize = if cfg!(test) { 1 << 12 } else { 1 << 26 };
+/// The size of the first segment (1 KiB in unit tests).
+const FIRST_SEGMENT: usize = if cfg!(test) { 1 << 10 } else { 1 << 16 };
 
 /// Every explored state, numbered in the order they were added.
 pub struct StateStore {
@@ -532,7 +581,7 @@ pub struct StateStore {
     spans: Vec<(u32, u32, u32)>,
     /// Per state, when some slots are ignored: the length of its view.
     views: Vec<u32>,
-    table: Table,
+    tables: Vec<Table>,
 }
 
 impl StateStore {
@@ -543,7 +592,7 @@ impl StateStore {
             segments: vec![],
             spans: vec![],
             views: vec![],
-            table: Table::new(),
+            tables: (0..SHARDS).map(|_| Table::new(256)).collect(),
         }
     }
 
@@ -582,55 +631,45 @@ impl StateStore {
 
     /// The number of the state encoded as `bytes` (whose view is
     /// `bytes[..view]`, with hash `h`), if a state with that view is stored.
+    /// Only reads, so workers can look states up while none is added.
     pub fn find(&self, bytes: &[u8], view: usize, h: u64) -> Option<u32> {
-        self.table
+        self.tables[shard(h)]
             .find(h, |id| self.view(id) == &bytes[..view])
             .ok()
     }
 
-    /// Asks the processor to start loading the table entry where a state
-    /// with hash `h` would be, so a later [`StateStore::insert`] does not
-    /// wait for memory (the table is far larger than the caches).
+    /// Starts loading the table entry where a state with hash `h` would
+    /// be, ahead of a [`StateStore::insert`].
     #[inline]
     pub fn prefetch(&self, h: u64) {
-        #[cfg(target_arch = "x86_64")]
-        {
-            let pos = (h >> 32) as usize & self.table.mask();
-            // SAFETY: `pos` is masked to the table's length, so the address
-            // is inside the table; a prefetch reads nothing and cannot fault.
-            unsafe {
-                use std::arch::x86_64::{_mm_prefetch, _MM_HINT_T0};
-                _mm_prefetch::<_MM_HINT_T0>(self.table.entries.as_ptr().add(pos) as *const i8);
-            }
-        }
-        #[cfg(not(target_arch = "x86_64"))]
-        let _ = h;
+        self.tables[shard(h)].prefetch(h);
     }
 
     /// The number of the state encoded as `bytes` (whose view is
     /// `bytes[..view]`, with hash `h` of the view), and whether it was added
     /// now. A state whose view is stored already is that state.
     pub fn insert(&mut self, bytes: &[u8], view: usize, h: u64) -> (u32, bool) {
-        let whole = self.layout.whole();
-        let pos = {
-            let segments = &self.segments;
-            let spans = &self.spans;
-            let views = &self.views;
-            let key = &bytes[..view];
-            let same = |id: u32| {
-                let (seg, start, end) = spans[id as usize];
-                let end = if whole {
-                    end
-                } else {
-                    start + views[id as usize]
-                };
-                &segments[seg as usize][start as usize..end as usize] == key
-            };
-            match self.table.find(h, same) {
-                Ok(id) => return (id, false),
-                Err(pos) => pos,
-            }
+        let s = shard(h);
+        let pos = match self.tables[s].find(h, |id| self.view(id) == &bytes[..view]) {
+            Ok(id) => return (id, false),
+            Err(pos) => pos,
         };
+        let id = self.push(bytes, view);
+        self.tables[s].put(pos, h, id);
+        (id, true)
+    }
+
+    /// The capacity of a new segment for a state of `len` bytes: as much as
+    /// all segments so far (at least `FIRST_SEGMENT`), up to `SEGMENT`, so
+    /// small models reserve little memory; a state that does not fit gets
+    /// its own.
+    fn segment_size(&self, len: usize) -> usize {
+        let stored: usize = self.segments.iter().map(Vec::capacity).sum();
+        SEGMENT.min(stored.max(FIRST_SEGMENT)).max(len)
+    }
+
+    /// Adds the encoding of a state to the end, without indexing it.
+    fn push(&mut self, bytes: &[u8], view: usize) -> u32 {
         let id = self.spans.len() as u32;
         let fits = self
             .segments
@@ -638,7 +677,7 @@ impl StateStore {
             .is_some_and(|s| s.capacity() - s.len() >= bytes.len());
         if !fits {
             self.segments
-                .push(Vec::with_capacity(SEGMENT.max(bytes.len())));
+                .push(Vec::with_capacity(self.segment_size(bytes.len())));
         }
         let seg = self.segments.len() - 1;
         let buf = &mut self.segments[seg];
@@ -646,11 +685,113 @@ impl StateStore {
         buf.extend_from_slice(bytes);
         self.spans
             .push((seg as u32, start as u32, (start + bytes.len()) as u32));
-        if !whole {
+        if !self.layout.whole() {
             self.views.push(view as u32);
         }
-        self.table.put(pos, h, id);
-        (id, true)
+        id
+    }
+
+    /// [`StateStore::insert`] for each candidate in turn, with the same
+    /// numbers and answers, but with the table work spread over `workers`
+    /// threads: each shard of the table is handled by one thread.
+    ///
+    /// While a shard is filled, a new candidate is entered under a
+    /// provisional number (its own index past the stored states), so later
+    /// copies of it in the batch find it. Then the new states are numbered
+    /// in candidate order and the provisional entries are rewritten.
+    pub fn insert_batch(&mut self, cands: &[Candidate], workers: usize) -> Vec<(u32, bool)> {
+        let base = self.spans.len();
+        assert!(
+            base + cands.len() < u32::MAX as usize,
+            "too many states to number"
+        );
+        // The candidates of each shard, in order: by_shard(s).
+        let mut ends = [0usize; SHARDS];
+        for &(_, _, h) in cands {
+            ends[shard(h)] += 1;
+        }
+        for s in 1..SHARDS {
+            ends[s] += ends[s - 1];
+        }
+        let mut order = vec![0u32; cands.len()];
+        let mut fill = ends;
+        for (c, &(_, _, h)) in cands.iter().enumerate().rev() {
+            let s = shard(h);
+            fill[s] -= 1;
+            order[fill[s]] = c as u32;
+        }
+        let by_shard = |s: usize| &order[if s == 0 { 0 } else { ends[s - 1] }..ends[s]];
+        let mut tables = std::mem::take(&mut self.tables);
+        let cells: Vec<std::sync::Mutex<&mut Table>> =
+            tables.iter_mut().map(std::sync::Mutex::new).collect();
+        // Per shard: (candidate, stored or provisional number it equals, or
+        // u32::MAX if new) and, for a new one, where its entry went.
+        let this = &*self;
+        let found: Vec<Vec<(u32, u32, usize)>> = crate::explore::par_map(workers, SHARDS, 1, |s| {
+            let mut t = cells[s].lock().expect("one thread per shard");
+            let mine = by_shard(s);
+            t.reserve(mine.len());
+            // How many candidates ahead to start loading entries.
+            const AHEAD: usize = 8;
+            for &c in mine.iter().take(AHEAD) {
+                t.prefetch(cands[c as usize].2);
+            }
+            mine.iter()
+                .enumerate()
+                .map(|(k, &c)| {
+                    if let Some(&next) = mine[k..].get(AHEAD) {
+                        t.prefetch(cands[next as usize].2);
+                    }
+                    let (bytes, view, h) = cands[c as usize];
+                    let same = |id: u32| match (id as usize).checked_sub(base) {
+                        None => this.view(id) == &bytes[..view],
+                        Some(k) => {
+                            let (b, v, _) = cands[k];
+                            b[..v] == bytes[..view]
+                        }
+                    };
+                    match t.find(h, same) {
+                        Ok(id) => (c, id, 0),
+                        Err(pos) => {
+                            t.put(pos, h, (base + c as usize) as u32);
+                            (c, u32::MAX, pos)
+                        }
+                    }
+                })
+                .collect()
+        });
+        let mut out = vec![(u32::MAX, false); cands.len()];
+        for &(c, id, _) in found.iter().flatten() {
+            if id == u32::MAX {
+                out[c as usize].1 = true;
+            } else {
+                out[c as usize].0 = id;
+            }
+        }
+        // Number the new states in order; a copy takes its original's number.
+        for c in 0..cands.len() {
+            let (bytes, view, _) = cands[c];
+            out[c].0 = if out[c].1 {
+                self.push(bytes, view)
+            } else {
+                match (out[c].0 as usize).checked_sub(base) {
+                    None => out[c].0,
+                    Some(k) => out[k].0,
+                }
+            };
+        }
+        let out_ref = &out;
+        crate::explore::par_map(workers, SHARDS, 1, |s| {
+            let mut t = cells[s].lock().expect("one thread per shard");
+            for &(c, id, pos) in &found[s] {
+                if id == u32::MAX {
+                    t.entries[pos] = entry(cands[c as usize].2, out_ref[c as usize].0);
+                }
+            }
+        });
+        drop(cells);
+        self.tables = tables;
+        out
     }
 
     /// Memory held, in bytes (for statistics).
@@ -658,7 +799,7 @@ impl StateStore {
         self.segments.iter().map(|s| s.capacity()).sum::<usize>()
             + self.spans.capacity() * 12
             + self.views.capacity() * 4
-            + self.table.bytes()
+            + self.tables.iter().map(Table::bytes).sum::<usize>()
     }
 }
 
@@ -932,6 +1073,99 @@ mod tests {
         assert_eq!(st.find(&a, a.len(), 42), Some(0));
     }
 
+    /// A batch is numbered exactly as inserting its states one by one,
+    /// whatever the number of threads: states stored before, repeats
+    /// within the batch, ignored slots, and hashes that collide (only the
+    /// low bits, to pick the same shard, or all 64 bits).
+    #[test]
+    fn a_batch_is_numbered_like_single_inserts() {
+        let layout = Layout::new(2, &[1]);
+        let enc = |i: i64, j: i64| {
+            let mut b = Vec::new();
+            let view = encode(&[Value::Int(i), Value::Int(j)], &layout, &mut b);
+            let h = match i % 5 {
+                0 => 7,
+                1 => hash(&b[..view]) & !63 | 9,
+                _ => hash(&b[..view]),
+            };
+            (b, view, h)
+        };
+        // Repeats both of earlier states and within the batch; the second
+        // slot is ignored, so (i, j) and (i, j + 1) are the same state.
+        let before: Vec<_> = (0..300).map(|i| enc(i * 3, 0)).collect();
+        let batch: Vec<_> = (0..2000).map(|k| enc((k * 7919) % 1500, k % 3)).collect();
+        for workers in [1, 2, 5] {
+            let mut one = StateStore::new(layout.clone());
+            let mut many = StateStore::new(layout.clone());
+            for (b, v, h) in &before {
+                assert_eq!(one.insert(b, *v, *h), many.insert(b, *v, *h));
+            }
+            let want: Vec<_> = batch
+                .iter()
+                .map(|(b, v, h)| one.insert(b, *v, *h))
+                .collect();
+            let cands: Vec<Candidate> = batch.iter().map(|(b, v, h)| (&b[..], *v, *h)).collect();
+            assert_eq!(many.insert_batch(&cands, workers), want);
+            assert!(want.iter().any(|w| !w.1) && want.iter().any(|w| w.1));
+            let used = many.tables.iter().filter(|t| t.len > 0).count();
+            assert!(used > SHARDS / 2, "states spread over the shards: {used}");
+            assert_eq!(many.len(), one.len());
+            for i in 0..one.len() as u32 {
+                assert_eq!(many.bytes(i), one.bytes(i));
+            }
+            // The table entries were rewritten to the final numbers.
+            for (b, v, h) in before.iter().chain(&batch) {
+                assert_eq!(many.find(b, *v, *h), one.find(b, *v, *h));
+                assert_eq!(many.insert(b, *v, *h), one.insert(b, *v, *h));
+            }
+            let extra = enc(-1, 0);
+            assert_eq!(
+                many.insert(&extra.0, extra.1, extra.2),
+                (one.len() as u32, true)
+            );
+            assert_eq!(many.insert_batch(&[], workers), vec![]);
+        }
+    }
+
+    #[test]
+    fn segments_grow_with_the_store() {
+        let mut st = StateStore::new(lay(1));
+        for i in 0..3000i64 {
+            let mut b = Vec::new();
+            encode(&[Value::Int(i + 1000)], &lay(1), &mut b);
+            st.insert(&b, b.len(), hash(&b));
+        }
+        let caps: Vec<usize> = st.segments.iter().map(Vec::capacity).collect();
+        assert_eq!(caps[..4], [1024, 1024, 2048, 4096]);
+        assert!(caps[4..].iter().all(|&c| c == SEGMENT), "{caps:?}");
+        assert_eq!(st.segment_size(SEGMENT + 1), SEGMENT + 1);
+    }
+
+    #[test]
+    fn reserving_makes_room_without_growing_later() {
+        let mut t = Table::new(16);
+        t.reserve(11);
+        assert_eq!(t.entries.len(), 16);
+        t.reserve(12);
+        assert_eq!(t.entries.len(), 32);
+        let cap = t.entries.len();
+        for id in 0..12 {
+            let h = hash(&[id as u8]);
+            let pos = t.find(h, |_| false).expect_err("new");
+            t.put(pos, h, id);
+        }
+        assert_eq!(t.entries.len(), cap, "room was made before");
+        t.reserve(0);
+        assert_eq!(t.entries.len(), cap);
+        t.reserve(11);
+        assert_eq!(t.entries.len(), cap);
+        t.reserve(12);
+        assert_eq!(t.entries.len(), cap * 2);
+        let mut t = Table::new(16);
+        t.reserve(100);
+        assert_eq!(t.entries.len(), 256, "grows as often as needed");
+    }
+
     #[test]
     fn a_state_larger_than_a_segment_gets_its_own() {
         let mut st = StateStore::new(lay(1));
@@ -980,7 +1214,7 @@ mod tests {
 
     #[test]
     fn the_table_stays_between_three_eighths_and_three_quarters_full() {
-        let mut t = Table::new();
+        let mut t = Table::new(1024);
         assert_eq!(t.bytes(), 1024 * 8);
         for id in 0..5000u32 {
             let h = hash(&id.to_le_bytes());
@@ -1016,7 +1250,10 @@ mod tests {
         assert!(st.segments.len() < 10);
         assert_eq!(
             st.memory(),
-            segments + st.spans.capacity() * 12 + st.views.capacity() * 4 + st.table.bytes()
+            segments
+                + st.spans.capacity() * 12
+                + st.views.capacity() * 4
+                + st.tables.iter().map(Table::bytes).sum::<usize>()
         );
         for i in 0..2000i64 {
             let v = st.get(i as u32);

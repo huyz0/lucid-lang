@@ -48,15 +48,21 @@ report), 1 when one fails or could not be checked, 2 for a model error.
    are the state conditions later checks need. The state graph is kept
    (compressed edges) for the later checks.
    - **Storage** (`store.rs`): each state is encoded to compact bytes in a
-     segmented arena and found through an open-addressing hash table; a
-     successor reuses the bytes of the slots it did not change. `ignore x`
+     segmented arena and found through an open-addressing hash table split
+     into 64 shards by hash; a successor reuses the bytes of the slots it did
+     not change. `ignore x`
      encodes `x` after the state's identity, so it is kept but not compared.
    - **Speed**: a step records only the slots it writes (`exec.rs`), so trying
      a step copies nothing and its successor is encoded by copying the
      parent's stored bytes in runs; sets and maps are flat sorted arrays
      (`sorted.rs`); states, frames and change lists reuse per-thread buffers;
-     runs of 32 states share their result buffers; the table entries a run
-     will probe are prefetched before the (serial) merge.
+     runs of 32 states share their result buffers; table entries are
+     prefetched ahead of their lookups.
+   - **Many cores**: workers also look up each step's kind, so the merge
+     does not. A batch's new states are entered in the table by all threads
+     at once, one shard each, under provisional numbers; the merge then
+     numbers them in order (as one thread would) and the threads rewrite
+     their entries. Only the bookkeeping of edges stays serial.
    - **Symmetry** (`symmetry.rs`): copies of an actor that nothing tells apart
      (no `A[i]`, `.id`, ordering on copies, asymmetric initial state) are
      interchangeable; each state is stored in a canonical arrangement. Not used

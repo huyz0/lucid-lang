@@ -73,14 +73,23 @@ impl Graph {
     /// The number of a kind of step (its events and whether it is a
     /// progress step), adding it if new.
     fn intern_events(&mut self, ev: &[Event], progress: bool) -> u32 {
-        let h = events_hash(ev, progress);
-        if let Some(ids) = self.event_index.get(&h) {
-            for &i in ids {
-                let (e, p) = &self.events[i as usize];
-                if (e.as_slice(), *p) == (ev, progress) {
-                    return i;
-                }
-            }
+        self.intern_hashed(events_hash(ev, progress), ev, progress)
+    }
+
+    /// The number of a kind of step already seen, with its hash `h`.
+    fn find_events(&self, h: u64, ev: &[Event], progress: bool) -> Option<u32> {
+        let ids = self.event_index.get(&h)?;
+        ids.iter().copied().find(|&i| {
+            let (e, p) = &self.events[i as usize];
+            (e.as_slice(), *p) == (ev, progress)
+        })
+    }
+
+    /// [`Graph::intern_events`] with the hash already computed (on a
+    /// worker).
+    fn intern_hashed(&mut self, h: u64, ev: &[Event], progress: bool) -> u32 {
+        if let Some(i) = self.find_events(h, ev, progress) {
+            return i;
         }
         let i = self.events.len() as u32;
         self.events.push((ev.to_vec(), progress));
@@ -610,6 +619,11 @@ struct Succ {
     view: usize,
     hash: u64,
     events: crate::exec::Events,
+    /// [`events_hash`] of the events, computed on the worker.
+    events_hash: u64,
+    /// The number of its kind of step, if seen before (then `events` is
+    /// left empty: it was freed on the worker that made it).
+    events_known: Option<u32>,
     progress: bool,
     /// What the watches that look at steps found on this step.
     hits: Vec<(usize, Hit)>,
@@ -749,6 +763,8 @@ struct Ctx<'a> {
     state_watches: Vec<usize>,
     conds: &'a [(E, usize)],
     layout: &'a crate::store::Layout,
+    /// The kinds of step found so far, to look steps up in on the workers.
+    graph: &'a Graph,
     /// Out of time: only evaluate, do not expand.
     stopped: bool,
 }
@@ -858,12 +874,23 @@ fn expand_state(
                     };
                     let end = b.bytes.len();
                     crate::exec::pool::give_changes(changes);
+                    // Most successors were seen before: finding them here,
+                    // on the worker, leaves only new states to the merge.
+                    let hash = crate::store::hash(&b.bytes[start..start + view]);
+                    let eh = events_hash(events.as_slice(), progress);
+                    let events_known = cx.graph.find_events(eh, events.as_slice(), progress);
+                    let events = match events_known {
+                        Some(_) => crate::exec::Events::default(),
+                        None => events,
+                    };
                     b.succs.push(Succ {
                         unit: u as u32,
                         start,
                         end,
                         view,
-                        hash: crate::store::hash(&b.bytes[start..start + view]),
+                        hash,
+                        events_hash: eh,
+                        events_known,
                         events,
                         progress,
                         hits,
@@ -1034,17 +1061,25 @@ impl<'m> Builder<'m> {
             state_watches: open(false),
             conds: &self.conds.exprs,
             layout: self.g.states.layout(),
+            graph: &self.g,
             stopped,
         }
     }
 
     /// Takes in what a worker found about state `i`: records its state
     /// conditions and watch hits, and, if it is to be expanded, adds its
-    /// successors and returns its steps (with a stutter step if it has none).
-    /// `None` when it is not expanded.
-    /// Takes in the expansion `x` of state `i`. Returns whether the state
-    /// was expanded, and then puts its steps in `edges` (empty before).
-    fn absorb(&mut self, i: u32, x: Expansion, b: &mut Bufs, edges: &mut Vec<Edge>) -> bool {
+    /// successors and puts its steps in `edges` (empty before), with a
+    /// stutter step if it has none. Returns whether it was expanded.
+    /// `numbered` holds the successors' numbers if [`Builder::number_new`]
+    /// added them already, and is empty otherwise.
+    fn absorb(
+        &mut self,
+        i: u32,
+        x: Expansion,
+        b: &mut Bufs,
+        edges: &mut Vec<Edge>,
+        numbered: &mut std::slice::Iter<(u32, bool)>,
+    ) -> bool {
         debug_assert!(edges.is_empty());
         let m = self.m;
         self.conds.record(
@@ -1080,11 +1115,19 @@ impl<'m> Builder<'m> {
         for sc in &mut b.succs[x.succs] {
             let u = sc.unit as usize;
             self.fired[u] += 1;
-            let ev = self.g.intern_events(sc.events.as_slice(), sc.progress);
-            let (to, is_new) = self
-                .g
-                .states
-                .insert(&b.bytes[sc.start..sc.end], sc.view, sc.hash);
+            let ev = match sc.events_known {
+                Some(ev) => ev,
+                None => self
+                    .g
+                    .intern_hashed(sc.events_hash, sc.events.as_slice(), sc.progress),
+            };
+            let (to, is_new) = match numbered.next() {
+                Some(&n) => n,
+                None => self
+                    .g
+                    .states
+                    .insert(&b.bytes[sc.start..sc.end], sc.view, sc.hash),
+            };
             if is_new {
                 self.g.depth.push(d + 1);
                 self.g.parent.push((i, u as u32, ev));
@@ -1132,6 +1175,26 @@ impl<'m> Builder<'m> {
             }
         }
         true
+    }
+
+    /// Adds, with many threads, the new states that a batch of expansions
+    /// found, numbering them as [`Builder::absorb`] would one by one: in
+    /// order of the expanded states and their steps. Skipped if the batch
+    /// could reach the state limit, since then which states are expanded
+    /// depends on the count as it grows.
+    fn number_new(&mut self, runs: &[(Bufs, Vec<Expansion>)], workers: usize) -> Vec<(u32, bool)> {
+        let mut cands = Vec::new();
+        for (b, xs) in runs {
+            for x in xs.iter().filter(|x| x.expand == Expand::Yes) {
+                for sc in &b.succs[x.succs.clone()] {
+                    cands.push((&b.bytes[sc.start..sc.end], sc.view, sc.hash));
+                }
+            }
+        }
+        if self.g.states.len() + cands.len() >= self.m.settings.max_states {
+            return Vec::new();
+        }
+        self.g.states.insert_batch(&cands, workers)
     }
 
     fn progress(&self, opts: &Options, done: usize) {
@@ -1197,13 +1260,20 @@ pub fn explore_with(
             (bufs, xs)
         });
         drop(cx);
+        let numbered = if workers > 1 {
+            b.number_new(&runs, workers)
+        } else {
+            Vec::new()
+        };
+        let serial = numbered.is_empty();
+        let mut numbered = numbered.iter();
         for (mut bufs, xs) in runs {
             // Start loading the table entries the successors of a state
             // will probe two states ahead of absorbing it.
             const AHEAD: usize = 2;
             let succs: Vec<_> = xs.iter().map(|x| x.succs.clone()).collect();
             let prefetch = |b: &Builder, bufs: &Bufs, k: usize| {
-                if let Some(r) = succs.get(k) {
+                if let Some(r) = succs.get(k).filter(|_| serial) {
                     for sc in &bufs.succs[r.clone()] {
                         b.g.states.prefetch(sc.hash);
                     }
@@ -1216,7 +1286,7 @@ pub fn explore_with(
                 prefetch(&b, &bufs, k + AHEAD);
                 b.g.edge_start.push(b.g.edges.len() as u32);
                 edges.clear();
-                let expanded = b.absorb(i as u32, x, &mut bufs, &mut edges);
+                let expanded = b.absorb(i as u32, x, &mut bufs, &mut edges, &mut numbered);
                 b.g.edges.extend_from_slice(&edges);
                 b.g.expanded.push(expanded);
                 i += 1;
@@ -1349,7 +1419,7 @@ pub fn simulate(
                         x.expand = Expand::Stopped;
                     }
                     let mut edges = Vec::new();
-                    if b.absorb(id, x, &mut bufs, &mut edges) {
+                    if b.absorb(id, x, &mut bufs, &mut edges, &mut [].iter()) {
                         out.resize(b.g.states.len(), None);
                         out[id as usize] = Some(edges);
                     }
@@ -1378,7 +1448,7 @@ pub fn simulate(
     });
     drop(cx);
     for (s, (x, mut bufs)) in todo.into_iter().zip(rest) {
-        b.absorb(s, x, &mut bufs, &mut Vec::new());
+        b.absorb(s, x, &mut bufs, &mut Vec::new(), &mut [].iter());
     }
     for edges in out {
         b.g.edge_start.push(b.g.edges.len() as u32);
@@ -1778,6 +1848,29 @@ mod engine_tests {
             ..Options::default()
         };
         assert!(format!("{o:?}").contains("workers: 3"));
+    }
+
+    /// The first batch of COUNTER: its one state has two new successors.
+    fn first_batch(m: &Model, stopped: bool) -> Vec<(u32, bool)> {
+        let mut b = Builder::new(m, initial_states(m).unwrap());
+        let cx = b.ctx(stopped);
+        let mut bufs = Bufs::default();
+        let x = expand_stored(m, &b.g, 0, &cx, &mut bufs);
+        drop(cx);
+        b.number_new(&[(bufs, vec![x])], 2)
+    }
+
+    #[test]
+    fn new_states_are_numbered_by_batch_unless_the_limit_is_near() {
+        let mut m = model(COUNTER);
+        assert_eq!(first_batch(&m, false), vec![(1, true), (2, true)]);
+        // States that are not expanded add nothing.
+        assert_eq!(first_batch(&m, true), vec![]);
+        // One stored and two found reach a limit of 3: numbered one by one.
+        m.settings.max_states = 3;
+        assert_eq!(first_batch(&m, false), vec![]);
+        m.settings.max_states = 4;
+        assert_eq!(first_batch(&m, false).len(), 2);
     }
 
     #[test]
