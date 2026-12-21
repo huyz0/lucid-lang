@@ -175,7 +175,11 @@ fn body(p: &Project, file: usize, owner: &str, name: &str) -> Result<Option<Summ
         "rs" | "ts" => shell.is_empty(),
         "go" => shell == format!("package {}", package(p)?),
         "kt" => shell == format!("package {} internal object {owner}{{}}", package(p)?),
-        _ => shell == format!("package {};final class {owner}{{}}", package(p)?),
+        _ => {
+            let prefix = format!("package {};final class {owner}", package(p)?);
+            shell == format!("{prefix}{{}}")
+                || shell == format!("{prefix}{{private {owner}(){{}}}}")
+        }
     };
     if !valid {
         return Err(format!(
