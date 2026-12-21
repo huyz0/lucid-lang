@@ -13,6 +13,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod bindings;
+pub use bindings::*;
+
 /// Declared package, excluding comments and strings. Rust and TypeScript
 /// use directory components instead of package statements.
 pub fn package(file: &Path, src: &str) -> Result<Option<String>, String> {
@@ -69,14 +72,26 @@ fn select(
 ) -> Result<Vec<Root>, String> {
     let mut roots = Vec::new();
     let mut files = BTreeSet::new();
-    for tag in m
-        .annotations_for(span)
+    let tags = m.annotations_for(span);
+    let explicit = tags
         .iter()
-        .filter(|a| a.name.name == "location")
-    {
+        .find(|a| a.name.name == "bind" && a.args.len() == 2);
+    let locations = tags.iter().filter(|a| a.name.name == "location");
+    if explicit.is_some() && locations.clone().next().is_some() {
+        return Err(format!(
+            "conflicting @location and @bind file at byte {}",
+            span.start
+        ));
+    }
+    for tag in locations.chain(explicit) {
         let mut path = None;
         let mut package = None;
-        for (key, value) in &tag.args {
+        let args = if explicit.is_some() {
+            &tag.args[..1]
+        } else {
+            &tag.args
+        };
+        for (key, value) in args {
             match key.as_ref().map(|k| k.name.as_str()) {
                 None => path = Some(value.value.as_str()),
                 Some("package") => {
@@ -104,6 +119,9 @@ fn select(
             let absolute = candidate.canonicalize().map_err(|e| e.to_string())?;
             let mut choices = Vec::new();
             if absolute.is_dir() {
+                if explicit.is_some() {
+                    return Err("@bind requires a file".into());
+                }
                 discover(&absolute, &mut choices)?;
             } else if absolute.is_file() {
                 choices.push(absolute.clone());
@@ -142,6 +160,9 @@ fn select(
     if roots.is_empty() {
         return Ok(parents.to_vec());
     }
+    if explicit.is_some() && files.len() != 1 {
+        return Err(format!("ambiguous @bind file at byte {}", span.start));
+    }
     result.insert(span.start, files.into_iter().collect());
     Ok(roots)
 }
@@ -162,6 +183,12 @@ pub fn locations(path: &Path, m: &Model) -> Result<BTreeMap<u32, Vec<PathBuf>>, 
     for item in &m.items {
         match &item.kind {
             ItemKind::Actor(actor) => {
+                if m.annotations_for(item.span)
+                    .iter()
+                    .any(|a| a.name.name == "ignore")
+                {
+                    continue;
+                }
                 let roots = select(m, item.span, &defaults, &mut result)?;
                 for member in &actor.items {
                     if let ActorItem::Action(action) = member {

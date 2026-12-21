@@ -31,6 +31,7 @@ const USAGE: &str = "usage: lucid check [--json] [--workers N] [--time-limit T] 
        lucid attach <model.lucid> --to <source> [--host TYPE] [--reset NAME] [--observe NAME] [--package NAME] [--inline] [-o file]
        lucid bind <model.lucid> [--attach file.attach.yaml] [-o file]
        lucid locations <model.lucid>
+       lucid bindings <model.lucid>
        lucid service <model.lucid> [--attach file.attach.yaml] --base-url ORIGIN [--max N]
        lucid verify [--model NAME] [--json] [--gap N] [--studio <file> [--impl <type>]] <model> <log>...
        lucid tests [--negative] [--cover steps|states|transitions] [--max N] [-o <file>] <model> [--model NAME]
