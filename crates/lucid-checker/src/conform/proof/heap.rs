@@ -348,6 +348,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn aliases_keep_the_lookup_origin_until_reassigned() {
+        let target = Target {
+            file: 0,
+            line: 1,
+            range: 0..0,
+            graph: None,
+        };
+        let mut sites = vec![];
+        let mut refs = Refs {
+            map: Some(("m", 1)),
+            ..Default::default()
+        };
+        let mut bind = |line: &str| {
+            refs.bind(
+                "ts",
+                &target,
+                &Statement {
+                    text: line.into(),
+                    range: 0..line.len(),
+                },
+                &mut sites,
+            )
+        };
+        bind("let first=m.get(1)!").unwrap();
+        bind("const copy=first").unwrap();
+        for bad in [
+            "const first=copy",
+            "copy=first",
+            "unknown=copy",
+            "let book=copy",
+            "let a.b=copy",
+        ] {
+            assert!(bind(bad).is_err(), "{bad}");
+        }
+        bind("first=m.get(2)!").unwrap();
+        assert_eq!(refs.origin("copy"), Some(0));
+        assert_eq!(refs.origin("first"), Some(2));
+        assert_eq!(refs.slot("copy").unwrap(), 0);
+        assert_eq!(refs.slot("first").unwrap(), 1);
+    }
+
+    #[test]
     fn plain_accounts_must_have_distinct_fresh_allocations() {
         let dir = std::env::temp_dir().join(format!("lucid-plain-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();

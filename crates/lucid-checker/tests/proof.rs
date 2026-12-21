@@ -98,6 +98,88 @@ fn obligations_depend_on_code_and_contract() {
                 "{lang} {role}"
             );
         }
+        for site in plan.sites.iter().filter(|s| s.role == "helper") {
+            let p = project::load(&file, None).unwrap();
+            let expr = &p.text(site.file)[site.range.clone()];
+            assert!(
+                expr.starts_with("value") || expr.ends_with("1"),
+                "{lang}: {expr}"
+            );
+            assert_eq!(expr.trim(), expr);
+        }
+        let mut weak = src
+            .replace("amount <= 0", "amount < 0")
+            .replace(" < amount", " <= amount");
+        for site in plan.sites.iter().filter(|s| s.role == "identity") {
+            let check = &src[site.range.clone()];
+            let source = check.contains("ource");
+            let name = if source { "Source" } else { "Target" };
+            let test = match lang {
+                "rs" => format!(
+                    "if old_{}.is_none() {{ return false; }}",
+                    name.to_lowercase()
+                ),
+                "go" => format!("if old{name} == nil {{ return false }}"),
+                "ts" => format!("if (old{name} === undefined) return false;"),
+                "kt" => format!("if (old{name} == null) return false"),
+                _ => format!("if (old{name} == null) return false;"),
+            };
+            weak = weak.replace(check, &test);
+        }
+        let changed = lower(&weak, safe).unwrap();
+        assert_eq!(
+            changed
+                .sites
+                .iter()
+                .filter(|s| s.role == "presence-only")
+                .count(),
+            2
+        );
+        let smt = &changed
+            .queries
+            .iter()
+            .find(|q| q.label == "dynamic-transfer")
+            .unwrap()
+            .smt;
+        let accepted = smt
+            .lines()
+            .find(|l| l.starts_with("(define-fun actual_accepted"))
+            .unwrap();
+        for term in [
+            "(> pre_sourceGen 0)",
+            "(> pre_targetGen 0)",
+            "(>= pre_amount 0)",
+            "(> peer_source pre_amount)",
+        ] {
+            assert!(accepted.contains(term), "{lang}: {accepted}");
+        }
+        if lang == "go" {
+            for bad in [
+                src.replace("amount <= 0 || ", ""),
+                src.replace(
+                    "amount <= 0",
+                    "!Number.isSafeInteger(amount) || amount <= 0",
+                ),
+                src.replace("source.balance -= amount", "source.balance = 0"),
+                src.replace(
+                    "type Strict struct{ *Locked }",
+                    "type Strict struct{ *Strict }",
+                ),
+            ] {
+                assert_ne!(src, bad);
+                let ty = if bad.contains("*Strict }") {
+                    strict
+                } else {
+                    safe
+                };
+                assert!(lower(&bad, ty).is_err(), "{ty}");
+            }
+            let state = tmp.join("state.go");
+            let original = fs::read_to_string(&state).unwrap();
+            fs::write(&state, original.replace("count 2", "count 3")).unwrap();
+            assert!(lower(&src, safe).is_err_and(|e| e.contains("two tellers")));
+            fs::write(state, original).unwrap();
+        }
         let key = if lang == "go" {
             "3-teller"
         } else {
@@ -148,6 +230,25 @@ fn obligations_depend_on_code_and_contract() {
             .replace("2 to Account", "1 to Account");
         fs::write(accounts, duplicate).unwrap();
         assert!(lower(&src, safe).is_err());
+        if lang == "go" {
+            for bad in [
+                original.replace("openAccount(id int)", "openAccount(id uint)"),
+                original.replace("closeAccount", "openAccount"),
+                original
+                    .split("func (b *Book) closeAccount")
+                    .next()
+                    .unwrap()
+                    .to_string(),
+            ] {
+                assert_ne!(original, bad);
+                fs::write(accounts, bad).unwrap();
+                assert!(lower(&src, safe).is_err());
+            }
+            fs::write(accounts, original.replace("delete(b.accounts, id)", "")).unwrap();
+            let missing = lower(&src, safe).unwrap();
+            assert!(!missing.sites.iter().any(|s| s.role == "delete"));
+            assert_ne!(missing.queries, plan.queries);
+        }
         fs::write(accounts, original).unwrap();
         // A second name for the same account preserves identity.
         let posting = &p.files[plan.sites.iter().find(|s| s.role == "write").unwrap().file];

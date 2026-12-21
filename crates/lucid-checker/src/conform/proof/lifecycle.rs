@@ -486,3 +486,28 @@ mod tests {
         );
     }
 }
+#[cfg(test)]
+mod constructor_tests {
+    use super::*;
+    #[test]
+    fn methods_belong_to_the_mutable_book() {
+        for (lang,src) in [
+            ("java","class Book { boolean openAccount(int id){return true;} boolean closeAccount(int id){return true;} }"),
+            ("kt","class Book {\n fun openAccount(id:Int):Boolean { return true }\n fun closeAccount(id:Int):Boolean { return true }\n}"),
+            ("ts","class Book { openAccount(id:number):boolean{return true;} closeAccount(id:number):boolean{return true;} }")
+        ] {
+            let tree=parse(lang,src).unwrap();
+            let err=constructor(lang,src,tree.root_node(),0..src.len()).unwrap_err();
+            assert!(err.contains("mutable map"),"{lang}: {err}");
+        }
+        let src="package bank\nfunc(b *Book) openAccount(id int)bool{return true}\nfunc(b *Book) closeAccount(id int)bool{return true}\n";
+        let tree = parse("go", src).unwrap();
+        let root = tree.root_node();
+        let ops = methods("go", src, root).unwrap();
+        let start = ops[0].0.start;
+        let end = ops[1].0.end;
+        assert_eq!(constructor("go", src, root, start..end).unwrap(), "");
+        assert!(constructor("go", src, root, start + 1..end).is_err());
+        assert!(constructor("go", src, root, start..end - 1).is_err());
+    }
+}
