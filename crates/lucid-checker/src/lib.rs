@@ -37,6 +37,7 @@ pub mod sorted;
 pub mod store;
 pub mod symmetry;
 pub mod ty;
+mod vacuity;
 pub mod value;
 pub mod visit;
 mod workers;

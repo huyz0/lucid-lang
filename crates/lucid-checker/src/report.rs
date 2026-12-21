@@ -202,6 +202,8 @@ fn run_inner(
         }
         results.push(combine(&p.name, verdicts));
     }
+    let vacuous = crate::vacuity::notes(&m, &ex, &results, ex.workers);
+    m.notes.extend(vacuous);
     if let Some((s, u, e)) = &ex.runtime_error {
         let g = &ex.graph;
         let mut t = Trace::from_path(g, &g.path_to(*s));

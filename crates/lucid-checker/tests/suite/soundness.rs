@@ -264,3 +264,43 @@ fn a_long_chain_of_operators_is_checked() {
         format!("var x: 0..1 = 0\naction A:\n    x = 1 - x\nexpect \"e\": always x{sum} <= 1\n");
     verdicts(&src, &["e"], &[]);
 }
+
+#[test]
+fn properties_whose_condition_never_happens() {
+    let src = "var x: 0..3 = 0
+var y: 0..3 = 0
+def big = x == 3
+action Up:
+    when x < 2
+    x += 1
+action Back:
+    when x == 2
+    x = 0
+const Few = {4, 5}
+expect \"implies\": always (big implies y == 1)
+expect \"leads\": x == 3 leads to y == 1
+expect \"eventually\": always (x == 3 implies eventually y == 1)
+expect \"each\": for each v in 3..5: always (x == v implies y == 1)
+expect \"empty\": for each v in Few where v < 3: never x == v
+expect \"last state\": always (x == 2 implies y == 0)
+expect \"some instance\": for each v in 2..5: always (x == v implies y == 0)
+expect \"used\": x == 1 leads to x == 2
+expect \"steps\": always (was x == 3 implies y == 1)
+expect \"plain\": never x == 3
+expect \"or\": always (x == 3 or x != 3)
+expect \"fails\": always (x == 0 implies y == 1)
+expect \"until\": always (x < 3 or eventually y == 1)
+";
+    for symmetry in [None, Some(false)] {
+        let notes = reports(src, symmetry)[0].model.notes.clone();
+        let names: Vec<&str> = notes.iter().map(|n| n.split('"').nth(1).unwrap()).collect();
+        assert_eq!(names, ["implies", "leads", "eventually", "each", "empty"]);
+        assert!(
+            notes[0].ends_with(
+                "the part before `implies` or `leads to`, is never true in the states explored."
+            ),
+            "{notes:?}"
+        );
+        assert!(notes[4].ends_with("its `for each` has no values to go through."));
+    }
+}
