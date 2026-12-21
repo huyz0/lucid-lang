@@ -1,5 +1,8 @@
 //! Bank proofs use exactly the source files compiled by the native suites.
-use lucid_checker::conform::{project, proof::generate_for_project};
+use lucid_checker::conform::{
+    project,
+    proof::{generate_for_project, Obligations},
+};
 use std::{fs, path::Path, process::Command};
 
 const ACTION: &str = "Teller.transfer";
@@ -66,155 +69,14 @@ fn obligations_depend_on_code_and_contract() {
             generate_for_project(&project, ty, ACTION)
         };
         let plan = lower(&src, safe).unwrap();
-        let query = |label: &str| &plan.queries.iter().find(|q| q.label == label).unwrap().smt;
-        for label in [
-            "account-open-guard",
-            "account-close-guard",
-            "dynamic-reopen",
-            "dynamic-interference",
-        ] {
-            assert!(query(label).ends_with("(check-sat)\n"));
-        }
-        let open = query("account-open");
-        assert_eq!(open.contains("(assert (>= pre_id 0))"), lang == "rs");
-        assert!(open.contains("(= pre_id pre_id)) 1 pre_present"));
-        assert!(query("account-close").contains("(= pre_id pre_id)) 0 pre_present"));
-        assert!(query("dynamic-transfer").contains("(- peer_source pre_amount)"));
-        assert!(query("helper-range").contains("(=> (= dispatch_teller 2) (and (<= (- 2147483648)"));
-        assert!(query("update").contains("(or (distinct (ite (= dispatch_teller 1)"));
-        assert!(query("guard").contains("(= (+ pre_alice pre_bob) 30)"));
-        for (role, count) in [
-            ("invariant", 1),
-            ("var", 2),
-            ("ensures", 2),
-            ("enabled", 1),
-            ("identity", 2),
-            ("capture", 2),
-            ("source-lookup", 1),
-            ("target-lookup", 1),
-        ] {
-            assert_eq!(
-                plan.sites.iter().filter(|s| s.role == role).count(),
-                count,
-                "{lang} {role}"
-            );
-        }
-        assert!(!plan.sites.iter().any(|s| s.role == "misdirected"));
-        for role in ["lookup", "alias"] {
-            assert!(plan
-                .sites
-                .iter()
-                .filter(|s| s.role == role)
-                .all(|s| matches!(s.branch, Some(1 | 2))));
-        }
-        for (role, key) in [("source-lookup", "from"), ("target-lookup", "to")] {
-            let site = plan.sites.iter().find(|s| s.role == role).unwrap();
-            assert!(src[site.range.clone()].contains(key));
-        }
-        assert_eq!(
-            query("helper-range")
-                .matches("(=> (= dispatch_teller")
-                .count(),
-            8
-        );
         let p = project::load(&file, None).unwrap();
-        for site in plan.sites.iter().filter(|s| s.role == "helper") {
-            let expr = &p.text(site.file)[site.range.clone()];
-            assert!(
-                expr.starts_with("value") || expr.ends_with("1"),
-                "{lang}: {expr}"
-            );
-            assert_eq!(expr.trim(), expr);
-        }
-        let mut weak = src
-            .replace("amount <= 0", "amount < 0")
-            .replace(" < amount", " <= amount");
-        for site in plan.sites.iter().filter(|s| s.role == "identity") {
-            let check = &src[site.range.clone()];
-            let source = check.contains("ource");
-            let name = if source { "Source" } else { "Target" };
-            let test = match lang {
-                "rs" => format!(
-                    "if old_{}.is_none() {{ return false; }}",
-                    name.to_lowercase()
-                ),
-                "go" => format!("if old{name} == nil {{ return false }}"),
-                "ts" => format!("if (old{name} === undefined) return false;"),
-                "kt" => format!("if (old{name} == null) return false"),
-                _ => format!("if (old{name} == null) return false;"),
-            };
-            weak = weak.replace(check, &test);
-        }
-        let changed = lower(&weak, safe).unwrap();
-        assert_eq!(
-            changed
-                .sites
-                .iter()
-                .filter(|s| s.role == "presence-only")
-                .count(),
-            2
-        );
-        let smt = &changed
-            .queries
-            .iter()
-            .find(|q| q.label == "dynamic-transfer")
-            .unwrap()
-            .smt;
-        let accepted = smt
-            .lines()
-            .find(|l| l.starts_with("(define-fun actual_accepted"))
-            .unwrap();
-        for term in [
-            "(> pre_sourceGen 0)",
-            "(> pre_targetGen 0)",
-            "(>= pre_amount 0)",
-            "(> peer_source pre_amount)",
-        ] {
-            assert!(accepted.contains(term), "{lang}: {accepted}");
-        }
+        check_plan(lang, &src, &p, &plan);
+        check_runtime_guards(lang, &src, safe, &plan, &lower);
         if lang == "go" {
-            for bad in [
-                src.replace("amount <= 0 || ", ""),
-                src.replace(
-                    "amount <= 0",
-                    "!Number.isSafeInteger(amount) || amount <= 0",
-                ),
-                src.replace("source.balance -= amount", "source.balance = 0"),
-                src.replace(
-                    "type Strict struct{ *Locked }",
-                    "type Strict struct{ *Strict }",
-                ),
-            ] {
-                assert_ne!(src, bad);
-                let ty = if bad.contains("*Strict }") {
-                    strict
-                } else {
-                    safe
-                };
-                assert!(lower(&bad, ty).is_err(), "{ty}");
-            }
-            let state = tmp.join("state.go");
-            let original = fs::read_to_string(&state).unwrap();
-            fs::write(&state, original.replace("count 2", "count 3")).unwrap();
-            assert!(lower(&src, safe).is_err_and(|e| e.contains("two tellers")));
-            fs::write(state, original).unwrap();
-            let bad = src.replace("destination := second", "destination := first");
-            let alias = lower(&bad, safe).unwrap();
-            assert!(alias.queries.iter().any(|q| q.label == "alias-update"));
-            assert!(alias.sites.iter().any(|s| s.role == "misdirected"));
-            let part = tmp.join("standard.go");
-            let posting = fs::read_to_string(&part).unwrap();
-            fs::write(&part, posting.replace("credit(b)", "b-10")).unwrap();
-            let debit = lower(&src, safe).unwrap();
-            assert!(!debit.sites.iter().any(|s| s.role == "misdirected"));
-            fs::write(&part, posting).unwrap();
-            let duplicated = src.replace(
-                "// @lucid.include accounts.go",
-                "// @lucid.include accounts.go\n// @lucid.include duplicate.go",
-            );
-            fs::copy(tmp.join("accounts.go"), tmp.join("duplicate.go")).unwrap();
-            assert!(lower(&duplicated, safe).is_err_and(|e| e.contains("ambiguous account map")));
+            check_bad_postings(&tmp, &src, safe, strict, &lower);
         }
+        check_helpers_and_accounts(lang, &src, safe, &p, &plan, &lower);
+        check_reassignment(lang, &src, safe, &p, &plan, &lower);
         let key = if lang == "go" {
             "3-teller"
         } else {
@@ -237,91 +99,6 @@ fn obligations_depend_on_code_and_contract() {
             safe
         )
         .is_err());
-        fs::write(&file, &src).unwrap();
-        let p = project::load(&file, None).unwrap();
-        let helper = &p.files[plan.sites.iter().find(|s| s.role == "helper").unwrap().file];
-        let original = fs::read_to_string(helper).unwrap();
-        fs::write(helper, original.replace("value", "balance")).unwrap();
-        assert_eq!(plan.queries, lower(&src, safe).unwrap().queries);
-        if lang == "java" {
-            let simple = original.replace("private JavaLedger() {}", "");
-            assert_ne!(simple, original);
-            fs::write(helper, simple).unwrap();
-            assert_eq!(plan.queries, lower(&src, safe).unwrap().queries);
-        }
-        fs::write(helper, original).unwrap();
-        let accounts = &p.files[plan
-            .sites
-            .iter()
-            .find(|s| s.role == "allocation")
-            .unwrap()
-            .file];
-        let original = fs::read_to_string(accounts).unwrap();
-        let invalid = original
-            .replace("Cell::new(0)", "shared()")
-            .replace("2: {balance: 0}", "2: shared")
-            .replace("Account(0)", "existing");
-        assert_ne!(invalid, original);
-        fs::write(accounts, invalid).unwrap();
-        assert!(lower(&src, safe).is_err());
-        let duplicate = original
-            .replace(" 2,", " 1,")
-            .replace("[2,", "[1,")
-            .replace("2: {", "1: {")
-            .replace("2 to Account", "1 to Account");
-        fs::write(accounts, duplicate).unwrap();
-        assert!(lower(&src, safe).is_err());
-        if lang == "go" {
-            for bad in [
-                original.replace("openAccount(id int)", "openAccount(id uint)"),
-                original.replace("closeAccount", "openAccount"),
-                original
-                    .split("func (b *Book) closeAccount")
-                    .next()
-                    .unwrap()
-                    .to_string(),
-            ] {
-                assert_ne!(original, bad);
-                fs::write(accounts, bad).unwrap();
-                assert!(lower(&src, safe).is_err());
-            }
-            fs::write(accounts, original.replace("delete(b.accounts, id)", "")).unwrap();
-            let missing = lower(&src, safe).unwrap();
-            assert!(!missing.sites.iter().any(|s| s.role == "delete"));
-            assert_ne!(missing.queries, plan.queries);
-        }
-        fs::write(accounts, original).unwrap();
-        // A second name for the same account preserves identity.
-        let posting = &p.files[plan.sites.iter().find(|s| s.role == "write").unwrap().file];
-        let original = fs::read_to_string(posting).unwrap();
-        let binding = original
-            .lines()
-            .find(|l| l.contains("payee ") && l.contains("destination"))
-            .unwrap();
-        let chain = format!(
-            "{}\n{}",
-            binding.replace("payee", "recipient"),
-            binding.replace("destination", "recipient")
-        );
-        fs::write(posting, original.replace(binding, &chain)).unwrap();
-        assert_eq!(plan.queries, lower(&src, safe).unwrap().queries);
-        // Reuse one cursor across two stores. Rebinding must not move the
-        // first store to the cursor's final target.
-        let cursor = original
-            .replace("let payer =", "let mut payer =")
-            .replace("val payer =", "var payer =")
-            .replace("const payer =", "let payer =")
-            .replace(
-                "payee.balance",
-                if matches!(lang, "kt" | "go") {
-                    "payer = payee\n        payer.balance"
-                } else {
-                    "payer = payee;\n        payer.balance"
-                },
-            );
-        fs::write(posting, cursor).unwrap();
-        assert_eq!(plan.queries, lower(&src, safe).unwrap().queries);
-        fs::write(posting, original).unwrap();
         assert!(!plan.partial);
         let delegated = lower(&src, strict).unwrap();
         assert!(!delegated.partial);
@@ -363,6 +140,299 @@ fn obligations_depend_on_code_and_contract() {
         assert!(lower(&src.replace("return false", "returnfalse"), safe).is_err());
     }
     fs::remove_dir_all(tmp).unwrap();
+}
+
+type Lower<'a> = dyn Fn(&str, &str) -> Result<Obligations, String> + 'a;
+fn check_plan(lang: &str, src: &str, p: &project::Project, plan: &Obligations) {
+    let query = |label: &str| &plan.queries.iter().find(|q| q.label == label).unwrap().smt;
+    for label in [
+        "account-open-guard",
+        "account-close-guard",
+        "dynamic-reopen",
+        "dynamic-interference",
+    ] {
+        assert!(query(label).ends_with("(check-sat)\n"));
+    }
+    assert!(query("helper-range").contains("(+ pre_alice (- 9))"));
+    assert!(query("helper-range").contains("(+ pre_bob 9)"));
+    let open = query("account-open");
+    assert_eq!(open.contains("(assert (>= pre_id 0))"), lang == "rs");
+    assert!(open.contains("(= pre_id pre_id)) 1 pre_present"));
+    assert!(query("account-close").contains("(= pre_id pre_id)) 0 pre_present"));
+    assert!(query("dynamic-transfer").contains("(- peer_source pre_amount)"));
+    assert!(query("helper-range").contains("(=> (= dispatch_teller 2) (and (<= (- 2147483648)"));
+    assert!(query("update").contains("(or (distinct (ite (= dispatch_teller 1)"));
+    assert!(query("guard").contains("(= (+ pre_alice pre_bob) 30)"));
+    for (role, count) in [
+        ("invariant", 1),
+        ("var", 2),
+        ("ensures", 2),
+        ("enabled", 1),
+        ("identity", 2),
+        ("capture", 2),
+        ("source-lookup", 1),
+        ("target-lookup", 1),
+    ] {
+        assert_eq!(
+            plan.sites.iter().filter(|s| s.role == role).count(),
+            count,
+            "{lang} {role}"
+        );
+    }
+    assert!(!plan.sites.iter().any(|s| s.role == "misdirected"));
+    for role in ["lookup", "alias"] {
+        assert!(plan
+            .sites
+            .iter()
+            .filter(|s| s.role == role)
+            .all(|s| matches!(s.branch, Some(1 | 2))));
+    }
+    for (role, key) in [("source-lookup", "from"), ("target-lookup", "to")] {
+        let site = plan.sites.iter().find(|s| s.role == role).unwrap();
+        assert!(src[site.range.clone()].contains(key));
+    }
+    assert_eq!(
+        query("helper-range")
+            .matches("(=> (= dispatch_teller")
+            .count(),
+        8
+    );
+    for site in plan.sites.iter().filter(|s| s.role == "helper") {
+        let expr = &p.text(site.file)[site.range.clone()];
+        assert!(
+            expr.starts_with("value") || expr.ends_with("1"),
+            "{lang}: {expr}"
+        );
+        assert_eq!(expr.trim(), expr);
+    }
+}
+
+fn check_runtime_guards(lang: &str, src: &str, safe: &str, plan: &Obligations, lower: &Lower) {
+    let mut weak = src
+        .replace("amount <= 0", "amount < 0")
+        .replace(" < amount", " <= amount");
+    for site in plan.sites.iter().filter(|s| s.role == "identity") {
+        let check = &src[site.range.clone()];
+        let source = check.contains("ource");
+        let name = if source { "Source" } else { "Target" };
+        let test = match lang {
+            "rs" => format!(
+                "if old_{}.is_none() {{ return false; }}",
+                name.to_lowercase()
+            ),
+            "go" => format!("if old{name} == nil {{ return false }}"),
+            "ts" => format!("if (old{name} === undefined) return false;"),
+            "kt" => format!("if (old{name} == null) return false"),
+            _ => format!("if (old{name} == null) return false;"),
+        };
+        if lang == "go" && source {
+            let single = lower(&src.replace(check, &test), safe).unwrap();
+            let accepted = single
+                .queries
+                .iter()
+                .find(|q| q.label == "dynamic-transfer")
+                .unwrap()
+                .smt
+                .lines()
+                .find(|l| l.starts_with("(define-fun actual_accepted"))
+                .unwrap();
+            assert!(
+                accepted.contains("(> pre_sourceGen 0)")
+                    && !accepted.contains("(> pre_targetGen 0)")
+            );
+        }
+        weak = weak.replace(check, &test);
+    }
+    let changed = lower(&weak, safe).unwrap();
+    assert_eq!(
+        changed
+            .sites
+            .iter()
+            .filter(|s| s.role == "presence-only")
+            .count(),
+        2
+    );
+    let smt = &changed
+        .queries
+        .iter()
+        .find(|q| q.label == "dynamic-transfer")
+        .unwrap()
+        .smt;
+    let accepted = smt
+        .lines()
+        .find(|l| l.starts_with("(define-fun actual_accepted"))
+        .unwrap();
+    for term in [
+        "(> pre_sourceGen 0)",
+        "(> pre_targetGen 0)",
+        "(>= pre_amount 0)",
+        "(> peer_source pre_amount)",
+    ] {
+        assert!(accepted.contains(term), "{lang}: {accepted}");
+    }
+}
+
+fn check_bad_postings(tmp: &Path, src: &str, safe: &str, strict: &str, lower: &Lower) {
+    for bad in [
+        src.replace("amount <= 0 || ", ""),
+        src.replace(
+            "amount <= 0",
+            "!Number.isSafeInteger(amount) || amount <= 0",
+        ),
+        src.replace("source.balance -= amount", "source.balance = 0"),
+        src.replace(
+            "type Strict struct{ *Locked }",
+            "type Strict struct{ *Strict }",
+        ),
+    ] {
+        assert_ne!(src, bad);
+        let ty = if bad.contains("*Strict }") {
+            strict
+        } else {
+            safe
+        };
+        assert!(lower(&bad, ty).is_err(), "{ty}");
+    }
+    let state = tmp.join("state.go");
+    let original = fs::read_to_string(&state).unwrap();
+    fs::write(&state, original.replace("count 2", "count 3")).unwrap();
+    assert!(lower(src, safe).is_err_and(|e| e.contains("two tellers")));
+    fs::write(state, original).unwrap();
+    let bad = src.replace("destination := second", "destination := first");
+    let alias = lower(&bad, safe).unwrap();
+    assert!(alias.queries.iter().any(|q| q.label == "alias-update"));
+    assert!(alias.sites.iter().any(|s| s.role == "misdirected"));
+    let part = tmp.join("standard.go");
+    let posting = fs::read_to_string(&part).unwrap();
+    fs::write(&part, posting.replace("credit(b)", "b-10")).unwrap();
+    let debit = lower(src, safe).unwrap();
+    assert!(!debit.sites.iter().any(|s| s.role == "misdirected"));
+    fs::write(
+        &part,
+        posting
+            .replace("payer := source", "payer := destination")
+            .replace("payee := destination", "payee := source"),
+    )
+    .unwrap();
+    let swapped = lower(src, safe).unwrap();
+    assert!(swapped.queries.iter().any(|q| q.label == "alias-update"));
+    for invalid in [
+        posting.replace("struct{}", "struct{ extra int }"),
+        format!("{posting}\nvar extra int\n"),
+    ] {
+        fs::write(&part, invalid).unwrap();
+        assert!(lower(src, safe).is_err());
+    }
+    fs::write(&part, posting).unwrap();
+    let duplicated = src.replace(
+        "// @lucid.include accounts.go",
+        "// @lucid.include accounts.go\n// @lucid.include duplicate.go",
+    );
+    fs::copy(tmp.join("accounts.go"), tmp.join("duplicate.go")).unwrap();
+    assert!(lower(&duplicated, safe).is_err_and(|e| e.contains("ambiguous account map")));
+}
+
+fn check_helpers_and_accounts(
+    lang: &str,
+    src: &str,
+    safe: &str,
+    p: &project::Project,
+    plan: &Obligations,
+    lower: &Lower,
+) {
+    let helper = &p.files[plan.sites.iter().find(|s| s.role == "helper").unwrap().file];
+    let original = fs::read_to_string(helper).unwrap();
+    fs::write(helper, original.replace("value", "balance")).unwrap();
+    assert_eq!(plan.queries, lower(src, safe).unwrap().queries);
+    if lang == "java" {
+        let simple = original.replace("private JavaLedger() {}", "");
+        assert_ne!(simple, original);
+        fs::write(helper, simple).unwrap();
+        assert_eq!(plan.queries, lower(src, safe).unwrap().queries);
+    }
+    fs::write(helper, original).unwrap();
+    let accounts = &p.files[plan
+        .sites
+        .iter()
+        .find(|s| s.role == "allocation")
+        .unwrap()
+        .file];
+    let original = fs::read_to_string(accounts).unwrap();
+    let invalid = original
+        .replace("Cell::new(0)", "shared()")
+        .replace("2: {balance: 0}", "2: shared")
+        .replace("Account(0)", "existing");
+    assert_ne!(invalid, original);
+    fs::write(accounts, invalid).unwrap();
+    assert!(lower(src, safe).is_err());
+    let duplicate = original
+        .replace(" 2,", " 1,")
+        .replace("[2,", "[1,")
+        .replace("2: {", "1: {")
+        .replace("2 to Account", "1 to Account");
+    fs::write(accounts, duplicate).unwrap();
+    assert!(lower(src, safe).is_err());
+    if lang == "go" {
+        for bad in [
+            original.replace("openAccount(id int)", "openAccount(id uint)"),
+            original.replace("closeAccount", "openAccount"),
+            original
+                .split("func (b *Book) closeAccount")
+                .next()
+                .unwrap()
+                .to_string(),
+        ] {
+            assert_ne!(original, bad);
+            fs::write(accounts, bad).unwrap();
+            assert!(lower(src, safe).is_err());
+        }
+        fs::write(accounts, original.replace("delete(b.accounts, id)", "")).unwrap();
+        let missing = lower(src, safe).unwrap();
+        assert!(!missing.sites.iter().any(|s| s.role == "delete"));
+        assert_ne!(missing.queries, plan.queries);
+    }
+    fs::write(accounts, original).unwrap();
+}
+
+fn check_reassignment(
+    lang: &str,
+    src: &str,
+    safe: &str,
+    p: &project::Project,
+    plan: &Obligations,
+    lower: &Lower,
+) {
+    // A second name for the same account preserves identity.
+    let posting = &p.files[plan.sites.iter().find(|s| s.role == "write").unwrap().file];
+    let original = fs::read_to_string(posting).unwrap();
+    let binding = original
+        .lines()
+        .find(|l| l.contains("payee ") && l.contains("destination"))
+        .unwrap();
+    let chain = format!(
+        "{}\n{}",
+        binding.replace("payee", "recipient"),
+        binding.replace("destination", "recipient")
+    );
+    fs::write(posting, original.replace(binding, &chain)).unwrap();
+    assert_eq!(plan.queries, lower(src, safe).unwrap().queries);
+    // Reuse one cursor across two stores. Rebinding must not move the
+    // first store to the cursor's final target.
+    let cursor = original
+        .replace("let payer =", "let mut payer =")
+        .replace("val payer =", "var payer =")
+        .replace("const payer =", "let payer =")
+        .replace(
+            "payee.balance",
+            if matches!(lang, "kt" | "go") {
+                "payer = payee\n        payer.balance"
+            } else {
+                "payer = payee;\n        payer.balance"
+            },
+        );
+    fs::write(posting, cursor).unwrap();
+    assert_eq!(plan.queries, lower(src, safe).unwrap().queries);
+    fs::write(posting, original).unwrap();
 }
 
 #[test]

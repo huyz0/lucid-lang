@@ -450,7 +450,7 @@ mod tests {
     fn resolve_scalar_postings_and_preserve_branch_locations() {
         let dir = std::env::temp_dir().join(format!("lucid-post-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
-        for (lang,iface,implementation,choices,invoke,fields) in [
+        let cases = [
             ("go","type Posting interface { post(alice,bob *int,a,b int) }",
              "type One struct{}\nfunc (One) post(alice,bob *int,a,b int) { *alice=a-10; *bob=b+10 }",
              "var writer Posting=One{}\nif teller!=1{writer=Two{}}",
@@ -468,58 +468,135 @@ mod tests {
              "pub(super) struct One; impl crate::api::Posting for One { fn post(&self,book:&mut(i64,i64),a:i64,b:i64) { book.0=a-10; book.1=b+10; } }",
              "let writer:&dyn crate::api::Posting=if teller==1{&crate::one::One}else{&crate::two::Two}\nlet(alice,bob)=*b",
              "writer.post(&mut b,alice,bob)",("b.0","b.1")),
-        ] {
-            let pkg=match lang {"java"=>"package bank;\n","kt"|"go"=>"package bank\n",_=>""};
-            let mut root=format!("{pkg}// @lucid.model Book\n// @lucid.package bank\n// @lucid.var x: 0..1 = 0\n// @lucid.action run\n// @lucid.enabled true\n// @lucid.ensures x == 1\n");
-            for (file,name,code) in [("api","Posting",iface),("one","One",implementation),("two","Two",implementation)]{
-                root.push_str(&format!("// @lucid.include {file}.{lang}\n"));
-                if lang=="rs" {root.push_str(&format!("#[path=\"{file}.rs\"] mod {file};\n"));}
-                if lang=="ts" {root.push_str(&format!("import {{ {name} }} from \"./{file}\";\n"));}
-                fs::write(dir.join(format!("{file}.{lang}")),format!("{pkg}// @lucid.part Book\n{}",code.replace("One",name))).unwrap();
-            }
-            let file=dir.join(format!("root.{lang}"));
-            fs::write(&file,&root).unwrap();
-            let p=crate::conform::project::load(&file,None).unwrap();
-            let target=Target{file:0,line:1,range:0..root.len(),graph:None};
-            let inputs=fields;
-            let run=|project:&Project,fields:(&str,&str),snapshot:bool|{
-                let lines:Vec<_>=choices.lines().chain([invoke]).map(|text|Statement{text:text.into(),range:0..text.len()}).collect();
-                lower(project,&target,&mut Body(&lines),fields,inputs,snapshot)
+        ];
+        for (lang, iface, implementation, choices, invoke, fields) in cases {
+            let pkg = match lang {
+                "java" => "package bank;\n",
+                "kt" | "go" => "package bank\n",
+                _ => "",
             };
-            let plan=run(&p,fields,false).unwrap_or_else(|e|panic!("{lang}: {e}"));
-            assert_eq!(plan.branches,[[Some((0,-10)),Some((1,10))];2]);
-            assert_eq!(plan.aliased,[false;2]);
-            assert_eq!(plan.intermediate,[(Some(1),0,-10),(Some(1),1,10),(Some(2),0,-10),(Some(2),1,10)]);
-            for site in plan.sites {
-                if site.role=="interface"{assert_eq!(&p.text(site.file)[site.range],"post");}
-                if site.role=="write"{assert_eq!(site.branch,Some(usize::from(p.files[site.file].file_stem().unwrap()=="two")+1));}
+            let mut root=format!("{pkg}// @lucid.model Book\n// @lucid.package bank\n// @lucid.var x: 0..1 = 0\n// @lucid.action run\n// @lucid.enabled true\n// @lucid.ensures x == 1\n");
+            for (file, name, code) in [
+                ("api", "Posting", iface),
+                ("one", "One", implementation),
+                ("two", "Two", implementation),
+            ] {
+                root.push_str(&format!("// @lucid.include {file}.{lang}\n"));
+                if lang == "rs" {
+                    root.push_str(&format!("#[path=\"{file}.rs\"] mod {file};\n"));
+                }
+                if lang == "ts" {
+                    root.push_str(&format!("import {{ {name} }} from \"./{file}\";\n"));
+                }
+                fs::write(
+                    dir.join(format!("{file}.{lang}")),
+                    format!("{pkg}// @lucid.part Book\n{}", code.replace("One", name)),
+                )
+                .unwrap();
             }
-            assert!(run(&p,(fields.0,"other.bob"),false).is_err());
-            if lang=="rs"{assert!(run(&p,fields,true).is_err());}
-            if lang=="go"{
-                for (name,code,reason) in [
-                    ("api",iface,"ambiguous interface"),
-                    ("one",implementation,"ambiguous implementation"),
-                    ("one",&implementation.replace("*bob=b+10","*alice=a+1"),"repeated state write"),
-                ]{
-                    let path=dir.join(format!("{name}.go"));
-                    let original=fs::read_to_string(&path).unwrap();
-                    let changed=if reason.starts_with("ambiguous"){
-                        fs::write(dir.join("duplicate.go"),&original).unwrap();
-                        format!("{root}// @lucid.include duplicate.go\n")
-                    }else{
-                        fs::write(&path,format!("{pkg}// @lucid.part Book\n{code}\n")).unwrap();
-                        root.clone()
-                    };
-                    fs::write(&file,changed).unwrap();
-                    let bad=crate::conform::project::load(&file,None).unwrap();
-                    assert!(run(&bad,fields,false).is_err_and(|e|e.contains(reason)),"{reason}");
+            let file = dir.join(format!("root.{lang}"));
+            fs::write(&file, &root).unwrap();
+            let p = crate::conform::project::load(&file, None).unwrap();
+            let target = Target {
+                file: 0,
+                line: 1,
+                range: 0..root.len(),
+                graph: None,
+            };
+            let inputs = fields;
+            let run = |project: &Project, fields: (&str, &str), snapshot: bool| {
+                let lines: Vec<_> = choices
+                    .lines()
+                    .chain([invoke])
+                    .map(|text| Statement {
+                        text: text.into(),
+                        range: 0..text.len(),
+                    })
+                    .collect();
+                lower(
+                    project,
+                    &target,
+                    &mut Body(&lines),
+                    fields,
+                    inputs,
+                    snapshot,
+                )
+            };
+            let plan = run(&p, fields, false).unwrap_or_else(|e| panic!("{lang}: {e}"));
+            assert_eq!(plan.branches, [[Some((0, -10)), Some((1, 10))]; 2]);
+            assert_eq!(plan.aliased, [false; 2]);
+            assert_eq!(
+                plan.intermediate,
+                [
+                    (Some(1), 0, -10),
+                    (Some(1), 1, 10),
+                    (Some(2), 0, -10),
+                    (Some(2), 1, 10)
+                ]
+            );
+            for site in plan.sites {
+                if site.role == "interface" {
+                    assert_eq!(&p.text(site.file)[site.range], "post");
+                }
+                if site.role == "write" {
+                    assert_eq!(
+                        site.branch,
+                        Some(usize::from(p.files[site.file].file_stem().unwrap() == "two") + 1)
+                    );
                 }
             }
-            fs::write(&file,root.replace("@lucid.package bank","@lucid.package other").replace("./api","./different").replace("api.rs\"]","different.rs\"]")).unwrap();
-            let invalid=crate::conform::project::load(&file,None).unwrap();
-            assert!(run(&invalid,fields,false).is_err(),"{lang}");
+            assert!(run(&p, (fields.0, "other.bob"), false).is_err());
+            if lang == "rs" {
+                assert!(run(&p, fields, true).is_err());
+            }
+            if lang == "go" {
+                reject_duplicate_postings(&dir, &file, &root, pkg, iface, implementation, &|bad| {
+                    run(bad, fields, false)
+                });
+            }
+            fs::write(
+                &file,
+                root.replace("@lucid.package bank", "@lucid.package other")
+                    .replace("./api", "./different")
+                    .replace("api.rs\"]", "different.rs\"]"),
+            )
+            .unwrap();
+            let invalid = crate::conform::project::load(&file, None).unwrap();
+            assert!(run(&invalid, fields, false).is_err(), "{lang}");
         }
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn reject_duplicate_postings(
+        dir: &std::path::Path,
+        file: &std::path::Path,
+        root: &str,
+        pkg: &str,
+        iface: &str,
+        implementation: &str,
+        run: &impl Fn(&Project) -> Result<Dispatch, String>,
+    ) {
+        for (name, code, reason) in [
+            ("api", iface, "ambiguous interface"),
+            ("one", implementation, "ambiguous implementation"),
+            (
+                "one",
+                &implementation.replace("*bob=b+10", "*alice=a+1"),
+                "repeated state write",
+            ),
+        ] {
+            let path = dir.join(format!("{name}.go"));
+            let original = fs::read_to_string(&path).unwrap();
+            let changed = if reason.starts_with("ambiguous") {
+                fs::write(dir.join("duplicate.go"), &original).unwrap();
+                format!("{root}// @lucid.include duplicate.go\n")
+            } else {
+                fs::write(&path, format!("{pkg}// @lucid.part Book\n{code}\n")).unwrap();
+                root.to_owned()
+            };
+            fs::write(file, changed).unwrap();
+            let bad = crate::conform::project::load(file, None).unwrap();
+            assert!(run(&bad).is_err_and(|e| e.contains(reason)), "{reason}");
+        }
     }
 }

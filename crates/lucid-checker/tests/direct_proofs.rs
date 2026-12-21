@@ -103,6 +103,9 @@ fn check_stale_reads_and_writes_at_their_real_source_locations() {
 
 #[test]
 fn direct_proofs_reject_unsupported_effects_and_handle_single_actors() {
+    // A field name alone does not imply the two-slot map projection.
+    let partial = source("ts", CONTRACT, &TS.replace("this.right", "afterBob"));
+    generate("ts", &partial).unwrap();
     let src = source("ts", CONTRACT, TS);
     for invalid in [
         src.replace("this.left -=", "this.right -="),
@@ -215,6 +218,12 @@ func (b *Wallet) transfer(teller int) bool {
     for (lang, body) in [("ts", ts.as_str()), ("go", go)] {
         let src = source(lang, CONTRACT, body);
         let plan = generate(lang, &src).unwrap();
+        let read = plan.sites.iter().find(|s| s.role == "read").unwrap();
+        assert!(src[read.range.clone()].starts_with(if lang == "go" {
+            "a,c:="
+        } else {
+            "const [a,b]"
+        }));
         assert_eq!(plan.sites.iter().filter(|s| s.role == "write").count(), 1);
         assert!(plan
             .queries

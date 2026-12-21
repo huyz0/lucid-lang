@@ -606,41 +606,45 @@ mod tests {
                 witness.to_string()
             };
             let steps = frames(label, "COUNTEREXAMPLE", &details);
-            assert_eq!(steps.len(), states.len(), "{label}");
-            for (step, n) in steps.iter().zip(states) {
-                assert_eq!(step["values"]["n"], n, "{label}");
-                assert_eq!(step["expected"], n == 10);
-            }
-            let text = steps.last().unwrap()["text"].as_str().unwrap();
-            assert!(text.contains(title), "{text}");
-            assert_eq!(
-                text.starts_with("Teller 2"),
-                matches!(
-                    label,
-                    "update" | "alias-update" | "interference-initial" | "interference-update"
-                )
-            );
-            if label.starts_with("dynamic-") {
-                assert_eq!(
-                    steps[1]["text"].as_str().unwrap().contains("reopened"),
-                    label == "dynamic-reopen"
-                );
-            }
-            if label.starts_with("account-") {
-                assert_eq!(
-                    steps[1]["roles"][0],
-                    if label.starts_with("account-close") {
-                        "close-guard"
-                    } else {
-                        "open-guard"
-                    }
-                );
-            }
+            check_frame_order(&steps, label, title, &states);
         }
         let success = frames("action", "PROVED", "");
         assert_eq!(success[0]["text"], "All proof obligations passed");
         assert!(integers("(n (-))").is_err());
         assert!(integers("(n)").is_err());
         assert!(integers("(n foo)").is_err());
+    }
+
+    fn check_frame_order(steps: &[Value], label: &str, title: &str, states: &[i32]) {
+        assert_eq!(steps.len(), states.len(), "{label}");
+        for (step, &n) in steps.iter().zip(states) {
+            assert_eq!(step["values"]["n"], n, "{label}");
+            assert_eq!(step["expected"], n == 10);
+        }
+        let text = steps.last().unwrap()["text"].as_str().unwrap();
+        assert!(text.contains(title), "{text}");
+        assert_eq!(
+            text.starts_with("Teller 2"),
+            matches!(
+                label,
+                "update" | "alias-update" | "interference-initial" | "interference-update"
+            )
+        );
+        if label.starts_with("dynamic-") {
+            assert_eq!(
+                steps[1]["text"].as_str().unwrap().contains("reopened"),
+                label == "dynamic-reopen"
+            );
+        }
+        if label.starts_with("account-") {
+            assert_eq!(
+                steps[1]["roles"][0],
+                if label.starts_with("account-close") {
+                    "close-guard"
+                } else {
+                    "open-guard"
+                }
+            );
+        }
     }
 }
