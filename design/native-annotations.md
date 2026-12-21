@@ -68,3 +68,22 @@ command rejects it.
 * Each explicit location must find a supported file. Results are sorted and
   deduplicated. Directory searches skip build outputs, dependencies and
   symlinks just as inline project discovery does.
+
+## Inspecting local bindings
+
+Run `lucid bindings model.lucid` to print a JSON plan without executing
+application code. The model name supplies the default host. A model or
+actor can override it with `@bind("demo.Bank")`. Reset and observation
+methods inherit independently. An action can keep that host and bind a
+method with `@bind("withdraw")`, or select another implementation with
+`@bind("Alt.kt", "Alt.debit")`. A file argument acts as a location under
+the inherited roots and must identify exactly one file. Combining it with
+a location on the same declaration is an error.
+
+The report uses qualified actor names and byte offsets for actions.
+A null method means the action still needs convention discovery.
+Variable names default to their Lucid spelling. Use `@field("total")`
+to change the implementation name. Two variables cannot claim one field.
+Ignored actors, actions and variables appear under `ignored`. Ignoring an
+actor excludes its whole subtree. Keep legacy attachment headers separate
+from native annotations.

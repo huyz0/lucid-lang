@@ -74,6 +74,7 @@ fn native_command(cmd: &str, rest: &[String]) -> ExitCode {
         "resolve" => resolve::run(rest, false),
         "prove" => prove::run(rest),
         "locations" => attach::locations(rest),
+        "bindings" => attach::bindings(rest),
         "service" => service::run(rest),
         "attach" => attach::discover(rest),
         _ => usage(),

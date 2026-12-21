@@ -2,6 +2,30 @@ use super::{parse_args, usage, Args, ExitCode};
 use lucid_checker::conform::attach::{self, Attachment};
 use std::{fs, io::Write, path::Path};
 
+pub(super) fn bindings(rest: &[String]) -> ExitCode {
+    let [path] = rest else { return usage() };
+    let Ok((source, _)) = super::model(path, None) else {
+        return ExitCode::from(2);
+    };
+    let parsed = lucid_core::parse(&source);
+    let result = header(&source).and_then(|legacy| {
+        if legacy.is_some() {
+            return Err("bindings requires native annotations without an attachment header".into());
+        }
+        lucid_checker::conform::native::bindings(Path::new(path), &parsed.model)
+    });
+    match result {
+        Ok(plan) => {
+            println!("{}", plan.report());
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{path}: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
 pub(super) fn locations(rest: &[String]) -> ExitCode {
     let [path] = rest else { return usage() };
     let Ok((source, _)) = super::model(path, None) else {
