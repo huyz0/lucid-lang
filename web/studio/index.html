@@ -32,8 +32,30 @@
         id="replayFile"
         accept=".json,application/json"
       />
-      <button id="load" data-i="FolderOpen">Load</button>
-      <button id="save" class="border" data-i="Save">Save</button>
+      <input hidden type="file" id="localInput" accept=".lucid" multiple />
+      <button id="openFile" data-i="FolderOpen" aria-label="Open local file">
+        Open
+      </button>
+      <div class="saveGroup">
+        <button id="save" class="border" data-i="Save" aria-label="Save">
+          Save
+        </button>
+        <button
+          id="saveOptions"
+          class="border"
+          data-i="ChevronDown"
+          popovertarget="fileMenu"
+          title="Save options and snapshots"
+          aria-label="Save options and snapshots"
+        ></button>
+      </div>
+      <div id="fileMenu" popover>
+        <button id="saveAs" data-i="FileDown">Save As…<kbd></kbd></button>
+        <hr />
+        <small>In this tab</small>
+        <button id="snapshot" data-i="MemoryStick">Save snapshot</button>
+        <button id="load" data-i="RotateCcw">Restore snapshot…</button>
+      </div>
       <button id="validate" class="primary" data-i="Play">
         Validate <kbd>Ctrl ↵</kbd>
       </button>
@@ -56,12 +78,15 @@
         </div>
         <nav id="outline"></nav>
         <div id="memory" data-i="MemoryStick">
-          <div>In memory only<small>Cleared on page reload</small></div>
+          <div>Local only<small id="fileStatus">In memory</small></div>
         </div>
       </aside>
       <section id="source">
         <div class="bar">
-          <button id="filename" title="Double-click to rename specification"></button>
+          <button
+            id="filename"
+            title="Double-click to rename specification"
+          ></button>
           <div class="space"></div>
           <div id="issueSummary" hidden></div>
           <button
@@ -140,6 +165,9 @@
         <div id="content"></div>
       </form>
     </dialog>
+    <div id="dropFiles" hidden data-i="FolderOpen">
+      <b>Open .lucid files</b><span>Drop here to edit locally</span>
+    </div>
     <div id="toast" role="status" hidden></div>
   </body>
 </html>

@@ -3,11 +3,32 @@
 Open `dist/index.html` directly in Chrome after building. The single file includes
 the editor, fonts, examples and Rust checker. No server is needed. Each page
 keeps its own drafts and saved snapshots in JavaScript memory. Reloading or
-closing the page clears them. Copy any work you want to keep before leaving.
+closing the page clears them. Save to disk to keep your work. Opening a file
+does not send it to a server.
+
+| Action | Windows | Mac |
+| --- | --- | --- |
+| Open files | Ctrl+O | ⌘O |
+| Save | Ctrl+S | ⌘S |
+| Save As | Ctrl+Shift+S | ⇧⌘S |
+
+Select **Open** or drop one or more UTF-8 `.lucid` files anywhere in Studio.
+Editing the source or visual model changes the same draft. A dot marks
+unsaved edits. Switching drafts keeps edits, and Studio asks the browser
+to warn before leaving with unsaved changes.
+
+With writable file access, **Save** updates the original file after permission
+is granted. Studio checks for external edits before writing. Use **Save As**
+from the arrow beside Save to choose a new location. Other browsers use
+a download instead. Check your Downloads folder before closing the tab
+because the browser cannot confirm whether you kept a download.
+
+The Save menu also contains **Save snapshot** and **Restore snapshot**.
+Snapshots live only in the current tab. Restoring one replaces the draft
+after confirmation and leaves the disk file alone. Renaming a linked draft
+detaches it from its original file so the next save uses the new name.
 
 - Use **+** to create a model. Double-click its name in the sidebar or editor tab, or focus it and press **F2**. Type a name and press **Enter** to rename or **Escape** to cancel.
-- Switching files keeps drafts. **Ctrl S** replaces the current saved copy.
-  **Ctrl O** restores a saved copy after confirming any discarded edits.
 - Drag panel dividers to resize the sidebar, specifications, editor and validation panes. Double-click to reset a divider. With a divider focused, use arrow keys to resize or Enter to reset.
 - Source lines scroll horizontally by default. Use **Toggle word wrap** next to Copy to wrap lines across open drafts. Layout and wrapping preferences last until reload.
 - Suggestions appear while typing. Open them manually with **Ctrl+Space** or **Alt+/** on Windows and **Control+Space** or **Option+/** on Mac. Use **Option+/** if macOS reserves Control+Space for switching input sources.
@@ -125,7 +146,7 @@ Coordinates are center points in graph units, independent of zoom. Edit
 the quoted x, y pairs directly. Positive x moves right and positive y
 moves down. Clicking a positions rule opens its graph. Use **Restore
 automatic layout** to remove only that map. **Reset view** keeps saved
-coordinates. The separate specification Save command is memory-only.
+coordinates. Use **Save** to write the updated specification to disk.
 Keep the updated source to reload the layout in a new session.
 
 A named grouping uses a target such as `"@Clients" as positions`.

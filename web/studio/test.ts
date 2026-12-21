@@ -1,3 +1,4 @@
+import { testLocalFiles } from "./local-files-test.ts";
 import { visibleBox } from "./test-helpers.ts";
 import { testAutocomplete } from "./autocomplete-test.ts";
 import { testRename } from "./rename-test.ts";
@@ -112,6 +113,7 @@ try {
   await page.waitForSelector('#lessonGraph [data-state="19"]');
   assert.equal(await page.locator("#lessonGraph path[data-from]").count(), 34);
   await page.reload();
+  await testLocalFiles(page);
   await testHierarchy(page);
   await testPositions(page);
   await testTransitions(page);
@@ -160,11 +162,13 @@ try {
     await page.keyboard.insertText(text);
   };
   await edit("var x: 0..1 = 0\naction Up:\n    when x < 1\n    x += 1");
-  await page.click("#save");
+  await page.click("#saveOptions");
+  await page.click("#snapshot");
   await page.waitForSelector(".node", { state: "attached" });
   await edit("var x: 5..1 = 5");
   await page.click("#validate");
   await page.waitForSelector("#results .bad");
+  await page.click("#saveOptions");
   await page.click("#load");
   await page
     .getByRole("button", { name: "trial.lucid", exact: true })
