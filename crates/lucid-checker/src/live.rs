@@ -865,6 +865,7 @@ mod tests {
     fn dense_product_row_preserves_first_discovery_order() {
         let mut row = ProductRow::Sparse(FxHashMap::default());
         assert_eq!(row.intern(7, 0, 8), 0);
+        assert!(matches!(row, ProductRow::Sparse(_)));
         assert_eq!(row.intern(7, 1, 8), 0);
         assert_eq!(row.intern(3, 4, 8), 4);
         assert_eq!(row.intern(7, 5, 8), 0);

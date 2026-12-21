@@ -670,6 +670,23 @@ struct Bufs {
 }
 
 impl Bufs {
+    /// Give each run a disjoint slice of the numbered targets. The coordinator
+    /// handles small batches and models requiring large firing-count arrays.
+    fn plan_edges(runs: &mut [(Self, Vec<Expansion>)], units: usize) -> Option<usize> {
+        if runs.len() < 64 || units > 64 {
+            return None;
+        }
+        let mut offset = 0;
+        let mut edges = 0usize;
+        for (bufs, _) in runs {
+            edges += bufs.succs.len();
+            bufs.cursor = offset;
+            offset += bufs.unresolved.len();
+        }
+        // One job per 16K edges. Zero keeps the pass on the caller.
+        Some(edges / 16384)
+    }
+
     fn encoding(&self, index: usize) -> &[u8] {
         let start = if index == 0 {
             0
@@ -1262,7 +1279,7 @@ impl<'m> Builder<'m> {
                     let sc = &b.unresolved[index];
                     b.cursor += 1;
                     let (to, is_new) = numbered.next().copied().unwrap_or_else(|| {
-                        if let Some(next) = b.unresolved.get(b.cursor + 7) {
+                        if let Some(next) = b.unresolved[b.cursor..].get(7) {
                             self.g.states.prefetch(next.hash);
                         }
                         self.g.states.insert(b.encoding(index), sc.view, sc.hash)
@@ -1330,7 +1347,7 @@ impl<'m> Builder<'m> {
         // Only expanded states append successors. Workers already counted
         // misses, so a batch near the limit needs no candidate allocation.
         let count: usize = runs.iter().map(|(b, _)| b.unresolved.len()).sum();
-        if count == 0 || self.g.states.len() + count >= self.m.settings.max_states {
+        if self.g.states.len() + count >= self.m.settings.max_states {
             return Vec::new();
         }
         let mut cands = Vec::with_capacity(count);
@@ -1620,10 +1637,8 @@ pub fn explore_with(
         cx.lookup = workers > 1;
         let g = &b.g;
         const RUN: usize = 32;
-        let n = (batch_end - i).div_ceil(RUN);
-        if buffers.len() < n {
-            buffers.resize_with(n, Default::default);
-        }
+        let n = (i..batch_end).len().div_ceil(RUN);
+        buffers.resize_with(n.max(buffers.len()), Default::default);
         let runs = &mut buffers[..n];
         pool.for_each_mut(runs, |r, (bufs, xs)| {
             let from = i + r * RUN;
@@ -1640,25 +1655,17 @@ pub fn explore_with(
         let serial = numbered.is_empty();
         // When all targets have numbers and adding this batch cannot hit
         // the state bound, resolve edges in parallel in their original slots.
-        // Amortize the extra pool dispatch and bound the per-run firing counts.
-        if !serial && runs.len() >= 64 && m.units.len() <= 64 {
-            let mut offset = 0;
-            let mut edges = 0usize;
-            for (bufs, _) in runs.iter_mut() {
-                edges += bufs.succs.len();
-                bufs.cursor = offset;
-                offset += bufs.unresolved.len();
+        if !serial {
+            if let Some(jobs) = Bufs::plan_edges(runs, m.units.len()) {
+                pool.for_each_with(
+                    runs,
+                    jobs,
+                    |r, (bufs, xs)| {
+                        bufs.prepare_edges(xs, &numbered, i + r * RUN, m.units.len());
+                    },
+                    || {},
+                );
             }
-            // Preparing edges is cheaper than expanding states. Budget one
-            // job per 16K edges and keep smaller batches on the caller.
-            pool.for_each_with(
-                runs,
-                edges / 16384,
-                |r, (bufs, xs)| {
-                    bufs.prepare_edges(xs, &numbered, i + r * RUN, m.units.len());
-                },
-                || {},
-            );
         }
         let mut numbered = numbered.iter();
         for (bufs, xs) in runs {
@@ -2310,6 +2317,118 @@ mod engine_tests {
     const COUNTER: &str = "var x: 0..200 = 0\nvar y: 0..3 = 0\naction Up:\n    when x < 200\n    x += 1\naction Spin:\n    y = (y + 1) mod 4\nexpect \"small\": always x <= 200\n";
 
     #[test]
+    fn map_domains_iterate_keys_and_bind_every_pair() {
+        use lucid_core::ast::{BinaryOp, QuantKind};
+        let m = model(COUNTER);
+        let env = Env::new(&m, &[]);
+        let span = lucid_core::Span::default();
+        let domain = Value::map([
+            (Value::Int(2), Value::Bool(true)),
+            (Value::Int(1), Value::Bool(false)),
+        ]);
+        assert_eq!(
+            eval::elements(&env, &domain, span).unwrap(),
+            [Value::Int(1), Value::Int(2)]
+        );
+        let expr = |k| Box::new(E::new(k, span));
+        let count = expr(K::Quant {
+            kind: QuantKind::Count,
+            binds: vec![0, 1],
+            domain: expr(K::Lit(domain)),
+            filter: None,
+            body: expr(K::Binary(
+                BinaryOp::Ne,
+                expr(K::Local(0)),
+                expr(K::Local(1)),
+            )),
+        });
+        assert_eq!(eval(&env, &count, &mut Vec::new()).unwrap(), Value::Int(2));
+    }
+
+    #[test]
+    fn folded_collections_are_borrowed_only_for_valid_zero_argument_calls() {
+        use std::borrow::Cow;
+        let e = |kind| E::new(kind, lucid_core::Span::default());
+        let mut m = model(COUNTER);
+        let id = m.defs.len() as u32;
+        m.defs.push(Def {
+            name: "items".into(),
+            params: 0,
+            frame: 0,
+            body: e(K::Lit(Value::list(vec![Value::Int(42)]))),
+        });
+        let env = Env::new(&m, &[]);
+        let call = e(K::Call(id, vec![]));
+        let mut frame = Vec::new();
+        assert!(matches!(
+            eval::eval_ref(&env, &call, &mut frame),
+            Ok(Cow::Borrowed(Value::List(_)))
+        ));
+        env.depth.set(201);
+        assert!(eval::eval_ref(&env, &call, &mut frame).is_err());
+        // A literal body still has to evaluate its arguments.
+        m.defs[id as usize].params = 1;
+        let env = Env::new(&m, &[]);
+        let call = e(K::Call(id, vec![e(K::Me)]));
+        assert!(eval::eval_ref(&env, &call, &mut frame).is_err());
+    }
+
+    #[test]
+    fn edge_plan_bounds_scratch_space_and_worker_wakeups() {
+        let mut runs = Vec::new();
+        runs.resize_with(64, Default::default);
+        assert_eq!(Bufs::plan_edges(&mut runs[..63], 1), None);
+        assert_eq!(Bufs::plan_edges(&mut runs, 65), None);
+        assert_eq!(Bufs::plan_edges(&mut runs, 64), Some(0));
+        for (b, _) in &mut runs {
+            b.succs.resize(
+                512,
+                Edge {
+                    to: 0,
+                    unit: 0,
+                    ev: 0,
+                },
+            );
+            b.unresolved.push(Unresolved {
+                end: 1,
+                view: 1,
+                hash: 0,
+            });
+        }
+        assert_eq!(Bufs::plan_edges(&mut runs, 64), Some(2));
+        assert_eq!(runs[63].0.cursor, 63);
+        runs[0].0.succs.pop();
+        assert_eq!(Bufs::plan_edges(&mut runs, 1), Some(1));
+    }
+
+    #[test]
+    fn deferred_events_and_step_hits_each_require_ordered_absorption() {
+        let mut bufs = Bufs::default();
+        bufs.pending.push((0, 0, Default::default(), false));
+        bufs.prepare_edges(&mut [], &[], 0, 0);
+        assert!(!bufs.prepared);
+        bufs.clear();
+        bufs.step_hits.push((0, Box::new([(0, Hit::Triggered)])));
+        bufs.prepare_edges(&mut [], &[], 0, 0);
+        assert!(!bufs.prepared);
+        bufs.clear();
+        bufs.prepare_edges(&mut [], &[], 0, 0);
+        assert!(bufs.prepared);
+    }
+
+    #[test]
+    fn field_assignment_errors_keep_the_full_path() {
+        let m = model(
+            "type Point = { x: 0..1 }\n\
+             var p: Point = Point { x: 0 }\n\
+             action Overflow:\n    p.x = 3\n",
+        );
+        let (ex, _) = explore(&m, initial_states(&m).unwrap());
+        let (_, _, error) = ex.runtime_error.unwrap();
+        assert_eq!(error.message, "`p.x` would become 3; its type is 0..1");
+    }
+
+    #[test]
     fn assignment_error_keeps_the_evaluated_index() {
         let m = model(
             "var hits: map 1..2 to 0..1 = map i in 1..2: 0\n\
@@ -2384,7 +2503,9 @@ mod engine_tests {
         let mut bufs = Bufs::default();
         let x = expand_stored(m, &b.g, 0, &cx, &mut bufs);
         drop(cx);
-        b.number_new(&[(bufs, vec![x])], &mut crate::workers::Workers::new(2))
+        let result = b.number_new(&[(bufs, vec![x])], &mut crate::workers::Workers::new(2));
+        assert_eq!(b.batch.capacity(), 0, "small batches need no shard scratch");
+        result
     }
 
     #[test]

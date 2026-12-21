@@ -498,7 +498,8 @@ fn equal_view(a: &[u8], b: &[u8]) -> bool {
     for i in 0..16 {
         diff[i] = (a[i] ^ b[i]) | (a[n - 16 + i] ^ b[n - 16 + i]);
     }
-    if n > 32 {
+    // The outer two windows cover the entire 16..=32 byte case.
+    if (33..=64).contains(&n) {
         for i in 0..16 {
             diff[i] |= (a[16 + i] ^ b[16 + i]) | (a[n - 32 + i] ^ b[n - 32 + i]);
         }
@@ -629,6 +630,13 @@ pub type Candidate<'a> = (&'a [u8], usize, u64);
 /// index, matching state (MAX for new), and provisional table position.
 #[derive(Default)]
 pub(crate) struct BatchScratch(Vec<(u32, u32, usize)>);
+
+#[cfg(test)]
+impl BatchScratch {
+    pub(crate) fn capacity(&self) -> usize {
+        self.0.capacity()
+    }
+}
 
 /// Segments hold up to 64 MiB of encoded states (4 KiB in unit tests, to
 /// test filling them); a state never spans two.
@@ -872,9 +880,9 @@ impl StateStore {
             ends[s] += ends[s - 1];
         }
         // Overwrite the active prefix. Only new states need a table position.
-        if scratch.0.len() < cands.len() {
-            scratch.0.resize(cands.len(), (0, 0, 0));
-        }
+        scratch
+            .0
+            .resize(cands.len().max(scratch.0.len()), (0, 0, 0));
         let found = &mut scratch.0[..cands.len()];
         let mut fill = ends;
         for (c, &(_, _, h)) in cands.iter().enumerate().rev() {
@@ -899,7 +907,7 @@ impl StateStore {
                 t.prefetch(cands[c as usize].2);
             }
             for k in 0..mine.len() {
-                if let Some(&(next, _, _)) = mine.get(k + AHEAD) {
+                if let Some(&(next, _, _)) = mine[k..].get(AHEAD) {
                     t.prefetch(cands[next as usize].2);
                 }
                 let (c, id, slot) = &mut mine[k];
@@ -950,11 +958,12 @@ impl StateStore {
                     let first = *id == u32::MAX;
                     let original = if first {
                         *c
-                    } else if *id < base as u32 {
+                    } else if let Some(candidate) = id.checked_sub(base as u32) {
+                        candidate
+                    } else {
+                        // Already stored before this batch, so its ID is final.
                         *pos = usize::MAX;
                         continue;
-                    } else {
-                        *id - base as u32
                     };
                     let (mask, offset) = ranks[original as usize / 64];
                     *id = offset + (mask & ((1u64 << (original % 64)) - 1)).count_ones();
@@ -1392,6 +1401,20 @@ mod tests {
         let mut bytes = Vec::new();
         assert_eq!(encode(&[Value::Int(1), Value::Int(2)], &all, &mut bytes), 0);
         assert_eq!(all.slots(), 2);
+    }
+
+    #[test]
+    fn standalone_batch_returns_first_discoveries_and_repeats() {
+        let mut store = StateStore::new(lay(1));
+        let candidates: [Candidate; 3] = [(&[TRUE], 1, 42), (&[FALSE], 1, 42), (&[TRUE], 1, 42)];
+        assert_eq!(
+            store.insert_batch(&candidates, 2),
+            [(0, true), (1, true), (0, false)]
+        );
+        assert_eq!(
+            store.insert_batch(&candidates, 1),
+            [(0, false), (1, false), (0, false)]
+        );
     }
 
     #[test]
