@@ -87,3 +87,19 @@ to change the implementation name. Two variables cannot claim one field.
 Ignored actors, actions and variables appear under `ignored`. Ignoring an
 actor excludes its whole subtree. Keep legacy attachment headers separate
 from native annotations.
+
+## Discovery
+
+Run `lucid bindings model.lucid --resolve` to select a file and find each
+method declaration. With just `@location("src")`, a model named Bank
+looks for Bank and maps Teller.debit to debit. Go uses Debit. Conventional
+reset and observe methods (Reset and Observe in Go) are included when
+present. Explicit method names must exist. The definition offset is the
+UTF-8 byte position of the method name in the selected source.
+
+Discovery checks direct methods of Java, Kotlin and TypeScript classes
+or interfaces, Go interfaces and Rust traits. It rejects duplicate hosts,
+overloads and multiple actions targeting the same method. Narrow a search
+with a package-qualified host or a file binding. Field names describe the
+expected state mapping. The implementation compiler checks signatures and
+visibility when building an adapter.

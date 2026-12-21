@@ -11,6 +11,7 @@ pub struct Target {
     pub commit: Option<String>,
     pub files: Vec<PathBuf>,
     pub offset: u32,
+    pub definition: Option<usize>,
 }
 
 #[derive(Debug, Default)]
@@ -30,7 +31,7 @@ impl Bindings {
                     k,
                     json!({
                         "host":t.host,"method":t.method,"reset":t.reset,"observe":t.observe,
-                        "commit":t.commit,"files":t.files,"offset":t.offset
+                        "commit":t.commit,"files":t.files,"offset":t.offset,"definition":t.definition
                     }),
                 )
             })
