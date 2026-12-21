@@ -653,7 +653,9 @@ fn replace_source(path: &str, input: &str, output: &str) -> std::io::Result<()> 
         fs::rename(&tmp, path)
     })();
     if result.is_err() {
-        let _ = fs::remove_file(&tmp);
+        if let Err(err) = fs::remove_file(&tmp) {
+            eprintln!("could not remove temporary file {tmp}: {err}");
+        }
     }
     result
 }

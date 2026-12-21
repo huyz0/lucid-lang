@@ -2,6 +2,8 @@ package bank;
 
 // @lucid.part Bank
 final class TransferMath {
+  private TransferMath() {}
+
   static int debit(int value) {
     return JavaLedger.subtractFunds(value) - 1;
   }

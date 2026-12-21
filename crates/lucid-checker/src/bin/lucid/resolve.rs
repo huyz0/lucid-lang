@@ -69,8 +69,14 @@ fn rustc(root: &Path) -> Result<String, String> {
             .arg(format!("--emit=mir={}", file.display())),
     );
     let mir = built.and_then(|_| fs::read_to_string(&file).map_err(|e| e.to_string()));
-    let _ = fs::remove_file(file);
-    let _ = fs::remove_dir(dir);
+    if let Err(err) = fs::remove_file(&file) {
+        if err.kind() != std::io::ErrorKind::NotFound {
+            eprintln!("could not remove {}: {err}", file.display());
+        }
+    }
+    if let Err(err) = fs::remove_dir(&dir) {
+        eprintln!("could not remove {}: {err}", dir.display());
+    }
     mir
 }
 

@@ -33,7 +33,7 @@ class Symbols {
                         var dest = target == null ? null : trees.getPath(target);
                         if (caller != null && dest != null && dest.getLeaf() instanceof MethodTree fn
                                 && target.getKind() == ElementKind.METHOD) {
-                            var file = dest.getCompilationUnit();
+                            var file = Objects.requireNonNull(dest.getCompilationUnit(), "missing method source");
                             var positions = trees.getSourcePositions();
                             System.out.printf("edge\t%s\t%d\t%s\t%s\t%d%n",
                                 Path.of(unit.getSourceFile().toUri()),
@@ -50,13 +50,13 @@ class Symbols {
                             for (var iface : cls.getInterfaces()) {
                                 for (var member : types.asElement(iface).getEnclosedElements()) {
                                     if (!(member instanceof ExecutableElement base) || !elements.overrides(impl, base, cls)) continue;
-                                    var decl = trees.getPath(base);
-                                    if (decl == null) continue;
-                                    var src = decl.getCompilationUnit();
+                                    var declaration = trees.getPath(base);
+                                    if (declaration == null) continue;
+                                    var src = Objects.requireNonNull(declaration.getCompilationUnit(), "missing interface source");
                                     var pos = trees.getSourcePositions();
                                     System.out.printf("edge\t%s\t%d\tdispatch\t%s\t%d%n",
                                         Path.of(src.getSourceFile().toUri()),
-                                        src.getLineMap().getLineNumber(pos.getStartPosition(src, decl.getLeaf())),
+                                        src.getLineMap().getLineNumber(pos.getStartPosition(src, declaration.getLeaf())),
                                         Path.of(unit.getSourceFile().toUri()),
                                         unit.getLineMap().getLineNumber(pos.getStartPosition(unit, node)));
                                 }

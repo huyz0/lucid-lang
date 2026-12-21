@@ -14,16 +14,17 @@ failure() {
 }
 bank() {
     lang=${1##*.}
-    compiler=
+    entry=$1 safe=$2 strict=$3 racy=$4
+    set --
     if [ "${LUCID_COMPILER:-0}" = 1 ]; then
-        compiler=--compiler
-        "$LUCID" resolve "$1" --model Bank --impl "$4" --action Teller.transfer
-        "$LUCID" instrument "$1" --model Bank --impl "$4" --action Teller.transfer --check
+        set -- --compiler
+        "$LUCID" resolve "$entry" --model Bank --impl "$racy" --action Teller.transfer
+        "$LUCID" instrument "$entry" --model Bank --impl "$racy" --action Teller.transfer --check
     fi
-    "$LUCID" prove "$1" --model Bank $compiler --impl "$2" --action Teller.transfer --studio "$dir/$lang-safe.json"
-    failure "$LUCID" prove "$1" --model Bank $compiler --impl "$3" --action Teller.transfer --studio "$dir/$lang-strict.json"
-    failure "$LUCID" prove "$1" --model Bank $compiler --impl "$4" --action Teller.transfer --studio "$dir/$lang-racy.json"
-    failure "$LUCID" verify "$1" "$dir/$lang.log" --model Bank --impl "$4" --studio "$dir/$lang-log.json"
+    "$LUCID" prove "$entry" --model Bank "$@" --impl "$safe" --action Teller.transfer --studio "$dir/$lang-safe.json"
+    failure "$LUCID" prove "$entry" --model Bank "$@" --impl "$strict" --action Teller.transfer --studio "$dir/$lang-strict.json"
+    failure "$LUCID" prove "$entry" --model Bank "$@" --impl "$racy" --action Teller.transfer --studio "$dir/$lang-racy.json"
+    failure "$LUCID" verify "$entry" "$dir/$lang.log" --model Bank --impl "$racy" --studio "$dir/$lang-log.json"
 }
 bank crates/lucid-trace/tests/bank.rs Locked Strict Racy
 bank libs/go/examples/bank/bank.go Locked Strict Racy
