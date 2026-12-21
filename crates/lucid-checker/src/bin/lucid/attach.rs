@@ -1,0 +1,139 @@
+use super::{parse_args, usage, Args, ExitCode};
+use lucid_checker::conform::attach::{self, Attachment};
+use std::{fs, io::Write, path::Path};
+
+pub fn discover(rest: &[String]) -> ExitCode {
+    let Some(args) = parse_args(
+        rest,
+        &["--inline"],
+        &["--to", "--host", "--reset", "--observe", "--package", "-o"],
+    ) else {
+        return usage();
+    };
+    if args.value("--to").is_none() {
+        return usage();
+    }
+    run(args, true)
+}
+
+pub fn run(args: Args, discover: bool) -> ExitCode {
+    let [path] = args.files.as_slice() else {
+        return usage();
+    };
+    if !path.ends_with(".lucid") || args.value("--model").is_some() {
+        return usage();
+    }
+    let Ok((text, m)) = super::model(path, None) else {
+        return ExitCode::from(2);
+    };
+    match generate(&args, path, &text, &m, discover) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{path}: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn header(text: &str) -> Result<Option<String>, String> {
+    let mut block = None;
+    let mut inside = false;
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() {
+            continue;
+        }
+        if !line.starts_with('#') {
+            break;
+        }
+        match line {
+            "# @lucid.attach" if block.is_none() => {
+                block = Some(String::new());
+                inside = true;
+            }
+            "# @lucid.end" if inside => inside = false,
+            "# @lucid.attach" | "# @lucid.end" => return Err("unexpected attachment marker".into()),
+            _ if inside => {
+                let buf = block.as_mut().unwrap();
+                buf.push_str(line[1..].trim_start());
+                buf.push('\n');
+            }
+            _ => (),
+        }
+    }
+    if inside {
+        return Err("missing # @lucid.end".into());
+    }
+    Ok(block)
+}
+
+fn generate(
+    args: &Args,
+    path: &str,
+    text: &str,
+    m: &lucid_checker::ir::Model,
+    discover: bool,
+) -> Result<(), String> {
+    let config = if discover {
+        let source = args.value("--to").unwrap();
+        let go = source.ends_with(".go");
+        let host = args.value("--host").unwrap_or(&m.name);
+        let reset = args
+            .value("--reset")
+            .unwrap_or(if go { "Reset" } else { "reset" });
+        let observe = args
+            .value("--observe")
+            .unwrap_or(if go { "Observe" } else { "observe" });
+        if [
+            source,
+            host,
+            reset,
+            observe,
+            args.value("--package").unwrap_or(""),
+        ]
+        .iter()
+        .any(|s| s.contains(['\r', '\n']))
+        {
+            return Err("expected single-line attachment options".into());
+        }
+        let mut base =
+            format!("source: {source}\nhost: {host}\nreset: {reset}\nobserve: {observe}\n");
+        if let Some(p) = args.value("--package") {
+            base.push_str(&format!("package: {p}\n"));
+        }
+        attach::discover(m, go, &base)?
+    } else {
+        match (header(text)?, args.value("--attach")) {
+            (Some(s), None) => s,
+            (None, Some(p)) => fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?,
+            _ => {
+                return Err("provide exactly one attachment via --attach or # @lucid.attach".into())
+            }
+        }
+    };
+    let mapping = Attachment::parse(&config)?;
+    let source = Path::new(path)
+        .parent()
+        .unwrap()
+        .join(mapping.get("source")?);
+    let src = fs::read_to_string(&source).map_err(|e| format!("{}: {e}", source.display()))?;
+    let lang = source.extension().and_then(|x| x.to_str()).unwrap_or("");
+    let adapter = mapping.generate(m, lang, &src)?;
+    let output = if discover && args.flag("--inline") {
+        format!(
+            "# @lucid.attach\n# {}# @lucid.end\n",
+            config.replace('\n', "\n# ").trim_end_matches("# ")
+        )
+    } else if discover {
+        config
+    } else {
+        adapter
+    };
+    if let Some(out) = args.value("-o") {
+        fs::File::create_new(out)
+            .and_then(|mut f| f.write_all(output.as_bytes()))
+            .map_err(|e| format!("{out}: {e}"))?;
+    } else {
+        print!("{output}");
+    }
+    Ok(())
+}

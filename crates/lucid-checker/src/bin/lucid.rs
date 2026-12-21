@@ -36,6 +36,8 @@ const USAGE: &str = "usage: lucid check [--json] [--workers N] [--time-limit T] 
        lucid extract <source> [--model NAME] [-o <model.lucid>]
        lucid instrument [model] <source> [--model NAME] [--impl <type> --action <Actor.action>] [--write|--check]
        lucid bind [model] <source> [--model NAME] [-o <file>]
+       lucid attach <model.lucid> --to <source> [--host TYPE] [--reset NAME] [--observe NAME] [--package NAME] [--inline] [-o file]
+       lucid bind <model.lucid> [--attach file.attach.yaml] [-o file]
        lucid verify [--model NAME] [--json] [--gap N] [--studio <file> [--impl <type>]] <model> <log>...
        lucid tests [--negative] [--cover steps|states|transitions] [--max N] [-o <file>] <model> [--model NAME]";
 
@@ -44,6 +46,9 @@ fn usage() -> ExitCode {
     ExitCode::from(2)
 }
 
+#[cfg(not(target_family = "wasm"))]
+#[path = "lucid/attach.rs"]
+mod attach;
 #[cfg(not(target_family = "wasm"))]
 #[path = "lucid/models.rs"]
 mod models;
@@ -72,6 +77,8 @@ fn main() -> ExitCode {
         Some((cmd, rest)) if cmd == "verify" => verify_cmd(rest),
         Some((cmd, rest)) if cmd == "tests" => tests_cmd(rest),
         Some((cmd, rest)) if cmd == "instrument" => instrument_cmd(rest),
+        #[cfg(not(target_family = "wasm"))]
+        Some((cmd, rest)) if cmd == "attach" => attach::discover(rest),
         Some((cmd, rest)) if cmd == "bind" => bind_cmd(rest),
         _ => usage(),
     }
@@ -504,9 +511,16 @@ fn binding_inputs(args: &Args) -> Option<(&String, &String)> {
 }
 
 fn bind_cmd(rest: &[String]) -> ExitCode {
-    let Some(args) = parse_args(rest, &[], &["-o", "--model"]) else {
+    let Some(args) = parse_args(rest, &[], &["-o", "--model", "--attach"]) else {
         return usage();
     };
+    #[cfg(not(target_family = "wasm"))]
+    if matches!(args.files.as_slice(), [path] if path.ends_with(".lucid")) {
+        return attach::run(args, false);
+    }
+    if args.value("--attach").is_some() {
+        return usage();
+    }
     let (path, source) = match args.files.as_slice() {
         [path] => (path, path),
         [path, source] => (path, source),
