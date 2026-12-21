@@ -34,5 +34,27 @@ export async function testValidationNavigation(page: Page) {
   await click(error);
   await page.waitForSelector("#expressions .flowEmpty");
   assert.match(await marked.innerText(), /unfinished/);
+  await edit('@field("x")\nmodel "Demo"');
+  await page
+    .locator(error)
+    .filter({ hasText: "@field cannot annotate" })
+    .first()
+    .waitFor();
+  await edit('@bind()\nmodel "Demo"');
+  await page
+    .locator(error)
+    .filter({ hasText: "invalid arguments for @bind" })
+    .first()
+    .waitFor();
+  await page.focus("#editor .cm-content");
+  await page.keyboard.press("Control+a");
+  await page.keyboard.insertText(
+    '# @ignore\n@location("missing/@bind")\nmodel "Demo"\n@field("total")\nvar x: 0..1 = 0\n@bind("set")\naction update:\n    when x == 0\n    x = 1\nexpect "ok": always x <= 1',
+  );
+  await page.waitForSelector(error, { state: "detached" });
+  assert.deepEqual(
+    await page.locator("#editor .tok-annotation").allTextContents(),
+    ["@location", "@field", "@bind"],
+  );
   await page.reload();
 }
