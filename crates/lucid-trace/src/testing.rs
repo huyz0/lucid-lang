@@ -63,6 +63,8 @@ pub struct Step {
     /// The model allows other outcomes of this step; the adapter should make
     /// the code take this one.
     pub open: bool,
+    /// Attempt a disabled action and require refusal without mutation.
+    pub refuse: bool,
 }
 
 impl Step {
@@ -90,6 +92,7 @@ impl Step {
                 .and_then(Value::as_object)
                 .cloned()
                 .unwrap_or_default(),
+            refuse: o.get("refuse").and_then(Value::as_bool).unwrap_or(false),
             open: o.get("open").and_then(Value::as_bool).unwrap_or(false),
         })
     }
@@ -233,6 +236,9 @@ fn run_one<A: Adapter>(
     let init = &t.steps[0];
     a.reset(init);
     let emit = |step: &Step, seen: &Map<String, Value>| {
+        if step.refuse {
+            return;
+        }
         if let Some(tr) = tracer {
             let mut e = if step.init {
                 tr.init()
@@ -256,8 +262,14 @@ fn run_one<A: Adapter>(
     compare(types, init, &seen).map_err(|d| format!("initial state: {d}"))?;
     for (i, step) in t.steps.iter().enumerate().skip(1) {
         let what = format!("step {i} ({})", describe(step));
-        a.run(step)
-            .map_err(|e| format!("{what}: the code refused it: {e}"))?;
+        a.run(step).map_err(|e| {
+            let reason = if step.refuse {
+                "refusal check failed"
+            } else {
+                "the code refused it"
+            };
+            format!("{what}: {reason}: {e}")
+        })?;
         let seen = a.observe();
         emit(step, &seen);
         compare(types, step, &seen).map_err(|d| {

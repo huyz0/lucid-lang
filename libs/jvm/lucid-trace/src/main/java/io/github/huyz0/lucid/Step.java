@@ -10,9 +10,14 @@ import java.util.Map;
  * @param actor the acting actor's name, or null for a top-level action
  * @param id the copy's number ({@link Long}) or key, or null for a single actor
  * @param state the whole state after the step, by variable name
+ * @param refuse an attempted disabled action must return false without changing state
  * @param open the model allows other outcomes; the adapter should make the code take this one
  */
-public record Step(boolean init, String step, String actor, Object id, Map<String, Object> state, boolean open) {
+public record Step(boolean init, String step, String actor, Object id, Map<String, Object> state, boolean open, boolean refuse) {
+  public Step(boolean init, String step, String actor, Object id, Map<String, Object> state, boolean open) {
+    this(init, step, actor, id, state, open, false);
+  }
+
   /** The acting copy as the model writes it: {@code Teller[1]}, {@code Server}, or null. */
   public String who() {
     if (actor == null) {

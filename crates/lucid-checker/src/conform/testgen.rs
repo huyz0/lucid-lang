@@ -60,6 +60,16 @@ type StepKey = (Option<(u32, u32)>, String);
 
 /// Generates tests covering the model.
 pub fn generate(m: &Model, cover: Cover, max: usize) -> Result<Generated, String> {
+    generate_cases(m, cover, max, false)
+}
+
+/// Add one independent refusal probe per disabled action copy and state.
+pub fn generate_cases(
+    m: &Model,
+    cover: Cover,
+    max: usize,
+    negative: bool,
+) -> Result<Generated, String> {
     let init = explore::initial_states(m).map_err(|e| e.0.message.clone())?;
     let (ex, _) = explore::explore(m, init);
     let g = &ex.graph;
@@ -83,7 +93,7 @@ pub fn generate(m: &Model, cover: Cover, max: usize) -> Result<Generated, String
             .map(|(_, s)| (s.name.clone(), describe(m, &s.ty)))
             .collect(),
     );
-    let tests = paths
+    let mut tests: Vec<Json> = paths
         .iter()
         .enumerate()
         .map(|(i, p)| {
@@ -93,6 +103,50 @@ pub fn generate(m: &Model, cover: Cover, max: usize) -> Result<Generated, String
             ])
         })
         .collect();
+    if negative {
+        if truncated || ex.limits.any() {
+            return Err(
+                "negative tests require complete exploration and enough --max budget".into(),
+            );
+        }
+        for s in 0..g.states.len() as u32 {
+            let state = g.state(s);
+            for (u, unit) in m.units.iter().enumerate() {
+                if !matches!(unit.kind, UnitKind::Program { event: Some(_), .. }) {
+                    return Err("negative tests require ordinary actions".into());
+                }
+                let outcomes = successors(m, &state, u);
+                if outcomes.iter().any(|o| !matches!(o, Outcome::Next { .. })) {
+                    return Err(format!("{} hit an error or integer bound", unit.name));
+                }
+                if outcomes.len() > 1 {
+                    return Err(format!(
+                        "{} has multiple outcomes; negative tests require deterministic actions",
+                        unit.name
+                    ));
+                }
+                if !outcomes.is_empty() {
+                    continue;
+                }
+                if tests.len() >= max {
+                    return Err("raise --max to include all negative tests".into());
+                }
+                let mut prefix = steps(m, g, &g.path_to(s), &hidden);
+                let mut probe = action_fields(m, unit.owner, short_name(m, unit));
+                probe.push(("refuse".into(), Json::Bool(true)));
+                probe.push(("state".into(), state_json(m, &state, &hidden)));
+                prefix.push(Json::Obj(probe));
+                tests.push(Json::Obj(vec![
+                    (
+                        "name".into(),
+                        Json::Str(format!("refuse {} at state {}", unit.name, s)),
+                    ),
+                    ("steps".into(), Json::Arr(prefix)),
+                ]));
+            }
+        }
+    }
+    let count = tests.len();
     let doc = Json::Obj(vec![
         ("lucid_tests".into(), Json::Int(1)),
         ("model".into(), Json::Str(m.name.clone())),
@@ -102,7 +156,7 @@ pub fn generate(m: &Model, cover: Cover, max: usize) -> Result<Generated, String
     ]);
     Ok(Generated {
         doc,
-        tests: paths.len(),
+        tests: count,
         truncated,
         incomplete: ex.limits.any(),
     })
@@ -265,18 +319,7 @@ fn steps(m: &Model, g: &Graph, path: &Path, hidden: &HashSet<usize>) -> Vec<Json
             continue;
         };
         let (owner, name) = step_key(m, g, *u, *ev);
-        let mut fields = vec![("step".into(), Json::Str(name))];
-        if let Some((a, c)) = owner {
-            let actor = &m.actors[a as usize];
-            fields.push(("actor".into(), Json::Str(actor.name.clone())));
-            if !actor.single {
-                let id = match &actor.keys {
-                    Some(keys) => encode(m, &keys[c as usize]),
-                    None => Json::Int(i64::from(c) + 1),
-                };
-                fields.push(("id".into(), id));
-            }
-        }
+        let mut fields = action_fields(m, owner, name);
         fields.push(("state".into(), state));
         let from = &g.state(path[i - 1].0);
         let outcomes: HashSet<Vec<Value>> = successors(m, from, *u as usize)
@@ -292,4 +335,20 @@ fn steps(m: &Model, g: &Graph, path: &Path, hidden: &HashSet<usize>) -> Vec<Json
         out.push(Json::Obj(fields));
     }
     out
+}
+
+fn action_fields(m: &Model, owner: Option<(u32, u32)>, name: String) -> Vec<(String, Json)> {
+    let mut fields = vec![("step".into(), Json::Str(name))];
+    if let Some((a, c)) = owner {
+        let actor = &m.actors[a as usize];
+        fields.push(("actor".into(), Json::Str(actor.name.clone())));
+        if !actor.single {
+            let id = match &actor.keys {
+                Some(keys) => encode(m, &keys[c as usize]),
+                None => Json::Int(i64::from(c) + 1),
+            };
+            fields.push(("id".into(), id));
+        }
+    }
+    fields
 }

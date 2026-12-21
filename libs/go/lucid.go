@@ -98,9 +98,10 @@ func (s SlogSink) Emit(event json.RawMessage) {
 
 // A Tracer writes step events. It is safe to use from many goroutines.
 type Tracer struct {
-	sink Sink
-	run  string
-	seq  atomic.Uint64
+	checkpoint func(int)
+	sink       Sink
+	run        string
+	seq        atomic.Uint64
 }
 
 // NewTracer returns a tracer writing to sink.
@@ -108,7 +109,16 @@ func NewTracer(sink Sink) *Tracer { return &Tracer{sink: sink} }
 
 // WithRun returns a tracer that marks every event with a run name, so one
 // log can hold several runs. It shares the sink but counts on its own.
-func (t *Tracer) WithRun(run string) *Tracer { return &Tracer{sink: t.sink, run: run} }
+func (t *Tracer) WithRun(run string) *Tracer {
+	return &Tracer{sink: t.sink, run: run, checkpoint: t.checkpoint}
+}
+
+// Checkpoint yields to Replay. Ordinary tracers continue immediately.
+func (t *Tracer) Checkpoint(id int) {
+	if t.checkpoint != nil {
+		t.checkpoint(id)
+	}
+}
 
 // Step starts an event for step name: an action, a process step's label or a
 // message handler ("on Reply"). Emit it while still holding any lock that

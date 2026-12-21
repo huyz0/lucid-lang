@@ -11,6 +11,8 @@ export interface Step {
   state: { [name: string]: Json };
   /** The model allows other outcomes; the adapter should make the code take this one. */
   open?: boolean;
+  /** Attempt a disabled action and require refusal without mutation. */
+  refuse?: boolean;
 }
 
 export interface TestCase {
@@ -74,6 +76,7 @@ export function parseTests(text: string): TestFile {
         id: s.id,
         state: isObject(s.state) ? s.state : {},
         open: s.open === true,
+        ...(s.refuse === true ? { refuse: true } : {}),
       };
     });
     if (steps[0]?.init !== true) throw new Error("a test must start with its initial state");
@@ -161,7 +164,7 @@ export interface RunOptions {
 }
 
 function emit(tracer: Tracer | undefined, step: Step, seen: { [name: string]: unknown }): void {
-  if (tracer === undefined) return;
+  if (tracer === undefined || step.refuse) return;
   const e = step.init === true ? tracer.init() : tracer.step(step.step ?? "");
   if (step.actor !== undefined) e.actor(step.actor, step.id ?? undefined);
   for (const [k, v] of Object.entries(seen)) e.set(k, v);
@@ -187,7 +190,8 @@ export async function runTest(
     try {
       await adapter.run(step);
     } catch (e) {
-      return `${what}: the code refused it: ${e instanceof Error ? e.message : String(e)}`;
+      const reason = step.refuse ? "refusal check failed" : "the code refused it";
+      return `${what}: ${reason}: ${e instanceof Error ? e.message : String(e)}`;
     }
     seen = await adapter.observe();
     emit(tracer, step, seen);

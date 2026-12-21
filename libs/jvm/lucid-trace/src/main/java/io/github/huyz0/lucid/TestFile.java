@@ -60,7 +60,7 @@ public record TestFile(String model, Map<String, Object> types, List<TestCase> t
             sm.get("actor") instanceof String x ? x : null,
             sm.get("id"),
             sm.get("state") instanceof Map<?, ?> st ? (Map<String, Object>) st : new LinkedHashMap<>(),
-            Boolean.TRUE.equals(sm.get("open"))));
+            Boolean.TRUE.equals(sm.get("open")), Boolean.TRUE.equals(sm.get("refuse"))));
       }
       if (steps.isEmpty() || !steps.get(0).init()) {
         throw new IllegalArgumentException("a test must start with its initial state");

@@ -53,6 +53,91 @@ has the bank example: a correct implementation, one with a lost update that
 trace checking catches, and one with an off-by-one guard that the generated
 tests catch.
 
+For Java, Kotlin, Go, Rust and TypeScript, [source bindings](design/implementation-bindings.md)
+generate typed adapters from `// @lucid.` comments. Run `lucid tests --negative` with
+these adapters to check that disabled actions refuse without changing state.
+[Regenerate the five bank adapters](examples/bind-bank.sh) from the repository root.
+
+```sh
+cargo build -p lucid-checker
+export LUCID="$PWD/target/debug/lucid"
+sh examples/bind-bank.sh
+"$LUCID" tests --negative examples/bank.lucid
+```
+
+For [automatic trace instrumentation](design/implementation-bindings.md#phase-4--automatic-trace-instrumentation),
+place `// @lucid.commit Teller.transfer tracer teller` after a successful transfer
+while still holding the lock. `lucid instrument model.lucid source.kt --write`
+inserts the event and state snapshot. Use `--check` in CI to detect stale code.
+The bank suite tests both successful transfers and a lost update in all five languages.
+
+You can also [generate the model from inline contracts](design/implementation-bindings.md#phase-5--inline-contracts).
+The five [multi-file bank projects](design/implementation-bindings.md#phase-9--project-discovery-and-multi-file-contracts)
+split state declarations, the racy implementation and arithmetic helpers into separate files.
+[Compiler-backed resolution](design/implementation-bindings.md#phase-10--compiler-backed-implementation-resolution)
+lets `lucid resolve`, targeted `instrument` and `prove --compiler` select
+a concrete action across those files in all five languages.
+[Interprocedural proofs](design/implementation-bindings.md#phase-11--interprocedural-proofs-across-files)
+follow a guard wrapper into the transfer and check the helper calculations
+against the action contract. [Compiler-backed call graphs](design/implementation-bindings.md#phase-12--compiler-backed-call-graphs-and-multi-level-proofs)
+link nested calls across the transfer, arithmetic and ledger files.
+[Dynamic dispatch proofs](design/implementation-bindings.md#phase-13--dynamic-dispatch-and-state-mutating-helpers)
+check both posting implementations and link failing state writes to the selected teller.
+[Heap and alias proofs](design/implementation-bindings.md#phase-14--heap-and-alias-analysis)
+follow references to mutable accounts across the call and detect a credit
+through an alias of the debit account.
+[Dynamic lookups and reassignment](design/implementation-bindings.md#phase-15--dynamic-heap-and-alias-analysis)
+track account map keys and reference changes separately for each teller.
+[Account lifecycle proofs](design/implementation-bindings.md#phase-16--dynamic-allocation-insertion-and-deletion)
+check fresh allocation, insertion and deletion for runtime IDs while preserving
+Alice and Bob as the two original transfer accounts.
+[Runtime transfers and concurrent map changes](design/implementation-bindings.md#phase-17--runtime-transfers-and-concurrent-map-changes)
+verify arbitrary endpoints and amounts across a checkpoint, including
+closing and reopening an ID while a transfer is suspended.
+Pass the project directory to discover `@lucid.part` files or the entry file
+to load its explicit `@lucid.include` list.
+Use [model discovery and filtering](design/implementation-bindings.md#phase-18--model-discovery-and-filtering)
+to select one model or a group. The five bank projects each contain Bank
+(the default), BankLimit, Inventory and Door.
+
+```sh
+src=libs/go/examples/bank/bank.go
+"$LUCID" models libs/go/examples/bank
+"$LUCID" check libs/go/examples/bank --model Inventory
+"$LUCID" check libs/go/examples/bank --model 'Bank*'
+"$LUCID" check libs/go/examples/bank --all --exclude-model Door
+"$LUCID" extract libs/go/examples/bank --model Bank
+"$LUCID" check "$src"
+"$LUCID" tests --negative "$src"
+```
+
+[Controlled concurrency exploration](design/implementation-bindings.md#phase-6--controlled-concurrency-exploration)
+uses `// @lucid.yield` checkpoints to try different execution orders on real
+implementations. The bank tests enumerate all six orders of two calls with one
+checkpoint each, check their commit logs and replay a discovered lost update.
+
+```sh
+"$LUCID" schedules examples/bank.lucid --action Teller.transfer
+cargo test -p lucid-trace --test bank explore_and_replay -- --nocapture
+```
+
+[Static implementation proofs](design/implementation-bindings.md#phase-7--static-implementation-proofs)
+use Z3 or cvc5 on `PATH` to check the supported two-field transfer pattern
+in Java, Kotlin, Go, Rust and TypeScript. The proof checks guards, updates and
+one intervening peer transfer under the documented assumptions.
+
+```sh
+"$LUCID" prove libs/go/examples/bank/bank.go --impl Locked --action Teller.transfer
+# Expect a lost-update counterexample and exit 1
+"$LUCID" prove libs/go/examples/bank/bank.go --impl Racy --action Teller.transfer --solver cvc5
+```
+
+[Source-linked replay](design/implementation-bindings.md#phase-8--source-linked-replay-and-diagnostics)
+connects proof failures and verified event logs to the original implementation.
+Add `--studio report.json` to `prove` or to `verify` with inline contracts.
+Choose **Replay report** in Studio to open the snapshot. The JSON includes
+the full host source and any replayed values.
+
 AI coding agents can learn Lucid from the skill in [`skills/lucid`](skills/lucid):
 
 ```text

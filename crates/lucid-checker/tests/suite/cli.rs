@@ -18,9 +18,17 @@ fn lucid(args: &[&str]) -> (i32, String, String) {
 const USAGE: &str = "usage: lucid check [--json] [--workers N] [--time-limit T] [--progress]
                    [--max-states N] [--max-depth N] [--no-symmetry]
                    [--disk DIR [--resume] [--checkpoint-every T]]
-                   [--simulate [--runs N] [--seed N]] <model.lucid>...
-       lucid verify [--json] [--gap N] <model.lucid> <log>...
-       lucid tests [--cover steps|states|transitions] [--max N] [-o <file>] <model.lucid>
+                   [--simulate [--runs N] [--seed N]] <model>...
+                   [--all | --model PATTERN ...] [--exclude-model PATTERN ...]
+       lucid models <source>... [--json] [--model PATTERN ...] [--exclude-model PATTERN ...]
+       lucid schedules <model> [--model NAME] --action <Actor.action> [--points N] [--max N] [--sample N --seed S | --replay <ids>]
+       lucid resolve <source> [--model NAME] --impl <type> --action <Actor.action>
+       lucid prove <source> [--compiler] [--model NAME] --impl <type> --action <Actor.action> [--solver z3|cvc5] [--timeout-ms N] [--smt-out <dir>] [--studio <file>]
+       lucid extract <source> [--model NAME] [-o <model.lucid>]
+       lucid instrument [model] <source> [--model NAME] [--impl <type> --action <Actor.action>] [--write|--check]
+       lucid bind [model] <source> [--model NAME] [-o <file>]
+       lucid verify [--model NAME] [--json] [--gap N] [--studio <file> [--impl <type>]] <model> <log>...
+       lucid tests [--negative] [--cover steps|states|transitions] [--max N] [-o <file>] <model> [--model NAME]
 ";
 
 /// `--disk`: a run cut short by its time limit, then resumed.
@@ -427,5 +435,141 @@ fn tests_command() {
     assert!(
         err.starts_with("tests/cases/bad_init.lucid: the initial value"),
         "{err}"
+    );
+}
+
+#[test]
+fn bind_and_probe() {
+    let model = "../../examples/bank.lucid";
+    let source = "../lucid-trace/tests/bank.rs";
+    let (code, json, err) = lucid(&["tests", "--negative", model]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(json.matches("\"refuse\":true").count(), 2);
+    let (code, _, err) = lucid(&["tests", "--negative", "--max", "5", model]);
+    assert_eq!(code, 2);
+    assert!(err.contains("--max"));
+    let out = std::env::temp_dir().join(format!("lucid-binding-{}.rs", std::process::id()));
+    let (code, _, err) = lucid(&["bind", model, source, "-o", out.to_str().unwrap()]);
+    assert_eq!(code, 0, "{err}");
+    let generated = std::fs::read_to_string(&out).unwrap();
+    std::fs::remove_file(out).unwrap();
+    assert!(generated.contains("struct BankBinding"));
+    for args in [
+        &["bind"][..],
+        &["bind", model, "no-such.rs"],
+        &["bind", model, model],
+        &["bind", "no-such.lucid", source],
+        &["bind", model, source, "-o", "/no/such/dir/out.rs"],
+    ] {
+        assert_eq!(lucid(args).0, 2, "{args:?}");
+    }
+}
+
+#[test]
+fn instrument_preview_write_and_check() {
+    let model = "../../examples/bank.lucid";
+    let path = std::env::temp_dir().join(format!("lucid-instrument-{}.kt", std::process::id()));
+    let file = path.to_str().unwrap();
+    let original = "    // @lucid.commit Teller.transfer tracer teller\n    return true\n";
+    std::fs::write(file, original).unwrap();
+    let (code, preview, _) = lucid(&["instrument", model, file]);
+    assert_eq!(code, 0);
+    assert!(preview.contains("tracer.step(\"transfer\")"));
+    assert_eq!(lucid(&["instrument", model, file, "--check"]).0, 1);
+    assert_eq!(std::fs::read_to_string(file).unwrap(), original);
+    for _ in 0..2 {
+        assert_eq!(lucid(&["instrument", model, file, "--write"]).0, 0);
+        assert_eq!(lucid(&["instrument", model, file, "--check"]).0, 0);
+        assert_eq!(std::fs::read_to_string(file).unwrap(), preview);
+    }
+    let invalid = format!("{original}// @lucid.commit missing tracer\n");
+    std::fs::write(file, &invalid).unwrap();
+    assert_eq!(lucid(&["instrument", model, file, "--write"]).0, 2);
+    assert_eq!(std::fs::read_to_string(file).unwrap(), invalid);
+    std::fs::remove_file(file).unwrap();
+    for args in [
+        &["instrument"][..],
+        &["instrument", model, file, "--check", "--write"],
+        &["instrument", model, file, "--unknown"],
+        &["instrument", "missing.lucid", file],
+        &["instrument", model, file],
+    ] {
+        assert_eq!(lucid(args).0, 2, "{args:?}");
+    }
+}
+
+#[test]
+fn invalid_inline_inputs_fail_before_writing() {
+    let source = "../lucid-trace/tests/bank.rs";
+    let out = std::env::temp_dir().join(format!("bad-contract-{}.lucid", std::process::id()));
+    let path = out.to_str().unwrap();
+    std::fs::write(path, "preserve me").unwrap();
+    for args in [
+        &["extract"][..],
+        &["extract", "--unknown", source],
+        &["extract", "../../examples/bank.lucid"],
+        &["extract", source, "-o", source],
+        &["extract", source, "-o", "/no/such/dir/test.lucid"],
+        &["extract", "../lucid-trace/examples/bank.rs", "-o", path],
+        &["check", "../lucid-trace/examples/bank.rs"],
+        &["bind", "../../examples/bank.lucid"],
+    ] {
+        assert_eq!(lucid(args).0, 2, "{args:?}");
+    }
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "preserve me");
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn enumerate_and_replay_schedules() {
+    let model = "../../examples/bank.lucid";
+    let command = |options: &[&str]| {
+        let mut args = vec!["schedules", model, "--action", "Teller.transfer"];
+        args.extend_from_slice(options);
+        lucid(&args)
+    };
+    let (code, out, _) = command(&[]);
+    assert_eq!(code, 0);
+    assert_eq!(
+        out,
+        "1,1,2,2\n1,2,1,2\n1,2,2,1\n2,1,1,2\n2,1,2,1\n2,2,1,1\n"
+    );
+    for token in out.lines() {
+        assert_eq!(command(&["--replay", token]).1, format!("{token}\n"));
+    }
+    assert_eq!(command(&["--points", "0"]).1, "1,2\n2,1\n");
+    assert_eq!(command(&["--points", "2"]).1.lines().count(), 20);
+    assert_eq!(command(&["--max", "6"]).1, out);
+    let sample = ["--points", "5", "--sample", "5", "--seed", "131"];
+    let (code, subset, _) = command(&sample);
+    assert_eq!(code, 0);
+    assert_eq!(subset.lines().count(), 5);
+    assert_eq!(subset, command(&sample).1);
+    for token in subset.lines() {
+        assert_eq!(command(&["--points", "5", "--replay", token]).0, 0);
+    }
+    assert_eq!(command(&["--sample", "0", "--seed", "1"]).0, 2);
+    assert_eq!(command(&["--sample", "1"]).0, 2);
+    assert_eq!(command(&["--sample", "x", "--seed", "1"]).0, 2);
+    assert_eq!(command(&["--replay", "01,1,2,2"]).0, 2);
+    for args in [
+        ["--max", "0"],
+        ["--max", "5"],
+        ["--points", "invalid"],
+        ["--points", "128"],
+        ["--replay", "1,2"],
+        ["--replay", "1,1,2,3"],
+        ["--replay", "bad"],
+        ["--bad", "flag"],
+    ] {
+        let (code, stdout, _) = command(&args);
+        assert_eq!(code, 2, "{args:?}");
+        assert!(stdout.is_empty());
+    }
+    assert_eq!(lucid(&["schedules", model]).0, 2);
+    assert_eq!(lucid(&["schedules", model, "--action", "Teller.typo"]).0, 2);
+    assert_eq!(
+        lucid(&["schedules", "missing.lucid", "--action", "Teller.transfer"]).0,
+        2
     );
 }

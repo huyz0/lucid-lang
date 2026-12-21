@@ -1,0 +1,5 @@
+kotlin/.gradle/
+kotlin/build/
+typescript/node_modules/
+go/symbols
+go/symbols.exe

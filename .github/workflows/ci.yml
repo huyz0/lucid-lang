@@ -27,6 +27,8 @@ jobs:
         run: cargo fmt --all --check
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Install proof solver
+        run: sudo apt-get update && sudo apt-get install -y z3
       - name: Test
         run: cargo test --workspace
       - name: Test the slow models (optimised build)

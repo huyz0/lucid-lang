@@ -16,8 +16,13 @@ export class Tracer {
 
   constructor(
     private readonly sink: Sink,
-    private readonly options: { run?: string } = {},
+    private readonly options: { run?: string; checkpoint?: (actor: number) => Promise<void> } = {},
   ) {}
+
+  /** Suspend at a cooperative scheduling point, or yield one microtask normally. */
+  checkpoint(actor: number): Promise<void> {
+    return this.options.checkpoint?.(actor) ?? Promise.resolve();
+  }
 
   /** An event for step `name`: an action, a process step's label or a handler (`on Reply`). */
   step(name: string): StepBuilder {
