@@ -387,6 +387,23 @@ mod tests {
         assert_eq!(refs.origin("first"), Some(2));
         assert_eq!(refs.slot("copy").unwrap(), 0);
         assert_eq!(refs.slot("first").unwrap(), 1);
+        let mut plain = Refs::default();
+        plain.slots.insert("source".into(), 0);
+        let mut sites = vec![];
+        for line in ["let payer=source", "let alias=payer"] {
+            plain
+                .bind(
+                    "ts",
+                    &target,
+                    &Statement {
+                        text: line.into(),
+                        range: 0..line.len(),
+                    },
+                    &mut sites,
+                )
+                .unwrap();
+        }
+        assert_eq!(plain.origin("alias"), Some(1));
     }
 
     #[test]
@@ -415,15 +432,19 @@ mod tests {
             let left=format!("{root}.alice{read}");
             let right=format!("{root}.bob{read}");
             let args=format!("writer.post({root}.alice{access},{root}.bob{access},a,b)");
-            let dispatch=|first:&str,second:&str|{
-                let lines=[Statement{text:args.clone(),range:0..args.len()}];
+            let dispatch=|first:&str,second:&str,args:&str|{
+                let lines=[Statement{text:args.to_owned(),range:0..args.len()}];
                 invoke(&project,&target,&mut Body(&lines),(first,second),("a","b"),&mut vec![])
             };
-            for refs in dispatch(&left,&right).unwrap(){
+            for refs in dispatch(&left,&right,&args).unwrap(){
                 assert_eq!(refs.slot("source").unwrap(),0);
                 assert_eq!(refs.slot("destination").unwrap(),1);
             }
-            assert!(dispatch(&right,&left).is_err());
+            assert!(dispatch(&right,&left,&args).is_err());
+            if lang=="ts"{
+                let racy=|s:&str|s.replace("this.book","this.racyBook");
+                assert!(dispatch(&racy(&left),&racy(&right),&racy(&args)).is_ok());
+            }
             let constant=if lang=="rs"{"initial::ALICE"}else{"initial.ALICE"};
             assert!(check(&src.replace("30",constant)).is_ok(),"{lang}");
             assert!(check(&src.replace("30","load()")).is_err());

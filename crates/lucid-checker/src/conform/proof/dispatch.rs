@@ -481,9 +481,10 @@ mod tests {
             fs::write(&file,&root).unwrap();
             let p=crate::conform::project::load(&file,None).unwrap();
             let target=Target{file:0,line:1,range:0..root.len(),graph:None};
+            let inputs=fields;
             let run=|project:&Project,fields:(&str,&str),snapshot:bool|{
                 let lines:Vec<_>=choices.lines().chain([invoke]).map(|text|Statement{text:text.into(),range:0..text.len()}).collect();
-                lower(project,&target,&mut Body(&lines),fields,fields,snapshot)
+                lower(project,&target,&mut Body(&lines),fields,inputs,snapshot)
             };
             let plan=run(&p,fields,false).unwrap_or_else(|e|panic!("{lang}: {e}"));
             assert_eq!(plan.branches,[[Some((0,-10)),Some((1,10))];2]);
@@ -495,6 +496,26 @@ mod tests {
             }
             assert!(run(&p,(fields.0,"other.bob"),false).is_err());
             if lang=="rs"{assert!(run(&p,fields,true).is_err());}
+            if lang=="go"{
+                for (name,code,reason) in [
+                    ("api",iface,"ambiguous interface"),
+                    ("one",implementation,"ambiguous implementation"),
+                    ("one",&implementation.replace("*bob=b+10","*alice=a+1"),"repeated state write"),
+                ]{
+                    let path=dir.join(format!("{name}.go"));
+                    let original=fs::read_to_string(&path).unwrap();
+                    let changed=if reason.starts_with("ambiguous"){
+                        fs::write(dir.join("duplicate.go"),&original).unwrap();
+                        format!("{root}// @lucid.include duplicate.go\n")
+                    }else{
+                        fs::write(&path,format!("{pkg}// @lucid.part Book\n{code}\n")).unwrap();
+                        root.clone()
+                    };
+                    fs::write(&file,changed).unwrap();
+                    let bad=crate::conform::project::load(&file,None).unwrap();
+                    assert!(run(&bad,fields,false).is_err_and(|e|e.contains(reason)),"{reason}");
+                }
+            }
             fs::write(&file,root.replace("@lucid.package bank","@lucid.package other").replace("./api","./different").replace("api.rs\"]","different.rs\"]")).unwrap();
             let invalid=crate::conform::project::load(&file,None).unwrap();
             assert!(run(&invalid,fields,false).is_err(),"{lang}");

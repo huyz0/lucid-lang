@@ -88,6 +88,7 @@ fn obligations_depend_on_code_and_contract() {
             ("var", 2),
             ("ensures", 2),
             ("enabled", 1),
+            ("identity", 2),
             ("capture", 2),
             ("source-lookup", 1),
             ("target-lookup", 1),
@@ -98,8 +99,26 @@ fn obligations_depend_on_code_and_contract() {
                 "{lang} {role}"
             );
         }
+        assert!(!plan.sites.iter().any(|s| s.role == "misdirected"));
+        for role in ["lookup", "alias"] {
+            assert!(plan
+                .sites
+                .iter()
+                .filter(|s| s.role == role)
+                .all(|s| matches!(s.branch, Some(1 | 2))));
+        }
+        for (role, key) in [("source-lookup", "from"), ("target-lookup", "to")] {
+            let site = plan.sites.iter().find(|s| s.role == role).unwrap();
+            assert!(src[site.range.clone()].contains(key));
+        }
+        assert_eq!(
+            query("helper-range")
+                .matches("(=> (= dispatch_teller")
+                .count(),
+            8
+        );
+        let p = project::load(&file, None).unwrap();
         for site in plan.sites.iter().filter(|s| s.role == "helper") {
-            let p = project::load(&file, None).unwrap();
             let expr = &p.text(site.file)[site.range.clone()];
             assert!(
                 expr.starts_with("value") || expr.ends_with("1"),
@@ -179,6 +198,22 @@ fn obligations_depend_on_code_and_contract() {
             fs::write(&state, original.replace("count 2", "count 3")).unwrap();
             assert!(lower(&src, safe).is_err_and(|e| e.contains("two tellers")));
             fs::write(state, original).unwrap();
+            let bad = src.replace("destination := second", "destination := first");
+            let alias = lower(&bad, safe).unwrap();
+            assert!(alias.queries.iter().any(|q| q.label == "alias-update"));
+            assert!(alias.sites.iter().any(|s| s.role == "misdirected"));
+            let part = tmp.join("standard.go");
+            let posting = fs::read_to_string(&part).unwrap();
+            fs::write(&part, posting.replace("credit(b)", "b-10")).unwrap();
+            let debit = lower(&src, safe).unwrap();
+            assert!(!debit.sites.iter().any(|s| s.role == "misdirected"));
+            fs::write(&part, posting).unwrap();
+            let duplicated = src.replace(
+                "// @lucid.include accounts.go",
+                "// @lucid.include accounts.go\n// @lucid.include duplicate.go",
+            );
+            fs::copy(tmp.join("accounts.go"), tmp.join("duplicate.go")).unwrap();
+            assert!(lower(&duplicated, safe).is_err_and(|e| e.contains("ambiguous account map")));
         }
         let key = if lang == "go" {
             "3-teller"
@@ -208,6 +243,12 @@ fn obligations_depend_on_code_and_contract() {
         let original = fs::read_to_string(helper).unwrap();
         fs::write(helper, original.replace("value", "balance")).unwrap();
         assert_eq!(plan.queries, lower(&src, safe).unwrap().queries);
+        if lang == "java" {
+            let simple = original.replace("private JavaLedger() {}", "");
+            assert_ne!(simple, original);
+            fs::write(helper, simple).unwrap();
+            assert_eq!(plan.queries, lower(&src, safe).unwrap().queries);
+        }
         fs::write(helper, original).unwrap();
         let accounts = &p.files[plan
             .sites

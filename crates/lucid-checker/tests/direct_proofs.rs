@@ -222,3 +222,57 @@ func (b *Wallet) transfer(teller int) bool {
             .any(|q| q.label == "interference-update"));
     }
 }
+#[test]
+fn locked_field_writes_must_be_distinct_and_inside_the_lock() {
+    let body = r#"class Wallet {
+    boolean transfer(int teller){
+        // @lucid.yield log teller
+        synchronized(this) {
+            if(left < 10) return false;
+            left -= 10;
+            right += 10;
+            // @lucid.commit User.moveFunds log teller
+            return true;
+        }
+    }
+}"#;
+    let src = source("java", CONTRACT, body);
+    let plan = generate("java", &src).unwrap();
+    assert_eq!(plan.sites.iter().filter(|s| s.role == "write").count(), 2);
+    let nested = src.replace("left -= 10;", "{ left -= 10; }");
+    assert!(generate("java", &nested).is_err());
+    let aliased = source(
+        "java",
+        CONTRACT,
+        &body
+            .replace(
+                "log teller\n            return",
+                "log teller right=left\n            return",
+            )
+            .replace("right +=", "left +="),
+    );
+    assert!(generate("java", &aliased).is_err_and(|e| e.contains("aliased state")));
+}
+
+#[test]
+fn rust_cell_projections_require_both_observed_slots() {
+    let body = r#"impl Ledger for Wallet {
+    fn transfer(&self, teller:u32) -> bool {
+        // @lucid.yield self.log teller
+        let b=self.b.lock().unwrap();
+        if b.alice.balance.get() < 10 { return false; }
+        b.alice.balance.set(b.alice.balance.get()-10);
+        b.bob.balance.set(b.bob.balance.get()+10);
+        let after=(b.alice.balance.get(),b.bob.balance.get());
+        // @lucid.commit User.moveFunds self.log teller left=after.0 right=after.1
+        true
+    }
+}"#;
+    // Cell writes require the verified posting implementation.
+    assert!(generate("rs", &source("rs", CONTRACT, body))
+        .is_err_and(|e| e.contains("unexpected assignment")));
+    for bad in ["after.0", "after.1"] {
+        let broken = source("rs", CONTRACT, &body.replace(bad, "unknown"));
+        assert!(generate("rs", &broken).is_err_and(|e| e.contains("expected let mut b")));
+    }
+}
