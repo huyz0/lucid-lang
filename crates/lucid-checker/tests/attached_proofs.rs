@@ -52,6 +52,13 @@ fn direct_actions_have_sequential_obligations() {
         if lang == "go" {
             assert!(lower(MODEL, &src.replace("*Ledger", "Ledger"), lang, ty).is_err());
         }
+        if lang == "rs" {
+            let copy = src.replace("&mut self,t", "mut self,t");
+            assert!(lower(MODEL, &copy, lang, ty)
+                .err()
+                .unwrap()
+                .contains("&mut self"));
+        }
     }
     let changed = MODEL.replace("bob += 10", "bob = 30 - alice");
     let plan = lower(&changed, JAVA, "java", "Bank").unwrap();
@@ -66,6 +73,10 @@ fn direct_actions_have_sequential_obligations() {
         assert!(lower(MODEL, &s, "java", "Bank").is_err());
     }
     for s in [
+        MODEL.replace(
+            "alice -= 10",
+            "alice += 31\n        alice -= 31\n        alice -= 10",
+        ),
         MODEL.replace("when alice >= 10", "when true\n        when alice >= 10"),
         MODEL.replace("when alice >= 10", "when alice >= 10\n        let tmp = 10"),
     ] {

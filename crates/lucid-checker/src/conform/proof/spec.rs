@@ -100,6 +100,7 @@ impl Spec {
         let mut guard = None;
         let mut locals = std::collections::BTreeMap::new();
         let mut writes = vec![];
+        let mut written = std::collections::BTreeSet::new();
         for stmt in body.ok_or("missing action")? {
             match &stmt.kind {
                 StmtKind::When(e) if guard.is_none() => guard = Some(e.clone()),
@@ -109,6 +110,11 @@ impl Spec {
                     };
                     if guard.is_none() {
                         return Err("expected a leading guard".into());
+                    }
+                    // Final field bounds cover every write only when no
+                    // intermediate value can be overwritten.
+                    if !written.insert(&to.name) {
+                        return Err(format!("repeated assignment to {}", to.name));
                     }
                     writes.push((to.name.clone(), value.clone(), Some(*op)));
                 }

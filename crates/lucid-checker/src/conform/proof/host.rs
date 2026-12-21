@@ -371,6 +371,15 @@ pub(super) fn lower(
         aliased: [false; 2],
     };
     if project.is_some_and(|(p, _)| p.attached) {
+        if lang == "rs" {
+            let receiver = method_node
+                .child_by_field_name("parameters")
+                .and_then(|p| p.named_child(0))
+                .ok_or("expected &mut self")?;
+            if compact(&src[receiver.byte_range()]) != "&mut self" {
+                return Err("attached Rust writes require &mut self".into());
+            }
+        }
         if by_value {
             return Err("expected pointer receiver".into());
         }

@@ -102,11 +102,12 @@ with them. It assumes compiled code, ordinary integer fields with no property
 side effects and no interference. It does not verify those assumptions,
 reachability, concurrent calls, or other actions.
 
-Use one leading `when` followed by linear scalar assignments. Updates see
+Use one leading `when` followed by linear scalar assignments, writing each
+variable at most once so every write is checked against its bounds. Updates see
 earlier writes. The host method must reject with an early comparison of the
 first field to a nonnegative decimal literal, update each field in order with
 `+=` or `-=` and a nonnegative decimal literal, then return a Boolean literal.
-Use explicit receivers (`this`, Rust `self`, Go pointer receiver `b`).
+Use explicit receivers (`this`, Rust `&mut self`, Go pointer receiver `b`).
 Java, Kotlin and TypeScript use an unbraced refusal as in the example.
 Rust and Go use a braced refusal. Rust ends with a Boolean tail expression.
 
