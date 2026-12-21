@@ -874,6 +874,14 @@ mod tests {
             k: K::Global(0),
             span: Default::default(),
         };
+        let action = E {
+            k: K::LastStep(Box::new(EventPat::Step {
+                who: Who::Top,
+                name: 0,
+            })),
+            span: Default::default(),
+        };
+        assert_eq!(letters(&[action], &[None]), Letters::CachedEdges);
         assert_eq!(
             letters(std::slice::from_ref(&progress), &[None]),
             Letters::Progress
