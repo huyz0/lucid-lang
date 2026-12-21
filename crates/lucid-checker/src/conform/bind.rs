@@ -22,6 +22,14 @@ pub(super) struct Contract<'a> {
 }
 
 pub(super) fn parse<'a>(model: &Model, source: &'a str) -> Result<Contract<'a>, String> {
+    parse_contract(model, source, false)
+}
+
+pub(super) fn parse_contract<'a>(
+    model: &Model,
+    source: &'a str,
+    direct: bool,
+) -> Result<Contract<'a>, String> {
     let mut c = Contract::default();
     for (i, line) in source.lines().enumerate() {
         let Some(body) = line.trim().strip_prefix("// @lucid.") else {
@@ -59,7 +67,8 @@ pub(super) fn parse<'a>(model: &Model, source: &'a str) -> Result<Contract<'a>, 
             _ => return Err(invalid()),
         }
     }
-    if c.host.is_empty() || c.reset.is_empty() || c.observe.is_empty() || c.state.is_empty() {
+    let missing_api = c.reset.is_empty() || c.observe.is_empty();
+    if c.host.is_empty() || (!direct && missing_api) || c.state.is_empty() {
         return Err("required directives: model, state, reset, observe".into());
     }
     let names: BTreeSet<_> = model.slots.iter().map(|s| s.name.as_str()).collect();

@@ -103,7 +103,7 @@ pub(super) fn commit_offset(
     key: &str,
 ) -> Result<usize, String> {
     let target = super::symbols::locate(p, ty, key, None)?;
-    let contract = bind::parse(m, &p.bindings)?;
+    let contract = bind::parse_contract(m, &p.bindings, p.attached)?;
     let method = host::lower(
         m,
         &contract,
@@ -243,8 +243,8 @@ fn generate_for_model(
     let [m] = models.as_slice() else {
         return Err("expected one model".into());
     };
-    let c = bind::parse(m, bindings)?;
     let attached = project.is_some_and(|(p, _)| p.attached);
+    let c = bind::parse_contract(m, bindings, attached)?;
     let spec = spec::Spec::read(m, text, key, attached)?;
     let mut host = host::lower(m, &c, lang, src, ty, key, project)?;
     if let Some((p, entry)) = project {

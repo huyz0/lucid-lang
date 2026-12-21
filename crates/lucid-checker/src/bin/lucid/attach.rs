@@ -1,4 +1,16 @@
 use super::{parse_args, usage, Args, ExitCode};
+use lucid_checker::conform::native;
+
+pub(super) fn annotated(text: &str, args: &Args) -> Result<Option<lucid_core::ast::Model>, String> {
+    let model = lucid_core::parse(text).model;
+    if model.annotations.is_empty() {
+        return Ok(None);
+    }
+    if args.value("--attach").is_some() || header(text)?.is_some() {
+        return Err("cannot combine native annotations with legacy attachments".into());
+    }
+    Ok(Some(model))
+}
 use lucid_checker::conform::attach::{self, Attachment};
 use std::{fs, io::Write, path::Path};
 
@@ -17,7 +29,6 @@ pub(super) fn bindings(rest: &[String]) -> ExitCode {
         if legacy.is_some() {
             return Err("bindings requires native annotations without an attachment header".into());
         }
-        use lucid_checker::conform::native;
         if args.flag("--resolve") {
             native::discover_bindings(Path::new(path), &parsed.model)
         } else {
@@ -152,9 +163,21 @@ pub(super) fn project(
     ExitCode,
 > {
     let (text, m) = super::model(path, None)?;
-    config(&text, args.value("--attach"))
-        .and_then(|s| load(path, &s))
-        .and_then(|(mapping, file, src)| mapping.project(text, &m, file, src))
+    annotated(&text, args)
+        .and_then(|ast| {
+            if let Some(ast) = ast {
+                return native::direct_project(
+                    Path::new(path),
+                    &text,
+                    &ast,
+                    &m,
+                    args.value("--action").unwrap(),
+                );
+            }
+            config(&text, args.value("--attach"))
+                .and_then(|s| load(path, &s))
+                .and_then(|(mapping, file, src)| mapping.project(text, &m, file, src))
+        })
         .map(|p| (p, m))
         .map_err(|e| {
             eprintln!("{path}: {e}");
@@ -204,6 +227,12 @@ fn generate(
     m: &lucid_checker::ir::Model,
     discover: bool,
 ) -> Result<(), String> {
+    if let Some(ast) = annotated(text, args)? {
+        if discover {
+            return Err("use bindings --resolve for native annotations".into());
+        }
+        return write_output(args, &native::adapter(Path::new(path), &ast, m)?);
+    }
     let config = if discover {
         let source = args.value("--to").unwrap();
         let go = source.ends_with(".go");
@@ -248,6 +277,9 @@ fn generate(
     } else {
         adapter
     };
+    write_output(args, &output)
+}
+fn write_output(args: &Args, output: &str) -> Result<(), String> {
     if let Some(out) = args.value("-o") {
         fs::File::create_new(out)
             .and_then(|mut f| f.write_all(output.as_bytes()))

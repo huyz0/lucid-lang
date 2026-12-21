@@ -51,10 +51,10 @@ pub fn attached(
         prefix.clear();
     }
     prefix.push_str(",\"state\":{");
-    for name in super::bind::parse(m, &p.bindings)?.state {
+    for name in super::bind::parse_contract(m, &p.bindings, true)?.state {
         prefix.push_str(&format!("{name:?}:"));
         args.push(format!("{prefix:?}"));
-        args.push(format!("{receiver}.{name}"));
+        args.push(format!("{receiver}.{}", p.field(name)));
         prefix = ",".into();
     }
     args.push("\"}}}\"".into());

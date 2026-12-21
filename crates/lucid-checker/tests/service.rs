@@ -215,3 +215,20 @@ fn configuration_errors_precede_http() {
         assert!(p.run(origin, args, 2).starts_with("usage:"));
     }
 }
+#[test]
+fn native_service() {
+    let p = Project::new("native");
+    let (_proc, origin) = server(
+        &BANK
+            .replace("teller", "id")
+            .replace("\"ok\"", "\"accepted\""),
+    );
+    let text=format!("@location(url=\"{origin}\")\n@reset(\"POST /test/reset\")\n@observe(\"GET /balances\")\n{MODEL}").replace("var alice","@field(\"fromBalance\")\nvar alice").replace("var bob","@field(\"toBalance\")\nvar bob").replace("    action transfer","    @bind(\"POST /transfer\")\n    action transfer");
+    p.write("bank.lucid", &text);
+    assert!(p
+        .run(&origin, &["bank.lucid"], 0)
+        .contains("6 service cases"));
+    assert!(p
+        .run("http://localhost", &["bank.lucid"], 2)
+        .contains("matching --base-url"));
+}

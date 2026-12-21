@@ -8,6 +8,7 @@ use std::{
 };
 
 pub struct Project {
+    pub(super) fields: std::collections::BTreeMap<String, String>,
     pub(crate) attached: bool,
     pub path: PathBuf,
     pub source: String,
@@ -20,9 +21,13 @@ pub struct Project {
 }
 
 impl Project {
+    pub(super) fn field<'a>(&'a self, name: &'a str) -> &'a str {
+        self.fields.get(name).map_or(name, String::as_str)
+    }
     pub(super) fn attached(path: PathBuf, source: String, model: String, bindings: String) -> Self {
         Self {
             attached: true,
+            fields: Default::default(),
             files: vec![path.clone()],
             scopes: std::iter::once(0..source.len()).collect(),
             path,
@@ -421,6 +426,7 @@ impl Catalog {
         let root = fragments.remove(0);
         Ok(Project {
             attached: false,
+            fields: Default::default(),
             path: root.path,
             source: root.src.to_string(),
             model,

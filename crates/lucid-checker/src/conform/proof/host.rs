@@ -246,7 +246,12 @@ impl<'a> Body<'a> {
 
 /// The attachment subset has no trace markers or assumed synchronization.
 /// Require explicit receivers so locals cannot shadow the mapped fields.
-fn direct(mut result: Method, lang: &str, lines: &[Statement]) -> Result<Method, String> {
+fn direct(
+    mut result: Method,
+    lang: &str,
+    lines: &[Statement],
+    p: &crate::conform::project::Project,
+) -> Result<Method, String> {
     let [guard, debit, credit, ret] = lines else {
         return Err("expected a refusal guard, two field updates and a Boolean return".into());
     };
@@ -259,7 +264,7 @@ fn direct(mut result: Method, lang: &str, lines: &[Statement]) -> Result<Method,
         .text
         .strip_prefix(start)
         .and_then(|s| s.strip_prefix(receiver))
-        .and_then(|s| s.strip_prefix(&result.names[0]))
+        .and_then(|s| s.strip_prefix(p.field(&result.names[0])))
         .and_then(|s| s.strip_suffix(end))
         .ok_or("expected early rejection on the first mapped field")?;
     (result.comparison, result.threshold) = comparison(test, true)?;
@@ -268,7 +273,7 @@ fn direct(mut result: Method, lang: &str, lines: &[Statement]) -> Result<Method,
         let rhs = write
             .text
             .strip_prefix(receiver)
-            .and_then(|s| s.strip_prefix(&result.names[i]))
+            .and_then(|s| s.strip_prefix(p.field(&result.names[i])))
             .ok_or("expected explicit field writes in state order")?;
         result.deltas[i] = delta(rhs, true)?;
         result
@@ -373,7 +378,7 @@ pub(super) fn lower(
         branches: None,
         aliased: [false; 2],
     };
-    if project.is_some_and(|(p, _)| p.attached) {
+    if let Some((p, _)) = project.filter(|(p, _)| p.attached) {
         if lang == "rs" {
             let receiver = method_node
                 .child_by_field_name("parameters")
@@ -386,7 +391,7 @@ pub(super) fn lower(
         if by_value {
             return Err("expected pointer receiver".into());
         }
-        return direct(result, lang, &lines);
+        return direct(result, lang, &lines, p);
     }
     let obs = c.observe;
     // First lower the short-circuit gate. Project proofs then compose the
