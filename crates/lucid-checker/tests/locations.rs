@@ -7,7 +7,7 @@ fn resolve_files_roots_and_packages() {
     fs::create_dir_all(dir.join("src/build")).unwrap();
     let model = dir.join("demo.lucid");
     for (name, body) in [
-        ("src/A.java", "package demo.a; class A {}"),
+        ("src/A.java", "package demo /* avoid.fake */ .a; class A {}"),
         ("src/lib/B.kt", "package demo.a\nclass B\n"),
         ("src/lib/C.go", "package lib\n"),
         ("src/lib/D.ts", "export class D {}"),
@@ -50,7 +50,9 @@ fn resolve_files_roots_and_packages() {
         assert_eq!(files.values().next().unwrap().len(), count);
     }
     let inherited=resolve("@location(\"src/A.java\",package=\"demo.a\")\nmodel \"M\"\n@location(\"lib\")\naction act:\n    when true").unwrap();
+    assert_eq!(inherited.len(), 2);
     assert_eq!(inherited.values().last().unwrap().len(), 1);
+    assert!(inherited.values().last().unwrap()[0].ends_with("B.kt"));
     for (tag, error) in [
         (r#""absent""#, "no matching"),
         (r#"package="x..y""#, "invalid package"),

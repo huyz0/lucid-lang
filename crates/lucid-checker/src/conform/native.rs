@@ -23,13 +23,20 @@ pub fn package(file: &Path, src: &str) -> Result<Option<String>, String> {
             node.kind(),
             "package_declaration" | "package_header" | "package_clause"
         ) {
-            let text = &src[node.byte_range()];
-            let name = text
-                .trim_start_matches("package")
-                .trim_end_matches(';')
-                .split_whitespace()
-                .collect::<String>();
-            return Ok(Some(name));
+            let mut parts = Vec::new();
+            let mut stack = vec![node];
+            while let Some(part) = stack.pop() {
+                if matches!(
+                    part.kind(),
+                    "identifier" | "package_identifier" | "simple_identifier"
+                ) {
+                    parts.push(&src[part.byte_range()]);
+                } else {
+                    let children = part.named_children(&mut part.walk()).collect::<Vec<_>>();
+                    stack.extend(children.into_iter().rev());
+                }
+            }
+            return Ok(Some(parts.join(".")));
         }
     }
     Ok(None)
