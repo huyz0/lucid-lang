@@ -168,9 +168,12 @@ fn statements(n: Node, src: &str, out: &mut Vec<Statement>) -> Result<(), String
                     .child_by_field_name("body")
                     .or_else(|| s.named_child(1)?.named_child(0))
                     .ok_or("missing synchronized body")?;
-                if !matches!(block.kind(), "block" | "lambda_literal")
-                    || block.end_byte() != s.end_byte()
-                {
+                // A chained Kotlin call can have its own trailing lambda. Only
+                // unwrap the literal that belongs directly to synchronized(this).
+                if !matches!(block.kind(), "block" | "lambda_literal") {
+                    return Err("unsupported synchronized body".into());
+                }
+                if text != format!("synchronized(this){}", compact(&src[block.byte_range()])) {
                     return Err("unsupported lock".into());
                 }
                 out.push(statement("lock".into()));
@@ -696,5 +699,58 @@ mod tests {
             accounts_map::lookup("go", "m", "m[(teller+0)]", 1).unwrap(),
             0
         );
+    }
+
+    #[test]
+    fn conditional_requires_one_complete_block() {
+        let src = "function f() { if (teller === 1) { x = y; } else { x = z; } }";
+        let start = src.find("if").unwrap();
+        let end = src.find('}').unwrap() + 1;
+        let read = |end| {
+            accounts_map::conditional(
+                "ts",
+                src,
+                &Statement {
+                    text: compact(&src[start..end]),
+                    range: start..end,
+                },
+            )
+        };
+        let (branch, body) = read(end).unwrap();
+        assert_eq!(branch, 1);
+        assert_eq!(body[0].text, "x=y");
+        for invalid in [end - 1, end + 1, src.rfind('}').unwrap() - 1] {
+            assert!(matches!(read(invalid),Err(e) if e.contains("unsupported reference block")));
+        }
+    }
+
+    #[test]
+    fn synchronized_lambda_must_cover_the_entire_call() {
+        for (suffix, valid) in [
+            ("", true),
+            ("()", false),
+            ("(other)", false),
+            (".also { other() }", false),
+        ] {
+            let src = format!("fun f() {{\n synchronized(this) {{ work() }}{suffix}\n}}");
+            let tree = crate::conform::project::parse("kt", &src).unwrap();
+            let start = src.find("synchronized").unwrap();
+            let end = src.rfind('\n').unwrap();
+            let call = tree
+                .root_node()
+                .named_descendant_for_byte_range(start, end)
+                .unwrap();
+            let mut lines = vec![];
+            let result = statements(call.parent().unwrap(), &src, &mut lines);
+            if valid {
+                result.unwrap();
+                assert_eq!(
+                    lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(),
+                    ["lock", "work()", "unlock"]
+                );
+            } else {
+                assert!(result.is_err(), "{suffix}: {}", tree.root_node().to_sexp());
+            }
+        }
     }
 }

@@ -90,6 +90,11 @@ impl Gate for Door {
             .env_remove("RUSTFLAGS");
         c
     };
+    let failure = run(command("resolve").env("LUCID_RUST_TEST", "absent"), 2);
+    assert!(
+        failure.contains("resolution failed") && !failure.contains("could not remove"),
+        "{failure}"
+    );
     let result = run(&mut command("resolve"), 0);
     for expected in [
         "Door.open implements User.open",
@@ -99,9 +104,28 @@ impl Gate for Door {
     ] {
         assert!(result.contains(expected), "{result}");
     }
+    for (edge, needle) in [
+        ("next", "fn next"),
+        ("post", "trait Writer"),
+        ("dispatch", "fn post(&self,n"),
+    ] {
+        let text = fs::read_to_string(&file).unwrap();
+        let line = text.lines().position(|s| s.contains(needle)).unwrap() + 1;
+        assert!(
+            result.contains(&format!("-> {edge} {}:{line}", file.display())),
+            "{result}"
+        );
+    }
     let preview = run(&mut command("instrument"), 0);
     assert!(preview.contains("lucid:generated"));
     assert!(run(command("instrument").arg("--check"), 1).contains("stale instrumentation"));
+    let original = fs::metadata(&file).unwrap().permissions();
+    let mut readonly = original.clone();
+    readonly.set_readonly(true);
+    fs::set_permissions(&file, readonly).unwrap();
+    let denied = run(command("instrument").arg("--write"), 2);
+    fs::set_permissions(&file, original).unwrap();
+    assert!(denied.contains("writable regular file"), "{denied}");
     run(command("instrument").arg("--write"), 0);
     assert!(fs::read_to_string(&file)
         .unwrap()
@@ -163,7 +187,8 @@ fn invalid_compiler_requests_fail_closed() {
         let mut c = cli("resolve", &file);
         c.env_remove("LUCID_JVM_CLASSPATH")
             .env("LUCID_SYMBOLS_HOME", &dir.0);
-        assert!(run(&mut c, 2).contains("resolution failed"));
+        let error = run(&mut c, 2);
+        assert!(error.contains("resolution failed"));
         assert!(run(c.args(["--model", "Other"]), 2).contains("usage"));
     }
     let file = dir.0.join("Gate.rs");
@@ -187,6 +212,7 @@ fn inconclusive_solver_responses_never_prove_a_transfer() {
     let shim = dir.write(
         "z3",
         r#"#!/bin/sh
+[ "$1" = "-in" ] && [ "$2" = "-smt2" ] || exit 1
 while read -r line; do
   if [ "$line" = "(check-sat)" ]; then
     echo "$ANSWER"
@@ -195,7 +221,14 @@ while read -r line; do
       [ "$query" = "(get-info :reason-unknown)" ] || exit 1
       echo "$REASON"
     fi
-    exit 0
+    if [ "$ANSWER" = sat ]; then
+      read -r query
+      case "$query" in "(get-value ("?*"))") echo "((actor 2))" ;; *) exit 1 ;; esac
+    fi
+    if [ "$ANSWER" = unsat ]; then
+      [ -z "$REASON" ] || echo "$REASON"
+    fi
+    exit "${STATUS:-0}"
   fi
 done
 exit 1
@@ -221,6 +254,8 @@ exit 1
         2,
     );
     assert!(log.contains("TIMEOUT"), "{log}");
+    assert!(log.contains("open-guard | if"), "{log}");
+    assert!(!log.contains("open-guard | // @lucid"), "{log}");
     let first = fs::read_dir(&out).unwrap().next().unwrap().unwrap().path();
     let original = fs::read_to_string(&first).unwrap();
     assert!(original.contains("(check-sat)"));
@@ -229,6 +264,15 @@ exit 1
     for (answer, expect) in [("unknown", "UNKNOWN"), ("invalid", "ERROR z3")] {
         let log = run(cmd().env("ANSWER", answer).env("REASON", "incomplete"), 2);
         assert!(log.contains(expect) && !log.contains("PROVED"), "{log}");
+    }
+    let sat = run(cmd().env("ANSWER", "sat"), 1);
+    assert!(
+        sat.contains("COUNTEREXAMPLE") && sat.contains("((actor 2))"),
+        "{sat}"
+    );
+    assert!(run(cmd().env("ANSWER", "unsat").env_remove("REASON"), 0).contains("PROVED"));
+    for (key, val) in [("REASON", "unexpected diagnostics"), ("STATUS", "1")] {
+        assert!(run(cmd().env("ANSWER", "unsat").env(key, val), 2).contains("ERROR z3"));
     }
     fs::remove_file(shim).unwrap();
     assert!(run(&mut cmd(), 2).contains("ERROR z3"));
@@ -243,6 +287,10 @@ fn reject_ambiguous_ownership_and_malformed_includes() {
         let error = load(&file, None).err().unwrap();
         assert!(error.contains(expected), "{error}");
     };
+    bad(
+        "// @lucid.model A\n// @lucid.enabled true",
+        "declare an action in the same file first",
+    );
     bad("// @lucid.model Bad-Name", "invalid project header");
     bad("// @lucid.var x: bool = false", "missing @lucid.model");
     bad(
@@ -296,6 +344,20 @@ fn generated_artifacts_cannot_replace_project_inputs() {
     let original = fs::read_to_string(&part).unwrap();
     assert!(run_out("bind", &part, 2).contains("must differ"));
     assert_eq!(fs::read_to_string(&part).unwrap(), original);
+
+    let mut bind = Command::new(env!("CARGO_BIN_EXE_lucid"));
+    bind.arg("bind").arg(&root);
+    let direct = run(&mut bind, 0);
+    assert_eq!(run(bind.arg(dir.0.join("./bank.go")), 0), direct);
+    let distinct = dir.write("separate.go", "package bank\n");
+    let message = run(
+        Command::new(env!("CARGO_BIN_EXE_lucid"))
+            .arg("bind")
+            .arg(&root)
+            .arg(distinct),
+        2,
+    );
+    assert!(message.contains("required directives"), "{message}");
     let existing = dir.write("output.go", "placeholder");
     run_out("bind", &existing, 0);
     assert!(fs::read_to_string(&existing)
@@ -310,5 +372,100 @@ fn generated_artifacts_cannot_replace_project_inputs() {
         let link = dir.0.join("alias.lucid");
         std::os::unix::fs::symlink(&root, &link).unwrap();
         run_out("extract", &link, 2);
+    }
+}
+#[cfg(unix)]
+#[test]
+fn compiler_adapters_forward_selected_contract_and_classpath() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Fixture::new("compiler-protocol");
+    dir.write("build/lucid/main.classpath", " /deps/main.jar\n");
+    for (ext, tool, expected) in [
+        (
+            "kt",
+            "java",
+            r#"[ "$3 $5 $6 $7" = "SymbolsKt /deps/main.jar demo.Gate open" ]"#,
+        ),
+        ("go", "go/symbols", r#"[ "$2 $3" = "Gate open" ]"#),
+        ("ts", "node", r#"[ "$3 $4" = "Gate open" ]"#),
+    ] {
+        let shim = dir.write(
+            tool,
+            &format!("#!/bin/sh\n{expected} || exit 1\necho malformed-{ext}\n"),
+        );
+        fs::set_permissions(shim, fs::Permissions::from_mode(0o755)).unwrap();
+        let file = dir.write(
+            &format!("Gate.{ext}"),
+            &format!("{CONTRACT}// @lucid.package demo\n"),
+        );
+        let log = run(
+            cli("resolve", &file)
+                .env("PATH", &dir.0)
+                .env_remove("LUCID_JVM_CLASSPATH")
+                .env("LUCID_SYMBOLS_HOME", &dir.0),
+            2,
+        );
+        assert!(
+            log.contains(&format!("invalid resolver output: malformed-{ext}")),
+            "{log}"
+        );
+    }
+}
+#[test]
+fn catalog_ignores_binary_assets_and_orders_the_header_first() {
+    use lucid_checker::conform::project::load;
+    let dir = Fixture::new("project-header");
+    fs::write(dir.0.join("asset.bin"), [255, 254]).unwrap();
+    dir.write(
+        "gate.ts",
+        &CONTRACT.replace("// @lucid.model Other\n// @lucid.include missing.rs\n", ""),
+    );
+    let p = load(&dir.0, None).unwrap();
+    assert_eq!(p.bindings.lines().next(), Some("// @lucid.model Gate Gate"));
+}
+#[test]
+fn markers_belong_to_the_outer_implementation() {
+    use lucid_checker::conform::{
+        project,
+        proof::project_sites,
+        symbols::{locate, validate_markers, Declaration},
+    };
+    let dir = Fixture::new("marker-ownership");
+    let key = "User.open";
+    let header = CONTRACT.replace("// @lucid.model Other\n// @lucid.include missing.rs\n", "");
+    let marker = "// @lucid.commit User.open log id";
+    // Go uses the same syntax node kind for block and line comments.
+    let file=dir.write("door.go",&format!("package gate\n{header}type Door struct{{}}\nfunc (d Door) open(id int) bool {{\n/*\n// @lucid.invariant \"fake\": false\n{marker}\n*/\nreturn true\n}}\n"));
+    let go = project::load(&file, None).unwrap();
+    let target = locate(&go, "Door", key, None).unwrap();
+    assert!(
+        validate_markers(&go, &target, key).is_err_and(|e| e.contains("outside a line comment"))
+    );
+    assert!(!project_sites(&go, key)
+        .iter()
+        .any(|s| s.role == "invariant"));
+    for (prefix, suffix, expected) in [
+        ("synchronized(this) {", "}", None),
+        ("run {", "}", Some("nested callable")),
+        ("/*", "*/", Some("outside a line comment")),
+    ] {
+        let src=format!("{header}/*\n// @lucid.invariant \"fake\": false\n*/\nclass Door {{\n fun open(\n id:Int\n ):Boolean {{\n {prefix}\n {marker}\n {suffix}\n return true\n }}\n}}\n");
+        let file = dir.write("Door.kt", &src);
+        let project = project::load(&file, None).unwrap();
+        let decl = Declaration {
+            contract: "Gate".into(),
+            line: src.lines().position(|l| l.contains("):Boolean")).unwrap() + 1,
+            path: file.canonicalize().unwrap(),
+        };
+        let target = locate(&project, "Door", key, Some(&decl)).unwrap();
+        let result = validate_markers(&project, &target, key);
+        if let Some(reason) = expected {
+            assert!(result.is_err_and(|e| e.contains(reason)), "{reason}");
+        } else {
+            result.unwrap();
+        }
+        assert!(!project_sites(&project, key)
+            .iter()
+            .any(|s| s.role == "invariant"));
     }
 }

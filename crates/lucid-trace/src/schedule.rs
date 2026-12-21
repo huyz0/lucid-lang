@@ -25,7 +25,7 @@ where
     if ids.contains(&0) || n > ids.len() || ids.len() > 256 {
         return Err("invalid schedule".into());
     }
-    let mut left = vec![0; n];
+    let mut left = vec![0usize; n];
     for &id in &ids {
         left[id - 1] += 1;
     }
@@ -80,6 +80,9 @@ where
             return Err(format!("schedule {token} diverged at actor {id}"));
         }
     }
+    // No more grants are possible. Release any worker still parked at a
+    // checkpoint before waiting for it to terminate.
+    drop(gates);
     for worker in workers {
         worker.join().map_err(|_| "worker panicked")?
     }
@@ -108,6 +111,25 @@ mod tests {
         .unwrap();
         assert_eq!(*seen.lock().unwrap(), [2, 1, 1, 2, 1, 2]);
         assert_eq!(log.matches("\"run\":\"2,1,1,2,1,2\"").count(), 2);
+    }
+    #[test]
+    fn segment_limit_is_inclusive_and_checked_before_spawning() {
+        for token in ["0".into(), "2".into(), vec!["1"; 257].join(",")] {
+            assert_eq!(
+                replay(&token, |_| |_| true).unwrap_err(),
+                "invalid schedule"
+            );
+        }
+        let token = vec!["1"; 256].join(",");
+        replay(&token, |t| {
+            move |id| {
+                for _ in 1..256 {
+                    t.checkpoint(id);
+                }
+                true
+            }
+        })
+        .unwrap();
     }
     #[test]
     fn fails_closed() {

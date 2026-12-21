@@ -348,6 +348,65 @@ mod tests {
     use super::*;
 
     #[test]
+    fn aliases_keep_the_lookup_origin_until_reassigned() {
+        let target = Target {
+            file: 0,
+            line: 1,
+            range: 0..0,
+            graph: None,
+        };
+        let mut sites = vec![];
+        let mut refs = Refs {
+            map: Some(("m", 1)),
+            ..Default::default()
+        };
+        let mut bind = |line: &str| {
+            refs.bind(
+                "ts",
+                &target,
+                &Statement {
+                    text: line.into(),
+                    range: 0..line.len(),
+                },
+                &mut sites,
+            )
+        };
+        bind("let first=m.get(1)!").unwrap();
+        bind("const copy=first").unwrap();
+        for bad in [
+            "const first=copy",
+            "copy=first",
+            "unknown=copy",
+            "let book=copy",
+            "let a.b=copy",
+        ] {
+            assert!(bind(bad).is_err(), "{bad}");
+        }
+        bind("first=m.get(2)!").unwrap();
+        assert_eq!(refs.origin("copy"), Some(0));
+        assert_eq!(refs.origin("first"), Some(2));
+        assert_eq!(refs.slot("copy").unwrap(), 0);
+        assert_eq!(refs.slot("first").unwrap(), 1);
+        let mut plain = Refs::default();
+        plain.slots.insert("source".into(), 0);
+        let mut sites = vec![];
+        for line in ["let payer=source", "let alias=payer"] {
+            plain
+                .bind(
+                    "ts",
+                    &target,
+                    &Statement {
+                        text: line.into(),
+                        range: 0..line.len(),
+                    },
+                    &mut sites,
+                )
+                .unwrap();
+        }
+        assert_eq!(plain.origin("alias"), Some(1));
+    }
+
+    #[test]
     fn plain_accounts_must_have_distinct_fresh_allocations() {
         let dir = std::env::temp_dir().join(format!("lucid-plain-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
@@ -366,10 +425,37 @@ mod tests {
                 layout(&project,false)
             };
             assert!(check(src).is_ok(),"{lang}: {:?}",check(src));
+            let project=crate::conform::project::load(&path,None).unwrap();
+            let target=Target{file:0,line:1,range:0..src.len(),graph:None};
+            let root=match lang {"rs"=>"b","go"=>"b.book","ts"=>"this.book",_=>"book"};
+            let (access,read)=if lang=="rs"{(".as_ref()",".balance.get()")}else{("",".balance")};
+            let left=format!("{root}.alice{read}");
+            let right=format!("{root}.bob{read}");
+            let args=format!("writer.post({root}.alice{access},{root}.bob{access},a,b)");
+            let dispatch=|first:&str,second:&str,args:&str|{
+                let lines=[Statement{text:args.to_owned(),range:0..args.len()}];
+                invoke(&project,&target,&mut Body(&lines),(first,second),("a","b"),&mut vec![])
+            };
+            for refs in dispatch(&left,&right,&args).unwrap(){
+                assert_eq!(refs.slot("source").unwrap(),0);
+                assert_eq!(refs.slot("destination").unwrap(),1);
+            }
+            assert!(dispatch(&right,&left,&args).is_err());
+            if lang=="ts"{
+                let racy=|s:&str|s.replace("this.book","this.racyBook");
+                assert!(dispatch(&racy(&left),&racy(&right),&racy(&args)).is_ok());
+            }
             let constant=if lang=="rs"{"initial::ALICE"}else{"initial.ALICE"};
             assert!(check(&src.replace("30",constant)).is_ok(),"{lang}");
             assert!(check(&src.replace("30","load()")).is_err());
             assert!(check(&src.replace("bob","alice")).is_err());
+            if lang == "ts" {
+                let extra = src.replace("Account(0);", "Account(0);readonly spare=new Account(10);");
+                assert!(check(&extra).unwrap_err().contains("ambiguous or unsupported"));
+                std::fs::write(dir.join("duplicate.ts"),format!("// @lucid.part A\n{src}\n")).unwrap();
+                let duplicate=format!("// @lucid.include duplicate.ts\n{src}");
+                assert!(check(&duplicate).unwrap_err().contains("ambiguous or unsupported"));
+            }
         }
         std::fs::remove_dir_all(dir).unwrap();
     }

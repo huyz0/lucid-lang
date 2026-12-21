@@ -495,8 +495,20 @@ mod tests {
             file: 0,
             range: 0..1,
         };
+        let clause = |role, needle: &str| {
+            let start = project.source.find(needle).unwrap();
+            Site {
+                range: start..start + needle.len(),
+                ..site(role, None, None)
+            }
+        };
         let sites = [
             site("action", None, None),
+            clause("enabled", "// @lucid.enabled alice"),
+            clause("ensures", "// @lucid.ensures alice"),
+            clause("ensures", "// @lucid.ensures bob"),
+            site("call", Some(2), Some(0)),
+            site("call", Some(2), Some(1)),
             site("helper", Some(1), Some(1)),
             site("helper", Some(2), Some(0)),
             site("helper", Some(2), Some(1)),
@@ -517,6 +529,14 @@ mod tests {
                 helpers
             );
             assert!(chosen.iter().any(|s| s.role == "action"));
+            assert_eq!(chosen[0].role, "ensures");
+            assert_eq!(
+                &project.source[chosen[0].range.clone()],
+                "// @lucid.ensures bob"
+            );
+            for (s, role) in chosen[1..4].iter().zip(["call", "helper", "write"]) {
+                assert_eq!((s.role, s.field), (role, Some(1)));
+            }
             assert_eq!(chosen.iter().filter(|s| s.role == "write").count(), 2);
             assert_eq!(
                 chosen.iter().find(|s| s.role == "write").unwrap().field,
@@ -528,6 +548,103 @@ mod tests {
                     .iter()
                     .any(|s| s.role == "helper" && s.branch == Some(2) && s.field == Some(1)));
             }
+        }
+    }
+
+    #[test]
+    fn proof_replay_preserves_witness_values_titles_and_frame_order() {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../libs/go/examples/bank/bank.go");
+        let project = lucid_checker::conform::project::load(&file, Some("Bank")).unwrap();
+        let report = Report::new(&project, Some("Locked"));
+        let file = std::env::temp_dir().join(format!("lucid-frames-{}.json", std::process::id()));
+        let frames = |label: &str, status: &str, details: &str| {
+            report
+                .proof(
+                    file.to_str().unwrap(),
+                    "Teller.transfer",
+                    status,
+                    label,
+                    details,
+                    "scope",
+                )
+                .unwrap();
+            let json: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+            std::fs::remove_file(&file).unwrap();
+            assert_eq!(json["runs"][0]["status"], status);
+            json["runs"][0]["steps"].as_array().unwrap().clone()
+        };
+        let witness = "((pre_n 30)(expected_n 10)(actual_n (- 5))(dispatch_teller 2))";
+        for (label, title, states) in [
+            ("guard", "disagrees", vec![30]),
+            ("early-refusal", "refused", vec![30]),
+            ("refusal-after-write", "reported failure", vec![30]),
+            ("account-open-guard", "wrong account IDs", vec![30, 10, -5]),
+            ("account-close-guard", "ineligible", vec![30, 10, -5]),
+            ("account-open", "insert a fresh", vec![30, 10, -5]),
+            ("account-close", "remove only", vec![30, 10, -5]),
+            ("alias-update", "wrong balance", vec![30, 10, -5]),
+            ("update", "violates the contract", vec![30, 10, -5]),
+            ("interference-initial", "Lost update", vec![30, 20, 10, -5]),
+            ("interference-update", "Lost update", vec![30, 20, 10, -5]),
+            ("interference-guard", "interference-guard", vec![30, 20, 30]),
+            ("dynamic-transfer", "requested debit", vec![30, 20, 10, -5]),
+            (
+                "dynamic-reopen",
+                "replacement account",
+                vec![30, 20, 10, -5],
+            ),
+            (
+                "dynamic-interference",
+                "invalid account",
+                vec![30, 20, 10, -5],
+            ),
+        ] {
+            let details = if states.contains(&20) {
+                format!("{witness} (peer_n 20)")
+            } else {
+                witness.to_string()
+            };
+            let steps = frames(label, "COUNTEREXAMPLE", &details);
+            check_frame_order(&steps, label, title, &states);
+        }
+        let success = frames("action", "PROVED", "");
+        assert_eq!(success[0]["text"], "All proof obligations passed");
+        assert!(integers("(n (-))").is_err());
+        assert!(integers("(n)").is_err());
+        assert!(integers("(n foo)").is_err());
+    }
+
+    fn check_frame_order(steps: &[Value], label: &str, title: &str, states: &[i32]) {
+        assert_eq!(steps.len(), states.len(), "{label}");
+        for (step, &n) in steps.iter().zip(states) {
+            assert_eq!(step["values"]["n"], n, "{label}");
+            assert_eq!(step["expected"], n == 10);
+        }
+        let text = steps.last().unwrap()["text"].as_str().unwrap();
+        assert!(text.contains(title), "{text}");
+        assert_eq!(
+            text.starts_with("Teller 2"),
+            matches!(
+                label,
+                "update" | "alias-update" | "interference-initial" | "interference-update"
+            )
+        );
+        if label.starts_with("dynamic-") {
+            assert_eq!(
+                steps[1]["text"].as_str().unwrap().contains("reopened"),
+                label == "dynamic-reopen"
+            );
+        }
+        if label.starts_with("account-") {
+            assert_eq!(
+                steps[1]["roles"][0],
+                if label.starts_with("account-close") {
+                    "close-guard"
+                } else {
+                    "open-guard"
+                }
+            );
         }
     }
 }

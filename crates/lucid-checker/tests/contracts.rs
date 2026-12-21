@@ -326,17 +326,31 @@ fn isolate_invalid_and_failing_models() {
     let standalone = extract(SWAP).unwrap();
     fs::write(&native, format!("{standalone}\n{}", extract(&bad).unwrap())).unwrap();
     let p = native.to_str().unwrap();
-    assert_eq!(cli(&["models", p]).lines().count(), 2);
+    let rows: serde_json::Value = serde_json::from_str(&cli(&["models", p, "--json"])).unwrap();
+    assert_eq!(rows.as_array().unwrap().len(), 2);
+    assert_eq!(rows[1]["name"], "Swap");
+    assert_eq!(rows[1]["line"], 1);
+    assert_eq!(
+        rows[0]["line"],
+        format!("{standalone}\n").lines().count() + 1
+    );
+    assert_eq!(cli(&["models", p, "--model", "*wap"]).lines().count(), 1);
+    assert!(fail(&["instrument", p], 2).contains("usage"));
     assert_eq!(
         cli(&["check", p, "--model", "Swap"]),
         cli(&["check", path, "--model", "Swap"])
     );
+    assert!(fail(&["tests", p, "--model", "S*"], 2).contains("expected one model"));
     fail(&["check", p, "--model", "Broken"], 1);
     fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn selectors_preserve_single_document_and_disk_semantics() {
+    assert_eq!(
+        cli(&["tests", REFERENCE, "--model", "Bank"]),
+        cli(&["tests", REFERENCE])
+    );
     let bank = cli(&["check", REFERENCE, "--json"]);
     assert_eq!(
         cli(&["check", REFERENCE, "--model", "Bank", "--json"]),
@@ -362,4 +376,50 @@ fn selectors_preserve_single_document_and_disk_semantics() {
         .unwrap_err()
         .contains("old(y)"));
     assert!(extract(&SWAP.replace("not lucidNext0", "x == lucidNext0")).is_err());
+}
+#[test]
+fn malformed_directives_fail_during_extraction() {
+    for suffix in [
+        "actor Bad-Name",
+        "actor A count 0",
+        "actor A\n// @lucid.actor A",
+        "action another extra word",
+        "action another broken-name",
+        "action .another",
+        "action exchange",
+        "done true",
+        "invariant \"\": true",
+        "invariant \"bad\\label\": true",
+        "invariant \"same\": true\n// @lucid.possible \"same\": true",
+    ] {
+        let err = extract(&format!("{SWAP}\n// @lucid.{suffix}")).unwrap_err();
+        let reason = match suffix {
+            "actor A count 0" => "expected actor",
+            "action another extra word" | "action another broken-name" | "done true" => {
+                "unknown, malformed or duplicate"
+            }
+            other if other.starts_with("actor") => "invalid or duplicate actor",
+            other if other.starts_with("action") => "invalid or duplicate action",
+            _ => "invalid or duplicate property label",
+        };
+        assert!(err.contains(reason), "{suffix}: {err}");
+    }
+    for invalid in [
+        "// @lucid.model A\n// @lucid.action run",
+        "// @lucid.var x: bool = true\n// @lucid.action run",
+        "// @lucid.model A\n// @lucid.var x: bool = true",
+    ] {
+        assert!(extract(invalid)
+            .unwrap_err()
+            .contains("inline model requires"));
+    }
+    assert!(extract(&SWAP.replace("bool = false", "bool = 0")).is_err());
+    let plain = SWAP.replace("lucidNext0", "flag");
+    for action in [
+        "action lucidNext0",
+        "actor lucidNext0\n// @lucid.action lucidNext0.go",
+    ] {
+        let text = extract(&plain.replace("action exchange", action)).unwrap();
+        assert!(text.contains("let lucidNextX0"), "{text}");
+    }
 }

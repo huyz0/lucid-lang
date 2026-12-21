@@ -111,6 +111,8 @@ fn rejects_bad_contracts_before_emitting_source() {
             .unwrap()
             .contains(cast));
     }
+    let unbounded = model(&BANK.replace("0..30", "int"));
+    bind::generate(&unbounded, "rs", SOURCE).unwrap();
     let wide = model(&BANK.replace("0..30", "0..3000000000"));
     assert!(bind::generate(&wide, "go", &source)
         .unwrap_err()
@@ -288,5 +290,173 @@ fn instrumentation_only_refreshes_selected_sections() {
         assert!(updated.ends_with(suffix));
         assert_eq!(updated.matches("lucid:generated").count(), 1);
         assert_eq!(updated, instrument::generate(&m, lang, &updated).unwrap());
+    }
+}
+
+const SINGLE: &str = "// @lucid.model Switch Relay
+// @lucid.state lit
+// @lucid.reset reset
+// @lucid.observe value
+// @lucid.action flip toggle";
+
+#[test]
+fn adapters_require_one_complete_binding_per_member() {
+    let m = model("model \"Switch\"\nvar lit: bool = true\naction flip:\n    lit = not lit\n");
+    let source = format!("// @lucid.package demo\n{SINGLE}");
+    for line in source.lines() {
+        let without = source.replace(line, "");
+        assert!(
+            bind::generate(&m, "ts", &without).is_err(),
+            "missing {line}"
+        );
+        let twice = source.replace(line, &format!("{line}\n{line}"));
+        assert!(
+            bind::generate(&m, "ts", &twice).is_err(),
+            "duplicate {line}"
+        );
+    }
+    for (original, invalid) in [
+        ("Relay", "1Relay"),
+        ("demo", "demo..sub"),
+        ("demo", "a-b"),
+        ("reset reset", "reset reset()"),
+        ("observe value", "observe value!"),
+        ("observe value", "observe value get()"),
+        ("state lit", "state lit lit"),
+        ("state lit", "state missing"),
+        ("state lit", "state"),
+        ("flip toggle", "flip toggle()"),
+        ("flip toggle", "wrong toggle"),
+        ("flip toggle", "flip() toggle"),
+    ] {
+        assert!(
+            bind::generate(&m, "ts", &source.replace(original, invalid)).is_err(),
+            "{invalid}"
+        );
+    }
+    let getters = source.replace("observe value", "observe value getLit");
+    assert!(bind::generate(&m, "java", &getters)
+        .unwrap()
+        .contains("snapshot.getLit()"));
+
+    assert!(bind::generate(&m, "java", &getters.replace("getLit", "getLit more")).is_err());
+    for lang in ["go", "kt", "ts", "rs"] {
+        assert!(bind::generate(&m, lang, &getters).is_err());
+    }
+    for (lang, observation) in [
+        ("kt", "val v0 = target.value()"),
+        ("rs", "let v0 = self.0.value();"),
+        ("ts", "const [v0] = this.target.value();"),
+        ("go", "v0 := a.target.value()"),
+    ] {
+        assert!(
+            bind::generate(&m, lang, &source)
+                .unwrap()
+                .contains(observation),
+            "{lang}"
+        );
+    }
+    for lang in ["kt", "java"] {
+        assert!(!bind::generate(&m, lang, SINGLE)
+            .unwrap()
+            .contains("package "));
+    }
+    assert!(bind::generate(&m, "go", &source.replace("demo", "demo.sub")).is_err());
+    assert!(
+        bind::generate(&m, "java", &source.replace("demo", "demo.sub"))
+            .unwrap()
+            .contains("package demo.sub;")
+    );
+}
+
+#[test]
+fn schedule_limits_and_sampling_are_exact() {
+    use lucid_checker::conform::schedules::{plans, Mode};
+    let bank = model(BANK);
+    let run = |points, max, mode| plans(&bank, "Teller.transfer", points, max, mode);
+    assert_eq!(run(0, 2, Mode::All).unwrap(), ["1,2", "2,1"]);
+    assert_eq!(
+        run(1, 6, Mode::All).unwrap(),
+        ["1,1,2,2", "1,2,1,2", "1,2,2,1", "2,1,1,2", "2,1,2,1", "2,2,1,1"]
+    );
+    assert!(run(1, 5, Mode::All).is_err());
+    for (draws, max, ok) in [
+        (0, 2, false),
+        (1, 0, false),
+        (1, 1, true),
+        (2, 1, false),
+        (2, 3, true),
+    ] {
+        assert_eq!(run(1, max, Mode::Sample { draws, seed: 12 }).is_ok(), ok);
+    }
+    let sampled = run(127, 1, Mode::Sample { draws: 1, seed: 7 }).unwrap();
+    assert_eq!(sampled[0].split(',').count(), 256);
+    assert_eq!(run(127, 1, Mode::Replay(&sampled[0])).unwrap(), sampled);
+    assert!(run(128, 1, Mode::Sample { draws: 1, seed: 7 }).is_err());
+    assert!(run(usize::MAX, 1, Mode::All).is_err());
+    assert!(run(0, 0, Mode::Replay("1,2")).is_err());
+    for bad in ["01,2", "+1,2", "1,1", "2", "x,2"] {
+        assert!(run(0, 2, Mode::Replay(bad)).is_err());
+    }
+    let samples = run(
+        1,
+        100,
+        Mode::Sample {
+            draws: 100,
+            seed: 7,
+        },
+    )
+    .unwrap();
+    assert_eq!(samples.len(), 6);
+    // SplitMix64 seed 0 keeps the original order on the first draw.
+    assert_eq!(
+        run(0, 1, Mode::Sample { draws: 1, seed: 0 }).unwrap(),
+        ["1,2"]
+    );
+    assert_eq!(
+        run(
+            0,
+            100,
+            Mode::Sample {
+                draws: 100,
+                seed: 7
+            }
+        )
+        .unwrap()
+        .len(),
+        2
+    );
+    assert_eq!(
+        samples,
+        run(
+            1,
+            100,
+            Mode::Sample {
+                draws: 100,
+                seed: 7
+            }
+        )
+        .unwrap()
+    );
+}
+#[test]
+fn damaged_generated_chains_do_not_consume_user_code() {
+    let m = model(BANK);
+    for (text, msg) in [
+        ("log // lucid:begin", "orphaned"),
+        ("// @lucid.yield", "missing action"),
+        ("// @lucid.commit", "missing action"),
+    ] {
+        assert!(instrument::generate(&m, "rs", text)
+            .unwrap_err()
+            .contains(msg));
+    }
+    for line in [".actor(id", ".actor(id); call()", ".other()"] {
+        let src = format!(
+            "// @lucid.yield tr id\ntr // lucid:begin\n{line}\n.emit(); // lucid:generated\n"
+        );
+        assert!(instrument::generate(&m, "rs", &src)
+            .unwrap_err()
+            .contains("unexpected code"));
     }
 }

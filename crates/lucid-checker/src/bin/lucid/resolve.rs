@@ -421,3 +421,32 @@ pub(super) fn run(rest: &[String], edit: bool) -> ExitCode {
     }
     ExitCode::SUCCESS
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn mir_dispatch_requires_the_impl_owner_file_and_line() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../lucid-trace/tests/bank.rs");
+        let p = lucid_checker::conform::project::load(&path, Some("Bank")).unwrap();
+        let traits = symbols::rust_trait_methods(&p).unwrap();
+        let (_, owner, start, at) = traits.iter().find(|t| t.1.is_some()).unwrap();
+        let ty = owner.as_deref().unwrap();
+        let file = &p.files[at.0];
+        let edge = |file: &Path, line: usize, owner: &str| {
+            let mir = format!(
+                "fn <impl at {}:{line}:1: {line}:2>::post(_1: &{owner}, _2: i64) -> () {{",
+                file.canonicalize().unwrap().display()
+            );
+            let mut graph = CallGraph::default();
+            rust_graph(&p, "Teller.transfer", "Bank", "Locked", &mir, &mut graph).unwrap();
+            graph
+                .0
+                .iter()
+                .any(|(_, name, to)| name == "dispatch" && to == at)
+        };
+        assert!(edge(file, *start, ty));
+        assert!(!edge(file, *start + 1, ty));
+        assert!(!edge(&path, *start, ty));
+        assert!(!edge(file, *start, "Unknown"));
+    }
+}

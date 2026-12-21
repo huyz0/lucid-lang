@@ -141,7 +141,7 @@ fn body(p: &Project, file: usize, owner: &str, name: &str) -> Result<Option<Summ
                 if !ident(alias)
                     || !path.ends_with('"')
                     || path.contains('/')
-                    || item.start_byte() > n.start_byte()
+                    || item.end_byte() > n.parent().ok_or("missing export")?.start_byte()
                 {
                     return Err("unsupported helper import".into());
                 }
@@ -413,4 +413,62 @@ pub(super) fn delegate(
         return Err("unsupported or recursive delegate".into());
     }
     Ok(base)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn only_exported_helpers_with_prior_sibling_imports_are_resolved() {
+        let dir = std::env::temp_dir().join(format!("lucid-helper-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let file = dir.join("root.ts");
+        let part = dir.join("ledger.ts");
+        fs::write(&file,"// @lucid.model A\n// @lucid.include ledger.ts\n// @lucid.var x: 0..1 = 0\n// @lucid.action run\n// @lucid.enabled true\n// @lucid.ensures x == 1\nimport * as math from \"./ledger\";\n").unwrap();
+        let load = |src: &str| {
+            fs::write(&part, format!("// @lucid.part A\n{src}")).unwrap();
+            crate::conform::project::load(&file, None).unwrap()
+        };
+        let fun = "export function add(x:number):number{return x+1;}";
+        let import = "import * as ledger from \"./base\";";
+        let p = load(&format!("{import}{fun}"));
+        assert!(body(&p, 1, "math", "add").unwrap().is_some());
+        assert!(binding(&p, 0, 1, "math").unwrap());
+        assert!(!binding(&p, 0, 1, "other").unwrap());
+        let target = Target {
+            file: 0,
+            line: 1,
+            range: 0..0,
+            graph: None,
+        };
+        for invalid in ["other.add", "bad-name.add", "math.bad-name"] {
+            assert!(
+                resolve(&p, &target, target.location(), invalid).is_err_and(|e| e.contains(
+                    if invalid == "other.add" {
+                        "unresolved"
+                    } else {
+                        "invalid helper name"
+                    }
+                ))
+            );
+        }
+        for invalid in [
+            format!("{fun}{import}"),
+            format!("{}{fun}", import.replace("ledger", "$ledger")),
+            format!("{}{fun}", import.replace("./base", "./lib/base")),
+            format!("{}{fun}", import.replace(";", " assert {type:'json'};")),
+        ] {
+            let p = load(&invalid);
+            assert!(body(&p, 1, "math", "add").is_err(), "{invalid}");
+        }
+        for invalid in [
+            fun.replace("export ", ""),
+            fun.replace("export ", "export default "),
+        ] {
+            let p = load(&invalid);
+            assert!(body(&p, 1, "math", "add").is_err(), "{invalid}");
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
 }
