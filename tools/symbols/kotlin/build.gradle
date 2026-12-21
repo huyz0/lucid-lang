@@ -1,0 +1,25 @@
+plugins { id 'java' }
+
+repositories { mavenCentral() }
+configurations { compiler }
+dependencies {
+    compiler 'org.jetbrains.kotlin:kotlin-compiler-embeddable:2.5.0'
+    implementation 'org.jetbrains.kotlin:kotlin-analysis-api:2.5.0'
+}
+tasks.register('compileSymbols', JavaExec) {
+    inputs.file 'Symbols.kt'
+    inputs.files configurations.runtimeClasspath
+    outputs.dir layout.buildDirectory.dir('classes')
+    classpath = configurations.compiler
+    mainClass = 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler'
+    doFirst {
+        args '-no-stdlib', '-no-reflect', '-jvm-target', '17',
+            '-classpath', configurations.runtimeClasspath.asPath, '-d', 'build/classes', 'Symbols.kt'
+    }
+}
+tasks.register('installSymbols', Sync) {
+    dependsOn 'compileSymbols'
+    from configurations.runtimeClasspath
+    from('build/classes') { into 'classes' }
+    into layout.buildDirectory.dir('resolver')
+}

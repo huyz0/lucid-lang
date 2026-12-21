@@ -1,0 +1,156 @@
+//! Lower only the typed subset emitted by inline contract extraction.
+use super::{number, State};
+use crate::{ir::Model, ty::Ty, value::Value};
+use lucid_core::ast::{
+    ActorItem, BinaryOp as B, Expr, ExprKind as E, ItemKind, StmtKind, UnaryOp as U,
+};
+
+pub(super) struct Spec {
+    pub initial: State,
+    pub bounds: Vec<(String, i64, i64)>,
+    pub guard: Expr,
+    pub writes: Vec<(String, Expr)>,
+    pub invariants: Vec<Expr>,
+}
+
+fn term(x: &Expr, state: &State) -> Result<String, String> {
+    match &x.kind {
+        E::Name(n) => state
+            .get(&n.name)
+            .cloned()
+            .ok_or_else(|| format!("unbound {}", n.name)),
+        E::Int(i) if i32::try_from(*i).is_ok() => Ok(number(*i)),
+        E::Bool(b) => Ok(b.to_string()),
+        E::Unary { op, operand } => {
+            let symbol = match op {
+                U::Not => "not",
+                U::Neg => "-",
+                _ => return Err("unsupported unary operator".into()),
+            };
+            Ok(format!("({symbol} {})", term(operand, state)?))
+        }
+        E::Binary { op, lhs, rhs } => {
+            let symbol = match op {
+                B::Add => "+",
+                B::Sub => "-",
+                B::Eq => "=",
+                B::Ne => "distinct",
+                B::Lt => "<",
+                B::Le => "<=",
+                B::Gt => ">",
+                B::Ge => ">=",
+                B::And => "and",
+                B::Or => "or",
+                B::Implies => "=>",
+                _ => return Err(format!("unsupported contract operator {op:?}")),
+            };
+            Ok(format!(
+                "({symbol} {} {})",
+                term(lhs, state)?,
+                term(rhs, state)?
+            ))
+        }
+        _ => Err("expected linear integer or Boolean expression".into()),
+    }
+}
+
+impl Spec {
+    pub fn read(m: &Model, model_text: &str, key: &str) -> Result<Self, String> {
+        let parsed = lucid_core::parse(model_text);
+        let mut bounds = vec![];
+        let mut initial = State::new();
+        let values = crate::explore::initial_states(m).map_err(|e| e.0.message.clone())?;
+        if values.len() != 1 {
+            return Err("requires one initial state".into());
+        }
+        for (slot, v) in m.slots.iter().zip(&values[0]) {
+            let (Ty::Range(lo, hi), Value::Int(n)) = (&slot.ty, v) else {
+                return Err("expected bounded integer state".into());
+            };
+            bounds.push((slot.name.clone(), *lo, *hi));
+            initial.insert(slot.name.clone(), number(*n));
+        }
+        let mut invariants = vec![];
+        let mut body = None;
+        for item in &parsed.model.items {
+            match &item.kind {
+                ItemKind::Expect { formula, .. } => match &formula.kind {
+                    E::Unary {
+                        op: U::Always,
+                        operand,
+                    } => invariants.push(*operand.clone()),
+                    E::Unary {
+                        op: U::Possible, ..
+                    } => {}
+                    _ => return Err("unsupported property".into()),
+                },
+                ItemKind::Actor(a) => {
+                    for member in &a.items {
+                        if let ActorItem::Action(act) = member {
+                            if format!("{}.{}", a.name.name, act.name.name) == key {
+                                body = Some(&act.body)
+                            }
+                        }
+                    }
+                }
+                ItemKind::Action(a) if a.name.name == key => body = Some(&a.body),
+                _ => {}
+            }
+        }
+        let mut guard = None;
+        let mut locals = std::collections::BTreeMap::new();
+        let mut writes = vec![];
+        for stmt in body.ok_or("missing action")? {
+            match &stmt.kind {
+                StmtKind::When(e) => guard = Some(e.clone()),
+                StmtKind::Let { names, value } => {
+                    locals.insert(names[0].name.clone(), value.clone());
+                }
+                StmtKind::Assign { target, value, .. } => {
+                    let (E::Name(to), E::Name(from)) = (&target.kind, &value.kind) else {
+                        return Err("expected lowered assignment".into());
+                    };
+                    writes.push((
+                        to.name.clone(),
+                        locals
+                            .get(&from.name)
+                            .ok_or("missing pre-state expression")?
+                            .clone(),
+                    ));
+                }
+                _ => return Err("unsupported action".into()),
+            }
+        }
+        Ok(Self {
+            initial,
+            bounds,
+            guard: guard.ok_or("missing guard")?,
+            writes,
+            invariants,
+        })
+    }
+
+    pub fn domain(&self, state: &State) -> Result<String, String> {
+        let mut terms = vec![];
+        for (name, lo, hi) in &self.bounds {
+            terms.push(format!(
+                "(<= {} {} {})",
+                number(*lo),
+                state[name],
+                number(*hi)
+            ));
+        }
+        for e in &self.invariants {
+            terms.push(term(e, state)?)
+        }
+        Ok(format!("(and {})", terms.join(" ")))
+    }
+
+    pub fn step(&self, state: &State) -> Result<(String, State), String> {
+        let mut after = state.clone();
+        for (name, e) in &self.writes {
+            after.insert(name.clone(), term(e, state)?);
+        }
+        Ok((term(&self.guard, state)?, after))
+    }
+}

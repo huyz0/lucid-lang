@@ -32,6 +32,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod schedule;
 pub mod testing;
 
 use serde::Serialize;
@@ -125,6 +126,7 @@ impl Sink for TracingSink {
 
 /// Writes step events. Cheap to share between threads.
 pub struct Tracer {
+    checkpoint: Option<Box<dyn Fn(u32) + Send + Sync>>,
     sink: Box<dyn Sink>,
     run: Option<String>,
     seq: AtomicU64,
@@ -133,9 +135,17 @@ pub struct Tracer {
 impl Tracer {
     pub fn new(sink: impl Sink + 'static) -> Self {
         Tracer {
+            checkpoint: None,
             sink: Box::new(sink),
             run: None,
             seq: AtomicU64::new(0),
+        }
+    }
+
+    /// Yield the current actor when running under schedule::replay.
+    pub fn checkpoint(&self, actor: u32) {
+        if let Some(f) = &self.checkpoint {
+            f(actor);
         }
     }
 

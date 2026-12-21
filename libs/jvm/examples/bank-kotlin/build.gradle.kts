@@ -20,3 +20,15 @@ tasks.test {
     // The `lucid` command; the tests are skipped without it.
     environment("LUCID", System.getenv("LUCID") ?: "")
 }
+
+// Export the real compilation inputs for Lucid's out-of-process resolvers.
+tasks.register("lucidClasspaths") {
+    dependsOn("classes")
+    doLast {
+        for (name in listOf("main", "test")) {
+            val out = layout.buildDirectory.file("lucid/$name.classpath").get().asFile
+            out.parentFile.mkdirs()
+            out.writeText(sourceSets[name].compileClasspath.asPath)
+        }
+    }
+}

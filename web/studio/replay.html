@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lucid Studio · Replay</title>
+<style>
+body { max-width:70rem; margin:3rem auto; padding:0 1rem; color:#162844; font:16px/1.5 system-ui }
+button,select,input { padding:.5rem; margin:.25rem; font:inherit }
+button[aria-pressed=true] { background:#154580; color:white }
+pre { position:relative; padding:1rem; background:#eef4fb; overflow:auto; max-height:22rem }
+pre span { display:block }
+i { display:inline-block; width:4em; color:#536680 }
+mark.fault { background:#ffc3b6 }
+</style>
+<h1>Lucid Studio · Replay</h1>
+<label>Replay report <input type="file" accept=".json" id="file"></label>
+<p role="alert"></p>
+<main hidden>
+  <select aria-label="Run"></select>
+  <p id="status"></p>
+  <input type="range" min="0" aria-label="Step">
+  <output></output>
+  <pre id="values"></pre>
+  <section></section>
+  <h2>Model</h2>
+  <pre id="model"></pre>
+</main>
+<script type="module">
+import {readReplay, replayTrace, showSource} from "./replay.js";
+const get = selector => document.querySelector(selector);
+const main = get("main"), runs = get("select"), step = get("[type=range]");
+get("#file").onchange = async event => {
+  main.hidden = true;
+  get("[role=alert]").textContent = "";
+  const file = event.target.files[0];
+  if (!file) return;
+  try {
+    const report = readReplay(await file.text());
+    const lines = report.model.split("\n");
+    const doc = {
+      toString: () => report.model,
+      line(n) {
+        const from = lines.slice(0,n-1).reduce((sum,s) => sum+s.length+1,0);
+        return {from, to:from+lines[n-1].length, text:lines[n-1]};
+      }
+    };
+    const editor = {state:{doc}, highlight(range) {
+      const panel = get("#model");
+      panel.textContent = report.model;
+      if (!range) return;
+      const mark = document.createElement("mark");
+      mark.textContent = report.model.slice(range.from,range.to);
+      panel.replaceChildren(report.model.slice(0,range.from),mark,report.model.slice(range.to));
+      panel.scrollTop = mark.offsetTop - panel.clientHeight/3;
+    }};
+    runs.replaceChildren(...report.runs.map((run,i) => new Option(`Run ${i+1} · ${run.status}`, i)));
+    main.hidden = false;
+    runs.onchange = () => {
+      const run = report.runs[runs.value], trace = replayTrace(run);
+      get("#status").textContent = trace.failure;
+      step.max = trace.steps.length-1;
+      step.value = step.max;
+      step.oninput = () => {
+        const frame = trace.steps[step.value];
+        get("output").textContent = `${+step.value+1} / ${trace.steps.length} · ${frame.text}`;
+        get("#values").textContent = JSON.stringify(run.steps[step.value].values,null,2);
+        editor.highlight(null);
+        showSource(get("section"),report,frame.action,frame,editor);
+      };
+      step.oninput();
+    };
+    runs.onchange();
+  } catch (error) {
+    main.hidden = true;
+    get("[role=alert]").textContent = error.message;
+  }
+};
+</script>
+</html>

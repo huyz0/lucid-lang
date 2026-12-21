@@ -49,7 +49,7 @@ public final class Runner {
       try {
         a.run(step);
       } catch (Exception e) {
-        return what + ": the code refused it: " + e.getMessage();
+        return what + (step.refuse() ? ": refusal check failed: " : ": the code refused it: ") + e.getMessage();
       }
       seen = a.observe();
       emit(tracer, step, seen);
@@ -64,7 +64,7 @@ public final class Runner {
   }
 
   private static void emit(Tracer tracer, Step step, Map<String, Object> seen) {
-    if (tracer == null) {
+    if (tracer == null || step.refuse()) {
       return;
     }
     Tracer.Event e = step.init() ? tracer.init() : tracer.step(step.step());

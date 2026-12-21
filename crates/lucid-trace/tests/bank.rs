@@ -2,26 +2,60 @@
 //! generated tests find the one that refuses a transfer the model allows,
 //! and trace checking finds the one that loses updates under concurrency.
 
-use lucid_checker::conform::{events, testgen, verify};
+use lucid_checker::conform::{events, schedules, testgen, verify};
 use lucid_trace::testing::{self, Adapter, Step, TestFile};
 use lucid_trace::{Memory, Tracer};
 use serde_json::{json, Map, Value};
-use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Barrier, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+
+#[path = "bank/accounts.rs"]
+mod accounts;
+#[path = "bank/ledger.rs"]
+mod ledger;
+#[path = "bank/math.rs"]
+mod math;
+#[path = "bank/posting.rs"]
+mod posting;
+#[path = "bank/reverse.rs"]
+mod reverse;
+#[path = "bank/standard.rs"]
+mod standard;
+#[path = "bank/state.rs"]
+mod state;
 
 fn model() -> lucid_checker::ir::Model {
-    let src = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../examples/bank.lucid"
-    ))
-    .unwrap();
+    let src = lucid_checker::conform::project::load(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/bank.rs"),
+        None,
+    )
+    .unwrap()
+    .model;
     let parsed = lucid_core::parse(&src);
     lucid_checker::compile::compile(&src, &parsed.model)
         .unwrap()
         .remove(0)
 }
 
+// @lucid.model Bank Bank
+// @lucid.default
+// @lucid.include bank/accounts.rs
+// @lucid.include bank/state.rs
+// @lucid.include bank/racy.rs
+// @lucid.include bank/math.rs
+// @lucid.include bank/ledger.rs
+// @lucid.include bank/posting.rs
+// @lucid.include bank/standard.rs
+// @lucid.include bank/reverse.rs
+// @lucid.state alice bob
+// @lucid.reset set
+// @lucid.observe balances
+// @lucid.action Teller.transfer transfer
+// @lucid.enabled alice >= 10
+// @lucid.ensures alice == old(alice) - 10
+// @lucid.ensures bob == old(bob) + 10
+// @lucid.done alice < 10
+// @lucid.invariant "money is conserved": alice + bob == 30
+// @lucid.possible "Bob can get everything": bob == 30
 trait Bank: Send + Sync {
     fn set(&self, alice: i64, bob: i64);
     fn transfer(&self, teller: u32) -> bool;
@@ -30,70 +64,113 @@ trait Bank: Send + Sync {
 
 /// Correct: one lock around the whole transfer.
 struct Locked {
-    b: Mutex<(i64, i64)>,
+    b: Mutex<crate::accounts::Book>,
     tracer: Tracer,
+}
+
+impl Locked {
+    fn open_account(&self, id: u32) -> bool {
+        self.b.lock().unwrap().open_account(id)
+    }
+    fn close_account(&self, id: u32) -> bool {
+        self.b.lock().unwrap().close_account(id)
+    }
 }
 
 impl Bank for Locked {
     fn set(&self, alice: i64, bob: i64) {
-        *self.b.lock().unwrap() = (alice, bob);
+        let b = self.b.lock().unwrap();
+        b.accounts[&1].balance.set(alice);
+        b.accounts[&2].balance.set(bob);
     }
     fn transfer(&self, teller: u32) -> bool {
-        let mut b = self.b.lock().unwrap();
-        if b.0 < 10 {
+        // @lucid.yield self.tracer teller
+        self.tracer.checkpoint(teller); // lucid:generated
+        let b = self.b.lock().unwrap();
+        if b.accounts[&1].balance.get() < 10 {
             return false;
         }
-        b.0 -= 10;
-        b.1 += 10;
-        self.tracer
+        let writer: &dyn crate::posting::Posting = if teller == 1 {
+            &crate::standard::StandardPosting
+        } else {
+            &crate::reverse::ReversePosting
+        };
+        // Read the teller's account first, then orient the transfer Alice to Bob.
+        let first = &b.accounts[&teller];
+        let second = &b.accounts[&(3 - teller)];
+        let mut source = first;
+        let mut destination = second;
+        if teller == 2 {
+            source = destination;
+            destination = first;
+        }
+        writer.post(
+            source,
+            destination,
+            b.accounts[&1].balance.get(),
+            b.accounts[&2].balance.get(),
+        );
+        let after = (b.accounts[&1].balance.get(), b.accounts[&2].balance.get());
+        // @lucid.commit Teller.transfer self.tracer teller alice=after.0 bob=after.1
+        self.tracer // lucid:begin
             .step("transfer")
             .actor("Teller", teller)
-            .state("alice", b.0)
-            .state("bob", b.1)
-            .emit();
+            .state("alice", after.0)
+            .state("bob", after.1)
+            .emit(); // lucid:generated
         true
     }
     fn balances(&self) -> (i64, i64) {
-        *self.b.lock().unwrap()
+        let b = self.b.lock().unwrap();
+        (b.accounts[&1].balance.get(), b.accounts[&2].balance.get())
     }
 }
 
-/// Buggy: reads, then writes later, so two tellers can both read 30.
-struct Racy {
-    alice: AtomicI64,
-    bob: AtomicI64,
-    tracer: Tracer,
-}
-
-impl Bank for Racy {
-    fn set(&self, alice: i64, bob: i64) {
-        self.alice.store(alice, Ordering::SeqCst);
-        self.bob.store(bob, Ordering::SeqCst);
+impl Locked {
+    fn balance_of(&self, id: u32) -> Option<i64> {
+        self.b
+            .lock()
+            .unwrap()
+            .accounts
+            .get(&id)
+            .map(|a| a.balance.get())
     }
-    fn transfer(&self, teller: u32) -> bool {
-        let a = self.alice.load(Ordering::SeqCst);
-        let b = self.bob.load(Ordering::SeqCst);
-        if a < 10 {
+
+    fn transfer_between(&self, teller: u32, from: u32, to: u32, amount: i64) -> bool {
+        let b = self.b.lock().unwrap();
+        let old_source = b.accounts.get(&from).map(|a| a.token.clone());
+        let old_target = b.accounts.get(&to).map(|a| a.token.clone());
+        drop(b);
+        self.tracer.checkpoint(teller);
+        let b = self.b.lock().unwrap();
+        let Some(source) = b.accounts.get(&from) else {
+            return false;
+        };
+        let Some(target) = b.accounts.get(&to) else {
+            return false;
+        };
+        if !old_source.is_some_and(|old| Arc::ptr_eq(&old, &source.token)) {
             return false;
         }
-        std::thread::sleep(Duration::from_millis(20));
-        self.alice.store(a - 10, Ordering::SeqCst);
-        self.bob.store(b + 10, Ordering::SeqCst);
-        self.tracer
-            .step("transfer")
-            .actor("Teller", teller)
-            .state("alice", a - 10)
-            .state("bob", b + 10)
-            .emit();
+        if !old_target.is_some_and(|old| Arc::ptr_eq(&old, &target.token)) {
+            return false;
+        }
+        if from == to
+            || amount <= 0
+            || source.balance.get() < amount
+            || target.balance.get() > 2147483647 - amount
+        {
+            return false;
+        }
+        source.balance.set(source.balance.get() - amount);
+        target.balance.set(target.balance.get() + amount);
         true
     }
-    fn balances(&self) -> (i64, i64) {
-        (
-            self.alice.load(Ordering::SeqCst),
-            self.bob.load(Ordering::SeqCst),
-        )
-    }
 }
+
+#[path = "bank/racy.rs"]
+mod stale;
+use stale::Racy;
 
 /// Buggy: refuses to empty Alice's account (`>` where the design says `>=`).
 struct Strict(Locked);
@@ -112,49 +189,19 @@ impl Bank for Strict {
 
 fn locked(tracer: Tracer) -> Locked {
     Locked {
-        b: Mutex::new((30, 0)),
+        b: Mutex::new(accounts::Book::new()),
         tracer,
     }
 }
 
 fn racy(tracer: Tracer) -> Racy {
     Racy {
-        alice: AtomicI64::new(30),
-        bob: AtomicI64::new(0),
+        b: Mutex::new(accounts::Book::new()),
         tracer,
     }
 }
 
-/// Drives a bank through generated tests.
-struct BankAdapter(Box<dyn Bank>);
-
-impl Adapter for BankAdapter {
-    fn reset(&mut self, init: &Step) {
-        self.0.set(
-            init.state["alice"].as_i64().unwrap(),
-            init.state["bob"].as_i64().unwrap(),
-        );
-    }
-    fn run(&mut self, step: &Step) -> Result<(), String> {
-        let teller = step
-            .id
-            .as_ref()
-            .and_then(Value::as_u64)
-            .ok_or("no teller")? as u32;
-        if self.0.transfer(teller) {
-            Ok(())
-        } else {
-            Err("transfer refused".into())
-        }
-    }
-    fn observe(&self) -> Map<String, Value> {
-        let (a, b) = self.0.balances();
-        let mut m = Map::new();
-        m.insert("alice".into(), json!(a));
-        m.insert("bob".into(), json!(b));
-        m
-    }
-}
+include!("generated/bank.rs");
 
 fn tests() -> TestFile {
     let g = testgen::generate(&model(), testgen::Cover::Transitions, 100).unwrap();
@@ -167,73 +214,87 @@ fn quiet() -> Tracer {
 
 #[test]
 fn generated_tests_pass_on_the_locked_bank() {
-    let report = testing::run(&tests(), || BankAdapter(Box::new(locked(quiet()))));
+    let report = testing::run(&tests(), || BankBinding(Box::new(locked(quiet()))));
     report.assert_passed();
     assert_eq!(report.summary(), "4 of 4 tests passed\n");
 }
 
 #[test]
 fn generated_tests_find_the_strict_bank() {
-    let report = testing::run(&tests(), || BankAdapter(Box::new(Strict(locked(quiet())))));
+    let report = testing::run(&tests(), || BankBinding(Box::new(Strict(locked(quiet())))));
     assert!(!report.passed());
     assert!(
         report.summary().contains(
-            "✗ test 1: step 3 (Teller[1] transfer): the code refused it: transfer refused"
+            "✗ test 1: step 3 (Teller[1] transfer): the code refused it: refused enabled action"
         ),
         "{}",
         report.summary()
     );
 }
 
-/// Runs two tellers at once until Alice is empty and checks the log.
-fn concurrent_run(make: impl Fn(Tracer) -> Box<dyn Bank>) -> verify::Conformance {
-    let log = Arc::new(Memory::default());
-    let bank: Arc<dyn Bank> = Arc::from(make(Tracer::new(log.clone())));
-    let start = Arc::new(Barrier::new(2));
-    let threads: Vec<_> = (1..=2)
-        .map(|t| {
-            let (bank, start) = (bank.clone(), start.clone());
-            std::thread::spawn(move || {
-                start.wait();
-                while bank.transfer(t) {}
-            })
-        })
-        .collect();
-    for t in threads {
-        t.join().unwrap();
+fn execute(token: &str, buggy: bool) -> (String, verify::Conformance) {
+    let log = lucid_trace::schedule::replay(token, |tracer| {
+        let bank: Box<dyn Bank> = if buggy {
+            Box::new(racy(tracer))
+        } else {
+            Box::new(locked(tracer))
+        };
+        move |id| bank.transfer(id)
+    })
+    .unwrap();
+    let found = events::scan(0, &log).unwrap();
+    assert_eq!(found.len(), 2);
+    assert_ne!(found[0].id, found[1].id);
+    for (i, event) in found.iter().enumerate() {
+        assert_eq!(event.seq, Some(i as i64));
+        assert_eq!(event.run.as_deref(), Some(token));
+        assert_eq!(event.actor.as_deref(), Some("Teller"));
     }
-    let found = events::scan(0, &log.lines()).unwrap();
-    let mut r = verify::verify(&model(), events::runs(found), &verify::Options::default()).unwrap();
-    r.remove(0).outcome
+    let mut reports =
+        verify::verify(&model(), events::runs(found), &verify::Options::default()).unwrap();
+    (log, reports.remove(0).outcome)
 }
 
 #[test]
-fn trace_checking_passes_the_locked_bank() {
-    for _ in 0..5 {
+fn explore_and_replay_lost_update() {
+    let plans =
+        schedules::plans(&model(), "Teller.transfer", 1, 100, schedules::Mode::All).unwrap();
+    assert_eq!(plans.len(), 6);
+    let mut failures = Vec::new();
+    for plan in plans {
         assert_eq!(
-            concurrent_run(|t| Box::new(locked(t))),
-            verify::Conformance::Conforms
+            execute(&plan, false).1,
+            verify::Conformance::Conforms,
+            "{plan}"
         );
+        let (log, outcome) = execute(&plan, true);
+        match outcome {
+            verify::Conformance::Conforms => {}
+            verify::Conformance::Deviates(d) => {
+                assert_eq!(d.line, 2);
+                assert!(
+                    d.reason
+                        .contains("the model has alice = 10, the log has 20"),
+                    "{}",
+                    d.reason
+                );
+                println!("lost update on {plan}: {}", d.reason);
+                failures.push((plan, log));
+            }
+            other => panic!("{other:?}"),
+        }
     }
-}
-
-#[test]
-fn trace_checking_finds_the_lost_update() {
-    // Both tellers read before either writes, so one of them logs a state
-    // the model cannot reach. Usually both read 30 and the second event
-    // repeats alice = 20; on a slow machine a teller can instead read alice
-    // before and bob after the other's write, and its event, logged first,
-    // already has the wrong bob. Either way a logged state disagrees.
-    let outcome = concurrent_run(|t| Box::new(racy(t)));
-    let verify::Conformance::Deviates(d) = outcome else {
-        panic!("expected a deviation, got {outcome:?}")
-    };
-    assert!(d.line <= 2, "deviation at line {}", d.line);
-    assert!(
-        d.reason.contains("the model has") && d.reason.contains("the log has"),
-        "{}",
-        d.reason
-    );
+    assert_eq!(failures.len(), 4);
+    let (token, log) = &failures[0];
+    println!("{log}");
+    if let Some(dir) = std::env::var_os("LUCID_REPLAY_DIR") {
+        use std::io::Write;
+        std::fs::File::create_new(std::path::Path::new(&dir).join("rs.log"))
+            .unwrap()
+            .write_all(log.as_bytes())
+            .unwrap();
+    }
+    assert_eq!(&execute(token, true).0, log);
 }
 
 #[test]
@@ -242,14 +303,14 @@ fn recorded_runs_conform() {
     let l2 = log.clone();
     let record = move |name: &str| Tracer::new(l2.clone()).with_run(name);
     let report = testing::run_recorded(
-        &tests(),
-        || BankAdapter(Box::new(locked(quiet()))),
+        &with_probes(),
+        || BankBinding(Box::new(locked(quiet()))),
         Some(&record),
     );
     report.assert_passed();
     let found = events::scan(0, &log.lines()).unwrap();
     let rs = verify::verify(&model(), events::runs(found), &verify::Options::default()).unwrap();
-    assert_eq!(rs.len(), 4);
+    assert_eq!(rs.len(), 6);
     assert!(rs
         .iter()
         .all(|r| r.outcome == verify::Conformance::Conforms));
@@ -319,3 +380,144 @@ fn open_steps_say_so() {
         "0 of 1 tests passed\n  ✗ t: step 1 (Pick): expected b = true, the code has false (the model allows other outcomes here; make the code take this one)\n"
     );
 }
+
+#[test]
+fn disabled_transfers_require_refusal_and_unchanged_state() {
+    struct Bad(Locked, bool);
+    impl Bank for Bad {
+        fn set(&self, a: i64, b: i64) {
+            self.0.set(a, b)
+        }
+        fn balances(&self) -> (i64, i64) {
+            self.0.balances()
+        }
+        fn transfer(&self, teller: u32) -> bool {
+            if self.0.transfer(teller) {
+                return true;
+            }
+            if self.1 {
+                self.set(-10, 40);
+                false
+            } else {
+                true
+            }
+        }
+    }
+    let file = with_probes();
+    assert_eq!(file.tests.len(), 6);
+    testing::run(&file, || BankBinding(Box::new(locked(quiet())))).assert_passed();
+    for (mutate, error) in [
+        (false, "accepted disabled action"),
+        (true, "expected alice = 0, the code has -10"),
+    ] {
+        let r = testing::run(&file, || {
+            BankBinding(Box::new(Bad(locked(quiet()), mutate)))
+        });
+        assert_eq!(r.summary().matches(error).count(), 2, "{}", r.summary());
+    }
+}
+
+fn with_probes() -> TestFile {
+    let g = testgen::generate_cases(&model(), testgen::Cover::Transitions, 100, true).unwrap();
+    TestFile::parse(&g.doc.text()).unwrap()
+}
+
+#[test]
+fn dynamic_accounts_survive_transfers_and_reopen_fresh() {
+    let bank = locked(quiet());
+    assert!(!bank.close_account(2));
+    assert!(!bank.open_account(0));
+    assert!(bank.open_account(17));
+    assert!(bank.open_account(42));
+    assert!(!bank.open_account(17));
+    assert!(bank.transfer(2));
+    assert_eq!(bank.balances(), (20, 10));
+    bank.b.lock().unwrap().accounts[&17].balance.set(5);
+    assert!(!bank.close_account(17));
+    assert!(!bank.open_account(17));
+    assert_eq!(bank.b.lock().unwrap().accounts[&17].balance.get(), 5);
+    bank.b.lock().unwrap().accounts[&17].balance.set(0);
+    assert!(bank.close_account(17));
+    assert!(!bank.close_account(17));
+    assert!(!bank.b.lock().unwrap().accounts.contains_key(&17));
+    assert!(bank.open_account(17));
+    assert_eq!(bank.b.lock().unwrap().accounts[&17].balance.get(), 0);
+    assert!(bank.close_account(42));
+    assert!(bank.transfer(1));
+    assert_eq!(bank.balances(), (10, 20));
+}
+
+#[test]
+fn dynamic_transfers() {
+    let b = locked(quiet());
+    assert!(b.open_account(17) && b.open_account(42));
+    assert!(b.transfer_between(1, 1, 17, 20));
+    assert!(b.transfer_between(2, 17, 42, 7));
+    assert!(!b.transfer_between(1, 17, 17, 1));
+    assert!(!b.transfer_between(1, 17, 42, 14));
+    assert!(!b.transfer_between(1, 17, 42, -1));
+    assert!(!b.transfer_between(1, 17, 99, 1));
+    assert!(!b.close_account(17));
+    assert_eq!((b.balance_of(17), b.balance_of(42)), (Some(13), Some(7)));
+    assert!(b.transfer_between(1, 17, 42, 13) && b.close_account(17));
+    assert_eq!(b.balance_of(17), None);
+    assert_eq!(b.balance_of(42), Some(20));
+}
+
+#[test]
+fn mutate_map_during_transfer() {
+    for change in ["replace", "remove", "insert", "other", "spend"] {
+        let plan = if change == "spend" {
+            "1,2,1,2"
+        } else {
+            "1,2,1"
+        };
+        lucid_trace::schedule::replay(plan, |tracer| {
+            let b = locked(tracer);
+            if change != "insert" {
+                assert!(b.open_account(42));
+            }
+            move |id| {
+                if id == 2 {
+                    return match change {
+                        "replace" => b.close_account(42) && b.open_account(42),
+                        "remove" => b.close_account(42),
+                        "insert" => b.open_account(42),
+                        "other" => b.open_account(99),
+                        _ => {
+                            !b.transfer_between(2, 1, 42, 20)
+                                && b.balance_of(42) == Some(20)
+                                && b.balance_of(1) == Some(10)
+                        }
+                    };
+                }
+                let ok = change == "other" || change == "spend";
+                b.transfer_between(1, 1, 42, 20) == ok
+                    && b.balance_of(1) == Some(if ok { 10 } else { 30 })
+                    && b.balance_of(42)
+                        == if change == "remove" {
+                            None
+                        } else {
+                            Some(if ok { 20 } else { 0 })
+                        }
+            }
+        })
+        .unwrap();
+    }
+}
+
+// @lucid.model BankLimit
+// @lucid.var remaining: 0..2 = 2
+// @lucid.action spend
+// @lucid.enabled remaining > 0
+// @lucid.ensures remaining == old(remaining) - 1
+// @lucid.done remaining == 0
+// @lucid.possible "limit reached": remaining == 0
+
+// @lucid.model Inventory
+// @lucid.include bank/state.rs
+// @lucid.action ship
+// @lucid.enabled stock > 0
+// @lucid.ensures stock == old(stock) - 1
+// @lucid.done stock == 0
+// @lucid.possible "sold out": stock == 0

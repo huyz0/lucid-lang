@@ -32,12 +32,13 @@ impl Bank {
         b.0 -= 10;
         b.1 += 10;
         // Logged while the lock is held, so events are in step order.
-        self.tracer
+        // @lucid.commit Teller.transfer self.tracer teller alice=b.0 bob=b.1
+        self.tracer // lucid:begin
             .step("transfer")
             .actor("Teller", teller)
             .state("alice", b.0)
             .state("bob", b.1)
-            .emit();
+            .emit(); // lucid:generated
         true
     }
 }

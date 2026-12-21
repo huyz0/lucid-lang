@@ -13,6 +13,7 @@
  */
 export { toJson, type Json } from "./json.js";
 export { Tracer, StepBuilder, type Sink, type StepEvent } from "./tracer.js";
+export { replay } from "./schedule.js";
 export * as sinks from "./sinks.js";
 export {
   parseTests,

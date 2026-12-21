@@ -16,20 +16,27 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class Tracer {
   private final Sink sink;
   private final String run;
+  private final java.util.function.IntConsumer checkpoint;
   private final AtomicLong seq = new AtomicLong();
 
   public Tracer(Sink sink) {
-    this(sink, null);
+    this(sink, null, null);
   }
 
-  private Tracer(Sink sink, String run) {
+  Tracer(Sink sink, String run, java.util.function.IntConsumer checkpoint) {
+    this.checkpoint = checkpoint;
     this.sink = sink;
     this.run = run;
   }
 
   /** A tracer that marks every event with a run name, so one log can hold several runs. */
   public Tracer withRun(String run) {
-    return new Tracer(sink, run);
+    return new Tracer(sink, run, checkpoint);
+  }
+
+  /** Cooperative scheduling point. Ordinary tracers continue immediately. */
+  public void checkpoint(int actor) {
+    if (checkpoint != null) checkpoint.accept(actor);
   }
 
   /** An event for step {@code name}: an action, a process step's label or a handler. */

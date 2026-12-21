@@ -36,6 +36,8 @@ type Step struct {
 	// Open means the model allows other outcomes; the adapter should make
 	// the code take this one.
 	Open bool
+	// Refuse requires the action to return false without changing state.
+	Refuse bool
 }
 
 // Who is the acting copy as the model writes it: "Teller[1]", "Server", or
@@ -101,6 +103,7 @@ func ParseTests(data []byte) (*TestFile, error) {
 			step.Step, _ = s["step"].(string)
 			step.Actor, _ = s["actor"].(string)
 			step.ID = s["id"]
+			step.Refuse, _ = s["refuse"].(bool)
 			step.Open, _ = s["open"].(bool)
 			if st, ok := s["state"].(map[string]any); ok {
 				step.State = st
@@ -203,7 +206,7 @@ func ForEach(t *testing.T, file *TestFile, newAdapter func() Adapter, opts Optio
 }
 
 func emit(tr *Tracer, step Step, seen map[string]any) {
-	if tr == nil {
+	if tr == nil || step.Refuse {
 		return
 	}
 	e := tr.Init()
@@ -239,6 +242,9 @@ func RunTest(file *TestFile, t TestCase, a Adapter, opts Options) string {
 	for i, step := range t.Steps[1:] {
 		what := fmt.Sprintf("step %d (%s)", i+1, step.describe())
 		if err := a.Run(step); err != nil {
+			if step.Refuse {
+				return fmt.Sprintf("%s: refusal check failed: %v", what, err)
+			}
 			return fmt.Sprintf("%s: the code refused it: %v", what, err)
 		}
 		seen = a.Observe()
