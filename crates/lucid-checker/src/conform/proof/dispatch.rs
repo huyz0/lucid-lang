@@ -470,30 +470,7 @@ mod tests {
              "writer.post(&mut b,alice,bob)",("b.0","b.1")),
         ];
         for (lang, iface, implementation, choices, invoke, fields) in cases {
-            let pkg = match lang {
-                "java" => "package bank;\n",
-                "kt" | "go" => "package bank\n",
-                _ => "",
-            };
-            let mut root=format!("{pkg}// @lucid.model Book\n// @lucid.package bank\n// @lucid.var x: 0..1 = 0\n// @lucid.action run\n// @lucid.enabled true\n// @lucid.ensures x == 1\n");
-            for (file, name, code) in [
-                ("api", "Posting", iface),
-                ("one", "One", implementation),
-                ("two", "Two", implementation),
-            ] {
-                root.push_str(&format!("// @lucid.include {file}.{lang}\n"));
-                if lang == "rs" {
-                    root.push_str(&format!("#[path=\"{file}.rs\"] mod {file};\n"));
-                }
-                if lang == "ts" {
-                    root.push_str(&format!("import {{ {name} }} from \"./{file}\";\n"));
-                }
-                fs::write(
-                    dir.join(format!("{file}.{lang}")),
-                    format!("{pkg}// @lucid.part Book\n{}", code.replace("One", name)),
-                )
-                .unwrap();
-            }
+            let root = write_parts(&dir, lang, iface, implementation);
             let file = dir.join(format!("root.{lang}"));
             fs::write(&file, &root).unwrap();
             let p = crate::conform::project::load(&file, None).unwrap();
@@ -523,36 +500,13 @@ mod tests {
                 )
             };
             let plan = run(&p, fields, false).unwrap_or_else(|e| panic!("{lang}: {e}"));
-            assert_eq!(plan.branches, [[Some((0, -10)), Some((1, 10))]; 2]);
-            assert_eq!(plan.aliased, [false; 2]);
-            assert_eq!(
-                plan.intermediate,
-                [
-                    (Some(1), 0, -10),
-                    (Some(1), 1, 10),
-                    (Some(2), 0, -10),
-                    (Some(2), 1, 10)
-                ]
-            );
-            for site in plan.sites {
-                if site.role == "interface" {
-                    assert_eq!(&p.text(site.file)[site.range], "post");
-                }
-                if site.role == "write" {
-                    assert_eq!(
-                        site.branch,
-                        Some(usize::from(p.files[site.file].file_stem().unwrap() == "two") + 1)
-                    );
-                }
-            }
+            check_branch_locations(&p, plan);
             assert!(run(&p, (fields.0, "other.bob"), false).is_err());
             if lang == "rs" {
                 assert!(run(&p, fields, true).is_err());
             }
             if lang == "go" {
-                reject_duplicate_postings(&dir, &file, &root, pkg, iface, implementation, &|bad| {
-                    run(bad, fields, false)
-                });
+                reject_duplicate_postings(&dir, &file, &root, &|bad| run(bad, fields, false));
             }
             fs::write(
                 &file,
@@ -567,36 +521,79 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    fn write_parts(dir: &std::path::Path, lang: &str, iface: &str, implementation: &str) -> String {
+        let pkg = match lang {
+            "java" => "package bank;\n",
+            "kt" | "go" => "package bank\n",
+            _ => "",
+        };
+        let mut root=format!("{pkg}// @lucid.model Book\n// @lucid.package bank\n// @lucid.var x: 0..1 = 0\n// @lucid.action run\n// @lucid.enabled true\n// @lucid.ensures x == 1\n");
+        for (file, name, code) in [
+            ("api", "Posting", iface),
+            ("one", "One", implementation),
+            ("two", "Two", implementation),
+        ] {
+            root.push_str(&format!("// @lucid.include {file}.{lang}\n"));
+            if lang == "rs" {
+                root.push_str(&format!("#[path=\"{file}.rs\"] mod {file};\n"));
+            }
+            if lang == "ts" {
+                root.push_str(&format!("import {{ {name} }} from \"./{file}\";\n"));
+            }
+            fs::write(
+                dir.join(format!("{file}.{lang}")),
+                format!("{pkg}// @lucid.part Book\n{}", code.replace("One", name)),
+            )
+            .unwrap();
+        }
+
+        root
+    }
+    fn check_branch_locations(p: &Project, plan: Dispatch) {
+        assert_eq!(plan.branches, [[Some((0, -10)), Some((1, 10))]; 2]);
+        assert_eq!(plan.aliased, [false; 2]);
+        assert_eq!(
+            plan.intermediate,
+            [
+                (Some(1), 0, -10),
+                (Some(1), 1, 10),
+                (Some(2), 0, -10),
+                (Some(2), 1, 10)
+            ]
+        );
+        for site in plan.sites {
+            if site.role == "interface" {
+                assert_eq!(&p.text(site.file)[site.range], "post");
+            }
+            if site.role == "write" {
+                assert_eq!(
+                    site.branch,
+                    Some(usize::from(p.files[site.file].file_stem().unwrap() == "two") + 1)
+                );
+            }
+        }
+    }
     fn reject_duplicate_postings(
         dir: &std::path::Path,
         file: &std::path::Path,
         root: &str,
-        pkg: &str,
-        iface: &str,
-        implementation: &str,
         run: &impl Fn(&Project) -> Result<Dispatch, String>,
     ) {
-        for (name, code, reason) in [
-            ("api", iface, "ambiguous interface"),
-            ("one", implementation, "ambiguous implementation"),
-            (
-                "one",
-                &implementation.replace("*bob=b+10", "*alice=a+1"),
-                "repeated state write",
-            ),
+        for (name, reason) in [
+            ("api", "ambiguous interface"),
+            ("one", "ambiguous implementation"),
         ] {
-            let path = dir.join(format!("{name}.go"));
-            let original = fs::read_to_string(&path).unwrap();
-            let changed = if reason.starts_with("ambiguous") {
-                fs::write(dir.join("duplicate.go"), &original).unwrap();
-                format!("{root}// @lucid.include duplicate.go\n")
-            } else {
-                fs::write(&path, format!("{pkg}// @lucid.part Book\n{code}\n")).unwrap();
-                root.to_owned()
-            };
-            fs::write(file, changed).unwrap();
+            fs::copy(dir.join(format!("{name}.go")), dir.join("duplicate.go")).unwrap();
+            fs::write(file, format!("{root}// @lucid.include duplicate.go\n")).unwrap();
             let bad = crate::conform::project::load(file, None).unwrap();
             assert!(run(&bad).is_err_and(|e| e.contains(reason)), "{reason}");
         }
+        fs::write(file, root).unwrap();
+        let path = dir.join("one.go");
+        let original = fs::read_to_string(&path).unwrap();
+        fs::write(&path, original.replace("*bob=b+10", "*alice=a+1")).unwrap();
+        let bad = crate::conform::project::load(file, None).unwrap();
+        assert!(run(&bad).is_err_and(|e| e.contains("repeated state write")));
+        fs::write(path, original).unwrap();
     }
 }

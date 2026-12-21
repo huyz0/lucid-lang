@@ -75,30 +75,9 @@ fn obligations_depend_on_code_and_contract() {
         if lang == "go" {
             check_bad_postings(&tmp, &src, safe, strict, &lower);
         }
-        check_helpers_and_accounts(lang, &src, safe, &p, &plan, &lower);
-        check_reassignment(lang, &src, safe, &p, &plan, &lower);
-        let key = if lang == "go" {
-            "3-teller"
-        } else {
-            "3 - teller"
-        };
-        assert!(plan
-            .sites
-            .iter()
-            .any(|s| s.role == "lookup" && s.branch == Some(1)));
-        assert!(plan
-            .sites
-            .iter()
-            .any(|s| s.role == "reassign" && s.branch == Some(2)));
-        assert!(
-            lower(&src.replace(key, "4"), safe).is_err_and(|e| e.contains("missing account key"))
-        );
-        assert!(lower(&src.replace(key, "unknownKey"), safe).is_err());
-        assert!(lower(
-            &src.replace("destination = first", "destination = unknownAccount"),
-            safe
-        )
-        .is_err());
+        check_helpers_and_accounts(safe, &p, &plan, &lower);
+        check_reassignment(safe, &p, &plan, &lower);
+        check_account_keys(lang, &src, safe, &plan, &lower);
         assert!(!plan.partial);
         let delegated = lower(&src, strict).unwrap();
         assert!(!delegated.partial);
@@ -143,6 +122,29 @@ fn obligations_depend_on_code_and_contract() {
 }
 
 type Lower<'a> = dyn Fn(&str, &str) -> Result<Obligations, String> + 'a;
+fn check_account_keys(lang: &str, src: &str, safe: &str, plan: &Obligations, lower: &Lower) {
+    let key = if lang == "go" {
+        "3-teller"
+    } else {
+        "3 - teller"
+    };
+    assert!(plan
+        .sites
+        .iter()
+        .any(|s| s.role == "lookup" && s.branch == Some(1)));
+    assert!(plan
+        .sites
+        .iter()
+        .any(|s| s.role == "reassign" && s.branch == Some(2)));
+    assert!(lower(&src.replace(key, "4"), safe).is_err_and(|e| e.contains("missing account key")));
+    assert!(lower(&src.replace(key, "unknownKey"), safe).is_err());
+    assert!(lower(
+        &src.replace("destination = first", "destination = unknownAccount"),
+        safe
+    )
+    .is_err());
+}
+
 fn check_plan(lang: &str, src: &str, p: &project::Project, plan: &Obligations) {
     let query = |label: &str| &plan.queries.iter().find(|q| q.label == label).unwrap().smt;
     for label in [
@@ -332,14 +334,9 @@ fn check_bad_postings(tmp: &Path, src: &str, safe: &str, strict: &str, lower: &L
     assert!(lower(&duplicated, safe).is_err_and(|e| e.contains("ambiguous account map")));
 }
 
-fn check_helpers_and_accounts(
-    lang: &str,
-    src: &str,
-    safe: &str,
-    p: &project::Project,
-    plan: &Obligations,
-    lower: &Lower,
-) {
+fn check_helpers_and_accounts(safe: &str, p: &project::Project, plan: &Obligations, lower: &Lower) {
+    let lang = p.language();
+    let src = p.source.as_str();
     let helper = &p.files[plan.sites.iter().find(|s| s.role == "helper").unwrap().file];
     let original = fs::read_to_string(helper).unwrap();
     fs::write(helper, original.replace("value", "balance")).unwrap();
@@ -394,14 +391,9 @@ fn check_helpers_and_accounts(
     fs::write(accounts, original).unwrap();
 }
 
-fn check_reassignment(
-    lang: &str,
-    src: &str,
-    safe: &str,
-    p: &project::Project,
-    plan: &Obligations,
-    lower: &Lower,
-) {
+fn check_reassignment(safe: &str, p: &project::Project, plan: &Obligations, lower: &Lower) {
+    let lang = p.language();
+    let src = p.source.as_str();
     // A second name for the same account preserves identity.
     let posting = &p.files[plan.sites.iter().find(|s| s.role == "write").unwrap().file];
     let original = fs::read_to_string(posting).unwrap();

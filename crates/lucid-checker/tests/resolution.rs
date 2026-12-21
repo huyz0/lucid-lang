@@ -434,6 +434,16 @@ fn markers_belong_to_the_outer_implementation() {
     let key = "User.open";
     let header = CONTRACT.replace("// @lucid.model Other\n// @lucid.include missing.rs\n", "");
     let marker = "// @lucid.commit User.open log id";
+    // Go uses the same syntax node kind for block and line comments.
+    let file=dir.write("door.go",&format!("package gate\n{header}type Door struct{{}}\nfunc (d Door) open(id int) bool {{\n/*\n// @lucid.invariant \"fake\": false\n{marker}\n*/\nreturn true\n}}\n"));
+    let go = project::load(&file, None).unwrap();
+    let target = locate(&go, "Door", key, None).unwrap();
+    assert!(
+        validate_markers(&go, &target, key).is_err_and(|e| e.contains("outside a line comment"))
+    );
+    assert!(!project_sites(&go, key)
+        .iter()
+        .any(|s| s.role == "invariant"));
     for (prefix, suffix, expected) in [
         ("synchronized(this) {", "}", None),
         ("run {", "}", Some("nested callable")),
