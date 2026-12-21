@@ -56,7 +56,7 @@ fn usage_lists_all_commands() {
             "bindings",
             "service",
             "verify",
-            "tests"
+            "tests",
             "--version",
         ]
     );
