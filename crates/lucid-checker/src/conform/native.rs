@@ -15,6 +15,8 @@ use std::{
 
 mod bindings;
 pub use bindings::*;
+mod discovery;
+pub use discovery::*;
 
 /// Declared package, excluding comments and strings. Rust and TypeScript
 /// use directory components instead of package statements.

@@ -3,7 +3,12 @@ use lucid_checker::conform::attach::{self, Attachment};
 use std::{fs, io::Write, path::Path};
 
 pub(super) fn bindings(rest: &[String]) -> ExitCode {
-    let [path] = rest else { return usage() };
+    let Some(args) = parse_args(rest, &["--resolve"], &[]) else {
+        return usage();
+    };
+    let [path] = args.files.as_slice() else {
+        return usage();
+    };
     let Ok((source, _)) = super::model(path, None) else {
         return ExitCode::from(2);
     };
@@ -12,7 +17,12 @@ pub(super) fn bindings(rest: &[String]) -> ExitCode {
         if legacy.is_some() {
             return Err("bindings requires native annotations without an attachment header".into());
         }
-        lucid_checker::conform::native::bindings(Path::new(path), &parsed.model)
+        use lucid_checker::conform::native;
+        if args.flag("--resolve") {
+            native::discover_bindings(Path::new(path), &parsed.model)
+        } else {
+            native::bindings(Path::new(path), &parsed.model)
+        }
     });
     match result {
         Ok(plan) => {
