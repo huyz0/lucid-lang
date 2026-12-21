@@ -445,312 +445,388 @@ fn bank_solver_matrix() {
             let lang = path.rsplit('.').next().unwrap();
             copy_parts(path, &tmp);
             let file = tmp.join(format!("input.{lang}"));
-            let prove = |s: &str, ty: &str, code: i32, expected: &str| {
-                fs::write(&file, s).unwrap();
-                let report = tmp.join("result.json");
-                let output = Command::new(env!("CARGO_BIN_EXE_lucid"))
-                    .arg("prove")
-                    .arg("--studio")
-                    .arg(&report)
-                    .arg(&file)
-                    .args(["--action", ACTION, "--impl", ty, "--solver", solver])
-                    .output()
-                    .unwrap();
-                let log = format!(
-                    "{}{}",
-                    String::from_utf8_lossy(&output.stdout),
-                    String::from_utf8_lossy(&output.stderr)
-                );
-                assert_eq!(output.status.code(), Some(code), "{path} {log}");
-                assert!(log.contains(expected), "{path} {log}");
-                let json: serde_json::Value =
-                    serde_json::from_slice(&fs::read(&report).unwrap()).unwrap();
-                fs::remove_file(report).unwrap();
-                assert_eq!(json["source"], s);
-                let sites = json["actions"][ACTION].as_array().unwrap();
-                let line = |role: &str| {
-                    let site = sites.iter().find(|site| site["role"] == role).unwrap();
-                    let n = site["line"].as_u64().unwrap() as usize;
-                    assert!(log.contains(&format!(":{n}:")), "{log}");
-                    let file = site["file"].as_u64().unwrap() as usize;
-                    let text = if file == 0 {
-                        s
-                    } else {
-                        json["parts"][file - 1]["source"].as_str().unwrap()
-                    };
-                    text.lines().nth(n - 1).unwrap()
-                };
-                if code == 1 {
-                    assert!(line("action").contains("@lucid.action"));
-                    if ty == strict && expected.ends_with("early-refusal") {
-                        assert!(line("guard").contains("10"));
-                        assert!(line("enabled").contains("@lucid.enabled"));
-                    }
-                    if expected.ends_with("alias-update") {
-                        let steps = json["runs"][0]["steps"].as_array().unwrap();
-                        assert_eq!(steps[0]["values"]["bob"], steps[2]["values"]["bob"]);
-                        let last_field = if log.contains("dispatch_teller 2") {
-                            "alice"
-                        } else {
-                            "bob"
-                        };
-                        assert_eq!(steps[1]["values"][last_field], steps[2]["values"]["alice"]);
-                        assert_ne!(steps[1]["values"]["bob"], steps[2]["values"]["bob"]);
-                    }
-                    if ty == racy {
-                        assert!(line("yield").contains("@lucid.yield"));
-                        assert!(line("commit").contains("@lucid.commit"));
-                        assert!(line("write").contains("debit"));
-                        assert_eq!(json["runs"][0]["steps"][3]["values"]["alice"], 20);
-                    }
-                    if expected.ends_with(" update") && sites.iter().any(|s| s["role"] == "helper")
-                    {
-                        assert!(line("helper").contains("value + 8"));
-                        assert_eq!(
-                            sites.iter().find(|s| s["role"] == "helper").unwrap()["field"],
-                            1
-                        );
-                        assert!(line("write").contains("credit"));
-                        if ty == strict {
-                            assert!(line("delegate").to_lowercase().contains("transfer"));
-                        }
-                    }
-                }
-                log
-            };
-            prove(&src, safe, 0, "PROVED");
             let fixed_gate = src
                 .replace("> 10 &&", ">= 10 &&")
                 .replace("a <= 10 {", "a < 10 {");
-            prove(&fixed_gate, strict, 0, "PROVED");
-            let lost = prove(&src, racy, 1, "COUNTEREXAMPLE interference-initial");
-            for value in [
-                "pre_alice 30",
-                "peer_alice 20",
-                "expected_alice 10",
-                "actual_alice 20",
-                "expected_bob 20",
-                "actual_bob 10",
-            ] {
-                assert!(lost.contains(value), "{lost}");
-            }
-            let refusal = prove(&src, strict, 1, "COUNTEREXAMPLE early-refusal");
-            assert!(refusal.contains("pre_alice 10") && refusal.contains("pre_bob 20"));
-            // Mutate only the callee. Both direct and delegated proofs must fail.
-            let helper = project::load(&file, None)
-                .unwrap()
-                .files
-                .into_iter()
-                .find(|p| fs::read_to_string(p).unwrap().contains("value + 9"))
-                .unwrap();
-            let original = fs::read_to_string(&helper).unwrap();
-            fs::write(&helper, original.replace("value + 9", "value + 8")).unwrap();
-            prove(&src, safe, 1, "COUNTEREXAMPLE update");
-            prove(&fixed_gate, strict, 1, "COUNTEREXAMPLE update");
-            for bad in [
-                "value * 2",
-                "credit(value)",
-                "sideEffect(); return value + 9",
-            ] {
-                fs::write(&helper, original.replace("value + 9", bad)).unwrap();
-                prove(&src, safe, 2, "UNSUPPORTED");
-            }
-            // The net effect is still +10. An overflowing intermediate
-            // result cannot be justified by a later subtraction.
-            let math = project::load(&file, None)
-                .unwrap()
-                .files
-                .into_iter()
-                .find(|p| fs::read_to_string(p).unwrap().contains("(value) + 1"))
-                .unwrap();
-            let wrapper = fs::read_to_string(&math).unwrap();
-            fs::write(
-                &math,
-                wrapper.replace("(value) + 1", "(value) - 2147483637"),
-            )
-            .unwrap();
-            fs::write(&helper, original.replace("value + 9", "value + 2147483647")).unwrap();
-            prove(&src, safe, 1, "COUNTEREXAMPLE helper-range");
-            fs::write(&math, wrapper).unwrap();
-            fs::write(&helper, original).unwrap();
-            // Only teller 2 takes the faulty path. A first-target-only
-            // analysis would incorrectly certify both implementations.
+            let bank = BankProof {
+                file: &file,
+                lang,
+                src: &src,
+                fixed_gate,
+                safe,
+                racy,
+                strict,
+                solver,
+            };
+            bank.check_transfers();
+            bank.check_callees();
             let project = project::load(&file, None).unwrap();
             let plan = generate_for_project(&project, safe, ACTION).unwrap();
-            let site_text = |role: &str| {
-                let site = plan.sites.iter().rev().find(|s| s.role == role).unwrap();
-                &src[site.range.clone()]
-            };
-            let credit = site_text("dynamic-credit");
-            let wrong = src.replace(credit, &credit.replace('+', "-"));
-            let log = prove(&wrong, safe, 1, "COUNTEREXAMPLE dynamic-transfer");
-            assert!(log.contains("dynamic-credit |"));
-            let identity = site_text("identity");
-            let missing = src.replace(identity, "");
-            let log = prove(&missing, safe, 1, "COUNTEREXAMPLE dynamic-reopen");
-            assert!(
-                log.contains("expected_accepted 0") && log.contains("actual_accepted 1"),
-                "{log}"
-            );
-            let guard = site_text("transfer-guard");
-            let relaxed = src.replace(guard, &guard.replace(" < amount", " <= amount"));
-            prove(&relaxed, safe, 1, "COUNTEREXAMPLE dynamic-transfer");
-            // Mutate only the book. A duplicate open must not replace a
-            // live account, and closing cannot discard a funded one.
-            for (role, label) in [
-                ("insert", "account-open"),
-                ("delete", "account-close"),
-                ("open-guard", "account-open-guard"),
-                ("close-guard", "account-close-guard"),
-            ] {
-                let site = plan.sites.iter().rev().find(|s| s.role == role).unwrap();
-                let original = project.text(site.file);
-                let line = &original[site.range.clone()];
-                let bad = match role {
-                    "insert" => line.replace('0', "9"),
-                    "delete" => line.replace("id", "1"),
-                    "open-guard" => line
-                        .replace(" || self.accounts.contains_key(&id)", "")
-                        .replace(" || b.accounts[id] != nil", "")
-                        .replace(" || this.accounts.has(id)", "")
-                        .replace(" || accounts.containsKey(id)", ""),
-                    _ => String::new(),
-                };
-                assert_ne!(line, bad);
-                let mut changed = original.to_owned();
-                changed.replace_range(site.range.clone(), &bad);
-                let account_file = &project.files[site.file];
-                fs::write(account_file, changed).unwrap();
-                let log = prove(&src, safe, 1, &format!("COUNTEREXAMPLE {label}"));
-                assert!(log.contains("pre_id"), "{log}");
-                if role == "insert" {
-                    assert!(log.contains("actual_balance 9") && log.contains("expected_balance 0"))
-                }
-                if role == "delete" {
-                    assert!(log.contains("actual_present 1") && log.contains("expected_present 0"));
-                    assert!(!log.contains("(pre_identity 1)") && !log.contains("(pre_identity 2)"));
-                }
-                if role == "delete" || role == "insert" {
-                    // Returning success without changing the map leaves
-                    // either a missing entry or a stale, still-live one.
-                    let mut skipped = original.to_owned();
-                    skipped.replace_range(site.range.clone(), "");
-                    fs::write(account_file, skipped).unwrap();
-                    prove(&src, safe, 1, &format!("COUNTEREXAMPLE {label}"));
-                }
-                if role == "insert" && lang != "rs" {
-                    let alias = match lang {
-                        "go" => "b.accounts[id] = b.accounts[2]",
-                        "java" => "accounts.put(id, accounts.get(2));",
-                        "kt" => "accounts[id] = accounts.getValue(2)",
-                        _ => "this.accounts.set(id, this.accounts.get(2)!);",
-                    };
-                    let mut changed = original.to_owned();
-                    changed.replace_range(site.range.clone(), alias);
-                    fs::write(account_file, changed).unwrap();
-                    let failure = prove(&src, safe, 1, "COUNTEREXAMPLE account-open");
-                    assert!(failure.contains("actual_identity 2"), "{failure}");
-                }
-                fs::write(account_file, original).unwrap();
-            }
-            let site = plan
-                .sites
-                .iter()
-                .find(|s| s.role == "write" && s.field == Some(1) && s.branch == Some(2))
-                .unwrap();
-            let path = &project.files[site.file];
-            let good = project.text(site.file);
-            let statement = &good[site.range.clone()];
-            let bad = if lang == "rs" {
-                statement.replace("crate::math::credit(b)", "b + 9")
-            } else {
-                format!(
-                    "{}= b + 9{}",
-                    statement.split_once('=').unwrap().0,
-                    if statement.ends_with(';') { ";" } else { "" }
-                )
-            };
-            fs::write(path, good.replace(statement, &bad)).unwrap();
-            let failure = prove(&src, safe, 1, "COUNTEREXAMPLE update");
-            assert!(
-                failure.contains("dispatch_teller 2") && failure.contains("b + 9"),
-                "{failure}"
-            );
-            prove(&fixed_gate, strict, 1, "COUNTEREXAMPLE update");
-            fs::write(path, good.replace(statement, "")).unwrap();
-            prove(&src, safe, 1, "COUNTEREXAMPLE update");
-            fs::write(
-                path,
-                good.replace(statement, &format!("{statement}\n{statement}")),
-            )
-            .unwrap();
-            prove(&src, safe, 2, "UNSUPPORTED");
-            let binding = if lang == "go" {
-                "payee := destination"
-            } else {
-                "payee = destination"
-            };
-            fs::write(
-                path,
-                good.replace(binding, &binding.replace("destination", "source")),
-            )
-            .unwrap();
-            let fault = prove(&src, safe, 1, "COUNTEREXAMPLE alias-update");
-            assert!(
-                fault.contains("dispatch_teller 2") && fault.contains("misdirected |"),
-                "{fault}"
-            );
-            fs::write(
-                path,
-                good.replace(binding, &binding.replace("destination", "unknown")),
-            )
-            .unwrap();
-            prove(&src, safe, 2, "UNSUPPORTED");
-            fs::write(path, good).unwrap();
-            prove(
-                &src.replacen("destination,", "source,", 1),
-                safe,
-                1,
-                "COUNTEREXAMPLE alias-update",
-            );
-            let key = other_teller_key(lang);
-            for (bad, id, highlight) in [
-                (src.replace(key, "1"), 1, "second"),
-                (
-                    src.replace("destination = first", "destination = source"),
-                    2,
-                    "destination = source",
-                ),
-            ] {
-                let failure = prove(&bad, safe, 1, "COUNTEREXAMPLE alias-update");
-                assert!(
-                    failure.contains(&format!("dispatch_teller {id}"))
-                        && failure
-                            .lines()
-                            .any(|l| l.contains("route |") && l.contains(highlight)),
-                    "{failure}"
-                );
-            }
-            let permissive = src
-                .replace("< 10) return false", "< 0) return false")
-                .replace("< 10 {", "< 0 {");
-            prove(&permissive, safe, 1, "COUNTEREXAMPLE guard");
-            let rejected = if lang == "rs" {
-                src.replacen("        true", "        false", 1)
-            } else {
-                src.replacen("return true", "return false", 1)
-            };
-            prove(&rejected, safe, 1, "COUNTEREXAMPLE refusal-after-write");
-            prove(
-                &src.replace("writer.post(", "writer.unknown("),
-                safe,
-                2,
-                "UNSUPPORTED",
-            );
+            bank.check_dynamic_transfer(&plan);
+            bank.check_lifecycle(&project, &plan);
+            bank.check_second_teller(&project, &plan);
+            bank.check_routes_and_returns();
         }
     }
     fs::remove_dir_all(tmp).unwrap();
 }
+
+struct BankProof<'a> {
+    file: &'a Path,
+    lang: &'a str,
+    src: &'a str,
+    fixed_gate: String,
+    safe: &'a str,
+    racy: &'a str,
+    strict: &'a str,
+    solver: &'a str,
+}
+
+impl BankProof<'_> {
+    fn prove(&self, s: &str, ty: &str, code: i32, expected: &str) -> String {
+        let file = self.file;
+        let solver = self.solver;
+        let path = file.display();
+        fs::write(file, s).unwrap();
+        let report = file.with_file_name("result.json");
+        let output = Command::new(env!("CARGO_BIN_EXE_lucid"))
+            .arg("prove")
+            .arg("--studio")
+            .arg(&report)
+            .arg(file)
+            .args(["--action", ACTION, "--impl", ty, "--solver", solver])
+            .output()
+            .unwrap();
+        let log = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(output.status.code(), Some(code), "{path} {log}");
+        assert!(log.contains(expected), "{path} {log}");
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&report).unwrap()).unwrap();
+        fs::remove_file(report).unwrap();
+        assert_eq!(json["source"], s);
+        if code == 1 {
+            self.check_diagnostics(&json, &log, ty, expected);
+        }
+        log
+    }
+
+    fn check_diagnostics(&self, json: &serde_json::Value, log: &str, ty: &str, expected: &str) {
+        let sites = json["actions"][ACTION].as_array().unwrap();
+        let line = |role: &str| {
+            let site = sites.iter().find(|site| site["role"] == role).unwrap();
+            let n = site["line"].as_u64().unwrap() as usize;
+            assert!(log.contains(&format!(":{n}:")), "{log}");
+            let file = site["file"].as_u64().unwrap() as usize;
+            let text = if file == 0 {
+                json["source"].as_str().unwrap()
+            } else {
+                json["parts"][file - 1]["source"].as_str().unwrap()
+            };
+            text.lines().nth(n - 1).unwrap()
+        };
+        assert!(line("action").contains("@lucid.action"));
+        if ty == self.strict && expected.ends_with("early-refusal") {
+            assert!(line("guard").contains("10"));
+            assert!(line("enabled").contains("@lucid.enabled"));
+        }
+        if expected.ends_with("alias-update") {
+            check_alias_steps(json, log);
+        }
+        if ty == self.racy {
+            assert!(line("yield").contains("@lucid.yield"));
+            assert!(line("commit").contains("@lucid.commit"));
+            assert!(line("write").contains("debit"));
+            assert_eq!(json["runs"][0]["steps"][3]["values"]["alice"], 20);
+        }
+        if expected.ends_with(" update") && sites.iter().any(|s| s["role"] == "helper") {
+            assert!(line("helper").contains("value + 8"));
+            assert_eq!(
+                sites.iter().find(|s| s["role"] == "helper").unwrap()["field"],
+                1
+            );
+            assert!(line("write").contains("credit"));
+            if ty == self.strict {
+                assert!(line("delegate").to_lowercase().contains("transfer"));
+            }
+        }
+    }
+
+    fn check_transfers(&self) {
+        self.prove(self.src, self.safe, 0, "PROVED");
+        self.prove(&self.fixed_gate, self.strict, 0, "PROVED");
+        let lost = self.prove(
+            self.src,
+            self.racy,
+            1,
+            "COUNTEREXAMPLE interference-initial",
+        );
+        for value in [
+            "pre_alice 30",
+            "peer_alice 20",
+            "expected_alice 10",
+            "actual_alice 20",
+            "expected_bob 20",
+            "actual_bob 10",
+        ] {
+            assert!(lost.contains(value), "{lost}");
+        }
+        let refusal = self.prove(self.src, self.strict, 1, "COUNTEREXAMPLE early-refusal");
+        assert!(refusal.contains("pre_alice 10") && refusal.contains("pre_bob 20"));
+    }
+
+    fn check_callees(&self) {
+        // Mutate only the callee. Both direct and delegated proofs must fail.
+        let helper = project::load(self.file, None)
+            .unwrap()
+            .files
+            .into_iter()
+            .find(|p| fs::read_to_string(p).unwrap().contains("value + 9"))
+            .unwrap();
+        let original = fs::read_to_string(&helper).unwrap();
+        fs::write(&helper, original.replace("value + 9", "value + 8")).unwrap();
+        self.prove(self.src, self.safe, 1, "COUNTEREXAMPLE update");
+        self.prove(&self.fixed_gate, self.strict, 1, "COUNTEREXAMPLE update");
+        for bad in [
+            "value * 2",
+            "credit(value)",
+            "sideEffect(); return value + 9",
+        ] {
+            fs::write(&helper, original.replace("value + 9", bad)).unwrap();
+            self.prove(self.src, self.safe, 2, "UNSUPPORTED");
+        }
+        // The net effect is still +10. An overflowing intermediate
+        // result cannot be justified by a later subtraction.
+        let math = project::load(self.file, None)
+            .unwrap()
+            .files
+            .into_iter()
+            .find(|p| fs::read_to_string(p).unwrap().contains("(value) + 1"))
+            .unwrap();
+        let wrapper = fs::read_to_string(&math).unwrap();
+        fs::write(
+            &math,
+            wrapper.replace("(value) + 1", "(value) - 2147483637"),
+        )
+        .unwrap();
+        fs::write(&helper, original.replace("value + 9", "value + 2147483647")).unwrap();
+        self.prove(self.src, self.safe, 1, "COUNTEREXAMPLE helper-range");
+        fs::write(&math, wrapper).unwrap();
+        fs::write(&helper, original).unwrap();
+    }
+
+    fn check_dynamic_transfer(&self, plan: &Obligations) {
+        let site_text = |role: &str| {
+            let site = plan.sites.iter().rev().find(|s| s.role == role).unwrap();
+            &self.src[site.range.clone()]
+        };
+        let credit = site_text("dynamic-credit");
+        let wrong = self.src.replace(credit, &credit.replace('+', "-"));
+        let log = self.prove(&wrong, self.safe, 1, "COUNTEREXAMPLE dynamic-transfer");
+        assert!(log.contains("dynamic-credit |"));
+        let identity = site_text("identity");
+        let missing = self.src.replace(identity, "");
+        let log = self.prove(&missing, self.safe, 1, "COUNTEREXAMPLE dynamic-reopen");
+        assert!(
+            log.contains("expected_accepted 0") && log.contains("actual_accepted 1"),
+            "{log}"
+        );
+        let guard = site_text("transfer-guard");
+        let relaxed = self
+            .src
+            .replace(guard, &guard.replace(" < amount", " <= amount"));
+        self.prove(&relaxed, self.safe, 1, "COUNTEREXAMPLE dynamic-transfer");
+    }
+
+    fn check_lifecycle(&self, project: &project::Project, plan: &Obligations) {
+        // Mutate only the book. A duplicate open must not replace a
+        // live account, and closing cannot discard a funded one.
+        for (role, label) in [
+            ("insert", "account-open"),
+            ("delete", "account-close"),
+            ("open-guard", "account-open-guard"),
+            ("close-guard", "account-close-guard"),
+        ] {
+            let site = plan.sites.iter().rev().find(|s| s.role == role).unwrap();
+            let original = project.text(site.file);
+            let line = &original[site.range.clone()];
+            let bad = lifecycle_fault(role, line);
+            assert_ne!(line, bad);
+            let mut changed = original.to_owned();
+            changed.replace_range(site.range.clone(), &bad);
+            let account_file = &project.files[site.file];
+            fs::write(account_file, changed).unwrap();
+            let log = self.prove(self.src, self.safe, 1, &format!("COUNTEREXAMPLE {label}"));
+            assert!(log.contains("pre_id"), "{log}");
+            if role == "insert" {
+                assert!(log.contains("actual_balance 9") && log.contains("expected_balance 0"))
+            }
+            if role == "delete" {
+                assert!(log.contains("actual_present 1") && log.contains("expected_present 0"));
+                assert!(!log.contains("(pre_identity 1)") && !log.contains("(pre_identity 2)"));
+            }
+            if role == "delete" || role == "insert" {
+                // Returning success without changing the map leaves
+                // either a missing entry or a stale, still-live one.
+                let mut skipped = original.to_owned();
+                skipped.replace_range(site.range.clone(), "");
+                fs::write(account_file, skipped).unwrap();
+                self.prove(self.src, self.safe, 1, &format!("COUNTEREXAMPLE {label}"));
+            }
+            if role == "insert" && self.lang != "rs" {
+                let alias = match self.lang {
+                    "go" => "b.accounts[id] = b.accounts[2]",
+                    "java" => "accounts.put(id, accounts.get(2));",
+                    "kt" => "accounts[id] = accounts.getValue(2)",
+                    _ => "this.accounts.set(id, this.accounts.get(2)!);",
+                };
+                let mut changed = original.to_owned();
+                changed.replace_range(site.range.clone(), alias);
+                fs::write(account_file, changed).unwrap();
+                let failure = self.prove(self.src, self.safe, 1, "COUNTEREXAMPLE account-open");
+                assert!(failure.contains("actual_identity 2"), "{failure}");
+            }
+            fs::write(account_file, original).unwrap();
+        }
+    }
+
+    fn check_second_teller(&self, project: &project::Project, plan: &Obligations) {
+        // Only teller 2 takes the faulty path. A first-target-only
+        // analysis would incorrectly certify both implementations.
+        let site = plan
+            .sites
+            .iter()
+            .find(|s| s.role == "write" && s.field == Some(1) && s.branch == Some(2))
+            .unwrap();
+        let path = &project.files[site.file];
+        let good = project.text(site.file);
+        let statement = &good[site.range.clone()];
+        let bad = if self.lang == "rs" {
+            statement.replace("crate::math::credit(b)", "b + 9")
+        } else {
+            format!(
+                "{}= b + 9{}",
+                statement.split_once('=').unwrap().0,
+                if statement.ends_with(';') { ";" } else { "" }
+            )
+        };
+        fs::write(path, good.replace(statement, &bad)).unwrap();
+        let failure = self.prove(self.src, self.safe, 1, "COUNTEREXAMPLE update");
+        assert!(
+            failure.contains("dispatch_teller 2") && failure.contains("b + 9"),
+            "{failure}"
+        );
+        self.prove(&self.fixed_gate, self.strict, 1, "COUNTEREXAMPLE update");
+        fs::write(path, good.replace(statement, "")).unwrap();
+        self.prove(self.src, self.safe, 1, "COUNTEREXAMPLE update");
+        fs::write(
+            path,
+            good.replace(statement, &format!("{statement}\n{statement}")),
+        )
+        .unwrap();
+        self.prove(self.src, self.safe, 2, "UNSUPPORTED");
+        let binding = if self.lang == "go" {
+            "payee := destination"
+        } else {
+            "payee = destination"
+        };
+        fs::write(
+            path,
+            good.replace(binding, &binding.replace("destination", "source")),
+        )
+        .unwrap();
+        let fault = self.prove(self.src, self.safe, 1, "COUNTEREXAMPLE alias-update");
+        assert!(
+            fault.contains("dispatch_teller 2") && fault.contains("misdirected |"),
+            "{fault}"
+        );
+        fs::write(
+            path,
+            good.replace(binding, &binding.replace("destination", "unknown")),
+        )
+        .unwrap();
+        self.prove(self.src, self.safe, 2, "UNSUPPORTED");
+        fs::write(path, good).unwrap();
+    }
+
+    fn check_routes_and_returns(&self) {
+        self.prove(
+            &self.src.replacen("destination,", "source,", 1),
+            self.safe,
+            1,
+            "COUNTEREXAMPLE alias-update",
+        );
+        let key = other_teller_key(self.lang);
+        for (bad, id, highlight) in [
+            (self.src.replace(key, "1"), 1, "second"),
+            (
+                self.src
+                    .replace("destination = first", "destination = source"),
+                2,
+                "destination = source",
+            ),
+        ] {
+            let failure = self.prove(&bad, self.safe, 1, "COUNTEREXAMPLE alias-update");
+            assert!(
+                failure.contains(&format!("dispatch_teller {id}"))
+                    && failure
+                        .lines()
+                        .any(|l| l.contains("route |") && l.contains(highlight)),
+                "{failure}"
+            );
+        }
+        let permissive = self
+            .src
+            .replace("< 10) return false", "< 0) return false")
+            .replace("< 10 {", "< 0 {");
+        self.prove(&permissive, self.safe, 1, "COUNTEREXAMPLE guard");
+        let rejected = if self.lang == "rs" {
+            self.src.replacen("        true", "        false", 1)
+        } else {
+            self.src.replacen("return true", "return false", 1)
+        };
+        self.prove(
+            &rejected,
+            self.safe,
+            1,
+            "COUNTEREXAMPLE refusal-after-write",
+        );
+        self.prove(
+            &self.src.replace("writer.post(", "writer.unknown("),
+            self.safe,
+            2,
+            "UNSUPPORTED",
+        );
+    }
+}
+
+fn lifecycle_fault(role: &str, line: &str) -> String {
+    match role {
+        "insert" => line.replace('0', "9"),
+        "delete" => line.replace("id", "1"),
+        "open-guard" => line
+            .replace(" || self.accounts.contains_key(&id)", "")
+            .replace(" || b.accounts[id] != nil", "")
+            .replace(" || this.accounts.has(id)", "")
+            .replace(" || accounts.containsKey(id)", ""),
+        _ => String::new(),
+    }
+}
+
+fn check_alias_steps(json: &serde_json::Value, log: &str) {
+    let steps = json["runs"][0]["steps"].as_array().unwrap();
+    assert_eq!(steps[0]["values"]["bob"], steps[2]["values"]["bob"]);
+    let last_field = if log.contains("dispatch_teller 2") {
+        "alice"
+    } else {
+        "bob"
+    };
+    assert_eq!(steps[1]["values"][last_field], steps[2]["values"]["alice"]);
+    assert_ne!(steps[1]["values"]["bob"], steps[2]["values"]["bob"]);
+}
+
 #[test]
 fn linked_log_includes_the_deviating_event() {
     let tmp = std::env::temp_dir().join(format!("lucid-log-links-{}", std::process::id()));

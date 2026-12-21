@@ -10,7 +10,6 @@ use crate::conform::{
     symbols::{Location, Target},
 };
 use tree_sitter::Node;
-
 fn package(p: &Project) -> Result<&str, String> {
     p.bindings
         .lines()
@@ -488,6 +487,9 @@ mod tests {
         let import = "import * as ledger from \"./base\";";
         let p = load(&format!("{import}{fun}"));
         assert!(body(&p, 1, "math", "add").unwrap().is_some());
+        let stateful = load(&format!("let counter = 0;\n{fun}"));
+        assert!(body(&stateful, 1, "math", "add")
+            .is_err_and(|e| e.contains("unsupported helper module")));
         assert!(binding(&p, 0, 1, "math").unwrap());
         assert!(!binding(&p, 0, 1, "other").unwrap());
         let target = Target::test_root("");
