@@ -179,6 +179,7 @@ hyphens. State keys default to variable names. Optional `state.alice:
 fromBalance` renames a field for both reset and observation. `id: teller`
 renames the default request key `id`. `accepted: ok` renames the default
 Boolean response key `accepted`. Extra observation fields are ignored.
+Lucid compares sets without regard to ordering and checks list elements in order.
 
 The command uses deterministic ordinary actions and numeric IDs for counted
 actors. It generates transition tests and refusal probes before sending any

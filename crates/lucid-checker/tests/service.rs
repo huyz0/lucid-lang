@@ -106,6 +106,31 @@ fn service_replay_checks_success_and_refusal() {
 }
 
 #[test]
+fn observations_respect_collection_types() {
+    let p = Project::new("collections");
+    p.write(
+        "http.yaml",
+        "model: Collections\nreset: /test/reset\nobserve: /balances\n",
+    );
+    for (ty, observed, status) in [
+        ("set of 0..2 = {1, 2}", "[2, 1]", 0),
+        ("set of 0..2 = {1, 2}", "[1]", 1),
+        ("list of 0..2 max 2 = [1, 2]", "[2, 1]", 1),
+        ("list of set of 0..2 max 1 = [{1, 2}]", "[[2, 1]]", 0),
+    ] {
+        p.write(
+            "bank.lucid",
+            &format!("model \"Collections\"\nvar items: {ty}\n"),
+        );
+        let (_proc, origin) = server(&BANK.replace(
+            "self.reply(self.server.balances)",
+            &format!("self.reply({{'items': {observed}}})"),
+        ));
+        p.run(&origin, ARGS, status);
+    }
+}
+
+#[test]
 fn bad_http_is_not_a_model_verdict() {
     let p = Project::new("protocol");
     for (from, to, err) in [

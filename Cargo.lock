@@ -116,6 +116,7 @@ version = "0.0.1"
 dependencies = [
  "crossbeam-utils",
  "lucid-core",
+ "lucid-trace",
  "rayon-core",
  "serde_json",
  "tree-sitter",

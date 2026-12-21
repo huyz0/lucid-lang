@@ -144,7 +144,7 @@ impl<'a> Service<'a> {
         Ok(data.to_string())
     }
 
-    fn step(&self, step: &Value) -> Result<(), Failure> {
+    fn step(&self, types: &Value, step: &Value) -> Result<(), Failure> {
         let state = step["state"].as_object().expect("generated state");
         if step["init"] == true {
             let payload = state
@@ -179,7 +179,7 @@ impl<'a> Service<'a> {
             let got = actual
                 .get(field)
                 .ok_or_else(|| format!("missing observation {field}"))?;
-            if got != want {
+            if !lucid_trace::testing::same(types.get(name), want, got) {
                 return Err(Failure::Mismatch(format!(
                     "{name}: expected {want}, observed {got}"
                 )));
@@ -218,7 +218,7 @@ fn replay(service: &Service, m: &Model, max: usize) -> Result<usize, Failure> {
             .iter()
             .enumerate()
         {
-            if let Err(e) = service.step(step) {
+            if let Err(e) = service.step(&suite["types"], step) {
                 eprintln!(
                     "{} step {i} ({})",
                     case["name"],
