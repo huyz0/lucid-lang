@@ -40,6 +40,7 @@ const USAGE: &str = "usage: lucid check [--json] [--workers N] [--time-limit T] 
        lucid attach <model.lucid> --to <source> [--host TYPE] [--reset NAME] [--observe NAME] [--package NAME] [--inline] [-o file]
        lucid bind <model.lucid> [--attach file.attach.yaml] [-o file]
        lucid locations <model.lucid>
+       lucid bindings <model.lucid>
        lucid service <model.lucid> [--attach file.attach.yaml] --base-url ORIGIN [--max N]
        lucid verify [--model NAME] [--json] [--gap N] [--studio <file> [--impl <type>]] <model> <log>...
        lucid tests [--negative] [--cover steps|states|transitions] [--max N] [-o <file>] <model> [--model NAME]";
@@ -80,6 +81,8 @@ fn main() -> ExitCode {
         Some((cmd, rest)) if cmd == "prove" => prove::run(rest),
         #[cfg(not(target_family = "wasm"))]
         Some((cmd, rest)) if cmd == "service" => service::run(rest),
+        #[cfg(not(target_family = "wasm"))]
+        Some((cmd, rest)) if cmd == "bindings" => attach::bindings(rest),
         #[cfg(not(target_family = "wasm"))]
         Some((cmd, rest)) if cmd == "locations" => attach::locations(rest),
         Some((cmd, rest)) if cmd == "extract" => extract_cmd(rest),
