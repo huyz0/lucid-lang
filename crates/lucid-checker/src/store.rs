@@ -401,6 +401,34 @@ pub fn decode_into(bytes: &[u8], layout: &Layout, out: &mut Vec<Value>, ends: &m
     }
 }
 
+/// Update a decoded state and its slot ends for the next state in a run.
+/// Each encoding is self-delimiting, so a match of all the old slot's bytes
+/// proves both equality and the new boundary, even after a length change.
+pub(crate) fn decode_next(
+    previous: &[u8],
+    bytes: &[u8],
+    layout: &Layout,
+    out: &mut [Value],
+    ends: &mut [usize],
+) {
+    debug_assert_eq!(ends.len(), layout.slots());
+    debug_assert_eq!(out.len(), layout.slots());
+    let mut r = Reader { bytes, pos: 0 };
+    let mut start = 0;
+    for (&slot, end) in layout.order.iter().zip(ends) {
+        let old = &previous[start..*end];
+        start = *end;
+        // Small integers, booleans and None fit in just the tag byte.
+        if old[0] == bytes[r.pos] && (old.len() == 1 || bytes[r.pos + 1..].starts_with(&old[1..])) {
+            r.pos += old.len();
+        } else {
+            out[slot] = r.value();
+        }
+        *end = r.pos;
+    }
+    debug_assert_eq!(r.pos, bytes.len());
+}
+
 /// Decodes a state encoded with `layout`.
 pub fn decode(bytes: &[u8], layout: &Layout) -> Vec<Value> {
     let mut r = Reader { bytes, pos: 0 };
@@ -452,6 +480,30 @@ pub fn hash(bytes: &[u8]) -> u64 {
     h = (h ^ (h >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     h = (h ^ (h >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     h ^ (h >> 31)
+}
+
+/// Equal-length state views that reach this check already have matching
+/// hash tags. Compare both ends together so LLVM can use 16-byte vectors.
+/// The first and last windows may overlap, but never read past either slice.
+#[inline]
+fn equal_view(a: &[u8], b: &[u8]) -> bool {
+    let n = a.len();
+    if n != b.len() {
+        return false;
+    }
+    if !(16..=64).contains(&n) {
+        return a == b;
+    }
+    let mut diff = [0u8; 16];
+    for i in 0..16 {
+        diff[i] = (a[i] ^ b[i]) | (a[n - 16 + i] ^ b[n - 16 + i]);
+    }
+    if n > 32 {
+        for i in 0..16 {
+            diff[i] |= (a[16 + i] ^ b[16 + i]) | (a[n - 32 + i] ^ b[n - 32 + i]);
+        }
+    }
+    diff == [0; 16]
 }
 
 /// Open-addressing hash table from state hashes to state numbers. Each entry
@@ -572,6 +624,11 @@ fn shard(h: u64) -> usize {
 /// A state to add with [`StateStore::insert_batch`]: its encoding, the
 /// length of its view and the hash of its view.
 pub type Candidate<'a> = (&'a [u8], usize, u64);
+
+/// Reused across BFS batches, released before graph analysis. Candidate
+/// index, matching state (MAX for new), and provisional table position.
+#[derive(Default)]
+pub(crate) struct BatchScratch(Vec<(u32, u32, usize)>);
 
 /// Segments hold up to 64 MiB of encoded states (4 KiB in unit tests, to
 /// test filling them); a state never spans two.
@@ -720,7 +777,7 @@ impl StateStore {
     /// Only reads, so workers can look states up while none is added.
     pub fn find(&self, bytes: &[u8], view: usize, h: u64) -> Option<u32> {
         self.tables[shard(h)]
-            .find(h, |id| self.view(id) == &bytes[..view])
+            .find(h, |id| equal_view(self.view(id), &bytes[..view]))
             .ok()
     }
 
@@ -736,7 +793,7 @@ impl StateStore {
     /// now. A state whose view is stored already is that state.
     pub fn insert(&mut self, bytes: &[u8], view: usize, h: u64) -> (u32, bool) {
         let s = shard(h);
-        let pos = match self.tables[s].find(h, |id| self.view(id) == &bytes[..view]) {
+        let pos = match self.tables[s].find(h, |id| equal_view(self.view(id), &bytes[..view])) {
             Ok(id) => return (id, false),
             Err(pos) => pos,
         };
@@ -788,6 +845,19 @@ impl StateStore {
     /// copies of it in the batch find it. Then the new states are numbered
     /// in candidate order and the provisional entries are rewritten.
     pub fn insert_batch(&mut self, cands: &[Candidate], workers: usize) -> Vec<(u32, bool)> {
+        self.insert_batch_with(
+            cands,
+            &mut crate::workers::Workers::new(workers),
+            &mut BatchScratch::default(),
+        )
+    }
+
+    pub(crate) fn insert_batch_with(
+        &mut self,
+        cands: &[Candidate],
+        workers: &mut crate::workers::Workers,
+        scratch: &mut BatchScratch,
+    ) -> Vec<(u32, bool)> {
         let base = self.spans.len();
         assert!(
             base + cands.len() < u32::MAX as usize,
@@ -801,83 +871,117 @@ impl StateStore {
         for s in 1..SHARDS {
             ends[s] += ends[s - 1];
         }
-        let mut order = vec![0u32; cands.len()];
+        // Overwrite the active prefix. Only new states need a table position.
+        if scratch.0.len() < cands.len() {
+            scratch.0.resize(cands.len(), (0, 0, 0));
+        }
+        let found = &mut scratch.0[..cands.len()];
         let mut fill = ends;
         for (c, &(_, _, h)) in cands.iter().enumerate().rev() {
             let s = shard(h);
             fill[s] -= 1;
-            order[fill[s]] = c as u32;
+            found[fill[s]].0 = c as u32;
         }
-        let by_shard = |s: usize| &order[if s == 0 { 0 } else { ends[s - 1] }..ends[s]];
         let mut tables = std::mem::take(&mut self.tables);
-        let cells: Vec<std::sync::Mutex<&mut Table>> =
-            tables.iter_mut().map(std::sync::Mutex::new).collect();
-        // Per shard: (candidate, stored or provisional number it equals, or
-        // u32::MAX if new) and, for a new one, where its entry went.
+        let mut remaining = &mut *found;
+        let mut jobs = Vec::with_capacity(SHARDS);
+        for (s, t) in tables.iter_mut().enumerate() {
+            let (mine, rest) = remaining.split_at_mut(ends[s] - fill[s]);
+            jobs.push((t, mine));
+            remaining = rest;
+        }
         let this = &*self;
-        let found: Vec<Vec<(u32, u32, usize)>> = crate::explore::par_map(workers, SHARDS, 1, |s| {
-            let mut t = cells[s].lock().expect("one thread per shard");
-            let mine = by_shard(s);
+        workers.for_each_mut(&mut jobs, |_, (t, mine)| {
             t.reserve(mine.len());
             // How many candidates ahead to start loading entries.
             const AHEAD: usize = 8;
-            for &c in mine.iter().take(AHEAD) {
+            for &(c, _, _) in mine.iter().take(AHEAD) {
                 t.prefetch(cands[c as usize].2);
             }
-            mine.iter()
-                .enumerate()
-                .map(|(k, &c)| {
-                    if let Some(&next) = mine[k..].get(AHEAD) {
-                        t.prefetch(cands[next as usize].2);
-                    }
-                    let (bytes, view, h) = cands[c as usize];
-                    let same = |id: u32| match (id as usize).checked_sub(base) {
-                        None => this.view(id) == &bytes[..view],
-                        Some(k) => {
-                            let (b, v, _) = cands[k];
-                            b[..v] == bytes[..view]
-                        }
-                    };
-                    match t.find(h, same) {
-                        Ok(id) => (c, id, 0),
-                        Err(pos) => {
-                            t.put(pos, h, (base + c as usize) as u32);
-                            (c, u32::MAX, pos)
-                        }
-                    }
-                })
-                .collect()
-        });
-        let mut out = vec![(u32::MAX, false); cands.len()];
-        for &(c, id, _) in found.iter().flatten() {
-            if id == u32::MAX {
-                out[c as usize].1 = true;
-            } else {
-                out[c as usize].0 = id;
-            }
-        }
-        // Number the new states in order; a copy takes its original's number.
-        for c in 0..cands.len() {
-            let (bytes, view, _) = cands[c];
-            out[c].0 = if out[c].1 {
-                self.push(bytes, view)
-            } else {
-                match (out[c].0 as usize).checked_sub(base) {
-                    None => out[c].0,
-                    Some(k) => out[k].0,
+            for k in 0..mine.len() {
+                if let Some(&(next, _, _)) = mine.get(k + AHEAD) {
+                    t.prefetch(cands[next as usize].2);
                 }
-            };
-        }
-        let out_ref = &out;
-        crate::explore::par_map(workers, SHARDS, 1, |s| {
-            let mut t = cells[s].lock().expect("one thread per shard");
-            for &(c, id, pos) in &found[s] {
+                let (c, id, slot) = &mut mine[k];
+                let (bytes, view, h) = cands[*c as usize];
+                let same = |id: u32| match (id as usize).checked_sub(base) {
+                    None => equal_view(this.view(id), &bytes[..view]),
+                    Some(k) => {
+                        let (b, v, _) = cands[k];
+                        equal_view(&b[..v], &bytes[..view])
+                    }
+                };
+                match t.find(h, same) {
+                    Ok(existing) => *id = existing,
+                    Err(pos) => {
+                        t.put(pos, h, (base + *c as usize) as u32);
+                        *id = u32::MAX;
+                        *slot = pos;
+                    }
+                }
+            }
+        });
+        // Rank each first occurrence by its position in candidate order.
+        // Each group of 64 candidates shares a mask and the ID of its
+        // first new state. The number of lower set bits gives a new state's
+        // offset within the group. Duplicates use the original's position.
+        let mut ranks = vec![(0u64, 0u32); cands.len().div_ceil(64)];
+        for (_, records) in jobs.iter() {
+            for &(c, id, _) in records.iter() {
                 if id == u32::MAX {
-                    t.entries[pos] = entry(cands[c as usize].2, out_ref[c as usize].0);
+                    ranks[c as usize / 64].0 |= 1u64 << (c % 64);
                 }
             }
-        });
-        drop(cells);
+        }
+        let mut next = base as u32;
+        for (mask, offset) in &mut ranks {
+            *offset = next;
+            next += mask.count_ones();
+        }
+        // Shards can now translate provisional IDs independently while the
+        // caller appends bytes in order. Only the caller touches segments, so
+        // segment boundaries and disk checkpoints match serial insertion.
+        workers.for_each_with(
+            &mut jobs,
+            // Fixups are short. Limit wakeups while the caller copies bytes.
+            cands.len().div_ceil(24576).min(4),
+            |_, (t, records)| {
+                for (c, id, pos) in records.iter_mut() {
+                    let first = *id == u32::MAX;
+                    let original = if first {
+                        *c
+                    } else if *id < base as u32 {
+                        *pos = usize::MAX;
+                        continue;
+                    } else {
+                        *id - base as u32
+                    };
+                    let (mask, offset) = ranks[original as usize / 64];
+                    *id = offset + (mask & ((1u64 << (original % 64)) - 1)).count_ones();
+                    if first {
+                        t.entries[*pos] = entry(cands[*c as usize].2, *id);
+                    } else {
+                        *pos = usize::MAX;
+                    }
+                }
+            },
+            || {
+                for (block, &(mut mask, offset)) in ranks.iter().enumerate() {
+                    debug_assert_eq!(self.len(), offset as usize);
+                    while mask != 0 {
+                        let (bytes, view, _) = cands[block * 64 + mask.trailing_zeros() as usize];
+                        self.push(bytes, view);
+                        mask &= mask - 1;
+                    }
+                }
+            },
+        );
+        drop(jobs);
+        // Only newly inserted states retain a table position.
+        let mut out = vec![(0, false); cands.len()];
+        for &(c, id, pos) in found.iter() {
+            out[c as usize] = (id, pos != usize::MAX);
+        }
         self.tables = tables;
         out
     }
@@ -1107,6 +1211,38 @@ mod tests {
     }
 
     #[test]
+    fn incremental_decode_tracks_moving_slot_boundaries() {
+        let mut state = sample();
+        let n = state.len();
+        for layout in [lay(n), Layout::new(n, &[1, 11, 16])] {
+            let (mut previous, mut ends, mut out) = (Vec::new(), Vec::new(), Vec::new());
+            encode(&state, &layout, &mut previous);
+            decode_into(&previous, &layout, &mut out, &mut ends);
+            // Grow and shrink slots, including changes with the same tag and
+            // length, while the last map remains shared across all updates.
+            let last = out[n - 1].clone();
+            for (i, value) in [
+                (0, Value::Int(i64::MIN)),
+                (16, Value::list(vec![Value::Int(2), Value::Int(3)])),
+                (16, Value::list(vec![])),
+                (11, Value::Variant(7, Arc::new(vec![Value::Int(1)]))),
+                (0, Value::Bool(false)),
+                (1, Value::Bool(false)),
+            ] {
+                state[i] = value;
+                let (mut bytes, mut expected) = (Vec::new(), Vec::new());
+                encode_slots(&state, &layout, &mut bytes, &mut expected);
+                decode_next(&previous, &bytes, &layout, &mut out, &mut ends);
+                assert_eq!(out, state);
+                assert_eq!(ends, expected);
+                assert!(same(&last, &out[n - 1]));
+                previous = bytes;
+            }
+            state = sample();
+        }
+    }
+
+    #[test]
     fn values_survive_encoding() {
         let s = sample();
         let mut bytes = Vec::new();
@@ -1301,7 +1437,23 @@ mod tests {
                 .map(|(b, v, h)| one.insert(b, *v, *h))
                 .collect();
             let cands: Vec<Candidate> = batch.iter().map(|(b, v, h)| (&b[..], *v, *h)).collect();
-            assert_eq!(many.insert_batch(&cands, workers), want);
+            let mut pool = crate::workers::Workers::new(workers);
+            let mut scratch = BatchScratch::default();
+            assert_eq!(
+                many.insert_batch_with(&cands, &mut pool, &mut scratch),
+                want
+            );
+            // Reuse the same records for shorter and longer all-hit batches.
+            // Stale provisional positions must never rewrite table entries.
+            let capacity = scratch.0.capacity();
+            for n in [13, 0, cands.len()] {
+                let expected: Vec<_> = want[..n].iter().map(|&(id, _)| (id, false)).collect();
+                assert_eq!(
+                    many.insert_batch_with(&cands[..n], &mut pool, &mut scratch),
+                    expected
+                );
+                assert_eq!(scratch.0.capacity(), capacity);
+            }
             assert!(want.iter().any(|w| !w.1) && want.iter().any(|w| w.1));
             let used = many.tables.iter().filter(|t| t.len > 0).count();
             assert!(used > SHARDS / 2, "states spread over the shards: {used}");
@@ -1559,6 +1711,26 @@ mod tests {
         let (id2, new) = st.insert(&[TRUE], 1, 5);
         assert!(new);
         assert_eq!(st.bytes(id2), &[TRUE]);
+    }
+
+    #[test]
+    fn view_comparison_covers_unaligned_windows_and_tails() {
+        let data: Vec<_> = (0..128u8).map(|i| i.wrapping_mul(37)).collect();
+        for n in 0..=96 {
+            for offset in 0..16 {
+                let a = &data[offset..offset + n];
+                let mut copy = [0u8; 128];
+                let b = &mut copy[15 - offset..][..n];
+                b.copy_from_slice(a);
+                assert!(equal_view(a, b));
+                assert!(!equal_view(a, &data[..n + 1]));
+                for i in 0..n {
+                    b[i] ^= 0x80;
+                    assert!(!equal_view(a, b), "length {n}, byte {i}");
+                    b[i] ^= 0x80;
+                }
+            }
+        }
     }
 
     /// Fixed values, so the hash (and with it the table layout) does not

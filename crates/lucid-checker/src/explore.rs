@@ -637,24 +637,15 @@ enum Expand {
     Stopped,
 }
 
-/// A successor found by a worker, encoded.
-struct Succ {
-    unit: u32,
-    /// Its bytes are `Bufs::bytes[start..end]`.
-    start: usize,
+type StepHits = (usize, Box<[(usize, Hit)]>);
+
+/// Only successors not already in the store need encoded bytes.
+/// Entries follow unresolved edges in order. Their encodings are contiguous,
+/// so the previous end is the next start, even across states in a run.
+struct Unresolved {
     end: usize,
-    /// Length of its view (see [`crate::store::Layout`]).
     view: usize,
     hash: u64,
-    events: crate::exec::Events,
-    /// [`events_hash`] of the events, computed on the worker.
-    events_hash: u64,
-    /// The number of its kind of step, if seen before (then `events` is
-    /// left empty: it was freed on the worker that made it).
-    events_known: Option<u32>,
-    progress: bool,
-    /// What the watches that look at steps found on this step.
-    hits: Vec<(usize, Hit)>,
 }
 
 /// What workers found about a run of states, shared by their
@@ -663,8 +654,84 @@ struct Succ {
 #[derive(Default)]
 struct Bufs {
     bytes: Vec<u8>,
-    succs: Vec<Succ>,
+    // Workers write edges in final graph format. MAX means unresolved. Sparse side tables hold
+    // only the information still needed by the ordered merge.
+    succs: Vec<Edge>,
+    unresolved: Vec<Unresolved>,
+    pending: Vec<(usize, u64, crate::exec::Events, bool)>,
+    step_hits: Vec<StepHits>,
+    // Batch offset during preparation, then the next unresolved transition
+    // during the ordered fallback.
+    cursor: usize,
+    prepared: bool,
+    parents: Vec<(u32, u32, u32)>,
+    fired: Vec<u64>,
     conds: Vec<Result<bool, EvalError>>,
+}
+
+impl Bufs {
+    fn encoding(&self, index: usize) -> &[u8] {
+        let start = if index == 0 {
+            0
+        } else {
+            self.unresolved[index - 1].end
+        };
+        &self.bytes[start..self.unresolved[index].end]
+    }
+
+    /// Patch targets, collect BFS parents and remove duplicate edges within
+    /// each state. Events to intern and watch hits must stay in encounter
+    /// order, so leave runs containing them to the coordinator.
+    fn prepare_edges(
+        &mut self,
+        xs: &mut [Expansion],
+        numbered: &[(u32, bool)],
+        from: usize,
+        units: usize,
+    ) {
+        let ids = &numbered[self.cursor..][..self.unresolved.len()];
+        self.cursor = 0;
+        if !self.pending.is_empty() || !self.step_hits.is_empty() {
+            return;
+        }
+        self.fired.resize(units, 0);
+        let mut ids = ids.iter();
+        let mut end = 0;
+        for (j, x) in xs.iter_mut().enumerate() {
+            let start = end;
+            for k in x.succs.clone() {
+                let mut edge = self.succs[k];
+                if edge.to == u32::MAX {
+                    let &(to, fresh) = ids.next().expect("unresolved edge has a target");
+                    edge.to = to;
+                    if fresh {
+                        self.parents.push(((from + j) as u32, edge.unit, edge.ev));
+                    }
+                }
+                self.fired[edge.unit as usize] += 1;
+                if !self.succs[start..end].contains(&edge) {
+                    self.succs[end] = edge;
+                    end += 1;
+                }
+            }
+            x.succs = start..end;
+        }
+        debug_assert_eq!(ids.len(), 0);
+        self.prepared = true;
+    }
+
+    fn clear(&mut self) {
+        self.bytes.clear();
+        self.succs.clear();
+        self.unresolved.clear();
+        self.cursor = 0;
+        self.prepared = false;
+        self.parents.clear();
+        self.fired.clear();
+        self.step_hits.clear();
+        self.pending.clear();
+        self.conds.clear();
+    }
 }
 
 /// What a worker found about one state of the queue.
@@ -679,7 +746,7 @@ struct Expansion {
     /// process finished).
     legit_end: bool,
     /// What the watches that look only at states found in this state.
-    hits: Vec<(usize, Hit)>,
+    hits: Box<[(usize, Hit)]>,
     /// The state conditions (see [`StateConds`]) in this state,
     /// `Bufs::conds[conds]`.
     conds: std::ops::Range<usize>,
@@ -794,6 +861,9 @@ struct Ctx<'a> {
     layout: &'a crate::store::Layout,
     /// The kinds of step found so far, to look steps up in on the workers.
     graph: &'a Graph,
+    /// Resolve stored successors immediately during parallel BFS. Simulation
+    /// needs their bytes even when the state already exists.
+    lookup: bool,
     /// Out of time: only evaluate, do not expand.
     stopped: bool,
 }
@@ -801,23 +871,45 @@ struct Ctx<'a> {
 /// Computes the successors of a state (on a worker thread), and evaluates
 /// what needs the state or its steps while they are at hand: the watches
 /// (those that look at steps on every step) and the state conditions.
-/// Expands stored state `i` of `g`: decodes it into reused buffers, and
-/// encodes its successors from its stored bytes.
-fn expand_stored(m: &Model, g: &Graph, i: u32, cx: &Ctx, b: &mut Bufs) -> Expansion {
+/// Keep one decoded state for this run. Only the empty scratch buffers
+/// survive the run, even if the next batch uses the same worker.
+fn expand_run(
+    m: &Model,
+    g: &Graph,
+    range: std::ops::Range<usize>,
+    cx: &Ctx,
+    b: &mut Bufs,
+    mut emit: impl FnMut(Expansion),
+) {
     thread_local! {
-        static ENDS: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+        static SCRATCH: std::cell::RefCell<(Vec<usize>, Vec<Step>)> =
+            const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
     }
-    let bytes = g.states.bytes(i);
     let mut s = crate::exec::pool::take();
-    let x = ENDS.with(|ends| {
-        let mut ends = ends.borrow_mut();
+    SCRATCH.with(|scratch| {
+        let (ends, outs) = &mut *scratch.borrow_mut();
         ends.clear();
-        crate::store::decode_into(bytes, cx.layout, &mut s, &mut ends);
-        let parent = crate::store::SlotBytes::new(&s, cx.layout, bytes, &ends);
-        expand_state(m, &s, &parent, g.depth[i as usize], cx, b)
+        let mut previous = None;
+        for i in range {
+            let bytes = g.states.bytes(i as u32);
+            if let Some(prev) = previous {
+                crate::store::decode_next(prev, bytes, cx.layout, &mut s, ends);
+            } else {
+                crate::store::decode_into(bytes, cx.layout, &mut s, ends);
+            }
+            previous = Some(bytes);
+            let parent = crate::store::SlotBytes::new(&s, cx.layout, bytes, ends);
+            emit(expand_state(m, &s, &parent, g.depth[i], cx, b, outs));
+        }
     });
     crate::exec::pool::give(s);
-    x
+}
+
+fn expand_stored(m: &Model, g: &Graph, i: u32, cx: &Ctx, b: &mut Bufs) -> Expansion {
+    let i = i as usize;
+    let mut result = None;
+    expand_run(m, g, i..i + 1, cx, b, |x| result = Some(x));
+    result.expect("one state was expanded")
 }
 
 /// Expands state `s` (whose encoding is `parent`) at depth `depth`.
@@ -828,6 +920,7 @@ fn expand_state(
     depth: u32,
     cx: &Ctx,
     b: &mut Bufs,
+    outs: &mut Vec<Step>,
 ) -> Expansion {
     let c0 = b.conds.len();
     b.conds.extend(
@@ -858,14 +951,15 @@ fn expand_state(
         return x;
     }
     if let Some(c) = &m.settings.constraint {
-        if !matches!(holds(m, c, 64, s, s, &[], false), Ok(true)) {
+        // Constraint locals grow on first binding via set_local.
+        if !matches!(holds(m, c, 0, s, s, &[], false), Ok(true)) {
             x.expand = Expand::Constraint;
             return x;
         }
     }
-    let mut outs = Vec::new();
+    debug_assert!(outs.is_empty());
     for u in 0..m.units.len() {
-        crate::exec::steps(m, s, u, &mut outs);
+        crate::exec::steps(m, s, u, outs);
         for o in outs.drain(..) {
             match o {
                 Step::Next {
@@ -879,7 +973,7 @@ fn expand_state(
                         base: s,
                         over: &changes,
                     };
-                    let hits = cx
+                    let hits: Box<[_]> = cx
                         .step_watches
                         .iter()
                         .filter_map(|&w| {
@@ -903,26 +997,33 @@ fn expand_state(
                     };
                     let end = b.bytes.len();
                     crate::exec::pool::give_changes(changes);
-                    // Most successors were seen before: finding them here,
-                    // on the worker, leaves only new states to the merge.
                     let hash = crate::store::hash(&b.bytes[start..start + view]);
-                    let eh = events_hash(events.as_slice(), progress);
-                    let events_known = cx.graph.find_events(eh, events.as_slice(), progress);
-                    let events = match events_known {
-                        Some(_) => crate::exec::Events::default(),
-                        None => events,
+                    let known = if cx.lookup {
+                        cx.graph.states.find(&b.bytes[start..end], view, hash)
+                    } else {
+                        None
                     };
-                    b.succs.push(Succ {
+                    let edge = b.succs.len();
+                    if known.is_some() {
+                        b.bytes.truncate(start);
+                    } else {
+                        b.unresolved.push(Unresolved { end, view, hash });
+                    }
+                    let eh = events_hash(events.as_slice(), progress);
+                    let ev = cx
+                        .graph
+                        .find_events(eh, events.as_slice(), progress)
+                        .unwrap_or_else(|| {
+                            b.pending.push((edge, eh, events, progress));
+                            u32::MAX
+                        });
+                    if !hits.is_empty() {
+                        b.step_hits.push((edge, hits));
+                    }
+                    b.succs.push(Edge {
                         unit: u as u32,
-                        start,
-                        end,
-                        view,
-                        hash,
-                        events_hash: eh,
-                        events_known,
-                        events,
-                        progress,
-                        hits,
+                        to: known.unwrap_or(u32::MAX),
+                        ev,
                     });
                 }
                 Step::Error(e) => {
@@ -985,6 +1086,7 @@ pub fn explore(m: &Model, init: Vec<Vec<Value>>) -> (Exploration, Vec<Vec<Early>
 /// The exploration being built: the graph so far and what was found.
 struct Builder<'m> {
     m: &'m Model,
+    batch: crate::store::BatchScratch,
     g: Graph,
     watches: Vec<Watch>,
     results: Vec<Vec<Early>>,
@@ -1024,6 +1126,7 @@ impl<'m> Builder<'m> {
         let layout = crate::store::Layout::new(m.slots.len(), &m.settings.ignore);
         let mut b = Builder {
             m,
+            batch: Default::default(),
             g: Graph {
                 states: StateStore::new(layout),
                 depth: Vec::new(),
@@ -1093,25 +1196,25 @@ impl<'m> Builder<'m> {
             conds: &self.conds.exprs,
             layout: self.g.states.layout(),
             graph: &self.g,
+            lookup: false,
             stopped,
         }
     }
 
     /// Takes in what a worker found about state `i`: records its state
     /// conditions and watch hits, and, if it is to be expanded, adds its
-    /// successors and puts its steps in `edges` (empty before), with a
+    /// successors and appends its steps to the graph's edge buffer, with a
     /// stutter step if it has none. Returns whether it was expanded.
-    /// `numbered` holds the successors' numbers if [`Builder::number_new`]
-    /// added them already, and is empty otherwise.
+    /// `numbered` holds numbers only for successors the workers couldn't
+    /// resolve, in encounter order. It is empty during serial insertion.
     fn absorb(
         &mut self,
         i: u32,
         x: Expansion,
         b: &mut Bufs,
-        edges: &mut Vec<Edge>,
         numbered: &mut std::slice::Iter<(u32, bool)>,
     ) -> bool {
-        debug_assert!(edges.is_empty());
+        let first_edge = self.g.edges.len();
         let m = self.m;
         self.conds.record(
             i,
@@ -1143,43 +1246,49 @@ impl<'m> Builder<'m> {
             self.limits.max_states = true;
             return false;
         }
-        for sc in &mut b.succs[x.succs] {
-            let u = sc.unit as usize;
-            self.fired[u] += 1;
-            let ev = match sc.events_known {
-                Some(ev) => ev,
-                None => self
-                    .g
-                    .intern_hashed(sc.events_hash, sc.events.as_slice(), sc.progress),
-            };
-            let (to, is_new) = match numbered.next() {
-                Some(&n) => n,
-                None => self
-                    .g
-                    .states
-                    .insert(&b.bytes[sc.start..sc.end], sc.view, sc.hash),
-            };
-            if is_new {
-                self.g.depth.push(d + 1);
-                self.g.parent.push((i, u as u32, ev));
-            }
-            let e = Edge {
-                to,
-                unit: u as u32,
-                ev,
-            };
-            if !edges.contains(&e) {
-                edges.push(e);
-                for (w, hit) in std::mem::take(&mut sc.hits) {
-                    let from = Some((i, u as u32, ev));
-                    settle(
-                        &self.g,
-                        &mut self.watches[w],
-                        &mut self.results,
-                        from,
-                        to,
-                        hit,
-                    );
+        if b.prepared {
+            self.g.edges.extend_from_slice(&b.succs[x.succs]);
+        } else {
+            for k in x.succs {
+                let mut e = b.succs[k];
+                self.fired[e.unit as usize] += 1;
+                if e.ev == u32::MAX {
+                    let p = b.pending.binary_search_by_key(&k, |p| p.0).unwrap();
+                    let (_, hash, events, progress) = &b.pending[p];
+                    e.ev = self.g.intern_hashed(*hash, events.as_slice(), *progress);
+                }
+                if e.to == u32::MAX {
+                    let index = b.cursor;
+                    let sc = &b.unresolved[index];
+                    b.cursor += 1;
+                    let (to, is_new) = numbered.next().copied().unwrap_or_else(|| {
+                        if let Some(next) = b.unresolved.get(b.cursor + 7) {
+                            self.g.states.prefetch(next.hash);
+                        }
+                        self.g.states.insert(b.encoding(index), sc.view, sc.hash)
+                    });
+                    e.to = to;
+                    if is_new {
+                        self.g.depth.push(d + 1);
+                        self.g.parent.push((i, e.unit, e.ev));
+                    }
+                }
+                if !self.g.edges[first_edge..].contains(&e) {
+                    self.g.edges.push(e);
+                    if !b.step_hits.is_empty() {
+                        if let Ok(p) = b.step_hits.binary_search_by_key(&k, |p| p.0) {
+                            for (w, hit) in std::mem::take(&mut b.step_hits[p].1) {
+                                settle(
+                                    &self.g,
+                                    &mut self.watches[w],
+                                    &mut self.results,
+                                    Some((i, e.unit, e.ev)),
+                                    e.to,
+                                    hit,
+                                );
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1192,11 +1301,11 @@ impl<'m> Builder<'m> {
         if x.int_bound {
             self.limits.int_bound = true;
         }
-        if edges.is_empty() {
+        if self.g.edges.len() == first_edge {
             // Nothing can happen: the run stays here forever.
             // A run that has ended is not a livelock, so staying put counts
             // as progress (only `(progress)` checks look at this flag).
-            edges.push(Edge {
+            self.g.edges.push(Edge {
                 to: i,
                 unit: STUTTER,
                 ev: self.ended,
@@ -1213,19 +1322,36 @@ impl<'m> Builder<'m> {
     /// order of the expanded states and their steps. Skipped if the batch
     /// could reach the state limit, since then which states are expanded
     /// depends on the count as it grows.
-    fn number_new(&mut self, runs: &[(Bufs, Vec<Expansion>)], workers: usize) -> Vec<(u32, bool)> {
-        let mut cands = Vec::new();
-        for (b, xs) in runs {
-            for x in xs.iter().filter(|x| x.expand == Expand::Yes) {
-                for sc in &b.succs[x.succs.clone()] {
-                    cands.push((&b.bytes[sc.start..sc.end], sc.view, sc.hash));
-                }
-            }
-        }
-        if self.g.states.len() + cands.len() >= self.m.settings.max_states {
+    fn number_new(
+        &mut self,
+        runs: &[(Bufs, Vec<Expansion>)],
+        workers: &mut crate::workers::Workers,
+    ) -> Vec<(u32, bool)> {
+        // Only expanded states append successors. Workers already counted
+        // misses, so a batch near the limit needs no candidate allocation.
+        let count: usize = runs.iter().map(|(b, _)| b.unresolved.len()).sum();
+        if count == 0 || self.g.states.len() + count >= self.m.settings.max_states {
             return Vec::new();
         }
-        self.g.states.insert_batch(&cands, workers)
+        let mut cands = Vec::with_capacity(count);
+        for (b, _) in runs {
+            let mut start = 0;
+            for sc in &b.unresolved {
+                cands.push((&b.bytes[start..sc.end], sc.view, sc.hash));
+                start = sc.end;
+            }
+        }
+        debug_assert_eq!(cands.len(), count);
+        // For small merges, skip partitioning the candidates by shard.
+        if cands.len() <= 4096 {
+            return cands
+                .into_iter()
+                .map(|(bytes, view, hash)| self.g.states.insert(bytes, view, hash))
+                .collect();
+        }
+        self.g
+            .states
+            .insert_batch_with(&cands, workers, &mut self.batch)
     }
 
     fn progress(&self, opts: &Options, done: usize) {
@@ -1484,53 +1610,83 @@ pub fn explore_with(
     #[cfg(not(unix))]
     let (mut b, mut i) = (Builder::new(m, init), 0usize);
     let mut stopped = false;
-    let mut edges = Vec::new();
+    // Reuse each run's allocations across batches and worker threads.
+    let mut pool = crate::workers::Workers::new(workers);
+    let mut buffers: Vec<(Bufs, Vec<Expansion>)> = Vec::new();
     while i < b.g.states.len() {
-        let batch_end = b.g.states.len().min(i + 4096 * workers);
-        let cx = b.ctx(stopped);
+        // Bound the high-water mark of the reusable expansion buffers.
+        let batch_end = b.g.states.len().min(i + 2048 * workers);
+        let mut cx = b.ctx(stopped);
+        cx.lookup = workers > 1;
         let g = &b.g;
-        // Runs of 32 states share their buffers.
-        let starts: Vec<usize> = (i..batch_end).step_by(32).collect();
-        let runs = par_map(workers, starts.len(), 1, |r| {
-            let mut bufs = Bufs::default();
-            let from = starts[r];
-            let xs: Vec<Expansion> = (from..batch_end.min(from + 32))
-                .map(|k| expand_stored(m, g, k as u32, &cx, &mut bufs))
-                .collect();
-            (bufs, xs)
+        const RUN: usize = 32;
+        let n = (batch_end - i).div_ceil(RUN);
+        if buffers.len() < n {
+            buffers.resize_with(n, Default::default);
+        }
+        let runs = &mut buffers[..n];
+        pool.for_each_mut(runs, |r, (bufs, xs)| {
+            let from = i + r * RUN;
+            let range = from..batch_end.min(from + RUN);
+            xs.reserve(range.len());
+            expand_run(m, g, range, &cx, bufs, |x| xs.push(x));
         });
         drop(cx);
         let numbered = if workers > 1 {
-            b.number_new(&runs, workers)
+            b.number_new(runs, &mut pool)
         } else {
             Vec::new()
         };
         let serial = numbered.is_empty();
-        let mut numbered = numbered.iter();
-        for (mut bufs, xs) in runs {
-            // Start loading the table entries the successors of a state
-            // will probe two states ahead of absorbing it.
-            const AHEAD: usize = 2;
-            let succs: Vec<_> = xs.iter().map(|x| x.succs.clone()).collect();
-            let prefetch = |b: &Builder, bufs: &Bufs, k: usize| {
-                if let Some(r) = succs.get(k).filter(|_| serial) {
-                    for sc in &bufs.succs[r.clone()] {
-                        b.g.states.prefetch(sc.hash);
-                    }
-                }
-            };
-            for k in 0..AHEAD {
-                prefetch(&b, &bufs, k);
+        // When all targets have numbers and adding this batch cannot hit
+        // the state bound, resolve edges in parallel in their original slots.
+        // Amortize the extra pool dispatch and bound the per-run firing counts.
+        if !serial && runs.len() >= 64 && m.units.len() <= 64 {
+            let mut offset = 0;
+            let mut edges = 0usize;
+            for (bufs, _) in runs.iter_mut() {
+                edges += bufs.succs.len();
+                bufs.cursor = offset;
+                offset += bufs.unresolved.len();
             }
-            for (k, x) in xs.into_iter().enumerate() {
-                prefetch(&b, &bufs, k + AHEAD);
+            // Preparing edges is cheaper than expanding states. Budget one
+            // job per 16K edges and keep smaller batches on the caller.
+            pool.for_each_with(
+                runs,
+                edges / 16384,
+                |r, (bufs, xs)| {
+                    bufs.prepare_edges(xs, &numbered, i + r * RUN, m.units.len());
+                },
+                || {},
+            );
+        }
+        let mut numbered = numbered.iter();
+        for (bufs, xs) in runs {
+            if bufs.prepared {
+                // This run consumed its own slice during parallel preparation.
+                // Append parents in run order, then let absorb handle watches,
+                // state conditions, deadlocks and errors as in the serial path.
+                numbered = numbered.as_slice()[bufs.unresolved.len()..].iter();
+                for &(from, _, _) in &bufs.parents {
+                    b.g.depth.push(b.g.depth[from as usize] + 1);
+                }
+                b.g.parent.extend_from_slice(&bufs.parents);
+                for (count, &n) in b.fired.iter_mut().zip(&bufs.fired) {
+                    *count += n;
+                }
+            } else if serial {
+                for sc in bufs.unresolved.iter().take(8) {
+                    b.g.states.prefetch(sc.hash);
+                }
+            }
+            for x in xs.drain(..) {
                 b.g.edge_start.push(b.g.edges.len() as u32);
-                edges.clear();
-                let expanded = b.absorb(i as u32, x, &mut bufs, &mut edges, &mut numbered);
-                b.g.edges.extend_from_slice(&edges);
+                let expanded = b.absorb(i as u32, x, bufs, &mut numbered);
                 b.g.expanded.push(expanded);
                 i += 1;
             }
+
+            bufs.clear();
         }
         b.progress(opts, i);
         let stop = !stopped && i < b.g.states.len() && opts.stop.as_ref().is_some_and(|s| s());
@@ -1687,10 +1843,10 @@ fn walk(m: &Model, init: &[State], cx: &Ctx, seed: u64, r: usize, depth: usize) 
         let hash = crate::store::hash(&bytes[..view]);
         let parent = crate::store::SlotBytes::new(&s, cx.layout, &bytes, &ends);
         let mut bufs = Bufs::default();
-        let x = expand_state(m, &s, &parent, d as u32, cx, &mut bufs);
+        let x = expand_state(m, &s, &parent, d as u32, cx, &mut bufs, &mut Vec::new());
         let next = (!x.succs.is_empty() && x.error.is_none()).then(|| {
-            let sc = &bufs.succs[x.succs.start + rng.below(x.succs.len())];
-            crate::store::decode(&bufs.bytes[sc.start..sc.end], cx.layout)
+            let index = x.succs.start + rng.below(x.succs.len());
+            crate::store::decode(bufs.encoding(index), cx.layout)
         });
         out.push(RunStep {
             bytes,
@@ -1755,10 +1911,11 @@ pub fn simulate(
                         // `depth`): evaluated, not a search limit.
                         x.expand = Expand::Stopped;
                     }
-                    let mut edges = Vec::new();
-                    if b.absorb(id, x, &mut bufs, &mut edges, &mut [].iter()) {
+                    if b.absorb(id, x, &mut bufs, &mut [].iter()) {
                         out.resize(b.g.states.len(), None);
-                        out[id as usize] = Some(edges);
+                        // Simulation visits states out of order. Stage each
+                        // edge list until the final pass in state order.
+                        out[id as usize] = Some(std::mem::take(&mut b.g.edges));
                     }
                 }
             }
@@ -1785,7 +1942,7 @@ pub fn simulate(
     });
     drop(cx);
     for (s, (x, mut bufs)) in todo.into_iter().zip(rest) {
-        b.absorb(s, x, &mut bufs, &mut Vec::new(), &mut [].iter());
+        b.absorb(s, x, &mut bufs, &mut [].iter());
     }
     for edges in out {
         b.g.edge_start.push(b.g.edges.len() as u32);
@@ -1821,20 +1978,30 @@ pub fn always_possible(ex: &Exploration, key: (usize, usize)) -> Verdict {
             queue.push_back(s as u32);
         }
     }
-    // Reverse edges.
+    if queue.len() == n {
+        return Verdict::Holds;
+    }
+    // Only unknown predecessors can become good. Count their edges, then
+    // fill backwards so the end offsets become starts without a second array.
     let mut rstart = vec![0u32; n + 1];
-    for e in &g.edges {
-        rstart[e.to as usize + 1] += 1;
+    for (s, &known) in good.iter().enumerate() {
+        if !known {
+            for e in g.out(s as u32) {
+                rstart[e.to as usize] += 1;
+            }
+        }
     }
     for i in 0..n {
         rstart[i + 1] += rstart[i];
     }
-    let mut fill = rstart.clone();
-    let mut rev = vec![0u32; g.edges.len()];
-    for s in 0..n {
-        for e in g.out(s as u32) {
-            rev[fill[e.to as usize] as usize] = s as u32;
-            fill[e.to as usize] += 1;
+    let mut rev = vec![0u32; rstart[n] as usize];
+    for (s, &known) in good.iter().enumerate().rev() {
+        if !known {
+            for e in g.out(s as u32) {
+                let offset = &mut rstart[e.to as usize];
+                *offset -= 1;
+                rev[*offset as usize] = s as u32;
+            }
         }
     }
     while let Some(t) = queue.pop_front() {
@@ -2143,6 +2310,29 @@ mod engine_tests {
     const COUNTER: &str = "var x: 0..200 = 0\nvar y: 0..3 = 0\naction Up:\n    when x < 200\n    x += 1\naction Spin:\n    y = (y + 1) mod 4\nexpect \"small\": always x <= 200\n";
 
     #[test]
+    fn assignment_error_keeps_the_evaluated_index() {
+        let m = model(
+            "var hits: map 1..2 to 0..1 = map i in 1..2: 0\n\
+             action Overflow:\n    let i = 2\n    hits[i] = 3\n",
+        );
+        let (ex, _) = explore(&m, initial_states(&m).unwrap());
+        let (_, _, error) = ex.runtime_error.unwrap();
+        assert_eq!(error.message, "`hits[2]` would become 3; its type is 0..1");
+    }
+
+    #[test]
+    fn forked_loops_keep_independent_tails_in_discovery_order() {
+        let m = model(
+            "var x: 0..9999 = 0\n\
+             action Expand:\n    when x == 0\n    for i in [1, 2]:\n        pick j from {3, 4}\n        x = x * 100 + i * 10 + j\n",
+        );
+        let (ex, _) = explore(&m, initial_states(&m).unwrap());
+        let g = &ex.graph;
+        let reached: Vec<_> = g.out(0).iter().map(|e| g.state(e.to)[0].clone()).collect();
+        assert_eq!(reached, [1323, 1324, 1423, 1424].map(Value::Int));
+    }
+
+    #[test]
     fn random_numbers_are_reproducible() {
         let mut r = Rng::new(42);
         let first: Vec<u64> = (0..3).map(|_| r.next_u64()).collect();
@@ -2194,7 +2384,7 @@ mod engine_tests {
         let mut bufs = Bufs::default();
         let x = expand_stored(m, &b.g, 0, &cx, &mut bufs);
         drop(cx);
-        b.number_new(&[(bufs, vec![x])], 2)
+        b.number_new(&[(bufs, vec![x])], &mut crate::workers::Workers::new(2))
     }
 
     #[test]
@@ -2208,6 +2398,54 @@ mod engine_tests {
         assert_eq!(first_batch(&m, false), vec![]);
         m.settings.max_states = 4;
         assert_eq!(first_batch(&m, false).len(), 2);
+    }
+
+    #[test]
+    fn parallel_repeats_keep_serial_numbering_at_the_limit() {
+        // Every layer has back edges and many ways to reach each new state.
+        // Middle layers are wide enough to exercise parallel insertion.
+        let mut m = model(
+            "var bits: map 1..14 to bool = map i in 1..14: false\n\
+             action Flip(i: 1..14):\n    bits[i] = not bits[i]\n",
+        );
+        for limit in [17, 1500, 10000, 100000] {
+            m.settings.max_states = limit;
+            let run = |workers| {
+                let opts = Options {
+                    workers,
+                    ..Default::default()
+                };
+                explore_with(&m, initial_states(&m).unwrap(), &opts)
+                    .unwrap()
+                    .0
+            };
+            let serial = run(1);
+            let parallel = run(3);
+            assert_eq!(serial.fired, parallel.fired);
+            let a = &serial.graph;
+            let b = &parallel.graph;
+            assert_eq!(a.events, b.events);
+            assert_eq!(a.depth, b.depth);
+            assert_eq!(a.states.len(), b.states.len());
+            assert_eq!(a.parent, b.parent);
+            assert_eq!(a.expanded, b.expanded);
+            assert_eq!(a.edge_start, b.edge_start);
+            assert_eq!(a.edges, b.edges);
+            for i in 0..a.states.len() as u32 {
+                assert_eq!(a.states.bytes(i), b.states.bytes(i));
+            }
+        }
+    }
+
+    #[test]
+    fn always_possible_propagates_through_unknown_predecessors() {
+        for condition in ["x == 200", "x <= 200"] {
+            let m = model(&format!(
+                "{COUNTER}expect \"reachable\": always possible {condition}\n"
+            ));
+            let (ex, _) = explore(&m, initial_states(&m).unwrap());
+            assert!(matches!(always_possible(&ex, (1, 0)), Verdict::Holds));
+        }
     }
 
     #[test]

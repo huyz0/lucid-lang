@@ -12,3 +12,7 @@ test = false
 
 [dependencies]
 lucid-core = { path = "../lucid-core" }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+crossbeam-utils = "0.8"
+rayon-core = "1.13"
