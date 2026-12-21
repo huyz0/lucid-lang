@@ -224,13 +224,6 @@ check:
         .as_str()
         .unwrap()
         .contains("duplicate view group"));
-    let ordinary = r#"var state: bool = true
-view:
-    state as chip
-    group as card
-    show total = state
-"#;
-    assert!(!lucid_core::parse(ordinary).has_errors());
 }
 
 #[test]

@@ -329,3 +329,19 @@ fn check_setting_values() {
         ]
     );
 }
+
+#[test]
+fn view_keywords_can_still_be_layout_targets() {
+    // A new directive needs the whole prefix. In particular, "show" also
+    // has an identifier and an equals sign after the first word.
+    let source = r#"view:
+  state as chip
+  group as card
+  show total = state
+  group ByState = state, group
+  state when active as colour "blue"
+"#;
+    let parsed = parse(source);
+    assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+    assert_eq!(lucid_core::outline(&parsed.model), source);
+}
