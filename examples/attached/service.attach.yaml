@@ -1,0 +1,9 @@
+# Paths are relative to the test service origin.
+model: Bank
+reset: /test/reset
+observe: /balances
+action.Teller.transfer: /transfer
+state.alice: fromBalance
+state.bob: toBalance
+id: teller
+accepted: ok

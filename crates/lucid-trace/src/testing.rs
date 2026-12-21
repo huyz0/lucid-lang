@@ -315,7 +315,17 @@ fn compare(
 pub fn same(ty: Option<&Value>, a: &Value, b: &Value) -> bool {
     let inner = |key: &str| ty.and_then(|t| t.get(key));
     if let (Value::Number(x), Value::Number(y)) = (a, b) {
-        return x.as_f64() == y.as_f64();
+        // Compare signed and unsigned JSON integers without rounding either
+        // operand. Mixed pairs still allow a service to return 1.0 for 1.
+        let mixed = |i: i128, f: &serde_json::Number| {
+            f.as_f64()
+                .is_some_and(|v| v.fract() == 0.0 && v as i128 == i)
+        };
+        return match (x.as_i128(), y.as_i128()) {
+            (Some(i), None) => mixed(i, y),
+            (None, Some(i)) => mixed(i, x),
+            _ => x == y,
+        };
     }
     if let Some(elem) = inner("set") {
         let (Some(xs), Some(ys)) = (a.as_array(), b.as_array()) else {
@@ -378,6 +388,20 @@ pub fn same(ty: Option<&Value>, a: &Value, b: &Value) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn numeric_comparison_preserves_integer_precision() {
+        let n = 1_i64 << 53;
+        assert!(!same(None, &json!(n), &json!(n + 1)));
+        assert!(!same(None, &json!(-n - 1), &json!(-n)));
+        assert!(same(None, &json!(u64::MAX), &json!(u64::MAX)));
+        assert!(!same(None, &json!(i64::MAX), &json!(1_u64 << 63)));
+        assert!(!same(None, &json!(n + 1), &json!(n as f64)));
+        assert!(same(None, &json!(1.0), &json!(1)));
+        assert!(!same(None, &json!(1.5), &json!(1)));
+        assert!(same(None, &json!(1.5), &json!(1.5)));
+        assert!(!same(None, &json!(1.5), &json!(2.5)));
+    }
 
     #[test]
     fn same_values() {

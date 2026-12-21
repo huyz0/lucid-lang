@@ -205,7 +205,7 @@ pub fn generate(m: &Model, lang: &str, source: &str) -> Result<String, String> {
 }
 
 /// Qualified action names and whether they take a numeric actor ID.
-pub(super) fn action_ids(m: &Model) -> Result<BTreeMap<String, bool>, String> {
+pub fn action_ids(m: &Model) -> Result<BTreeMap<String, bool>, String> {
     let mut actions = BTreeMap::new();
     for unit in &m.units {
         if !matches!(unit.kind, UnitKind::Program { event: Some(_), .. }) {

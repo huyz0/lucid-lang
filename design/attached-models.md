@@ -141,6 +141,59 @@ from the model's initial state. Only the selected action is observed.
 Logging reads both fields and can change timing. Use isolated test data
 because these values appear in the log.
 
+## External HTTP services
+
+**Use an isolated test instance with disposable data.** The `service`
+command resets the service before each case and sends real action requests.
+It leaves the last state in place. It requires no application source or
+Lucid library. The API must already provide equivalent operations.
+
+Run the [local example](../examples/attached/bank_service.py) in one terminal.
+
+```sh
+python3 examples/attached/bank_service.py 8080
+```
+
+In another terminal run the following command with curl on PATH.
+
+```sh
+lucid service examples/bank.lucid --attach examples/attached/service.attach.yaml \
+  --base-url http://127.0.0.1:8080
+```
+
+The bank passes six cases, including two refusals. Stop the example with
+Ctrl+C. The [service mapping](../examples/attached/service.attach.yaml)
+can also go inside a model's `# @lucid.attach` header. Choose a dedicated
+service mapping in place of a source binding. The origin is supplied
+explicitly on the command line. Use HTTP or HTTPS with no path or credentials.
+
+| Mapping | Request | Required result |
+| --- | --- | --- |
+| `reset: /test/reset` | POST the initial state as a JSON object | HTTP 2xx. The body is ignored. |
+| `action.Teller.transfer: /transfer` | POST `{"teller":1}` for teller 1, or `{}` for an action without an ID | HTTP 2xx with `{"ok":true}` for success or `{"ok":false}` for refusal |
+| `observe: /balances` | GET after each reset and action, including refusals | HTTP 2xx with a JSON object containing all mapped state values |
+
+Write one `action.<qualified name>` entry per action. Paths start with
+`/` and contain nonempty segments of letters, digits, underscores or
+hyphens. State keys default to variable names. Optional `state.alice:
+fromBalance` renames a field for both reset and observation. `id: teller`
+renames the default request key `id`. `accepted: ok` renames the default
+Boolean response key `accepted`. Extra observation fields are ignored.
+Lucid compares sets without regard to ordering and checks list elements in order.
+
+The command uses deterministic ordinary actions and numeric IDs for counted
+actors. It generates transition tests and refusal probes before sending any
+request. Incomplete exploration or exceeding `--max` (default 100 cases)
+stops the run. Each curl call has a 10-second timeout and a 1 MiB download
+limit. Redirects are rejected. A failed request may already have changed
+the service. Check the instance before retrying.
+
+Exit 0 means every sampled path matched. Exit 1 identifies a conformance
+mismatch, including mutation on refusal. Exit 2 indicates configuration,
+generation, transport or response-format failure. Step 0 is reset. A run
+stops at its first failure. The checks assume synchronous operations with
+immediately observable state and no concurrent writers.
+
 ## Delivery tasks
 
 Each phase ships in a separate PR. Run automated review, fix findings with
