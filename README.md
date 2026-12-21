@@ -194,6 +194,11 @@ one intervening peer transfer under the documented assumptions.
 "$LUCID" prove libs/go/examples/bank/bank.go --impl Racy --action Teller.transfer --solver cvc5
 ```
 
+To prove a method of an existing project without a fixed code shape, use
+[`lucid prove --lower`](design/native-annotations.md#proofs-from-compiler-output).
+It reads the Go compiler's view of the method. [A translator](design/flow-format.md)
+adds another language.
+
 [Source-linked replay](design/implementation-bindings.md#phase-8--source-linked-replay-and-diagnostics)
 connects proof failures and verified event logs to the original implementation.
 Add `--studio report.json` to `prove` or to `verify` with inline contracts.

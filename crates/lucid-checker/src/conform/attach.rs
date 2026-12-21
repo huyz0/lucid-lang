@@ -169,6 +169,48 @@ pub(super) fn declarations<'a>(
     Ok(found.then_some(methods))
 }
 
+/// Methods declared for a Go or Rust struct, which are outside its declaration.
+pub(super) fn struct_methods<'a>(
+    lang: &str,
+    src: &'a str,
+    host: &str,
+) -> Result<Option<BTreeMap<&'a str, Vec<usize>>>, String> {
+    let tree = project::parse(lang, src)?;
+    let mut methods = BTreeMap::<_, Vec<usize>>::new();
+    let mut found = false;
+    let mut stack = vec![tree.root_node()];
+    while let Some(n) = stack.pop() {
+        stack.extend(n.named_children(&mut n.walk()));
+        let name = n.child_by_field_name("name");
+        let owner = match (lang, n.kind()) {
+            ("go", "type_spec") | ("rs", "struct_item") => {
+                found |= name.is_some_and(|id| &src[id.byte_range()] == host);
+                continue;
+            }
+            // `func (s *Host) name()`
+            ("go", "method_declaration") => n
+                .child_by_field_name("receiver")
+                .and_then(|r| r.named_child(0))
+                .and_then(|r| r.child_by_field_name("type"))
+                .map(|t| src[t.byte_range()].trim_start_matches('*')),
+            ("rs", "function_item") => n
+                .parent()
+                .and_then(|body| body.parent())
+                .filter(|p| p.kind() == "impl_item")
+                .and_then(|p| p.child_by_field_name("type"))
+                .map(|t| &src[t.byte_range()]),
+            _ => continue,
+        };
+        if let (true, Some(id)) = (owner == Some(host), name) {
+            methods
+                .entry(&src[id.byte_range()])
+                .or_default()
+                .push(id.start_byte());
+        }
+    }
+    Ok(found.then_some(methods))
+}
+
 pub fn discover(m: &Model, go: bool, base: &str) -> Result<String, String> {
     if !bind::ident(&m.name) {
         return Err("attachment requires an identifier as the model name".into());

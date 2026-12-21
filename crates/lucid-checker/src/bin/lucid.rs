@@ -35,6 +35,9 @@ use args::{binding_inputs, host_source, parse_args, usage, Args};
 #[path = "lucid/attach.rs"]
 mod attach;
 #[cfg(not(target_family = "wasm"))]
+#[path = "lucid/flow.rs"]
+mod flow;
+#[cfg(not(target_family = "wasm"))]
 #[path = "lucid/lsp.rs"]
 mod lsp;
 #[cfg(not(target_family = "wasm"))]

@@ -45,6 +45,7 @@ fn usage_lists_all_commands() {
             "schedules",
             "resolve",
             "prove",
+            "prove",
             "extract",
             "instrument",
             "instrument",

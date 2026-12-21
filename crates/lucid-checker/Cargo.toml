@@ -15,6 +15,7 @@ path = "src/bin/lucid.rs"
 lucid-core.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
+lucid-flow.workspace = true
 lucid-trace.workspace = true
 crossbeam-utils = "0.8"
 rayon-core = "1.13"

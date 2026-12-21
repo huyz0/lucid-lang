@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/lucid-core", "crates/lucid-checker", "crates/lucid-wasm-viz", "crates/lucid-trace"]
+members = ["crates/lucid-core", "crates/lucid-checker", "crates/lucid-flow", "crates/lucid-wasm-viz", "crates/lucid-trace"]
 
 [workspace.package]
 version = "0.0.1"
@@ -12,6 +12,7 @@ repository = "https://github.com/huyz0/lucid-lang"
 [workspace.dependencies]
 lucid-core = { path = "crates/lucid-core", version = "0.0.1" }
 lucid-checker = { path = "crates/lucid-checker", version = "0.0.1" }
+lucid-flow = { path = "crates/lucid-flow", version = "0.0.1" }
 lucid-trace = { path = "crates/lucid-trace", version = "0.0.1", default-features = false }
 
 # The checker explores hundreds of thousands of states in its tests; light

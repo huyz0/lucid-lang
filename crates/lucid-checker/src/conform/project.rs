@@ -24,6 +24,10 @@ impl Project {
     pub(super) fn field<'a>(&'a self, name: &'a str) -> &'a str {
         self.fields.get(name).map_or(name, String::as_str)
     }
+    /// The implementation's name for each model variable that has its own.
+    pub fn aliases(&self) -> &std::collections::BTreeMap<String, String> {
+        &self.fields
+    }
     pub(super) fn attached(path: PathBuf, source: String, model: String, bindings: String) -> Self {
         Self {
             attached: true,
