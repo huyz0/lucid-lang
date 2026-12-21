@@ -59,7 +59,10 @@ impl Drop for Fixture {
 
 #[test]
 fn instrumented_bank_records_only_commits() {
-    let jdk = Command::new("javac").arg("-version").output().is_ok();
+    let jdk = Command::new("javac")
+        .args(["-J-Xmx128m", "-version"])
+        .output()
+        .is_ok();
     for buggy in [false, true] {
         let p = Fixture::new("bank");
         let source = if buggy {
@@ -81,8 +84,34 @@ fn instrumented_bank_records_only_commits() {
         );
         if jdk {
             p.write("RunBank.java", RUN);
-            p.run("javac", &["Bank.java", "RunBank.java"], 0);
-            let log = String::from_utf8(p.run("java", &["-cp", ".", "RunBank"], 0).stderr).unwrap();
+            // Keep both JVM reservations within the mutation runner's address space.
+            p.run(
+                "javac",
+                &[
+                    "-J-Xmx128m",
+                    "-J-XX:+UseSerialGC",
+                    "-J-XX:CompressedClassSpaceSize=64m",
+                    "Bank.java",
+                    "RunBank.java",
+                ],
+                0,
+            );
+            let log = String::from_utf8(
+                p.run(
+                    "java",
+                    &[
+                        "-Xmx64m",
+                        "-XX:+UseSerialGC",
+                        "-XX:CompressedClassSpaceSize=64m",
+                        "-cp",
+                        ".",
+                        "RunBank",
+                    ],
+                    0,
+                )
+                .stderr,
+            )
+            .unwrap();
             let events = events::scan(0, &log).unwrap();
             assert_eq!(events.len(), 3);
             assert_eq!(events[1].actor.as_deref(), Some("Teller"));
