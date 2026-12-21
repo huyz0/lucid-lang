@@ -180,7 +180,7 @@ impl Spec {
 }
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{term, State};
 
     #[test]
     fn lower_linear_and_boolean_operators() {

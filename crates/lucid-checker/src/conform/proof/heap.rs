@@ -345,22 +345,17 @@ pub(super) fn invoke(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{invoke, layout, Body, Refs, Statement, Target};
 
     #[test]
     fn aliases_keep_the_lookup_origin_until_reassigned() {
-        let target = Target {
-            file: 0,
-            line: 1,
-            range: 0..0,
-            graph: None,
-        };
+        let target = Target::test_root("");
         let mut sites = vec![];
         let mut refs = Refs {
             map: Some(("m", 1)),
             ..Default::default()
         };
-        let mut bind = |line: &str| {
+        let bind = |refs: &mut Refs, sites: &mut Vec<_>, line: &str| {
             refs.bind(
                 "ts",
                 &target,
@@ -368,11 +363,11 @@ mod tests {
                     text: line.into(),
                     range: 0..line.len(),
                 },
-                &mut sites,
+                sites,
             )
         };
-        bind("let first=m.get(1)!").unwrap();
-        bind("const copy=first").unwrap();
+        bind(&mut refs, &mut sites, "let first=m.get(1)!").unwrap();
+        bind(&mut refs, &mut sites, "const copy=first").unwrap();
         for bad in [
             "const first=copy",
             "copy=first",
@@ -380,9 +375,9 @@ mod tests {
             "let book=copy",
             "let a.b=copy",
         ] {
-            assert!(bind(bad).is_err(), "{bad}");
+            assert!(bind(&mut refs, &mut sites, bad).is_err(), "{bad}");
         }
-        bind("first=m.get(2)!").unwrap();
+        bind(&mut refs, &mut sites, "first=m.get(2)!").unwrap();
         assert_eq!(refs.origin("copy"), Some(0));
         assert_eq!(refs.origin("first"), Some(2));
         assert_eq!(refs.slot("copy").unwrap(), 0);
@@ -391,17 +386,7 @@ mod tests {
         plain.slots.insert("source".into(), 0);
         let mut sites = vec![];
         for line in ["let payer=source", "let alias=payer"] {
-            plain
-                .bind(
-                    "ts",
-                    &target,
-                    &Statement {
-                        text: line.into(),
-                        range: 0..line.len(),
-                    },
-                    &mut sites,
-                )
-                .unwrap();
+            bind(&mut plain, &mut sites, line).unwrap();
         }
         assert_eq!(plain.origin("alias"), Some(1));
     }
@@ -426,7 +411,7 @@ mod tests {
             };
             assert!(check(src).is_ok(),"{lang}: {:?}",check(src));
             let project=crate::conform::project::load(&path,None).unwrap();
-            let target=Target{file:0,line:1,range:0..src.len(),graph:None};
+            let target = Target::test_root(src);
             let root=match lang {"rs"=>"b","go"=>"b.book","ts"=>"this.book",_=>"book"};
             let (access,read)=if lang=="rs"{(".as_ref()",".balance.get()")}else{("",".balance")};
             let left=format!("{root}.alice{read}");

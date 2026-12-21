@@ -422,7 +422,7 @@ pub(crate) fn verify(p: &Project, plan: &mut Obligations) -> Result<(), String> 
 }
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{accept, effect, Operation, Statement};
 
     #[test]
     fn guards_require_presence_before_dereference() {

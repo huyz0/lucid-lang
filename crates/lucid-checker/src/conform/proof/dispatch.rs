@@ -443,7 +443,7 @@ pub(super) fn lower(
 }
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{lower, Body, Dispatch, Project, Statement, Target};
     use std::fs;
 
     #[test]
@@ -474,12 +474,7 @@ mod tests {
             let file = dir.join(format!("root.{lang}"));
             fs::write(&file, &root).unwrap();
             let p = crate::conform::project::load(&file, None).unwrap();
-            let target = Target {
-                file: 0,
-                line: 1,
-                range: 0..root.len(),
-                graph: None,
-            };
+            let target = Target::test_root(&root);
             let inputs = fields;
             let run = |project: &Project, fields: (&str, &str), snapshot: bool| {
                 let lines: Vec<_> = choices

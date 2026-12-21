@@ -31,6 +31,16 @@ pub struct Target {
     pub graph: Option<std::sync::Arc<CallGraph>>,
 }
 impl Target {
+    #[cfg(test)]
+    pub(crate) fn test_root(source: &str) -> Self {
+        Self {
+            file: 0,
+            line: 1,
+            range: 0..source.len(),
+            graph: None,
+        }
+    }
+
     pub fn location(&self) -> Location {
         (self.file, self.line)
     }
