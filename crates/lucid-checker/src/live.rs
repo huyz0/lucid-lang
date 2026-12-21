@@ -317,6 +317,26 @@ fn letter_ok(b: &Buchi, node: u32, mask: u64) -> bool {
     n.pos.iter().all(|&i| mask & (1 << i) != 0) && n.neg.iter().all(|&i| mask & (1 << i) == 0)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Letters {
+    Progress,
+    State,
+    CachedEdges,
+}
+
+fn letters(atoms: &[E], conds: &[Option<usize>]) -> Letters {
+    // The generated progress formula reads just the progress bit on each
+    // edge. It needs neither endpoint decoded nor a mask stored per edge.
+    match atoms {
+        [E {
+            k: K::LastStep(pat),
+            ..
+        }] if matches!(**pat, EventPat::Progress) => Letters::Progress,
+        _ if conds.iter().any(Option::is_none) => Letters::CachedEdges,
+        _ => Letters::State,
+    }
+}
+
 fn build_product(
     m: &Model,
     ex: &Exploration,
@@ -369,11 +389,8 @@ fn build_product(
     // reached.
     // For state-only formulas, read the packed condition bits on demand.
     // This also avoids evaluating unreachable edges in the product.
-    // The generated progress formula reads just the progress bit on each
-    // edge. It needs neither endpoint decoded nor a mask stored per edge.
-    let progress_only = matches!(b.atoms.as_slice(),
-        [E { k: K::LastStep(pat), .. }] if matches!(**pat, EventPat::Progress));
-    let cache_masks = !progress_only && conds.iter().any(Option::is_none);
+    let source = letters(&b.atoms, conds);
+    let cache_masks = source == Letters::CachedEdges;
     let count = if cache_masks { g.states.len() } else { 0 };
     let per_state = crate::explore::par_map(workers, count, 64, |s| {
         let from = g.state(s as u32);
@@ -431,7 +448,7 @@ fn build_product(
         let start = g.edge_start[s as usize] as usize;
         for (k, e) in g.out(s).iter().enumerate() {
             let ei = start + k;
-            let mask = if progress_only {
+            let mask = if source == Letters::Progress {
                 u64::from(g.events[e.ev as usize].1)
             } else if cache_masks {
                 if let Some(err) = edge_error.remove(&ei) {
@@ -846,6 +863,30 @@ pub fn check_ltl(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_mixed_or_other_step_atoms_need_cached_masks() {
+        let progress = E {
+            k: K::LastStep(Box::new(EventPat::Progress)),
+            span: Default::default(),
+        };
+        let state = E {
+            k: K::Global(0),
+            span: Default::default(),
+        };
+        assert_eq!(
+            letters(std::slice::from_ref(&progress), &[None]),
+            Letters::Progress
+        );
+        assert_eq!(
+            letters(std::slice::from_ref(&state), &[Some(0)]),
+            Letters::State
+        );
+        assert_eq!(
+            letters(&[state, progress], &[Some(0), None]),
+            Letters::CachedEdges
+        );
+    }
 
     #[test]
     fn full_and_restricted_searches_keep_cycle_order() {
