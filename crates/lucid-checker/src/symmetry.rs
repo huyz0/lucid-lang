@@ -328,14 +328,12 @@ impl<'a> Scan<'a, '_> {
         }
     }
 
-    /// The body behind a definition without parameters.
+    /// The body behind a definition. Its parameters have no plain type there.
     fn unfold(&self, mut e: &'a E) -> &'a E {
         // No deeper than there are definitions: one may call itself.
         for _ in &self.m.defs {
-            match &e.k {
-                K::Call(id, args) if args.is_empty() => e = &self.m.defs[*id as usize].body,
-                _ => break,
-            }
+            let K::Call(id, _) = &e.k else { break };
+            e = &self.m.defs[*id as usize].body;
         }
         e
     }

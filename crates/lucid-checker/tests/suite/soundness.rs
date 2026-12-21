@@ -66,6 +66,9 @@ var owner: A = any
 def held = owner
 def again = held
 def deep = again
+def same(v: A) = v
+def past(v: 0..1) = owner
+def more(v: 0..1) = v + 1
 expect \"variable\": conserved owner
 expect \"def\": conserved deep
 expect \"set\": conserved {owner}
@@ -84,6 +87,10 @@ expect \"number\": conserved len({owner})
     assert_eq!(states("one", None), 1);
     assert_eq!(states("one", Some(false)), 2);
     assert_eq!(states("deep", None), 2);
+    // Nor does a definition with parameters hide what its value names.
+    assert_eq!(states("same(owner)", None), 2);
+    assert_eq!(states("past(1)", None), 2);
+    assert_eq!(states("more(1)", None), 1);
 }
 
 #[test]
@@ -166,6 +173,12 @@ expect \"false\": never true
     let r = &reports(src, None)[0];
     assert_eq!(r.error.as_deref(), Some(why));
     assert!(!r.all_hold());
+    // So does a run that keeps the graph for exploring.
+    let parsed = lucid_core::parse(src);
+    let mut models = lucid_checker::compile::compile(src, &parsed.model).unwrap();
+    let (r, graph) = lucid_checker::report::run_interactive(models.remove(0));
+    assert_eq!(r.error.as_deref(), Some(why));
+    assert!(graph.is_none());
     // A sweep may rule out some combinations, but not all of them.
     let some = reports(&format!("{src}check:\n    N in 0..1\n"), None);
     assert_eq!(
