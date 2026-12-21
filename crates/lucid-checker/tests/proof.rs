@@ -654,26 +654,17 @@ impl BankProof<'_> {
             let line = &original[site.range.clone()];
             let bad = lifecycle_fault(role, line);
             assert_ne!(line, bad);
-            let mut changed = original.to_owned();
-            changed.replace_range(site.range.clone(), &bad);
             let account_file = &project.files[site.file];
-            fs::write(account_file, changed).unwrap();
-            let log = self.prove(self.src, self.safe, 1, &format!("COUNTEREXAMPLE {label}"));
-            assert!(log.contains("pre_id"), "{log}");
-            if role == "insert" {
-                assert!(log.contains("actual_balance 9") && log.contains("expected_balance 0"))
-            }
-            if role == "delete" {
-                assert!(log.contains("actual_present 1") && log.contains("expected_present 0"));
-                assert!(!log.contains("(pre_identity 1)") && !log.contains("(pre_identity 2)"));
-            }
-            if role == "delete" || role == "insert" {
-                // Returning success without changing the map leaves
-                // either a missing entry or a stale, still-live one.
-                let mut skipped = original.to_owned();
-                skipped.replace_range(site.range.clone(), "");
-                fs::write(account_file, skipped).unwrap();
-                self.prove(self.src, self.safe, 1, &format!("COUNTEREXAMPLE {label}"));
+            let counterexample = |replacement: &str| {
+                let mut changed = original.to_owned();
+                changed.replace_range(site.range.clone(), replacement);
+                fs::write(account_file, changed).unwrap();
+                self.prove(self.src, self.safe, 1, &format!("COUNTEREXAMPLE {label}"))
+            };
+            check_lifecycle_witness(role, &counterexample(&bad));
+            if matches!(role, "insert" | "delete") {
+                // Returning success without a map change leaves a missing or stale entry.
+                counterexample("");
             }
             if role == "insert" && self.lang != "rs" {
                 let alias = match self.lang {
@@ -682,10 +673,7 @@ impl BankProof<'_> {
                     "kt" => "accounts[id] = accounts.getValue(2)",
                     _ => "this.accounts.set(id, this.accounts.get(2)!);",
                 };
-                let mut changed = original.to_owned();
-                changed.replace_range(site.range.clone(), alias);
-                fs::write(account_file, changed).unwrap();
-                let failure = self.prove(self.src, self.safe, 1, "COUNTEREXAMPLE account-open");
+                let failure = counterexample(alias);
                 assert!(failure.contains("actual_identity 2"), "{failure}");
             }
             fs::write(account_file, original).unwrap();
@@ -799,6 +787,18 @@ impl BankProof<'_> {
             2,
             "UNSUPPORTED",
         );
+    }
+}
+
+fn check_lifecycle_witness(role: &str, log: &str) {
+    assert!(log.contains("pre_id"), "{log}");
+    match role {
+        "insert" => assert!(log.contains("actual_balance 9") && log.contains("expected_balance 0")),
+        "delete" => {
+            assert!(log.contains("actual_present 1") && log.contains("expected_present 0"));
+            assert!(!log.contains("(pre_identity 1)") && !log.contains("(pre_identity 2)"));
+        }
+        _ => {}
     }
 }
 
