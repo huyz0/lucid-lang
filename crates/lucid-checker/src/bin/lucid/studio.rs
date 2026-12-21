@@ -480,4 +480,54 @@ mod tests {
         }
         assert_eq!(position("x\n🏦!", 6), (2, 2));
     }
+
+    #[test]
+    fn witness_selects_the_teller_and_the_field_that_diverged() {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../libs/go/examples/bank/bank.go");
+        let project = lucid_checker::conform::project::load(&file, Some("Bank")).unwrap();
+        let mut report = Report::new(&project, Some("Racy"));
+        let key = "Teller.transfer";
+        let site = |role, branch, field| Site {
+            role,
+            branch,
+            field,
+            file: 0,
+            range: 0..1,
+        };
+        let sites = [
+            site("action", None, None),
+            site("helper", Some(1), Some(1)),
+            site("helper", Some(2), Some(0)),
+            site("helper", Some(2), Some(1)),
+            site("write", Some(2), Some(0)),
+            site("write", Some(2), Some(1)),
+        ];
+        let diff = "(expected_alice 10)(actual_alice 10)(expected_bob 20)(actual_bob 10)";
+        for (extra, helpers) in [
+            ("(dispatch_teller 2)", 1),
+            ("(dispatch_teller 2)(peer_bob 10)", 2),
+            ("", 3),
+        ] {
+            report.add(key, &sites);
+            report.prioritize(key, &format!("{diff}{extra}"));
+            let chosen = &report.sites[key];
+            assert_eq!(
+                chosen.iter().filter(|s| s.role == "helper").count(),
+                helpers
+            );
+            assert!(chosen.iter().any(|s| s.role == "action"));
+            assert_eq!(chosen.iter().filter(|s| s.role == "write").count(), 2);
+            assert_eq!(
+                chosen.iter().find(|s| s.role == "write").unwrap().field,
+                Some(1)
+            );
+            if !extra.is_empty() {
+                assert!(!chosen.iter().any(|s| s.branch == Some(1)));
+                assert!(chosen
+                    .iter()
+                    .any(|s| s.role == "helper" && s.branch == Some(2) && s.field == Some(1)));
+            }
+        }
+    }
 }

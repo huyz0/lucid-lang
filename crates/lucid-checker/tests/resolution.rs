@@ -110,9 +110,18 @@ impl Gate for Door {
 
 #[test]
 fn javac_declared_method_and_helper_edge() {
-    if Command::new("javac").arg("-version").output().is_err() {
+    // Limit both JVMs to fit the mutation runner's address space.
+    const OPTIONS: &str =
+        "-Xmx256m -XX:CompressedClassSpaceSize=64m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC";
+    let probe = Command::new("javac")
+        .env("JAVA_TOOL_OPTIONS", OPTIONS)
+        .arg("-version")
+        .output();
+    if matches!(&probe, Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
         return;
     }
+    let probe = probe.unwrap();
+    assert!(probe.status.success(), "{probe:?}");
     let dir = Fixture::new("javac-gate");
     dir.write("build/lucid/test.classpath", dir.0.to_str().unwrap());
     let file = dir.write(
@@ -135,11 +144,7 @@ final class Door implements Gate {
     let mut c = cli("resolve", &file);
     c.env_remove("LUCID_JVM_CLASSPATH")
         .env_remove("LUCID_SYMBOLS_HOME")
-        // Keep this tiny compiler invocation within the mutation runner's address-space limit.
-        .env(
-            "JAVA_TOOL_OPTIONS",
-            "-Xmx256m -XX:CompressedClassSpaceSize=64m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC",
-        );
+        .env("JAVA_TOOL_OPTIONS", OPTIONS);
     let result = run(&mut c, 0);
     assert!(
         result.contains("Door.open implements User.open") && result.contains("-> next"),
@@ -263,5 +268,47 @@ fn reject_ambiguous_ownership_and_malformed_includes() {
     {
         std::os::unix::fs::symlink(dir.0.join("part.ts"), dir.0.join("link.ts")).unwrap();
         bad("// @lucid.model A\n// @lucid.include link.ts", "symlink");
+    }
+}
+
+#[test]
+fn generated_artifacts_cannot_replace_project_inputs() {
+    let dir = Fixture::new("binding-outputs");
+    let bank = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../libs/go/examples/bank");
+    for entry in fs::read_dir(bank).unwrap() {
+        let src = entry.unwrap().path();
+        if src.extension().is_some_and(|ext| ext == "go") {
+            fs::copy(&src, dir.0.join(src.file_name().unwrap())).unwrap();
+        }
+    }
+    let root = dir.0.join("bank.go");
+    let run_out = |cmd: &str, path: &Path, code| {
+        run(
+            Command::new(env!("CARGO_BIN_EXE_lucid"))
+                .arg(cmd)
+                .arg(&root)
+                .arg("-o")
+                .arg(path),
+            code,
+        )
+    };
+    let part = dir.0.join("state.go");
+    let original = fs::read_to_string(&part).unwrap();
+    assert!(run_out("bind", &part, 2).contains("must differ"));
+    assert_eq!(fs::read_to_string(&part).unwrap(), original);
+    let existing = dir.write("output.go", "placeholder");
+    run_out("bind", &existing, 0);
+    assert!(fs::read_to_string(&existing)
+        .unwrap()
+        .contains("package bank"));
+    let model = dir.write("output.lucid", "placeholder");
+    run_out("extract", &model, 0);
+    assert!(fs::read_to_string(&model).unwrap().contains("Bank"));
+    run_out("extract", &existing, 2);
+    #[cfg(unix)]
+    {
+        let link = dir.0.join("alias.lucid");
+        std::os::unix::fs::symlink(&root, &link).unwrap();
+        run_out("extract", &link, 2);
     }
 }
