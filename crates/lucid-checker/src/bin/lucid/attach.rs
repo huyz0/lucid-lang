@@ -2,6 +2,29 @@ use super::{parse_args, usage, Args, ExitCode};
 use lucid_checker::conform::attach::{self, Attachment};
 use std::{fs, io::Write, path::Path};
 
+pub(super) fn locations(rest: &[String]) -> ExitCode {
+    let [path] = rest else { return usage() };
+    let Ok((source, _)) = super::model(path, None) else {
+        return ExitCode::from(2);
+    };
+    let parsed = lucid_core::parse(&source);
+    match lucid_checker::conform::native::locations(Path::new(path), &parsed.model) {
+        Ok(locations) => {
+            for (offset, files) in locations {
+                let line = source[..offset as usize].matches('\n').count() + 1;
+                for file in files {
+                    println!("{path}:{line} {}", file.display());
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{path}: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
 pub fn discover(rest: &[String]) -> ExitCode {
     let Some(args) = parse_args(
         rest,

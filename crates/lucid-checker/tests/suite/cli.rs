@@ -43,6 +43,7 @@ fn usage_lists_all_commands() {
             "bind",
             "attach",
             "bind",
+            "locations",
             "service",
             "verify",
             "tests"

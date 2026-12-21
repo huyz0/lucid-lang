@@ -73,6 +73,7 @@ fn native_command(cmd: &str, rest: &[String]) -> ExitCode {
         "models" => models::list(rest),
         "resolve" => resolve::run(rest, false),
         "prove" => prove::run(rest),
+        "locations" => attach::locations(rest),
         "service" => service::run(rest),
         "attach" => attach::discover(rest),
         _ => usage(),

@@ -14,7 +14,7 @@ latest commit, merge into main and verify the resulting patch.
 | 4. Discovery | Infer conventional types, fields and methods and explain missing or ambiguous matches. | A location alone is sufficient for a matching API. Multiple candidates require selection. |
 | 5. Verification | Connect annotations to adapters, static proofs, staged instrumentation and HTTP replay using existing engines. | Exercise each mode, keep earlier formats working and preserve application sources. |
 | 6. Studio | Highlight annotations and show parser and declaration errors. | Work offline without reading application sources, resolving locations or navigating to implementation files. |
-| 7. Editor | Provide highlighting, diagnostics, completion and workspace-aware go-to-definition. | Test valid and invalid edits, local source jumps and missing or ambiguous definitions. |
+| 7. Language server | Provide semantic highlighting, diagnostics, completion and workspace-aware go-to-definition across editors. | Test valid and invalid edits, local source jumps and missing or ambiguous definitions. |
 
 ## Syntax
 
@@ -48,3 +48,23 @@ an actor, variable or action. It never removes behavior from model checking.
 The core parser stores annotations by declaration start offset. Annotations
 have their own spans, so declaration and expression diagnostics keep their
 existing locations. Parsing and model checking do not load implementations.
+
+## Finding local sources
+
+Run `lucid locations model.lucid` to list the matching sources at each
+explicit location. Output includes the model path and declaration line.
+The command reads local files only. A URL is a service target, so this
+command rejects it.
+
+* `@location("src")` searches below the model's directory. Use a specific
+  file to restrict the location. Repeat the annotation for multiple roots.
+* `@location(package="com.example")` searches the enclosing roots by
+  declared Java, Kotlin or Go package. Rust and TypeScript use matching
+  directory components, such as `com/example`. A package name is an exact
+  filter. Combine it with a path to limit the search.
+* An actor inherits the model roots. An action inherits its enclosing
+  roots. Child paths resolve under each inherited directory, or beside an
+  inherited file. A package filter is inherited unless explicitly replaced.
+* Each explicit location must find a supported file. Results are sorted and
+  deduplicated. Directory searches skip build outputs, dependencies and
+  symlinks just as inline project discovery does.
