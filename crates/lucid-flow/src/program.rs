@@ -152,6 +152,8 @@ pub struct Function {
 #[derive(Clone, Debug)]
 pub struct Program {
     pub entry: String,
+    /// The fields of the receiver, if the translator lists them.
+    pub fields: Option<Vec<String>>,
     pub functions: BTreeMap<String, Function>,
 }
 
@@ -375,6 +377,20 @@ impl Program {
             Some(_) => return Err("the entry method needs a receiver".into()),
             None => return Err(format!("missing entry function {entry:?}")),
         }
-        Ok(Self { entry, functions })
+        let fields = match &v["fields"] {
+            Json::Null => None,
+            _ => Some(
+                list(&v, "fields")?
+                    .iter()
+                    .map(|f| f.as_str().map(str::to_owned))
+                    .collect::<Option<_>>()
+                    .ok_or("expected names in \"fields\"")?,
+            ),
+        };
+        Ok(Self {
+            entry,
+            fields,
+            functions,
+        })
     }
 }

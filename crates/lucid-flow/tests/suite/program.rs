@@ -191,6 +191,11 @@ fn malformed_programs_are_rejected() {
         changed("/entry", json!(1)),
         "expected a string in \"entry\""
     );
+    let mut listed = good.clone();
+    listed["fields"] = json!([1]);
+    assert_eq!(parse(&listed).unwrap_err(), "expected names in \"fields\"");
+    listed["fields"] = json!("n");
+    assert_eq!(parse(&listed).unwrap_err(), "expected a list in \"fields\"");
     let f = |key: &str, value| changed(&format!("/functions/f/{key}"), value);
     let receiver = "the entry method needs a receiver";
     assert_eq!(f("params", json!([])), receiver);

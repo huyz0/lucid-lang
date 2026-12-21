@@ -75,6 +75,12 @@ pub fn plan(
         let path = fields
             .get(&var.name)
             .ok_or_else(|| format!("unmapped state {}", var.name))?;
+        let first = path.split('.').next().unwrap_or(path);
+        if let Some(known) = &program.fields {
+            if !known.iter().any(|f| f == first) {
+                return Err(format!("the type has no field {first}"));
+            }
+        }
         if bound
             .insert(path.clone(), (var.name.clone(), var.kind))
             .is_some()

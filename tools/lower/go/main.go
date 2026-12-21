@@ -61,8 +61,13 @@ func lower(file, typ, method string) (obj, error) {
 	if !ok {
 		return nil, fmt.Errorf("unknown type %s", typ)
 	}
-	if _, ok := named.Type().Underlying().(*types.Struct); !ok {
+	shape, ok := named.Type().Underlying().(*types.Struct)
+	if !ok {
 		return nil, fmt.Errorf("%s is not a struct", typ)
+	}
+	fields := []string{}
+	for i := range shape.NumFields() {
+		fields = append(fields, shape.Field(i).Name())
 	}
 	if n, ok := named.Type().(*types.Named); ok && n.TypeParams().Len() > 0 {
 		return nil, fmt.Errorf("%s is generic", typ)
@@ -80,7 +85,7 @@ func lower(file, typ, method string) (obj, error) {
 			l.done[f.String()] = l.function(f)
 		}
 	}
-	return obj{"lucid_flow": 1, "entry": entry.String(), "functions": l.done}, nil
+	return obj{"lucid_flow": 1, "entry": entry.String(), "fields": fields, "functions": l.done}, nil
 }
 
 // typeName is the format's name for a type, or "" if values of it cannot be

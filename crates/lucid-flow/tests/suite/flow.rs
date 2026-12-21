@@ -768,6 +768,21 @@ fn a_proof_lists_what_it_assumes() {
 }
 
 #[test]
+fn a_model_must_name_fields_that_exist() {
+    let mut code = json("go(self:ref) other\n-\nreturn");
+    let same = TAKE.replace("n -= 10", "n = n");
+    let ask = |code: &serde_json::Value, field: &str| {
+        let program = Program::parse(&code.to_string()).unwrap();
+        plan(&same, "go", &fields(&[("n", field)]), &program).map(|p| verdict(&p))
+    };
+    assert_eq!(ask(&code, "m"), Ok("proved".into()));
+    code["fields"] = json!(["k", "n"]);
+    assert_eq!(ask(&code, "n"), Ok("proved".into()));
+    assert_eq!(ask(&code, "n.len"), Ok("proved".into()));
+    assert_eq!(ask(&code, "m"), Err("the type has no field m".into()));
+}
+
+#[test]
 fn javascript_numbers_must_stay_exact() {
     let code = |body: &str| {
         prove(

@@ -52,6 +52,7 @@ source, which needs a parser for the language in `conform/attach.rs`.
 {
   "lucid_flow": 1,
   "entry": "Account.Take",
+  "fields": ["n"],
   "functions": {
     "Account.Take": {
       "name": "Take", "file": "account.go", "line": 7, "result": "bool",
@@ -72,7 +73,8 @@ source, which needs a parser for the language in `conform/attach.rs`.
 
 `functions` holds the entry method and every function it calls. The names of
 the keys are free. The first parameter of the entry method is the object the
-model describes. Other parameters match the parameters of the action by name.
+model describes. `fields` lists the fields of that object, so that a model
+cannot name one that does not exist. Other parameters match the parameters of the action by name.
 
 `result` says how the method reports whether it accepted the call:
 

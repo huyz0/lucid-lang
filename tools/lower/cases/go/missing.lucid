@@ -1,0 +1,13 @@
+@location("SOURCE")
+@bind("HOST")
+model "Missing"
+
+@field("limits")
+var limit: 0..9 = 0
+
+@bind("METHOD")
+action take:
+    limit = limit
+
+check:
+    deadlock off
