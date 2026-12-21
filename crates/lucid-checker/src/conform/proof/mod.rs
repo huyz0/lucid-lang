@@ -95,6 +95,35 @@ pub struct Obligations {
     pub scope: &'static str,
 }
 
+/// Reuse the same statement boundaries as the direct-field proof recognizer.
+pub(super) fn commit_offset(
+    p: &super::project::Project,
+    m: &crate::ir::Model,
+    ty: &str,
+    key: &str,
+) -> Result<usize, String> {
+    let target = super::symbols::locate(p, ty, key, None)?;
+    let contract = bind::parse(m, &p.bindings)?;
+    let method = host::lower(
+        m,
+        &contract,
+        p.language(),
+        &p.source,
+        ty,
+        key,
+        Some((p, &target)),
+    )?;
+    if !method.returns_success {
+        return Err("no successful return to instrument".into());
+    }
+    method
+        .sites
+        .iter()
+        .find(|s| s.role == "return")
+        .map(|s| s.range.start)
+        .ok_or_else(|| "missing commit site".into())
+}
+
 struct Context {
     declarations: String,
     symbols: Vec<String>,

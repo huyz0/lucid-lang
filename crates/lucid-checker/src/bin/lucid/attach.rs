@@ -87,15 +87,60 @@ fn load(path: &str, config: &str) -> Result<(Attachment, std::path::PathBuf, Str
 pub(super) fn project(
     path: &str,
     args: &Args,
-) -> Result<lucid_checker::conform::project::Project, ExitCode> {
+) -> Result<
+    (
+        lucid_checker::conform::project::Project,
+        lucid_checker::ir::Model,
+    ),
+    ExitCode,
+> {
     let (text, m) = super::model(path, None)?;
     config(&text, args.value("--attach"))
         .and_then(|s| load(path, &s))
         .and_then(|(mapping, file, src)| mapping.project(text, &m, file, src))
+        .map(|p| (p, m))
         .map_err(|e| {
             eprintln!("{path}: {e}");
             ExitCode::from(2)
         })
+}
+
+pub(super) fn instrument(rest: &[String]) -> ExitCode {
+    let Some(args) = parse_args(
+        rest,
+        &[],
+        &["--attach", "--impl", "--action", "--actor-id", "-o"],
+    ) else {
+        return usage();
+    };
+    let ([path], Some(ty), Some(key), Some(out)) = (
+        args.files.as_slice(),
+        args.value("--impl"),
+        args.value("--action"),
+        args.value("-o"),
+    ) else {
+        return usage();
+    };
+    if !path.ends_with(".lucid") {
+        return usage();
+    }
+    let Ok((p, m)) = project(path, &args) else {
+        return ExitCode::from(2);
+    };
+    let result =
+        lucid_checker::conform::instrument::attached(&p, &m, ty, key, args.value("--actor-id"))
+            .and_then(|copy| {
+                fs::File::create_new(out)
+                    .and_then(|mut file| file.write_all(copy.as_bytes()))
+                    .map_err(|e| format!("{out}: {e}"))
+            });
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{path}: {e}");
+            ExitCode::from(2)
+        }
+    }
 }
 
 fn generate(

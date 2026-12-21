@@ -111,6 +111,36 @@ Use explicit receivers (`this`, Rust `&mut self`, Go pointer receiver `b`).
 Java, Kotlin and TypeScript use an unbraced refusal as in the example.
 Rust and Go use a braced refusal. Rust ends with a Boolean tail expression.
 
+## Runtime instrumentation
+
+Build a separate copy with a trace statement immediately before its successful
+return. This example requires a JDK. Run from the repository root with a fresh
+output directory.
+
+```sh
+mkdir -p target/trace
+lucid instrument examples/bank.lucid --attach examples/attached/bank.attach.yaml \
+  --impl Bank --action Teller.transfer --actor-id teller -o target/trace/Bank.java
+javac -d target/trace target/trace/Bank.java examples/attached/RunBank.java
+java -cp target/trace RunBank 2>target/trace/bank.log
+lucid verify examples/bank.lucid target/trace/bank.log
+```
+
+The example attempts four transfers. Three succeed and emit JSON records with
+the action, teller ID and both updated balances. The fourth is refused. Use
+negative test cases to check refusals and whether they mutate state.
+
+Use a sidecar or omit `--attach` for a model header. Supply the in-scope
+numeric ID variable with `--actor-id` for counted actors only. Compile the
+new file in place of the original in the test build. An existing output
+is never overwritten. This works with the direct-field method shapes described
+above, without requiring a solver. The generated Rust, Go, JVM or TypeScript
+code uses standard diagnostic output. Go uses the built-in `println` and
+TypeScript uses `console.error`. Capture one sequential run per log, starting
+from the model's initial state. Only the selected action is observed.
+Logging reads both fields and can change timing. Use isolated test data
+because these values appear in the log.
+
 ## Delivery tasks
 
 Each phase ships in a separate PR. Run automated review, fix findings with

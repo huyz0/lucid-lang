@@ -83,7 +83,7 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
         if args.value("--model").is_some() || args.flag("--compiler") {
             return usage();
         }
-        super::attach::project(path, &args)
+        super::attach::project(path, &args).map(|(p, _)| p)
     } else if args.value("--attach").is_some() {
         return usage();
     } else {

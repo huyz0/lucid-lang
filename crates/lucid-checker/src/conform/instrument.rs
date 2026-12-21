@@ -9,6 +9,80 @@ const YIELD: &str = "// @lucid.yield ";
 const BEGIN: &str = " // lucid:begin";
 const GENERATED: &str = " // lucid:generated";
 
+/// Stage a standalone source copy with one JSON record per successful call.
+/// Only the two recognized field reads and an optional ID enter the expression.
+#[cfg(not(target_family = "wasm"))]
+pub fn attached(
+    p: &super::project::Project,
+    m: &Model,
+    ty: &str,
+    key: &str,
+    id: Option<&str>,
+) -> Result<String, String> {
+    if !p.attached {
+        return Err("expected attached project".into());
+    }
+    let actions = action_ids(m)?;
+    match (actions.get(key), id) {
+        (Some(true), Some(name)) if ident(name) => (),
+        (Some(false), None) => (),
+        (None, _) => return Err(format!("unbound action {key}")),
+        _ => return Err("supply --actor-id NAME only for counted actors".into()),
+    }
+    let at = super::proof::commit_offset(p, m, ty, key)?;
+    let lang = p.language();
+    let receiver = match lang {
+        "rs" => "self",
+        "go" => "b",
+        _ => "this",
+    };
+    let (actor, step) = key
+        .split_once('.')
+        .map_or((None, key), |(a, s)| (Some(a), s));
+    let mut prefix = format!("{{\"lucid\":{{\"step\":{step:?}");
+    if let Some(owner) = actor {
+        prefix.push_str(&format!(",\"actor\":{owner:?}"));
+    }
+    let mut args = Vec::new();
+    if let Some(name) = id {
+        prefix.push_str(",\"id\":");
+        args.push(format!("{prefix:?}"));
+        args.push(name.to_owned());
+        prefix.clear();
+    }
+    prefix.push_str(",\"state\":{");
+    for name in super::bind::parse(m, &p.bindings)?.state {
+        prefix.push_str(&format!("{name:?}:"));
+        args.push(format!("{prefix:?}"));
+        args.push(format!("{receiver}.{name}"));
+        prefix = ",".into();
+    }
+    args.push("\"}}}\"".into());
+    let code = match lang {
+        "rs" => format!(
+            "::std::eprintln!(\"{}\", {});",
+            "{}".repeat(args.len()),
+            args.join(", ")
+        ),
+        "go" => format!("println({});", args.join(", ")),
+        "ts" => format!("console.error({});", args.join(" + ")),
+        _ => format!("java.lang.System.err.println({});", args.join(" + ")),
+    };
+    let before = &p.source[..at];
+    let indent = before.rsplit('\n').next().unwrap();
+    let sep = if indent.trim().is_empty() {
+        let eol = if before.ends_with(&format!("\r\n{indent}")) {
+            "\r\n"
+        } else {
+            "\n"
+        };
+        format!("{eol}{indent}")
+    } else {
+        " ".to_string()
+    };
+    Ok(format!("{before}{code}{sep}{}", &p.source[at..]))
+}
+
 /// Only field paths, locals and Rust tuple indexes are interpolated.
 fn path(lang: &str, value: &str) -> bool {
     let mut parts = value.split('.');

@@ -34,6 +34,7 @@ const USAGE: &str = "usage: lucid check [--json] [--workers N] [--time-limit T] 
        lucid resolve <source> [--model NAME] --impl <type> --action <Actor.action>
        lucid prove <source|model.lucid> [--compiler] [--model NAME|--attach file.attach.yaml] --impl <type> --action <Actor.action> [--solver z3|cvc5] [--timeout-ms N] [--smt-out <dir>] [--studio <file>]
        lucid extract <source> [--model NAME] [-o <model.lucid>]
+       lucid instrument <model.lucid> [--attach file.attach.yaml] --impl TYPE --action KEY [--actor-id NAME] -o NEW_FILE
        lucid instrument [model] <source> [--model NAME] [--impl <type> --action <Actor.action>] [--write|--check]
        lucid bind [model] <source> [--model NAME] [-o <file>]
        lucid attach <model.lucid> --to <source> [--host TYPE] [--reset NAME] [--observe NAME] [--package NAME] [--inline] [-o file]
@@ -594,6 +595,13 @@ fn bind_cmd(rest: &[String]) -> ExitCode {
 }
 
 fn instrument_cmd(rest: &[String]) -> ExitCode {
+    #[cfg(not(target_family = "wasm"))]
+    if rest
+        .iter()
+        .any(|a| matches!(a.as_str(), "-o" | "--attach" | "--actor-id"))
+    {
+        return attach::instrument(rest);
+    }
     #[cfg(not(target_family = "wasm"))]
     if rest.iter().any(|a| a == "--impl" || a == "--action") {
         return resolve::run(rest, true);
