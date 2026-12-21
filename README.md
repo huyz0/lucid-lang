@@ -53,6 +53,10 @@ has the bank example: a correct implementation, one with a lost update that
 trace checking catches, and one with an off-by-one guard that the generated
 tests catch.
 
+To leave application sources unchanged, [attach a model](design/attached-models.md)
+using a separate YAML mapping or a comment header in the model. Both generate
+the same test adapters as source bindings.
+
 For Java, Kotlin, Go, Rust and TypeScript, [source bindings](design/implementation-bindings.md)
 generate typed adapters from `// @lucid.` comments. Run `lucid tests --negative` with
 these adapters to check that disabled actions refuse without changing state.

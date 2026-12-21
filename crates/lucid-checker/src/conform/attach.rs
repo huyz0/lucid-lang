@@ -1,0 +1,175 @@
+//! External bindings use the same checked adapter generator as source comments.
+use super::{bind, project};
+use crate::ir::Model;
+use std::collections::BTreeMap;
+
+/// A flat YAML subset. Values are plain names, space-separated names or a path.
+#[derive(Default)]
+pub struct Attachment(BTreeMap<String, String>);
+
+impl Attachment {
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let mut fields = BTreeMap::new();
+        for (i, line) in text.lines().enumerate() {
+            if line.trim().is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let (key, value) = line
+                .split_once(": ")
+                .ok_or_else(|| format!("line {}: expected key: value", i + 1))?;
+            let value = value.trim();
+            let valid = match key {
+                "source" => {
+                    !value.is_empty()
+                        && value
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b" ./_-".contains(&b))
+                }
+                "package" => value.split('.').all(bind::ident),
+                "state" | "observe" => {
+                    !value.is_empty() && value.split_whitespace().all(bind::ident)
+                }
+                "model" | "host" | "reset" => bind::ident(value),
+                _ => {
+                    key.strip_prefix("action.")
+                        .is_some_and(|k| k.split('.').all(bind::ident))
+                        && bind::ident(value)
+                }
+            };
+            if !valid || fields.insert(key.into(), value.into()).is_some() {
+                return Err(format!(
+                    "line {}: invalid or duplicate attachment field {key}",
+                    i + 1
+                ));
+            }
+        }
+        Ok(Self(fields))
+    }
+
+    pub fn get(&self, key: &str) -> Result<&str, String> {
+        self.0
+            .get(key)
+            .map(String::as_str)
+            .ok_or_else(|| format!("missing attachment field {key}"))
+    }
+
+    pub fn generate(&self, m: &Model, lang: &str, source: &str) -> Result<String, String> {
+        let host = self.get("host")?;
+        let methods = declarations(lang, source, host)?;
+        let mut directives = format!("// @lucid.model {} {host}\n", self.get("model")?);
+        for (key, value) in &self.0 {
+            match key.as_str() {
+                "source" | "model" | "host" => continue,
+                "state" | "package" => (),
+                _ => {
+                    let name = value.split_whitespace().next().unwrap();
+                    match methods.get(name) {
+                        None => return Err(format!("missing method {host}.{name}")),
+                        Some(1) => (),
+                        _ => return Err(format!("ambiguous method {host}.{name}")),
+                    }
+                }
+            }
+            directives.push_str(&format!(
+                "// @lucid.{} {value}\n",
+                key.replacen("action.", "action ", 1)
+            ));
+        }
+        bind::generate(m, lang, &directives)
+    }
+}
+
+/// Match direct members only. Signature and visibility checks belong to the host compiler.
+fn declarations<'a>(
+    lang: &str,
+    src: &'a str,
+    host: &str,
+) -> Result<BTreeMap<&'a str, usize>, String> {
+    let tree = project::parse(lang, src)?;
+    let root = tree.root_node();
+    if root.has_error() {
+        return Err("cannot parse attachment source".into());
+    }
+    let mut methods = BTreeMap::new();
+    let mut found = false;
+    let mut stack = vec![root];
+    while let Some(n) = stack.pop() {
+        stack.extend(n.named_children(&mut n.walk()));
+        let target = match lang {
+            "rs" => n.kind() == "trait_item",
+            "go" => {
+                n.kind() == "type_spec"
+                    && n.child_by_field_name("type")
+                        .is_some_and(|t| t.kind() == "interface_type")
+            }
+            _ => matches!(
+                n.kind(),
+                "class_declaration" | "abstract_class_declaration" | "interface_declaration"
+            ),
+        };
+        if !target
+            || !n
+                .child_by_field_name("name")
+                .is_some_and(|id| &src[id.byte_range()] == host)
+        {
+            continue;
+        }
+        if found {
+            return Err(format!("ambiguous host {host}"));
+        }
+        found = true;
+        let body = n
+            .child_by_field_name("body")
+            .or_else(|| n.child_by_field_name("type"))
+            .or_else(|| {
+                n.named_children(&mut n.walk())
+                    .find(|x| x.kind() == "class_body")
+            })
+            .ok_or_else(|| format!("missing body for {host}"))?;
+        for method in body.named_children(&mut body.walk()) {
+            if matches!(
+                method.kind(),
+                "method_declaration"
+                    | "function_declaration"
+                    | "method_definition"
+                    | "method_signature"
+                    | "function_item"
+                    | "function_signature_item"
+                    | "method_elem"
+            ) {
+                let Some(id) = method.child_by_field_name("name") else {
+                    continue;
+                };
+                *methods.entry(&src[id.byte_range()]).or_default() += 1;
+            }
+        }
+    }
+    if !found {
+        return Err(format!("missing host {host}"));
+    }
+    Ok(methods)
+}
+
+pub fn discover(m: &Model, lang: &str, base: &str) -> Result<String, String> {
+    let mut text = format!(
+        "model: {}\n{base}state: {}\n",
+        m.name,
+        m.slots
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
+    let mut used = std::collections::BTreeSet::new();
+    for key in bind::action_ids(m)?.keys() {
+        let mut name = key.rsplit('.').next().unwrap().to_owned();
+        if lang == "go" {
+            name[..1].make_ascii_uppercase();
+        }
+        if !used.insert(name.clone()) {
+            return Err(format!("ambiguous action {name}, map actions explicitly"));
+        }
+        text.push_str(&format!("action.{key}: {name}\n"));
+    }
+    Ok(text)
+}
