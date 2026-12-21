@@ -18,6 +18,14 @@ fn lucid(args: &[&str]) -> (i32, String, String) {
 const USAGE: &str = include_str!("../../src/bin/lucid/usage.txt");
 
 #[test]
+fn lsp_rejects_extra_arguments_before_starting_stdio() {
+    let (code, stdout, stderr) = lucid(&["lsp", "unexpected.lucid"]);
+    assert_eq!(code, 2);
+    assert!(stdout.is_empty());
+    assert_eq!(stderr, USAGE);
+}
+
+#[test]
 fn usage_lists_all_commands() {
     let commands: Vec<_> = USAGE
         .lines()
