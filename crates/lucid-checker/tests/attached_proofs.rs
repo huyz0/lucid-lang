@@ -6,7 +6,17 @@ const JAVA: &str = include_str!("../../../examples/attached/Bank.java");
 const MAPPING: &str = include_str!("../../../examples/attached/bank.attach.yaml");
 const KEY: &str = "Teller.transfer";
 
-fn lower(text: &str, src: &str, lang: &str, ty: &str) -> Result<proof::Obligations, String> {
+fn project(
+    text: &str,
+    src: &str,
+    lang: &str,
+) -> Result<
+    (
+        lucid_checker::conform::project::Project,
+        lucid_checker::ir::Model,
+    ),
+    String,
+> {
     let parsed = lucid_core::parse(text);
     assert!(!parsed.has_errors());
     let m = lucid_checker::compile::compile(text, &parsed.model)
@@ -22,7 +32,11 @@ fn lower(text: &str, src: &str, lang: &str, ty: &str) -> Result<proof::Obligatio
         format!("Bank.{lang}").into(),
         src.into(),
     )?;
-    proof::generate_for_project(&project, ty, KEY)
+    Ok((project, m))
+}
+
+fn lower(text: &str, src: &str, lang: &str, ty: &str) -> Result<proof::Obligations, String> {
+    proof::generate_for_project(&project(text, src, lang)?.0, ty, KEY)
 }
 
 #[test]
@@ -35,6 +49,32 @@ fn direct_actions_have_sequential_obligations() {
         ("go","Ledger","package bank\ntype Bank interface {reset();observe();transfer(int) bool}\nfunc (b *Ledger) transfer(t int) bool {if b.alice<10{return false};b.alice-=10;b.bob+=10;return true}\n"),
     ];
     for (lang, ty, src) in fixtures {
+        let (p, m) = project(MODEL, src, lang).unwrap();
+        let copy = lucid_checker::conform::instrument::attached(
+            &p,
+            &m,
+            ty,
+            KEY,
+            Some(if lang == "java" { "teller" } else { "t" }),
+        )
+        .unwrap();
+        let marker = match lang {
+            "rs" => "::std::eprintln!",
+            "go" => "println(",
+            "ts" => "console.error(",
+            _ => "java.lang.System.err.println(",
+        };
+        assert_eq!(copy.matches(marker).count(), 1);
+        assert!(copy.contains(match lang {
+            "rs" => "self.bob,",
+            "go" => "b.bob,",
+            _ => "this.bob +",
+        }));
+        assert!(copy.contains("Teller"));
+        assert_eq!(
+            lucid_checker::conform::instrument::attached(&p, &m, ty, "Missing", None).unwrap_err(),
+            "unbound action Missing"
+        );
         let plan = lower(MODEL, src, lang, ty).unwrap_or_else(|err| panic!("{lang}: {err}"));
         assert!(plan.scope.contains("Sequential"));
         assert_eq!(
