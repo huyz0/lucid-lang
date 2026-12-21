@@ -29,3 +29,8 @@ scenario "both are served": Client[1] receives Reply then Client[2] receives Rep
 view:
     Client as card
     net as queue
+    # Each client has a phase. The last matching rule colours the whole state.
+    Phase as colours {idle: "slate", waiting: "amber", served: "green"}
+    Client.Ask as transition {colour: "blue"}
+    state when Client[1].state == waiting or Client[2].state == waiting as colour "amber"
+    state when Client[1].state == served and Client[2].state == served as colour "green"

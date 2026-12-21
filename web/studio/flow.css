@@ -1,0 +1,202 @@
+#builder:not(.flowing) #flow,
+#builder.flowing #board,
+#builder.flowing .tools button[id^="add"],
+#builder.flowing #summary {
+  display: none;
+}
+#builder.flowing #systemMode {
+  background: none;
+  color: var(--muted);
+}
+#builder.flowing:not(.expressing) #flowMode {
+  background: var(--tint);
+  color: var(--accent);
+}
+#builder.flowing .modes {
+  padding: 0 12px;
+  height: 49px;
+  border-bottom: 1px solid var(--line);
+}
+#builder.flowing {
+  position: relative;
+}
+#builder.flowing .tools {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 9px;
+  border: none;
+}
+#flow {
+  overflow: auto;
+  flex: 1;
+  scrollbar-width: thin;
+  min-height: 0;
+}
+.flowHead,
+.flowRow,
+.flowActions,
+.flowEmpty {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.flowHead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.flowHead select,
+.flowHead button,
+.flowRow button,
+.flowTree .append {
+  font-size: 12px;
+}
+.flowHead select {
+  padding: 6px;
+  background: var(--raised);
+  max-width: 40%;
+  border: 1px solid var(--line);
+}
+.flowHead button {
+  color: var(--muted);
+}
+.flowHead .icon,
+.flowRow .icon {
+  width: 14px;
+  height: 14px;
+}
+#appendFlow,
+.flowEmpty .primary {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.flowEmpty {
+  justify-content: center;
+  flex-direction: column;
+  gap: 14px;
+  height: 100%;
+}
+.flowEmpty button {
+  height: 34px;
+}
+.flowTree {
+  padding: 12px 15px;
+  min-width: 335px;
+}
+.flowNode {
+  margin: 5px 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  --tone: var(--muted);
+}
+.flowNode:is(.loop, .for) {
+  --tone: var(--cyan);
+}
+.flowNode:is(.if, .elif, .else, .match, .case) {
+  --tone: var(--gold);
+}
+.flowNode:is(.when, .then) {
+  --tone: var(--mint);
+}
+.flowNode.stop {
+  --tone: var(--error);
+}
+.flowRow {
+  border-radius: 6px;
+  padding: 2px 4px;
+  min-height: 34px;
+  gap: 1px;
+}
+.flowRow:is(:hover, :focus-within) {
+  background: var(--layer-focus);
+}
+.flowRow button {
+  padding: 5px;
+  color: var(--muted);
+}
+.flowRow .flowText {
+  flex: 1;
+  min-width: 0;
+  justify-content: start;
+  color: var(--text);
+  text-align: left;
+}
+.flowText strong {
+  font: 600 12px Inter;
+  letter-spacing: 0;
+  color: var(--tone);
+  white-space: nowrap;
+}
+.flowText code {
+  font: 12px Jet;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.flowRow .lineLink {
+  color: var(--muted);
+  font: 11px Jet;
+  min-width: 29px;
+}
+.flowRow .grip {
+  cursor: grab;
+  font-size: 16px;
+  line-height: 14px;
+}
+.flowRow .branch,
+.flowTree .append {
+  font-size: 11px;
+  color: var(--muted);
+}
+.flowTree .append {
+  padding: 3px 8px;
+  min-height: 22px;
+}
+.flowChildren {
+  padding: 0 8px 5px 15px;
+}
+.alternatives:not(:empty) {
+  padding: 0 8px 1px;
+}
+.folded > .flowChildren,
+.folded > .alternatives {
+  display: none;
+}
+.folded > .flowRow [data-op="fold"] {
+  transform: rotate(-90deg);
+}
+.flowRow.landing {
+  box-shadow: 0 -3px var(--cyan);
+}
+.append.landing,
+.justChanged > .flowRow {
+  background: var(--layer-focus);
+}
+#arguments {
+  display: grid;
+  gap: 10px;
+}
+#arguments:empty {
+  display: none;
+}
+#content .flowActions button {
+  background: var(--raised);
+  justify-content: center;
+}
+@media (max-width: 520px) {
+  .flowing .modes button {
+    padding: 5px;
+  }
+  .flowing .tools button {
+    padding: 4px;
+  }
+  .modes #summary {
+    display: none;
+  }
+  .flowChildren {
+    padding-inline: 8px 4px;
+  }
+}

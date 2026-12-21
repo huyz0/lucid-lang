@@ -481,6 +481,35 @@ impl<'a> Parser<'a> {
 
     fn view_item(&mut self) -> PResult<ViewItem> {
         let start = self.start();
+        if self.at_word("state") && self.nth(1) == T::When {
+            self.bump();
+            self.bump();
+            let condition = self.expr()?;
+            self.expect(T::As, "before colour")?;
+            self.expect_word("colour", "after as")?;
+            let colour = self.string("after colour")?;
+            self.end_line()?;
+            return Ok(ViewItem::StateColour {
+                condition,
+                colour,
+                span: self.since(start),
+            });
+        }
+        if self.at_word("group") && self.nth(1) == T::Ident && self.nth(2) == T::Assign {
+            self.bump();
+            let name = self.ident("a group name")?;
+            self.bump();
+            let mut levels = vec![self.expr()?];
+            while self.eat(T::Comma) {
+                levels.push(self.expr()?);
+            }
+            self.end_line()?;
+            return Ok(ViewItem::Group {
+                name,
+                levels,
+                span: self.since(start),
+            });
+        }
         if self.at_word("show") && self.nth(1) == T::Ident && self.nth(2) == T::Assign {
             self.bump();
             let name = self.ident("a name")?;

@@ -566,9 +566,14 @@ pub struct Model {
     pub has_processes: bool,
     pub monitors: Vec<Monitor>,
     pub properties: Vec<Property>,
+    /// Display predicates evaluated only when serializing a reachable state.
+    pub state_colours: Vec<(E, String)>,
+    pub view_groups: Vec<(String, Vec<E>)>,
     pub settings: Settings,
     /// Things the result should mention, e.g. settings that are not implemented.
     pub notes: Vec<String>,
+    /// Source locations for compiler notes, indexed before runtime notes are appended.
+    pub note_spans: Vec<Span>,
     /// The constant values of a sweep, e.g. `N = 3`.
     pub sweep: Vec<(String, Value)>,
     /// Variant name to field names, for printing.

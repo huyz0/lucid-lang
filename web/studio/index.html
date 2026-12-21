@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Lucid Studio</title>
+  </head>
+  <body>
+    <header>
+      <button id="sidebar" title="Toggle sidebar" data-i="PanelLeft"></button>
+      <strong
+        ><svg width="32" height="32" viewBox="0 0 32 32">
+          <path fill="currentColor" d="M2 23 13 3h7L9 23z" />
+          <path fill="currentColor" opacity=".7" d="M11 23 21 5l4 7-6 11z" />
+          <path
+            fill="currentColor"
+            opacity=".5"
+            d="M2 25h28l-4-8-4 8H2v4h26l2-4"
+          /></svg
+        >Lucid <span>Studio</span></strong
+      >
+      <div class="space"></div>
+      <button id="help" title="Keyboard shortcuts" data-i="Keyboard"></button>
+      <button id="theme" title="Toggle theme"></button>
+      <div class="divider"></div>
+      <button id="openReplay" title="Open a Lucid proof or trace report">
+        Replay report
+      </button>
+      <input
+        type="file"
+        hidden
+        id="replayFile"
+        accept=".json,application/json"
+      />
+      <button id="load" data-i="FolderOpen">Load</button>
+      <button id="save" class="border" data-i="Save">Save</button>
+      <button id="validate" class="primary" data-i="Play">
+        Validate <kbd>Ctrl ↵</kbd>
+      </button>
+    </header>
+    <main>
+      <aside>
+        <div class="caption">
+          Specifications
+          <button data-i="Plus" id="add" title="New specification"></button>
+        </div>
+        <button id="examples" data-i="BookOpen">Examples</button>
+        <nav id="files"></nav>
+        <div class="caption" id="outlineTitle">
+          Outline
+          <button
+            id="fold"
+            title="Toggle outline"
+            data-i="ChevronDown"
+          ></button>
+        </div>
+        <nav id="outline"></nav>
+        <div id="memory" data-i="MemoryStick">
+          <div>In memory only<small>Cleared on page reload</small></div>
+        </div>
+      </aside>
+      <section id="source">
+        <div class="bar">
+          <button id="filename" title="Double-click to rename specification"></button>
+          <div class="space"></div>
+          <div id="issueSummary" hidden></div>
+          <button
+            id="inlineIssues"
+            data-i="MessageSquareText"
+            title="Show diagnostic messages beside code"
+            aria-pressed="false"
+          ></button>
+          <button id="find" data-i="Search" title="Find in spec"></button
+          ><button
+            id="wordWrap"
+            data-i="WrapText"
+            title="Toggle word wrap"
+            aria-pressed="false"
+          ></button>
+          <button id="copy" data-i="Copy" title="Copy source"></button>
+          <button
+            id="expand"
+            data-i="Maximize"
+            title="Toggle focus mode"
+          ></button>
+        </div>
+        <div id="editorPane">
+          <div id="editor"></div>
+          <div id="issueRuler" hidden></div>
+        </div>
+        <section
+          hidden
+          id="linkedSource"
+          aria-label="Implementation source"
+        ></section>
+      </section>
+      <section id="preview">
+        <div class="bar">
+          <button id="buildTab" class="tab active" data-i="Shapes">
+            Builder</button
+          ><button class="tab" id="graph" data-i="Workflow">State graph</button>
+          <button class="tab" id="inspect" data-i="ListTree">Inspector</button>
+          <div class="space"></div>
+          <select id="model" aria-label="Model"></select>
+        </div>
+        <div id="builder"></div>
+        <div id="canvas"></div>
+        <div id="controls"></div>
+        <div id="validation">
+          <div class="bar">
+            <b data-i="ShieldCheck">Validation</b><span id="badge"></span>
+            <div class="space"></div>
+            <button
+              id="fixAll"
+              title="Review all available fixes"
+              aria-haspopup="dialog"
+              hidden
+            >
+              Fix all
+            </button>
+            <small id="duration"></small>
+          </div>
+          <div id="results" aria-live="polite"></div>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <span id="status"></span>
+      <div class="space"></div>
+      <span id="cursor"></span><span>Spaces 4</span><span>UTF-8</span
+      ><span data-i="CodeXml">Lucid</span>
+    </footer>
+    <dialog>
+      <form>
+        <div class="bar">
+          <b id="title"></b>
+          <div class="space"></div>
+          <button type="button" id="close" title="Close" data-i="X"></button>
+        </div>
+        <div id="content"></div>
+      </form>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>

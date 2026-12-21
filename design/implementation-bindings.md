@@ -1137,7 +1137,7 @@ links show the posting writes, dispatch and map allocation.
 Run the phase 8 report collection with `LUCID_COMPILER=1`, then run
 `LUCID_HELPER_DIR="$LUCID_REPLAY_DIR" sh tools/symbols/check-bank.sh`.
 The five `*-lookup.json` and five `*-reassign.json` reports bring the
-replay suite to 45 cases. Run `node web/studio/replay-test.mjs "$LUCID_REPLAY_DIR"`
+replay suite to 45 cases. Run `node web/studio/replay-test.ts "$LUCID_REPLAY_DIR"`
 after building Studio. The proof tests also check duplicate keys, unknown
 references, missing keys and reuse of a mutable reference across stores.
 
@@ -1234,7 +1234,7 @@ Use the phase 8 report collection with `LUCID_COMPILER=1`, then run
 The script mutates temporary copies, changing the opening balance to 9
 and redirecting deletion to key 1. The five pairs of `*-open.json` and
 `*-close.json` bring Studio coverage to 55 reports. Run
-`node web/studio/replay-test.mjs "$LUCID_REPLAY_DIR"` after building Studio
+`node web/studio/replay-test.ts "$LUCID_REPLAY_DIR"` after building Studio
 to verify the before, expected and actual views and linked mutation spans.
 
 ## Phase 17 — runtime transfers and concurrent map changes

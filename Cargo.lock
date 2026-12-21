@@ -148,6 +148,7 @@ name = "lucid-wasm-viz"
 version = "0.0.1"
 dependencies = [
  "lucid-checker",
+ "lucid-core",
  "wasm-bindgen",
 ]
 

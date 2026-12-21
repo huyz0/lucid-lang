@@ -1,0 +1,24 @@
+model "Retry queue"
+
+# A bounded counter keeps the reachable state space small.
+actor Worker:
+    var attempts: 0..3 = 0
+    var ready: bool = false
+    process:
+        loop:
+            if attempts < 3:
+                attempts += 1
+                # Yield here before checking the result.
+                then inspect_result
+                if attempts == 3:
+                    ready = true
+                else:
+                    ready = false
+            else:
+                # Stop exits the entire process.
+                stop
+
+# Try changing the inner test to attempts == 2.
+# Can the worker exit with ready set to false?
+expect "Finishes": eventually Worker is done
+expect "Ready on exit": always (not (Worker is done) or Worker.ready)

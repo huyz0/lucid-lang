@@ -7,6 +7,7 @@
 
 mod expr;
 mod props;
+pub mod references;
 mod stmt;
 
 use crate::eval;
@@ -75,6 +76,11 @@ impl Names for Model {
 }
 
 impl Model {
+    fn note(&mut self, span: Span, message: String) {
+        self.note_spans.push(span);
+        self.notes.push(message);
+    }
+
     /// A model with nothing in it, used to evaluate constants while compiling.
     pub fn empty(syms: Interner) -> Model {
         Model {
@@ -91,8 +97,11 @@ impl Model {
             has_processes: false,
             monitors: vec![],
             properties: vec![],
+            state_colours: vec![],
+            view_groups: vec![],
             settings: Settings::default(),
             notes: vec![],
+            note_spans: vec![],
             sweep: vec![],
             variant_fields: HashMap::new(),
             symmetry: None,
@@ -344,6 +353,7 @@ pub(crate) struct Compiler<'a> {
     pub lines: LineIndex,
     pub syms: Interner,
     pub diags: Vec<Diagnostic>,
+    ignore_spans: HashMap<Slot, Span>,
     pub overrides: HashMap<String, Value>,
     pub globals: HashMap<String, G>,
     consts: HashMap<usize, Lazy<Value>>,
@@ -369,6 +379,7 @@ impl<'a> Compiler<'a> {
             lines: LineIndex::new(src),
             syms: Interner::default(),
             diags: vec![],
+            ignore_spans: HashMap::new(),
             overrides,
             globals: HashMap::new(),
             consts: HashMap::new(),
@@ -857,7 +868,7 @@ impl<'a> Compiler<'a> {
                             (["engine"], Some("simulate")) => {
                                 self.m.settings.engine = Engine::Simulate
                             }
-                            (["engine"], Some(e)) => self.m.notes.push(format!(
+                            (["engine"], Some(e)) => self.m.note(*span, format!(
                                 "The `{e}` engine is not available yet; the exhaustive `explore` engine was used."
                             )),
                             (["runs"], _) => {
@@ -875,14 +886,14 @@ impl<'a> Compiler<'a> {
                                 }
                             }
                             (["strategy"], Some("random")) => {}
-                            (["strategy"], _) => self.m.notes.push(
+                            (["strategy"], _) => self.m.note(*span,
                                 "Only the `random` simulation strategy is available yet; it was used.".into(),
                             ),
                             (["ignore"], _) => {
                                 // Resolved once variables are laid out.
                             }
                             (["memory"], Some("exact")) => {}
-                            (["memory"], _) => self.m.notes.push(
+                            (["memory"], _) => self.m.note(*span,
                                 "Approximate memory is not implemented yet; states were stored exactly.".into(),
                             ),
                             _ => self.error_help(
@@ -940,21 +951,24 @@ impl<'a> Compiler<'a> {
                 },
             };
             let mut crash = false;
-            let mut pause = false;
+            let mut pause = None;
             for m in &a.modifiers {
                 let w: Vec<&str> = m.words.iter().map(|w| w.name.as_str()).collect();
                 match w.as_slice() {
                     ["may", "crash"] => crash = true,
-                    ["may", "pause"] => pause = true,
+                    ["may", "pause"] => pause = Some(m.span),
                     ["restart", "resetting", ..] => {}
                     _ => self.error(m.span, format!("unknown actor option `{}`", m.text())),
                 }
             }
-            if pause {
-                self.m.notes.push(format!(
+            if let Some(span) = pause {
+                self.m.note(
+                    span,
+                    format!(
                     "`may pause` is not implemented yet; copies of `{}` are still assumed fair.",
                     a.name.name
-                ));
+                ),
+                );
             }
             self.m.actors.push(Actor {
                 name: a.name.name.clone(),
@@ -1630,6 +1644,31 @@ impl<'a> Compiler<'a> {
         let ast = self.ast;
         for item in &ast.items {
             match &item.kind {
+                ItemKind::View(items) => {
+                    for view in items {
+                        if let ast::ViewItem::Group { name, levels, .. } = view {
+                            if self.m.view_groups.iter().any(|(n, _)| n == &name.name) {
+                                self.error(
+                                    name.span,
+                                    format!("duplicate view group `{}`", name.name),
+                                );
+                                continue;
+                            }
+                            let key = levels
+                                .iter()
+                                .map(|v| self.expr(&mut Cx::new(None), v))
+                                .collect();
+                            self.m.view_groups.push((name.name.clone(), key));
+                        }
+                        if let ast::ViewItem::StateColour {
+                            condition, colour, ..
+                        } = view
+                        {
+                            let predicate = self.expr(&mut Cx::new(None), condition);
+                            self.m.state_colours.push((predicate, colour.value.clone()));
+                        }
+                    }
+                }
                 ItemKind::DoneWhen(e) => {
                     let mut cx = Cx::new(None);
                     cx.property = true;
@@ -1667,6 +1706,7 @@ impl<'a> Compiler<'a> {
                                     K::Global(slot) => {
                                         if !self.m.settings.ignore.contains(&slot) {
                                             self.m.settings.ignore.push(slot);
+                                            self.ignore_spans.insert(slot, v.span);
                                         }
                                     }
                                     _ => self.error_help(
@@ -1722,10 +1762,10 @@ impl<'a> Compiler<'a> {
     fn finish(mut self) -> Model {
         self.sync_model();
         self.fold_constant_defs();
-        for &slot in &self.m.settings.ignore {
+        for slot in self.m.settings.ignore.clone() {
             if crate::visit::steers(&self.m, slot) {
                 let name = &self.m.slots[slot as usize].name;
-                self.m.notes.push(format!(
+                self.m.note(self.ignore_spans[&slot], format!(
                     "`ignore {name}`: something other than `{name}` itself reads `{name}`, so states that differ only in it may behave differently; treating them as the same can hide or invent failures."
                 ));
             }

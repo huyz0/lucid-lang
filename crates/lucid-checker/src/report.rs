@@ -32,7 +32,8 @@ pub struct StateGraph {
     pub edges: Vec<(u32, u32, u32)>,
 }
 
-/// Graphs with more states than this are not kept in a [`Report`].
+/// Inline JSON budget. Interactive clients can request the original compact
+/// graph separately via [`run_interactive`].
 pub const MAX_GRAPH_STATES: usize = 64;
 
 fn small_graph(g: &explore::Graph) -> Option<StateGraph> {
@@ -76,7 +77,23 @@ pub fn run(m: Model) -> Report {
 
 /// Checks a compiled model with options: threads, progress, a stop signal,
 /// and settings that override the model's `check:` block.
-pub fn run_with(mut m: Model, opts: &explore::Options) -> Report {
+pub fn run_with(m: Model, opts: &explore::Options) -> Report {
+    run_inner(m, opts, None)
+}
+
+/// Keep the encoded exploration for interactive grouping and on-demand queries.
+/// Batch checks still release their graph immediately after each model.
+pub fn run_interactive(m: Model) -> (Report, Option<explore::Graph>) {
+    let mut graph = None;
+    let report = run_inner(m, &explore::Options::default(), Some(&mut graph));
+    (report, graph)
+}
+
+fn run_inner(
+    mut m: Model,
+    opts: &explore::Options,
+    retained: Option<&mut Option<explore::Graph>>,
+) -> Report {
     opts.apply(&mut m.settings);
     let init = match explore::initial_states(&m) {
         Ok(i) => i,
@@ -243,7 +260,7 @@ pub fn run_with(mut m: Model, opts: &explore::Options) -> Report {
         .zip(&fired_n)
         .map(|(u, n)| (u.name.clone(), *n))
         .collect();
-    Report {
+    let report = Report {
         results,
         states: ex.graph.states.len(),
         steps: ex
@@ -258,7 +275,11 @@ pub fn run_with(mut m: Model, opts: &explore::Options) -> Report {
         error: None,
         graph: small_graph(&ex.graph),
         model: m,
+    };
+    if let Some(out) = retained {
+        *out = Some(ex.graph);
     }
+    report
 }
 
 // Each concurrent LTL check builds its own graph product. Use the number

@@ -6,27 +6,29 @@ use crate::ty::Ty;
 use crate::value::Value;
 use lucid_core::ast::{self, BinaryOp, ExprKind, ItemKind, QuantKind, UnaryOp};
 
+pub(super) const BUILTINS: &[(&str, Builtin, usize, usize)] = &[
+    ("len", Builtin::Len, 1, 1),
+    ("min", Builtin::Min, 1, 2),
+    ("max", Builtin::Max, 1, 2),
+    ("abs", Builtin::Abs, 1, 1),
+    ("first", Builtin::First, 1, 1),
+    ("last", Builtin::Last, 1, 1),
+    ("rest", Builtin::Rest, 1, 1),
+    ("append", Builtin::Append, 2, 2),
+    ("with", Builtin::With, 2, 2),
+    ("without", Builtin::Without, 2, 2),
+    ("keys", Builtin::Keys, 1, 1),
+    ("values", Builtin::Values, 1, 1),
+    ("range", Builtin::Range, 2, 2),
+    ("powerset", Builtin::Powerset, 1, 1),
+    ("closure", Builtin::Closure, 1, 1),
+    ("reachable", Builtin::Reachable, 3, 3),
+];
 fn builtin(name: &str) -> Option<(Builtin, usize, usize)> {
-    use Builtin::*;
-    Some(match name {
-        "len" => (Len, 1, 1),
-        "min" => (Min, 1, 2),
-        "max" => (Max, 1, 2),
-        "abs" => (Abs, 1, 1),
-        "first" => (First, 1, 1),
-        "last" => (Last, 1, 1),
-        "rest" => (Rest, 1, 1),
-        "append" => (Append, 2, 2),
-        "with" => (With, 2, 2),
-        "without" => (Without, 2, 2),
-        "keys" => (Keys, 1, 1),
-        "values" => (Values, 1, 1),
-        "range" => (Range, 2, 2),
-        "powerset" => (Powerset, 1, 1),
-        "closure" => (Closure, 1, 1),
-        "reachable" => (Reachable, 3, 3),
-        _ => return None,
-    })
+    BUILTINS
+        .iter()
+        .find(|entry| entry.0 == name)
+        .map(|&(_, b, min, max)| (b, min, max))
 }
 
 impl Compiler<'_> {

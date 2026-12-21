@@ -31,3 +31,6 @@ expect "people can walk": possible walking
 
 view:
     light as chip colours {red: "#d33", yellow: "#eb0", green: "#2a2"}
+    # Walking has its own palette. A dangerous combination takes priority.
+    walking as state colours {true: "blue"}
+    state when light == green and walking as colour "red"
