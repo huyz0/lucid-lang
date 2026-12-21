@@ -231,26 +231,38 @@ fn definition(src: &str, uri: &str, pos: &Value, roots: &[PathBuf]) -> Result<Va
     if parsed.has_errors() {
         return Ok(Value::Null);
     }
-    let model = &parsed.model;
+    let mut model = parsed.model;
     let selected = |a: &ActionDecl| {
         let header = a.span.start as usize..a.name.span.end as usize;
         header.contains(&at)
             || model
-                .annotations_for(a.span)
-                .iter()
+                .annotations
+                .get(&a.span.start)
+                .into_iter()
+                .flatten()
                 .any(|tag| tag.span.range().contains(&at))
     };
-    let action = model.items.iter().find_map(|i| match &i.kind {
-        ItemKind::Actor(actor) => actor.items.iter().find_map(|item| match item {
-            ActorItem::Action(a) if selected(a) => Some(a),
-            _ => None,
-        }),
-        ItemKind::Action(a) if selected(a) => Some(a),
-        _ => None,
+    // Navigation must work while other actions are still being mapped.
+    // Keep only the selected declaration and its inherited defaults.
+    model.items.retain_mut(|item| match &mut item.kind {
+        ItemKind::Model(_) => true,
+        ItemKind::Action(a) => selected(a),
+        ItemKind::Actor(actor) => {
+            actor.items.retain(|member| match member {
+                ActorItem::Action(a) => selected(a),
+                _ => false,
+            });
+            !actor.items.is_empty()
+        }
+        _ => false,
     });
-    let Some(action) = action else {
+    if model
+        .items
+        .iter()
+        .all(|item| matches!(item.kind, ItemKind::Model(_)))
+    {
         return Ok(Value::Null);
-    };
+    }
     if model.annotations.is_empty() {
         return Ok(Value::Null);
     }
@@ -263,12 +275,8 @@ fn definition(src: &str, uri: &str, pos: &Value, roots: &[PathBuf]) -> Result<Va
     let Some(root) = roots.iter().find(|root| dir.starts_with(root)) else {
         return Ok(Value::Null);
     };
-    let plan = native::workspace_bindings(&path, model, Some(root))?;
-    let Some((key, mut target)) = plan
-        .actions
-        .into_iter()
-        .find(|(_, t)| t.offset == action.span.start)
-    else {
+    let plan = native::workspace_bindings(&path, &model, Some(root))?;
+    let Some((key, mut target)) = plan.actions.into_iter().next() else {
         return Ok(Value::Null);
     };
     native::resolve(&key, &mut target)?;

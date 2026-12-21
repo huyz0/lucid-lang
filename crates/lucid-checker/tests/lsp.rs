@@ -151,6 +151,25 @@ fn workspace_navigation() {
     assert_eq!(replies[2]["result"]["range"]["start"]["line"], 2);
     assert!(replies[3]["result"].is_null());
     assert_eq!(replies[4]["result"], replies[1]["result"]);
+    let partial = r#"model "Bank"
+action unrelated:
+    when true
+@location("missing")
+actor Unfinished:
+    action pending:
+        when true
+actor Teller:
+    action unmapped:
+        when true
+    @bind("../Bank.java","Bank.pay")
+    action submit:
+        when true"#;
+    let jumps = session(
+        json!({"rootUri":url(&root)}),
+        vec![open(&uri, partial), go(1, 10, 8), go(2, 11, 12)],
+    );
+    assert_eq!(jumps[1]["result"], replies[1]["result"]);
+    assert_eq!(jumps[2]["result"], replies[1]["result"]);
     for (i, err) in [
         "no matching",
         "ambiguous host",
