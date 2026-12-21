@@ -24,31 +24,9 @@
 use lucid_checker::conform::{events, schedules, testgen, verify};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: lucid check [--json] [--workers N] [--time-limit T] [--progress]
-                   [--max-states N] [--max-depth N] [--no-symmetry]
-                   [--disk DIR [--resume] [--checkpoint-every T]]
-                   [--simulate [--runs N] [--seed N]] <model>...
-                   [--all | --model PATTERN ...] [--exclude-model PATTERN ...]
-       lucid models <source>... [--json] [--model PATTERN ...] [--exclude-model PATTERN ...]
-       lucid schedules <model> [--model NAME] --action <Actor.action> [--points N] [--max N] [--sample N --seed S | --replay <ids>]
-       lucid resolve <source> [--model NAME] --impl <type> --action <Actor.action>
-       lucid prove <source|model.lucid> [--compiler] [--model NAME|--attach file.attach.yaml] --impl <type> --action <Actor.action> [--solver z3|cvc5] [--timeout-ms N] [--smt-out <dir>] [--studio <file>]
-       lucid extract <source> [--model NAME] [-o <model.lucid>]
-       lucid instrument <model.lucid> [--attach file.attach.yaml] --impl TYPE --action KEY [--actor-id NAME] -o NEW_FILE
-       lucid instrument [model] <source> [--model NAME] [--impl <type> --action <Actor.action>] [--write|--check]
-       lucid bind [model] <source> [--model NAME] [-o <file>]
-       lucid attach <model.lucid> --to <source> [--host TYPE] [--reset NAME] [--observe NAME] [--package NAME] [--inline] [-o file]
-       lucid bind <model.lucid> [--attach file.attach.yaml] [-o file]
-       lucid locations <model.lucid>
-       lucid bindings <model.lucid> [--resolve]
-       lucid service <model.lucid> [--attach file.attach.yaml] --base-url ORIGIN [--max N]
-       lucid verify [--model NAME] [--json] [--gap N] [--studio <file> [--impl <type>]] <model> <log>...
-       lucid tests [--negative] [--cover steps|states|transitions] [--max N] [-o <file>] <model> [--model NAME]";
-
-fn usage() -> ExitCode {
-    eprintln!("{USAGE}");
-    ExitCode::from(2)
-}
+#[path = "lucid/args.rs"]
+mod args;
+use args::{binding_inputs, host_source, parse_args, usage, Args};
 
 #[cfg(not(target_family = "wasm"))]
 #[path = "lucid/attach.rs"]
@@ -71,28 +49,34 @@ mod studio;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match args.split_first() {
-        Some((cmd, rest)) if cmd == "schedules" => schedules_cmd(rest),
+    let Some((cmd, rest)) = args.split_first() else {
+        return usage();
+    };
+    match cmd.as_str() {
+        "schedules" => schedules_cmd(rest),
+        "extract" => extract_cmd(rest),
+        "check" => check(rest),
+        "verify" => verify_cmd(rest),
+        "tests" => tests_cmd(rest),
+        "instrument" => instrument_cmd(rest),
+        "bind" => bind_cmd(rest),
         #[cfg(not(target_family = "wasm"))]
-        Some((cmd, rest)) if cmd == "models" => models::list(rest),
-        #[cfg(not(target_family = "wasm"))]
-        Some((cmd, rest)) if cmd == "resolve" => resolve::run(rest, false),
-        #[cfg(not(target_family = "wasm"))]
-        Some((cmd, rest)) if cmd == "prove" => prove::run(rest),
-        #[cfg(not(target_family = "wasm"))]
-        Some((cmd, rest)) if cmd == "service" => service::run(rest),
-        #[cfg(not(target_family = "wasm"))]
-        Some((cmd, rest)) if cmd == "bindings" => attach::bindings(rest),
-        #[cfg(not(target_family = "wasm"))]
-        Some((cmd, rest)) if cmd == "locations" => attach::locations(rest),
-        Some((cmd, rest)) if cmd == "extract" => extract_cmd(rest),
-        Some((cmd, rest)) if cmd == "check" => check(rest),
-        Some((cmd, rest)) if cmd == "verify" => verify_cmd(rest),
-        Some((cmd, rest)) if cmd == "tests" => tests_cmd(rest),
-        Some((cmd, rest)) if cmd == "instrument" => instrument_cmd(rest),
-        #[cfg(not(target_family = "wasm"))]
-        Some((cmd, rest)) if cmd == "attach" => attach::discover(rest),
-        Some((cmd, rest)) if cmd == "bind" => bind_cmd(rest),
+        other => native_command(other, rest),
+        #[cfg(target_family = "wasm")]
+        _ => usage(),
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn native_command(cmd: &str, rest: &[String]) -> ExitCode {
+    match cmd {
+        "models" => models::list(rest),
+        "resolve" => resolve::run(rest, false),
+        "prove" => prove::run(rest),
+        "locations" => attach::locations(rest),
+        "bindings" => attach::bindings(rest),
+        "service" => service::run(rest),
+        "attach" => attach::discover(rest),
         _ => usage(),
     }
 }
@@ -102,58 +86,6 @@ fn read(path: &str) -> Result<String, ExitCode> {
         eprintln!("{path}: {e}");
         ExitCode::from(2)
     })
-}
-
-/// Options and positional arguments. `flags` take no value; `valued` take one.
-struct Args {
-    flags: Vec<String>,
-    values: Vec<(String, String)>,
-    files: Vec<String>,
-}
-
-fn parse_args(rest: &[String], flags: &[&str], valued: &[&str]) -> Option<Args> {
-    let mut out = Args {
-        flags: vec![],
-        values: vec![],
-        files: vec![],
-    };
-    let mut it = rest.iter();
-    while let Some(a) = it.next() {
-        if flags.contains(&a.as_str()) {
-            out.flags.push(a.clone());
-        } else if valued.contains(&a.as_str()) {
-            if a == "--model" && !flags.contains(&"--all") && out.value(a).is_some() {
-                return None;
-            }
-            out.values.push((a.clone(), it.next()?.clone()));
-        } else if a.starts_with('-') {
-            return None;
-        } else {
-            out.files.push(a.clone());
-        }
-    }
-    Some(out)
-}
-
-impl Args {
-    fn flag(&self, f: &str) -> bool {
-        self.flags.iter().any(|x| x == f)
-    }
-
-    fn value(&self, k: &str) -> Option<&str> {
-        self.values
-            .iter()
-            .rev()
-            .find(|(x, _)| x == k)
-            .map(|(_, v)| v.as_str())
-    }
-
-    fn number(&self, k: &str, default: usize) -> Option<usize> {
-        match self.value(k) {
-            None => Some(default),
-            Some(v) => v.parse().ok(),
-        }
-    }
 }
 
 fn check(rest: &[String]) -> ExitCode {
@@ -514,21 +446,15 @@ fn tests_cmd(rest: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// A single host file can describe both the model and the implementation.
-fn binding_inputs(args: &Args) -> Option<(&String, &String)> {
-    match args.files.as_slice() {
-        [source] if host_source(source) => Some((source, source)),
-        [path, source] => Some((path, source)),
-        _ => None,
-    }
-}
+#[path = "lucid/bind.rs"]
+mod bind;
 
 fn bind_cmd(rest: &[String]) -> ExitCode {
     let Some(args) = parse_args(rest, &[], &["-o", "--model", "--attach"]) else {
         return usage();
     };
     #[cfg(not(target_family = "wasm"))]
-    if matches!(args.files.as_slice(), [path] if path.ends_with(".lucid")) {
+    if args.model_path().is_some() {
         return attach::run(args, false);
     }
     if args.value("--attach").is_some() {
@@ -539,71 +465,9 @@ fn bind_cmd(rest: &[String]) -> ExitCode {
         [path, source] => (path, source),
         _ => return usage(),
     };
-    let mut inputs = vec![
-        std::path::PathBuf::from(source),
-        std::path::PathBuf::from(path),
-    ];
-    #[cfg(not(target_family = "wasm"))]
-    let project = if host_source(path) || std::path::Path::new(path).is_dir() {
-        match project(path, args.value("--model")) {
-            Ok(p) => Some(p),
-            Err(code) => return code,
-        }
-    } else {
-        None
-    };
-    #[cfg(not(target_family = "wasm"))]
-    let merged = project.and_then(|p| {
-        inputs.extend(p.files);
-        let use_root = path == source
-            || std::fs::canonicalize(source)
-                .is_ok_and(|s| std::fs::canonicalize(&p.path).ok() == Some(s));
-        use_root.then_some((p.model, p.bindings, p.path))
-    });
-    #[cfg(target_family = "wasm")]
-    let merged: Option<(String, String, std::path::PathBuf)> = None;
-    let (compiled, text, host) = if let Some((model, bindings, root)) = merged {
-        (compile_source(path, model), bindings, root)
-    } else {
-        let text = match read(source) {
-            Ok(t) => t,
-            Err(code) => return code,
-        };
-        (model(path, args.value("--model")), text, source.into())
-    };
-    let (_, m) = match compiled {
-        Ok(x) => x,
-        Err(code) => return code,
-    };
-    let ext = host
-        .extension()
-        .and_then(|s| s.to_str())
-        .unwrap_or_default();
-    match lucid_checker::conform::bind::generate(&m, ext, &text) {
-        Err(e) => {
-            eprintln!("{source}: {e}");
-            ExitCode::from(2)
-        }
-        Ok(code) => {
-            if let Some(out) = args.value("-o") {
-                if std::fs::canonicalize(out).is_ok_and(|dest| {
-                    inputs
-                        .iter()
-                        .any(|p| std::fs::canonicalize(p).as_ref().ok() == Some(&dest))
-                }) {
-                    eprintln!("binding output must differ from both input files");
-                    return ExitCode::from(2);
-                }
-                if let Err(e) = std::fs::write(out, code) {
-                    eprintln!("{out}: {e}");
-                    return ExitCode::from(2);
-                }
-            } else {
-                print!("{code}")
-            }
-            ExitCode::SUCCESS
-        }
-    }
+    bind::generate(&args, path, source)
+        .err()
+        .unwrap_or(ExitCode::SUCCESS)
 }
 
 fn instrument_cmd(rest: &[String]) -> ExitCode {
@@ -692,15 +556,6 @@ fn replace_source(path: &str, input: &str, output: &str) -> std::io::Result<()> 
         }
     }
     result
-}
-
-fn host_source(path: &str) -> bool {
-    matches!(
-        std::path::Path::new(path)
-            .extension()
-            .and_then(|s| s.to_str()),
-        Some("java" | "kt" | "rs" | "ts" | "go")
-    )
 }
 
 #[cfg(not(target_family = "wasm"))]

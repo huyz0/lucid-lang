@@ -170,17 +170,14 @@ pub(super) fn instrument(rest: &[String]) -> ExitCode {
     ) else {
         return usage();
     };
-    let ([path], Some(ty), Some(key), Some(out)) = (
-        args.files.as_slice(),
+    let (Some(path), Some(ty), Some(key), Some(out)) = (
+        args.model_path(),
         args.value("--impl"),
         args.value("--action"),
         args.value("-o"),
     ) else {
         return usage();
     };
-    if !path.ends_with(".lucid") {
-        return usage();
-    }
     let Ok((p, m)) = project(path, &args) else {
         return ExitCode::from(2);
     };

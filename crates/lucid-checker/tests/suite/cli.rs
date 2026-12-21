@@ -15,27 +15,43 @@ fn lucid(args: &[&str]) -> (i32, String, String) {
     )
 }
 
-const USAGE: &str = "usage: lucid check [--json] [--workers N] [--time-limit T] [--progress]
-                   [--max-states N] [--max-depth N] [--no-symmetry]
-                   [--disk DIR [--resume] [--checkpoint-every T]]
-                   [--simulate [--runs N] [--seed N]] <model>...
-                   [--all | --model PATTERN ...] [--exclude-model PATTERN ...]
-       lucid models <source>... [--json] [--model PATTERN ...] [--exclude-model PATTERN ...]
-       lucid schedules <model> [--model NAME] --action <Actor.action> [--points N] [--max N] [--sample N --seed S | --replay <ids>]
-       lucid resolve <source> [--model NAME] --impl <type> --action <Actor.action>
-       lucid prove <source|model.lucid> [--compiler] [--model NAME|--attach file.attach.yaml] --impl <type> --action <Actor.action> [--solver z3|cvc5] [--timeout-ms N] [--smt-out <dir>] [--studio <file>]
-       lucid extract <source> [--model NAME] [-o <model.lucid>]
-       lucid instrument <model.lucid> [--attach file.attach.yaml] --impl TYPE --action KEY [--actor-id NAME] -o NEW_FILE
-       lucid instrument [model] <source> [--model NAME] [--impl <type> --action <Actor.action>] [--write|--check]
-       lucid bind [model] <source> [--model NAME] [-o <file>]
-       lucid attach <model.lucid> --to <source> [--host TYPE] [--reset NAME] [--observe NAME] [--package NAME] [--inline] [-o file]
-       lucid bind <model.lucid> [--attach file.attach.yaml] [-o file]
-       lucid locations <model.lucid>
-       lucid bindings <model.lucid> [--resolve]
-       lucid service <model.lucid> [--attach file.attach.yaml] --base-url ORIGIN [--max N]
-       lucid verify [--model NAME] [--json] [--gap N] [--studio <file> [--impl <type>]] <model> <log>...
-       lucid tests [--negative] [--cover steps|states|transitions] [--max N] [-o <file>] <model> [--model NAME]
-";
+const USAGE: &str = include_str!("../../src/bin/lucid/usage.txt");
+
+#[test]
+fn usage_lists_all_commands() {
+    let commands: Vec<_> = USAGE
+        .lines()
+        .filter_map(|line| {
+            line.trim_start()
+                .trim_start_matches("usage: ")
+                .strip_prefix("lucid ")?
+                .split_whitespace()
+                .next()
+        })
+        .collect();
+    assert_eq!(
+        commands,
+        [
+            "check",
+            "models",
+            "schedules",
+            "resolve",
+            "prove",
+            "extract",
+            "instrument",
+            "instrument",
+            "bind",
+            "attach",
+            "bind",
+            "locations",
+            "bindings",
+            "service",
+            "verify",
+            "tests"
+        ]
+    );
+    assert!(USAGE.ends_with('\n'));
+}
 
 /// `--disk`: a run cut short by its time limit, then resumed.
 #[cfg(unix)]
