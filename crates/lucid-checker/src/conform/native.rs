@@ -17,6 +17,10 @@ mod bindings;
 pub use bindings::*;
 mod discovery;
 pub use discovery::*;
+mod verify;
+pub use verify::*;
+mod service;
+pub use service::*;
 
 /// Declared package, excluding comments and strings. Rust and TypeScript
 /// use directory components instead of package statements.

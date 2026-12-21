@@ -248,7 +248,11 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
     let Ok((text, m)) = super::model(path, None) else {
         return ExitCode::from(2);
     };
-    let result = attach::config(&text, args.value("--attach"))
+    let result = attach::annotated(&text, &args)
+        .and_then(|model| match model {
+            Some(ast) => lucid_checker::conform::native::service_config(&ast, origin),
+            None => attach::config(&text, args.value("--attach")),
+        })
         .map_err(Failure::Error)
         .and_then(|cfg| {
             let service = Service::parse(&m, origin, &cfg)?;

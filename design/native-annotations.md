@@ -103,3 +103,51 @@ overloads and multiple actions targeting the same method. Narrow a search
 with a package-qualified host or a file binding. Field names describe the
 expected state mapping. The implementation compiler checks signatures and
 visibility when building an adapter.
+
+## Verification without application edits
+
+Add `@location("attached/Bank.java")` directly above the model declaration
+in a copy of examples/bank.lucid saved as examples/native-bank.lucid.
+Then run these commands from the repository root.
+
+```sh
+lucid bind examples/native-bank.lucid
+lucid prove examples/native-bank.lucid --impl Bank --action Teller.transfer
+lucid instrument examples/native-bank.lucid --impl Bank --action Teller.transfer --actor-id teller -o Staged.java
+```
+
+Generated adapters require a single host and complete reset, observation,
+state and action mappings. Reset arguments and observation arrays follow
+model slot order. Field aliases identify direct fields for sequential
+proofs and trace emission, and JSON keys for services. Proofs and staged
+instrumentation select one action and use the existing direct-field
+recognizer. They can work without reset or observe methods. The only
+supported commit point is the successful return, also the default.
+Instrumentation writes a new file. Existing sidecars and comment headers
+remain supported separately.
+
+For a disposable HTTP test service, annotate the model and action like this.
+
+```lucid
+@location(url="http://localhost:8080")
+@reset("POST /test/reset")
+@observe("GET /balances")
+model "Bank"
+
+@field("fromBalance")
+var alice: 0..30 = 30
+@field("toBalance")
+var bob: 0..30 = 0
+
+actor Teller count 2:
+    @bind("POST /transfer")
+    action transfer:
+        when alice >= 10
+        alice -= 10
+        bob += 10
+```
+
+Only `lucid service bank.lucid --base-url http://localhost:8080` sends
+requests. It resets service state. The origin must match exactly. Use
+JSON keys `id` and `accepted` for the actor ID and result. The existing
+service sidecar supports custom names for those keys.
