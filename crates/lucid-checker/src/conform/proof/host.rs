@@ -241,6 +241,49 @@ impl<'a> Body<'a> {
     }
 }
 
+/// The attachment subset has no trace markers or assumed synchronization.
+/// Require explicit receivers so locals cannot shadow the mapped fields.
+fn direct(mut result: Method, lang: &str, lines: &[Statement]) -> Result<Method, String> {
+    let [guard, debit, credit, ret] = lines else {
+        return Err("expected a refusal guard, two field updates and a Boolean return".into());
+    };
+    let (receiver, start, end) = match lang {
+        "rs" => ("self.", "if ", "{return false;}"),
+        "go" => ("b.", "if ", "{return false}"),
+        _ => ("this.", "if(", ")return false"),
+    };
+    let test = guard
+        .text
+        .strip_prefix(start)
+        .and_then(|s| s.strip_prefix(receiver))
+        .and_then(|s| s.strip_prefix(&result.names[0]))
+        .and_then(|s| s.strip_suffix(end))
+        .ok_or("expected early rejection on the first mapped field")?;
+    (result.comparison, result.threshold) = comparison(test, true)?;
+    result.sites = vec![super::Site::new("guard", guard.range.clone())];
+    for (i, write) in [debit, credit].iter().enumerate() {
+        let rhs = write
+            .text
+            .strip_prefix(receiver)
+            .and_then(|s| s.strip_prefix(&result.names[i]))
+            .ok_or("expected explicit field writes in state order")?;
+        result.deltas[i] = delta(rhs, true)?;
+        result
+            .sites
+            .push(super::Site::new("write", write.range.clone()));
+    }
+    let tail = if lang == "rs" {
+        ret.text.as_str()
+    } else {
+        ret.text.strip_prefix("return ").ok_or("expected return")?
+    };
+    result.returns_success = tail.parse().map_err(|_| "expected Boolean literal")?;
+    result
+        .sites
+        .push(super::Site::new("return", ret.range.clone()));
+    Ok(result)
+}
+
 fn generated(m: &Model, lang: &str, src: &str, marker: &str) -> Result<String, String> {
     let line = src
         .lines()
@@ -327,6 +370,21 @@ pub(super) fn lower(
         branches: None,
         aliased: [false; 2],
     };
+    if project.is_some_and(|(p, _)| p.attached) {
+        if lang == "rs" {
+            let receiver = method_node
+                .child_by_field_name("parameters")
+                .and_then(|p| p.named_child(0))
+                .ok_or("expected &mut self")?;
+            if compact(&src[receiver.byte_range()]) != "&mut self" {
+                return Err("attached Rust writes require &mut self".into());
+            }
+        }
+        if by_value {
+            return Err("expected pointer receiver".into());
+        }
+        return direct(result, lang, &lines);
+    }
     let obs = c.observe;
     // First lower the short-circuit gate. Project proofs then compose the
     // selected delegate. Standalone snippets only support a refusal witness.

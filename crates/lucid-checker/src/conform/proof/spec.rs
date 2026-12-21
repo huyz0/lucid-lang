@@ -2,14 +2,14 @@
 use super::{number, State};
 use crate::{ir::Model, ty::Ty, value::Value};
 use lucid_core::ast::{
-    ActorItem, BinaryOp as B, Expr, ExprKind as E, ItemKind, StmtKind, UnaryOp as U,
+    ActorItem, AssignOp, BinaryOp as B, Expr, ExprKind as E, ItemKind, StmtKind, UnaryOp as U,
 };
 
 pub(super) struct Spec {
     pub initial: State,
     pub bounds: Vec<(String, i64, i64)>,
     pub guard: Expr,
-    pub writes: Vec<(String, Expr)>,
+    writes: Vec<(String, Expr, Option<AssignOp>)>,
     pub invariants: Vec<Expr>,
 }
 
@@ -55,7 +55,7 @@ fn term(x: &Expr, state: &State) -> Result<String, String> {
 }
 
 impl Spec {
-    pub fn read(m: &Model, model_text: &str, key: &str) -> Result<Self, String> {
+    pub fn read(m: &Model, model_text: &str, key: &str, attached: bool) -> Result<Self, String> {
         let parsed = lucid_core::parse(model_text);
         let mut bounds = vec![];
         let mut initial = State::new();
@@ -100,10 +100,25 @@ impl Spec {
         let mut guard = None;
         let mut locals = std::collections::BTreeMap::new();
         let mut writes = vec![];
+        let mut written = std::collections::BTreeSet::new();
         for stmt in body.ok_or("missing action")? {
             match &stmt.kind {
-                StmtKind::When(e) => guard = Some(e.clone()),
-                StmtKind::Let { names, value } => {
+                StmtKind::When(e) if guard.is_none() => guard = Some(e.clone()),
+                StmtKind::Assign { target, op, value } if attached => {
+                    let E::Name(to) = &target.kind else {
+                        return Err("expected scalar assignment".into());
+                    };
+                    if guard.is_none() {
+                        return Err("expected a leading guard".into());
+                    }
+                    // Final field bounds cover every write only when no
+                    // intermediate value can be overwritten.
+                    if !written.insert(&to.name) {
+                        return Err(format!("repeated assignment to {}", to.name));
+                    }
+                    writes.push((to.name.clone(), value.clone(), Some(*op)));
+                }
+                StmtKind::Let { names, value } if !attached => {
                     locals.insert(names[0].name.clone(), value.clone());
                 }
                 StmtKind::Assign { target, value, .. } => {
@@ -116,6 +131,7 @@ impl Spec {
                             .get(&from.name)
                             .ok_or("missing pre-state expression")?
                             .clone(),
+                        None,
                     ));
                 }
                 _ => return Err("unsupported action".into()),
@@ -148,8 +164,16 @@ impl Spec {
 
     pub fn step(&self, state: &State) -> Result<(String, State), String> {
         let mut after = state.clone();
-        for (name, e) in &self.writes {
-            after.insert(name.clone(), term(e, state)?);
+        for (name, e, op) in &self.writes {
+            // Extracted contracts snapshot RHS values in locals. Standalone
+            // Lucid actions instead see every preceding assignment.
+            let rhs = term(e, if op.is_some() { &after } else { state })?;
+            let value = match op {
+                Some(AssignOp::Add) => format!("(+ {} {rhs})", after[name]),
+                Some(AssignOp::Sub) => format!("(- {} {rhs})", after[name]),
+                _ => rhs,
+            };
+            after.insert(name.clone(), value);
         }
         Ok((term(&self.guard, state)?, after))
     }

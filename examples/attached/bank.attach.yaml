@@ -1,0 +1,7 @@
+model: Bank
+source: attached/Bank.java
+host: Bank
+reset: reset
+observe: observe
+state: alice bob
+action.Teller.transfer: transfer
