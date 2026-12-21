@@ -45,6 +45,8 @@ lucid verify examples/bank.lucid app.log
 lucid tests examples/bank.lucid -o bank-tests.json
 ```
 
+[Lucid Studio](web/studio/README.md) lets you edit a specification as code or a visual model, run the checker and explore state graphs in your browser. Drafts stay in memory until you close or reload the page.
+
 Libraries for writing the events and running the generated tests plug into
 each language's usual logging: [Rust](crates/lucid-trace) (`tracing`),
 [Go](libs/go) (`slog`), [Java and Kotlin](libs/jvm) (SLF4J) and

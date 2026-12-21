@@ -1,0 +1,246 @@
+#builder:not(.expressing) #expressions,
+#builder.expressing :is(#flow, #machine, #newState, #newRule) {
+  display: none;
+}
+#builder.expressing :is(#flowMode, #statesMode) {
+  background: none;
+  color: var(--muted);
+}
+#builder.expressing #exprModeTab {
+  color: var(--accent);
+  background: var(--tint);
+}
+#builder {
+  container-type: inline-size;
+}
+#expressions {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  font-size: 12px;
+}
+.exprHead,
+.exprRow,
+.exprCaption {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.exprHead {
+  padding: 9px 13px;
+  border-bottom: 1px solid var(--line);
+}
+#exprChoose {
+  min-width: 0;
+  flex: 1;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  padding: 7px;
+}
+#expressions button .icon {
+  width: 14px;
+  height: 14px;
+}
+#expressions button {
+  flex-shrink: 0;
+  padding: 6px;
+  color: var(--muted);
+}
+#expressions #exprNew {
+  color: var(--on-primary);
+  background: var(--primary);
+  padding: 8px 10px;
+}
+.exprTree {
+  overflow: auto;
+  scrollbar-width: thin;
+  flex: 1;
+  padding: 10px 15px;
+}
+.exprTree .flowEmpty {
+  text-align: center;
+  max-width: 300px;
+  margin: auto;
+  line-height: 1.6;
+}
+.exprCaption {
+  padding: 0 2px 9px;
+  gap: 11px;
+}
+.exprCaption b {
+  font-size: 14px;
+}
+.exprCard {
+  min-width: 260px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  overflow: visible;
+}
+.exprCard .exprCard {
+  min-width: 230px;
+}
+.exprRow {
+  padding: 5px 8px;
+  min-height: 39px;
+}
+.exprRow small {
+  font-weight: 520;
+  white-space: nowrap;
+}
+.exprRow code {
+  font: 12px Jet;
+  overflow-wrap: anywhere;
+}
+.exprRow:is(:hover, :focus-within) {
+  background: var(--layer-focus);
+  border-radius: 6px;
+}
+.exprKids {
+  display: grid;
+  gap: 6px;
+  padding: 0 8px 8px 14px;
+  grid-template-columns: minmax(min-content, 1fr);
+}
+.exprCard.closed > .exprKids {
+  display: none;
+}
+.closed > .exprRow [data-act="fold"] {
+  transform: rotate(-90deg);
+}
+#expressions .exprValue,
+.exprOp {
+  font: 12px Jet;
+  color: var(--value-text);
+  background: var(--value-bg);
+  padding: 5px 9px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  flex-shrink: 1;
+}
+#expressions .exprValue:hover,
+.exprOp:hover {
+  background: var(--hover);
+  outline: 1px solid var(--edge);
+}
+.exprOp {
+  color: var(--gold);
+  background: var(--raised);
+  cursor: pointer;
+  max-width: 123px;
+}
+.exprPreview {
+  padding: 14px 0;
+}
+.exprPreview pre,
+#exprDraft {
+  font: 12px/1.65 Jet;
+  padding: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  margin: 8px 0;
+}
+#exprDraft {
+  max-height: 180px;
+  overflow: auto;
+}
+#exprArgs {
+  display: grid;
+  gap: 12px;
+}
+#exprArgs:empty,
+#exprProblem:empty {
+  display: none;
+}
+dialog:has(.expressionForm) {
+  width: min(460px, 95vw);
+}
+.expressionForm textarea {
+  min-height: 126px;
+}
+#content .expressionForm .primary {
+  margin: 0;
+}
+.flowRow button.fx {
+  font: italic 12px Jet;
+  color: var(--cyan);
+}
+@container (max-width:530px) {
+  #builder .modes {
+    padding-inline: 4px;
+    gap: 1px;
+  }
+  #builder .modes button {
+    padding: 6px;
+    font-size: 11px;
+  }
+  #builder .modes #summary {
+    display: none;
+  }
+  #builder.flowing .tools {
+    padding-inline: 4px;
+  }
+  .exprKids {
+    padding: 0 4px 5px 6px;
+  }
+  .exprTree {
+    padding: 8px;
+  }
+  .exprRow {
+    padding: 4px;
+    gap: 3px;
+  }
+}
+@container (max-width:395px) {
+  #builder.flowing .modes {
+    padding-right: 0;
+  }
+  #builder.flowing .modes button {
+    padding: 5px 3px;
+  }
+  #builder.flowing .tools {
+    gap: 0;
+  }
+  #builder.flowing .tools button {
+    padding: 2px;
+  }
+}
+.exprRow.compact {
+  padding: 8px;
+  flex-wrap: wrap;
+}
+.exprRow.compact span {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+#expressions .compact span [data-act="extend"] {
+  padding: 2px;
+  color: var(--muted);
+}
+#expressions .compact span [data-act="extend"]:hover {
+  color: var(--text);
+}
+.exprTree,
+.exprHead {
+  font-variant-ligatures: none;
+}
+#builder.expressing #statesMode {
+  background: none;
+  color: var(--muted);
+}
+
+.exprCaption .expressionName {
+  font-size: 13px;
+  min-width: 0;
+  padding: 3px 5px;
+  text-align: left;
+}
+#builder .exprCaption .expressionName span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}

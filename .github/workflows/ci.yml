@@ -35,6 +35,24 @@ jobs:
         run: cargo test --release -p lucid-checker --test suite golden
       - name: Build for the browser
         run: cargo build -p lucid-core -p lucid-checker -p lucid-wasm-viz --lib --target wasm32-unknown-unknown --release
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/studio/package-lock.json
+      - name: Generate Studio checker bindings
+        run: |
+          cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          wasm-bindgen --target web --out-dir web/studio/pkg target/wasm32-unknown-unknown/release/lucid_wasm_viz.wasm
+      - name: Lint, type check and build Studio
+        working-directory: web/studio
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+      - name: Run Studio tests in Chrome
+        working-directory: web/studio
+        run: npm test
       - uses: taiki-e/install-action@cargo-llvm-cov
       - name: Coverage of the parser (at least 95% of lines)
         run: cargo llvm-cov -p lucid-core --fail-under-lines 95 --summary-only

@@ -184,9 +184,21 @@ impl Outline {
                 self.nested(|o| {
                     for i in items {
                         match i {
+                            ViewItem::Group { name, levels, .. } => o.line(format!(
+                                "group {} = {}",
+                                name.name,
+                                levels.iter().map(sexpr).collect::<Vec<_>>().join(", ")
+                            )),
                             ViewItem::Show { name, value, .. } => {
                                 o.line(format!("show {} = {}", name.name, sexpr(value)))
                             }
+                            ViewItem::StateColour {
+                                condition, colour, ..
+                            } => o.line(format!(
+                                "state when {} as colour {:?}",
+                                sexpr(condition),
+                                colour.value
+                            )),
                             ViewItem::Layout {
                                 targets,
                                 widget,

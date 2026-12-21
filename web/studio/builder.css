@@ -1,0 +1,642 @@
+#preview:not(.building) #builder,
+.building #canvas,
+.building #controls,
+.building #model {
+  display: none;
+}
+
+#builder {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+body.wide #preview {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  background: var(--bg);
+}
+body.wide #validation {
+  display: none;
+}
+.tools,
+#dock,
+#hint,
+.formActions,
+.pair {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.tools {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+.tools button,
+.tools select,
+#dock button {
+  height: 30px;
+  font-size: 12px;
+}
+.tools .icon,
+#dock .icon {
+  width: 15px;
+}
+#redoEdit svg {
+  transform: scaleX(-1);
+}
+#newState,
+#newRule,
+#machine,
+.fields select {
+  border: 1px solid var(--line);
+  background: var(--side);
+  color: var(--text);
+  padding: 5px 10px;
+}
+#machine {
+  max-width: 28%;
+  font-family: Jet;
+  color: var(--cyan);
+  cursor: pointer;
+}
+#newState {
+  cursor: grab;
+  background: var(--tint);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+  touch-action: none;
+}
+#newRule svg {
+  color: var(--mint);
+}
+#newState:hover,
+#newRule:hover,
+#dock button:hover {
+  background: var(--hover);
+}
+#board {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: radial-gradient(var(--dot) 1px, transparent 1.25px) 0 0/18px 18px;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+#board:active {
+  cursor: grabbing;
+}
+#world {
+  position: absolute;
+  transform-origin: 0 0;
+}
+#links {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+}
+#links .link,
+#wire {
+  stroke: var(--edge);
+  stroke-width: 2;
+  fill: none;
+}
+#wire {
+  stroke: var(--accent);
+  stroke-dasharray: 5 4;
+  pointer-events: none;
+}
+#links .hit {
+  stroke: transparent;
+  stroke-width: 18;
+  cursor: pointer;
+  fill: none;
+}
+#links .link:has(+ .hit:hover) {
+  stroke: var(--accent);
+}
+#tip path {
+  fill: var(--edge);
+}
+#world .edgeLabel,
+.stateCard,
+#ghost {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--line);
+  background: var(--raised);
+  box-shadow: 0 4px 12px #0001;
+}
+#world .edgeLabel {
+  background: var(--layer-2);
+  gap: 5px;
+  font-size: 12px;
+  padding: 5px 9px;
+  border-radius: 8px;
+}
+.edgeLabel span,
+.stateBody span,
+.stateBody small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 111px;
+}
+#world .edgeLabel:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.edgeLabel .icon {
+  color: var(--gold);
+  width: 13px;
+  height: 13px;
+}
+#world .stateCard {
+  width: 142px;
+  height: 74px;
+  border-radius: 13px;
+  background: var(--layer-1);
+  box-shadow: 0 7px 18px #0002;
+}
+.stateCard.accent {
+  color: var(--accent);
+}
+.stateCard.blue {
+  color: var(--cyan);
+}
+#world .stateCard:is(:hover, :focus-within) {
+  border-color: var(--edge);
+}
+#world .stateCard:not(.systemCard):is(:hover, :focus-within),
+#world .edgeLabel:is(:hover, :focus-visible) {
+  background: var(--layer-focus);
+}
+#world .armed {
+  border-color: currentColor;
+  box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 13%, transparent);
+}
+#world .stateBody {
+  height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  padding: 0 16px;
+  cursor: grab;
+  gap: 6px;
+  background: none;
+  color: inherit;
+}
+.stateBody span {
+  font: 15px Jet;
+}
+.stateBody i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
+  margin-right: 8px;
+  vertical-align: 2px;
+}
+.stateBody small {
+  font-size: 11.5px;
+}
+.stateBody small svg {
+  height: 10px;
+  width: 10px;
+  fill: var(--muted);
+}
+#world .port {
+  position: absolute;
+  border-radius: 50%;
+  width: 26px;
+  height: 26px;
+  padding: 6px;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  cursor: crosshair;
+  background: transparent;
+  color: inherit;
+}
+.port.left {
+  left: 0;
+}
+.port.right {
+  left: 100%;
+}
+.port:before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border: 2px solid currentColor;
+  background: var(--side);
+  border-radius: 100%;
+}
+.port:hover:before {
+  background: currentColor;
+  transform: scale(1.3);
+}
+#dock {
+  position: absolute;
+  bottom: 11px;
+  right: 13px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--side);
+  color: var(--muted);
+  gap: 1px;
+}
+#center {
+  font-variant-numeric: tabular-nums;
+}
+#hint {
+  padding: 7px 15px;
+  font-size: 11.5px;
+  color: var(--muted);
+  min-height: 34px;
+  justify-content: space-between;
+}
+#hint button {
+  color: var(--accent);
+  white-space: nowrap;
+  font-size: 11.5px;
+  padding: 3px;
+}
+#empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+  cursor: default;
+}
+#empty small {
+  max-width: 260px;
+  line-height: 1.6;
+}
+#empty .icon {
+  width: 34px;
+  height: 34px;
+  color: var(--accent);
+}
+#empty button {
+  height: 35px;
+}
+#ghost {
+  position: fixed;
+  z-index: 20;
+  color: var(--accent);
+  pointer-events: none;
+  padding: 20px 32px;
+  border-radius: 12px;
+}
+.fields {
+  display: grid;
+  gap: 15px;
+}
+.fields label {
+  font-size: 12px;
+  min-width: 0;
+  flex: 1;
+}
+.fields input,
+.fields select {
+  display: block;
+  margin-top: 7px;
+  font-size: 14px;
+  background: var(--bg);
+  width: 100%;
+  height: 40px;
+}
+.fields small {
+  line-height: 1.6;
+  margin: 0 !important;
+}
+.fields .check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.fields .check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+#problem {
+  color: var(--error);
+}
+#problem:empty {
+  display: none;
+}
+#content .formActions button {
+  margin: 0;
+}
+#content #remove {
+  color: var(--error);
+  width: auto;
+  margin-right: 12px;
+}
+.pair {
+  gap: 12px;
+}
+@media (max-width: 1060px) {
+  #preview > .bar {
+    padding: 0 5px;
+    gap: 0;
+  }
+  #preview .tab {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .tools {
+    padding: 8px 5px;
+    gap: 2px;
+  }
+  #newRule,
+  #newState,
+  #machine {
+    padding: 4px 6px;
+  }
+  #newRule .icon {
+    display: none;
+  }
+}
+#builder:not(.system) :is(#addActor, #addChannel, #addProcess),
+#builder.system :is(#machine, #newState, #newRule) {
+  display: none;
+}
+.modes {
+  display: flex;
+  align-items: center;
+  padding: 9px 14px 0;
+  gap: 3px;
+}
+.modes button {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 6px 11px;
+}
+#builder.system:not(.flowing) #systemMode,
+#builder:not(.system) #statesMode {
+  background: var(--tint);
+  color: var(--accent);
+}
+#summary {
+  margin-left: auto;
+  white-space: nowrap;
+}
+#builder.system .tools button[id^="add"] {
+  border: 1px solid var(--line);
+  background: var(--side);
+  padding: 5px 10px;
+  white-space: nowrap;
+  touch-action: none;
+}
+#builder.system .tools button[id^="add"]:hover {
+  background: var(--hover);
+}
+#addActor {
+  color: var(--accent);
+  cursor: grab;
+}
+#addChannel {
+  color: var(--cyan);
+  cursor: grab;
+}
+#addProcess {
+  color: var(--mint);
+}
+#world .systemCard {
+  width: 204px;
+  overflow: visible;
+  color: var(--accent);
+  padding: 0 10px;
+}
+#world .systemCard.channel {
+  color: var(--cyan);
+}
+#world .systemCard button:not(.port) {
+  height: 30px;
+  justify-content: start;
+  width: 100%;
+  font-size: 13px;
+  padding: 4px 7px;
+  gap: 7px;
+}
+#world .systemCard button span,
+.systemCard small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#world .systemCard button.sysHeader:not(.port) {
+  height: 45px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  font-weight: 650;
+  font-size: 15px;
+  cursor: grab;
+  margin-bottom: 3px;
+}
+#world .sysHeader small {
+  margin-left: auto;
+  color: inherit;
+  max-width: 78px;
+}
+#world .systemCard .member,
+#world .systemCard .messageType {
+  background: var(--layer-2);
+  color: var(--text);
+  font:
+    12.5px Jet,
+    monospace;
+}
+.systemCard .icon {
+  width: 15px;
+}
+#world .member .icon {
+  color: var(--cyan);
+}
+#world .member.action .icon {
+  color: var(--gold);
+}
+#world .member.process .icon {
+  color: var(--mint);
+}
+#world .systemCard .addMember {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 3px;
+}
+#world .systemCard button.procStep:not(.port) {
+  height: 51px;
+  text-align: left;
+  background: var(--layer-3);
+  border: 1px solid var(--line);
+  color: var(--text);
+  padding-left: 15px;
+  font: 12px Jet;
+}
+#world .procStep small {
+  display: grid;
+  place-items: center;
+  height: 21px;
+  width: 21px;
+  background: var(--layer-1);
+  color: var(--mint);
+  border-radius: 6px;
+}
+#world .messageLabel {
+  color: var(--cyan);
+  font: 12px Jet;
+  max-width: 82px;
+  overflow: hidden;
+}
+.systemCard.channel > small {
+  display: block;
+  margin: 2px 7px;
+}
+.fields textarea {
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font:
+    13px/1.6 Jet,
+    monospace;
+  display: block;
+  resize: vertical;
+  width: 100%;
+  min-height: 108px;
+  padding: 10px;
+  margin-top: 7px;
+}
+.fields {
+  grid-template-columns: minmax(0, 1fr);
+}
+.flags {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+@media (max-width: 500px) {
+  #summary {
+    font-size: 10px;
+  }
+  #builder.system .tools button[id^="add"] {
+    padding: 5px;
+  }
+}
+#world .systemCard button:not(.port):is(:hover, :focus-visible, .stepTarget) {
+  background: var(--layer-focus);
+}
+#world .procStep[data-sort="true"] {
+  cursor: grab;
+}
+#world .procStep.stepTarget {
+  background: var(--tint);
+  outline: 1px dashed var(--accent);
+}
+#world .procStep span {
+  flex: 1;
+}
+.procStep em {
+  display: block;
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font: 11px Jet;
+}
+#world .procStep small {
+  flex-shrink: 0;
+}
+#badge:empty {
+  visibility: hidden;
+}
+
+#declarations {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--line);
+  overflow: auto;
+  flex-shrink: 0;
+  scrollbar-width: thin;
+}
+#declarations:empty,
+#builder:is(.styling, .flowing, .expressing) #declarations {
+  display: none;
+}
+#declarations button {
+  font: 12px Jet;
+  gap: 5px;
+  color: var(--muted);
+  padding: 4px 6px;
+  flex-shrink: 0;
+}
+#declarations .icon {
+  width: 13px;
+  height: 13px;
+}
+#builder #world .systemCard:has([contenteditable]) {
+  min-width: max-content;
+  z-index: 5;
+}
+#builder #world .systemCard button:has([contenteditable]) {
+  min-width: max-content;
+}
+#builder #world .systemCard span:has([contenteditable]) {
+  overflow: visible;
+  max-width: none;
+}
+#builder #world .edgeLabel:has([contenteditable]) {
+  width: max-content;
+  max-width: none;
+  z-index: 5;
+}
+#builder #world .edgeLabel:not(.messageLabel) span {
+  max-width: none;
+}
+#builder #world .systemCard [contenteditable] {
+  overflow: visible;
+  white-space: pre;
+}
+#builder #processLabel {
+  font: 12px Jet;
+  color: var(--text);
+  flex-shrink: 0;
+}
+
+#builder #world .stateCard:not(.systemCard) .stateBody span {
+  max-width: none;
+}
+#builder #world .stateCard:not(.systemCard):has([contenteditable]) {
+  min-width: max-content;
+  z-index: 5;
+}
+#builder #world .stateBody:has([contenteditable]) {
+  min-width: max-content;
+}
+#declarations button[data-kind="expect"] {
+  font-family: inherit;
+}
+#declarations button:focus-within {
+  color: var(--text);
+}
+#declarations button:hover {
+  color: var(--text);
+}

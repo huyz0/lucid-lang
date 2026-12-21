@@ -1,0 +1,30 @@
+model "Traffic light"
+
+# State
+type Color = red | green | yellow
+var light: Color = red
+
+# Transitions
+action Go:
+    when light == red
+    light = green
+
+action Slow:
+    when light == green
+    light = yellow
+
+action Stop:
+    when light == yellow
+    light = red
+
+# Properties
+expect "Red is reachable": possible light == red
+expect "Can turn green": possible light == green
+expect "Can turn yellow": possible light == yellow
+
+# The palette follows the type. Action colours style the arrows.
+view:
+    Color as colours {red: "red", green: "green", yellow: "amber"}
+    Go as transition {colour: "green"}
+    Slow as transition {colour: "amber"}
+    Stop as transition {colour: "red"}

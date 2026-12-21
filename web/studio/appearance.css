@@ -1,0 +1,213 @@
+#builder .modes {
+  overflow-x: auto;
+  flex-shrink: 0;
+  scrollbar-width: thin;
+}
+#builder .modes button {
+  white-space: nowrap;
+  padding: 6px 8px;
+}
+#builder.styling > :not(.modes, #appearance),
+#builder:not(.styling) #appearance {
+  display: none !important;
+}
+#builder.styling .modes button:not(#appearanceMode) {
+  background: none !important;
+  color: var(--muted) !important;
+}
+#builder.styling #appearanceMode {
+  background: var(--tint);
+  color: var(--text);
+}
+#appearance {
+  padding: 14px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+#appearance .paletteHeader {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px 4px;
+}
+#appearance section {
+  display: grid;
+  gap: 7px;
+  margin-top: 10px;
+  padding: 14px;
+  background: var(--layer-1);
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+#appearance section > small {
+  margin-bottom: 4px;
+  line-height: 1.5;
+}
+#appearance select,
+#appearance input:not([type="color"]) {
+  background: var(--layer-2);
+  border: 1px solid var(--line);
+  height: 32px;
+  font: 12px Inter;
+  color: var(--text);
+  min-width: 0;
+  border-radius: 7px;
+  padding: 0 8px;
+}
+#appearance section > select {
+  width: 100%;
+  font-family: Jet;
+}
+.appearanceRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+.appearanceRow span,
+.appearanceRow input:not([type="color"]) {
+  flex: 1;
+  min-width: 0;
+  font: 12px Jet;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.appearanceRow select {
+  width: 98px;
+}
+.appearanceRow button {
+  font-size: 11px;
+  padding: 5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.appearanceRow input[type="color"] {
+  appearance: none;
+  padding: 0;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  background: var(--swatch);
+  cursor: pointer;
+}
+.appearanceRow input[type="color"]::-webkit-color-swatch-wrapper {
+  opacity: 0;
+}
+.appearanceRow.linkedNode {
+  background: var(--layer-focus);
+  outline: 3px solid var(--layer-focus);
+  border-radius: 5px;
+}
+#tip path {
+  fill: context-stroke !important;
+}
+#world .edgeLabel .icon {
+  color: inherit;
+}
+.graphScroll .map {
+  position: static;
+}
+#canvas .graphScroll {
+  display: flex;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+#canvas .graphScroll .map {
+  margin: auto;
+  flex: none;
+}
+.map .edgeTag text {
+  fill: currentColor;
+}
+.map .edgeTag rect {
+  stroke: color-mix(in srgb, currentColor 35%, var(--line));
+}
+.map .node text {
+  font: 14px Jet;
+}
+.graphLegend {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 12px;
+  padding: 7px 10px;
+  max-width: 65%;
+  max-height: 65%;
+  overflow: auto;
+}
+.graphLegend summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.graphLegend div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 8px 0 2px;
+  overflow-wrap: anywhere;
+}
+.graphLegend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+#canvas .graphScroll {
+  bottom: 52px;
+}
+#canvas .zoom {
+  border: 1px solid var(--line);
+}
+#canvas .zoom button {
+  color: var(--text);
+}
+#canvas .zoom button:hover {
+  background: var(--hover);
+}
+#builder .modes #summary {
+  display: none;
+}
+#appearance .paletteHeader button {
+  padding: 5px;
+  color: var(--muted);
+}
+#appearance .paletteHeader button:last-child {
+  transform: scaleX(-1);
+}
+#appearance .paletteHeader small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#appearance .appearanceRow:has(input:not([type="color"])) {
+  flex-wrap: wrap;
+}
+#appearance .appearanceRow input:not([type="color"]) {
+  min-width: 140px;
+}
+
+#canvas #labels {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 5px 9px;
+}
+#canvas #labels[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--text);
+}
+
+.graphScroll {
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.graphScroll:active {
+  cursor: grabbing;
+}

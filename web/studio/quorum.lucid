@@ -1,0 +1,34 @@
+model "Quorum — majority vote"
+
+# Each voter decides once. Counts never exceed three.
+var votes: 0..3 = 0
+var yes: 0..3 = 0
+
+actor Voter count 3:
+    process:
+        pick agrees from {true, false}
+        if agrees:
+            yes = min(
+                3,
+                yes + 1
+            )
+        votes += 1
+
+# A majority can decide early, or reject after all votes.
+def decided = (
+    yes >= 2            # majority reached
+    or (
+        votes == 3
+        and yes < 2
+    )
+)
+
+# Try swapping 'or' for 'and' above. Can we still decide?
+expect "Always finishes": eventually decided
+expect "Votes are consistent": always (
+    yes <= votes and votes <= 3
+)
+
+# The graph can use a definition just like a property.
+view:
+    state when decided as colour "green"

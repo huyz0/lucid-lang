@@ -1,0 +1,613 @@
+main {
+  --sidebar-width: clamp(
+    190px,
+    var(--sidebar-size, clamp(202px, 17vw, 265px)),
+    min(520px, 100vw - 730px)
+  );
+  --editor-limit: calc(100% - var(--sidebar-width) - 410px);
+  --editor-size: clamp(270px, var(--editor-width, 46%), var(--editor-limit));
+}
+@media (min-width: 951px) {
+  body:not(.focus) main {
+    grid-template-columns:
+      var(--sidebar-width) minmax(0, var(--default-editor, 1.18fr))
+      minmax(410px, 1fr);
+  }
+  main:has(.building) {
+    --default-editor: 0.87fr;
+    --sidebar-width: clamp(
+      190px,
+      var(--sidebar-size, clamp(200px, 16vw, 260px)),
+      min(520px, 100vw - 730px)
+    );
+  }
+}
+body main.sizedEditor {
+  --default-editor: var(--editor-size);
+}
+aside,
+#source,
+#validation,
+#outlineTitle {
+  position: relative;
+}
+#files {
+  height: var(--files-size, auto);
+  min-height: min(54px, 12%);
+  max-height: max(54px, calc(100% - 340px));
+}
+#validation,
+#preview.building #validation {
+  min-height: 100px;
+  flex-shrink: 0;
+  height: clamp(
+    100px,
+    var(--validation-size, max(180px, var(--validation-default, 36%))),
+    100% - 240px
+  );
+}
+#preview.building {
+  --validation-default: 28%;
+}
+.splitter {
+  position: absolute;
+  z-index: 6;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+  inset: -4px 0 auto;
+  height: 8px;
+  cursor: row-resize;
+}
+.splitter::after {
+  content: "";
+  position: absolute;
+  inset: 3px 0;
+  background: var(--muted);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.splitter:is(:hover, .dragging, :focus-visible)::after {
+  opacity: 1;
+}
+#sideSplit,
+#sourceSplit {
+  inset: 0 -4px 0 auto;
+  height: auto;
+  width: 8px;
+  cursor: col-resize;
+}
+#sideSplit::after,
+#sourceSplit::after {
+  inset: 0 3px;
+}
+.focus #sourceSplit,
+.wide .splitter {
+  display: none;
+}
+@media (max-width: 950px) {
+  #sideSplit {
+    display: none;
+  }
+  main {
+    --editor-limit: calc(100% - 350px);
+    --default-editor: 1fr;
+  }
+  body:not(.focus) main {
+    grid-template-columns: minmax(0, var(--default-editor)) minmax(350px, 1fr);
+  }
+}
+@media (max-width: 730px) {
+  #source {
+    height: clamp(200px, var(--editor-height, 65dvh), 100dvh);
+    border-bottom: 1px solid var(--line);
+  }
+  #sourceSplit {
+    inset: auto 0 -4px;
+    width: auto;
+    height: 8px;
+    cursor: row-resize;
+  }
+  #sourceSplit::after {
+    inset: 3px 0;
+  }
+}
+#source .bar button:not(#filename) {
+  flex-shrink: 0;
+}
+#wordWrap[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--text);
+}
+.cm-editor .cm-problem {
+  text-decoration: underline wavy var(--error);
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: none;
+}
+.cm-editor .cm-problem.warning {
+  text-decoration-color: var(--gold);
+}
+#editor .cm-tooltip:has(.checkerTip) {
+  background: var(--raised);
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 8px;
+  box-shadow: 0 6px 22px var(--shadow);
+}
+.checkerTip {
+  max-width: min(390px, 80vw);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    12px/1.55 Inter,
+    sans-serif;
+  padding: 10px 13px;
+}
+.checkerTip b,
+.checkerTip small {
+  display: block;
+}
+.checkerTip b {
+  margin-bottom: 3px;
+}
+.checkerTip b:not(:first-child),
+.checkerTip small {
+  margin-top: 7px;
+}
+
+/* Keep the issue indicators separate from line numbers and fold targets. */
+#editorPane {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+#editor {
+  height: 100%;
+}
+#source {
+  container-type: inline-size;
+}
+#source .bar {
+  gap: 3px;
+}
+#inlineIssues[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--text);
+}
+#issueSummary {
+  display: flex;
+  align-items: center;
+  margin-right: 5px;
+  gap: 1px;
+}
+#issueSummary button {
+  padding: 4px;
+  gap: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#issueSummary .icon {
+  width: 14px;
+  height: 14px;
+}
+#source .cm-issues {
+  width: 20px;
+}
+#editor .cm-lineNumbers .cm-gutterElement {
+  padding-left: 2px;
+  min-width: 28px;
+}
+#editor .cm-issues .cm-gutterElement {
+  display: flex;
+  justify-content: center;
+}
+.cm-issues button {
+  padding: 0;
+  width: 18px;
+  height: 1.78em;
+  font-size: inherit;
+}
+.cm-issues .icon {
+  width: 14px;
+  height: 14px;
+}
+#issueRuler {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 11px;
+  width: 8px;
+  pointer-events: none;
+  z-index: 3;
+}
+#issueRuler button {
+  position: absolute;
+  left: 0;
+  transform: translateY(-50%);
+  height: 9px;
+  width: 100%;
+  padding: 0;
+  pointer-events: auto;
+}
+#issueRuler button::after {
+  content: "";
+  height: 3px;
+  width: 100%;
+  background: currentColor;
+  border-radius: 2px;
+}
+#issueRuler button:hover::after {
+  height: 5px;
+}
+#editor .cm-problem {
+  background-color: color-mix(in srgb, var(--error) 8%, transparent);
+  border-radius: 2px;
+}
+#editor .cm-problem.warning {
+  background-color: color-mix(in srgb, var(--gold) 8%, transparent);
+}
+.issueMessage {
+  text-indent: 0;
+  margin-left: 2em;
+  font:
+    12px Inter,
+    sans-serif;
+  display: inline-block;
+  vertical-align: middle;
+  max-width: 36ch;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.92;
+}
+#outline .issueBadge,
+#builder .issueBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  gap: 2px;
+  width: auto;
+  height: 20px;
+  padding: 2px 4px;
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--error);
+}
+#builder .issueBadge.warn,
+#outline .issueBadge.warn {
+  color: var(--gold);
+}
+#outline .issueBadge .icon,
+#builder .issueBadge .icon {
+  width: 13px;
+  height: 13px;
+  color: inherit;
+}
+#outline .outlineRow:has([aria-expanded="true"]) > .inherited,
+#flow .flowNode:not(.folded) > .flowRow > .inherited,
+#expressions .exprCard:not(.closed) > .exprRow > .inherited {
+  display: none;
+}
+#builder #world .stateCard > .issueBadge,
+#builder #world .edgeLabel > .issueBadge {
+  position: absolute;
+  right: -7px;
+  top: -8px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  z-index: 2;
+}
+#builder #world .issueBadge {
+  width: auto;
+  padding: 2px 4px;
+  height: 20px;
+  cursor: pointer;
+  gap: 2px;
+  justify-content: center;
+}
+#world .member .issueBadge,
+#world .procStep .issueBadge {
+  margin-left: auto;
+}
+@container (max-width:455px) {
+  #source .bar {
+    padding-inline: 6px;
+    gap: 1px;
+  }
+  #source .bar button:not(#filename) {
+    padding-inline: 5px;
+  }
+  #issueSummary {
+    margin-right: 2px;
+  }
+  #source .bar:has(#issueSummary:not([hidden])) #filename .icon {
+    display: none;
+  }
+}
+@container (max-width:365px) {
+  #source .bar:has(#issueSummary:not([hidden])) {
+    flex-wrap: wrap;
+    height: auto;
+  }
+  #source #filename {
+    height: 46px;
+    max-width: calc(100% - 142px);
+  }
+  #issueSummary {
+    order: 1;
+    flex-basis: 100%;
+    padding: 3px 0;
+    justify-content: flex-end;
+    border-top: 1px solid var(--line);
+  }
+}
+
+#source .hasFixes .cm-issues {
+  width: 38px;
+}
+.gutterActions {
+  display: flex;
+  align-items: flex-start;
+}
+.cm-issues .fixBulb {
+  color: var(--gold);
+  cursor: pointer;
+}
+.cm-issues .fixBulb:hover,
+.cm-issues .fixBulb:focus-visible {
+  color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 12%, transparent);
+}
+#quickFixes {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  width: min(380px, 100vw - 16px);
+  max-height: min(440px, 100dvh - 16px);
+  overflow: auto;
+  background: var(--raised);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  box-shadow: 0 10px 36px var(--shadow);
+  font:
+    13px Inter,
+    sans-serif;
+}
+.fixHeader {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 7px 8px 10px;
+  font-weight: 600;
+}
+.fixHeader small {
+  margin-left: auto;
+}
+.fixHeader .icon {
+  width: 15px;
+  color: var(--gold);
+}
+#quickFixes button {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 13px;
+  padding: 8px 10px;
+}
+#quickFixes button:focus {
+  background: var(--tint);
+  outline: none;
+  color: var(--text);
+}
+#quickFixes button:focus::after {
+  content: "↵";
+  margin-left: auto;
+  color: var(--muted);
+}
+.fixPreview {
+  border-top: 1px solid var(--line);
+  margin-top: 5px;
+  padding: 10px 5px 4px;
+}
+.fixPreview small {
+  display: block;
+  line-height: 1.5;
+  padding: 0 4px 8px;
+  overflow-wrap: anywhere;
+}
+.fixPreview code {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  padding: 5px 7px;
+  border-radius: 5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    12px/1.55 Jet,
+    monospace;
+  color: var(--text);
+  background: color-mix(in srgb, var(--change) 8%, transparent);
+  --change: var(--error);
+}
+.fixPreview code + code {
+  margin-top: 2px;
+  --change: var(--mint);
+}
+.fixPreview code::before {
+  content: attr(data-sign);
+  color: var(--change);
+}
+
+#results .fixableDiagnostic {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+#results .fixableDiagnostic > button:first-child {
+  overflow-wrap: anywhere;
+}
+#results .issueFix {
+  flex: none;
+  width: auto;
+  padding: 4px 8px;
+  font-size: 12px;
+  gap: 5px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+#results .issueFix:hover {
+  background: var(--hover);
+}
+:is(#builder, #outline) .issueBadge:has(> .issueFix),
+#builder #world .issueBadge:has(> .issueFix) {
+  padding: 0;
+  gap: 0;
+  max-width: none;
+  overflow: visible;
+}
+:is(#builder, #outline) .issueBadge :is(.issueJump, .issueFix),
+#builder #world .issueBadge :is(.issueJump, .issueFix) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  width: auto;
+  flex: none;
+  gap: 2px;
+  margin: 0;
+  padding: 2px 4px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 5px;
+}
+:is(#builder, #outline) .issueBadge .issueFix .icon,
+#results .issueFix .icon {
+  color: var(--gold);
+  width: 14px;
+  height: 14px;
+}
+:is(#builder, #outline) .issueBadge :is(.issueJump, .issueFix):hover {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+:is(#builder, #outline) .issueBadge :is(.issueFix, .issueJump):focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+#fixAll {
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 12px;
+  padding: 4px 9px;
+  white-space: nowrap;
+}
+#quickFixes .reviewAll {
+  font-weight: 500;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+#quickFixes button:not(.reviewAll) + .reviewAll {
+  margin-top: 5px;
+  box-shadow: 0 -5px 0 -4px var(--line);
+}
+dialog:has(#fixReview) {
+  width: min(640px, 94vw);
+}
+dialog:has(#fixReview) #content {
+  padding: 0;
+}
+.reviewSummary {
+  padding: 12px 20px;
+  font-size: 13px;
+  color: var(--muted);
+  background: var(--layer-1);
+}
+.reviewList {
+  max-height: min(57dvh, 570px);
+  overflow: auto;
+  padding: 0 20px;
+  scrollbar-width: thin;
+}
+.reviewList section {
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+  font-size: 13px;
+}
+.reviewItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 9px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.reviewItem strong {
+  display: inline;
+  font:
+    600 12px Inter,
+    sans-serif;
+  letter-spacing: normal;
+}
+.reviewItem input {
+  width: 15px;
+  height: 15px;
+  margin: 2px 0 0;
+  accent-color: var(--text);
+  flex: none;
+  cursor: pointer;
+}
+.reviewItem select {
+  background: var(--raised);
+  border: 1px solid var(--line);
+  margin-left: auto;
+  max-width: 52%;
+  padding: 6px;
+}
+#fixReview .reviewItem small {
+  margin: 3px 0 0;
+}
+#fixReview .fixPreview {
+  border: 0;
+  padding: 7px 0 0;
+}
+#fixReview .fixPreview:empty {
+  display: none;
+}
+.reviewActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding: 12px 18px;
+}
+#fixReview .reviewActions button {
+  width: auto;
+  margin: 0;
+  padding: 0 14px;
+  font-size: 13px;
+}
+#fixReview .reviewActions button:disabled {
+  opacity: 0.5;
+}
+@media (max-width: 490px) {
+  #validation .bar:has(#fixAll:not([hidden])) {
+    padding-inline: 10px;
+    gap: 6px;
+  }
+  #validation .bar:has(#fixAll:not([hidden])) #duration {
+    display: none;
+  }
+  .reviewItem:has(select) {
+    flex-direction: column;
+  }
+  .reviewItem select {
+    max-width: 100%;
+    margin: 0;
+  }
+}

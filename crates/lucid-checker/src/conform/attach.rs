@@ -72,7 +72,8 @@ impl Attachment {
 
     fn directives(&self, lang: &str, source: &str) -> Result<String, String> {
         let host = self.get("host")?;
-        let methods = declarations(lang, source, host)?;
+        let methods =
+            declarations(lang, source, host)?.ok_or_else(|| format!("missing host {host}"))?;
         let mut directives = format!("// @lucid.model {} {host}\n", self.get("model")?);
         for (key, value) in &self.0 {
             match key.as_str() {
@@ -80,7 +81,7 @@ impl Attachment {
                 "state" | "package" => (),
                 _ => {
                     let name = value.split_whitespace().next().unwrap();
-                    match methods.get(name) {
+                    match methods.get(name).map(Vec::len) {
                         None => return Err(format!("missing method {host}.{name}")),
                         Some(1) => (),
                         _ => return Err(format!("ambiguous method {host}.{name}")),
@@ -97,17 +98,17 @@ impl Attachment {
 }
 
 /// Match direct members only. Signature and visibility checks belong to the host compiler.
-fn declarations<'a>(
+pub(super) fn declarations<'a>(
     lang: &str,
     src: &'a str,
     host: &str,
-) -> Result<BTreeMap<&'a str, usize>, String> {
+) -> Result<Option<BTreeMap<&'a str, Vec<usize>>>, String> {
     let tree = project::parse(lang, src)?;
     let root = tree.root_node();
     if root.has_error() {
         return Err("cannot parse attachment source".into());
     }
-    let mut methods = BTreeMap::new();
+    let mut methods = BTreeMap::<_, Vec<usize>>::new();
     let mut found = false;
     let mut stack = vec![root];
     while let Some(n) = stack.pop() {
@@ -158,14 +159,14 @@ fn declarations<'a>(
                 let Some(id) = method.child_by_field_name("name") else {
                     continue;
                 };
-                *methods.entry(&src[id.byte_range()]).or_default() += 1;
+                methods
+                    .entry(&src[id.byte_range()])
+                    .or_default()
+                    .push(id.start_byte());
             }
         }
     }
-    if !found {
-        return Err(format!("missing host {host}"));
-    }
-    Ok(methods)
+    Ok(found.then_some(methods))
 }
 
 pub fn discover(m: &Model, go: bool, base: &str) -> Result<String, String> {

@@ -1,0 +1,540 @@
+.exploreBar {
+  position: absolute;
+  inset: 0 0 auto;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  padding: 8px 12px;
+  font-size: 12px;
+}
+.graphFilters,
+.groupPath,
+.statePage {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.graphFilters select,
+.graphFilters form {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--side);
+  font: inherit;
+  color: var(--text);
+  padding: 0 6px;
+}
+.graphFilters form {
+  display: flex;
+  align-items: center;
+  max-width: 120px;
+  padding-right: 0;
+}
+.graphFilters input {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  background: none;
+  color: var(--text);
+  border: 0;
+}
+.graphFilters button,
+.groupPath button,
+.statePage button {
+  font-size: 12px;
+  padding: 5px 7px;
+  color: var(--muted);
+}
+.groupPath {
+  margin-top: 5px;
+  height: 25px;
+  white-space: nowrap;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.groupPath [data-reset] {
+  margin-left: auto;
+}
+.groupPath b {
+  font: 12px Jet;
+}
+#canvas .exploreBar ~ .graphScroll {
+  top: 77px;
+}
+#canvas .map .bundle rect:not(.ring) {
+  fill: var(--layer-2);
+  stroke: var(--edge);
+  stroke-width: 1.3;
+}
+#canvas .map .bundle.selected rect:not(.ring) {
+  stroke: var(--cyan);
+  fill: var(--value-bg);
+}
+#canvas .map .bundle .count {
+  font: 12px Inter;
+  fill: var(--muted);
+}
+#canvas .map .bundle:hover rect:not(.ring) {
+  stroke: var(--text);
+}
+.graphEmpty {
+  display: grid;
+  gap: 6px;
+  text-align: center;
+  pointer-events: none;
+}
+.statePage {
+  margin-bottom: 12px;
+}
+.statePage small {
+  margin-right: auto;
+}
+
+.map .contextGroup:not(:hover, :focus, .selected) {
+  opacity: 0.62;
+}
+.map .contextGroup rect {
+  stroke-dasharray: 4 3;
+}
+.graphEmpty {
+  position: absolute;
+  inset: 80px 0 50px;
+  align-content: center;
+}
+.groupPicker {
+  display: flex;
+  position: absolute;
+  inset: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  background: var(--bg);
+  font-size: 12px;
+  color: var(--muted);
+}
+.groupPicker label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+.groupPicker select {
+  min-width: 0;
+  max-width: 245px;
+  flex: 1;
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 5px;
+  font-size: 12px;
+  color: var(--text);
+}
+.groupPicker button {
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+#canvas .groupPicker ~ .graphScroll {
+  top: 45px;
+}
+#canvas .groupPicker ~ .exploreBar {
+  top: 43px;
+  padding-top: 2px;
+}
+#canvas .groupPicker ~ .exploreBar ~ .graphScroll {
+  top: 116px;
+}
+.groupPath b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#appearance .groupRule {
+  align-items: start;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.groupRule > div:first-of-type {
+  display: grid;
+  gap: 6px;
+  flex: 1;
+  min-width: 120px;
+}
+#appearance .groupRule select {
+  width: 100%;
+}
+.groupRule textarea {
+  background: var(--layer-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 7px;
+  font: 12px Jet;
+  resize: vertical;
+  min-width: 0;
+}
+.groupRule > div:last-child {
+  display: grid;
+  gap: 6px;
+}
+.groupRule > div:last-child button:first-child {
+  background: var(--tint);
+  color: var(--text);
+  padding: 7px 10px;
+}
+#appearance .groupLevel {
+  display: grid;
+  gap: 5px;
+  margin: 6px 0;
+  min-width: 0;
+}
+.groupLevel > div {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.groupLevel small {
+  margin-right: auto;
+}
+#appearance .groupLevel button {
+  font-size: 15px;
+  padding: 2px 6px;
+}
+#appearance .addLevel {
+  justify-self: start;
+  font-size: 12px;
+  color: var(--text);
+}
+#canvas .exploreBar:has(.branchList) {
+  z-index: 2;
+}
+.branchList {
+  position: absolute;
+  left: 10px;
+  top: 100%;
+  width: min(365px, calc(100% - 20px));
+  max-height: min(35vh, 300px);
+  overflow: auto;
+  scrollbar-width: thin;
+  background: var(--side);
+  box-shadow: 0 8px 22px var(--shadow);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0 5px 5px;
+}
+.branchHeader,
+.branchList .branch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  text-align: left;
+  font-size: 12px;
+}
+.branchHeader {
+  background: var(--side);
+  position: sticky;
+  top: 0;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 5px;
+}
+.branchHeader b,
+.branch span:nth-child(2) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.branchHeader button,
+.branch small {
+  margin-left: auto;
+  color: var(--muted);
+}
+.branchHeader button {
+  font-size: 12px;
+}
+.branch[aria-expanded="true"],
+.treeToggle[aria-expanded="true"] {
+  background: var(--tint);
+}
+.branch:hover {
+  background: var(--hover);
+}
+.groupPages {
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 11px;
+}
+#canvas:has(.branchList) {
+  container-type: size;
+}
+#canvas .branchList {
+  max-height: max(95px, calc(100cqh - 135px));
+}
+
+.levelToggles {
+  display: flex;
+  overflow: auto;
+  gap: 6px;
+  padding: 5px;
+}
+.levelToggles button {
+  background: var(--layer-2);
+  font-size: 11px;
+  white-space: nowrap;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+}
+.levelToggles button:hover {
+  background: var(--hover);
+}
+.map .cluster > rect {
+  fill: var(--surface);
+  stroke: color-mix(in srgb, var(--edge) 55%, var(--line));
+  stroke-width: 1.25;
+}
+.clusterHeader {
+  cursor: pointer;
+  color: var(--muted);
+}
+.map .clusterHeader rect {
+  fill: transparent;
+  stroke: none;
+}
+.map .clusterHeader text {
+  font: 600 13px Inter;
+  text-anchor: start;
+}
+.map .clusterHeader .clusterSize {
+  text-anchor: end;
+  font: 12px Jet;
+  fill: var(--muted);
+}
+.map .clusterHeader:is(:hover, :focus-visible) rect {
+  fill: var(--hover);
+}
+.map .cluster:has(.clusterHeader:is(:hover, :focus-visible)) > rect {
+  stroke: var(--accent);
+}
+.map .clusterHeader:focus-visible {
+  outline: none;
+}
+
+.graphScroll .map :is(.cluster, .node, .clusterHeader) {
+  cursor: grab;
+}
+.graphScroll.moving .map {
+  overflow: visible;
+  pointer-events: none;
+}
+.graphScroll.moving {
+  cursor: grabbing;
+}
+
+.layoutWarning {
+  position: absolute;
+  left: 12px;
+  bottom: 56px;
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 7px 10px;
+  max-width: calc(100% - 24px);
+}
+
+.graphScroll [data-route] {
+  cursor: grab;
+}
+.map .edgeHit {
+  stroke: transparent;
+  stroke-width: 13;
+  vector-effect: non-scaling-stroke;
+  pointer-events: stroke;
+}
+.map .edgeLeader {
+  stroke: var(--muted);
+  stroke-dasharray: 3 3;
+  stroke-width: 1.25;
+  pointer-events: none;
+}
+.map path[data-from].routeHover {
+  stroke-width: 2.8;
+}
+.map .edgeTag.routeHover rect {
+  stroke: currentColor;
+}
+.graphScroll.moving .edgeHit {
+  pointer-events: none;
+}
+
+.map .bendHandle circle {
+  transform: scale(var(--point-scale, 1));
+}
+.map .bendDot {
+  fill: var(--raised);
+  stroke: var(--accent);
+  stroke-width: 1.8;
+}
+.map .bendHandle:is(:hover, :focus-visible) .bendDot {
+  fill: var(--accent);
+  stroke: var(--raised);
+}
+.map .bendHandle:focus-visible {
+  outline: none;
+}
+
+#canvas .zoom :is(#orthogonal, #snapGraph)[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--text);
+}
+#canvas .zoom :is(#orthogonal, #snapGraph)[aria-pressed="false"] {
+  color: var(--muted);
+}
+.map .alignmentGuides {
+  stroke: var(--accent);
+  fill: none;
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+  stroke-dasharray: 5 3;
+  pointer-events: none;
+}
+#canvas .zoom {
+  max-width: calc(100% - 24px);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.map .segmentHover {
+  fill: none;
+  pointer-events: none;
+  stroke: var(--accent);
+  stroke-width: 8;
+  opacity: 0.25;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.map .portControls circle {
+  transform: scale(var(--point-scale, 1));
+}
+.map .portControls .socket {
+  fill: var(--raised);
+  stroke: var(--accent);
+  stroke-width: 1.6;
+}
+.map .portHandle {
+  cursor: crosshair;
+}
+.map .portHandle:is(:hover, :focus-visible) .socket,
+.map .portControls .portSnap {
+  fill: var(--accent);
+  stroke: var(--raised);
+  stroke-width: 2;
+}
+.map .portControls .portBoundary {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+}
+.graphScroll.moving .portControls {
+  pointer-events: none;
+}
+
+.siteLayer {
+  pointer-events: none;
+}
+.map .siteBorder {
+  display: none;
+  fill: none;
+  stroke: var(--accent);
+  stroke-opacity: 0.3;
+  vector-effect: non-scaling-stroke;
+}
+.editingPoints .map .siteBorder {
+  display: block;
+  pointer-events: stroke;
+  stroke-width: 9;
+  stroke-opacity: 0.18;
+  cursor: crosshair;
+}
+.editingPoints .map .siteBorder:hover {
+  stroke-opacity: 0.42;
+}
+.siteLayer [data-site] :is(circle, path) {
+  transform: scale(var(--point-scale, 1));
+}
+.siteLayer [data-site] path {
+  fill: var(--accent);
+  stroke: var(--raised);
+  stroke-width: 1.4;
+}
+.pointGhost {
+  display: none;
+  pointer-events: none;
+}
+.editingPoints .pointGhost.visible {
+  display: block;
+}
+.pointGhost path {
+  transform: scale(var(--point-scale, 1));
+  fill: var(--raised);
+  stroke: var(--accent);
+  stroke-width: 1.7;
+}
+.editingPoints .siteLayer [data-site] {
+  pointer-events: all;
+  cursor: grab;
+}
+.editingPoints .siteLayer [data-site]:is(:hover, :focus-visible) path {
+  stroke: var(--text);
+  stroke-width: 2;
+}
+.editingPoints .portControls {
+  display: none;
+}
+.zoom .pointHelp {
+  display: none;
+}
+.zoom.editingPoints {
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+}
+.zoom.editingPoints .pointHelp {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 0 5px;
+}
+.zoom.editingPoints button:not(#pointMode) {
+  display: none;
+}
+#canvas .zoom.editingPoints #pointMode {
+  font-size: 12px;
+  background: var(--tint);
+  padding: 6px 9px;
+}
+
+.siteNameTip {
+  position: absolute;
+  z-index: 12;
+  color: var(--text);
+  pointer-events: none;
+  max-width: 90%;
+  overflow-wrap: anywhere;
+  text-shadow:
+    0 0 3px var(--bg),
+    0 0 6px var(--bg);
+  font: 13px Jet;
+}
+.siteNameTip b {
+  background: var(--bg);
+  font-weight: 500;
+}
+.siteNameTip b[contenteditable] {
+  pointer-events: auto;
+}
