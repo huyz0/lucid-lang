@@ -912,3 +912,41 @@ fn compiler_proofs_require_every_nested_edge() {
             .contains("location mismatch"));
     }
 }
+#[test]
+fn delegation_depth_counts_edges_and_rejects_cycles() {
+    let (path, _, _, _) = BANKS[1];
+    let tmp = std::env::temp_dir().join(format!("lucid-delegate-{}", std::process::id()));
+    fs::create_dir(&tmp).unwrap();
+    copy_parts(path, &tmp);
+    let root = tmp.join("root.go");
+    let check = |count: usize, base: &str| {
+        let mut body = String::new();
+        for i in 0..count {
+            let next = if i + 1 == count {
+                base.to_owned()
+            } else {
+                format!("Gate{}", i + 1)
+            };
+            body.push_str(&format!("type Gate{i} struct{{ *{next} }}\nfunc (b Gate{i}) Transfer(teller int) bool {{\n if a, _ := b.Balances(); a <= 10 {{ return false }}\n return b.{next}.Transfer(teller)\n}}\n"));
+        }
+        fs::write(
+            &root,
+            source(path).replace(
+                "// @lucid.model BankLimit",
+                &format!("{body}// @lucid.model BankLimit"),
+            ),
+        )
+        .unwrap();
+        let p = project::load(&root, None).unwrap();
+        generate_for_project(&p, "Gate0", ACTION)
+    };
+    let limit = check(32, "Locked").unwrap();
+    assert_eq!(
+        limit.sites.iter().filter(|s| s.role == "delegate").count(),
+        32
+    );
+    assert!(check(33, "Locked").is_err_and(|e| e.contains("depth exceeds")));
+    assert!(check(2, "Gate0").is_err_and(|e| e.contains("recursive delegation")));
+    assert!(check(1, "Gate0").is_err_and(|e| e.contains("recursive delegate")));
+    fs::remove_dir_all(tmp).unwrap();
+}

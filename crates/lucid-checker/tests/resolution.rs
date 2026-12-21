@@ -423,3 +423,39 @@ fn catalog_ignores_binary_assets_and_orders_the_header_first() {
     let p = load(&dir.0, None).unwrap();
     assert_eq!(p.bindings.lines().next(), Some("// @lucid.model Gate Gate"));
 }
+#[test]
+fn markers_belong_to_the_outer_implementation() {
+    use lucid_checker::conform::{
+        project,
+        proof::project_sites,
+        symbols::{locate, validate_markers, Declaration},
+    };
+    let dir = Fixture::new("marker-ownership");
+    let key = "User.open";
+    let header = CONTRACT.replace("// @lucid.model Other\n// @lucid.include missing.rs\n", "");
+    let marker = "// @lucid.commit User.open log id";
+    for (prefix, suffix, expected) in [
+        ("synchronized(this) {", "}", None),
+        ("run {", "}", Some("nested callable")),
+        ("/*", "*/", Some("outside a line comment")),
+    ] {
+        let src=format!("{header}/*\n// @lucid.invariant \"fake\": false\n*/\nclass Door {{\n fun open(\n id:Int\n ):Boolean {{\n {prefix}\n {marker}\n {suffix}\n return true\n }}\n}}\n");
+        let file = dir.write("Door.kt", &src);
+        let project = project::load(&file, None).unwrap();
+        let decl = Declaration {
+            contract: "Gate".into(),
+            line: src.lines().position(|l| l.contains("):Boolean")).unwrap() + 1,
+            path: file.canonicalize().unwrap(),
+        };
+        let target = locate(&project, "Door", key, Some(&decl)).unwrap();
+        let result = validate_markers(&project, &target, key);
+        if let Some(reason) = expected {
+            assert!(result.is_err_and(|e| e.contains(reason)), "{reason}");
+        } else {
+            result.unwrap();
+        }
+        assert!(!project_sites(&project, key)
+            .iter()
+            .any(|s| s.role == "invariant"));
+    }
+}
