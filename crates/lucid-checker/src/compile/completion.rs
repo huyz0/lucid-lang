@@ -357,8 +357,8 @@ pub fn complete(src: &str, from: usize, to: usize) -> Option<Completions> {
         let closing: String = closes.iter().rev().collect();
         let tail = match line.first() {
             Some(T::If | T::Elif | T::For) => ": assert true",
-            Some(T::Send | T::Broadcast) if mode == "message" => " on __channel",
-            Some(T::Receive) if mode == "message" => " from __channel",
+            Some(T::Send | T::Broadcast) if !line.contains(&T::On) => " on __channel",
+            Some(T::Receive) if !line.contains(&T::From) => " from __channel",
             _ => "",
         };
         text = format!("{start}{closing}{tail}{suffix}");
@@ -426,7 +426,9 @@ pub fn complete(src: &str, from: usize, to: usize) -> Option<Completions> {
     for (name, id) in visible {
         let Some(id) = id else { continue };
         let s = &r.symbols[id];
-        if s.ambiguous || name == HOLE || name == "__probe" {
+        // The probe lives in an expression or a private receiver context.
+        // User declarations with the same spelling are still valid candidates.
+        if s.ambiguous {
             continue;
         }
         let keep = match mode {

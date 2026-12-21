@@ -59,7 +59,9 @@ fn logical_lines_and_headers() {
     ] {
         let q = query(src);
         assert_eq!(q.context, mode, "{src}");
-        if !word.is_empty() {
+        if word == "in" {
+            assert_eq!(q.keywords, ["in"]);
+        } else if !word.is_empty() {
             assert!(q.keywords.contains(&word), "{src} {:?}", q.keywords);
         }
         assert!(!q.keywords.contains(&"else"), "{src}");
@@ -72,7 +74,13 @@ fn logical_lines_and_headers() {
 
 #[test]
 fn candidates_are_filtered_by_use() {
-    let pre="const Limit = 2\ntype Msg = Ping | Pong\nchannel net: Msg max 1\nvar x: bool = true\naction Go:\n    assert true\n";
+    let pre = r#"const Limit = 2
+type Msg = Ping | Pong
+channel net: Msg max 1
+var x: bool = true
+action Go:
+    assert true
+"#;
     let get = |suffix: &str| {
         let (before, after) = suffix.split_once('|').unwrap();
         let from = pre.len() + before.len();
@@ -109,7 +117,13 @@ fn candidates_are_filtered_by_use() {
 
 #[test]
 fn member_and_fallback_scopes() {
-    let src="actor A:\n    var flag: bool = false\n    timer delay: 0..2\n    def local = flag\n    action Run:\n        assert me.flag\n";
+    let src = r#"actor A:
+    var flag: bool = false
+    timer delay: 0..2
+    def local = flag
+    action Run:
+        assert me.flag
+"#;
     for suffix in [
         "A.|",
         "action Act:\n    A.|",
@@ -141,7 +155,22 @@ fn member_and_fallback_scopes() {
 
 #[test]
 fn declaration_and_use_spans() {
-    let src="type Msg = Ping | Pong\nactor A (may crash, restart resetting flag):\n    var flag: bool = false\n    process:\n        if me.flag:\n            match Ping:\n                case Ping:\n                    then resume\n                case _:\n                    then waiting\n        else:\n            then skip\nexpect \"test\": always A is at resume\nview:\n    Msg as colours {Ping: \"blue\"}\n";
+    let src = r#"type Msg = Ping | Pong
+actor A (may crash, restart resetting flag):
+    var flag: bool = false
+    process:
+        if me.flag:
+            match Ping:
+                case Ping:
+                    then resume
+                case _:
+                    then waiting
+        else:
+            then skip
+expect "test": always A is at resume
+view:
+    Msg as colours {Ping: "blue"}
+"#;
     let refs = resolve(src).unwrap();
     let find = |name: &str| {
         refs.iter()
@@ -166,7 +195,16 @@ fn declaration_and_use_spans() {
 
 #[test]
 fn interactive_states_and_diagnostics() {
-    let src="var x: bool = true\nview:\n    x as colours {true: \"blue\", -1: \"red\"}\n    group X = x\n    state when x as colour \"blue\"\ncheck:\n    engine fancy\n    strategy other\n    memory approximate\n";
+    let src = r#"var x: bool = true
+view:
+    x as colours {true: "blue", -1: "red"}
+    group X = x
+    state when x as colour "blue"
+check:
+    engine fancy
+    strategy other
+    memory approximate
+"#;
     let mut models = compile(src, &lucid_core::parse(src).model).unwrap();
     let (r, graph) = report::run_interactive(models.pop().unwrap());
     let state: Value =
@@ -186,6 +224,135 @@ fn interactive_states_and_diagnostics() {
         .as_str()
         .unwrap()
         .contains("duplicate view group"));
-    let ordinary="var state: bool = true\nview:\n    state as chip\n    group as card\n    show total = state\n";
+    let ordinary = r#"var state: bool = true
+view:
+    state as chip
+    group as card
+    show total = state
+"#;
     assert!(!lucid_core::parse(ordinary).has_errors());
+}
+
+#[test]
+fn completions_keep_scope_during_recovery() {
+    let src = r#"actor Client:
+    var ready: bool = false
+var clients: list of Client max 3 = []
+def firstClient = clients[1]
+"#;
+    let q = query(&format!("{src}def f = firstClient.|"));
+    assert_eq!(names(&q), ["ready"]);
+    let q = query(&format!("{src}def f = clients[1].|"));
+    assert_eq!(names(&q), ["ready"]);
+    let q = query("actor A:\n    var ready: bool = false\n    action Run:\n        ready = me.|");
+    assert_eq!(names(&q), ["Run", "ready"]);
+    let q = query("var a: bool = false\nvar a: bool = true\ndef f = |");
+    assert!(!names(&q).contains(&"a"));
+    let q = query("var len: bool = true\ndef f = |");
+    assert_eq!(q.symbols.iter().filter(|s| s.name == "len").count(), 1);
+    assert!(q.symbols.iter().any(|s| s.name == "len" && s.kind == "var"));
+    let q =
+        query("actor Worker:\n    action Run:\n        let local = true\n        if (true) and |");
+    assert!(names(&q).contains(&"local"));
+    let q = query("actor Worker:\n    var flag: bool = false\n    process:\n        flag = |");
+    assert_eq!(q.keywords, ["true", "false", "not"]);
+    let q = query("def f = x + |\nvar later: bool = false");
+    assert!(q.symbols.iter().any(|s| s.name == "later" && s.line == 2));
+}
+
+#[test]
+fn settings_preserve_exact_warning_sites() {
+    let src = r#"var active: bool = true
+actor Server (may crash, may pause):
+    var online: bool = false
+expect "live": possible active
+check:
+    engine simulate
+    memory exact
+    strategy random
+    ignore active
+"#;
+    let model = compile(src, &lucid_core::parse(src).model)
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert!(matches!(
+        model.settings.engine,
+        lucid_checker::ir::Engine::Simulate
+    ));
+    assert!(model.actors[0].crashed.is_some());
+    assert_eq!(model.settings.ignore.len(), 1);
+    let texts = model
+        .note_spans
+        .iter()
+        .map(|s| src[s.start as usize..s.end as usize].trim())
+        .collect::<Vec<_>>();
+    assert_eq!(texts, ["may pause", "active"]);
+}
+
+#[test]
+fn type_references_and_restart_keywords_are_distinct() {
+    let source = r#"type Phase = Start | End
+actor Worker (may crash, restart resetting flag):
+    var flag: Phase = Start
+    var resetting: bool = false
+    var restart: bool = false
+    var history: list of Phase max 3 = []
+    action Reset:
+        flag = End
+"#;
+    let groups = resolve(source).unwrap();
+    let uses = |name: &str| {
+        let symbol = groups
+            .iter()
+            .find(|s| &source[s.declaration.start as usize..s.declaration.end as usize] == name)
+            .unwrap();
+        symbol
+            .uses
+            .iter()
+            .map(|span| span.start as usize)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        uses("Phase"),
+        [
+            source.find(": Phase").unwrap() + 2,
+            source.find("of Phase").unwrap() + 3
+        ]
+    );
+    assert_eq!(
+        uses("flag"),
+        [source.find("flag").unwrap(), source.rfind("flag").unwrap()]
+    );
+    assert!(uses("restart").is_empty());
+    assert!(uses("resetting").is_empty());
+}
+
+#[test]
+fn incomplete_message_and_channel_arguments_keep_actor_scope() {
+    let pre = r#"actor A:
+    var flag: bool = false
+    process:
+        let local = flag
+"#;
+    for line in [
+        "send Ping(|",
+        "broadcast Ping(|",
+        "receive Ping(|",
+        "send Ping on net[|",
+        "receive Ping from net[|",
+    ] {
+        let q = query(&format!("{pre}        {line}"));
+        assert!(names(&q).contains(&"local"), "{line}");
+    }
+}
+
+#[test]
+fn internal_spellings_are_not_reserved_names() {
+    let q = query("var __probe: bool = true\nvar __lucid_cursor: bool = true\ndef f = |");
+    assert!(names(&q).contains(&"__probe"));
+    assert!(names(&q).contains(&"__lucid_cursor"));
+    let empty = query("def f = |");
+    assert!(!names(&empty).contains(&"__probe"));
+    assert!(!names(&empty).contains(&"__lucid_cursor"));
 }

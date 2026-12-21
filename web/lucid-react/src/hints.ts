@@ -46,6 +46,8 @@ export function hintFor(model: Model, name: string): Hint | null {
 /** `show name = expr` lines: names and expression text. */
 export function shows(model: Model): { name: string; expr: string }[] {
   return model.view.flatMap((h) =>
-    h.show === null ? [] : [{ name: h.targets[0], expr: h.show }],
+    h.show === null || h.widget[0] === "group" || h.widget[0] === "colour"
+      ? []
+      : [{ name: h.targets[0], expr: h.show }],
   );
 }

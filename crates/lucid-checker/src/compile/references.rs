@@ -248,6 +248,8 @@ impl Index {
         match &e.kind {
             ExprKind::Name(n) if n.name == "_" => {}
             ExprKind::Name(n) if !self.literals.contains(&n.name) => {
+                // Capture the surrounding scope before the pattern introduces a binding.
+                self.capture(cx, n, None);
                 self.bind(cx, n, t, BindKind::Step)
             }
             ExprKind::Call { callee, args } => {

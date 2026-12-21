@@ -271,18 +271,9 @@ fn map_options(e: &Expr) -> Vec<(String, String)> {
         .filter_map(|(k, v)| {
             let key = match &k.kind {
                 ExprKind::Name(n) => n.name.clone(),
+                // The parser already folds negative integer literals.
                 ExprKind::Int(i) => i.to_string(),
                 ExprKind::Bool(b) => b.to_string(),
-                ExprKind::Unary {
-                    op: lucid_core::ast::UnaryOp::Neg,
-                    operand,
-                } => {
-                    if let ExprKind::Int(i) = operand.kind {
-                        format!("-{i}")
-                    } else {
-                        return None;
-                    }
-                }
                 ExprKind::Str(s) => s.clone(),
                 _ => return None,
             };
