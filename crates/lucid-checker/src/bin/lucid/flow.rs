@@ -9,6 +9,7 @@ use lucid_flow::{program::Program, Meaning, Plan};
 use std::{
     collections::BTreeMap,
     env, fs,
+    hash::{DefaultHasher, Hash, Hasher},
     io::Write,
     path::{Path, PathBuf},
     process::Command,
@@ -54,13 +55,9 @@ fn cache() -> Result<PathBuf, String> {
 
 /// Write the files of a built-in helper to a directory named after their content.
 fn unpack(name: &str, files: &[(&str, &str)]) -> Result<PathBuf, String> {
-    let hash = files
-        .iter()
-        .flat_map(|(_, text)| text.bytes())
-        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-        });
-    let dir = cache()?.join(format!("{name}-{hash:016x}"));
+    let mut hash = DefaultHasher::new();
+    files.hash(&mut hash);
+    let dir = cache()?.join(format!("{name}-{:016x}", hash.finish()));
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for (file, text) in files {
         let path = dir.join(file);
