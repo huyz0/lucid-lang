@@ -106,13 +106,18 @@ fn service_replay_checks_success_and_refusal() {
 }
 
 #[test]
-fn observations_respect_collection_types() {
+fn observations_respect_model_types() {
     let p = Project::new("collections");
     p.write(
         "http.yaml",
         "model: Collections\nreset: /test/reset\nobserve: /balances\n",
     );
     for (ty, observed, status) in [
+        (
+            "9007199254740992..9007199254740993 = 9007199254740992",
+            "9007199254740993",
+            1,
+        ),
         ("set of 0..2 = {1, 2}", "[2, 1]", 0),
         ("set of 0..2 = {1, 2}", "[1]", 1),
         ("list of 0..2 max 2 = [1, 2]", "[2, 1]", 1),
