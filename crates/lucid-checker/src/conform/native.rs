@@ -26,6 +26,10 @@ pub fn package(file: &Path, src: &str) -> Result<Option<String>, String> {
             let mut parts = Vec::new();
             let mut stack = vec![node];
             while let Some(part) = stack.pop() {
+                // Java package-info may carry annotations before the package keyword.
+                if matches!(part.kind(), "annotation" | "marker_annotation") {
+                    continue;
+                }
                 if matches!(
                     part.kind(),
                     "identifier" | "package_identifier" | "simple_identifier"

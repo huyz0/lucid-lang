@@ -7,7 +7,10 @@ fn resolve_files_roots_and_packages() {
     fs::create_dir_all(dir.join("src/build")).unwrap();
     let model = dir.join("demo.lucid");
     for (name, body) in [
-        ("src/A.java", "package demo /* avoid.fake */ .a; class A {}"),
+        (
+            "src/A.java",
+            "@Deprecated @Flag(value=Mode.A) package demo /* avoid.fake */ .a; class A {}",
+        ),
         ("src/lib/B.kt", "package demo.a\nclass B\n"),
         ("src/lib/C.go", "package lib\n"),
         ("src/lib/D.ts", "export class D {}"),
