@@ -1,0 +1,8 @@
+# Checked in CI with `cargo deny check advisories licenses sources`.
+
+[licenses]
+allow = ["MIT", "Apache-2.0", "Unicode-3.0", "Zlib"]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
