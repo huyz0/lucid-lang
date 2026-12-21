@@ -133,6 +133,7 @@ fn declarations<'a>(
                     | "function_declaration"
                     | "method_definition"
                     | "method_signature"
+                    | "abstract_method_signature"
                     | "function_item"
                     | "function_signature_item"
                     | "method_elem"

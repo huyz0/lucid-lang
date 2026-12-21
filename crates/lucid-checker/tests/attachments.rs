@@ -42,7 +42,8 @@ fn unannotated_hosts_match_the_adapters_exercised_by_native_suites() {
         ("kt","interface Bank {\n fun set(a:Int,b:Int)\n fun balances():Pair<Int,Int>\n fun transfer(t:Int):Boolean\n}\n","libs/jvm/examples/bank-kotlin/src/test/kotlin/bank/KotlinBankBinding.kt"),
         ("java","interface Bank { void set(int a,int b); Snapshot balances(); boolean transfer(int t); }","libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaBankBinding.java"),
         ("go","package bank\ntype Bank interface { Set(int,int); Balances()(int,int); Transfer(int) bool }\n","libs/go/examples/bank/binding_test.go"),
-        ("ts","export interface Bank { set(a:number,b:number):void; balances():[number,number]; transfer(t:number):boolean; }","web/lucid-trace/examples/binding.ts")
+        ("ts","export interface Bank { set(a:number,b:number):void; balances():[number,number]; transfer(t:number):boolean; }","web/lucid-trace/examples/binding.ts"),
+        ("ts","export abstract class Bank { abstract set(a:number,b:number):void; abstract balances():[number,number]; abstract transfer(t:number):boolean; }","web/lucid-trace/examples/binding.ts")
     ];
     for (ext, src, expected) in fixtures {
         let source = format!("bank.{ext}");
@@ -162,7 +163,9 @@ fn discovery_requires_a_standalone_model_and_unique_methods() {
     p.write("bank.go","package bank\ntype Bank interface { Reset(int,int); Observe()(int,int); Transfer(int) bool }\n");
     p.cli(&args, true);
     p.cli(&["attach", "bank.lucid"], false);
-    p.cli(&["attach", "bank.go", "--to", "bank.go"], false);
+    assert!(p
+        .cli(&["attach", "bank.go", "--to", "bank.go"], false)
+        .starts_with("usage:"));
     p.cli(
         &[
             "attach",
