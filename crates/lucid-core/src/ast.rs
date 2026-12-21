@@ -257,6 +257,16 @@ pub enum MonitorItem {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ViewItem {
+    Group {
+        name: Ident,
+        levels: Vec<Expr>,
+        span: Span,
+    },
+    StateColour {
+        condition: Expr,
+        colour: StrLit,
+        span: Span,
+    },
     /// `show total = alice + bob`
     Show {
         name: Ident,

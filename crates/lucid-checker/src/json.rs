@@ -22,6 +22,15 @@ pub const VERSION: u32 = 1;
 
 /// The whole document for the reports of one source file.
 pub fn document(src: &str, reports: &[Report]) -> String {
+    render_document(src, reports, false)
+}
+
+/// Browser editor variant with source ranges, leaving the versioned export unchanged.
+pub fn editor_document(src: &str, reports: &[Report]) -> String {
+    render_document(src, reports, true)
+}
+
+fn render_document(src: &str, reports: &[Report], positions: bool) -> String {
     let lines = LineIndex::new(src);
     let view = view_hints(src);
     let mut w = W::default();
@@ -32,7 +41,7 @@ pub fn document(src: &str, reports: &[Report]) -> String {
     w.open('[');
     for r in reports {
         w.item();
-        model(&mut w, src, &lines, r, &view);
+        model(&mut w, src, &lines, r, &view, positions);
     }
     w.close(']');
     w.close('}');
@@ -42,6 +51,29 @@ pub fn document(src: &str, reports: &[Report]) -> String {
 
 /// The document for a model that did not compile: its diagnostics.
 pub fn errors(src: &str, diags: &[lucid_core::Diagnostic]) -> String {
+    render_errors(src, diags, false)
+}
+
+/// Include severity and a one-based, end-exclusive Unicode character range.
+pub fn editor_errors(src: &str, diags: &[lucid_core::Diagnostic]) -> String {
+    render_errors(src, diags, true)
+}
+
+fn position(w: &mut W, src: &str, lines: &LineIndex, span: lucid_core::Span) {
+    let (line, column) = lines.line_col(src, span.start);
+    let (end_line, end_column) = lines.line_col(src, span.end);
+    for (name, value) in [
+        ("line", line),
+        ("column", column),
+        ("endLine", end_line),
+        ("endColumn", end_column),
+    ] {
+        w.key(name);
+        w.num(value);
+    }
+}
+
+fn render_errors(src: &str, diags: &[lucid_core::Diagnostic], positions: bool) -> String {
     let lines = LineIndex::new(src);
     let mut w = W::default();
     w.open('{');
@@ -56,8 +88,21 @@ pub fn errors(src: &str, diags: &[lucid_core::Diagnostic]) -> String {
         w.open('{');
         w.key("message");
         w.str(&d.message);
-        w.key("line");
-        w.num(lines.line_col(src, d.span.start).0);
+        if positions {
+            position(&mut w, src, &lines, d.span);
+            w.key("severity");
+            w.str(match d.severity {
+                lucid_core::Severity::Error => "error",
+                lucid_core::Severity::Warning => "warning",
+            });
+            if let Some(help) = &d.help {
+                w.key("help");
+                w.str(help);
+            }
+        } else {
+            w.key("line");
+            w.num(lines.line_col(src, d.span.start).0);
+        }
         w.key("text");
         w.str(&d.render(src));
         w.close('}');
@@ -175,6 +220,24 @@ fn view_hints(src: &str) -> Vec<Hint> {
         };
         for v in items {
             out.push(match v {
+                ViewItem::Group { name, levels, .. } => Hint {
+                    targets: vec![name.name.clone()],
+                    widget: vec!["group".into()],
+                    options: levels
+                        .iter()
+                        .enumerate()
+                        .map(|(i, e)| (i.to_string(), text(e)))
+                        .collect(),
+                    show: Some(levels.iter().map(text).collect::<Vec<_>>().join(", ")),
+                },
+                ViewItem::StateColour {
+                    condition, colour, ..
+                } => Hint {
+                    targets: vec!["state".into()],
+                    widget: vec!["colour".into()],
+                    options: vec![("colour".into(), colour.value.clone())],
+                    show: Some(text(condition)),
+                },
                 ViewItem::Show { name, value, .. } => Hint {
                     targets: vec![name.name.clone()],
                     widget: vec![],
@@ -208,7 +271,9 @@ fn map_options(e: &Expr) -> Vec<(String, String)> {
         .filter_map(|(k, v)| {
             let key = match &k.kind {
                 ExprKind::Name(n) => n.name.clone(),
+                // The parser already folds negative integer literals.
                 ExprKind::Int(i) => i.to_string(),
+                ExprKind::Bool(b) => b.to_string(),
                 ExprKind::Str(s) => s.clone(),
                 _ => return None,
             };
@@ -224,11 +289,26 @@ fn line(src: &str, lines: &LineIndex, offset: u32) -> usize {
     lines.line_col(src, offset).0
 }
 
-fn model(w: &mut W, src: &str, lines: &LineIndex, r: &Report, view: &[Hint]) {
+fn model(w: &mut W, src: &str, lines: &LineIndex, r: &Report, view: &[Hint], positions: bool) {
     let m = &r.model;
     w.open('{');
     w.key("name");
     w.str(&m.name);
+    if positions {
+        w.key("warnings");
+        w.open('[');
+        for (message, span) in m.notes.iter().zip(&m.note_spans) {
+            w.item();
+            w.open('{');
+            w.key("message");
+            w.str(message);
+            w.key("severity");
+            w.str("warning");
+            position(w, src, lines, *span);
+            w.close('}');
+        }
+        w.close(']');
+    }
     w.key("sweep");
     w.open('[');
     for (n, v) in &m.sweep {
@@ -291,8 +371,12 @@ fn model(w: &mut W, src: &str, lines: &LineIndex, r: &Report, view: &[Hint]) {
         w.open('{');
         w.key("name");
         w.str(&p.name);
-        w.key("line");
-        w.num(line(src, lines, p.span.start));
+        if positions {
+            position(w, src, lines, p.span);
+        } else {
+            w.key("line");
+            w.num(line(src, lines, p.span.start));
+        }
         w.close('}');
     }
     w.close(']');
@@ -742,9 +826,27 @@ fn event(w: &mut W, m: &Model, ev: &Event) {
     w.close('}');
 }
 
+/// Serialize one on-demand state with the same schema as graph and trace states.
+pub fn editor_state(m: &Model, s: &State) -> String {
+    let mut w = W::default();
+    state(&mut w, m, &roles(m), s);
+    w.out
+}
+
 /// A state split by owner: globals, monitors, actor copies and channels.
 fn state(w: &mut W, m: &Model, roles: &[Role], s: &State) {
     w.open('{');
+    for (condition, colour) in m.state_colours.iter().rev() {
+        let env = crate::eval::Env::new(m, s);
+        if matches!(
+            crate::eval::eval(&env, condition, &mut Vec::new()),
+            Ok(Value::Bool(true))
+        ) {
+            w.key("colour");
+            w.str(colour);
+            break;
+        }
+    }
     w.key("globals");
     w.open('{');
     for (slot, v) in s.iter().enumerate() {

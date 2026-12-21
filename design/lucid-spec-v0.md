@@ -707,7 +707,7 @@ Interactions: scrub or play the trace; click any value to jump to the step and l
 
 ### 10.1 The `view` block
 
-The state view is automatic. A `view` block only adjusts layout, using generic widgets:
+The state view is automatic. A `view` block adjusts presentation without changing the transitions or properties of the model.
 
 ```lucid
 view:
@@ -719,6 +719,56 @@ view:
 ```
 
 Widgets: `chip`, `number`, `bar`, `table`, `list`, `queue`, `grid`, `ring`, `edges`, `card`. No coordinates or custom drawing code in v0, so every model stays drawable.
+
+Studio also understands these colour rules inside a `view` block.
+
+```lucid
+view:
+    Colour as colours {red: "red", yellow: "amber", green: "green"}
+    light as state colours {yellow: "#cf9424"}
+    Go as transition {colour: "green"}
+    state when light == green and walking as colour "red"
+```
+
+Type colours provide defaults. A variable palette overrides the default for
+matching values. An action palette styles its transitions. A conditional
+rule takes a Lucid state expression and a quoted colour. The checker evaluates
+these expressions when exporting graph and trace states. Only a boolean
+true matches, and the last match determines the exported state's `colour`.
+
+### 10.2 State groups
+
+Inside `view`, `group Name = expression` defines a named grouping for the
+reachable graph. Group names are unique within a model and do not introduce
+bindings in model expressions. Studio uses the first group by default.
+
+```lucid
+view:
+    group Phase = Client[1].state
+    group FirstClient = Client[1]
+    group BothServed = Client[1].state == served and Client[2].state == served
+```
+
+Studio evaluates the expression on each stored state. Equal values form one
+group. A direct actor selection uses that copy's declared variables, process
+position and lifecycle flags. Evaluation failures appear in a separate
+undefined group. Grouping preserves the original state IDs, transitions
+and property results. Links between groups aggregate directed transitions.
+
+Use a comma-separated list of expressions for a hierarchy. Each successive
+expression partitions the states within its parent. Equal child values in
+different parents form distinct groups. For example, the first rule below
+groups by the first client, then by the second client's phase and finally
+by the number of requests handled. The second rule groups by one tuple.
+
+```lucid
+view:
+    group ByClient = Client[1], Client[2].state, Server.handled
+    group Pair = (Client[1].state, Client[2].state)
+```
+
+The order of expressions is part of the specification. Which branches are
+open is temporary Studio UI state.
 
 ---
 

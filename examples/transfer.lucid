@@ -22,3 +22,9 @@ expect "both transfers can finish": possible (all t in Transfer: t is done)
 view:
     alice, bob as bars
     show total = alice + bob
+    # Switch groups to compare balances, one teller's local state and both balances together.
+    group AliceBalance = alice
+    group FirstTransfer = Transfer[1]
+    group Balances = (alice, bob)
+    # Expand one balance to inspect process states, then check conservation.
+    group Investigation = alice, Transfer[1], alice + bob == 100

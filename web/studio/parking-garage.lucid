@@ -1,0 +1,23 @@
+model "Parking garage"
+
+# One state per occupancy level, including an empty garage.
+const Capacity = 1024
+var parked: 0..Capacity = 0
+
+action Enter:
+    when parked < Capacity
+    parked += 1
+
+action Leave:
+    when parked > 0
+    parked -= 1
+
+expect "Capacity is respected": always parked <= Capacity
+
+# Expand a group or jump to S1024 to see the full garage.
+# Filter by Leave to follow the reverse path back to empty.
+view:
+    Enter as transition {colour: "blue"}
+    Leave as transition {colour: "green"}
+    state when parked == 0 as colour "green"
+    state when parked == Capacity as colour "amber"

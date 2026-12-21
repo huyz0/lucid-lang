@@ -1,0 +1,25 @@
+model "Job pipeline"
+
+type Job = Work | Shutdown
+channel jobs: Job max 2
+
+actor Producer:
+    process:
+        send Work on jobs
+        then close_queue
+        send Shutdown on jobs
+
+actor Worker:
+    var completed: bool = false
+    process:
+        receive Work from jobs
+        then execute
+        completed = true
+        then finish
+        receive Shutdown from jobs
+
+expect "Job completed": eventually Worker.completed
+
+# Highlight every reachable state in which work is complete.
+view:
+    state when Worker.completed as colour "green"
