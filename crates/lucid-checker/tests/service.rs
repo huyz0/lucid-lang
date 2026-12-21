@@ -190,6 +190,10 @@ fn configuration_errors_precede_http() {
         let failure = p.run(origin, ARGS, 2);
         assert!(failure.contains(err), "{failure}");
     }
+    p.write("http.yaml", "# only a comment\n\nmodel: Other");
+    assert!(p
+        .run("https://[::1]:8443", ARGS, 2)
+        .contains("expected model"));
     p.write("http.yaml", CFG);
     for bad in [
         "file:///tmp",

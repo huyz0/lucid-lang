@@ -36,29 +36,57 @@ fn endpoint<'a>(entries: &mut BTreeMap<&str, &'a str>, key: &str) -> Result<&'a 
     Ok(path)
 }
 
+fn validate_origin(origin: &str) -> Result<(), String> {
+    let host = origin
+        .strip_prefix("https://")
+        .or_else(|| origin.strip_prefix("http://"))
+        .ok_or("expected HTTP(S) origin")?;
+    if host.is_empty()
+        || !host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-.:[]".contains(&b))
+    {
+        return Err("expected a host with optional port and no path".into());
+    }
+    Ok(())
+}
+
+fn mappings(config: &str) -> Result<BTreeMap<&str, &str>, String> {
+    let mut entries = BTreeMap::new();
+    for line in config.lines() {
+        if line.trim().is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (key, value) = line.split_once(": ").ok_or("expected key: value")?;
+        if entries.insert(key, value.trim()).is_some() {
+            return Err(format!("duplicate field {key}"));
+        }
+    }
+    Ok(entries)
+}
+
+fn state_fields<'a>(
+    m: &'a Model,
+    entries: &mut BTreeMap<&str, &'a str>,
+) -> Result<BTreeMap<String, &'a str>, String> {
+    let mut fields = BTreeMap::new();
+    let mut seen = BTreeSet::new();
+    for slot in &m.slots {
+        let field = entries
+            .remove(format!("state.{}", slot.name).as_str())
+            .unwrap_or(&slot.name);
+        if field.is_empty() || !seen.insert(field) {
+            return Err(format!("empty or duplicate state mapping {field}"));
+        }
+        fields.insert(slot.name.clone(), field);
+    }
+    Ok(fields)
+}
+
 impl<'a> Service<'a> {
     fn parse(m: &'a Model, origin: &'a str, config: &'a str) -> Result<Self, String> {
-        let host = origin
-            .strip_prefix("https://")
-            .or_else(|| origin.strip_prefix("http://"))
-            .ok_or("expected HTTP(S) origin")?;
-        if host.is_empty()
-            || !host
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-.:[]".contains(&b))
-        {
-            return Err("expected a host with optional port and no path".into());
-        }
-        let mut entries = BTreeMap::new();
-        for line in config.lines() {
-            if line.trim().is_empty() || line.starts_with('#') {
-                continue;
-            }
-            let (key, value) = line.split_once(": ").ok_or("expected key: value")?;
-            if entries.insert(key, value.trim()).is_some() {
-                return Err(format!("duplicate field {key}"));
-            }
-        }
+        validate_origin(origin)?;
+        let mut entries = mappings(config)?;
         if entries.remove("model") != Some(m.name.as_str()) {
             return Err(format!("expected model {}", m.name));
         }
@@ -69,17 +97,7 @@ impl<'a> Service<'a> {
             let path = endpoint(&mut entries, &format!("action.{key}"))?;
             actions.insert(key, path);
         }
-        let mut fields = BTreeMap::new();
-        let mut seen = BTreeSet::new();
-        for slot in &m.slots {
-            let field = entries
-                .remove(format!("state.{}", slot.name).as_str())
-                .unwrap_or(&slot.name);
-            if field.is_empty() || !seen.insert(field) {
-                return Err(format!("empty or duplicate state mapping {field}"));
-            }
-            fields.insert(slot.name.clone(), field);
-        }
+        let fields = state_fields(m, &mut entries)?;
         let id = entries.remove("id").unwrap_or("id");
         let accepted = entries.remove("accepted").unwrap_or("accepted");
         if id.is_empty() || accepted.is_empty() {
@@ -235,16 +253,13 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
     let Some(args) = parse_args(rest, &[], &["--base-url", "--attach", "--max"]) else {
         return usage();
     };
-    let ([path], Some(origin), Some(max)) = (
-        args.files.as_slice(),
+    let (Some(path), Some(origin), Some(max)) = (
+        args.model_path(),
         args.value("--base-url"),
         args.number("--max", 100),
     ) else {
         return usage();
     };
-    if !path.ends_with(".lucid") {
-        return usage();
-    }
     let Ok((text, m)) = super::model(path, None) else {
         return ExitCode::from(2);
     };
