@@ -66,6 +66,7 @@ export async function testLocalFiles(page: Page) {
     assert.doesNotMatch(await page.innerText("#files"), /skip\.txt/);
   };
 
+  await page.waitForSelector(".node", { state: "attached" });
   await fallback();
   const url = page.url();
   // A loopback origin served only by Playwright lets Chromium provide real
