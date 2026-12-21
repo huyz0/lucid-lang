@@ -17,6 +17,7 @@ the crate `lucid-flow`, contains nothing about any language.
 | Language | Translator | Reads |
 | --- | --- | --- |
 | Go | [`tools/lower/go`](../tools/lower/go/main.go), built in | SSA from `golang.org/x/tools/go/ssa` |
+| Java, Kotlin | [`tools/lower/jvm`](../tools/lower/jvm/Lower.java), built in | JVM bytecode |
 
 ## Add a language
 
@@ -33,8 +34,8 @@ error and exits with another code. For a file `bank.xyz` Lucid uses, in order:
 2. `lucid-lower-xyz` on `PATH`
 3. the built-in translator
 
-The built-in Go translator is compiled on first use, which needs Go 1.24 or
-later. The result is kept in `LUCID_CACHE`, or `lucid` in the user's cache directory.
+The built-in translators are compiled on first use, which needs Go 1.24 or
+JDK 17, or a later one. The result is kept in `LUCID_CACHE`, or `lucid` in the user's cache directory.
 
 Use `lucid prove --flow program.json` to try a program without a translator.
 Add a directory with cases to `tools/lower/cases` and run them all:
@@ -45,6 +46,18 @@ python3 tools/lower/check.py target/debug/lucid xyz
 
 The prover does not need changes. `@bind` finds methods by their name in the
 source, which needs a parser for the language in `conform/attach.rs`.
+
+## Java and Kotlin
+
+The translator looks for class files in `LUCID_JVM_CLASSPATH`, or else in the
+build directories of Gradle and Maven above the source. Build a Kotlin project
+first. It refuses class files that are older than the source,
+unless you set the variable. The proof then lists that as an assumption. A Java source is
+compiled on the spot, and needs `LUCID_JVM_CLASSPATH` only if it uses libraries.
+
+Final fields that hold a `ReentrantLock` or a plain `Object` count as locks of
+the object. A call through an interface is followed if one class in the project
+implements it. Annotations do not have to be kept in the class files.
 
 ## A program
 
