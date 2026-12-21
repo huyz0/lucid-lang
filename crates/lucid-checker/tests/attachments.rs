@@ -101,7 +101,16 @@ fn reject_invalid_and_stale_bindings() {
         ("pay", "transfer", "missing method"),
         ("pay", "pay()", "invalid"),
         ("Bank.java", "bad:source", "invalid"),
-        ("alice bob", "alice bob()", "invalid"),
+        (
+            "alice bob",
+            "alice bob()",
+            "invalid or duplicate attachment field state",
+        ),
+        (
+            "observe: observe",
+            "observe: ",
+            "invalid or duplicate attachment field observe",
+        ),
         ("pay", "pay\nreset: other", "duplicate"),
         ("state: ", "states: ", "invalid"),
         ("alice bob", "alice", "each"),
