@@ -336,11 +336,7 @@ pub(crate) fn steps(m: &Model, state: &[Value], u: usize, out: &mut Vec<Step>) {
             let Value::List(q) = &state[slot] else {
                 return;
             };
-            let positions: Vec<usize> = match ch.delivery {
-                Delivery::Fifo => (!q.is_empty()).then_some(0).into_iter().collect(),
-                Delivery::Reorder => distinct_positions(q),
-            };
-            for p in positions {
+            for p in delivery_positions(q, ch.delivery) {
                 let name = match &q[p] {
                     Value::Sym(s) | Value::Variant(s, _) => Some(*s),
                     _ => None,
@@ -492,14 +488,23 @@ fn initial_values(m: &Model, a: u32, c: u32, var: u32) -> R<Vec<Value>> {
 
 /// Positions of distinct messages (removing any copy of an equal message gives
 /// the same result on a reordering channel).
-fn distinct_positions(q: &[Value]) -> Vec<usize> {
-    let mut out: Vec<usize> = Vec::new();
-    for (i, v) in q.iter().enumerate() {
-        if !out.iter().any(|&j| q[j] == *v) {
-            out.push(i);
-        }
-    }
-    out
+fn distinct_positions(q: &[Value]) -> impl Iterator<Item = usize> + '_ {
+    (0..q.len()).filter(|&i| !q[..i].contains(&q[i]))
+}
+
+fn delivery_positions(q: &[Value], delivery: Delivery) -> impl Iterator<Item = usize> + '_ {
+    distinct_positions(match delivery {
+        Delivery::Fifo => &q[..q.len().min(1)],
+        Delivery::Reorder => q,
+    })
+}
+
+#[test]
+fn delivery_visits_only_the_first_copy_in_queue_order() {
+    let q = [3, 2, 3, 1, 2].map(Value::Int);
+    assert!(delivery_positions(&[], Delivery::Fifo).next().is_none());
+    assert!(delivery_positions(&q, Delivery::Fifo).eq([0]));
+    assert!(delivery_positions(&q, Delivery::Reorder).eq([0, 1, 3]));
 }
 
 fn process_step(m: &Model, state: &[Value], unit: &Unit, out: &mut Vec<Step>) {
@@ -561,8 +566,19 @@ fn run_monitors(m: &Model, start: &[Value], o: Step) -> Step {
                 _ => evs,
             };
             for ev in watched {
+                // Only prepare locals for event kinds this handler can match.
+                // Actor expressions and bindings still run in match_event.
+                if !matches!(
+                    (&h.event, ev),
+                    (EventPat::State(_), _)
+                        | (EventPat::Step { .. }, Event::Step { .. })
+                        | (EventPat::Send { .. }, Event::Send { .. })
+                        | (EventPat::Receive { .. }, Event::Receive { .. })
+                ) {
+                    continue;
+                }
                 let prog = &m.programs[h.prog as usize];
-                let mut frame = vec![Value::None; prog.frame];
+                let mut frame = new_frame(prog.frame);
                 let matched = {
                     let env = Env {
                         state: St {
@@ -578,6 +594,7 @@ fn run_monitors(m: &Model, start: &[Value], o: Step) -> Step {
                     }
                 };
                 if !matched {
+                    pool::give(frame);
                     continue;
                 }
                 let mut r = Run {
@@ -592,10 +609,14 @@ fn run_monitors(m: &Model, start: &[Value], o: Step) -> Step {
                     events: evs,
                 };
                 let mut w = Work::new(start, frame);
-                w.changes = changes.clone();
+                // A blocked handler leaves the previous changes intact.
+                w.changes = pool::copy_changes(&changes);
                 r.exec(0, w);
                 match r.out.into_iter().next() {
-                    Some(Step::Next { changes: c, .. }) => changes = c,
+                    Some(Step::Next { changes: c, .. }) => {
+                        pool::give_changes(changes);
+                        changes = c;
+                    }
                     Some(other) => return other,
                     None => {}
                 }
@@ -692,7 +713,7 @@ impl Run<'_> {
                 I::Pick(l, d) => {
                     let r = {
                         let en = env(self, st!(w));
-                        eval(&en, d, &mut w.frame).and_then(|v| elements(&en, &v, d.span))
+                        eval::eval_ref(&en, d, &mut w.frame).and_then(|v| elements(&en, &v, d.span))
                     };
                     let vals = match r {
                         Ok(v) => v,
@@ -742,7 +763,7 @@ impl Run<'_> {
                 I::ForInit(iter, d) => {
                     let r = {
                         let en = env(self, st!(w));
-                        eval(&en, d, &mut w.frame).and_then(|v| elements(&en, &v, d.span))
+                        eval::eval_ref(&en, d, &mut w.frame).and_then(|v| elements(&en, &v, d.span))
                     };
                     match r {
                         Ok(v) => set_local(&mut w.frame, *iter, Value::list(v)),
@@ -751,16 +772,17 @@ impl Run<'_> {
                     pc += 1;
                 }
                 I::ForNext { iter, vars, exit } => {
-                    let rest = match w.frame.get(*iter as usize) {
-                        Some(Value::List(l)) => l.clone(),
-                        _ => Arc::new(vec![]),
+                    // Keep the remaining list in execution order for process
+                    // checkpoints. Forked frames copy only on mutation.
+                    let first = match w.frame.get_mut(*iter as usize) {
+                        Some(Value::List(rest)) if !rest.is_empty() => {
+                            Arc::make_mut(rest).remove(0)
+                        }
+                        _ => {
+                            pc = *exit;
+                            continue;
+                        }
                     };
-                    if rest.is_empty() {
-                        pc = *exit;
-                        continue;
-                    }
-                    let first = rest[0].clone();
-                    set_local(&mut w.frame, *iter, Value::list(rest[1..].to_vec()));
                     if vars.len() == 1 {
                         set_local(&mut w.frame, vars[0], first);
                     } else {
@@ -904,19 +926,16 @@ impl Run<'_> {
     }
 
     /// Finds the slot and type a target's root refers to.
-    fn root(&self, w: &mut Work, root: &Root, span: Span) -> R<Option<(usize, String)>> {
+    fn root(&self, w: &mut Work, root: &Root, span: Span) -> R<Option<(usize, &str)>> {
         Ok(match root {
-            Root::Global(s) => Some((*s as usize, self.m.slots[*s as usize].name.clone())),
+            Root::Global(s) => Some((*s as usize, &self.m.slots[*s as usize].name)),
             Root::Own { actor, var } => {
                 let (_, c) = self
                     .me
                     .ok_or_else(|| EvalError::new(span, "no actor is taking this step"))?;
                 let a = &self.m.actors[*actor as usize];
                 let slot = a.slot(c, *var);
-                Some((
-                    slot,
-                    self.m.syms.name(a.vars[*var as usize].name).to_string(),
-                ))
+                Some((slot, self.m.syms.name(a.vars[*var as usize].name)))
             }
             Root::Local(_) => None,
             Root::ActorVar(e, f) => {
@@ -940,7 +959,7 @@ impl Run<'_> {
                     ));
                 };
                 let slot = actor.slot(c, var);
-                Some((slot, self.m.slots[slot].name.clone()))
+                Some((slot, &self.m.slots[slot].name))
             }
         })
     }
@@ -960,15 +979,26 @@ impl Run<'_> {
         }
         let mut v = eval(&env(self, st!(w)), value, &mut w.frame)?;
         let mut ty: &Ty = &self.m.slots[slot].ty;
-        let mut shown_name = name;
-        for (p, k) in target.path.iter().zip(&keys) {
+        // Render only the path leading up to a diagnostic.
+        let shown_name = |len| {
+            use std::fmt::Write;
+            let mut text = name.to_owned();
+            for (p, k) in target.path.iter().zip(&keys).take(len) {
+                match (p, k) {
+                    (PathStep::Index(_), Some(k)) => write!(text, "[{}]", self.m.show(k)).unwrap(),
+                    (PathStep::Field(f), _) => write!(text, ".{}", self.m.syms.name(*f)).unwrap(),
+                    _ => {}
+                }
+            }
+            text
+        };
+        for (i, (p, k)) in target.path.iter().zip(&keys).enumerate() {
             ty = match (ty, p) {
                 (Ty::Optional(t), _) => t,
                 _ => ty,
             };
             match (p, k) {
                 (PathStep::Index(_), Some(k)) => {
-                    shown_name = format!("{shown_name}[{}]", self.m.show(k));
                     ty = match ty {
                         Ty::Map(_, t) | Ty::List(t, _) => t,
                         Ty::Tuple(ts) => match k {
@@ -990,20 +1020,22 @@ impl Run<'_> {
                     };
                 }
                 (PathStep::Field(f), _) => {
-                    let fname = self.m.syms.name(*f);
                     ty = match ty {
                         Ty::Record(fs) => match fs.iter().find(|(s, _)| s == f) {
                             Some((_, t)) => t,
                             None => {
                                 return Err(EvalError::new(
                                     span,
-                                    format!("`{shown_name}` has no field `{fname}`"),
+                                    format!(
+                                        "`{}` has no field `{}`",
+                                        shown_name(i),
+                                        self.m.syms.name(*f)
+                                    ),
                                 ))
                             }
                         },
                         _ => ty,
                     };
-                    shown_name = format!("{shown_name}.{fname}");
                 }
                 _ => {}
             }
@@ -1035,7 +1067,8 @@ impl Run<'_> {
         if let Err(misfit) = ty.check(&v, self.m.settings.int_bound) {
             return Err(EvalError {
                 message: format!(
-                    "`{shown_name}` would become {}; its type is {}",
+                    "`{}` would become {}; its type is {}",
+                    shown_name(target.path.len()),
                     self.m.show(&v),
                     ty.show(self.m)
                 ),
@@ -1148,14 +1181,15 @@ impl Run<'_> {
                 int_bound: misfit == Misfit::IntBound,
             });
         }
-        let slots: Vec<usize> = if broadcast {
-            (0..ch.instances).map(|i| (ch.base + i) as usize).collect()
+        let slots = if broadcast {
+            ch.base as usize..ch.base as usize + ch.instances as usize
         } else {
-            vec![self.chan_slot(st!(w), &mut w.frame, c, span)?]
+            let slot = self.chan_slot(st!(w), &mut w.frame, c, span)?;
+            slot..slot + 1
         };
         let full = slots
-            .iter()
-            .any(|s| matches!(&st!(w)[*s], Value::List(q) if q.len() >= ch.capacity));
+            .clone()
+            .any(|s| matches!(&st!(w)[s], Value::List(q) if q.len() >= ch.capacity));
         if full && !ch.drop_when_full {
             return Ok(false);
         }
@@ -1187,18 +1221,15 @@ impl Run<'_> {
         let Value::List(q) = &st!(w)[slot] else {
             return Ok(vec![]);
         };
-        let positions = match ch.delivery {
-            Delivery::Fifo => (!q.is_empty()).then_some(0).into_iter().collect(),
-            Delivery::Reorder => distinct_positions(q),
-        };
         let mut out = Vec::new();
-        for p in positions {
+        for p in delivery_positions(q, ch.delivery) {
             let mut frame = pool::copy(&w.frame);
             let ok = {
                 let en = env(self, st!(w));
                 eval::match_pat(&en, pat, &q[p], &mut frame)?
             };
             if !ok {
+                pool::give(frame);
                 continue;
             }
             let mut l = q.as_ref().clone();

@@ -37,6 +37,7 @@ pub mod symmetry;
 pub mod ty;
 pub mod value;
 pub mod visit;
+mod workers;
 
 pub use explore::{PropResult, Trace, Verdict};
 pub use report::{render, Report};

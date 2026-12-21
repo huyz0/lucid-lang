@@ -156,7 +156,18 @@ pub fn as_int(env: &Env, v: &Value, span: Span) -> R<i64> {
 
 /// The elements a collection is iterated over: set and list elements, map keys.
 pub fn elements(env: &Env, v: &Value, span: Span) -> R<Vec<Value>> {
-    element_refs(env, v, span).map(|xs| xs.into_iter().cloned().collect())
+    match v {
+        Value::Set(s) => Ok(s.iter().cloned().collect()),
+        Value::List(l) => Ok(l.as_ref().clone()),
+        Value::Map(m) => Ok(m.keys().cloned().collect()),
+        _ => err(
+            span,
+            format!(
+                "expected a set, list or map to go through, got {}",
+                env.show(v)
+            ),
+        ),
+    }
 }
 
 /// [`elements`], by reference.
@@ -411,8 +422,47 @@ fn compare(env: &Env, op: BinaryOp, a: &Value, b: &Value, span: Span) -> R<bool>
     })
 }
 
-/// Goes through every combination of elements for several names (one name
-/// takes each element in turn).
+/// Single-name quantifiers and comprehensions walk the collection directly.
+/// Only a Cartesian product needs random access and an index per name.
+enum Bindings<'a> {
+    Values(Local, std::slice::Iter<'a, Value>),
+    Keys(Local, crate::sorted::Iter<'a, Value, Value>),
+    Product(&'a [Local], Vec<&'a Value>, Odometer),
+}
+
+impl<'a> Bindings<'a> {
+    fn new(env: &Env, binds: &'a [Local], domain: &'a Value, span: Span) -> R<Self> {
+        match (binds, domain) {
+            ([l], Value::List(xs)) => Ok(Self::Values(*l, xs.iter())),
+            ([l], Value::Set(xs)) => Ok(Self::Values(*l, xs.iter())),
+            ([l], Value::Map(xs)) => Ok(Self::Keys(*l, xs.iter())),
+            _ => {
+                let elems = element_refs(env, domain, span)?;
+                let odo = Odometer::new(elems.len(), binds.len());
+                Ok(Self::Product(binds, elems, odo))
+            }
+        }
+    }
+
+    fn advance(&mut self, frame: &mut Vec<Value>) -> bool {
+        let (local, next) = match self {
+            Self::Values(l, xs) => (*l, xs.next()),
+            Self::Keys(l, xs) => (*l, xs.next().map(|(k, _)| k)),
+            Self::Product(binds, elems, odo) => {
+                if !odo.next() {
+                    return false;
+                }
+                odo.bind(binds, elems, frame);
+                return true;
+            }
+        };
+        let Some(value) = next else { return false };
+        set_local(frame, local, value.clone());
+        true
+    }
+}
+
+/// Goes through every combination of elements for several names.
 struct Odometer {
     idx: Vec<usize>,
     size: usize,
@@ -500,16 +550,31 @@ pub fn eval_ref<'x>(env: &Env<'x>, e: &'x E, frame: &mut Vec<Value>) -> R<Cow<'x
             }
             None => eval(env, e, frame).map(Cow::Owned),
         },
-        K::Field(base, f) => match eval_ref(env, base, frame)? {
-            Cow::Borrowed(b) => match b {
-                Value::Record(fields) => match fields.iter().find(|(s, _)| s == f) {
-                    Some((_, x)) => Ok(Cow::Borrowed(x)),
-                    None => field(env, b, *f, span).map(Cow::Owned),
+        // Constant definitions are folded to literals. Borrow their shared
+        // collections without taking a call frame or changing the Arc count.
+        K::Call(id, args) if args.is_empty() && env.depth.get() <= 200 => {
+            match &env.m.defs[*id as usize].body.k {
+                K::Lit(v) => Ok(Cow::Borrowed(v)),
+                _ => eval(env, e, frame).map(Cow::Owned),
+            }
+        }
+        K::Field(base, f) => {
+            // A local cannot outlive the frame. Copy just its selected field.
+            if let K::Local(l) = base.k {
+                let v = frame.get(l as usize).unwrap_or(&Value::None);
+                return field(env, v, *f, span).map(Cow::Owned);
+            }
+            match eval_ref(env, base, frame)? {
+                Cow::Borrowed(b) => match b {
+                    Value::Record(fields) => match fields.iter().find(|(s, _)| s == f) {
+                        Some((_, x)) => Ok(Cow::Borrowed(x)),
+                        None => field(env, b, *f, span).map(Cow::Owned),
+                    },
+                    _ => field(env, b, *f, span).map(Cow::Owned),
                 },
-                _ => field(env, b, *f, span).map(Cow::Owned),
-            },
-            Cow::Owned(b) => field(env, &b, *f, span).map(Cow::Owned),
-        },
+                Cow::Owned(b) => field(env, &b, *f, span).map(Cow::Owned),
+            }
+        }
         K::Index(base, i) => {
             let b = eval_ref(env, base, frame)?;
             let i = eval_ref(env, i, frame)?;
@@ -704,13 +769,11 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             filter,
         } => {
             let d = eval_ref(env, domain, frame)?;
-            let elems = element_refs(env, &d, domain.span)?;
+            let mut items = Bindings::new(env, binds, &d, domain.span)?;
             let mut list = Vec::new();
             let mut set = BTreeSet::new();
             let mut map = BTreeMap::new();
-            let mut odo = Odometer::new(elems.len(), binds.len());
-            while odo.next() {
-                odo.bind(binds, &elems, frame);
+            while items.advance(frame) {
                 if let Some(f) = filter {
                     let fv = eval(env, f, frame)?;
                     if !as_bool(env, &fv, f.span)? {
@@ -746,14 +809,16 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             body,
         } => {
             let d = eval_ref(env, domain, frame)?;
-            let elems = element_refs(env, &d, domain.span)?;
+            let mut items = Bindings::new(env, binds, &d, domain.span)?;
             let mut count = 0i64;
             let mut sum = 0i64;
             let mut map = BTreeMap::new();
-            let mut odo = Odometer::new(elems.len(), binds.len());
-            while odo.next() {
-                odo.bind(binds, &elems, frame);
-                let key = binds.first().map_or(Value::None, |l| get_local(frame, *l));
+            while items.advance(frame) {
+                let key = if *kind == QuantKind::Map {
+                    binds.first().map_or(Value::None, |l| get_local(frame, *l))
+                } else {
+                    Value::None
+                };
                 if let Some(f) = filter {
                     let fv = eval(env, f, frame)?;
                     if !as_bool(env, &fv, f.span)? {
