@@ -57,6 +57,7 @@ fn usage_lists_all_commands() {
             "service",
             "verify",
             "tests"
+            "--version",
         ]
     );
     assert!(USAGE.ends_with('\n'));

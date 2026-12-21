@@ -5,6 +5,8 @@
 
 **In one line:** describe your system as state plus the steps that change it; Lucid tries every possible order of steps and shows you, step by step, the run where a property breaks.
 
+> **What is built.** This document describes the v1.0 target. The checker in this repository does not have these parts yet: `enabled`, `sync` channels, `defer`, `may pause`, `urgent`, modules (`use`), refinement (`refines`), `state` blocks, partial-order reduction, approximate memory, the symbolic engines (bounded, induction), export to TLA+ and ITF, and the commands `sim`, `test`, `fmt`, `export` and `repl`. A model that uses one of them gets an error or a note, never a silent pass. The [skill](../skills/lucid/SKILL.md) describes the language as it works today.
+
 ---
 
 ## 1. Principles
@@ -310,7 +312,7 @@ monitor "every request is answered":
 
 ### 4.8 Vacuity
 
-A property that passes for a trivial reason is reported with a warning: `A leads to B` where `A` never holds, `P implies Q` where `P` is never true, a `when` guard of a property-relevant action that never holds, or a `monitor` handler that never runs. The warning includes the part that was never exercised.
+A property that passes for a trivial reason is reported with a note: `A leads to B` where `A` never holds, `always (P implies Q)` where `P` is never true, or a `for each` without values. Steps that no run ever takes are listed as `Never happened`. (Later: the same for a `monitor` handler that never runs.)
 
 ### 4.9 Event patterns
 
@@ -774,7 +776,7 @@ open is temporary Studio UI state.
 
 ## 11. Implementation (Rust + WASM)
 
-Cargo workspace, starting from the repo scaffold (`crates/lucid-core`, `lucid-checker`, `lucid-wasm-viz`) and splitting as it grows:
+This was the plan. What was built is simpler: `lucid-core` has the lexer, parser and AST; `lucid-checker` has the compiler, the checker, the command line, the language server and the code that compares models with implementations; `lucid-trace` is the Rust library for step events; `lucid-wasm-viz` is the binding for the browser; and `web/` uses React, CodeMirror, dagre and plain TypeScript. The README lists the folders. The plan is kept here for its reasons:
 
 ```
 crates/
@@ -808,7 +810,7 @@ Key choices:
 
 ## 12. Feature comparison
 
-Legend: ✅ built in, ◐ partial / via another tool / awkward, ❌ missing. Lucid columns describe the v1.0 target (see §14 for when each lands). Other tools verified against their docs in December 2026 (sources in `evaluation.md` §4).
+Legend: ✅ built in, ◐ partial / via another tool / awkward, ❌ missing. The Lucid column describes the v1.0 target, not this version: see "What is built" at the top, and §14 for when each part lands. Other tools verified against their docs in December 2026 (sources in `evaluation.md` §4).
 
 | Feature | **Lucid** | TLA+ (TLC) | Quint | Alloy 6 | P | SPIN |
 |---|---|---|---|---|---|---|

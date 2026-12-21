@@ -14,7 +14,7 @@ cargo install --git https://github.com/huyz0/lucid-lang lucid-checker   # instal
 # or, inside a clone: cargo build --release -p lucid-checker  ->  target/release/lucid
 ```
 
-`lucid check model.lucid` exits 0 when every property holds, 1 when one fails, 2 on a model error.
+`lucid check model.lucid` exits 0 when every property holds, 1 when one fails, 2 on a model error, and 3 when nothing failed but the check ran out of states or time, so it proves nothing.
 
 ## Workflow
 

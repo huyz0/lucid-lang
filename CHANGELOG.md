@@ -1,0 +1,34 @@
+# Changes
+
+Notable changes to Lucid, newest first. Versions follow [Semantic Versioning](https://semver.org); before 1.0, a minor version may change the language or the command line.
+
+## Unreleased (0.0.1)
+
+The first release: the parser, the checker, the `lucid` command, the language server, Lucid Studio, the drawing tools, and the libraries that check Java, Kotlin, Go, Rust and TypeScript code against a model.
+
+If you used the repository before this release, these results and rules changed.
+
+### Verdicts that were wrong
+
+- A property that uses `was` or `last step is` through a `def` is now checked at every step. It used to look only at single states, so `never shrank` held whatever the model did.
+- Every choice of a `pick` in a monitor is explored, not only the first.
+- `conserved` of a value that names an actor copy no longer holds just because symmetry reduction treats the copies as one, and the order of `A - {me}` is no longer lost to it.
+- A model whose `assume` conditions rule out every initial state is an error. All its properties used to hold.
+- `on M from inbox` for a channel with a queue per copy is an error that asks which queue. It used to read the first copy's.
+- A pool copy goes back to its pool with every one of its initial values, not only the first.
+- Leaving the `int` range is no longer reported as a deadlock.
+
+### Mistakes that are now errors
+
+- Comparisons that can never be true (`light == 3`), and patterns that never match (`on Pong` from a channel that only carries `Ping`).
+- `p is at label` and `P.step` when the step belongs to another actor.
+- `was` and `last step is` where only one state is looked at: `always possible`, `conserved`, `assume`, `done when`, `explore only where`.
+- Constants, types and sizes that call a `def`. They used to become `none`.
+- More than 1000 operators in one line. Very long ones used to crash the checker.
+
+### Added
+
+- A note when a property holds only because its condition never happens.
+- A note when a fair process may wait forever on a lossy channel.
+- `lucid check` exits 3 when nothing failed but states or time ran out first.
+- `lucid --version`.

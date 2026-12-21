@@ -1,7 +1,7 @@
 //! Lucid in the browser: checks a model and returns Lucid View JSON, the
 //! document the React renderer (`web/lucid-react`) draws.
 //!
-//! Built for `wasm32-unknown-unknown`, [`check`] is exported to JavaScript
+//! Built for `wasm32-unknown-unknown`, `check` is exported to JavaScript
 //! with `wasm-bindgen`; natively it is an ordinary function.
 //!
 //! ```

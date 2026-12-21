@@ -84,7 +84,7 @@ Results appear as "NAME: message" for an assert and "NAME (not pending forever)"
 
 ## Vacuity
 
-The checker does not warn yet when a property passes trivially (`A leads to B` where A never holds, an `implies` whose left side is never true). Pair such properties with `possible A` so you see A happen.
+A note says when `A leads to B` or `always (A implies B)` holds only because A is never true, or when a `for each` has no values. The note only looks at those two forms (not inside `all x in S: …`, nor at conditions that use `was` or `last step is`), so still add a `possible` property for each goal.
 
 ## Example
 
