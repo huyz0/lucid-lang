@@ -369,8 +369,12 @@ fn build_product(
     // reached.
     // For state-only formulas, read the packed condition bits on demand.
     // This also avoids evaluating unreachable edges in the product.
-    let any_step_atom = conds.iter().any(Option::is_none);
-    let count = if any_step_atom { g.states.len() } else { 0 };
+    // The generated progress formula reads just the progress bit on each
+    // edge. It needs neither endpoint decoded nor a mask stored per edge.
+    let progress_only = matches!(b.atoms.as_slice(),
+        [E { k: K::LastStep(pat), .. }] if matches!(**pat, EventPat::Progress));
+    let cache_masks = !progress_only && conds.iter().any(Option::is_none);
+    let count = if cache_masks { g.states.len() } else { 0 };
     let per_state = crate::explore::par_map(workers, count, 64, |s| {
         let from = g.state(s as u32);
         let mut masks = Vec::with_capacity(g.out(s as u32).len());
@@ -393,7 +397,7 @@ fn build_product(
         }
         (masks, None)
     });
-    let mut edge_mask = Vec::with_capacity(if any_step_atom { g.edges.len() } else { 0 });
+    let mut edge_mask = Vec::with_capacity(if cache_masks { g.edges.len() } else { 0 });
     let mut edge_error: FxHashMap<usize, EvalError> = FxHashMap::default();
     for (s, (masks, err)) in per_state.into_iter().enumerate() {
         // The masks of state `s` start at its first edge; an error belongs
@@ -427,7 +431,9 @@ fn build_product(
         let start = g.edge_start[s as usize] as usize;
         for (k, e) in g.out(s).iter().enumerate() {
             let ei = start + k;
-            let mask = if any_step_atom {
+            let mask = if progress_only {
+                u64::from(g.events[e.ev as usize].1)
+            } else if cache_masks {
                 if let Some(err) = edge_error.remove(&ei) {
                     return Err(err);
                 }

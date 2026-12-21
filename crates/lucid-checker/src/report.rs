@@ -149,7 +149,11 @@ pub fn run_with(mut m: Model, opts: &explore::Options) -> Report {
         .flat_map(|(pi, p)| (0..p.instances.len()).map(move |ii| (pi, ii)))
         .filter(|&(pi, ii)| found[pi][ii].is_none())
         .collect();
-    let outer = ex.workers.min(pending.len()).max(1);
+    let products = pending
+        .iter()
+        .filter(|&&(pi, ii)| matches!(m.properties[pi].instances[ii].check, Check::Ltl(_)))
+        .count();
+    let outer = property_threads(ex.workers, pending.len(), products, ex.graph.states.len());
     let inner = (ex.workers / outer).max(1);
     let decided = explore::par_map(outer, pending.len(), 1, |k| {
         let (pi, ii) = pending[k];
@@ -255,6 +259,16 @@ pub fn run_with(mut m: Model, opts: &explore::Options) -> Report {
         graph: small_graph(&ex.graph),
         model: m,
     }
+}
+
+// Each concurrent LTL check builds its own graph product. Use the number
+// of input states as a proxy for its working set. Keep at least two checks
+// eligible on large graphs, and leave small sets of LTL checks alone.
+fn property_threads(workers: usize, pending: usize, products: usize, states: usize) -> usize {
+    const STATE_BUDGET: usize = 4_000_000;
+    let limit = (STATE_BUDGET / states.max(1)).max(2);
+    let jobs = if products > limit { limit } else { pending };
+    workers.min(jobs).max(1)
 }
 
 fn decide(
@@ -622,4 +636,19 @@ pub fn render(r: &Report) -> String {
         let _ = writeln!(out, "Note: {n}");
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::property_threads;
+
+    #[test]
+    fn limit_concurrent_products_on_large_graphs() {
+        assert_eq!(property_threads(20, 38, 7, 692_224), 5);
+        assert_eq!(property_threads(20, 38, 7, 10_000_000), 2);
+        assert_eq!(property_threads(1, 38, 7, 692_224), 1);
+        assert_eq!(property_threads(20, 38, 2, 10_000_000), 20);
+        assert_eq!(property_threads(20, 7, 7, 100), 7);
+        assert_eq!(property_threads(20, 0, 0, 0), 1);
+    }
 }
