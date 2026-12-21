@@ -370,6 +370,13 @@ mod tests {
             assert!(check(&src.replace("30",constant)).is_ok(),"{lang}");
             assert!(check(&src.replace("30","load()")).is_err());
             assert!(check(&src.replace("bob","alice")).is_err());
+            if lang == "ts" {
+                let extra = src.replace("Account(0);", "Account(0);readonly spare=new Account(10);");
+                assert!(check(&extra).unwrap_err().contains("ambiguous or unsupported"));
+                std::fs::write(dir.join("duplicate.ts"),format!("// @lucid.part A\n{src}\n")).unwrap();
+                let duplicate=format!("// @lucid.include duplicate.ts\n{src}");
+                assert!(check(&duplicate).unwrap_err().contains("ambiguous or unsupported"));
+            }
         }
         std::fs::remove_dir_all(dir).unwrap();
     }

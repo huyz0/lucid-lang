@@ -571,6 +571,33 @@ fn typed_location_must_match_the_implementation_and_action() {
         let p = project::load(&entry, None).unwrap();
         let target = locate(&p, racy, ACTION, None).unwrap();
         assert_ne!(target.file, 0);
+        let text = p.text(target.file);
+        let start = text[..target.range.start].matches('\n').count() + 1;
+        let method = p.method(ACTION).unwrap();
+        assert!(text.lines().nth(target.line - 1).unwrap().contains(method));
+        let line = if p.language() == "rs" {
+            text.lines()
+                .position(|s| s.contains(&format!("impl Bank for {racy}")))
+                .unwrap()
+                + 1
+        } else {
+            start
+        };
+        let mut declaration = Declaration {
+            path: p.files[target.file].canonicalize().unwrap(),
+            line,
+            contract: "Bank".into(),
+        };
+        assert_eq!(
+            locate(&p, racy, ACTION, Some(&declaration))
+                .unwrap()
+                .location(),
+            target.location()
+        );
+        for invalid in [line - 1, text.lines().count() + 1] {
+            declaration.line = invalid;
+            assert!(locate(&p, racy, ACTION, Some(&declaration)).is_err());
+        }
         validate_markers(&p, &target, ACTION).unwrap();
         assert!(validate_markers(&p, &target, "Teller.other").is_err());
         let wrong = Declaration {
