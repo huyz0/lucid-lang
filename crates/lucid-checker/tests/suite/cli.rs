@@ -80,7 +80,8 @@ fn check_on_disk_and_resume() {
         "0",
         model,
     ]);
-    assert_eq!(code, 0, "{out}");
+    // Nothing failed, but the check was not finished.
+    assert_eq!(code, 3, "{out}");
     assert!(out.contains("time limit"), "{out}");
     let (code, out, _) = lucid(&[
         "check",
@@ -93,7 +94,7 @@ fn check_on_disk_and_resume() {
         "1h",
         model,
     ]);
-    assert_eq!(code, 0, "{out}");
+    assert_eq!(code, 3, "{out}");
     assert!(
         out.contains("resumed from a checkpoint") && !out.contains("time limit"),
         "{out}"
@@ -239,6 +240,38 @@ fn usage_errors_exit_two() {
     let (code, _, err) = lucid(&["check", "no-such-file.lucid"]);
     assert_eq!(code, 2);
     assert!(err.starts_with("no-such-file.lucid: "), "{err}");
+}
+
+#[test]
+fn version() {
+    let (code, out, _) = lucid(&["--version"]);
+    assert_eq!(
+        (code, out),
+        (
+            0,
+            "lucid 0.0.1\n".replace("0.0.1", env!("CARGO_PKG_VERSION"))
+        )
+    );
+    assert_eq!(lucid(&["-V"]).0, 0);
+    assert_eq!(lucid(&["--version", "x"]).0, 2);
+}
+
+#[test]
+fn a_check_cut_short_is_not_a_pass() {
+    let model = TempFile::new(
+        "short.lucid",
+        "var x: 0..9 = 0\naction Up:\n    x = (x + 1) mod 10\nexpect \"low\": always x < 9\n",
+    );
+    let check = |max: &str| lucid(&["check", "--max-states", max, model.path()]).0;
+    assert_eq!(check("5"), 3);
+    // A failure is a failure, however much was explored.
+    assert_eq!(check("10"), 1);
+    let bounded = TempFile::new(
+        "bounded.lucid",
+        "var x: 0..9 = 0\naction Up:\n    x = (x + 1) mod 10\ncheck:\n    max depth 3\n",
+    );
+    // A bound the model sets itself is what was asked for.
+    assert_eq!(lucid(&["check", bounded.path()]).0, 0);
 }
 
 #[test]

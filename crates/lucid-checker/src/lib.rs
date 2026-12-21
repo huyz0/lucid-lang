@@ -12,8 +12,9 @@
 //! assert!(reports[0].all_hold() || reports[0].result("small").is_some());
 //! ```
 //!
-//! The crate has no dependencies beyond `lucid-core` and does no I/O, so it
-//! runs unchanged in the browser.
+//! Checking a model does no I/O unless [`explore::Options::disk`] asks for it,
+//! so the same code runs in the browser. [`conform`] compares models with the
+//! source code and the logs of programs, and brings in a parser per language.
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
@@ -27,6 +28,7 @@ pub mod eval;
 pub mod exec;
 pub mod explore;
 pub mod fxhash;
+pub mod infer;
 pub mod ir;
 pub mod json;
 pub mod live;
@@ -59,7 +61,7 @@ pub fn check_with(src: &str, opts: &explore::Options) -> Result<Vec<Report>, Vec
     }
     let models = compile::compile(src, &parsed.model)?;
     let n = models.len();
-    Ok(models
+    let mut reports: Vec<Report> = models
         .into_iter()
         .enumerate()
         .map(|(k, m)| match &opts.disk {
@@ -82,5 +84,12 @@ pub fn check_with(src: &str, opts: &explore::Options) -> Result<Vec<Report>, Vec
             }
             None => report::run_with(m, opts),
         })
-        .collect())
+        .collect();
+    // Some combinations of a sweep may have nothing to check, but not all.
+    if reports.iter().all(|r| r.error.is_none() && r.states == 0) {
+        for r in &mut reports {
+            r.error = Some(report::NO_START.into());
+        }
+    }
+    Ok(reports)
 }

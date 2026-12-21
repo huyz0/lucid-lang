@@ -1,6 +1,7 @@
 //! Statements and processes, compiled to step programs.
 
 use super::{BindKind, Compiler, Cx, ProcBuild, G};
+use crate::infer;
 use crate::ir::*;
 use lucid_core::ast::{self, ExprKind, StmtKind};
 use lucid_core::Span;
@@ -133,12 +134,24 @@ impl Compiler<'_> {
             }
             StmtKind::Match { scrutinee, cases } => {
                 let v = self.expr(cx, scrutinee);
+                let ty = self.ty_of(cx, &v);
                 let mut ends = Vec::new();
                 let before = cx.effect;
                 let mut after = before;
                 for case in cases {
                     cx.push();
                     let pat = self.pattern(cx, &case.pattern);
+                    if let Some(t) = &ty {
+                        if !infer::may_match(t, &pat) {
+                            let t = t.show(self.synced());
+                            self.error(
+                                case.pattern.span,
+                                format!(
+                                    "this case can never match: the value is always one of {t}"
+                                ),
+                            );
+                        }
+                    }
                     let test = Self::emit(
                         code,
                         I::Match {
@@ -283,13 +296,14 @@ impl Compiler<'_> {
                     return;
                 }
                 if let Some(c) = self.chan_ref(cx, channel) {
-                    if self.m.channels[c.chan as usize].per.is_some() && c.index.is_none() {
+                    if c.index.is_none() && self.queue_per_copy(&c) {
                         self.error(channel.span, "this channel has one queue per actor copy; say which, like `inbox[me]`");
                     }
                     let was = cx.pattern;
                     cx.pattern = true;
                     let pat = self.pattern(cx, pattern);
                     cx.pattern = was;
+                    self.message_fits(c.chan, &pat, pattern.span);
                     Self::emit(code, I::Receive { chan: c, pat }, span);
                 }
             }

@@ -9,5 +9,6 @@ mod json;
 mod report;
 mod runtime;
 mod skill;
+mod soundness;
 mod symmetry;
 mod visit;

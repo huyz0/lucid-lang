@@ -56,7 +56,23 @@ fn small_graph(g: &explore::Graph) -> Option<StateGraph> {
 }
 
 impl Report {
-    /// Whether every property holds and the check was complete.
+    /// A model that could not be checked.
+    fn failed(model: Model, error: String) -> Report {
+        Report {
+            error: Some(error),
+            model,
+            results: vec![],
+            states: 0,
+            steps: 0,
+            depth: 0,
+            limits: Limits::default(),
+            fired: vec![],
+            graph: None,
+        }
+    }
+
+    /// Whether every property holds in the states that were explored. When
+    /// `limits.any()`, some states were not, and this is not a proof.
     pub fn all_hold(&self) -> bool {
         self.error.is_none()
             && self
@@ -65,10 +81,21 @@ impl Report {
                 .all(|r| matches!(r.verdict, Verdict::Holds | Verdict::Witnessed(_)))
     }
 
+    /// Whether the check ran out of states or time before it was finished.
+    /// (The other limits are bounds that the model itself sets.)
+    pub fn cut_short(&self) -> bool {
+        self.limits.max_states || self.limits.time
+    }
+
     pub fn result(&self, name: &str) -> Option<&PropResult> {
         self.results.iter().find(|r| r.name == name)
     }
 }
+
+/// Why a model without initial states is not worth checking: everything would
+/// hold in it.
+pub(crate) const NO_START: &str =
+    "no initial state satisfies the `assume` conditions, so there is nothing to check";
 
 /// Checks a compiled model.
 pub fn run(m: Model) -> Report {
@@ -96,21 +123,14 @@ fn run_inner(
 ) -> Report {
     opts.apply(&mut m.settings);
     let init = match explore::initial_states(&m) {
+        // In a sweep, `assume` may rule out some combinations of constants.
+        Ok(i) if i.is_empty() && m.sweep.is_empty() => return Report::failed(m, NO_START.into()),
         Ok(i) => i,
-        Err(e) => {
-            return Report {
-                error: Some(e.0.message),
-                model: m,
-                results: vec![],
-                states: 0,
-                steps: 0,
-                depth: 0,
-                limits: Limits::default(),
-                fired: vec![],
-                graph: None,
-            }
-        }
+        Err(e) => return Report::failed(m, e.0.message),
     };
+    if init.is_empty() {
+        m.notes.push(format!("{NO_START}."));
+    }
     let mut init = init;
     if m.settings.symmetry {
         let found = crate::symmetry::detect(&m, &init);
@@ -142,19 +162,7 @@ fn run_inner(
     };
     let (ex, mut found) = match explore::explore_with(&m, init, opts) {
         Ok(r) => r,
-        Err(e) => {
-            return Report {
-                error: Some(e),
-                model: m,
-                results: vec![],
-                states: 0,
-                steps: 0,
-                depth: 0,
-                limits: Limits::default(),
-                fired: vec![],
-                graph: None,
-            }
-        }
+        Err(e) => return Report::failed(m, e),
     };
     m.notes.extend(ex.notes.iter().cloned());
     // Properties not settled during exploration are decided now, several at

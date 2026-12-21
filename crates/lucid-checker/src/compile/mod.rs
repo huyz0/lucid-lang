@@ -261,6 +261,8 @@ pub(crate) struct Cx {
     pub pattern: bool,
     /// Nothing has run yet in the current process step.
     pub fresh: bool,
+    /// The types of locals, where known.
+    pub local_tys: HashMap<Local, Ty>,
 }
 
 impl Cx {
@@ -277,6 +279,7 @@ impl Cx {
             effect: false,
             pattern: false,
             fresh: true,
+            local_tys: HashMap::new(),
         }
     }
 
@@ -295,6 +298,16 @@ impl Cx {
             .expect("a scope")
             .push((name.to_string(), Bind::Local(l, kind)));
         l
+    }
+
+    /// Records the type of `locals`, when they go through a collection of
+    /// type `domain`.
+    pub fn go_through(&mut self, locals: &[Local], domain: Option<Ty>) {
+        if let Some(t) = domain.and_then(crate::infer::element_ty) {
+            for l in locals {
+                self.local_tys.insert(*l, t.clone());
+            }
+        }
     }
 
     pub fn bind_value(&mut self, name: &str, v: Value) {
@@ -369,6 +382,8 @@ pub(crate) struct Compiler<'a> {
     pub m: Model,
     /// Top-level action items in order, for units.
     pub top_actions: Vec<usize>,
+    /// Definitions are compiled, so constant expressions may call them.
+    defs_ready: bool,
 }
 
 impl<'a> Compiler<'a> {
@@ -391,6 +406,7 @@ impl<'a> Compiler<'a> {
             all_actions: HashSet::new(),
             m: Model::empty(Interner::default()),
             top_actions: vec![],
+            defs_ready: false,
         }
     }
 
@@ -542,6 +558,22 @@ impl<'a> Compiler<'a> {
         if self.diags.len() > n_errors {
             return None;
         }
+        if !self.defs_ready {
+            let mut called = None;
+            crate::visit::walk(&compiled, &mut |e| {
+                if let K::Call(id, _) = e.k {
+                    called = called.or(Some((id, e.span)));
+                }
+            });
+            if let Some((id, span)) = called {
+                let msg = format!(
+                    "constants, types and sizes cannot use the definition `{}`",
+                    self.m.defs[id as usize].name
+                );
+                self.error_help(span, msg, "write the value out here");
+                return None;
+            }
+        }
         self.eval_const(&compiled, cx.frame as usize)
     }
 
@@ -570,6 +602,12 @@ impl<'a> Compiler<'a> {
                 .map(|(k, v)| (*k, v.iter().map(|(f, _)| *f).collect()))
                 .collect();
         }
+    }
+
+    /// The model with every name known so far, for showing types and values.
+    pub fn synced(&mut self) -> &Model {
+        self.sync_model();
+        &self.m
     }
 
     /// The value of the constant declared by item `i`.
@@ -804,6 +842,7 @@ impl<'a> Compiler<'a> {
             }
         }
         self.compile_defs();
+        self.defs_ready = true;
         self.compile_units();
         self.compile_rest();
     }
@@ -1491,6 +1530,8 @@ impl<'a> Compiler<'a> {
         let fair = |f: Fairness| if paused { Fairness::Unfair } else { f };
         let mut ignored: Vec<Sym> = Vec::new();
         let mut read_chans: Vec<(u32, bool)> = Vec::new();
+        // A handler that reads a queue other than its own copy's.
+        let mut others: Option<Span> = None;
         // Programs are shared by all copies; units are per copy.
         let mut programs: Vec<(u32, Fairness, bool, Option<Sym>, String)> = Vec::new();
         for ai in &decl.items {
@@ -1509,12 +1550,22 @@ impl<'a> Compiler<'a> {
                         self.error(h.span, "a message handler needs `from channel`");
                         continue;
                     };
+                    let span = chan.span;
                     let chan = self.chan_ref(&mut cx, chan);
                     if let Some(c) = &chan {
                         let mine = match &c.index {
                             None => false,
                             Some(e) => matches!(e.k, K::Me),
                         };
+                        if c.index.is_some() && !mine {
+                            others = others.or(Some(span));
+                        } else if c.index.is_none() && self.queue_per_copy(c) {
+                            self.error_help(
+                                span,
+                                "this channel has one queue per actor copy; say which",
+                                format!("write `{}[me]`", self.m.channels[c.chan as usize].name),
+                            );
+                        }
                         if !read_chans.contains(&(c.chan, mine)) {
                             read_chans.push((c.chan, mine));
                         }
@@ -1522,6 +1573,9 @@ impl<'a> Compiler<'a> {
                     cx.pattern = true;
                     let pat = self.pattern(&mut cx, &h.event);
                     cx.pattern = false;
+                    if let Some(c) = &chan {
+                        self.message_fits(c.chan, &pat, h.event.span);
+                    }
                     let name = format!("on {}", pattern_name(&h.event));
                     if let Some(chan) = chan {
                         let lossy_fair = {
@@ -1573,6 +1627,13 @@ impl<'a> Compiler<'a> {
                 }
                 _ => {}
             }
+        }
+        if let (Some(span), false) = (others, ignored.is_empty()) {
+            self.error_help(
+                span,
+                "`ignore` only works with handlers that read their own queue",
+                "write `[me]` here, or a handler for each message instead of `ignore`",
+            );
         }
         // Units for each copy.
         let actor = self.m.actors[a as usize].clone();
@@ -1673,6 +1734,7 @@ impl<'a> Compiler<'a> {
                     let mut cx = Cx::new(None);
                     cx.property = true;
                     let c = self.expr(&mut cx, e);
+                    self.state_only(&c, "`done when`");
                     if self.m.done_when.is_some() {
                         self.error(item.span, "only one `done when` is allowed");
                     }
@@ -1682,6 +1744,7 @@ impl<'a> Compiler<'a> {
                     let mut cx = Cx::new(None);
                     cx.property = true;
                     let c = self.expr(&mut cx, e);
+                    self.state_only(&c, "`assume`");
                     self.m.assumes.push(c);
                 }
                 ItemKind::Check(items) => {
@@ -1697,6 +1760,7 @@ impl<'a> Compiler<'a> {
                                 let mut cx = Cx::new(None);
                                 cx.property = true;
                                 let c = self.expr(&mut cx, v);
+                                self.state_only(&c, "`explore only where`");
                                 self.m.settings.constraint = Some(c);
                             } else if key == ["ignore"] {
                                 let mut cx = Cx::new(None);
@@ -1732,6 +1796,54 @@ impl<'a> Compiler<'a> {
         self.m.has_processes = self.m.actors.iter().any(|a| a.process.is_some());
     }
 
+    /// Reports a condition that looks at the last step, itself or through a
+    /// definition, where only the state is known.
+    pub fn state_only(&mut self, e: &E, place: &str) {
+        if crate::explore::step_sensitive(&self.m.defs, e) {
+            self.error(
+                e.span,
+                format!("{place} is about one state, so it cannot use `was` or `last step is`"),
+            );
+        }
+    }
+
+    /// Notes processes that a fair run may leave waiting on a lossy channel.
+    fn note_lossy_receives(&mut self) {
+        let about_runs = self
+            .m
+            .properties
+            .iter()
+            .any(|p| p.instances.iter().any(|i| matches!(i.check, Check::Ltl(_))));
+        if !about_runs {
+            return;
+        }
+        for a in 0..self.m.actors.len() {
+            let Some(p) = &self.m.actors[a].process else {
+                continue;
+            };
+            if p.fairness != Fairness::Weak {
+                continue;
+            }
+            let lossy = self.m.programs[p.prog as usize]
+                .code
+                .iter()
+                .find_map(|ins| match &ins.i {
+                    I::Receive { chan, .. } => {
+                        let ch = &self.m.channels[chan.chan as usize];
+                        (ch.lossy && ch.fair_loss).then(|| (ins.span, ch.name.clone()))
+                    }
+                    _ => None,
+                });
+            if let Some((span, chan)) = lossy {
+                let name = &self.m.actors[a].name;
+                let note = format!(
+                    "The process of `{name}` receives from the lossy channel `{chan}`, and a message that is lost again and again may keep it waiting forever. Write `process (strongly fair):` if a message sent often enough must get through, as it does for `on … from {chan}`."
+                );
+                self.m.note(span, note);
+            }
+        }
+    }
+
     /// When any action or step is marked `(progress)`, every fair run must
     /// take progress steps again and again: no livelock (§4.6).
     fn progress_property(&mut self) {
@@ -1762,6 +1874,7 @@ impl<'a> Compiler<'a> {
     fn finish(mut self) -> Model {
         self.sync_model();
         self.fold_constant_defs();
+        self.note_lossy_receives();
         for slot in self.m.settings.ignore.clone() {
             if crate::visit::steers(&self.m, slot) {
                 let name = &self.m.slots[slot as usize].name;
@@ -1781,7 +1894,7 @@ impl<'a> Compiler<'a> {
                 continue;
             }
             let body = self.m.defs[i].body.clone();
-            if !crate::explore::state_free(&body) {
+            if !crate::explore::state_free(&self.m.defs, &body) {
                 continue;
             }
             let mut frame = vec![Value::None; self.m.defs[i].frame];

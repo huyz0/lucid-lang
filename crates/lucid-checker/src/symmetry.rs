@@ -26,10 +26,11 @@
 
 use crate::exec::{successors, Outcome};
 use crate::explore::{Trace, TraceStep};
+use crate::infer;
 use crate::ir::*;
 use crate::ty::Ty;
 use crate::value::Value;
-use lucid_core::ast::{BinaryOp, QuantKind};
+use lucid_core::ast::BinaryOp;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -206,16 +207,16 @@ fn copy_slots(segs: &[(u32, u32, u32)], c: u32) -> impl Iterator<Item = u32> + '
 }
 
 /// Walks the model, marking actors whose copies it tells apart.
-struct Scan<'a> {
+struct Scan<'a, 'b> {
     m: &'a Model,
-    broken: &'a mut HashSet<u32>,
+    broken: &'b mut HashSet<u32>,
     /// Something tells copies of every actor apart (e.g. `.id`).
     all: bool,
     /// Locals known to hold numbers (bound over a range of numbers).
     numeric: HashSet<Local>,
 }
 
-impl Scan<'_> {
+impl<'a> Scan<'a, '_> {
     fn model(&mut self) {
         let m = self.m;
         for p in &m.programs {
@@ -256,6 +257,11 @@ impl Scan<'_> {
         for p in &m.properties {
             for inst in &p.instances {
                 crate::visit::check(&inst.check, &mut |e| self.expr(e));
+                // Swapping copies keeps every condition true or false, but it
+                // changes a value that names a copy.
+                if let Check::Conserved(e) = &inst.check {
+                    self.order(self.unfold(e));
+                }
                 if let Check::Never(p) | Check::Witness(p) = &inst.check {
                     for ev in &p.events {
                         self.event(ev);
@@ -322,6 +328,18 @@ impl Scan<'_> {
         }
     }
 
+    /// The body behind a definition without parameters.
+    fn unfold(&self, mut e: &'a E) -> &'a E {
+        // No deeper than there are definitions: one may call itself.
+        for _ in &self.m.defs {
+            match &e.k {
+                K::Call(id, args) if args.is_empty() => e = &self.m.defs[*id as usize].body,
+                _ => break,
+            }
+        }
+        e
+    }
+
     /// The actors whose copies the value of `e` may hold (`None`: none).
     fn may_hold(&self, e: &E) -> Option<Vec<u32>> {
         let mut out = HashSet::new();
@@ -337,63 +355,7 @@ impl Scan<'_> {
 
     /// The type of `e`, where it is plain to see.
     fn ty_of(&self, e: &E) -> Option<Ty> {
-        let m = self.m;
-        match &e.k {
-            K::Global(s) => Some(m.slots[*s as usize].ty.clone()),
-            K::Own { actor, var } => Some(m.actors[*actor as usize].vars[*var as usize].ty.clone()),
-            K::Local(l) if self.numeric.contains(l) => Some(Ty::Int),
-            K::Lit(Value::Int(_)) | K::Neg(_) => Some(Ty::Int),
-            K::Quant {
-                kind: QuantKind::Count | QuantKind::Sum,
-                ..
-            } => Some(Ty::Int),
-            // `map k in K: e` builds a map, which may hold copies.
-            K::Quant {
-                kind: QuantKind::Map,
-                ..
-            } => None,
-            K::Lit(Value::Bool(_))
-            | K::Not(_)
-            | K::Quant { .. }
-            | K::IsAt(..)
-            | K::IsDone(_)
-            | K::Expired(_)
-            | K::LastStep(_)
-            | K::Enabled(_) => Some(Ty::Bool),
-            K::Binary(op, a, b) => match op {
-                BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod | BinaryOp::Sub => Some(Ty::Int),
-                BinaryOp::Add => {
-                    let num = |x: &E| matches!(self.ty_of(x), Some(Ty::Int | Ty::Range(..)));
-                    (num(a) || num(b)).then_some(Ty::Int)
-                }
-                BinaryOp::Range => Some(Ty::Set(Box::new(Ty::Int))),
-                BinaryOp::Intersect | BinaryOp::Union => None,
-                _ => Some(Ty::Bool),
-            },
-            K::Builtin(Builtin::Len | Builtin::Abs, _) => Some(Ty::Int),
-            K::Builtin(Builtin::Range, _) => Some(Ty::Set(Box::new(Ty::Int))),
-            K::Field(b, f) => match self.ty_of(b)? {
-                Ty::Record(fs) => fs.iter().find(|(n, _)| n == f).map(|(_, t)| t.clone()),
-                _ => None,
-            },
-            K::Index(b, _) => match self.ty_of(b)? {
-                Ty::Map(_, v) | Ty::List(v, _) => Some(*v),
-                _ => None,
-            },
-            K::Was(x) => self.ty_of(x),
-            K::Cond(_, a, b) => {
-                let (a, b) = (self.ty_of(a)?, self.ty_of(b)?);
-                let mut x = HashSet::new();
-                actors_of(&a, &mut x);
-                actors_of(&b, &mut x);
-                if x.is_empty() {
-                    Some(a)
-                } else {
-                    None
-                }
-            }
-            _ => None,
-        }
+        infer::ty_of(self.m, e, &|l| self.numeric.contains(&l).then_some(Ty::Int))
     }
 
     /// Marks the binders of a quantifier or comprehension over numbers;
@@ -814,6 +776,7 @@ fn permute_range(o: &mut Vec<u32>, end: usize, k: usize, f: &mut dyn FnMut(&mut 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lucid_core::ast::QuantKind;
 
     fn a(c: u32) -> Value {
         Value::Actor(0, c)
@@ -970,15 +933,17 @@ actor Client count 3:
             (K::Own { actor: 0, var: 0 }, range.clone()),
             (K::Local(7), int.clone()),
             (K::Local(8), None),
-            (lit(1), int.clone()),
+            (lit(1), Some(Ty::OneOf(Arc::new([Value::Int(1)].into())))),
             (K::Neg(b(holder())), int.clone()),
-            (K::Lit(Value::Bool(true)), boolean.clone()),
             (K::Not(b(holder())), boolean.clone()),
             (K::IsDone(b(holder())), boolean.clone()),
             (bin(BinaryOp::Mul, holder(), holder()), int.clone()),
             (bin(BinaryOp::Div, holder(), holder()), int.clone()),
             (bin(BinaryOp::Mod, holder(), holder()), int.clone()),
-            (bin(BinaryOp::Sub, holder(), holder()), int.clone()),
+            (bin(BinaryOp::Sub, n(), holder()), int.clone()),
+            (bin(BinaryOp::Sub, holder(), n()), int.clone()),
+            // Taking the members of one set out of another.
+            (bin(BinaryOp::Sub, holder(), holder()), None),
             (bin(BinaryOp::Add, n(), holder()), int.clone()),
             (bin(BinaryOp::Add, holder(), n()), int.clone()),
             (bin(BinaryOp::Add, holder(), holder()), None),
@@ -993,7 +958,7 @@ actor Client count 3:
             (K::Builtin(Builtin::Abs, vec![e(holder())]), int.clone()),
             (
                 K::Builtin(Builtin::Range, vec![e(n()), e(n())]),
-                Some(Ty::Set(Box::new(Ty::Int))),
+                Some(Ty::List(Box::new(Ty::Int), usize::MAX)),
             ),
             (K::Builtin(Builtin::First, vec![e(n())]), None),
             (
@@ -1004,12 +969,17 @@ actor Client count 3:
                 K::Field(b(global(&m, "pt")), m.syms.get("v").expect("v")),
                 None,
             ),
-            (K::Field(b(holder()), m.syms.get("v").expect("v")), None),
+            (
+                K::Field(b(holder()), m.syms.get("v").expect("v")),
+                range.clone(),
+            ),
+            (K::ActorIndex(0, b(n())), client.clone()),
             (K::Index(b(global(&m, "votes")), b(holder())), range.clone()),
             (K::Index(b(global(&m, "order")), b(n())), client.clone()),
             (K::Index(b(n()), b(n())), None),
             (K::Was(b(n())), range.clone()),
-            (K::Cond(b(holder()), b(n()), b(lit(2))), range.clone()),
+            (K::Cond(b(holder()), b(n()), b(n())), range.clone()),
+            (K::Cond(b(holder()), b(n()), b(lit(2))), int.clone()),
             (K::Cond(b(n()), b(holder()), b(n())), None),
             (K::Cond(b(n()), b(n()), b(K::Local(8))), None),
             (
