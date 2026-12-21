@@ -9,6 +9,7 @@
 //! parses declarations, `stmt.rs` statements, `expr.rs` expressions and
 //! `types.rs` type expressions.
 
+mod annotations;
 mod expr;
 mod items;
 mod stmt;
@@ -67,6 +68,7 @@ pub(crate) struct Recover;
 pub(crate) type PResult<T> = Result<T, Recover>;
 
 pub(crate) struct Parser<'a> {
+    annotations: std::collections::BTreeMap<u32, Vec<crate::ast::Annotation>>,
     src: &'a str,
     tokens: Vec<Token>,
     pos: usize,
@@ -88,6 +90,7 @@ impl<'a> Parser<'a> {
     fn new(src: &'a str) -> Self {
         let (tokens, diags) = lexer::lex(src);
         Parser {
+            annotations: Default::default(),
             src,
             tokens,
             pos: 0,
@@ -461,7 +464,10 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        Model { items }
+        Model {
+            items,
+            annotations: std::mem::take(&mut self.annotations),
+        }
     }
 }
 
