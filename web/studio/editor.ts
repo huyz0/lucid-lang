@@ -98,26 +98,28 @@ const linkedSource = StateField.define({
 });
 
 const tokens =
-  /#[^\n]*|"(?:\\.|[^"\\\n])*"?|\b(?:model|type|var|action|actor|expect|when|then|process|view|done|channel|const|on|monitor|count|as|show|if|else|choose|send|receive|return|let|for|in)\b|\b(?:possible|eventually|always|never|until|and|or|not|all|some|is|true|false)\b|\b(?:[A-Z]\w*|\d+)\b|[=+\-<>!|]+/g;
+  /@[A-Za-z_]\w*|#[^\n]*|"(?:\\.|[^"\\\n])*"?|\b(?:model|type|var|action|actor|expect|when|then|process|view|done|channel|const|on|monitor|count|as|show|if|else|choose|send|receive|return|let|for|in)\b|\b(?:possible|eventually|always|never|until|and|or|not|all|some|is|true|false)\b|\b(?:[A-Z]\w*|\d+)\b|[=+\-<>!|]+/g;
 const colors = EditorView.decorations.compute(["doc"], ({ doc }) => {
   const spans = [];
   for (const m of doc.toString().matchAll(tokens)) {
     const t = m[0];
-    const kind = t.startsWith("#")
-      ? "comment"
-      : t.startsWith('"')
-        ? "string"
-        : /^[A-Z]/.test(t)
-          ? "name"
-          : /^\d/.test(t)
-            ? "number"
-            : /^(possible|eventually|always|never|until|and|or|not|all|some|is|true|false)$/.test(
-                  t,
-                )
-              ? "logic"
-              : /^[a-z]/.test(t)
-                ? "keyword"
-                : "operator";
+    const kind = t.startsWith("@")
+      ? "annotation"
+      : t.startsWith("#")
+        ? "comment"
+        : t.startsWith('"')
+          ? "string"
+          : /^[A-Z]/.test(t)
+            ? "name"
+            : /^\d/.test(t)
+              ? "number"
+              : /^(possible|eventually|always|never|until|and|or|not|all|some|is|true|false)$/.test(
+                    t,
+                  )
+                ? "logic"
+                : /^[a-z]/.test(t)
+                  ? "keyword"
+                  : "operator";
     spans.push(
       Decoration.mark({ class: "tok-" + kind }).range(
         m.index,

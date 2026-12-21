@@ -151,3 +151,10 @@ Only `lucid service bank.lucid --base-url http://localhost:8080` sends
 requests. It resets service state. The origin must match exactly. Use
 JSON keys `id` and `accepted` for the actor ID and result. The existing
 service sidecar supports custom names for those keys.
+
+## Studio
+
+Studio highlights annotation names and reports syntax, argument and
+declaration errors through the browser checker. It treats paths, packages
+and URLs as text. It does not load implementation files, contact endpoints
+or offer implementation navigation.
