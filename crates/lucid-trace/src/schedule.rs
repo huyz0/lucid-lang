@@ -25,7 +25,7 @@ where
     if ids.contains(&0) || n > ids.len() || ids.len() > 256 {
         return Err("invalid schedule".into());
     }
-    let mut left = vec![0; n];
+    let mut left = vec![0usize; n];
     for &id in &ids {
         left[id - 1] += 1;
     }
@@ -80,6 +80,9 @@ where
             return Err(format!("schedule {token} diverged at actor {id}"));
         }
     }
+    // No more grants are possible. Release any worker still parked at a
+    // checkpoint before waiting for it to terminate.
+    drop(gates);
     for worker in workers {
         worker.join().map_err(|_| "worker panicked")?
     }
