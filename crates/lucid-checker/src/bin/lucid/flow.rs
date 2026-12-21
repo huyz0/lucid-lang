@@ -69,7 +69,11 @@ fn unpack(name: &str, files: &[(&str, &str)]) -> Result<PathBuf, String> {
         if fs::read_to_string(&path).is_ok_and(|old| old == *text) {
             continue;
         }
-        fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        // Another process may read the file at the same moment.
+        let part = dir.join(format!("{file}-{}", std::process::id()));
+        fs::write(&part, text)
+            .and_then(|()| fs::rename(&part, &path))
+            .map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(dir)
 }

@@ -404,6 +404,31 @@ cat right.json"#,
     assert_eq!(fs::read_to_string(&log).unwrap(), "build\n");
 }
 
+#[test]
+fn two_first_uses_can_build_a_translator_at_once() {
+    let dir = Dir::new("twice");
+    dir.write("Acc.java", "class Acc { boolean take() { return true; } }");
+    let model = MODEL.replace("acc.go", "Acc.java").replace("Take", "take");
+    dir.write("acc.lucid", &model);
+    dir.script("bin/java", "cat right.json");
+    let ask = || {
+        let mut c = dir.prove(&["--lower"]);
+        c.env("PATH", dir.search());
+        c
+    };
+    // A compiler that leaves nothing behind.
+    dir.script("bin/javac", "true");
+    let text = run(&mut ask(), 2);
+    assert!(
+        text.contains("UNSUPPORTED Acc take: No such file"),
+        "{text}"
+    );
+    // Another process finishes first.
+    dir.script("bin/javac", r#"mkdir "$2" lower && touch lower/other"#);
+    let text = run(&mut ask(), 0);
+    assert!(text.contains(PROVED), "{text}");
+}
+
 const RUST: &str = "pub struct Acc { n: i32 }
 pub struct Else { n: i32 }
 impl Else { fn take(&self) {} }
