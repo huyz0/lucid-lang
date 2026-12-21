@@ -100,7 +100,7 @@ fn generate(
         if let Some(p) = args.value("--package") {
             base.push_str(&format!("package: {p}\n"));
         }
-        attach::discover(m, if go { "go" } else { "" }, &base)?
+        attach::discover(m, go, &base)?
     } else {
         match (header(text)?, args.value("--attach")) {
             (Some(s), None) => s,

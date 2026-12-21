@@ -150,7 +150,10 @@ fn declarations<'a>(
     Ok(methods)
 }
 
-pub fn discover(m: &Model, lang: &str, base: &str) -> Result<String, String> {
+pub fn discover(m: &Model, go: bool, base: &str) -> Result<String, String> {
+    if !bind::ident(&m.name) {
+        return Err("attachment requires an identifier as the model name".into());
+    }
     let mut text = format!(
         "model: {}\n{base}state: {}\n",
         m.name,
@@ -163,8 +166,10 @@ pub fn discover(m: &Model, lang: &str, base: &str) -> Result<String, String> {
     let mut used = std::collections::BTreeSet::new();
     for key in bind::action_ids(m)?.keys() {
         let mut name = key.rsplit('.').next().unwrap().to_owned();
-        if lang == "go" {
-            name[..1].make_ascii_uppercase();
+        if go {
+            name.get_mut(..1)
+                .ok_or_else(|| format!("unsupported action {key}"))?
+                .make_ascii_uppercase();
         }
         if !used.insert(name.clone()) {
             return Err(format!("ambiguous action {name}, map actions explicitly"));

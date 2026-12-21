@@ -65,7 +65,10 @@ fn unannotated_hosts_match_the_adapters_exercised_by_native_suites() {
             args.extend(["--package", "bank"]);
         }
         let config = p.cli(&args, true);
-        p.write("bank.attach.yaml", &config);
+        p.write(
+            "bank.attach.yaml",
+            &format!("# explicit mapping\n\n{config}"),
+        );
         let bind = ["bind", "bank.lucid", "--attach", "bank.attach.yaml"];
         let adapter = p.cli(&bind, true);
         let checked = fs::read_to_string(
@@ -77,7 +80,7 @@ fn unannotated_hosts_match_the_adapters_exercised_by_native_suites() {
         assert_eq!(adapter.replace("\r\n", "\n"), checked.replace("\r\n", "\n"));
         args.push("--inline");
         let header = p.cli(&args, true);
-        p.write("bank.lucid", &format!("{header}{MODEL}"));
+        p.write("bank.lucid", &format!("# Test model\n{header}{MODEL}"));
         p.cli(&["check", "bank.lucid"], true);
         assert_eq!(p.cli(&["bind", "bank.lucid"], true), adapter);
         assert!(p.cli(&bind, false).contains("exactly one"));
@@ -96,6 +99,8 @@ fn reject_invalid_and_stale_bindings() {
     for (from, to, err) in [
         ("pay", "transfer", "missing method"),
         ("pay", "pay()", "invalid"),
+        ("Bank.java", "bad:source", "invalid"),
+        ("alice bob", "alice bob()", "invalid"),
         ("pay", "pay\nreset: other", "duplicate"),
         ("state: ", "states: ", "invalid"),
         ("alice bob", "alice", "each"),
@@ -127,13 +132,55 @@ fn reject_invalid_and_stale_bindings() {
     assert!(p.cli(&bind, false).contains("ambiguous host"));
     p.write("Bank.java", "class Bank {");
     assert!(p.cli(&bind, false).contains("cannot parse"));
-    for header in [
-        "# @lucid.attach",
-        "# @lucid.end",
-        "# @lucid.attach\n# @lucid.attach",
-        "",
+    for (header, err) in [
+        ("# @lucid.attach", "missing # @lucid.end"),
+        ("# @lucid.end", "unexpected attachment marker"),
+        (
+            "# @lucid.attach\n# @lucid.attach",
+            "unexpected attachment marker",
+        ),
+        ("", "exactly one"),
     ] {
         p.write("bank.lucid", &format!("{header}\n{MODEL}"));
-        p.cli(&["bind", "bank.lucid"], false);
+        assert!(p.cli(&["bind", "bank.lucid"], false).contains(err));
     }
+}
+
+#[test]
+fn discovery_requires_a_standalone_model_and_unique_methods() {
+    let p = Project::new("discovery");
+    let args = [
+        "attach",
+        "bank.lucid",
+        "--to",
+        "bank.go",
+        "--package",
+        "bank",
+    ];
+    p.write("bank.go", "package bank\ntype Bank struct {}\n");
+    assert!(p.cli(&args, false).contains("missing host"));
+    p.write("bank.go","package bank\ntype Bank interface { Reset(int,int); Observe()(int,int); Transfer(int) bool }\n");
+    p.cli(&args, true);
+    p.cli(&["attach", "bank.lucid"], false);
+    p.cli(&["attach", "bank.go", "--to", "bank.go"], false);
+    p.cli(
+        &[
+            "attach",
+            "bank.lucid",
+            "--to",
+            "bank.go",
+            "--host",
+            "Bank\nsource: file",
+        ],
+        false,
+    );
+    p.cli(&["bind", "bank.lucid", "--model", "Bank"], false);
+    p.cli(
+        &["bind", "bank.lucid", "bank.go", "--attach", "extra"],
+        false,
+    );
+    p.write("bank.lucid", &MODEL.replace("\"Bank\"", "\"Bank model\""));
+    assert!(p.cli(&args, false).contains("identifier"));
+    p.write("bank.lucid",&MODEL.replace("done when", "actor Clerk count 2:\n    action transfer:\n        when alice >= 10\n        alice -= 10\n        bob += 10\n\ndone when"));
+    assert!(p.cli(&args, false).contains("ambiguous action"));
 }
