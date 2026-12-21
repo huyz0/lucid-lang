@@ -1,4 +1,7 @@
-use super::{super::attach::declarations, *};
+use super::{
+    super::attach::{declarations, struct_methods},
+    *,
+};
 
 fn conventional(explicit: Option<&str>, default: &str, go: bool) -> String {
     if let Some(name) = explicit {
@@ -37,9 +40,13 @@ pub fn resolve(key: &str, t: &mut Target) -> Result<(), String> {
         }
         let src = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
         let lang = ext(file);
-        let Some(methods) =
-            declarations(lang, &src, host).map_err(|e| format!("{}: {e}", file.display()))?
-        else {
+        let found = declarations(lang, &src, host)
+            .and_then(|found| match found {
+                None => struct_methods(lang, &src, host),
+                found => Ok(found),
+            })
+            .map_err(|e| format!("{}: {e}", file.display()))?;
+        let Some(methods) = found else {
             continue;
         };
         if let Some((other, _)) = &matched {

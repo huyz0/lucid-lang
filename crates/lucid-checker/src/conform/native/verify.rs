@@ -1,5 +1,5 @@
 use super::{
-    super::{bind, project::Project},
+    super::{attach::declarations, bind, project::Project},
     *,
 };
 use crate::ir::Model as Ir;
@@ -19,7 +19,7 @@ fn directive(key: &str, t: &Target) -> Result<String, String> {
     Ok(format!("// @lucid.action {key} {method}\n"))
 }
 
-fn contract(m: &Ir, b: &Bindings, t: &Target) -> Result<String, String> {
+fn contract(m: &Ir, b: &Bindings, t: &Target, nested: bool) -> Result<String, String> {
     let host = checked(t.host.rsplit('.').next().unwrap())?;
     let mut names = Vec::new();
     for slot in &m.slots {
@@ -27,7 +27,15 @@ fn contract(m: &Ir, b: &Bindings, t: &Target) -> Result<String, String> {
             .fields
             .get(&slot.name)
             .ok_or_else(|| format!("unmapped state {}", slot.name))?;
-        checked(alias)?;
+        // Proofs accept `waiters.len`, a field of a struct stored in the object.
+        let parts: Vec<_> = if nested {
+            alias.split('.').collect()
+        } else {
+            vec![alias.as_str()]
+        };
+        for part in parts {
+            checked(part)?;
+        }
         names.push(checked(&slot.name)?);
     }
     Ok(format!(
@@ -42,7 +50,14 @@ pub fn adapter(path: &Path, model: &Model, m: &Ir) -> Result<String, String> {
     let first = b.actions.values().next().ok_or("no bound actions")?;
     let file = &first.files[0];
     let lang = ext(file);
-    let mut text = contract(m, &b, first)?;
+    let source = fs::read_to_string(file).map_err(|e| e.to_string())?;
+    let host = first.host.rsplit('.').next().unwrap();
+    if declarations(lang, &source, host)?.is_none() {
+        return Err(format!(
+            "adapters need an interface or trait, not the struct {host}"
+        ));
+    }
+    let mut text = contract(m, &b, first, false)?;
     let reset = checked(first.reset.as_deref().ok_or("missing reset method")?)?;
     let observe = checked(first.observe.as_deref().ok_or("missing observe method")?)?;
     text.push_str(&format!(
@@ -51,7 +66,7 @@ pub fn adapter(path: &Path, model: &Model, m: &Ir) -> Result<String, String> {
     let pkg = if lang == "ts" {
         Some(checked(file.file_stem().unwrap().to_str().ok_or("invalid module")?)?.to_owned())
     } else {
-        package(file, &fs::read_to_string(file).map_err(|e| e.to_string())?)?
+        package(file, &source)?
     };
     if let Some(pkg) = pkg {
         text.push_str(&format!("// @lucid.package {pkg}\n"));
@@ -83,7 +98,7 @@ pub fn direct_project(
         .ok_or_else(|| format!("unbound action {key}"))?
         .clone();
     resolve(key, &mut target)?;
-    let mut directives = contract(m, &b, &target)?;
+    let mut directives = contract(m, &b, &target, true)?;
     directives.push_str(&directive(key, &target)?);
     let file = target.files.remove(0);
     let source = fs::read_to_string(&file).map_err(|e| e.to_string())?;

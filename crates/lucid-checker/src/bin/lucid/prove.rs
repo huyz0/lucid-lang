@@ -5,7 +5,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-fn solve(
+pub(super) fn solve(
     solver: &str,
     ms: u32,
     query: &str,
@@ -50,7 +50,7 @@ fn solve(
 pub(super) fn run(rest: &[String]) -> ExitCode {
     let Some(args) = parse_args(
         rest,
-        &["--compiler"],
+        &["--compiler", "--lower"],
         &[
             "--model",
             "--attach",
@@ -60,10 +60,14 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
             "--timeout-ms",
             "--smt-out",
             "--studio",
+            "--flow",
         ],
     ) else {
         return usage();
     };
+    if args.flag("--lower") || args.value("--flow").is_some() {
+        return super::flow::run(&args);
+    }
     let ([path], Some(ty), Some(key)) = (
         args.files.as_slice(),
         args.value("--impl"),
@@ -92,6 +96,11 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
     let Ok(project) = project else {
         return err;
     };
+
+    if project.aliases().values().any(|field| field.contains('.')) {
+        eprintln!("{path}: nested fields need --lower");
+        return err;
+    }
 
     let mut report = super::studio::Report::new(&project, Some(ty));
     let checked = if args.flag("--compiler") {
