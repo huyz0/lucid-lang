@@ -342,3 +342,35 @@ pub(super) fn invoke(
     }
     Ok(callee)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_accounts_must_have_distinct_fresh_allocations() {
+        let dir = std::env::temp_dir().join(format!("lucid-plain-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let contract="// @lucid.model A\n// @lucid.var n: 0..1 = 0\n// @lucid.action tick\n// @lucid.enabled true\n// @lucid.ensures n == 1\n";
+        for (lang,src) in [
+            ("go","package bank\ntype Account struct{balance int}\ntype Book struct{alice,bob *Account}\nfunc newBook() Book{return Book{alice:&Account{balance:30},bob:&Account{balance:0}}}"),
+            ("kt","internal class Account(@Volatile var balance:Int)\ninternal class Book {\nval alice=Account(30)\nval bob=Account(0)\n}"),
+            ("ts","export class Account{constructor(public balance:number){}}\nexport class Book{readonly alice=new Account(30);readonly bob=new Account(0);}"),
+            ("rs","pub(super) struct Account{pub(super) balance:Cell<i64>,}\npub(super) struct Book{pub(super) alice:Box<Account>,pub(super) bob:Box<Account>,}\nimpl Book{pub(super) fn new()->Self{Self{alice:Box::new(Account{balance:Cell::new(30),}),bob:Box::new(Account{balance:Cell::new(0),}),}}}"),
+            ("java","final class JavaBook{static final class Account{int balance;Account(int value){balance=value;}}final Account alice=new Account(30);final Account bob=new Account(0);}")
+        ]{
+            let path=dir.join(format!("book.{lang}"));
+            let check=|code:&str|{
+                std::fs::write(&path,format!("{contract}{code}\n")).unwrap();
+                let project=crate::conform::project::load(&path,None).unwrap();
+                layout(&project,false)
+            };
+            assert!(check(src).is_ok(),"{lang}: {:?}",check(src));
+            let constant=if lang=="rs"{"initial::ALICE"}else{"initial.ALICE"};
+            assert!(check(&src.replace("30",constant)).is_ok(),"{lang}");
+            assert!(check(&src.replace("30","load()")).is_err());
+            assert!(check(&src.replace("bob","alice")).is_err());
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

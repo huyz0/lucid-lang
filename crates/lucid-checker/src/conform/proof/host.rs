@@ -578,3 +578,65 @@ pub(super) fn lower(
         .extend(helpers.intermediate.into_iter().map(|(i, d)| (None, i, d)));
     Ok(result)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn portable_comparisons_and_offsets() {
+        for (op, positive, negative) in [
+            ("<", "<", ">="),
+            (">", ">", "<="),
+            ("<=", "<=", ">"),
+            (">=", ">=", "<"),
+            ("==", "=", "distinct"),
+            ("!=", "distinct", "="),
+        ] {
+            let guard = format!("{op}17");
+            assert_eq!(comparison(&guard, false).unwrap(), (positive.into(), 17));
+            assert_eq!(comparison(&guard, true).unwrap(), (negative.into(), 17));
+        }
+        assert_eq!(literal("0").unwrap(), 0);
+        assert_eq!(literal("2147483647").unwrap(), 2147483647);
+        for bad in ["2147483648", "-1", "-0", "+1", "01", "1.0", "0x10", "x", ""] {
+            assert!(literal(bad).is_err(), "{bad}");
+        }
+        assert!(comparison("=2", false).is_err());
+        assert_eq!(delta("-=9", true).unwrap(), -9);
+        assert_eq!(delta("+7", false).unwrap(), 7);
+        assert!(delta("-9", true).is_err());
+        assert!(delta("+=1", false).is_err());
+    }
+
+    #[test]
+    fn account_keys_are_checked_for_each_dispatch() {
+        for (lang, expr) in [
+            ("go", "m[3-teller]"),
+            ("ts", "m.get(3-teller)!"),
+            ("rs", "&m[&3-teller]"),
+            ("kt", "m.getValue(3-teller)"),
+            ("java", "m.get(3-teller)"),
+        ] {
+            assert_eq!(accounts_map::lookup(lang, "m", expr, 1).unwrap(), 1);
+            assert_eq!(accounts_map::lookup(lang, "m", expr, 2).unwrap(), 0);
+        }
+        for key in [
+            "01",
+            "+1",
+            "teller+-1",
+            "2147483647+1",
+            "0",
+            "3",
+            "teller+1+0",
+        ] {
+            assert!(
+                accounts_map::lookup("go", "m", &format!("m[{key}]"), 2).is_err(),
+                "{key}"
+            );
+        }
+        assert_eq!(
+            accounts_map::lookup("go", "m", "m[(teller+0)]", 1).unwrap(),
+            0
+        );
+    }
+}

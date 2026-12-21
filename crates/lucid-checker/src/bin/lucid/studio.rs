@@ -450,3 +450,34 @@ pub fn logs(
     }
     report.save(out, json!(traces))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn replay_prioritizes_the_relevant_source_site() {
+        for (label, primary) in [
+            ("guard", "guard"),
+            ("early-refusal", "guard"),
+            ("refusal-after-write", "return"),
+            ("account-open-guard", "open-guard"),
+            ("account-close-guard", "close-guard"),
+            ("account-open", "insert"),
+            ("account-close", "delete"),
+            ("dynamic-transfer", "dynamic-credit"),
+            ("dynamic-reopen", "presence-only"),
+            ("dynamic-interference", "source-lookup"),
+            ("alias-update", "route"),
+            ("helper-range", "helper"),
+            ("update", "helper"),
+            ("initial-domain", "invariant"),
+            ("interference-guard", "guard"),
+            ("interference-update", "write"),
+            ("interference-initial", "write"),
+            ("unknown", "action"),
+        ] {
+            assert_eq!(roles(label).first(), Some(&primary), "{label}");
+        }
+        assert_eq!(position("x\n🏦!", 6), (2, 2));
+    }
+}

@@ -334,3 +334,32 @@ fn isolate_invalid_and_failing_models() {
     fail(&["check", p, "--model", "Broken"], 1);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn selectors_preserve_single_document_and_disk_semantics() {
+    let bank = cli(&["check", REFERENCE, "--json"]);
+    assert_eq!(
+        cli(&["check", REFERENCE, "--model", "Bank", "--json"]),
+        bank
+    );
+    let path = std::env::temp_dir().join(format!("lucid-disk-choice-{}", std::process::id()));
+    let disk = path.to_str().unwrap();
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let args = ["check", SOURCES[1], "--disk", disk, "--model", "Bank*"];
+    let result = Command::new(env!("CARGO_BIN_EXE_lucid"))
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(2));
+    assert!(!path.exists());
+    assert!(
+        cli(&["check", SOURCES[1], "--disk", disk, "--model", "Bank"])
+            .contains("4 reachable states")
+    );
+    fs::remove_dir_all(path).unwrap();
+    assert!(extract(&SWAP.replace("old(y)", "y"))
+        .unwrap_err()
+        .contains("old(y)"));
+    assert!(extract(&SWAP.replace("not lucidNext0", "x == lucidNext0")).is_err());
+}

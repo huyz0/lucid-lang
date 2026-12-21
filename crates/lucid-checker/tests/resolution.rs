@@ -134,7 +134,12 @@ final class Door implements Gate {
     );
     let mut c = cli("resolve", &file);
     c.env_remove("LUCID_JVM_CLASSPATH")
-        .env_remove("LUCID_SYMBOLS_HOME");
+        .env_remove("LUCID_SYMBOLS_HOME")
+        // Keep this tiny compiler invocation within the mutation runner's address-space limit.
+        .env(
+            "JAVA_TOOL_OPTIONS",
+            "-Xmx256m -XX:CompressedClassSpaceSize=64m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC",
+        );
     let result = run(&mut c, 0);
     assert!(
         result.contains("Door.open implements User.open") && result.contains("-> next"),
