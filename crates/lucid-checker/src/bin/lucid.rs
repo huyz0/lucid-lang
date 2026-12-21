@@ -444,6 +444,9 @@ fn tests_cmd(rest: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+#[path = "lucid/bind.rs"]
+mod bind;
+
 fn bind_cmd(rest: &[String]) -> ExitCode {
     let Some(args) = parse_args(rest, &[], &["-o", "--model", "--attach"]) else {
         return usage();
@@ -460,71 +463,9 @@ fn bind_cmd(rest: &[String]) -> ExitCode {
         [path, source] => (path, source),
         _ => return usage(),
     };
-    let mut inputs = vec![
-        std::path::PathBuf::from(source),
-        std::path::PathBuf::from(path),
-    ];
-    #[cfg(not(target_family = "wasm"))]
-    let project = if host_source(path) || std::path::Path::new(path).is_dir() {
-        match project(path, args.value("--model")) {
-            Ok(p) => Some(p),
-            Err(code) => return code,
-        }
-    } else {
-        None
-    };
-    #[cfg(not(target_family = "wasm"))]
-    let merged = project.and_then(|p| {
-        inputs.extend(p.files);
-        let use_root = path == source
-            || std::fs::canonicalize(source)
-                .is_ok_and(|s| std::fs::canonicalize(&p.path).ok() == Some(s));
-        use_root.then_some((p.model, p.bindings, p.path))
-    });
-    #[cfg(target_family = "wasm")]
-    let merged: Option<(String, String, std::path::PathBuf)> = None;
-    let (compiled, text, host) = if let Some((model, bindings, root)) = merged {
-        (compile_source(path, model), bindings, root)
-    } else {
-        let text = match read(source) {
-            Ok(t) => t,
-            Err(code) => return code,
-        };
-        (model(path, args.value("--model")), text, source.into())
-    };
-    let (_, m) = match compiled {
-        Ok(x) => x,
-        Err(code) => return code,
-    };
-    let ext = host
-        .extension()
-        .and_then(|s| s.to_str())
-        .unwrap_or_default();
-    match lucid_checker::conform::bind::generate(&m, ext, &text) {
-        Err(e) => {
-            eprintln!("{source}: {e}");
-            ExitCode::from(2)
-        }
-        Ok(code) => {
-            if let Some(out) = args.value("-o") {
-                if std::fs::canonicalize(out).is_ok_and(|dest| {
-                    inputs
-                        .iter()
-                        .any(|p| std::fs::canonicalize(p).as_ref().ok() == Some(&dest))
-                }) {
-                    eprintln!("binding output must differ from both input files");
-                    return ExitCode::from(2);
-                }
-                if let Err(e) = std::fs::write(out, code) {
-                    eprintln!("{out}: {e}");
-                    return ExitCode::from(2);
-                }
-            } else {
-                print!("{code}")
-            }
-            ExitCode::SUCCESS
-        }
-    }
+    bind::generate(&args, path, source)
+        .err()
+        .unwrap_or(ExitCode::SUCCESS)
 }
 
 fn instrument_cmd(rest: &[String]) -> ExitCode {

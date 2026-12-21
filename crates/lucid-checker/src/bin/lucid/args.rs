@@ -86,7 +86,7 @@ pub(super) fn host_source(path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::parse_args;
 
     #[test]
     fn repeated_options_use_the_last_value() {
