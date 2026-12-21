@@ -159,6 +159,9 @@ pub fn generate_at(
         )
     });
 
+    if project.attached {
+        return Ok(plan);
+    }
     host::lifecycle::verify(project, &mut plan)?;
     host::dynamic::verify(project, ty, target.file, &mut plan)?;
     plan.sites.extend(project_sites(project, key));
@@ -212,7 +215,8 @@ fn generate_for_model(
         return Err("expected one model".into());
     };
     let c = bind::parse(m, bindings)?;
-    let spec = spec::Spec::read(m, text, key)?;
+    let attached = project.is_some_and(|(p, _)| p.attached);
+    let spec = spec::Spec::read(m, text, key, attached)?;
     let mut host = host::lower(m, &c, lang, src, ty, key, project)?;
     if let Some((p, entry)) = project {
         let mut at = entry.location();
@@ -256,7 +260,9 @@ fn generate_for_model(
                 .split_once('.')
                 .is_some_and(|(owner, _)| owner == a.name)
     });
-    let scope = if host.partial {
+    let scope = if attached {
+        "Attached action only. Sequential, no interference. Assumes the named fields represent the model state and the selected implementation is invoked."
+    } else if host.partial {
         "Early refusal only. Delegate body unchecked."
     } else if peers {
         "One action on invariant states with at most one successful peer at the checkpoint."
@@ -345,7 +351,7 @@ fn generate_for_model(
         ctx.symbols.truncate(before_update.1);
         // The previous obligations establish the peer step x -> y. A paused
         // invocation may retain reads of x, even though it now commits at y.
-        if peers {
+        if peers && !attached {
             let (again, z) = spec.step(&y)?;
             let (accept, resumed) = host.step(&x, &y);
             let bad = format!(

@@ -54,6 +54,23 @@ impl Attachment {
     }
 
     pub fn generate(&self, m: &Model, lang: &str, source: &str) -> Result<String, String> {
+        bind::generate(m, lang, &self.directives(lang, source)?)
+    }
+
+    pub fn project(
+        &self,
+        model: String,
+        m: &Model,
+        path: std::path::PathBuf,
+        source: String,
+    ) -> Result<project::Project, String> {
+        let lang = path.extension().and_then(|x| x.to_str()).unwrap_or("");
+        let bindings = self.directives(lang, &source)?;
+        bind::generate(m, lang, &bindings)?;
+        Ok(project::Project::attached(path, source, model, bindings))
+    }
+
+    fn directives(&self, lang: &str, source: &str) -> Result<String, String> {
         let host = self.get("host")?;
         let methods = declarations(lang, source, host)?;
         let mut directives = format!("// @lucid.model {} {host}\n", self.get("model")?);
@@ -75,7 +92,7 @@ impl Attachment {
                 key.replacen("action.", "action ", 1)
             ));
         }
-        bind::generate(m, lang, &directives)
+        Ok(directives)
     }
 }
 

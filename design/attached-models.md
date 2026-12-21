@@ -77,4 +77,47 @@ Attachment commands print to stdout by default and refuse to overwrite files wit
 5. Test both formats, source preservation, invalid configurations and a defective implementation. Document the workflow and limits.
 6. Open a PR, run automated review and CI, fix actionable findings and rerun checks. Merge into main after the binding engine lands and verify the resulting commit.
 
-This release covers test generation. Static proofs from attachments, live instrumentation and remote services are separate work.
+## Static proofs
+
+With Z3 on PATH, check the [plain Java bank](../examples/attached/Bank.java)
+from the repository root.
+
+```sh
+lucid prove examples/bank.lucid --attach examples/attached/bank.attach.yaml \
+  --impl Bank --action Teller.transfer
+```
+
+For an inline model header omit `--attach`. Choose the concrete implementation
+in the mapped file with `--impl`. The host API and the implementation may be
+different types. The caller is responsible for their relationship. This
+mode resolves syntax in a single file and rejects `--compiler` and `--model`.
+Use `--smt-out DIR` to inspect the obligations. A proof exits 0, a counterexample
+exits 1 and unsupported input or solver failure exits 2.
+
+The proof compares one sequential action on bounded integer states satisfying
+the invariants. It checks initial domain membership, the guard, success on
+enabled writes and the resulting state. A mapping assumes that the two fields
+in state order store the model values and that reset and observation agree
+with them. It assumes compiled code, ordinary integer fields with no property
+side effects and no interference. It does not verify those assumptions,
+reachability, concurrent calls, or other actions.
+
+Use one leading `when` followed by linear scalar assignments. Updates see
+earlier writes. The host method must reject with an early comparison of the
+first field to a nonnegative decimal literal, update each field in order with
+`+=` or `-=` and a nonnegative decimal literal, then return a Boolean literal.
+Use explicit receivers (`this`, Rust `self`, Go pointer receiver `b`).
+Java, Kotlin and TypeScript use an unbraced refusal as in the example.
+Rust and Go use a braced refusal. Rust ends with a Boolean tail expression.
+
+## Delivery tasks
+
+Each phase ships in a separate PR. Run automated review, fix findings with
+regression tests, rerun CI, merge into main and verify the resulting tree
+before moving to the next phase.
+
+| Phase | Tasks | Acceptance criteria |
+| --- | --- | --- |
+| 4. Static proofs | Load the mapping from either format, resolve the selected implementation, translate sequential model updates and compare guard and state effects using the existing SMT solver. | Prove a matching action, find wrong guards and writes, reject unsupported code and preserve input bytes. |
+| 5. Runtime instrumentation | Locate successful commits in unannotated methods, write instrumented build copies, record post-state and actor identity, then verify the captured trace. | Run a real instrumented fixture, accept valid events, detect a faulty update and leave production files unchanged. |
+| 6. External services | Map generated cases to HTTP operations, check responses and observed state, and report the failing case and step. | Exercise a local HTTP service, catch bad responses, mutations on refusal and transport failures, and document isolation and side effects. |

@@ -8,6 +8,7 @@ use std::{
 };
 
 pub struct Project {
+    pub(crate) attached: bool,
     pub path: PathBuf,
     pub source: String,
     pub model: String,
@@ -19,6 +20,18 @@ pub struct Project {
 }
 
 impl Project {
+    pub(super) fn attached(path: PathBuf, source: String, model: String, bindings: String) -> Self {
+        Self {
+            attached: true,
+            files: vec![path.clone()],
+            scopes: std::iter::once(0..source.len()).collect(),
+            path,
+            source,
+            model,
+            bindings,
+            parts: Vec::new(),
+        }
+    }
     pub fn text(&self, index: usize) -> &str {
         if index == 0 {
             &self.source
@@ -407,6 +420,7 @@ impl Catalog {
         let scopes = fragments.iter().map(|f| f.scope.clone()).collect();
         let root = fragments.remove(0);
         Ok(Project {
+            attached: false,
             path: root.path,
             source: root.src.to_string(),
             model,

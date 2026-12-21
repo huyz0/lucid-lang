@@ -32,7 +32,7 @@ const USAGE: &str = "usage: lucid check [--json] [--workers N] [--time-limit T] 
        lucid models <source>... [--json] [--model PATTERN ...] [--exclude-model PATTERN ...]
        lucid schedules <model> [--model NAME] --action <Actor.action> [--points N] [--max N] [--sample N --seed S | --replay <ids>]
        lucid resolve <source> [--model NAME] --impl <type> --action <Actor.action>
-       lucid prove <source> [--compiler] [--model NAME] --impl <type> --action <Actor.action> [--solver z3|cvc5] [--timeout-ms N] [--smt-out <dir>] [--studio <file>]
+       lucid prove <source|model.lucid> [--compiler] [--model NAME|--attach file.attach.yaml] --impl <type> --action <Actor.action> [--solver z3|cvc5] [--timeout-ms N] [--smt-out <dir>] [--studio <file>]
        lucid extract <source> [--model NAME] [-o <model.lucid>]
        lucid instrument [model] <source> [--model NAME] [--impl <type> --action <Actor.action>] [--write|--check]
        lucid bind [model] <source> [--model NAME] [-o <file>]

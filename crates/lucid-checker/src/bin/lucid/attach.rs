@@ -66,6 +66,38 @@ fn header(text: &str) -> Result<Option<String>, String> {
     Ok(block)
 }
 
+fn config(text: &str, sidecar: Option<&str>) -> Result<String, String> {
+    match (header(text)?, sidecar) {
+        (Some(s), None) => Ok(s),
+        (None, Some(p)) => fs::read_to_string(p).map_err(|e| format!("{p}: {e}")),
+        _ => Err("provide exactly one attachment via --attach or # @lucid.attach".into()),
+    }
+}
+
+fn load(path: &str, config: &str) -> Result<(Attachment, std::path::PathBuf, String), String> {
+    let mapping = Attachment::parse(config)?;
+    let source = Path::new(path)
+        .parent()
+        .unwrap()
+        .join(mapping.get("source")?);
+    let src = fs::read_to_string(&source).map_err(|e| format!("{}: {e}", source.display()))?;
+    Ok((mapping, source, src))
+}
+
+pub(super) fn project(
+    path: &str,
+    args: &Args,
+) -> Result<lucid_checker::conform::project::Project, ExitCode> {
+    let (text, m) = super::model(path, None)?;
+    config(&text, args.value("--attach"))
+        .and_then(|s| load(path, &s))
+        .and_then(|(mapping, file, src)| mapping.project(text, &m, file, src))
+        .map_err(|e| {
+            eprintln!("{path}: {e}");
+            ExitCode::from(2)
+        })
+}
+
 fn generate(
     args: &Args,
     path: &str,
@@ -102,20 +134,9 @@ fn generate(
         }
         attach::discover(m, go, &base)?
     } else {
-        match (header(text)?, args.value("--attach")) {
-            (Some(s), None) => s,
-            (None, Some(p)) => fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?,
-            _ => {
-                return Err("provide exactly one attachment via --attach or # @lucid.attach".into())
-            }
-        }
+        config(text, args.value("--attach"))?
     };
-    let mapping = Attachment::parse(&config)?;
-    let source = Path::new(path)
-        .parent()
-        .unwrap()
-        .join(mapping.get("source")?);
-    let src = fs::read_to_string(&source).map_err(|e| format!("{}: {e}", source.display()))?;
+    let (mapping, source, src) = load(path, &config)?;
     let lang = source.extension().and_then(|x| x.to_str()).unwrap_or("");
     let adapter = mapping.generate(m, lang, &src)?;
     let output = if discover && args.flag("--inline") {

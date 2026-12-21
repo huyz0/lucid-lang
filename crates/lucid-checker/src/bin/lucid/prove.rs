@@ -53,6 +53,7 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
         &["--compiler"],
         &[
             "--model",
+            "--attach",
             "--impl",
             "--action",
             "--solver",
@@ -78,7 +79,17 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
         return usage();
     }
     let err = ExitCode::from(2);
-    let Ok(project) = super::project(path, args.value("--model")) else {
+    let project = if path.ends_with(".lucid") {
+        if args.value("--model").is_some() || args.flag("--compiler") {
+            return usage();
+        }
+        super::attach::project(path, &args)
+    } else if args.value("--attach").is_some() {
+        return usage();
+    } else {
+        super::project(path, args.value("--model"))
+    };
+    let Ok(project) = project else {
         return err;
     };
 
