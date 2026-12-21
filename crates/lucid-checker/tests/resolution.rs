@@ -187,6 +187,7 @@ fn inconclusive_solver_responses_never_prove_a_transfer() {
     let shim = dir.write(
         "z3",
         r#"#!/bin/sh
+[ "$1" = "-in" ] && [ "$2" = "-smt2" ] || exit 1
 while read -r line; do
   if [ "$line" = "(check-sat)" ]; then
     echo "$ANSWER"
@@ -195,7 +196,14 @@ while read -r line; do
       [ "$query" = "(get-info :reason-unknown)" ] || exit 1
       echo "$REASON"
     fi
-    exit 0
+    if [ "$ANSWER" = sat ]; then
+      read -r query
+      case "$query" in "(get-value ("?*"))") echo "((actor 2))" ;; *) exit 1 ;; esac
+    fi
+    if [ "$ANSWER" = unsat ]; then
+      [ -z "$REASON" ] || echo "$REASON"
+    fi
+    exit "${STATUS:-0}"
   fi
 done
 exit 1
@@ -229,6 +237,15 @@ exit 1
     for (answer, expect) in [("unknown", "UNKNOWN"), ("invalid", "ERROR z3")] {
         let log = run(cmd().env("ANSWER", answer).env("REASON", "incomplete"), 2);
         assert!(log.contains(expect) && !log.contains("PROVED"), "{log}");
+    }
+    let sat = run(cmd().env("ANSWER", "sat"), 1);
+    assert!(
+        sat.contains("COUNTEREXAMPLE") && sat.contains("((actor 2))"),
+        "{sat}"
+    );
+    assert!(run(cmd().env("ANSWER", "unsat").env_remove("REASON"), 0).contains("PROVED"));
+    for (key, val) in [("REASON", "unexpected diagnostics"), ("STATUS", "1")] {
+        assert!(run(cmd().env("ANSWER", "unsat").env(key, val), 2).contains("ERROR z3"));
     }
     fs::remove_file(shim).unwrap();
     assert!(run(&mut cmd(), 2).contains("ERROR z3"));
@@ -296,6 +313,11 @@ fn generated_artifacts_cannot_replace_project_inputs() {
     let original = fs::read_to_string(&part).unwrap();
     assert!(run_out("bind", &part, 2).contains("must differ"));
     assert_eq!(fs::read_to_string(&part).unwrap(), original);
+
+    let mut bind = Command::new(env!("CARGO_BIN_EXE_lucid"));
+    bind.arg("bind").arg(&root);
+    let direct = run(&mut bind, 0);
+    assert_eq!(run(bind.arg(dir.0.join("./bank.go")), 0), direct);
     let existing = dir.write("output.go", "placeholder");
     run_out("bind", &existing, 0);
     assert!(fs::read_to_string(&existing)
@@ -310,5 +332,42 @@ fn generated_artifacts_cannot_replace_project_inputs() {
         let link = dir.0.join("alias.lucid");
         std::os::unix::fs::symlink(&root, &link).unwrap();
         run_out("extract", &link, 2);
+    }
+}
+#[cfg(unix)]
+#[test]
+fn compiler_adapters_forward_selected_contract_and_classpath() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Fixture::new("compiler-protocol");
+    dir.write("build/lucid/main.classpath", " /deps/main.jar\n");
+    for (ext, tool, expected) in [
+        (
+            "kt",
+            "java",
+            r#"[ "$3 $5 $6 $7" = "SymbolsKt /deps/main.jar demo.Gate open" ]"#,
+        ),
+        ("go", "go/symbols", r#"[ "$2 $3" = "Gate open" ]"#),
+        ("ts", "node", r#"[ "$3 $4" = "Gate open" ]"#),
+    ] {
+        let shim = dir.write(
+            tool,
+            &format!("#!/bin/sh\n{expected} || exit 1\necho malformed-{ext}\n"),
+        );
+        fs::set_permissions(shim, fs::Permissions::from_mode(0o755)).unwrap();
+        let file = dir.write(
+            &format!("Gate.{ext}"),
+            &format!("{CONTRACT}// @lucid.package demo\n"),
+        );
+        let log = run(
+            cli("resolve", &file)
+                .env("PATH", &dir.0)
+                .env_remove("LUCID_JVM_CLASSPATH")
+                .env("LUCID_SYMBOLS_HOME", &dir.0),
+            2,
+        );
+        assert!(
+            log.contains(&format!("invalid resolver output: malformed-{ext}")),
+            "{log}"
+        );
     }
 }

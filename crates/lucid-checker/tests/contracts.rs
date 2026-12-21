@@ -326,17 +326,31 @@ fn isolate_invalid_and_failing_models() {
     let standalone = extract(SWAP).unwrap();
     fs::write(&native, format!("{standalone}\n{}", extract(&bad).unwrap())).unwrap();
     let p = native.to_str().unwrap();
-    assert_eq!(cli(&["models", p]).lines().count(), 2);
+    let rows: serde_json::Value = serde_json::from_str(&cli(&["models", p, "--json"])).unwrap();
+    assert_eq!(rows.as_array().unwrap().len(), 2);
+    assert_eq!(rows[1]["name"], "Swap");
+    assert_eq!(rows[1]["line"], 1);
+    assert_eq!(
+        rows[0]["line"],
+        format!("{standalone}\n").lines().count() + 1
+    );
+    assert_eq!(cli(&["models", p, "--model", "*wap"]).lines().count(), 1);
+    assert!(fail(&["instrument", p], 2).contains("usage"));
     assert_eq!(
         cli(&["check", p, "--model", "Swap"]),
         cli(&["check", path, "--model", "Swap"])
     );
+    assert!(fail(&["tests", p, "--model", "S*"], 2).contains("expected one model"));
     fail(&["check", p, "--model", "Broken"], 1);
     fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn selectors_preserve_single_document_and_disk_semantics() {
+    assert_eq!(
+        cli(&["tests", REFERENCE, "--model", "Bank"]),
+        cli(&["tests", REFERENCE])
+    );
     let bank = cli(&["check", REFERENCE, "--json"]);
     assert_eq!(
         cli(&["check", REFERENCE, "--model", "Bank", "--json"]),
