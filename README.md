@@ -55,7 +55,9 @@ tests catch.
 
 To leave application sources unchanged, [attach a model](design/attached-models.md)
 using a separate YAML mapping or a comment header in the model. Both generate
-the same test adapters as source bindings.
+the same test adapters as source bindings. Use `lucid prove` for supported
+sequential methods or `lucid instrument` for a separate trace build. To
+exercise a disposable HTTP service, [run generated cases against its API](design/attached-models.md#external-http-services).
 
 For Java, Kotlin, Go, Rust and TypeScript, [source bindings](design/implementation-bindings.md)
 generate typed adapters from `// @lucid.` comments. Run `lucid tests --negative` with

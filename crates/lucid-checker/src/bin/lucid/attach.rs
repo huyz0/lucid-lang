@@ -66,7 +66,7 @@ fn header(text: &str) -> Result<Option<String>, String> {
     Ok(block)
 }
 
-fn config(text: &str, sidecar: Option<&str>) -> Result<String, String> {
+pub(super) fn config(text: &str, sidecar: Option<&str>) -> Result<String, String> {
     match (header(text)?, sidecar) {
         (Some(s), None) => Ok(s),
         (None, Some(p)) => fs::read_to_string(p).map_err(|e| format!("{p}: {e}")),
