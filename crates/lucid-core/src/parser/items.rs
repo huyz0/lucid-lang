@@ -6,6 +6,7 @@ use crate::lexer::TokenKind as T;
 
 impl<'a> Parser<'a> {
     pub(super) fn item(&mut self) -> PResult<Item> {
+        self.annotations()?;
         let start = self.start();
         let kind = match self.kind() {
             T::Model => {
@@ -330,6 +331,7 @@ impl<'a> Parser<'a> {
     }
 
     fn actor_item(&mut self) -> PResult<ActorItem> {
+        self.annotations()?;
         let start = self.start();
         Ok(match self.kind() {
             T::Var => ActorItem::Var(self.var_decl()?),

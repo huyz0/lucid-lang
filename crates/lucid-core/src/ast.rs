@@ -25,6 +25,23 @@ pub struct StrLit {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Model {
     pub items: Vec<Item>,
+    /// Declaration keyword byte offset to annotations in source order.
+    pub annotations: std::collections::BTreeMap<u32, Vec<Annotation>>,
+}
+
+impl Model {
+    pub fn annotations_for(&self, declaration: Span) -> &[Annotation] {
+        self.annotations
+            .get(&declaration.start)
+            .map_or(&[], Vec::as_slice)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Annotation {
+    pub name: Ident,
+    pub args: Vec<(Option<Ident>, StrLit)>,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug, PartialEq)]

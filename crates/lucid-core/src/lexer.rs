@@ -25,6 +25,7 @@ pub enum TokenKind {
     Str,
 
     // Punctuation
+    AtSign,
     LParen,
     RParen,
     LBracket,
@@ -136,6 +137,7 @@ impl TokenKind {
             Ident => "name",
             Int => "number",
             Str => "text in quotes",
+            AtSign => "'@'",
             LParen => "'('",
             RParen => "')'",
             LBracket => "'['",
@@ -411,6 +413,7 @@ impl<'a> Lexer<'a> {
                 (Int, end - start)
             }
             b'"' => return self.string(),
+            b'@' => (AtSign, 1),
             b'(' => (LParen, 1),
             b')' => (RParen, 1),
             b'[' => (LBracket, 1),
@@ -641,7 +644,7 @@ mod tests {
             ("x = 'a'", "double quotes"),
             ("x ~ y", "math symbols"),
             ("x ^ y", "math symbols"),
-            ("x @ y", "unexpected character"),
+            ("x $ y", "unexpected character"),
             ("x = é", "unexpected character"),
         ] {
             let (tokens, diags) = lex(src);
