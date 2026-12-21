@@ -586,20 +586,18 @@ fn run_monitors(m: &Model, start: &[Value], o: Step, out: &mut Vec<Step>) {
             alts = next;
         }
     }
-    let n = alts.len();
-    let mut events = Some(events);
-    out.extend(alts.into_iter().enumerate().map(|(k, changes)| {
-        Step::Next {
-            changes,
-            events: if k + 1 == n {
-                events.take()
-            } else {
-                events.clone()
-            }
-            .expect("only the last result takes the events"),
-            progress,
-        }
+    // The last result takes the events, so the usual single one copies nothing.
+    let Some(last) = alts.pop() else { return };
+    out.extend(alts.into_iter().map(|changes| Step::Next {
+        changes,
+        events: events.clone(),
+        progress,
     }));
+    out.push(Step::Next {
+        changes: last,
+        events,
+        progress,
+    });
 }
 
 /// Runs handler `h` for event `ev` in the state `changes` leads to: adds each
