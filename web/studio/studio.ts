@@ -1,3 +1,14 @@
+import {
+  openLocal,
+  pickFiles,
+  droppedFiles,
+  pickDestination,
+  writeLocal,
+  download,
+  encodeSource,
+  type LocalFile,
+  type Opened,
+} from "./local-files.ts";
 import { atIndex, elementOf, hasKey, required } from "./guards.ts";
 import type * as T from "./types.ts";
 import type { EditorState } from "@codemirror/state";
@@ -5,6 +16,8 @@ export interface Draft {
   name: string;
   source: string;
   saved: string | null;
+  clean: string | null;
+  local?: LocalFile;
   state?: EditorState | null;
   report?: ReturnType<typeof readReplay>;
   layoutGroup?: string;
@@ -53,6 +66,8 @@ interface Controls {
   machine: HTMLSelectElement;
   name: HTMLInputElement;
   model: HTMLSelectElement;
+  localInput: HTMLInputElement;
+  downloadName: HTMLInputElement;
   replayFile: HTMLInputElement;
   play: HTMLButtonElement;
   next: HTMLButtonElement;
@@ -103,6 +118,7 @@ import {
   WrapText,
   Keyboard,
   FolderOpen,
+  FileDown,
   Save,
   Play,
   Plus,
@@ -156,6 +172,7 @@ const icons = {
   PanelLeft,
   Keyboard,
   FolderOpen,
+  FileDown,
   Save,
   Play,
   Plus,
@@ -260,8 +277,9 @@ $("help").onclick = () => {
     "Keyboard shortcuts",
     [
       ["New specification", "Alt N"],
-      ["Save in memory", "Ctrl S"],
-      ["Load snapshot", "Ctrl O"],
+      ["Open local file", "Ctrl O"],
+      ["Save to disk", "Ctrl S"],
+      ["Save As", "Ctrl Shift S"],
       ["Validate", "Ctrl Enter"],
       ["Find in editor", "Ctrl F"],
       ["Autocomplete", mac ? "⌃ Space or ⌥/" : "Ctrl Space or Alt+/"],
@@ -314,6 +332,7 @@ const spec = (name: string, source: string): Draft => ({
   name,
   source,
   saved: source,
+  clean: source,
 });
 const files = examples.map(([name, src]) =>
   spec(name, src.replaceAll("\r", "").trimEnd()),
@@ -417,7 +436,16 @@ function list() {
     row.className = "file" + (f === current ? " chosen" : "");
     const button = elementOf(row.firstElementChild, HTMLButtonElement);
     required(button.querySelector("span"), "span").textContent =
-      f.name + ".lucid" + (f.saved !== f.source ? " •" : "");
+      f.name + ".lucid";
+    button.classList.toggle("dirty", dirty(f));
+    button.setAttribute(
+      "aria-label",
+      f.name + ".lucid" + (dirty(f) ? ", unsaved changes" : ""),
+    );
+    button.title =
+      (f.local?.handle?.name ?? f.name + ".lucid") +
+      (dirty(f) ? " · Unsaved changes" : "") +
+      " · Double-click to rename";
     button.onclick = () => {
       if (current !== f) open(f);
     };
@@ -432,11 +460,9 @@ function list() {
   });
   bindRename($("filename"), current);
   $("filename").innerHTML =
-    icon("FileCode2") +
-    "<span>" +
-    esc(current.name) +
-    ".lucid</span>" +
-    (current.source !== current.saved ? " •" : "");
+    icon("FileCode2") + "<span>" + esc(current.name) + ".lucid</span>";
+  $("filename").classList.toggle("dirty", dirty(current));
+  updateFileStatus();
   outline.render(current, doc, editor);
   outline.problems(editor);
   followOutline(editor.state.selection.main.head);
@@ -467,13 +493,19 @@ function fileError(value: string, file?: Draft) {
   return "";
 }
 function renameFile(button: HTMLElement, file: Draft) {
+  if (writing === file) return;
   editLabel(
     required(button.querySelector("span"), "span"),
     file.name,
     "Specification name",
     (value) => fileError(value, file),
     (value) => {
-      file.name = specName(value);
+      const name = specName(value);
+      if (file.name !== name && file.local) {
+        file.local = { raw: file.local.raw };
+        file.clean = null;
+      }
+      file.name = name;
       list();
       button.focus();
     },
@@ -493,6 +525,7 @@ function nameDialog() {
       dialog.close();
       const fresh = spec(name, 'model "' + name + '"\n\n');
       fresh.saved = null;
+      fresh.clean = null;
       files.push(fresh);
       open(fresh);
       editor.jump(3);
@@ -501,6 +534,7 @@ function nameDialog() {
   $("name").select();
 }
 function options(file: Draft) {
+  if (writing === file) return;
   modal(
     file.name + ".lucid",
     '<button type="button" id="rename">' +
@@ -522,7 +556,9 @@ function options(file: Draft) {
   $("delete").onclick = () => {
     modal(
       "Delete " + file.name + ".lucid?",
-      '<p>This removes the draft and saved copy from memory.</p><button class="primary">Delete</button>',
+      "<p>" +
+        (dirty(file) ? "Unsaved changes will be lost. " : "") +
+        'Remove this draft and snapshot from this tab? Files on disk are unaffected.</p><button class="primary">Delete</button>',
       () => {
         files.splice(files.indexOf(file), 1);
         if (!files.length) files.push(spec("untitled", ""));
@@ -538,12 +574,270 @@ $("add").onclick = () => {
   nameDialog();
 };
 
-$("save").onclick = () => {
-  current.saved = current.source;
-  builder.save(current);
-  list();
-  toast("Saved " + current.name + ".lucid in memory");
+function dirty(file: Draft) {
+  return file.source !== file.clean;
+}
+function uniqueName(base: string, except?: Draft) {
+  let name = base;
+  for (let i = 2; files.some((f) => f !== except && f.name === name); i++)
+    name = base + " (" + i + ")";
+  return name;
+}
+let writing: Draft | null = null;
+function updateFileStatus() {
+  const linked = current.local?.handle;
+  const pending = writing === current;
+  for (const id of ["save", "saveAs"])
+    elementOf($(id), HTMLButtonElement).disabled = writing !== null;
+  const status = pending
+    ? "Saving…"
+    : dirty(current)
+      ? "Unsaved changes"
+      : linked
+        ? "Saved locally"
+        : current.local
+          ? "Local copy"
+          : "In memory";
+  $("fileStatus").textContent = status;
+  $("fileStatus").title =
+    linked?.name ?? "Only files saved to disk survive a reload";
+  $("save").title = keys(
+    (linked ? "Save to " + linked.name : "Save to disk") + " (Ctrl S)",
+  );
+  $("filename").title =
+    (linked?.name ?? current.name + ".lucid") + " · " + status;
+  document.title =
+    (dirty(current) ? "• " : "") + current.name + ".lucid — Lucid Studio";
+  if (writing || files.some(dirty))
+    window.addEventListener("beforeunload", warnOnClose);
+  else window.removeEventListener("beforeunload", warnOnClose);
+}
+function warnOnClose(event: BeforeUnloadEvent) {
+  event.preventDefault();
+}
+function fileErrorMessage(error: unknown) {
+  if (error instanceof DOMException && error.name === "AbortError") return;
+  toast(error instanceof Error ? error.message : String(error));
+}
+async function linkedDraft(handle: FileSystemFileHandle) {
+  for (const draft of files) {
+    const other = draft.local?.handle;
+    if (other && (await handle.isSameEntry(other))) return draft;
+  }
+}
+async function importFiles(pending: Promise<Opened>[]) {
+  const results = await Promise.allSettled(pending);
+  let first: Draft | undefined;
+  let skipped = 0;
+  let existing = false;
+  for (const result of results) {
+    if (result.status === "rejected") {
+      skipped++;
+      continue;
+    }
+    const { name, source, local } = result.value;
+    const match = local.handle && (await linkedDraft(local.handle));
+    if (
+      match &&
+      match !== writing &&
+      !dirty(match) &&
+      match.local?.raw !== local.raw
+    ) {
+      const refreshed = spec(match.name, source);
+      refreshed.local = local;
+      files[files.indexOf(match)] = refreshed;
+      if (!first || first === match) first = refreshed;
+      continue;
+    }
+    if (match) {
+      first ??= match;
+      existing = true;
+      continue;
+    }
+    const draft = spec(uniqueName(name), source);
+    draft.local = local;
+    files.push(draft);
+    first ??= draft;
+  }
+  if (first) {
+    if (first !== current) open(first);
+    else list();
+    building(true);
+    $("files").querySelector(".chosen")?.scrollIntoView({ block: "nearest" });
+    editor.focus();
+  }
+  if (skipped)
+    toast("Skipped " + skipped + " file(s). Choose UTF-8 .lucid files.");
+  else if (existing) toast("Already open. Kept your current edits.");
+}
+$("openFile").title = keys("Open local .lucid files (Ctrl O)");
+$("openFile").onclick = async () => {
+  try {
+    const jobs = await pickFiles();
+    if (jobs) await importFiles(jobs);
+    else $("localInput").click();
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "SecurityError")
+      $("localInput").click();
+    else fileErrorMessage(error);
+  }
 };
+$("localInput").onchange = () => {
+  const input = $("localInput");
+  const jobs = Array.from(input.files ?? [], (file) => openLocal(file));
+  input.value = "";
+  void importFiles(jobs).catch(fileErrorMessage);
+};
+const dropOverlay = $("dropFiles");
+function fileDrag(event: DragEvent) {
+  if (!event.dataTransfer?.types.includes("Files")) return;
+  event.preventDefault();
+  event.stopPropagation();
+  event.dataTransfer.dropEffect = dialog.open ? "none" : "copy";
+  dropOverlay.hidden = dialog.open;
+}
+window.addEventListener("dragenter", fileDrag, true);
+window.addEventListener("dragover", fileDrag, true);
+window.addEventListener(
+  "dragleave",
+  (event) => {
+    if (!event.relatedTarget) dropOverlay.hidden = true;
+  },
+  true,
+);
+window.addEventListener(
+  "drop",
+  (event) => {
+    dropOverlay.hidden = true;
+    const data = event.dataTransfer;
+    if (!data?.types.includes("Files")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!dialog.open)
+      void importFiles(droppedFiles(data)).catch(fileErrorMessage);
+  },
+  true,
+);
+
+function snapshot(file: Draft) {
+  file.saved = file.source;
+  builder.save(file);
+}
+function finishSave(
+  file: Draft,
+  source: string,
+  name: string,
+  local: LocalFile,
+) {
+  file.local = local;
+  file.name = uniqueName(name, file);
+  file.clean = source;
+  if (file.source === source) snapshot(file);
+  list();
+  toast((local.handle ? "Saved " : "Download started for ") + name + ".lucid");
+}
+function saveDownload(file: Draft, source: string, raw: string, as: boolean) {
+  function exportCopy(name: string) {
+    download(name, raw);
+    finishSave(file, source, name, { raw });
+  }
+  if (!as) {
+    exportCopy(file.name);
+    return;
+  }
+  modal(
+    "Save As",
+    '<label>File name<input id="downloadName" required></label><small>Your browser will download a local copy.</small><button class="primary">Download</button>',
+    () => {
+      const name = specName($("downloadName").value);
+      if (!name || /[\\/:*?"<>|]/.test(name)) {
+        $("downloadName").setCustomValidity("Enter a valid file name.");
+        $("downloadName").reportValidity();
+        return;
+      }
+      dialog.close();
+      exportCopy(name);
+    },
+  );
+  const input = $("downloadName");
+  input.value = file.name + ".lucid";
+  input.oninput = () => {
+    input.setCustomValidity("");
+  };
+  input.setSelectionRange(0, file.name.length);
+}
+async function saveFile(as: boolean) {
+  if (writing) return;
+  const file = current;
+  const { source, local } = file;
+  const raw = encodeSource(source, local);
+  writing = file;
+  updateFileStatus();
+  let destinationChosen = false;
+  try {
+    const direct = as ? undefined : local?.handle;
+    const target = direct ?? (await pickDestination(file.name));
+    if (!target) {
+      saveDownload(file, source, raw, as);
+      return;
+    }
+    destinationChosen = true;
+    const owner = direct ? file : await linkedDraft(target);
+    if (owner && owner !== file)
+      throw Error(
+        "That file is open in Studio. Choose a different name with Save As.",
+      );
+    if (await writeLocal(target, raw, owner ? local?.raw : undefined)) {
+      finishSave(file, source, target.name.slice(0, -6), {
+        raw,
+        handle: target,
+      });
+    }
+  } catch (error) {
+    if (
+      error instanceof DOMException &&
+      error.name === "SecurityError" &&
+      !local?.handle
+    )
+      saveDownload(file, source, raw, as);
+    else if (error instanceof DOMException && error.name === "NotFoundError")
+      toast("File moved or deleted. Use Save As to keep your edits.");
+    else if (
+      destinationChosen &&
+      error instanceof DOMException &&
+      error.name === "AbortError"
+    )
+      toast("Save interrupted. Your edits are still in Studio.");
+    else fileErrorMessage(error);
+  } finally {
+    writing = null;
+    updateFileStatus();
+  }
+}
+const fileMenu = $("fileMenu");
+fileMenu.addEventListener("beforetoggle", () => {
+  const rect = $("saveOptions").getBoundingClientRect();
+  fileMenu.style.top = rect.bottom + 6 + "px";
+  fileMenu.style.right =
+    Math.max(8, Math.min(innerWidth - 264, innerWidth - rect.right)) + "px";
+});
+fileMenu.addEventListener(
+  "click",
+  () => {
+    fileMenu.hidePopover();
+  },
+  true,
+);
+required($("saveAs").querySelector("kbd"), "Save As shortcut").textContent =
+  keys("Ctrl Shift S");
+$("save").onclick = () => saveFile(false);
+$("saveAs").onclick = () => saveFile(true);
+$("snapshot").onclick = () => {
+  snapshot(current);
+  list();
+  toast("Snapshot saved in this tab. Save to disk to keep changes.");
+};
+
 $("openReplay").onclick = () => {
   $("replayFile").click();
 };
@@ -574,7 +868,7 @@ $("replayFile").onchange = async () => {
 $("load").onclick = () => {
   const saved = files.filter((f) => f.saved !== null);
   modal(
-    "Load specification",
+    "Restore snapshot",
     "<small>Saved copies live in this tab until you reload.</small>" +
       saved
         .map(
@@ -642,9 +936,16 @@ document.addEventListener(
       e.altKey && e.code === "KeyN"
         ? "add"
         : (e.ctrlKey || e.metaKey) &&
-          { s: "save", o: "load", Enter: "validate" }[e.key];
+          !e.altKey &&
+          {
+            s: e.shiftKey ? "saveAs" : "save",
+            o: "openFile",
+            enter: "validate",
+          }[e.key.toLowerCase()];
     if (typeof action === "string") {
       e.preventDefault();
+      e.stopPropagation();
+      if (fileMenu.matches(":popover-open")) fileMenu.hidePopover();
       $(action).click();
     }
   },

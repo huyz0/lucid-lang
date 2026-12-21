@@ -64,10 +64,12 @@ export async function exerciseBuilder(page: Page) {
   assert.match(await src(), /# ready busy/);
   assert.match(await src(), /phase == running/);
   const card = page.locator("[data-key=running]");
-  await click("#save");
+  await click("#saveOptions");
+  await click("#snapshot");
   const pos = await visibleBox(card);
   await drag("[data-key=running]", "#board");
   assert.notEqual((await visibleBox(card)).x, pos.x);
+  await click("#saveOptions");
   await click("#load");
   await page.locator("dialog").getByText("visual.lucid").click();
   assert.ok(Math.abs((await visibleBox(card)).x - pos.x) < 1);

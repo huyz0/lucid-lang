@@ -203,7 +203,7 @@ header button {
   color: var(--muted);
 }
 #save,
-#load,
+#openFile,
 .primary {
   padding: 0 14px;
   color: var(--text);
@@ -832,7 +832,7 @@ input {
   strong svg {
     width: 24px;
   }
-  #load,
+  #openFile,
   #save,
   .primary {
     padding: 0 8px;
@@ -851,7 +851,7 @@ input {
 }
 @media (max-width: 490px) {
   #save,
-  #load {
+  #openFile {
     font-size: 0;
     gap: 0;
   }
@@ -1359,4 +1359,127 @@ dialog:has(#library) {
 }
 #editor .cm-editor:has(.cm-nameEdit) .cm-cursorLayer {
   visibility: hidden;
+}
+
+/* Local files */
+.saveGroup {
+  display: flex;
+  flex: none;
+}
+#save {
+  border-radius: 7px 0 0 7px;
+}
+#saveOptions {
+  border-radius: 0 7px 7px 0;
+  border-left: 0;
+  width: 30px;
+}
+#saveOptions .icon {
+  width: 15px;
+}
+#fileMenu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(256px, calc(100vw - 16px));
+  padding: 5px;
+  background: var(--raised);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  box-shadow: 0 8px 30px #0003;
+}
+#fileMenu button {
+  width: 100%;
+  justify-content: start;
+  gap: 10px;
+  padding-inline: 10px;
+  color: var(--text);
+}
+#fileMenu .icon {
+  width: 16px;
+  color: var(--muted);
+}
+#fileMenu hr {
+  margin: 5px;
+  border: none;
+  border-top: 1px solid var(--line);
+}
+#fileMenu small {
+  display: block;
+  padding: 5px 10px;
+  color: var(--muted);
+}
+#fileMenu kbd {
+  display: inline-block;
+  margin-left: auto;
+  color: var(--muted);
+}
+.file button:first-child {
+  min-width: 0;
+}
+.file .dirty::after,
+#filename.dirty::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: none;
+  background: currentColor;
+  border-radius: 50%;
+}
+#filename.dirty::before {
+  order: 1;
+}
+#dropFiles {
+  position: fixed;
+  z-index: 1000;
+  inset: 14px;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--side) 90%, transparent);
+  border: 2px dashed var(--muted);
+  border-radius: 14px;
+  backdrop-filter: blur(4px);
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 10px;
+  color: var(--text);
+}
+#dropFiles .icon {
+  width: 36px;
+  height: 36px;
+}
+#dropFiles b {
+  font-size: 18px;
+}
+#dropFiles span {
+  color: var(--muted);
+}
+@media (max-width: 550px) {
+  #openFile,
+  #save {
+    font-size: 0;
+    gap: 0;
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 415px) {
+  header strong {
+    font-size: 0;
+    gap: 0;
+  }
+  header strong svg {
+    margin: 0;
+  }
+}
+@media (max-width: 350px) {
+  #validate {
+    gap: 0;
+  }
+  #validate .icon {
+    display: none;
+  }
+  header strong {
+    display: none;
+  }
 }
