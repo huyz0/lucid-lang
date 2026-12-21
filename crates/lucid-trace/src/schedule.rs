@@ -110,6 +110,25 @@ mod tests {
         assert_eq!(log.matches("\"run\":\"2,1,1,2,1,2\"").count(), 2);
     }
     #[test]
+    fn segment_limit_is_inclusive_and_checked_before_spawning() {
+        for token in ["0".into(), "2".into(), vec!["1"; 257].join(",")] {
+            assert_eq!(
+                replay(&token, |_| |_| true).unwrap_err(),
+                "invalid schedule"
+            );
+        }
+        let token = vec!["1"; 256].join(",");
+        replay(&token, |t| {
+            move |id| {
+                for _ in 1..256 {
+                    t.checkpoint(id);
+                }
+                true
+            }
+        })
+        .unwrap();
+    }
+    #[test]
     fn fails_closed() {
         for bad in ["", "01", "0", "2", "2,2", "actor", "1,1", "1,"] {
             assert!(replay(bad, |_| |_| true).is_err());

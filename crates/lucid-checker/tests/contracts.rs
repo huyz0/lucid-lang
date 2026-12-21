@@ -377,3 +377,49 @@ fn selectors_preserve_single_document_and_disk_semantics() {
         .contains("old(y)"));
     assert!(extract(&SWAP.replace("not lucidNext0", "x == lucidNext0")).is_err());
 }
+#[test]
+fn malformed_directives_fail_during_extraction() {
+    for suffix in [
+        "actor Bad-Name",
+        "actor A count 0",
+        "actor A\n// @lucid.actor A",
+        "action another extra word",
+        "action another broken-name",
+        "action .another",
+        "action exchange",
+        "done true",
+        "invariant \"\": true",
+        "invariant \"bad\\label\": true",
+        "invariant \"same\": true\n// @lucid.possible \"same\": true",
+    ] {
+        let err = extract(&format!("{SWAP}\n// @lucid.{suffix}")).unwrap_err();
+        let reason = match suffix {
+            "actor A count 0" => "expected actor",
+            "action another extra word" | "action another broken-name" | "done true" => {
+                "unknown, malformed or duplicate"
+            }
+            other if other.starts_with("actor") => "invalid or duplicate actor",
+            other if other.starts_with("action") => "invalid or duplicate action",
+            _ => "invalid or duplicate property label",
+        };
+        assert!(err.contains(reason), "{suffix}: {err}");
+    }
+    for invalid in [
+        "// @lucid.model A\n// @lucid.action run",
+        "// @lucid.var x: bool = true\n// @lucid.action run",
+        "// @lucid.model A\n// @lucid.var x: bool = true",
+    ] {
+        assert!(extract(invalid)
+            .unwrap_err()
+            .contains("inline model requires"));
+    }
+    assert!(extract(&SWAP.replace("bool = false", "bool = 0")).is_err());
+    let plain = SWAP.replace("lucidNext0", "flag");
+    for action in [
+        "action lucidNext0",
+        "actor lucidNext0\n// @lucid.action lucidNext0.go",
+    ] {
+        let text = extract(&plain.replace("action exchange", action)).unwrap();
+        assert!(text.contains("let lucidNextX0"), "{text}");
+    }
+}

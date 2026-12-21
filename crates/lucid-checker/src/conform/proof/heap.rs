@@ -366,6 +366,22 @@ mod tests {
                 layout(&project,false)
             };
             assert!(check(src).is_ok(),"{lang}: {:?}",check(src));
+            let project=crate::conform::project::load(&path,None).unwrap();
+            let target=Target{file:0,line:1,range:0..src.len(),graph:None};
+            let root=match lang {"rs"=>"b","go"=>"b.book","ts"=>"this.book",_=>"book"};
+            let (access,read)=if lang=="rs"{(".as_ref()",".balance.get()")}else{("",".balance")};
+            let left=format!("{root}.alice{read}");
+            let right=format!("{root}.bob{read}");
+            let args=format!("writer.post({root}.alice{access},{root}.bob{access},a,b)");
+            let dispatch=|first:&str,second:&str|{
+                let lines=[Statement{text:args.clone(),range:0..args.len()}];
+                invoke(&project,&target,&mut Body(&lines),(first,second),("a","b"),&mut vec![])
+            };
+            for refs in dispatch(&left,&right).unwrap(){
+                assert_eq!(refs.slot("source").unwrap(),0);
+                assert_eq!(refs.slot("destination").unwrap(),1);
+            }
+            assert!(dispatch(&right,&left).is_err());
             let constant=if lang=="rs"{"initial::ALICE"}else{"initial.ALICE"};
             assert!(check(&src.replace("30",constant)).is_ok(),"{lang}");
             assert!(check(&src.replace("30","load()")).is_err());

@@ -66,6 +66,38 @@ fn obligations_depend_on_code_and_contract() {
             generate_for_project(&project, ty, ACTION)
         };
         let plan = lower(&src, safe).unwrap();
+        let query = |label: &str| &plan.queries.iter().find(|q| q.label == label).unwrap().smt;
+        for label in [
+            "account-open-guard",
+            "account-close-guard",
+            "dynamic-reopen",
+            "dynamic-interference",
+        ] {
+            assert!(query(label).ends_with("(check-sat)\n"));
+        }
+        let open = query("account-open");
+        assert_eq!(open.contains("(assert (>= pre_id 0))"), lang == "rs");
+        assert!(open.contains("(= pre_id pre_id)) 1 pre_present"));
+        assert!(query("account-close").contains("(= pre_id pre_id)) 0 pre_present"));
+        assert!(query("dynamic-transfer").contains("(- peer_source pre_amount)"));
+        assert!(query("helper-range").contains("(=> (= dispatch_teller 2) (and (<= (- 2147483648)"));
+        assert!(query("update").contains("(or (distinct (ite (= dispatch_teller 1)"));
+        assert!(query("guard").contains("(= (+ pre_alice pre_bob) 30)"));
+        for (role, count) in [
+            ("invariant", 1),
+            ("var", 2),
+            ("ensures", 2),
+            ("enabled", 1),
+            ("capture", 2),
+            ("source-lookup", 1),
+            ("target-lookup", 1),
+        ] {
+            assert_eq!(
+                plan.sites.iter().filter(|s| s.role == role).count(),
+                count,
+                "{lang} {role}"
+            );
+        }
         let key = if lang == "go" {
             "3-teller"
         } else {
@@ -151,6 +183,13 @@ fn obligations_depend_on_code_and_contract() {
         assert!(!plan.partial);
         let delegated = lower(&src, strict).unwrap();
         assert!(!delegated.partial);
+        let gate = &delegated
+            .queries
+            .iter()
+            .find(|q| q.label == "early-refusal")
+            .unwrap()
+            .smt;
+        assert!(gate.contains("(not (and (> pre_alice 10)))"), "{gate}");
         assert_eq!(
             delegated.sites.iter().filter(|s| s.role == "call").count(),
             4
@@ -544,6 +583,7 @@ fn linked_log_includes_the_deviating_event() {
             String::from_utf8_lossy(&result.stderr)
         );
         let doc: serde_json::Value = serde_json::from_slice(&fs::read(out).unwrap()).unwrap();
+        assert_eq!(doc["runs"][0]["steps"][0]["failed"], false);
         assert_eq!(doc["runs"][0]["steps"][1]["failed"], true);
         let sites = doc["actions"][ACTION].as_array().unwrap();
         let site = sites.iter().find(|s| s["role"] == "commit").unwrap();

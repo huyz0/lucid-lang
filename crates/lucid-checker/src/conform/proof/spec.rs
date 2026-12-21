@@ -154,3 +154,34 @@ impl Spec {
         Ok((term(&self.guard, state)?, after))
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lower_linear_and_boolean_operators() {
+        let state = State::from([("x".to_owned(), "pre_x".to_owned())]);
+        let lower = |src: &str| {
+            let (expr, errors) = lucid_core::parse_expr(src);
+            assert!(errors.is_empty(), "{errors:?}");
+            term(&expr.unwrap(), &state)
+        };
+        for (src, smt) in [
+            ("not true", "(not true)"),
+            ("-x", "(- pre_x)"),
+            ("x != 0", "(distinct pre_x 0)"),
+            ("x < 1", "(< pre_x 1)"),
+            ("x <= 1", "(<= pre_x 1)"),
+            ("x > 0", "(> pre_x 0)"),
+            ("true and false", "(and true false)"),
+            ("false or true", "(or false true)"),
+            ("true implies false", "(=> true false)"),
+            ("2147483647", "2147483647"),
+        ] {
+            assert_eq!(lower(src).unwrap(), smt);
+        }
+        for src in ["2147483648", "x * x", "missing"] {
+            assert!(lower(src).is_err());
+        }
+    }
+}

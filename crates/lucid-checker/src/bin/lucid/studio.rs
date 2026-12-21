@@ -495,8 +495,20 @@ mod tests {
             file: 0,
             range: 0..1,
         };
+        let clause = |role, needle: &str| {
+            let start = project.source.find(needle).unwrap();
+            Site {
+                range: start..start + needle.len(),
+                ..site(role, None, None)
+            }
+        };
         let sites = [
             site("action", None, None),
+            clause("enabled", "// @lucid.enabled alice"),
+            clause("ensures", "// @lucid.ensures alice"),
+            clause("ensures", "// @lucid.ensures bob"),
+            site("call", Some(2), Some(0)),
+            site("call", Some(2), Some(1)),
             site("helper", Some(1), Some(1)),
             site("helper", Some(2), Some(0)),
             site("helper", Some(2), Some(1)),
@@ -517,6 +529,14 @@ mod tests {
                 helpers
             );
             assert!(chosen.iter().any(|s| s.role == "action"));
+            assert_eq!(chosen[0].role, "ensures");
+            assert_eq!(
+                &project.source[chosen[0].range.clone()],
+                "// @lucid.ensures bob"
+            );
+            for (s, role) in chosen[1..4].iter().zip(["call", "helper", "write"]) {
+                assert_eq!((s.role, s.field), (role, Some(1)));
+            }
             assert_eq!(chosen.iter().filter(|s| s.role == "write").count(), 2);
             assert_eq!(
                 chosen.iter().find(|s| s.role == "write").unwrap().field,

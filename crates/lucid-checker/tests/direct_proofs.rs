@@ -129,7 +129,19 @@ fn direct_proofs_reject_unsupported_effects_and_handle_single_actors() {
         .iter()
         .any(|q| q.label.starts_with("interference")));
     let src = source("rs", CONTRACT, RUST);
+    let refusal = generate("rs", &src.replace("true", "false")).unwrap();
+    assert!(refusal
+        .queries
+        .iter()
+        .any(|q| q.label == "refusal-after-write"));
+    assert_eq!(
+        refusal.sites.iter().filter(|s| s.role == "write").count(),
+        1
+    );
     for invalid in [
+        src.replace("b.1", "b.2"),
+        src.replace("b.0", "b.2"),
+        src.replace("true", "return true;"),
         src.replace("b.1", "b.0"),
         src.replace("left-10", "right-10"),
         src.replace("true", "ok"),
@@ -141,7 +153,7 @@ fn direct_proofs_reject_unsupported_effects_and_handle_single_actors() {
 
 #[test]
 fn markers_only_belong_to_the_selected_method_and_action() {
-    let src="// @lucid.commit User.moveFunds outside\n// @lucid.yield outside\n// @lucid.action other\n// @lucid.enabled false\n// @lucid.action User.moveFunds\n// @lucid.unchanged right\n// @lucid.commit other inside\n// @lucid.commit User.moveFunds inside\n// @lucid.yield inside\n";
+    let src="// @lucid.commit User.moveFunds outside\n// @lucid.yield outside\n// @lucid.action other\n// @lucid.ensures left == 0\n// @lucid.unchanged right\n// @lucid.enabled false\n// @lucid.action User.moveFunds\n// @lucid.unchanged right\n// @lucid.commit other inside\n// @lucid.commit User.moveFunds inside\n// @lucid.yield inside\n";
     let start = src.find("// @lucid.commit other").unwrap();
     let found = proof::sites(src, "User.moveFunds", Some(start..src.len()));
     assert_eq!(
@@ -152,4 +164,61 @@ fn markers_only_belong_to_the_selected_method_and_action() {
         &src[found[2].range.clone()],
         "// @lucid.commit User.moveFunds inside"
     );
+}
+#[test]
+fn top_level_action_is_selected_by_name() {
+    let contract = CONTRACT
+        .replace("// @lucid.actor User count 2\n", "")
+        .replace("User.moveFunds", "moveFunds");
+    let contract=format!("{contract}// @lucid.action stay stay\n// @lucid.enabled false\n// @lucid.unchanged left right\n");
+    let src = source(
+        "ts",
+        &contract,
+        &TS.replace("User.moveFunds this.log teller", "moveFunds this.log"),
+    );
+    let plan = proof::generate(&src, "ts", "Wallet", "moveFunds").unwrap();
+    assert!(plan
+        .queries
+        .iter()
+        .find(|q| q.label == "guard")
+        .unwrap()
+        .smt
+        .contains("(distinct (>= pre_left 10) (>= pre_left 10))"));
+}
+
+#[test]
+fn parallel_snapshot_assignments_retain_both_old_values() {
+    let ts = TS
+        .replace("if (this.left < 10) return false;", "")
+        .replace(
+            "// @lucid.yield",
+            "const [a,b]=[this.left,this.right];\n if(a<10) return false;\n // @lucid.yield",
+        )
+        .replace(
+            "this.left -= 10;\n        this.right += 10;",
+            "[this.left,this.right]=[a-10,b+10];",
+        );
+    let go = r#"package bank
+type Wallet struct{}
+func (b *Wallet) transfer(teller int) bool {
+ b.mu.Lock()
+ a,c:=b.left,b.right
+ b.mu.Unlock()
+ if a < 10 {return false}
+ // @lucid.yield b.log teller
+ b.mu.Lock()
+ defer b.mu.Unlock()
+ b.left,b.right=a-10,c+10
+ // @lucid.commit User.moveFunds b.log teller left=b.left right=b.right
+ return true
+}"#;
+    for (lang, body) in [("ts", ts.as_str()), ("go", go)] {
+        let src = source(lang, CONTRACT, body);
+        let plan = generate(lang, &src).unwrap();
+        assert_eq!(plan.sites.iter().filter(|s| s.role == "write").count(), 1);
+        assert!(plan
+            .queries
+            .iter()
+            .any(|q| q.label == "interference-update"));
+    }
 }

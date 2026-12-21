@@ -420,3 +420,69 @@ pub(crate) fn verify(p: &Project, plan: &mut Obligations) -> Result<(), String> 
     plan.queries = queries;
     Ok(())
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guards_require_presence_before_dereference() {
+        let check = |lang, open, expr: &str| {
+            let op = Operation {
+                open,
+                lines: vec![],
+            };
+            accept(
+                lang,
+                &op,
+                &[Statement {
+                    text: format!("if({expr})return false"),
+                    range: 0..0,
+                }],
+            )
+        };
+        let close = "!accounts.containsKey(id)||accounts.get(id).balance!=0";
+        assert_eq!(
+            check("java", false, &format!("id<2||{close}")).unwrap(),
+            "(and true (>= pre_id 2) (= pre_present 1) (= pre_balance 0))"
+        );
+        assert_eq!(
+            check("java", true, "id<=2||accounts.containsKey(id)").unwrap(),
+            "(and true (> pre_id 2) (= pre_present 0))"
+        );
+        assert!(check("java", true, close).is_err());
+        assert!(check("java", false, "accounts.get(id).balance!=0").is_err());
+        assert!(check("java", true, "!Number.isSafeInteger(id)").is_err());
+        assert!(check("ts", true, "id<=2").is_err());
+    }
+
+    #[test]
+    fn insertion_tracks_identity_separately_from_balance() {
+        for (lang, alias) in [
+            ("java", "accounts.put(id,accounts.get(2))"),
+            ("kt", "accounts[id]=accounts.getValue(2)"),
+            ("go", "b.accounts[id]=b.accounts[2]"),
+            ("ts", "this.accounts.set(id,this.accounts.get(2)!)"),
+        ] {
+            let e = effect(lang, true, alias).unwrap();
+            assert_eq!(
+                (e.key, e.balance, e.identity),
+                ("pre_id", "root_balance", "2")
+            );
+            assert!(effect(lang, true, &alias.replace('2', "3")).is_err());
+        }
+        let fresh = effect(
+            "rs",
+            true,
+            "self.accounts.insert(id,Account{balance:Cell::new(0),},)",
+        )
+        .unwrap();
+        assert_eq!(fresh.balance, "0");
+        for id in ["-1", "00", "x"] {
+            assert!(effect("go", false, &format!("delete(b.accounts,{id})")).is_err());
+        }
+        assert_eq!(
+            effect("go", false, "delete(b.accounts,0)").unwrap().key,
+            "0"
+        );
+    }
+}

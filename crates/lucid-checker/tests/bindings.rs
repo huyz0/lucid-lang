@@ -111,6 +111,8 @@ fn rejects_bad_contracts_before_emitting_source() {
             .unwrap()
             .contains(cast));
     }
+    let unbounded = model(&BANK.replace("0..30", "int"));
+    bind::generate(&unbounded, "rs", SOURCE).unwrap();
     let wide = model(&BANK.replace("0..30", "0..3000000000"));
     assert!(bind::generate(&wide, "go", &source)
         .unwrap_err()
@@ -406,6 +408,24 @@ fn schedule_limits_and_sampling_are_exact() {
     )
     .unwrap();
     assert_eq!(samples.len(), 6);
+    // SplitMix64 seed 0 keeps the original order on the first draw.
+    assert_eq!(
+        run(0, 1, Mode::Sample { draws: 1, seed: 0 }).unwrap(),
+        ["1,2"]
+    );
+    assert_eq!(
+        run(
+            0,
+            100,
+            Mode::Sample {
+                draws: 100,
+                seed: 7
+            }
+        )
+        .unwrap()
+        .len(),
+        2
+    );
     assert_eq!(
         samples,
         run(
@@ -418,4 +438,25 @@ fn schedule_limits_and_sampling_are_exact() {
         )
         .unwrap()
     );
+}
+#[test]
+fn damaged_generated_chains_do_not_consume_user_code() {
+    let m = model(BANK);
+    for (text, msg) in [
+        ("log // lucid:begin", "orphaned"),
+        ("// @lucid.yield", "missing action"),
+        ("// @lucid.commit", "missing action"),
+    ] {
+        assert!(instrument::generate(&m, "rs", text)
+            .unwrap_err()
+            .contains(msg));
+    }
+    for line in [".actor(id", ".actor(id); call()", ".other()"] {
+        let src = format!(
+            "// @lucid.yield tr id\ntr // lucid:begin\n{line}\n.emit(); // lucid:generated\n"
+        );
+        assert!(instrument::generate(&m, "rs", &src)
+            .unwrap_err()
+            .contains("unexpected code"));
+    }
 }

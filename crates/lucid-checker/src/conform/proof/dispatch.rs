@@ -441,3 +441,64 @@ pub(super) fn lower(
     }
     Ok(out)
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn resolve_scalar_postings_and_preserve_branch_locations() {
+        let dir = std::env::temp_dir().join(format!("lucid-post-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        for (lang,iface,implementation,choices,invoke,fields) in [
+            ("go","type Posting interface { post(alice,bob *int,a,b int) }",
+             "type One struct{}\nfunc (One) post(alice,bob *int,a,b int) { *alice=a-10; *bob=b+10 }",
+             "var writer Posting=One{}\nif teller!=1{writer=Two{}}",
+             "writer.post(&b.alice,&b.bob,b.alice,b.bob)",("b.alice","b.bob")),
+            ("java","interface Posting { void post(Book book,int a,int b); }",
+             "final class One implements Posting { @Override public void post(Book book,int a,int b) { book.alice=a-10; book.bob=b+10; } }",
+             "Posting writer=teller==1?new One():new Two()","writer.post(this,alice,bob)",("alice","bob")),
+            ("kt","internal interface Posting {\n fun post(book:Book,a:Int,b:Int)\n}\n",
+             "internal object One:Posting {\n override fun post(book:Book,a:Int,b:Int) {\n book.alice=a-10\n book.bob=b+10\n }\n}\n",
+             "val writer:Posting=if(teller==1)One else Two","writer.post(b,b.alice,b.bob)",("b.alice","b.bob")),
+            ("ts","export interface Posting { post(book:Book,a:number,b:number):void; }",
+             "export class One implements Posting { post(book:Book,a:number,b:number):void { book.alice=a-10; book.bob=b+10; } }",
+             "const writer:Posting=teller===1?new One():new Two()","writer.post(this,this.alice,this.bob)",("this.alice","this.bob")),
+            ("rs","pub(super) trait Posting { fn post(&self,book:&mut(i64,i64),a:i64,b:i64); }",
+             "pub(super) struct One; impl crate::api::Posting for One { fn post(&self,book:&mut(i64,i64),a:i64,b:i64) { book.0=a-10; book.1=b+10; } }",
+             "let writer:&dyn crate::api::Posting=if teller==1{&crate::one::One}else{&crate::two::Two}\nlet(alice,bob)=*b",
+             "writer.post(&mut b,alice,bob)",("b.0","b.1")),
+        ] {
+            let pkg=match lang {"java"=>"package bank;\n","kt"|"go"=>"package bank\n",_=>""};
+            let mut root=format!("{pkg}// @lucid.model Book\n// @lucid.package bank\n// @lucid.var x: 0..1 = 0\n// @lucid.action run\n// @lucid.enabled true\n// @lucid.ensures x == 1\n");
+            for (file,name,code) in [("api","Posting",iface),("one","One",implementation),("two","Two",implementation)]{
+                root.push_str(&format!("// @lucid.include {file}.{lang}\n"));
+                if lang=="rs" {root.push_str(&format!("#[path=\"{file}.rs\"] mod {file};\n"));}
+                if lang=="ts" {root.push_str(&format!("import {{ {name} }} from \"./{file}\";\n"));}
+                fs::write(dir.join(format!("{file}.{lang}")),format!("{pkg}// @lucid.part Book\n{}",code.replace("One",name))).unwrap();
+            }
+            let file=dir.join(format!("root.{lang}"));
+            fs::write(&file,&root).unwrap();
+            let p=crate::conform::project::load(&file,None).unwrap();
+            let target=Target{file:0,line:1,range:0..root.len(),graph:None};
+            let run=|project:&Project,fields:(&str,&str),snapshot:bool|{
+                let lines:Vec<_>=choices.lines().chain([invoke]).map(|text|Statement{text:text.into(),range:0..text.len()}).collect();
+                lower(project,&target,&mut Body(&lines),fields,fields,snapshot)
+            };
+            let plan=run(&p,fields,false).unwrap_or_else(|e|panic!("{lang}: {e}"));
+            assert_eq!(plan.branches,[[Some((0,-10)),Some((1,10))];2]);
+            assert_eq!(plan.aliased,[false;2]);
+            assert_eq!(plan.intermediate,[(Some(1),0,-10),(Some(1),1,10),(Some(2),0,-10),(Some(2),1,10)]);
+            for site in plan.sites {
+                if site.role=="interface"{assert_eq!(&p.text(site.file)[site.range],"post");}
+                if site.role=="write"{assert_eq!(site.branch,Some(usize::from(p.files[site.file].file_stem().unwrap()=="two")+1));}
+            }
+            assert!(run(&p,(fields.0,"other.bob"),false).is_err());
+            if lang=="rs"{assert!(run(&p,fields,true).is_err());}
+            fs::write(&file,root.replace("@lucid.package bank","@lucid.package other").replace("./api","./different").replace("api.rs\"]","different.rs\"]")).unwrap();
+            let invalid=crate::conform::project::load(&file,None).unwrap();
+            assert!(run(&invalid,fields,false).is_err(),"{lang}");
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

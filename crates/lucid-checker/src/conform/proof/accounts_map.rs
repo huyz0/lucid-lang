@@ -233,3 +233,16 @@ pub(super) fn conditional(
     statements(node, src, &mut lines)?;
     Ok((actor, lines))
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn fixed_maps_do_not_require_lifecycle_methods_or_generation_tokens() {
+        for (lang,src) in [
+            ("rs","pub(super)struct Account{pub(super)balance:Cell<i64>,}pub(super)struct Book{pub(super)accounts:HashMap<u32,Account>,}impl Book{pub(super)fn new()->Self{Self{accounts:HashMap::from([(1,Account{balance:Cell::new(30),},),(2,Account{balance:Cell::new(0),},)]),}}}"),
+            ("kt","internal class Account(@Volatile var balance:Int)internal class Book{val accounts=mapOf(1 to Account(30),2 to Account(0))}"),
+            ("ts","export class Account{constructor(public balance:number){}}export class Book{readonly accounts:ReadonlyMap<number,Account>=new Map([[1,new Account(30)],[2,new Account(0)]]);}"),
+            ("java","final class JavaBook{static final class Account{int balance;Account(int value){balance=value;}}final Map<Integer,Account>accounts=Map.of(1,new Account(30),2,new Account(0));}")
+        ] {assert!(layout(lang,src).unwrap(),"{lang}");}
+    }
+}

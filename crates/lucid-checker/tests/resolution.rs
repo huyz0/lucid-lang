@@ -90,6 +90,11 @@ impl Gate for Door {
             .env_remove("RUSTFLAGS");
         c
     };
+    let failure = run(command("resolve").env("LUCID_RUST_TEST", "absent"), 2);
+    assert!(
+        failure.contains("resolution failed") && !failure.contains("could not remove"),
+        "{failure}"
+    );
     let result = run(&mut command("resolve"), 0);
     for expected in [
         "Door.open implements User.open",
@@ -99,9 +104,28 @@ impl Gate for Door {
     ] {
         assert!(result.contains(expected), "{result}");
     }
+    for (edge, needle) in [
+        ("next", "fn next"),
+        ("post", "trait Writer"),
+        ("dispatch", "fn post(&self,n"),
+    ] {
+        let text = fs::read_to_string(&file).unwrap();
+        let line = text.lines().position(|s| s.contains(needle)).unwrap() + 1;
+        assert!(
+            result.contains(&format!("-> {edge} {}:{line}", file.display())),
+            "{result}"
+        );
+    }
     let preview = run(&mut command("instrument"), 0);
     assert!(preview.contains("lucid:generated"));
     assert!(run(command("instrument").arg("--check"), 1).contains("stale instrumentation"));
+    let original = fs::metadata(&file).unwrap().permissions();
+    let mut readonly = original.clone();
+    readonly.set_readonly(true);
+    fs::set_permissions(&file, readonly).unwrap();
+    let denied = run(command("instrument").arg("--write"), 2);
+    fs::set_permissions(&file, original).unwrap();
+    assert!(denied.contains("writable regular file"), "{denied}");
     run(command("instrument").arg("--write"), 0);
     assert!(fs::read_to_string(&file)
         .unwrap()
@@ -163,7 +187,8 @@ fn invalid_compiler_requests_fail_closed() {
         let mut c = cli("resolve", &file);
         c.env_remove("LUCID_JVM_CLASSPATH")
             .env("LUCID_SYMBOLS_HOME", &dir.0);
-        assert!(run(&mut c, 2).contains("resolution failed"));
+        let error = run(&mut c, 2);
+        assert!(error.contains("resolution failed"));
         assert!(run(c.args(["--model", "Other"]), 2).contains("usage"));
     }
     let file = dir.0.join("Gate.rs");
@@ -229,6 +254,8 @@ exit 1
         2,
     );
     assert!(log.contains("TIMEOUT"), "{log}");
+    assert!(log.contains("open-guard | if"), "{log}");
+    assert!(!log.contains("open-guard | // @lucid"), "{log}");
     let first = fs::read_dir(&out).unwrap().next().unwrap().unwrap().path();
     let original = fs::read_to_string(&first).unwrap();
     assert!(original.contains("(check-sat)"));
@@ -260,6 +287,10 @@ fn reject_ambiguous_ownership_and_malformed_includes() {
         let error = load(&file, None).err().unwrap();
         assert!(error.contains(expected), "{error}");
     };
+    bad(
+        "// @lucid.model A\n// @lucid.enabled true",
+        "declare an action in the same file first",
+    );
     bad("// @lucid.model Bad-Name", "invalid project header");
     bad("// @lucid.var x: bool = false", "missing @lucid.model");
     bad(
@@ -318,6 +349,15 @@ fn generated_artifacts_cannot_replace_project_inputs() {
     bind.arg("bind").arg(&root);
     let direct = run(&mut bind, 0);
     assert_eq!(run(bind.arg(dir.0.join("./bank.go")), 0), direct);
+    let distinct = dir.write("separate.go", "package bank\n");
+    let message = run(
+        Command::new(env!("CARGO_BIN_EXE_lucid"))
+            .arg("bind")
+            .arg(&root)
+            .arg(distinct),
+        2,
+    );
+    assert!(message.contains("required directives"), "{message}");
     let existing = dir.write("output.go", "placeholder");
     run_out("bind", &existing, 0);
     assert!(fs::read_to_string(&existing)
@@ -370,4 +410,16 @@ fn compiler_adapters_forward_selected_contract_and_classpath() {
             "{log}"
         );
     }
+}
+#[test]
+fn catalog_ignores_binary_assets_and_orders_the_header_first() {
+    use lucid_checker::conform::project::load;
+    let dir = Fixture::new("project-header");
+    fs::write(dir.0.join("asset.bin"), [255, 254]).unwrap();
+    dir.write(
+        "gate.ts",
+        &CONTRACT.replace("// @lucid.model Other\n// @lucid.include missing.rs\n", ""),
+    );
+    let p = load(&dir.0, None).unwrap();
+    assert_eq!(p.bindings.lines().next(), Some("// @lucid.model Gate Gate"));
 }
