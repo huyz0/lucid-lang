@@ -73,11 +73,11 @@ pub(super) fn parse(lang: &str, src: &str) -> Result<tree_sitter::Tree, String> 
     parser.parse(src, None).ok_or_else(|| "parse failed".into())
 }
 
-fn ext(p: &Path) -> &str {
+pub(super) fn ext(p: &Path) -> &str {
     p.extension().and_then(|e| e.to_str()).unwrap_or("")
 }
 
-fn discover(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+pub(super) fn discover(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     let error = |e| format!("{}: {e}", dir.display());
     for entry in fs::read_dir(dir).map_err(error)? {
         let entry = entry.map_err(error)?;

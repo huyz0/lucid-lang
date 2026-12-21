@@ -9,6 +9,8 @@ pub mod events;
 pub mod instrument;
 pub mod jsonv;
 #[cfg(not(target_family = "wasm"))]
+pub mod native;
+#[cfg(not(target_family = "wasm"))]
 pub mod project;
 #[cfg(not(target_family = "wasm"))]
 pub mod proof;
