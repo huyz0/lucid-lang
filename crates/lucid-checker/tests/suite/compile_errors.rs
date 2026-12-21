@@ -445,7 +445,12 @@ fn comparisons_that_are_never_true() {
     let pre = "var c: Colour = red\nvar o: 0..1 or none = none\nvar m: Msg = Ping\nvar n: Node = Node[1]\n\
                var l: list of 0..1 max 2 = []\nvar s: set of Colour = {}\nvar tup: (bool, 0..1) = (true, 0)\n\
                var mp: map 0..1 to Colour = {0: red, 1: red}\nactor Other:\n    var w: bool = false\n\
-               actor Named in {red, green}:\n    var u: bool = false\nconst Limit = none\n";
+               actor Named in {red, green}:\n    var u: bool = false\nconst Limit = none\n\
+               type One = Lone(v: 0..1)\ntype Pair = Two(v: 0..1)\n\
+               var nm: Named = Named[red]\nvar oth: Other = Other[1]\nvar one: One = Lone(v: 0)\nvar two: Pair = Two(v: 0)\n\
+               var pairs: (0..1, 0..1) = (0, 0)\nvar triple: (bool, 0..1, bool) = (true, 0, true)\n\
+               const Pings = [Ping]\nconst Keys = {0: red}\nconst Maps = [map k in {}: k]\nconst Full = [{0: red}]\n\
+               const Datas = [Data(n: 1, ok: true)]\nconst Lones = [Lone(v: 1)]\nactor Twin count 2:\n    var z: bool = false\n";
     let expect = |e: &str| format!("{pre}expect \"e\": always not ({e})");
     let c = "{red, green}";
     for (e, l, r) in [
@@ -476,6 +481,28 @@ fn comparisons_that_are_never_true() {
         ("x in s", "0..3", c),
         ("some v in s: v == 1", c, "1"),
         ("{v for v in s if v == 1} == {}", c, "1"),
+        ("some v in Pings: v == 1", "Ping", "1"),
+        ("some k in Keys: k == red", "0", "red"),
+        ("some e in Full: s == e", "set of {red, green}", "{0: red}"),
+        ("x == l", "0..3", "list of 0..1 max 2"),
+        ("n == x", "Node", "0..3"),
+        ("n == oth", "Node", "Other"),
+        ("n == red", "Node", "red"),
+        ("one == two", "Lone(v: 0..1)", "Two(v: 0..1)"),
+        ("tup == pairs", "(bool, 0..1)", "(0..1, 0..1)"),
+        (
+            "some a in Datas: some b in Lones: a == b",
+            "Data(n: 1, ok: true)",
+            "Lone(v: 1)",
+        ),
+        (
+            "some p in Node: some q in Twin: p == q",
+            "{Node[1], Node[2]}",
+            "{Twin[1], Twin[2]}",
+        ),
+        ("some p in Node: x == p", "0..3", "{Node[1], Node[2]}"),
+        ("some p in Node: p == red", "{Node[1], Node[2]}", "red"),
+        ("tup == triple", "(bool, 0..1)", "(bool, 0..1, bool)"),
     ] {
         t.rejects(&expect(e), &never(l, r));
     }
@@ -501,6 +528,26 @@ fn comparisons_that_are_never_true() {
         "Named[red] == red",
         "red == Named[red]",
         "c == Named[red]",
+        "nm == red",
+        "nm == c",
+        "c == nm",
+        "nm == x",
+        "x == nm",
+        "x == Named[red]",
+        "nm == nm",
+        "n == n",
+        "m == m",
+        "one == one",
+        "tup == tup",
+        "some e in Maps: s == e",
+        "some a in Datas: some b in Datas: a == b",
+        "some p in Node: some q in Node: p == q",
+        "some p in Named: some q in Named: p == q",
+        "some p in Named: some q in Node: p == q",
+        "some p in Node: some q in Named: p == q",
+        "some p in Named: x == p",
+        "some p in Named: p == red",
+        "some p in Named: red == p",
         "(c if x == 1 else x) == 1",
         "(x if x == 1 else 2) == 2",
         "double(x) == 2",
@@ -545,6 +592,20 @@ fn patterns_that_never_match() {
     );
     t.accepts(&case("c:\n        case green"));
     t.accepts(&case("m:\n        case Data(n: 1)"));
+    // A copy of an `actor A in S` stands for its element of `S`.
+    t.rejects(
+        &format!(
+            "actor Solo:\n    var u: bool = false\n{}",
+            case("Solo:\n        case red")
+        ),
+        "this case can never match: the value is always one of {Solo}",
+    );
+    let named = "actor Named in {red, green}:\n    var u: bool = false\n";
+    t.accepts(&format!(
+        "{named}var nm: Named = Named[red]\n{}",
+        case("nm:\n        case red")
+    ));
+    t.accepts(&format!("{named}action B:\n    pick q from Named\n    match q:\n        case red:\n            x = 1\n        case _:\n            x = 2"));
     t.rejects(
         "type Wrap = W(c: Colour) | Bare\nvar w: Wrap = Bare\naction A:\n    match w:\n        case W(c: Ping):\n            x = 1\n        case _:\n            x = 2",
         "this case can never match: the value is always one of W(c: {red, green}) | Bare",
@@ -554,7 +615,7 @@ fn patterns_that_never_match() {
 #[test]
 fn steps_of_another_actor() {
     let mut t = Expect::default();
-    let pre = "actor P:\n    process:\n        loop:\n            then crit\nactor Q count 2:\n    action Go:\n        x = 1\n    process:\n        then other\n";
+    let pre = "actor P:\n    process:\n        loop:\n            then crit\nactor Q count 2:\n    action Go:\n        x = 1\n    process:\n        then other\nvar last: Q = Q[1]\n";
     for (prop, want) in [
         ("never P is at other", "`P` has no step named `other`"),
         (
@@ -582,12 +643,14 @@ fn steps_of_another_actor() {
             "`Q` has no action or step named `crit`",
         ),
         ("never Q[1] is at Go", "no process has a step named `Go`"),
+        ("never last is at crit", "`Q` has no step named `crit`"),
     ] {
         t.rejects(&format!("{pre}expect \"e\": {prop}"), want);
     }
     for prop in [
         "never P is at crit",
         "never P is at start",
+        "never last is at other",
         "for each q in Q: never q is at other",
         "never (Q[q].Go then Q[q].other)",
         "never (P.crit then P.start)",

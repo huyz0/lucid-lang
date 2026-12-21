@@ -216,8 +216,6 @@ pub fn may_match(t: &Ty, p: &Pat) -> bool {
         Ty::Optional(t) => may_match(t, p),
         Ty::OneOf(s) => s.iter().any(|v| match v {
             Value::Sym(x) | Value::Variant(x, _) => x == name,
-            // A copy of an `actor A in S` stands for its element of `S`.
-            Value::Actor(..) => true,
             _ => false,
         }),
         Ty::Union(xs) => xs.iter().any(|(x, ts)| {
@@ -226,6 +224,7 @@ pub fn may_match(t: &Ty, p: &Pat) -> bool {
                     .iter()
                     .all(|(i, p)| ts.get(*i).is_none_or(|(_, t)| may_match(t, p)))
         }),
+        // A copy of an `actor A in S` stands for its element of `S`.
         Ty::Actor { .. } => true,
         _ => false,
     }
