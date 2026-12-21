@@ -9,6 +9,7 @@ use crate::conform::{
     project::{parse, Project},
     symbols::{Location, Target},
 };
+use tree_sitter::Node;
 
 fn package(p: &Project) -> Result<&str, String> {
     p.bindings
@@ -83,13 +84,7 @@ struct Summary {
     adjustment: i64,
 }
 
-// Require a module containing only functions, with no class initializers,
-// annotations, mutable fields or overloads that could change call semantics.
-fn body(p: &Project, file: usize, owner: &str, name: &str) -> Result<Option<Summary>, String> {
-    let src = p.text(file);
-    let lang = p.language();
-    let tree = parse(lang, src)?;
-    let root = tree.root_node();
+fn definitions(root: Node<'_>) -> Vec<Node<'_>> {
     let mut stack = vec![root];
     let mut defs = vec![];
     while let Some(n) = stack.pop() {
@@ -102,8 +97,20 @@ fn body(p: &Project, file: usize, owner: &str, name: &str) -> Result<Option<Summ
             stack.extend(n.named_children(&mut n.walk()));
         }
     }
+    defs
+}
+
+fn select_helper<'tree>(
+    p: &Project,
+    file: usize,
+    defs: &[Node<'tree>],
+    owner: &str,
+    name: &str,
+) -> Result<Option<Node<'tree>>, String> {
+    let src = p.text(file);
+    let lang = p.language();
     let mut found = None;
-    for n in &defs {
+    for n in defs {
         if !n
             .child_by_field_name("name")
             .is_some_and(|id| &src[id.byte_range()] == name)
@@ -124,30 +131,44 @@ fn body(p: &Project, file: usize, owner: &str, name: &str) -> Result<Option<Summ
         }
         found = Some(*n);
     }
-    let Some(n) = found else { return Ok(None) };
-    if root.has_error() {
-        return Err("syntax errors in helper file".into());
+    Ok(found)
+}
+
+// Blank imports without shifting the byte ranges of later declarations.
+fn mask_imports(root: Node<'_>, n: Node<'_>, src: &str, shell: &mut String) -> Result<(), String> {
+    for item in root
+        .named_children(&mut root.walk())
+        .filter(|item| item.kind() == "import_statement")
+    {
+        let text = compact(&src[item.byte_range()]);
+        let (alias, path) = text
+            .strip_prefix("import*as ")
+            .and_then(|s| s.split_once(" from\"./"))
+            .ok_or("unsupported helper import")?;
+        if !ident(alias)
+            || !path.ends_with('"')
+            || path.contains('/')
+            || item.end_byte() > n.parent().ok_or("missing export")?.start_byte()
+        {
+            return Err("unsupported helper import".into());
+        }
+        shell.replace_range(item.byte_range(), &" ".repeat(item.byte_range().len()));
     }
+    Ok(())
+}
+
+fn module_shell(
+    p: &Project,
+    file: usize,
+    root: Node<'_>,
+    n: Node<'_>,
+    mut defs: Vec<Node<'_>>,
+) -> Result<String, String> {
+    let src = p.text(file);
+    let lang = p.language();
     let mut shell = src.to_string();
     if lang == "ts" {
-        // Only namespace imports of sibling modules are admitted.
-        for item in root.named_children(&mut root.walk()) {
-            if item.kind() == "import_statement" {
-                let text = compact(&src[item.byte_range()]);
-                let (alias, path) = text
-                    .strip_prefix("import*as ")
-                    .and_then(|s| s.split_once(" from\"./"))
-                    .ok_or("unsupported helper import")?;
-                if !ident(alias)
-                    || !path.ends_with('"')
-                    || path.contains('/')
-                    || item.end_byte() > n.parent().ok_or("missing export")?.start_byte()
-                {
-                    return Err("unsupported helper import".into());
-                }
-                shell.replace_range(item.byte_range(), &" ".repeat(item.byte_range().len()));
-            }
-        }
+        mask_imports(root, n, src, &mut shell)?;
     }
     defs.sort_by_key(|n| n.start_byte());
     for f in defs.into_iter().rev() {
@@ -171,7 +192,11 @@ fn body(p: &Project, file: usize, owner: &str, name: &str) -> Result<Option<Summ
             .collect::<Vec<_>>()
             .join("\n"),
     );
-    let valid = match lang {
+    Ok(shell)
+}
+
+fn validate_shell(p: &Project, file: usize, owner: &str, shell: &str) -> Result<(), String> {
+    let valid = match p.language() {
         "rs" | "ts" => shell.is_empty(),
         "go" => shell == format!("package {}", package(p)?),
         "kt" => shell == format!("package {} internal object {owner}{{}}", package(p)?),
@@ -187,7 +212,10 @@ fn body(p: &Project, file: usize, owner: &str, name: &str) -> Result<Option<Summ
             p.files[file].display()
         ));
     }
-    let raw = &src[n.byte_range()];
+    Ok(())
+}
+
+fn arithmetic(lang: &str, name: &str, raw: &str) -> Result<(Option<String>, i64), String> {
     let text = compact(raw);
     // Bind the formal parameter by its declaration. The accepted helper
     // language has one scalar argument and a single arithmetic return.
@@ -236,6 +264,10 @@ fn body(p: &Project, file: usize, owner: &str, name: &str) -> Result<Option<Summ
             )?,
         )
     };
+    Ok((next, adjustment))
+}
+
+fn expression_range(lang: &str, n: Node<'_>, raw: &str) -> Result<std::ops::Range<usize>, String> {
     let after = match lang {
         "rs" => "{",
         "kt" => "=",
@@ -247,6 +279,28 @@ fn body(p: &Project, file: usize, owner: &str, name: &str) -> Result<Option<Summ
         + raw
             .trim_end_matches(['}', ';', ' ', '\r', '\n', '\t'])
             .len();
+    Ok(start..end)
+}
+
+// Require a module containing only functions, with no class initializers,
+// annotations, mutable fields or overloads that could change call semantics.
+fn body(p: &Project, file: usize, owner: &str, name: &str) -> Result<Option<Summary>, String> {
+    let src = p.text(file);
+    let lang = p.language();
+    let tree = parse(lang, src)?;
+    let root = tree.root_node();
+    let defs = definitions(root);
+    let Some(n) = select_helper(p, file, &defs, owner, name)? else {
+        return Ok(None);
+    };
+    if root.has_error() {
+        return Err("syntax errors in helper file".into());
+    }
+    let shell = module_shell(p, file, root, n, defs)?;
+    validate_shell(p, file, owner, &shell)?;
+    let raw = &src[n.byte_range()];
+    let (next, adjustment) = arithmetic(lang, name, raw)?;
+    let range = expression_range(lang, n, raw)?;
     let id = n.child_by_field_name("name").ok_or("missing helper name")?;
     Ok(Some(Summary {
         at: (file, id.start_position().row + 1),
@@ -256,7 +310,7 @@ fn body(p: &Project, file: usize, owner: &str, name: &str) -> Result<Option<Summ
             branch: None,
             role: if next.is_some() { "call" } else { "helper" },
             field: None,
-            range: start..end,
+            range,
         },
         next,
     }))
@@ -416,7 +470,7 @@ pub(super) fn delegate(
 }
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{binding, body, resolve, Target};
     use std::fs;
 
     #[test]
@@ -436,12 +490,7 @@ mod tests {
         assert!(body(&p, 1, "math", "add").unwrap().is_some());
         assert!(binding(&p, 0, 1, "math").unwrap());
         assert!(!binding(&p, 0, 1, "other").unwrap());
-        let target = Target {
-            file: 0,
-            line: 1,
-            range: 0..0,
-            graph: None,
-        };
+        let target = Target::test_root("");
         for invalid in ["other.add", "bad-name.add", "math.bad-name"] {
             assert!(
                 resolve(&p, &target, target.location(), invalid).is_err_and(|e| e.contains(

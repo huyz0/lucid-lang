@@ -235,7 +235,7 @@ pub(super) fn conditional(
 }
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::layout;
     #[test]
     fn fixed_maps_do_not_require_lifecycle_methods_or_generation_tokens() {
         for (lang,src) in [

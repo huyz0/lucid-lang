@@ -122,12 +122,16 @@ fn obligations_depend_on_code_and_contract() {
 }
 
 type Lower<'a> = dyn Fn(&str, &str) -> Result<Obligations, String> + 'a;
-fn check_account_keys(lang: &str, src: &str, safe: &str, plan: &Obligations, lower: &Lower) {
-    let key = if lang == "go" {
+fn other_teller_key(lang: &str) -> &'static str {
+    if lang == "go" {
         "3-teller"
     } else {
         "3 - teller"
-    };
+    }
+}
+
+fn check_account_keys(lang: &str, src: &str, safe: &str, plan: &Obligations, lower: &Lower) {
+    let key = other_teller_key(lang);
     assert!(plan
         .sites
         .iter()
@@ -709,11 +713,7 @@ fn bank_solver_matrix() {
                 1,
                 "COUNTEREXAMPLE alias-update",
             );
-            let key = if lang == "go" {
-                "3-teller"
-            } else {
-                "3 - teller"
-            };
+            let key = other_teller_key(lang);
             for (bad, id, highlight) in [
                 (src.replace(key, "1"), 1, "second"),
                 (

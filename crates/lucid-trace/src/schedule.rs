@@ -3,12 +3,12 @@ use crate::{Memory, Tracer};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
-/// Build one instance per replay. Run one call per actor and return the commit log.
-/// Each token entry grants one segment ending in a checkpoint or completion.
-pub fn replay<F>(token: &str, make: impl FnOnce(Tracer) -> F) -> Result<String, String>
-where
-    F: Fn(u32) -> bool + Send + Sync + 'static,
-{
+struct Schedule {
+    ids: Vec<usize>,
+    remaining: Vec<usize>,
+}
+
+fn parse_schedule(token: &str) -> Result<Schedule, String> {
     let ids = token
         .split(',')
         .map(str::parse::<usize>)
@@ -32,6 +32,23 @@ where
     if left.contains(&0) {
         return Err("missing actor".into());
     }
+    Ok(Schedule {
+        ids,
+        remaining: left,
+    })
+}
+
+/// Build one instance per replay. Run one call per actor and return the commit log.
+/// Each token entry grants one segment ending in a checkpoint or completion.
+pub fn replay<F>(token: &str, make: impl FnOnce(Tracer) -> F) -> Result<String, String>
+where
+    F: Fn(u32) -> bool + Send + Sync + 'static,
+{
+    let Schedule {
+        ids,
+        remaining: mut left,
+    } = parse_schedule(token)?;
+    let n = left.len();
     let (gates, receivers): (Vec<_>, Vec<_>) = (0..n)
         .map(|_| {
             let (tx, rx) = mpsc::channel::<()>();
@@ -91,7 +108,8 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::replay;
+    use std::sync::{Arc, Mutex};
 
     #[test]
     fn multiple_checkpoints() {
