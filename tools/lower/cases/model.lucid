@@ -1,0 +1,14 @@
+@location("SOURCE")
+@bind("HOST")
+model "Account"
+
+@field("n")
+var n: 0..1000 = 30
+
+@bind("METHOD")
+action take:
+    when n >= 10
+    n -= 10
+
+check:
+    deadlock off

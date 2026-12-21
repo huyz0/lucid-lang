@@ -1,0 +1,19 @@
+@location("SOURCE")
+@bind("HOST")
+model "Bank"
+
+@field("alice")
+var alice: 0..130 = 10
+@field("bob")
+var bob: 0..130 = 120
+
+@bind("METHOD")
+action take:
+    when alice >= 10
+    alice -= 10
+    bob += 10
+
+expect "money is conserved": always alice + bob == 130
+
+check:
+    deadlock off

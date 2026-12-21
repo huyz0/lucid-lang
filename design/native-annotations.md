@@ -98,7 +98,7 @@ present. Explicit method names must exist. The definition offset is the
 UTF-8 byte position of the method name in the selected source.
 
 Discovery checks direct methods of Java, Kotlin and TypeScript classes
-or interfaces, Go interfaces and Rust traits. It rejects duplicate hosts,
+or interfaces, Go interfaces and structs, and Rust traits and structs. It rejects duplicate hosts,
 overloads and multiple actions targeting the same method. Narrow a search
 with a package-qualified host or a file binding. Field names describe the
 expected state mapping. The implementation compiler checks signatures and
@@ -125,6 +125,44 @@ recognizer. They can work without reset or observe methods. The only
 supported commit point is the successful return, also the default.
 Instrumentation writes a new file. Existing sidecars and comment headers
 remain supported separately.
+
+### Proofs from compiler output
+
+Add `--lower` to check the method as the compiler sees it. This accepts
+local variables, helpers, early returns, pointers, bounded loops and mutexes,
+where the recognizer above needs a fixed shape. Go is supported so far and
+needs Go 1.24 or later on PATH the first time.
+
+```lucid
+@location("account.go")
+@bind("Account")
+model "Account"
+
+const LIMIT = 3
+
+@field("n")
+var n: 0..LIMIT = 0
+@field("waiters.len")
+var waiting: 0..LIMIT = 0
+
+@bind("Take")
+action take(k: 0..LIMIT):
+    when waiting == 0 and n + k <= LIMIT
+    n += k
+
+check:
+    LIMIT in 1..3
+```
+
+```sh
+lucid prove account.lucid --lower --action take
+```
+
+`@field` can name a field of a struct stored in the object. Parameters of the
+action match the method's by name. The report names the source line of a
+counterexample, says whether calls can interleave and lists every assumption.
+[Flow programs](flow-format.md) explains what a proof covers and how to add
+a language.
 
 For a disposable HTTP test service, annotate the model and action like this.
 

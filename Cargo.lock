@@ -269,6 +269,7 @@ dependencies = [
  "crossbeam-utils",
  "lsp-server",
  "lucid-core",
+ "lucid-flow",
  "lucid-trace",
  "rayon-core",
  "serde_json",
@@ -284,6 +285,14 @@ dependencies = [
 [[package]]
 name = "lucid-core"
 version = "0.0.1"
+
+[[package]]
+name = "lucid-flow"
+version = "0.0.1"
+dependencies = [
+ "lucid-core",
+ "serde_json",
+]
 
 [[package]]
 name = "lucid-trace"

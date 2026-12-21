@@ -94,6 +94,9 @@ mode resolves syntax in a single file and rejects `--compiler` and `--model`.
 Use `--smt-out DIR` to inspect the obligations. A proof exits 0, a counterexample
 exits 1 and unsupported input or solver failure exits 2.
 
+Add `--lower` to [prove from compiler output](native-annotations.md#proofs-from-compiler-output)
+instead, which accepts more code.
+
 The proof compares one sequential action on bounded integer states satisfying
 the invariants. It checks initial domain membership, the guard, success on
 enabled writes and the resulting state. A mapping assumes that the two fields

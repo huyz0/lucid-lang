@@ -58,8 +58,31 @@ jobs:
         run: cargo llvm-cov -p lucid-core --fail-under-lines 95 --summary-only
       - name: Coverage of the checker (at least 95% of lines)
         run: cargo llvm-cov -p lucid-checker --fail-under-lines 95 --summary-only
+      - name: Coverage of the prover (at least 95% of lines)
+        run: cargo llvm-cov -p lucid-flow --fail-under-lines 95 --summary-only
       - name: Coverage of the Rust trace library (at least 95% of lines)
         run: cargo llvm-cov -p lucid-trace --fail-under-lines 95 --summary-only
+
+  # Proofs from compiler output: every translator on methods that are right,
+  # wrong or beyond what a proof can follow.
+  lower:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: tools/lower/go/go.sum
+      - name: Install proof solver
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Build the checker
+        run: cargo build --release -p lucid-checker
+      - name: Vet
+        run: go -C tools/lower/go vet ./...
+      - name: Check the verdicts
+        run: python3 tools/lower/check.py target/release/lucid
 
   # The React renderer, the lucid-render command and the demo page.
   web:
@@ -167,6 +190,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@cargo-mutants
+      - name: Install proof solver
+        run: sudo apt-get update && sudo apt-get install -y z3
       - name: Diff against the base branch
         run: git diff origin/${{ github.base_ref }}...HEAD > pr.diff
       - name: Mutation testing (changed lines only)
@@ -176,7 +201,7 @@ jobs:
           # Exit code 2 means a mutant survived. 3 means some mutants made the
           # tests hang until the timeout, which also counts as caught.
           status=0
-          cargo mutants -p lucid-core -p lucid-checker -p lucid-trace --profile mutants --in-diff pr.diff --shard ${{ matrix.shard }}/8 --timeout 60 -j 2 || status=$?
+          cargo mutants -p lucid-core -p lucid-checker -p lucid-flow -p lucid-trace --profile mutants --in-diff pr.diff --shard ${{ matrix.shard }}/8 --timeout 60 -j 2 || status=$?
           if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then exit "$status"; fi
           # With timeouts the exit code is 3 even if some mutants survived.
           if [ -s mutants.out/missed.txt ]; then
