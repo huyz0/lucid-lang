@@ -32,6 +32,9 @@ use args::{binding_inputs, host_source, parse_args, usage, Args};
 #[path = "lucid/attach.rs"]
 mod attach;
 #[cfg(not(target_family = "wasm"))]
+#[path = "lucid/lsp.rs"]
+mod lsp;
+#[cfg(not(target_family = "wasm"))]
 #[path = "lucid/models.rs"]
 mod models;
 #[cfg(not(target_family = "wasm"))]
@@ -74,6 +77,7 @@ fn native_command(cmd: &str, rest: &[String]) -> ExitCode {
         "resolve" => resolve::run(rest, false),
         "prove" => prove::run(rest),
         "locations" => attach::locations(rest),
+        "lsp" if rest.is_empty() => lsp::run(),
         "bindings" => attach::bindings(rest),
         "service" => service::run(rest),
         "attach" => attach::discover(rest),

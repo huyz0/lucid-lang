@@ -55,6 +55,11 @@ has the bank example: a correct implementation, one with a lost update that
 trace checking catches, and one with an off-by-one guard that the generated
 tests catch.
 
+Use [native annotations](design/native-annotations.md) such as `@location("src")`
+above the model or `@bind("withdraw")` above an action to map existing code.
+Inspect matches with `lucid bindings model.lucid --resolve`. Run
+[`lucid lsp`](design/native-annotations.md#language-server) for editor support.
+
 To leave application sources unchanged, [attach a model](design/attached-models.md)
 using a separate YAML mapping or a comment header in the model. Both generate
 the same test adapters as source bindings. Use `lucid prove` for supported

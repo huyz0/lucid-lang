@@ -70,11 +70,38 @@ struct Root {
     package: Option<String>,
 }
 
+// Check each component before probing the next one. Relative paths can
+// go up to the workspace boundary but cannot follow directory symlinks.
+fn workspace_path(base: &Path, child: &str, root: &Path) -> Result<PathBuf, String> {
+    use std::path::Component;
+    let mut current = base.canonicalize().map_err(|e| e.to_string())?;
+    for part in Path::new(child).components() {
+        match part {
+            Component::CurDir => continue,
+            Component::ParentDir => {
+                if current == root {
+                    return Err("source outside workspace".into());
+                }
+                current.pop();
+            }
+            Component::Normal(name) => {
+                current.push(name);
+                if current.is_symlink() {
+                    return Err("workspace navigation cannot follow symlinks".into());
+                }
+            }
+            _ => return Err("workspace navigation requires relative paths".into()),
+        }
+    }
+    Ok(current)
+}
+
 fn select(
     m: &Model,
     span: Span,
     parents: &[Root],
     result: &mut BTreeMap<u32, Vec<PathBuf>>,
+    workspace: Option<&Path>,
 ) -> Result<Vec<Root>, String> {
     let mut roots = Vec::new();
     let mut files = BTreeSet::new();
@@ -112,8 +139,17 @@ fn select(
         let mut found = false;
         for parent in parents {
             let candidate = match path {
-                Some(child) if parent.path.is_file() => parent.path.parent().unwrap().join(child),
-                Some(child) => parent.path.join(child),
+                Some(child) => {
+                    let base = if parent.path.is_file() {
+                        parent.path.parent().unwrap()
+                    } else {
+                        &parent.path
+                    };
+                    match workspace {
+                        Some(root) => workspace_path(base, child, root)?,
+                        None => base.join(child),
+                    }
+                }
                 None => parent.path.clone(),
             };
             if !candidate
@@ -123,6 +159,11 @@ fn select(
                 continue;
             }
             let absolute = candidate.canonicalize().map_err(|e| e.to_string())?;
+            if let Some(root) = workspace {
+                if !absolute.starts_with(root) {
+                    return Err("source outside workspace".into());
+                }
+            }
             let mut choices = Vec::new();
             if absolute.is_dir() {
                 if explicit.is_some() {
@@ -176,6 +217,14 @@ fn select(
 /// Resolve explicit locations by declaration start. Children without a
 /// location inherit roots without rescanning them.
 pub fn locations(path: &Path, m: &Model) -> Result<BTreeMap<u32, Vec<PathBuf>>, String> {
+    locations_in(path, m, None)
+}
+
+fn locations_in(
+    path: &Path,
+    m: &Model,
+    workspace: Option<&Path>,
+) -> Result<BTreeMap<u32, Vec<PathBuf>>, String> {
     let mut result = BTreeMap::new();
     let mut defaults = vec![Root {
         path: path.parent().ok_or("missing model directory")?.join("."),
@@ -183,7 +232,7 @@ pub fn locations(path: &Path, m: &Model) -> Result<BTreeMap<u32, Vec<PathBuf>>, 
     }];
     for item in &m.items {
         if matches!(item.kind, ItemKind::Model(_)) {
-            defaults = select(m, item.span, &defaults, &mut result)?;
+            defaults = select(m, item.span, &defaults, &mut result, workspace)?;
         }
     }
     for item in &m.items {
@@ -195,15 +244,15 @@ pub fn locations(path: &Path, m: &Model) -> Result<BTreeMap<u32, Vec<PathBuf>>, 
                 {
                     continue;
                 }
-                let roots = select(m, item.span, &defaults, &mut result)?;
+                let roots = select(m, item.span, &defaults, &mut result, workspace)?;
                 for member in &actor.items {
                     if let ActorItem::Action(action) = member {
-                        select(m, action.span, &roots, &mut result)?;
+                        select(m, action.span, &roots, &mut result, workspace)?;
                     }
                 }
             }
             ItemKind::Action(_) => {
-                select(m, item.span, &defaults, &mut result)?;
+                select(m, item.span, &defaults, &mut result, workspace)?;
             }
             _ => (),
         }

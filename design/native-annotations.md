@@ -158,3 +158,54 @@ Studio highlights annotation names and reports syntax, argument and
 declaration errors through the browser checker. It treats paths, packages
 and URLs as text. It does not load implementation files, contact endpoints
 or offer implementation navigation.
+
+## Language server
+
+Run `lucid lsp` through an editor's Language Server Protocol client.
+Use stdio, the file pattern `*.lucid` and language ID `lucid`. Put the
+Lucid executable on PATH and open the folder containing both models and
+implementation files.
+
+For example, in Neovim with the built-in LSP client, add this to init.lua.
+
+```lua
+vim.filetype.add({ extension = { lucid = "lucid" } })
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = "lucid",
+  callback = function()
+    vim.lsp.start({
+      name = "lucid",
+      cmd = { "lucid", "lsp" },
+      root_dir = vim.fs.root(0, { ".git" }) or vim.fn.getcwd(),
+    })
+  end,
+})
+```
+
+For Helix, add these entries to languages.toml.
+
+```toml
+[language-server.lucid]
+command = "lucid"
+args = ["lsp"]
+
+[[language]]
+name = "lucid"
+scope = "source.lucid"
+file-types = ["lucid"]
+roots = [".git"]
+comment-token = "#"
+language-servers = ["lucid"]
+```
+
+The server accepts full-document edits. It publishes parser and type
+diagnostics and offers completions after `@`. Clients supporting semantic
+tokens can highlight annotations, keywords, strings and integers.
+Positions use UTF-16. Editing does not require an implementation checkout.
+
+Use Go to Definition on an action header or its annotation to open the
+mapped method declaration. Only that request searches local sources.
+The model can have unsaved edits. Implementation files are read from disk.
+Navigation needs a local file URI and a workspace root. It accepts relative
+paths within the workspace and rejects symlinks, missing sources and
+ambiguous methods. HTTP targets are never contacted.
