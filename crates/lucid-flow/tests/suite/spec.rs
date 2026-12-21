@@ -273,6 +273,16 @@ fn unsupported_models_say_what_is_missing() {
             "out = 1",
             "A.x belongs to one actor copy",
         ),
+        (
+            "type Color = Red | Blue\nvar m: Color = Red",
+            "out = 1",
+            "m must be a whole number or a truth value",
+        ),
+        (
+            "",
+            "let (a, b) = (1, 2)\n    out = a",
+            "the action uses a statement proofs do not support",
+        ),
         ("", "out = lit", "out gets a value of another type"),
         (
             "",
@@ -318,6 +328,19 @@ fn unsupported_models_say_what_is_missing() {
         prove(&open, &NAMES, code),
         "error: n needs one initial value"
     );
+}
+
+#[test]
+fn a_variable_may_have_no_range() {
+    let text = model("var k: int = 0", "k = n * 1000");
+    let names = [("n", "n"), ("out", "out"), ("lit", "lit"), ("k", "k")];
+    let code = "go(self:ref) other
+                -
+                a = get i32 self n
+                b = mul i32 a 1000
+                put i32 self k b
+                return";
+    assert_eq!(prove(&text, &names, code), "proved");
 }
 
 #[test]

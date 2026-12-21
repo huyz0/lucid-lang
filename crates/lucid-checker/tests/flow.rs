@@ -46,6 +46,15 @@ fn right() -> String {
     flow(r#"{"int": 10}"#, r#"{"op": "return", "value": true}"#)
 }
 
+/// `PATH` after these directories. The mutation job keeps the solver off
+/// `PATH` for the slower proof tests, and names its directory instead.
+fn path(first: &[PathBuf]) -> std::ffi::OsString {
+    let mut dirs = first.to_vec();
+    dirs.extend(std::env::var_os("LUCID_TEST_SOLVER").map(PathBuf::from));
+    dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+    std::env::join_paths(dirs).unwrap()
+}
+
 struct Dir(PathBuf);
 impl Dir {
     fn new(name: &str) -> Self {
@@ -77,18 +86,13 @@ impl Dir {
         c.current_dir(&self.0)
             .args(["prove", "acc.lucid", "--action", "take"])
             .args(args)
-            .env("LUCID_CACHE", self.path("cache"));
+            .env("LUCID_CACHE", self.path("cache"))
+            .env("PATH", path(&[]));
         c
     }
     /// `PATH` with this directory's `bin` first.
     fn search(&self) -> std::ffi::OsString {
-        let old = std::env::var_os("PATH").unwrap();
-        std::env::join_paths(
-            [self.path("bin")]
-                .into_iter()
-                .chain(std::env::split_paths(&old)),
-        )
-        .unwrap()
+        path(&[self.path("bin")])
     }
 }
 impl Drop for Dir {
@@ -464,7 +468,11 @@ type Taker interface {
     let file = dir.write("taker.go", contract);
     let prove = |args: &[&str]| {
         let mut c = Command::new(env!("CARGO_BIN_EXE_lucid"));
-        c.current_dir(&dir.0).arg("prove").arg(&file).args(args);
+        c.current_dir(&dir.0)
+            .arg("prove")
+            .arg(&file)
+            .args(args)
+            .env("PATH", path(&[]));
         c
     };
     let flow = ["--flow", "right.json", "--action", "take"];

@@ -190,8 +190,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@cargo-mutants
+      # Off PATH, so that the older proof tests check formulas only. With a
+      # solver they take 40 seconds for each mutant. The check job runs them.
       - name: Install proof solver
-        run: sudo apt-get update && sudo apt-get install -y z3
+        run: |
+          sudo apt-get update && sudo apt-get install -y z3
+          mkdir "$RUNNER_TEMP/solver"
+          sudo mv /usr/bin/z3 "$RUNNER_TEMP/solver/"
+          echo "LUCID_TEST_SOLVER=$RUNNER_TEMP/solver" >> "$GITHUB_ENV"
       - name: Diff against the base branch
         run: git diff origin/${{ github.base_ref }}...HEAD > pr.diff
       - name: Mutation testing (changed lines only)

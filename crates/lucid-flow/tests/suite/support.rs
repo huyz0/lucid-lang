@@ -113,7 +113,12 @@ pub fn program(text: &str) -> Program {
 }
 
 pub fn z3(smt: &str) -> String {
-    let mut child = Command::new("z3")
+    let mut z3 = Command::new("z3");
+    // The mutation job keeps the solver off PATH for the slower proof tests.
+    if let Some(dir) = std::env::var_os("LUCID_TEST_SOLVER") {
+        z3 = Command::new(std::path::Path::new(&dir).join("z3"));
+    }
+    let mut child = z3
         .args(["-in", "-T:20"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
