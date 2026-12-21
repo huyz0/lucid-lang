@@ -27,6 +27,8 @@ const USAGE: &str = "usage: lucid check [--json] [--workers N] [--time-limit T] 
        lucid extract <source> [--model NAME] [-o <model.lucid>]
        lucid instrument [model] <source> [--model NAME] [--impl <type> --action <Actor.action>] [--write|--check]
        lucid bind [model] <source> [--model NAME] [-o <file>]
+       lucid attach <model.lucid> --to <source> [--host TYPE] [--reset NAME] [--observe NAME] [--package NAME] [--inline] [-o file]
+       lucid bind <model.lucid> [--attach file.attach.yaml] [-o file]
        lucid verify [--model NAME] [--json] [--gap N] [--studio <file> [--impl <type>]] <model> <log>...
        lucid tests [--negative] [--cover steps|states|transitions] [--max N] [-o <file>] <model> [--model NAME]
 ";
