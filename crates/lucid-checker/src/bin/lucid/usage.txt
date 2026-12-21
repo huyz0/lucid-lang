@@ -14,6 +14,7 @@ usage: lucid check [--json] [--workers N] [--time-limit T] [--progress]
        lucid attach <model.lucid> --to <source> [--host TYPE] [--reset NAME] [--observe NAME] [--package NAME] [--inline] [-o file]
        lucid bind <model.lucid> [--attach file.attach.yaml] [-o file]
        lucid locations <model.lucid>
+       lucid lsp
        lucid bindings <model.lucid> [--resolve]
        lucid service <model.lucid> [--attach file.attach.yaml] --base-url ORIGIN [--max N]
        lucid verify [--model NAME] [--json] [--gap N] [--studio <file> [--impl <type>]] <model> <log>...

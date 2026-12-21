@@ -44,6 +44,7 @@ fn usage_lists_all_commands() {
             "attach",
             "bind",
             "locations",
+            "lsp",
             "bindings",
             "service",
             "verify",

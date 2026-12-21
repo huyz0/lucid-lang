@@ -124,9 +124,16 @@ impl Context<'_> {
 /// Lower a parsed, valid model. A file supplied to bind acts as a single
 /// location at that scope, including for descendants.
 pub fn bindings(path: &Path, model: &Model) -> Result<Bindings, String> {
+    workspace_bindings(path, model, None)
+}
+pub fn workspace_bindings(
+    path: &Path,
+    model: &Model,
+    workspace: Option<&Path>,
+) -> Result<Bindings, String> {
     let ctx = Context {
         model,
-        files: locations(path, model)?,
+        files: locations_in(path, model, workspace)?,
     };
     let mut defaults = Target::default();
     for item in &model.items {
