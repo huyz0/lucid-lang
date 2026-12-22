@@ -19,10 +19,12 @@ const USAGE: &str = include_str!("../../src/bin/qedo/usage.txt");
 
 #[test]
 fn lsp_rejects_extra_arguments_before_starting_stdio() {
-    let (code, stdout, stderr) = qedo(&["lsp", "unexpected.qed"]);
-    assert_eq!(code, 2);
-    assert!(stdout.is_empty());
-    assert_eq!(stderr, USAGE);
+    for server in ["lsp", "mcp"] {
+        let (code, stdout, stderr) = qedo(&[server, "unexpected.qed"]);
+        assert_eq!(code, 2);
+        assert!(stdout.is_empty());
+        assert_eq!(stderr, USAGE);
+    }
 }
 
 #[test]
@@ -269,6 +271,37 @@ fn a_check_cut_short_is_not_a_pass() {
     );
     // A bound the model sets itself is what was asked for.
     assert_eq!(qedo(&["check", bounded.path()]).0, 0);
+    let goal = |setting: &str| {
+        let model = TempFile::new(
+            "goal.qed",
+            &format!("var x: 0..9 = 0\naction Up:\n    x = (x + 1) mod 10\nexpect \"top\": possible x == 9\n{setting}"),
+        );
+        ["--max-states=5", "--json"].map(|mode| match mode {
+            "--json" => qedo(&["check", "--json", model.path()]).0,
+            _ => qedo(&["check", "--max-states", "5", model.path()]).0,
+        })
+    };
+    // A goal that was not found yet has not failed.
+    assert_eq!(goal(""), [3, 0]);
+    assert_eq!(goal("check:\n    max depth 3\n"), [3, 3]);
+    // One that is out of reach has.
+    let never = TempFile::new(
+        "never.qed",
+        "var x: 0..1 = 0\naction Go:\n    x = 0\nexpect \"one\": possible x == 1\n",
+    );
+    assert_eq!(qedo(&["check", never.path()]).0, 1);
+}
+
+#[test]
+fn a_rule_that_cannot_be_checked_is_no_pass() {
+    let mut report = qedo_checker::check("var x: 0..1 = 0\naction Go:\n    x = 1 - x\n")
+        .unwrap()
+        .remove(0);
+    assert!(!report.breaks());
+    report.results[0].verdict = qedo_checker::Verdict::Unknown("why".into());
+    assert!(report.breaks());
+    report.limits.depth = true;
+    assert!(!report.breaks());
 }
 
 #[test]

@@ -19,7 +19,11 @@ struct Client {
 
 impl Client {
     fn new() -> Client {
-        let mut dirs: Vec<PathBuf> = vec![];
+        Client::with(vec![])
+    }
+
+    /// With commands from these directories.
+    fn with(mut dirs: Vec<PathBuf>) -> Client {
         // The mutation job keeps the solver off `PATH`, and names its directory.
         dirs.extend(std::env::var_os("QEDO_TEST_SOLVER").map(PathBuf::from));
         dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
@@ -132,10 +136,7 @@ const UP: &str = "var x: 0..2 = 0\naction Up:\n    when x < 2\n    x += 1\ndone 
 fn the_current_revision() {
     let mut c = Client::new();
     let found = c.ask("server/discover", json!({}));
-    assert_eq!(
-        found["supportedVersions"],
-        json!([VERSION, "2025-11-25", "2025-06-18"])
-    );
+    assert_eq!(found["supportedVersions"], json!([VERSION]));
     assert_eq!(found["capabilities"], json!({"tools": {}, "resources": {}}));
     assert!(found["instructions"].as_str().unwrap().contains("`guide`"));
     assert_eq!(found["cacheScope"], "public");
@@ -149,7 +150,7 @@ fn the_current_revision() {
     );
     assert_eq!(
         answer["error"]["data"],
-        json!({"supported": [VERSION, "2025-11-25", "2025-06-18"], "requested": "1900-01-01"})
+        json!({"supported": [VERSION], "requested": "1900-01-01"})
     );
     let bare = json!({"_meta": {"io.modelcontextprotocol/protocolVersion": VERSION}});
     let (code, message) = error(&c.raw("tools/list", bare));
@@ -192,6 +193,8 @@ fn earlier_revisions_begin_with_a_handshake() {
     assert_eq!(result["result"]["isError"], false);
     assert!(result["result"]["resultType"].is_null());
     assert_eq!(error(&c.raw("server/discover", json!({}))).0, -32601);
+    let missing = c.raw("resources/read", json!({"uri": "qedo://guide/none"}));
+    assert_eq!(error(&missing).0, -32002);
     c.close();
 }
 
@@ -202,11 +205,20 @@ fn messages_that_are_not_requests() {
     c.write("  ");
     c.write("{nonsense");
     let answer = c.read();
-    assert_eq!((error(&answer).0, &answer["id"]), (-32700, &Value::Null));
-    c.write(r#"{"jsonrpc":"2.0","id":7}"#);
-    assert_eq!(error(&c.read()).0, -32600);
-    c.write(r#"[1]"#);
-    assert_eq!(error(&c.read()).0, -32600);
+    assert_eq!((error(&answer).0, answer.get("id")), (-32700, None));
+    // The answer names the request, unless its id is not a valid one.
+    for (wrong, id) in [
+        (r#"{"jsonrpc":"2.0","id":7}"#, Some(json!(7))),
+        (r#"{"id":"a","method":5}"#, Some(json!("a"))),
+        (r#"[1]"#, None),
+        (r#"{"id":null,"method":"ping"}"#, None),
+        (r#"{"id":1.5,"method":"ping"}"#, None),
+        (r#"{"id":{},"method":"ping"}"#, None),
+    ] {
+        c.write(wrong);
+        let answer = c.read();
+        assert_eq!((error(&answer).0, answer.get("id")), (-32600, id.as_ref()));
+    }
     // Unknown notifications get no answer.
     c.write(r#"{"jsonrpc":"2.0","method":"notifications/other"}"#);
     c.write(r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":99}}"#);
@@ -254,7 +266,8 @@ fn check_a_model() {
     let text = c
         .call("check", json!({"path": "examples/transfer.qed"}))
         .unwrap();
-    assert!(text.starts_with("FAILS: "), "{text}");
+    let first = "FAILS: at least one rule is broken.\n  \"money is conserved\"\n\nChecking ";
+    assert!(text.starts_with(first), "{text}");
     assert!(text.contains("✗ \"money is conserved\" fails after 6 steps:\n    0. initial state"));
     assert!(text.contains("✓ \"both transfers can finish\" holds\n"));
     let more = json!({"path": "examples/transfer.qed", "witnesses": true});
@@ -275,12 +288,40 @@ fn check_a_model() {
     // A model that cannot start is no pass either.
     let stuck = "var x: 0..1 = 0\nassume x == 1\n";
     let text = c.call("check", json!({"source": stuck})).unwrap();
-    assert!(text.starts_with("FAILS: "), "{text}");
+    let first = "FAILS: at least one rule is broken.\n  the model itself\n";
+    assert!(text.starts_with(first), "{text}");
     let unknown = "var x: 0..1 = 0\naction A:\n    x = 1\nexpect \"small\": always x < 1\n";
     let text = c
         .call("check", json!({"source": unknown, "max_states": 1}))
         .unwrap();
     assert!(text.starts_with("NOT DECIDED: "), "{text}");
+    // Not found yet is not a failure.
+    let goals = format!("{UP}expect \"top\": possible x == 2\nscenario \"two\":\n    Up then Up\n");
+    let text = c.call("check", json!({"source": goals})).unwrap();
+    assert!(text.starts_with("HOLDS: "), "{text}");
+    let text = c
+        .call("check", json!({"source": goals, "max_states": 1}))
+        .unwrap();
+    assert!(text.starts_with("NOT DECIDED: "), "{text}");
+    assert_eq!(text.matches("not found in the part").count(), 2, "{text}");
+    c.close();
+}
+
+#[test]
+fn a_long_answer_begins_with_what_is_broken() {
+    let mut c = Client::new();
+    let many = "const N = 1\nvar x: 0..1 = 0\naction Go:\n    x = 1 - x\n\
+        expect \"odd\": always N mod 40 != 7\ncheck:\n    N in 1..100\n";
+    let text = c.call("check", json!({"source": many})).unwrap();
+    let first = "FAILS: at least one rule is broken.\n  \"odd\" with N = 7\n  \"odd\" with N = 47\n  \"odd\" with N = 87\n\n";
+    assert!(text.starts_with(first), "{text}");
+    assert!(text.contains(" lines left out "));
+    let all = many.replace("!= 7", "== 99");
+    let text = c.call("check", json!({"source": all})).unwrap();
+    assert!(
+        text.contains("  \"odd\" with N = 20\n  and 80 more\n\n"),
+        "{text}"
+    );
     c.close();
 }
 
@@ -337,10 +378,27 @@ fn mistakes_that_an_agent_can_correct() {
     refused(
         "explore",
         start,
-        "`start` is 1, but the model has 1 initial states",
+        "`start` is 1, but the initial states are 0 to 0",
     );
     let show = |e: &str| json!({"source": UP, "show": [e]});
-    refused("explore", show("y + 1"), "`show` has mistakes.");
+    refused("explore", show("y + 1"), "mistake in `show`: ");
+    let never = json!({"source": "var x: 0..1 = 0\nassume x == 1\n"});
+    refused("explore", never, "no initial state satisfies");
+    let constants = |v: Value| json!({"source": UP, "constants": v});
+    refused(
+        "explore",
+        constants(json!({"N": 1})),
+        "leave out `constants`",
+    );
+    refused(
+        "explore",
+        constants(json!(3)),
+        "`constants` must be an object",
+    );
+    let deep = format!("var x: {}bool = {{}}\n", "set of ".repeat(9000));
+    refused("check", json!({"source": deep}), "nested too deeply");
+    let slow = json!({"path": "examples/lock.qed", "timeout": 3601});
+    refused("prove", slow, "`timeout` is at most 3600 seconds");
     refused("explore", show("x\ny"), "expressions of one line");
     refused("explore", show("x # y"), "expressions of one line");
     refused("explore", show(" "), "expressions of one line");
@@ -401,6 +459,59 @@ fn walk_through_a_model() {
     let text = c.call("explore", dead).unwrap();
     assert!(text.contains("(a deadlock)"), "{text}");
     assert!(text.contains("\n  1 / (x - 2) is error: "), "{text}");
+    let second = json!({"source": several, "constants": {"N": 2}});
+    let text = c.call("explore", second).unwrap();
+    assert!(text.starts_with("This run uses N = 2.\n"), "{text}");
+    let none = json!({"source": several, "constants": {"N": 3}});
+    let text = c.call("explore", none).unwrap_err();
+    assert!(text.ends_with("the model checks N = 1; N = 2"), "{text}");
+    let none = json!({"source": several, "constants": {"M": 1}});
+    c.call("explore", none).unwrap_err();
+    c.close();
+}
+
+#[test]
+fn what_check_does_differently_from_a_walk() {
+    let mut c = Client::new();
+    let mut walk = |source: &str, steps: Value| {
+        let text = c.call("explore", json!({"source": source, "steps": steps}));
+        text.unwrap()
+    };
+    let limits = |setting: &str| {
+        format!(
+            "var x: 0..9 = 0\naction Up:\n    when x < 3\n    x += 1\n\
+             expect \"later\": eventually x == 3\nexpect \"back\": always possible x == 0\n\
+             check:\n    {setting}\n"
+        )
+    };
+    let stops = "`check` does not go on from here";
+    let depth = limits("max depth 2");
+    assert!(!walk(&depth, json!([0])).contains(stops));
+    let text = walk(&depth, json!([0, 0]));
+    assert!(text.contains("from here (`max depth`).\n"), "{text}");
+    assert!(text.contains("\nOnly `check` can judge: \"later\", \"back\"\n"));
+    let only = limits("explore only where x < 1");
+    assert!(!walk(&only, json!([])).contains(stops));
+    let text = walk(&only, json!([0]));
+    assert!(
+        text.contains("from here (`explore only where`).\n"),
+        "{text}"
+    );
+    let end = json!([0, 0, 0]);
+    assert!(walk(&only, end.clone()).contains("(a deadlock)"));
+    let text = walk(&limits("deadlock off"), end);
+    assert!(
+        text.contains("\nNo step is possible. The model allows this.\n"),
+        "{text}"
+    );
+
+    let wide =
+        |n: usize| format!("var x: 0..200 = 0\naction Go:\n    pick v from 1..{n}\n    x = v\n");
+    let text = walk(&wide(100), json!([]));
+    assert!(text.ends_with("  [99] Go: x = 100\n"), "{text}");
+    let text = walk(&wide(130), json!([]));
+    assert!(text.ends_with("  [99] Go: x = 100\n  and 30 more, up to [129]\n"));
+    assert!(walk(&wide(130), json!([129])).contains("\n  x = 130\n"));
     c.close();
 }
 
@@ -504,7 +615,7 @@ fn pages_about_the_language() {
     let links = start.split("](").skip(1);
     let links: Vec<_> = links.map(|l| l.split_once(')').unwrap().0).collect();
     assert!(links.len() > 10);
-    for link in links {
+    for link in links.into_iter().chain(["checking.md#json-and-pictures"]) {
         assert!(c.call("guide", json!({"page": link})).is_ok(), "{link}");
     }
     let templates = c.ask("resources/templates/list", json!({}));
@@ -517,26 +628,79 @@ fn pages_about_the_language() {
     c.close();
 }
 
+/// A solver that never answers, and the processes that run it.
+#[cfg(unix)]
+struct Solver(PathBuf);
+
+#[cfg(unix)]
+impl Solver {
+    fn new(name: &str) -> Solver {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("qedo mcp {name} {}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let script = "#!/bin/sh\necho $$ >> \"$0.pids\"\nexec sleep 60\n";
+        fs::write(dir.join("z3"), script).unwrap();
+        fs::set_permissions(dir.join("z3"), fs::Permissions::from_mode(0o755)).unwrap();
+        Solver(dir)
+    }
+
+    fn running(&self) -> usize {
+        let pids = fs::read_to_string(self.0.join("z3.pids")).unwrap_or_default();
+        let alive = |pid: &&str| {
+            let state = Command::new("ps").args(["-o", "stat=", "-p", pid]).output();
+            let state = String::from_utf8(state.unwrap().stdout).unwrap();
+            // A process that ended may wait for its parent to look.
+            !state.trim().is_empty() && !state.starts_with('Z')
+        };
+        pids.lines().filter(alive).count()
+    }
+
+    fn wait(&self, done: impl Fn(usize) -> bool) {
+        let start = Instant::now();
+        while !done(self.running()) {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "{}",
+                self.running()
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+#[cfg(unix)]
 #[test]
-fn long_answers_lose_their_middle() {
+fn solvers_end_with_their_call() {
+    let prove = |id: i32| {
+        let arguments = json!({"path": "examples/lock.qed", "timeout": 50});
+        let params = json!({"name": "prove", "arguments": arguments, "_meta": meta()});
+        json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params}).to_string()
+    };
+    let solver = Solver::new("solver");
+    let mut c = Client::with(vec![solver.0.clone()]);
+    c.write(&prove(70));
+    solver.wait(|n| n > 0);
+    // The id is taken until the call ends.
+    c.write(&prove(70));
+    let refused = c.read();
+    assert_eq!((error(&refused).0, &refused["id"]), (-32600, &json!(70)));
+    c.write(r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":70}}"#);
+    solver.wait(|n| n == 0);
+    c.write(&prove(71));
+    solver.wait(|n| n > 0);
+    c.close();
+    solver.wait(|n| n == 0);
+    fs::remove_dir_all(solver.0).unwrap();
+}
+
+#[test]
+fn quick_calls_answer_after_the_input_ends() {
     let mut c = Client::new();
-    let long = "var x: 0..900 = 0\naction Up:\n    x += 1\nexpect \"small\": always x < 800\n";
-    let text = c.call("check", json!({"source": long})).unwrap();
-    assert_eq!(text.lines().count(), 301);
-    assert!(text.contains("\n    … "), "{text}");
-    assert!(text.contains("    0. initial state"));
-    assert!(text.contains("reachable states"));
-    let cut: usize = text
-        .split_once("… ")
-        .unwrap()
-        .1
-        .split_once(' ')
-        .unwrap()
-        .0
-        .parse()
-        .unwrap();
-    // Two runs, one of 800 steps and one that leaves the type of `x`.
-    assert!((1400..1800).contains(&cut), "{cut}");
+    let params = json!({"name": "check", "arguments": {"source": UP}, "_meta": meta()});
+    let call = json!({"jsonrpc": "2.0", "id": "last", "method": "tools/call", "params": params});
+    c.write(&call.to_string());
+    drop(c.input.take());
+    assert_eq!(c.read()["id"], "last");
     c.close();
 }
 

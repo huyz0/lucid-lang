@@ -10,11 +10,13 @@
 //! assert_eq!(next[0].text, "Up");
 //! ```
 
+use crate::eval::{eval, Env, EvalError};
 use crate::exec::{successors, Outcome};
 use crate::explore::{holds, State, TraceStep};
 use crate::ir::*;
 use crate::report::describe_step;
 use crate::value::Value;
+use std::collections::HashSet;
 
 /// One step of a run, and whether it was marked `(progress)`.
 #[derive(Clone, Debug)]
@@ -56,7 +58,7 @@ pub struct Choice {
 pub fn choices(m: &Model, state: &State) -> Vec<Choice> {
     let mut out: Vec<Choice> = Vec::new();
     for unit in 0..m.units.len() {
-        let first = out.len();
+        let mut seen = HashSet::new();
         for outcome in successors(m, state, unit) {
             let unit = unit as u32;
             let choice = match outcome {
@@ -81,7 +83,11 @@ pub fn choices(m: &Model, state: &State) -> Vec<Choice> {
                     failed(m, unit, "an `int` leaves the range that is checked".into())
                 }
             };
-            if !out[first..].iter().any(|c| same(c, &choice)) {
+            let effect = choice
+                .result
+                .as_ref()
+                .map(|t| (t.state.clone(), t.events.clone()));
+            if seen.insert(effect.map_err(String::clone)) {
                 out.push(choice);
             }
         }
@@ -97,17 +103,8 @@ fn failed(m: &Model, unit: u32, why: String) -> Choice {
     }
 }
 
-/// Whether two steps of one unit do the same.
-fn same(a: &Choice, b: &Choice) -> bool {
-    match (&a.result, &b.result) {
-        (Ok(a), Ok(b)) => a.state == b.state && a.events == b.events,
-        (Err(a), Err(b)) => a == b,
-        _ => false,
-    }
-}
-
 /// The rules about single states and steps that the last step of a run
-/// breaks. Rules about whole runs, such as `eventually`, need a check.
+/// breaks. See [`unjudged`] for the others.
 pub fn broken(m: &Model, run: &[Taken]) -> Vec<String> {
     let Some((last, before)) = run.split_last() else {
         return vec![];
@@ -116,21 +113,22 @@ pub fn broken(m: &Model, run: &[Taken]) -> Vec<String> {
     let mut out = Vec::new();
     for p in &m.properties {
         for inst in &p.instances {
-            let rule = match &inst.check {
-                Check::Invariant(rule) => rule,
-                Check::Start(rule) if before.is_empty() => rule,
+            let state: &[Value] = &last.state;
+            let held = match &inst.check {
+                Check::Conserved(e) => value(m, e, inst.frame, &prev.state)
+                    .and_then(|was| Ok(was == value(m, e, inst.frame, state)?)),
+                Check::Start(_) if !before.is_empty() => continue,
+                Check::Invariant(rule) | Check::Start(rule) => holds(
+                    m,
+                    rule,
+                    inst.frame,
+                    &prev.state,
+                    state,
+                    &last.events,
+                    last.progress,
+                ),
                 _ => continue,
             };
-            let state: &[Value] = &last.state;
-            let held = holds(
-                m,
-                rule,
-                inst.frame,
-                &prev.state,
-                state,
-                &last.events,
-                last.progress,
-            );
             let name = match inst.binding.as_str() {
                 "" => format!("\"{}\"", p.name),
                 binding => format!("\"{}\" (for {binding})", p.name),
@@ -143,6 +141,26 @@ pub fn broken(m: &Model, run: &[Taken]) -> Vec<String> {
         }
     }
     out
+}
+
+fn value(m: &Model, e: &E, frame: usize, state: &[Value]) -> Result<Value, EvalError> {
+    eval(&Env::new(m, state), e, &mut vec![Value::None; frame])
+}
+
+/// The rules that [`broken`] does not look at, because one step does not
+/// show whether they are broken: rules about whole runs, and about what can
+/// still happen.
+pub fn unjudged(m: &Model) -> Vec<&str> {
+    let needs_check = |p: &&Property| {
+        p.instances.iter().any(|inst| {
+            matches!(
+                inst.check,
+                Check::Ltl(_) | Check::Never(_) | Check::AlwaysPossible(_)
+            )
+        })
+    };
+    let rules = m.properties.iter().filter(needs_check);
+    rules.map(|p| p.name.as_str()).collect()
 }
 
 #[cfg(test)]
@@ -213,8 +231,14 @@ mod tests {
              expect \"never grows\": always x <= was x\n\
              expect \"each\": for each i in 1..2: always x != i\n\
              expect \"no failure\": always 1 / (1 - x) != 5\n\
-             expect \"reached\": possible x == 3\n",
+             expect \"reached\": possible x == 3\n\
+             expect \"kept\": conserved x / 2\n\
+             expect \"later\": eventually x == 3\n\
+             expect \"back\": always possible x == 0\n\
+             expect \"no jump\": never Up then Up\n",
         );
+        assert_eq!(unjudged(&m)[..3], ["later", "back", "no jump"]);
+        assert_eq!(unjudged(&m).len(), 4, "with the rule about progress");
         assert!(broken(&m, &[]).is_empty());
         let mut run = vec![begin(&m)];
         assert_eq!(broken(&m, &run), ["\"starts at one\""]);
@@ -231,7 +255,12 @@ mod tests {
         run.push(step(&run));
         assert_eq!(
             broken(&m, &run),
-            ["\"small\"", "\"never grows\"", "\"each\" (for i = 2)"]
+            [
+                "\"small\"",
+                "\"never grows\"",
+                "\"each\" (for i = 2)",
+                "\"kept\""
+            ]
         );
     }
 }

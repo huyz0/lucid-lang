@@ -4,6 +4,7 @@ use super::guide;
 use qedo_checker::{
     cli::{progress_line, Gate},
     explore::{self, Options},
+    ir::Model,
     report::{changes, render},
     walk, Report, Verdict,
 };
@@ -71,7 +72,7 @@ pub(super) fn list() -> Value {
             json!({
                 "path": path,
                 "source": source,
-                "time_limit": count("Stop after this many seconds and report what was found. 60 if left out."),
+                "time_limit": count("Stop exploring after this many seconds and report what was found. 60 if left out. Rules about whole runs are then checked on that part, which can take longer."),
                 "max_states": count("Stop after this many states, instead of the model's own limit"),
                 "simulate": count("Follow this many random runs instead of every state. For models that are too large: a pass proves nothing."),
                 "seed": {"type": "integer", "minimum": 0, "description": "Picks the random runs of `simulate`"},
@@ -82,9 +83,10 @@ pub(super) fn list() -> Value {
             "explore",
             "Walk through a model",
             "Follows one run of a Qedo model, step by step. Shows the state after `steps`, the rules \
-             that the run has just broken, and a numbered list of the steps that are possible next. \
+             that the last step broke, and a numbered list of the steps that are possible next. \
              Call it again with one more number to go on. Use it to understand a model, to try \
-             an idea, or to see why a step is not possible.",
+             an idea, or to see why a step is not possible. Rules about whole runs, such as \
+             `eventually`, need `check`.",
             &[],
             json!({
                 "path": path,
@@ -95,6 +97,10 @@ pub(super) fn list() -> Value {
                     "description": "The number chosen at each step so far. Empty for the initial state.",
                 },
                 "start": {"type": "integer", "minimum": 0, "description": "Which initial state, if there are several. 0 if left out."},
+                "constants": {
+                    "type": "object",
+                    "description": "Values of the constants that the model checks several of, such as {\"N\": 3}. The first of each if left out.",
+                },
                 "show": {
                     "type": "array",
                     "items": {"type": "string"},
@@ -111,7 +117,12 @@ pub(super) fn list() -> Value {
             &["path"],
             json!({
                 "path": path,
-                "timeout": count("Seconds for each question to the solver. 10 if left out."),
+                "timeout": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": LONGEST,
+                    "description": "Seconds for each question to the solver. 10 if left out.",
+                },
             }),
         ),
         tool(
@@ -208,11 +219,10 @@ impl Job {
             _ => Err("expected either `path` or `source`".into()),
         }
     }
-
-    fn cancelled(&self) -> bool {
-        self.stop.load(Ordering::Relaxed)
-    }
 }
+
+/// The longest `timeout` of `prove`, in seconds.
+const LONGEST: u64 = 3600;
 
 fn mistakes(source: &str, diagnostics: &[qedo_core::Diagnostic]) -> String {
     let all: Vec<_> = diagnostics.iter().map(|d| d.render(source)).collect();
@@ -259,7 +269,8 @@ fn check(job: &Job) -> Outcome {
                     "method": "notifications/progress",
                     "params": {
                         "progressToken": token,
-                        "progress": p.states,
+                        // The number of states starts again for each model.
+                        "progress": (now - start).as_millis() as u64,
                         "message": progress_line(p, now - start).trim(),
                     },
                 }));
@@ -269,7 +280,7 @@ fn check(job: &Job) -> Outcome {
     let witnesses = job.get("witnesses", "true or false", Value::as_bool)?;
     let mut reports = qedo_checker::check_with(&source, &options)
         .map_err(|diagnostics| mistakes(&source, &diagnostics))?;
-    let mut out = format!("{}\n", verdict(&reports));
+    let mut out = format!("{}\n{}", verdict(&reports), broken(&reports));
     for report in &mut reports {
         if witnesses != Some(true) {
             for result in &mut report.results {
@@ -279,7 +290,7 @@ fn check(job: &Job) -> Outcome {
             }
         }
         out.push('\n');
-        out.push_str(&render(report));
+        out.push_str(&shorten_runs(&render(report)));
     }
     Ok(shorten(&out))
 }
@@ -287,11 +298,7 @@ fn check(job: &Job) -> Outcome {
 /// The answer in one line, so that a pass is never read out of an
 /// incomplete check.
 fn verdict(reports: &[Report]) -> &'static str {
-    let failed = |r: &Report| {
-        let mut verdicts = r.results.iter().map(|x| &x.verdict);
-        r.error.is_some() || verdicts.any(|v| matches!(v, Verdict::Fails(_)))
-    };
-    if reports.iter().any(failed) {
+    if reports.iter().any(Report::breaks) {
         "FAILS: at least one rule is broken."
     } else if reports.iter().all(|r| r.all_hold() && !r.limits.any()) {
         "HOLDS: every rule holds in every reachable state."
@@ -300,26 +307,77 @@ fn verdict(reports: &[Report]) -> &'static str {
     }
 }
 
+/// Names what is broken, with the constants, in case a long answer loses
+/// the place that shows it.
+fn broken(reports: &[Report]) -> String {
+    const MOST: usize = 20;
+    let mut names = Vec::new();
+    for r in reports.iter().filter(|r| r.breaks()) {
+        let sweep = match constants(&r.model).as_str() {
+            "" => String::new(),
+            values => format!(" with {values}"),
+        };
+        if r.error.is_some() {
+            names.push(format!("  the model itself{sweep}\n"));
+        }
+        for result in &r.results {
+            if !matches!(result.verdict, Verdict::Holds | Verdict::Witnessed(_)) {
+                names.push(format!("  \"{}\"{sweep}\n", result.name));
+            }
+        }
+    }
+    let more = names.len().saturating_sub(MOST);
+    names.truncate(MOST);
+    if more > 0 {
+        names.push(format!("  and {more} more\n"));
+    }
+    names.concat()
+}
+
+/// The constants of a sweep, such as `N = 3`.
+fn constants(m: &Model) -> String {
+    let values = m.sweep.iter().map(|(n, v)| format!("{n} = {}", m.show(v)));
+    values.collect::<Vec<_>>().join(", ")
+}
+
+/// How many lines are kept at each end of a run, and of a whole answer.
+const RUN: usize = 60;
+const ANSWER: usize = 300;
+
+/// Leaves out the middle of each long run in a report.
+fn shorten_runs(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let step = |line: &str| line.starts_with("    ");
+    let parts = lines.chunk_by(|a, b| step(a) == step(b));
+    parts.map(|part| ends(part, RUN)).collect()
+}
+
 /// Leaves out the middle of a very long answer.
 fn shorten(text: &str) -> String {
-    const KEEP: usize = 150;
-    let lines: Vec<&str> = text.lines().collect();
-    if lines.len() <= 2 * KEEP {
-        return text.to_string();
+    ends(&text.lines().collect::<Vec<_>>(), ANSWER)
+}
+
+/// The first and last `keep` lines, and how many are missing between them.
+fn ends(lines: &[&str], keep: usize) -> String {
+    let all = |lines: &[&str]| -> String { lines.iter().map(|l| format!("{l}\n")).collect() };
+    match lines.len().saturating_sub(2 * keep) {
+        0 => all(lines),
+        cut => format!(
+            "{}    … {cut} lines left out …\n{}",
+            all(&lines[..keep]),
+            all(&lines[keep + cut..])
+        ),
     }
-    let cut = lines.len() - 2 * KEEP;
-    format!(
-        "{}\n    … {cut} lines left out …\n{}\n",
-        lines[..KEEP].join("\n"),
-        lines[KEEP + cut..].join("\n")
-    )
 }
 
 /// The name of the view group that holds the expressions to show.
 const SHOWN: &str = "QedoShown";
 
 fn explore(job: &Job) -> Outcome {
-    known(job, &["path", "source", "steps", "start", "show"])?;
+    known(
+        job,
+        &["path", "source", "steps", "start", "constants", "show"],
+    )?;
     let (path, source) = job.model()?;
     let steps = job.list("steps", "a list of whole numbers", |v| {
         v.as_u64().map(|n| n as usize)
@@ -329,12 +387,11 @@ fn explore(job: &Job) -> Outcome {
     let compiled = |source: &str| {
         let parsed = qedo_core::refine::parse(source, Some(&crate::loader(&path)));
         match parsed.has_errors() {
-            true => Err(mistakes(source, &parsed.diagnostics)),
-            false => qedo_checker::compile::compile(source, &parsed.model)
-                .map_err(|diagnostics| mistakes(source, &diagnostics)),
+            true => Err(parsed.diagnostics),
+            false => qedo_checker::compile::compile(source, &parsed.model),
         }
     };
-    let mut models = compiled(&source)?;
+    let mut models = compiled(&source).map_err(|d| mistakes(&source, &d))?;
     if !show.is_empty() {
         // The model itself is right, so a mistake is in the expressions.
         let mut more = source.clone();
@@ -345,21 +402,29 @@ fn explore(job: &Job) -> Outcome {
             }
             more.push_str(&format!("    group {SHOWN}{i} = ({e})\n"));
         }
-        models = compiled(&more).map_err(|e| e.replacen("The model", "`show`", 1))?;
+        models = compiled(&more).map_err(|diagnostics| {
+            let messages = diagnostics.iter().map(|d| d.message.as_str());
+            format!(
+                "mistake in `show`: {}",
+                messages.collect::<Vec<_>>().join("; ")
+            )
+        })?;
     }
-    let m = models.swap_remove(0);
+    let m = pick(job, models)?;
     let starts = explore::initial_states(&m).map_err(|e| e.0.message)?;
     let count = starts.len();
     let Some(state) = starts.into_iter().nth(index) else {
-        return Err(format!(
-            "`start` is {index}, but the model has {count} initial states"
-        ));
+        return Err(match count {
+            0 => "no initial state satisfies the `assume` conditions".into(),
+            _ => format!(
+                "`start` is {index}, but the initial states are 0 to {}",
+                count - 1
+            ),
+        });
     };
     let mut out = String::new();
     if !m.sweep.is_empty() {
-        let constants = m.sweep.iter().map(|(n, v)| format!("{n} = {}", m.show(v)));
-        let constants: Vec<_> = constants.collect();
-        out.push_str(&format!("This run uses {}.\n", constants.join(", ")));
+        out.push_str(&format!("This run uses {}.\n", constants(&m)));
     }
     if count > 1 {
         out.push_str(&format!("Initial state {index} of 0..{}.\n", count - 1));
@@ -407,22 +472,70 @@ fn explore(job: &Job) -> Outcome {
     if !broken.is_empty() {
         out.push_str(&format!("\nBroken here: {}\n", broken.join("; ")));
     }
+    let unjudged = walk::unjudged(&m);
+    if !unjudged.is_empty() {
+        let names = unjudged.join("\", \"");
+        out.push_str(&format!("\nOnly `check` can judge: \"{names}\"\n"));
+    }
     if choices.is_empty() {
         out.push_str(match explore::legit_end(&m, state) {
             true => "\nThe run ends here, in a finished state.\n",
+            false if !m.settings.deadlock => "\nNo step is possible. The model allows this.\n",
             false => "\nNo step is possible, and this is not a finished state (a deadlock).\n",
         });
         return Ok(out);
     }
+    if let Some(limit) = beyond(&m, state, steps.len()) {
+        out.push_str(&format!("\n`check` does not go on from here ({limit}).\n"));
+    }
     out.push_str("\nPossible next steps:\n");
-    for (n, choice) in choices.iter().enumerate() {
+    let hidden = choices.len().saturating_sub(CHOICES);
+    for (n, choice) in choices.iter().enumerate().take(CHOICES) {
         let effect = match &choice.result {
             Ok(taken) => after(&changes(&m, Some(state), &taken.state)),
             Err(why) => format!(" goes wrong: {why}"),
         };
         out.push_str(&format!("  [{n}] {}{effect}\n", choice.text));
     }
+    if hidden > 0 {
+        out.push_str(&format!(
+            "  and {hidden} more, up to [{}]\n",
+            choices.len() - 1
+        ));
+    }
     Ok(out)
+}
+
+/// How many possible steps are listed.
+const CHOICES: usize = 100;
+
+/// The model for the constants that the agent chose.
+fn pick(job: &Job, models: Vec<Model>) -> Result<Model, String> {
+    let chosen = job.get("constants", "an object", |v| v.as_object().cloned())?;
+    let chosen = chosen.unwrap_or_default();
+    let text = |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_string);
+    let fits = |m: &Model| {
+        chosen.iter().all(|(name, v)| {
+            let known = m.sweep.iter().find(|(n, _)| n == name);
+            known.is_some_and(|(_, value)| m.show(value) == text(v))
+        })
+    };
+    let all: Vec<_> = models.iter().take(CHOICES).map(constants).collect();
+    let found = models.into_iter().find(fits);
+    found.ok_or_else(|| match all[0].as_str() {
+        "" => "the model checks only one value of each constant, so leave out `constants`".into(),
+        _ => format!("no such `constants`; the model checks {}", all.join("; ")),
+    })
+}
+
+/// The setting that keeps a check from going past a state, if one does.
+fn beyond(m: &Model, state: &explore::State, depth: usize) -> Option<&'static str> {
+    if m.settings.max_depth.is_some_and(|most| depth >= most) {
+        return Some("`max depth`");
+    }
+    let constraint = m.settings.constraint.as_ref()?;
+    let within = explore::holds(m, constraint, 0, state, &state[..], &[], false);
+    (!matches!(within, Ok(true))).then_some("`explore only where`")
 }
 
 fn after(changes: &[String]) -> String {
@@ -436,13 +549,16 @@ fn after(changes: &[String]) -> String {
 /// once. The exit code says what was found, and 2 that nothing was.
 fn command(job: &Job, args: &[String]) -> Outcome {
     let program = std::env::current_exe().map_err(|e| e.to_string())?;
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
+        .stderr(Stdio::piped());
+    // Its own group, so that its solvers end with it.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut child = command.spawn().map_err(|e| e.to_string())?;
     let mut out = child.stdout.take().expect("piped");
     let mut err = child.stderr.take().expect("piped");
     let errors = std::thread::spawn(move || {
@@ -456,7 +572,11 @@ fn command(job: &Job, args: &[String]) -> Outcome {
         text
     });
     let status = loop {
-        if job.cancelled() {
+        if job.stop.load(Ordering::Relaxed) {
+            #[cfg(unix)]
+            let _ = Command::new("kill")
+                .args(["-KILL", "--", &format!("-{}", child.id())])
+                .status();
             let _ = child.kill();
         }
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
@@ -490,10 +610,10 @@ fn prove(job: &Job) -> Outcome {
     known(job, &["path", "timeout"])?;
     let mut args = vec!["induct".to_string(), file(job.path()?)];
     if let Some(seconds) = job.number("timeout", 1)? {
-        args.extend([
-            "--timeout-ms".into(),
-            seconds.saturating_mul(1000).to_string(),
-        ]);
+        if seconds > LONGEST {
+            return Err(format!("`timeout` is at most {LONGEST} seconds"));
+        }
+        args.extend(["--timeout-ms".into(), (seconds * 1000).to_string()]);
     }
     command(job, &args)
 }
@@ -527,5 +647,28 @@ fn guide(job: &Job) -> Outcome {
             "there is no page `{name}`\n\n{}",
             guide::contents()
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lines(prefix: &str, n: usize) -> String {
+        (0..n).map(|i| format!("{prefix}{i}\n")).collect()
+    }
+
+    #[test]
+    fn only_long_runs_lose_their_middle() {
+        let run = |n| format!("head\n{}tail\n", lines("    ", n));
+        assert_eq!(shorten_runs(&run(120)), run(120));
+        let short = shorten_runs(&run(125));
+        assert_eq!(short.lines().count(), 123);
+        assert!(short.contains("\n    59\n    … 5 lines left out …\n    65\n"));
+        // Lines that are no steps stay, however many there are.
+        let two = run(90) + &run(90);
+        assert_eq!(shorten_runs(&two), two);
+        assert_eq!(shorten(&lines("", 600)), lines("", 600));
+        assert!(shorten(&lines("", 601)).contains("\n299\n    … 1 lines left out …\n301\n"));
     }
 }

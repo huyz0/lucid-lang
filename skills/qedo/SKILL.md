@@ -14,7 +14,7 @@ cargo install --git https://github.com/huyz0/qedo qedo-checker   # installs `qed
 # or, inside a clone: cargo build --release -p qedo-checker  ->  target/release/qedo
 ```
 
-`qedo check model.qed` exits 0 when every property holds, 1 when one fails, 2 on a model error, and 3 when nothing failed but the check ran out of states or time, so it proves nothing. A result that says `Incomplete` is not a proof either, even with exit code 0 (`max depth`, `explore only where`, random runs).
+`qedo check model.qed` exits 0 when every property holds, 1 when one fails, 2 on a model error, and 3 when nothing failed but the check ran out of states or time, or did not find a `possible` goal in the part it explored, so it proves nothing. A result that says `Incomplete` is not a proof either, even with exit code 0 (`max depth`, `explore only where`, random runs).
 
 ## Workflow
 

@@ -89,8 +89,9 @@ fn pages() -> Vec<(String, String, &'static str)> {
 }
 
 /// A page's text. The names in the skill's links work too, such as
-/// `references/language.md`.
+/// `references/language.md#types`.
 pub(super) fn page(name: &str) -> Option<&'static str> {
+    let name = name.split('#').next().unwrap_or_default();
     let name = name.strip_prefix("references/").unwrap_or(name);
     let name = name.strip_suffix(".md").unwrap_or(name);
     let name = name.strip_suffix(".qed").unwrap_or(name);

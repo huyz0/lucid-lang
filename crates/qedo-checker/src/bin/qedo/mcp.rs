@@ -6,13 +6,14 @@
 //! on its own thread, so a long check blocks nothing and can be cancelled.
 use serde_json::{json, Map, Value};
 use std::{
-    collections::HashMap,
+    collections::{hash_map::Entry, HashMap},
     io::{BufRead, Write},
     process::ExitCode,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
+    time::{Duration, Instant},
 };
 
 #[path = "mcp/guide.rs"]
@@ -32,13 +33,17 @@ const SERVER_KEY: &str = "io.modelcontextprotocol/serverInfo";
 const INVALID_REQUEST: i32 = -32600;
 const NO_METHOD: i32 = -32601;
 const INVALID_PARAMS: i32 = -32602;
-const INTERNAL: i32 = -32603;
 const PARSE: i32 = -32700;
 const UNSUPPORTED_VERSION: i32 = -32022;
+/// A missing resource, in the earlier revisions.
+const NOT_FOUND: i32 = -32002;
 
 const INSTRUCTIONS: &str = "Qedo checks models of concurrent and distributed designs. \
 Its language is new, so call `guide` before you write a model. Then call `check`, and \
 `explore` to follow single runs. A rule that fails comes with the shortest run that breaks it.";
+
+/// How long calls may still take when the client has closed the input.
+const GRACE: Duration = Duration::from_secs(1);
 
 /// Tools read a large model with deep expressions, as the command does on
 /// its main thread.
@@ -68,7 +73,10 @@ fn send(message: &Value) {
 }
 
 fn answer(id: &Value, result: Result<Value, Failure>) {
-    let mut message = json!({"jsonrpc": "2.0", "id": id});
+    let mut message = json!({"jsonrpc": "2.0"});
+    if !id.is_null() {
+        message["id"] = id.clone();
+    }
     match result {
         Ok(result) => message["result"] = result,
         Err(e) => {
@@ -92,7 +100,6 @@ fn capabilities() -> Value {
 pub(super) fn run() -> ExitCode {
     let mut input = std::io::stdin().lock();
     let running = Running::default();
-    let mut threads = Vec::new();
     let mut greeted = false;
     let mut line = Vec::new();
     loop {
@@ -115,27 +122,29 @@ pub(super) fn run() -> ExitCode {
             );
             continue;
         };
-        if let Some(call) = receive(message, &mut greeted, &running) {
-            threads.retain(|t: &std::thread::JoinHandle<()>| !t.is_finished());
-            threads.push(call);
-        }
+        receive(message, &mut greeted, &running);
     }
-    // Nobody reads the answers any more.
+    // Quick calls may still answer. Then the others are told to stop, so that
+    // they end the commands they started. The process ends without waiting
+    // for work that does not stop.
+    finished(&running);
     for stop in running.lock().expect("not poisoned").values() {
         stop.store(true, Ordering::Relaxed);
     }
-    for thread in threads {
-        let _ = thread.join();
-    }
+    finished(&running);
     ExitCode::SUCCESS
 }
 
-/// Handles one message. A tool call goes on in the thread that is returned.
-fn receive(
-    message: Value,
-    greeted: &mut bool,
-    running: &Running,
-) -> Option<std::thread::JoinHandle<()>> {
+/// Waits until no call is running, but not long.
+fn finished(running: &Running) {
+    let start = Instant::now();
+    while start.elapsed() < GRACE && !running.lock().expect("not poisoned").is_empty() {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Handles one message. A tool call goes on in its own thread.
+fn receive(message: Value, greeted: &mut bool, running: &Running) {
     let mut message = match message {
         Value::Object(message) => message,
         _ => Map::new(),
@@ -144,27 +153,26 @@ fn receive(
         Some(Value::Object(params)) => params,
         _ => Map::new(),
     };
-    let id = message.remove("id").unwrap_or_default();
-    let Some(method) = message.get("method").and_then(Value::as_str) else {
-        let error = failure(INVALID_REQUEST, "expected a request with a `method`");
-        answer(&Value::Null, Err(error));
-        return None;
+    let id = message.remove("id");
+    let valid = id.as_ref().is_none_or(|id| id.is_string() || id.is_i64());
+    let method = message.get("method").and_then(Value::as_str);
+    let (Some(method), true) = (method, valid) else {
+        let error = "expected a `method`, and an `id` that is text or a whole number";
+        let id = id.filter(|_| valid).unwrap_or_default();
+        return answer(&id, Err(failure(INVALID_REQUEST, error)));
     };
-    if id.is_null() {
+    let Some(id) = id else {
         if method == "notifications/cancelled" {
             let key = params.get("requestId").unwrap_or(&Value::Null).to_string();
             if let Some(stop) = running.lock().expect("not poisoned").get(&key) {
                 stop.store(true, Ordering::Relaxed);
             }
         }
-        return None;
-    }
+        return;
+    };
     let modern = match era(method, &params, *greeted) {
         Ok(modern) => modern,
-        Err(e) => {
-            answer(&id, Err(e));
-            return None;
-        }
+        Err(e) => return answer(&id, Err(e)),
     };
     if method == "tools/call" {
         return call(id, params, modern, running);
@@ -174,7 +182,6 @@ fn receive(
         &id,
         respond(method, &params, modern).map(|r| finish(r, modern)),
     );
-    None
 }
 
 /// Whether a request is of the current revision. Older clients say their
@@ -188,7 +195,7 @@ fn era(method: &str, params: &Map<String, Value>, greeted: bool) -> Result<bool,
             format!("`_meta` needs `{CAPABILITIES_KEY}`"),
         )),
         Some(other) => Err(Failure {
-            data: Some(json!({"supported": versions(), "requested": other})),
+            data: Some(json!({"supported": [MODERN], "requested": other})),
             ..failure(UNSUPPORTED_VERSION, "Unsupported protocol version")
         }),
         None if greeted || matches!(method, "initialize" | "ping") => Ok(false),
@@ -197,10 +204,6 @@ fn era(method: &str, params: &Map<String, Value>, greeted: bool) -> Result<bool,
             format!("`_meta` needs `{VERSION_KEY}`, or begin with `initialize`"),
         )),
     }
-}
-
-fn versions() -> Vec<&'static str> {
-    [&[MODERN][..], &LEGACY].concat()
 }
 
 /// Adds what every result of the current revision carries.
@@ -216,7 +219,7 @@ fn finish(mut result: Value, modern: bool) -> Value {
 fn respond(method: &str, params: &Map<String, Value>, modern: bool) -> Result<Value, Failure> {
     let mut result = match (method, modern) {
         ("server/discover", true) => json!({
-            "supportedVersions": versions(),
+            "supportedVersions": [MODERN],
             "capabilities": capabilities(),
             "instructions": INSTRUCTIONS,
         }),
@@ -240,9 +243,10 @@ fn respond(method: &str, params: &Map<String, Value>, modern: bool) -> Result<Va
                 .and_then(Value::as_str)
                 .unwrap_or_default();
             let Some(contents) = guide::read(uri) else {
+                let code = if modern { INVALID_PARAMS } else { NOT_FOUND };
                 return Err(Failure {
                     data: Some(json!({"uri": uri})),
-                    ..failure(INVALID_PARAMS, "Resource not found")
+                    ..failure(code, "Resource not found")
                 });
             };
             json!({"contents": [contents]})
@@ -258,18 +262,12 @@ fn respond(method: &str, params: &Map<String, Value>, modern: bool) -> Result<Va
 }
 
 /// Runs a tool on its own thread.
-fn call(
-    id: Value,
-    mut params: Map<String, Value>,
-    modern: bool,
-    running: &Running,
-) -> Option<std::thread::JoinHandle<()>> {
+fn call(id: Value, mut params: Map<String, Value>, modern: bool, running: &Running) {
     let name = params.get("name").and_then(Value::as_str);
     let name = name.unwrap_or_default().to_string();
     let Some(tool) = tools::find(&name) else {
         let error = failure(INVALID_PARAMS, format!("unknown tool `{name}`"));
-        answer(&id, Err(error));
-        return None;
+        return answer(&id, Err(error));
     };
     let token = params
         .get("_meta")
@@ -281,10 +279,13 @@ fn call(
     let stop = Arc::new(AtomicBool::new(false));
     let key = id.to_string();
     let calls = running.clone();
-    calls
-        .lock()
-        .expect("not poisoned")
-        .insert(key.clone(), stop.clone());
+    match calls.lock().expect("not poisoned").entry(key.clone()) {
+        Entry::Occupied(_) => {
+            let error = failure(INVALID_REQUEST, "a request with this `id` is still running");
+            return answer(&id, Err(error));
+        }
+        Entry::Vacant(place) => place.insert(stop.clone()),
+    };
     let job = tools::Job {
         arguments,
         stop: stop.clone(),
@@ -304,14 +305,14 @@ fn call(
                     modern,
                 ))
             }
-            Err(_) => Err(failure(INTERNAL, format!("`{name}` stopped unexpectedly"))),
+            Err(_) => Err(failure(-32603, format!("`{name}` stopped unexpectedly"))),
         };
-        calls.lock().expect("not poisoned").remove(&key);
         // Nobody waits for the answer of a cancelled call.
         if !stop.load(Ordering::Relaxed) {
             answer(&id, result);
         }
+        calls.lock().expect("not poisoned").remove(&key);
     };
     let thread = std::thread::Builder::new().stack_size(STACK).spawn(work);
-    Some(thread.expect("the system allows another thread"))
+    thread.expect("the system allows another thread");
 }

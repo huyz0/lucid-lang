@@ -14,7 +14,8 @@
 //!   stops the search; `--resume` continues from it. The exit code is 0 when
 //!   every property holds, 1 when one fails, 2 for a mistake in the model or
 //!   the command, and 3 when nothing failed but the check ran out of states
-//!   or time before it was finished.
+//!   or time before it was finished, or did not find what a `possible` rule
+//!   asks for in the part that it explored.
 //! - `qedo verify [--model NAME] [--json] [--gap N] model.qed log…` checks logged runs of
 //!   real code against a model (trace checking, §8.5 of the spec).
 //! - `qedo schedules model --action Actor.action` emits bounded actor schedules.
@@ -257,8 +258,8 @@ fn check(rest: &[String]) -> ExitCode {
     }
     let batch = json && selected.len() > 1;
     let mut docs = vec![];
-    let mut ok = true;
-    let mut cut_short = false;
+    let mut broken = false;
+    let mut unfinished = false;
     let inputs = selected.into_iter().map(Ok).chain(
         args.files
             .iter()
@@ -273,15 +274,14 @@ fn check(rest: &[String]) -> ExitCode {
         opts.load = Some(std::sync::Arc::new(loader(&path)));
         match qedo_checker::check_with(&src, &opts) {
             Ok(reports) => {
-                cut_short |= reports.iter().any(|r| r.cut_short());
+                broken |= reports.iter().any(|r| r.breaks());
+                unfinished |= reports.iter().any(|r| r.cut_short() || !r.all_hold());
                 if json {
                     docs.push(qedo_checker::json::document(&src, &reports));
-                    ok &= reports.iter().all(|r| r.all_hold());
                     continue;
                 }
                 for r in &reports {
                     print!("{}", qedo_checker::render(r));
-                    ok &= r.all_hold();
                 }
             }
             Err(diags) => {
@@ -300,10 +300,10 @@ fn check(rest: &[String]) -> ExitCode {
     if json {
         print_documents(&docs, batch)
     }
-    match (ok, cut_short) {
-        (false, _) => ExitCode::from(1),
-        (true, true) => ExitCode::from(3),
-        (true, false) => ExitCode::SUCCESS,
+    match (broken, unfinished) {
+        (true, _) => ExitCode::from(1),
+        (false, true) => ExitCode::from(3),
+        (false, false) => ExitCode::SUCCESS,
     }
 }
 
