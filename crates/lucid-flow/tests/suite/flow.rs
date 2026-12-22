@@ -964,6 +964,50 @@ fn a_unique_reference_never_reaches_the_receiver() {
 }
 
 #[test]
+fn escaped_objects_can_change_at_any_time() {
+    let ask = |body: &str| {
+        after_guard(&format!(
+            "t = new\n u = new\n put i32 u k 0\n put ref t in u\n {body}
+             b = sub i32 a 10\n b = add i32 b x\n put i32 self n b\n return true"
+        ))
+    };
+    assert_eq!(ask("x = get i32 u k"), "proved");
+    let unknown = "unknown update-2";
+    assert_eq!(ask("r = escape u\n x = get i32 u k"), unknown);
+    // Everything the object refers to escapes too, even by a cycle.
+    assert_eq!(ask("r = escape t\n x = get i32 u k"), unknown);
+    assert_eq!(
+        ask("put ref u out t\n r = escape t\n x = get i32 u k"),
+        unknown
+    );
+    assert_eq!(ask("r = escape u\n x = get i32 t k"), "proved");
+    // So does what is stored in it later, and a write to it is not kept.
+    assert_eq!(
+        ask("w = new\n r = escape w\n put ref w in u\n x = get i32 u k"),
+        unknown
+    );
+    assert_eq!(
+        ask("r = escape u\n put i32 u k 0\n x = get i32 u k"),
+        unknown
+    );
+    // The result is an object, and other values stay the same.
+    assert_eq!(ask("r = escape u\n x = get i32 r k"), unknown);
+    assert_eq!(ask("x = escape 0"), "proved");
+    let copied = "unsupported: copies a struct that other code can change";
+    assert_eq!(ask("r = escape u\n copy u t\n x = let 0"), copied);
+    assert_eq!(ask("r = escape u\n copy t u\n x = let 0"), copied);
+}
+
+#[test]
+fn the_receiver_cannot_escape() {
+    let refused = "unsupported: other code gets a reference to the object";
+    let ask = |body: &str| after_guard(&format!("{body}\n return true"));
+    assert_eq!(ask("r = escape self"), refused);
+    assert_eq!(ask("t = new\n put ref t in self\n r = escape t"), refused);
+    assert_eq!(ask("t = new\n r = escape t\n put ref t in self"), refused);
+}
+
+#[test]
 fn both_kinds_of_build_must_be_right() {
     let either = |then: &str| {
         after_guard(&format!(
@@ -1045,6 +1089,11 @@ fn javascript_numbers_must_stay_exact() {
         code("b = sub num -9007199254740991 1"),
         "wrong precision-2 at 11"
     );
+    // An unknown number may be rounded, so nothing is known about the sum.
+    assert_eq!(code("x = unknown num\n b = add num x 1"), "proved");
+    let same = "x = unknown num\n b = add num x 1\n b = sub num b x
+                 d = eq b 1\n branch d 4 3\n -\n return true\n -";
+    assert_eq!(code(same), "unknown update-3");
 }
 
 const ADD: &str = "model \"M\"

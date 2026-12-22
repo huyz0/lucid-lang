@@ -196,7 +196,7 @@ one intervening peer transfer under the documented assumptions.
 
 To prove a method of an existing project without a fixed code shape, use
 [`lucid prove --lower`](design/native-annotations.md#proofs-from-compiler-output).
-It reads what the Go, Java, Kotlin or Rust compiler made of the method. [A translator](design/flow-format.md)
+It reads what the compiler of Go, Java, Kotlin, Rust or TypeScript made of the method. [A translator](design/flow-format.md)
 adds another language.
 
 [Source-linked replay](design/implementation-bindings.md#phase-8--source-linked-replay-and-diagnostics)

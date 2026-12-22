@@ -116,6 +116,9 @@ pub enum Op {
     /// The same address, or a new object with unknown contents if the address
     /// is unknown.
     Unique(Operand),
+    /// The same value after other code got it. What that code can reach of a
+    /// new object is unknown from then on.
+    Escape(Operand),
     /// True in some builds of the program and false in others.
     Either,
     Call(String, Vec<Operand>),
@@ -278,6 +281,7 @@ impl Instr {
                 "unknown" => Op::Unknown(ty(text(v, "type")?)?),
                 "either" => Op::Either,
                 "unique" => Op::Unique(get("value")?),
+                "escape" => Op::Escape(get("value")?),
                 _ => {
                     result = false;
                     match name {

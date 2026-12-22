@@ -39,7 +39,7 @@ fn instr(line: usize, text: &str) -> Value {
         out["catch"] = json!(block);
     }
     let rest = match op {
-        "let" | "not" | "unique" => json!({"value": operand(words[1])}),
+        "let" | "not" | "unique" | "escape" => json!({"value": operand(words[1])}),
         "return" if words.len() == 1 => json!({}),
         "return" => json!({"value": operand(words[1])}),
         "cast" => json!({"type": words[1], "value": operand(words[2])}),

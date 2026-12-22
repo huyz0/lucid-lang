@@ -80,7 +80,7 @@ def main():
     work = [
         (source, *case)
         for source in sorted(CASES.glob("*/**/*"))
-        if source.suffix in SOURCES
+        if source.suffix in SOURCES and "node_modules" not in source.parts
         if not chosen or source.relative_to(CASES).parts[0] in chosen
         for case in cases(source)
     ]
