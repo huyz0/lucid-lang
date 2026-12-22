@@ -5,10 +5,10 @@ channel wire: Job max 1
 actor Node count Size
 use "a.qed" as A with N = Size + 1, T = Job, held = box, net = wire, User = Node
 -----
-use "a.qed" as A with T = 1..2, Names = {me_too}
+use "plain.qed" as A with T = 1..2, Names = {me_too}
 -----
-use "a.qed" as A with T = bool
-use "a.qed" as B with held = A.held, User = A.User, net = A.net, N = A.N, Names = A.Names
+use "plain.qed" as A with T = bool
+use "plain.qed" as B with held = A.held, User = A.User, net = A.net, N = A.N, Names = A.Names
 -----
 var Names: 0..1 = 0
 use "a.qed" as A with N = 1 + 1 == 2, N = 3
@@ -18,6 +18,8 @@ use "a.qed" as A with held = 3, net = box, User = Missing, nothing = 1, f = 2, x
 -----
 var x: 0..3 = 0
 use "a.qed" as A with held = x
+-----
+use "a.qed" as A with Names = {ana, ben}
 ===== a.qed
 model "A"
 const N = 2
@@ -39,6 +41,21 @@ action Set:
 done when held == 3
 check:
     N in 1..2
+===== plain.qed
+model "A"
+const N = 2
+const Names = {ana, ben}
+type T = 0..N
+var held: 0..3 = 0
+var who: map T to User or none = map t in T: none
+var owner: Names = any
+channel net: T max N
+actor User count N
+def f(x: 0..3) = x + held
+action Set:
+    pick x from 1..N
+    held = x
+    who[x] = User[1]
 =====>
 const Size = 3
 type Job = 1..Size
@@ -56,15 +73,15 @@ action A.Set:
   match A.owner:
     case A.ana:
       A.owner = A.ben
-    case other:
-      A.owner = other
+    case A.other:
+      A.owner = A.other
 const A.N = (+ Size 1)
 type A.T = Job
 -----
 const A.N = 2
 var A.held: 0..3 = 0
 var A.who: map (A.T) to (A.User or none) = (map-of [t in A.T] none)
-var A.owner: A.Names = A.ana
+var A.owner: A.Names = any
 channel A.net: A.T max A.N
 actor A.User count A.N:
 def A.f(x: 0..3) = (+ x A.held)
@@ -72,11 +89,6 @@ action A.Set:
   pick x from (.. 1 A.N)
   A.held = x
   ([] A.who x) = ([] A.User 1)
-  match A.owner:
-    case A.ana:
-      A.owner = A.ben
-    case other:
-      A.owner = other
 const A.Names = (set me_too)
 type A.T = 1..2
 -----
@@ -84,7 +96,7 @@ const A.N = 2
 const A.Names = (set A.ana A.ben)
 var A.held: 0..3 = 0
 var A.who: map (A.T) to (A.User or none) = (map-of [t in A.T] none)
-var A.owner: A.Names = A.ana
+var A.owner: A.Names = any
 channel A.net: A.T max A.N
 actor A.User count A.N:
 def A.f(x: 0..3) = (+ x A.held)
@@ -92,25 +104,15 @@ action A.Set:
   pick x from (.. 1 A.N)
   A.held = x
   ([] A.who x) = ([] A.User 1)
-  match A.owner:
-    case A.ana:
-      A.owner = A.ben
-    case other:
-      A.owner = other
 type A.T = bool
 type B.T = 0..B.N
 var B.who: map (B.T) to (A.User or none) = (map-of [t in B.T] none)
-var B.owner: B.Names = B.ana
+var B.owner: B.Names = any
 def B.f(x: 0..3) = (+ x A.held)
 action B.Set:
   pick x from (.. 1 B.N)
   A.held = x
   ([] B.who x) = ([] A.User 1)
-  match B.owner:
-    case B.ana:
-      B.owner = B.ben
-    case other:
-      B.owner = other
 const B.N = A.N
 const B.Names = A.Names
 -----
@@ -165,4 +167,10 @@ error: a.qed, line 13: `x` is also a local name here, so give one of them anothe
  --> 2:5
   |
 2 | use "a.qed" as A with held = x
+  |     ^^^^^^^
+-----
+error: a.qed, line 16: `ana` belongs to what `with` replaces, so it is no longer defined
+ --> 1:5
+  |
+1 | use "a.qed" as A with Names = {ana, ben}
   |     ^^^^^^^

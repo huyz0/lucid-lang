@@ -80,7 +80,17 @@ fn with_settings(source: &str) -> Option<(String, String)> {
     Some((alone, used))
 }
 
-/// A model that only uses another one is the same model.
+/// A constant for each word of a source that can be the name of one.
+fn constants(source: &str) -> String {
+    let words = source.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
+    let words: std::collections::BTreeSet<&str> = words.collect();
+    let lines = words.iter().map(|word| format!("const {word} = 0\n"));
+    let fine = |line: &String| check_with(&format!("{line}var x: 0..1 = 0\n"), &options(&[]));
+    lines.filter(|line| fine(line).is_ok()).collect()
+}
+
+/// A model that only uses another one is the same model, whatever names it
+/// declares itself.
 #[test]
 fn every_model_works_as_a_module() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -106,6 +116,7 @@ fn every_model_works_as_a_module() {
             max_states: Some(3000),
             ..options(&[("m.qed", &source)])
         };
+        let used = constants(&source) + &used;
         let used =
             check_with(&used, &loaded).unwrap_or_else(|e| panic!("{}: {e:?}", file.display()));
         let (a, b) = (&alone[0], &used[0]);
@@ -200,6 +211,30 @@ check:
     }
     let one = json.split("\"name\":\"one (Lock)\"").nth(1).unwrap();
     assert!(one.contains("\"line\":2,"), "{one}");
+}
+
+#[test]
+fn a_restart_resets_what_the_actor_and_its_role_say() {
+    let files: Files = &[(
+        "m.qed",
+        "actor Role count 1 (may crash, restart resetting a):\n    var a: 0..1 = 0\n    action Up:\n        a = 1\n",
+    )];
+    let src = "
+use \"m.qed\" as M
+actor C is M.Role (may crash, restart resetting b):
+    var b: 0..1 = 0
+    var kept: 0..1 = 0
+    action Set:
+        b = 1
+        kept = 1
+expect \"a\": always C[1].a >= was C[1].a
+expect \"b\": always C[1].b >= was C[1].b
+expect \"kept\": always C[1].kept >= was C[1].kept
+";
+    let report = check(src, files);
+    let holds = ["a", "b", "kept"]
+        .map(|name| matches!(report.result(name).unwrap().verdict, Verdict::Holds));
+    assert_eq!(holds, [false, false, true]);
 }
 
 #[test]

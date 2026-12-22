@@ -1542,7 +1542,8 @@ impl<'a> Compiler<'a> {
             match w.as_slice() {
                 ["may", "pause"] => paused = true,
                 ["restart", "resetting", names @ ..] => {
-                    let mut out = Vec::new();
+                    // An actor that `is` another has the list of both.
+                    let out = resets.get_or_insert_default();
                     for (k, n) in names.iter().enumerate() {
                         match self.actor_scopes[a as usize].vars.get(*n) {
                             Some(v) => out.push(*v),
@@ -1552,7 +1553,6 @@ impl<'a> Compiler<'a> {
                             ),
                         }
                     }
-                    resets = Some(out);
                 }
                 _ => {}
             }

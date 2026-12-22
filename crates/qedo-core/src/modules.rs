@@ -93,6 +93,7 @@ pub fn expand(model: &mut Model, end: usize, load: Option<Load>) -> Vec<Diagnost
         files: vec![],
         end: end as u32 + 1,
         open: vec![],
+        unread: false,
         errors: vec![],
     };
     linker.link(model, "");
@@ -183,6 +184,8 @@ struct Linker<'l> {
     end: u32,
     /// The files being read, from the outermost.
     open: Vec<String>,
+    /// Some file could not be read, so a missing name may be in it.
+    unread: bool,
     errors: Vec<Diagnostic>,
 }
 
@@ -237,11 +240,18 @@ impl Linker<'_> {
                 continue;
             }
             match source {
-                Err(why) => self.error(path.span, why),
+                Err(why) => {
+                    self.error(path.span, why);
+                    self.unread = true;
+                }
                 Ok(source) => {
                     self.open.push(at.clone());
-                    let (items, inner) = self.read(at, source, path.span);
+                    let read = self.read(at, source, path.span);
                     self.open.pop();
+                    let Some((items, inner)) = read else {
+                        self.unread = true;
+                        continue;
+                    };
                     let inside = inner.iter().map(|name| format!("{}.{name}", alias.name));
                     aliases.extend(inside);
                     modules.push(Module {
@@ -284,8 +294,14 @@ impl Linker<'_> {
         aliases
     }
 
-    /// The declarations of a file, and the names of its modules.
-    fn read(&mut self, path: String, text: String, at: Span) -> (Vec<Item>, BTreeSet<String>) {
+    /// The declarations of a file, and the names of its modules, unless the
+    /// file has a mistake.
+    fn read(
+        &mut self,
+        path: String,
+        text: String,
+        at: Span,
+    ) -> Option<(Vec<Item>, BTreeSet<String>)> {
         let base = self.end;
         // One more, so that the end of a file is not the start of the next.
         self.end = [base, text.len() as u32, 1].iter().sum();
@@ -299,7 +315,7 @@ impl Linker<'_> {
         });
         if parsed.has_errors() {
             self.errors.append(&mut parsed.diagnostics);
-            return Default::default();
+            return None;
         }
         let aliases = self.link(&mut parsed.model, &path);
         let load = self.load;
@@ -309,7 +325,7 @@ impl Linker<'_> {
         };
         self.errors
             .extend(crate::refine::expand(&mut parsed.model, Some(&near)));
-        (parsed.model.items, aliases)
+        Some((parsed.model.items, aliases))
     }
 
     /// The items of a module under the names that they have outside of it.
@@ -397,8 +413,8 @@ impl Linker<'_> {
         }
         let rename = Rename {
             map: &map,
-            values: &inside,
-            unknown: Some(&alias.name),
+            inside: &inside,
+            module: Some((&alias.name, known)),
         };
         self.walk(&BTreeSet::new(), Some(rename), |names| {
             names.items(&mut items)
@@ -430,6 +446,7 @@ impl Linker<'_> {
     /// the one in the module, with everything that it has.
     fn roles(&mut self, model: &mut Model) {
         let mut taken = BTreeMap::new();
+        let around = kinds(&mut model.items);
         for i in 0..model.items.len() {
             let ItemKind::Actor(actor) = &mut model.items[i].kind else {
                 continue;
@@ -462,7 +479,9 @@ impl Linker<'_> {
                 .iter()
                 .position(|item| matches!(&item.kind, ItemKind::Actor(a) if a.name.name == role));
             let Some(found) = found else {
-                self.error(is.span, format!("there is no actor `{role}`"));
+                if !self.unread {
+                    self.error(is.span, format!("there is no actor `{role}`"));
+                }
                 continue;
             };
             let place = model.items[found].span;
@@ -473,7 +492,7 @@ impl Linker<'_> {
             else {
                 unreachable!("both are actors")
             };
-            self.take(actor, role_of, place);
+            self.take(actor, role_of, place, &around);
             taken.insert(role, name);
         }
         model
@@ -482,37 +501,45 @@ impl Linker<'_> {
         if !taken.is_empty() {
             let rename = Rename {
                 map: &taken,
-                values: &Kinds::new(),
-                unknown: None,
+                inside: &Kinds::new(),
+                module: None,
             };
             let items = &mut model.items;
             self.walk(&BTreeSet::new(), Some(rename), |names| names.items(items));
         }
     }
 
-    fn take(&mut self, actor: &mut ActorDecl, mut role: ActorDecl, at: Span) {
+    fn take(&mut self, actor: &mut ActorDecl, mut role: ActorDecl, at: Span, around: &Kinds) {
         if actor.multiplicity == Multiplicity::Single {
             actor.multiplicity = role.multiplicity.clone();
         }
         actor.modifiers.append(&mut role.modifiers);
-        // A name that the module takes from this model must not turn into a
-        // variable of the actor.
-        let own = own_names(&actor.items);
-        let mut free = BTreeSet::new();
-        let mut names = Names {
-            aliases: &BTreeSet::new(),
-            rename: None,
-            scope: vec![],
-            free: Some(&mut free),
-            errors: vec![],
-        };
-        names.actor_items(&mut role.items);
-        for name in own.iter().filter(|name| free.contains(*name)) {
-            let message = format!(
-                "`{}` declares `{name}`, which `{}` uses for something else",
-                actor.name.name, role.name.name
-            );
+        // No name may mean something else once the declarations are together.
+        let mine = names_in(&actor.items);
+        let uses = free_names(&mut role.items);
+        let steps: Vec<_> = action_names(&actor.items).cloned().collect();
+        let theirs = names_in(&role.items);
+        let (actor_name, role_name) = (&actor.name.name, &role.name.name);
+        for name in &mine {
+            let why = if theirs.contains(name) {
+                "also declares"
+            } else if uses.contains(name) && !steps.contains(name) {
+                "uses for something else"
+            } else {
+                continue;
+            };
+            let message = format!("`{actor_name}` declares `{name}`, which `{role_name}` {why}");
             self.error(at, message);
+        }
+        let free = free_names(&mut actor.items);
+        for name in theirs.iter().filter(|name| free.contains(*name)) {
+            if around.contains_key(name) {
+                let message = format!(
+                    "`{actor_name}` uses `{name}` of this model, but `{role_name}` declares one \
+                     as well"
+                );
+                self.error(actor.name.span, message);
+            }
         }
         actor.items.append(&mut role.items);
     }
@@ -540,14 +567,17 @@ impl Linker<'_> {
 /// about the module alone.
 fn belongs(item: &ItemKind) -> bool {
     match item {
-        ItemKind::Expect { formula, .. } => !matches!(
-            formula.kind,
-            ExprKind::Unary {
-                op: UnaryOp::Possible,
-                ..
-            }
-        ),
+        ItemKind::Expect { formula, .. } => !asks_possible(formula),
         ItemKind::Monitor(_) | ItemKind::Assume(_) => true,
+        _ => false,
+    }
+}
+
+/// `possible e`, also for each of several values.
+fn asks_possible(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Unary { op, .. } => *op == UnaryOp::Possible,
+        ExprKind::Quantifier { body, .. } => asks_possible(body),
         _ => false,
     }
 }
@@ -569,23 +599,70 @@ fn alias_of(e: &Expr) -> Option<TypeExpr> {
     Some(TypeExpr { kind, span: e.span })
 }
 
-/// The variables, timers and definitions of an actor.
-fn own_names(items: &[ActorItem]) -> Vec<String> {
-    let names = items.iter().filter_map(|item| match item {
-        ActorItem::Var(v) => Some(&v.name),
-        ActorItem::Def(d) => Some(&d.name),
-        ActorItem::Timer { name, .. } => Some(name),
+/// The name that a part of an actor declares.
+fn own_name(item: &ActorItem) -> Option<(&Ident, Kind)> {
+    Some(match item {
+        ActorItem::Var(v) => (&v.name, Kind::Var),
+        ActorItem::Timer { name, .. } => (name, Kind::Var),
+        ActorItem::Def(d) => (&d.name, Kind::Def),
+        _ => return None,
+    })
+}
+
+fn action_names(items: &[ActorItem]) -> impl Iterator<Item = &String> {
+    items.iter().filter_map(|item| match item {
+        ActorItem::Action(a) => Some(&a.name.name),
         _ => None,
-    });
-    names.map(|n| n.name.clone()).collect()
+    })
+}
+
+/// Every variable, timer, definition and action of an actor.
+fn names_in(items: &[ActorItem]) -> BTreeSet<String> {
+    let own = items.iter().filter_map(own_name);
+    let own = own.map(|(name, _)| &name.name);
+    own.chain(action_names(items)).cloned().collect()
+}
+
+/// The names in the declarations of an actor that mean something outside it.
+fn free_names(items: &mut [ActorItem]) -> BTreeSet<String> {
+    let mut free = BTreeSet::new();
+    let mut names = Names {
+        aliases: &BTreeSet::new(),
+        rename: None,
+        scope: vec![],
+        free: Some(&mut free),
+        errors: vec![],
+    };
+    names.actor_items(items);
+    free
 }
 
 struct Rename<'n> {
     map: &'n BTreeMap<String, String>,
-    /// The names that a pattern can match are the values and constants here.
-    values: &'n Kinds,
-    /// The module whose name goes before a name that nothing declares.
-    unknown: Option<&'n str>,
+    /// What the file declares, also what `with` replaces.
+    inside: &'n Kinds,
+    /// The module that the names are in, and what the model around it
+    /// declares.
+    module: Option<(&'n str, &'n Kinds)>,
+}
+
+/// A local name.
+struct Local {
+    name: String,
+    /// What it is called in the model.
+    new: String,
+    /// A variable of an actor or monitor, which cannot hide what is called.
+    var: bool,
+}
+
+impl Local {
+    fn new(name: &str) -> Local {
+        Local {
+            name: name.into(),
+            new: name.into(),
+            var: false,
+        }
+    }
 }
 
 /// Visits every name that is not local where it is used, with the scopes of
@@ -595,19 +672,37 @@ struct Names<'n> {
     aliases: &'n BTreeSet<String>,
     rename: Option<Rename<'n>>,
     /// Local names, innermost last.
-    scope: Vec<String>,
+    scope: Vec<Local>,
     /// Collects the names.
     free: Option<&'n mut BTreeSet<String>>,
     errors: Vec<Diagnostic>,
 }
 
 impl Names<'_> {
-    fn local(&self, name: &str) -> bool {
-        self.scope.iter().any(|n| n == name)
+    fn local(&self, name: &str) -> Option<&Local> {
+        self.scope.iter().rev().find(|n| n.name == name)
     }
 
     fn bind(&mut self, names: &[Ident]) {
-        self.scope.extend(names.iter().map(|n| n.name.clone()));
+        self.scope.extend(names.iter().map(|n| Local::new(&n.name)));
+    }
+
+    /// Binds a name that would mean something else if the model around the
+    /// module declared it, so the module's name goes before it as well.
+    fn bind_apart(&mut self, n: &mut Ident) {
+        if n.name == "_" {
+            return;
+        }
+        let mut local = Local::new(&n.name);
+        if let Some(Rename {
+            module: Some((module, _)),
+            ..
+        }) = &self.rename
+        {
+            local.new = format!("{module}.{}", n.name);
+            n.name.clone_from(&local.new);
+        }
+        self.scope.push(local);
     }
 
     /// Runs `f` and forgets the names that it binds.
@@ -619,11 +714,19 @@ impl Names<'_> {
 
     /// A name that is used. `known` says that it is fine if nothing declares it.
     fn name(&mut self, n: &mut Ident, known: bool) {
-        if n.name == "me" || self.local(&n.name) {
+        if n.name == "me" {
+            return;
+        }
+        if let Some(local) = self.local(&n.name) {
+            n.name.clone_from(&local.new);
             return;
         }
         self.global(n, known);
-        if self.local(&n.name) {
+        self.not_local(n);
+    }
+
+    fn not_local(&mut self, n: &Ident) {
+        if self.scope.iter().any(|local| local.new == n.name) {
             let message = format!(
                 "`{}` is also a local name here, so give one of them another name",
                 n.name
@@ -638,18 +741,45 @@ impl Names<'_> {
             free.insert(n.name.clone());
         }
         let Some(rename) = &self.rename else { return };
-        match (rename.map.get(&n.name), rename.unknown) {
-            (Some(new), _) => n.name = new.clone(),
-            (None, Some(module)) if !known => n.name = format!("{module}.{}", n.name),
-            _ => {}
+        if let Some(new) = rename.map.get(&n.name) {
+            n.name.clone_from(new);
+        } else if let Some((module, around)) = rename.module {
+            if !known {
+                n.name = format!("{module}.{}", n.name);
+            } else if matches!(around.get(&n.name), Some(Kind::Def | Kind::Value)) {
+                let message = format!(
+                    "`{}` is not declared in this module, but the model that uses it declares \
+                     one, so give that another name",
+                    n.name
+                );
+                self.errors.push(Diagnostic::error(n.span, message));
+            }
         }
     }
 
     /// Whether the checker reads a name in a pattern as a value.
     fn is_value(&self, name: &str) -> bool {
         let rename = self.rename.as_ref();
-        let kind = rename.and_then(|r| r.values.get(name));
+        let kind = rename.and_then(|r| r.inside.get(name));
         matches!(kind, Some(Kind::Const | Kind::Value))
+    }
+
+    /// A value in a pattern, which `with` can have taken away. The checker
+    /// would then take it for a new local name.
+    fn value(&mut self, n: &mut Ident) {
+        if self
+            .rename
+            .as_ref()
+            .is_some_and(|r| !r.map.contains_key(&n.name))
+        {
+            let message = format!(
+                "`{}` belongs to what `with` replaces, so it is no longer defined",
+                n.name
+            );
+            self.errors.push(Diagnostic::error(n.span, message));
+        }
+        self.not_local(n);
+        self.global(n, false);
     }
 
     fn items(&mut self, items: &mut [Item]) {
@@ -733,7 +863,11 @@ impl Names<'_> {
     fn monitor(&mut self, m: &mut MonitorDecl) {
         for item in &m.items {
             if let MonitorItem::Var(v) = item {
-                self.scope.push(v.name.name.clone());
+                let var = true;
+                self.scope.push(Local {
+                    var,
+                    ..Local::new(&v.name.name)
+                });
             }
         }
         for item in &mut m.items {
@@ -749,7 +883,11 @@ impl Names<'_> {
     }
 
     fn actor_items(&mut self, items: &mut [ActorItem]) {
-        self.scope.extend(own_names(items));
+        self.scope
+            .extend(items.iter().filter_map(own_name).map(|(n, kind)| Local {
+                var: kind == Kind::Var,
+                ..Local::new(&n.name)
+            }));
         for item in items {
             self.within(|s| match item {
                 ActorItem::Var(v) => s.var(v),
@@ -758,7 +896,7 @@ impl Names<'_> {
                 ActorItem::Process { body, .. } => s.block(body),
                 ActorItem::Handler(h) => {
                     if let Some(channel) = &mut h.channel {
-                        s.expr(channel);
+                        s.channel(channel);
                     }
                     s.pattern(&mut h.event);
                     s.block(&mut h.body);
@@ -783,7 +921,7 @@ impl Names<'_> {
     fn params(&mut self, params: &mut [Param]) {
         for p in params {
             self.ty(&mut p.ty);
-            self.scope.push(p.name.name.clone());
+            self.scope.push(Local::new(&p.name.name));
         }
     }
 
@@ -861,7 +999,7 @@ impl Names<'_> {
                 if let Some(e) = weights {
                     self.expr(e);
                 }
-                self.scope.push(name.name.clone());
+                self.scope.push(Local::new(&name.name));
             }
             StmtKind::If {
                 branches,
@@ -898,10 +1036,10 @@ impl Names<'_> {
             StmtKind::Loop(body) => self.block(body),
             StmtKind::Send { message, channel } | StmtKind::Broadcast { message, channel } => {
                 self.expr(message);
-                self.expr(channel);
+                self.channel(channel);
             }
             StmtKind::Receive { pattern, channel } => {
-                self.expr(channel);
+                self.channel(channel);
                 self.pattern(pattern);
             }
             StmtKind::StartTimer { timer, duration } => {
@@ -915,8 +1053,8 @@ impl Names<'_> {
     /// A pattern binds every name in it that is not a value.
     fn pattern(&mut self, e: &mut Expr) {
         match &mut e.kind {
-            ExprKind::Name(n) if self.is_value(&n.name) => self.global(n, false),
-            ExprKind::Name(n) => self.scope.push(n.name.clone()),
+            ExprKind::Name(n) if self.is_value(&n.name) => self.value(n),
+            ExprKind::Name(n) => self.bind_apart(n),
             ExprKind::Call { callee, args } => {
                 self.expr(callee);
                 for arg in args {
@@ -953,17 +1091,30 @@ impl Names<'_> {
 
     fn who(&mut self, e: &mut Expr) {
         if let ExprKind::Index { base, index } = &mut e.kind {
-            if let ExprKind::Name(i) = &index.kind {
-                let known = |r: &Rename| r.map.contains_key(&i.name);
-                if !self.local(&i.name) && !self.rename.as_ref().is_some_and(known) {
-                    let name = i.name.clone();
+            if let ExprKind::Name(i) = &mut index.kind {
+                let declared = |r: &Rename| r.inside.contains_key(&i.name);
+                let free = self.local(&i.name).is_none();
+                if free && !self.rename.as_ref().is_some_and(declared) {
                     self.expr(base);
-                    self.scope.push(name);
+                    self.bind_apart(i);
                     return;
                 }
             }
         }
         self.expr(e);
+    }
+
+    /// A channel, or the queue of one copy. The checker does not look for
+    /// local names here.
+    fn channel(&mut self, e: &mut Expr) {
+        match &mut e.kind {
+            ExprKind::Name(n) => self.global(n, false),
+            ExprKind::Index { base, index } => {
+                self.channel(base);
+                self.expr(index);
+            }
+            _ => self.expr(e),
+        }
     }
 
     fn exprs(&mut self, es: &mut [Expr]) {
@@ -980,7 +1131,7 @@ impl Names<'_> {
         let ExprKind::Name(module) = &base.kind else {
             return;
         };
-        if self.aliases.contains(&module.name) && !self.local(&module.name) {
+        if self.aliases.contains(&module.name) && self.local(&module.name).is_none() {
             let name = format!("{}.{}", module.name, field.name);
             e.kind = ExprKind::Name(Ident { name, span: e.span });
         }
@@ -1000,6 +1151,9 @@ impl Names<'_> {
             ExprKind::Call { callee, args } => {
                 match &mut callee.kind {
                     // It can be built in.
+                    ExprKind::Name(n) if self.local(&n.name).is_some_and(|l| l.var) => {
+                        self.global(n, true);
+                    }
                     ExprKind::Name(n) => self.name(n, true),
                     _ => self.expr(callee),
                 }

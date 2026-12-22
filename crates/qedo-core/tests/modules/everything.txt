@@ -93,7 +93,7 @@ actor M.Client count M.N (may crash, restart resetting log total, may pause):
     when (not waiting)
     send (call M.Request from: me amount: 1) on M.net
     waiting = true
-  on (call M.Reply ok: o) from ([] M.inbox 1):
+  on (call M.Reply ok: M.o) from ([] M.inbox 1):
     waiting = false
   ignore M.Ping
 actor M.Server in M.Names:
@@ -103,7 +103,7 @@ actor M.Server in M.Names:
     start election for 3
     then wait
     when (expired election)
-    receive (call M.Request from: c amount: a) from M.net
+    receive (call M.Request from: M.c amount: M.a) from M.net
     broadcast M.Ping on M.inbox
     then
     loop:
@@ -119,10 +119,10 @@ actor M.Worker pool 4:
     job = 0
 monitor "every request is answered (M)":
   var open: set of (M.Client) = {}
-  on (receives M.Server (call M.Request from: c)):
-    open = (| open (set c))
-  on (receives ([] M.Client c) M.Reply):
-    open = (- open (set c))
+  on (receives M.Server (call M.Request from: M.c)):
+    open = (| open (set M.c))
+  on (receives ([] M.Client M.c) M.Reply):
+    open = (- open (set M.c))
   pending when (!= open {})
   assert (<= (call len open) 2), "too many open requests"
 expect "safe (M)": (always (>= M.total -5))

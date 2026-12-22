@@ -32,6 +32,26 @@ actor A is L.User:
 use "deep.qed" as D
 actor Main is D.Own
 actor Other count D.L.N is D.L.Nothing
+-----
+use "owner.qed" as L
+var spare: 0..1 = 0
+var busy: 0..1 = 0
+actor A is L.Owner:
+    var free: bool = true
+    def ready = true
+    timer late: 0..2
+    action Take:
+        when free and busy == 0 and spare == 0
+===== owner.qed
+var held: 0..3 = 0
+actor Owner count 2:
+    def free = held == 0
+    var ready: 0..1 = 0
+    var busy: 0..1 = 0
+    timer late: 0..1
+    action Take:
+        when free
+        held += 1
 ===== lock.qed
 const N = 2
 var held: User or none = none
@@ -145,3 +165,29 @@ const D.L.N = 2
 var D.L.held: Main or none = none
 var D.L.limit: 0..3 = 0
 def D.L.client(Client: Main) = (== D.L.held Client)
+-----
+error: owner.qed, line 2: `A` declares `Take`, which `L.Owner` also declares
+ --> 1:5
+  |
+1 | use "owner.qed" as L
+  |     ^^^^^^^^^^^
+error: owner.qed, line 2: `A` declares `free`, which `L.Owner` also declares
+ --> 1:5
+  |
+1 | use "owner.qed" as L
+  |     ^^^^^^^^^^^
+error: owner.qed, line 2: `A` declares `late`, which `L.Owner` also declares
+ --> 1:5
+  |
+1 | use "owner.qed" as L
+  |     ^^^^^^^^^^^
+error: owner.qed, line 2: `A` declares `ready`, which `L.Owner` also declares
+ --> 1:5
+  |
+1 | use "owner.qed" as L
+  |     ^^^^^^^^^^^
+error: `A` uses `busy` of this model, but `L.Owner` declares one as well
+ --> 4:7
+  |
+4 | actor A is L.Owner:
+  |       ^
