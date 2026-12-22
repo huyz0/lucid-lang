@@ -1,5 +1,78 @@
-use qedo_checker::conform::native::discover_bindings;
-use std::{fs, process::Command};
+use qedo_checker::conform::{
+    native::{bindings_in, discover_bindings},
+    sources::{Listing, Sources},
+};
+use std::{
+    cell::Cell,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+/// A listing that counts how often a text is read.
+struct Counted(Listing, Cell<usize>);
+impl Sources for Counted {
+    fn canonical(&self, path: &Path) -> Result<PathBuf, String> {
+        self.0.canonical(path)
+    }
+    fn exists(&self, path: &Path) -> Result<bool, String> {
+        self.0.exists(path)
+    }
+    fn is_dir(&self, path: &Path) -> bool {
+        self.0.is_dir(path)
+    }
+    fn is_file(&self, path: &Path) -> bool {
+        self.0.is_file(path)
+    }
+    fn is_link(&self, path: &Path) -> bool {
+        self.0.is_link(path)
+    }
+    fn list(&self, dir: &Path) -> Result<Vec<PathBuf>, String> {
+        self.0.list(dir)
+    }
+    fn read(&self, path: &Path) -> Result<String, String> {
+        self.1.set(self.1.get() + 1);
+        self.0.read(path)
+    }
+}
+
+#[test]
+fn many_actions_read_a_file_once() {
+    // Good or broken, for a type with its package or without.
+    for (text, host, reads, found) in [
+        (
+            "class Bank { void a() {} void b() {} void c() {} }",
+            "Bank",
+            1,
+            3,
+        ),
+        ("class Bank {{{", "Bank", 1, 0),
+        (
+            "package p; class Bank { void a() {} void b() {} void c() {} }",
+            "p.Bank",
+            2,
+            3,
+        ),
+        ("package p; class Bank {{{", "p.Bank", 2, 0),
+    ] {
+        let mut files = Listing::new(["Bank.java".to_owned()], []);
+        files.provide("Bank.java", Ok(text.to_owned()));
+        let at = Counted(files, Cell::new(0));
+        let model = format!("@location(\".\")\n@bind(\"{host}\")\nmodel \"M\"\nvar n: 0..1 = 0\naction a:\n    n = 1\naction b:\n    n = 0\naction c:\n    n = 1\n");
+        let model = qedo_core::parse(&model).model;
+        let mut plan = bindings_in(&at, Path::new("m.qed"), &model, Some(Path::new(""))).unwrap();
+        at.1.set(0);
+        let results = plan.resolve_each(&at);
+        assert_eq!(results.len(), 3);
+        assert_eq!(
+            results.iter().filter(|(_, r)| r.is_ok()).count(),
+            found,
+            "{text}"
+        );
+        assert_eq!(at.1.get(), reads, "{host}: {text}");
+    }
+}
+
 #[test]
 fn files_about_other_types_need_not_parse() {
     let dir = std::env::temp_dir().join(format!("qedo-unrelated-{}", std::process::id()));

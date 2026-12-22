@@ -20,21 +20,19 @@ fn conventional(explicit: Option<&str>, default: &str, go: bool) -> String {
 type Methods = BTreeMap<String, Vec<usize>>;
 
 /// What the files say, so that a plan with many actions parses each file once.
+/// Files that cannot be read or parsed count too.
 #[derive(Default)]
 struct Seen {
-    packages: BTreeMap<(PathBuf, String), bool>,
-    hosts: BTreeMap<(PathBuf, String), Option<Methods>>,
+    packages: BTreeMap<(PathBuf, String), Result<bool, String>>,
+    hosts: BTreeMap<(PathBuf, String), Result<Option<Methods>, String>>,
 }
 
 impl Seen {
     fn in_package(&mut self, at: &dyn Sources, file: &Path, name: &str) -> Result<bool, String> {
-        let key = (file.to_owned(), name.to_owned());
-        if let Some(&answer) = self.packages.get(&key) {
-            return Ok(answer);
-        }
-        let answer = matches_package(at, file, name)?;
-        self.packages.insert(key, answer);
-        Ok(answer)
+        self.packages
+            .entry((file.to_owned(), name.to_owned()))
+            .or_insert_with(|| matches_package(at, file, name))
+            .clone()
     }
 
     fn methods(
@@ -43,26 +41,29 @@ impl Seen {
         file: &Path,
         host: &str,
     ) -> Result<Option<&Methods>, String> {
-        let key = (file.to_owned(), host.to_owned());
-        if !self.hosts.contains_key(&key) {
-            let src = at.read(file)?;
-            let lang = ext(file);
-            // Most files of a folder say nothing about the type. Parsing is slow.
-            let found = if src.contains(host) {
-                declarations(lang, &src, host)
-                    .and_then(|found| match found {
-                        None => struct_methods(lang, &src, host),
-                        found => Ok(found),
-                    })
-                    .map_err(|e| format!("{}: {e}", file.display()))?
-            } else {
-                None
-            };
-            let owned = found.map(|all| all.into_iter().map(|(k, v)| (k.to_owned(), v)).collect());
-            self.hosts.insert(key.clone(), owned);
-        }
-        Ok(self.hosts[&key].as_ref())
+        self.hosts
+            .entry((file.to_owned(), host.to_owned()))
+            .or_insert_with(|| methods(at, file, host))
+            .as_ref()
+            .map(Option::as_ref)
+            .map_err(Clone::clone)
     }
+}
+
+fn methods(at: &dyn Sources, file: &Path, host: &str) -> Result<Option<Methods>, String> {
+    let src = at.read(file)?;
+    // Most files of a folder say nothing about the type. Parsing is slow.
+    if !src.contains(host) {
+        return Ok(None);
+    }
+    let lang = ext(file);
+    let found = declarations(lang, &src, host)
+        .and_then(|found| match found {
+            None => struct_methods(lang, &src, host),
+            found => Ok(found),
+        })
+        .map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(found.map(|all| all.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()))
 }
 
 fn require(methods: &Methods, host: &str, name: &str) -> Result<usize, String> {
