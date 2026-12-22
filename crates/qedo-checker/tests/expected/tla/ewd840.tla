@@ -80,7 +80,7 @@ Spec == Init /\ [][Next \/ Terminating]_vars /\ Fairness
 detection_is_correct == termination_detected => terminated
 
 \* termination is detected
-termination_is_detected == terminated ~> termination_detected
+termination_is_detected == terminated = TRUE ~> termination_detected
 ======================================================
 
 ---- ewd840.cfg

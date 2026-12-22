@@ -57,6 +57,8 @@ pub struct Model<'a> {
     /// Swept constants, in the order of the declarations.
     pub swept: Vec<&'a str>,
     pub deadlock: bool,
+    /// The names of the monitors, which the proof leaves out.
+    pub monitors: Vec<&'a str>,
 }
 
 impl<'a> Model<'a> {
@@ -75,6 +77,7 @@ impl<'a> Model<'a> {
             rules: vec![],
             swept: vec![],
             deadlock: true,
+            monitors: vec![],
         };
         let mut swept = vec![];
         for item in &ast.items {
@@ -138,8 +141,8 @@ impl<'a> Model<'a> {
                 ItemKind::Assume(e) => m.assumes.push(e),
                 ItemKind::DoneWhen(e) => m.done.push(e),
                 ItemKind::Expect { name, formula } => m.rules.push((&name.value, formula)),
+                ItemKind::Monitor(d) => m.monitors.push(&d.name.value),
                 ItemKind::Model(_)
-                | ItemKind::Monitor(_)
                 | ItemKind::Scenario { .. }
                 | ItemKind::View(_)
                 | ItemKind::Check(_) => {}

@@ -83,7 +83,7 @@ Spec == Init /\ [][Next \/ Terminating \/ Finish]_vars /\ Fairness
 never_over_capacity == Len(buffer) <= 2
 
 \* items keep flowing
-items_keep_flowing == [](<>(\E c \in Consumer: \E e \in Elems(last.events): e.kind = "step" /\ e.actor = "Consumer" /\ e.id = c /\ e.name = "consumed"))
+items_keep_flowing == [](<>((\E c \in Consumer: \E e \in Elems(last.events): e.kind = "step" /\ e.actor = "Consumer" /\ e.id = c /\ e.name = "consumed") = TRUE))
 
 \* progress: no cycle without a progress step
 progress_no_cycle_without_a_progress_step == [](<>last.progress)

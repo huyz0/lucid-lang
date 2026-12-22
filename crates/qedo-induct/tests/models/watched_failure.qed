@@ -1,0 +1,9 @@
+# A failure of the model itself is shown, with a monitor or without.
+var x: 0..3 = 0
+
+action Up:
+    x += 1
+
+monitor "nothing":
+    on Up:
+        assert true, "fine"

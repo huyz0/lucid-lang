@@ -90,7 +90,7 @@ one_leader ==
 the_largest_id_wins == \A n \in Node: leader[n] = none \/ leader[n] = 4
 
 \* everyone learns the leader
-everyone_learns_the_leader == <>(\A n \in Node: leader[n] = 4)
+everyone_learns_the_leader == <>((\A n \in Node: leader[n] = 4) = TRUE)
 =============================================================
 
 ---- chang_roberts.cfg

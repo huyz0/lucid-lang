@@ -1,0 +1,5 @@
+for every: 
+low: proved
+counts ups: skipped: a proof by induction does not cover monitors
+no step fails: skipped: only a monitor may go wrong
+a step is always possible: proved

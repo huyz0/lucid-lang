@@ -93,7 +93,7 @@ Terminating == Ended /\ UNCHANGED vars
 
 Spec == Init /\ [][Next \/ Terminating]_vars
 
-Explored == \A x \in Proc: number[x] < 4
+Explored == (\A x \in Proc: number[x] < 4) = TRUE
 
 \* mutual exclusion
 mutual_exclusion ==
@@ -215,7 +215,7 @@ Terminating == Ended /\ UNCHANGED vars
 
 Spec == Init /\ [][Next \/ Terminating]_vars
 
-Explored == \A x \in Proc: number[x] < 4
+Explored == (\A x \in Proc: number[x] < 4) = TRUE
 
 \* mutual exclusion
 mutual_exclusion ==

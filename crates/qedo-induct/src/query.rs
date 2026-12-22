@@ -580,6 +580,10 @@ impl<'a> Search<'_, 'a> {
             };
             verdicts.push(((*name).into(), verdict));
         }
+        for name in &self.m.monitors {
+            let why = "a proof by induction does not cover monitors".into();
+            verdicts.push(((*name).into(), Some(Verdict::Skipped(why))));
+        }
         let mut set = |name: &str, verdict: Verdict| {
             if let Some((_, v)) = verdicts.iter_mut().find(|(n, _)| n == name) {
                 *v = Some(verdict);
@@ -622,7 +626,16 @@ impl<'a> Search<'_, 'a> {
         let parts: Vec<_> = rest.iter().map(|(_, part)| *part).collect();
         let checked = self.check(&mut proof, &parts, &kept)?;
         for ((name, _), verdict) in rest.iter().zip(checked) {
-            set(name, verdict);
+            let watched = *name == NO_FAILURE && !self.m.monitors.is_empty();
+            set(
+                name,
+                match verdict {
+                    Verdict::Proved if watched => {
+                        Verdict::Skipped("only a monitor may go wrong".into())
+                    }
+                    other => other,
+                },
+            );
         }
         Ok(Report {
             rules: verdicts

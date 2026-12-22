@@ -11,6 +11,20 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
+/// The text as an element between `{` and `}`: TLA+ would read `{a \in b}`
+/// as the start of `{a \in b: test}`.
+pub(super) fn element_text(s: &str) -> String {
+    let name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let filter = match s.starts_with("<<") {
+        true => s.contains(">> \\in "),
+        false => s.trim_start_matches(name).starts_with(" \\in "),
+    };
+    match filter {
+        true => format!("({s})"),
+        false => s.into(),
+    }
+}
+
 /// How tightly a piece of text holds together, loosest first.
 pub(super) const OPEN: u8 = 0;
 pub(super) const IMPLIES: u8 = 1;
@@ -587,7 +601,10 @@ impl Writer<'_> {
                 }
                 let (n, ty) = (xs.len(), Box::new(ty));
                 match &e.k {
-                    K::Set(_) => X::tight(format!("{{{}}}", list(&out)), Ty::Set(ty)),
+                    K::Set(_) => {
+                        let out: Vec<_> = out.iter().map(|x| element_text(&x.s)).collect();
+                        X::tight(format!("{{{}}}", out.join(", ")), Ty::Set(ty))
+                    }
                     _ => X::tight(format!("<<{}>>", list(&out)), Ty::List(ty, n)),
                 }
             }
@@ -771,6 +788,11 @@ impl Writer<'_> {
                     false => own,
                 })
             }
+            // Of an element of `{}`, which TLC never looks at.
+            Some(t) if types::is_nothing(t) => Ok(X::tight(
+                format!("{}.{}", x.atom(), self.field_name(f)),
+                nothing(),
+            )),
             _ => Err(missing()),
         }
     }
@@ -797,6 +819,8 @@ impl Writer<'_> {
                 };
                 (place(i), ty)
             }
+            // An element of `{}`, which TLC never looks at.
+            Some(t) if types::is_nothing(t) => (format!("[{}]", i.s), nothing()),
             _ => {
                 return Err(super::Why::new(
                     span,
@@ -877,6 +901,10 @@ impl Writer<'_> {
             (op, kind),
             (Add, Some(Ty::List(..))) | (Sub, Some(Ty::Set(_)))
         );
+        if op == Sub && matches!(kind, Some(Ty::Map(..))) {
+            // `s - {}`, where `{}` is a map.
+            self.joined(&x.ty, &y.ty, span)?;
+        }
         if matches!(op, Add | Sub | Mul | Div | Mod | Range) && !lists {
             self.number(&x, span)?;
             self.number(&y, span)?;
@@ -1298,7 +1326,10 @@ impl Writer<'_> {
             return Ok(match same {
                 true if filter.is_some() => X::tight(set, ty),
                 true => X::new(set, OPERATOR, ty),
-                false => X::tight(format!("{{{}: {name} \\in {set}}}", x.s), ty),
+                false => {
+                    let x = element_text(&x.s);
+                    X::tight(format!("{{{x}: {name} \\in {set}}}"), ty)
+                }
             });
         };
         let v = self.expr(value, cx, None)?;
@@ -1512,7 +1543,8 @@ impl Writer<'_> {
                     With => ("\\cup", ty),
                     _ => ("\\", x.ty.clone()),
                 };
-                X::new(format!("{} {sign} {{{}}}", x.atom(), xs[1].s), OPERATOR, ty)
+                let one = element_text(&xs[1].s);
+                X::new(format!("{} {sign} {{{one}}}", x.atom()), OPERATOR, ty)
             }
             Keys => match kind {
                 Some(Ty::Map(k, _)) => {

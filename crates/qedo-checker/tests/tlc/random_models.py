@@ -923,8 +923,16 @@ class Model:
         else:
             self.line(1, f"pending when {self.bool(inside, 1)}")
 
+    def over_few(self, scope):
+        """A condition, now and then for each of some numbers, or of none."""
+        if self.often(80):
+            return self.bool(scope, 1)
+        x, last = self.local("x", scope), self.r.randint(0, 2)
+        body = self.bool(scope.plus(x, between(1, 2)), 1)
+        return f"({self.one(['all', 'some'])} {x} in 1..{last}: {body})"
+
     def temporal(self, scope):
-        p = lambda: self.about_step(scope) if self.often(8) else self.bool(scope, 1)
+        p = lambda: self.about_step(scope) if self.often(8) else self.over_few(scope)
         r = self.r.random()
         if r < 0.2:
             return f"eventually {p()}"

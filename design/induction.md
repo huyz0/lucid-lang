@@ -96,6 +96,8 @@ sums can go over any number of copies.
 It does not cover:
 
 - rules about what is possible or what happens later, and event patterns
+- monitors: `no step fails` is not proved either then, because an error in a
+  monitor counts as one
 - channels, pools and timers
 - `for` in a step over a set of any size, and a count or sum of any size that
   depends on the name of a quantifier

@@ -99,7 +99,7 @@ Terminating == Ended /\ UNCHANGED vars
 
 Spec == Init /\ [][Next \/ Terminating]_vars
 
-Explored == \A x \in Proc: clock[x] < 4
+Explored == (\A x \in Proc: clock[x] < 4) = TRUE
 
 \* mutual exclusion
 mutual_exclusion ==

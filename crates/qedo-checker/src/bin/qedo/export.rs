@@ -21,7 +21,10 @@ fn module_name(path: &str) -> String {
         "Sequences",
         "TLC",
     ];
-    match name.starts_with(|c: char| c.is_ascii_alphabetic()) && !own.contains(&name.as_str()) {
+    // `WF_x` and `SF_x` are the fairness of a step.
+    let word = name.starts_with(|c: char| c.is_ascii_alphabetic());
+    let fair = name.starts_with("WF_") || name.starts_with("SF_");
+    match word && !fair && !own.contains(&name.as_str()) {
         true => name,
         false => format!("M{name}"),
     }

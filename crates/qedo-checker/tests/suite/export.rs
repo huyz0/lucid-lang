@@ -152,7 +152,13 @@ fn module_names_are_not_those_of_tlc() {
     let dir = std::env::temp_dir().join(format!("qedo-export-{}-names", std::process::id()));
     drop(std::fs::remove_dir_all(&dir));
     std::fs::create_dir_all(&dir).unwrap();
-    for (file, module) in [("Bags", "MBags"), ("bags", "bags"), ("TLC", "MTLC")] {
+    for (file, module) in [
+        ("Bags", "MBags"),
+        ("bags", "bags"),
+        ("TLC", "MTLC"),
+        ("WF_x", "MWF_x"),
+        ("SF_x", "MSF_x"),
+    ] {
         let path = dir.join(format!("{file}.qed"));
         std::fs::write(&path, CUPS).unwrap();
         let out = std::process::Command::new(env!("CARGO_BIN_EXE_qedo"))

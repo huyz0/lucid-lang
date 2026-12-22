@@ -19,6 +19,7 @@ use crate::ir::*;
 use crate::ty::Ty;
 use crate::value::Value;
 use expr::{quoted, Cx, AND, COMPARE, IMPLIES, NOT, OPEN, OPERATOR, OR, X};
+use qedo_core::ast::QuantKind;
 use qedo_core::Span;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -409,6 +410,8 @@ struct Reads {
     /// The last step.
     step: bool,
     me: bool,
+    /// `all` or `some`.
+    each: bool,
 }
 
 /// A definition written as an operator, for arguments of these types.
@@ -734,6 +737,7 @@ impl<'m> Writer<'m> {
                 out.me = true;
             }
             K::Me => out.me = true,
+            K::Quant { kind, .. } => out.each |= matches!(kind, QuantKind::All | QuantKind::Some),
             // A field of an actor's copy is one of its variables.
             K::Field(_, f) => {
                 for (a, actor) in m.actors.iter().enumerate() {
@@ -1024,11 +1028,15 @@ impl<'m> Writer<'m> {
 
     /// A condition that TLC wants to look up in a state. Of one without
     /// variables, it gives wrong verdicts inside `[]` and `<>`, and it stops
-    /// at a constraint that is false.
+    /// at a constraint that is false. It also takes `\A` and `\E` apart there
+    /// and gets those over an empty set wrong, but not what they equal.
     fn condition(&mut self, e: &E, cx: &mut Cx) -> R<X> {
-        let value = self.expr(e, cx, None)?;
+        let mut value = self.expr(e, cx, None)?;
         let mut reads = Reads::default();
         self.reads_of(e, &mut HashSet::new(), &mut reads);
+        if reads.each {
+            value = X::new(format!("{} = TRUE", value.atom()), COMPARE, Ty::Bool);
+        }
         Ok(match reads.vars.is_empty() && !reads.step {
             true => X::new(format!("{} /\\ vars = vars", value.at(NOT)), AND, Ty::Bool),
             false => value,

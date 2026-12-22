@@ -1,0 +1,26 @@
+# TLC takes `\A` and `\E` apart in rules about runs, and gets those over an
+# empty set wrong.
+const N = 0
+type R = { a: 0..1 }
+var x: 0..1 = 0
+actor W count 2:
+    var d: bool = false
+    action F:
+        when not d
+        d = true
+def reached(n: 0..1) = all i in 1..n: x == i
+action A (strongly fair):
+    x = 1 - x
+action Never:
+    when (some r in []: r.a == 1) or (some r in {}: r[0] == 1)
+    x = 1
+expect "ev": eventually (all i in 1..N: x == i)
+expect "to": x == 1 leads to (all i in 1..N: x == i)
+expect "from": (some i in 1..N: x == i) leads to x == 1
+expect "own": eventually (all i in 1..N: W[i].d)
+expect "def": eventually reached(N)
+expect "and": (eventually (all i in 1..N: x == i)) and (always eventually x == 0)
+expect "not": eventually (not (some i in 1..N: x != i))
+expect "none": eventually (some i in 1..N: x == i)
+check:
+    N in {0, 1}

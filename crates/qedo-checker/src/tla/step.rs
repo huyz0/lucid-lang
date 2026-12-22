@@ -6,7 +6,7 @@
 //! together again (`IF … THEN … ELSE …` in each value) unless one of them
 //! waits for a choice; then the rest of the step is written once per side.
 
-use super::expr::{quoted, Cx, AND, COMPARE, IMPLIES, NOT, OPEN, OPERATOR, TIGHT, X};
+use super::expr::{element_text, quoted, Cx, AND, COMPARE, IMPLIES, NOT, OPEN, OPERATOR, TIGHT, X};
 use super::{Changes, Helper, Src, Unit, View, Why, Writer, R};
 use crate::ir::*;
 use crate::ty::Ty;
@@ -65,7 +65,7 @@ fn once(items: &[Item], costs: &mut HashMap<String, usize>) -> Vec<Item> {
                 match whole {
                     Some(value) if cost > COSTLY => {
                         costs.insert(name.clone(), 1);
-                        Item::Some(name.clone(), format!("{{{value}}}"))
+                        Item::Some(name.clone(), format!("{{{}}}", element_text(&value)))
                     }
                     _ => {
                         costs.insert(name.clone(), cost);

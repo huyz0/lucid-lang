@@ -580,7 +580,11 @@ fn rule(
         }
     }
     let mut one = |w: &mut Writer, xs: &[X], title: &str| {
-        let name = w.global(base, None);
+        let mut name = w.global(base, None);
+        // Each names a file, and some systems take `Full` for `full`.
+        while out.possible.iter().any(|p| p.0.eq_ignore_ascii_case(&name)) {
+            name = w.global(base, None);
+        }
         if !text.is_empty() {
             out.text += &format!("\n{text}");
         }
@@ -605,6 +609,7 @@ fn rule(
         list.push(name);
         return Ok(());
     }
+    let mut goals = vec![];
     for (x, i) in possible.into_iter().zip(&p.instances) {
         // States outside of their types are no answer: something went wrong.
         let x = X::new(format!("TypeOK => {}", x.at(NOT)), IMPLIES, x.ty);
@@ -616,8 +621,9 @@ fn rule(
             ),
         };
         let name = one(w, &[x], &title);
-        out.possible.push((name, p.name.clone()));
+        goals.push((name, p.name.clone()));
     }
+    out.possible.extend(goals);
     Ok(())
 }
 

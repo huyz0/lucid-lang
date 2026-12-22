@@ -71,7 +71,7 @@ step_in_an_if == TypeOK => ~(pc = "inside")
 \* map with a filter
 map_with_a_filter == [k \in {k \in {0, 1}: k = 1} |-> 1] = (1 :> 1)
 
-\* Left out: "an empty map is the empty set": a number is needed here.
+\* Left out: "an empty map is the empty set": this mixes different kinds of values, which TLA+ tools cannot compare.
 ======================================================
 
 ---- values.cfg
@@ -91,4 +91,4 @@ CHECK_DEADLOCK FALSE
 CONSTRAINT TypeOK
 INVARIANT step_in_an_if
 
----- left out: an empty map is the empty set: a number is needed here
+---- left out: an empty map is the empty set: this mixes different kinds of values, which TLA+ tools cannot compare

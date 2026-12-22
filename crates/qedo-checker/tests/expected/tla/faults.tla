@@ -57,7 +57,7 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 disk_survives_a_restart == TypeOK => ~(\E s \in Server: disk[s] = 2 /\ count[s] = 0)
 
 \* work keeps happening
-work_keeps_happening == [](<>(\A s \in Server: count[s] = 2))
+work_keeps_happening == [](<>((\A s \in Server: count[s] = 2) = TRUE))
 ======================================================
 
 ---- faults.cfg

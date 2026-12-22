@@ -83,7 +83,7 @@ Spec == Init /\ [][Next \/ Terminating]_vars /\ Fairness
 two_entries_each_at_most == Len(log) <= 4
 
 \* workers finish
-workers_finish == <>(\A w \in Worker: pc[w] = "Done")
+workers_finish == <>((\A w \in Worker: pc[w] = "Done") = TRUE)
 
 \* alternate
 alternate == pc[1] = "work" => turn = 1
