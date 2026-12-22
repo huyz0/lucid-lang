@@ -192,7 +192,7 @@ describe("qedo-render", () => {
       expect((await loadDocument(join(tmp, "crossing.qed"))).models[0].name).toBe("Crossing");
     } finally {
       process.env.PATH = before.path;
-      if (before.qed !== undefined) process.env.QEDO = before.qed;
+      if (before.qedo !== undefined) process.env.QEDO = before.qedo;
     }
   });
 
