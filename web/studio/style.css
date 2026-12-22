@@ -852,6 +852,7 @@ input {
     width: 24px;
   }
   #openFile,
+  #openRepo,
   #save,
   .primary {
     padding: 0 8px;
@@ -870,6 +871,7 @@ input {
 }
 @media (max-width: 490px) {
   #save,
+  #openRepo,
   #openFile {
     font-size: 0;
     gap: 0;
@@ -1501,4 +1503,34 @@ dialog:has(#library) {
   header strong {
     display: none;
   }
+}
+
+dialog:has(#repo) {
+  width: min(560px, 94vw);
+}
+#repo #repoStatus {
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+#repo #repoStatus.bad {
+  color: var(--error);
+}
+#repo label + small {
+  margin: 10px 0 0;
+}
+#repoList {
+  max-height: 42dvh;
+  overflow: auto;
+  margin-top: 12px;
+}
+#repoList b {
+  display: block;
+  padding: 12px 4px 4px;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+#repoList small {
+  margin: 12px 4px;
 }

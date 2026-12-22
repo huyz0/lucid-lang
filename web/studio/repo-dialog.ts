@@ -1,0 +1,196 @@
+import {
+  modelFolders,
+  openRepo,
+  parseAddress,
+  readText,
+  type Address,
+  type Origin,
+  type Repo,
+} from "./github.ts";
+import type * as T from "./types.ts";
+import { elementOf } from "./guards.ts";
+
+const shown = 200;
+
+/** The dialog that opens a repository and lists its models. */
+export function installRepos({
+  $,
+  icon,
+  modal,
+  dialog,
+  toast,
+  load,
+}: Pick<T.UI, "$" | "icon" | "modal" | "dialog" | "toast"> & {
+  load: (origin: Origin, source: string) => void;
+}) {
+  let last: Repo | undefined;
+  let request = new AbortController();
+  dialog.addEventListener("close", () => {
+    // The event comes late, when a link may have opened the dialog again.
+    if (!dialog.open) request.abort();
+  });
+
+  function show(text = "", start?: { at: Address; model?: string }) {
+    modal(
+      "Open a GitHub repository",
+      '<div id="repo"><label>Public repository<input id="repoAddress" required placeholder="owner/name or a GitHub address" autocomplete="off" spellcheck="false"></label>' +
+        '<small>Studio reads it straight from GitHub, which sees your IP address and what you open.</small><button class="primary" id="repoOpen">Open</button>' +
+        '<p id="repoStatus" role="status"></p><div id="repoModels" hidden><input id="repoFilter" type="search" placeholder="Filter by path" aria-label="Filter by path"><div id="repoList"></div></div></div>',
+      () => {
+        const at = parseAddress(input.value);
+        if (at) void open(at);
+        else report("Enter owner/name or an address on github.com.", true);
+      },
+    );
+    const input = elementOf($("repoAddress"), HTMLInputElement);
+    const filter = elementOf($("repoFilter"), HTMLInputElement);
+    const button = elementOf($("repoOpen"), HTMLButtonElement);
+    const models = $("repoModels");
+    const status = $("repoStatus");
+    request.abort();
+    function report(message: string, bad = false) {
+      status.textContent = message;
+      status.classList.toggle("bad", bad);
+    }
+
+    async function open(at: Address, model?: string) {
+      request.abort();
+      const active = (request = new AbortController());
+      models.hidden = true;
+      button.disabled = true;
+      report("Reading the list of files…");
+      try {
+        const { repo, path } = await openRepo(at, active.signal);
+        if (active.signal.aborted) return;
+        last = repo;
+        const wanted = model ?? path;
+        if (/\.qed$/i.test(wanted)) await choose(repo, wanted, active.signal);
+        else list(repo, wanted);
+      } catch (error) {
+        if (!active.signal.aborted) report(message(error), true);
+      } finally {
+        if (request === active) button.disabled = false;
+      }
+    }
+
+    async function choose(repo: Repo, path: string, signal: AbortSignal) {
+      report("Reading " + path + "…");
+      try {
+        const source = await readText(repo, path);
+        if (signal.aborted) return;
+        dialog.close();
+        load({ repo, path }, source);
+      } catch (error) {
+        if (signal.aborted) return;
+        list(repo, "");
+        report(
+          "Cannot open this model: " + message(error).replace(/\.$/, "") + ".",
+          true,
+        );
+      }
+    }
+
+    function list(repo: Repo, folder: string) {
+      const folders = modelFolders(repo);
+      const total = folders.reduce((n, [, paths]) => n + paths.length, 0);
+      const name = repo.owner + "/" + repo.name;
+      const version =
+        (repo.ref === "HEAD" ? "" : repo.ref + ", ") +
+        "commit " +
+        repo.commit.slice(0, 7);
+      const partial = repo.partial
+        ? " This repository is so large that GitHub left out part of the list."
+        : "";
+      if (!total) {
+        report("No .qed files in " + name + " (" + version + ")." + partial);
+        return;
+      }
+      report(
+        total +
+          (total === 1 ? " model in " : " models in ") +
+          name +
+          " (" +
+          version +
+          ")." +
+          partial,
+      );
+      models.hidden = false;
+      filter.value = folder;
+      const render = () => {
+        const text = filter.value.trim().toLowerCase();
+        const items: HTMLElement[] = [];
+        let count = 0;
+        for (const [parent, paths] of folders) {
+          const hits = paths.filter((p) => p.toLowerCase().includes(text));
+          if (!hits.length) continue;
+          if (count < shown) {
+            const title = document.createElement("b");
+            title.textContent = parent || "Top folder";
+            items.push(title);
+          }
+          for (const path of hits)
+            if (count++ < shown) items.push(row(repo, path));
+        }
+        if (count > shown || !count) {
+          const note = document.createElement("small");
+          note.textContent = count
+            ? "Showing " + shown + " of " + count + ". Filter to see others."
+            : "No model matches.";
+          items.push(note);
+        }
+        $("repoList").replaceChildren(...items);
+      };
+      filter.oninput = render;
+      // Enter in the filter must not read the repository again.
+      filter.onkeydown = (e) => {
+        if (e.key === "Enter") e.preventDefault();
+      };
+      render();
+      filter.focus();
+    }
+
+    function row(repo: Repo, path: string) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.innerHTML = icon("FileCode2");
+      item.append(path.slice(path.lastIndexOf("/") + 1));
+      item.title = path;
+      item.onclick = () => {
+        request.abort();
+        request = new AbortController();
+        void choose(repo, path, request.signal);
+      };
+      return item;
+    }
+
+    input.value = text;
+    if (start) void open(start.at, start.model);
+    else if (last) {
+      input.value = last.owner + "/" + last.name;
+      list(last, "");
+    }
+  }
+
+  $("openRepo").onclick = () => {
+    show();
+  };
+
+  /** Follows `#repo=owner/name`, with `ref` and `model` if it has them. */
+  return (link: URLSearchParams) => {
+    const text = link.get("repo") ?? "";
+    const at = parseAddress(text);
+    if (!at) {
+      toast("This link does not name a GitHub repository.");
+      return;
+    }
+    const ref = link.get("ref");
+    if (ref) at.ref = ref;
+    const model = link.get("model");
+    if (dialog.open) dialog.close();
+    show(text, { at, ...(model ? { model } : {}) });
+  };
+}
+
+function message(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}

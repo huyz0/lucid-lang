@@ -1,0 +1,288 @@
+// Reads public repositories straight from GitHub. Nothing is sent but the
+// name of the repository and of the files that are read.
+import * as v from "valibot";
+
+/** GitHub allows few requests without signing in, so opening takes two. */
+const api = "https://api.github.com/repos/";
+const raw = "https://raw.githubusercontent.com/";
+const largest = 1_000_000;
+const wait = 20_000;
+
+/** What a reader asks for. `rest` can start with a branch that contains `/`. */
+export interface Address {
+  owner: string;
+  name: string;
+  ref?: string;
+  rest?: string[];
+}
+export interface Repo {
+  owner: string;
+  name: string;
+  /** The branch, tag or commit that was asked for. */
+  ref: string;
+  commit: string;
+  /** Sizes of ordinary files by path from the root. */
+  files: Map<string, number>;
+  /** Symbolic links and submodules, which cannot be read as files. */
+  links: Set<string>;
+  /** GitHub left out some files because there are too many. */
+  partial: boolean;
+  texts: Map<string, Promise<string>>;
+}
+export interface Origin {
+  repo: Repo;
+  path: string;
+}
+
+const plain = /^[\w.-]+$/;
+export function parseAddress(text: string): Address | null {
+  const trimmed = text.trim();
+  const short = /^([\w.-]+)\/([\w.-]+)(?:@(\S+))?$/.exec(trimmed);
+  if (short && !/^(www\.)?github\.com$/i.test(short[1] ?? ""))
+    return address(short[1], short[2], short[3]);
+  let url: URL;
+  try {
+    url = new URL(
+      /^https?:\/\//i.test(trimmed) ? trimmed : "https://" + trimmed,
+    );
+  } catch {
+    return null;
+  }
+  if (!/^(www\.)?github\.com$/i.test(url.hostname)) return null;
+  let parts: string[];
+  try {
+    parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+  } catch {
+    return null;
+  }
+  const [owner, name, view, ...rest] = parts;
+  const found = address(owner, name);
+  if (found && (view === "tree" || view === "blob") && rest.length)
+    found.rest = rest;
+  return found;
+}
+function address(owner?: string, name?: string, ref?: string): Address | null {
+  const repo = name?.replace(/\.git$/i, "");
+  if (!owner || !repo || !plain.test(owner) || !plain.test(repo)) return null;
+  // Dots alone would climb out of the API path.
+  if (/^\.+$/.test(owner) || /^\.+$/.test(repo)) return null;
+  return { owner, name: repo, ...(ref ? { ref } : {}) };
+}
+
+const encoded = (path: string) =>
+  path.split("/").map(encodeURIComponent).join("/");
+
+async function request(url: string, signal?: AbortSignal, accept?: string) {
+  const limit = AbortSignal.timeout(wait);
+  try {
+    return await fetch(url, {
+      signal: signal ? AbortSignal.any([signal, limit]) : limit,
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      ...(accept ? { headers: { accept } } : {}),
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw Error(
+      limit.aborted
+        ? "GitHub took too long to answer. Try again."
+        : "Cannot reach GitHub. Check your connection.",
+    );
+  }
+}
+
+function refusal(response: Response) {
+  const { status, headers } = response;
+  if (status !== 403 && status !== 429)
+    return Error("GitHub answered with error " + status + ". Try again later.");
+  const reset = Number(headers.get("x-ratelimit-reset"));
+  const when =
+    headers.get("x-ratelimit-remaining") === "0" && reset
+      ? "after " +
+        new Date(reset * 1000).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : "later";
+  return Error(
+    "GitHub limits how much visitors can read without signing in. Try again " +
+      when +
+      ".",
+  );
+}
+
+const sha = /^[0-9a-f]{40}$/;
+/** The commit that a branch, tag or commit names, or null if none has it. */
+async function commitOf(at: Address, ref: string, signal?: AbortSignal) {
+  if (sha.test(ref)) return ref;
+  const response = await request(
+    api + at.owner + "/" + at.name + "/commits/" + encoded(ref),
+    signal,
+    "application/vnd.github.sha",
+  );
+  if (response.ok) {
+    const commit = (await response.text()).trim();
+    if (sha.test(commit)) return commit;
+    throw Error("GitHub gave an answer that Studio does not understand.");
+  }
+  if (response.status === 404)
+    throw Error(
+      "No public repository " +
+        at.owner +
+        "/" +
+        at.name +
+        ". Studio cannot open private ones.",
+    );
+  if (response.status === 409) throw Error("This repository is empty.");
+  if (response.status === 422) return null;
+  throw refusal(response);
+}
+
+const treeSchema = v.object({
+  truncated: v.boolean(),
+  tree: v.array(
+    v.object({
+      path: v.string(),
+      mode: v.string(),
+      type: v.string(),
+      size: v.exactOptional(v.number()),
+    }),
+  ),
+});
+
+/** Opens a repository at one commit, and says which path the address names. */
+export async function openRepo(
+  at: Address,
+  signal?: AbortSignal,
+): Promise<Origin> {
+  let ref = at.ref ?? "HEAD",
+    path = "",
+    commit: string | null = null;
+  if (at.rest) {
+    // `tree/a/b/c` may be branch `a` with folder `b/c`, or branch `a/b`.
+    // A few tries are enough, and each one counts against the limit.
+    for (let n = 1; n <= Math.min(at.rest.length, 4) && !commit; n++) {
+      ref = at.rest.slice(0, n).join("/");
+      path = at.rest.slice(n).join("/");
+      commit = await commitOf(at, ref, signal);
+    }
+    if (!commit) ref = at.rest.join("/");
+  } else commit = await commitOf(at, ref, signal);
+  if (!commit)
+    throw Error("There is no branch, tag or commit " + ref + " there.");
+
+  const response = await request(
+    api + at.owner + "/" + at.name + "/git/trees/" + commit + "?recursive=1",
+    signal,
+  );
+  if (response.status === 404)
+    throw Error("GitHub cannot find this repository at " + ref + ".");
+  if (!response.ok) throw refusal(response);
+  const data: unknown = await response.json();
+  if (!v.is(treeSchema, data))
+    throw Error("GitHub gave an answer that Studio does not understand.");
+  const files = new Map<string, number>(),
+    links = new Set<string>();
+  for (const { path: file, mode, type, size } of data.tree)
+    if (type === "blob" && mode !== "120000") files.set(file, size ?? 0);
+    else if (type !== "tree") links.add(file);
+  return {
+    path,
+    repo: {
+      owner: at.owner,
+      name: at.name,
+      ref,
+      commit,
+      files,
+      links,
+      partial: data.truncated,
+      texts: new Map(),
+    },
+  };
+}
+
+/** The text of a file. Each is read once, since a commit never changes. */
+export function readText(repo: Repo, path: string): Promise<string> {
+  const known = repo.texts.get(path);
+  if (known) return known;
+  const text = download(repo, path);
+  repo.texts.set(path, text);
+  // A failure may pass, so the next reader tries again.
+  text.catch(() => repo.texts.delete(path));
+  return text;
+}
+async function download(repo: Repo, path: string) {
+  const size = repo.files.get(path);
+  if (repo.links.has(path))
+    throw Error(path + " is a link or a submodule, which Studio cannot follow");
+  if (size === undefined)
+    throw Error("there is no " + path + " in the repository");
+  if (size > largest) throw Error(path + " is larger than 1 MB");
+  const response = await request(
+    raw + [repo.owner, repo.name, repo.commit].join("/") + "/" + encoded(path),
+  );
+  if (!response.ok) throw refusal(response);
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(
+      await response.arrayBuffer(),
+    );
+  } catch {
+    throw Error(path + " is not a UTF-8 text file");
+  }
+  if (text.includes("\0")) throw Error(path + " is not a UTF-8 text file");
+  if (text.startsWith("version https://git-lfs.github.com/"))
+    throw Error(path + " is kept in Git LFS, which Studio cannot read");
+  return text.replace(/\r\n?/g, "\n");
+}
+
+/** A path relative to the folder of `from`, or null outside the repository. */
+export function resolvePath(from: string, path: string) {
+  if (path.startsWith("/") || path.includes("\\")) return null;
+  const parts = from.split("/").slice(0, -1);
+  for (const part of path.split("/"))
+    if (part === "..") {
+      if (!parts.pop()) return null;
+    } else if (part && part !== ".") parts.push(part);
+  return parts.join("/");
+}
+
+// The command line skips the same folders.
+const skipped =
+  /(^|\/)(\.git|\.gradle|\.idea|vendor|node_modules|target|build|dist|out)\//;
+const trial = /(^|\/)(tests?|testdata|fixtures?|cases|bench(marks?)?)(\/|$)/i;
+
+/** Models by folder. Folders of tests come last. */
+export function modelFolders(repo: Repo) {
+  const folders = new Map<string, string[]>();
+  for (const path of repo.files.keys()) {
+    if (!/\.qed$/i.test(path) || skipped.test(path)) continue;
+    const folder = path.slice(0, Math.max(0, path.lastIndexOf("/")));
+    const models = folders.get(folder);
+    if (models) models.push(path);
+    else folders.set(folder, [path]);
+  }
+  return [...folders].sort(
+    ([a], [b]) =>
+      Number(trial.test(a)) - Number(trial.test(b)) || (a < b ? -1 : 1),
+  );
+}
+
+export const shortName = (repo: Repo) =>
+  repo.owner + "/" + repo.name + " at " + repo.commit.slice(0, 7);
+
+/** Where GitHub shows a file, at the commit that was read. */
+export const pageOf = ({ repo, path }: Origin, line?: number) =>
+  "https://github.com/" +
+  [repo.owner, repo.name, "blob", repo.commit].join("/") +
+  "/" +
+  encoded(path) +
+  (line ? "#L" + line : "");
+
+export const linkTo = ({ repo, path }: Origin) =>
+  "#" +
+  new URLSearchParams({
+    repo: repo.owner + "/" + repo.name,
+    ref: repo.commit,
+    model: path,
+  }).toString();

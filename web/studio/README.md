@@ -349,6 +349,33 @@ for a shared enum palette, `crossing.qed` for boolean overrides, or
   with its owner to colour every copy. Existing layout hints such as
   `net as queue` can share the same block.
 
+## Open a GitHub repository
+
+Choose **GitHub**, enter `owner/name` or paste an address from github.com, and
+pick a model. Studio lists every `.qed` file at one commit, with folders of
+tests last. It skips the folders that the command line skips, such as
+`node_modules` and `target`. An address of a branch, folder or file works too,
+and so does `owner/name@branch`.
+
+- The browser reads the files straight from GitHub. GitHub sees your IP address
+  and what you open. Studio asks it for nothing until you open a repository or
+  follow a link to one.
+- A model that [refines another file](../../design/refinement.md) is checked
+  against that file from the same commit.
+- Models open as drafts. Studio cannot write to GitHub, so use **Save** to keep
+  your edits. The menu of a model shows it on GitHub and copies a link to it.
+- Only public repositories work. GitHub allows 60 requests an hour from one
+  address without signing in, and opening a repository takes about two.
+- Files over 1 MB, symbolic links, submodules and Git LFS files are not read.
+  GitHub shortens the list of very large repositories, and Studio says so.
+
+A link opens a repository or one of its models. `ref` is a branch, tag or
+commit, and can be left out:
+
+```text
+index.html#repo=huyz0/qedo&ref=main&model=examples/two_step.qed
+```
+
 ## Link to an example
 
 Add `#example=` and a name to Studio's address to open that model, such as

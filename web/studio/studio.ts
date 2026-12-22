@@ -18,6 +18,7 @@ export interface Draft {
   saved: string | null;
   clean: string | null;
   local?: LocalFile;
+  origin?: Origin;
   state?: EditorState | null;
   report?: ReturnType<typeof readReplay>;
   layoutGroup?: string;
@@ -74,7 +75,17 @@ interface Controls {
   prev: HTMLButtonElement;
 }
 import { keys, renameKeys, renameKey, mac } from "./shortcuts.ts";
-import { initSync } from "./pkg/qedo_wasm_viz.js";
+import { initSync, refined } from "./pkg/qedo_wasm_viz.js";
+import {
+  linkTo,
+  pageOf,
+  readText,
+  resolvePath,
+  shortName,
+  type Origin,
+} from "./github.ts";
+import { installRepos } from "./repo-dialog.ts";
+import type { Files } from "./worker.ts";
 import bytes from "./pkg/qedo_wasm_viz_bg.wasm?binary";
 const checkerModule = new WebAssembly.Module(bytes);
 initSync({ module: checkerModule });
@@ -163,6 +174,9 @@ import {
   Trash2,
   Lightbulb,
   BookOpen,
+  FolderGit2,
+  ExternalLink,
+  Link,
 } from "lucide";
 const icons = {
   Lightbulb,
@@ -216,6 +230,9 @@ const icons = {
   Pencil,
   Trash2,
   BookOpen,
+  FolderGit2,
+  ExternalLink,
+  Link,
 };
 export function $<K extends keyof Controls>(id: K): Controls[K];
 export function $(id: string): HTMLElement;
@@ -539,14 +556,39 @@ function nameDialog() {
 }
 function options(file: Draft) {
   if (writing === file) return;
+  const { origin } = file;
   modal(
     file.name + ".qed",
-    '<button type="button" id="rename">' +
+    (origin
+      ? "<small>" +
+        esc(shortName(origin.repo) + ", " + origin.path) +
+        '</small><button type="button" id="viewOrigin">' +
+        icon("ExternalLink") +
+        ' View on GitHub</button><button type="button" id="copyOrigin">' +
+        icon("Link") +
+        " Copy link to this model</button>"
+      : "") +
+      '<button type="button" id="rename">' +
       icon("Pencil") +
       ' Rename</button><button type="button" id="delete">' +
       icon("Trash2") +
       " Delete…</button>",
   );
+  if (origin) {
+    $("viewOrigin").onclick = () => {
+      window.open(pageOf(origin), "_blank", "noopener");
+    };
+    $("copyOrigin").onclick = async () => {
+      const link = location.href.replace(/#.*$/s, "") + linkTo(origin);
+      try {
+        await navigator.clipboard.writeText(link);
+        dialog.close();
+        toast("Link copied. It opens the version on GitHub, not your edits.");
+      } catch {
+        toast("Clipboard unavailable.");
+      }
+    };
+  }
   $("rename").onclick = () => {
     dialog.close();
     renameFile(
@@ -601,10 +643,15 @@ function updateFileStatus() {
         ? "Saved locally"
         : current.local
           ? "Local copy"
-          : "In memory";
+          : current.origin
+            ? "From GitHub"
+            : "In memory";
   $("fileStatus").textContent = status;
   $("fileStatus").title =
-    linked?.name ?? "Only files saved to disk survive a reload";
+    linked?.name ??
+    (current.origin
+      ? shortName(current.origin.repo) + ", " + current.origin.path + ". "
+      : "") + "Only files saved to disk survive a reload";
   $("save").title = keys(
     (linked ? "Save to " + linked.name : "Save to disk") + " (Ctrl S)",
   );
@@ -1098,11 +1145,6 @@ function validate({ layout }: { layout?: Resume } = {}) {
   worker.onerror = () => {
     errors([{ message: "Checker stopped unexpectedly. Try a smaller model." }]);
   };
-  timeout = window.setTimeout(() => {
-    errors([
-      { message: "Check exceeded 15 seconds. Reduce the model bounds." },
-    ]);
-  }, 15000);
   const active = worker;
   worker.onmessage = ({
     data,
@@ -1157,7 +1199,40 @@ function validate({ layout }: { layout?: Resume } = {}) {
       layout,
     );
   };
-  worker.postMessage(current.source);
+  const run = (message: string | { source: string; files: Files }) => {
+    timeout = window.setTimeout(() => {
+      errors([
+        { message: "Check exceeded 15 seconds. Reduce the model bounds." },
+      ]);
+    }, 15000);
+    active.postMessage(message);
+  };
+  const { source, origin } = current;
+  const names = origin ? refined(source) : [];
+  if (!origin || !names.length) {
+    run(source);
+    return;
+  }
+  void refinedFiles(origin, names).then((files) => {
+    if (worker === active) run({ source, files });
+  });
+}
+/** Reads the models that `refines` names from the repository. */
+async function refinedFiles(origin: Origin, names: string[]): Promise<Files> {
+  const read = async (name: string) => {
+    const path = resolvePath(origin.path, name);
+    if (!path) return { error: "it is outside the repository" };
+    try {
+      return { text: await readText(origin.repo, path) };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) };
+    }
+  };
+  return Object.fromEntries(
+    await Promise.all(
+      names.map(async (name) => [name, await read(name)] as const),
+    ),
+  );
 }
 $("validate").onclick = () => {
   validate();
@@ -1947,6 +2022,34 @@ installLibrary({
   load: loadLesson,
 });
 
+const openRepoLink = installRepos({
+  $,
+  icon,
+  modal,
+  dialog,
+  toast,
+  load(origin, text) {
+    const same = files.find(
+      (f) =>
+        f.origin?.path === origin.path &&
+        f.origin.repo.commit === origin.repo.commit &&
+        f.origin.repo.name === origin.repo.name &&
+        f.origin.repo.owner === origin.repo.owner,
+    );
+    const base = origin.path.slice(origin.path.lastIndexOf("/") + 1);
+    const draft =
+      same ?? spec(uniqueName(base.replace(/\.qed$/i, "") || "untitled"), text);
+    if (same) toast("Already open. Kept your current edits.");
+    else {
+      draft.origin = origin;
+      files.push(draft);
+    }
+    if (draft !== current) open(draft);
+    building(true);
+    $("files").querySelector(".chosen")?.scrollIntoView({ block: "nearest" });
+  },
+});
+
 // Opens a model unless an unedited copy of it is open already. The reader may
 // have renamed, edited or deleted an earlier one.
 function openLinked(name: string, source: string) {
@@ -1959,13 +2062,18 @@ function openLinked(name: string, source: string) {
   building(true);
 }
 // Documentation can link to a model: index.html#example=transfer, or with the
-// model itself: index.html#name=door&source=...
+// model itself: index.html#name=door&source=..., or to a repository on GitHub:
+// index.html#repo=owner/name&model=specs/door.qed
 function openLinkedModel() {
   const link = new URLSearchParams(location.hash.slice(1));
   const source = link.get("source")?.replace(/\r\n?/g, "\n").trimEnd();
   if (source) {
     const name = (link.get("name") ?? "").replace(/[\\/:*?"<>|]/g, "").trim();
     openLinked(name.slice(0, 80) || "linked", source);
+    return;
+  }
+  if (link.has("repo")) {
+    openRepoLink(link);
     return;
   }
   const name = link.get("example");
