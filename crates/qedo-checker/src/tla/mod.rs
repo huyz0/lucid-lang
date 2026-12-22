@@ -470,6 +470,8 @@ struct Writer<'m> {
     learned: bool,
     /// What definitions give back for arguments of these types.
     results: Vec<(u32, Vec<Ty>, Option<Ty>)>,
+    /// The definitions whose result is being worked out for this.
+    resolving: Vec<u32>,
     /// Those of the current unit, with the number to try next.
     step_names: HashMap<String, usize>,
     helpers: BTreeSet<Helper>,
@@ -517,6 +519,7 @@ impl<'m> Writer<'m> {
             known: vec![],
             learned: false,
             results: vec![],
+            resolving: vec![],
             step_names: HashMap::new(),
             helpers: BTreeSet::new(),
             operators: vec![],
@@ -869,6 +872,8 @@ impl<'m> Writer<'m> {
             return r.2.clone();
         }
         let mut other = self.clone();
+        // One that uses itself would go on with other arguments each time.
+        other.resolving.push(id);
         let (mut cx, _) = other.enter(id, &args, me);
         let body = other.expr(&self.m.defs[id as usize].body, &mut cx, None);
         let ty = body.ok().map(|x| x.ty);
@@ -885,7 +890,8 @@ impl<'m> Writer<'m> {
         let fits = |o: &Operator| {
             o.def == id
                 && (o.params.iter().zip(&args)).all(|(p, a)| {
-                    types::fits(self.m, &a.ty, p) && !types::confuses(self.m, &a.ty, p, false)
+                    let a = self.as_map(a, p).ty;
+                    types::fits(self.m, &a, p) && !types::confuses(self.m, &a, p, false)
                 })
         };
         let busy = |o: &Operator| o.def == id && o.busy;
@@ -897,7 +903,10 @@ impl<'m> Writer<'m> {
             (None, Some(k)) => {
                 let mut params = vec![];
                 for (p, a) in self.operators[k].params.iter().zip(&args) {
-                    params.push(self.joined_in(p, &self.widen(&a.ty), false, span)?);
+                    let a = self.widen(&self.as_map(a, p).ty);
+                    // The `{}` that it was called with first is a map then.
+                    let p = self.as_map(&X::tight("{}", p.clone()), &a).ty;
+                    params.push(self.joined_in(&p, &a, false, span)?);
                 }
                 self.operators[k].params = params;
                 k
@@ -907,11 +916,16 @@ impl<'m> Writer<'m> {
                 self.write_operator(id, wide, of, me.is_some())?
             }
         };
+        let params = &self.operators[k].params;
+        let args: Vec<X> = (args.iter().zip(params))
+            .map(|(a, p)| self.as_map(a, p))
+            .collect();
         let o = &mut self.operators[k];
         o.recursive |= o.busy;
         self.guessed |= o.busy && types::is_nothing(&o.ty);
         let mut ty = o.ty.clone();
-        if !o.recursive && !self.operators.iter().any(|o| o.busy) {
+        let known = o.recursive || self.resolving.contains(&id);
+        if !known && !self.operators.iter().any(|o| o.busy) {
             // How many values there may be depends on the arguments.
             ty = self.result(id, &args, of).unwrap_or(ty);
         }
