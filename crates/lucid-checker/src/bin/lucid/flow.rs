@@ -35,6 +35,11 @@ const JVM: [(&str, &str); 1] = [(
     include_str!("../../../../../tools/lower/jvm/Lower.java"),
 )];
 
+const TS: [(&str, &str); 1] = [(
+    "lower.cjs",
+    include_str!("../../../../../tools/lower/ts/lower.cjs"),
+)];
+
 fn output(cmd: &mut Command) -> Result<String, String> {
     let name = cmd.get_program().to_string_lossy().into_owned();
     let out = cmd.output().map_err(|e| format!("{name}: {e}"))?;
@@ -118,6 +123,11 @@ fn builtin(ext: &str) -> Result<Command, String> {
             })?;
             let mut c = Command::new("java");
             c.arg("-cp").arg(classes).arg("Lower");
+            Ok(c)
+        }
+        "ts" => {
+            let mut c = Command::new("node");
+            c.arg(unpack("ts", &TS)?.join("lower.cjs"));
             Ok(c)
         }
         _ => Err(format!(

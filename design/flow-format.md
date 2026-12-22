@@ -19,6 +19,7 @@ the crate `lucid-flow`, contains nothing about any language.
 | Go | [`tools/lower/go`](../tools/lower/go/main.go), built in | SSA from `golang.org/x/tools/go/ssa` |
 | Java, Kotlin | [`tools/lower/jvm`](../tools/lower/jvm/Lower.java), built in | JVM bytecode |
 | Rust | [`crates/lucid-lower-rust`](../crates/lucid-lower-rust/src/lib.rs), part of `lucid` | MIR from `rustc` |
+| TypeScript | [`tools/lower/ts`](../tools/lower/ts/lower.cjs), built in | the typed syntax tree from `typescript` |
 
 ## Add a language
 
@@ -36,7 +37,7 @@ error and exits with another code. For a file `bank.xyz` Lucid uses, in order:
 3. the built-in translator
 
 The translators for Go and the JVM are compiled on first use, which needs Go
-1.24 or JDK 17, or a later one. The result is kept in `LUCID_CACHE`, or `lucid` in the user's cache directory.
+1.24 or JDK 17, or a later one. The one for TypeScript needs Node.js. The result is kept in `LUCID_CACHE`, or `lucid` in the user's cache directory.
 
 Use `lucid prove --flow program.json` to try a program without a translator.
 Add a directory with cases to `tools/lower/cases` and run them all:
@@ -87,6 +88,34 @@ except for `unsafe` code. A function that gets a lock, a cell, a function
 pointer, or a closure that changes something is unsupported. So are `async`
 methods, trait objects of the crate, generic functions that get a number, and
 a crate with its own type named like `Mutex` or `Option`.
+
+## TypeScript
+
+The translator uses the package `typescript` that the project has installed, or
+the one next to the file named in `LUCID_TYPESCRIPT`. It needs version 5 or 6
+and the compiler option `strictNullChecks`. A file with a type error is refused.
+
+JavaScript runs a method without `await` to its end, so calls of it cannot
+interleave. Other code could run at an `await`, so a method that reaches one is
+unsupported.
+
+| In the source | In the model |
+| --- | --- |
+| `n: number` or `#n: number` | `@field("n")` |
+| a result `boolean` or `Promise<boolean>` | `true` accepts the call |
+| a result object with a boolean `ok` or `success` | `true` there accepts the call |
+
+A number is a whole number within 2<sup>53</sup>. A result beyond that is an
+error, because JavaScript would round it.
+
+TypeScript does not check types at run time, so some facts are assumptions.
+The report lists each one that the proof uses: a number from outside is whole,
+an object of a class was made by that class, and a library function changes
+only what it gets.
+
+A method that other classes override, a stored function, a decorated method, a
+generator and an object given to other code while the model describes it are
+unsupported.
 
 ## A program
 
@@ -163,6 +192,7 @@ These store a result in the register `to`.
 | `object` | | some object that is not null |
 | `unknown` | `type` | any value of the type |
 | `unique` | `value` | the same address, or a new object with unknown contents if the address is unknown. Only for references that nothing else overlaps. |
+| `escape` | `value` | the same value, after code outside the program got it. From then on that code can change the object and all it refers to, so their fields are unknown. The object the model describes cannot escape. |
 | `either` | | true in some builds of the program and false in others. The proof covers both. |
 
 These do not need `to`. Only `call` can have it.

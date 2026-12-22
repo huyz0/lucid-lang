@@ -92,6 +92,13 @@ jobs:
         run: cargo build --release -p lucid-checker
       - name: Vet
         run: go -C tools/lower/go vet ./...
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tools/lower/cases/ts/package-lock.json
+      - name: Install TypeScript for its cases
+        run: npm --prefix tools/lower/cases/ts ci
       - name: Build the Kotlin cases
         run: gradle -p tools/lower/cases/kotlin classes
       - name: Check the verdicts

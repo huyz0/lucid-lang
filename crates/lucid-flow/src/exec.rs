@@ -104,6 +104,8 @@ struct State<'a> {
     memory: BTreeMap<(usize, String), Val>,
     /// Structs in new objects whose fields are unknown instead of zero.
     opaque: BTreeSet<(usize, String)>,
+    /// New objects that code outside the program can change at any time.
+    escaped: BTreeSet<usize>,
     cond: Vec<String>,
     exact: Vec<String>,
     write: Option<Site>,
@@ -123,6 +125,22 @@ impl State<'_> {
     fn touched(&mut self) {
         let section = self.held.first().map(|l| (l.clone(), self.sections));
         self.accesses.insert(section);
+    }
+
+    /// Give a value to code outside the program, with all it refers to.
+    fn escape(&mut self, value: &Val) -> Result<(), String> {
+        let mut todo = vec![value.clone()];
+        while let Some(value) = todo.pop() {
+            let Val::Ref(object, _) = value else { continue };
+            if object == 0 {
+                return Err("other code gets a reference to the object".into());
+            }
+            if self.escaped.insert(object) {
+                let own = self.memory.iter().filter(|((o, _), _)| *o == object);
+                todo.extend(own.map(|(_, value)| value.clone()));
+            }
+        }
+        Ok(())
     }
 
     /// Whether the field belongs to a struct with unknown contents.
@@ -278,6 +296,7 @@ pub fn run(program: &Program, bound: &BTreeMap<String, (String, Kind)>) -> Resul
         }],
         memory: BTreeMap::new(),
         opaque: BTreeSet::new(),
+        escaped: BTreeSet::new(),
         cond: vec![],
         exact: vec![],
         write: None,
@@ -428,6 +447,9 @@ impl<'a> Machine<'a> {
             }
             _ => return Err("expected an object".into()),
         };
+        if state.escaped.contains(&object) {
+            return Ok(Some(self.unknown(ty)));
+        }
         if object == 0 {
             self.touch(state, &path, ty)?;
         }
@@ -484,6 +506,10 @@ impl<'a> Machine<'a> {
         }
         match of {
             Val::Ref(object, path) => {
+                if state.escaped.contains(&object) {
+                    state.escape(&value)?;
+                    return Ok(true);
+                }
                 let path = join(&path, field);
                 if object == 0 {
                     self.touch(state, &path, ty)?;
@@ -528,6 +554,10 @@ impl<'a> Machine<'a> {
             }
             _ => return Err("expected an object".into()),
         };
+        let outside = |v: &Val| matches!(v, Val::Ref(o, _) if state.escaped.contains(o));
+        if outside(&from) || state.escaped.contains(&object) {
+            return Err("copies a struct that other code can change".into());
+        }
         let mut values = BTreeMap::new();
         let mut hidden = BTreeSet::new();
         match from {
@@ -655,7 +685,10 @@ impl<'a> Machine<'a> {
             Op::Let(a) => value(a)?,
             Op::Math(op, width, a, b) => {
                 let term = exact(*op, &int(a)?, &int(b)?);
-                if width.float {
+                if width.float && term.contains("unk_") {
+                    // It may be rounded, so nothing is known about it.
+                    self.unknown(Type::Int(*width))
+                } else if width.float {
                     state.exact.push(width.contains(&term));
                     Val::Int(term)
                 } else {
@@ -799,6 +832,14 @@ impl<'a> Machine<'a> {
                 }
                 known => known,
             },
+            Op::Escape(of) => {
+                let value = value(of)?;
+                state.escape(&value)?;
+                match value {
+                    Val::Ref(..) => Val::Object,
+                    other => other,
+                }
+            }
             Op::Either => {
                 let name = format!("any_{}", self.run.symbols.len());
                 self.input(name, Type::Bool)

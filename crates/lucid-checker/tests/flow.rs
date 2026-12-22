@@ -429,6 +429,21 @@ fn two_first_uses_can_build_a_translator_at_once() {
     assert!(text.contains(PROVED), "{text}");
 }
 
+#[test]
+fn the_built_in_typescript_translator_runs_in_node() {
+    let dir = Dir::new("ts");
+    dir.script(
+        "bin/node",
+        r#"[ "$3 $4" = "Acc take" ] && [ -s "$1" ] || exit 9
+cat right.json"#,
+    );
+    dir.write("acc.ts", "class Acc { take(): boolean { return true; } }\n");
+    let model = MODEL.replace("acc.go", "acc.ts").replace("Take", "take");
+    dir.write("acc.lucid", &model);
+    let text = run(dir.prove(&["--lower"]).env("PATH", dir.search()), 0);
+    assert!(text.contains(PROVED), "{text}");
+}
+
 const RUST: &str = "pub struct Acc { n: i32 }
 pub struct Else { n: i32 }
 impl Else { fn take(&self) {} }

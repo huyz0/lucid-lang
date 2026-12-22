@@ -1,0 +1,14 @@
+@location("SOURCE")
+@bind("HOST")
+model "Job"
+
+@field("stage")
+var stage: 0..5 = 0
+
+@bind("METHOD")
+action take:
+    when stage == 0
+    stage = 4
+
+check:
+    deadlock off
