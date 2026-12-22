@@ -1,0 +1,6 @@
+Checking "A search that was cut"
+  ✓ "every request comes" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+3 reachable states, 2 steps, longest shortest path 2.
+Incomplete: exploration stopped at the maximum depth. Results cover only the explored part; a pass is not a proof.

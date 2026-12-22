@@ -7,7 +7,7 @@
 //! while giving every fairness unit its due. The run is returned as a lasso.
 
 use crate::eval::EvalError;
-use crate::explore::{holds, Edge, Exploration, Graph, Trace, TraceStep, Verdict, STUTTER};
+use crate::explore::{holds, Exploration, Graph, Trace, TraceStep, Verdict, STAY_EVENTS, STUTTER};
 use crate::fxhash::FxHashMap;
 use crate::ir::*;
 use std::collections::{BTreeSet, VecDeque};
@@ -290,6 +290,22 @@ impl ProductRow {
     }
 }
 
+/// The edge number of a step that stays in a state where something can
+/// happen but nothing has to. The graph has no such edge: it is not a step of
+/// the model, only a choice that a run has.
+const STAY: u32 = 0xFFFF_FFFE;
+
+/// Whether a run may stay in state `s` forever although steps are possible:
+/// no fair unit is enabled there.
+fn may_stay(m: &Model, g: &Graph, s: u32) -> bool {
+    let out = g.out(s);
+    !out.is_empty()
+        && out
+            .iter()
+            .all(|e| e.unit != STUTTER && m.units[e.unit as usize].fairness == Fairness::Unfair)
+        && g.cut_units(s).next().is_none()
+}
+
 /// The product of the state graph and an automaton.
 struct Product {
     /// (graph state, automaton node)
@@ -302,6 +318,15 @@ struct Product {
     /// Breadth-first parent, for the shortest prefix.
     parent: Vec<(u32, u32)>,
     init_count: usize,
+}
+
+/// The unit and kind of step of edge `ei`.
+fn step_of(g: &Graph, ei: u32) -> (u32, u32) {
+    if ei == STAY {
+        return (STUTTER, STAY_EVENTS);
+    }
+    let e = g.edges[ei as usize];
+    (e.unit, e.ev)
 }
 
 impl Product {
@@ -367,6 +392,17 @@ fn build_product(
         let mut mask = 0u64;
         for (i, a) in b.atoms.iter().enumerate() {
             if holds(m, a, frame, prev, s, events, *progress)? {
+                mask |= 1 << i;
+            }
+        }
+        Ok(mask)
+    };
+    // The same from the packed bits, if every atom looks only at states.
+    let state_mask = |s: u32| -> Result<u64, EvalError> {
+        let mut mask = 0u64;
+        for (i, c) in conds.iter().enumerate() {
+            let c = c.expect("state atom");
+            if ex.conds.value(c, s).map_err(Clone::clone)? {
                 mask |= 1 << i;
             }
         }
@@ -441,12 +477,17 @@ fn build_product(
     p.init_count = p.nodes.len();
     let next_of: Vec<Vec<u32>> = (0..b.nodes.len() as u32).map(successors_of).collect();
     // Nodes are appended in BFS order, so the unexpanded suffix is the queue.
+    // A run that stays does so forever, so it goes on in nodes of its own:
+    // graph state and automaton node of each.
+    let mut stopped: FxHashMap<(u32, u32), u32> = FxHashMap::default();
     while p.succ_start.len() < p.nodes.len() {
         let id = p.succ_start.len() as u32;
         p.succ_start.push(p.succ.len() as u32);
         let (s, q) = p.nodes[id as usize];
         let start = g.edge_start[s as usize] as usize;
-        for (k, e) in g.out(s).iter().enumerate() {
+        let stays = stopped.get(&(s, q)) == Some(&id);
+        let edges = if stays { &[] } else { g.out(s) };
+        for (k, e) in edges.iter().enumerate() {
             let ei = start + k;
             let mask = if source == Letters::Progress {
                 u64::from(g.events[e.ev as usize].1)
@@ -456,17 +497,7 @@ fn build_product(
                 }
                 edge_mask[ei]
             } else {
-                let mut mask = 0u64;
-                for (i, c) in conds.iter().enumerate() {
-                    if ex
-                        .conds
-                        .value(c.expect("state atom"), e.to)
-                        .map_err(Clone::clone)?
-                    {
-                        mask |= 1 << i;
-                    }
-                }
-                mask
+                state_mask(e.to)?
             };
             for &q2 in &next_of[q as usize] {
                 if !letter_ok(b, q2, mask) {
@@ -479,6 +510,27 @@ fn build_product(
                     p.parent.push((id, ei as u32));
                 }
                 p.succ.push((t, ei as u32));
+            }
+        }
+        // Staying counts as progress, so it never breaks a progress rule.
+        if source != Letters::Progress && (stays || may_stay(m, g, s)) {
+            let mask = if cache_masks {
+                let st = g.state(s);
+                eval_mask(&st, &st, STAY_EVENTS)?
+            } else {
+                state_mask(s)?
+            };
+            for &q2 in &next_of[q as usize] {
+                if !letter_ok(b, q2, mask) {
+                    continue;
+                }
+                let next = p.nodes.len() as u32;
+                let t = *stopped.entry((s, q2)).or_insert(next);
+                if t == next {
+                    p.nodes.push((s, q2));
+                    p.parent.push((id, STAY));
+                }
+                p.succ.push((t, STAY));
             }
         }
     }
@@ -580,13 +632,17 @@ fn sccs(p: &Product, subset: Option<&[u32]>, pos: &mut Vec<u32>) -> Vec<Vec<u32>
     out
 }
 
-/// Mark enabled units using graph edges, including those leaving the component.
+/// Mark enabled units using graph edges, including those leaving the
+/// component, and the fair steps that have no edge.
 fn enabled(g: &Graph, s: u32, flags: &mut [bool]) {
     flags.fill(false);
     for e in g.out(s) {
         if e.unit != STUTTER {
             flags[e.unit as usize] = true;
         }
+    }
+    for u in g.cut_units(s) {
+        flags[u as usize] = true;
     }
 }
 
@@ -632,7 +688,7 @@ fn fair_component(
         for &x in &comp {
             for &(t, ei) in p.out(x) {
                 if in_comp[t as usize] {
-                    let u = g.edges[ei as usize].unit;
+                    let (u, _) = step_of(g, ei);
                     if u != STUTTER {
                         taken[u as usize] = true;
                     }
@@ -801,18 +857,20 @@ pub fn check_ltl(
         }
     }
     for &u in &need.take {
-        if cycle.iter().any(|&(_, ei)| g.edges[ei as usize].unit == u) {
+        if cycle.iter().any(|&(_, ei)| step_of(g, ei).0 == u) {
             continue;
         }
-        let goal = |_: u32, e: Option<u32>| e.is_some_and(|ei| g.edges[ei as usize].unit == u);
+        let goal = |_: u32, e: Option<u32>| e.is_some_and(|ei| step_of(g, ei).0 == u);
         if let Some(path) = path_within(&p, &in_comp, at, &goal) {
             at = path.last().expect("non-empty").0;
             cycle.extend(path);
         }
     }
     for &u in &need.disabled_at {
-        let goal =
-            |t: u32, _: Option<u32>| !g.out(p.nodes[t as usize].0).iter().any(|e| e.unit == u);
+        let goal = |t: u32, _: Option<u32>| {
+            let s = p.nodes[t as usize].0;
+            !g.out(s).iter().any(|e| e.unit == u) && !g.cut_units(s).any(|c| c == u)
+        };
         if !goal(at, None) {
             if let Some(path) = path_within(&p, &in_comp, at, &goal) {
                 at = path.last().expect("non-empty").0;
@@ -831,10 +889,10 @@ pub fn check_ltl(
         let s = p.nodes[node as usize].0;
         let (unit, events) = match ei {
             Some(ei) => {
-                let e: Edge = g.edges[ei as usize];
+                let (unit, ev) = step_of(g, ei);
                 (
-                    (e.unit != STUTTER).then_some(e.unit),
-                    g.events[e.ev as usize].0.clone(),
+                    (unit != STUTTER).then_some(unit),
+                    g.events[ev as usize].0.clone(),
                 )
             }
             None => (None, vec![]),
@@ -848,10 +906,15 @@ pub fn check_ltl(
     for (node, ei) in &prefix {
         steps.push(step(*node, *ei));
     }
-    let loop_start = steps.len() - 1;
+    let mut loop_start = steps.len() - 1;
     // The cycle ends at `entry`, the step `loop_start` points back to.
     for (node, ei) in cycle {
         steps.push(step(node, Some(ei)));
+    }
+    // A run that stays does so forever: one such step says it all.
+    if let Some(first) = (1..steps.len()).find(|&i| steps[i].unit.is_none()) {
+        steps.truncate(first + 1);
+        loop_start = first - 1;
     }
     Verdict::Fails(Trace {
         steps,

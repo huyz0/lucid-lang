@@ -1,0 +1,34 @@
+# At 3, `Up` is possible and fair, but its result is outside the `int` range.
+# The search does not know what comes next, so it must not claim that a run
+# stays there or goes round without `Up`.
+model "A step outside the int range"
+
+var x: int = 0
+var y: int = 0
+var beat: bool = false
+
+action Up:
+    when x < 5
+    x = x + 1
+
+action Other (unfair):
+    when y == 0
+    x = 0
+
+action Beat (unfair):
+    when y == 1
+    beat = not beat
+
+action Pick:
+    when x == 0 and y == 0
+    y = 1
+
+action Last (unfair):
+    when x == 3 and y == 1
+    y = 2
+
+check:
+    int in 0..3
+    deadlock off
+
+expect "x goes on": always (x == 3 implies eventually (x == 0 or x == 5))
