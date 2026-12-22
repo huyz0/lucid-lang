@@ -11,8 +11,20 @@ repository.workspace = true
 name = "qedo"
 path = "src/bin/qedo.rs"
 
+[features]
+# Find the code that a model describes when built for WebAssembly, where files
+# come from a list. Other targets always can. It brings in C parsers.
+sources = ["dep:serde_json", "dep:tree-sitter", "dep:tree-sitter-go", "dep:tree-sitter-java", "dep:tree-sitter-kotlin-ng", "dep:tree-sitter-rust", "dep:tree-sitter-typescript"]
+
 [dependencies]
 qedo-core.workspace = true
+serde_json = { version = "1", optional = true }
+tree-sitter = { version = "0.27", optional = true }
+tree-sitter-go = { version = "0.25", optional = true }
+tree-sitter-java = { version = "0.23", optional = true }
+tree-sitter-kotlin-ng = { version = "1.1", optional = true }
+tree-sitter-rust = { version = "0.24", optional = true }
+tree-sitter-typescript = { version = "0.23", optional = true }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 qedo-flow.workspace = true
@@ -24,7 +36,7 @@ rayon-core = "1.13"
 serde_json = "1"
 lsp-server = "0.7"
 url = "2"
-tree-sitter = "0.26"
+tree-sitter = "0.27"
 tree-sitter-go = "0.25"
 tree-sitter-java = "0.23"
 tree-sitter-kotlin-ng = "1.1"

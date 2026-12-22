@@ -1,7 +1,8 @@
 //! Local implementation lookup. Never invoked by parsing or model checking.
 use super::{
     bind::ident,
-    project::{discover, ext, parse},
+    project::{ext, parse},
+    sources::{Disk, Sources},
 };
 use qedo_core::{
     ast::{ActorItem, ItemKind, Model},
@@ -9,7 +10,6 @@ use qedo_core::{
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
     path::{Path, PathBuf},
 };
 
@@ -55,12 +55,12 @@ pub fn package(file: &Path, src: &str) -> Result<Option<String>, String> {
     Ok(None)
 }
 
-fn matches_package(file: &Path, expected: &str) -> Result<bool, String> {
+fn matches_package(at: &dyn Sources, file: &Path, expected: &str) -> Result<bool, String> {
     if matches!(ext(file), "rs" | "ts") {
         let suffix: PathBuf = expected.split('.').collect();
         return Ok(file.parent().unwrap().ends_with(suffix));
     }
-    let src = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let src = at.read(file)?;
     Ok(package(file, &src)?.as_deref() == Some(expected))
 }
 
@@ -72,9 +72,14 @@ struct Root {
 
 // Check each component before probing the next one. Relative paths can
 // go up to the workspace boundary but cannot follow directory symlinks.
-fn workspace_path(base: &Path, child: &str, root: &Path) -> Result<PathBuf, String> {
+fn workspace_path(
+    at: &dyn Sources,
+    base: &Path,
+    child: &str,
+    root: &Path,
+) -> Result<PathBuf, String> {
     use std::path::Component;
-    let mut current = base.canonicalize().map_err(|e| e.to_string())?;
+    let mut current = at.canonical(base)?;
     for part in Path::new(child).components() {
         match part {
             Component::CurDir => continue,
@@ -86,7 +91,7 @@ fn workspace_path(base: &Path, child: &str, root: &Path) -> Result<PathBuf, Stri
             }
             Component::Normal(name) => {
                 current.push(name);
-                if current.is_symlink() {
+                if at.is_link(&current) {
                     return Err("workspace navigation cannot follow symlinks".into());
                 }
             }
@@ -97,6 +102,7 @@ fn workspace_path(base: &Path, child: &str, root: &Path) -> Result<PathBuf, Stri
 }
 
 fn select(
+    at: &dyn Sources,
     m: &Model,
     span: Span,
     parents: &[Root],
@@ -140,47 +146,45 @@ fn select(
         for parent in parents {
             let candidate = match path {
                 Some(child) => {
-                    let base = if parent.path.is_file() {
+                    let base = if at.is_file(&parent.path) {
                         parent.path.parent().unwrap()
                     } else {
                         &parent.path
                     };
                     match workspace {
-                        Some(root) => workspace_path(base, child, root)?,
+                        Some(root) => workspace_path(at, base, child, root)?,
                         None => base.join(child),
                     }
                 }
                 None => parent.path.clone(),
             };
-            if !candidate
-                .try_exists()
-                .map_err(|e| format!("{}: {e}", candidate.display()))?
-            {
+            if !at.exists(&candidate)? {
                 continue;
             }
-            let absolute = candidate.canonicalize().map_err(|e| e.to_string())?;
+            let absolute = at.canonical(&candidate)?;
             if let Some(root) = workspace {
                 if !absolute.starts_with(root) {
                     return Err("source outside workspace".into());
                 }
             }
             let mut choices = Vec::new();
-            if absolute.is_dir() {
+            if at.is_dir(&absolute) {
                 if explicit.is_some() {
                     return Err("@bind requires a file".into());
                 }
-                discover(&absolute, &mut choices)?;
-            } else if absolute.is_file() {
+                choices = at.list(&absolute)?;
+            } else if at.is_file(&absolute) {
                 choices.push(absolute.clone());
             }
             let filter = package.clone().or_else(|| parent.package.clone());
             let mut selected = false;
+            choices.retain(|file| matches!(ext(file), "rs" | "ts" | "go" | "java" | "kt"));
+            if filter.is_some() {
+                at.expect(&choices)?;
+            }
             for file in choices {
-                if !matches!(ext(&file), "rs" | "ts" | "go" | "java" | "kt") {
-                    continue;
-                }
                 if let Some(name) = &filter {
-                    if !matches_package(&file, name)? {
+                    if !matches_package(at, &file, name)? {
                         continue;
                     }
                 }
@@ -217,10 +221,11 @@ fn select(
 /// Resolve explicit locations by declaration start. Children without a
 /// location inherit roots without rescanning them.
 pub fn locations(path: &Path, m: &Model) -> Result<BTreeMap<u32, Vec<PathBuf>>, String> {
-    locations_in(path, m, None)
+    locations_in(&Disk, path, m, None)
 }
 
 fn locations_in(
+    at: &dyn Sources,
     path: &Path,
     m: &Model,
     workspace: Option<&Path>,
@@ -232,7 +237,7 @@ fn locations_in(
     }];
     for item in &m.items {
         if matches!(item.kind, ItemKind::Model(_)) {
-            defaults = select(m, item.span, &defaults, &mut result, workspace)?;
+            defaults = select(at, m, item.span, &defaults, &mut result, workspace)?;
         }
     }
     for item in &m.items {
@@ -244,15 +249,15 @@ fn locations_in(
                 {
                     continue;
                 }
-                let roots = select(m, item.span, &defaults, &mut result, workspace)?;
+                let roots = select(at, m, item.span, &defaults, &mut result, workspace)?;
                 for member in &actor.items {
                     if let ActorItem::Action(action) = member {
-                        select(m, action.span, &roots, &mut result, workspace)?;
+                        select(at, m, action.span, &roots, &mut result, workspace)?;
                     }
                 }
             }
             ItemKind::Action(_) => {
-                select(m, item.span, &defaults, &mut result, workspace)?;
+                select(at, m, item.span, &defaults, &mut result, workspace)?;
             }
             _ => (),
         }

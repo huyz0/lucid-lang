@@ -9,6 +9,9 @@ import {
   type Repo,
 } from "./github.ts";
 
+/** A folder as deep as they get in Java, without a place to wrap. */
+const deep =
+  "services/pointofsaleterminals/src/main/java/com/example/enterprise/pointofsaleterminals/registers/implementation";
 const commit = "0123456789abcdef0123456789abcdef01234567";
 const at = { owner: "a", name: "b" };
 assert.deepEqual(parseAddress(" a/b "), at);
@@ -81,18 +84,58 @@ export async function testRepositories(page: Page) {
       simple.replace("simple", "detailed") + '\nrefines "simple.qed"',
     "specs/broken.qed": simple + '\nrefines "../../secret.qed"',
     "specs/<img src=x>.qed": simple,
+    "src/Bank.java":
+      "package shop;\nclass Bank {\n    boolean pay() { return true; } // <img src=x>\n}\n",
+    // Parsers need more memory for this than for the other files together.
+    "src/Large.java":
+      "package shop;\nclass Large { // unlike Bank\n" +
+      Array.from(
+        { length: 4000 },
+        (_, i) => "    int m" + i + "() { return " + i + "; }\n",
+      ).join("") +
+      "}\n",
+    [deep + "/Till.java"]: "class Till { void pay() {} }",
+    "specs/deep.qed":
+      '@location("../' +
+      deep +
+      '")\nmodel "Till"\nvar n: 0..1 = 0\naction pay:\n    n = 1 - n',
+    "specs/slow.qed":
+      '@location("../slow")\nmodel "Bank"\nvar n: 0..1 = 0\naction pay:\n    n = 1 - n',
+    ...Object.fromEntries(
+      Array.from({ length: 30 }, (_, i) => [
+        "slow/F" + i + ".java",
+        i ? "class F" + i + " {}" : "class Bank { void pay() {} }",
+      ]),
+    ),
+    ...Object.fromEntries(
+      Array.from({ length: 70 }, (_, i) => [
+        "more/G" + i + ".java",
+        "class G" + i + " {}",
+      ]),
+    ),
+    "specs/bound.qed":
+      '@location("../src")\nmodel "Bank"\nvar n: 0..1 = 0\naction pay:\n    when n == 0\n    n = 1\naction refund:\n    when n == 1\n    n = 0',
+    "specs/wide.qed":
+      '@location("../lots")\nmodel "Bank"\nvar n: 0..1 = 0\naction pay:\n    n = 1 - n',
+    ...Object.fromEntries(
+      Array.from({ length: 61 }, (_, i) => [
+        "lots/F" + i + ".java",
+        i ? "class F" + i + " {}" : "class Bank { void pay() {} }",
+      ]),
+    ),
     "tests/lfs.qed": "version https://git-lfs.github.com/spec/v1\noid 1",
   };
   const listed = Object.entries(texts);
   texts["specs/unlisted.qed"] = simple;
   const requests: string[] = [];
   let limited = false,
-    broken = false;
+    broken = false,
+    failing = false;
   const cors = {
     "access-control-allow-origin": "*",
     "access-control-expose-headers": "x-ratelimit-remaining, x-ratelimit-reset",
   };
-  const answer = (route: Route) => {
+  const answer = async (route: Route) => {
     const url = new URL(route.request().url());
     const path = decodeURIComponent(url.pathname);
     requests.push(path);
@@ -129,6 +172,10 @@ export async function testRepositories(page: Page) {
         }),
       );
     const text = texts[path.replace("/a/b/" + commit + "/", "")];
+    if (failing) {
+      if (path.endsWith("/F1.java")) return reply(500, "");
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
     return text === undefined ? reply(404, "{}") : reply(200, text);
   };
   await page.route("https://api.github.com/**", answer);
@@ -155,7 +202,7 @@ export async function testRepositories(page: Page) {
   await status.getByText("no branch, tag or commit gone").waitFor();
   await page.fill("#repoAddress", "a/b");
   await page.press("#repoAddress", "Enter");
-  await status.getByText("5 models in a/b").waitFor();
+  await status.getByText("9 models in a/b").waitFor();
   assert.match(await status.innerText(), /left out part of the list/);
   assert.equal(await page.locator("#repo img").count(), 0);
   assert.deepEqual(await page.locator("#repoList b").allInnerTexts(), [
@@ -251,6 +298,120 @@ export async function testRepositories(page: Page) {
     ]);
   }
   await page.click("#close");
+
+  // Annotations are followed to the source at the same commit.
+  const bindings = page.locator("#bindings");
+  const reads = (name: string) =>
+    requests.filter((r) => r.endsWith(name)).length;
+  await page.evaluate(() => {
+    location.hash = "repo=a/b&ref=main&model=specs/bound.qed";
+  });
+  await bindings.getByText("1 of 2 found").waitFor();
+  assert.match(await bindings.innerText(), /Bank\.pay in src\/Bank\.java:3/);
+  assert.match(await bindings.innerText(), /Missing method Bank\.refund\./);
+  assert.match(await bindings.innerText(), /compares names only/);
+  // The checks keep their full height above the bindings.
+  assert.ok(
+    await page.evaluate(() => {
+      const [results, below] = ["results", "bindings"].map((id) =>
+        document.getElementById(id)?.getBoundingClientRect(),
+      );
+      const rows = document.querySelector("#results button:last-of-type");
+      return (
+        results &&
+        below &&
+        rows &&
+        rows.getBoundingClientRect().bottom <= below.top &&
+        results.bottom <= below.top
+      );
+    }),
+  );
+  assert.equal(reads("/src/Bank.java"), 1);
+  assert.equal(reads("/lots/F1.java"), 0);
+  await page.screenshot({ path: "dist/bindings.png" });
+  await bindings.getByText("Bank.pay in").click();
+  assert.match(await page.innerText("#sourceView .found"), /boolean pay/);
+  assert.match(
+    (await page.locator("#sourceView a").getAttribute("href")) ?? "",
+    /\/blob\/0123456789[a-f0-9]+\/src\/Bank\.java#L3$/,
+  );
+  assert.equal(await page.locator("img").count(), 0);
+  await page.click("#close");
+  await bindings.getByText("refund", { exact: true }).click();
+  await page.locator("#cursor").getByText("Ln 7").waitFor();
+  // An edit is checked again without reading the file again.
+  await page.keyboard.press("Control+End");
+  await page.keyboard.insertText("\n@ignore\naction other:\n    n = n\n");
+  await page.locator("#badge").getByText("passed").waitFor();
+  await bindings.getByText("1 of 2 found").waitFor();
+  assert.equal(reads("/src/Bank.java"), 1);
+  // Bindings that may need many files wait for the reader.
+  await page.evaluate(() => {
+    location.hash = "repo=a/b&ref=main&model=specs/wide.qed";
+  });
+  await bindings.getByText("any of 61 files").waitFor();
+  assert.equal(reads("/lots/F1.java"), 0);
+  await bindings.getByRole("button", { name: "Read 61 files" }).click();
+  await bindings.getByText("1 of 1 found").waitFor();
+  assert.equal(reads("/lots/F1.java"), 1);
+  // That answer was for those files, not for all others.
+  await page.keyboard.press("Control+Home");
+  await page.evaluate(() => {
+    const line = document.querySelector(".cm-line");
+    if (line) getSelection()?.selectAllChildren(line);
+  });
+  await page.keyboard.insertText('@location("..")');
+  await bindings.getByRole("button", { name: /^Read 1\d\d files/ }).waitFor();
+  assert.equal(reads("/more/G1.java"), 0);
+
+  // One failure ends the check at once, whatever the other files do.
+  failing = true;
+  await page.evaluate(() => {
+    location.hash = "repo=a/b&ref=main&model=specs/slow.qed";
+  });
+  await bindings.getByText("Not checked.").waitFor();
+  await page.waitForTimeout(700);
+  assert.match(await bindings.innerText(), /Not checked\./);
+  assert.equal(reads("/slow/F9.java"), 0);
+  failing = false;
+  await page.click("#validate");
+  await bindings.getByText("1 of 1 found").waitFor();
+
+  // Long paths can be read in full, also on a phone.
+  await page.evaluate(() => {
+    location.hash = "repo=a/b&ref=main&model=specs/deep.qed";
+  });
+  const place = bindings.getByText("Till.pay in");
+  await place.waitFor();
+  const wide = page.viewportSize();
+  const inside = (selector: string) =>
+    page.evaluate((selector) => {
+      const box = document.querySelector(selector)?.getBoundingClientRect();
+      return !!box && box.left >= 0 && box.right <= innerWidth;
+    }, selector);
+  await page.setViewportSize({ width: 390, height: 800 });
+  const { scrolls, text } = await bindings.evaluate((panel) => {
+    const range = document.createRange();
+    range.selectNodeContents(
+      panel.querySelector(".binding button:last-child") ?? panel,
+    );
+    return {
+      scrolls: panel.scrollWidth > panel.clientWidth,
+      text: range.getBoundingClientRect().left,
+    };
+  });
+  assert.ok(!scrolls && text >= 0);
+  await place.click();
+  assert.ok(await inside("#close"));
+  assert.ok(await inside("#sourceView a"));
+  await page.click("#close");
+  if (wide) await page.setViewportSize(wide);
+  // Other models say nothing about source.
+  await page.evaluate(() => {
+    location.hash = "example=bank";
+  });
+  await filename.getByText("bank.qed", { exact: true }).waitFor();
+  await bindings.waitFor({ state: "hidden" });
 
   // Links open a model without the dialog, and a list without a model.
   page.once("dialog", (d) => void d.accept());

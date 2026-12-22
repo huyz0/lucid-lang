@@ -1,6 +1,10 @@
 //! Native project discovery. Parse files independently, then link named
 //! contract fragments. No host import graph or guessed symbol resolution.
-use super::{bind::ident, contracts};
+use super::{
+    bind::ident,
+    contracts,
+    sources::{Disk, Sources},
+};
 use std::{
     collections::BTreeSet,
     fs,
@@ -84,37 +88,6 @@ pub(super) fn parse(lang: &str, src: &str) -> Result<tree_sitter::Tree, String> 
 
 pub(super) fn ext(p: &Path) -> &str {
     p.extension().and_then(|e| e.to_str()).unwrap_or("")
-}
-
-pub(super) fn discover(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
-    let error = |e| format!("{}: {e}", dir.display());
-    for entry in fs::read_dir(dir).map_err(error)? {
-        let entry = entry.map_err(error)?;
-        let kind = entry.file_type().map_err(error)?;
-        let path = entry.path();
-        if kind.is_dir() {
-            if !matches!(
-                entry.file_name().to_str(),
-                Some(
-                    ".git"
-                        | ".gradle"
-                        | ".idea"
-                        | "vendor"
-                        | "node_modules"
-                        | "target"
-                        | "build"
-                        | "dist"
-                        | "out"
-                )
-            ) {
-                discover(&path, out)?;
-            }
-        } else if kind.is_file() && matches!(ext(&path), "go" | "rs" | "kt" | "ts" | "java" | "qed")
-        {
-            out.push(path)
-        }
-    }
-    Ok(())
 }
 
 #[derive(Clone)]
@@ -293,7 +266,7 @@ impl Catalog {
         let directory = path.is_dir();
         let mut paths = vec![];
         if directory {
-            discover(path, &mut paths)?;
+            paths = Disk.list(path)?;
             paths.sort()
         } else {
             paths.push(path.to_owned())

@@ -34,6 +34,9 @@ export interface Origin {
   path: string;
 }
 
+/** A file that no later attempt can read, unlike a lost connection. */
+export class Unreadable extends Error {}
+
 const plain = /^[\w.-]+$/;
 export function parseAddress(text: string): Address | null {
   const trimmed = text.trim();
@@ -218,29 +221,35 @@ export function readText(repo: Repo, path: string): Promise<string> {
 async function download(repo: Repo, path: string) {
   const size = repo.files.get(path);
   if (repo.links.has(path))
-    throw Error(path + " is a link or a submodule, which Studio cannot follow");
+    throw new Unreadable(
+      path + " is a link or a submodule, which Studio cannot follow",
+    );
   const missing = "there is no " + path + " in the repository";
   const large = path + " is larger than 1 MB";
   // A shortened list does not show that a file is missing. A path with dots
   // would lead to another repository, and GitHub never lists one.
   const odd = path.split("/").some((part) => /^\.{0,2}$/.test(part));
-  if (size === undefined && (odd || !repo.partial)) throw Error(missing);
-  if (size !== undefined && size > largest) throw Error(large);
+  if (size === undefined && (odd || !repo.partial))
+    throw new Unreadable(missing);
+  if (size !== undefined && size > largest) throw new Unreadable(large);
   const { response, body } = await request(
     raw + [repo.owner, repo.name, repo.commit].join("/") + "/" + encoded(path),
   );
-  if (response.status === 404) throw Error(missing);
+  if (response.status === 404) throw new Unreadable(missing);
   if (!response.ok) throw refusal(response);
-  if (body.byteLength > largest) throw Error(large);
+  if (body.byteLength > largest) throw new Unreadable(large);
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(body);
   } catch {
-    throw Error(path + " is not a UTF-8 text file");
+    throw new Unreadable(path + " is not a UTF-8 text file");
   }
-  if (text.includes("\0")) throw Error(path + " is not a UTF-8 text file");
+  if (text.includes("\0"))
+    throw new Unreadable(path + " is not a UTF-8 text file");
   if (text.startsWith("version https://git-lfs.github.com/"))
-    throw Error(path + " is kept in Git LFS, which Studio cannot read");
+    throw new Unreadable(
+      path + " is kept in Git LFS, which Studio cannot read",
+    );
   return text.replace(/\r\n?/g, "\n");
 }
 

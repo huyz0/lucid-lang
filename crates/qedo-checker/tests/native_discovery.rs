@@ -1,6 +1,30 @@
 use qedo_checker::conform::native::discover_bindings;
 use std::{fs, process::Command};
 #[test]
+fn files_about_other_types_need_not_parse() {
+    let dir = std::env::temp_dir().join(format!("qedo-unrelated-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("Bank.java"),
+        "class Bank { void pay() {} void save() {} }",
+    )
+    .unwrap();
+    fs::write(dir.join("Broken.java"), "class Broken {{{ ").unwrap();
+    let source = "@location(\".\")\nmodel \"Bank\"\nvar n: 0..1 = 0\naction pay:\n    n = 1\naction save:\n    n = 0\n";
+    let find = |source: &str| {
+        discover_bindings(&dir.join("bank.qed"), &qedo_core::parse(source).model)
+            .map(|plan| plan.report()["actions"].as_object().unwrap().len())
+    };
+    assert_eq!(find(source), Ok(2));
+    // The same file under two types, and with a package that it does not have.
+    let two = format!("{source}@bind(\"Broken\")\nactor Other:\n    action load:\n        n = 0\n");
+    assert!(find(&two).unwrap_err().contains("cannot parse"));
+    let packaged = source.replace("model", "@bind(\"a.Bank\")\nmodel");
+    fs::remove_file(dir.join("Broken.java")).unwrap();
+    assert_eq!(find(&packaged).unwrap_err(), "missing host a.Bank for pay");
+    fs::remove_dir_all(dir).unwrap();
+}
+#[test]
 fn conventions() {
     let dir = std::env::temp_dir().join(format!("qedo-discovery-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();

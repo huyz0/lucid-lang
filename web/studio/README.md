@@ -372,6 +372,27 @@ and so does `owner/name@branch`.
 - Files over 1 MB, symbolic links, submodules and Git LFS files are not read.
   GitHub shortens the list of very large repositories, and Studio says so.
 
+### Source bindings
+
+If a model has [annotations](../../design/native-annotations.md) that say where
+it is implemented, Studio finds the code in the same commit. **Source bindings**
+under the checks lists each action with its method, file and line, or says what
+is missing. Click a place to read the source, or an action to see its line in
+the model. Try `examples/attached/bank.qed` in `huyz0/qedo`.
+
+- The rules are those of `qedo bindings --resolve`. Paths start at the folder of
+  the model, and cannot leave the repository. Java, Kotlin, Go, Rust and
+  TypeScript are supported.
+- Only names are compared. A match does not show that the code does what the
+  model says, and names in `@field` are not looked up. Use
+  [`qedo prove`](../../design/native-annotations.md#verification-without-application-edits)
+  or generated tests for that.
+- As in an editor, a path cannot be absolute or go through a link.
+- Studio reads just the files that a binding can refer to, and asks first if
+  there are more than 60. A narrow `@location` needs fewer.
+- Each of those files must be readable. One in Git LFS or above 1 MB stops the
+  actions that may refer to it, so leave such files out of the `@location`.
+
 A link opens a repository or one of its models. `ref` is a branch, tag or
 commit, and can be left out:
 
@@ -401,15 +422,14 @@ and models are never uploaded.
 
 ## Build from a fresh checkout
 
-Use Rust, Node 24 and npm. From the repository root with the default Cargo target
+Use Rust, clang, Node 24 and npm. From the repository root with the default Cargo target
 directory, run the following commands. Match the CLI version to Cargo.lock when
 upgrading wasm-bindgen.
 
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
-cargo build --release --locked -p qedo-wasm-viz --target wasm32-unknown-unknown
-wasm-bindgen --target web --out-dir web/studio/pkg target/wasm32-unknown-unknown/release/qedo_wasm_viz.wasm
+sh web/studio/checker.sh
 cd web/studio
 npm ci
 npm run lint

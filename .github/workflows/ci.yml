@@ -47,7 +47,7 @@ jobs:
       - name: Generate Studio checker bindings
         run: |
           cargo install wasm-bindgen-cli --version 0.2.130 --locked
-          wasm-bindgen --target web --out-dir web/studio/pkg target/wasm32-unknown-unknown/release/qedo_wasm_viz.wasm
+          sh web/studio/checker.sh
       - name: Lint, type check and build Studio
         working-directory: web/studio
         run: |

@@ -38,7 +38,8 @@ If you used the repository before this release, these names, results and rules c
 - A note when a fair process may wait forever on a lossy channel.
 - `qedo check` exits 3 when nothing failed but states or time ran out first.
 - `qedo --version`.
-- Studio opens models from public GitHub repositories, and links can point to one.
+- Studio opens models from public GitHub repositories, and links can point to one. For models with annotations it shows which method in the repository implements each action.
+- `qedo bindings --resolve` skips files that do not mention the type, so a broken one no longer stops it.
 - Studio opens the example named in its address, such as `#example=transfer`, or the model that the address carries.
 - `qedo prove --lower` proves methods that already exist in Go, Java, Kotlin, Rust and TypeScript, from what their compiler makes of them.
 - `qedo induct` proves rules for any number of actors.
