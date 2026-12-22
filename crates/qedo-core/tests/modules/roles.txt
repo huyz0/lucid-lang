@@ -1,0 +1,147 @@
+use "lock.qed" as L
+var held: 0..1 = 0
+actor Client count 3 is L.User (may crash):
+    var seen: 0..3 = 0
+    action Look:
+        seen = turns
+expect "free": possible L.held == Client[1]
+-----
+use "lock.qed" as L
+actor Client is L.User
+-----
+use "lock.qed" as L
+actor A is L.User
+actor B is L.User
+actor C is A
+actor D is L.Nobody
+actor E is L.held
+actor F is M.User
+-----
+use "lock.qed" as L with limit = seen
+var seen: 0..3 = 0
+actor A is L.User:
+    var seen: 0..3 = 0
+-----
+use "lock.qed" as L with limit = seen
+var seen: 0..3 = 0
+actor A is L.User:
+    var other: 0..3 = 0
+    action seen:
+        other = 1
+-----
+use "deep.qed" as D
+actor Main is D.Own
+actor Other count D.L.N is D.L.Nothing
+===== lock.qed
+const N = 2
+var held: User or none = none
+var limit: 0..3 = 0
+actor User count N (may pause):
+    var turns: 0..3 = 0
+    process:
+        when held == none and turns < limit
+        held = me
+        turns += 1
+        then
+        held = none
+actor Nothing
+def client(Client: User) = held == Client
+===== deep.qed
+use "lock.qed" as L
+actor Own is L.User
+=====>
+var held: 0..1 = 0
+actor Client count 3 (may crash, may pause):
+  var seen: 0..3 = 0
+  action Look:
+    seen = turns
+  var turns: 0..3 = 0
+  process:
+    when (and (== L.held none) (< turns L.limit))
+    L.held = me
+    turns += 1
+    then
+    L.held = none
+expect "free": (possible (== L.held ([] Client 1)))
+const L.N = 2
+var L.held: Client or none = none
+var L.limit: 0..3 = 0
+actor L.Nothing:
+def L.client(Client: Client) = (== L.held Client)
+-----
+actor Client count L.N (may pause):
+  var turns: 0..3 = 0
+  process:
+    when (and (== L.held none) (< turns L.limit))
+    L.held = me
+    turns += 1
+    then
+    L.held = none
+const L.N = 2
+var L.held: Client or none = none
+var L.limit: 0..3 = 0
+actor L.Nothing:
+def L.client(Client: Client) = (== L.held Client)
+-----
+error: `A` already is `L.User`
+ --> 3:12
+  |
+3 | actor B is L.User
+  |            ^^^^^^
+error: an actor can only be an actor of a module, like `Lock.User`
+ --> 4:12
+  |
+4 | actor C is A
+  |            ^
+error: there is no actor `L.Nobody`
+ --> 5:12
+  |
+5 | actor D is L.Nobody
+  |            ^^^^^^^^
+error: there is no actor `L.held`
+ --> 6:12
+  |
+6 | actor E is L.held
+  |            ^^^^^^
+error: an actor can only be an actor of a module, like `Lock.User`
+ --> 7:12
+  |
+7 | actor F is M.User
+  |            ^^^^^^
+-----
+error: lock.qed, line 4: `A` declares `seen`, which `L.User` uses for something else
+ --> 1:5
+  |
+1 | use "lock.qed" as L with limit = seen
+  |     ^^^^^^^^^^
+-----
+var seen: 0..3 = 0
+actor A count L.N (may pause):
+  var other: 0..3 = 0
+  action seen:
+    other = 1
+  var turns: 0..3 = 0
+  process:
+    when (and (== L.held none) (< turns seen))
+    L.held = me
+    turns += 1
+    then
+    L.held = none
+const L.N = 2
+var L.held: A or none = none
+actor L.Nothing:
+def L.client(Client: A) = (== L.held Client)
+-----
+actor Main count D.L.N (may pause):
+  var turns: 0..3 = 0
+  process:
+    when (and (== D.L.held none) (< turns D.L.limit))
+    D.L.held = me
+    turns += 1
+    then
+    D.L.held = none
+actor Other count D.L.N:
+const D.L.N = 2
+var D.L.held: Main or none = none
+var D.L.limit: 0..3 = 0
+def D.L.client(Client: Main) = (== D.L.held Client)

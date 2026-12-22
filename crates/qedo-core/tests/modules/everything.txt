@@ -1,0 +1,140 @@
+model "All"
+use "everything.qed" as M
+type Account = { owner: M.Names, money: 0..1 }
+channel own per M.Server: M.Msg max 1
+var a: M.Account = M.Account { owner: M.ana, money: 1 }
+var c: M.Lock.User or none = none
+action Go:
+    when a.money == M.N and M.holder[1] == none
+    M.holder[1] = M.Client[1]
+    match M.light:
+        case M.red: M.light = M.green
+        case M: a = M.accounts[M.ana]
+    M.log = append(M.log, M.Reply(ok: true))
+    send M.Request(from: M.Client[1], amount: 1) on own[M.ana]
+expect "event": always eventually last step is M.Client[1].Ask
+expect "tick": always eventually last step is M.Tick
+scenario "both": M.Client[1].Ask then M.Lock.Take then M.Server receives M.Ping
+view:
+    M.total, a as bars
+===== lock.qed
+const N = 1
+const M = 1
+actor User count N:
+    var busy: bool = false
+action Take:
+    when M == 2
+    pick u from User
+    u.busy = true
+=====>
+model "All"
+type Account = { owner: M.Names, money: 0..1 }
+channel own per M.Server: M.Msg max 1
+var a: M.Account = (record M.Account owner: M.ana money: 1)
+var c: M.Lock.User or none = none
+action Go:
+  when (and (== (. a money) M.N) (== ([] M.holder 1) none))
+  ([] M.holder 1) = ([] M.Client 1)
+  match M.light:
+    case M.red:
+      M.light = M.green
+    case M:
+      a = ([] (. M accounts) (. M ana))
+  M.log = (call append M.log (call M.Reply ok: true))
+  send (call M.Request from: ([] M.Client 1) amount: 1) on ([] own M.ana)
+expect "event": (always (eventually (last-step (. ([] M.Client 1) Ask))))
+expect "tick": (always (eventually (last-step M.Tick)))
+scenario "both": (then (then (. ([] M.Client 1) Ask) M.Lock.Take) (receives M.Server M.Ping))
+view:
+  M.total, a as bars
+const M.N = 3
+const M.Names = (set M.ana M.ben)
+type M.Colour = M.red | M.yellow | M.green
+type M.Msg = M.Request(from: M.Client, amount: 1..3) | M.Reply(ok: bool) | M.Ping
+type M.Account = { owner: M.Names, money: 0..100 }
+type M.Small = 0..5
+type M.Signal = M.Start | M.Stop | M.Pause(seconds: 1..3)
+var M.light: M.Colour = any
+var M.start_light: M.Colour = any of (set M.red M.green)
+var M.log: list of (M.Msg) max 4 = (list)
+var M.pairs: set of ((M.Names, 0..3)) = {}
+var M.accounts: map (M.Names) to (M.Account) = (map-for k: (record M.Account owner: k money: 0) [k in M.Names])
+var M.holder: map (1..M.N) to (M.Client or none) = (map-of [f in (.. 1 M.N)] none)
+var M.total: int = 0
+def M.double(x: 0..10) = (* x 2)
+def M.rich = (set-for (. a owner) [a in (call values M.accounts)] if (> (. a money) 50))
+assume (!= M.light M.yellow)
+channel M.net: M.Msg max 3 (lossy, reorder, duplicate)
+channel M.inbox per M.Server: M.Msg max 2 (drop when full)
+action M.Tick (strongly fair):
+  let (a, b) = (tuple 1 2)
+  pick c from M.Names weighted (map M.ana: 9 M.ben: 1)
+  when (< a b)
+  if (== M.light M.red):
+    M.light = M.green
+  elif (== M.light M.green):
+    M.light = M.yellow
+  else:
+    M.light = M.red
+  for k in M.Names:
+    (. ([] M.accounts k) money) += 1
+  M.total -= 1
+  assert (>= M.total -5), "total too low"
+  match M.light:
+    case M.red:
+      fail "cannot be red here"
+    case M.green:
+      M.total = 0
+action M.Deposit(amount: 1..5) (unfair, progress):
+  (. ([] M.accounts M.ana) money) += amount
+actor M.Client count M.N (may crash, restart resetting log total, may pause):
+  var waiting: bool = false
+  action Ask:
+    when (not waiting)
+    send (call M.Request from: me amount: 1) on M.net
+    waiting = true
+  on (call M.Reply ok: o) from ([] M.inbox 1):
+    waiting = false
+  ignore M.Ping
+actor M.Server in M.Names:
+  timer election: 0..5
+  defer M.Ping, M.Reply
+  process (unfair):
+    start election for 3
+    then wait
+    when (expired election)
+    receive (call M.Request from: c amount: a) from M.net
+    broadcast M.Ping on M.inbox
+    then
+    loop:
+      spawn (call M.Worker job: 1)
+      then again
+    stop
+  var busy: bool = false
+actor M.Worker pool 4:
+  var job: 0..3 = 0
+  var note: bool
+  def busy = (> job 0)
+  process:
+    job = 0
+monitor "every request is answered (M)":
+  var open: set of (M.Client) = {}
+  on (receives M.Server (call M.Request from: c)):
+    open = (| open (set c))
+  on (receives ([] M.Client c) M.Reply):
+    open = (- open (set c))
+  pending when (!= open {})
+  assert (<= (call len open) 2), "too many open requests"
+expect "safe (M)": (always (>= M.total -5))
+expect "eventually green (M)": (always (eventually (== M.light M.green)))
+expect "pairs (M)": (for-each [c d in M.Client] where (!= c d) (never (then-immediately (. c Ask) (. d Ask))))
+expect "recoverable (M)": (always (possible (all [s in M.Server] (is-at s wait))))
+expect "step rule (M)": (always (<= M.total (+ (was M.total) 1)))
+expect "progress (M)": (always (eventually (last-step (receives M.Server M.Request))))
+expect "conserved (M)": (conserved (+ (sum [k in M.Names] (. ([] M.accounts k) money)) M.total))
+action M.Lock.Take:
+  when (== M.Lock.M 2)
+  pick u from M.Server
+  (. u busy) = true
+const M.Lock.N = 4
+const M.Lock.M = 2

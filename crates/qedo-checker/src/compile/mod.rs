@@ -108,6 +108,17 @@ impl Model {
         }
     }
 
+    /// Moves what a module declares to where `ast` names the module, for
+    /// reports about the model's own file.
+    fn place(&mut self, ast: &ast::Model) {
+        let programs = self.programs.iter_mut();
+        let code = programs.flat_map(|p| p.code.iter_mut().map(|ins| &mut ins.span));
+        let properties = self.properties.iter_mut().map(|p| &mut p.span);
+        for span in code.chain(properties).chain(&mut self.note_spans) {
+            *span = ast.locate(*span).0;
+        }
+    }
+
     /// Writes a value as it appears in a model.
     pub fn show(&self, v: &Value) -> String {
         crate::value::show(v, self)
@@ -117,6 +128,34 @@ impl Model {
 /// Compiles a parsed model. A `check:` block that sweeps constants (`N in 2..4`)
 /// gives one model per combination of values.
 pub fn compile(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnostic>> {
+    let mut models = compile_all(src, model).map_err(|errors| {
+        let placed = errors.into_iter().map(|e| model.place(e));
+        placed.collect::<Vec<_>>()
+    })?;
+    if !model.files.is_empty() {
+        for m in &mut models {
+            m.place(model);
+        }
+    }
+    Ok(models)
+}
+
+fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnostic>> {
+    // Without the module every use of its names would be an error too.
+    let missing: Vec<_> = model
+        .items
+        .iter()
+        .filter_map(|item| match &item.kind {
+            ItemKind::Use { path, .. } => Some(Diagnostic::error(
+                path.span,
+                format!("cannot read the module {} here", path.value),
+            )),
+            _ => None,
+        })
+        .collect();
+    if !missing.is_empty() {
+        return Err(missing);
+    }
     // Sweeps are read from the syntax tree first: each needs its own compile.
     let mut sweeps: Vec<(ast::Ident, ast::Expr)> = Vec::new();
     for item in &model.items {
@@ -419,8 +458,12 @@ impl<'a> Compiler<'a> {
             .push(Diagnostic::error(span, msg).with_help(help));
     }
 
-    pub fn line_of(&self, span: Span) -> usize {
-        self.lines.line_col(self.src, span.start).0
+    /// `line 3`, or `line 3 of lock.qed` in a module.
+    pub fn line_of(&self, span: Span) -> String {
+        match self.ast.locate(span).1 {
+            Some((path, line)) => format!("line {line} of {path}"),
+            None => format!("line {}", self.lines.line_col(self.src, span.start).0),
+        }
     }
 
     fn declare(&mut self, name: &ast::Ident, g: G) {
@@ -1773,10 +1816,6 @@ impl<'a> Compiler<'a> {
                         }
                     }
                 }
-                ItemKind::Use { .. } => self.error(
-                    item.span,
-                    "modules (`use`) are not supported by the checker yet",
-                ),
                 ItemKind::Refines { path, .. } => self.m.note(
                     path.span,
                     format!("`refines` is not checked here: cannot read {}", path.value),

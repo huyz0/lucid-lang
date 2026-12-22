@@ -493,6 +493,7 @@ impl<'a> Parser<'a> {
         Model {
             items,
             annotations: std::mem::take(&mut self.annotations),
+            files: vec![],
         }
     }
 }

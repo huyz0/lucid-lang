@@ -23,7 +23,7 @@ type WorkerInput =
   | ProjectionQuery
   | { source: string; files: Files }
   | { id: number; source: string };
-/** What each file that `refines` names holds, or why it cannot be read. */
+/** What each file that `use` or `refines` names holds, or why it cannot be read. */
 export type Files = Record<string, { text: string } | { error: string }>;
 export type Interval = [number, number];
 export interface Projection {

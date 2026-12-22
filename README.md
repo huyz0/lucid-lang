@@ -103,7 +103,8 @@ To prove rules for any number of actors instead of one size, use
 design against a simpler one, write
 [`refines "bank.qed"`](design/refinement.md) in the detailed model.
 There are [built-in models](design/patterns.md) of locks, leases, retries,
-sagas and other common designs to check against.
+sagas and other common designs to check against. To build a model from other
+files, write [`use "lock.qed" as Lock`](design/modules.md).
 
 Libraries for writing the events and running the generated tests plug into
 each language's usual logging: [Rust](crates/qedo-trace) (`tracing`),

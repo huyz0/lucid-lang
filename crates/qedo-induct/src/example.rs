@@ -77,7 +77,7 @@ fn variable(cx: &mut Cx, slot: &Slot, term: &str, terms: &mut Vec<String>, out: 
         return;
     };
     let copies = cx.copies(a).ok().and_then(|s| s.items).unwrap_or_default();
-    let var = slot.key.split('.').nth(1).unwrap_or_default();
+    let var = slot.key.rsplit('.').next().unwrap_or_default();
     for (id, _) in copies {
         let copy = show(cx, &Ty::Actor(a), &id);
         let term = smt::select(term, &id);
@@ -255,14 +255,13 @@ pub fn describe(proof: &Proof, q: &Question, values: &str) -> String {
         };
     };
     out.push_str(&format!("before: {}\n", before.join(", ")));
-    // The name of a step of an actor starts with the name of the actor.
-    let step = path
-        .name
-        .split_once('.')
-        .map_or(path.name.as_str(), |(_, step)| step);
-    let (by, picks) = match path.me {
-        Some(_) => (format!("{}.{step}", choices[0]), &choices[1..]),
-        None => (step.to_owned(), &choices[..]),
+    let (by, picks) = match &path.me {
+        // The name of a step of an actor starts with the name of the actor.
+        Some((a, _)) => {
+            let step = &path.name[cx.m.actors[*a].name.len() + 1..];
+            (format!("{}.{step}", choices[0]), &choices[1..])
+        }
+        None => (path.name.clone(), &choices[..]),
     };
     let with = if picks.is_empty() { "" } else { " with " };
     out.push_str(&format!("step:   {by}{with}{}\n", picks.join(", ")));

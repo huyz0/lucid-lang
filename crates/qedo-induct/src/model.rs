@@ -42,6 +42,7 @@ pub enum Name<'a> {
 }
 
 pub struct Model<'a> {
+    ast: &'a ast::Model,
     src: &'a str,
     lines: LineIndex,
     pub names: BTreeMap<&'a str, Name<'a>>,
@@ -62,6 +63,7 @@ pub struct Model<'a> {
 impl<'a> Model<'a> {
     pub fn new(src: &'a str, ast: &'a ast::Model) -> Result<Self, Stop> {
         let mut m = Model {
+            ast,
             src,
             lines: LineIndex::new(src),
             names: BTreeMap::new(),
@@ -133,7 +135,7 @@ impl<'a> Model<'a> {
                     m.actors.push(actor);
                 }
                 ItemKind::Channel(_) => return stop("channels"),
-                ItemKind::Use { .. } => return stop("`use`"),
+                ItemKind::Use { .. } => return stop("`use` without its file"),
                 ItemKind::Refines { .. } => return stop("`refines` without its file"),
                 ItemKind::Assume(e) => m.assumes.push(e),
                 ItemKind::DoneWhen(e) => m.done.push(e),
@@ -187,13 +189,27 @@ impl<'a> Model<'a> {
         Name::Sym(self.syms.len() as i64 - 1)
     }
 
+    /// The line of the model's own file, also for a part of a module.
     pub fn line(&self, span: Span) -> usize {
+        let (span, _) = self.ast.locate(span);
         self.lines.line_col(self.src, span.start).0
     }
 
+    /// `line 3`, or `line 3 of lock.qed` in a module.
+    pub fn place(&self, span: Span) -> String {
+        match self.ast.locate(span).1 {
+            Some((path, line)) => format!("line {line} of {path}"),
+            None => format!("line {}", self.line(span)),
+        }
+    }
+
     pub fn stop(&self, span: Span, what: &str) -> Stop {
+        let place = match self.ast.locate(span).1 {
+            Some((path, line)) => format!(" ({path}, line {line})"),
+            None => String::new(),
+        };
         Stop {
-            why: format!("induction does not support {what} yet"),
+            why: format!("induction does not support {what} yet{place}"),
             line: self.line(span),
         }
     }

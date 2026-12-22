@@ -27,6 +27,8 @@ pub struct Model {
     pub items: Vec<Item>,
     /// Declaration keyword byte offset to annotations in source order.
     pub annotations: std::collections::BTreeMap<u32, Vec<Annotation>>,
+    /// The files that `use` names, once their declarations are in `items`.
+    pub files: Vec<crate::modules::Source>,
 }
 
 impl Model {

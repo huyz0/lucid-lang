@@ -1,0 +1,184 @@
+use "a.qed" as A
+var n: 0..1 = 0
+expect "local": always (all A in 1..2: A > 0)
+===== a.qed
+const n = 1
+const k = 2
+type Msg = Data(n: 0..3, at: 0..3) | Ack
+type R = { n: 0..3 }
+var x: 0..3 = 0
+var r: R = R { n: n }
+channel c: Msg max 2
+def f(n: 0..3, y: 0..n) = n + k + y
+def g = f(n, k) + len([x]) + min(x, 1)
+action Bind(n: 0..3, m: 0..n):
+    let y = n + x
+    if x == 1:
+        let x = y
+        when x == n
+    elif x == y:
+        let y = 2
+        when y == x
+    when x == y
+    for x in {x, n}:
+        r.n = x
+    let (x, z) = (x, x)
+    when x == z
+    x = n
+action Lists:
+    let a = [n + x for n in 1..n if n > x]
+    let b = {x: n for x in 0..x}
+    let d = sum x, z in 0..x where x > z: x + z + n
+    let e = map x in 0..x: x
+    when a[x] == x if b[n] == n else d == -e[x]
+    x = n
+action Match:
+    match x:
+        case n: x = k
+        case y: x = y
+    match Ack:
+        case Data(at: n, n: y): x = y
+        case Data(z, _): x = z
+        case Ack: x = y
+actor P count 2:
+    var x: 0..3 = n
+    timer t: 0..x
+    def h = x + g
+    action Own:
+        x = h
+        P[n].x = P[me.id].x
+    process:
+        start t for n
+        then wait
+        when t expired and t.x == n
+        receive Data(n, y) from c
+        x = y
+        loop:
+            broadcast Ack on c
+            then n
+            stop
+    on Data(m, y) from c:
+        x = m
+        x = y
+    ignore Ack, Data(m, y)
+    defer Ack
+actor Q in {n, k} is B.R:
+    var n: 0..3 = any of 0..n
+monitor "m":
+    var x: 0..3 = 0
+    on P[i] sends Data(n, q):
+        x = i + q
+    on P[n].Own:
+        x = n
+    on Bind then P[j].Own then, without P[j] receives Ack, [x == n]:
+        assert j == x
+    pending when x == n
+    assert x == 1, "one"
+expect "each": for each p, q in P where p != q:
+    never (p.Own then q.Own)
+expect "at": always (all p in P: p is at wait or p is done or P[n].x == p.x)
+expect "events": always eventually (last step is P[n].Own or last step is P[n] sends Data(n, z))
+expect "can": possible x == 1
+scenario "s": Bind then Bind
+assume x == n
+done when x == n
+view:
+    x as bar
+check:
+    max depth n
+use "b.qed" as B with v = x
+===== b.qed
+var v: 0..3 = 0
+var w: 0..3 = 0
+action Copy:
+    w = v
+actor R count 1:
+    var here: 0..3 = 0
+=====>
+var n: 0..1 = 0
+expect "local": (always (all [A in (.. 1 2)] (> A 0)))
+const A.n = 1
+const A.k = 2
+type A.Msg = A.Data(n: 0..3, at: 0..3) | A.Ack
+type A.R = { n: 0..3 }
+var A.x: 0..3 = 0
+var A.r: A.R = (record A.R n: A.n)
+channel A.c: A.Msg max 2
+def A.f(n: 0..3, y: 0..n) = (+ (+ n A.k) y)
+def A.g = (+ (+ (call A.f A.n A.k) (call len (list A.x))) (call min A.x 1))
+action A.Bind(n: 0..3, m: 0..n):
+  let y = (+ n A.x)
+  if (== A.x 1):
+    let x = y
+    when (== x n)
+  elif (== A.x y):
+    let y = 2
+    when (== y A.x)
+  when (== A.x y)
+  for x in (set A.x n):
+    (. A.r n) = x
+  let (x, z) = (tuple A.x A.x)
+  when (== x z)
+  x = n
+action A.Lists:
+  let a = (list-for (+ n A.x) [n in (.. 1 A.n)] if (> n A.x))
+  let b = (map-for x: A.n [x in (.. 0 A.x)])
+  let d = (sum [x z in (.. 0 A.x)] where (> x z) (+ (+ x z) A.n))
+  let e = (map-of [x in (.. 0 A.x)] x)
+  when (if (== ([] b A.n) A.n) (== ([] a A.x) A.x) (== d (neg ([] e A.x))))
+  A.x = A.n
+action A.Match:
+  match A.x:
+    case A.n:
+      A.x = A.k
+    case y:
+      A.x = y
+  match A.Ack:
+    case (call A.Data at: A.n n: y):
+      A.x = y
+    case (call A.Data z _):
+      A.x = z
+    case A.Ack:
+      A.x = A.y
+actor A.P count 2:
+  var x: 0..3 = A.n
+  timer t: 0..x
+  def h = (+ x A.g)
+  action Own:
+    x = h
+    (. ([] A.P A.n) x) = (. ([] A.P (. me id)) x)
+  process:
+    start t for A.n
+    then wait
+    when (and (expired t) (== (. t x) A.n))
+    receive (call A.Data A.n y) from A.c
+    x = y
+    loop:
+      broadcast A.Ack on A.c
+      then n
+      stop
+  on (call A.Data m y) from A.c:
+    x = m
+    x = y
+  ignore A.Ack, (call A.Data m y)
+  defer A.Ack
+actor A.Q in (set A.n A.k):
+  var n: 0..3 = any of (.. 0 n)
+  var here: 0..3 = 0
+monitor "m (A)":
+  var x: 0..3 = 0
+  on (sends ([] A.P i) (call A.Data A.n q)):
+    x = (+ i q)
+  on (. ([] A.P A.n) Own):
+    x = A.n
+  on (then-without (receives ([] A.P j) A.Ack) (then A.Bind (. ([] A.P j) Own)) (list (== x A.n))):
+    assert (== j x)
+  pending when (== x A.n)
+  assert (== x 1), "one"
+expect "each (A)": (for-each [p q in A.P] where (!= p q) (never (then (. p Own) (. q Own))))
+expect "at (A)": (always (all [p in A.P] (or (or (is-at p wait) (is-done p)) (== (. ([] A.P A.n) x) (. p x)))))
+expect "events (A)": (always (eventually (or (last-step (. ([] A.P A.n) Own)) (last-step (sends ([] A.P A.n) (call A.Data A.n z))))))
+assume (== A.x A.n)
+var A.B.w: 0..3 = 0
+action A.B.Copy:
+  A.B.w = A.x
