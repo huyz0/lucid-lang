@@ -41,7 +41,7 @@ def lucid_file(name):
 def run_tlc(jar, module, cfg):
     with tempfile.TemporaryDirectory() as meta:
         out = subprocess.run(
-            ["java", "-XX:+UseParallelGC", "-cp", jar, "tlc2.TLC", "-deadlock", "-noGenerateSpecTE",
+            ["java", "-XX:+UseParallelGC", "-cp", jar, "tlc2.TLC", "-deadlock",
              "-metadir", meta, "-config", cfg + ".cfg", module + ".tla"],
             cwd=HERE, capture_output=True, text=True).stdout
     states = re.findall(r"(\d+) distinct states found", out)

@@ -433,3 +433,289 @@ fn boundaries() {
     let ok = vec!["Node[1].middle"; 63].join(" then ");
     t.accepts(&format!("expect \"e\": never ({ok})"));
 }
+
+/// Mistakes that used to compile into properties that hold, or steps that
+/// never happen, for no reason in the model.
+#[test]
+fn comparisons_that_are_never_true() {
+    let mut t = Expect::default();
+    let never = |l: &str, r: &str| {
+        format!("these can never be equal: the left side is {l}, the right side is {r}")
+    };
+    let pre = "var c: Colour = red\nvar o: 0..1 or none = none\nvar m: Msg = Ping\nvar n: Node = Node[1]\n\
+               var l: list of 0..1 max 2 = []\nvar s: set of Colour = {}\nvar tup: (bool, 0..1) = (true, 0)\n\
+               var mp: map 0..1 to Colour = {0: red, 1: red}\nactor Other:\n    var w: bool = false\n\
+               actor Named in {red, green}:\n    var u: bool = false\nconst Limit = none\n\
+               type One = Lone(v: 0..1)\ntype Pair = Two(v: 0..1)\n\
+               var nm: Named = Named[red]\nvar oth: Other = Other[1]\nvar one: One = Lone(v: 0)\nvar two: Pair = Two(v: 0)\n\
+               var pairs: (0..1, 0..1) = (0, 0)\nvar triple: (bool, 0..1, bool) = (true, 0, true)\n\
+               const Pings = [Ping]\nconst Keys = {0: red}\nconst Maps = [map k in {}: k]\nconst Full = [{0: red}]\n\
+               const Datas = [Data(n: 1, ok: true)]\nconst Lones = [Lone(v: 1)]\nactor Twin count 2:\n    var z: bool = false\n";
+    let expect = |e: &str| format!("{pre}expect \"e\": always not ({e})");
+    let c = "{red, green}";
+    for (e, l, r) in [
+        ("c == 3", c, "3"),
+        ("c != true", c, "true"),
+        ("3 == c", "3", c),
+        ("c == Ping", c, "Ping"),
+        ("c == x", c, "0..3"),
+        ("x == none", "0..3", "none"),
+        ("x == red", "0..3", "red"),
+        ("o == red", "0..1 or none", "red"),
+        ("m == red", "Data(n: 0..1, ok: bool) | Ping", "red"),
+        ("n == Other", "Node", "Other"),
+        ("n == 1", "Node", "1"),
+        ("n.v == true", "0..1", "true"),
+        ("p.x == true", "0..1", "true"),
+        ("l[0] == red", "0..1", "red"),
+        ("mp[0] == 1", c, "1"),
+        ("l == c", "list of 0..1 max 2", c),
+        ("tup == (1, 1)", "(bool, 0..1)", "(1, 1)"),
+        ("tup == (true, 1, 1)", "(bool, 0..1)", "(true, 1, 1)"),
+        ("len(l) == red", "int", "red"),
+        ("x + 1 == red", "int", "red"),
+        ("(x == 1) == 1", "bool", "1"),
+        ("was c == 1", c, "1"),
+        ("c in {red, 3}", c, "3"),
+        ("c not in [Ping]", c, "Ping"),
+        ("x in s", "0..3", c),
+        ("some v in s: v == 1", c, "1"),
+        ("{v for v in s if v == 1} == {}", c, "1"),
+        ("some v in Pings: v == 1", "Ping", "1"),
+        ("some k in Keys: k == red", "0", "red"),
+        ("some e in Full: s == e", "set of {red, green}", "{0: red}"),
+        ("x == l", "0..3", "list of 0..1 max 2"),
+        ("n == x", "Node", "0..3"),
+        ("n == oth", "Node", "Other"),
+        ("n == red", "Node", "red"),
+        ("one == two", "Lone(v: 0..1)", "Two(v: 0..1)"),
+        ("tup == pairs", "(bool, 0..1)", "(0..1, 0..1)"),
+        (
+            "some a in Datas: some b in Lones: a == b",
+            "Data(n: 1, ok: true)",
+            "Lone(v: 1)",
+        ),
+        (
+            "some p in Node: some q in Twin: p == q",
+            "{Node[1], Node[2]}",
+            "{Twin[1], Twin[2]}",
+        ),
+        ("some p in Node: x == p", "0..3", "{Node[1], Node[2]}"),
+        ("some p in Node: p == red", "{Node[1], Node[2]}", "red"),
+        ("tup == triple", "(bool, 0..1)", "(bool, 0..1, bool)"),
+    ] {
+        t.rejects(&expect(e), &never(l, r));
+    }
+    for ok in [
+        "c == red",
+        "x == 9",
+        "o == none",
+        "o == 1",
+        "m == Ping",
+        "m == Data(n: 1, ok: true)",
+        "n == Node[2]",
+        "n in {Node[1]}",
+        "n.v == 1",
+        "s == {}",
+        "mp == {}",
+        "s - {red} == s",
+        "l + [1] == l",
+        "tup == (true, 1)",
+        "c in s",
+        "x in {}",
+        "x == Limit",
+        "x in {Limit}",
+        "Named[red] == red",
+        "red == Named[red]",
+        "c == Named[red]",
+        "nm == red",
+        "nm == c",
+        "c == nm",
+        "nm == x",
+        "x == nm",
+        "x == Named[red]",
+        "nm == nm",
+        "n == n",
+        "m == m",
+        "one == one",
+        "tup == tup",
+        "some e in Maps: s == e",
+        "some a in Datas: some b in Datas: a == b",
+        "some p in Node: some q in Node: p == q",
+        "some p in Named: some q in Named: p == q",
+        "some p in Named: some q in Node: p == q",
+        "some p in Node: some q in Named: p == q",
+        "some p in Named: x == p",
+        "some p in Named: p == red",
+        "some p in Named: red == p",
+        "(c if x == 1 else x) == 1",
+        "(x if x == 1 else 2) == 2",
+        "double(x) == 2",
+    ] {
+        t.accepts(&expect(ok));
+    }
+    t.accepts(
+        "expect \"e\": for each v, w in Colour where v != w: v == w or v != w or (v, 1) == (w, 1)",
+    );
+    // A local name hides a constant of the same name.
+    t.rejects(
+        &expect("all Limit in {red}: Limit == 1"),
+        &never("red", "1"),
+    );
+}
+
+#[test]
+fn patterns_that_never_match() {
+    let mut t = Expect::default();
+    let msg = "Data(n: 0..1, ok: bool) | Ping";
+    let carries = |c: &str| format!("`{c}` never carries this message; its type is {msg}");
+    t.rejects(
+        "actor R:\n    on red from net:\n        x = 1",
+        &carries("net"),
+    );
+    t.rejects(
+        "actor R count 1:\n    process:\n        receive green from net",
+        &carries("net"),
+    );
+    t.accepts("actor R:\n    on Ping from net:\n        x = 1\n    on Data(n: k) from net:\n        x = k");
+    t.accepts("actor R:\n    on other from net:\n        x = 1");
+    let case = |c: &str| {
+        format!("var c: Colour or none = red\nvar m: Msg = Ping\naction A:\n    match {c}:\n            x = 1\n        case _:\n            x = 2")
+    };
+    t.rejects(
+        &case("c:\n        case Ping"),
+        "this case can never match: the value is always one of {red, green} or none",
+    );
+    t.rejects(
+        &case("m:\n        case red"),
+        &format!("this case can never match: the value is always one of {msg}"),
+    );
+    t.accepts(&case("c:\n        case green"));
+    t.accepts(&case("m:\n        case Data(n: 1)"));
+    // A copy of an `actor A in S` stands for its element of `S`.
+    t.rejects(
+        &format!(
+            "actor Solo:\n    var u: bool = false\n{}",
+            case("Solo:\n        case red")
+        ),
+        "this case can never match: the value is always one of {Solo}",
+    );
+    let named = "actor Named in {red, green}:\n    var u: bool = false\n";
+    t.accepts(&format!(
+        "{named}var nm: Named = Named[red]\n{}",
+        case("nm:\n        case red")
+    ));
+    t.accepts(&format!("{named}action B:\n    pick q from Named\n    match q:\n        case red:\n            x = 1\n        case _:\n            x = 2"));
+    t.rejects(
+        "type Wrap = W(c: Colour) | Bare\nvar w: Wrap = Bare\naction A:\n    match w:\n        case W(c: Ping):\n            x = 1\n        case _:\n            x = 2",
+        "this case can never match: the value is always one of W(c: {red, green}) | Bare",
+    );
+}
+
+#[test]
+fn steps_of_another_actor() {
+    let mut t = Expect::default();
+    let pre = "actor P:\n    process:\n        loop:\n            then crit\nactor Q count 2:\n    action Go:\n        x = 1\n    process:\n        then other\nvar last: Q = Q[1]\n";
+    for (prop, want) in [
+        ("never P is at other", "`P` has no step named `other`"),
+        (
+            "for each q in Q: never q is at crit",
+            "`Q` has no step named `crit`",
+        ),
+        (
+            "never (some q in Q: q is at crit)",
+            "`Q` has no step named `crit`",
+        ),
+        (
+            "never (P.Go then P.crit)",
+            "`P` has no action or step named `Go`",
+        ),
+        (
+            "never (P.other then P.crit)",
+            "`P` has no action or step named `other`",
+        ),
+        (
+            "never (Q[q].crit then Q[q].other)",
+            "`Q` has no action or step named `crit`",
+        ),
+        (
+            "never (Q.crit then Q.other)",
+            "`Q` has no action or step named `crit`",
+        ),
+        ("never Q[1] is at Go", "no process has a step named `Go`"),
+        ("never last is at crit", "`Q` has no step named `crit`"),
+    ] {
+        t.rejects(&format!("{pre}expect \"e\": {prop}"), want);
+    }
+    for prop in [
+        "never P is at crit",
+        "never P is at start",
+        "never last is at other",
+        "for each q in Q: never q is at other",
+        "never (Q[q].Go then Q[q].other)",
+        "never (P.crit then P.start)",
+    ] {
+        t.accepts(&format!("{pre}expect \"e\": {prop}"));
+    }
+}
+
+#[test]
+fn queues_of_actor_copies_are_named() {
+    let mut t = Expect::default();
+    let on = |c: &str| {
+        format!("actor S count 2:\n    on Ping from {c}:\n        x = 1\n    ignore Data")
+    };
+    let pre = "channel mine per S: Msg max 1\n";
+    t.rejects(
+        &format!("{pre}{}", on("mine")),
+        "this channel has one queue per actor copy; say which",
+    );
+    t.rejects_with_help(&format!("{pre}{}", on("mine")), "write `mine[me]`");
+    t.rejects(
+        &format!("{pre}{}", on("mine[S[1]]")),
+        "`ignore` only works with handlers that read their own queue",
+    );
+    t.accepts(&format!("{pre}{}", on("mine[me]")));
+    t.accepts(&on("net"));
+    t.accepts(&format!(
+        "{pre}{}",
+        on("mine[S[1]]").replace("\n    ignore Data", "")
+    ));
+}
+
+#[test]
+fn conditions_on_one_state() {
+    let mut t = Expect::default();
+    let bad = |place: &str| {
+        format!("{place} is about one state, so it cannot use `was` or `last step is`")
+    };
+    let def = "def grew = x > was x\naction Go:\n    x = 1\n";
+    for c in ["was x == 1", "grew", "last step is Go"] {
+        t.rejects(
+            &format!("{def}expect \"e\": always possible ({c})"),
+            &bad("`always possible`"),
+        );
+        t.rejects(
+            &format!("{def}expect \"e\": conserved ({c})"),
+            &bad("`conserved`"),
+        );
+        t.rejects(&format!("{def}assume {c}"), &bad("`assume`"));
+        t.rejects(&format!("{def}done when {c}"), &bad("`done when`"));
+        t.rejects(
+            &format!("{def}check:\n    explore only where {c}"),
+            &bad("`explore only where`"),
+        );
+        t.accepts(&format!("{def}expect \"e\": possible ({c})"));
+    }
+}
+
+#[test]
+fn constants_do_not_call_definitions() {
+    let mut t = Expect::default();
+    let bad = "constants, types and sizes cannot use the definition `double`";
+    t.rejects("const N = double(1)", bad);
+    t.rejects("var y: 0..double(2) = 0", bad);
+    // Properties and initial values come after the definitions.
+    t.accepts("var y: 0..9 = double(1)");
+    t.accepts("expect \"e\": for each n in 0..double(1): never x == n + 5");
+}

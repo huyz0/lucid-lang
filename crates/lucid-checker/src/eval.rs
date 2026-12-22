@@ -873,14 +873,17 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             if !alive(env.m, env.state, a, c) {
                 return Ok(Value::Bool(false));
             }
+            let Some(places) = p.labels.get(label) else {
+                let label = env.m.syms.name(*label);
+                return err(
+                    span,
+                    format!("`{}` has no step named `{label}`", actor.name),
+                );
+            };
             let Value::Int(at) = env.state[actor.slot(c, pc)] else {
                 return Ok(Value::Bool(false));
             };
-            Ok(Value::Bool(
-                p.labels
-                    .get(label)
-                    .is_some_and(|ps| ps.contains(&(at as usize))),
-            ))
+            Ok(Value::Bool(places.contains(&(at as usize))))
         }
         K::IsDone(subject) => {
             let (a, c) = copy_of(env, subject, frame)?;

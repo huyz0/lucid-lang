@@ -3,6 +3,7 @@ name = "lucid-trace"
 description = "Check real Rust code against a Lucid model: step events through `tracing` and a runner for generated tests"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 

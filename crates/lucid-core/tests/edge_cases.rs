@@ -238,6 +238,31 @@ fn deep_nesting_is_an_error_not_a_crash() {
             "{msgs:?}"
         );
     }
+    // A chain of operators nests to the left, one level each.
+    for (first, next) in [
+        ("x", " + x"),
+        ("x", " * x"),
+        ("x", " and x"),
+        ("x", " or x"),
+        ("never (A", " then A"),
+        ("x", ".x"),
+        ("x", "[0]"),
+        ("x", "()"),
+    ] {
+        let chain = |n: usize| {
+            let close = if first.starts_with("never") { ")" } else { "" };
+            format!("expect \"x\": {first}{}{close}\n", next.repeat(n))
+        };
+        let msgs = run(chain(deep));
+        assert!(
+            msgs.iter().any(|m| m.contains("expression is too long")),
+            "{msgs:?}"
+        );
+        // Each line may have as many as is allowed.
+        let msgs = run(chain(1000).repeat(2));
+        assert!(msgs.is_empty(), "{next}: {msgs:?}");
+        assert_eq!(run(chain(1001)).len(), 1);
+    }
     let mut block = String::from("action A:\n");
     for i in 1..200 {
         block.push_str(&format!("{}if x:\n", "    ".repeat(i)));

@@ -15,15 +15,62 @@ TLA+, Alloy, Promela and friends are powerful but hard to approach: unfamiliar m
 - **Small and honest.** A small core language with a precise meaning, so "it passed" means something.
 - **Runs anywhere.** Written in Rust, compiled to WebAssembly, runs in a browser tab with nothing to install.
 
-## Status
+## Try it
 
-The language spec is written ([`design/lucid-spec-v0.md`](design/lucid-spec-v0.md)), the parser is done, and the first model checker works from the command line:
-
-```text
-cargo run --release -p lucid-checker -- check crates/lucid-core/tests/scenarios/peterson.lucid
+```sh
+cargo install --git https://github.com/huyz0/lucid-lang lucid-checker   # installs `lucid`
+lucid check examples/transfer.lucid
 ```
 
-Models can also be drawn: `lucid check --json` writes the model's structure and
+Two transfers read both balances, then write them back:
+
+```lucid
+actor Transfer count 2:
+    var a: 0..100 = 0
+    var b: 0..100 = 0
+    process:
+        a = alice
+        then read_bob
+        b = bob
+        then write
+        alice = a - 10
+        bob = b + 10
+
+expect "money is conserved": always alice + bob == 100
+```
+
+The checker finds the shortest run that loses money:
+
+```text
+✗ "money is conserved" fails after 6 steps:
+  1. Transfer[1] ran step start: Transfer[1].a = 50, Transfer[1] is at read_bob
+  2. Transfer[2] ran step start: Transfer[2].a = 50, Transfer[2] is at read_bob
+  3. Transfer[1] ran step read_bob: Transfer[1].b = 50, Transfer[1] is at write
+  4. Transfer[1] ran step write: alice = 40, bob = 60, Transfer[1] is done
+  5. Transfer[2] ran step read_bob: Transfer[2].b = 60, Transfer[2] is at write
+  6. Transfer[2] ran step write: bob = 70, Transfer[2] is done
+```
+
+`lucid check` exits 0 when every property holds, 1 when one fails, 2 for a
+mistake in the model, and 3 when states or time ran out before the end.
+
+## Learn more
+
+- [The language, as it works today](skills/lucid/SKILL.md), with one page per topic. AI coding agents can install it as a skill: `npx skills add huyz0/lucid-lang`.
+- [The specification](design/lucid-spec-v0.md), which also covers what is planned. It says at the top what is not built yet.
+- [Changes](CHANGELOG.md), [how to contribute](CONTRIBUTING.md) and [how to report a security problem](SECURITY.md).
+
+## Status
+
+Version 0.0.1: the language and the command line may still change. The parser,
+the checker (invariants, deadlock, `possible` and `always possible`, liveness
+under fairness, event patterns, monitors), the drawings, Studio and the
+libraries for Java, Kotlin, Go, Rust and TypeScript work. The checker is
+compared with TLC on ten models in CI.
+
+## Drawings and Studio
+
+`lucid check --json` writes the model's structure and
 every trace as JSON, the React components in [`web/lucid-react`](web/lucid-react)
 draw it (model diagram, state view, trace timeline, sequence diagram, state
 graph, and an interactive viewer that links them), and
@@ -35,6 +82,10 @@ cd web && npm ci && npm run build
 LUCID=../target/release/lucid node lucid-render/dist/bin.js ../examples/transfer.lucid --all --format png
 ```
 
+[Lucid Studio](web/studio/README.md) lets you edit a specification as code or a visual model, run the checker and explore state graphs in your browser. Drafts stay in memory until you close or reload the page.
+
+## Checking real code
+
 Real code can be checked against a model too (§8.5 of the spec). The code
 logs a small JSON event at each step through its usual logger, `lucid verify`
 checks every logged run against the model, and `lucid tests` writes test
@@ -44,8 +95,6 @@ cases from the model for the code's own test suite:
 lucid verify examples/bank.lucid app.log
 lucid tests examples/bank.lucid -o bank-tests.json
 ```
-
-[Lucid Studio](web/studio/README.md) lets you edit a specification as code or a visual model, run the checker and explore state graphs in your browser. Drafts stay in memory until you close or reload the page.
 
 Libraries for writing the events and running the generated tests plug into
 each language's usual logging: [Rust](crates/lucid-trace) (`tracing`),
@@ -156,13 +205,7 @@ Add `--studio report.json` to `prove` or to `verify` with inline contracts.
 Choose **Replay report** in Studio to open the snapshot. The JSON includes
 the full host source and any replayed values.
 
-AI coding agents can learn Lucid from the skill in [`skills/lucid`](skills/lucid):
-
-```text
-npx skills add huyz0/lucid-lang
-```
-
-The browser editor is next.
+## What is where
 
 | Folder | What lives there |
 | --- | --- |
@@ -170,27 +213,28 @@ The browser editor is next.
 | [`research/`](research/) | Prior-art notes: TLA+, PlusCal, Alloy, P, Quint, Promela/SPIN, Scratch, statecharts |
 | [`design/`](design/) | The final, chosen language spec and its rationale |
 | [`crates/`](crates/) | Rust workspace for the implementation: the parser is in `lucid-core`, the checker in `lucid-checker`, and `lucid-wasm-viz` exposes the checker to the browser |
-| [`web/`](web/) | TypeScript: the React renderer, the `lucid-render` image tool, a demo viewer page and the `@lucid-lang/trace` library |
+| [`web/`](web/) | TypeScript: Lucid Studio (the browser editor), the React renderer, the `lucid-render` image tool, a demo viewer page and the `@lucid-lang/trace` library |
 | [`libs/`](libs/) | Libraries for checking real code against a model: Go and Java/Kotlin |
 | [`skills/lucid/`](skills/lucid/) | Agent skill that teaches Lucid to AI coding agents; its models are checked in CI |
 | [`examples/`](examples/) | Small models with bugs to find, used by the renderer's tests |
 
-## Planned architecture
+## Architecture
 
     crates/
-      lucid-core      lexer, parser and AST (done)
+      lucid-core      lexer, parser and AST
       lucid-checker   explicit-state model checker: invariants, deadlock, patterns,
-                      `possible` and `always possible`, liveness under fairness (done)
-      lucid-wasm-viz  WebAssembly binding: check(source) -> Lucid View JSON (done)
-      lucid-trace     Rust library: step events through `tracing`, generated-test runner (done)
+                      `possible` and `always possible`, liveness under fairness
+      lucid-wasm-viz  WebAssembly binding: check(source) -> Lucid View JSON
+      lucid-trace     Rust library: step events through `tracing`, generated-test runner
     libs/
-      go              Go library: step events through `slog`, generated-test runner (done)
-      jvm             Java/Kotlin library: SLF4J, JUnit 5 dynamic tests (done)
+      go              Go library: step events through `slog`, generated-test runner
+      jvm             Java/Kotlin library: SLF4J, JUnit 5 dynamic tests
     web/
-      lucid-react     React components that draw models, states and traces as SVG (done)
-      lucid-render    lucid-render command: any view as SVG or PNG (done)
+      lucid-react     React components that draw models, states and traces as SVG
+      lucid-render    lucid-render command: any view as SVG or PNG
+      studio          Lucid Studio: edit, check and explore models in the browser
       demo            a page with the interactive viewer over the test models
-      lucid-trace     TypeScript library: pino/winston/OTel sinks, test runner (done)
+      lucid-trace     TypeScript library: pino/winston/OTel sinks, test runner
 
 ## License
 

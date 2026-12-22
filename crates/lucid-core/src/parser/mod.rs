@@ -80,11 +80,17 @@ pub(crate) struct Parser<'a> {
     pub(crate) no_calls: bool,
     /// Current nesting of expressions and blocks, limited by [`MAX_DEPTH`].
     depth: u32,
+    /// Operators seen in the current line, limited by [`MAX_CHAIN`].
+    chained: u32,
 }
 
 /// How deeply expressions and blocks may nest. Deeper input is reported as an
 /// error instead of overflowing the stack (which would abort a browser tab).
 pub(crate) const MAX_DEPTH: u32 = 64;
+
+/// How many operators one line may chain (`a + b + c …`). A chain nests to the
+/// left without going through [`Parser::nested`], one level per operator.
+pub(crate) const MAX_CHAIN: u32 = 1000;
 
 impl<'a> Parser<'a> {
     fn new(src: &'a str) -> Self {
@@ -98,6 +104,7 @@ impl<'a> Parser<'a> {
             diags,
             no_calls: false,
             depth: 0,
+            chained: 0,
         }
     }
 
@@ -150,6 +157,9 @@ impl<'a> Parser<'a> {
         if tok.kind != TokenKind::Eof {
             self.pos += 1;
         }
+        if tok.kind == TokenKind::Newline {
+            self.chained = 0;
+        }
         tok
     }
 
@@ -199,6 +209,20 @@ impl<'a> Parser<'a> {
         let result = f(self);
         self.depth -= 1;
         result
+    }
+
+    /// Counts one more operator in the current line, failing past [`MAX_CHAIN`].
+    pub(crate) fn chain(&mut self) -> PResult<()> {
+        self.chained += 1;
+        if self.chained > MAX_CHAIN {
+            let span = self.span();
+            return Err(self.error_help(
+                span,
+                "this expression is too long",
+                format!("Lucid allows at most {MAX_CHAIN} operators in one line; split it up with `def`"),
+            ));
+        }
+        Ok(())
     }
 
     // --- Errors -----------------------------------------------------------

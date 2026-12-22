@@ -297,12 +297,18 @@ impl Compiler<'_> {
                     );
                     return None;
                 }
-                Some(Check::AlwaysPossible(self.expr(cx, inner)))
+                let c = self.expr(cx, inner);
+                self.state_only(&c, "`always possible`");
+                Some(Check::AlwaysPossible(c))
             }
             ExprKind::Unary {
                 op: UnaryOp::Conserved,
                 operand,
-            } => Some(Check::Conserved(self.expr(cx, operand))),
+            } => {
+                let e = self.expr(cx, operand);
+                self.state_only(&e, "`conserved`");
+                Some(Check::Conserved(e))
+            }
             ExprKind::Unary {
                 op: UnaryOp::Never,
                 operand,

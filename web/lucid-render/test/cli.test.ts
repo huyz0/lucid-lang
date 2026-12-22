@@ -25,7 +25,8 @@ const name = model.split("/").pop().replace(/\\.lucid$/, "");
 if (name === "crash") { console.error("boom"); process.exit(101); }
 if (name === "garbage") { process.stdout.write("not json"); process.exit(0); }
 const doc = readFileSync(${JSON.stringify(fixtures)} + "/" + (name.split("-")[1] ?? "crossing") + ".json", "utf8");
-if (name.startsWith("exit3-")) { process.stdout.write(doc); process.exit(3); }
+const exit = /^exit(\\d)-/.exec(name);
+if (exit) { process.stdout.write(doc); process.exit(Number(exit[1])); }
 if (name.startsWith("blank-")) { process.stdout.write("  \\n"); process.exit(1); }
 if (name.startsWith("killed-")) { writeSync(1, doc); process.kill(process.pid, "SIGKILL"); }
 if (name.startsWith("big-")) { writeSync(1, doc + " ".repeat(3 * 1024 * 1024)); process.exit(0); }
@@ -171,7 +172,9 @@ describe("lucid-render", () => {
 
   it("accepts only clean output from the lucid command", async () => {
     const fail = (name: string) => loadDocument(join(tmp, `${name}.lucid`), { lucid });
-    await expect(fail("exit3-crossing")).rejects.toThrow(RenderError);
+    await expect(fail("exit4-crossing")).rejects.toThrow(RenderError);
+    // 3: a limit cut the check short, which the document says itself.
+    expect((await fail("exit3-crossing")).models[0].name).toBe("Crossing");
     await expect(fail("blank-crossing")).rejects.toThrow(/failed/);
     await expect(fail("killed-crossing")).rejects.toThrow(/failed/);
     expect((await fail("big-crossing")).models[0].name).toBe("Crossing");
