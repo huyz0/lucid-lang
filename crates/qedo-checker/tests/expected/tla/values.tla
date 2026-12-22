@@ -58,6 +58,9 @@ copies_are_members == "ana" \in {"ana", "ben"}
 \* empty is empty
 empty_is_empty == e = {} /\ {} = e /\ e \ {} = e
 
+\* a full map is not empty
+a_full_map_is_not_empty == ~(e = {} /\ DOMAIN m = {})
+
 \* variant field
 variant_field == msg.n = 1
 
@@ -68,8 +71,6 @@ step_in_an_if == ~(pc = "inside")
 \* map with a filter
 map_with_a_filter == [k \in {k \in {0, 1}: k = 1} |-> 1] = (1 :> 1)
 
-\* Left out: "a full map is not empty": this mixes different kinds of values, which TLA+ tools cannot compare.
-
 \* Left out: "an empty map is the empty set": this mixes different kinds of values, which TLA+ tools cannot compare.
 ======================================================
 
@@ -79,6 +80,7 @@ CONSTANT none = none
 INVARIANT TypeOK
 INVARIANT copies_are_members
 INVARIANT empty_is_empty
+INVARIANT a_full_map_is_not_empty
 INVARIANT variant_field
 INVARIANT map_with_a_filter
 
@@ -86,7 +88,5 @@ INVARIANT map_with_a_filter
 SPECIFICATION Spec
 CONSTANT none = none
 INVARIANT step_in_an_if
-
----- left out: a full map is not empty: this mixes different kinds of values, which TLA+ tools cannot compare
 
 ---- left out: an empty map is the empty set: this mixes different kinds of values, which TLA+ tools cannot compare

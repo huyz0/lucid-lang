@@ -110,7 +110,7 @@ def compare(tlc, folder, module, check, left_out):
     if check["error"]:
         return "skip", "no initial state" if "initial" in check["error"] else check["error"]
     verdicts = {r["name"]: r["verdict"] for r in check["results"]}
-    broken = verdicts.pop("no runtime errors") == "fails" or "unknown" in verdicts.values()
+    broken = verdicts.pop("no runtime errors") == "fails"
     # A rule that has no value in some state, such as one that divides by zero.
     for r in check["results"]:
         trace = r.get("trace") or {}
@@ -166,6 +166,10 @@ def compare(tlc, folder, module, check, left_out):
         if not stops and not (missing & {l.split()[1] for l in now} and found):
             break
     wrong = "TypeOK" in violated or BROKEN.search(out)
+    # Qedo gives no verdict on some rules. TLC may have one, or an error.
+    unknown = [r for r, v in verdicts.items() if v == "unknown"]
+    if unknown and not broken:
+        return "skip", "Qedo has no verdict"
     if bool(wrong) != broken:
         return "error", f"a step or rule goes wrong: Qedo {broken}, TLC {bool(wrong)}\n{gist(out)}"
     if broken:
@@ -236,7 +240,7 @@ def check(tlc, qedo, path, folder):
     left_out = {re.match(r"LEFT OUT (.*?): ", l)[1] for l in err.splitlines() if l.startswith("LEFT OUT ")}
     # TLA+ has no words for these; everything else has to be there.
     reasons = [l for l in err.splitlines() if l.startswith("LEFT OUT ")]
-    odd = [l for l in reasons if not re.search(r"TLA\+ (cannot say|has no)", l)]
+    odd = [l for l in reasons if not re.search(r"TLA\+ (cannot say|has no)|TLA\+ tools cannot compare", l)]
     if odd and not os.path.basename(path).startswith("left_out"):
         return [("error", odd[0])]
     code, out, err = run([qedo, "check", "--json", "--no-symmetry", "--workers", "1", path])

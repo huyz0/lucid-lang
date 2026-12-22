@@ -347,12 +347,7 @@ impl Writer<'_> {
 
     /// The type for both; `top` when a copy may stand for its key.
     fn joined_in(&self, a: &Ty, b: &Ty, top: bool, span: Span) -> R<Ty> {
-        if types::confuses(self.m, a, b, top) {
-            return Err(super::Why::new(
-                span,
-                "this mixes copies of an actor with other values that are written the same in TLA+",
-            ));
-        }
+        self.distinct(a, b, top, span)?;
         join(self.m, a, b).ok_or_else(|| {
             super::Why::new(
                 span,
@@ -361,10 +356,30 @@ impl Writer<'_> {
         })
     }
 
+    /// Stops at values that differ but are written the same.
+    fn distinct(&self, a: &Ty, b: &Ty, top: bool, span: Span) -> R<()> {
+        if types::confuses(self.m, a, b, top) {
+            return Err(super::Why::new(
+                span,
+                "this mixes copies of an actor with other values that are written the same in TLA+",
+            ));
+        }
+        Ok(())
+    }
+
     /// Two expressions that end up in the same place, with a type for both.
     fn both(&mut self, a: &E, b: &E, cx: &mut Cx, want: Option<&Ty>, span: Span) -> R<(X, X, Ty)> {
-        let mut x = self.expr(a, cx, want)?;
-        let mut y = self.expr(b, cx, want)?;
+        let (x, y) = (self.expr(a, cx, want)?, self.expr(b, cx, want)?);
+        self.alike((a, x), (b, y), cx, span)
+    }
+
+    fn alike(
+        &mut self,
+        (a, mut x): (&E, X),
+        (b, mut y): (&E, X),
+        cx: &mut Cx,
+        span: Span,
+    ) -> R<(X, X, Ty)> {
         let ty = self.joined(&x.ty, &y.ty, span)?;
         // `{}` may be the empty map: the other side tells.
         if types::vague(&x.ty) {
@@ -700,7 +715,27 @@ impl Writer<'_> {
                 return Ok(bool_x(format!("{} {sign} {}", side(&x), side(&y)), level));
             }
             Eq | Ne => {
-                let (x, y, _) = self.both(a, b, cx, None, span)?;
+                let (x, y) = (self.expr(a, cx, None)?, self.expr(b, cx, None)?);
+                let kinds = (types::plain(self.m, &x.ty), types::plain(self.m, &y.ty));
+                // A set and a map are equal only if both are empty.
+                let pair = match kinds {
+                    (Some(Ty::Set(t)), Some(Ty::Map(..))) if !types::is_nothing(&t) => {
+                        Some((&x, &y))
+                    }
+                    (Some(Ty::Map(..)), Some(Ty::Set(t))) if !types::is_nothing(&t) => {
+                        Some((&y, &x))
+                    }
+                    _ => None,
+                };
+                if let Some((set, map)) = pair {
+                    let (set, map) = (set.at(OPERATOR), map.atom());
+                    let both = bool_x(format!("{set} = {{}} /\\ DOMAIN {map} = {{}}"), AND);
+                    return Ok(match op {
+                        Eq => both,
+                        _ => bool_x(format!("~{}", both.atom()), NOT),
+                    });
+                }
+                let (x, y, _) = self.alike((a, x), (b, y), cx, span)?;
                 let sign = if op == Eq { "=" } else { "#" };
                 let s = format!("{} {sign} {}", x.at(OPERATOR), y.at(OPERATOR));
                 return Ok(bool_x(s, COMPARE));
@@ -756,7 +791,7 @@ impl Writer<'_> {
                         Some(Ty::Map(..)) => false,
                         _ => true,
                     };
-                    self.joined_in(&x.ty, t, top, span)?;
+                    self.distinct(&x.ty, t, top, span)?;
                 }
                 match kind {
                     Some(Ty::Set(_)) => {
@@ -779,7 +814,7 @@ impl Writer<'_> {
                 }
             }
             Subset => {
-                self.joined(&x.ty, &y.ty, span)?;
+                self.distinct(&x.ty, &y.ty, true, span)?;
                 bool_x(sign("\\subseteq"), COMPARE)
             }
             Union | Intersect => {
@@ -787,7 +822,7 @@ impl Writer<'_> {
                 op2(if op == Union { "\\cup" } else { "\\cap" }, ty)
             }
             Sub if matches!(kind, Some(Ty::Set(_))) => {
-                self.joined(&x.ty, &y.ty, span)?;
+                self.distinct(&x.ty, &y.ty, true, span)?;
                 op2("\\", x.ty.clone())
             }
             Add if matches!(kind, Some(Ty::List(..))) => {

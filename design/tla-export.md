@@ -82,7 +82,8 @@ refused, with the line. That happens when a loop inside one step goes through
 a collection that changes and may hold more than 32 values, when a step has too
 many different paths, or when a monitor makes a choice. TLA+ writes a copy of
 `actor A in S` like its element of `S`, so a model or rule that depends on the
-difference is refused or left out as well.
+difference is refused or left out as well. So is one that compares values of different kinds, such as a set
+and a map, beyond asking whether both are empty.
 
 Some differences remain, because TLC works in another way:
 

@@ -115,6 +115,9 @@ names_have_an_order == Sorted({"pale", "dark"}, LAMBDA a, b: Before(a, b))[1] = 
 
 \* values in order
 values_in_order == (LET ks == Sorted(DOMAIN steps, LAMBDA a, b: ~a /\ b) IN [i \in DOMAIN ks |-> steps[ks[i]]]) # <<"pale">> /\ Len(LET ks == Sorted(DOMAIN flags, LAMBDA a, b: Before(a, b)) IN [i \in DOMAIN ks |-> flags[ks[i]]]) = 2
+
+\* a set is no map
+a_set_is_no_map == ~({LET_} = {} /\ DOMAIN steps = {}) /\ ~({LET_} = {} /\ DOMAIN steps = {})
 =====================================================
 
 ---- names.cfg
@@ -125,6 +128,7 @@ INVARIANT Init_3
 INVARIANT _3_is_too_much
 INVARIANT names_have_an_order
 INVARIANT values_in_order
+INVARIANT a_set_is_no_map
 
 ---- names_a_message_is_painted.cfg: a message is painted
 SPECIFICATION Spec
