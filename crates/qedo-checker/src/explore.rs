@@ -79,7 +79,8 @@ impl Graph {
             + self.cut.capacity() * 8
     }
 
-    /// The length of the shortest path to state `s`.
+    /// The length of the path that first found state `s`: a shortest one, but
+    /// not in a simulation.
     pub fn depth(&self, s: u32) -> u32 {
         self.depths[self.depths.partition_point(|&(first, _)| first <= s) - 1].1
     }
