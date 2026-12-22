@@ -88,7 +88,8 @@ rule, and 2 otherwise.
 ## What it covers
 
 The proof reads rules of the form `always`, `never`, `for each … always` and
-`conserved`, with `was` for the state before a step. It covers variables of
+`conserved`, with `was` for the state before a step, rules about the initial
+state only, and [`refines`](refinement.md). It covers variables of
 every type, actions, processes with steps, crashes and restarts. Counts and
 sums can go over any number of copies.
 

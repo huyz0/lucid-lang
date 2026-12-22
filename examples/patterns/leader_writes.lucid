@@ -1,0 +1,31 @@
+# A leader can pause after it got the lease, and write after another took over.
+# The store keeps the highest token it has seen and refuses older ones.
+model "Leader writes"
+
+const N = 2
+const Terms = 4
+var term: 0..Terms = 0
+var stored: 0..Terms = 0
+
+actor Node count N:
+    var token: 0..Terms = 0
+
+    action Lead:
+        when term < Terms
+        term += 1
+        token = term
+
+    action Write:
+        when token > 0
+        if token >= stored:
+            stored = token
+
+refines "patterns/lease" where granted means term, accepted means stored
+
+assume Terms >= 1
+expect "tokens are granted": always (all n in Node: n.token <= term)
+
+check:
+    N in 1..3
+    Terms in 1..3
+    deadlock off

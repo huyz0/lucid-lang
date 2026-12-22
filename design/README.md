@@ -7,3 +7,5 @@ The concluded Lucid language design, synthesised from the ten style proposals in
 - [`gap-review.md`](gap-review.md): feature-by-feature comparison with TLA+, Quint, Alloy 6, P, SPIN, UPPAAL and nuXmv, and what was added, deferred or rejected for spec v0.3.
 - [`flow-format.md`](flow-format.md): proofs from compiler output, what they cover, and how to add a language.
 - [`induction.md`](induction.md): proofs for every size of a model, how to read the results, and what they cover.
+- [`refinement.md`](refinement.md): how to check a detailed model against a simpler one.
+- [`patterns.md`](patterns.md): built-in models of locks, leases, retries and other common designs.

@@ -1,0 +1,68 @@
+model "Bank"
+const N = 5
+var money: 0..N = N
+action Pay(n: 1..N):
+    when n <= money
+    money -= n
+expect "never more": always money <= N
+expect "it only": always (n(1) implies money <= was money + 1)
+expect "each": for each k in 1..2 where k < 2: never money == 0 - k
+expect "later": eventually money == 0
+expect "one": money == N
+scenario "refund": Refund
+def n(i: int) = i == 1
+action Refund:
+    money += 1
+=====
+model "Two accounts"
+const N = 9
+var alice: 0..N = N
+var bob: 0..N = 0
+refines "simple.lucid" where money means alice + bob
+expect "small": always alice <= N
+-----
+const N = 9
+var money: 0..N = N
+refines "simple.lucid"
+-----
+var pots: set of 0..5 = {}
+refines "simple.lucid" where:
+    money means sum p in pots: p
+-----
+var alice: 0..5 = 5
+def money = alice
+refines "simple.lucid"
+=====
+model "Two accounts"
+const N = 9
+var alice: 0..N = N
+var bob: 0..N = 0
+expect "small": (always (<= alice N))
+expect "starts like simple.lucid": (== (+ alice bob) N)
+expect "each step is a step of simple.lucid": (always (or (or (== (+ alice bob) (was (+ alice bob))) (some [n'1 in (.. 1 N)] (and (<= n'1 (was (+ alice bob))) (and (in (- (was (+ alice bob)) n'1) (.. 0 N)) (== (+ alice bob) (- (was (+ alice bob)) n'1)))))) (and (in (+ (was (+ alice bob)) 1) (.. 0 N)) (== (+ alice bob) (+ (was (+ alice bob)) 1)))))
+expect "never more (simple.lucid)": (always (<= (+ alice bob) N))
+expect "it only (simple.lucid)": (always (implies (== 1 1) (<= (+ alice bob) (+ (was (+ alice bob)) 1))))
+expect "each (simple.lucid)": (for-each [k'2 in (.. 1 2)] where (< k'2 2) (never (== (+ alice bob) (- 0 k'2))))
+-----
+const N = 9
+var money: 0..N = N
+expect "starts like simple.lucid": (== money N)
+expect "each step is a step of simple.lucid": (always (or (or (== money (was money)) (some [n'1 in (.. 1 N)] (and (<= n'1 (was money)) (and (in (- (was money) n'1) (.. 0 N)) (== money (- (was money) n'1)))))) (and (in (+ (was money) 1) (.. 0 N)) (== money (+ (was money) 1)))))
+expect "never more (simple.lucid)": (always (<= money N))
+expect "it only (simple.lucid)": (always (implies (== 1 1) (<= money (+ (was money) 1))))
+expect "each (simple.lucid)": (for-each [k'2 in (.. 1 2)] where (< k'2 2) (never (== money (- 0 k'2))))
+-----
+var pots: set of (0..5) = {}
+expect "starts like simple.lucid": (== (sum [p in pots] p) 5)
+expect "each step is a step of simple.lucid": (always (or (or (== (sum [p in pots] p) (was (sum [p in pots] p))) (some [n'1 in (.. 1 5)] (and (<= n'1 (was (sum [p in pots] p))) (and (in (- (was (sum [p in pots] p)) n'1) (.. 0 5)) (== (sum [p in pots] p) (- (was (sum [p in pots] p)) n'1)))))) (and (in (+ (was (sum [p in pots] p)) 1) (.. 0 5)) (== (sum [p in pots] p) (+ (was (sum [p in pots] p)) 1)))))
+expect "never more (simple.lucid)": (always (<= (sum [p in pots] p) 5))
+expect "it only (simple.lucid)": (always (implies (== 1 1) (<= (sum [p in pots] p) (+ (was (sum [p in pots] p)) 1))))
+expect "each (simple.lucid)": (for-each [k'2 in (.. 1 2)] where (< k'2 2) (never (== (sum [p in pots] p) (- 0 k'2))))
+-----
+var alice: 0..5 = 5
+def money = alice
+expect "starts like simple.lucid": (== money 5)
+expect "each step is a step of simple.lucid": (always (or (or (== money (was money)) (some [n'1 in (.. 1 5)] (and (<= n'1 (was money)) (and (in (- (was money) n'1) (.. 0 5)) (== money (- (was money) n'1)))))) (and (in (+ (was money) 1) (.. 0 5)) (== money (+ (was money) 1)))))
+expect "never more (simple.lucid)": (always (<= money 5))
+expect "it only (simple.lucid)": (always (implies (== 1 1) (<= money (+ (was money) 1))))
+expect "each (simple.lucid)": (for-each [k'2 in (.. 1 2)] where (< k'2 2) (never (== money (- 0 k'2))))

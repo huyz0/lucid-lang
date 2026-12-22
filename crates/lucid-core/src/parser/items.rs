@@ -82,6 +82,7 @@ impl<'a> Parser<'a> {
                 ItemKind::Check(self.block("check", Self::check_item)?)
             }
             T::Use => self.use_decl()?,
+            T::Ident if self.at_word("refines") && self.nth(1) == T::Str => self.refines()?,
             _ => {
                 let looks_like_statement = matches!(
                     self.kind(),
@@ -616,6 +617,38 @@ impl<'a> Parser<'a> {
         }
         self.end_line()?;
         Ok(ItemKind::Use { path, alias, with })
+    }
+
+    /// `refines "bank.lucid" where money means alice + bob`, or `where:` and
+    /// one meaning on each line below.
+    fn refines(&mut self) -> PResult<ItemKind> {
+        self.bump();
+        let path = self.string("with the file of the simpler model")?;
+        let mut means = Vec::new();
+        if self.eat(T::Where) {
+            if self.eat(T::Colon) {
+                means = self.block("where", |p| {
+                    let meaning = p.meaning()?;
+                    p.end_line()?;
+                    Ok(meaning)
+                })?;
+                return Ok(ItemKind::Refines { path, means });
+            }
+            means.push(self.meaning()?);
+            while self.eat(T::Comma) {
+                means.push(self.meaning()?);
+            }
+        }
+        self.end_line()?;
+        Ok(ItemKind::Refines { path, means })
+    }
+
+    fn meaning(&mut self) -> PResult<(Ident, Expr)> {
+        let name = self.ident("a variable of the simpler model")?;
+        if !self.eat_word("means") {
+            return Err(self.unexpected("`means`, like `money means alice + bob`"));
+        }
+        Ok((name, self.expr()?))
     }
 }
 

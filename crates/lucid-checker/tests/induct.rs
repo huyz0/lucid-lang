@@ -131,6 +131,22 @@ fn a_missing_solver_is_an_error() {
         .starts_with("ERROR z3: "));
 }
 
+/// The patterns and the examples that refine them hold for every size.
+#[test]
+fn patterns_and_their_examples_are_proved() {
+    let mut proved = 0;
+    for dir in ["crates/lucid-core/src/patterns", "examples/patterns"] {
+        for entry in std::fs::read_dir(root().join(dir)).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            let (code, out, err) = induct(&[&format!("{dir}/{name}")]);
+            assert_eq!(code, Some(0), "{name}: {out}{err}");
+            assert!(!out.contains("not covered"), "{name}: {out}");
+            proved += 1;
+        }
+    }
+    assert_eq!(proved, 16);
+}
+
 /// The rules that `lucid check` found to fail.
 fn failures(file: &str) -> Vec<String> {
     let out = lucid(&["check", "--time-limit", "20s", file]);
@@ -153,6 +169,8 @@ fn the_checker_agrees_with_each_proof() {
     }
     let dirs = [
         "examples",
+        "examples/patterns",
+        "crates/lucid-core/src/patterns",
         "skills/lucid/examples",
         "crates/lucid-checker/tests/cases",
         "crates/lucid-checker/tests/conform",

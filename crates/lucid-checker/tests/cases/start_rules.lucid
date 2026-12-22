@@ -1,0 +1,12 @@
+# A rule without `always` is about the initial states: a failure shows that
+# state and no steps.
+model "Start rules"
+
+var n: 0..3 = 1
+
+action more:
+    when n < 3
+    n += 1
+
+expect "one": n == 1
+expect "empty": n == 0

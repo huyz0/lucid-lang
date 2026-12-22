@@ -1,0 +1,24 @@
+# A client sends a payment again when no answer comes. The server remembers
+# which payments it has made.
+model "Payments"
+
+const N = 2
+const Payments = 1..N
+var sent: set of Payments = {}
+var known: set of Payments = {}
+var charged: map Payments to 0..3 = map p in Payments: 0
+
+action Send(p: Payments):
+    sent = with(sent, p)
+
+action Receive(p: Payments):
+    when p in sent and p not in known
+    known = with(known, p)
+    charged[p] += 1
+
+refines "patterns/once" where Requests means Payments, effects means charged
+
+expect "only known payments are charged": always (all p in Payments: charged[p] == (1 if p in known else 0))
+
+check:
+    N in 1..3

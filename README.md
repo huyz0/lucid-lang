@@ -97,7 +97,11 @@ lucid tests examples/bank.lucid -o bank-tests.json
 ```
 
 To prove rules for any number of actors instead of one size, use
-[`lucid induct examples/lock.lucid`](design/induction.md).
+[`lucid induct examples/lock.lucid`](design/induction.md). To check a detailed
+design against a simpler one, write
+[`refines "bank.lucid"`](design/refinement.md) in the detailed model.
+There are [built-in models](design/patterns.md) of locks, leases, retries,
+sagas and other common designs to check against.
 
 Libraries for writing the events and running the generated tests plug into
 each language's usual logging: [Rust](crates/lucid-trace) (`tracing`),

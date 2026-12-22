@@ -1,0 +1,36 @@
+# A webhook is delivered again after a failure, up to a limit.
+model "Webhook"
+
+const N = 2
+const Limit = 3
+type Status = waiting | sending | delivered | dropped
+const Hooks = 1..N
+var status: map Hooks to Status = map h in Hooks: waiting
+var tries: map Hooks to 0..Limit = map h in Hooks: 0
+
+action Send(h: Hooks):
+    when status[h] == waiting
+    status[h] = sending
+    tries[h] += 1
+
+action Succeed(h: Hooks):
+    when status[h] == sending
+    status[h] = delivered
+
+action Fail(h: Hooks):
+    when status[h] == sending
+    status[h] = waiting if tries[h] < Limit else dropped
+
+refines "patterns/retry" where:
+    Requests means Hooks
+    Most means Limit
+    succeeded means map h in Hooks: status[h] == delivered
+
+assume Limit >= 1
+expect "a waiting hook has tries left": always (all h in Hooks: status[h] == waiting implies tries[h] < Limit)
+expect "a sent hook was tried": always (all h in Hooks: status[h] in {sending, delivered} implies tries[h] > 0)
+
+check:
+    N in 1..2
+    Limit in 1..3
+    deadlock off

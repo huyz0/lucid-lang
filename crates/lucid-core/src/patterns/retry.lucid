@@ -1,0 +1,26 @@
+# A request is tried a limited number of times, and never after it succeeded.
+model "Retry"
+
+const N = 2
+const Most = 3
+const Requests = 1..N
+var tries: map Requests to int = map r in Requests: 0
+var succeeded: map Requests to bool = map r in Requests: false
+
+action Try(r: Requests):
+    when not succeeded[r] and tries[r] < Most
+    tries[r] += 1
+
+action Succeed(r: Requests):
+    when not succeeded[r] and tries[r] > 0
+    succeeded[r] = true
+
+assume Most >= 1
+expect "a limited number of tries": always (all r in Requests: tries[r] in 0..Most)
+expect "no success without a try": always (all r in Requests: succeeded[r] implies tries[r] > 0)
+expect "no try after success": always (all r in Requests: was succeeded[r] implies tries[r] == was tries[r])
+
+check:
+    N in 1..2
+    Most in 1..3
+    deadlock off

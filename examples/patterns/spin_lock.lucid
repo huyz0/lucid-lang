@@ -1,0 +1,22 @@
+# Workers share a flag. Testing and setting it is one step.
+model "Spin lock"
+
+const N = 3
+var busy: bool = false
+
+actor Worker count N:
+    process:
+        loop:
+            when not busy
+            busy = true
+            then critical
+            busy = false
+
+refines "patterns/lock" where:
+    Owners means Worker
+    held means map w in Worker: w is at critical
+
+expect "busy while one works": always busy == (some w in Worker: w is at critical)
+
+check:
+    N in 1..3

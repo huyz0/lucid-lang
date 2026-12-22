@@ -1,0 +1,30 @@
+# A counter of readers, with -1 for a writer.
+model "Shared file"
+
+const N = 3
+var users: -1..N = 0
+
+actor Client count N:
+    process:
+        loop:
+            pick write from {true, false}
+            if write:
+                when users == 0
+                users = -1
+                then writes
+                users = 0
+            else:
+                when users >= 0
+                users += 1
+                then reads
+                users -= 1
+
+refines "patterns/read_write_lock" where:
+    Owners means Client
+    reading means map c in Client: c is at reads
+    writing means map c in Client: c is at writes
+
+expect "the counter is right": always users == (count c in Client: c is at reads) - (count c in Client: c is at writes)
+
+check:
+    N in 1..3

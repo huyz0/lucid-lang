@@ -1,0 +1,30 @@
+# Not read.
+=====
+actor Worker count 2:
+    var busy: bool = false
+refines "patterns/lock" where:
+    Owners means Worker
+    held means map w in Worker: w.busy
+-----
+var held: map 1..3 to bool = map i in 1..3: false
+refines "patterns/lock"
+-----
+refines "patterns/locks"
+=====
+actor Worker count 2:
+  var busy: bool = false
+expect "starts like patterns/lock": (== (map-of [w in Worker] (. w busy)) (map-of [o'1 in Worker] false))
+expect "each step is a step of patterns/lock": (always (or (or (== (map-of [w in Worker] (. w busy)) (was (map-of [w in Worker] (. w busy)))) (some [o'2 in Worker] (and (not (some [p'3 in Worker] ([] (was (map-of [w in Worker] (. w busy))) p'3))) (and (in o'2 Worker) (== (map-of [w in Worker] (. w busy)) (map-of [k'4 in Worker] (if (== k'4 o'2) true ([] (was (map-of [w in Worker] (. w busy))) k'4)))))))) (some [o'5 in Worker] (and ([] (was (map-of [w in Worker] (. w busy))) o'5) (and (in o'5 Worker) (== (map-of [w in Worker] (. w busy)) (map-of [k'6 in Worker] (if (== k'6 o'5) false ([] (was (map-of [w in Worker] (. w busy))) k'6)))))))))
+expect "one at a time (patterns/lock)": (for-each [o'7 p'8 in Worker] where (!= o'7 p'8) (never (and ([] (map-of [w in Worker] (. w busy)) o'7) ([] (map-of [w in Worker] (. w busy)) p'8))))
+-----
+var held: map (1..3) to (bool) = (map-of [i in (.. 1 3)] false)
+expect "starts like patterns/lock": (== held (map-of [o'1 in (.. 1 3)] false))
+expect "each step is a step of patterns/lock": (always (or (or (== held (was held)) (some [o'2 in (.. 1 3)] (and (not (some [p'3 in (.. 1 3)] ([] (was held) p'3))) (and (in o'2 (.. 1 3)) (== held (map-of [k'4 in (.. 1 3)] (if (== k'4 o'2) true ([] (was held) k'4)))))))) (some [o'5 in (.. 1 3)] (and ([] (was held) o'5) (and (in o'5 (.. 1 3)) (== held (map-of [k'6 in (.. 1 3)] (if (== k'6 o'5) false ([] (was held) k'6)))))))))
+expect "one at a time (patterns/lock)": (for-each [o'7 p'8 in (.. 1 3)] where (!= o'7 p'8) (never (and ([] held o'7) ([] held p'8))))
+-----
+error: there is no pattern `locks`
+ --> 1:9
+  |
+1 | refines "patterns/locks"
+  |         ^^^^^^^^^^^^^^^^
+  = help: the patterns are lock, read_write_lock, semaphore, lease, once, retry, saga, permission

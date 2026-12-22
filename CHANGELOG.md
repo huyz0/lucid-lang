@@ -34,3 +34,4 @@ If you used the repository before this release, these results and rules changed.
 - `lucid --version`.
 - `lucid prove --lower` proves methods that already exist in Go, Java, Kotlin, Rust and TypeScript, from what their compiler makes of them.
 - `lucid induct` proves rules for any number of actors.
+- `refines "simple.lucid" where x means …` checks that a model follows a simpler one, and `lucid patterns` has eight simpler models to follow.

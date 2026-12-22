@@ -68,6 +68,8 @@ impl Report {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
+    /// About the first state only.
+    Start,
     /// About one state.
     State,
     /// About a state and the one before it.
@@ -85,7 +87,7 @@ const BATCH: usize = 32;
 const NO_FAILURE: &str = "no step fails";
 const NO_DEADLOCK: &str = "a step is always possible";
 
-/// The condition a rule puts on every state, or why it has none.
+/// The condition a rule puts on the states, or why it has none.
 fn condition(e: &Expr) -> Result<Expr, &'static str> {
     let boxed = |op, operand: &Expr| {
         let kind = E::Unary {
@@ -132,9 +134,24 @@ fn condition(e: &Expr) -> Result<Expr, &'static str> {
                 e.span,
             )),
             (U::Possible, _) => Err("what is possible"),
+            (U::Neg | U::Not | U::Was, _) if !temporal(operand) => Ok(e.clone()),
             _ => Err("what happens over time"),
         },
-        _ => Err("what happens over time"),
+        _ if temporal(e) => Err("what happens over time"),
+        _ => Ok(e.clone()),
+    }
+}
+
+/// A formula without `always` is about the first state.
+fn at_start(e: &Expr) -> bool {
+    match &e.kind {
+        E::Quantifier {
+            kind: QuantKind::ForEach,
+            body,
+            ..
+        } => at_start(body),
+        E::Unary { op, .. } => matches!(op, U::Neg | U::Not | U::Was | U::Enabled),
+        _ => true,
     }
 }
 
@@ -537,9 +554,9 @@ impl<'a> Search<'_, 'a> {
         self.can_start()?;
         let mut verdicts: Vec<(String, Option<Verdict>)> = vec![];
         let mut rules = vec![];
-        for (name, formula) in &self.m.rules {
+        for (name, source) in &self.m.rules {
             let skip = |why: String| Some(Verdict::Skipped(why));
-            let verdict = match condition(formula) {
+            let verdict = match condition(source) {
                 Err(what) => skip(format!("a proof by induction does not cover {what}")),
                 Ok(formula) => {
                     proof.cx.was = false;
@@ -551,6 +568,7 @@ impl<'a> Search<'_, 'a> {
                                 name: (*name).into(),
                                 formula,
                                 kind: match proof.cx.was {
+                                    _ if at_start(source) => Kind::Start,
                                     true => Kind::Step,
                                     false => Kind::State,
                                 },
@@ -574,7 +592,7 @@ impl<'a> Search<'_, 'a> {
         let mut kept: Vec<&Rule> = vec![];
         for (rule, verdict) in rules.iter().zip(self.check(&mut proof, &starts, &[])?) {
             match verdict {
-                Verdict::Proved => kept.push(rule),
+                Verdict::Proved if rule.kind != Kind::Start => kept.push(rule),
                 other => set(&rule.name, other),
             }
         }

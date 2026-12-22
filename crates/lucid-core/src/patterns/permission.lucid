@@ -1,0 +1,27 @@
+# A user uses a right only while having it. Taking a right away ends its use.
+model "Permission"
+
+const N = 2
+const Users = 1..N
+const Rights = 1..2
+var allowed: map Users to set of Rights = any
+var used: map Users to set of Rights = map u in Users: {}
+
+action Grant(u: Users, r: Rights):
+    allowed[u] = with(allowed[u], r)
+
+action Revoke(u: Users, r: Rights):
+    allowed[u] = without(allowed[u], r)
+    used[u] = without(used[u], r)
+
+action Start(u: Users, r: Rights):
+    when r in allowed[u]
+    used[u] = with(used[u], r)
+
+action Stop(u: Users, r: Rights):
+    used[u] = without(used[u], r)
+
+expect "no use without the right": always (all u in Users: used[u] subset of allowed[u])
+
+check:
+    N in 1..2

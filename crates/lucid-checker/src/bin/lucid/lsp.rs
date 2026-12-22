@@ -100,7 +100,7 @@ fn serve() -> Result<(), Box<dyn std::error::Error>> {
                 };
                 let problems = if let Some(src) = content {
                     docs.insert(uri.into(), src.into());
-                    diagnostics(src)
+                    diagnostics(src, uri)
                 } else {
                     Vec::new()
                 };
@@ -152,8 +152,11 @@ fn cursor(src: &str, pos: &Value) -> Option<usize> {
     Some(start + String::from_utf16(&prefix).ok()?.len())
 }
 
-fn diagnostics(src: &str) -> Vec<Value> {
-    let mut p = lucid_core::parse(src);
+fn diagnostics(src: &str, uri: &str) -> Vec<Value> {
+    let mut p = match local(uri).as_ref().and_then(|path| path.to_str()) {
+        Some(path) => lucid_core::refine::parse(src, Some(&super::loader(path))),
+        None => lucid_core::refine::parse(src, None),
+    };
     if !p.has_errors() {
         if let Err(errors) = lucid_checker::compile::compile(src, &p.model) {
             p.diagnostics.extend(errors);

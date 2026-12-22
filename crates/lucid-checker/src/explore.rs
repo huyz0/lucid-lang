@@ -437,6 +437,8 @@ struct Watch {
     frame: usize,
     possible: bool,
     on_edges: bool,
+    /// Only about the initial states.
+    start: bool,
     done: bool,
     /// Where it was settled: the step into the state, the state, and what
     /// was found (kept for checkpoints, which replay it).
@@ -450,6 +452,9 @@ type Settled = (Option<(u32, u32, u32)>, u32, Hit);
 pub type ProgressFn = Arc<dyn Fn(&Progress) + Send + Sync>;
 /// Says whether to stop.
 pub type StopFn = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// Reads another model file, given its path as the model writes it.
+pub type LoadFn = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
 
 /// How to run an exploration. The default uses one thread and never stops
 /// early, which is what the browser needs.
@@ -473,6 +478,9 @@ pub struct Options {
     /// Keep explored states on disk and write checkpoints (Unix only;
     /// elsewhere states stay in memory and no checkpoint is written).
     pub disk: Option<DiskOptions>,
+    /// Reads the file that `refines` names. Without it, `refines` is not
+    /// checked.
+    pub load: Option<LoadFn>,
 }
 
 /// Where and how to keep states on disk (see [`Options::disk`]).
@@ -1081,17 +1089,19 @@ impl<'m> Builder<'m> {
         for (pi, p) in m.properties.iter().enumerate() {
             for (ii, inst) in p.instances.iter().enumerate() {
                 let (cond, possible) = match &inst.check {
-                    Check::Invariant(c) => (c, false),
+                    Check::Invariant(c) | Check::Start(c) => (c, false),
                     Check::Possible(c) => (c, true),
                     _ => continue,
                 };
+                let start = matches!(inst.check, Check::Start(_));
                 watches.push(Watch {
                     prop: pi,
                     inst: ii,
                     cond: cond.clone(),
                     frame: inst.frame,
                     possible,
-                    on_edges: step_sensitive(&m.defs, cond),
+                    on_edges: start || step_sensitive(&m.defs, cond),
+                    start,
                     done: false,
                     settled: None,
                 });
@@ -1160,7 +1170,10 @@ impl<'m> Builder<'m> {
     fn ctx(&self, stopped: bool) -> Ctx<'_> {
         let open = |step: bool| -> Vec<usize> {
             (0..self.watches.len())
-                .filter(|&w| !self.watches[w].done && self.watches[w].on_edges == step)
+                .filter(|&w| {
+                    let w = &self.watches[w];
+                    !w.done && !w.start && w.on_edges == step
+                })
                 .collect()
         };
         Ctx {

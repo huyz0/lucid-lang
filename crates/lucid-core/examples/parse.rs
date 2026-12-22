@@ -44,6 +44,7 @@ fn main() {
             ItemKind::View(v) => format!("view ({} lines)", v.len()),
             ItemKind::Check(c) => format!("check ({} settings)", c.len()),
             ItemKind::Use { path, .. } => format!("use {:?}", path.value),
+            ItemKind::Refines { path, .. } => format!("refines {:?}", path.value),
         };
         println!("{line}");
     }

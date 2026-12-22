@@ -1,0 +1,67 @@
+type Light = red | green | Dim(level: 0..2, on: bool)
+type P = {at: 0..3, ok: bool, seen: map bool to 0..1}
+var light: Light = red
+var p: P = P { at: 0, ok: false, seen: {true: 0, false: 0} }
+var x: 0..3 = 0
+var t: (0..3, bool) = (0, false)
+var m: map 0..1 to map bool to 0..3 = map i in 0..1: map b in bool: 0
+action Choose:
+    pick a from 0..3
+    pick a from {a, 1}
+    let b = a + 1
+    let (c, d) = (b, a)
+    when c > d
+    x = c - d
+action Branch:
+    if x == 0:
+        let y = 1
+        x = y
+    elif x == 1:
+        x = 2
+    else:
+        fail "no"
+    x += 1
+action Branch2:
+    if x == 3:
+        x = 0
+action Match:
+    match light:
+        case red: light = green
+        case Dim(l, true): light = Dim(l, false)
+        case Dim(on: b, level: 0):
+            when not b
+            light = red
+        case Dim(_, _): x = 0
+        case other: light = other
+action Nothing:
+    match x:
+        case 0: x = 1
+        case 1 + 1: x = 0
+action Parts(i: 0..1, b: bool):
+    p.at = 1
+    p.seen[b] += 1
+    t[1] = true
+    t[0] -= 1
+    m[i][b] = x
+action Check:
+    assert x < 3, "small"
+    x = 3
+=====
+type Light = red | green | Dim(level: 0..2, on: bool)
+type P = {at: 0..3, ok: bool, seen: map bool to 0..1}
+var light: Light = red
+var p: P = P { at: 0, ok: false, seen: {true: 0, false: 0} }
+var x: 0..3 = 0
+var t: (0..3, bool) = (0, false)
+var m: map 0..1 to map bool to 0..3 = map i in 0..1: map b in bool: 0
+refines "simple.lucid"
+=====
+type Light = red | green | Dim(level: 0..2, on: bool)
+type P = { at: 0..3, ok: bool, seen: map (bool) to (0..1) }
+var light: Light = red
+var p: P = (record P at: 0 ok: false seen: (map true: 0 false: 0))
+var x: 0..3 = 0
+var t: (0..3, bool) = (tuple 0 false)
+var m: map (0..1) to (map (bool) to (0..3)) = (map-of [i in (.. 0 1)] (map-of [b in bool] 0))
+expect "starts like simple.lucid": (and (and (and (and (== light red) (== p (record P at: 0 ok: false seen: (map true: 0 false: 0)))) (== x 0)) (== t (tuple 0 false))) (== m (map-of [i'1 in (.. 0 1)] (map-of [b'2 in bool] 0))))
+expect "each step is a step of simple.lucid": (always (or (or (or (or (or (or (or (or (or (or (or (or (or (or (or (or (and (and (and (and (== light (was light)) (== p (was p))) (== x (was x))) (== t (was t))) (== m (was m))) (some [a'3 in (.. 0 3)] (some [a'4 in (set a'3 1)] (and (> ([] (tuple (+ a'4 1) a'4) 0) ([] (tuple (+ a'4 1) a'4) 1)) (and (in (- ([] (tuple (+ a'4 1) a'4) 0) ([] (tuple (+ a'4 1) a'4) 1)) (.. 0 3)) (and (and (and (and (== light (was light)) (== p (was p))) (== x (- ([] (tuple (+ a'4 1) a'4) 0) ([] (tuple (+ a'4 1) a'4) 1)))) (== t (was t))) (== m (was m)))))))) (and (== (was x) 0) (and (in 1 (.. 0 3)) (and (in (+ 1 1) (.. 0 3)) (and (and (and (and (== light (was light)) (== p (was p))) (== x (+ 1 1))) (== t (was t))) (== m (was m))))))) (and (not (== (was x) 0)) (and (== (was x) 1) (and (in 2 (.. 0 3)) (and (in (+ 2 1) (.. 0 3)) (and (and (and (and (== light (was light)) (== p (was p))) (== x (+ 2 1))) (== t (was t))) (== m (was m)))))))) (and (== (was x) 3) (and (in 0 (.. 0 3)) (and (and (and (and (== light (was light)) (== p (was p))) (== x 0)) (== t (was t))) (== m (was m)))))) (and (not (== (was x) 3)) (and (and (and (and (== light (was light)) (== p (was p))) (== x (was x))) (== t (was t))) (== m (was m))))) (and (== (was light) red) (and (and (and (and (== light green) (== p (was p))) (== x (was x))) (== t (was t))) (== m (was m))))) (and (not (and (== (was light) red) true)) (some [level'5 in (.. 0 2)] (some [on'6 in (set false true)] (and (== (was light) (call Dim level'5 on'6)) (and (== on'6 true) (and (and (and (and (== light (call Dim level'5 false)) (== p (was p))) (== x (was x))) (== t (was t))) (== m (was m))))))))) (and (not (and (== (was light) red) true)) (and (not (some [level'5 in (.. 0 2)] (some [on'6 in (set false true)] (and (== (was light) (call Dim level'5 on'6)) (and (== on'6 true) true))))) (some [level'7 in (.. 0 2)] (some [on'8 in (set false true)] (and (== (was light) (call Dim level'7 on'8)) (and (== level'7 0) (and (not on'8) (and (and (and (and (== light red) (== p (was p))) (== x (was x))) (== t (was t))) (== m (was m))))))))))) (and (not (and (== (was light) red) true)) (and (not (some [level'5 in (.. 0 2)] (some [on'6 in (set false true)] (and (== (was light) (call Dim level'5 on'6)) (and (== on'6 true) true))))) (and (not (some [level'7 in (.. 0 2)] (some [on'8 in (set false true)] (and (== (was light) (call Dim level'7 on'8)) (and (== level'7 0) true))))) (some [level'9 in (.. 0 2)] (some [on'10 in (set false true)] (and (== (was light) (call Dim level'9 on'10)) (and (in 0 (.. 0 3)) (and (and (and (and (== light (was light)) (== p (was p))) (== x 0)) (== t (was t))) (== m (was m))))))))))) (and (not (and (== (was light) red) true)) (and (not (some [level'5 in (.. 0 2)] (some [on'6 in (set false true)] (and (== (was light) (call Dim level'5 on'6)) (and (== on'6 true) true))))) (and (not (some [level'7 in (.. 0 2)] (some [on'8 in (set false true)] (and (== (was light) (call Dim level'7 on'8)) (and (== level'7 0) true))))) (and (not (some [level'9 in (.. 0 2)] (some [on'10 in (set false true)] (and (== (was light) (call Dim level'9 on'10)) true)))) (and (and (and (and (== light (was light)) (== p (was p))) (== x (was x))) (== t (was t))) (== m (was m)))))))) (and (not (and (== (was light) red) true)) (and (not (some [level'5 in (.. 0 2)] (some [on'6 in (set false true)] (and (== (was light) (call Dim level'5 on'6)) (and (== on'6 true) true))))) (and (not (some [level'7 in (.. 0 2)] (some [on'8 in (set false true)] (and (== (was light) (call Dim level'7 on'8)) (and (== level'7 0) true))))) (and (not (some [level'9 in (.. 0 2)] (some [on'10 in (set false true)] (and (== (was light) (call Dim level'9 on'10)) true)))) (and (not true) (and (and (and (and (== light (was light)) (== p (was p))) (== x (was x))) (== t (was t))) (== m (was m))))))))) (and (== (was x) 0) (and (in 1 (.. 0 3)) (and (and (and (and (== light (was light)) (== p (was p))) (== x 1)) (== t (was t))) (== m (was m)))))) (and (not (and (== (was x) 0) true)) (and (== (was x) (+ 1 1)) (and (in 0 (.. 0 3)) (and (and (and (and (== light (was light)) (== p (was p))) (== x 0)) (== t (was t))) (== m (was m))))))) (and (not (and (== (was x) 0) true)) (and (not (and (== (was x) (+ 1 1)) true)) (and (and (and (and (== light (was light)) (== p (was p))) (== x (was x))) (== t (was t))) (== m (was m)))))) (some [i'11 in (.. 0 1)] (some [b'12 in (set false true)] (and (in 1 (.. 0 3)) (and (in b'12 (set false true)) (and (in (+ ([] (. (record P at: 1 ok: (. (was p) ok) seen: (. (was p) seen)) seen) b'12) 1) (.. 0 1)) (and (in (- ([] (tuple ([] (was t) 0) true) 0) 1) (.. 0 3)) (and (in i'11 (.. 0 1)) (and (in b'12 (set false true)) (and (in (was x) (.. 0 3)) (and (and (and (and (== light (was light)) (== p (record P at: (. (record P at: 1 ok: (. (was p) ok) seen: (. (was p) seen)) at) ok: (. (record P at: 1 ok: (. (was p) ok) seen: (. (was p) seen)) ok) seen: (map-of [k'13 in (set false true)] (if (== k'13 b'12) (+ ([] (. (record P at: 1 ok: (. (was p) ok) seen: (. (was p) seen)) seen) b'12) 1) ([] (. (record P at: 1 ok: (. (was p) ok) seen: (. (was p) seen)) seen) k'13)))))) (== x (was x))) (== t (tuple (- ([] (tuple ([] (was t) 0) true) 0) 1) ([] (tuple ([] (was t) 0) true) 1)))) (== m (map-of [k'15 in (.. 0 1)] (if (== k'15 i'11) (map-of [k'14 in (set false true)] (if (== k'14 b'12) (was x) ([] ([] (was m) i'11) k'14))) ([] (was m) k'15))))))))))))))) (and (< (was x) 3) (and (in 3 (.. 0 3)) (and (and (and (and (== light (was light)) (== p (was p))) (== x 3)) (== t (was t))) (== m (was m)))))))

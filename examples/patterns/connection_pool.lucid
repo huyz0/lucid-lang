@@ -1,0 +1,26 @@
+# A pool counts its free connections.
+model "Connection pool"
+
+const N = 3
+const Size = 2
+var free: 0..Size = Size
+
+actor Request count N:
+    process:
+        loop:
+            when free > 0
+            free -= 1
+            then query
+            free += 1
+
+refines "patterns/semaphore" where:
+    Owners means Request
+    Places means Size
+    held means map r in Request: r is at query
+
+assume Size >= 1
+expect "the counter is right": always free + (count r in Request: r is at query) == Size
+
+check:
+    N in 1..4
+    Size in 1..3

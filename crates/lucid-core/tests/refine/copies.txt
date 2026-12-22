@@ -1,0 +1,15 @@
+var x: 0..3 = 0
+actor A count 3:
+    action Set:
+        x = me.id
+actor B:
+    action Clear:
+        when me.id == 1
+        x = 0
+=====
+var x: 0..3 = 0
+refines "simple.lucid"
+=====
+var x: 0..3 = 0
+expect "starts like simple.lucid": (== x 0)
+expect "each step is a step of simple.lucid": (always (or (or (== x (was x)) (some [me'1 in (.. 1 3)] (and (in me'1 (.. 0 3)) (== x me'1)))) (and (== 1 1) (and (in 0 (.. 0 3)) (== x 0)))))

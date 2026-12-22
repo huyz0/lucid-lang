@@ -1,0 +1,31 @@
+# The steps of a saga are done in order. If one cannot be done, those before
+# it are undone in reverse order. A saga with every step done stays done.
+model "Saga"
+
+const N = 2
+const Last = 3
+const Sagas = 1..N
+var made: map Sagas to int = map s in Sagas: 0
+var undoing: map Sagas to bool = map s in Sagas: false
+
+action Do(s: Sagas):
+    when not undoing[s] and made[s] < Last
+    made[s] += 1
+
+action Fail(s: Sagas):
+    when not undoing[s] and made[s] < Last
+    undoing[s] = true
+
+action Undo(s: Sagas):
+    when undoing[s] and made[s] > 0
+    made[s] -= 1
+
+assume Last >= 1
+expect "only real steps": always (all s in Sagas: made[s] in 0..Last)
+expect "no way back from done": always (all s in Sagas: was made[s] == Last and not (was undoing[s]) implies made[s] == Last)
+expect "no way forward while undoing": always (all s in Sagas: was undoing[s] implies undoing[s] and made[s] <= was made[s])
+
+check:
+    N in 1..2
+    Last in 1..3
+    deadlock off

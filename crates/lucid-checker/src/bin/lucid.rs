@@ -90,6 +90,7 @@ fn native_command(cmd: &str, rest: &[String]) -> ExitCode {
         "resolve" => resolve::run(rest, false),
         "prove" => prove::run(rest),
         "induct" => induct::run(rest),
+        "patterns" => patterns(rest),
         "locations" => attach::locations(rest),
         "lsp" if rest.is_empty() => lsp::run(),
         "bindings" => attach::bindings(rest),
@@ -104,6 +105,28 @@ fn read(path: &str) -> Result<String, ExitCode> {
         eprintln!("{path}: {e}");
         ExitCode::from(2)
     })
+}
+
+/// Lists the built-in patterns, or prints one.
+fn patterns(rest: &[String]) -> ExitCode {
+    use lucid_core::patterns::{about, source, ALL};
+    match rest {
+        [] => {
+            for (name, source) in ALL {
+                println!("patterns/{name}: {}", about(source));
+            }
+        }
+        [name] => {
+            let short = name.strip_prefix("patterns/").unwrap_or(name);
+            let Some(source) = source(short) else {
+                eprintln!("there is no pattern `{short}`; `lucid patterns` lists them");
+                return ExitCode::from(2);
+            };
+            print!("{source}");
+        }
+        _ => return usage(),
+    }
+    ExitCode::SUCCESS
 }
 
 fn check(rest: &[String]) -> ExitCode {
@@ -243,6 +266,7 @@ fn check(rest: &[String]) -> ExitCode {
             Ok(v) => v,
             Err(code) => return code,
         };
+        opts.load = Some(std::sync::Arc::new(loader(&path)));
         match lucid_checker::check_with(&src, &opts) {
             Ok(reports) => {
                 cut_short |= reports.iter().any(|r| r.cut_short());
@@ -295,8 +319,15 @@ fn model(
     compile_source(path, model_source(path, selected)?)
 }
 
+/// Reads the files that a model names, relative to its own place.
+fn loader(model: &str) -> impl Fn(&str) -> Result<String, String> {
+    let dir = std::path::Path::new(model).parent();
+    let dir = dir.unwrap_or(std::path::Path::new("")).to_owned();
+    move |path| std::fs::read_to_string(dir.join(path)).map_err(|e| e.to_string())
+}
+
 fn compile_source(path: &str, src: String) -> Result<(String, lucid_checker::ir::Model), ExitCode> {
-    let parsed = lucid_core::parse(&src);
+    let parsed = lucid_core::refine::parse(&src, Some(&loader(path)));
     let compiled = if parsed.has_errors() {
         Err(parsed.diagnostics)
     } else {

@@ -312,7 +312,7 @@ fn decide(
 ) -> Verdict {
     match check {
         // Invariants not broken during exploration hold.
-        Check::Invariant(_) => Verdict::Holds,
+        Check::Invariant(_) | Check::Start(_) => Verdict::Holds,
         Check::Possible(_) => {
             let mut t = Trace {
                 steps: vec![],

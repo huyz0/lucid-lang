@@ -450,6 +450,8 @@ pub enum Formula {
 pub enum Check {
     /// Holds in every reachable state and after every step.
     Invariant(E),
+    /// Holds in every initial state.
+    Start(E),
     Possible(E),
     AlwaysPossible(E),
     /// No step changes the value.
