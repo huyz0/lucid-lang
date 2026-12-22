@@ -61,7 +61,7 @@ On_Data ==
 Actor2_start ==
     /\ pc = "start"
     /\ (v7[v8] >= 1 \/ 3 = w10) = TRUE
-    /\ (~(w10 >= w10 /\ v7[v8] > w10) => Assert(\E x14 \in 1..2: w10 = x14, "checked"))
+    /\ (~(w10 >= w10 /\ v7[v8] > w10) => Assert(\E x14 \in 1..2: w10 = x14, "checked")) = TRUE
     /\ v6' = (IF w10 >= w10 /\ v7[v8] > w10 THEN <<0>> ELSE v6)
     /\ pc' = "s15"
     /\ UNCHANGED <<v7, v8, v9, w10, net11>>

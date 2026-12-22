@@ -43,8 +43,12 @@ Next ==
     \/ \E self \in Server: Crash(self)
     \/ \E self \in Server: Restart(self)
 
+\* A run may stop where none of these is possible.
+FairStep ==
+    FALSE
+
 Fairness ==
-    /\ WF_vars(Next)
+    TRUE
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 

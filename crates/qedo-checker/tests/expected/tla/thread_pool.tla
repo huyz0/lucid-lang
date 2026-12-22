@@ -55,7 +55,7 @@ Worker_process(self) ==
 
 Dispatch ==
     /\ pending # <<>>
-    /\ \E c \in Worker: ~alive[c]
+    /\ (\E c \in Worker: ~alive[c]) = TRUE
     /\ LET new == Min({c \in Worker: ~alive[c]})
        IN  /\ pending' = Tail(pending)
            /\ job' = [job EXCEPT ![new] = Head(pending)]
@@ -69,7 +69,7 @@ Next ==
 
 \* The run may stop here, so this is no deadlock.
 Ended == finished = 1..4 \/ (\A c \in Worker: ~alive[c])
-Terminating == Ended /\ UNCHANGED vars
+Terminating == Ended = TRUE /\ UNCHANGED vars
 
 Fairness ==
     /\ \A self \in Worker: WF_vars(Worker_process(self))

@@ -91,7 +91,7 @@ Actor2_start(self) ==
 Actor2_s24(self) ==
     /\ ~Actor2_crashed[self]
     /\ pc[self] = "s24"
-    /\ (\E x25 \in Elems(v6): self = "red")
+    /\ (\E x25 \in Elems(v6): self = "red") = TRUE
     /\ LET new_v7 == [k27_1 \in {TRUE, FALSE} |-> Min({Max({[k27 \in {TRUE, FALSE} |-> Min({Max({v7[FALSE], -1}), 1})][FALSE], -1}), 1})]
        IN  /\ Assert([k27 \in {TRUE, FALSE} |-> Min({Max({v7[FALSE], -1}), 1})] \in [BOOLEAN -> -1..1], "v7 would leave its type")
            /\ v7' = new_v7

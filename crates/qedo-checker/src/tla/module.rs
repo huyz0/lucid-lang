@@ -184,7 +184,8 @@ pub(super) fn write(
             &fair
         };
         if shape.finish {
-            steps = "(~last.ended /\\ Next)".into();
+            out += "\n\\* A run that has stopped where more was possible is no deadlock.\nStopped == last.ended /\\ ENABLED Next /\\ UNCHANGED vars\n";
+            steps = "(~last.ended /\\ Next) \\/ Stopped".into();
         }
     }
     if let Some(ended) = &ended {

@@ -35,11 +35,15 @@ Next ==
     \/ Arrive
     \/ Leave
 
+\* A run may stop where none of these is possible.
+FairStep ==
+    \/ Next_2
+    \/ Leave
+
 \* A step that would change nothing counts as taken.
 Fairness ==
     /\ WF_vars(Next_2 /\ ~ENABLED (Next_2 /\ UNCHANGED vars))
     /\ WF_vars(Leave)
-    /\ WF_vars(Next /\ ~ENABLED (Next /\ UNCHANGED vars))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 

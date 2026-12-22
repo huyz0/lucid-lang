@@ -74,14 +74,14 @@ Act9(self) ==
             /\ w7' = [w7 EXCEPT ![self] = w7[1] \/ def8 # "red"]
             /\ UNCHANGED <<v5, pc, alive>>
        ELSE /\ IF \A x11 \in v6: w7[1]
-               THEN /\ \E c \in Actor1: ~alive[c]
+               THEN /\ (\E c \in Actor1: ~alive[c]) = TRUE
                     /\ LET new == Min({c \in Actor1: ~alive[c]})
                            new_w7 == [w7 EXCEPT ![new] = w7[self]][1] \/ (IF [w7 EXCEPT ![new] = w7[self]][2] \/ 0 > -1 THEN "green" ELSE "red") # "red"
                        IN  /\ v6' = {new_w7}
                            /\ w7' = [w7 EXCEPT ![new] = w7[self], ![self] = new_w7]
                            /\ alive' = [alive EXCEPT ![new] = TRUE]
                            /\ UNCHANGED <<v5, pc>>
-               ELSE /\ \E c \in Actor1: ~alive[c]
+               ELSE /\ (\E c \in Actor1: ~alive[c]) = TRUE
                     /\ LET new == Min({c \in Actor1: ~alive[c]})
                            new_w7 == [w7 EXCEPT ![new] = w7[self]][1] \/ (IF [w7 EXCEPT ![new] = w7[self]][2] \/ 0 > -1 THEN "green" ELSE "red") # "red"
                        IN  /\ v6' = {new_w7}

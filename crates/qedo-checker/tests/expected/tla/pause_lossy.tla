@@ -45,6 +45,10 @@ Next ==
     \/ Radio_process
     \/ Lose
 
+\* A run may stop where none of these is possible.
+FairStep ==
+    \/ Call
+
 \* The run may stop here, so this is no deadlock.
 Ended == pc = "Done"
 Terminating == Ended /\ UNCHANGED vars
@@ -52,7 +56,6 @@ Terminating == Ended /\ UNCHANGED vars
 \* A step that would change nothing counts as taken.
 Fairness ==
     /\ WF_vars(Call /\ ~ENABLED (Call /\ UNCHANGED vars))
-    /\ WF_vars(Next /\ ~ENABLED (Next /\ UNCHANGED vars))
 
 Spec == Init /\ [][Next \/ Terminating]_vars /\ Fairness
 

@@ -254,6 +254,7 @@ const OWN: &[&str] = &[
     "Fairness",
     "ProgressStep",
     "FairStep",
+    "Stopped",
     "View",
     "last",
     "events",
@@ -421,8 +422,8 @@ struct Writer<'m> {
     shared: HashSet<String>,
     /// Every name ever bound inside an expression.
     binders: HashSet<String>,
-    /// Those of the current unit.
-    step_names: HashSet<String>,
+    /// Those of the current unit, with the number to try next.
+    step_names: HashMap<String, usize>,
     helpers: BTreeSet<Helper>,
     operators: Vec<Operator>,
     /// The operators with `\/` inside.
@@ -463,7 +464,7 @@ impl<'m> Writer<'m> {
             renamed: HashSet::new(),
             taken: words.map(|s| s.to_string()).collect(),
             binders: HashSet::new(),
-            step_names: HashSet::new(),
+            step_names: HashMap::new(),
             helpers: BTreeSet::new(),
             operators: vec![],
             splits: vec![],

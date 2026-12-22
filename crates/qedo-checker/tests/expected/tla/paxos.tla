@@ -50,7 +50,7 @@ Phase1b ==
 Phase2a ==
     /\ \E b \in 0..2:
          /\ \E v \in {"v1", "v2"}:
-              /\ ~(\E p \in proposals: p[1] = b)
+              /\ (~(\E p \in proposals: p[1] = b)) = TRUE
               /\ \E q \in quorums:
                    /\ LET replies == {p \in promises: p.bal = b /\ p.acc \in q}
                       IN  /\ Cardinality(replies) = Cardinality(q)

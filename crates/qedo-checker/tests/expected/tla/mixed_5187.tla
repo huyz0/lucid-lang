@@ -68,13 +68,19 @@ Next ==
     \/ \E self \in Actor2: Act18(self)
     \/ \E self \in Actor2: On_Data(self)
 
+\* A run may stop where none of these is possible.
+FairStep ==
+    \/ Act11
+    \/ (\E self \in Actor1: Act15(self))
+    \/ (\E self \in Actor2: Act18(self))
+    \/ (\E self \in Actor2: On_Data(self))
+
 \* A step that would change nothing counts as taken.
 Fairness ==
     /\ (SF_vars(Act11) \/ []<>(ENABLED (Act11 /\ UNCHANGED vars)))
     /\ \A self \in Actor1: WF_vars(Act15(self) /\ ~ENABLED (Act15(self) /\ UNCHANGED vars))
     /\ \A self \in Actor2: WF_vars(Act18(self) /\ ~ENABLED (Act18(self) /\ UNCHANGED vars))
     /\ \A self \in Actor2: WF_vars(On_Data(self))
-    /\ WF_vars(Next /\ ~ENABLED (Next /\ UNCHANGED vars))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 

@@ -49,23 +49,27 @@ Act8 ==
            /\ Record(<<event>>, FALSE)
 
 Act10 ==
-    /\ LET event == [kind |-> "step", actor |-> none, id |-> none, name |-> "Act10"]
-           test == event.kind = "step" /\ event.actor = none /\ event.name = "Act10"
-       IN  /\ v5' = (IF 1 = v5 /\ v6 # "green" THEN v5 ELSE v5) % 3
-           /\ seen' = (IF test THEN Min({seen + 1, 2}) ELSE seen)
-           /\ UNCHANGED <<v6, w7, crashed>>
-           /\ Record(<<event>>, FALSE)
+    /\ IF (IF 1 = v5 /\ v6 # "green" THEN v5 ELSE v5) \in -4..4
+       THEN /\ LET event == [kind |-> "step", actor |-> none, id |-> none, name |-> "Act10"]
+                   test == event.kind = "step" /\ event.actor = none /\ event.name = "Act10"
+               IN  /\ v5' = (IF 1 = v5 /\ v6 # "green" THEN v5 ELSE v5) % 3
+                   /\ seen' = (IF test THEN Min({seen + 1, 2}) ELSE seen)
+                   /\ UNCHANGED <<v6, w7, crashed>>
+                   /\ Record(<<event>>, FALSE)
+       ELSE UNCHANGED vars
 
 Act12 ==
     /\ \E q13 \in 0..2:
          /\ v5 # -1
-         /\ LET event == [kind |-> "step", actor |-> none, id |-> none, name |-> "Act12"]
-                test == event.kind = "step" /\ event.actor = none /\ event.name = "Act10"
-            IN  /\ v5' = v5 + 1
-                /\ v6' = "red"
-                /\ seen' = (IF test THEN Min({seen + 1, 2}) ELSE seen)
-                /\ UNCHANGED <<w7, crashed>>
-                /\ Record(<<event>>, FALSE)
+         /\ IF (v5 + 1) \in -4..4
+            THEN /\ LET event == [kind |-> "step", actor |-> none, id |-> none, name |-> "Act12"]
+                        test == event.kind = "step" /\ event.actor = none /\ event.name = "Act10"
+                    IN  /\ v5' = v5 + 1
+                        /\ v6' = "red"
+                        /\ seen' = (IF test THEN Min({seen + 1, 2}) ELSE seen)
+                        /\ UNCHANGED <<w7, crashed>>
+                        /\ Record(<<event>>, FALSE)
+            ELSE UNCHANGED vars
 
 Act14(self) ==
     /\ ~crashed[self]
@@ -101,37 +105,31 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
-\* `int` is only explored from -4 to 4.
-InBounds ==
-    /\ v5 \in -4..4
-IntBound == InBounds'
-
 \* watch: in order
-watch_in_order == InBounds => (\E x18 \in {TRUE}: v5 < seen)
+watch_in_order == \E x18 \in {TRUE}: v5 < seen
 
 \* rule 1
 \* Possible if TLC finds this violated.
-rule_1 == InBounds => ~((1 > v5 \/ v5 <= 0) /\ ~(v5 = 0))
+rule_1 == ~((1 > v5 \/ v5 <= 0) /\ ~(v5 = 0))
 
 \* rule 2
-rule_2 == InBounds => 2 \notin matched
+rule_2 == 2 \notin matched
 
 \* rule 3
 \* Possible if TLC finds this violated.
-rule_3 == InBounds => ~((v5 # 3 \/ v5 <= 3) /\ 1 \in {})
+rule_3 == ~((v5 # 3 \/ v5 <= 3) /\ 1 \in {})
 
 \* rule 4
-rule_4 == [][IntBound => Sum([x17 \in 0..1 |-> -1]) = Sum([x17 \in 0..1 |-> -1])]_vars
+rule_4 == [][Sum([x17 \in 0..1 |-> -1]) = Sum([x17 \in 0..1 |-> -1])]_vars
 
 \* scenario: a run
 \* Possible if TLC finds this violated.
-scenario_a_run == InBounds => 3 \notin matched_2
+scenario_a_run == 3 \notin matched_2
 =========================================================
 
 ---- mixed_146.cfg
 SPECIFICATION Spec
 CONSTANT none = none
-ACTION_CONSTRAINT IntBound
 INVARIANT TypeOK
 INVARIANT watch_in_order
 INVARIANT rule_2
@@ -140,17 +138,14 @@ PROPERTY rule_4
 ---- mixed_146_rule_1.cfg: rule 1
 SPECIFICATION Spec
 CONSTANT none = none
-ACTION_CONSTRAINT IntBound
 INVARIANT rule_1
 
 ---- mixed_146_rule_3.cfg: rule 3
 SPECIFICATION Spec
 CONSTANT none = none
-ACTION_CONSTRAINT IntBound
 INVARIANT rule_3
 
 ---- mixed_146_scenario_a_run.cfg: scenario: a run
 SPECIFICATION Spec
 CONSTANT none = none
-ACTION_CONSTRAINT IntBound
 INVARIANT scenario_a_run

@@ -1,0 +1,11 @@
+# The name of a value on one side of an `if` is also bound in the condition.
+var s: set of 0..2 = {1}
+var y: 0..2 = 0
+action A:
+    if y == 0 or (some j in s: j > 1):
+        let j = min(s) if len(s) > 0 else 1
+        y = j
+    else:
+        s = {k for k in 0..2 if k > y}
+        y = 0
+expect "y": possible y == 1

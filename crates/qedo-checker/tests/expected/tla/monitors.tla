@@ -40,7 +40,7 @@ On_Reply(self) ==
                   test == event.kind = "receive" /\ event.actor = "Server" /\ event.id = 1 /\ event.msg.type = "Request"
                   test_1 == event.kind = "receive" /\ event.actor = "Client" /\ event.msg.type = "Reply"
                   test_2 == event.kind = "receive" /\ event.actor = "Client" /\ event.msg.type = "Reply"
-              IN  /\ (test_2 => Assert(\E e \in Elems(<<event>>): e.kind = "receive" /\ e.actor = "Client" /\ e.id = event.id /\ e.msg.type = "Reply", "the event is the last step"))
+              IN  /\ (test_2 => Assert(\E e \in Elems(<<event>>): e.kind = "receive" /\ e.actor = "Client" /\ e.id = event.id /\ e.msg.type = "Reply", "the event is the last step")) = TRUE
                   /\ waiting' = [waiting EXCEPT ![self] = FALSE]
                   /\ back' = [back EXCEPT ![self] = Tail(back[self])]
                   /\ open' = (IF test_1 THEN (IF test THEN open \cup {event.msg.from} ELSE open) \ {event.id} ELSE IF test THEN open \cup {event.msg.from} ELSE open)
@@ -56,7 +56,7 @@ On_Request ==
                   test == event.kind = "receive" /\ event.actor = "Server" /\ event.id = 1 /\ event.msg.type = "Request"
                   test_1 == event.kind = "receive" /\ event.actor = "Client" /\ event.msg.type = "Reply"
                   test_2 == event.kind = "receive" /\ event.actor = "Client" /\ event.msg.type = "Reply"
-              IN  /\ (test_2 => Assert(\E e \in Elems(<<event, [kind |-> "send", actor |-> "Server", id |-> 1, channel |-> "back", msg |-> [type |-> "Reply"]]>>): e.kind = "receive" /\ e.actor = "Client" /\ e.id = event.id /\ e.msg.type = "Reply", "the event is the last step"))
+              IN  /\ (test_2 => Assert(\E e \in Elems(<<event, [kind |-> "send", actor |-> "Server", id |-> 1, channel |-> "back", msg |-> [type |-> "Reply"]]>>): e.kind = "receive" /\ e.actor = "Client" /\ e.id = event.id /\ e.msg.type = "Reply", "the event is the last step")) = TRUE
                   /\ net' = Tail(net)
                   /\ back' = [back EXCEPT ![msg.from] = Append(back[msg.from], [type |-> "Reply"])]
                   /\ open' = (IF test_1 THEN (IF test THEN open \cup {event.msg.from} ELSE open) \ {event.id} ELSE IF test THEN open \cup {event.msg.from} ELSE open)

@@ -29,20 +29,28 @@ Record(events, progress) ==
     /\ matched_2' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "A" THEN {1} ELSE {}) \cup (IF 1 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "A") THEN {2} ELSE {}) \cup (IF 2 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "A") THEN {3} ELSE {}) \cup (matched_2 \cap {1}) \cup (matched_2 \cap {2})
 
 A ==
-    /\ x' = x + 1
-    /\ UNCHANGED <<y, both>>
-    /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "A"]>>, FALSE)
+    /\ IF (x + 1) \in 0..3
+       THEN /\ x' = x + 1
+            /\ UNCHANGED <<y, both>>
+            /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "A"]>>, FALSE)
+       ELSE UNCHANGED vars
 
 B ==
-    /\ y' = x * 2
-    /\ UNCHANGED <<x, both>>
-    /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "B"]>>, FALSE)
+    /\ IF (x * 2) \in 0..3
+       THEN /\ y' = x * 2
+            /\ UNCHANGED <<x, both>>
+            /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "B"]>>, FALSE)
+       ELSE UNCHANGED vars
 
 C ==
     /\ Assert(1 \in DOMAIN both, "both has no such place")
-    /\ both' = <<[both EXCEPT ![1] = both[1] + 2][1] - 1>>
-    /\ UNCHANGED <<x, y>>
-    /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "C"]>>, FALSE)
+    /\ IF (both[1] + 2) \in 0..3
+       THEN /\ IF Len(<<[both EXCEPT ![1] = both[1] + 2][1] - 1>>) <= 2 /\ <<[both EXCEPT ![1] = both[1] + 2][1] - 1>> \in Seq(0..3)
+               THEN /\ both' = <<[both EXCEPT ![1] = both[1] + 2][1] - 1>>
+                    /\ UNCHANGED <<x, y>>
+                    /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "C"]>>, FALSE)
+               ELSE UNCHANGED vars
+       ELSE UNCHANGED vars
 
 Next ==
     \/ A
@@ -51,38 +59,30 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
-\* `int` is only explored from 0 to 3.
-InBounds ==
-    /\ x \in 0..3
-    /\ y \in 0..3
-    /\ Len(both) <= 2 /\ both \in Seq(0..3)
-IntBound == InBounds'
-
 \* x
-x_2 == InBounds => x <= 3
+x_2 == x <= 3
 
 \* y is never 6
 \* Possible if TLC finds this violated.
-y_is_never_6 == InBounds => ~(y = 6)
+y_is_never_6 == ~(y = 6)
 
 \* y
-y_2 == InBounds => y <= 3
+y_2 == y <= 3
 
 \* sum
-sum == [][IntBound => (IF x' <= 3 THEN 0 ELSE 1) = (IF x <= 3 THEN 0 ELSE 1)]_vars
+sum == [][(IF x' <= 3 THEN 0 ELSE 1) = (IF x <= 3 THEN 0 ELSE 1)]_vars
 
 \* far
-far == InBounds => 4 \notin matched
+far == 4 \notin matched
 
 \* scenario: three
 \* Possible if TLC finds this violated.
-scenario_three == InBounds => 3 \notin matched_2
+scenario_three == 3 \notin matched_2
 =========================================================
 
 ---- int_range.cfg
 SPECIFICATION Spec
 CONSTANT none = none
-ACTION_CONSTRAINT IntBound
 CHECK_DEADLOCK FALSE
 INVARIANT TypeOK
 INVARIANT x_2
@@ -93,13 +93,11 @@ PROPERTY sum
 ---- int_range_y_is_never_6.cfg: y is never 6
 SPECIFICATION Spec
 CONSTANT none = none
-ACTION_CONSTRAINT IntBound
 CHECK_DEADLOCK FALSE
 INVARIANT y_is_never_6
 
 ---- int_range_scenario_three.cfg: scenario: three
 SPECIFICATION Spec
 CONSTANT none = none
-ACTION_CONSTRAINT IntBound
 CHECK_DEADLOCK FALSE
 INVARIANT scenario_three

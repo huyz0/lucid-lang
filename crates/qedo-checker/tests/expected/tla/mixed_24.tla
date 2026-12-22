@@ -38,9 +38,11 @@ Act8 ==
 
 Act11 ==
     /\ (2 # v4["blue"] => v4["red"] > -1)
-    /\ Assert(v4["red"] + ((v5 + 1) % 2) >= (v5 + 1) % 2, "checked")
-    /\ v5' = v5 + 1
-    /\ UNCHANGED <<v4, w6, pc, crashed>>
+    /\ IF (v5 + 1) \in -4..4
+       THEN /\ Assert(v4["red"] + ((v5 + 1) % 2) >= (v5 + 1) % 2, "checked")
+            /\ v5' = v5 + 1
+            /\ UNCHANGED <<v4, w6, pc, crashed>>
+       ELSE UNCHANGED vars
 
 Act12 ==
     /\ (v4["red"] = -1 \/ 3 < v5) = TRUE
@@ -99,6 +101,13 @@ Next ==
     \/ \E self \in Actor1: Act25(self)
     \/ \E self \in Actor1: Crash(self)
 
+\* A run may stop where none of these is possible.
+FairStep ==
+    \/ Act8
+    \/ Act12
+    \/ (\E self \in Actor1: Actor1_process(self))
+    \/ (\E self \in Actor1: Act25(self))
+
 \* The run may stop here, so this is no deadlock.
 Ended == \A c \in Actor1: pc[c] = "Done"
 Terminating == Ended /\ UNCHANGED vars
@@ -109,14 +118,8 @@ Fairness ==
     /\ WF_vars(Act12 /\ ~ENABLED (Act12 /\ UNCHANGED vars))
     /\ \A self \in Actor1: WF_vars(Actor1_process(self))
     /\ \A self \in Actor1: WF_vars(Act25(self) /\ ~ENABLED (Act25(self) /\ UNCHANGED vars))
-    /\ WF_vars(Next /\ ~ENABLED (Next /\ UNCHANGED vars))
 
 Spec == Init /\ [][Next \/ Terminating]_vars /\ Fairness
-
-\* `int` is only explored from -4 to 4.
-InBounds ==
-    /\ v5 \in -4..4
-IntBound == InBounds'
 
 \* live
 live == ~(<>(pc[1] = "Done" /\ v5 # 2)) \/ [](pc[1] = "Done" \/ pc[1] = "s24")
@@ -125,13 +128,12 @@ ProgressStep ==
     \/ \E self \in Actor1: Actor1_s22(self)
 
 \* progress: no cycle without a progress step
-progress_no_cycle_without_a_progress_step == []<><<ProgressStep>>_vars \/ <>[](~ENABLED Next)
+progress_no_cycle_without_a_progress_step == []<><<ProgressStep>>_vars \/ (<>[][FALSE]_vars /\ <>[](~ENABLED FairStep))
 ========================================================
 
 ---- mixed_24.cfg
 SPECIFICATION Spec
 CONSTANT none = none
-ACTION_CONSTRAINT IntBound
 INVARIANT TypeOK
 PROPERTY live
 PROPERTY progress_no_cycle_without_a_progress_step

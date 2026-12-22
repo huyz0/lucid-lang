@@ -18,13 +18,17 @@ Init ==
 
 Down ==
     /\ x > -3
-    /\ x' = x - 1
-    /\ UNCHANGED y
+    /\ IF (x - 1) \in -3..3
+       THEN /\ x' = x - 1
+            /\ UNCHANGED y
+       ELSE UNCHANGED vars
 
 Up ==
     /\ y < 3
-    /\ y' = y + 1
-    /\ UNCHANGED x
+    /\ IF (y + 1) \in -3..3
+       THEN /\ y' = y + 1
+            /\ UNCHANGED x
+       ELSE UNCHANGED vars
 
 Next ==
     \/ Down
@@ -36,25 +40,17 @@ Terminating == Ended /\ UNCHANGED vars
 
 Spec == Init /\ [][Next \/ Terminating]_vars
 
-\* `int` is only explored from -3 to 3.
-InBounds ==
-    /\ x \in -3..3
-    /\ y \in -3..3
-IntBound == InBounds'
-
 \* both ends
 \* Possible if TLC finds this violated.
-both_ends == InBounds => ~(x = -3 /\ y = 3)
+both_ends == ~(x = -3 /\ y = 3)
 ==========================================================
 
 ---- int_bounds.cfg
 SPECIFICATION Spec
 CONSTANT none = none
-ACTION_CONSTRAINT IntBound
 INVARIANT TypeOK
 
 ---- int_bounds_both_ends.cfg: both ends
 SPECIFICATION Spec
 CONSTANT none = none
-ACTION_CONSTRAINT IntBound
 INVARIANT both_ends

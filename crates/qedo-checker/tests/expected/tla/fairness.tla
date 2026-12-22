@@ -45,12 +45,17 @@ Next ==
     \/ StrongB
     \/ LazyC
 
+\* A run may stop where none of these is possible.
+FairStep ==
+    \/ Toggle
+    \/ WeakA
+    \/ StrongB
+
 \* A step that would change nothing counts as taken.
 Fairness ==
     /\ WF_vars(Toggle /\ ~ENABLED (Toggle /\ UNCHANGED vars))
     /\ WF_vars(WeakA /\ ~ENABLED (WeakA /\ UNCHANGED vars))
     /\ (SF_vars(StrongB) \/ []<>(ENABLED (StrongB /\ UNCHANGED vars)))
-    /\ WF_vars(Next /\ ~ENABLED (Next /\ UNCHANGED vars))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 

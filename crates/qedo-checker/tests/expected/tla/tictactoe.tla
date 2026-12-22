@@ -35,7 +35,7 @@ Next ==
 
 \* The run may stop here, so this is no deadlock.
 Ended == wins("x") \/ wins("o") \/ full
-Terminating == Ended /\ UNCHANGED vars
+Terminating == Ended = TRUE /\ UNCHANGED vars
 
 Spec == Init /\ [][Next \/ Terminating]_vars
 

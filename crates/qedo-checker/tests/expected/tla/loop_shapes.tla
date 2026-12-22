@@ -91,7 +91,7 @@ Next ==
 
 \* The run may stop here, so this is no deadlock.
 Ended == (x = 2 /\ y = 2 /\ z = 2) \/ (A_pc = "Done" /\ B_pc = "Done" /\ C_pc = "Done")
-Terminating == Ended /\ UNCHANGED vars
+Terminating == Ended = TRUE /\ UNCHANGED vars
 
 Spec == Init /\ [][Next \/ Terminating]_vars
 ===========================================================

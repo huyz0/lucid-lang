@@ -2523,6 +2523,11 @@ Next ==
     \/ Flip
     \/ Shrink
 
+\* A run may stop where none of these is possible.
+FairStep ==
+    \/ Walker_process
+    \/ Flip
+
 \* The run may stop here, so this is no deadlock.
 Ended == pc = "Done"
 Terminating == Ended /\ UNCHANGED vars
@@ -2531,7 +2536,6 @@ Terminating == Ended /\ UNCHANGED vars
 Fairness ==
     /\ WF_vars(Walker_process /\ ~ENABLED (Walker_process /\ UNCHANGED vars))
     /\ WF_vars(Flip /\ ~ENABLED (Flip /\ UNCHANGED vars))
-    /\ WF_vars(Next /\ ~ENABLED (Next /\ UNCHANGED vars))
 
 Spec == Init /\ [][Next \/ Terminating]_vars /\ Fairness
 

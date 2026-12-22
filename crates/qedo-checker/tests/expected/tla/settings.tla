@@ -26,8 +26,10 @@ Down ==
     /\ UNCHANGED x
 
 Up(self) ==
-    /\ x' = x + self
-    /\ UNCHANGED y
+    /\ IF (x + self) \in -4..4
+       THEN /\ x' = x + self
+            /\ UNCHANGED y
+       ELSE UNCHANGED vars
 
 Next ==
     \/ Down
@@ -37,24 +39,18 @@ Spec == Init /\ [][Next]_vars
 
 Explored == y < 3
 
-\* `int` is only explored from -4 to 4.
-InBounds ==
-    /\ x \in -4..4
-IntBound == InBounds'
-
 \* x small
-x_small == InBounds => x <= 6
+x_small == x <= 6
 
 \* y possible
 \* Possible if TLC finds this violated.
-y_possible == InBounds => ~(y = 2)
+y_possible == ~(y = 2)
 ========================================================
 
 ---- settings.cfg
 SPECIFICATION Spec
 CONSTANT none = none
 CONSTRAINT Explored
-ACTION_CONSTRAINT IntBound
 INVARIANT TypeOK
 INVARIANT x_small
 
@@ -62,7 +58,6 @@ INVARIANT x_small
 SPECIFICATION Spec
 CONSTANT none = none
 CONSTRAINT Explored
-ACTION_CONSTRAINT IntBound
 INVARIANT y_possible
 -------------------- MODULE settings --------------------
 \* Settings
@@ -92,8 +87,10 @@ Down ==
     /\ UNCHANGED x
 
 Up(self) ==
-    /\ x' = x + self
-    /\ UNCHANGED y
+    /\ IF (x + self) \in -4..4
+       THEN /\ x' = x + self
+            /\ UNCHANGED y
+       ELSE UNCHANGED vars
 
 Next ==
     \/ Down
@@ -103,24 +100,18 @@ Spec == Init /\ [][Next]_vars
 
 Explored == y < 3
 
-\* `int` is only explored from -4 to 4.
-InBounds ==
-    /\ x \in -4..4
-IntBound == InBounds'
-
 \* x small
-x_small == InBounds => x <= 6
+x_small == x <= 6
 
 \* y possible
 \* Possible if TLC finds this violated.
-y_possible == InBounds => ~(y = 3)
+y_possible == ~(y = 3)
 ========================================================
 
 ---- settings.cfg
 SPECIFICATION Spec
 CONSTANT none = none
 CONSTRAINT Explored
-ACTION_CONSTRAINT IntBound
 INVARIANT TypeOK
 INVARIANT x_small
 
@@ -128,7 +119,6 @@ INVARIANT x_small
 SPECIFICATION Spec
 CONSTANT none = none
 CONSTRAINT Explored
-ACTION_CONSTRAINT IntBound
 INVARIANT y_possible
 -------------------- MODULE settings --------------------
 \* Settings
@@ -158,8 +148,10 @@ Down ==
     /\ UNCHANGED x
 
 Up(self) ==
-    /\ x' = x + self
-    /\ UNCHANGED y
+    /\ IF (x + self) \in -4..4
+       THEN /\ x' = x + self
+            /\ UNCHANGED y
+       ELSE UNCHANGED vars
 
 Next ==
     \/ Down
@@ -169,24 +161,18 @@ Spec == Init /\ [][Next]_vars
 
 Explored == y < 3
 
-\* `int` is only explored from -4 to 4.
-InBounds ==
-    /\ x \in -4..4
-IntBound == InBounds'
-
 \* x small
-x_small == InBounds => x <= 6
+x_small == x <= 6
 
 \* y possible
 \* Possible if TLC finds this violated.
-y_possible == InBounds => ~(y = 2)
+y_possible == ~(y = 2)
 ========================================================
 
 ---- settings.cfg
 SPECIFICATION Spec
 CONSTANT none = none
 CONSTRAINT Explored
-ACTION_CONSTRAINT IntBound
 INVARIANT TypeOK
 INVARIANT x_small
 
@@ -194,7 +180,6 @@ INVARIANT x_small
 SPECIFICATION Spec
 CONSTANT none = none
 CONSTRAINT Explored
-ACTION_CONSTRAINT IntBound
 INVARIANT y_possible
 -------------------- MODULE settings --------------------
 \* Settings
@@ -224,8 +209,10 @@ Down ==
     /\ UNCHANGED x
 
 Up(self) ==
-    /\ x' = x + self
-    /\ UNCHANGED y
+    /\ IF (x + self) \in -4..4
+       THEN /\ x' = x + self
+            /\ UNCHANGED y
+       ELSE UNCHANGED vars
 
 Next ==
     \/ Down
@@ -235,24 +222,18 @@ Spec == Init /\ [][Next]_vars
 
 Explored == y < 3
 
-\* `int` is only explored from -4 to 4.
-InBounds ==
-    /\ x \in -4..4
-IntBound == InBounds'
-
 \* x small
-x_small == InBounds => x <= 6
+x_small == x <= 6
 
 \* y possible
 \* Possible if TLC finds this violated.
-y_possible == InBounds => ~(y = 3)
+y_possible == ~(y = 3)
 ========================================================
 
 ---- settings.cfg
 SPECIFICATION Spec
 CONSTANT none = none
 CONSTRAINT Explored
-ACTION_CONSTRAINT IntBound
 INVARIANT TypeOK
 INVARIANT x_small
 
@@ -260,5 +241,4 @@ INVARIANT x_small
 SPECIFICATION Spec
 CONSTANT none = none
 CONSTRAINT Explored
-ACTION_CONSTRAINT IntBound
 INVARIANT y_possible

@@ -17,7 +17,9 @@ Init ==
 
 Up ==
     /\ x < 5 + 1
-    /\ x' = x + 1
+    /\ IF (x + 1) \in -8..8
+       THEN /\ x' = x + 1
+       ELSE UNCHANGED vars
 
 Next ==
     \/ Up
@@ -28,26 +30,19 @@ Terminating == Ended /\ UNCHANGED vars
 
 Spec == Init /\ [][Next \/ Terminating]_vars
 
-\* `int` is only explored from -8 to 8.
-InBounds ==
-    /\ x \in -8..8
-IntBound == InBounds'
-
 \* reaches the top
 \* Possible if TLC finds this violated.
-reaches_the_top == InBounds => ~(x = 5 + 1)
+reaches_the_top == ~(x = 5 + 1)
 =========================================================
 
 ---- sweep_int.cfg
 SPECIFICATION Spec
 CONSTANT none = none
-ACTION_CONSTRAINT IntBound
 INVARIANT TypeOK
 
 ---- sweep_int_reaches_the_top.cfg: reaches the top
 SPECIFICATION Spec
 CONSTANT none = none
-ACTION_CONSTRAINT IntBound
 INVARIANT reaches_the_top
 -------------------- MODULE sweep_int --------------------
 \* Sweep and int
@@ -68,7 +63,9 @@ Init ==
 
 Up ==
     /\ x < 5 + 2
-    /\ x' = x + 1
+    /\ IF (x + 1) \in -8..8
+       THEN /\ x' = x + 1
+       ELSE UNCHANGED vars
 
 Next ==
     \/ Up
@@ -79,24 +76,17 @@ Terminating == Ended /\ UNCHANGED vars
 
 Spec == Init /\ [][Next \/ Terminating]_vars
 
-\* `int` is only explored from -8 to 8.
-InBounds ==
-    /\ x \in -8..8
-IntBound == InBounds'
-
 \* reaches the top
 \* Possible if TLC finds this violated.
-reaches_the_top == InBounds => ~(x = 5 + 2)
+reaches_the_top == ~(x = 5 + 2)
 =========================================================
 
 ---- sweep_int.cfg
 SPECIFICATION Spec
 CONSTANT none = none
-ACTION_CONSTRAINT IntBound
 INVARIANT TypeOK
 
 ---- sweep_int_reaches_the_top.cfg: reaches the top
 SPECIFICATION Spec
 CONSTANT none = none
-ACTION_CONSTRAINT IntBound
 INVARIANT reaches_the_top

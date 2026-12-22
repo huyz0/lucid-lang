@@ -67,7 +67,9 @@ Worker_critical(self) ==
 | fair and strongly fair steps | `WF` and `SF` in `Fairness` |
 | `was`, `last step is`, patterns | extra variables that remember the last step |
 | leaving a type | `TypeOK`, or an `Assert` inside the step |
-| `explore only where`, `ignore`, `int in a..b` | `CONSTRAINT`, `VIEW`, `ACTION_CONSTRAINT` |
+| `explore only where`, `ignore` | `CONSTRAINT`, `VIEW` |
+| `int in a..b` | `IF … ELSE UNCHANGED vars`: a step that leaves the range leads nowhere |
+| unfair steps | `FairStep` holds the others: a run may stop where none of them is possible |
 
 TLC counts more states than Qedo when a module has the extra variables, and
 when Qedo treats copies of an actor as one (`symmetry auto`).
@@ -78,7 +80,9 @@ TLA+ has no way to say `always possible`, `next` or `until`. The command names
 these rules and leaves them out. A model with a step that has no translation is
 refused, with the line. That happens when a loop inside one step goes through
 a collection that changes and may hold more than 32 values, when a step has too
-many different paths, or when a monitor makes a choice.
+many different paths, or when a monitor makes a choice. TLA+ writes a copy of
+`actor A in S` like its element of `S`, so a model or rule that depends on the
+difference is refused or left out as well.
 
 Some differences remain, because TLC works in another way:
 
@@ -86,8 +90,8 @@ Some differences remain, because TLC works in another way:
   divides by zero even if nothing uses `z`, or if a later `when` stops the
   step. TLC says nothing there.
 - TLC has no numbers above 2,147,483,647 and stops with an error at one.
-- When every step out of a state leaves the range of `int` half-way, TLC
-  reports a deadlock. Qedo only notes that it did not explore further.
+- TLC looks at `done when` in every state, Qedo only where no step is
+  possible. A condition that has no value in some state stops TLC there.
 - TLC reads only plain letters, so others in the message of an `assert` turn
   into `?`.
 

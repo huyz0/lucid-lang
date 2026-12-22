@@ -1,0 +1,13 @@
+# The same in front of a `spawn`.
+var r: list of int max 2 or none = none
+var t: 0..1 = 0
+actor W pool 2:
+    var k: 0..1 = 0
+    process:
+        t = k
+action A:
+    r = none if t == 0 else [t + 7]
+    spawn W(k: 1 - t)
+check:
+    int in 0..3
+    deadlock off

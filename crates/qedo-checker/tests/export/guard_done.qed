@@ -1,0 +1,6 @@
+# The second half makes sense only after the first.
+var row: list of 0..2 max 2 = [1]
+action A:
+    when row != []
+    row = rest(row)
+done when len(row) == 0 or row[0] == 2

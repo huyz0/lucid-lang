@@ -19,7 +19,7 @@ Init ==
     /\ smoking = [self \in Smoker |-> FALSE]
 
 Deal ==
-    /\ table = {} /\ ~(\E s \in Smoker: smoking[s])
+    /\ (table = {} /\ ~(\E s \in Smoker: smoking[s])) = TRUE
     /\ \E missing \in {"tobacco", "paper", "matches"}:
          /\ table' = {i \in {"tobacco", "paper", "matches"}: i # missing}
          /\ UNCHANGED smoking

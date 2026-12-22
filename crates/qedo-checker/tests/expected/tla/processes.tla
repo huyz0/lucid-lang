@@ -72,7 +72,7 @@ Next ==
 
 \* The run may stop here, so this is no deadlock.
 Ended == (\A x \in Worker: pc[x] = "Done") \/ (\A c \in Worker: pc[c] = "Done")
-Terminating == Ended /\ UNCHANGED vars
+Terminating == Ended = TRUE /\ UNCHANGED vars
 
 Fairness ==
     /\ \A self \in Worker: WF_vars(Worker_process(self))

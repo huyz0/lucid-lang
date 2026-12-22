@@ -82,12 +82,17 @@ Next ==
     \/ Lose
     \/ to_sender_Lose
 
+\* A run may stop where none of these is possible.
+FairStep ==
+    \/ Transmit
+    \/ On_Ack
+    \/ On_Data
+
 \* A step that would change nothing counts as taken.
 Fairness ==
     /\ WF_vars(Transmit /\ ~ENABLED (Transmit /\ UNCHANGED vars))
     /\ SF_vars(On_Ack)
     /\ SF_vars(On_Data)
-    /\ WF_vars(Next /\ ~ENABLED (Next /\ UNCHANGED vars))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 

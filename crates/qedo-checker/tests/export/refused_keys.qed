@@ -1,0 +1,15 @@
+# TLA+ writes the copies of both actors the same.
+const N = {ana, ben}
+var x: bool = false
+var s: set of N = {}
+actor A in N:
+    action G:
+        x = (A[ana] == B[ana])
+        s = with(s, me.id)
+actor B in N:
+    var k: 0..1 = 0
+expect "a": never x
+expect "b": always (all a in A: a in s or a not in s)
+expect "c": possible (all a in A: a in s)
+check:
+    deadlock off

@@ -66,6 +66,8 @@ class Model:
     def __init__(self, seed):
         self.r = random.Random(seed)
         self.live = seed % 3 == 0
+        # Nothing has to happen, so a run may stop anywhere.
+        self.lazy = self.live and self.often(20)
         self.out = []
         self.names = 0
         self.globals = []
@@ -556,7 +558,7 @@ class Model:
     def options(self, *extra):
         r = self.r.random()
         some = list(extra)
-        if r < 0.2:
+        if r < 0.2 or self.lazy:
             some.append("unfair")
         elif r < 0.35:
             some.append("strongly fair")

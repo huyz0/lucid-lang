@@ -27,7 +27,7 @@ Init ==
 Start ==
     /\ jobs < 3
     /\ Assert((jobs + 1) \in 0..3, "jobs would leave its type")
-    /\ \E c \in Worker: ~alive[c]
+    /\ (\E c \in Worker: ~alive[c]) = TRUE
     /\ LET new == Min({c \in Worker: ~alive[c]})
        IN  /\ jobs' = jobs + 1
            /\ job' = [job EXCEPT ![new] = jobs + 1]
@@ -61,7 +61,7 @@ Next ==
 
 \* The run may stop here, so this is no deadlock.
 Ended == finished = 3 \/ (\A c \in Worker: ~alive[c])
-Terminating == Ended /\ UNCHANGED vars
+Terminating == Ended = TRUE /\ UNCHANGED vars
 
 Spec == Init /\ [][Next \/ Terminating]_vars
 

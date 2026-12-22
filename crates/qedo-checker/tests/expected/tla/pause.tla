@@ -84,12 +84,12 @@ Steady_process ==
 Nagger_start ==
     /\ Nagger_pc = "start"
     /\ Len(other) < 1
-    /\ Nagger_pc' = "line 39"
+    /\ Nagger_pc' = "line 40"
     /\ other' = Append(other, "Pong")
     /\ UNCHANGED <<ran, stepped, got, steady, nagged, beat, Paused_pc, Steady_pc, net>>
 
-Nagger_line_39 ==
-    /\ Nagger_pc = "line 39"
+Nagger_line_40 ==
+    /\ Nagger_pc = "line 40"
     /\ Len(other) < 1
     /\ nagged' = TRUE
     /\ Nagger_pc' = "Done"
@@ -98,7 +98,7 @@ Nagger_line_39 ==
 
 Nagger_process ==
     \/ Nagger_start
-    \/ Nagger_line_39
+    \/ Nagger_line_40
 
 Next ==
     \/ Tick
@@ -107,6 +107,12 @@ Next ==
     \/ On_Ping
     \/ Deaf_On_Ping
     \/ Ignore
+    \/ Steady_process
+    \/ Nagger_process
+
+\* A run may stop where none of these is possible.
+FairStep ==
+    \/ Tick
     \/ Steady_process
     \/ Nagger_process
 
@@ -119,7 +125,6 @@ Fairness ==
     /\ WF_vars(Tick /\ ~ENABLED (Tick /\ UNCHANGED vars))
     /\ WF_vars(Steady_process)
     /\ WF_vars(Nagger_process)
-    /\ WF_vars(Next /\ ~ENABLED (Next /\ UNCHANGED vars))
 
 Spec == Init /\ [][Next \/ Terminating]_vars /\ Fairness
 

@@ -60,6 +60,11 @@ Next ==
     \/ SendMsg
     \/ Deactivate
 
+\* A run may stop where none of these is possible.
+FairStep ==
+    \/ InitiateProbe
+    \/ PassToken
+
 \* The run may stop here, so this is no deadlock.
 Ended == termination_detected
 Terminating == Ended /\ UNCHANGED vars
@@ -68,7 +73,6 @@ Terminating == Ended /\ UNCHANGED vars
 Fairness ==
     /\ WF_vars(InitiateProbe /\ ~ENABLED (InitiateProbe /\ UNCHANGED vars))
     /\ WF_vars(PassToken /\ ~ENABLED (PassToken /\ UNCHANGED vars))
-    /\ WF_vars(Next /\ ~ENABLED (Next /\ UNCHANGED vars))
 
 Spec == Init /\ [][Next \/ Terminating]_vars /\ Fairness
 

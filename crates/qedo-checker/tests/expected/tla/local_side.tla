@@ -1,0 +1,44 @@
+-------------------- MODULE local_side --------------------
+\* 
+\* Written by `qedo export --tla`.
+EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
+
+CONSTANT none
+
+Min(S) == CHOOSE m \in S: \A n \in S: m <= n
+
+VARIABLES s, y
+vars == <<s, y>>
+
+TypeOK ==
+    /\ s \in SUBSET (0..2)
+    /\ y \in 0..2
+
+Init ==
+    /\ s = {1}
+    /\ y = 0
+
+A ==
+    /\ LET j_1 == IF Cardinality(s) > 0 THEN Min(s) ELSE 1
+       IN  /\ s' = (IF y = 0 \/ (\E j \in s: j > 1) THEN s ELSE {k \in 0..2: k > y})
+           /\ y' = (IF y = 0 \/ (\E j \in s: j > 1) THEN j_1 ELSE 0)
+
+Next ==
+    \/ A
+
+Spec == Init /\ [][Next]_vars
+
+\* y
+\* Possible if TLC finds this violated.
+y_2 == ~(y = 1)
+==========================================================
+
+---- local_side.cfg
+SPECIFICATION Spec
+CONSTANT none = none
+INVARIANT TypeOK
+
+---- local_side_y_2.cfg: y
+SPECIFICATION Spec
+CONSTANT none = none
+INVARIANT y_2

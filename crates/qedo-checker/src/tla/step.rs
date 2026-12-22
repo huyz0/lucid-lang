@@ -149,6 +149,9 @@ fn tight((s, level): &(String, u8)) -> String {
 /// bound inside may not be bound again around it, and a free one must not be
 /// caught.
 pub(super) fn mentions(s: &str, name: &str) -> bool {
+    if !s.contains(name) {
+        return false;
+    }
     let mut parts = s.split('"').step_by(2);
     let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
     parts.any(|p| p.split(|c| !word(c)).any(|w| w == name))
@@ -426,13 +429,17 @@ impl<'m> Writer<'m> {
 
     /// A name for a value of the step.
     fn named(&mut self, cx: &mut Cx, sink: &Sink, base: &str) -> String {
-        let before = self.step_names.clone();
-        loop {
-            let name = self.binder(cx, base);
-            if !sink.side || !before.contains(&name) {
-                return name;
+        let mut name = super::identifier(base);
+        if let (true, Some(mut k)) = (sink.side, self.step_names.get(&name).copied()) {
+            let mut other = format!("{name}_{k}");
+            while self.step_names.contains_key(&other) {
+                k += 1;
+                other = format!("{name}_{k}");
             }
+            self.step_names.insert(name, k + 1);
+            name = other;
         }
+        self.binder(cx, &name)
     }
 
     /// Replaces the place `at` of variable `var`.

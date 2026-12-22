@@ -30,18 +30,25 @@ Init ==
     /\ seen = 0
 
 Act9 ==
-    /\ LET test == (v6 + v6) + (v6 + v6) # (v6 + v6) + (v6 + v6) => (v6 + v6) + (v6 + v6) > 0
-       IN  /\ v6' = (v6 + v6) + (v6 + v6)
-           /\ seen' = (IF test THEN Min({Max({IF 1 # seen THEN (v6 + v6) + (v6 + v6) ELSE (v6 + v6) + (v6 + v6), 0}), 2}) ELSE seen)
-           /\ UNCHANGED v7
+    /\ IF (v6 + v6) \in -4..4
+       THEN /\ IF ((v6 + v6) + (v6 + v6)) \in -4..4
+               THEN /\ LET test == (v6 + v6) + (v6 + v6) # (v6 + v6) + (v6 + v6) => (v6 + v6) + (v6 + v6) > 0
+                       IN  /\ v6' = (v6 + v6) + (v6 + v6)
+                           /\ seen' = (IF test THEN Min({Max({IF 1 # seen THEN (v6 + v6) + (v6 + v6) ELSE (v6 + v6) + (v6 + v6), 0}), 2}) ELSE seen)
+                           /\ UNCHANGED v7
+               ELSE UNCHANGED vars
+       ELSE UNCHANGED vars
 
 Act10 ==
     /\ \E q11 \in {-1, 0}:
-         /\ LET test == (IF -1 = def8 THEN def8 ELSE [v7 EXCEPT ![v7[1] % 2] = q11][0]) # (IF -1 = def8 THEN def8 ELSE [v7 EXCEPT ![v7[1] % 2] = q11][0]) => (IF -1 = def8 THEN def8 ELSE [v7 EXCEPT ![v7[1] % 2] = q11][0]) > 0
-                new_seen == Min({Max({IF 1 # seen THEN IF -1 = def8 THEN def8 ELSE [v7 EXCEPT ![v7[1] % 2] = q11][0] ELSE IF -1 = def8 THEN def8 ELSE [v7 EXCEPT ![v7[1] % 2] = q11][0], 0}), 2})
-            IN  /\ v6' = (IF -1 = def8 THEN def8 ELSE [v7 EXCEPT ![v7[1] % 2] = q11][0])
-                /\ v7' = [v7 EXCEPT ![v7[1] % 2] = q11]
-                /\ seen' = (IF test THEN new_seen ELSE seen)
+         /\ Assert(q11 \in 0..2, "v7 would leave its type")
+         /\ IF (IF -1 = def8 THEN def8 ELSE [v7 EXCEPT ![v7[1] % 2] = q11][0]) \in -4..4
+            THEN /\ LET test == (IF -1 = def8 THEN def8 ELSE [v7 EXCEPT ![v7[1] % 2] = q11][0]) # (IF -1 = def8 THEN def8 ELSE [v7 EXCEPT ![v7[1] % 2] = q11][0]) => (IF -1 = def8 THEN def8 ELSE [v7 EXCEPT ![v7[1] % 2] = q11][0]) > 0
+                        new_seen == Min({Max({IF 1 # seen THEN IF -1 = def8 THEN def8 ELSE [v7 EXCEPT ![v7[1] % 2] = q11][0] ELSE IF -1 = def8 THEN def8 ELSE [v7 EXCEPT ![v7[1] % 2] = q11][0], 0}), 2})
+                    IN  /\ v6' = (IF -1 = def8 THEN def8 ELSE [v7 EXCEPT ![v7[1] % 2] = q11][0])
+                        /\ v7' = [v7 EXCEPT ![v7[1] % 2] = q11]
+                        /\ seen' = (IF test THEN new_seen ELSE seen)
+            ELSE UNCHANGED vars
 
 Act12 ==
     /\ def8 # -1
@@ -53,9 +60,12 @@ Act12 ==
 
 Act14(self) ==
     /\ LET new_v6 == IF 1 <= [v7 EXCEPT ![IF v7[1] > self THEN 0 ELSE 1] = Min({Max({v6, 0}), 2})][1] \/ 2 >= v6 THEN v6 ELSE self
-       IN  /\ v6' = new_v6
-           /\ v7' = [v7 EXCEPT ![IF v7[1] > self THEN 0 ELSE 1] = Min({Max({v6, 0}), 2})]
-           /\ seen' = (IF new_v6 # new_v6 => new_v6 > 0 THEN Min({Max({IF 1 # seen THEN new_v6 ELSE new_v6, 0}), 2}) ELSE seen)
+       IN  /\ Assert(Min({Max({v6, 0}), 2}) \in 0..2, "v7 would leave its type")
+           /\ IF new_v6 \in -4..4
+              THEN /\ v6' = new_v6
+                   /\ v7' = [v7 EXCEPT ![IF v7[1] > self THEN 0 ELSE 1] = Min({Max({v6, 0}), 2})]
+                   /\ seen' = (IF new_v6 # new_v6 => new_v6 > 0 THEN Min({Max({IF 1 # seen THEN new_v6 ELSE new_v6, 0}), 2}) ELSE seen)
+              ELSE UNCHANGED vars
 
 Next ==
     \/ Act9
@@ -69,32 +79,26 @@ Terminating == Ended /\ UNCHANGED vars
 
 Spec == Init /\ [][Next \/ Terminating]_vars
 
-\* `int` is only explored from -4 to 4.
-InBounds ==
-    /\ v6 \in -4..4
-IntBound == InBounds'
-
 \* watch: in order
-watch_in_order == InBounds => (2 <= seen \/ 1 = def8)
+watch_in_order == 2 <= seen \/ 1 = def8
 
 \* rule 1
-rule_1 == [][IntBound => Sum([x15 \in {"red", "green", "blue"} |-> v6']) = Sum([x15 \in {"red", "green", "blue"} |-> def8])]_vars
+rule_1 == [][Sum([x15 \in {"red", "green", "blue"} |-> v6']) = Sum([x15 \in {"red", "green", "blue"} |-> def8])]_vars
 
 \* rule 2
 \* Possible if TLC finds this violated.
-rule_2 == InBounds => ~(v6 = def8)
+rule_2 == ~(v6 = def8)
 
 \* rule 3
-rule_3 == InBounds => def8 # 2
+rule_3 == def8 # 2
 
 \* rule 4
-rule_4 == InBounds => (\E x16 \in {x17 \in {"red", "green", "blue"}: v7[0] < def8}: v6 > 3 /\ def8 < v7[0])
+rule_4 == \E x16 \in {x17 \in {"red", "green", "blue"}: v7[0] < def8}: v6 > 3 /\ def8 < v7[0]
 =========================================================
 
 ---- mixed_497.cfg
 SPECIFICATION Spec
 CONSTANT none = none
-ACTION_CONSTRAINT IntBound
 INVARIANT TypeOK
 INVARIANT watch_in_order
 INVARIANT rule_3
@@ -104,5 +108,4 @@ PROPERTY rule_1
 ---- mixed_497_rule_2.cfg: rule 2
 SPECIFICATION Spec
 CONSTANT none = none
-ACTION_CONSTRAINT IntBound
 INVARIANT rule_2

@@ -142,8 +142,8 @@ impl Writer<'_> {
             k += 1;
         }
         self.binders.insert(name.clone());
-        self.step_names.insert(name.clone());
         cx.bound.push(name.clone());
+        self.step_names.entry(name.clone()).or_insert(1);
         name
     }
 
@@ -342,7 +342,12 @@ impl Writer<'_> {
     }
 
     fn joined(&self, a: &Ty, b: &Ty, span: Span) -> R<Ty> {
-        if types::confuses(self.m, a, b, true) {
+        self.joined_in(a, b, true, span)
+    }
+
+    /// The type for both; `top` when a copy may stand for its key.
+    fn joined_in(&self, a: &Ty, b: &Ty, top: bool, span: Span) -> R<Ty> {
+        if types::confuses(self.m, a, b, top) {
             return Err(super::Why::new(
                 span,
                 "this mixes copies of an actor with other values that are written the same in TLA+",
@@ -470,7 +475,7 @@ impl Writer<'_> {
                 let mut ty = nothing();
                 for x in xs {
                     let x = self.expr(x, cx, want)?;
-                    ty = self.joined(&ty, &x.ty, span)?;
+                    ty = self.joined_in(&ty, &x.ty, matches!(e.k, K::List(_)), span)?;
                     out.push(x);
                 }
                 let (n, ty) = (xs.len(), Box::new(ty));
@@ -490,7 +495,7 @@ impl Writer<'_> {
                 for (k, v) in kvs.iter().rev() {
                     let k = self.expr(k, cx, None)?;
                     let v = self.expr(v, cx, want)?;
-                    kt = self.joined(&kt, &k.ty, span)?;
+                    kt = self.joined_in(&kt, &k.ty, false, span)?;
                     vt = self.joined(&vt, &v.ty, span)?;
                     out.push((k, v));
                 }
@@ -744,7 +749,14 @@ impl Writer<'_> {
             }
             In | NotIn => {
                 if let Some(Ty::Set(t) | Ty::Map(t, _) | Ty::List(t, _)) = kind {
-                    self.joined(&x.ty, t, span)?;
+                    // A set of keys has the copies too, but not the reverse.
+                    let copy = matches!(present(&x.ty), Ty::Actor { .. });
+                    let top = match kind {
+                        Some(Ty::Set(_)) => copy,
+                        Some(Ty::Map(..)) => false,
+                        _ => true,
+                    };
+                    self.joined_in(&x.ty, t, top, span)?;
                 }
                 match kind {
                     Some(Ty::Set(_)) => {
