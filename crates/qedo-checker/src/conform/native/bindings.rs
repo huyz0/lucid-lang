@@ -131,9 +131,19 @@ pub fn workspace_bindings(
     model: &Model,
     workspace: Option<&Path>,
 ) -> Result<Bindings, String> {
+    bindings_in(&Disk, path, model, workspace)
+}
+
+/// [`workspace_bindings`], with files from elsewhere than the disk.
+pub fn bindings_in(
+    at: &dyn Sources,
+    path: &Path,
+    model: &Model,
+    workspace: Option<&Path>,
+) -> Result<Bindings, String> {
     let ctx = Context {
         model,
-        files: locations_in(path, model, workspace)?,
+        files: locations_in(at, path, model, workspace)?,
     };
     let mut defaults = Target::default();
     for item in &model.items {

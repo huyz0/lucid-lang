@@ -3,6 +3,7 @@ use super::{
     *,
 };
 use crate::ir::Model as Ir;
+use std::fs;
 
 fn checked(name: &str) -> Result<&str, String> {
     if !ident(name) {

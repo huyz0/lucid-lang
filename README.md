@@ -233,6 +233,7 @@ the full host source and any replayed values.
       qedo-core      lexer, parser and AST
       qedo-checker   explicit-state model checker: invariants, deadlock, patterns,
                       `possible` and `always possible`, liveness under fairness
+      qedo-wasm-sources  Finds the code that a model describes, for Studio
       qedo-wasm-viz  WebAssembly binding: check(source) -> Qedo View JSON
       qedo-trace     Rust library: step events through `tracing`, generated-test runner
     libs/

@@ -1,11 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["crates/qedo-core", "crates/qedo-checker", "crates/qedo-flow", "crates/qedo-induct", "crates/qedo-lower-rust", "crates/qedo-wasm-viz", "crates/qedo-trace"]
+members = ["crates/qedo-core", "crates/qedo-checker", "crates/qedo-flow", "crates/qedo-induct", "crates/qedo-lower-rust", "crates/qedo-wasm-viz", "crates/qedo-wasm-sources", "crates/qedo-trace"]
 
 [workspace.package]
 version = "0.0.1"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.90"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/huyz0/qedo"
 
