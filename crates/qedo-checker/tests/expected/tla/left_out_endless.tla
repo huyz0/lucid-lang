@@ -27,6 +27,8 @@ n_2 == n < 3
 
 \* Left out: "same": this uses itself in every case.
 
+\* Left out: "both": it is not clear what kind of value this gives back, as it uses itself.
+
 \* Left out: "inner": it is not clear what kind of value this gives back, as it uses itself.
 
 \* Left out: "deep": it is not clear what kind of value this gives back, as it uses itself.
@@ -43,6 +45,8 @@ INVARIANT TypeOK
 INVARIANT n_2
 
 ---- left out: same: this uses itself in every case
+
+---- left out: both: it is not clear what kind of value this gives back, as it uses itself
 
 ---- left out: inner: it is not clear what kind of value this gives back, as it uses itself
 
