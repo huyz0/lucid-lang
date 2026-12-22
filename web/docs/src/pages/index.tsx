@@ -32,6 +32,33 @@ const run = [
   ["Transfer 2", "writes alice = 40, bob = 70"],
 ];
 
+const reasons = [
+  [
+    "Reads like plain words",
+    "Many modeling languages expect you to read mathematical notation. A Qedo model reads more like a short Python program, and a failure is shown step by step.",
+    "/docs/comparison/",
+    "Compare with TLA+ and Rattle",
+  ],
+  [
+    "Checks the code you already have",
+    "Qedo can prove that a method follows the model. It reads what the compiler works with: bytecode for Java and Kotlin, the compiler’s internal form for Go and Rust, and the typed source for TypeScript.",
+    "/docs/flow-format/#what-a-proof-shows",
+    "What a proof shows",
+  ],
+  [
+    "No changes to your code",
+    "Bind a model to existing methods from the model itself or from a separate file. Generated tests may need a small test fixture.",
+    "/docs/attached-models/",
+    "Attach a model",
+  ],
+  [
+    "Or start from your code",
+    "Write the rules as comments beside your methods, and Qedo builds the model from them.",
+    "/docs/implementation-bindings/#phase-5--inline-contracts",
+    "Write rules in comments",
+  ],
+] as const;
+
 const uses = [
   [
     "Learn the language",
@@ -68,6 +95,26 @@ export default function Home() {
             <a className="button button--secondary button--lg" href={studio}>
               Open Studio
             </a>
+          </div>
+        </section>
+        <section className={styles.what}>
+          <h2>What is Qedo?</h2>
+          <p>
+            Qedo is a small language for describing how a system should behave: what it stores, what
+            can happen, and what must always be true. Qedo then checks that description and can
+            check your code against it.
+          </p>
+        </section>
+        <section className={styles.why}>
+          <h2>Why Qedo?</h2>
+          <div>
+            {reasons.map(([title, text, to, link]) => (
+              <article key={title}>
+                <h3>{title}</h3>
+                <p>{text}</p>
+                <Link to={to}>{link}</Link>
+              </article>
+            ))}
           </div>
         </section>
         <section className={styles.demo}>

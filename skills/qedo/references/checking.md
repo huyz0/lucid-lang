@@ -10,6 +10,20 @@
 | `qedo induct a.qed` | proves rules for every value of the swept constants (needs `z3`) | 0 all proved, 1 an initial state breaks a rule, 2 not proved |
 | `qedo verify …`, `qedo tests …` | check real code against the model | see conformance.md |
 
+Options of `qedo check`:
+
+| Option | Effect |
+| --- | --- |
+| `--max-states N`, `--max-depth N` | override `max states` and `max depth` of the `check:` block |
+| `--time-limit T` | stop after `90s`, `10m` or `2h`; the result is then incomplete |
+| `--simulate`, `--runs N`, `--seed N` | follow random runs instead of visiting every state |
+| `--no-symmetry` | the same as `symmetry off` |
+| `--workers N` | threads to use (default: every core); the results do not depend on it |
+| `--progress` | progress lines (on by default in a terminal) |
+| `--disk DIR` | keep the states in a folder instead of memory, with a checkpoint every 10 minutes (not on Windows) |
+| `--disk DIR --resume` | continue from that checkpoint |
+| `--model PATTERN`, `--exclude-model PATTERN` | choose models by name when a source has several |
+
 ## Reading results
 
 ```
@@ -25,7 +39,7 @@ Checking "Two transfers"
 ```
 
 - Each numbered line is one atomic step: who ran what, then only the variables that changed. Message steps read `Server received Request(…), sent Reply(…)`; faults and time read `Server crashes`, `lose a message from net`, `time passes`.
-- Counterexamples are shortest. A liveness failure ends with `(back to step K; repeats forever)` (a lasso), or `nothing more happens (the run stays here)`.
+- Counterexamples are shortest, except for liveness. A liveness failure ends with `(back to step K; repeats forever)` (a lasso), or `nothing more happens (the run stays here)`.
 - `for each` failures name the instance: `(for t = Teller[1])`.
 - `possible` and `scenario` passes print a witness. A `possible` failure says `no reachable state satisfies it`.
 - `always possible` failures end with `from here, the condition can never become true again`.
@@ -138,4 +152,4 @@ QEDO=../target/release/qedo node qedo-render/dist/bin.js model.qed --view sequen
 # --all --format png --out-dir images/ draws every view
 ```
 
-A `view:` block in the model tunes drawings only: `alice, bob as bars`, `light as chip colours {red: "#d33"}`, `holder as edges from key to value`, `Phil as ring`, `net as queue`, `show total = alice + bob`.
+A `view:` block in the model chooses colours, bars and groups of states: see [views.md](views.md).

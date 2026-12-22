@@ -85,7 +85,10 @@ try {
       "",
       "docs/getting-started/",
       "docs/examples/",
+      "docs/ai/",
+      "docs/comparison/",
       "docs/language/",
+      "docs/views/",
       "docs/studio-guide/",
       "docs/implementation-bindings/",
     ]) {

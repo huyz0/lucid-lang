@@ -44,6 +44,12 @@ export const groups: { label: string; pages: Page[] }[] = [
         label: "Checking models",
         title: "Checking models",
       },
+      {
+        from: "skills/qedo/references/views.md",
+        to: "views",
+        label: "Views and colours",
+        title: "Views and colours",
+      },
     ],
   },
   {

@@ -14,7 +14,7 @@ cargo install --git https://github.com/huyz0/qedo qedo-checker   # installs `qed
 # or, inside a clone: cargo build --release -p qedo-checker  ->  target/release/qedo
 ```
 
-`qedo check model.qed` exits 0 when every property holds, 1 when one fails, 2 on a model error, and 3 when nothing failed but the check ran out of states or time, so it proves nothing.
+`qedo check model.qed` exits 0 when every property holds, 1 when one fails, 2 on a model error, and 3 when nothing failed but the check ran out of states or time, so it proves nothing. A result that says `Incomplete` is not a proof either, even with exit code 0 (`max depth`, `explore only where`, random runs).
 
 ## Workflow
 
@@ -74,7 +74,7 @@ Without `(strongly fair)` the last property fails: under the default weak fairne
 - Every action, process and handler of every copy is weakly fair by default (TLA+ assumes nothing). Mark actions the environment may never take `(unfair)`. Use `(strongly fair)` when a unit is enabled only on and off.
 - Deadlock is checked automatically. Declare intended end states with `done when P` (a run where every process has finished is also fine), or add `check:` with `deadlock off`.
 - Every `expect` has a unique quoted name.
-- Designed but not usable yet: `enabled A`, `sync` channels, `defer`, `use` modules, `may pause`, `urgent`, `state` blocks, `pause when`, and the commands `qedo fmt`, `export`, `repl` and `test`. `memory approximate` and simulation strategies other than `random` only add a note. Usable checker settings: `ignore x` (left out of state identity), `symmetry auto|off` (interchangeable actor copies are reduced automatically, except with liveness or event-pattern properties), `engine simulate` with `runs` and `seed`. Command line: `--workers N`, `--time-limit 10m`, `--progress`, `--simulate`, `--no-symmetry`, `--max-states N`, `--max-depth N`, `--disk DIR` (states on disk, checkpoints) and `--disk DIR --resume`.
+- Designed but not usable yet: `enabled A`, `sync` channels, `defer`, `use` modules, `urgent`, `state` blocks, `pause when`, and the commands `qedo fmt`, `export`, `repl` and `test`. `memory approximate` and simulation strategies other than `random` only add a note. Usable checker settings: `ignore x` (left out of state identity), `symmetry auto|off` (interchangeable actor copies are reduced automatically, except with liveness or event-pattern properties), `engine simulate` with `runs` and `seed`. Command line: `--workers N`, `--time-limit 10m`, `--progress`, `--simulate`, `--no-symmetry`, `--max-states N`, `--max-depth N`, `--disk DIR` (states on disk, checkpoints) and `--disk DIR --resume`.
 
 ## Read more only when you need it
 
@@ -84,6 +84,7 @@ Without `(strongly fair)` the last property fails: under the default weak fairne
 | [references/properties.md](references/properties.md) | `always`/`eventually`/`leads to`/`until`/`next`, `possible`, `always possible`, `was`, `last step is`, `progress`, fairness, event patterns, `scenario`, `monitor`, `conserved`, deadlock |
 | [references/messaging.md](references/messaging.md) | channels, `send`/`receive`/`on … from`, `broadcast`, `reorder`/`lossy`/`duplicate`, crash and restart, timers |
 | [references/checking.md](references/checking.md) | the `check:` block, constant sweeps, `int` bounds, state-space limits, reading results, error messages, JSON output, drawing SVG/PNG |
+| [references/views.md](references/views.md) | the `view:` block: colours, bars, groups of states in Studio |
 | [references/conformance.md](references/conformance.md) | checking real code: step events in logs, `qedo verify`, `qedo tests`, the Rust, Go, Java/Kotlin and TypeScript libraries |
 
 Complete models that pass `qedo check`, to copy patterns from:
