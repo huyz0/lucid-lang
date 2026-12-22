@@ -22,6 +22,7 @@ If you used the repository before this release, these names, results and rules c
 - `on M from inbox` for a channel with a queue per copy is an error that asks which queue. It used to read the first copy's.
 - A pool copy goes back to its pool with every one of its initial values, not only the first.
 - Leaving the `int` range is no longer reported as a deadlock.
+- Studio no longer marks a property as holding when the check stopped early. It says that no failure was found so far.
 
 ### Mistakes that are now errors
 
@@ -37,6 +38,7 @@ If you used the repository before this release, these names, results and rules c
 - A note when a fair process may wait forever on a lossy channel.
 - `qedo check` exits 3 when nothing failed but states or time ran out first.
 - `qedo --version`.
+- Studio opens the example named in its address, such as `#example=transfer`.
 - `qedo prove --lower` proves methods that already exist in Go, Java, Kotlin, Rust and TypeScript, from what their compiler makes of them.
 - `qedo induct` proves rules for any number of actors.
 - `refines "simple.qed" where x means …` checks that a model follows a simpler one, and `qedo patterns` has eight simpler models to follow.

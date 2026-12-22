@@ -1,0 +1,65 @@
+# Publishes Qedo Studio on GitHub Pages, at <pages address>/studio/.
+# It runs only when someone starts it from the Actions tab, so merging to main
+# never publishes. Settings > Pages > Source must be "GitHub Actions" first.
+name: Publish Studio
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/studio/package-lock.json
+      - name: Generate Studio checker bindings
+        run: |
+          cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          cargo build --release --locked -p qedo-wasm-viz --target wasm32-unknown-unknown
+          wasm-bindgen --target web --out-dir web/studio/pkg target/wasm32-unknown-unknown/release/qedo_wasm_viz.wasm
+      - name: Build and test Studio
+        working-directory: web/studio
+        run: |
+          npm ci
+          npm run build
+          npm test
+      # The root belongs to the documentation site. Until there is one, it
+      # forwards to Studio. Pages replaces the whole site on each deployment,
+      # so the documentation has to be built into the same `_site`.
+      - name: Lay out the site
+        run: |
+          mkdir -p _site/studio
+          cp web/studio/dist/index.html _site/studio/index.html
+          echo '<!doctype html><meta charset="utf-8"><title>Qedo Studio</title><meta http-equiv="refresh" content="0; url=studio/"><a href="studio/">Open Qedo Studio</a>' > _site/index.html
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}studio/
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

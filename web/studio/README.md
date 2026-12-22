@@ -349,6 +349,28 @@ for a shared enum palette, `crossing.qed` for boolean overrides, or
   with its owner to colour every copy. Existing layout hints such as
   `net as queue` can share the same block.
 
+## Link to an example
+
+Add `#example=` and a name to Studio's address to open that model, such as
+`index.html#example=transfer`. The names are the files in the sidebar
+(`traffic-light`, `bank`, `crossing`, `transfer`, `request-reply`,
+`pipeline`, `parking-garage`) and the lessons under **Examples** (`retry`,
+`peterson`, `philosophers`, `buffer`, `lost-update`, `two-phase` and `quorum`). If the reader has edited
+that model, the link opens a fresh copy beside it.
+
+## Publish on GitHub Pages
+
+The **Publish Studio** workflow builds, tests and deploys Studio to
+`https://huyz0.github.io/qedo/studio/`. Nothing is published until someone
+runs it:
+
+1. In the repository's **Settings → Pages**, set **Source** to **GitHub Actions**. This is needed once.
+2. In **Actions → Publish Studio**, choose **Run workflow** on `main`.
+
+Studio is one static file, so any other static host works as well. Copy
+`dist/index.html` there. The checker runs in the reader's browser, and
+models are never uploaded.
+
 ## Build from a fresh checkout
 
 Use Rust, Node 24 and npm. From the repository root with the default Cargo target

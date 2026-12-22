@@ -1,3 +1,4 @@
+import { testLinks } from "./links-test.ts";
 import { testLocalFiles } from "./local-files-test.ts";
 import { visibleBox } from "./test-helpers.ts";
 import { testAutocomplete } from "./autocomplete-test.ts";
@@ -113,6 +114,7 @@ try {
   await page.waitForSelector('#lessonGraph [data-state="19"]');
   assert.equal(await page.locator("#lessonGraph path[data-from]").count(), 34);
   await page.reload();
+  await testLinks(page);
   await testLocalFiles(page);
   await testHierarchy(page);
   await testPositions(page);

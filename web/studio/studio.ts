@@ -100,6 +100,7 @@ import { installSplitters } from "./splitters.ts";
 import { displayProblems, fixControl } from "./problem-ui.ts";
 import { createOutline } from "./outline.ts";
 import { installLibrary } from "./library.ts";
+import { lessons } from "./lessons.ts";
 import { createBuilder } from "./builder.ts";
 import { createEditor } from "./editor.ts";
 import { draw, value, highlightTransitions } from "./graph.ts";
@@ -334,8 +335,11 @@ const spec = (name: string, source: string): Draft => ({
   saved: source,
   clean: source,
 });
-const files = examples.map(([name, src]) =>
-  spec(name, src.replaceAll("\r", "").trimEnd()),
+const exampleSources = examples.map(([, src]) =>
+  src.replaceAll("\r", "").trimEnd(),
+);
+const files = examples.map(([name], i) =>
+  spec(name, atIndex(exampleSources, i)),
 );
 let current = atIndex(files, 0),
   delay: ReturnType<typeof setTimeout>;
@@ -1200,6 +1204,15 @@ function groupKeys(m: T.Model) {
     ...choices(m).map(([, v]) => v),
   ];
 }
+// Why the checker stopped before the end, in the words the command line uses.
+const stopReasons: Record<string, string> = {
+  depth: "the depth limit",
+  constraint: "`explore only where`",
+  int: "the `int` range",
+  "max states": "the maximum number of states",
+  time: "the time limit",
+  simulation: "random simulation",
+};
 function showModel(m: T.Model, resume?: Resume) {
   model = m;
   const first = m.view.find((h) => h.widget[0] === "group");
@@ -1233,11 +1246,19 @@ function showModel(m: T.Model, resume?: Resume) {
     issues = [...warnings];
   const warningRows = document.createElement("div");
   if (warnings.length) $("results").append(warningRows);
-  for (const note of [
-    c.error,
-    ...c.incomplete,
-    ...c.notes.slice(warnings.length),
-  ].filter(Boolean)) {
+  const partial = c.incomplete.length > 0;
+  if (partial) {
+    const p = document.createElement("p");
+    p.className = "warn";
+    p.textContent =
+      "Stopped early (" +
+      c.incomplete.map((why) => stopReasons[why] ?? why).join(", ") +
+      "). Results cover only the explored part; a pass is not a proof.";
+    $("results").append(p);
+  }
+  for (const note of [c.error, ...c.notes.slice(warnings.length)].filter(
+    Boolean,
+  )) {
     const p = document.createElement("p");
     p.textContent = note ?? "";
     $("results").append(p);
@@ -1245,17 +1266,20 @@ function showModel(m: T.Model, resume?: Resume) {
   for (const result of c.results) {
     const { name, reason, verdict } = result;
     const bad = verdict === "fails",
-      unknown = verdict === "unknown";
+      unknown = verdict === "unknown",
+      unproved = partial && verdict === "holds";
     const row = document.createElement("button");
     row.innerHTML =
       '<span class="' +
-      (bad ? "bad" : unknown ? "warn" : "ok") +
+      (bad ? "bad" : unknown || unproved ? "warn" : "ok") +
       '">' +
-      icon(bad ? "CircleX" : unknown ? "CircleAlert" : "CircleCheck") +
+      icon(
+        bad ? "CircleX" : unknown || unproved ? "CircleAlert" : "CircleCheck",
+      ) +
       "</span><span>" +
       esc(name + (result.binding ? " · " + result.binding : "")) +
       "</span><small>" +
-      esc(verdict) +
+      esc(unproved ? "no failure so far" : verdict) +
       "</small>" +
       icon("ChevronRight");
     row.title = reason || name;
@@ -1895,6 +1919,24 @@ $("inspect").onclick = () => {
 activate(current);
 building(true);
 
+function loadLesson(lesson: (typeof lessons)[number]) {
+  let name = lesson.name,
+    i = 2;
+  while (files.some((f) => f.name === name)) name = lesson.name + "-" + i++;
+  const draft = spec(name, lesson.source);
+  files.push(draft);
+  open(draft);
+  building(true);
+  if (lesson.name === "quorum")
+    builder.openExpressions(
+      lesson.source.split("\n").findIndex((s) => s.startsWith("def decided")),
+    );
+  else $("flowMode").click();
+  required(
+    $("files").lastElementChild,
+    '$("files").lastElementChild',
+  ).scrollIntoView({ block: "nearest" });
+}
 installLibrary({
   createWorker,
   $,
@@ -1902,22 +1944,27 @@ installLibrary({
   icon,
   modal,
   dialog,
-  load(lesson: (typeof import("./lessons.ts").lessons)[number]) {
-    let name = lesson.name,
-      i = 2;
-    while (files.some((f) => f.name === name)) name = lesson.name + "-" + i++;
-    const draft = spec(name, lesson.source);
-    files.push(draft);
-    open(draft);
-    building(true);
-    if (lesson.name === "quorum")
-      builder.openExpressions(
-        lesson.source.split("\n").findIndex((s) => s.startsWith("def decided")),
-      );
-    else $("flowMode").click();
-    required(
-      $("files").lastElementChild,
-      '$("files").lastElementChild',
-    ).scrollIntoView({ block: "nearest" });
-  },
+  load: loadLesson,
 });
+
+// Documentation can link to a model: index.html#example=transfer
+function openLinkedExample() {
+  const name = new URLSearchParams(location.hash.slice(1)).get("example");
+  if (!name) return;
+  const lesson = lessons.find((l) => l.name === name);
+  const index = examples.findIndex(([example]) => example === name);
+  if (lesson) loadLesson(lesson);
+  else if (index >= 0) {
+    // The reader may have renamed, edited or deleted the first copy.
+    const source = atIndex(exampleSources, index);
+    let draft = files.find((f) => f.name === name && f.source === source);
+    if (!draft) {
+      draft = spec(uniqueName(name), source);
+      files.push(draft);
+    }
+    if (draft !== current) open(draft);
+    building(true);
+  } else toast("No example named " + name + ".");
+}
+window.addEventListener("hashchange", openLinkedExample);
+openLinkedExample();
