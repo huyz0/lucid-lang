@@ -783,6 +783,237 @@ fn a_model_must_name_fields_that_exist() {
 }
 
 #[test]
+fn a_list_of_fields_can_name_the_parts_of_a_struct() {
+    let mut code = json("go(self:ref) other\n-\nreturn");
+    let same = TAKE.replace("n -= 10", "n = n");
+    code["fields"] = json!(["state.n"]);
+    let program = Program::parse(&code.to_string()).unwrap();
+    let ask = |field| plan(&same, "go", &fields(&[("n", field)]), &program).map(|p| verdict(&p));
+    assert_eq!(ask("state.n"), Ok("proved".into()));
+    let missing = |field| Err(format!("the type has no field {field}"));
+    assert_eq!(ask("state.m"), missing("state.m"));
+    assert_eq!(ask("state"), missing("state"));
+    assert_eq!(ask("state.nn"), missing("state.nn"));
+}
+
+#[test]
+fn copies_of_a_struct_are_independent() {
+    // Fields move with the struct, also the ones nobody read before.
+    let nested = |body: &str| {
+        let code = format!(
+            "go(self:ref other:ref) bool
+             -
+             s = at self state
+             {body}"
+        );
+        prove(TAKE, &[("n", "state.n")], &code)
+    };
+    let take = "a = get i32 t in.n
+             c = lt a 10
+             branch c 1 2
+             -
+             return false
+             -
+             b = sub i32 a 10
+             put i32 t in.n b
+             put i32 t in.k 7";
+    let there = "t = new\n i = at t in\n copy s i";
+    assert_eq!(
+        nested(&format!("{there}\n {take}\n copy i s\n return true")),
+        "proved"
+    );
+    assert_eq!(
+        nested(&format!("{there}\n {take}\n return true")),
+        "wrong update-2 at 16"
+    );
+    // A read before the copy gives the same value.
+    let read = "x = get i32 s n\n";
+    assert_eq!(
+        nested(&format!("{read} {there}\n {take}\n copy i s\n return true")),
+        "proved"
+    );
+    // The old contents of the target are gone.
+    let sets = |body: &str| {
+        after_guard(&format!(
+            "t = new\n put i32 t n 90\n put i32 t k 1\n put i32 t in.n 80\n {body}
+             put i32 self n r\n return true"
+        ))
+    };
+    let copied = "u = new\n copy u t\n x = get i32 t n\n y = get i32 t in.n
+             z = add i32 x y\n q = sub i32 a 10\n r = add i32 z q";
+    assert_eq!(sets(copied), "proved");
+    let outside = "u = new\n i = at t in\n copy u i\n x = get i32 t n\n q = sub i32 a 100
+             r = add i32 x q";
+    assert_eq!(sets(outside), "proved");
+    let similar = "u = new\n i = at t i\n copy u i\n x = get i32 t in.n\n q = sub i32 a 90
+             r = add i32 x q";
+    assert_eq!(sets(similar), "proved");
+}
+
+#[test]
+fn a_copy_of_the_whole_object_reaches_the_model() {
+    let code = |body: &str| {
+        take(&format!(
+            "go(self:ref other:ref) bool
+             -
+             t = new
+             copy self t
+             a = get i32 t n
+             c = lt a 10
+             branch c 1 2
+             -
+             return false
+             -
+             b = sub i32 a 10
+             {body}
+             return true"
+        ))
+    };
+    assert_eq!(code("put i32 t n b\n copy t self"), "proved");
+    assert_eq!(code("copy t self"), "wrong update-2 at 12");
+    // A new object has zero in its fields.
+    assert_eq!(code("t = new\n copy t self"), "wrong update-2 at 13");
+    assert_eq!(
+        code("copy other t\n copy t self"),
+        "unsupported: n is overwritten with an unknown value"
+    );
+    assert_eq!(
+        code("copy other self"),
+        "unsupported: n is overwritten with an unknown value"
+    );
+    assert_eq!(
+        code("copy t other"),
+        "unsupported: a struct is copied through another reference"
+    );
+    assert_eq!(
+        code("u = new\n put ref t child u\n copy t self"),
+        "unsupported: a new object becomes reachable from outside the method"
+    );
+    assert_eq!(code("copy null t"), "wrong failure-2 at 12");
+    assert_eq!(code("copy t null"), "wrong failure-2 at 12");
+    assert_eq!(code("copy b t"), "unsupported: expected an object");
+    assert_eq!(code("copy t b"), "unsupported: expected an object");
+}
+
+#[test]
+fn copied_booleans_and_addresses_keep_their_type() {
+    let model = "model \"M\"
+var lit: bool = false
+action go:
+    lit = true
+check:
+    deadlock off
+";
+    let ask = |body: &str| {
+        let code = format!("go(self:ref) other\n-\nt = new\ncopy self t\n{body}\nreturn");
+        prove(model, &[("lit", "on")], &code)
+    };
+    assert_eq!(ask("put bool t on true\ncopy t self"), "proved");
+    assert_eq!(ask("copy t self"), "wrong update-1 at 5");
+    assert_eq!(ask("u = new\ncopy u self"), "wrong update-1 at 6");
+    // A copy of an address points to the same field.
+    let address = "p = at self on\nput ref t p p\nu = new\ncopy t u\nq = get ref u p
+put bool q * true";
+    assert_eq!(ask(address), "proved");
+}
+
+#[test]
+fn unknown_parts_stay_unknown_when_copied() {
+    let ask = |body: &str| {
+        after_guard(&format!(
+            "t = new\n copy other t\n u = new\n v = at u in\n {body}
+             b = sub i32 a 10\n b = add i32 b x\n put i32 self n b\n return true"
+        ))
+    };
+    assert_eq!(ask("x = get i32 t k"), "unknown update-2");
+    assert_eq!(ask("copy t v\n x = get i32 u in.k"), "unknown update-2");
+    assert_eq!(ask("copy t v\n x = get i32 u k"), "proved");
+    assert_eq!(
+        ask("w = at t deep\n copy w v\n x = get i32 v k"),
+        "unknown update-2"
+    );
+    // Two reads of one field agree, and a known part stays known.
+    assert_eq!(
+        ask("y = get i32 t k\n z = get i32 t k\n x = sub i32 y z"),
+        "proved"
+    );
+    assert_eq!(ask("put i32 t k 0\n copy t v\n x = get i32 v k"), "proved");
+    // A new struct hides nothing.
+    assert_eq!(ask("copy u t\n x = get i32 t k"), "proved");
+}
+
+#[test]
+fn a_unique_reference_never_reaches_the_receiver() {
+    let write = |to: &str| {
+        after_guard(&format!(
+            "u = unique {to}\n put i32 u n 3\n x = get i32 u k\n b = sub i32 a 10
+             put i32 self n b\n return true"
+        ))
+    };
+    assert_eq!(write("other"), "proved");
+    // A known address stays the same.
+    assert_eq!(write("self"), "proved");
+    let last = "b = sub i32 a 10\n put i32 self n b\n u = unique self\n put i32 u n 3
+             return true";
+    assert_eq!(after_guard(last), "wrong update-2 at 12");
+    let read = "u = unique other\n x = get i32 u n\n put i32 self n x\n return true";
+    assert_eq!(after_guard(read), "unknown update-2");
+    let two = "u = unique other\n v = unique other\n put i32 u k 1\n x = get i32 v k
+             b = sub i32 a 9\n b = sub i32 b x\n put i32 self n b\n return true";
+    assert_eq!(after_guard(two), "unknown update-2");
+}
+
+#[test]
+fn both_kinds_of_build_must_be_right() {
+    let either = |then: &str| {
+        after_guard(&format!(
+            "b = sub i32 a 10\n put i32 self n b\n d = either\n branch d 3 4
+             -
+             {then}
+             -
+             return true"
+        ))
+    };
+    assert_eq!(either("return true"), "proved");
+    assert_eq!(either("fail overflow"), "wrong failure-2 at 14");
+}
+
+#[test]
+fn unreachable_code_is_left_out() {
+    let code = |last: &str| {
+        take(&format!(
+            "go(self:ref k:i32) bool
+             -
+             a = get i32 self n
+             c = lt a 10
+             branch c 1 2
+             -
+             return false
+             -
+             d = lt a 0
+             branch d 3 4
+             -
+             {last}
+             -
+             b = sub i32 a 10
+             put i32 self n b
+             return true"
+        ))
+    };
+    assert_eq!(code("unreachable"), "proved");
+}
+
+#[test]
+fn a_mark_names_the_line_that_chose_the_result() {
+    let code = |body: &str| after_guard(&format!("{body}\n jump 3\n -\n return r"));
+    assert_eq!(code("r = let true"), "wrong update-2 at 12");
+    assert_eq!(code("mark\n r = let true"), "wrong update-2 at 9");
+    // A failure has a line of its own.
+    let fails = "mark\n assume x\n fail x";
+    assert_eq!(after_guard(fails), "wrong failure-2 at 11");
+}
+
+#[test]
 fn javascript_numbers_must_stay_exact() {
     let code = |body: &str| {
         prove(

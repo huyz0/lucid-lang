@@ -75,10 +75,11 @@ pub fn plan(
         let path = fields
             .get(&var.name)
             .ok_or_else(|| format!("unmapped state {}", var.name))?;
-        let first = path.split('.').next().unwrap_or(path);
         if let Some(known) = &program.fields {
-            if !known.iter().any(|f| f == first) {
-                return Err(format!("the type has no field {first}"));
+            // The list can name a struct, or the fields inside it.
+            let listed = |f: &String| f == path || path.starts_with(&format!("{f}."));
+            if !known.iter().any(listed) {
+                return Err(format!("the type has no field {path}"));
             }
         }
         if bound

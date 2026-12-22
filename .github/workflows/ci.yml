@@ -185,6 +185,8 @@ jobs:
   # still compiles must make some test fail. Run a whole crate locally with
   # `cargo mutants -p lucid-core` or `cargo mutants -p lucid-checker`.
   # Split into shards so a large pull request still finishes in time.
+  # The translators in tools/lower and lucid-lower-rust are left out. Each of
+  # their tests starts a compiler, and the `lower` job compares verdicts.
   mutants:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

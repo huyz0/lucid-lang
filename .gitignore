@@ -14,3 +14,5 @@ libs/go/*.out
 # Class files of the Kotlin proof cases
 tools/lower/cases/kotlin/.gradle/
 tools/lower/cases/kotlin/build/
+# Compiler output of the Rust proof cases
+tools/lower/cases/rust/target/
