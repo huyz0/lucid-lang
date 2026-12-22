@@ -26,7 +26,7 @@ This page describes the tools as they were in December 2026.
 | Rules about what happens later | Yes                                                                                                  | Yes                                                        | It can prove that code ends, but not liveness                   |
 | Any number of actors           | `qedo induct`, for safety rules without channels, pools or timers. You may have to add helper rules. | TLAPS, with proofs you write                               | Does not apply                                                  |
 | Existing code                  | Log checks, generated tests and proofs of single methods                                             | Log checks, with a setup for each project                  | Ordinary Rust can be a start, with proofs of memory safety only |
-| Runs in a browser              | Yes, the full check                                                                                  | Exploring only                                             | No                                                              |
+| Runs in a browser              | Yes, for checks of up to 15 seconds                                                                  | Exploring only                                             | No                                                              |
 | Status                         | Version 0.0.1, may change                                                                            | Mature, run by a foundation                                | Research preview, not maintained                                |
 
 ## Qedo and TLA+

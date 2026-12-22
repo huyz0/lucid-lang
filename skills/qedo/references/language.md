@@ -162,7 +162,7 @@ Words such as `count`, `max`, `next`, `start`, `timer` and `group` have a meanin
 
 ## Not supported yet
 
-The specification describes more than the checker can run. The checker gives an error for `enabled`, `use`, `sync` channels, `defer`, `urgent`, `state` blocks and `pause when`. It accepts `may pause`, `weighted`, `memory` and `strategy`, but they do not change a check.
+The specification describes more than the checker can run. The checker gives an error for `enabled`, `use`, `sync` channels, `defer`, `urgent`, `state` blocks and `pause when`. It accepts `weighted`, `memory` and `strategy`, but they do not change a check.
 
 ## Example
 

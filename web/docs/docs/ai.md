@@ -48,7 +48,7 @@ The agent uses the skill when you mention Qedo. In Claude Code you can also type
 3. If a rule fails, it reads the run that breaks the rule and changes the design or the model.
 4. It repeats this until every rule holds, then can [check your real code](generated/real-code.md) against the model.
 
-The exit code tells it what happened: 0 when every rule holds, 1 when one fails, 2 for a mistake in the model, and 3 when the check stopped early and proves nothing. `qedo check --json` gives the same result as data. [Checking models](generated/checking.md) describes both.
+The exit code tells it what happened: 0 when every rule holds, 1 when one fails, 2 for a mistake in the model, and 3 when the check ran out of states or time. A result that says `Incomplete` is not a proof, even if the code is 0. That happens with a depth limit or random runs, for example. `qedo check --json` gives the same result as data. [Checking models](generated/checking.md) describes both.
 
 ## What to check yourself
 
