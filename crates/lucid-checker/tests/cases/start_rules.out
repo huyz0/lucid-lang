@@ -1,0 +1,11 @@
+Checking "Start rules"
+  ✓ "one" holds
+  ✗ "empty" fails after 0 steps:
+    0. initial state: n = 1
+  ✓ no runtime errors
+  ✗ no deadlock fails after 2 steps:
+    0. initial state: n = 1
+    1. more: n = 2
+    2. more: n = 3
+    no step is possible here, and this is not a finished state
+3 reachable states, 2 steps, longest shortest path 2.
