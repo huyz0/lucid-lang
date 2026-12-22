@@ -86,9 +86,13 @@ fn resolve_in(at: &dyn Sources, key: &str, t: &mut Target, seen: &mut Seen) -> R
         Some((pkg, name)) => (Some(pkg), name),
         None => (None, t.host.as_str()),
     };
-    at.expect(&t.files)?;
+    let mut files = t.files.clone();
+    if let Some(pkg) = namespace {
+        files.retain(|file| folder_matches(file, pkg) != Some(false));
+    }
+    at.expect(&files)?;
     let mut matched: Option<(&Path, _)> = None;
-    for file in &t.files {
+    for file in &files {
         if let Some(pkg) = namespace {
             if !seen.in_package(at, file, pkg)? {
                 continue;

@@ -55,10 +55,17 @@ pub fn package(file: &Path, src: &str) -> Result<Option<String>, String> {
     Ok(None)
 }
 
-fn matches_package(at: &dyn Sources, file: &Path, expected: &str) -> Result<bool, String> {
-    if matches!(ext(file), "rs" | "ts") {
+/// Whether the folder of a file is that package, for languages where it decides.
+fn folder_matches(file: &Path, expected: &str) -> Option<bool> {
+    matches!(ext(file), "rs" | "ts").then(|| {
         let suffix: PathBuf = expected.split('.').collect();
-        return Ok(file.parent().unwrap().ends_with(suffix));
+        file.parent().unwrap().ends_with(suffix)
+    })
+}
+
+fn matches_package(at: &dyn Sources, file: &Path, expected: &str) -> Result<bool, String> {
+    if let Some(answer) = folder_matches(file, expected) {
+        return Ok(answer);
     }
     let src = at.read(file)?;
     Ok(package(file, &src)?.as_deref() == Some(expected))
@@ -179,7 +186,8 @@ fn select(
             let filter = package.clone().or_else(|| parent.package.clone());
             let mut selected = false;
             choices.retain(|file| matches!(ext(file), "rs" | "ts" | "go" | "java" | "kt"));
-            if filter.is_some() {
+            if let Some(name) = &filter {
+                choices.retain(|file| folder_matches(file, name) != Some(false));
                 at.expect(&choices)?;
             }
             for file in choices {

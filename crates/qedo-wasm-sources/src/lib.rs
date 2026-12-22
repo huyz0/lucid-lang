@@ -211,6 +211,31 @@ mod tests {
     }
 
     #[test]
+    fn asks_only_for_files_of_the_package() {
+        let with_model = |files: [String; 2]| {
+            let files = files.into_iter().chain(["m/bank.qed".into()]);
+            Repository::new(files.collect(), vec![])
+        };
+        for name in ["rs", "ts"] {
+            let files = ["a", "b"].map(|dir| format!("src/{dir}/Bank.{name}"));
+            let repo = with_model(files);
+            let wanted = json!({"wanted": [format!("src/a/Bank.{name}")]});
+            // In the location, or in the name of the type.
+            for (from, to) in [
+                ("../src\"", "../src\", package=\"a\""),
+                ("model", "@bind(\"a.Bank\")\nmodel"),
+            ] {
+                assert_eq!(ask(&repo, &MODEL.replacen(from, to, 1)), wanted, "{to}");
+            }
+        }
+        // Java names its package in the text.
+        let files = ["a", "b"].map(|dir| format!("src/{dir}/Bank.java"));
+        let repo = with_model(files.clone());
+        let source = MODEL.replacen("model", "@bind(\"a.Bank\")\nmodel", 1);
+        assert_eq!(ask(&repo, &source), json!({ "wanted": files }));
+    }
+
+    #[test]
     fn needs_annotations_and_a_valid_model() {
         let repo = repository();
         assert_eq!(ask(&repo, "var n: 0..1 = 0"), Value::Null);
