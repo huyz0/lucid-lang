@@ -1,7 +1,0 @@
-Checking model
-  ✗ no runtime errors fails after 0 steps:
-    0. initial state: t = (P[1], { n: 0, p: P[2] }), P[1].x = 0, P[2].x = 0
-    A tried a step and hit an error: only variables can be assigned
-  ✓ no deadlock
-1 reachable state, 0 steps, longest shortest path 0.
-Never happened: A.

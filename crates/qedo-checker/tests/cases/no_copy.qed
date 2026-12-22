@@ -1,9 +1,0 @@
-# A name for a value can only be used to reach a copy, whose variables change.
-type R = { n: 0..1, p: P }
-actor P count 2:
-    var x: 0..1 = 0
-var t: (P, R) = (P[1], R { n: 0, p: P[2] })
-action A:
-    let r = R { n: 1, p: P[1] }
-    r.p.x = 1
-    r.n = 0

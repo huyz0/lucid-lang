@@ -283,7 +283,7 @@ def compare(tlc, folder, module, check, left_out):
     for goal in sorted(goals):
         with open(os.path.join(folder, f"{module}_{goal}.cfg")) as f:
             found = tlc(folder, module, f.read())
-        if found is not None and (f"Invariant {goal} is violated" in found) != (goal in violated):
+        if found is not None and (goal in violations(found, text)[0]) != (goal in violated):
             return "error", f"{module}_{goal}.cfg says something else\n{gist(found)}"
     states = re.findall(r"(\d+) distinct states found", out)
     if "Record(" not in text and not cut and int(states[-1]) != check["states"]:
