@@ -21,7 +21,10 @@ type WorkerInput =
   | WebAssembly.Module
   | string
   | ProjectionQuery
+  | { source: string; files: Files }
   | { id: number; source: string };
+/** What each file that `refines` names holds, or why it cannot be read. */
+export type Files = Record<string, { text: string } | { error: string }>;
 export type Interval = [number, number];
 export interface Projection {
   query: number;
@@ -70,25 +73,33 @@ function valueLabel(index: number, start: number, end: number) {
     last = session.group_label(index, end - 1) ?? "";
   return first === last ? first : first + " … " + last;
 }
+function check(source: string, files: Files = {}) {
+  session = new Explorer();
+  activeIndex = undefined;
+  for (const [name, file] of Object.entries(files))
+    if ("text" in file) session.provide(name, file.text);
+    else session.unavailable(name, file.error);
+  const response = readCheck(session.check(source));
+  response.models.forEach((model: T.Model, i: number) => {
+    const initial = session.initial(i);
+    if (initial == null) return;
+    model.check.explorer = { initial, index: i };
+    if (model.check.graph) return;
+    model.check.results.forEach((r, j) => {
+      if (r.trace) r.trace.ids = session.trace_ids(i, j);
+    });
+  });
+  postMessage(response);
+}
 onmessage = ({ data }: MessageEvent<WorkerInput>) => {
   if (data instanceof WebAssembly.Module) {
     initSync({ module: data });
     return;
   }
   if (typeof data === "string") {
-    session = new Explorer();
-    activeIndex = undefined;
-    const response = readCheck(session.check(data));
-    response.models.forEach((model: T.Model, i: number) => {
-      const initial = session.initial(i);
-      if (initial == null) return;
-      model.check.explorer = { initial, index: i };
-      if (model.check.graph) return;
-      model.check.results.forEach((r, j) => {
-        if (r.trace) r.trace.ids = session.trace_ids(i, j);
-      });
-    });
-    postMessage(response);
+    check(data);
+  } else if ("files" in data) {
+    check(data.source, data.files);
   } else if ("query" in data) {
     const {
       query,

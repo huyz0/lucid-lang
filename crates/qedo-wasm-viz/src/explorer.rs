@@ -7,6 +7,8 @@ use qedo_checker::{
     value::Value,
     Report, Verdict,
 };
+use std::collections::BTreeMap;
+
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
 
@@ -155,6 +157,8 @@ pub struct Explorer {
     reports: Vec<Report>,
     graphs: Vec<Option<Graph>>,
     order: Option<Order>,
+    /// What `refines` may read. `None` leaves files that it names unchecked.
+    files: Option<BTreeMap<String, Result<String, String>>>,
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
@@ -164,9 +168,28 @@ impl Explorer {
         Self::default()
     }
 
+    /// Gives the text of a file that `refines` names, for the next check.
+    pub fn provide(&mut self, name: String, source: String) {
+        self.files.get_or_insert_default().insert(name, Ok(source));
+    }
+
+    /// Says why a file that `refines` names cannot be read.
+    pub fn unavailable(&mut self, name: String, why: String) {
+        self.files.get_or_insert_default().insert(name, Err(why));
+    }
+
     pub fn check(&mut self, src: &str) -> String {
+        let files = self.files.take();
         *self = Self::default();
-        let parsed = qedo_core::refine::parse(src, None);
+        let load = files.as_ref().map(|files| {
+            |name: &str| {
+                files
+                    .get(name)
+                    .cloned()
+                    .unwrap_or_else(|| Err("it was not loaded".into()))
+            }
+        });
+        let parsed = qedo_core::refine::parse(src, load.as_ref().map(|load| load as _));
         if parsed.has_errors() {
             return json::editor_errors(src, &parsed.diagnostics);
         }
@@ -450,6 +473,32 @@ mod tests {
         assert_eq!(view.chunks(4).map(|s| s[3]).sum::<u32>(), 99);
         assert_eq!(session.group(0, "@Pair").len(), 101);
         assert!(session.level_bounds(0, 1).is_empty());
+    }
+
+    #[test]
+    fn refines_reads_the_files_it_is_given() {
+        let simple = "model \"simple\"\nvar n: 0..2 = 0\naction Up:\n    when n < 2\n    n += 1\nexpect \"small\": always n <= 2";
+        let detailed = "model \"detailed\"\nvar n: 0..2 = 0\naction Up:\n    when n < 2\n    n += STEP\nrefines \"simple.qed\"";
+        let good = detailed.replace("STEP", "1");
+        let mut session = Explorer::new();
+        assert!(session.check(&good).contains("is not checked here"));
+
+        session.provide("simple.qed".into(), simple.into());
+        let doc = session.check(&good);
+        let step = r#""name":"each step is a step of simple.qed","binding":"","verdict":"#;
+        assert!(doc.contains(&format!("{step}\"holds\"")), "{doc}");
+        // One check uses them. The next starts without files again.
+        assert!(session.check(&good).contains("is not checked here"));
+
+        session.provide("simple.qed".into(), simple.into());
+        let doc = session.check(&detailed.replace("STEP", "2 - n"));
+        assert!(doc.contains(&format!("{step}\"fails\"")), "{doc}");
+
+        session.unavailable("simple.qed".into(), "no such file".into());
+        let doc = session.check(&good);
+        assert!(doc.contains("cannot read this file: no such file"), "{doc}");
+        session.provide("other.qed".into(), simple.into());
+        assert!(session.check(&good).contains("it was not loaded"));
     }
 
     #[test]
