@@ -33,9 +33,13 @@ for (const page of examples)
   for (const model of page.models) targets.set(model.from, `${page.to}.md#${anchor(model.title)}`);
 
 function link(from: string, href: string) {
-  if (/^([a-z]+:|#)/.test(href)) return href;
-  const [path = "", hash] = href.split("#");
-  const file = normalize(posix.join(posix.dirname(from), path)).replace(/\/$/, "");
+  // The skill is also installed on its own, so it names the rest of the
+  // repository by its address on GitHub.
+  const source = github + "/blob/main/";
+  const full = href.startsWith(source);
+  if (!full && /^([a-z]+:|#)/.test(href)) return href;
+  const [path = "", hash] = (full ? href.slice(source.length) : href).split("#");
+  const file = normalize(full ? path : posix.join(posix.dirname(from), path)).replace(/\/$/, "");
   const target = targets.get(file);
   if (target) return target + (hash && !target.includes("#") ? "#" + hash : "");
   if (!existsSync(join(repo, file))) throw Error(`${from}: no such file ${href}`);

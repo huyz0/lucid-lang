@@ -97,6 +97,8 @@ npx skills add huyz0/qedo
 - [Examples](generated/examples.md) has complete models, from a lock to two-phase commit.
 - [Language reference](generated/language.md) describes every type, operator and statement.
 - [Properties](generated/properties.md) shows how to say "always", "eventually" and "leads to".
+- [Views and colours](generated/views.md) makes large state graphs easier to read in Studio.
 - [Checking real code](generated/real-code.md) compares your program with its model.
+- [Use Qedo with AI](ai.md) teaches your coding agent to write and check models.
 
 Qedo is at version 0.0.1. The language and the command line may still change.

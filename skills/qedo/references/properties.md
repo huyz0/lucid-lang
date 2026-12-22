@@ -10,6 +10,7 @@ Every property is `expect "unique name": formula`. The checker also always check
 | `never P` | `always not P` |
 | `always (x <= was x)` | `was x` is x before the latest step (equals x in an initial state): step rules |
 | `always (last step is Pass implies …)` | `last step is E`: the step that produced this state was event E |
+| `P` alone | P holds in every initial state. It says nothing about later states, so you probably want `always P` |
 | `conserved e` | no step changes the value of e (sums of resources, tokens) |
 
 ## Reachability
@@ -57,6 +58,8 @@ Events: an action (`Pass`, `ATM[1].Pay`, `a.Pay` for a quantified copy), a proce
 | `A then B` | A, later B (anything in between) |
 | `A then immediately B` | B is the very next step |
 | `A then, without C, B` | no C in between |
+
+An event names an action without its parameters: write `Pay`, not `Pay(n: 2)`. To ask about a value, add a condition in brackets.
 
 `expect "…": never (pattern)` fails if some run contains it. Scenarios are tests:
 

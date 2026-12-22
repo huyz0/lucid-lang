@@ -84,6 +84,7 @@ Without `(strongly fair)` the last property fails: under the default weak fairne
 | [references/properties.md](references/properties.md) | `always`/`eventually`/`leads to`/`until`/`next`, `possible`, `always possible`, `was`, `last step is`, `progress`, fairness, event patterns, `scenario`, `monitor`, `conserved`, deadlock |
 | [references/messaging.md](references/messaging.md) | channels, `send`/`receive`/`on … from`, `broadcast`, `reorder`/`lossy`/`duplicate`, crash and restart, timers |
 | [references/checking.md](references/checking.md) | the `check:` block, constant sweeps, `int` bounds, state-space limits, reading results, error messages, JSON output, drawing SVG/PNG |
+| [references/views.md](references/views.md) | the `view:` block: colours, bars, groups of states in Studio |
 | [references/conformance.md](references/conformance.md) | checking real code: step events in logs, `qedo verify`, `qedo tests`, the Rust, Go, Java/Kotlin and TypeScript libraries |
 
 Complete models that pass `qedo check`, to copy patterns from:

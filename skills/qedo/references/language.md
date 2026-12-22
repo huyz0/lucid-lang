@@ -1,10 +1,20 @@
 # Qedo language reference
 
-Everything a model can contain except properties (see properties.md) and messages, faults and timers (see messaging.md). The model at the end uses most of it and passes `qedo check`.
+Everything a model can contain except properties ([properties.md](properties.md)), messages, faults and timers ([messaging.md](messaging.md)) and drawing rules ([views.md](views.md)). The model at the end uses most of it and passes `qedo check`.
 
 ## Files
 
-One model per `.qed` file. 4-space indentation (tabs rejected), `#` comments. Top-level items in any order, and they may refer to each other: `model "Name"`, `const`, `type`, `var`, `def`, `action`, `actor`, `channel`, `monitor`, `expect`, `scenario`, `done when`, `assume`, `view`, `check`.
+One model per `.qed` file. 4-space indentation (tabs rejected), `#` comments. Top-level items in any order, and they may refer to each other: `model "Name"`, `const`, `type`, `var`, `def`, `action`, `actor`, `channel`, `monitor`, `expect`, `scenario`, `done when`, `assume`, `refines`, `view`, `check`.
+
+| Item | Read about it in |
+| --- | --- |
+| `const`, `type`, `var`, `def`, `assume`, `action`, `actor` | this page |
+| `expect`, `scenario`, `monitor`, `done when` | [properties.md](properties.md) |
+| `channel` | [messaging.md](messaging.md) |
+| `check` | [checking.md](checking.md#the-check-block) |
+| `view` | [views.md](views.md) |
+| `refines` | [Refinement](https://github.com/huyz0/qedo/blob/main/design/refinement.md) |
+| `@location`, `@bind`, `@field` and other annotations | [Native annotations](https://github.com/huyz0/qedo/blob/main/design/native-annotations.md) |
 
 ## Types and values
 
@@ -16,12 +26,21 @@ One model per `.qed` file. 4-space indentation (tabs rejected), `#` comments. To
 | `type Colour = red \| green` | `red` | enum, nominal |
 | `type Msg = Data(n: 0..3) \| Ping` | `Data(n: 2)`, `Ping` | union; a variant without fields has no `()` |
 | `type Acct = { owner: Names, money: 0..9 }` | `Acct { owner: ana, money: 5 }` | record, structural; `r.money` |
+| `type Small = 0..3` | those of the type | another name for a type |
 | `(T, U)` | `(ana, 3)` | tuple; `t[0]`, `let (a, b) = t` |
 | `set of T` | `{}`, `{1, 2}` | T must be finite |
 | `list of T max N` | `[]`, `[a, b]` | at most N long; `l[0]` is the first item |
 | `map K to V` | `{a: 0, b: 3}`, `map k in K: e`, `{k: 0 for k in K}` | total: every key of K has a value |
 | `T or none` | `none` or a T | optional |
 | an actor name, `A` | `A[1]`, `Clerk[ana]`, `me` | a reference to one copy |
+
+A long enum or union may go over several lines. Each line after the first starts with `|`:
+
+```
+type Msg = Request(from: Client)
+    | Reply(n: 0..3)
+    | Ping
+```
 
 `const Names = {ana, ben}` creates the names as new values. A `{}` literal is an empty set or map, from context. Recursive types are rejected.
 
@@ -49,9 +68,9 @@ One model per `.qed` file. 4-space indentation (tabs rejected), `#` comments. To
 10. `a if cond else b`
 11. temporal operators, only in `expect` (properties.md)
 
-Quantifiers, which must be parenthesised inside a larger expression: `all x in S: P`, `some x in S: P`, `count x in S: P`, `sum x in S: e`. Several names: `all a, b in S: …`.
+Quantifiers, which must be parenthesised inside a larger expression: `all x in S: P`, `some x in S: P`, `count x in S: P`, `sum x in S: e`. Several names take every combination: `all a, b in S: …`. A filter goes after `where`: `all a, b in S where a != b: …`. `for each` does the same for a whole property (properties.md).
 
-Comprehensions as in Python: `{f(x) for x in S if P}`, `[x * 2 for x in l]`, `{k: 0 for k in Names}`.
+Comprehensions look like Python: `{f(x) for x in S if P}`, `[x * 2 for x in l]`, `{k: 0 for k in Names}`. With several names they also take every combination, so `for a, b in S` does not take a pair apart as in Python.
 
 ## Built-ins
 
@@ -79,13 +98,15 @@ Comprehensions as in Python: `{f(x) for x in S if P}`, `[x * 2 for x in l]`, `{k
 | `pick v from S` | branch on every value of S (no step if S is empty). `pick v from S weighted {a: 9, b: 1}` is accepted for future simulation; checking treats it as plain `pick` |
 | `if c:` / `elif c:` / `else:` | branching |
 | `match e:` then `case red:`, `case Data(n: k):`, `case _:` | match on enum or union; a plain name in a pattern binds |
-| `for x in S:` | loop over a finite set or list |
+| `for x in S:` | loop over a finite set or list; `for a, b in S:` takes each pair in S apart |
 | `loop:` | repeat forever (processes only); each pass ends a step |
 | `then`, `then label`, `then label (progress)` | end the step (processes only) |
 | `stop` | end the process |
 | `fail "msg"` | reaching this is a violation |
 | `assert P, "msg"` | violation if P is false |
 | `send`, `broadcast`, `receive`, `spawn`, `start t for k` | messaging.md, and pools below |
+
+A body of one statement may stay on the line: `if x == 3: x = 0`. This works after `if`, `elif`, `else`, `case`, `for` and `loop`.
 
 Statements run in order; each sees earlier assignments of the same step. Runtime errors (leaving a range, bad index, `first` of an empty list, division by zero, overflowing a list `max`, `fail`, a false `assert`) end the run with a counterexample under "no runtime errors".
 
@@ -124,6 +145,24 @@ process:                 # options: (unfair), (strongly fair)
 ## Helpers
 
 `def total = a + b`, `def free(f: 1..N) = holder[f] == none`. Pure expressions. A `def` inside an actor may read the copy's variables and `me`, and is used only inside that actor.
+
+## Reserved words
+
+These words cannot be names:
+
+```
+action actor all always and any as assert assume broadcast case channel check
+conserved const def elif else enabled eventually expect fail false for from if
+implies in is let list loop map match mod model monitor never none not of on or
+pick possible process receive scenario send set some spawn stop then true type
+until use var view was when where
+```
+
+Words such as `count`, `max`, `next`, `start`, `timer` and `group` have a meaning in some places only, and can be names.
+
+## Not supported yet
+
+The specification describes more than the checker can run. It gives an error for `enabled`, `use`, `sync` channels and `defer`. It accepts `may pause` and `weighted`, but they do not change a check.
 
 ## Example
 

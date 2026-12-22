@@ -1,0 +1,98 @@
+# Qedo views
+
+A `view:` block says how to draw a model: its colours, bars and groups of states. It never changes the steps or the results of a check. A model without one is drawn with default colours, so add a view only to make a picture easier to read. The model at the end uses most forms and passes `qedo check`.
+
+```qedo
+view:
+    light as state colours {red: "#d33", yellow: "#eb0", green: "#2a2"}
+    cars as bar
+    state when light == green and cars > 0 as colour "blue"
+    group ByLight = light
+```
+
+There is one rule per line. The rules work in two places: [Studio](https://github.com/huyz0/qedo/blob/main/web/studio/README.md#appearance) and the drawings that `qedo-render` [saves as SVG or PNG](checking.md#json-and-pictures).
+
+| Rule | Effect | Studio | Drawings |
+| --- | --- | --- | --- |
+| `light as state colours {red: "#d33"}` | colours the values of one variable | yes | yes |
+| `light as chip colours {red: "#d33"}` | the same | yes | yes |
+| `Colour as colours {red: "red"}` | colours every variable of a type | yes | no |
+| `Go as transition {colour: "blue"}` | colours the arrows of an action | yes | no |
+| `state when P as colour "red"` | colours the whole state where P is true | yes | no |
+| `group ByLight = light` | groups the states of the state graph | yes | no |
+| `cars as bar` | draws a number in a range as a bar | no | yes |
+| `cars as chip` | draws a number as a coloured label | no | yes |
+| `graph as positions {…}` | keeps the layout that you saved in Studio | yes | no |
+
+## Colours
+
+- Write a hex colour such as `"#d33"` or `"#dd3333"`. It works everywhere.
+- Studio also knows the names slate, blue, mint, green, amber, yellow, orange and red. Drawings do not know all of them, so use hex colours for a rule that a drawing uses.
+- A colour map can use the values of an enum, `true` and `false`, or numbers: `walking as state colours {true: "#36c"}`.
+- For a variable of an actor, name the actor: `Client.phase as state colours {idle: "#888"}`. For its action, write `Client.Ask as transition {colour: "blue"}`.
+- `state when` takes any condition about one state. If several match, the last one wins. It also wins over the colours of variables and types.
+
+## Groups
+
+`group Name = expression` puts the states with the same value in one group, so a large state graph can be read. Studio opens with the first group and lists the others under **Group by**.
+
+```qedo
+view:
+    group ByLight = light                # one group per colour
+    group ByBoth = (light, cars)         # one group per pair
+    group Nested = light, cars           # by light, then by cars inside each
+    group FirstClient = Client[1]        # everything that one copy stores
+```
+
+Commas add levels. Parentheses make one value. Each group needs its own name. [Grouping by value](https://github.com/huyz0/qedo/blob/main/web/studio/README.md#grouping-by-value) shows how to use groups in Studio.
+
+## Saved layouts
+
+`graph as positions {…}` holds the places of the nodes that you move in Studio. **Save layout** writes it, so you never need to write it yourself. See [Saving graph positions](https://github.com/huyz0/qedo/blob/main/web/studio/README.md#saving-graph-positions).
+
+## Accepted without effect
+
+These rules are part of the language, but nothing draws them yet: `show total = alice + bob`, and the widgets `number`, `table`, `list`, `queue`, `grid`, `ring`, `edges` and `card`. Lists, sets, maps, actors and channels already have a drawing of their own.
+
+The checker reports an unknown name in `state when` and `group`. It does not report one in the other rules, so check the spelling if a rule does nothing.
+
+## Example
+
+```qedo
+model "Cars at a light"
+
+type Colour = red | yellow | green
+
+var light: Colour = red
+var cars: 0..3 = 0
+
+action Arrive (unfair):
+    when cars < 3
+    cars += 1
+
+action Go:
+    when light == red
+    light = green
+
+action Pass:
+    when light == green and cars > 0
+    cars -= 1
+
+action Slow:
+    when light == green
+    light = yellow
+
+action Stop:
+    when light == yellow
+    light = red
+
+expect "the road can clear": always possible cars == 0
+
+view:
+    light as state colours {red: "#d33", yellow: "#eb0", green: "#2a2"}
+    cars as bar
+    Arrive as transition {colour: "slate"}
+    state when light == red and cars == 3 as colour "orange"
+    group ByLight = light
+    group ByLightThenCars = light, cars
+```
