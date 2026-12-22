@@ -291,7 +291,7 @@ LTL-based tools (TLA+/TLC, SPIN, Alloy, Quint) cannot state this directly; nuXmv
 expect "commits keep happening": always eventually (last step is Server.Commit)
 ```
 
-**Progress (livelock).** Marking an action or process step `(progress)` declares it as useful work. The checker then reports any fair cycle containing no progress step: the system runs forever without doing anything useful (SPIN's non-progress cycles, FDR's divergence). Shorthand for `always eventually (last step is any progress step)`; a run that stays in one state (§5.3) is not a livelock, so staying put counts as progress.
+**Progress (livelock).** Marking an action or process step `(progress)` declares it as useful work. The checker then reports any fair cycle containing no progress step: the system runs forever without doing anything useful (SPIN's non-progress cycles, FDR's divergence). Shorthand for `always eventually (last step is any progress step)`; a run that has ended or stopped for good (§5.3) is not a livelock, so it counts as progress.
 
 ### 4.7 Monitors
 

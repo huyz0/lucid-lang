@@ -1,4 +1,4 @@
-# Random runs visit states out of order. In each of these, `Up` is possible
+# Random runs visit states out of order. Until `out` is true, `Up` is possible
 # and fair, but its result is outside the `int` range.
 model "Simulated steps outside the int range"
 

@@ -43,7 +43,7 @@ Operators nest freely: `always (P implies eventually Q)`. A failure is a lasso: 
 
 ## Livelock
 
-Mark useful work `(progress)` on an action, or `then label (progress)` on a process step. The checker adds "progress: no cycle without a progress step", failing on a fair cycle that never makes progress. A run that ends or stays in one state counts as progress.
+Mark useful work `(progress)` on an action, or `then label (progress)` on a process step. The checker adds "progress: no cycle without a progress step", failing on a fair cycle that never makes progress. A run where nothing more happens is not a livelock, so it counts as progress.
 
 ## Deadlock and termination
 
