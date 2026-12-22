@@ -23,7 +23,7 @@ A check stops after 15 seconds. For a larger model use [`qedo check`](../../skil
 
 | View | Shows | Use it to |
 | --- | --- | --- |
-| **State Machine** | the values of one variable and the actions between them | add states, and draw an arrow to add an action |
+| **State machine** | the values of one variable and the actions between them | add states, and draw an arrow to add an action |
 | **System** | actors and the channels between them | add actors and channels, and connect them to send and receive |
 | **Flow** | the steps of one process | add, move and nest steps, conditions and loops |
 | **Expressions** | a condition or rule as a tree | change one part without breaking the rest |
@@ -32,7 +32,7 @@ Try `traffic-light.qed` for a state machine, `pipeline.qed` or `request-reply.qe
 
 A rename changes every use of the name, in rules and views too. Studio refuses a new name that would change the meaning of the model.
 
-State Machine draws one enum variable outside an actor, and actions that test it and set it. Anything else stays in the code. The picture shows what the code says, while the state graph shows what can really happen.
+State machine draws one enum variable outside an actor, and actions that test it and set it. Anything else stays in the code. The picture shows what the code says, while the state graph shows what can really happen.
 
 ## Exploring large graphs
 
