@@ -106,13 +106,40 @@ try {
             if (a && g > r + 12 && g > b + 12) green.add(`${el.className}: ${colour}`);
           }
         }
+        // Text needs a contrast of 4.5 with what is behind it.
+        const parse = (colour: string) => (colour.match(/[\d.]+/g) ?? []).map(Number);
+        const light = (colour: number[]) => {
+          const [r = 0, g = 0, b = 0] = colour
+            .slice(0, 3)
+            .map((v) =>
+              v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4,
+            );
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const faint = new Set<string>();
+        for (const el of document.querySelectorAll<HTMLElement>("#__docusaurus *")) {
+          const text = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim());
+          if (!text || !el.checkVisibility()) continue;
+          let back: Element | null = el;
+          while (back && (parse(getComputedStyle(back).backgroundColor)[3] ?? 1) < 0.5)
+            back = back.parentElement;
+          if (!back) continue;
+          const pair = [el, back].map((e, i) => {
+            const style = getComputedStyle(e);
+            return light(parse(i ? style.backgroundColor : style.color));
+          });
+          const ratio = (Math.max(...pair) + 0.05) / (Math.min(...pair) + 0.05);
+          if (ratio < 4.5) faint.add(`${el.className || el.tagName}: ${ratio.toFixed(1)}`);
+        }
         return {
+          faint: [...faint],
           wide,
           green: [...green],
           grey: getComputedStyle(document.body.parentElement!).backgroundColor,
         };
       });
       assert.ok(found.wide <= 0, `${path} scrolls sideways by ${found.wide}px`);
+      assert.deepEqual(found.faint, [], `${path} has faint text in ${colorScheme}`);
       assert.deepEqual(found.green, [], `${path} uses green`);
       assert.equal(found.grey, colorScheme === "dark" ? "rgb(25, 25, 25)" : "rgb(255, 255, 255)");
     }

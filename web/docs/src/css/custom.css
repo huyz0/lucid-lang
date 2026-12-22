@@ -120,12 +120,12 @@ html[data-theme="dark"] {
 .button--primary:hover {
   color: var(--ifm-background-color);
 }
-html .button--secondary {
+html .button.button--secondary {
+  color: var(--ifm-font-color-base);
   --ifm-button-background-color: transparent;
   --ifm-button-border-color: var(--qedo-line);
-  --ifm-button-color: var(--ifm-font-color-base);
 }
-html .button--secondary:hover {
+html .button.button--secondary:hover {
   --ifm-button-background-color: var(--ifm-menu-color-background-hover);
   --ifm-button-border-color: var(--qedo-line);
   color: var(--ifm-font-color-base);
@@ -154,5 +154,5 @@ html [class*="copyButtonSuccessIcon"] {
 }
 /* Show `==` and `!=` as they are typed. */
 code {
-  font-variant-ligatures: none;
+  font-variant-ligatures: none !important;
 }
