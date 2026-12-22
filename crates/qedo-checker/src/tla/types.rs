@@ -225,6 +225,7 @@ pub(super) fn fits(m: &Model, from: &Ty, to: &Ty) -> bool {
         // The number of a copy, or its key, where the declared type wants it.
         (Ty::Actor { actor, .. }, to) => keys(m, *actor).is_some_and(|k| fits(m, &k, to)),
         (from, to) => match (numbers(from), numbers(to)) {
+            (Some(_), Some(None)) => true,
             (Some(Some((a, b))), Some(Some((c, d)))) if !matches!(to, Ty::OneOf(_)) => {
                 c <= a && b <= d
             }

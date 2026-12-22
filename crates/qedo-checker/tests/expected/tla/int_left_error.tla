@@ -18,7 +18,6 @@ Init ==
 
 A ==
     /\ Assert((x + 3) \in 0..2, "x would leave its type")
-    /\ Assert(9 \in Int, "y would leave its type")
     /\ IF 9 \in 0..3
        THEN /\ y' = 0
             /\ x' = x + 3

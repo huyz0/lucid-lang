@@ -139,6 +139,26 @@ impl Helper {
 /// Words that cannot name anything in the module: those of TLA+, and what
 /// the modules it extends define.
 const RESERVED: &[&str] = &[
+    // Words of the configuration.
+    "ACTION_CONSTRAINT",
+    "ACTION_CONSTRAINTS",
+    "ALIAS",
+    "CHECK_DEADLOCK",
+    "CONSTRAINT",
+    "CONSTRAINTS",
+    "INIT",
+    "INVARIANT",
+    "INVARIANTS",
+    "NEXT",
+    "POSTCONDITION",
+    "PROPERTIES",
+    "PROPERTY",
+    "SPECIFICATION",
+    "SYMMETRY",
+    "TYPE",
+    "TYPE_CONSTRAINT",
+    "VIEW",
+    // Words of TLA+.
     "ACTION",
     "ASSUME",
     "ASSUMPTION",
@@ -375,6 +395,9 @@ struct Unit {
     progress: Progress,
     /// The state always changes.
     moves: bool,
+    /// The steps marked as progress always take a process to another place,
+    /// which no other step does.
+    leaves: bool,
     /// The steps of a process.
     parts: Vec<(String, String)>,
 }
@@ -445,6 +468,8 @@ struct Writer<'m> {
     was: BTreeMap<usize, String>,
     /// Every path of the current unit changes the state.
     still: bool,
+    /// Those marked as progress take a process to another place.
+    leaves: bool,
     reached: Vec<(u32, usize)>,
 }
 
@@ -478,6 +503,7 @@ impl<'m> Writer<'m> {
             type_field: String::new(),
             was: BTreeMap::new(),
             still: true,
+            leaves: true,
             reached: vec![],
         };
         for h in Helper::ALL {
@@ -1165,9 +1191,17 @@ pub fn export(m: &Model, name: &str) -> R<Export> {
     w.record = !patterns.is_empty() || !memory.is_empty();
     w.events = w.record || watched;
     let mut units = w.units()?;
-    // Progress shows as a change of the state, if there always is one.
+    // Progress shows as a change of the state, if there always is one that no
+    // other step makes.
     let marked = |u: &&Unit| u.progress != Progress::No;
-    if livelock && !w.record && !units.iter().filter(marked).all(|u| u.moves) {
+    let all = |u: &Unit| match &u.progress {
+        Progress::No => false,
+        Progress::All => true,
+        Progress::Parts(some) => some.len() == u.parts.len(),
+    };
+    let alone = units.iter().all(all) || units.iter().filter(marked).all(|u| u.leaves);
+    let shows = alone && units.iter().filter(marked).all(|u| u.moves);
+    if livelock && !w.record && !shows {
         w = blank;
         w.record = true;
         w.events = true;

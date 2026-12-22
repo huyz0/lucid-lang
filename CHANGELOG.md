@@ -20,6 +20,7 @@ If you used the repository before this release, these names, results and rules c
 - A property that uses `was` or `last step is` through a `def` is now checked at every step. It used to look only at single states, so `never shrank` held whatever the model did.
 - Every choice of a `pick` in a monitor is explored, not only the first.
 - `conserved` of a value that names an actor copy no longer holds just because symmetry reduction treats the copies as one, and the order of `A - {me}` is no longer lost to it.
+- `h.x = …` where `h` is a variable, list element or field that holds an actor copy now changes that copy. It used to report that `h.x` has the wrong type.
 - A model whose `assume` conditions rule out every initial state is an error. All its properties used to hold.
 - `on M from inbox` for a channel with a queue per copy is an error that asks which queue. It used to read the first copy's.
 - A pool copy goes back to its pool with every one of its initial values, not only the first.
@@ -32,6 +33,7 @@ If you used the repository before this release, these names, results and rules c
 - Comparisons that can never be true (`light == 3`), and patterns that never match (`on Pong` from a channel that only carries `Ping`).
 - `p is at label` and `P.step` when the step belongs to another actor.
 - `was` and `last step is` where only one state is looked at: `always possible`, `conserved`, `assume`, `done when`, `explore only where`.
+- A monitor that changes a variable of an actor copy (`P[1].x = 1`).
 - Constants, types and sizes that call a `def`. They used to become `none`.
 - More than 1000 operators in one line. Very long ones used to crash the checker.
 

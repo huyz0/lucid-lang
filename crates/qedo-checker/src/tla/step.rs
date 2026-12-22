@@ -139,6 +139,8 @@ fn lines(items: &[Item], at: usize, out: &mut String) {
 pub(super) struct Val {
     base: (String, u8),
     places: Vec<(Vec<String>, (String, u8))>,
+    /// Those that may not exist.
+    unsure: BTreeSet<Vec<String>>,
 }
 
 fn tight((s, level): &(String, u8)) -> String {
@@ -192,6 +194,7 @@ impl Val {
         Val {
             base: (name.to_string(), TIGHT),
             places: vec![],
+            unsure: BTreeSet::new(),
         }
     }
 
@@ -234,8 +237,11 @@ impl Val {
 
     fn set(&mut self, path: Vec<String>, v: (String, u8)) {
         if path.is_empty() {
-            self.base = v;
-            self.places.clear();
+            *self = Val {
+                base: v,
+                places: vec![],
+                unsure: BTreeSet::new(),
+            };
             return;
         }
         if self.places.last().is_some_and(|(p, _)| *p == path) {
@@ -244,17 +250,36 @@ impl Val {
         self.places.push((path, v));
     }
 
-    /// `a` when `c` holds, `b` otherwise.
-    fn either(c: &str, a: &Val, b: &Val) -> Val {
+    /// Whether the place `path` exists, and means something where only the
+    /// names `bound` do.
+    fn sure(&self, path: &[String], bound: &[String]) -> bool {
+        let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        !self.unsure.contains(path)
+            && path.iter().filter(|p| p.starts_with('[')).all(|p| {
+                let key: String = p[1..p.len() - 1].split('"').step_by(2).collect();
+                let mut words = key.split(|c| !word(c)).filter(|w| !w.is_empty());
+                key.chars().all(|c| word(c) || "<>, -".contains(c))
+                    && words.all(|w| {
+                        let plain = ["TRUE", "FALSE", "none"].contains(&w);
+                        plain || w.parse::<u64>().is_ok() || bound.iter().any(|b| b == w)
+                    })
+            })
+    }
+
+    /// `a` when `c` holds, `b` otherwise. Only the names `bound` make sense
+    /// in both cases.
+    fn either(c: &str, a: &Val, b: &Val, bound: &[String]) -> Val {
         let pick = |x: (String, u8), y: (String, u8)| match x == y {
             true => x,
             false => (format!("IF {c} THEN {} ELSE {}", x.0, y.0), OPEN),
         };
+        let whole = || Val {
+            base: pick(a.full(), b.full()),
+            places: vec![],
+            unsure: BTreeSet::new(),
+        };
         if a.base != b.base {
-            return Val {
-                base: pick(a.full(), b.full()),
-                places: vec![],
-            };
+            return whole();
         }
         let same = a.places.iter().zip(&b.places);
         let same = same.take_while(|(x, y)| x == y).count();
@@ -262,12 +287,16 @@ impl Val {
         let mut out = Val {
             base: a.base.clone(),
             places: a.places[..same].to_vec(),
+            unsure: a.unsure.union(&b.unsure).cloned().collect(),
         };
         if x.iter().map(|p| &p.0).eq(y.iter().map(|p| &p.0)) {
             for ((p, v), (_, w)) in x.iter().zip(y) {
                 out.places.push((p.clone(), pick(v.clone(), w.clone())));
             }
             return out;
+        }
+        if !(x.iter().all(|(p, _)| a.sure(p, bound)) && y.iter().all(|(p, _)| b.sure(p, bound))) {
+            return whole();
         }
         for (p, v) in x {
             let now = out.at(p);
@@ -328,6 +357,8 @@ pub(super) struct Path {
     doubts: Vec<Doubt>,
     /// The state after certainly differs from the state before.
     moved: bool,
+    /// The process goes on to another place.
+    left: bool,
     /// Variables that certainly differ, unless they are set again.
     counted: BTreeSet<usize>,
     sent: BTreeSet<usize>,
@@ -546,7 +577,7 @@ impl<'m> Writer<'m> {
             }
             Root::ActorVar(e, f) => {
                 let x = self.expr(e, &mut path.cx, None)?;
-                let Ty::Actor { actor, .. } = x.ty else {
+                let Ty::Actor { actor, .. } = *super::types::present(&x.ty) else {
                     return Err(Why::new(span, "it is not clear which actor this is"));
                 };
                 let var = self.m.actors[actor as usize].var_index[f];
@@ -558,7 +589,9 @@ impl<'m> Writer<'m> {
         self.settle(path, sink, Some(var))?;
         let mut at: Vec<String> = copy.iter().map(|c| format!("[{c}]")).collect();
         let mut cur = self.read(var, copy.as_deref(), Src::Now, &path.cx.view.changes);
+        let mut sure = true;
         for step in &target.path {
+            sure &= !matches!(cur.ty, Ty::Optional(_));
             let (next, key) = match step {
                 PathStep::Index(i) => {
                     let i = self.expr(i, &mut path.cx, None)?;
@@ -579,6 +612,7 @@ impl<'m> Writer<'m> {
                         }
                         _ => false,
                     };
+                    sure &= known;
                     if !known {
                         let place = &key[1..key.len() - 1];
                         let test = format!("{place} \\in DOMAIN {}", cur.atom());
@@ -588,6 +622,7 @@ impl<'m> Writer<'m> {
                     (next, key)
                 }
                 PathStep::Field(f) => {
+                    sure &= matches!(cur.ty, Ty::Record(_));
                     let next = self.field(cur, *f, &path.cx, span)?;
                     (next, format!(".{}", self.field_name(*f)))
                 }
@@ -599,6 +634,7 @@ impl<'m> Writer<'m> {
         let val = self.change(path, var);
         let now = val.at(&at);
         let ty = cur.ty;
+        path.cx.checked = op == AssignOp::Set;
         let mut x = self.expr(value, &mut path.cx, Some(&ty))?;
         if op != AssignOp::Set {
             let sign = if op == AssignOp::Add { "+" } else { "-" };
@@ -620,6 +656,11 @@ impl<'m> Writer<'m> {
             }
         } else {
             self.put(path, sink, var, at.clone(), &x);
+        }
+        if !sure {
+            if let Some(val) = Rc::make_mut(&mut path.cx.view.changes).get_mut(&var) {
+                val.unsure.insert(at.clone());
+            }
         }
         let name = self.vars[var].name.clone();
         let mut placed = self.change(path, var).at(&at);
@@ -659,13 +700,20 @@ impl<'m> Writer<'m> {
     fn send(&mut self, path: &mut Path, sink: &mut Sink, c: &ChanRef, msg: &E, all: bool) -> R<()> {
         let ch = &self.m.channels[c.chan as usize];
         let bag = ch.delivery == Delivery::Reorder;
+        path.cx.checked = true;
         let mut x = self.expr(msg, &mut path.cx, Some(&ch.msg_ty))?;
         if x.s.len() > LONG / 2 && (all || self.events) {
             let name = self.named(&mut path.cx, sink, "msg");
             sink.lets.push(Item::Let(name.clone(), x.s));
             x = X::tight(name, x.ty);
         }
-        let (var, at) = self.queue(c, &mut path.cx)?;
+        let (var, mut at) = self.queue(c, &mut path.cx)?;
+        if let Some(to) = at.first_mut().filter(|to| to.contains("Assert(")) {
+            let name = self.named(&mut path.cx, sink, "to");
+            let text = std::mem::replace(to, format!("[{name}]"));
+            let text = text[1..text.len() - 1].to_string();
+            sink.lets.push(Item::Let(name, text));
+        }
         self.doubt((path, sink), var, &x, &ch.msg_ty, "a message", msg.span)?;
         // A full queue stops the step here, so what came before is checked.
         self.settle(path, sink, None)?;
@@ -960,6 +1008,7 @@ impl<'m> Writer<'m> {
         sink: &mut Sink,
     ) -> R<Option<Path>> {
         let base = no.1.clone();
+        let around = base.cx.bound.clone();
         let mut c = c.clone();
         let mut lets = vec![];
         let mut yes = yes;
@@ -1019,7 +1068,7 @@ impl<'m> Writer<'m> {
         for var in x.keys().chain(y.keys()) {
             let fresh = Val::new(&self.vars[*var].name);
             let (a, b) = (x.get(var).unwrap_or(&fresh), y.get(var).unwrap_or(&fresh));
-            let mut v = Val::either(&c.s, a, b);
+            let mut v = Val::either(&c.s, a, b, &around);
             if v.places.iter().any(|p| p.1 .0.len() > 3 * LONG) || v.base.0.len() > 3 * LONG {
                 let name = format!("new_{}", self.vars[*var].name);
                 let name = self.named(&mut out.cx, sink, &name);
@@ -1115,7 +1164,14 @@ impl<'m> Writer<'m> {
                             pc = *exit;
                             continue;
                         }
-                        let (c, x) = l.items.pop_front().expect("some are left");
+                        let (c, mut x) = l.items.pop_front().expect("some are left");
+                        if code.process.is_some() {
+                            // Later steps may find any of them here.
+                            let mut rest = l.items.iter().map(|i| &i.1.ty);
+                            let ty = rest
+                                .try_fold(x.ty.clone(), |t, u| super::types::join(self.m, &t, u));
+                            x.ty = ty.unwrap_or(x.ty);
+                        }
                         let mut yes = path.clone();
                         self.step_loop(&mut yes, vars, x, span)?;
                         let Some(c) = c else {
@@ -1157,8 +1213,9 @@ impl<'m> Writer<'m> {
                 I::Then { next, clear } => {
                     let (a, at) = code.process.expect("only processes have `then`");
                     self.go_to(&mut path, &mut sink, a, *next);
-                    self.keep(&mut path, &mut sink, a, clear)?;
-                    path.moved |= self.steps[&(a, *next)] != self.steps[&(a, at)];
+                    self.keep((&mut path, &mut sink), a, clear, span)?;
+                    path.left = self.steps[&(a, *next)] != self.steps[&(a, at)];
+                    path.moved |= path.left;
                     self.reached.push((a, *next));
                     self.pour(sink, &mut out);
                     out.extend(then(self, path)?);
@@ -1206,7 +1263,13 @@ impl<'m> Writer<'m> {
 
     /// Stores the names of the loops a process is inside of; `clear` are the
     /// names that end with this step.
-    fn keep(&mut self, path: &mut Path, sink: &mut Sink, a: u32, clear: &[Local]) -> R<()> {
+    fn keep(
+        &mut self,
+        (path, sink): (&mut Path, &mut Sink),
+        a: u32,
+        clear: &[Local],
+        span: Span,
+    ) -> R<()> {
         let me = Self::me(path);
         for (l, var) in self.frames[a as usize].clone() {
             let x = if clear.contains(&l) {
@@ -1239,9 +1302,12 @@ impl<'m> Writer<'m> {
                 }
             };
             let old = self.kept.entry(var).or_insert_with(super::types::nothing);
-            if let Some(t) = super::types::join(self.m, old, &x.ty) {
-                *old = t;
-            }
+            *old = super::types::join(self.m, old, &x.ty).ok_or_else(|| {
+                Why::new(
+                    span,
+                    "a name holds different kinds of values from step to step, which TLA+ tools cannot compare",
+                )
+            })?;
             let single = self.m.actors[a as usize].single;
             let at = if single {
                 vec![]
@@ -1266,7 +1332,7 @@ impl<'m> Writer<'m> {
             };
             self.put(path, sink, var, at, &none);
         }
-        path.moved = true;
+        (path.moved, path.left) = (true, true);
         let pc = actor.pc.expect("a process has a pc");
         let Some(alive) = actor.alive else {
             let done = X::tight("\"Done\"", Ty::Bool);
@@ -1368,6 +1434,7 @@ impl<'m> Writer<'m> {
         let mut values = vec![];
         for (var, e) in args {
             let ty = &self.m.actors[a as usize].vars[*var as usize].ty;
+            path.cx.checked = true;
             values.push((*var, self.expr(e, &mut path.cx, Some(ty))?));
         }
         let new = self.binder(&mut path.cx, "new");
@@ -1395,6 +1462,7 @@ impl<'m> Writer<'m> {
             did: vec![],
             doubts: vec![],
             moved: false,
+            left: false,
             counted: BTreeSet::new(),
             sent: BTreeSet::new(),
             received: BTreeSet::new(),
@@ -1405,6 +1473,7 @@ impl<'m> Writer<'m> {
     fn finish(&mut self, mut path: Path, progress: bool) -> R<Vec<Item>> {
         path.moved |= !path.counted.is_empty() || path.received.difference(&path.sent).count() > 0;
         self.still &= path.moved;
+        self.leaves &= path.left || !progress;
         let mut out = vec![];
         let m = self.m;
         let handlers: Vec<&MonitorHandler> = m.monitors.iter().flat_map(|m| &m.handlers).collect();
@@ -1558,11 +1627,26 @@ impl<'m> Writer<'m> {
             if !seen.insert((unit.owner.map(|o| o.0), key)) {
                 continue;
             }
-            self.still = true;
-            self.fuel = FUEL;
-            self.step_names.clear();
-            let new = self.unit(unit)?;
-            out.extend(new);
+            // What a process keeps in one step may have more kinds of values
+            // than the steps before it knew of.
+            let blank = self.clone();
+            loop {
+                let known = self.kept.clone();
+                self.still = true;
+                self.leaves = true;
+                self.fuel = FUEL;
+                self.step_names.clear();
+                let new = self.unit(unit);
+                if self.kept == known {
+                    out.extend(new?);
+                    break;
+                }
+                let kept = std::mem::take(&mut self.kept);
+                *self = Writer {
+                    kept,
+                    ..blank.clone()
+                };
+            }
         }
         Ok(out)
     }
@@ -1716,7 +1800,7 @@ impl<'m> Writer<'m> {
                         self.go_to(&mut path, &mut sink, a, p.entry);
                     }
                     let clear: Vec<Local> = self.frames[a as usize].iter().map(|f| f.0).collect();
-                    self.keep(&mut path, &mut sink, a, &clear)?;
+                    self.keep((&mut path, &mut sink), a, &clear, Span::default())?;
                     let none = X::tight("none", super::types::nothing());
                     for t in &m.actors[a as usize].timers {
                         self.put_own(&mut path, &mut sink, (a, *t, &copy), &none);
@@ -1779,6 +1863,7 @@ impl<'m> Writer<'m> {
                 Progress::No
             },
             moves: self.still,
+            leaves: self.leaves,
             parts: vec![],
         }))
     }
@@ -1861,6 +1946,7 @@ impl<'m> Writer<'m> {
                 false => Progress::Parts(good),
             },
             moves: self.still,
+            leaves: self.leaves,
             parts,
         }))
     }

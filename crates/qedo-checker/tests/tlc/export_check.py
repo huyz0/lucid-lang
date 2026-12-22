@@ -28,7 +28,7 @@ import random_models
 LIMIT = 60
 # What TLC says when a step or a rule has no value.
 BROKEN = re.compile(
-    r"TLC threw|evaluat|Attempted|Assert|unexpected exception|not enumerable|Error: The .*argument")
+    r"TLC threw|[Ee]valuat|Attempted|Assert|unexpected exception|not enumerable|Error: The .*argument")
 # What Qedo says about a rule that is just not true.
 ORDINARY = re.compile(r"$|from here|the pattern is complete|this step changes|no step is possible")
 # What TLC says when it cannot read the module.
@@ -99,6 +99,43 @@ def body(text, name):
     return re.search(rf"^{name} ==(.*?)(?=^\S|\Z)", text, re.M | re.S)[1]
 
 
+def rule_at(text, line):
+    """The operator that line `line` of a module belongs to."""
+    before = text.splitlines()[:int(line)]
+    return next((m[1] for l in reversed(before) if (m := re.match(r"(\w+)(?:\(.*\))? ==", l))), None)
+
+
+def violations(out, text):
+    """The rules that TLC names as violated, and those that it stopped at."""
+    found, stops = set(), set()
+    where = r"(?:(\w+)|line (\d+), col \d+ to line \d+, col \d+ of module \w+)"
+    for name, line, how in re.findall(
+            rf"(?:Invariant|[Pp]roperty) {where} is violated( by the initial state)?", out):
+        rule = name or rule_at(text, line)
+        found.add(rule)
+        if how:
+            stops.add(rule)
+    stops |= set(re.findall(r"The (?:invariant|property) of (\w+) is equal to FALSE", out))
+    return found | stops, stops
+
+
+def first_error(out):
+    """How many states TLC needs until something goes wrong, if it says so."""
+    found = []
+    for part in re.split(r"(?m)^(?=Error: )", out):
+        found.append((part, len(re.findall(r"(?m)^State \d+: ", part))))
+    counts = []
+    for (part, own), (_, after) in zip(found, found[1:] + [("", 0)]):
+        # The run follows as an "error" of its own.
+        n = own or after
+        if "Invariant TypeOK is violated" in part and n:
+            # Qedo reports the step before it leads to such a state.
+            counts.append(n - 1)
+        elif BROKEN.search(part.splitlines()[0]) and n:
+            counts.append(n)
+    return min(counts, default=None)
+
+
 def compare(tlc, folder, module, check, left_out):
     """Says how the tools disagree about one module, or None."""
     with open(os.path.join(folder, module + ".tla")) as f:
@@ -111,11 +148,15 @@ def compare(tlc, folder, module, check, left_out):
         return "skip", "no initial state" if "initial" in check["error"] else check["error"]
     verdicts = {r["name"]: r["verdict"] for r in check["results"]}
     broken = verdicts.pop("no runtime errors") == "fails"
+    # The states until something goes wrong.
+    lengths = [len(r["trace"]["steps"]) for r in check["results"]
+               if r["name"] == "no runtime errors" and broken and r.get("trace")]
     # A rule that has no value in some state, such as one that divides by zero.
     for r in check["results"]:
         trace = r.get("trace") or {}
         if r["name"] in verdicts and trace.get("steps") and not ORDINARY.match(trace.get("failure") or ""):
             broken = True
+            lengths.append(len(trace["steps"]))
     stuck = verdicts.pop("no deadlock", "holds") == "fails"
     if "max states" in cut or "max depth" in cut or "simulation" in cut:
         return "skip", "too many states"
@@ -144,11 +185,8 @@ def compare(tlc, folder, module, check, left_out):
             return "skip", "too big a number for TLC"
         if "java.lang.ArrayIndexOutOfBounds" not in out and not finished(out):
             return "error", f"TLC gave no answer\n{out[-600:]}"
-        found = set(re.findall(r"(?:Invariant|property|Property) (\w+) is violated", out))
-        # TLC stops at these even with -continue, sometimes with an error of its own.
-        stops = re.findall(r"The (?:invariant|property) of (\w+) is equal to FALSE|(\w+) is violated by the initial", out)
-        stops = {a or b for a, b in stops}
-        found |= stops
+        # TLC stops at some even with -continue, sometimes with an error of its own.
+        found, stops = violations(out, text)
         # Reporting several with -continue can crash TLC.
         if "java.lang.ArrayIndexOutOfBounds" in out:
             stops = found
@@ -160,7 +198,10 @@ def compare(tlc, folder, module, check, left_out):
         if not stops and BROKEN.search(out) or "TypeOK" in violated:
             break
         # Of the rules that one state breaks, TLC names only the first.
-        now = [l for l in now if l.split()[1] not in violated]
+        left = [l for l in now if l.split()[1] not in violated]
+        if stops and left == now:
+            return "error", f"TLC stops at something that is no rule\n{gist(out)}"
+        now = left
         missing = {n for r, v in verdicts.items() if v in ("fails", "witnessed") for n in names.get(r, ())}
         missing -= violated
         if not stops and not (missing & {l.split()[1] for l in now} and found):
@@ -174,10 +215,17 @@ def compare(tlc, folder, module, check, left_out):
         return "error", f"a step or rule goes wrong: Qedo {broken}, TLC {bool(wrong)}\n{gist(out)}"
     if broken:
         # TLC stops at the first error. What it found until then has to be true.
+        if "TypeOK" in violated:
+            # Rules about steps count the step to such a state, too.
+            violated -= {l.split()[1] for l in lines if l.startswith("PROPERTY")}
         for rule, ops in names.items():
             if violated & set(ops) and verdicts.get(rule) in ("holds",):
                 return "verdict", f'"{rule}" holds in Qedo, and not in TLC\n{gist(out)}'
-        return "ok", "goes wrong in both"
+        # Both look at the nearest states first.
+        length = first_error(out)
+        if length is not None and lengths and length != min(lengths):
+            return "error", f"something goes wrong after {min(lengths)} states in Qedo, {length} in TLC\n{gist(out)}"
+        return "ok", "goes wrong in both" + ("" if length else ", at a place TLC does not say")
     if ends != stuck:
         return "deadlock", f"deadlock: Qedo {stuck}\n{gist(out)}"
     # Runs that leave the explored part are cut in different ways: in TLC, a
@@ -198,6 +246,10 @@ def compare(tlc, folder, module, check, left_out):
         # some mixes of ENABLED and LET.
         if "is either undefined or not an operator" in found:
             return "skip", "TLC loses a variable"
+        # Printing the run that breaks a rule can crash TLC.
+        if "Temporal properties were violated" in found and "java.lang.ArrayIndexOutOfBounds" in found:
+            violated.add(name)
+            continue
         if BROKEN.search(found) or UNREADABLE.search(found) or not finished(found):
             return "error", f"TLC cannot check {name}\n{gist(found)}"
         if "Temporal properties were violated" in found:

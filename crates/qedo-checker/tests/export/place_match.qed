@@ -1,0 +1,10 @@
+# The place is a field that only one kind of message has.
+type M = Ping | D(n: 0..1)
+var u: M = Ping
+var m: map 0..1 to 0..1 = {0: 0, 1: 0}
+action actA:
+    match u:
+        case D(n: k):
+            m[k] = 1
+        case _:
+            u = D(n: 1)

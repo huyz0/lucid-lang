@@ -48,11 +48,12 @@ On_Ping ==
     /\ requests # <<>>
     /\ LET msg == Head(requests)
        IN  /\ msg.type = "Ping"
-           /\ Len(replies[msg.n]) < 1
-           /\ served' = served + 1
-           /\ requests' = Tail(requests)
-           /\ replies' = [replies EXCEPT ![msg.n] = Append(replies[msg.n], [type |-> "Pong", n |-> msg.n])]
-           /\ UNCHANGED <<got, pc>>
+           /\ LET to == (IF msg.n \in Client THEN msg.n ELSE Assert(FALSE, "there is no such copy of Client"))
+              IN  /\ Len(replies[to]) < 1
+                  /\ served' = served + 1
+                  /\ requests' = Tail(requests)
+                  /\ replies' = [replies EXCEPT ![to] = Append(replies[to], [type |-> "Pong", n |-> msg.n])]
+                  /\ UNCHANGED <<got, pc>>
 
 Next ==
     \/ \E self \in Client: Client_process(self)

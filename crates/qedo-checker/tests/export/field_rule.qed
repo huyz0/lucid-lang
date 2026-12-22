@@ -1,0 +1,7 @@
+# The message does not fit its type and is stored nowhere.
+type M = Ping | Data(n: 0..2)
+var x: 0..2 = 0
+var m: M = Ping
+action A:
+    x = (x + 1) mod 3
+expect "r": always m != Data(n: x + 1)

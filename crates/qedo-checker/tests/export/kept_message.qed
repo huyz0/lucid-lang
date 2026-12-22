@@ -1,0 +1,10 @@
+# Only one element has the field.
+type M = Ping | D(n: 0..2)
+var v: 0..9 = 0
+actor P:
+    process:
+        for x in [Ping, D(n: 2)]:
+            v = 0
+            then mid
+            v = x.n if x != Ping else 1
+expect "a": never v == 2

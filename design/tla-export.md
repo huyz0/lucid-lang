@@ -90,6 +90,9 @@ Some differences remain, because TLC works in another way:
 - TLC computes a value only when it needs it. Qedo reports that `let z = 3 / y`
   divides by zero even if nothing uses `z`, or if a later `when` stops the
   step. TLC says nothing there.
+- A record or message that is built but neither stored nor sent, as in
+  `when m != Data(n: x + 1)`, may hold an `int` outside of `int in`. TLC goes
+  on where Qedo ends the search.
 - TLC has no numbers above 2,147,483,647 and stops with an error at one.
 - TLC looks at `done when` in every state, Qedo only where no step is
   possible. A condition that has no value in some state stops TLC there.

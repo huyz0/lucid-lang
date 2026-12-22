@@ -12,7 +12,7 @@ VARIABLES r, t, k, pc, alive
 vars == <<r, t, k, pc, alive>>
 
 TypeOK ==
-    /\ r = none \/ (Len(r) <= 2 /\ r \in Seq(Int))
+    /\ r = none \/ (Len(r) <= 2 /\ r \in Seq(0..7))
     /\ t \in 0..1
     /\ k \in [W -> 0..1]
     /\ alive \in [W -> BOOLEAN]
@@ -25,15 +25,13 @@ Init ==
     /\ alive = [self \in W |-> FALSE]
 
 A ==
-    /\ (Assert((IF t = 0 THEN none ELSE <<t + 7>>) = none \/ (Len((IF t = 0 THEN none ELSE <<t + 7>>)) <= 2 /\ (IF t = 0 THEN none ELSE <<t + 7>>) \in Seq(Int)), "r would leave its type")) = TRUE
-    /\ IF (IF t = 0 THEN none ELSE <<t + 7>>) = none \/ (Len((IF t = 0 THEN none ELSE <<t + 7>>)) <= 2 /\ (IF t = 0 THEN none ELSE <<t + 7>>) \in Seq(0..3))
-       THEN /\ (\E c \in W: ~alive[c]) = TRUE
-            /\ LET new == Min({c \in W: ~alive[c]})
-               IN  /\ r' = (IF t = 0 THEN none ELSE <<t + 7>>)
-                   /\ k' = [k EXCEPT ![new] = 1 - t]
-                   /\ alive' = [alive EXCEPT ![new] = TRUE]
-                   /\ UNCHANGED <<t, pc>>
-       ELSE UNCHANGED vars
+    /\ (Assert((IF t = 0 THEN none ELSE <<(t + 7) - t>>) = none \/ (Len((IF t = 0 THEN none ELSE <<(t + 7) - t>>)) <= 2 /\ (IF t = 0 THEN none ELSE <<(t + 7) - t>>) \in Seq(0..7)), "r would leave its type")) = TRUE
+    /\ (\E c \in W: ~alive[c]) = TRUE
+    /\ LET new == Min({c \in W: ~alive[c]})
+       IN  /\ r' = (IF t = 0 THEN none ELSE <<(t + 7) - t>>)
+           /\ k' = [k EXCEPT ![new] = 1 - t]
+           /\ alive' = [alive EXCEPT ![new] = TRUE]
+           /\ UNCHANGED <<t, pc>>
 
 W_start(self) ==
     /\ alive[self]

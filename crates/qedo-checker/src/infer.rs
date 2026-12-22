@@ -83,8 +83,12 @@ pub fn ty_of(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>) -> Option<Ty
             }
             _ => None,
         },
-        K::Index(b, _) => match ty(b)? {
+        K::Index(b, i) => match present(ty(b)?) {
             Ty::Map(_, v) | Ty::List(v, _) => Some(*v),
+            Ty::Tuple(ts) => match i.k {
+                K::Lit(Value::Int(i)) => ts.get(usize::try_from(i).ok()?).cloned(),
+                _ => None,
+            },
             _ => None,
         },
         K::Was(x) => ty(x),
@@ -97,7 +101,7 @@ pub fn ty_of(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>) -> Option<Ty
 }
 
 /// The type of the values of `t` other than `none`.
-fn present(t: Ty) -> Ty {
+pub fn present(t: Ty) -> Ty {
     match t {
         Ty::Optional(t) => present(*t),
         t => t,

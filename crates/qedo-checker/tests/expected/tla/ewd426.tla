@@ -9,9 +9,7 @@ VARIABLES c
 vars == <<c>>
 
 privileged(i) == IF i = 0 THEN c[0] = c[3 - 1] ELSE c[i] # c[i - 1]
-privileged_2(i) == IF i = 0 THEN c[0] = c[3 - 1] ELSE c[i] # c[i - 1]
-privileged_3(i) == IF i = 0 THEN c[0] = c[3 - 1] ELSE c[i] # c[i - 1]
-tokens == Cardinality({i \in 0..(3 - 1): privileged_3(i)})
+tokens == Cardinality({i \in 0..(3 - 1): privileged(i)})
 
 TypeOK ==
     /\ c \in [0..2 -> 0..3]
@@ -25,7 +23,7 @@ Bottom ==
 
 Other ==
     /\ \E i \in {1, 2}:
-         /\ privileged_2(i)
+         /\ privileged(i)
          /\ c' = [c EXCEPT ![i] = c[i - 1]]
 
 Next ==

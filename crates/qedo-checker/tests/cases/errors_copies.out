@@ -1,0 +1,20 @@
+error: `P` has no variable `y`
+ --> 7:7
+  |
+7 |     h.y = 1
+  |       ^
+error: `P` has no variable `y`
+ --> 8:10
+  |
+8 |     P[1].y = 1
+  |          ^
+error: a monitor may read the model's variables but not change them
+  --> 12:9
+   |
+12 |         k.x = 1
+   |         ^^^
+error: a monitor may read the model's variables but not change them
+  --> 13:9
+   |
+13 |         P[1].x = 1
+   |         ^^^^^^

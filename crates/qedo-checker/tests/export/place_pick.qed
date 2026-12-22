@@ -1,0 +1,20 @@
+# Places that make sense on one side only, with and without a choice after them.
+var l: list of 0..1 max 1 = []
+var m: map 0..1 to 0..1 = {0: 0, 1: 0}
+var n: 0..2 = 0
+action A:
+    if len(l) > 0:
+        pick z from 0..1
+        m[l[0]] = z
+    else:
+        l = [1]
+action B:
+    if n != 0:
+        m[2 - n] = 1 - m[2 - n]
+        n = 0
+    else:
+        n = 2
+action C:
+    if n > 0:
+        m[2 / n - 1] = 0
+    n = n

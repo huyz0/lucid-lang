@@ -1,0 +1,19 @@
+# Fields of a record that is not always there.
+type R = { a: 0..1, l: list of 0..1 max 2 }
+var o: R or none = none
+var l: list of R max 1 = []
+action actA:
+    if o != none:
+        o.a = 1
+action actA2:
+    if o != none and o.l != []:
+        o.l[0] = 0
+        o.l[0] = 1 - o.l[0]
+action actC:
+    if len(l) > 0:
+        l[0].a = 1 - l[0].a
+        l[0].l = append(l[0].l, 1) if len(l[0].l) < 2 else []
+    else:
+        l = [R { a: 0, l: [1] }]
+action actB:
+    o = R { a: 0, l: [1] }

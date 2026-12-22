@@ -123,9 +123,11 @@ class Model:
             return list_of(self.small(), self.one([1, 2]))
         if r < 0.9:
             return map_of(self.key(), self.small())
-        if r < 0.94:
+        if r < 0.92:
+            return map_of(self.key(), map_of(self.key(), self.small()))
+        if r < 0.95:
             return pair(self.small(), self.small())
-        return self.one([self.record, self.union, optional(self.union)])
+        return self.one([self.record, optional(self.record), self.union, optional(self.union)])
 
     def key(self):
         while True:
@@ -208,6 +210,10 @@ class Model:
                 return "me"
             return self.literal(t)
         d = depth - 1
+        if k == "ref" and t.of[0].endswith("[1]") and self.often(15):
+            # Sometimes there is no such copy.
+            n = self.number(scope, 0)
+            return f"{t.text}[{n if self.often(20) else f'min(max({n}, 1), {len(t.of)})'}]"
         if self.often(8):
             found = self.picked(scope, lambda u: u == t)
             if found:
@@ -317,6 +323,9 @@ class Model:
             return (x, f"keys({n})", t.of[0]) if self.often(50) else (x, f"values({n})", t.of[1])
         if self.often(5):
             return x, f"range({self.one([0, 1])}, {self.one([1, 2, 3])})", between(0, 2)
+        if self.often(12):
+            some = [self.r.randint(-3, 3) for _ in range(self.one([1, 2, 3]))]
+            return x, f"[{', '.join(map(str, some))}]", between(min(some), max(some))
         t = self.small()
         if self.often(25):
             return x, f"({self.set(set_of(t), scope, d)})", t
@@ -520,7 +529,37 @@ class Model:
         self.line(i, "case _:")
         self.block(i + 1, scope, 1, sends)
 
+    def partial(self, i, scope):
+        """Changes a place that exists only on some condition."""
+        found = []
+        lists = [(n, t) for n, t in scope.reads if t.kind == "list"]
+        for name, t in scope.writes:
+            if t.kind == "optional" and t.of[0].kind == "record":
+                f, u = self.one(t.of[0].of)
+                found.append((f"{name} != none", f"{name}.{f}", u))
+            if t.kind == "list":
+                at = self.one([0, t.of[1] - 1])
+                found.append((f"len({name}) > {at}", f"{name}[{at}]", t.of[0]))
+            if t.kind == "map":
+                found += [(f"len({n}) > 0", f"{name}[{n}[0]]", t.of[1]) for n, u in lists if u.of[0] == t.of[0]]
+        for a in self.actors:
+            for w, u in a["vars"] if a["ref"] else []:
+                found += [(f"len({n}) > 0", f"{n}[0].{w}", u) for n, t in lists if t.of[0] == a["ref"]]
+                found += [(f"{n} != none", f"{n}.{w}", u) for n, t in scope.writes
+                          if t.kind == "optional" and t.of[0] == a["ref"]]
+        if not found:
+            return False
+        test, place, t = self.one(found)
+        self.line(i, f"if {test}:")
+        self.line(i + 1, f"{place} = {self.expr(t, scope, 1)}")
+        if self.often(30):
+            self.line(i, "else:")
+            self.assign(i + 1, scope)
+        return True
+
     def assign(self, i, scope):
+        if self.often(20) and self.partial(i, scope):
+            return
         name, t = self.one(scope.writes)
         if numeric(t) and self.often(35):
             up = t.kind == "int" or self.often(4)
@@ -533,6 +572,9 @@ class Model:
                 self.line(i, f"{name} = {step}")
         elif t.kind == "map" and self.often(70):
             k = self.expr(t.of[0], scope, 1)
+            if t.of[1].kind == "map" and self.often(70):
+                k += f"][{self.expr(t.of[1].of[0], scope, 1)}"
+                t = t.of[1]
             self.line(i, f"{name}[{k}] = {self.expr(t.of[1], scope, 1)}")
         elif t.kind == "record" and self.often(60):
             f, u = self.one(t.of)
@@ -574,10 +616,17 @@ class Model:
             t, x = self.small(), self.local("q", scope)
             param = f"({x}: {t.text})"
             scope = scope.plus(x, t)
-        self.line(i, f"action {name}{param}{self.options(*self.progress())}:")
+        good = self.progress()
+        self.line(i, f"action {name}{param}{self.options(*good)}:")
+        start = len(self.out)
         self.guard(i + 1, scope)
         self.block(i + 1, scope, self.one([1, 2, 2, 3]))
         self.events.append(prefix + name)
+        if good and self.often(40):
+            # The same step again, but not marked.
+            body = self.out[start:]
+            self.line(i, f"action {self.fresh('Act')}{param}{self.options()}:")
+            self.out += body
 
     def process(self, i, a, scope):
         self.line(i, f"process{self.options()}:")

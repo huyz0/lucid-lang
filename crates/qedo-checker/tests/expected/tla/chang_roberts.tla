@@ -33,8 +33,8 @@ On_Elect(self) ==
     /\ inbox[self] # <<>>
     /\ LET msg == Head(inbox[self])
        IN  /\ msg.type = "Elect"
-           /\ LET new_inbox == [inbox EXCEPT ![self] = Tail(inbox[self]), ![succ(self)] = IF msg.id > self THEN Append([inbox EXCEPT ![self] = Tail(inbox[self])][succ(self)], [type |-> "Elect", id |-> msg.id]) ELSE IF msg.id = self THEN Append([inbox EXCEPT ![self] = Tail(inbox[self])][succ(self)], [type |-> "Leader", id |-> self]) ELSE [inbox EXCEPT ![self] = Tail(inbox[self])][succ(self)]]
-                  new_inbox_1 == [inbox EXCEPT ![self] = Tail(inbox[self]), ![succ(self)] = IF msg.id > self THEN Append([inbox EXCEPT ![self] = Tail(inbox[self])][succ(self)], [type |-> "Elect", id |-> msg.id]) ELSE IF msg.id = self THEN Append([inbox EXCEPT ![self] = Tail(inbox[self])][succ(self)], [type |-> "Leader", id |-> self]) ELSE [inbox EXCEPT ![self] = Tail(inbox[self])][succ(self)]]
+           /\ LET new_inbox == IF msg.id > self THEN [inbox EXCEPT ![self] = Tail(inbox[self]), ![succ(self)] = Append([inbox EXCEPT ![self] = Tail(inbox[self])][succ(self)], [type |-> "Elect", id |-> msg.id])] ELSE IF msg.id = self THEN [inbox EXCEPT ![self] = Tail(inbox[self]), ![succ(self)] = Append([inbox EXCEPT ![self] = Tail(inbox[self])][succ(self)], [type |-> "Leader", id |-> self])] ELSE [inbox EXCEPT ![self] = Tail(inbox[self])]
+                  new_inbox_1 == IF msg.id > self THEN [inbox EXCEPT ![self] = Tail(inbox[self]), ![succ(self)] = Append([inbox EXCEPT ![self] = Tail(inbox[self])][succ(self)], [type |-> "Elect", id |-> msg.id])] ELSE IF msg.id = self THEN [inbox EXCEPT ![self] = Tail(inbox[self]), ![succ(self)] = Append([inbox EXCEPT ![self] = Tail(inbox[self])][succ(self)], [type |-> "Leader", id |-> self])] ELSE [inbox EXCEPT ![self] = Tail(inbox[self])]
               IN  /\ (msg.id > self => Len([inbox EXCEPT ![self] = Tail(inbox[self])][succ(self)]) < 4)
                   /\ (~(msg.id > self) => (msg.id = self => Len([inbox EXCEPT ![self] = Tail(inbox[self])][succ(self)]) < 4))
                   /\ leader' = [leader EXCEPT ![self] = IF msg.id > self THEN leader[self] ELSE IF msg.id = self THEN self ELSE leader[self]]
@@ -47,7 +47,7 @@ On_Leader(self) ==
        IN  /\ msg.type = "Leader"
            /\ (leader[self] = none => Len([inbox EXCEPT ![self] = Tail(inbox[self])][succ(self)]) < 4)
            /\ leader' = [leader EXCEPT ![self] = IF leader[self] = none THEN msg.id ELSE leader[self]]
-           /\ inbox' = [inbox EXCEPT ![self] = Tail(inbox[self]), ![succ(self)] = IF leader[self] = none THEN Append([inbox EXCEPT ![self] = Tail(inbox[self])][succ(self)], [type |-> "Leader", id |-> msg.id]) ELSE [inbox EXCEPT ![self] = Tail(inbox[self])][succ(self)]]
+           /\ inbox' = (IF leader[self] = none THEN [inbox EXCEPT ![self] = Tail(inbox[self]), ![succ(self)] = Append([inbox EXCEPT ![self] = Tail(inbox[self])][succ(self)], [type |-> "Leader", id |-> msg.id])] ELSE [inbox EXCEPT ![self] = Tail(inbox[self])])
            /\ UNCHANGED initiated
 
 Next ==

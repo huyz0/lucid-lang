@@ -1,0 +1,10 @@
+# Each round of the loop has a place only for a list that is long enough.
+actor P count 2:
+    var x: 0..1 = 0
+var l: list of 0..1 max 1 = []
+var m: map 0..1 to 0..1 = {0: 0, 1: 0}
+action A:
+    for i in l:
+        m[i] = 1
+action B:
+    l = [1]

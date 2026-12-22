@@ -9,11 +9,11 @@ VARIABLES prepares, promises, proposals, votes, max_bal, max_vbal, max_val
 vars == <<prepares, promises, proposals, votes, max_bal, max_vbal, max_val>>
 
 quorums == {{"a1", "a2"}, {"a1", "a2", "a3"}, {"a1", "a3"}, {"a2", "a3"}}
-voted_for(a, b, v) == [acc |-> a, bal |-> b, val |-> v] \in votes
+voted_for(a, b, v) == [acc |-> a, bal |-> (IF b \in 0..2 THEN b ELSE Assert(FALSE, "bal would leave its type")), val |-> v] \in votes
 chosen(v) == \E b \in 0..2: \E q \in quorums: \A a \in q: voted_for(a, b, v)
-voted_for_2(a, b, v) == [acc |-> a, bal |-> b, val |-> v] \in votes
+voted_for_2(a, b, v) == [acc |-> a, bal |-> (IF b \in 0..2 THEN b ELSE Assert(FALSE, "bal would leave its type")), val |-> v] \in votes
 chosen_2(v) == \E b \in 0..2: \E q \in quorums: \A a \in q: voted_for_2(a, b, v)
-voted_for_3(a, b, v) == [acc |-> a, bal |-> b, val |-> v] \in votes
+voted_for_3(a, b, v) == [acc |-> a, bal |-> (IF b \in 0..2 THEN b ELSE Assert(FALSE, "bal would leave its type")), val |-> v] \in votes
 chosen_3(v) == \E b \in 0..2: \E q \in quorums: \A a \in q: voted_for_3(a, b, v)
 
 TypeOK ==

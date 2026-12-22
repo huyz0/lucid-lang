@@ -14,7 +14,6 @@ vars == <<x, was_x, f, msg, v, last, was_x_2, matched, matched_2>>
 RECURSIVE even(_)
 odd(k) == IF k = 0 THEN FALSE ELSE even(k - 1)
 even(k) == IF k = 0 THEN TRUE ELSE odd(k - 1)
-odd_2(k) == IF k = 0 THEN FALSE ELSE even(k - 1)
 
 TypeOK ==
     /\ x \in 0..2
@@ -75,7 +74,7 @@ never_of_type_2 == ~(msg = [type |-> "Data", type__ |-> 2, type_ |-> TRUE])
 
 \* a rule with a name that is much too long to be the name of a file, which TLC needs for each goal
 \* Possible if TLC finds this violated.
-a_rule_with_a_name_that_is_much_too_long_to_be_the_name_of_a == ~(odd_2(x) /\ f = 2)
+a_rule_with_a_name_that_is_much_too_long_to_be_the_name_of_a == ~(odd(x) /\ f = 2)
 
 \* each
 \* With a = A[1]: possible if TLC finds this violated.

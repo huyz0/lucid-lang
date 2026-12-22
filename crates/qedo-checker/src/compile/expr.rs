@@ -649,6 +649,41 @@ impl Compiler<'_> {
         }
     }
 
+    /// The variable `field` of `copy`, which is one of actor `actor`.
+    fn copy_var(
+        &mut self,
+        cx: &Cx,
+        copy: E,
+        field: &ast::Ident,
+        actor: Option<u32>,
+        span: Span,
+    ) -> Option<LVal> {
+        if cx.monitor.is_some() {
+            self.error(
+                span,
+                "a monitor may read the model's variables but not change them",
+            );
+            return None;
+        }
+        let scope = actor.map(|a| &self.actor_scopes[a as usize]);
+        if let Some(scope) = scope.filter(|s| !s.vars.contains_key(&field.name)) {
+            let ItemKind::Actor(act) = &self.ast.items[scope.item].kind else {
+                unreachable!("actor scope of a non-actor item")
+            };
+            self.error(
+                field.span,
+                format!("`{}` has no variable `{}`", act.name.name, field.name),
+            );
+            return None;
+        }
+        let sym = self.syms.intern(&field.name);
+        Some(LVal {
+            root: Root::ActorVar(copy, sym),
+            path: vec![],
+            span,
+        })
+    }
+
     /// The target of an assignment.
     pub fn lval(&mut self, cx: &mut Cx, e: &ast::Expr) -> Option<LVal> {
         match &e.kind {
@@ -725,30 +760,19 @@ impl Compiler<'_> {
                 let sym = self.syms.intern(&field.name);
                 if is_place(cx, base, self) {
                     let mut lv = self.lval(cx, base)?;
+                    // A place that holds a copy: this is the copy's variable.
+                    let held = read_back(&lv);
+                    let ty = crate::infer::ty_of(&self.m, &held, &|_| None);
+                    if let Some(Ty::Actor { actor, .. }) = ty.map(crate::infer::present) {
+                        return self.copy_var(cx, held, field, Some(actor), e.span);
+                    }
                     lv.path.push(PathStep::Field(sym));
                     lv.span = e.span;
                     Some(lv)
                 } else {
-                    if let Some(a) = self.static_actor(cx, base) {
-                        if !self.actor_scopes[a as usize].vars.contains_key(&field.name) {
-                            let ItemKind::Actor(act) =
-                                &self.ast.items[self.actor_scopes[a as usize].item].kind
-                            else {
-                                unreachable!("actor scope of a non-actor item")
-                            };
-                            self.error(
-                                field.span,
-                                format!("`{}` has no variable `{}`", act.name.name, field.name),
-                            );
-                            return None;
-                        }
-                    }
-                    let b = self.expr(cx, base);
-                    Some(LVal {
-                        root: Root::ActorVar(b, sym),
-                        path: vec![],
-                        span: e.span,
-                    })
+                    let actor = self.static_actor(cx, base);
+                    let copy = self.expr(cx, base);
+                    self.copy_var(cx, copy, field, actor, e.span)
                 }
             }
             _ => {
@@ -871,6 +895,28 @@ impl Compiler<'_> {
             _ => None,
         }
     }
+}
+
+/// The value that `lv` names now.
+fn read_back(lv: &LVal) -> E {
+    let span = lv.span;
+    let root = match &lv.root {
+        Root::Global(s) => K::Global(*s),
+        Root::Own { actor, var } => K::Own {
+            actor: *actor,
+            var: *var,
+        },
+        Root::Local(l) => K::Local(*l),
+        Root::ActorVar(copy, f) => K::Field(Box::new(copy.clone()), *f),
+    };
+    lv.path.iter().fold(E::new(root, span), |x, step| {
+        let x = Box::new(x);
+        let k = match step {
+            PathStep::Index(i) => K::Index(x, Box::new(i.clone())),
+            PathStep::Field(f) => K::Field(x, *f),
+        };
+        E::new(k, span)
+    })
 }
 
 /// Whether `e` names a variable (so `e.f = …` updates a record field) rather

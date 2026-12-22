@@ -63,6 +63,8 @@ pub(super) struct Cx {
     /// Names bound around this expression.
     pub bound: Vec<String>,
     pub depth: usize,
+    /// The next value goes where its whole type is checked.
+    pub checked: bool,
 }
 
 impl Cx {
@@ -75,6 +77,7 @@ impl Cx {
             names: Rc::new(names.to_vec()),
             bound,
             depth: 0,
+            checked: false,
         }
     }
 
@@ -124,6 +127,16 @@ fn place(i: &X) -> String {
 
 fn bool_x(s: String, level: u8) -> X {
     X::new(s, level, Ty::Bool)
+}
+
+/// `x` if `test` holds, and an error otherwise.
+fn or_fail(test: &str, x: &X, msg: &str, ty: Ty) -> X {
+    let s = format!(
+        "(IF {test} THEN {} ELSE Assert(FALSE, {}))",
+        x.s,
+        quoted(msg)
+    );
+    X::tight(s, ty)
 }
 
 fn list(xs: &[X]) -> String {
@@ -275,7 +288,12 @@ impl Writer<'_> {
     /// A function given key by key (the first of equal keys counts).
     fn pairs(&self, pairs: &[(X, X)]) -> String {
         let pairs = pairs.iter();
-        let pairs = pairs.map(|(k, v)| format!("({} :> {})", k.at(OPERATOR), v.at(OPERATOR)));
+        // `:>` binds tighter than the `@@` of a map inside this one.
+        let one = |v: &X| match v.s.contains("@@") {
+            true => v.atom(),
+            false => v.at(OPERATOR),
+        };
+        let pairs = pairs.map(|(k, v)| format!("({} :> {})", one(k), one(v)));
         pairs.collect::<Vec<_>>().join(" @@ ")
     }
 
@@ -368,11 +386,23 @@ impl Writer<'_> {
     }
 
     /// Two expressions that end up in the same place, with a type for both.
-    fn both(&mut self, a: &E, b: &E, cx: &mut Cx, want: Option<&Ty>, span: Span) -> R<(X, X, Ty)> {
-        let (x, y) = (self.expr(a, cx, want)?, self.expr(b, cx, want)?);
-        self.alike((a, x), (b, y), cx, span)
+    /// A field of a new record or message, whose type is `t`. Unless that is
+    /// `checked` where the whole value goes, a value that does not fit is an
+    /// error here.
+    fn part(&mut self, (name, e, t): (Sym, &E, &Ty), checked: bool, cx: &mut Cx) -> R<X> {
+        cx.checked = checked;
+        let x = self.expr(e, cx, Some(t))?;
+        if checked || !self.may_misfit(&x.ty, t) {
+            return Ok(x);
+        }
+        let depth = cx.bound.len();
+        let test = self.has_type(&x.atom(), t, cx, e.span)?;
+        cx.bound.truncate(depth);
+        let msg = format!("{} would leave its type", self.m.syms.name(name));
+        Ok(or_fail(&test.s, &x, &msg, t.clone()))
     }
 
+    /// `x` and `y`, written from `a` and `b`, in a form that compares.
     fn alike(
         &mut self,
         (a, mut x): (&E, X),
@@ -394,6 +424,7 @@ impl Writer<'_> {
     pub fn expr(&mut self, e: &E, cx: &mut Cx, want: Option<&Ty>) -> R<X> {
         let span = e.span;
         let fail = |why: &str| Err(super::Why::new(span, why));
+        let checked = std::mem::take(&mut cx.checked);
         Ok(match &e.k {
             K::Lit(v) => {
                 if let Value::Set(s) = v {
@@ -437,10 +468,19 @@ impl Writer<'_> {
             }
             K::ActorIndex(a, i) => {
                 let i = self.expr(i, cx, None)?;
-                X {
-                    ty: self.copy_ty(*a),
-                    ..i
+                let ty = self.copy_ty(*a);
+                let actor = &self.m.actors[*a as usize];
+                let known = match (&i.ty, &actor.keys) {
+                    (Ty::Actor { actor: b, .. }, _) => a == b,
+                    (_, Some(keys)) => fits(self.m, &i.ty, &one_of(keys.iter().cloned())),
+                    _ => fits(self.m, &i.ty, &Ty::Range(1, actor.copies.into())),
+                };
+                if known {
+                    return Ok(X { ty, ..i });
                 }
+                let test = format!("{} \\in {}", i.at(OPERATOR), self.copies(*a));
+                let msg = format!("there is no such copy of {}", actor.name);
+                or_fail(&test, &i, &msg, ty)
             }
             K::Neg(x) => {
                 let x = self.expr(x, cx, None)?;
@@ -451,7 +491,11 @@ impl Writer<'_> {
             K::Binary(op, a, b) => self.binary(*op, a, b, cx, span)?,
             K::Cond(c, a, b) => {
                 let c = self.expr(c, cx, None)?;
-                let (a, b, ty) = self.both(a, b, cx, want, span)?;
+                cx.checked = checked;
+                let x = self.expr(a, cx, want)?;
+                cx.checked = checked;
+                let y = self.expr(b, cx, want)?;
+                let (a, b, ty) = self.alike((a, x), (b, y), cx, span)?;
                 X::new(format!("IF {} THEN {} ELSE {}", c.s, a.s, b.s), OPEN, ty)
             }
             K::Call(id, args) => self.call(*id, args, cx, span)?,
@@ -460,7 +504,13 @@ impl Writer<'_> {
                 let mut out = format!("[type |-> {}", self.sym(*s));
                 let mut tys = vec![];
                 for (i, (e, t)) in fields.iter().enumerate() {
-                    let x = self.expr(e, cx, Some(t))?;
+                    let place = match want.map(present) {
+                        Some(Ty::Union(vs)) => vs.iter().find(|v| v.0 == *s),
+                        _ => None,
+                    };
+                    let place = place.and_then(|v| v.1.get(i)).map(|f| &f.1);
+                    let name = self.m.variant_fields[s][i];
+                    let x = self.part((name, e, t), checked && place == Some(t), cx)?;
                     out += &format!(", {} |-> {}", self.variant_field(*s, i), x.s);
                     tys.push((self.m.variant_fields[s][i], x.ty));
                 }
@@ -469,8 +519,12 @@ impl Writer<'_> {
             K::Record(fields) => {
                 let mut out = vec![];
                 let mut tys = vec![];
-                for (n, e, t) in fields {
-                    let x = self.expr(e, cx, Some(t))?;
+                for (i, (n, e, t)) in fields.iter().enumerate() {
+                    let place = match want.map(present) {
+                        Some(Ty::Record(fs)) => fs.get(i).map(|f| &f.1),
+                        _ => None,
+                    };
+                    let x = self.part((*n, e, t), checked && place == Some(t), cx)?;
                     out.push(format!("{} |-> {}", self.field_name(*n), x.s));
                     tys.push((*n, x.ty));
                 }
@@ -489,6 +543,7 @@ impl Writer<'_> {
                 let mut out = vec![];
                 let mut ty = nothing();
                 for x in xs {
+                    cx.checked = checked;
                     let x = self.expr(x, cx, want)?;
                     ty = self.joined_in(&ty, &x.ty, matches!(e.k, K::List(_)), span)?;
                     out.push(x);
@@ -551,7 +606,7 @@ impl Writer<'_> {
             }
             K::IsAt(who, label) => {
                 let who = self.expr(who, cx, None)?;
-                let Ty::Actor { actor, .. } = who.ty else {
+                let Ty::Actor { actor, .. } = *present(&who.ty) else {
                     return fail("it is not clear which actor this is");
                 };
                 let a = &self.m.actors[actor as usize];
@@ -579,7 +634,7 @@ impl Writer<'_> {
             }
             K::IsDone(who) => {
                 let who = self.expr(who, cx, None)?;
-                let Ty::Actor { actor, .. } = who.ty else {
+                let Ty::Actor { actor, .. } = *present(&who.ty) else {
                     return fail("it is not clear which actor this is");
                 };
                 self.done(actor, &who.s, cx)
