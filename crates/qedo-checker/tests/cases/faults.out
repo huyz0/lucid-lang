@@ -16,5 +16,4 @@ Checking "Faults"
   ✓ no runtime errors
   ✓ no deadlock
 100 reachable states, 280 steps, longest shortest path 10.
-Note: `may pause` is not implemented yet; copies of `Server` are still assumed fair.
 Note: symmetry: the copies of `Server` are interchangeable, but symmetry reduction was not used because the model has properties about runs (liveness or event patterns). `symmetry off` checks the same and drops this note.

@@ -280,7 +280,7 @@ check:
         .iter()
         .map(|s| src[s.start as usize..s.end as usize].trim())
         .collect::<Vec<_>>();
-    assert_eq!(texts, ["may pause", "active"]);
+    assert_eq!(texts, ["active"]);
 }
 
 #[test]

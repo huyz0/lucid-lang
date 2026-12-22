@@ -5,7 +5,7 @@
 
 **In one line:** describe your system as state plus the steps that change it; Qedo tries every possible order of steps and shows you, step by step, the run where a property breaks.
 
-> **What is built.** This document describes the v1.0 target. The checker in this repository does not have these parts yet: `enabled`, `sync` channels, `defer`, `may pause`, `urgent`, modules (`use`), `state` blocks, partial-order reduction, approximate memory, the bounded symbolic engine, export to TLA+ and ITF, and the commands `sim`, `test`, `fmt`, `export` and `repl`. A model that uses one of them gets an error or a note, never a silent pass. The [skill](../skills/qedo/SKILL.md) describes the language as it works today.
+> **What is built.** This document describes the v1.0 target. The checker in this repository does not have these parts yet: `enabled`, `sync` channels, `defer`, `urgent`, modules (`use`), `state` blocks, partial-order reduction, approximate memory, the bounded symbolic engine, export to TLA+ and ITF, and the commands `sim`, `test`, `fmt`, `export` and `repl`. A model that uses one of them gets an error or a note, never a silent pass. The [skill](../skills/qedo/SKILL.md) describes the language as it works today.
 
 ---
 
@@ -376,7 +376,7 @@ A **run** is an infinite sequence of states starting in an initial state, where 
 
 By default every **fairness unit** is weakly fair: if it is enabled continuously from some point on, it eventually takes a step. A fairness unit is one action of one actor copy, one process of one actor copy, or one message handler of one actor copy. Top-level actions are one unit each.
 
-- `action A (unfair):` / `process (unfair):` removes the assumption (the unit may stand still forever).
+- `action A (unfair):` / `process (unfair):` removes the assumption (the unit may stand still forever). *Checker v0.1:* it finds such a run only while another step is possible; when only unfair units are enabled, one of them steps, as §5.3 says.
 - `(strongly fair)` asks for strong fairness: if it is enabled again and again, it eventually takes a step.
 - Parameters and `pick` choices are not separate units: fairness promises *some* step of the unit, not every choice.
 

@@ -63,21 +63,9 @@ export async function testFixSurfaces(page: Page) {
   await apply();
   assert.match(await page.innerText("#editor .cm-content"), /if ready:/);
   await click("#theme");
-  await edit("actor Worker (may pause):\n    process:\n        stop");
-  await click("#systemMode");
-  const warning = await preview("#results .issueFix");
-  await page.screenshot({ path: "dist/quick-fix-validation.png" });
-  await cancel();
-  assert.equal(await preview("#world .issueBadge.warn .issueFix"), warning);
-  await apply();
-  assert.doesNotMatch(await page.innerText("#editor .cm-content"), /may pause/);
-  await page.keyboard.press("Control+z");
-  await page.waitForSelector("#outline .issueBadge.warn .issueFix");
-  assert.equal(await preview(outlineFix), warning);
-  await apply();
-  assert.doesNotMatch(await page.innerText("#editor .cm-content"), /may pause/);
   await edit("var x: 0..1 = 0\ndone when true\ncheck:\n    memory approximate");
   await preview("#results .issueFix");
+  await page.screenshot({ path: "dist/quick-fix-validation.png" });
   await apply();
   assert.match(await page.innerText("#editor .cm-content"), /memory exact/);
   await edit(
