@@ -38,6 +38,9 @@ mod attach;
 #[path = "lucid/flow.rs"]
 mod flow;
 #[cfg(not(target_family = "wasm"))]
+#[path = "lucid/induct.rs"]
+mod induct;
+#[cfg(not(target_family = "wasm"))]
 #[path = "lucid/lsp.rs"]
 mod lsp;
 #[cfg(not(target_family = "wasm"))]
@@ -86,6 +89,7 @@ fn native_command(cmd: &str, rest: &[String]) -> ExitCode {
         "models" => models::list(rest),
         "resolve" => resolve::run(rest, false),
         "prove" => prove::run(rest),
+        "induct" => induct::run(rest),
         "locations" => attach::locations(rest),
         "lsp" if rest.is_empty() => lsp::run(),
         "bindings" => attach::bindings(rest),

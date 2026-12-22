@@ -1,0 +1,33 @@
+# Each voter has one vote, so two values cannot both get a majority.
+model "Quorum"
+
+const N = 3
+var a: set of 1..N = {}
+var b: set of 1..N = {}
+var won_a: bool = false
+var won_b: bool = false
+
+action VoteA(v: 1..N):
+    when v not in a and v not in b
+    a = a | {v}
+
+action VoteB(v: 1..N):
+    when v not in a and v not in b
+    b = b | {v}
+
+action WinA:
+    when 2 * len(a) > N
+    won_a = true
+
+action WinB:
+    when 2 * len(b) > N
+    won_b = true
+
+check:
+    N in 1..4
+    deadlock off
+
+expect "one winner": never (won_a and won_b)
+expect "one vote each": always (all v in 1..N: not (v in a and v in b))
+expect "a majority for a": always (won_a implies 2 * len(a) > N)
+expect "a majority for b": always (won_b implies 2 * len(b) > N)

@@ -8,6 +8,7 @@ usage: lucid check [--json] [--workers N] [--time-limit T] [--progress]
        lucid resolve <source> [--model NAME] --impl <type> --action <Actor.action>
        lucid prove <source|model.lucid> [--compiler] [--model NAME|--attach file.attach.yaml] --impl <type> --action <Actor.action> [--solver z3|cvc5] [--timeout-ms N] [--smt-out <dir>] [--studio <file>]
        lucid prove <source|model.lucid> --lower|--flow <file> [--model NAME|--attach file.attach.yaml] [--impl <type>] --action <Actor.action> [--solver z3|cvc5] [--timeout-ms N] [--smt-out <dir>]
+       lucid induct <model.lucid> [--timeout-ms N] [--max-size N] [--smt-out <dir>]
        lucid extract <source> [--model NAME] [-o <model.lucid>]
        lucid instrument <model.lucid> [--attach file.attach.yaml] --impl TYPE --action KEY [--actor-id NAME] -o NEW_FILE
        lucid instrument [model] <source> [--model NAME] [--impl <type> --action <Actor.action>] [--write|--check]

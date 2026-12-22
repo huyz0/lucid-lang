@@ -96,6 +96,9 @@ lucid verify examples/bank.lucid app.log
 lucid tests examples/bank.lucid -o bank-tests.json
 ```
 
+To prove rules for any number of actors instead of one size, use
+[`lucid induct examples/lock.lucid`](design/induction.md).
+
 Libraries for writing the events and running the generated tests plug into
 each language's usual logging: [Rust](crates/lucid-trace) (`tracing`),
 [Go](libs/go) (`slog`), [Java and Kotlin](libs/jvm) (SLF4J) and

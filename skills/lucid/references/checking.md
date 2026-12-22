@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | `lucid check a.lucid [b.lucid …]` | checks each model, prints results | 0 all hold, 1 a property fails, 2 model error, 3 nothing failed but `max states` or the time limit stopped the check |
 | `lucid check --json a.lucid` | the same as Lucid View JSON (one file) | same |
+| `lucid induct a.lucid` | proves rules for every value of the swept constants (needs `z3`) | 0 all proved, 1 an initial state breaks a rule, 2 not proved |
 | `lucid verify …`, `lucid tests …` | check real code against the model | see conformance.md |
 
 ## Reading results
@@ -31,6 +32,10 @@ Checking "Two transfers"
 - `Never happened: …` lists steps that never ran (dead code, or a guard that is never true). Treat it as a hint that the model may not do what you think.
 - `Incomplete: …` means a limit cut the search (depth, states, `explore only where`, or an `int` leaving its bound). A pass is then not a proof.
 - `Note: …` reports settings that are accepted but not implemented, and properties that hold only because their condition never happens (see properties.md, Vacuity).
+
+## Proofs for every size
+
+`lucid induct` proves `always`, `never` and `conserved` rules by induction, for any number of copies when `check:` sweeps the count. `NOT PROVED` shows a step from a state that may never occur. Do not report it as a bug: run `lucid check` first. If the rule holds there, add a rule that excludes the state shown, usually one that ties a variable to where the processes are, such as `always (all p in Worker: (p is at critical) == (holder == p))`. Channels, pools, timers and liveness are not covered.
 
 ## The `check:` block
 

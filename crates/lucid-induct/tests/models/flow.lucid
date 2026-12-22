@@ -1,0 +1,99 @@
+# Where the steps of a process begin, and what they are called.
+model "Flow"
+
+var n: 0..3 = 0
+var yes: bool = true
+var m: map 0..1 to bool = {0: true, 1: false}
+
+# Some branches end the step, and some do not.
+actor Some count 1:
+    process:
+        loop:
+            if n == 0:
+                then one
+            elif n == 1:
+                n = 2
+            else:
+                then two
+
+# All branches end the step.
+actor All count 1:
+    process:
+        loop:
+            if n == 0:
+                n = 1
+                then one
+            else:
+                then two
+
+# The branch that is not written does not end the step.
+actor Missing count 1:
+    process:
+        loop:
+            if n == 0:
+                then one
+
+# The last branch does not end the step.
+actor Last count 1:
+    process:
+        loop:
+            if n == 0:
+                then one
+            else:
+                n = 0
+
+# Steps without a name are called after the line they begin at.
+actor Unnamed count 1:
+    process:
+        then
+        n = 1
+        then
+        if n == 1:
+            n = 2
+        then
+        for x in {1, 2}:
+            m[x - 1] = true
+        then
+
+# Two ways lead to the same place, and one has a name.
+actor Both count 1:
+    process:
+        if yes:
+            then
+        else:
+            then named
+        n = 3
+
+# What a crash resets.
+actor Down count 2 (may crash, restart resetting x):
+    var x: 0..1 = 1
+    var y: bool = true
+    process:
+        y = false
+        then
+        x = 0
+
+# A loop that makes a choice.
+action Pick:
+    for i in {0, 1}:
+        pick b from {true, false}
+        if yes:
+            pick c from {true, false}
+            m[i] = c
+        else:
+            m[i] = b
+
+action Choose:
+    yes = true if m[0] else false
+    m[1] = false if m[0] else true
+
+action ChooseOther:
+    yes = true if m[0] else m[1]
+    m[0] = false if yes else m[1]
+    m[1] = m[0] if yes else false
+    m[0] = m[1] if yes else true
+
+expect "reads all": always (yes or m[0] or m[1] or n >= 0)
+expect "small": always n <= 3
+expect "reset": always (all d in Down: d.x <= 1)
+expect "two": always n != 2

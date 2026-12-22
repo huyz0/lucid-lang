@@ -1,0 +1,22 @@
+# The number of workers inside, counted twice.
+model "Counter"
+
+const N = 3
+const Most = 2
+assume Most >= 1
+var inside: 0..Most = 0
+
+actor Worker count N:
+    process:
+        loop:
+            when inside < Most
+            inside += 1
+            then working
+            inside -= 1
+
+check:
+    N in 1..3
+    Most in 1..3
+
+expect "the counter is right": always inside == (count w in Worker: w is at working)
+expect "not too many": always (count w in Worker: w is at working) <= Most

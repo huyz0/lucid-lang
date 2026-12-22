@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/lucid-core", "crates/lucid-checker", "crates/lucid-flow", "crates/lucid-lower-rust", "crates/lucid-wasm-viz", "crates/lucid-trace"]
+members = ["crates/lucid-core", "crates/lucid-checker", "crates/lucid-flow", "crates/lucid-induct", "crates/lucid-lower-rust", "crates/lucid-wasm-viz", "crates/lucid-trace"]
 
 [workspace.package]
 version = "0.0.1"
@@ -13,6 +13,7 @@ repository = "https://github.com/huyz0/lucid-lang"
 lucid-core = { path = "crates/lucid-core", version = "0.0.1" }
 lucid-checker = { path = "crates/lucid-checker", version = "0.0.1" }
 lucid-flow = { path = "crates/lucid-flow", version = "0.0.1" }
+lucid-induct = { path = "crates/lucid-induct", version = "0.0.1" }
 lucid-lower-rust = { path = "crates/lucid-lower-rust", version = "0.0.1" }
 lucid-trace = { path = "crates/lucid-trace", version = "0.0.1", default-features = false }
 

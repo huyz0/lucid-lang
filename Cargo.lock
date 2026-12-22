@@ -270,6 +270,7 @@ dependencies = [
  "lsp-server",
  "lucid-core",
  "lucid-flow",
+ "lucid-induct",
  "lucid-lower-rust",
  "lucid-trace",
  "rayon-core",
@@ -293,6 +294,13 @@ version = "0.0.1"
 dependencies = [
  "lucid-core",
  "serde_json",
+]
+
+[[package]]
+name = "lucid-induct"
+version = "0.0.1"
+dependencies = [
+ "lucid-core",
 ]
 
 [[package]]

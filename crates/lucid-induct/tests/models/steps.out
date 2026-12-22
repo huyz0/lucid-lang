@@ -1,0 +1,29 @@
+for every: 
+add: proved
+add in order: proved
+subtract: proved
+sets: proved
+large maps: proved
+the rest of a large map stays: proved
+nested maps: proved
+the rest of a map stays: proved
+items: proved
+the rest of a list stays: proved
+fields: proved
+the rest of a record stays: proved
+picks: proved
+picks from many: proved
+branches: proved
+no else: proved
+loops: proved
+actors: proved
+a match: proved
+a match with a number: proved
+names in a match: proved
+lets: proved
+other copies: proved
+parameters: proved
+conditions: proved
+copies: proved
+members that are pairs: proved
+no step fails: proved

@@ -1,0 +1,43 @@
+# Rules that a proof by induction leaves out, each with the reason.
+model "Not covered"
+
+const Many = 100
+type Shape = Dot(at: int, size: int) | Line(at: int) | Empty
+var n: int = 0
+var shape: Shape = Line(at: 1)
+var l: list of 0..9 max 3 = [1, 1]
+var s: set of 1..Many = {3}
+
+actor Worker:
+    process:
+        then work
+
+action Up:
+    n += 1
+
+check:
+    deadlock off
+    int in 0..9
+
+expect "possible": possible n == 3
+expect "eventually": eventually n == 3
+expect "leads to": (n == 1) leads to (n == 2)
+expect "always possible": always possible n == 1
+expect "always eventually": always (eventually n == 2)
+expect "never later": never (n == 0 until n == 5)
+expect "events": never (Up then Up)
+expect "last step": always (last step is Up implies n > 0)
+expect "count over a list": always (count x in l: x == 1) == 2
+expect "list comprehension": always [x for x in l] == l
+expect "smallest of many": always min(s) == 3
+expect "smallest name": always len({1, 2} | {n}) >= 2 and min(s | {1}) == 1
+expect "count in a quantifier": always (all i in (1..Many): (count j in s: j > i) <= 100)
+expect "a field of two variants": always (shape == Empty or shape.at == 1)
+expect "powerset": always len(powerset({1, 2})) == 4
+expect "a map with a filter": always (map k in {0, 1} where k == 1: 1) == {1: 1}
+expect "a map with other keys": always {k + 1: 1 for k in {0, 1}} == {1: 1, 2: 1}
+expect "two names in a count": always (count x, y in {1, 2}: x < y) == 1
+expect "sets of lists": always {l} == {l}
+expect "covered": always n >= 0
+expect "not later": not (eventually n == 3)
+expect "one side later": always (n == 1 implies eventually n == 2)

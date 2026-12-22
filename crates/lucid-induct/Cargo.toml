@@ -1,0 +1,11 @@
+[package]
+name = "lucid-induct"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Proves the rules of a Lucid model by induction, for every size"
+
+[dependencies]
+lucid-core.workspace = true

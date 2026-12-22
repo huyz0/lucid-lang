@@ -1,0 +1,106 @@
+# Where processes stop and go on. Each rule gives the state at one step.
+model "Processes"
+
+const Most = 2
+type Order = none_yet | low | high
+var order: Order = none_yet
+var n: 0..9 = 0
+
+# A process that ends.
+actor Once:
+    var x: 0..9 = 0
+    process:
+        x = 1
+        then second
+        x += 1
+        then
+        x = 7
+
+# Both branches, and a step after them.
+actor Choose:
+    var x: 0..9 = 0
+    process:
+        if n > 4:
+            order = high
+            then inside
+            x = 1
+        elif n > 2:
+            order = low
+        else:
+            x = 2
+        then after
+        order = none_yet
+        x = 0
+
+# A loop without a `then` at its end, and one with two.
+actor Rounds count 2:
+    var turns: 0..3 = 0
+    process:
+        loop:
+            turns = turns + 1 if turns < 3 else 0
+
+actor Pair:
+    var a: 0..1 = 0
+    process:
+        loop:
+            when a == 0
+            a = 1
+            then back
+            a = 0
+            then
+
+actor Stops:
+    var x: 0..9 = 0
+    process:
+        loop:
+            pick go from {true, false}
+            if not go:
+                x = 9
+                stop
+            x = 4
+            then going
+
+actor Match:
+    var x: 0..9 = 0
+    process:
+        match order:
+            case low:
+                x = 1
+                then in_low
+                x = 2
+            case high:
+                x = 3
+        then end_match
+        x = 8
+
+actor Fragile count 2 (may crash, restart resetting x):
+    var x: 0..9 = 3
+    var y: 0..9 = 3
+    process:
+        x = 4
+        y = 4
+        then far
+        when n == 0
+        x = 5
+        y = 5
+
+action Change(to: 0..9):
+    n = to
+
+expect "the first step": always (Once is at start implies Once.x == 0)
+expect "the second step": always (Once is at second implies Once.x == 1)
+expect "the end": always ((Once is done) == (Once.x == 7))
+expect "before the branch": always (Choose is at start implies Choose.x == 0)
+expect "before the cases": always (Match is at start implies Match.x == 0)
+expect "inside": always (Choose is at inside implies Choose.x == 0)
+expect "after a branch": always (Choose is at after implies Choose.x in {0, 1, 2})
+expect "never done": always (all r in Rounds: not (r is done))
+expect "back and forth": always ((Pair is at back) == (Pair.a == 1))
+expect "stopped": always ((Stops is done) == (Stops.x == 9))
+expect "went on": always (Stops is at going implies Stops.x in {0, 4})
+expect "a step in a case": always (Match is at in_low implies Match.x == 1)
+expect "after the cases": always (Match is at end_match implies Match.x in {0, 2, 3})
+expect "after everything": always (Match is done implies Match.x == 8)
+expect "far": always (all f in Fragile: f is at far implies f.x == 4 or f.x == 3)
+expect "a restart keeps y": always (all f in Fragile: f.y >= 3)
+expect "a restart resets x": always (all f in Fragile: f.x in 3..5)

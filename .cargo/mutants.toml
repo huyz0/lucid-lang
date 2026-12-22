@@ -51,4 +51,24 @@ exclude_re = [
     "delete match arm .* in eval_ref",
     "replace match guard \\*n >= 0 with (true|false) in eval_ref",
     "replace >= with < in eval_ref",
+    # Speed only: the same position twice, or a fifth one, adds true facts
+    # that the solver does not need.
+    "replace && with \\|\\| in lemmas",
+    "replace < with <= in lemmas",
+    # A union of two stored sets can be written in two ways.
+    "replace match guard b.array.is_none\\(\\) with true in Cx<'a>::combine",
+    # A later step refuses these too: pairs with triples, and maps with lists.
+    "replace match guard xs.len\\(\\) == ys.len\\(\\) with true in Cx<'a>::join",
+    "replace && with \\|\\| in Cx<'a>::equal",
+    # Speed only: paths that are kept apart instead of joined.
+    "replace < with (==|>) in join",
+    # A model with exactly as many paths as the limit, or one more, is as
+    # slow as its neighbours.
+    "replace > with (==|>=) in Run<'_, 'a>::run",
+    # Speed only: looking for examples that nothing needs any more.
+    "replace \\|\\| with && in Search<'_, 'a>::check",
+    # `_` bound as a name also matches anything, and `_` cannot be read.
+    "replace match guard n.name == \"_\" with false in matches",
+    # How long to wait for a solver that ignores its own limit.
+    "replace (\\*|\\+) with .* in Z3::solve",
 ]

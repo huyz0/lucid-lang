@@ -1,0 +1,824 @@
+//! The questions a proof asks a solver, and what the answers mean.
+
+use crate::example;
+use crate::expr::{sort, Cx, Env, State, Total, R};
+use crate::model::{Model, Stop};
+use crate::smt;
+use crate::step::{Holds, Path, System};
+use crate::value::Ty;
+use lucid_core::ast::{BinaryOp, Expr, ExprKind as E, QuantKind, TypeDef, UnaryOp as U};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// What a solver says about one script.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Answer {
+    Unsat,
+    /// Satisfiable, with the value of each term the script asks for.
+    Sat(String),
+    /// Undecided, with the reason.
+    Unknown(String),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    /// The largest value of a constant in the search for an example.
+    pub size: i64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Limits { size: 3 }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Verdict {
+    Proved,
+    /// An initial state breaks the rule.
+    Broken(String),
+    /// A step from a state that follows all rules breaks this one. The state
+    /// may never occur.
+    NotInductive(String),
+    /// No answer, with the reason.
+    Unknown(String),
+    /// The proof does not cover the rule.
+    Skipped(String),
+}
+
+#[derive(Clone, Debug)]
+pub struct Outcome {
+    pub name: String,
+    pub verdict: Verdict,
+}
+
+#[derive(Clone, Debug)]
+pub struct Report {
+    pub rules: Vec<Outcome>,
+    /// The constants that stand for any number.
+    pub swept: Vec<String>,
+}
+
+impl Report {
+    pub fn proved(&self) -> bool {
+        let covered = |o: &&Outcome| !matches!(o.verdict, Verdict::Skipped(_));
+        let mut rules = self.rules.iter().filter(covered).peekable();
+        rules.peek().is_some() && rules.all(|o| o.verdict == Verdict::Proved)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// About one state.
+    State,
+    /// About a state and the one before it.
+    Step,
+}
+
+struct Rule {
+    name: String,
+    formula: Expr,
+    kind: Kind,
+}
+
+/// How many questions go to the solver at once.
+const BATCH: usize = 32;
+const NO_FAILURE: &str = "no step fails";
+const NO_DEADLOCK: &str = "a step is always possible";
+
+/// The condition a rule puts on every state, or why it has none.
+fn condition(e: &Expr) -> Result<Expr, &'static str> {
+    let boxed = |op, operand: &Expr| {
+        let kind = E::Unary {
+            op,
+            operand: Box::new(operand.clone()),
+        };
+        Expr::new(kind, operand.span)
+    };
+    match &e.kind {
+        E::Quantifier {
+            kind: QuantKind::ForEach,
+            names,
+            domain,
+            filter,
+            body,
+        } => Ok(Expr::new(
+            E::Quantifier {
+                kind: QuantKind::All,
+                names: names.clone(),
+                domain: domain.clone(),
+                filter: filter.clone(),
+                body: Box::new(condition(body)?),
+            },
+            e.span,
+        )),
+        E::Unary { op, operand } => match (op, &operand.kind) {
+            (
+                U::Always,
+                E::Unary {
+                    op: U::Possible, ..
+                },
+            ) => Err("what is always possible"),
+            (_, E::Seq { .. } | E::Message { .. }) => Err("event patterns"),
+            (U::Always, _) if temporal(operand) => Err("what happens over time"),
+            (U::Always, _) => Ok((**operand).clone()),
+            (U::Never, _) if temporal(operand) => Err("what happens over time"),
+            (U::Never, _) => Ok(boxed(U::Not, operand)),
+            (U::Conserved, _) => Ok(Expr::new(
+                E::Binary {
+                    op: BinaryOp::Eq,
+                    lhs: operand.clone(),
+                    rhs: Box::new(boxed(U::Was, operand)),
+                },
+                e.span,
+            )),
+            (U::Possible, _) => Err("what is possible"),
+            _ => Err("what happens over time"),
+        },
+        _ => Err("what happens over time"),
+    }
+}
+
+fn temporal(e: &Expr) -> bool {
+    match &e.kind {
+        E::Unary { op, operand } => {
+            matches!(
+                op,
+                U::Always | U::Eventually | U::Never | U::Possible | U::Next
+            ) || temporal(operand)
+        }
+        E::Binary { op, lhs, rhs } => {
+            matches!(op, BinaryOp::Until | BinaryOp::LeadsTo) || temporal(lhs) || temporal(rhs)
+        }
+        _ => false,
+    }
+}
+
+/// One question: whether some values satisfy `parts`.
+pub struct Question {
+    pub parts: Vec<String>,
+    /// The path the question is about.
+    pub path: Option<Path>,
+    /// What goes wrong in the example, if it is not a rule.
+    pub error: Option<String>,
+}
+
+impl Question {
+    fn about(parts: Vec<String>) -> Self {
+        Question {
+            parts,
+            path: None,
+            error: None,
+        }
+    }
+}
+
+/// A model of one size, or of every size.
+pub struct Proof<'a> {
+    pub cx: Cx<'a>,
+    pub sys: System<'a>,
+    pub now: State,
+    /// What the constants and types allow.
+    facts: Vec<String>,
+}
+
+impl<'a> Proof<'a> {
+    fn new(m: &'a Model<'a>, fixed: BTreeMap<String, i64>) -> R<Self> {
+        let mut cx = Cx::new(m, fixed);
+        let sys = System::new(&mut cx)?;
+        let now = sys.state();
+        let mut facts = vec![];
+        for a in 0..m.actors.len() {
+            // An actor has at least one copy.
+            if let Some((lo, hi)) = cx.copies(a)?.range {
+                facts.push(smt::less("<=", &lo, &hi));
+            }
+        }
+        let empty = State::new();
+        for e in &m.assumes {
+            // An assumption about constants alone holds in every state.
+            if let Ok(term) = cx.truth(&Env::new(&empty), e) {
+                facts.push(term);
+            }
+        }
+        for slot in &sys.slots {
+            if let Holds::Value(ty) = &slot.holds {
+                size_facts(ty, &mut facts);
+            }
+        }
+        cx.duties.clear();
+        Ok(Proof {
+            cx,
+            sys,
+            now,
+            facts,
+        })
+    }
+
+    /// The rule as a term, with what it relies on.
+    fn rule(&mut self, rule: &Expr, state: &State, before: Option<&State>) -> R<String> {
+        let mut env = Env::new(state);
+        env.before = before;
+        let start = self.cx.duties.len();
+        let term = self.cx.truth(&env, rule)?;
+        let duties = self.cx.duties.split_off(start);
+        let duties: Vec<_> = duties.into_iter().map(|d| d.cond).collect();
+        Ok(smt::and(duties.iter().chain([&term])))
+    }
+
+    /// Whether a question has no count or sum that the solver knows only
+    /// some facts about.
+    fn exact(&self, q: &Question) -> bool {
+        mentioned(&self.cx.totals, q).is_empty()
+    }
+
+    /// A script for a question. `find` prefers to find values over a proof
+    /// that there are none, and prints them.
+    fn script(&self, q: &Question, find: bool) -> String {
+        let mut out = String::from("(set-option :produce-models true)\n(set-logic ALL)\n");
+        // Matching patterns helps with proofs only. Without it, the solver
+        // builds a model and checks the quantifiers against that.
+        out.push_str(&format!("(set-option :smt.ematching {})\n", !find));
+        out.push_str(&declarations(&self.cx));
+        let used = mentioned(&self.cx.totals, q);
+        let totals = lemmas(&used, q);
+        for name in &self.cx.m.swept {
+            if !self.cx.fixed.contains_key(*name) {
+                out.push_str(&format!("(declare-const c_{name} Int)\n"));
+            }
+        }
+        for slot in &self.sys.slots {
+            let (name, sort) = (&self.now[&slot.key], slot.sort(&self.cx));
+            out.push_str(&format!("(declare-const {name} {sort})\n"));
+        }
+        if let Some(path) = &q.path {
+            for (name, sort) in symbols(&self.cx, path) {
+                out.push_str(&format!("(declare-const {name} {sort})\n"));
+            }
+        }
+        // Old versions of Z3 can only build a tuple or list of a type that
+        // some constant has.
+        let have: BTreeSet<_> = self.sys.slots.iter().map(|s| s.sort(&self.cx)).collect();
+        for (i, sort) in self.cx.built.difference(&have).enumerate() {
+            out.push_str(&format!("(declare-const built!{i} {sort})\n"));
+        }
+        for total in &used {
+            out.push_str(&format!("(declare-const {} Int)\n", total.name));
+        }
+        for part in self.facts.iter().chain(&q.parts).chain(&totals) {
+            if part != "true" {
+                out.push_str(&format!("(assert {part})\n"));
+            }
+        }
+        out.push_str("(check-sat)\n");
+        let ask = match find {
+            true => example::terms(self, q),
+            false => vec![],
+        };
+        if !ask.is_empty() {
+            out.push_str(&format!("(get-value ({}))\n", ask.join(" ")));
+        }
+        out
+    }
+}
+
+/// A range or list needs a sensible size, or the model has an error.
+fn size_facts(ty: &Ty, facts: &mut Vec<String>) {
+    match ty {
+        Ty::Range(lo, hi) => facts.push(smt::less("<=", lo, hi)),
+        Ty::List(t, max) => {
+            facts.push(smt::less("<=", "0", max));
+            size_facts(t, facts);
+        }
+        Ty::Opt(t) | Ty::Set(t) => size_facts(t, facts),
+        Ty::Map(k, v) => {
+            size_facts(k, facts);
+            size_facts(v, facts);
+        }
+        Ty::Tuple(ts) => ts.iter().for_each(|t| size_facts(t, facts)),
+        _ => {}
+    }
+}
+
+/// The copy that takes the step, and its choices.
+fn symbols(cx: &Cx, path: &Path) -> Vec<(String, String)> {
+    let me = path.me.iter().map(|(_, me)| (me.clone(), "Int".to_owned()));
+    let picks = path.picks.iter();
+    me.chain(picks.map(|p| (p.symbol.clone(), sort(cx.m, &p.ty))))
+        .collect()
+}
+
+fn declarations(cx: &Cx) -> String {
+    let mut out = String::from(
+        "(declare-datatypes ((Opt 1)) ((par (T) ((none) (some (val T))))))\n\
+         (declare-datatypes ((Lst 1)) ((par (T) ((lst (len Int) (items (Array Int T)))))))\n",
+    );
+    for n in 1..=8 {
+        let params: Vec<_> = (0..n).map(|i| format!("T{i}")).collect();
+        let fields: Vec<_> = (0..n).map(|i| format!("(at{i}of{n} T{i})")).collect();
+        out.push_str(&format!(
+            "(declare-datatypes ((Tup{n} {n})) ((par ({}) ((tup{n} {})))))\n",
+            params.join(" "),
+            fields.join(" ")
+        ));
+    }
+    // A type can only use the ones it names, so declare those first.
+    let mut done = BTreeSet::new();
+    for at in 0..cx.m.types.len() {
+        declare(cx, at, &mut done, &mut out);
+    }
+    out
+}
+
+fn declare(cx: &Cx, at: usize, done: &mut BTreeSet<usize>, out: &mut String) {
+    let (name, def) = cx.m.types[at];
+    let variants: Vec<(&str, usize)> = match def {
+        TypeDef::Record(_) => vec![(name, 0)],
+        TypeDef::Union(vs) if vs.iter().any(|v| !v.fields.is_empty()) => vs
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (v.name.name.as_str(), i))
+            .collect(),
+        _ => return,
+    };
+    if !done.insert(at) {
+        return;
+    }
+    let mut text = String::new();
+    for (constructor, i) in variants {
+        // Resolving a type can add names for bound variables.
+        let mut own = Cx::new(cx.m, cx.fixed.clone());
+        let types = own.field_types(at, i).unwrap_or_default();
+        let mut fields = String::new();
+        for (f, ty) in cx.m.fields(at, i).iter().zip(&types) {
+            uses(ty, &mut |t| declare(cx, t, done, out));
+            fields.push_str(&format!(
+                " (f_{constructor}_{} {})",
+                f.name.name,
+                sort(cx.m, ty)
+            ));
+        }
+        text.push_str(&format!("(C_{constructor}{fields})"));
+    }
+    out.push_str(&format!("(declare-datatypes ((T_{name} 0)) (({text})))\n"));
+}
+
+/// Calls a function for each record or union inside a type.
+fn uses(ty: &Ty, found: &mut dyn FnMut(usize)) {
+    match ty {
+        Ty::Record(at) | Ty::Union(at) => found(*at),
+        Ty::Opt(t) | Ty::Set(t) | Ty::List(t, _) => uses(t, found),
+        Ty::Map(k, v) => {
+            uses(k, found);
+            uses(v, found);
+        }
+        Ty::Tuple(ts) => ts.iter().for_each(|t| uses(t, found)),
+        _ => {}
+    }
+}
+
+/// The counts and sums in a question, and those that they depend on. Each
+/// can only depend on earlier ones.
+fn mentioned<'t>(totals: &'t [Total], q: &Question) -> Vec<&'t Total> {
+    let mut used: Vec<&Total> = vec![];
+    for t in totals.iter().rev() {
+        let values = used.iter().map(|other| &other.value);
+        if q.parts
+            .iter()
+            .chain(values)
+            .any(|text| text.contains(&t.name))
+        {
+            used.push(t);
+        }
+    }
+    used.reverse();
+    used
+}
+
+/// True facts about the counts and sums a question mentions. They are over
+/// finite sets, so a change at a few positions changes them by as much.
+fn lemmas(used: &[&Total], q: &Question) -> Vec<String> {
+    let mut out = vec![];
+    let at = |t: &Total, x: &str| t.value.replace(&t.var, x);
+    let forall = |t: &Total, body: String| crate::expr::forall(&t.var, &t.sort, &body);
+    for t in used {
+        let mut points: Vec<String> = vec![];
+        let touched = q.path.iter().flat_map(|p| &p.touched);
+        for (_, term) in touched.filter(|(sort, _)| *sort == t.sort) {
+            if !points.contains(term) && points.len() < 4 {
+                points.push(term.clone());
+            }
+        }
+        // Models often treat the first copy or place in a special way.
+        points.extend(t.range.iter().map(|(lo, _)| lo.clone()));
+        points.dedup();
+        // Each position counts once, even if two names stand for it.
+        let new: Vec<String> = (0..points.len())
+            .map(|i| {
+                let same = points[..i].iter().map(|p| smt::eq(p, &points[i]));
+                smt::not(&smt::or(same))
+            })
+            .collect();
+        let some: Vec<String> = points
+            .iter()
+            .zip(&new)
+            .map(|(p, new)| smt::ite(new, &at(t, p), "0"))
+            .collect();
+        let positive = forall(t, smt::less("<=", "0", &t.value));
+        let zero = forall(t, smt::eq(&t.value, "0"));
+        let away = smt::and(points.iter().map(|p| smt::not(&smt::eq(&t.var, p))));
+        let rest = forall(t, smt::implies(&away, &smt::eq(&t.value, "0")));
+        let least = smt::less("<=", &smt::sum(&some), &t.name);
+        out.push(smt::implies(&positive, &least));
+        out.push(smt::implies(
+            &positive,
+            &smt::eq(&smt::eq(&t.name, "0"), &zero),
+        ));
+        out.push(smt::implies(&zero, &smt::eq(&t.name, "0")));
+        out.push(smt::implies(&rest, &smt::eq(&t.name, &smt::sum(&some))));
+        if let Some((lo, hi)) = &t.range {
+            let size = smt::math("+", &smt::math("-", hi, lo), "1");
+            let size = smt::ite(&smt::less("<=", lo, hi), &size, "0");
+            let inside = smt::between(lo, &t.var, hi);
+            let first = at(t, lo);
+            let same = forall(t, smt::implies(&inside, &smt::eq(&t.value, &first)));
+            let product = smt::math("*", &first, &size);
+            out.push(smt::implies(&same, &smt::eq(&t.name, &product)));
+            if t.count {
+                out.push(smt::less("<=", &t.name, &size));
+                let all = forall(t, smt::implies(&inside, &smt::eq(&t.value, "1")));
+                out.push(smt::eq(&smt::eq(&t.name, &size), &all));
+            }
+        }
+        for other in used {
+            if other.name == t.name || other.sort != t.sort {
+                continue;
+            }
+            let theirs = other.value.replace(&other.var, &t.var);
+            // Two majorities share a member.
+            if let (true, true, Some((lo, hi)), true) =
+                (t.count, other.count, &t.range, t.range == other.range)
+            {
+                let size = smt::math("+", &smt::math("-", hi, lo), "1");
+                let both = smt::and([smt::eq(&t.value, "1"), smt::eq(&theirs, "1")]);
+                let shared = crate::expr::exists(&t.var, &t.sort, &both);
+                let many = smt::less(">", &smt::math("+", &t.name, &other.name), &size);
+                out.push(smt::implies(&many, &shared));
+            }
+            let same = forall(t, smt::implies(&away, &smt::eq(&t.value, &theirs)));
+            let change: Vec<String> = points
+                .iter()
+                .zip(&new)
+                .map(|(p, new)| {
+                    let change = smt::math("-", &at(other, p), &at(t, p));
+                    smt::ite(new, &change, "0")
+                })
+                .collect();
+            let moved = smt::math("+", &t.name, &smt::sum(&change));
+            out.push(smt::implies(&same, &smt::eq(&other.name, &moved)));
+        }
+    }
+    out
+}
+
+/// Proves what it can of a model. `ask` runs a batch of scripts and returns
+/// the answer to each.
+pub fn prove(
+    src: &str,
+    ast: &lucid_core::ast::Model,
+    limits: Limits,
+    ask: &mut dyn FnMut(&[String]) -> std::io::Result<Vec<Answer>>,
+) -> std::io::Result<Result<Report, (String, usize)>> {
+    let model = match Model::new(src, ast) {
+        Ok(m) => m,
+        Err(Stop { why, line }) => return Ok(Err((why, line))),
+    };
+    let mut search = Search {
+        m: &model,
+        limits,
+        ask,
+        error: None,
+    };
+    let result = search.run();
+    if let Some(e) = search.error {
+        return Err(e);
+    }
+    Ok(result.map_err(|Stop { why, line }| (why, line)))
+}
+
+struct Search<'s, 'a> {
+    m: &'a Model<'a>,
+    limits: Limits,
+    ask: &'s mut dyn FnMut(&[String]) -> std::io::Result<Vec<Answer>>,
+    error: Option<std::io::Error>,
+}
+
+/// What a rule is checked against.
+#[derive(Clone, Copy)]
+enum Part<'r> {
+    Start(&'r Rule),
+    Step(&'r Rule),
+    Failure,
+    Deadlock,
+}
+
+impl<'a> Search<'_, 'a> {
+    fn ask(&mut self, scripts: &[String]) -> Vec<Answer> {
+        if self.error.is_none() {
+            match (self.ask)(scripts) {
+                Ok(answers) => return answers,
+                Err(e) => self.error = Some(e),
+            }
+        }
+        vec![Answer::Unknown("the solver failed".into()); scripts.len()]
+    }
+
+    fn run(&mut self) -> R<Report> {
+        let mut proof = Proof::new(self.m, BTreeMap::new())?;
+        self.can_start()?;
+        let mut verdicts: Vec<(String, Option<Verdict>)> = vec![];
+        let mut rules = vec![];
+        for (name, formula) in &self.m.rules {
+            let skip = |why: String| Some(Verdict::Skipped(why));
+            let verdict = match condition(formula) {
+                Err(what) => skip(format!("a proof by induction does not cover {what}")),
+                Ok(formula) => {
+                    proof.cx.was = false;
+                    let now = proof.now.clone();
+                    match proof.rule(&formula, &now, None) {
+                        Err(stop) => skip(format!("{} (line {})", stop.why, stop.line)),
+                        Ok(_) => {
+                            rules.push(Rule {
+                                name: (*name).into(),
+                                formula,
+                                kind: match proof.cx.was {
+                                    true => Kind::Step,
+                                    false => Kind::State,
+                                },
+                            });
+                            None
+                        }
+                    }
+                }
+            };
+            verdicts.push(((*name).into(), verdict));
+        }
+        let mut set = |name: &str, verdict: Verdict| {
+            if let Some((_, v)) = verdicts.iter_mut().find(|(n, _)| n == name) {
+                *v = Some(verdict);
+            } else {
+                verdicts.push((name.into(), Some(verdict)));
+            }
+        };
+        // The rules that hold at the start and may be inductive together.
+        let starts: Vec<_> = rules.iter().map(Part::Start).collect();
+        let mut kept: Vec<&Rule> = vec![];
+        for (rule, verdict) in rules.iter().zip(self.check(&mut proof, &starts, &[])?) {
+            match verdict {
+                Verdict::Proved => kept.push(rule),
+                other => set(&rule.name, other),
+            }
+        }
+        loop {
+            let states = kept.iter().filter(|r| r.kind == Kind::State);
+            let states: Vec<&Rule> = states.copied().collect();
+            let steps: Vec<_> = states.iter().map(|r| Part::Step(r)).collect();
+            let verdicts = self.check(&mut proof, &steps, &states)?;
+            let mut failed = false;
+            for (rule, verdict) in states.iter().zip(verdicts) {
+                failed |= verdict != Verdict::Proved;
+                if verdict != Verdict::Proved {
+                    kept.retain(|r| r.name != rule.name);
+                }
+                set(&rule.name, verdict);
+            }
+            if !failed {
+                break;
+            }
+        }
+        let steps = kept.iter().filter(|r| r.kind == Kind::Step);
+        let mut rest: Vec<_> = steps.map(|r| (r.name.as_str(), Part::Step(r))).collect();
+        rest.push((NO_FAILURE, Part::Failure));
+        if self.m.deadlock {
+            rest.push((NO_DEADLOCK, Part::Deadlock));
+        }
+        let parts: Vec<_> = rest.iter().map(|(_, part)| *part).collect();
+        let checked = self.check(&mut proof, &parts, &kept)?;
+        for ((name, _), verdict) in rest.iter().zip(checked) {
+            set(name, verdict);
+        }
+        Ok(Report {
+            rules: verdicts
+                .into_iter()
+                .filter_map(|(name, verdict)| {
+                    let verdict = verdict?;
+                    Some(Outcome { name, verdict })
+                })
+                .collect(),
+            swept: self.m.swept.iter().map(|s| (*s).to_owned()).collect(),
+        })
+    }
+
+    /// A model without initial states would follow every rule.
+    fn can_start(&mut self) -> R<()> {
+        let mut scripts = vec![];
+        for fixed in sizes(&self.m.swept, self.limits.size) {
+            let mut small = Proof::new(self.m, fixed)?;
+            let now = small.now.clone();
+            let start = small.sys.initial(&mut small.cx, &now)?;
+            let question = Question::about(vec![start]);
+            scripts.push(small.script(&question, true));
+        }
+        if self.ask(&scripts).iter().all(|a| *a == Answer::Unsat) {
+            return Err(Stop {
+                why: "the model has no initial state at a small size".into(),
+                line: 1,
+            });
+        }
+        Ok(())
+    }
+
+    /// Checks parts of the proof for every size, and looks for an example at
+    /// small sizes for those that do not succeed.
+    fn check(&mut self, proof: &mut Proof<'a>, parts: &[Part], known: &[&Rule]) -> R<Vec<Verdict>> {
+        let mut verdicts = vec![Verdict::Proved; parts.len()];
+        let mut asked = vec![];
+        for (i, part) in parts.iter().enumerate() {
+            match questions(proof, *part, known) {
+                Ok(questions) => asked.extend(questions.into_iter().map(|q| (i, q))),
+                Err(stop) => {
+                    let why = format!("{} (line {})", stop.why, stop.line);
+                    verdicts[i] = Verdict::Skipped(why);
+                }
+            }
+        }
+        // The parts without a proof, with the steps that are to blame.
+        let mut open: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
+        let step = |q: &Question| q.path.as_ref().map_or("", |p| &p.name).to_owned();
+        for (i, q, answer) in self.answers(proof, asked, false) {
+            if answer == Answer::Unsat || matches!(verdicts[i], Verdict::Skipped(_)) {
+                continue;
+            }
+            verdicts[i] = Verdict::Unknown(match answer {
+                Answer::Unknown(why) => why,
+                _ => "it may fail, but no example at a small size does".into(),
+            });
+            open.entry(i).or_default().insert(step(&q));
+        }
+        for fixed in sizes(&self.m.swept, self.limits.size) {
+            if open.is_empty() || self.error.is_some() {
+                break;
+            }
+            let mut small = Proof::new(self.m, fixed)?;
+            let mut asked = vec![];
+            for (i, steps) in &open {
+                let questions = questions(&mut small, parts[*i], known).unwrap_or_default();
+                let blamed = questions.into_iter().filter(|q| steps.contains(&step(q)));
+                // The solver knows facts about the count of a large set, not
+                // its value, so what it finds can be impossible.
+                let (exact, other): (Vec<_>, Vec<_>) = blamed.partition(|q| small.exact(q));
+                if !other.is_empty() {
+                    verdicts[*i] = Verdict::Unknown(
+                        "it can fail for some counts of a large set, perhaps not for its real count"
+                            .into(),
+                    );
+                }
+                asked.extend(exact.into_iter().map(|q| (*i, q)));
+            }
+            for (i, q, answer) in self.answers(&small, asked, true) {
+                let (Answer::Sat(values), true) = (answer, open.contains_key(&i)) else {
+                    continue;
+                };
+                let shown = example::describe(&small, &q, &values);
+                verdicts[i] = match parts[i] {
+                    Part::Start(_) => Verdict::Broken(shown),
+                    _ => Verdict::NotInductive(shown),
+                };
+                open.remove(&i);
+            }
+        }
+        Ok(verdicts)
+    }
+
+    /// Asks about each part until one of its questions is satisfiable.
+    fn answers(
+        &mut self,
+        proof: &Proof,
+        mut questions: Vec<(usize, Question)>,
+        find: bool,
+    ) -> Vec<(usize, Question, Answer)> {
+        let mut out = vec![];
+        let mut settled = BTreeSet::new();
+        while !questions.is_empty() {
+            let rest = questions.split_off(questions.len().min(BATCH));
+            let scripts: Vec<_> = questions
+                .iter()
+                .map(|(_, q)| proof.script(q, find))
+                .collect();
+            for ((i, q), answer) in questions.into_iter().zip(self.ask(&scripts)) {
+                if matches!(answer, Answer::Sat(_)) {
+                    settled.insert(i);
+                }
+                out.push((i, q, answer));
+            }
+            let open = rest.into_iter().filter(|(i, _)| !settled.contains(i));
+            questions = open.collect();
+        }
+        out
+    }
+}
+
+/// Each combination of small values, the smallest first.
+fn sizes(names: &[&str], most: i64) -> Vec<BTreeMap<String, i64>> {
+    let mut all = vec![BTreeMap::new()];
+    for name in names {
+        let mut next = vec![];
+        for old in &all {
+            for n in 0..=most {
+                let mut new: BTreeMap<String, i64> = old.clone();
+                new.insert((*name).into(), n);
+                next.push(new);
+            }
+        }
+        all = next;
+    }
+    all.sort_by_key(|sizes| sizes.values().sum::<i64>());
+    all.truncate(40);
+    all
+}
+
+/// What must be impossible for a part of the proof to hold.
+fn questions(proof: &mut Proof, part: Part, known: &[&Rule]) -> R<Vec<Question>> {
+    let now = proof.now.clone();
+    if let Part::Start(rule) = part {
+        let start = proof.sys.initial(&mut proof.cx, &now)?;
+        proof.cx.duties.clear();
+        let holds = proof.rule(&rule.formula, &now, None)?;
+        return Ok(vec![Question::about(vec![start, smt::not(&holds)])]);
+    }
+    let mut before = vec![proof.sys.domain(&mut proof.cx, &now)?];
+    for rule in known.iter().filter(|r| r.kind == Kind::State) {
+        before.push(proof.rule(&rule.formula, &now, None)?);
+    }
+    proof.cx.duties.clear();
+    let (paths, checks) = proof.sys.steps(&mut proof.cx, &now)?;
+    let question = |path: Path, last: String| {
+        let mut parts = before.clone();
+        parts.extend(path.cond.iter().cloned());
+        parts.push(last);
+        Question {
+            path: Some(path),
+            ..Question::about(parts)
+        }
+    };
+    let error = |duty: &crate::expr::Duty| Some(format!("line {}: {}", duty.line, duty.why));
+    let mut out = vec![];
+    match part {
+        Part::Start(_) => {}
+        Part::Step(rule) => {
+            let holds = proof.rule(&rule.formula, &now, Some(&now))?;
+            let read = now.iter().filter(|(_, symbol)| holds.contains(*symbol));
+            let read: Vec<_> = read.collect();
+            for path in paths {
+                let after = path.state.clone();
+                // A step that changes nothing the rule reads cannot break it.
+                let same = read.iter().all(|(key, symbol)| after[*key] == **symbol);
+                if same && rule.kind == Kind::State {
+                    continue;
+                }
+                let holds = proof.rule(&rule.formula, &after, Some(&now))?;
+                if holds != "true" {
+                    out.push(question(path, smt::not(&holds)));
+                }
+            }
+        }
+        Part::Failure => {
+            proof.sys.initial(&mut proof.cx, &now)?;
+            for duty in std::mem::take(&mut proof.cx.duties) {
+                out.push(Question {
+                    error: error(&duty),
+                    ..Question::about(vec![smt::not(&duty.cond)])
+                });
+            }
+            for check in checks {
+                out.push(Question {
+                    error: error(&check.duty),
+                    ..question(check.path, smt::not(&check.duty.cond))
+                });
+            }
+        }
+        Part::Deadlock => {
+            let mut parts = before.clone();
+            let ended = proof.sys.ended(&mut proof.cx, &now)?;
+            parts.push(smt::not(&ended));
+            for path in paths {
+                let mut can = smt::and(&path.cond);
+                for (name, sort) in symbols(&proof.cx, &path) {
+                    can = crate::expr::exists(&name, &sort, &can);
+                }
+                parts.push(smt::not(&can));
+            }
+            out.push(Question::about(parts));
+        }
+    }
+    Ok(out)
+}

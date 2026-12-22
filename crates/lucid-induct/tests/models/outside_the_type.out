@@ -1,0 +1,9 @@
+for every: N
+a: broken
+b: broken
+c: unknown: it may fail, but no example at a small size does
+d: unknown: it may fail, but no example at a small size does
+e: broken
+f: proved
+g: proved
+no step fails: proved

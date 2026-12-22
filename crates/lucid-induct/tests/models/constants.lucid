@@ -1,0 +1,34 @@
+# A constant that names a set is also a type.
+model "Constants as types"
+
+const N = 3
+const All = 0..N
+const Even = {i for i in 0..4 if i mod 2 == 0}
+const Names = {ana, ben}
+var a: All = 0
+var held: map All to bool = map i in All: false
+var who: Names = ana
+var even: Even = 0
+var odd: Even = 0
+
+action Set(i: All):
+    a = i
+    held[i] = true
+
+action Swap(n: Names):
+    who = n
+
+action Two(e: Even):
+    even = e
+
+action Wrong:
+    pick i from 0..4
+    odd = i
+
+check:
+    N in 1..2
+
+expect "in range": always a in 0..N
+expect "held": always (a == 0 or held[a])
+expect "even": always even mod 2 == 0
+expect "odd": always odd != 3

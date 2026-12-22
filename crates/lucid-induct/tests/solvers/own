@@ -1,0 +1,8 @@
+#!/bin/sh
+# Another answer to a script with `(exit)`.
+if grep -q exit; then
+    echo unsat
+else
+    echo sat
+    echo "(x 1)"
+fi

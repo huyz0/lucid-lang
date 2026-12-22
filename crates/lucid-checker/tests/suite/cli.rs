@@ -46,6 +46,7 @@ fn usage_lists_all_commands() {
             "resolve",
             "prove",
             "prove",
+            "induct",
             "extract",
             "instrument",
             "instrument",

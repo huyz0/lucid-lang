@@ -1,0 +1,22 @@
+# The second step does not check the lock again.
+model "Broken lock"
+
+const N = 2
+var busy: bool = false
+
+actor Worker count N:
+    process:
+        loop:
+            when not busy
+            then enter
+            busy = true
+            then critical
+            busy = false
+
+check:
+    N in 1..3
+
+expect "one at a time": for each p, q in Worker where p != q:
+    never (p is at critical and q is at critical)
+expect "starts busy": always busy
+expect "gets there": possible (some p in Worker: p is at critical)

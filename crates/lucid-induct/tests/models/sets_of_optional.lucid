@@ -1,0 +1,25 @@
+# A set of numbers is kept as a set that can also hold `none`.
+model "Sets of optional numbers"
+
+var s: set of 0..5 = {1}
+var kept: set of (0..5 or none) = {1}
+
+action Add(x: 0..5):
+    s = s | {x}
+    kept = s
+
+action One:
+    s = {3}
+    kept = {3}
+
+expect "kept": always kept == s
+expect "never none": never none in kept
+
+var wide: set of 1..100 = {1, 90}
+var most: set of (1..100 or none) = {none}
+
+action Wide:
+    most = {x for x in wide if x > 1}
+
+expect "wide": always (most == {none} or most == {90})
+expect "given": always wide == {1, 90}

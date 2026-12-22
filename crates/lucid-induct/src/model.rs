@@ -1,0 +1,257 @@
+//! The declarations of a model, with names resolved.
+
+use crate::value::Ty;
+use lucid_core::ast::{
+    self, ActionDecl, ActorItem, CheckItem, DefDecl, Expr, ExprKind, Handler, ItemKind,
+    Multiplicity, Stmt, TypeDef, VarDecl,
+};
+use lucid_core::{LineIndex, Span};
+use std::collections::BTreeMap;
+
+/// Why a model, or one of its rules, is out of reach.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stop {
+    pub why: String,
+    pub line: usize,
+}
+
+pub struct Actor<'a> {
+    pub name: &'a str,
+    pub copies: &'a Multiplicity,
+    pub vars: Vec<&'a VarDecl>,
+    pub defs: BTreeMap<&'a str, &'a DefDecl>,
+    pub actions: Vec<&'a ActionDecl>,
+    pub process: Option<&'a [Stmt]>,
+    pub crash: bool,
+    /// The variables a restart gives their initial value.
+    pub restart: Option<Vec<&'a str>>,
+}
+
+pub enum Name<'a> {
+    Const(&'a Expr),
+    /// A swept constant, which stands for any whole number.
+    Any,
+    Type(&'a TypeDef, usize),
+    /// A name of an enumeration, as its number.
+    Sym(i64),
+    /// A variant of the union with this position.
+    Variant(usize, usize),
+    Var(&'a VarDecl),
+    Def(&'a DefDecl),
+    Actor(usize),
+}
+
+pub struct Model<'a> {
+    src: &'a str,
+    lines: LineIndex,
+    pub names: BTreeMap<&'a str, Name<'a>>,
+    /// The name of each number that stands for one.
+    pub syms: Vec<&'a str>,
+    pub types: Vec<(&'a str, &'a TypeDef)>,
+    pub vars: Vec<&'a VarDecl>,
+    pub actors: Vec<Actor<'a>>,
+    pub actions: Vec<&'a ActionDecl>,
+    pub assumes: Vec<&'a Expr>,
+    pub done: Vec<&'a Expr>,
+    pub rules: Vec<(&'a str, &'a Expr)>,
+    /// Swept constants, in the order of the declarations.
+    pub swept: Vec<&'a str>,
+    pub deadlock: bool,
+}
+
+impl<'a> Model<'a> {
+    pub fn new(src: &'a str, ast: &'a ast::Model) -> Result<Self, Stop> {
+        let mut m = Model {
+            src,
+            lines: LineIndex::new(src),
+            names: BTreeMap::new(),
+            syms: vec![],
+            types: vec![],
+            vars: vec![],
+            actors: vec![],
+            actions: vec![],
+            assumes: vec![],
+            done: vec![],
+            rules: vec![],
+            swept: vec![],
+            deadlock: true,
+        };
+        let mut swept = vec![];
+        for item in &ast.items {
+            if let ItemKind::Check(items) = &item.kind {
+                for item in items {
+                    match item {
+                        // `int in a..b` bounds the checker, not the model.
+                        CheckItem::Sweep { name, .. } if name.name != "int" => {
+                            swept.push(name.name.as_str())
+                        }
+                        CheckItem::Sweep { .. } => {}
+                        CheckItem::Setting { words, value, .. } => {
+                            let off = matches!(value.as_ref().map(|v| &v.kind),
+                                Some(ExprKind::Name(n)) if n.name == "off");
+                            if words[0].name == "deadlock" {
+                                m.deadlock = !off;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for item in &ast.items {
+            let stop = |why: &str| Err(m.stop(item.span, why));
+            match &item.kind {
+                ItemKind::Const { name, value } => {
+                    m.names.insert(&name.name, Name::Const(value));
+                }
+                ItemKind::Type { name, def } => {
+                    let at = m.types.len();
+                    m.types.push((&name.name, def));
+                    m.names.insert(&name.name, Name::Type(def, at));
+                    if let TypeDef::Union(variants) = def {
+                        let plain = variants.iter().all(|v| v.fields.is_empty());
+                        for (i, v) in variants.iter().enumerate() {
+                            let new = if plain {
+                                m.sym(&v.name.name)
+                            } else {
+                                Name::Variant(at, i)
+                            };
+                            m.names.insert(&v.name.name, new);
+                        }
+                    }
+                }
+                ItemKind::Var(v) => {
+                    m.vars.push(v);
+                    m.names.insert(&v.name.name, Name::Var(v));
+                }
+                ItemKind::Def(d) => {
+                    m.names.insert(&d.name.name, Name::Def(d));
+                }
+                ItemKind::Action(a) => m.actions.push(a),
+                ItemKind::Actor(a) => {
+                    m.names.insert(&a.name.name, Name::Actor(m.actors.len()));
+                    let actor = m.actor(a)?;
+                    m.actors.push(actor);
+                }
+                ItemKind::Channel(_) => return stop("channels"),
+                ItemKind::Use { .. } => return stop("`use`"),
+                ItemKind::Assume(e) => m.assumes.push(e),
+                ItemKind::DoneWhen(e) => m.done.push(e),
+                ItemKind::Expect { name, formula } => m.rules.push((&name.value, formula)),
+                ItemKind::Model(_)
+                | ItemKind::Monitor(_)
+                | ItemKind::Scenario { .. }
+                | ItemKind::View(_)
+                | ItemKind::Check(_) => {}
+            }
+        }
+        // `const Names = {ana, ben}` declares the names it lists.
+        for item in &ast.items {
+            let ItemKind::Const { value, .. } = &item.kind else {
+                continue;
+            };
+            let ExprKind::Set(items) = &value.kind else {
+                continue;
+            };
+            let new: Vec<&str> = items
+                .iter()
+                .filter_map(|e| match &e.kind {
+                    ExprKind::Name(n) if !m.names.contains_key(n.name.as_str()) => {
+                        Some(n.name.as_str())
+                    }
+                    _ => None,
+                })
+                .collect();
+            if new.len() == items.len() {
+                for name in new {
+                    let sym = m.sym(name);
+                    m.names.insert(name, sym);
+                }
+            }
+        }
+        for name in swept {
+            if let Some(Name::Const(value)) = m.names.get(name) {
+                if matches!(value.kind, ExprKind::Int(_)) {
+                    m.swept.push(name);
+                    m.names.insert(name, Name::Any);
+                } else {
+                    return Err(m.stop(value.span, "a constant with other values than numbers"));
+                }
+            }
+        }
+        Ok(m)
+    }
+
+    fn sym(&mut self, name: &'a str) -> Name<'a> {
+        self.syms.push(name);
+        Name::Sym(self.syms.len() as i64 - 1)
+    }
+
+    pub fn line(&self, span: Span) -> usize {
+        self.lines.line_col(self.src, span.start).0
+    }
+
+    pub fn stop(&self, span: Span, what: &str) -> Stop {
+        Stop {
+            why: format!("induction does not support {what} yet"),
+            line: self.line(span),
+        }
+    }
+
+    fn actor(&self, a: &'a ast::ActorDecl) -> Result<Actor<'a>, Stop> {
+        if let Multiplicity::Pool(e) = &a.multiplicity {
+            return Err(self.stop(e.span, "pools"));
+        }
+        let mut actor = Actor {
+            name: &a.name.name,
+            copies: &a.multiplicity,
+            vars: vec![],
+            defs: BTreeMap::new(),
+            actions: vec![],
+            process: None,
+            crash: false,
+            restart: None,
+        };
+        for m in &a.modifiers {
+            let words: Vec<&str> = m.words.iter().map(|w| w.name.as_str()).collect();
+            match words.as_slice() {
+                ["may", "crash"] => actor.crash = true,
+                ["restart", "resetting", names @ ..] => actor.restart = Some(names.to_vec()),
+                _ => {}
+            }
+        }
+        for item in &a.items {
+            match item {
+                ActorItem::Var(v) => actor.vars.push(v),
+                ActorItem::Def(d) => {
+                    actor.defs.insert(&d.name.name, d);
+                }
+                ActorItem::Action(a) => actor.actions.push(a),
+                ActorItem::Process { body, .. } => actor.process = Some(body),
+                ActorItem::Timer { span, .. } => return Err(self.stop(*span, "timers")),
+                ActorItem::Handler(Handler { span, .. })
+                | ActorItem::Ignore { span, .. }
+                | ActorItem::Defer { span, .. } => return Err(self.stop(*span, "channels")),
+            }
+        }
+        Ok(actor)
+    }
+
+    /// The fields of a record, or of a variant of a union.
+    pub fn fields(&self, at: usize, variant: usize) -> &'a [ast::Field] {
+        match self.types[at].1 {
+            TypeDef::Record(fields) => fields,
+            TypeDef::Union(variants) => &variants[variant].fields,
+            TypeDef::Alias(_) => &[],
+        }
+    }
+
+    pub fn show_sym(&self, term: &str) -> String {
+        let sym = crate::smt::number(term).and_then(|n| self.syms.get(n as usize));
+        sym.map_or_else(|| term.into(), |s| (*s).into())
+    }
+
+    /// Whether numbers of this type stand for names.
+    pub fn is_name(&self, ty: &Ty) -> bool {
+        matches!(ty, Ty::OneOf { names: true, .. })
+    }
+}

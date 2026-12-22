@@ -1,0 +1,20 @@
+# Money moves between any number of accounts.
+model "Transfers"
+
+const N = 3
+const Total = 5
+assume N >= 2 and Total >= 1
+var money: map 1..N to 0..Total = map a in 1..N: Total if a == 1 else 0
+
+action Transfer(a: 1..N, b: 1..N, amount: 1..Total):
+    when money[a] >= amount and a != b
+    money[a] -= amount
+    money[b] += amount
+
+check:
+    N in 2..3
+    Total in 1..4
+    deadlock off
+
+expect "no money is lost": always (sum a in 1..N: money[a]) == Total
+expect "it stays that way": conserved (sum a in 1..N: money[a])

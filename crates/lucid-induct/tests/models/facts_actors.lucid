@@ -1,0 +1,28 @@
+# Facts about actors in the only state of the model.
+model "Facts about actors"
+
+const Names = {ana, ben, cat}
+
+var who: Names = ben
+var by_name: map Names to bool = map w in Names: w == ana
+var nested: map Names to set of 0..9 = map w in Names: {1} if w == ana else {}
+
+actor Person in Names:
+    var said: 0..9 = 1
+
+actor Desk:
+    var open: bool = true
+
+actor Worker count 3:
+    var done: 0..9 = me.id
+
+check:
+    deadlock off
+    int in -100..100
+
+expect "maps by name": always (by_name[ana] and not by_name[ben] and nested[ana] == {1} and nested[cat] == {} and by_name[Person[ana]])
+expect "copies": always (Person[ana].said == 1 and (all q in Person: q.said == 1) and Person[ana] != Person[ben])
+expect "copies as names": always (Person[ana] in Names and Person[ana].id == ana and (some q in Person: q.id == cat) and Person[ben] == who)
+expect "copies by number": always (Worker[2].done == 2 and Worker[3].id == 3 and (sum w in Worker: w.done) == 6 and (count w in Worker: w.done > 1) == 2)
+expect "a copy of a copy": always (Person[Person[ben]] == Person[ben] and Person[ben] != Person[ana] and Desk.open)
+expect "no copy is done": always (not (Desk is done) and not (some q in Person: q is done))
