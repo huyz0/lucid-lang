@@ -358,18 +358,16 @@ Add `#example=` and a name to Studio's address to open that model, such as
 `peterson`, `philosophers`, `buffer`, `lost-update`, `two-phase` and `quorum`). If the reader has edited
 that model, the link opens a fresh copy beside it.
 
+A link can also carry the model: `#name=door&source=` and the text, encoded
+as in a query string. The part after `#` stays in the browser, so the server
+never sees the model.
+
 ## Publish on GitHub Pages
 
-The **Publish Studio** workflow builds, tests and deploys Studio to
-`https://huyz0.github.io/qedo/studio/`. Nothing is published until someone
-runs it:
-
-1. In the repository's **Settings → Pages**, set **Source** to **GitHub Actions**. This is needed once.
-2. In **Actions → Publish Studio**, choose **Run workflow** on `main`.
-
-Studio is one static file, so any other static host works as well. Copy
-`dist/index.html` there. The checker runs in the reader's browser, and
-models are never uploaded.
+Studio is published with the [documentation site](../docs/README.md), in its
+`studio/` folder. It is one static file, so any other static host works as
+well. Copy `dist/index.html` there. The checker runs in the reader's browser,
+and models are never uploaded.
 
 ## Build from a fresh checkout
 
