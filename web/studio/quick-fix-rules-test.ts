@@ -31,10 +31,6 @@ for (const [source, expected] of [
   ["var x: 5..1 = 5", "var x: 1..5 = 5"],
   ["action A:\n\twhen true", "action A:\n    when true"],
   ["action A # comment\n    when true", "action A: # comment\n    when true"],
-  [
-    "actor A (may pause):\n    process:\n        stop",
-    "actor A:\n    process:\n        stop",
-  ],
   ["check:\n    memory approximate", "check:\n    memory exact"],
   ["check:\n    engine fancy", "check:\n    engine explore"],
   ["check:\n    strategy other", "check:\n    strategy random"],

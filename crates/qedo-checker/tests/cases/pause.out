@@ -1,0 +1,57 @@
+Checking "Pauses"
+  ✗ "an action may never run" fails after 9 steps (a run that repeats forever):
+    0. initial state: ran = false, stepped = false, got = false, steady = false, nagged = false, beat = false, Paused is at start, Steady is at start, Nagger is at start, net = [], other = []
+    1. Paused ran step start: stepped = true, Paused is done
+    2. Steady ran step start, sent Ping: steady = true, Steady is done, net = [Ping]
+    3. Paused received Ping: got = true, net = []
+    4. Nagger ran step start, sent Pong: Nagger is at line 39, other = [Pong]
+    5. Deaf ignores a message: other = []
+    6. Nagger ran step line 39, sent Pong: nagged = true, Nagger is done, other = [Pong]
+    7. Deaf ignores a message: other = []
+    8. Tick: beat = true
+    9. Tick (back to step 7; repeats forever)
+  ✗ "a process may never step" fails after 9 steps (a run that repeats forever):
+    0. initial state: ran = false, stepped = false, got = false, steady = false, nagged = false, beat = false, Paused is at start, Steady is at start, Nagger is at start, net = [], other = []
+    1. Paused.Run: ran = true
+    2. Steady ran step start, sent Ping: steady = true, Steady is done, net = [Ping]
+    3. Paused received Ping: got = true, net = []
+    4. Nagger ran step start, sent Pong: Nagger is at line 39, other = [Pong]
+    5. Deaf ignores a message: other = []
+    6. Nagger ran step line 39, sent Pong: nagged = true, Nagger is done, other = [Pong]
+    7. Deaf ignores a message: other = []
+    8. Tick: beat = true
+    9. Tick (back to step 7; repeats forever)
+  ✗ "a message may stay" fails after 9 steps (a run that repeats forever):
+    0. initial state: ran = false, stepped = false, got = false, steady = false, nagged = false, beat = false, Paused is at start, Steady is at start, Nagger is at start, net = [], other = []
+    1. Paused ran step start: stepped = true, Paused is done
+    2. Paused.Run: ran = true
+    3. Steady ran step start, sent Ping: steady = true, Steady is done, net = [Ping]
+    4. Nagger ran step start, sent Pong: Nagger is at line 39, other = [Pong]
+    5. Deaf ignores a message: other = []
+    6. Nagger ran step line 39, sent Pong: nagged = true, Nagger is done, other = [Pong]
+    7. Deaf ignores a message: other = []
+    8. Tick: beat = true
+    9. Tick (back to step 7; repeats forever)
+  ✗ "an ignored message may stay" fails after 7 steps (a run that repeats forever):
+    0. initial state: ran = false, stepped = false, got = false, steady = false, nagged = false, beat = false, Paused is at start, Steady is at start, Nagger is at start, net = [], other = []
+    1. Paused ran step start: stepped = true, Paused is done
+    2. Paused.Run: ran = true
+    3. Steady ran step start, sent Ping: steady = true, Steady is done, net = [Ping]
+    4. Paused received Ping: got = true, net = []
+    5. Nagger ran step start, sent Pong: Nagger is at line 39, other = [Pong]
+    6. Tick: beat = true
+    7. Tick (back to step 5; repeats forever)
+  ✓ "other actors keep going" holds
+  ✓ "it can still run" holds; it is reached in 7 steps:
+    0. initial state: ran = false, stepped = false, got = false, steady = false, nagged = false, beat = false, Paused is at start, Steady is at start, Nagger is at start, net = [], other = []
+    1. Paused ran step start: stepped = true, Paused is done
+    2. Paused.Run: ran = true
+    3. Steady ran step start, sent Ping: steady = true, Steady is done, net = [Ping]
+    4. Paused received Ping: got = true, net = []
+    5. Nagger ran step start, sent Pong: Nagger is at line 39, other = [Pong]
+    6. Deaf ignores a message: other = []
+    7. Nagger ran step line 39, sent Pong: nagged = true, Nagger is done, other = [Pong]
+  ✓ no runtime errors
+  ✓ no deadlock
+120 reachable states, 476 steps, longest shortest path 9.
+Never happened: Deaf.on Ping.

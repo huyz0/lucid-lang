@@ -57,17 +57,6 @@ export function fixesFor(
       if (message.includes(reason))
         add("Use " + key + " " + value, key + space + value);
     }
-    if (token === "may pause" && message.includes("is not implemented yet")) {
-      const open = left.match(/\s*\(\s*$/),
-        close = right.match(/^\s*\)/);
-      const prev = left.match(/,\s*$/),
-        next = right.match(/^\s*,\s*/);
-      const title = "Remove unsupported ‘may pause’";
-      if (open && close)
-        add(title, "", from - open[0].length, to + close[0].length);
-      else if (prev) add(title, "", from - prev[0].length, to);
-      else if (next) add(title, "", from, to + next[0].length);
-    }
     return edits;
   }
   const suggestion = help?.match(/^did you mean `(\w+)`\?$/);
@@ -132,17 +121,12 @@ export function fixesFor(
   return edits;
 }
 
-// The checker includes the actor name in this warning. Keep identifier
-// names and suggested corrections significant for spelling diagnostics.
+// Keep identifier names and suggested corrections significant for spelling
+// diagnostics.
 function occurrenceKey(issue: Issue) {
-  const message = issue.message.startsWith(
-    "`may pause` is not implemented yet;",
-  )
-    ? "unsupported actor pause"
-    : issue.message;
   return JSON.stringify([
     issue.severity,
-    message,
+    issue.message,
     issue.help,
     issue.fixes.map((edit) => edit.title),
   ]);

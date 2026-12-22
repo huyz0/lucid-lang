@@ -50,15 +50,17 @@ export async function testEditorBatch(page: Page) {
   );
   await click("#theme");
   const warnings =
-    "actor A (may pause):\n    process:\n        stop\nactor B (may pause):\n    process:\n        stop\ncheck:\n    memory approximate";
+    "var x: 0..1 = 0\ndone when true\ncheck:\n    memory approximate\n    memory approximate\n    strategy other";
   await edit(warnings);
   await click(".fixBulb");
   await matching.click();
   assert.equal(await page.locator("#fixReview input").count(), 2);
   await click("#fixReview .primary");
   await page.waitForSelector("#results .issueFix");
-  assert.equal(await source(), warnings.replaceAll(" (may pause)", ""));
-  assert.equal(await page.locator("#world .systemCard").count(), 2);
+  assert.equal(
+    await source(),
+    warnings.replaceAll("memory approximate", "memory exact"),
+  );
   await click(".fixBulb");
   assert.equal(await matching.count(), 0);
   await file.click();

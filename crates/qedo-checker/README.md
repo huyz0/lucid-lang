@@ -98,9 +98,8 @@ report), 1 when one fails or could not be checked, 2 for a model error.
 
 `enabled`, `sync` channels, `defer`, modules (`use`), symmetry for liveness
 and for sets of named values, rotational symmetry, partial-order reduction,
-simulation strategies other than `random`, approximate memory, disk storage and
-resuming, `may pause`. The
-checker says so when a model asks for them instead of ignoring the request.
+simulation strategies other than `random`, and approximate memory. The checker
+says so when a model asks for them instead of ignoring the request.
 
 ## Tests
 
