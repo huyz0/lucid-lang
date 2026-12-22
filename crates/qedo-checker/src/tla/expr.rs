@@ -408,7 +408,7 @@ impl Writer<'_> {
 
     /// `x`, which stands where another value has type `other`: `{}` is also
     /// the empty map.
-    fn as_map(&self, x: &X, other: &Ty) -> X {
+    pub fn as_map(&self, x: &X, other: &Ty) -> X {
         let kind = |t: &Ty| types::plain(self.m, t);
         match (kind(&x.ty), kind(present(other))) {
             (Some(Ty::Set(t)), Some(Ty::Map(..))) if types::is_nothing(&t) => {
@@ -1532,8 +1532,13 @@ impl Writer<'_> {
                 _ => x.clone(),
             },
             Values => {
-                let Some(Ty::Map(k, v)) = kind else {
-                    return Err(unclear());
+                let (k, v) = match kind {
+                    Some(Ty::Map(k, v)) => (k, v),
+                    // `{}` is also the empty map.
+                    Some(Ty::Set(t)) if types::is_nothing(t) => {
+                        return Ok(X::tight("<<>>", Ty::List(t.clone(), 0)));
+                    }
+                    _ => return Err(unclear()),
                 };
                 let (k, v) = ((**k).clone(), v.clone());
                 let m = x.atom();

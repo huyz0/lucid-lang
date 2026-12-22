@@ -87,7 +87,7 @@ a, b in S}`), for a map made from a list, for a list made from pairs, and where
 the result depends on the order of values other than numbers and names. A
 definition that uses itself is refused where the export cannot tell what kind
 of value it gives back, as in `def f(x) = {f(y) for y in s[x]}`, or where a
-step needs it for the state it leads to. TLA+ writes a copy of `actor A count
+step needs it for the state it leads to, or a rule for the one before (`was`). TLA+ writes a copy of `actor A count
 N` like a number and one of `actor A in S` like its element of `S`, so a model
 or rule that depends on the difference is refused or left out as well. So is
 one that mixes values of different kinds, by comparing a set with a list or
@@ -107,6 +107,8 @@ Some differences remain, because TLC works in another way:
   For TLC such a run stops there, so a rule like `eventually n == 5` fails.
 - Qedo ends the search with an error where a definition calls itself several
   hundred times in a row. TLC goes on for longer.
+- Inside a set or list, Qedo takes `{}` and an empty map such as
+  `{k: 1 for k in K if false}` for two different values. For TLC they are equal.
 - TLC has no numbers above 2,147,483,647 and stops with an error at one.
 - TLC looks at `done when` in every state, Qedo only where no step is
   possible. A condition that has no value in some state stops TLC there.

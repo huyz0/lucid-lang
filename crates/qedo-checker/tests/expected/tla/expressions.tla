@@ -94,7 +94,7 @@ Next ==
 Spec == Init /\ [][Next]_vars
 
 \* membership
-membership == 1 \in Elems(l) /\ "ana" \in DOMAIN m /\ ~(bob_absent \in Elems(l)) /\ Cardinality(DOMAIN m) = 2 /\ {} = {}
+membership == 1 \in Elems(l) /\ "ana" \in DOMAIN m /\ ~(bob_absent \in Elems(l)) /\ Cardinality(DOMAIN m) = 2 /\ {} = {} /\ <<>> = <<>>
 
 \* keyed actors
 keyed_actors == "ana" \in {"ana"} /\ heard["ana"] = heard["ana"]

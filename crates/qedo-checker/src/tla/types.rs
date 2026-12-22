@@ -80,6 +80,19 @@ pub(super) fn plain(m: &Model, t: &Ty) -> Option<Ty> {
         .try_fold(nothing(), |t, v| join(m, &t, &of_value(m, v)?))
 }
 
+/// How many types `t` is made of.
+pub(super) fn parts(t: &Ty) -> usize {
+    let all = |ts: &mut dyn Iterator<Item = &Ty>| ts.map(parts).sum::<usize>();
+    1 + match t {
+        Ty::Optional(t) | Ty::Set(t) | Ty::List(t, _) => parts(t),
+        Ty::Map(k, t) => parts(k) + parts(t),
+        Ty::Tuple(ts) => all(&mut ts.iter()),
+        Ty::Record(fs) => all(&mut fs.iter().map(|f| &f.1)),
+        Ty::Union(vs) => all(&mut vs.iter().flat_map(|v| &v.1).map(|f| &f.1)),
+        _ => 0,
+    }
+}
+
 /// The smallest and largest number of a type of numbers (`None` for `int`).
 pub(super) fn numbers(t: &Ty) -> Option<Option<(i64, i64)>> {
     match t {
@@ -500,6 +513,25 @@ action Stay:
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn counts_the_parts() {
+        let types = Types::new();
+        let cases = [
+            ("low", 1),
+            ("maybe", 2),
+            ("lows", 2),
+            ("items", 2),
+            ("table", 3),
+            ("pair", 3),
+            ("three", 4),
+            ("r", 3),
+            ("v", 2),
+        ];
+        for (name, want) in cases {
+            assert_eq!(parts(&types.get(name)), want, "{name}");
+        }
     }
 
     #[test]

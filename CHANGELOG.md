@@ -25,6 +25,7 @@ If you used the repository before this release, these names, results and rules c
 - `on M from inbox` for a channel with a queue per copy is an error that asks which queue. It used to read the first copy's.
 - A pool copy goes back to its pool with every one of its initial values, not only the first.
 - Leaving the `int` range is no longer reported as a deadlock.
+- `values(m)` is `[]` for an empty map that was written `{}`. It used to be an error.
 - Studio no longer marks a property as holding when the check stopped early. It says that no failure was found so far.
 - `qedo induct` lists monitors as not covered, and no longer says `PROVED no step fails` for a model that has one. An error inside a monitor went unseen.
 - A model with `may pause` no longer gets a note that its copies are still fair. They were already unfair, as the option asks. The note about lossy channels no longer suggests `process (strongly fair)` for such an actor, where it has no effect.

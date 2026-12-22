@@ -41,8 +41,12 @@ impl Why {
 
 type R<T> = Result<T, Why>;
 
-/// How often the type of a recursive definition is worked out anew.
+/// How often the type of a recursive definition is worked out anew at most,
+/// unless there are more definitions than that.
 const ROUNDS: usize = 12;
+
+/// The type of a recursive definition has fewer parts than this.
+const PARTS: usize = 2000;
 
 /// A model written in TLA+.
 #[derive(Clone, Debug)]
@@ -795,7 +799,7 @@ impl<'m> Writer<'m> {
             self.definitions.len(),
         );
         self.known.clear();
-        for _ in 0..ROUNDS {
+        for _ in 0..self.m.defs.len().max(ROUNDS) {
             (self.guessed, self.learned) = (false, false);
             let k = self.write_once(id, args.clone(), me, own);
             let guessed = std::mem::take(&mut self.guessed);
@@ -807,10 +811,14 @@ impl<'m> Writer<'m> {
                 break;
             }
         }
-        Err(Why::new(
+        Err(self.unclear(id))
+    }
+
+    fn unclear(&self, id: u32) -> Why {
+        Why::new(
             self.m.defs[id as usize].body.span,
             "it is not clear what kind of value this gives back, as it uses itself",
-        ))
+        )
     }
 
     /// Writes definition `id` with what is known in this round.
@@ -940,9 +948,16 @@ impl<'m> Writer<'m> {
         params.extend(names);
         let body = self.expr(&def.body, &mut cx, None)?;
         let ty = match self.operators[k].recursive {
-            true => self.joined(&o.ty, &self.widen(&body.ty), def.body.span)?,
+            true => {
+                // The `{}` of the last round may be a map after all.
+                let old = self.as_map(&X::tight("{}", o.ty.clone()), &body.ty).ty;
+                self.joined(&old, &self.widen(&body.ty), def.body.span)?
+            }
             false => body.ty,
         };
+        if (PARTS..).contains(&types::parts(&ty)) {
+            return Err(self.unclear(o.def));
+        }
         let o = &mut self.operators[k];
         o.ty = ty;
         if o.recursive {

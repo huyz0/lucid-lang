@@ -133,6 +133,10 @@ fn collections() {
         "`values` needs a map, got 3",
     );
     expect_error(
+        "var x: 0..3 = 0\naction A:\n    x = len(values({3}))\n",
+        "`values` needs a map, got {3}",
+    );
+    expect_error(
         "var x: 0..3 = 0\naction A:\n    x = len(append(3, 1))\n",
         "`append` needs a list, got 3",
     );

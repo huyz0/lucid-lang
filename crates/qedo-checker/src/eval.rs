@@ -1185,6 +1185,7 @@ fn builtin(env: &Env, b: Builtin, mut args: Vec<Value>, span: Span) -> R<Value> 
         Values => match &a0 {
             // A list in key order, so `sum v in values(m): v` counts repeats.
             Value::Map(m) => Ok(Value::list(m.values().cloned().collect())),
+            Value::Set(s) if s.is_empty() => Ok(Value::list(vec![])),
             v => err(span, format!("`values` needs a map, got {}", env.show(v))),
         },
         Range => {
