@@ -1190,13 +1190,7 @@ impl<'m> Builder<'m> {
                 });
             }
         }
-        // A simulated run goes on from its own last state, not from a stored
-        // one that differs in ignored variables, so it tells all apart.
-        let ignored = match m.settings.engine {
-            Engine::Simulate => &[],
-            Engine::Explore => &m.settings.ignore[..],
-        };
-        let layout = crate::store::Layout::new(m.slots.len(), ignored);
+        let layout = crate::store::Layout::new(m.slots.len(), m.settings.ignored());
         let mut b = Builder {
             m,
             keep_steps: needs_steps(m, &init),

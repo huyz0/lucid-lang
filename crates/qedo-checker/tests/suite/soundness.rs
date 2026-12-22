@@ -2,6 +2,7 @@
 //! verdict is checked with and without symmetry reduction.
 
 use qedo_checker::explore::Options;
+use qedo_checker::value::Value;
 use qedo_checker::{check_with, Report, Verdict};
 
 fn reports(src: &str, symmetry: Option<bool>) -> Vec<Report> {
@@ -358,4 +359,36 @@ check:
         }
     }
     assert!(failed > 0);
+}
+
+/// With symmetry reduction, a simulated trace is replayed by the ignored
+/// variables too, so that it ends in a state that breaks the rule.
+#[test]
+fn simulated_symmetric_runs_with_ignored_variables_end_in_the_failure() {
+    let src = "var b: 0..3 = 0
+var n: 0..9 = 0
+actor Client count 3:
+    var v: 0..1 = 0
+    action Go:
+        pick k from 0..3
+        when v == 0
+        v = 1
+        n += 1
+        b = k
+    action Back:
+        when v == 1 and b == 3
+        v = 0
+expect \"small\": always not (b == 2 and n == 3)
+check:
+    deadlock off
+    engine simulate
+    ignore b
+";
+    let r = &reports(src, None)[0];
+    assert!(r.model.symmetry.is_some());
+    let Verdict::Fails(t) = &r.result("small").unwrap().verdict else {
+        panic!("no failure found");
+    };
+    let last = &t.steps.last().unwrap().state;
+    assert_eq!(last[..2], [Value::Int(2), Value::Int(3)]);
 }
