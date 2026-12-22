@@ -35,10 +35,11 @@ export async function loadDocument(path: string, opts: LoadOptions = {}): Promis
   const lucid = opts.lucid ?? process.env.LUCID ?? "lucid";
   const out = await new Promise<string>((resolve, reject) => {
     execFile(lucid, ["check", "--json", path], { maxBuffer: 256 * 1024 * 1024 }, (err, stdout, stderr) => {
-      // 1 means some property fails and 2 a model error; both still print JSON.
+      // 1 means some property fails, 2 a model error and 3 a check cut short
+      // by a limit; all still print JSON.
       // A process killed by a signal has no exit code.
       const code = err ? err.code : 0;
-      if (code === 0 || ((code === 1 || code === 2) && stdout.trim() !== "")) {
+      if (code === 0 || ((code === 1 || code === 2 || code === 3) && stdout.trim() !== "")) {
         resolve(stdout);
       } else if (code === "ENOENT") {
         reject(new RenderError(`cannot run "${lucid}": install the Lucid checker or pass --lucid <path>`));
