@@ -5,6 +5,7 @@ export default {
   docs: [
     "getting-started",
     "generated/examples",
+    "comparison",
     ...groups.map(({ label, pages }) => ({
       type: "category" as const,
       label,

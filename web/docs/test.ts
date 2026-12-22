@@ -85,6 +85,7 @@ try {
       "",
       "docs/getting-started/",
       "docs/examples/",
+      "docs/comparison/",
       "docs/language/",
       "docs/studio-guide/",
       "docs/implementation-bindings/",
