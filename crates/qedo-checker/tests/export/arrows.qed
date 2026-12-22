@@ -1,0 +1,15 @@
+# TLC takes the parts of a condition apart, but not those before an arrow.
+var x: 0..3 = 0
+var l: list of 0..1 max 2 = []
+action Count:
+    when (x > 1 implies (l == [] or l[0] == 0)) implies x < 3
+    x = (x + 1) mod 4
+action Grow:
+    when x == 1 implies (l == [] or l[0] == 1)
+    when len(l) < 2
+    l = append(l, x mod 2)
+action Clear:
+    when len(l) == 2 implies x == 3
+    l = []
+expect "full": possible len(l) == 2
+expect "three": possible x == 3

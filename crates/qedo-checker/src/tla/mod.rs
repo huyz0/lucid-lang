@@ -372,7 +372,6 @@ impl View {
         View {
             cur: Src::Next,
             events: "events".into(),
-            progress: "progress".into(),
             ..View::now()
         }
     }
@@ -848,7 +847,7 @@ impl<'m> Writer<'m> {
         let all = ty
             .values()
             .map_err(|e| Why::new(span, format!("this type {e}")))?;
-        Ok(self.value(&Value::set(all), None))
+        Ok(self.value(&Value::set(all)))
     }
 
     /// `Init`, one line per variable.
@@ -1105,7 +1104,6 @@ impl Memory {
     fn walk(&mut self, w: &Writer, e: &E, seen: &mut HashSet<u32>) {
         let mut inner = vec![];
         crate::visit::walk(e, &mut |x| match &x.k {
-            K::LastStep(p) if matches!(**p, EventPat::Progress) => self.progress = true,
             K::LastStep(_) => self.events = true,
             K::Was(x) => {
                 let mut reads = Reads::default();
@@ -1162,7 +1160,7 @@ pub fn export(m: &Model, name: &str) -> R<Export> {
     };
     let alone = units.iter().all(all) || units.iter().filter(marked).all(|u| u.leaves);
     let shows = alone && units.iter().filter(marked).all(|u| u.moves);
-    if livelock && !w.record && !shows {
+    if !w.record && !shows {
         w = blank;
         w.record = true;
         w.events = true;

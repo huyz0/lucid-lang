@@ -5,3 +5,5 @@ action A:
 expect "Full": possible x == 2
 expect "full": possible x == 1
 expect "FULL": always x <= 2
+expect "a name of exactly sixty letters and digits is not cut shorts": possible x == 0
+expect "a name of exactly sixty letters and digits is cut far shorter": possible x == 0

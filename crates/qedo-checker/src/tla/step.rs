@@ -166,14 +166,14 @@ fn falls_apart(s: &str, splits: &[String]) -> bool {
     choice(s) || splits.iter().any(|n| mentions(s, n))
 }
 
-/// What follows the first `=>` that is not in brackets.
+/// `s` from the first `=>` that is not in brackets.
 fn after_arrow(s: &str) -> &str {
     let mut depth = 0;
     for (i, c) in s.char_indices() {
         match c {
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => depth -= 1,
-            '=' if s[i..].starts_with("=>") && depth == 0 => return &s[i + 2..],
+            '=' if s[i..].starts_with("=>") && depth == 0 => return &s[i..],
             _ => {}
         }
     }
@@ -454,7 +454,11 @@ impl<'m> Writer<'m> {
     }
 
     pub fn spend(&mut self, span: Span) -> R<()> {
-        self.fuel = self.fuel.checked_sub(1).ok_or_else(|| too_long(span))?;
+        self.spend_all(1, span)
+    }
+
+    fn spend_all(&mut self, n: usize, span: Span) -> R<()> {
+        self.fuel = self.fuel.checked_sub(n).ok_or_else(|| too_long(span))?;
         Ok(())
     }
 
@@ -472,7 +476,7 @@ impl<'m> Writer<'m> {
                 k += 1;
                 other = format!("{name}_{k}");
             }
-            self.step_names.insert(name, k + 1);
+            self.step_names.insert(name, k);
             name = other;
         }
         self.binder(cx, &name)
@@ -693,7 +697,10 @@ impl<'m> Writer<'m> {
                     };
                     sure &= known;
                     if !known {
-                        let place = &key[1..key.len() - 1];
+                        let place = match super::types::present(&cur.ty) {
+                            Ty::Map(..) => i.at(OPERATOR),
+                            _ => key[1..key.len() - 1].into(),
+                        };
                         let test = format!("{place} \\in DOMAIN {}", cur.atom());
                         let msg = quoted(&format!("{} has no such place", self.vars[var].name));
                         sink.assert(format!("Assert({test}, {msg})"));
@@ -721,18 +728,10 @@ impl<'m> Writer<'m> {
         let mut x = self.expr(value, &mut path.cx, Some(&ty))?;
         if op != AssignOp::Set {
             let sign = if op == AssignOp::Add { "+" } else { "-" };
-            let numbers = |t: &Ty| super::types::numbers(t).flatten();
-            let sum = match (numbers(&ty), numbers(&x.ty)) {
-                (Some((a, b)), Some((c, d))) if op == AssignOp::Add => {
-                    Some((a.saturating_add(c), b.saturating_add(d)))
-                }
-                (Some((a, b)), Some((c, d))) => Some((a.saturating_sub(d), b.saturating_sub(c))),
-                _ => None,
-            };
             let fixed = matches!(value.k, K::Lit(Value::Int(n)) if n != 0);
             let first = !path.cx.view.changes.contains_key(&var);
             let s = format!("{} {sign} {}", now.atom(), x.atom());
-            x = X::new(s, 6, super::types::range(sum));
+            x = X::new(s, 6, Ty::Int);
             self.put(path, sink, var, at.clone(), &x);
             if fixed && first {
                 path.counted.insert(var);
@@ -865,10 +864,8 @@ impl<'m> Writer<'m> {
             seq: Rest::All,
         };
         if let Some(vs) = self.fixed(e) {
-            if vs.len() > self.fuel {
-                return Err(too_long(e.span));
-            }
-            return Ok(all(vs.iter().map(|v| self.value(v, None)).collect()));
+            self.spend_all(vs.len(), e.span)?;
+            return Ok(all(vs.iter().map(|v| self.value(v)).collect()));
         }
         let mut x = self.expr(e, &mut path.cx, None)?;
         let too_many = || {
@@ -902,10 +899,7 @@ impl<'m> Writer<'m> {
             return Err(too_many());
         }
         let item = |v: &Value| {
-            let one = X {
-                ty: t.clone(),
-                ..self.value(v, None)
-            };
+            let one = self.value(v);
             (
                 Some(format!("{} \\in {}", one.at(OPERATOR), set.at(OPERATOR))),
                 one,
@@ -945,7 +939,7 @@ impl<'m> Writer<'m> {
             return Ok(());
         }
         for (i, l) in vars.iter().enumerate() {
-            let i = self.value(&Value::Int(i as i64), None);
+            let i = self.value(&Value::Int(i as i64));
             let one = self.element(x.clone(), &i, span)?;
             path.cx.set(*l, one);
         }
@@ -1158,7 +1152,8 @@ impl<'m> Writer<'m> {
             let fresh = Val::new(&self.vars[*var].name);
             let (a, b) = (x.get(var).unwrap_or(&fresh), y.get(var).unwrap_or(&fresh));
             let mut v = Val::either(&c.s, a, b, &around);
-            if v.places.iter().any(|p| p.1 .0.len() > 3 * LONG) || v.base.0.len() > 3 * LONG {
+            let texts = v.places.iter().map(|p| &p.1).chain([&v.base]);
+            if texts.map(|t| t.0.len()).max() > Some(3 * LONG) {
                 let name = format!("new_{}", self.vars[*var].name);
                 let name = self.named(&mut out.cx, sink, &name);
                 let text = v.full().0;
@@ -1178,7 +1173,6 @@ impl<'m> Writer<'m> {
             }
         }
         out.cx.view.changes = Rc::new(changes);
-        out.moved = p.moved && q.moved;
         out.counted = p.counted.intersection(&q.counted).copied().collect();
         out.sent = p.sent.union(&q.sent).copied().collect();
         Ok(Some(out))
@@ -1708,10 +1702,7 @@ impl<'m> Writer<'m> {
             let key = match &unit.kind {
                 UnitKind::Program { prog, .. } => format!("program {prog}"),
                 UnitKind::Process => "process".into(),
-                UnitKind::Ignore { chan, instance, .. } => {
-                    let own = m.channels[*chan as usize].instances > 1 || *instance > 0;
-                    format!("ignore {chan} {own}")
-                }
+                UnitKind::Ignore { chan, .. } => format!("ignore {chan}"),
                 UnitKind::Lose { chan, .. } => format!("lose {chan}"),
                 UnitKind::Duplicate { chan, .. } => format!("duplicate {chan}"),
                 UnitKind::Crash => "crash".into(),
@@ -1793,13 +1784,9 @@ impl<'m> Writer<'m> {
                 items.extend(self.run(code, 0, path, &mut then)?);
             }
             UnitKind::Process => return self.process(unit, me, each, items),
-            UnitKind::Ignore {
-                chan,
-                instance,
-                names,
-            } => {
+            UnitKind::Ignore { chan, names, .. } => {
                 let ch = &m.channels[*chan as usize];
-                let own = ch.instances > 1 || *instance > 0;
+                let own = ch.instances > 1;
                 let who = E::new(K::Me, Span::default());
                 let c = ChanRef {
                     chan: *chan,

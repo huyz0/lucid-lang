@@ -151,15 +151,10 @@ pub(super) fn join(m: &Model, a: &Ty, b: &Ty) -> Option<Ty> {
         (Ty::Set(x), Ty::Set(y)) => Ty::Set(bx(x, y)?),
         (Ty::List(x, n), Ty::List(y, k)) => Ty::List(bx(x, y)?, *n.max(k)),
         (Ty::Map(k, v), Ty::Map(l, w)) => Ty::Map(bx(k, l)?, bx(v, w)?),
-        // `{}` is also the empty map.
-        (Ty::Set(x), Ty::Map(..)) if is_nothing(x) => b.clone(),
-        (Ty::Map(..), Ty::Set(x)) if is_nothing(x) => a.clone(),
-        (Ty::Actor { actor: x, .. }, Ty::Actor { actor: y, .. }) if x == y => a.clone(),
         // A copy of `actor A in S` is written as its element of `S`.
-        (Ty::Actor { actor, .. }, other) | (other, Ty::Actor { actor, .. }) => match other {
-            Ty::Actor { actor: o, .. } => join(m, &keys(m, *actor)?, &keys(m, *o)?)?,
-            _ => join(m, &keys(m, *actor)?, other)?,
-        },
+        (Ty::Actor { actor, .. }, other) | (other, Ty::Actor { actor, .. }) => {
+            join(m, &keys(m, *actor)?, other)?
+        }
         _ => range(match (numbers(a)?, numbers(b)?) {
             (Some((a, b)), Some((c, d))) => Some((a.min(c), b.max(d))),
             _ => None,
@@ -179,8 +174,6 @@ pub(super) fn goes(m: &Model, from: &Ty, to: &Ty) -> bool {
         (Ty::Optional(_), _) | (_, Ty::Optional(_)) => goes(m, present(from), present(to)),
         (a, _) if is_nothing(a) => true,
         (Ty::Actor { actor: x, .. }, Ty::Actor { actor: y, .. }) => x == y,
-        // A copy of `actor A in S` turns into its element of `S`.
-        (Ty::Actor { actor, .. }, t) => keys(m, *actor).is_some_and(|k| join(m, &k, t).is_some()),
         (_, Ty::Actor { .. }) => false,
         (Ty::Set(a), Ty::Set(b)) | (Ty::List(a, _), Ty::List(b, _)) => goes(m, a, b),
         (Ty::Map(k, v), Ty::Map(l, w)) => goes(m, k, l) && goes(m, v, w),
@@ -194,6 +187,7 @@ pub(super) fn goes(m: &Model, from: &Ty, to: &Ty) -> bool {
             let same = b.iter().find(|(o, _)| o == n);
             same.is_none_or(|(_, g)| fields(f, g))
         }),
+        // A copy of `actor A in S` turns into its element of `S`.
         _ => join(m, from, to).is_some(),
     }
 }
@@ -208,7 +202,6 @@ pub(super) fn confuses(m: &Model, a: &Ty, b: &Ty, top: bool) -> bool {
     let inner = |a: &Ty, b: &Ty| confuses(m, a, b, false);
     let fields = |a: &[(u32, Ty)], b: &[(u32, Ty)]| a.iter().zip(b).any(|(x, y)| inner(&x.1, &y.1));
     match (a, b) {
-        (Ty::Optional(a), Ty::Optional(b)) => confuses(m, a, b, top),
         (Ty::Optional(a), b) | (b, Ty::Optional(a)) => confuses(m, a, b, top),
         (Ty::Actor { actor: x, .. }, Ty::Actor { actor: y, .. }) => x != y,
         (Ty::Actor { .. }, other) | (other, Ty::Actor { .. }) => match keyed(a) || keyed(b) {
@@ -275,20 +268,6 @@ pub(super) fn present(t: &Ty) -> &Ty {
     }
 }
 
-/// Whether some empty set in `t` may turn out to be an empty map.
-pub(super) fn vague(t: &Ty) -> bool {
-    match t {
-        Ty::Set(x) => is_nothing(x) || vague(x),
-        Ty::Optional(x) | Ty::List(x, _) => vague(x),
-        Ty::Map(k, v) => vague(k) || vague(v),
-        Ty::Tuple(ts) => ts.iter().any(vague),
-        Ty::Record(fs) => fs.iter().any(|(_, t)| vague(t)),
-        Ty::Union(vs) => vs.iter().any(|(_, fs)| fs.iter().any(|(_, t)| vague(t))),
-        Ty::OneOf(s) => s.iter().any(|v| matches!(v, Value::Set(_) | Value::Map(_))),
-        _ => false,
-    }
-}
-
 /// `t` with every `int` cut off at `bound`.
 pub(super) fn bounded(t: &Ty, bound: (i64, i64)) -> Ty {
     let b = |t: &Ty| Box::new(bounded(t, bound));
@@ -305,5 +284,377 @@ pub(super) fn bounded(t: &Ty, bound: (i64, i64)) -> Ty {
             vs.iter().map(|(n, fs)| (*n, fields(fs))).collect(),
         )),
         t => t.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each variable names its type.
+    const MODEL: &str = "\
+const N = {ana, ben}
+const ODD = {1, 3}
+const HIGH = {5, 7}
+const YES = {true}
+const MIX = {(1, true), (2, false)}
+type V = Full(n: 0..1) | Bare
+type Rest = Other(n: 0..1)
+type R = { a: 0..1, b: bool }
+type S = { a: 5..6, b: bool }
+type T = { a: 0..1, c: bool }
+type U = { a: P, b: bool }
+type One = { a: 0..1 }
+type Swap = { a: bool, b: 0..1 }
+type ByName = { by: N }
+type ByK = { by: K }
+type Half = { a: 0..1, b: 0..1 }
+actor P count 2:
+    var x: 0..1 = 0
+actor Q count 3:
+    var x: 0..1 = 0
+actor K in N:
+    var x: 0..1 = 0
+actor J in ODD:
+    var x: 0..1 = 0
+var int: int = 0
+var low: 0..1 = 0
+var mid: 1..5 = 1
+var high: 5..6 = 5
+var odd: ODD = 1
+var highs: HIGH = 5
+var flag: bool = true
+var yes: YES = true
+var name: N = ana
+var mix: MIX = (1, true)
+var maybe: 0..1 or none = 0
+var maybe_flag: bool or none = none
+var maybe_high: 5..6 or none = none
+var p: P = P[1]
+var q: Q = Q[1]
+var k: K = K[ana]
+var j: J = J[1]
+var maybe_p: P or none = none
+var v: V = Bare
+var rest: Rest = Other(n: 0)
+var r: R = R { a: 0, b: true }
+var s: S = S { a: 5, b: true }
+var t: T = T { a: 0, c: true }
+var u: U = U { a: P[1], b: true }
+var one: One = One { a: 0 }
+var swap: Swap = Swap { a: true, b: 0 }
+var half: Half = Half { a: 0, b: 0 }
+var lows: set of 0..1 = {}
+var high_set: set of 5..6 = {}
+var flags: set of bool = {}
+var ps: set of P = {}
+var items: list of 0..1 max 2 = []
+var longer: list of 0..1 max 3 = []
+var high_list: list of 5..6 max 2 = []
+var flag_list: list of bool max 2 = []
+var p_list: list of P max 2 = []
+var table: map 0..1 to 0..1 = {i: 0 for i in 0..1}
+var high_map: map 0..1 to 5..6 = {i: 5 for i in 0..1}
+var high_keys: map 5..6 to 0..1 = {i: 0 for i in 5..6}
+var flag_map: map 0..1 to bool = {i: true for i in 0..1}
+var flag_keys: map bool to 0..1 = {i: 0 for i in {true, false}}
+var p_map: map 0..1 to P = {i: P[1] for i in 0..1}
+var names: set of N = {}
+var ks: set of K = {}
+var name_list: list of N max 2 = []
+var k_list: list of K max 2 = []
+var name_map: map 0..1 to N = {i: ana for i in 0..1}
+var k_map: map 0..1 to K = {i: K[ana] for i in 0..1}
+var name_keys: map N to 0..1 = {i: 0 for i in N}
+var k_keys: map K to 0..1 = {i: 0 for i in K}
+var name_pair: (N, bool) = (ana, true)
+var k_pair: (K, bool) = (K[ana], true)
+var by_name: ByName = ByName { by: ana }
+var by_k: ByK = ByK { by: K[ana] }
+var p_keys: map P to 0..1 = {i: 0 for i in P}
+var pair: (0..1, bool) = (0, true)
+var high_pair: (5..6, bool) = (5, true)
+var bad_pair: (0..1, 0..1) = (0, 0)
+var p_pair: (P, bool) = (P[1], true)
+var three: (0..1, bool, bool) = (0, true, true)
+action Stay:
+    int = 0
+";
+
+    struct Types(Model);
+
+    impl Types {
+        fn new() -> Types {
+            let parsed = qedo_core::parse(MODEL);
+            assert!(!parsed.has_errors());
+            let mut models = crate::compile::compile(MODEL, &parsed.model).expect("a valid model");
+            Types(models.remove(0))
+        }
+
+        fn get(&self, name: &str) -> Ty {
+            match name {
+                "nothing" => nothing(),
+                "{}" => Ty::Set(Box::new(nothing())),
+                "none" => Ty::Optional(Box::new(nothing())),
+                // As a value of `v` with this field, and others beside it.
+                "w" => self.full("high", "rest"),
+                "from_name" => self.full("name", "v"),
+                "from_k" => self.full("k", "v"),
+                "mixed" => one_of([Value::Int(1), Value::Bool(true)]),
+                "here" => self.full("p", "v"),
+                _ => {
+                    let slot = self.0.slots.iter().find(|s| s.name == name);
+                    slot.unwrap_or_else(|| panic!("no `{name}`")).ty.clone()
+                }
+            }
+        }
+
+        /// `Full(n: …)` with the type of `field`, and the last variant of `more`.
+        fn full(&self, field: &str, more: &str) -> Ty {
+            let (Ty::Union(v), Ty::Union(more)) = (self.get("v"), self.get(more)) else {
+                panic!("not a union");
+            };
+            let (full, fields) = &v[0];
+            let fields = vec![(fields[0].0, self.get(field))];
+            Ty::Union(Arc::new(vec![
+                (*full, fields),
+                more[more.len() - 1].clone(),
+            ]))
+        }
+
+        /// The pairs for which `f` holds, out of `pairs`.
+        fn check(&self, pairs: &[(&str, &str, bool)], f: impl Fn(&Model, &Ty, &Ty) -> bool) {
+            let wrong: Vec<_> = pairs
+                .iter()
+                .filter(|(a, b, want)| f(&self.0, &self.get(a), &self.get(b)) != *want)
+                .collect();
+            assert!(wrong.is_empty(), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn joins_types() {
+        let types = Types::new();
+        let cases = [
+            ("nothing", "p", "P"),
+            ("low", "high", "0..6"),
+            ("low", "int", "int"),
+            ("odd", "highs", "{1, 3, 5, 7}"),
+            ("odd", "low", "0..3"),
+            ("odd", "yes", "-"),
+            ("odd", "name", "-"),
+            ("flag", "yes", "bool"),
+            ("flag", "odd", "-"),
+            ("flag", "low", "-"),
+            ("maybe", "high", "0..6 or none"),
+            ("maybe", "maybe_high", "0..6 or none"),
+            ("maybe", "maybe_flag", "-"),
+            ("maybe", "none", "0..1 or none"),
+            ("none", "flag", "bool or none"),
+            ("mixed", "flag", "-"),
+            ("mixed", "low", "-"),
+            ("p", "p", "P"),
+            ("p", "q", "-"),
+            ("p", "low", "-"),
+            ("k", "name", "{ana, ben}"),
+            ("k", "low", "-"),
+            ("j", "low", "0..3"),
+            ("j", "k", "-"),
+            ("v", "w", "Full(n: 0..6) | Bare | Other(n: 0..1)"),
+            ("v", "here", "-"),
+            ("r", "s", "{ a: 0..6, b: bool }"),
+            ("r", "t", "-"),
+            ("r", "one", "-"),
+            ("r", "swap", "-"),
+            ("lows", "high_set", "set of 0..6"),
+            ("lows", "{}", "set of 0..1"),
+            ("lows", "flags", "-"),
+            ("lows", "items", "-"),
+            ("table", "{}", "-"),
+            ("items", "longer", "list of 0..1 max 3"),
+            ("high_list", "longer", "list of 0..6 max 3"),
+            ("items", "flag_list", "-"),
+            ("table", "high_map", "map 0..1 to 0..6"),
+            ("table", "high_keys", "map 0..6 to 0..1"),
+            ("table", "flag_map", "-"),
+            ("table", "flag_keys", "-"),
+            ("pair", "high_pair", "(0..6, bool)"),
+            ("pair", "bad_pair", "-"),
+            ("pair", "three", "-"),
+            ("mix", "pair", "(0..2, bool)"),
+        ];
+        let show = |a: &str, b: &str| {
+            let t = join(&types.0, &types.get(a), &types.get(b));
+            t.map_or("-".to_string(), |t| t.show(&types.0))
+        };
+        let mut wrong = vec![];
+        for (a, b, want) in cases {
+            for got in [show(a, b), show(b, a)] {
+                // Variants come in the order in which they were found.
+                if got != want && !(a == "v" && want != "-") {
+                    wrong.push(format!("{a} and {b}: {got}, not {want}"));
+                }
+            }
+            if show(a, b) != want {
+                wrong.push(format!("{a} and {b}: {}, not {want}", show(a, b)));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn knows_what_goes_where() {
+        let pairs = [
+            ("low", "high", true),
+            ("low", "flag", false),
+            ("nothing", "p", true),
+            ("maybe", "high", true),
+            ("low", "maybe_high", true),
+            ("maybe", "maybe_flag", false),
+            ("none", "p", true),
+            ("p", "p", true),
+            ("p", "q", false),
+            ("p", "low", false),
+            ("low", "p", false),
+            ("k", "name", true),
+            ("name", "k", false),
+            ("k", "low", false),
+            ("j", "low", true),
+            ("low", "j", false),
+            ("names", "ks", false),
+            ("ks", "names", true),
+            ("name_list", "k_list", false),
+            ("k_list", "name_list", true),
+            ("name_map", "k_map", false),
+            ("k_map", "name_map", true),
+            ("name_keys", "k_keys", false),
+            ("k_keys", "name_keys", true),
+            ("name_pair", "k_pair", false),
+            ("k_pair", "name_pair", true),
+            ("by_name", "by_k", false),
+            ("by_k", "by_name", true),
+            ("from_name", "from_k", false),
+            ("from_k", "from_name", true),
+            ("lows", "high_set", true),
+            ("{}", "ps", true),
+            ("lows", "flags", false),
+            ("lows", "ps", false),
+            ("ps", "lows", false),
+            ("items", "high_list", true),
+            ("items", "p_list", false),
+            ("table", "high_map", true),
+            ("table", "p_map", false),
+            ("table", "p_keys", false),
+            ("p_map", "p_map", true),
+            ("pair", "high_pair", true),
+            ("pair", "bad_pair", false),
+            ("pair", "p_pair", false),
+            ("pair", "three", false),
+            ("three", "pair", false),
+            ("r", "s", true),
+            ("r", "t", false),
+            ("r", "u", false),
+            ("r", "one", false),
+            ("one", "r", false),
+            ("r", "half", false),
+            ("v", "w", true),
+            ("v", "here", false),
+            ("w", "here", false),
+        ];
+        Types::new().check(&pairs, goes);
+    }
+
+    #[test]
+    fn knows_what_is_written_the_same() {
+        let pairs = [
+            ("p", "p", false),
+            ("p", "q", true),
+            ("p", "low", true),
+            ("p", "flag", false),
+            ("p", "name", false),
+            ("maybe_p", "low", true),
+            ("maybe_p", "maybe", true),
+            ("maybe_p", "p", false),
+            ("k", "name", false),
+            ("j", "low", false),
+            ("j", "p", true),
+            ("ps", "lows", true),
+            ("ps", "ps", false),
+            ("ps", "flags", false),
+            ("p_list", "items", true),
+            ("p_list", "flag_list", false),
+            ("p_map", "table", true),
+            ("p_keys", "table", true),
+            ("p_map", "flag_map", false),
+            ("p_pair", "pair", true),
+            ("pair", "bad_pair", false),
+            ("u", "r", true),
+            ("r", "s", false),
+            ("here", "v", true),
+            ("here", "w", true),
+            ("v", "w", false),
+        ];
+        Types::new().check(&pairs, |m, a, b| {
+            let one = confuses(m, a, b, true);
+            assert_eq!(one, confuses(m, b, a, true));
+            one
+        });
+        // Inside another value a copy of `actor A in S` is not its element.
+        let types = Types::new();
+        types.check(
+            &[("k", "name", true), ("k", "nothing", false)],
+            |m, a, b| confuses(m, a, b, false),
+        );
+    }
+
+    #[test]
+    fn knows_what_certainly_fits() {
+        let pairs = [
+            ("nothing", "p", true),
+            ("low", "low", true),
+            ("low", "int", true),
+            ("int", "low", false),
+            ("low", "mid", false),
+            ("odd", "mid", true),
+            ("odd", "low", false),
+            ("highs", "mid", false),
+            ("odd", "odd", true),
+            ("low", "odd", false),
+            ("mid", "odd", false),
+            ("yes", "flag", true),
+            ("flag", "yes", false),
+            ("odd", "flag", false),
+            ("flag", "odd", false),
+            ("low", "maybe", true),
+            ("maybe", "low", false),
+            ("maybe", "maybe_high", false),
+            ("none", "maybe", true),
+            ("p", "p", true),
+            ("p", "low", false),
+            ("k", "name", true),
+            ("j", "mid", true),
+            ("j", "low", false),
+            ("v", "v", true),
+            ("v", "w", false),
+            ("lows", "lows", true),
+            ("{}", "lows", true),
+            ("lows", "high_set", false),
+            ("items", "longer", true),
+            ("longer", "items", false),
+            ("items", "high_list", false),
+            ("table", "table", true),
+            ("table", "high_map", false),
+            ("table", "high_keys", false),
+            ("pair", "pair", true),
+            ("pair", "three", false),
+            ("three", "pair", false),
+            ("pair", "high_pair", false),
+            ("r", "r", true),
+            ("r", "s", false),
+            ("r", "t", false),
+            ("r", "one", false),
+            ("one", "r", false),
+        ];
+        Types::new().check(&pairs, fits);
     }
 }

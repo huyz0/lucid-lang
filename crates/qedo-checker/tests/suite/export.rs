@@ -249,6 +249,7 @@ fn refuses_values_of_the_wrong_kind() {
 const N = {ana, ben}
 type Phase = low | mid | high
 type M = Data(id: 1..2, n: 0..2) | Ping
+type R = { f: 0..2 }
 channel q: M max 1
 channel r per P: M max 1
 var ph: Phase = mid
@@ -256,6 +257,7 @@ var on_: 0..3 or none = none
 var ids: set of 1..2 = {}
 var li: list of 1..2 max 2 = []
 var mm: map 1..2 to 0..2 = {1: 0, 2: 0}
+var nm: map N to 0..1 = {ana: 0, ben: 1}
 var win: 0..2 = 0
 var both: (0..2, 0..2) = (0, 1)
 var pp: P or none = none
@@ -264,6 +266,7 @@ var who: N = ana
 var cc: C or none = none
 var msg: M = Ping
 var edges: set of (1..2, 1..2) = {}
+var rec: R = R { f: 0 }
 actor C in N:
     var z: 0..1 = 0
 actor D count 2:
@@ -274,6 +277,7 @@ actor P count 2:
         ";
     let place = "this value is of another kind than its place, and may be written the same in TLA+";
     let mixed = "this mixes copies of an actor with other values that are written the same in TLA+";
+    let kinds = "this mixes different kinds of values, which TLA+ tools cannot compare";
     let number = "a number is needed here";
     let size = "these have no size to compare";
     let other = "this is a copy of another actor";
@@ -329,12 +333,25 @@ actor P count 2:
         ("when me < P[2]", size),
         ("when ph >= high", size),
         ("when (me, 1) < (me, 2)", size),
+        ("when (1, 1) < (me, 1)", size),
+        ("both[2] = 1", ""),
+        ("when C[ana] in nm", mixed),
+        ("when me in nm", kinds),
+        ("when ps subset of {ana}", kinds),
         ("when (win, 1) < (1, win)", fits),
         ("when both < (1, win) and on_ > 1", fits),
         ("when P[D[1]].x == 0", other),
         ("win = P[me].x", fits),
         ("send Ping on r[D[1]]", other),
         ("msg.n = 1", field),
+        (
+            "let q = rec\n        q.f = 1",
+            "only variables can be assigned",
+        ),
+        (
+            "when (map a, b in 1..2: 0) == mm",
+            "`map` with several names has no counterpart in TLA+",
+        ),
         ("msg = Data(id: 1, n: 2)", fits),
     ];
     let mut failures = String::new();
@@ -354,4 +371,152 @@ actor P count 2:
         }
     }
     assert!(failures.is_empty(), "{failures}");
+}
+
+/// Where a number can only be that of a copy, no test for it is written.
+#[test]
+fn knows_which_numbers_are_possible() {
+    let model = "\
+type Three = red | green | blue
+type Four = north | east | south | west
+var k: 1..2 = 1
+var low: -5..-1 = -1
+var neg: -2..-1 = -1
+var z: -2..1 = 0
+var one: 1..1 = 1
+var two: 2..2 = 2
+var u: int = 0
+var li: list of 0..1 max 3 = []
+var li2: list of 0..1 max 2 = []
+var o: 1..2 or none = 1
+var bools: set of bool = {true}
+actor P count 4:
+    var x: 0..2 = 0
+    action A:
+        x = P[";
+    let cases = [
+        ("k", true),
+        ("z", false),
+        ("u", false),
+        ("k + 2", true),
+        ("k + 3", false),
+        ("neg + 3", true),
+        ("k - neg", true),
+        ("5 - k", true),
+        ("6 - k", false),
+        ("k * 2", true),
+        ("k * 3", false),
+        ("neg * -2", true),
+        ("-neg", true),
+        ("-z", false),
+        ("-low", false),
+        ("abs(neg)", true),
+        ("abs(z)", false),
+        ("abs(z) + 1", true),
+        ("abs(neg - 2) - 1", true),
+        ("min(k, 9)", true),
+        ("min(k, z)", false),
+        ("max(k, 0)", true),
+        ("max(k, z)", true),
+        ("max(z, -1)", false),
+        ("k mod 3", false),
+        ("k mod 4 + 1", true),
+        ("k mod 5 + 1", false),
+        ("u mod 4 + 1", true),
+        ("u mod k + 1", true),
+        ("len(li) + 1", true),
+        ("len(li) + 2", false),
+        ("len(li + [1]) + 1", false),
+        ("len(li + [1])", false),
+        ("len(li2 + [1]) + 1", true),
+        ("len((k, k))", true),
+        ("(count i in Three: i == red) + 1", true),
+        ("(count i in Four: i == east) + 1", false),
+        ("(count i, j in Three: i == j) + 1", false),
+        ("len(Three) + 1", true),
+        ("range(k, 3)[0]", true),
+        ("range(k, 5)[0]", true),
+        ("range(k, 6)[0]", false),
+        ("range(one, one)[0]", false),
+        ("len(range(k, 3)) + 2", true),
+        ("range(two, one)[0]", false),
+        ("(k if u == 0 else 4)", true),
+        ("(k if u == 0 else 5)", false),
+        ("(k, u)[0]", true),
+        ("(k, u)[1]", false),
+        ("(k, u)[k - 1]", false),
+        ("(k, 3)[k - 1]", true),
+        ("[k, 4][k - 1]", true),
+        ("first(k..4)", true),
+        ("first(k..5)", false),
+        ("min(k..4)", true),
+    ];
+    let mut failures = String::new();
+    for (index, known) in cases {
+        let got = text(&format!("{model}{index}].x\n"), "numbers");
+        let what = match got.contains("there is no such copy of P") {
+            _ if !got.contains("Spec ==") => got.trim_end(),
+            true => "tests it",
+            false => "takes it as known",
+        };
+        let want = if known {
+            "takes it as known"
+        } else {
+            "tests it"
+        };
+        if what != want {
+            failures += &format!("P[{index}]: {what}\n");
+        }
+    }
+    assert!(failures.is_empty(), "{failures}");
+}
+
+/// Values in the state after a change, where TLA+ cannot call an operator.
+#[test]
+fn defs_after_a_change() {
+    let chain = |calls: usize, arg: &str| {
+        let mut src = String::from("var x: 0..9 = 0\ndef d0(k: int) = x + k\n");
+        for i in 1..=calls {
+            src += &format!("def d{i}(k: int) = d{}(k)\n", i - 1);
+        }
+        text(
+            &(src + &format!("action A:\n    x = 1\n    x = d{calls}({arg})\n")),
+            "chain",
+        )
+    };
+    assert!(
+        chain(20, "2").contains("x' = 1 + 2\n"),
+        "{}",
+        chain(20, "2")
+    );
+    let why =
+        "`d0` is needed in another state than the current one, and calls too many others or itself";
+    assert_eq!(chain(21, "2"), format!("line 3: {why}\n"));
+    // Anything longer than one word is written once.
+    assert!(
+        chain(0, "x + 1").contains("LET k == "),
+        "{}",
+        chain(0, "x + 1")
+    );
+    let long = |n: usize| {
+        let name = "a".repeat(n);
+        let src = format!("type T = {name} | b\nvar x: 0..1 = 0\nvar t: T = b\ndef hit(k: T) = 1 if t == k and x == 1 else 0\naction A:\n    x = 1\n    x = hit({name})\n    t = b\n");
+        text(&src, "long").contains("LET k == ")
+    };
+    assert_eq!((long(27), long(28)), (false, true));
+}
+
+#[test]
+fn loops_have_a_limit() {
+    for (ty, most) in [("set of 1..", 32), ("list of 0..1 max ", 32)] {
+        for (n, fine) in [(most, true), (most + 1, false)] {
+            let empty = if ty.starts_with("set") { "{}" } else { "[]" };
+            let model = format!(
+                "var s: {ty}{n} = {empty}\nvar x: 0..99 = 0\naction A:\n    for i in s:\n        x = i\n"
+            );
+            let got = text(&model, "limit");
+            assert!(!got.is_empty(), "no valid model");
+            assert_eq!(got.contains("Spec =="), fine, "{ty}{n}");
+        }
+    }
 }

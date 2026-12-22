@@ -1,0 +1,25 @@
+# One definition serves calls with values of different types.
+type Colour = red | green
+var n: 0..3 = 0
+var b: bool = false
+var c: Colour = red
+var low: 0..1 or none = none
+var high: 0..3 or none = 3
+def size(s: set of 0..3) = len(s)
+def both(p: (0..3, 0..3)) = p[0] + p[1]
+def there(o: 0..3 or none) = o != none
+def same(o: 0..3 or none) = o == low or n == 3
+def yes(t: bool) = t or n == 0
+def names(s: set of Colour) = red in s
+def longest(l: list of 0..3 max 3) = len(l)
+action A:
+    n = size({n, 1}) if n < 2 else both((n, 1)) mod 4
+    b = not b
+    c = green
+expect "size": always size({n}) + size({1}) + size({1, 2}) == 4
+expect "both": always both((n, 1)) + both((1, 2)) == n + 4
+expect "there": always there(n) and there(1) and not there(none)
+expect "same": always same(low) and not (same(high) and n != 3)
+expect "yes": always yes(true) and (yes(b) or n != 0 or not b)
+expect "names": always names({red}) and (names({c}) == (c == red))
+expect "longest": always longest([n]) + longest([1, 2]) == 3

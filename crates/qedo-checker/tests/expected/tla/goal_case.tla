@@ -32,6 +32,14 @@ full_2 == TypeOK => ~(x = 1)
 
 \* FULL
 FULL_3 == x <= 2
+
+\* a name of exactly sixty letters and digits is not cut shorts
+\* Possible if TLC finds this violated.
+a_name_of_exactly_sixty_letters_and_digits_is_not_cut_shorts == TypeOK => ~(x = 0)
+
+\* a name of exactly sixty letters and digits is cut far shorter
+\* Possible if TLC finds this violated.
+a_name_of_exactly_sixty_letters_and_digits_is_cut_far_shorter == TypeOK => ~(x = 0)
 =========================================================
 
 ---- goal_case.cfg
@@ -53,3 +61,17 @@ CONSTANT none = none
 CHECK_DEADLOCK FALSE
 CONSTRAINT TypeOK
 INVARIANT full_2
+
+---- goal_case_a_name_of_exactly_sixty_letters_and_digits_is_not_cut_shorts.cfg: a name of exactly sixty letters and digits is not cut shorts
+SPECIFICATION Spec
+CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
+INVARIANT a_name_of_exactly_sixty_letters_and_digits_is_not_cut_shorts
+
+---- goal_case_a_name_of_exactly_sixty_letters_and_digits_is_cut_far_shorter.cfg: a name of exactly sixty letters and digits is cut far shorter
+SPECIFICATION Spec
+CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
+INVARIANT a_name_of_exactly_sixty_letters_and_digits_is_cut_far_shorter

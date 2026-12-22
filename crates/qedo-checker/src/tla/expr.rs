@@ -113,7 +113,7 @@ impl Cx {
 
     pub fn name(&self, l: Local) -> String {
         let name = self.names.get(l as usize).map_or("x", |n| n.as_str());
-        name.trim_matches(|c| c == '<' || c == '>').to_string()
+        name.to_string()
     }
 }
 
@@ -207,7 +207,7 @@ impl Writer<'_> {
     /// Copy `c` of actor `a`.
     pub fn copy(&self, a: u32, c: u32) -> String {
         match &self.m.actors[a as usize].keys {
-            Some(keys) => self.value(&keys[c as usize], None).atom(),
+            Some(keys) => self.value(&keys[c as usize]).atom(),
             None => (c + 1).to_string(),
         }
     }
@@ -223,11 +223,10 @@ impl Writer<'_> {
         Ty::Actor { actor: a, copies }
     }
 
-    pub fn value(&self, v: &Value, want: Option<&Ty>) -> X {
+    pub fn value(&self, v: &Value) -> X {
         let ty = types::of_value(self.m, v).unwrap_or_else(|| one_of([v.clone()]));
-        let want = want.map(present);
-        let all = |vs: &mut dyn Iterator<Item = &Value>, t: Option<&Ty>| {
-            list(&vs.map(|v| self.value(v, t)).collect::<Vec<_>>())
+        let all = |vs: &mut dyn Iterator<Item = &Value>| {
+            list(&vs.map(|v| self.value(v)).collect::<Vec<_>>())
         };
         let s = match v {
             Value::Bool(true) => "TRUE".into(),
@@ -240,24 +239,21 @@ impl Writer<'_> {
             Value::Variant(s, vals) => {
                 let mut out = format!("[type |-> {}", self.sym(*s));
                 for (i, v) in vals.iter().enumerate() {
-                    let v = self.value(v, None);
+                    let v = self.value(v);
                     out += &format!(", {} |-> {}", self.variant_field(*s, i), v.s);
                 }
                 out + "]"
             }
             Value::Actor(a, c) => return X::new(self.copy(*a, *c), TIGHT, ty),
-            Value::Tuple(vs) => format!("<<{}>>", all(&mut vs.iter(), None)),
+            Value::Tuple(vs) => format!("<<{}>>", all(&mut vs.iter())),
             Value::Record(fs) => {
                 let fs = fs.iter().map(|(n, v)| {
-                    let v = self.value(v, None);
+                    let v = self.value(v);
                     format!("{} |-> {}", self.field_name(*n), v.s)
                 });
                 format!("[{}]", fs.collect::<Vec<_>>().join(", "))
             }
             Value::Set(s) => {
-                if let (true, Some(Ty::Map(..))) = (s.is_empty(), want) {
-                    return X::tight("<<>>", want.cloned().unwrap_or(ty));
-                }
                 let ints: Vec<i64> = s
                     .iter()
                     .filter_map(|v| match v {
@@ -270,28 +266,16 @@ impl Writer<'_> {
                         return X::new(format!("{lo}..{hi}"), OPERATOR, ty);
                     }
                 }
-                let t = match want {
-                    Some(Ty::Set(t)) => Some(&**t),
-                    _ => None,
-                };
-                format!("{{{}}}", all(&mut s.iter(), t))
+                format!("{{{}}}", all(&mut s.iter()))
             }
             Value::List(l) => {
-                let t = match want {
-                    Some(Ty::List(t, _)) => Some(&**t),
-                    _ => None,
-                };
-                format!("<<{}>>", all(&mut l.iter(), t))
+                format!("<<{}>>", all(&mut l.iter()))
             }
             Value::Map(kvs) if kvs.is_empty() => "<<>>".into(),
             Value::Map(kvs) => {
-                let t = match want {
-                    Some(Ty::Map(_, t)) => Some(&**t),
-                    _ => None,
-                };
                 let pairs: Vec<(X, X)> = kvs
                     .iter()
-                    .map(|(k, v)| (self.value(k, None), self.value(v, t)))
+                    .map(|(k, v)| (self.value(k), self.value(v)))
                     .collect();
                 return X::new(self.pairs(&pairs), OPERATOR, ty);
             }
@@ -408,27 +392,16 @@ impl Writer<'_> {
 
     /// The type for both; `top` when a copy may stand for its key.
     fn joined_in(&self, a: &Ty, b: &Ty, top: bool, span: Span) -> R<Ty> {
-        self.distinct(a, b, top, span)?;
-        join(self.m, a, b).ok_or_else(|| {
-            super::Why::new(
-                span,
-                "this mixes different kinds of values, which TLA+ tools cannot compare",
-            )
-        })
-    }
-
-    /// Stops at values that differ but are written the same.
-    fn distinct(&self, a: &Ty, b: &Ty, top: bool, span: Span) -> R<()> {
-        if types::confuses(self.m, a, b, top) {
-            return Err(super::Why::new(
-                span,
+        let ty = match types::confuses(self.m, a, b, top) {
+            true => Err(
                 "this mixes copies of an actor with other values that are written the same in TLA+",
-            ));
-        }
-        Ok(())
+            ),
+            false => join(self.m, a, b)
+                .ok_or("this mixes different kinds of values, which TLA+ tools cannot compare"),
+        };
+        ty.map_err(|why| super::Why::new(span, why))
     }
 
-    /// Two expressions that end up in the same place, with a type for both.
     /// A field of a new record or message, whose type is `t`. Unless that is
     /// `checked` where the whole value goes, a value that does not fit is an
     /// error here.
@@ -444,25 +417,6 @@ impl Writer<'_> {
         cx.bound.truncate(depth);
         let msg = format!("{} would leave its type", self.m.syms.name(name));
         Ok(or_fail(&test.s, &x, &msg, t.clone()))
-    }
-
-    /// `x` and `y`, written from `a` and `b`, in a form that compares.
-    fn alike(
-        &mut self,
-        (a, mut x): (&E, X),
-        (b, mut y): (&E, X),
-        cx: &mut Cx,
-        span: Span,
-    ) -> R<(X, X, Ty)> {
-        let ty = self.joined(&x.ty, &y.ty, span)?;
-        // `{}` may be the empty map: the other side tells.
-        if types::vague(&x.ty) {
-            x = self.expr(a, cx, Some(&ty))?;
-        }
-        if types::vague(&y.ty) {
-            y = self.expr(b, cx, Some(&ty))?;
-        }
-        Ok((x, y, ty))
     }
 
     pub fn expr(&mut self, e: &E, cx: &mut Cx, want: Option<&Ty>) -> R<X> {
@@ -484,7 +438,7 @@ impl Writer<'_> {
                         "this mixes different kinds of values, which TLA+ tools cannot compare",
                     );
                 }
-                self.value(v, want)
+                self.value(v)
             }
             K::Global(s) => self.read_slot(*s, cx),
             K::Own { actor, var } => {
@@ -543,8 +497,8 @@ impl Writer<'_> {
                 let x = self.expr(a, cx, want)?;
                 cx.checked = checked;
                 let y = self.expr(b, cx, want)?;
-                let (a, b, ty) = self.alike((a, x), (b, y), cx, span)?;
-                X::new(format!("IF {} THEN {} ELSE {}", c.s, a.s, b.s), OPEN, ty)
+                let ty = self.joined(&x.ty, &y.ty, span)?;
+                X::new(format!("IF {} THEN {} ELSE {}", c.s, x.s, y.s), OPEN, ty)
             }
             K::Call(id, args) => self.call(*id, args, cx, span)?,
             K::Builtin(b, args) => self.builtin(*b, args, cx, span)?,
@@ -615,6 +569,7 @@ impl Writer<'_> {
                 // In TLA+ the first of two equal keys counts, not the last.
                 for (k, v) in kvs.iter().rev() {
                     let k = self.expr(k, cx, None)?;
+                    cx.checked = checked;
                     let v = self.expr(v, cx, want)?;
                     kt = self.joined_in(&kt, &k.ty, false, span)?;
                     vt = self.joined(&vt, &v.ty, span)?;
@@ -817,13 +772,7 @@ impl Writer<'_> {
                 (place(i), ty)
             }
             // An element of `{}`, which TLC never looks at.
-            Some(t) if types::is_nothing(t) => (format!("[{}]", i.s), nothing()),
-            _ => {
-                return Err(super::Why::new(
-                    span,
-                    "it is not clear what is being indexed",
-                ))
-            }
+            _ => (format!("[{}]", i.s), nothing()),
         };
         Ok(X::tight(x.atom() + &at, ty))
     }
@@ -852,12 +801,8 @@ impl Writer<'_> {
                 let kinds = (types::plain(self.m, &x.ty), types::plain(self.m, &y.ty));
                 // A set and a map are equal only if both are empty.
                 let pair = match kinds {
-                    (Some(Ty::Set(t)), Some(Ty::Map(..))) if !types::is_nothing(&t) => {
-                        Some((&x, &y))
-                    }
-                    (Some(Ty::Map(..)), Some(Ty::Set(t))) if !types::is_nothing(&t) => {
-                        Some((&y, &x))
-                    }
+                    (Some(Ty::Set(_)), Some(Ty::Map(..))) => Some((&x, &y)),
+                    (Some(Ty::Map(..)), Some(Ty::Set(_))) => Some((&y, &x)),
                     _ => None,
                 };
                 if let Some((set, map)) = pair {
@@ -868,7 +813,7 @@ impl Writer<'_> {
                         _ => bool_x(format!("~{}", both.atom()), NOT),
                     });
                 }
-                let (x, y, _) = self.alike((a, x), (b, y), cx, span)?;
+                self.joined(&x.ty, &y.ty, span)?;
                 let sign = if op == Eq { "=" } else { "#" };
                 let s = format!("{} {sign} {}", x.at(OPERATOR), y.at(OPERATOR));
                 return Ok(bool_x(s, COMPARE));
@@ -943,7 +888,7 @@ impl Writer<'_> {
                         Some(Ty::Map(..)) => false,
                         _ => true,
                     };
-                    self.distinct(&x.ty, t, top, span)?;
+                    self.joined_in(&x.ty, t, top, span)?;
                 }
                 match kind {
                     Some(Ty::Set(_)) => {
@@ -966,7 +911,7 @@ impl Writer<'_> {
                 }
             }
             Subset => {
-                self.distinct(&x.ty, &y.ty, true, span)?;
+                self.joined(&x.ty, &y.ty, span)?;
                 bool_x(sign("\\subseteq"), COMPARE)
             }
             Union | Intersect => {
@@ -974,7 +919,7 @@ impl Writer<'_> {
                 op2(if op == Union { "\\cup" } else { "\\cap" }, ty)
             }
             Sub if matches!(kind, Some(Ty::Set(_))) => {
-                self.distinct(&x.ty, &y.ty, true, span)?;
+                self.joined(&x.ty, &y.ty, span)?;
                 op2("\\", x.ty.clone())
             }
             Add if matches!(kind, Some(Ty::List(..))) => {
@@ -1474,10 +1419,10 @@ impl Writer<'_> {
                 }
                 Some(Ty::Map(..)) => X::tight(format!("Cardinality(DOMAIN {})", x.atom()), Ty::Int),
                 Some(Ty::List(_, n)) => {
-                    let most = i64::try_from(*n).ok().filter(|n| *n < i64::MAX);
+                    let most = i64::try_from(*n).ok();
                     X::tight(format!("Len({})", x.s), range(most.map(|n| (0, n))))
                 }
-                Some(Ty::Tuple(ts)) => self.value(&Value::Int(ts.len() as i64), None),
+                Some(Ty::Tuple(ts)) => self.value(&Value::Int(ts.len() as i64)),
                 _ => return Err(unclear()),
             },
             Min | Max => {
@@ -1753,7 +1698,7 @@ impl Writer<'_> {
             Ty::Bool => set("BOOLEAN".into(), TIGHT),
             Ty::Int => set("Int".into(), TIGHT),
             Ty::Range(lo, hi) => set(format!("{lo}..{hi}"), OPERATOR),
-            Ty::OneOf(s) => self.value(&Value::Set(s.clone()), None),
+            Ty::OneOf(s) => self.value(&Value::Set(s.clone())),
             Ty::Actor { actor, copies } => match copies {
                 1 => set(format!("{{{}}}", self.copy(*actor, 0)), TIGHT),
                 _ => set(self.copies(*actor), TIGHT),
@@ -1762,7 +1707,7 @@ impl Writer<'_> {
                 let t = self.set_of(t)?;
                 set(format!("{} \\cup {{none}}", t.atom()), OPERATOR)
             }
-            Ty::Tuple(ts) if ts.len() > 1 => {
+            Ty::Tuple(ts) => {
                 let ts = ts.iter().map(|t| Some(self.set_of(t)?.atom()));
                 set(ts.collect::<Option<Vec<_>>>()?.join(" \\X "), OPERATOR)
             }
@@ -1791,7 +1736,7 @@ impl Writer<'_> {
                 let (k, v) = (self.set_of(k)?, self.set_of(v)?);
                 set(format!("[{} -> {}]", k.s, v.s), TIGHT)
             }
-            Ty::List(..) | Ty::Tuple(_) => return None,
+            Ty::List(..) => return None,
         })
     }
 
