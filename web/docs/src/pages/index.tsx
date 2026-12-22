@@ -40,14 +40,14 @@ const reasons = [
     "Compare with TLA+ and Rattle",
   ],
   [
-    "Checks the code that really runs",
-    "Qedo can prove a method from what the compiler made of it: bytecode for Java and Kotlin, and compiler output for Go, Rust and TypeScript.",
+    "Checks the code you already have",
+    "Qedo can prove that a method follows the model. It reads what the compiler works with: bytecode for Java and Kotlin, the compiler’s internal form for Go and Rust, and the typed source for TypeScript.",
     "/docs/flow-format/#what-a-proof-shows",
     "What a proof shows",
   ],
   [
     "No changes to your code",
-    "Bind a model to existing methods from the model itself or from a separate file.",
+    "Bind a model to existing methods from the model itself or from a separate file. Generated tests may need a small test fixture.",
     "/docs/attached-models/",
     "Attach a model",
   ],

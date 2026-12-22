@@ -5,17 +5,17 @@ A `view:` block says how to draw a model: its colours, bars and groups of states
 ```qedo
 view:
     light as state colours {red: "#d33", yellow: "#eb0", green: "#2a2"}
-    cars as bar
+    cars, waiting as bar
     state when light == green and cars > 0 as colour "blue"
     group ByLight = light
 ```
 
-There is one rule per line. The rules work in two places: [Studio](https://github.com/huyz0/qedo/blob/main/web/studio/README.md#appearance) and the drawings that `qedo-render` [saves as SVG or PNG](checking.md#json-and-pictures).
+There is one rule per line, and a rule can name several variables. In a drawing, only the last rule for a name counts, so a `bar` rule after a colour rule replaces it. The rules work in two places: [Studio](https://github.com/huyz0/qedo/blob/main/web/studio/README.md#appearance) and the drawings that `qedo-render` [saves as SVG or PNG](checking.md#json-and-pictures). A drawing of a state needs a rule that prints a run, such as a failed rule or a `possible` one.
 
 | Rule | Effect | Studio | Drawings |
 | --- | --- | --- | --- |
 | `light as state colours {red: "#d33"}` | colours the values of one variable | yes | yes |
-| `light as chip colours {red: "#d33"}` | the same | yes | yes |
+| `light as chip colours {red: "#d33"}` | the same, and it also colours numbers in drawings | yes | yes |
 | `Colour as colours {red: "red"}` | colours every variable of a type | yes | no |
 | `Go as transition {colour: "blue"}` | colours the arrows of an action | yes | no |
 | `state when P as colour "red"` | colours the whole state where P is true | yes | no |
@@ -28,9 +28,9 @@ There is one rule per line. The rules work in two places: [Studio](https://githu
 
 - Write a hex colour such as `"#d33"` or `"#dd3333"`. It works everywhere.
 - Studio also knows the names slate, blue, mint, green, amber, yellow, orange and red. Drawings do not know all of them, so use hex colours for a rule that a drawing uses.
-- A colour map can use the values of an enum, `true` and `false`, or numbers: `walking as state colours {true: "#36c"}`.
+- A colour map can use the values of an enum, `true` and `false`, or numbers: `walking as state colours {true: "#36c"}`. For numbers in a drawing, write `chip colours`.
 - For a variable of an actor, name the actor: `Client.phase as state colours {idle: "#888"}`. For its action, write `Client.Ask as transition {colour: "blue"}`.
-- `state when` takes any condition about one state. If several match, the last one wins. It also wins over the colours of variables and types.
+- `state when` takes a condition about one state. It must be true or false; the checker does not report another kind of value. If several match, the last one wins. It also wins over the colours of variables and types.
 
 ## Groups
 
@@ -52,7 +52,7 @@ Commas add levels. Parentheses make one value. Each group needs its own name. [G
 
 ## Accepted without effect
 
-These rules are part of the language, but nothing draws them yet: `show total = alice + bob`, and the widgets `number`, `table`, `list`, `queue`, `grid`, `ring`, `edges` and `card`. Lists, sets, maps, actors and channels already have a drawing of their own.
+These rules are part of the language, but nothing draws them yet: `show total = alice + bob`, and the widgets `table`, `list`, `queue`, `grid`, `ring`, `edges` and `card`. Lists, sets, maps, actors and channels already have a drawing of their own. `number` only turns a list, set or tuple into plain text.
 
 The checker reports an unknown name in `state when` and `group`. It does not report one in the other rules, so check the spelling if a rule does nothing.
 
@@ -87,6 +87,7 @@ action Stop:
     light = red
 
 expect "the road can clear": always possible cars == 0
+expect "the road can fill": possible cars == 3
 
 view:
     light as state colours {red: "#d33", yellow: "#eb0", green: "#2a2"}

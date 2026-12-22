@@ -16,18 +16,18 @@ This page describes the tools as they were in December 2026.
 
 ## At a glance
 
-|                                | Qedo                                                     | TLA+                                                                | Rattle                                                  |
-| ------------------------------ | -------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------- |
-| What you write                 | A model of the system                                    | A model of the system                                               | The program, with contracts                             |
-| Notation                       | Close to Python                                          | Mathematics: logic and sets. PlusCal looks more like code.          | Close to Rust, with contracts in a language for proofs  |
-| Main question                  | Can any order of steps break a rule?                     | Can any order of steps break a rule?                                | Does each function meet its contract?                   |
-| How it answers                 | Visits every state                                       | TLC visits every state                                              | You or an AI write proofs, and the compiler checks them |
-| When it fails                  | The shortest run that breaks the rule                    | A run that breaks the rule, the shortest one if TLC uses one worker | The goals that are not proved                           |
-| Rules about what happens later | Yes                                                      | Yes                                                                 | It can prove that code ends, but not liveness           |
-| Any number of actors           | `qedo induct`, for safety rules                          | TLAPS, with proofs you write                                        | Does not apply                                          |
-| Existing code                  | Log checks, generated tests and proofs of single methods | Log checks, with a setup for each project                           | New code in Rattle or its Rust dialect                  |
-| Runs in a browser              | Yes, the full check                                      | Exploring only                                                      | No                                                      |
-| Status                         | Version 0.0.1, may change                                | Mature, run by a foundation                                         | Research preview, not maintained                        |
+|                                | Qedo                                                                                                 | TLA+                                                       | Rattle                                                          |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------- |
+| What you write                 | A model of the system                                                                                | A model of the system                                      | The program, with contracts                                     |
+| Notation                       | Close to Python                                                                                      | Mathematics: logic and sets. PlusCal looks more like code. | Close to Rust, with contracts in a language for proofs          |
+| Main question                  | Can any order of steps break a rule?                                                                 | Can any order of steps break a rule?                       | Does each function meet its contract?                           |
+| How it answers                 | Visits every state                                                                                   | TLC visits every state                                     | You or an AI write proofs, and the compiler checks them         |
+| When it fails                  | A run that breaks the rule. It is the shortest one, except for rules about what happens later.       | The same, if TLC uses one worker                           | The goals that are not proved                                   |
+| Rules about what happens later | Yes                                                                                                  | Yes                                                        | It can prove that code ends, but not liveness                   |
+| Any number of actors           | `qedo induct`, for safety rules without channels, pools or timers. You may have to add helper rules. | TLAPS, with proofs you write                               | Does not apply                                                  |
+| Existing code                  | Log checks, generated tests and proofs of single methods                                             | Log checks, with a setup for each project                  | Ordinary Rust can be a start, with proofs of memory safety only |
+| Runs in a browser              | Yes, the full check                                                                                  | Exploring only                                             | No                                                              |
+| Status                         | Version 0.0.1, may change                                                                            | Mature, run by a foundation                                | Research preview, not maintained                                |
 
 ## Qedo and TLA+
 
@@ -68,12 +68,20 @@ Conserved == alice + bob = 30
 ====
 ```
 
+TLC also needs a file that names what to check:
+
+```text title="Bank.cfg"
+INIT Init
+NEXT Next
+INVARIANT Conserved
+```
+
 Both checkers find 4 states and no error. In TLA+ a step is a formula that relates the old values to the new ones, so it also says what does not change. In Qedo a step is a list of changes, and everything else stays as it is.
 
 **What Qedo adds**
 
 - Results are written as numbered steps in plain words, and [Studio](generated/studio-guide.md) draws them.
-- Actors, channels that lose messages, crashes and timers are part of the language. In TLA+ you model them yourself.
+- Channels that lose messages, crashes and timers are part of the language. In TLA+ you model them yourself. PlusCal has processes, like the actors in Qedo.
 - `always possible` asks whether the system can still recover from every state. TLA+ has no direct way to say this.
 - The [link to real code](generated/real-code.md) is part of the tool. For TLA+, people have built it for their own projects, and [a published method](https://arxiv.org/abs/2404.16075) checks logs with TLC.
 
@@ -95,13 +103,13 @@ The two find different mistakes:
 
 They come closest in [`qedo prove --lower`](generated/native-annotations.md#proofs-from-compiler-output), which proves that one method you already have does what one action of the model says. It is a much smaller promise than Rattle's:
 
-|                      | `qedo prove --lower`                                       | Rattle                             |
-| -------------------- | ---------------------------------------------------------- | ---------------------------------- |
-| Code                 | Java, Kotlin, Go, Rust and TypeScript as they are          | Rattle                             |
-| Covers               | One method at a time                                       | The whole program                  |
-| Who writes the proof | A solver finds it, or gives an example that fails          | You or an AI, helped by automation |
-| Reaches              | What the compiler made of the method, such as JVM bytecode | The x86 program                    |
-| Rejects              | Code it cannot follow, such as loops of more than 32 turns | Code without a finished proof      |
+|                      | `qedo prove --lower`                                                          | Rattle                             |
+| -------------------- | ----------------------------------------------------------------------------- | ---------------------------------- |
+| Code                 | Java, Kotlin, Go, Rust and TypeScript as they are                             | Rattle                             |
+| Covers               | One method at a time                                                          | The whole program                  |
+| Who writes the proof | A solver finds it, or gives an example that fails                             | You or an AI, helped by automation |
+| Reaches              | What the compiler works with, such as JVM bytecode or typed TypeScript source | The x86 program                    |
+| Rejects              | Code it cannot follow, such as loops of more than 32 turns                    | Code without a finished proof      |
 
 Neither covers everything. Qedo trusts the solver, its own translation and the assumptions that it lists. Rattle trusts its proof checker, its translation from source code and its model of the processor and Linux. Its authors say that it has known holes and should not be used in production. It runs on x86-64 Linux only.
 

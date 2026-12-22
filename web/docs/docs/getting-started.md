@@ -59,7 +59,7 @@ Choose **Open in Studio** under the model. Studio checks it at once and reports 
   2. Go: light = green
 ```
 
-Someone starts to walk on red, and then the light turns green while they are still on the road. Qedo always shows one of the shortest runs that break a rule.
+Someone starts to walk on red, and then the light turns green while they are still on the road. For a rule like this one, Qedo always shows one of the shortest runs that break it.
 
 ## Fix it
 

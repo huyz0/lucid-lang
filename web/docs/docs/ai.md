@@ -16,7 +16,7 @@ Qedo is new, so an AI model does not know its syntax. The **Qedo skill** teaches
    cargo install --git https://github.com/huyz0/qedo qedo-checker
    ```
 
-2. Add the skill in the folder of your project. It needs [Node.js](https://nodejs.org):
+2. Add the skill in the folder of your project. It needs [Node.js](https://nodejs.org) 22.20 or later:
 
    ```sh
    npx skills add huyz0/qedo
@@ -45,7 +45,7 @@ The agent uses the skill when you mention Qedo. In Claude Code you can also type
 
 1. It writes a small model: the state, the steps and the rules.
 2. It runs `qedo check`. If the model has a mistake, the message names the line and often says how to fix it.
-3. If a rule fails, it reads the shortest run that breaks the rule and changes the design or the model.
+3. If a rule fails, it reads the run that breaks the rule and changes the design or the model.
 4. It repeats this until every rule holds, then can [check your real code](generated/real-code.md) against the model.
 
 The exit code tells it what happened: 0 when every rule holds, 1 when one fails, 2 for a mistake in the model, and 3 when the check stopped early and proves nothing. `qedo check --json` gives the same result as data. [Checking models](generated/checking.md) describes both.
@@ -65,6 +65,6 @@ The checker makes sure that the model follows its rules. It cannot know whether 
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [SKILL.md](https://github.com/huyz0/qedo/blob/main/skills/qedo/SKILL.md) | How to work, the core syntax, and the mistakes that agents often make                                                                                                                                                                                        |
 | Reference pages                                                          | The same text as the [language](generated/language.md), [properties](generated/properties.md), [messages](generated/messaging.md), [checking](generated/checking.md), [views](generated/views.md) and [real code](generated/real-code.md) pages on this site |
-| Examples                                                                 | Six complete models to copy from                                                                                                                                                                                                                             |
+| Examples                                                                 | Six complete models to copy from. One fails on purpose, to show how to read a run.                                                                                                                                                                           |
 
 The agent reads `SKILL.md` first and opens the other files only when it needs them. The example models are checked with every change to Qedo.

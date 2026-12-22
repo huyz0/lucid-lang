@@ -148,7 +148,7 @@ process:                 # options: (unfair), (strongly fair)
 
 ## Reserved words
 
-These words cannot be names:
+These words cannot be names, except for fields (`Request(from: c)` is fine):
 
 ```
 action actor all always and any as assert assume broadcast case channel check
@@ -162,7 +162,7 @@ Words such as `count`, `max`, `next`, `start`, `timer` and `group` have a meanin
 
 ## Not supported yet
 
-The specification describes more than the checker can run. It gives an error for `enabled`, `use`, `sync` channels and `defer`. It accepts `may pause` and `weighted`, but they do not change a check.
+The specification describes more than the checker can run. The checker gives an error for `enabled`, `use`, `sync` channels, `defer`, `urgent`, `state` blocks and `pause when`. It accepts `may pause`, `weighted`, `memory` and `strategy`, but they do not change a check.
 
 ## Example
 
