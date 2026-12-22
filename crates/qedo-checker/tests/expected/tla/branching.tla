@@ -106,6 +106,8 @@ PROPERTY progress_no_cycle_without_a_progress_step
 ---- branching_spins_happen.cfg: spins happen
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT spins_happen
 
 ---- left out: can return: TLA+ cannot say that something stays possible

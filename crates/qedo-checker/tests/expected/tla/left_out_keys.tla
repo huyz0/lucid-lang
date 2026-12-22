@@ -55,6 +55,7 @@ INVARIANT c_2
 SPECIFICATION Spec
 CONSTANT none = none
 CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT e
 
 ---- left out: a: this mixes copies of an actor with other values that are written the same in TLA+

@@ -762,7 +762,7 @@ impl Compiler<'_> {
                     let mut lv = self.lval(cx, base)?;
                     // A place that holds a copy: this is the copy's variable.
                     let held = read_back(&lv);
-                    let ty = crate::infer::ty_of(&self.m, &held, &|_| None);
+                    let ty = self.ty_of(cx, &held);
                     if let Some(Ty::Actor { actor, .. }) = ty.map(crate::infer::present) {
                         return self.copy_var(cx, held, field, Some(actor), e.span);
                     }

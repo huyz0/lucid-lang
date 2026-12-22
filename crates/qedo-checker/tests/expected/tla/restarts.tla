@@ -85,4 +85,6 @@ INVARIANT TypeOK
 ---- restarts_copies_keep_their_own_values.cfg: copies keep their own values
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT copies_keep_their_own_values

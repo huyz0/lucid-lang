@@ -78,4 +78,6 @@ INVARIANT TypeOK
 ---- done_optional_watching.cfg: watching
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT watching

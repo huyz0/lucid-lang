@@ -417,6 +417,9 @@ struct Code<'a> {
     monitor: bool,
 }
 
+/// A variable, and the copy whose it is.
+type Start = (usize, Option<String>);
+
 type Next<'k> = &'k mut dyn FnMut(&mut Writer, Path) -> R<Vec<Item>>;
 
 impl<'m> Writer<'m> {
@@ -577,20 +580,70 @@ impl<'m> Writer<'m> {
             }
             Root::ActorVar(e, f) => {
                 let x = self.expr(e, &mut path.cx, None)?;
-                let Ty::Actor { actor, .. } = *super::types::present(&x.ty) else {
-                    return Err(Why::new(span, "it is not clear which actor this is"));
-                };
-                let var = self.m.actors[actor as usize].var_index[f];
-                let copy = (!single(self, actor)).then_some(x.s);
-                (self.actor_var(actor, var), copy)
+                match *super::types::present(&x.ty) {
+                    Ty::Actor { actor, .. } => {
+                        let var = self.m.actors[actor as usize].var_index[f];
+                        let copy = (!single(self, actor)).then_some(x.s);
+                        (self.actor_var(actor, var), copy)
+                    }
+                    // A name for a value: some step leads to a copy.
+                    _ => {
+                        let mut cur = self.field(x, *f, &path.cx, span)?;
+                        for (n, step) in target.path.iter().enumerate() {
+                            if let Some(start) = self.through_copy(&cur, step, span)? {
+                                let rest = &target.path[n + 1..];
+                                return self.assign_at((path, sink), start, rest, op, value, span);
+                            }
+                            cur = match step {
+                                PathStep::Field(f) => self.field(cur, *f, &path.cx, span)?,
+                                PathStep::Index(i) => {
+                                    let i = self.expr(i, &mut path.cx, None)?;
+                                    self.element(cur, &i, span)?
+                                }
+                            };
+                        }
+                        return Err(Why::new(span, "it is not clear which actor this is"));
+                    }
+                }
             }
             Root::Local(_) => return Err(Why::new(span, "only variables can be assigned")),
         };
+        let start = (var, copy);
+        self.assign_at((path, sink), start, &target.path, op, value, span)
+    }
+
+    /// The variable, with its copy, that `step` leads to from a value that is
+    /// a copy of an actor.
+    fn through_copy(&self, x: &X, step: &PathStep, span: Span) -> R<Option<Start>> {
+        let holds = super::types::present(&x.ty);
+        let (PathStep::Field(f), &Ty::Actor { actor, .. }) = (step, holds) else {
+            return Ok(None);
+        };
+        let actor_vars = &self.m.actors[actor as usize];
+        let offset = actor_vars.var_index.get(f);
+        let offset = *offset.ok_or_else(|| Why::new(span, "the actor has no such variable"))?;
+        let copy = (!actor_vars.single).then(|| x.s.clone());
+        Ok(Some((self.actor_var(actor, offset), copy)))
+    }
+
+    /// Assigns to the place that `steps` lead to from a variable.
+    fn assign_at(
+        &mut self,
+        (path, sink): (&mut Path, &mut Sink),
+        (var, copy): Start,
+        steps: &[PathStep],
+        op: AssignOp,
+        value: &E,
+        span: Span,
+    ) -> R<()> {
         self.settle(path, sink, Some(var))?;
         let mut at: Vec<String> = copy.iter().map(|c| format!("[{c}]")).collect();
         let mut cur = self.read(var, copy.as_deref(), Src::Now, &path.cx.view.changes);
         let mut sure = true;
-        for step in &target.path {
+        for (n, step) in steps.iter().enumerate() {
+            if let Some(start) = self.through_copy(&cur, step, span)? {
+                return self.assign_at((path, sink), start, &steps[n + 1..], op, value, span);
+            }
             sure &= !matches!(cur.ty, Ty::Optional(_));
             let (next, key) = match step {
                 PathStep::Index(i) => {
@@ -1294,7 +1347,7 @@ impl<'m> Writer<'m> {
                     }
                 };
                 let ty = Box::new(ty.unwrap_or_else(super::types::nothing));
-                X::tight(s, Ty::List(ty, LOOP))
+                X::tight(s, Ty::List(ty, rest.items.len()))
             } else {
                 match path.cx.locals.get(l as usize).cloned().flatten() {
                     Some(x) => x,

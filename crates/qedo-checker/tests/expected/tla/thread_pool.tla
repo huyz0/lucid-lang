@@ -98,4 +98,6 @@ PROPERTY every_job_finishes
 ---- thread_pool_scenario_two_workers_at_once.cfg: scenario: two workers at once
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT scenario_two_workers_at_once

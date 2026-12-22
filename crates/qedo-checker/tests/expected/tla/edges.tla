@@ -73,4 +73,6 @@ INVARIANT only_copy_1_bumps
 ---- edges_copy_2_marked.cfg: copy 2 marked
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT copy_2_marked

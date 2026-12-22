@@ -288,7 +288,7 @@ fn statements() {
             "for a, b in {1}:\n        x = a",
             "expected a tuple of 2 values, got 1",
         ),
-        ("let n = 3\n    n.v = 1", "expected an actor copy, got 3"),
+        ("let n = 3\n    n.v = 1", "3 has no field `v`"),
         ("let n = Node[1]\n    n.w = 1", "`Node` has no variable `w`"),
         ("l[true] = 1", "a list position must be a number, not true"),
         ("l[0] = 2", "`l[0]` would become 2; its type is 0..1"),

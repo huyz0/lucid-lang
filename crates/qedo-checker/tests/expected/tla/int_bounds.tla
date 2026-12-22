@@ -53,4 +53,6 @@ INVARIANT TypeOK
 ---- int_bounds_both_ends.cfg: both ends
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT both_ends

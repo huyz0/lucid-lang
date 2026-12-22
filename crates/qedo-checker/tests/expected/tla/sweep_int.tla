@@ -43,6 +43,8 @@ INVARIANT TypeOK
 ---- sweep_int_reaches_the_top.cfg: reaches the top
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT reaches_the_top
 -------------------- MODULE sweep_int --------------------
 \* Sweep and int
@@ -89,4 +91,6 @@ INVARIANT TypeOK
 ---- sweep_int_reaches_the_top.cfg: reaches the top
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT reaches_the_top

@@ -40,4 +40,6 @@ INVARIANT TypeOK
 ---- unreachable_two_is_possible.cfg: two is possible
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT two_is_possible

@@ -56,4 +56,6 @@ INVARIANT nobody_is_eaten
 ---- missionaries_everyone_can_cross.cfg: everyone can cross
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT everyone_can_cross

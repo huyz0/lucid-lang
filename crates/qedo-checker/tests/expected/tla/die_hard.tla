@@ -71,4 +71,6 @@ INVARIANT big_jug_never_holds_4
 ---- die_hard__4_gallons_is_reachable.cfg: 4 gallons is reachable
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT _4_gallons_is_reachable

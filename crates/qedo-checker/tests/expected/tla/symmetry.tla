@@ -107,6 +107,8 @@ INVARIANT the_holder_is_inside_or_leaving
 ---- symmetry_two_visits.cfg: two visits
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT two_visits
 
 ---- left out: anyone can get in: TLA+ cannot say that something stays possible

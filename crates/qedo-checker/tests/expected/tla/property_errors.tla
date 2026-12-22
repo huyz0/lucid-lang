@@ -88,6 +88,8 @@ PROPERTY temporal
 ---- property_errors_possible.cfg: possible
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT possible
 
 ---- left out: always possible: TLA+ cannot say that something stays possible

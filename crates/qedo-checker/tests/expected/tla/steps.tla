@@ -65,4 +65,6 @@ INVARIANT never_three
 ---- steps_line_names.cfg: line names
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT line_names

@@ -82,4 +82,6 @@ INVARIANT TypeOK
 ---- locals_hidden_both_remember.cfg: both remember
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT both_remember

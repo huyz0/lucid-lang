@@ -40,6 +40,7 @@ INVARIANT TypeOK
 SPECIFICATION Spec
 CONSTANT none = none
 CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT a_solution_exists
 -------------------- MODULE n_queens --------------------
 \* N queens
@@ -83,6 +84,7 @@ INVARIANT TypeOK
 SPECIFICATION Spec
 CONSTANT none = none
 CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT a_solution_exists
 -------------------- MODULE n_queens --------------------
 \* N queens
@@ -126,4 +128,5 @@ INVARIANT TypeOK
 SPECIFICATION Spec
 CONSTANT none = none
 CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT a_solution_exists

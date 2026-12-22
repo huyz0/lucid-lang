@@ -117,4 +117,6 @@ PROPERTY progress_2
 ---- alternating_bit_scenario_a_lost_message_is_resent.cfg: scenario: a lost message is resent
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT scenario_a_lost_message_is_resent

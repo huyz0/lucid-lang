@@ -128,4 +128,6 @@ INVARIANT suspects_are_exactly_the_silent_nodes
 ---- failure_detector_a_crash_is_noticed.cfg: a crash is noticed
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT a_crash_is_noticed

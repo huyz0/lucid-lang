@@ -87,7 +87,7 @@ pub fn ty_of(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>) -> Option<Ty
             Ty::Map(_, v) | Ty::List(v, _) => Some(*v),
             Ty::Tuple(ts) => match i.k {
                 K::Lit(Value::Int(i)) => ts.get(usize::try_from(i).ok()?).cloned(),
-                _ => None,
+                _ => ts.iter().all(|t| *t == ts[0]).then(|| ts[0].clone()),
             },
             _ => None,
         },

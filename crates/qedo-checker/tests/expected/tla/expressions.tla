@@ -149,22 +149,26 @@ INVARIANT pool_copies_are_not_at_work_until_spawned
 SPECIFICATION Spec
 CONSTANT none = none
 CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT chatty_2
 
 ---- expressions_anyone_receives.cfg: anyone receives
 SPECIFICATION Spec
 CONSTANT none = none
 CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT anyone_receives
 
 ---- expressions_any_person_sends.cfg: any person sends
 SPECIFICATION Spec
 CONSTANT none = none
 CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT any_person_sends
 
 ---- expressions_state_event.cfg: state event
 SPECIFICATION Spec
 CONSTANT none = none
 CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT state_event

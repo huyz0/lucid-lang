@@ -108,4 +108,6 @@ PROPERTY rule_1
 ---- mixed_497_rule_2.cfg: rule 2
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT rule_2

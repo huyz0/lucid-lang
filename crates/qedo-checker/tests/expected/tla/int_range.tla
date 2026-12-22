@@ -94,10 +94,12 @@ PROPERTY sum
 SPECIFICATION Spec
 CONSTANT none = none
 CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT y_is_never_6
 
 ---- int_range_scenario_three.cfg: scenario: three
 SPECIFICATION Spec
 CONSTANT none = none
 CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT scenario_three

@@ -68,4 +68,5 @@ INVARIANT first_in_first_out
 SPECIFICATION Spec
 CONSTANT none = none
 CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT a_copy_arrives

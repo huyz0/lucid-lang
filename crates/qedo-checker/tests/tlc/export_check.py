@@ -29,6 +29,8 @@ LIMIT = 60
 # What TLC says when a step or a rule has no value.
 BROKEN = re.compile(
     r"TLC threw|[Ee]valuat|Attempted|Assert|unexpected exception|not enumerable|Error: The .*argument")
+# Mistakes of TLC itself, which happen with -continue when it reports a lot.
+CRASH = re.compile(r"java\.lang\.ArrayIndexOutOfBounds|java\.io\.\w*Exception|java\.lang\.NullPointer")
 # What Qedo says about a rule that is just not true.
 ORDINARY = re.compile(r"$|from here|the pattern is complete|this step changes|no step is possible")
 # What TLC says when it cannot read the module.
@@ -173,7 +175,7 @@ def compare(tlc, folder, module, check, left_out):
     # on from a state where something went wrong.
     now.sort(key=lambda l: l != "INVARIANT TypeOK")
     base.append("CONSTRAINT TypeOK")
-    violated, ends = set(), False
+    violated, ends, crashes = set(), False, 0
     free = [l for l in base if not l.startswith("CHECK_DEADLOCK")] + ["CHECK_DEADLOCK FALSE"]
     while True:
         out = tlc(folder, module, "\n".join(base + now) + "\n", "-continue")
@@ -183,13 +185,19 @@ def compare(tlc, folder, module, check, left_out):
             return "error", f"TLC cannot read the module\n{gist(out)}"
         if "can't handle a number this big" in out:
             return "skip", "too big a number for TLC"
-        if "java.lang.ArrayIndexOutOfBounds" not in out and not finished(out):
+        crashed = CRASH.search(out)
+        if not crashed and not finished(out):
             return "error", f"TLC gave no answer\n{out[-600:]}"
         # TLC stops at some even with -continue, sometimes with an error of its own.
         found, stops = violations(out, text)
-        # Reporting several with -continue can crash TLC.
-        if "java.lang.ArrayIndexOutOfBounds" in out:
+        if crashed:
+            # What it found so far counts, and the rest needs another try.
             stops = found
+            crashes += 1
+            if crashes > 9:
+                return "skip", "TLC crashes"
+            if not found:
+                continue
         violated |= found
         # And at a deadlock.
         if "Deadlock reached" in out and not ends:
@@ -247,7 +255,9 @@ def compare(tlc, folder, module, check, left_out):
         if "is either undefined or not an operator" in found:
             return "skip", "TLC loses a variable"
         # Printing the run that breaks a rule can crash TLC.
-        if "Temporal properties were violated" in found and "java.lang.ArrayIndexOutOfBounds" in found:
+        if CRASH.search(found):
+            if "Temporal properties were violated" not in found:
+                return "skip", "TLC crashes"
             violated.add(name)
             continue
         if BROKEN.search(found) or UNREADABLE.search(found) or not finished(found):
@@ -269,6 +279,12 @@ def compare(tlc, folder, module, check, left_out):
             said = "fails" if ops & violated else "holds"
         if said != verdict:
             return "verdict", f'"{rule}" {verdict} in Qedo, {said} in TLC\n{gist(out)}'
+    # The configurations for what is possible have to say so on their own.
+    for goal in sorted(goals):
+        with open(os.path.join(folder, f"{module}_{goal}.cfg")) as f:
+            found = tlc(folder, module, f.read())
+        if found is not None and (f"Invariant {goal} is violated" in found) != (goal in violated):
+            return "error", f"{module}_{goal}.cfg says something else\n{gist(found)}"
     states = re.findall(r"(\d+) distinct states found", out)
     if "Record(" not in text and not cut and int(states[-1]) != check["states"]:
         return "states", f"Qedo {check['states']} states, TLC {states[-1]}"

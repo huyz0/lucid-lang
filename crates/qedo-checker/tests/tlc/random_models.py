@@ -547,9 +547,19 @@ class Model:
                 found += [(f"len({n}) > 0", f"{n}[0].{w}", u) for n, t in lists if t.of[0] == a["ref"]]
                 found += [(f"{n} != none", f"{n}.{w}", u) for n, t in scope.writes
                           if t.kind == "optional" and t.of[0] == a["ref"]]
+        # Through names and variables that hold a copy.
+        for name, t in scope.reads:
+            for a in self.actors:
+                if a["ref"] and t == a["ref"]:
+                    for w, u in a["vars"]:
+                        found.append((None, f"{name}.{w}", u))
+                        found += [(None, f"{name}.{w}.{v}", o) for v, o in a["vars"] if u == a["ref"]]
         if not found:
             return False
         test, place, t = self.one(found)
+        if test is None:
+            self.line(i, f"{place} = {self.expr(t, scope, 1)}")
+            return True
         self.line(i, f"if {test}:")
         self.line(i + 1, f"{place} = {self.expr(t, scope, 1)}")
         if self.often(30):

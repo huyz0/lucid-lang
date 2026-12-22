@@ -161,4 +161,6 @@ PROPERTY other_actors_keep_going
 ---- pause_it_can_still_run.cfg: it can still run
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT it_can_still_run

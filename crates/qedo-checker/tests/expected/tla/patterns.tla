@@ -124,14 +124,20 @@ INVARIANT scenario_pay_after_reset
 ---- patterns_scenario_both_pay.cfg: scenario: both pay
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT scenario_both_pay
 
 ---- patterns_scenario_reset_after_three.cfg: scenario: reset after three
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT scenario_reset_after_three
 
 ---- patterns_scenario_never_happens.cfg: scenario: never happens
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT scenario_never_happens

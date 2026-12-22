@@ -121,4 +121,6 @@ PROPERTY everyone_decides
 ---- two_phase_commit_commit_is_possible.cfg: commit is possible
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT commit_is_possible

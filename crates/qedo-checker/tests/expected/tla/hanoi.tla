@@ -50,4 +50,6 @@ INVARIANT disks_stay_sorted
 ---- hanoi_solvable.cfg: solvable
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT solvable

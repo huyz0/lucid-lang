@@ -67,4 +67,6 @@ INVARIANT cars_and_people_never_move_together
 ---- crossing_people_can_walk.cfg: people can walk
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT people_can_walk

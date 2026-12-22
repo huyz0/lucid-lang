@@ -58,6 +58,8 @@ INVARIANT x_small
 SPECIFICATION Spec
 CONSTANT none = none
 CONSTRAINT Explored
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT y_possible
 -------------------- MODULE settings --------------------
 \* Settings
@@ -119,6 +121,8 @@ INVARIANT x_small
 SPECIFICATION Spec
 CONSTANT none = none
 CONSTRAINT Explored
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT y_possible
 -------------------- MODULE settings --------------------
 \* Settings
@@ -180,6 +184,8 @@ INVARIANT x_small
 SPECIFICATION Spec
 CONSTANT none = none
 CONSTRAINT Explored
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT y_possible
 -------------------- MODULE settings --------------------
 \* Settings
@@ -241,4 +247,6 @@ INVARIANT x_small
 SPECIFICATION Spec
 CONSTANT none = none
 CONSTRAINT Explored
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT y_possible

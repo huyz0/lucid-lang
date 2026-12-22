@@ -125,10 +125,12 @@ INVARIANT comprehensions
 SPECIFICATION Spec
 CONSTANT none = none
 CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT some
 
 ---- types_a_line_is_drawn.cfg: a line is drawn
 SPECIFICATION Spec
 CONSTANT none = none
 CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT a_line_is_drawn

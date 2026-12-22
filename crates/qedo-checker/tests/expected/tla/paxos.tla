@@ -97,4 +97,6 @@ INVARIANT only_one_value_is_chosen
 ---- paxos_a_value_can_be_chosen.cfg: a value can be chosen
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT a_value_can_be_chosen

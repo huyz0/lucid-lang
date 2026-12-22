@@ -73,4 +73,6 @@ INVARIANT money_is_conserved
 ---- transfers_both_transfers_can_finish.cfg: both transfers can finish
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT both_transfers_can_finish

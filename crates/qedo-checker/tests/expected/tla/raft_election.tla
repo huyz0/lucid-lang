@@ -123,6 +123,8 @@ INVARIANT one_leader_per_term
 ---- raft_election_a_leader_can_be_elected.cfg: a leader can be elected
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT a_leader_can_be_elected
 
 ---- left out: can always elect again: TLA+ cannot say that something stays possible

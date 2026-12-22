@@ -1,0 +1,12 @@
+# TLC stops where nothing more can happen, before it gets to the goal.
+var x: 0..3 = 0
+action A:
+    when x == 0
+    x = 1
+action B:
+    when x == 0
+    x = 2
+action C:
+    when x == 2
+    x = 3
+expect "goal": possible x == 3

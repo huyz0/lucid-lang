@@ -69,4 +69,6 @@ PROPERTY work_keeps_happening
 ---- faults_disk_survives_a_restart.cfg: disk survives a restart
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT disk_survives_a_restart

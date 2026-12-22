@@ -72,9 +72,13 @@ INVARIANT mode_follows_x
 ---- actions_high_is_possible.cfg: high is possible
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT high_is_possible
 
 ---- actions_all_counted.cfg: all counted
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT all_counted

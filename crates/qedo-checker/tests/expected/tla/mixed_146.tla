@@ -138,14 +138,20 @@ PROPERTY rule_4
 ---- mixed_146_rule_1.cfg: rule 1
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT rule_1
 
 ---- mixed_146_rule_3.cfg: rule 3
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT rule_3
 
 ---- mixed_146_scenario_a_run.cfg: scenario: a run
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT scenario_a_run

@@ -115,9 +115,13 @@ PROPERTY progress_no_cycle_without_a_progress_step
 ---- processes_the_log_fills.cfg: the log fills
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT the_log_fills
 
 ---- processes_steps_in_a_match_can_be_named.cfg: steps in a match can be named
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT steps_in_a_match_can_be_named

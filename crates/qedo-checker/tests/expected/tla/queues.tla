@@ -120,4 +120,6 @@ INVARIANT TypeOK
 ---- queues_all_work.cfg: all work
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT all_work

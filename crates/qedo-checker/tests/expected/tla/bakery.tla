@@ -63,19 +63,10 @@ Proc_wait(self) ==
 
 Proc_wait_2(self) ==
     /\ pc[self] = "wait 2"
-    /\ IF loop[self] = <<>>
-       THEN /\ pc' = [pc EXCEPT ![self] = "critical"]
-            /\ loop' = [loop EXCEPT ![self] = none]
-            /\ k' = [k EXCEPT ![self] = none]
-            /\ UNCHANGED <<choosing, number, unchecked>>
-       ELSE /\ \E q \in unchecked[self]:
-                 /\ ~choosing[q]
-                 /\ (number[q] = 0 \/ <<number[self], self>>[1] < <<number[q], q>>[1] \/ (<<number[self], self>>[1] = <<number[q], q>>[1] /\ <<number[self], self>>[2] < <<number[q], q>>[2])) = TRUE
-                 /\ unchecked' = [unchecked EXCEPT ![self] = unchecked[self] \ {q}]
-                 /\ pc' = [pc EXCEPT ![self] = "wait 2"]
-                 /\ loop' = [loop EXCEPT ![self] = Tail(loop[self])]
-                 /\ k' = [k EXCEPT ![self] = Head(loop[self])]
-                 /\ UNCHANGED <<choosing, number>>
+    /\ pc' = [pc EXCEPT ![self] = "critical"]
+    /\ loop' = [loop EXCEPT ![self] = none]
+    /\ k' = [k EXCEPT ![self] = none]
+    /\ UNCHANGED <<choosing, number, unchecked>>
 
 Proc_critical(self) ==
     /\ pc[self] = "critical"

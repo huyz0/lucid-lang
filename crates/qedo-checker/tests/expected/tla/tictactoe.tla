@@ -60,9 +60,13 @@ INVARIANT both_cannot_win
 ---- tictactoe_x_can_win.cfg: x can win
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT x_can_win
 
 ---- tictactoe_a_draw_is_possible.cfg: a draw is possible
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT a_draw_is_possible

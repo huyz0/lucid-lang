@@ -172,22 +172,26 @@ INVARIANT only_Node_1_hears_hello
 SPECIFICATION Spec
 CONSTANT none = none
 CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT out_of_order_is_possible
 
 ---- channel_options_in_order_is_possible.cfg: in order is possible
 SPECIFICATION Spec
 CONSTANT none = none
 CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT in_order_is_possible
 
 ---- channel_options_duplicates_happen.cfg: duplicates happen
 SPECIFICATION Spec
 CONSTANT none = none
 CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT duplicates_happen
 
 ---- channel_options_junk_is_ignored_data_handled.cfg: junk is ignored, data handled
 SPECIFICATION Spec
 CONSTANT none = none
 CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT junk_is_ignored_data_handled

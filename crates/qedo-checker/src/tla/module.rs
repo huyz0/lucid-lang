@@ -233,9 +233,15 @@ pub(super) fn write(
     }
     out += &"=".repeat(48 + name.len());
     out.push('\n');
+    // Something is possible even if the model ends or goes wrong elsewhere.
+    let on = if m.settings.deadlock {
+        "CHECK_DEADLOCK FALSE\n"
+    } else {
+        ""
+    };
+    let goal = |n: &str| format!("{config}{on}CONSTRAINT TypeOK\nINVARIANT {n}\n");
     let possible = rules.possible.iter();
-    let possible =
-        possible.map(|(n, p)| (n.clone(), p.clone(), format!("{config}INVARIANT {n}\n")));
+    let possible = possible.map(|(n, p)| (n.clone(), p.clone(), goal(n)));
     let possible = possible.collect();
     config += "INVARIANT TypeOK\n";
     for i in &rules.invariants {

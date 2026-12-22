@@ -133,14 +133,20 @@ INVARIANT a_set_is_no_map
 ---- names_a_message_is_painted.cfg: a message is painted
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT a_message_is_painted
 
 ---- names_moods_differ.cfg: moods differ
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT moods_differ
 
 ---- names_all_flags.cfg: all flags
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT all_flags

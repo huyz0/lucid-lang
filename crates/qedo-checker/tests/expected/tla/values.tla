@@ -87,6 +87,8 @@ INVARIANT map_with_a_filter
 ---- values_step_in_an_if.cfg: step in an if
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT step_in_an_if
 
 ---- left out: an empty map is the empty set: this mixes different kinds of values, which TLA+ tools cannot compare

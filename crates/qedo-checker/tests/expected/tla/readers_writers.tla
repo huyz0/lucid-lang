@@ -88,4 +88,6 @@ INVARIANT one_writer_at_a_time
 ---- readers_writers_writers_may_starve.cfg: writers may starve
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT writers_may_starve

@@ -82,4 +82,6 @@ INVARIANT never_more_than_two_at_once
 ---- pools_all_finish.cfg: all finish
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT all_finish

@@ -183,4 +183,6 @@ INVARIANT never_brews_while_steaming
 ---- espresso_machine_coffee_is_possible.cfg: coffee is possible
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT coffee_is_possible

@@ -86,9 +86,13 @@ INVARIANT TypeOK
 ---- copies_in_places_both_change.cfg: both change
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT both_change
 
 ---- copies_in_places_the_first_counts.cfg: the first counts
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT the_first_counts

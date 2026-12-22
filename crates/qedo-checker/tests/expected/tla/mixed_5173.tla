@@ -136,4 +136,6 @@ INVARIANT rule_3
 ---- mixed_5173_scenario_a_run.cfg: scenario: a run
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT scenario_a_run

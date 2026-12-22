@@ -112,4 +112,6 @@ PROPERTY progress_no_cycle_without_a_progress_step
 ---- stay_a_request_can_come.cfg: a request can come
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT a_request_can_come

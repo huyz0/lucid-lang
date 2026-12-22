@@ -187,14 +187,20 @@ PROPERTY starts_as_given
 ---- nested_maps_are_equal.cfg: maps are equal
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT maps_are_equal
 
 ---- nested_boxes.cfg: boxes
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT boxes
 
 ---- nested_a_pair.cfg: a pair
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT a_pair

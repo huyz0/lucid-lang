@@ -103,29 +103,41 @@ INVARIANT never_of_type_2
 ---- clashes_types.cfg: types
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT types
 
 ---- clashes_a_rule_with_a_name_that_is_much_too_long_to_be_the_name_of_a.cfg: a rule with a name that is much too long to be the name of a file, which TLC needs for each goal
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT a_rule_with_a_name_that_is_much_too_long_to_be_the_name_of_a
 
 ---- clashes_each.cfg: each
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT each
 
 ---- clashes_each_2.cfg: each
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT each_2
 
 ---- clashes_scenario_one_after_the_other.cfg: scenario: one after the other
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT scenario_one_after_the_other
 
 ---- clashes_scenario_one_after_the_other_2.cfg: scenario: one after the other
 SPECIFICATION Spec
 CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
 INVARIANT scenario_one_after_the_other_2
