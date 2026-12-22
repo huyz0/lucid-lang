@@ -83,6 +83,8 @@ export async function testRepositories(page: Page) {
     "specs/<img src=x>.qed": simple,
     "tests/lfs.qed": "version https://git-lfs.github.com/spec/v1\noid 1",
   };
+  const listed = Object.entries(texts);
+  texts["specs/unlisted.qed"] = simple;
   const requests: string[] = [];
   let limited = false,
     broken = false;
@@ -117,7 +119,7 @@ export async function testRepositories(page: Page) {
           tree: [
             { path: "specs", mode: "040000", type: "tree" },
             { path: "specs/link.qed", mode: "120000", type: "blob", size: 9 },
-            ...Object.entries(texts).map(([file, text]) => ({
+            ...listed.map(([file, text]) => ({
               path: file,
               mode: "100644",
               type: "blob",
@@ -217,7 +219,6 @@ export async function testRepositories(page: Page) {
     .waitFor();
 
   // GitHub shortened the list, so a file outside it may still be there.
-  texts["specs/unlisted.qed"] = simple;
   await page.click("#openRepo");
   assert.equal(await page.inputValue("#repoAddress"), "a/b@feature/x");
   await page.fill(
@@ -233,6 +234,22 @@ export async function testRepositories(page: Page) {
   );
   await page.click("#repoOpen");
   await status.getByText("there is no specs/absent.qed").waitFor();
+  // A path cannot climb into another repository under the name of this one.
+  for (const path of [
+    "../../../evil/c/main/x.qed",
+    "specs//x.qed",
+    "./x.qed",
+  ]) {
+    requests.length = 0;
+    await page.evaluate((model) => {
+      location.hash = new URLSearchParams({ repo: "a/b", model }).toString();
+    }, path);
+    await status.getByText("there is no " + path).waitFor();
+    assert.deepEqual(requests, [
+      "/repos/a/b/commits/HEAD",
+      "/repos/a/b/git/trees/" + commit,
+    ]);
+  }
   await page.click("#close");
 
   // Links open a model without the dialog, and a list without a model.
@@ -246,7 +263,7 @@ export async function testRepositories(page: Page) {
   });
   await status.getByText("commit 0123456").waitFor();
   for (const width of [
-    320, 360, 390, 430, 491, 551, 731, 768, 820, 951, 1440,
+    320, 360, 390, 430, 441, 461, 491, 551, 731, 768, 820, 951, 1440,
   ]) {
     await page.setViewportSize({ width, height: 900 });
     const wide = await page.evaluate(
@@ -256,16 +273,32 @@ export async function testRepositories(page: Page) {
   }
 
   // Trying a link again opens what it names, after a lost connection too.
-  broken = true;
-  await page.evaluate(() => {
-    location.hash = "repo=a/b&ref=feature/x&model=specs/detailed.qed";
-  });
-  await status.getByText("Cannot reach GitHub").waitFor();
-  broken = false;
-  await page.click("#repoOpen");
-  await filename.getByText("detailed.qed", { exact: true }).waitFor();
-  assert.equal(requests.at(-1), "/a/b/" + commit + "/specs/simple.qed");
+  const retry = async (hash: string, box: string, file: string) => {
+    broken = true;
+    await page.evaluate((h) => {
+      location.hash = h;
+    }, hash);
+    await status.getByText("Cannot reach GitHub").waitFor();
+    assert.equal(await page.inputValue("#repoAddress"), box);
+    broken = false;
+    requests.length = 0;
+    await page.click("#repoOpen");
+    await filename.getByText(file, { exact: true }).waitFor();
+  };
+  await retry(
+    "repo=https://github.com/a/b/blob/feature/x/specs/broken.qed",
+    "a/b",
+    "broken.qed",
+  );
   assert.ok(requests.includes("/repos/a/b/commits/feature/x"));
+  await retry(
+    "repo=a/b&ref=feature/x&model=specs/detailed.qed",
+    "a/b@feature/x",
+    "detailed.qed",
+  );
+  assert.equal(requests[0], "/repos/a/b/commits/feature/x");
+  await page.locator("#badge").getByText("All passed").waitFor();
+  assert.equal(requests.at(-1), "/a/b/" + commit + "/specs/simple.qed");
 
   // A newer link wins over a repository that is still loading.
   let release = () => {};

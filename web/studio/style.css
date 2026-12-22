@@ -1557,7 +1557,7 @@ dialog:has(#repo) {
     padding: 0 4px;
   }
 }
-@media (max-width: 440px) {
+@media (max-width: 460px) {
   header strong {
     font-size: 0;
     gap: 0;

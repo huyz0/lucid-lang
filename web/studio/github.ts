@@ -221,8 +221,10 @@ async function download(repo: Repo, path: string) {
     throw Error(path + " is a link or a submodule, which Studio cannot follow");
   const missing = "there is no " + path + " in the repository";
   const large = path + " is larger than 1 MB";
-  // A shortened list does not show that a file is missing.
-  if (size === undefined && !repo.partial) throw Error(missing);
+  // A shortened list does not show that a file is missing. A path with dots
+  // would lead to another repository, and GitHub never lists one.
+  const odd = path.split("/").some((part) => /^\.{0,2}$/.test(part));
+  if (size === undefined && (odd || !repo.partial)) throw Error(missing);
   if (size !== undefined && size > largest) throw Error(large);
   const { response, body } = await request(
     raw + [repo.owner, repo.name, repo.commit].join("/") + "/" + encoded(path),

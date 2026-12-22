@@ -38,10 +38,13 @@ export function installRepos({
         '<small>Studio reads it straight from GitHub, which sees your IP address and what you open.</small><button class="primary" id="repoOpen">Open</button>' +
         '<p id="repoStatus" role="status"></p><div id="repoModels" hidden><input id="repoFilter" type="search" placeholder="Filter by path" aria-label="Filter by path"><div id="repoList"></div></div></div>',
       () => {
+        // Trying a link again still opens all that it names.
+        if (start && input.value === address) {
+          void open(start.at, start.model);
+          return;
+        }
         const at = parseAddress(input.value);
-        // Trying a link again still opens the model that it names.
-        if (at)
-          void open(at, input.value === address ? start?.model : undefined);
+        if (at) void open(at);
         else report("Enter owner/name or an address on github.com.", true);
       },
     );
