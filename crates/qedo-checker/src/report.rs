@@ -465,19 +465,21 @@ pub fn describe_step(m: &Model, unit: Option<u32>, events: &[Event]) -> String {
     parts.join(", ")
 }
 
+/// What a state holds that `prev` does not, such as `x = 3`: all of it
+/// without `prev`.
+pub fn changes(m: &Model, prev: Option<&[Value]>, state: &[Value]) -> Vec<String> {
+    let slots = state.iter().enumerate();
+    slots
+        .filter(|&(slot, v)| visible(m, slot) && prev.is_none_or(|p| p[slot] != *v))
+        .map(|(slot, v)| show_slot(m, slot, v))
+        .collect()
+}
+
 /// Writes a trace, one step per line with the variables it changed.
 pub fn render_trace(m: &Model, t: &Trace, out: &mut String) {
     let mut prev: Option<&[Value]> = None;
     for (i, step) in t.steps.iter().enumerate() {
-        let mut changes = Vec::new();
-        for (slot, v) in step.state.iter().enumerate() {
-            if !visible(m, slot) {
-                continue;
-            }
-            if prev.is_none_or(|p| p[slot] != *v) {
-                changes.push(show_slot(m, slot, v));
-            }
-        }
+        let changes = changes(m, prev, &step.state);
         let what = if i == 0 {
             "initial state".to_string()
         } else {

@@ -41,6 +41,7 @@ If you used the repository before this release, these names, results and rules c
 - A note when a fair process may wait forever on a lossy channel.
 - `qedo check` exits 3 when nothing failed but states or time ran out first.
 - `qedo --version`.
+- `qedo mcp` lets AI agents check models, walk through runs, prove rules, compare logs and read about the language, over the Model Context Protocol.
 - Studio opens models from public GitHub repositories, and links can point to one. For models with annotations it shows which method in the repository implements each action.
 - `qedo bindings --resolve` skips files that do not mention the type, so a broken one no longer stops it.
 - Studio opens the example named in its address, such as `#example=transfer`, or the model that the address carries.

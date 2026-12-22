@@ -44,6 +44,9 @@ mod induct;
 #[path = "qedo/lsp.rs"]
 mod lsp;
 #[cfg(not(target_family = "wasm"))]
+#[path = "qedo/mcp.rs"]
+mod mcp;
+#[cfg(not(target_family = "wasm"))]
 #[path = "qedo/models.rs"]
 mod models;
 #[cfg(not(target_family = "wasm"))]
@@ -93,6 +96,7 @@ fn native_command(cmd: &str, rest: &[String]) -> ExitCode {
         "patterns" => patterns(rest),
         "locations" => attach::locations(rest),
         "lsp" if rest.is_empty() => lsp::run(),
+        "mcp" if rest.is_empty() => mcp::run(),
         "bindings" => attach::bindings(rest),
         "service" => service::run(rest),
         "attach" => attach::discover(rest),

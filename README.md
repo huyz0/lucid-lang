@@ -116,7 +116,8 @@ tests catch.
 Use [native annotations](design/native-annotations.md) such as `@location("src")`
 above the model or `@bind("withdraw")` above an action to map existing code.
 Inspect matches with `qedo bindings model.qed --resolve`. Run
-[`qedo lsp`](design/native-annotations.md#language-server) for editor support.
+[`qedo lsp`](design/native-annotations.md#language-server) for editor support,
+and `qedo mcp` as a server for [AI agents](https://huyz0.github.io/qedo/ai#give-the-agent-tools).
 
 To leave application sources unchanged, [attach a model](design/attached-models.md)
 using a separate YAML mapping or a comment header in the model. Both generate

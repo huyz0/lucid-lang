@@ -56,6 +56,7 @@ fn usage_lists_all_commands() {
             "bind",
             "locations",
             "lsp",
+            "mcp",
             "bindings",
             "service",
             "verify",
