@@ -1,7 +1,7 @@
 //! The module around the steps: declarations, the start, fairness, the
 //! rules, and the configurations for TLC.
 
-use super::expr::{quoted, Cx, AND, NOT, OPERATOR, X};
+use super::expr::{quoted, Cx, AND, IMPLIES, NOT, OPERATOR, X};
 use super::step::{print, Item, Progress};
 use super::{Export, Helper, Memory, Src, Unit, View, Why, Writer, R};
 use crate::ir::*;
@@ -606,6 +606,8 @@ fn rule(
         return Ok(());
     }
     for (x, i) in possible.into_iter().zip(&p.instances) {
+        // States outside of their types are no answer: something went wrong.
+        let x = X::new(format!("TypeOK => {}", x.at(NOT)), IMPLIES, x.ty);
         let title = match i.binding.is_empty() {
             true => format!("{title}\\* Possible if TLC finds this violated.\n"),
             false => format!(

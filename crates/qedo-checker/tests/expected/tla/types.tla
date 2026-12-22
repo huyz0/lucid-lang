@@ -99,11 +99,11 @@ comprehensions == {v * 2: v \in {v \in seen: v > 0}} \subseteq {2, 4, 6} /\ (LET
 
 \* some
 \* Possible if TLC finds this violated.
-some == ~(\E v \in seen: v = 3)
+some == TypeOK => ~(\E v \in seen: v = 3)
 
 \* a line is drawn
 \* Possible if TLC finds this violated.
-a_line_is_drawn == ~match_line(shape)
+a_line_is_drawn == TypeOK => ~match_line(shape)
 =====================================================
 
 ---- types.cfg

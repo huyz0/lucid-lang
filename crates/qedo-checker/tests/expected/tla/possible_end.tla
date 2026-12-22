@@ -35,7 +35,7 @@ Spec == Init /\ [][Next]_vars
 
 \* goal
 \* Possible if TLC finds this violated.
-goal == ~(x = 3)
+goal == TypeOK => ~(x = 3)
 ============================================================
 
 ---- possible_end.cfg

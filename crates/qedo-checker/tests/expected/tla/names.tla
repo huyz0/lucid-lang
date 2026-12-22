@@ -100,15 +100,15 @@ _3_is_too_much == ~(Init_2 = 3)
 
 \* a message is painted
 \* Possible if TLC finds this violated.
-a_message_is_painted == ~(self_2 = [type |-> "Paint", value |-> "dark"])
+a_message_is_painted == TypeOK => ~(self_2 = [type |-> "Paint", value |-> "dark"])
 
 \* moods differ
 \* Possible if TLC finds this violated.
-moods_differ == ~(mood = [type |-> "Bad", why |-> "dark"])
+moods_differ == TypeOK => ~(mood = [type |-> "Bad", why |-> "dark"])
 
 \* all flags
 \* Possible if TLC finds this violated.
-all_flags == ~(\E s \in {"pale", "dark"}: flags[s] = {TRUE, FALSE})
+all_flags == TypeOK => ~(\E s \in {"pale", "dark"}: flags[s] = {TRUE, FALSE})
 
 \* names have an order
 names_have_an_order == Sorted({"pale", "dark"}, LAMBDA a, b: Before(a, b))[1] = "pale" /\ Sorted({"pale", "dark"}, LAMBDA a, b: Before(b, a))[1] # Sorted({"pale", "dark"}, LAMBDA a, b: Before(a, b))[1]

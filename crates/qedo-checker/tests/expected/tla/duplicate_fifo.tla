@@ -54,7 +54,7 @@ first_in_first_out == got = <<>> \/ Head(got) = 1
 
 \* a copy arrives
 \* Possible if TLC finds this violated.
-a_copy_arrives == ~(got = <<1, 1, 0>>)
+a_copy_arrives == TypeOK => ~(got = <<1, 1, 0>>)
 ==============================================================
 
 ---- duplicate_fifo.cfg

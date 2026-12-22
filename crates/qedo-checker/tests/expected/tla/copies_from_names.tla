@@ -122,43 +122,43 @@ Spec == Init /\ [][Next]_vars
 
 \* step 1
 \* Possible if TLC finds this violated.
-step_1 == ~(x[2] = 1)
+step_1 == TypeOK => ~(x[2] = 1)
 
 \* step 2
 \* Possible if TLC finds this violated.
-step_2 == ~(x[2] = 2)
+step_2 == TypeOK => ~(x[2] = 2)
 
 \* step 3
 \* Possible if TLC finds this violated.
-step_3 == ~(x[2] = 3)
+step_3 == TypeOK => ~(x[2] = 3)
 
 \* step 4
 \* Possible if TLC finds this violated.
-step_4 == ~(x[2] = 4)
+step_4 == TypeOK => ~(x[2] = 4)
 
 \* step 5
 \* Possible if TLC finds this violated.
-step_5 == ~(x[2] = 5)
+step_5 == TypeOK => ~(x[2] = 5)
 
 \* step 6
 \* Possible if TLC finds this violated.
-step_6 == ~(x[3] = 6)
+step_6 == TypeOK => ~(x[3] = 6)
 
 \* step 8
 \* Possible if TLC finds this violated.
-step_8 == ~(x[2] = 8)
+step_8 == TypeOK => ~(x[2] = 8)
 
 \* step 9
 \* Possible if TLC finds this violated.
-step_9 == ~(x[2] = 9)
+step_9 == TypeOK => ~(x[2] = 9)
 
 \* receive
 \* Possible if TLC finds this violated.
-receive == ~(x[2] = 0 /\ q # <<>>)
+receive == TypeOK => ~(x[2] = 0 /\ q # <<>>)
 
 \* handler
 \* Possible if TLC finds this violated.
-handler == ~(x[2] = 3 /\ q # <<>>)
+handler == TypeOK => ~(x[2] = 3 /\ q # <<>>)
 =================================================================
 
 ---- copies_from_names.cfg

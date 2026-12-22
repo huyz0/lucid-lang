@@ -1,0 +1,24 @@
+# With a condition around them the same changes are fine.
+actor P count 2:
+    var x: 0..2 = 0
+actor One:
+    var y: 0..1 = 0
+var h: P or none = none
+var o: One or none = none
+action Set:
+    pick p from {none, P[1]}
+    if p != none:
+        p.x = 1
+    if h != none:
+        h.x = 2
+        h = none
+    else:
+        h = P[2]
+action Single:
+    if o != none:
+        o.y = 1 - o.y
+        o = none
+    else:
+        o = One
+expect "ids": always h == none or h.id == 2
+expect "one": always o == none or o.y <= 1

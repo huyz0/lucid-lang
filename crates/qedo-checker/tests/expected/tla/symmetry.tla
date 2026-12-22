@@ -92,7 +92,7 @@ the_holder_is_inside_or_leaving == \A c \in Client: c \in inside => holder = c
 
 \* two visits
 \* Possible if TLC finds this violated.
-two_visits == ~(\E c \in Client: visits[c] = 1)
+two_visits == TypeOK => ~(\E c \in Client: visits[c] = 1)
 
 \* Left out: "anyone can get in": TLA+ cannot say that something stays possible.
 ========================================================

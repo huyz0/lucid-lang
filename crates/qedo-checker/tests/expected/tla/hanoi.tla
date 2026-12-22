@@ -35,7 +35,7 @@ Spec == Init /\ [][Next]_vars
 
 \* solvable
 \* Possible if TLC finds this violated.
-solvable == ~(pegs["c"] = <<3, 2, 1>>)
+solvable == TypeOK => ~(pegs["c"] = <<3, 2, 1>>)
 
 \* disks stay sorted
 disks_stay_sorted == \A p \in {"a", "b", "c"}: \A i \in Elems([i \in 1..(Len(pegs[p]) - 1) |-> 1 + i - 1]): pegs[p][(i - 1) + 1] > pegs[p][i + 1]

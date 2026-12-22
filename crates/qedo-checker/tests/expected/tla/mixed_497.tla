@@ -87,7 +87,7 @@ rule_1 == [][Sum([x15 \in {"red", "green", "blue"} |-> v6']) = Sum([x15 \in {"re
 
 \* rule 2
 \* Possible if TLC finds this violated.
-rule_2 == ~(v6 = def8)
+rule_2 == TypeOK => ~(v6 = def8)
 
 \* rule 3
 rule_3 == def8 # 2

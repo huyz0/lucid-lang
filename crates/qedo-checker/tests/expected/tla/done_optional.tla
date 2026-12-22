@@ -67,7 +67,7 @@ Spec == Init /\ [][Next \/ Terminating]_vars
 
 \* watching
 \* Possible if TLC finds this violated.
-watching == ~(who # none /\ alive[who] /\ pc[who] = "rest")
+watching == TypeOK => ~(who # none /\ alive[who] /\ pc[who] = "rest")
 =============================================================
 
 ---- done_optional.cfg

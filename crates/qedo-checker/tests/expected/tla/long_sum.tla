@@ -172,7 +172,7 @@ Spec == Init /\ [][Next]_vars
 
 \* x
 \* Possible if TLC finds this violated.
-x_2 == ~(x = 2)
+x_2 == TypeOK => ~(x = 2)
 
 \* y
 y_2 == y <= 3

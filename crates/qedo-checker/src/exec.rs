@@ -234,6 +234,8 @@ struct Run<'a> {
     progress: bool,
     /// Running a process step (so the end of the body ends the process).
     process: bool,
+    /// Running a handler of a monitor, which may not change the model.
+    monitor: bool,
     /// The events of the step, for monitor handlers (`last step is`).
     events: &'a [Event],
 }
@@ -328,6 +330,7 @@ pub(crate) fn steps(m: &Model, state: &[Value], u: usize, out: &mut Vec<Step>) {
                 }),
                 progress: *progress,
                 process: false,
+                monitor: false,
                 events: &[],
             };
             r.exec(0, Work::new(state, new_frame(p.frame)));
@@ -549,6 +552,7 @@ fn process_step(m: &Model, state: &[Value], unit: &Unit, out: &mut Vec<Step>) {
         }),
         progress: p.progress.contains(&pc),
         process: true,
+        monitor: false,
         events: &[],
     };
     r.exec(pc, Work::new(state, frame));
@@ -648,6 +652,7 @@ fn run_handler(
         step: None,
         progress: false,
         process: false,
+        monitor: true,
         events: evs,
     };
     let mut w = Work::new(start, frame);
@@ -1066,6 +1071,12 @@ impl Run<'_> {
         if path.iter().any(|p| matches!(p, PathStep::Field(_))) {
             let en = env(self, st!(w));
             if let Some((slot, n)) = self.through_copies(&en, start, path, keys, span)? {
+                if self.monitor {
+                    return Err(EvalError::new(
+                        span,
+                        "a monitor may read the model's variables but not change them",
+                    ));
+                }
                 found = Some((slot, &self.m.slots[slot].name));
                 (path, keys) = (&path[n..], &keys[n..]);
             }

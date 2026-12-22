@@ -75,7 +75,7 @@ one_writer_at_a_time ==
 
 \* writers may starve
 \* Possible if TLC finds this violated.
-writers_may_starve == ~(\E w \in Writer: Writer_pc[w] = "start")
+writers_may_starve == TypeOK => ~(\E w \in Writer: Writer_pc[w] = "start")
 ===============================================================
 
 ---- readers_writers.cfg

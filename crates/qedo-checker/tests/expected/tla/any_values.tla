@@ -41,7 +41,7 @@ Spec == Init /\ [][Next]_vars
 
 \* every shape
 \* Possible if TLC finds this violated.
-every_shape == ~(u = [type |-> "Dot", n |-> 1] /\ o = none /\ a = 2 /\ l = <<TRUE>> /\ s = {0, 1})
+every_shape == TypeOK => ~(u = [type |-> "Dot", n |-> 1] /\ o = none /\ a = 2 /\ l = <<TRUE>> /\ s = {0, 1})
 
 \* maps are total
 maps_are_total == Cardinality(DOMAIN m) = 2

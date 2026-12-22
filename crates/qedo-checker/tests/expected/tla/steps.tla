@@ -50,7 +50,7 @@ Spec == Init /\ [][Next \/ Terminating]_vars
 
 \* line names
 \* Possible if TLC finds this violated.
-line_names == ~(pc = "Done")
+line_names == TypeOK => ~(pc = "Done")
 
 \* never three
 never_three == x # 3

@@ -109,7 +109,7 @@ Spec == Init /\ [][Next]_vars
 
 \* all work
 \* Possible if TLC finds this violated.
-all_work == ~(worked = 3)
+all_work == TypeOK => ~(worked = 3)
 ======================================================
 
 ---- queues.cfg

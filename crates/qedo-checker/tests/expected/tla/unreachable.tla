@@ -29,7 +29,7 @@ Spec == Init /\ [][Next \/ Terminating]_vars
 
 \* two is possible
 \* Possible if TLC finds this violated.
-two_is_possible == ~(x = 2)
+two_is_possible == TypeOK => ~(x = 2)
 ===========================================================
 
 ---- unreachable.cfg

@@ -30,7 +30,7 @@ Spec == Init /\ [][Next]_vars
 
 \* y
 \* Possible if TLC finds this violated.
-y_2 == ~(y = 1)
+y_2 == TypeOK => ~(y = 1)
 ==========================================================
 
 ---- local_side.cfg

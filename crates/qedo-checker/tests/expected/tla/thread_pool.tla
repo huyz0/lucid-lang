@@ -85,7 +85,7 @@ no_job_twice == Cardinality(finished) <= 4
 
 \* scenario: two workers at once
 \* Possible if TLC finds this violated.
-scenario_two_workers_at_once == 2 \notin matched
+scenario_two_workers_at_once == TypeOK => 2 \notin matched
 ===========================================================
 
 ---- thread_pool.cfg

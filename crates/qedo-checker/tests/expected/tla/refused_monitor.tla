@@ -1,1 +1,1 @@
-line 8: a monitor that makes a choice has no counterpart in TLA+
+line 11: a monitor may not change the model

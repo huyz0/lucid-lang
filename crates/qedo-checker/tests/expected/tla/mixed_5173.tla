@@ -122,7 +122,7 @@ rule_3 == (\E e \in Elems(last.events): e.kind = "step" /\ e.actor = "Actor2" /\
 
 \* scenario: a run
 \* Possible if TLC finds this violated.
-scenario_a_run == 2 \notin matched
+scenario_a_run == TypeOK => 2 \notin matched
 ==========================================================
 
 ---- mixed_5173.cfg

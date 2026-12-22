@@ -81,9 +81,11 @@ these rules and leaves them out. A model with a step that has no translation is
 refused, with the line. That happens when a loop inside one step goes through
 a collection that changes and may hold more than 32 values, when a step has too
 many different paths, or when a monitor makes a choice. TLA+ writes a copy of
-`actor A in S` like its element of `S`, so a model or rule that depends on the
-difference is refused or left out as well. So is one that compares values of different kinds, such as a set
-and a map, beyond asking whether both are empty.
+`actor A count N` like a number and one of `actor A in S` like its element of
+`S`, so a model or rule that depends on the difference is refused or left out
+as well. So is one that mixes values of different kinds, by comparing a set
+with a list, counting with a copy, or putting either where a number belongs.
+Qedo reports most of these as errors when it gets there.
 
 Some differences remain, because TLC works in another way:
 
@@ -93,6 +95,9 @@ Some differences remain, because TLC works in another way:
 - A record or message that is built but neither stored nor sent, as in
   `when m != Data(n: x + 1)`, may hold an `int` outside of `int in`. TLC goes
   on where Qedo ends the search.
+- Where the search ends at a bound such as `int in`, Qedo does not follow the
+  runs that leave the explored part, and says that its answer is incomplete.
+  For TLC such a run stops there, so a rule like `eventually n == 5` fails.
 - TLC has no numbers above 2,147,483,647 and stops with an error at one.
 - TLC looks at `done when` in every state, Qedo only where no step is
   possible. A condition that has no value in some state stops TLC there.

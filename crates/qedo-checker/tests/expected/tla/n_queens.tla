@@ -27,7 +27,7 @@ Spec == Init /\ [][Next]_vars
 
 \* a solution exists
 \* Possible if TLC finds this violated.
-a_solution_exists == ~TRUE
+a_solution_exists == TypeOK => ~TRUE
 ========================================================
 
 ---- n_queens.cfg
@@ -71,7 +71,7 @@ Spec == Init /\ [][Next]_vars
 
 \* a solution exists
 \* Possible if TLC finds this violated.
-a_solution_exists == ~TRUE
+a_solution_exists == TypeOK => ~TRUE
 ========================================================
 
 ---- n_queens.cfg
@@ -115,7 +115,7 @@ Spec == Init /\ [][Next]_vars
 
 \* a solution exists
 \* Possible if TLC finds this violated.
-a_solution_exists == ~TRUE
+a_solution_exists == TypeOK => ~TRUE
 ========================================================
 
 ---- n_queens.cfg

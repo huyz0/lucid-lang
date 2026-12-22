@@ -143,19 +143,19 @@ Spec == Init /\ [][Next]_vars
 
 \* out of order is possible
 \* Possible if TLC finds this violated.
-out_of_order_is_possible == ~(got = <<1, 0>>)
+out_of_order_is_possible == TypeOK => ~(got = <<1, 0>>)
 
 \* in order is possible
 \* Possible if TLC finds this violated.
-in_order_is_possible == ~(got = <<0, 1>>)
+in_order_is_possible == TypeOK => ~(got = <<0, 1>>)
 
 \* duplicates happen
 \* Possible if TLC finds this violated.
-duplicates_happen == ~(dups = 3)
+duplicates_happen == TypeOK => ~(dups = 3)
 
 \* junk is ignored, data handled
 \* Possible if TLC finds this violated.
-junk_is_ignored_data_handled == ~(shouts = 1 /\ hits[1] = 1)
+junk_is_ignored_data_handled == TypeOK => ~(shouts = 1 /\ hits[1] = 1)
 
 \* only Node[1] hears hello
 only_Node_1_hears_hello == hits[2] = 0

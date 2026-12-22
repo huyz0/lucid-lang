@@ -70,7 +70,7 @@ never_more_than_two_at_once == Cardinality({w \in Worker: job[w] > 0 /\ ~(~alive
 
 \* all finish
 \* Possible if TLC finds this violated.
-all_finish == ~(finished = 3)
+all_finish == TypeOK => ~(finished = 3)
 =====================================================
 
 ---- pools.cfg

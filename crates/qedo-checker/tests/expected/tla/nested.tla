@@ -107,15 +107,15 @@ joined == Len(by_name["ana"] \o by_name["ben"]) <= 4
 
 \* maps are equal
 \* Possible if TLC finds this violated.
-maps_are_equal == ~(by_name = ("ben" :> <<>>) @@ ("ana" :> <<2, 0>>))
+maps_are_equal == TypeOK => ~(by_name = ("ben" :> <<>>) @@ ("ana" :> <<2, 0>>))
 
 \* boxes
 \* Possible if TLC finds this violated.
-boxes == ~(bag[0] = [type |-> "Box", size |-> "large", count |-> 2])
+boxes == TypeOK => ~(bag[0] = [type |-> "Box", size |-> "large", count |-> 2])
 
 \* a pair
 \* Possible if TLC finds this violated.
-a_pair == ~(maybe = <<1, TRUE>>)
+a_pair == TypeOK => ~(maybe = <<1, TRUE>>)
 
 \* flat
 flat == \A l \in Elems(deep): \A x \in Elems(l): x < 2

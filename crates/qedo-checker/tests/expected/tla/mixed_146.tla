@@ -110,21 +110,21 @@ watch_in_order == \E x18 \in {TRUE}: v5 < seen
 
 \* rule 1
 \* Possible if TLC finds this violated.
-rule_1 == ~((1 > v5 \/ v5 <= 0) /\ ~(v5 = 0))
+rule_1 == TypeOK => ~((1 > v5 \/ v5 <= 0) /\ ~(v5 = 0))
 
 \* rule 2
 rule_2 == 2 \notin matched
 
 \* rule 3
 \* Possible if TLC finds this violated.
-rule_3 == ~((v5 # 3 \/ v5 <= 3) /\ 1 \in {})
+rule_3 == TypeOK => ~((v5 # 3 \/ v5 <= 3) /\ 1 \in {})
 
 \* rule 4
 rule_4 == [][Sum([x17 \in 0..1 |-> -1]) = Sum([x17 \in 0..1 |-> -1])]_vars
 
 \* scenario: a run
 \* Possible if TLC finds this violated.
-scenario_a_run == 3 \notin matched_2
+scenario_a_run == TypeOK => 3 \notin matched_2
 =========================================================
 
 ---- mixed_146.cfg

@@ -74,7 +74,7 @@ Spec == Init /\ [][Next \/ Terminating]_vars
 
 \* copies keep their own values
 \* Possible if TLC finds this violated.
-copies_keep_their_own_values == ~(v[1] = 1 /\ v[2] = 3)
+copies_keep_their_own_values == TypeOK => ~(v[1] = 1 /\ v[2] = 3)
 ========================================================
 
 ---- restarts.cfg

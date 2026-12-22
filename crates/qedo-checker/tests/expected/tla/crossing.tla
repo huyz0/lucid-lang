@@ -55,7 +55,7 @@ cars_and_people_never_move_together == ~(light = "green" /\ walking)
 
 \* people can walk
 \* Possible if TLC finds this violated.
-people_can_walk == ~walking
+people_can_walk == TypeOK => ~walking
 ========================================================
 
 ---- crossing.cfg

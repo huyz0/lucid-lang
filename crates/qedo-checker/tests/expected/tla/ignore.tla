@@ -43,7 +43,7 @@ in_range == pos <= 3
 
 \* back home
 \* Possible if TLC finds this violated.
-back_home == ~(pos = 0 /\ turns > 0)
+back_home == TypeOK => ~(pos = 0 /\ turns > 0)
 ======================================================
 
 ---- ignore.cfg

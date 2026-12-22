@@ -359,6 +359,8 @@ pub(super) struct Path {
     moved: bool,
     /// The process goes on to another place.
     left: bool,
+    /// In a handler of a monitor, which changes nothing of the model.
+    watching: bool,
     /// Variables that certainly differ, unless they are set again.
     counted: BTreeSet<usize>,
     sent: BTreeSet<usize>,
@@ -539,6 +541,7 @@ impl<'m> Writer<'m> {
         name: &str,
         span: Span,
     ) -> R<()> {
+        self.takes(&value.ty, ty, span)?;
         if self.may_misfit(&value.ty, ty) {
             self.doubts += 1;
             path.doubts.push(Doubt {
@@ -583,6 +586,7 @@ impl<'m> Writer<'m> {
                 match *super::types::present(&x.ty) {
                     Ty::Actor { actor, .. } => {
                         let var = self.m.actors[actor as usize].var_index[f];
+                        self.present(sink, &x);
                         let copy = (!single(self, actor)).then_some(x.s);
                         (self.actor_var(actor, var), copy)
                     }
@@ -590,7 +594,7 @@ impl<'m> Writer<'m> {
                     _ => {
                         let mut cur = self.field(x, *f, &path.cx, span)?;
                         for (n, step) in target.path.iter().enumerate() {
-                            if let Some(start) = self.through_copy(&cur, step, span)? {
+                            if let Some(start) = self.through_copy(&cur, step, sink, span)? {
                                 let rest = &target.path[n + 1..];
                                 return self.assign_at((path, sink), start, rest, op, value, span);
                             }
@@ -612,9 +616,25 @@ impl<'m> Writer<'m> {
         self.assign_at((path, sink), start, &target.path, op, value, span)
     }
 
+    /// A copy whose variable changes has to be there: `EXCEPT` skips `none`.
+    fn present(&self, sink: &mut Sink, x: &X) {
+        if matches!(x.ty, Ty::Optional(_)) {
+            sink.assert(format!(
+                "Assert({} # none, \"there is no copy here\")",
+                x.at(OPERATOR)
+            ));
+        }
+    }
+
     /// The variable, with its copy, that `step` leads to from a value that is
     /// a copy of an actor.
-    fn through_copy(&self, x: &X, step: &PathStep, span: Span) -> R<Option<Start>> {
+    fn through_copy(
+        &self,
+        x: &X,
+        step: &PathStep,
+        sink: &mut Sink,
+        span: Span,
+    ) -> R<Option<Start>> {
         let holds = super::types::present(&x.ty);
         let (PathStep::Field(f), &Ty::Actor { actor, .. }) = (step, holds) else {
             return Ok(None);
@@ -622,6 +642,7 @@ impl<'m> Writer<'m> {
         let actor_vars = &self.m.actors[actor as usize];
         let offset = actor_vars.var_index.get(f);
         let offset = *offset.ok_or_else(|| Why::new(span, "the actor has no such variable"))?;
+        self.present(sink, x);
         let copy = (!actor_vars.single).then(|| x.s.clone());
         Ok(Some((self.actor_var(actor, offset), copy)))
     }
@@ -640,8 +661,13 @@ impl<'m> Writer<'m> {
         let mut at: Vec<String> = copy.iter().map(|c| format!("[{c}]")).collect();
         let mut cur = self.read(var, copy.as_deref(), Src::Now, &path.cx.view.changes);
         let mut sure = true;
+        // Whether a message is on the way: its fields only lead on to copies.
+        let mut fixed = false;
         for (n, step) in steps.iter().enumerate() {
-            if let Some(start) = self.through_copy(&cur, step, span)? {
+            if let Some(start) = self.through_copy(&cur, step, sink, span)? {
+                if path.watching {
+                    return Err(Why::new(span, "a monitor may not change the model"));
+                }
                 return self.assign_at((path, sink), start, &steps[n + 1..], op, value, span);
             }
             sure &= !matches!(cur.ty, Ty::Optional(_));
@@ -675,6 +701,7 @@ impl<'m> Writer<'m> {
                     (next, key)
                 }
                 PathStep::Field(f) => {
+                    fixed |= !matches!(super::types::present(&cur.ty), Ty::Record(_));
                     sure &= matches!(cur.ty, Ty::Record(_));
                     let next = self.field(cur, *f, &path.cx, span)?;
                     (next, format!(".{}", self.field_name(*f)))
@@ -682,6 +709,9 @@ impl<'m> Writer<'m> {
             };
             cur = next;
             at.push(key);
+        }
+        if fixed {
+            return Err(Why::new(span, "a field of a message cannot be assigned"));
         }
         // Reading back the place itself is shorter than reading through it.
         let val = self.change(path, var);
@@ -722,13 +752,19 @@ impl<'m> Writer<'m> {
     }
 
     /// The queue a channel reference names, as a place of its variable.
-    fn queue(&mut self, c: &ChanRef, cx: &mut Cx) -> R<(usize, Vec<String>)> {
+    fn queue(&mut self, c: &ChanRef, cx: &mut Cx, sink: &mut Sink) -> R<(usize, Vec<String>)> {
         let ch = &self.m.channels[c.chan as usize];
         let var = self.slots[ch.base as usize].0;
-        let at = match &c.index {
-            Some(e) => vec![format!("[{}]", self.expr(e, cx, None)?.s)],
-            None => vec![],
-        };
+        let mut at = vec![];
+        if let Some(e) = &c.index {
+            let x = self.expr(e, cx, None)?;
+            if matches!(super::types::present(&x.ty), Ty::Actor { actor, .. } if Some(*actor) != ch.per)
+            {
+                return Err(Why::new(e.span, "this is a copy of another actor"));
+            }
+            self.present(sink, &x);
+            at.push(format!("[{}]", x.s));
+        }
         // The one queue of a single actor is not a function.
         let single = ch.per.is_none_or(|a| self.m.actors[a as usize].single);
         Ok((var, if single { vec![] } else { at }))
@@ -760,7 +796,7 @@ impl<'m> Writer<'m> {
             sink.lets.push(Item::Let(name.clone(), x.s));
             x = X::tight(name, x.ty);
         }
-        let (var, mut at) = self.queue(c, &mut path.cx)?;
+        let (var, mut at) = self.queue(c, &mut path.cx, sink)?;
         if let Some(to) = at.first_mut().filter(|to| to.contains("Assert(")) {
             let name = self.named(&mut path.cx, sink, "to");
             let text = std::mem::replace(to, format!("[{name}]"));
@@ -1436,7 +1472,9 @@ impl<'m> Writer<'m> {
         pat: &Pat,
     ) -> R<()> {
         let ch = &self.m.channels[chan.chan as usize];
-        let (var, at) = self.queue(chan, &mut path.cx)?;
+        let mut sink = Sink::default();
+        let (var, at) = self.queue(chan, &mut path.cx, &mut sink)?;
+        self.pour(sink, out);
         let q = self.change(path, var).at(&at);
         let msg = self.binder(&mut path.cx, "msg");
         let rest = match ch.delivery {
@@ -1516,6 +1554,7 @@ impl<'m> Writer<'m> {
             doubts: vec![],
             moved: false,
             left: false,
+            watching: false,
             counted: BTreeSet::new(),
             sent: BTreeSet::new(),
             received: BTreeSet::new(),
@@ -1580,6 +1619,7 @@ impl<'m> Writer<'m> {
         path.cx.locals.clear();
         path.cx.me = None;
         path.cx.view.events = events.to_string();
+        path.watching = true;
         let before = path.clone();
         let c = self.event(&h.event, ev, &mut path.cx)?;
         let code = Code {
@@ -1588,6 +1628,7 @@ impl<'m> Writer<'m> {
             monitor: true,
         };
         let back = |mut p: Path| {
+            p.watching = false;
             p.cx = Cx {
                 view: p.cx.view,
                 bound: p.cx.bound,

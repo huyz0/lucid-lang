@@ -107,7 +107,7 @@ comprehensions == SelectSeq(l, LAMBDA x: x > 1) = <<2>> /\ [k \in {k \in {"ana",
 
 \* chatty
 \* Possible if TLC finds this violated.
-chatty_2 == ~(\E p \in Person: said[p] = 2)
+chatty_2 == TypeOK => ~(\E p \in Person: said[p] = 2)
 
 \* sends and receives
 sends_and_receives == 2 \notin matched
@@ -117,15 +117,15 @@ the_message_must_match_too == 1 \notin matched_2
 
 \* anyone receives
 \* Possible if TLC finds this violated.
-anyone_receives == ~(\E e \in Elems(last.events): e.kind = "receive" /\ e.actor = "Listener" /\ e.id = 1 /\ e.msg.type = "Hi" /\ e.msg.from = "ben")
+anyone_receives == TypeOK => ~(\E e \in Elems(last.events): e.kind = "receive" /\ e.actor = "Listener" /\ e.id = 1 /\ e.msg.type = "Hi" /\ e.msg.from = "ben")
 
 \* any person sends
 \* Possible if TLC finds this violated.
-any_person_sends == ~(\E e \in Elems(last.events): e.kind = "send" /\ e.actor = "Person" /\ e.msg.type = "Hi" /\ e.msg.from = "ana")
+any_person_sends == TypeOK => ~(\E e \in Elems(last.events): e.kind = "send" /\ e.actor = "Person" /\ e.msg.type = "Hi" /\ e.msg.from = "ana")
 
 \* state event
 \* Possible if TLC finds this violated.
-state_event == ~(\E e \in Elems(last.events): heard["ana"] = 2)
+state_event == TypeOK => ~(\E e \in Elems(last.events): heard["ana"] = 2)
 
 \* pool copies are not at work until spawned
 pool_copies_are_not_at_work_until_spawned == ~(alive[1] /\ pc[1] = "work")

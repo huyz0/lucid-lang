@@ -171,7 +171,7 @@ never_brews_while_steaming == ~(mode = "brewing" /\ pass_through)
 
 \* coffee is possible
 \* Possible if TLC finds this violated.
-coffee_is_possible == ~(cups = 1)
+coffee_is_possible == TypeOK => ~(cups = 1)
 ================================================================
 
 ---- espresso_machine.cfg

@@ -60,7 +60,7 @@ only_copy_1_bumps == 2 \notin matched
 
 \* copy 2 marked
 \* Possible if TLC finds this violated.
-copy_2_marked == ~(v[2] = 1)
+copy_2_marked == TypeOK => ~(v[2] = 1)
 =====================================================
 
 ---- edges.cfg

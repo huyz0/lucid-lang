@@ -61,7 +61,7 @@ money_is_conserved == alice + bob = 100
 
 \* both transfers can finish
 \* Possible if TLC finds this violated.
-both_transfers_can_finish == ~(\A t \in Transfer: pc[t] = "Done")
+both_transfers_can_finish == TypeOK => ~(\A t \in Transfer: pc[t] = "Done")
 =========================================================
 
 ---- transfers.cfg

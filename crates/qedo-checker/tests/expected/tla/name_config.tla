@@ -34,7 +34,7 @@ NEXT_ == [](<>(v = 0))
 
 \* INIT
 \* Possible if TLC finds this violated.
-INIT_ == ~(v = 0)
+INIT_ == TypeOK => ~(v = 0)
 ===========================================================
 
 ---- name_config.cfg

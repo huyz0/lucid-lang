@@ -71,7 +71,7 @@ Spec == Init /\ [][Next \/ Terminating]_vars
 
 \* both remember
 \* Possible if TLC finds this violated.
-both_remember == ~((\A p \in P: seen[p] = 2) /\ after = 1 /\ q = 1)
+both_remember == TypeOK => ~((\A p \in P: seen[p] = 2) /\ after = 1 /\ q = 1)
 =============================================================
 
 ---- locals_hidden.cfg

@@ -58,7 +58,7 @@ invariant == Quot(4, x) >= 0
 
 \* possible
 \* Possible if TLC finds this violated.
-possible == ~(Quot(4, x) = 9)
+possible == TypeOK => ~(Quot(4, x) = 9)
 
 \* conserved
 conserved == [][Quot(4, 2 - x') = Quot(4, 2 - x)]_vars

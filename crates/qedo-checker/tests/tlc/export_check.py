@@ -229,6 +229,8 @@ def compare(tlc, folder, module, check, left_out):
         for rule, ops in names.items():
             if violated & set(ops) and verdicts.get(rule) in ("holds",):
                 return "verdict", f'"{rule}" holds in Qedo, and not in TLC\n{gist(out)}'
+            if ops and set(ops) <= violated & goals and verdicts.get(rule) == "fails":
+                return "verdict", f'"{rule}" is not possible in Qedo, but in TLC\n{gist(out)}'
         # Both look at the nearest states first.
         length = first_error(out)
         if length is not None and lengths and length != min(lengths):
@@ -238,7 +240,9 @@ def compare(tlc, folder, module, check, left_out):
         return "deadlock", f"deadlock: Qedo {stuck}\n{gist(out)}"
     # Runs that leave the explored part are cut in different ways: in TLC, a
     # fair step out of it rules the run out.
+    dropped = ""
     if check["incomplete"]:
+        dropped = ", rules about runs not compared" if runs else ""
         verdicts = {r: v for r, v in verdicts.items()
                     if not any(f"PROPERTY {n}" in runs for n in names.get(r, ()))}
         runs = []
@@ -283,13 +287,17 @@ def compare(tlc, folder, module, check, left_out):
     for goal in sorted(goals):
         with open(os.path.join(folder, f"{module}_{goal}.cfg")) as f:
             found = tlc(folder, module, f.read())
-        if found is not None and (goal in violations(found, text)[0]) != (goal in violated):
+        if found is None or CRASH.search(found):
+            return "skip", "TLC took too long or crashed"
+        if not finished(found):
+            return "error", f"TLC gave no answer to {goal}\n{gist(found)}"
+        if (goal in violations(found, text)[0]) != (goal in violated):
             return "error", f"{module}_{goal}.cfg says something else\n{gist(found)}"
     states = re.findall(r"(\d+) distinct states found", out)
     if "Record(" not in text and not cut and int(states[-1]) != check["states"]:
         return "states", f"Qedo {check['states']} states, TLC {states[-1]}"
     note = f", {len(left_out)} rules left out" if left_out else ""
-    return "ok", f"{check['states']} states{note}"
+    return "ok", f"{check['states']} states{note}{dropped}"
 
 
 def check(tlc, qedo, path, folder):

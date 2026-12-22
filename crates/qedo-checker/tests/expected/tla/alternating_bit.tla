@@ -104,7 +104,7 @@ progress_2 == <>(Len(delivered) = 3)
 
 \* scenario: a lost message is resent
 \* Possible if TLC finds this violated.
-scenario_a_lost_message_is_resent == 3 \notin matched
+scenario_a_lost_message_is_resent == TypeOK => 3 \notin matched
 ===============================================================
 
 ---- alternating_bit.cfg

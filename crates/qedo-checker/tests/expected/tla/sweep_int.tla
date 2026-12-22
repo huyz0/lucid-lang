@@ -32,7 +32,7 @@ Spec == Init /\ [][Next \/ Terminating]_vars
 
 \* reaches the top
 \* Possible if TLC finds this violated.
-reaches_the_top == ~(x = 5 + 1)
+reaches_the_top == TypeOK => ~(x = 5 + 1)
 =========================================================
 
 ---- sweep_int.cfg
@@ -80,7 +80,7 @@ Spec == Init /\ [][Next \/ Terminating]_vars
 
 \* reaches the top
 \* Possible if TLC finds this violated.
-reaches_the_top == ~(x = 5 + 2)
+reaches_the_top == TypeOK => ~(x = 5 + 2)
 =========================================================
 
 ---- sweep_int.cfg

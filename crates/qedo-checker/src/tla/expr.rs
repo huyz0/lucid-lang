@@ -363,6 +363,38 @@ impl Writer<'_> {
         self.joined_in(a, b, true, span)
     }
 
+    /// Stops at what is no number: TLA+ would count with the number of a copy.
+    fn number(&self, x: &X, span: Span) -> R<()> {
+        let ty = types::plain(self.m, &x.ty);
+        let ty = ty.as_ref().map(present);
+        match ty.is_some_and(|t| numbers(t).is_some() || types::is_nothing(t)) {
+            true => Ok(()),
+            false => Err(super::Why::new(span, "a number is needed here")),
+        }
+    }
+
+    /// Stops when a place of type `to` cannot take `from`.
+    pub fn takes(&self, from: &Ty, to: &Ty, span: Span) -> R<()> {
+        match types::goes(self.m, from, to) {
+            true => Ok(()),
+            false => Err(super::Why::new(
+                span,
+                "this value is of another kind than its place, and may be written the same in TLA+",
+            )),
+        }
+    }
+
+    /// Something about the copy `who`, which goes wrong if that is `none`.
+    fn if_there(&self, who: &X, x: X) -> X {
+        match who.ty {
+            Ty::Optional(_) => {
+                let test = format!("{} # none", who.at(OPERATOR));
+                or_fail(&test, &x, "there is no copy here", x.ty.clone())
+            }
+            _ => x,
+        }
+    }
+
     /// The type for both; `top` when a copy may stand for its key.
     fn joined_in(&self, a: &Ty, b: &Ty, top: bool, span: Span) -> R<Ty> {
         self.distinct(a, b, top, span)?;
@@ -392,6 +424,7 @@ impl Writer<'_> {
     fn part(&mut self, (name, e, t): (Sym, &E, &Ty), checked: bool, cx: &mut Cx) -> R<X> {
         cx.checked = checked;
         let x = self.expr(e, cx, Some(t))?;
+        self.takes(&x.ty, t, e.span)?;
         if checked || !self.may_misfit(&x.ty, t) {
             return Ok(x);
         }
@@ -470,6 +503,9 @@ impl Writer<'_> {
                 let i = self.expr(i, cx, None)?;
                 let ty = self.copy_ty(*a);
                 let actor = &self.m.actors[*a as usize];
+                if matches!(present(&i.ty), Ty::Actor { actor: b, .. } if a != b) {
+                    return fail("this is a copy of another actor");
+                }
                 let known = match (&i.ty, &actor.keys) {
                     (Ty::Actor { actor: b, .. }, _) => a == b,
                     (_, Some(keys)) => fits(self.m, &i.ty, &one_of(keys.iter().cloned())),
@@ -484,6 +520,7 @@ impl Writer<'_> {
             }
             K::Neg(x) => {
                 let x = self.expr(x, cx, None)?;
+                self.number(&x, span)?;
                 let ty = numbers(present(&x.ty)).flatten().map(|(a, b)| (-b, -a));
                 X::new(format!("-{}", x.atom()), OPERATOR, range(ty))
             }
@@ -624,12 +661,16 @@ impl Writer<'_> {
                     [one] => format!("{pc} = {one}"),
                     many => format!("{pc} \\in {{{}}}", many.join(", ")),
                 };
-                match a.alive {
+                let here = match a.alive {
                     None => bool_x(here, COMPARE),
                     Some(alive) => {
                         let alive = self.read_own(actor, alive, &who.s, cx).atom();
                         bool_x(format!("{alive} /\\ {here}"), AND)
                     }
+                };
+                match a.single {
+                    true => self.if_there(&who, here),
+                    false => here,
                 }
             }
             K::IsDone(who) => {
@@ -637,7 +678,11 @@ impl Writer<'_> {
                 let Ty::Actor { actor, .. } = *present(&who.ty) else {
                     return fail("it is not clear which actor this is");
                 };
-                self.done(actor, &who.s, cx)
+                let done = self.done(actor, &who.s, cx);
+                match self.m.actors[actor as usize].single {
+                    true => self.if_there(&who, done),
+                    false => done,
+                }
             }
             K::Expired(t) => bool_x(format!("{} = 0", self.text(t, OPERATOR, cx)?), COMPARE),
             K::Was(x) => {
@@ -716,10 +761,15 @@ impl Writer<'_> {
                         Some(keys) => one_of(keys.iter().cloned()),
                         None => Ty::Range(1, *copies as i64),
                     };
-                    return Ok(X { ty, ..x });
+                    return Ok(self.if_there(&x, X { ty, ..x.clone() }));
                 }
                 let var = *a.var_index.get(&f).ok_or_else(missing)?;
-                Ok(self.read_own(*actor, var, &x.s, cx))
+                let own = self.read_own(*actor, var, &x.s, cx);
+                // Without copies nothing else would notice that `x` is `none`.
+                Ok(match a.single {
+                    true => self.if_there(&x, own),
+                    false => own,
+                })
             }
             _ => Err(missing()),
         }
@@ -728,9 +778,16 @@ impl Writer<'_> {
     /// `x[i]`, counting lists and tuples from 0 as Qedo does.
     pub fn element(&self, x: X, i: &X, span: Span) -> R<X> {
         let (at, ty) = match types::plain(self.m, &x.ty).as_ref().map(present) {
-            Some(Ty::Map(_, t)) => (format!("[{}]", i.s), (**t).clone()),
-            Some(Ty::List(t, _)) => (place(i), (**t).clone()),
+            Some(Ty::Map(k, t)) => {
+                self.takes(&i.ty, k, span)?;
+                (format!("[{}]", i.s), (**t).clone())
+            }
+            Some(Ty::List(t, _)) => {
+                self.number(i, span)?;
+                (place(i), (**t).clone())
+            }
             Some(Ty::Tuple(ts)) => {
+                self.number(i, span)?;
                 let one = i.s.parse::<usize>().ok().and_then(|n| ts.get(n).cloned());
                 let ty = match one {
                     Some(t) => t,
@@ -816,9 +873,24 @@ impl Writer<'_> {
         };
         let kind = types::plain(self.m, &y.ty);
         let kind = kind.as_ref().map(present);
+        let lists = matches!(
+            (op, kind),
+            (Add, Some(Ty::List(..))) | (Sub, Some(Ty::Set(_)))
+        );
+        if matches!(op, Add | Sub | Mul | Div | Mod | Range) && !lists {
+            self.number(&x, span)?;
+            self.number(&y, span)?;
+        }
         let op2 = |s: &str, ty: Ty| X::new(format!("{} {s} {}", x.atom(), y.atom()), OPERATOR, ty);
         Ok(match op {
             Lt | Le | Gt | Ge => {
+                let sizes = |t: &Ty| match types::plain(self.m, t).as_ref().map(present) {
+                    Some(Ty::Tuple(ts)) => ts.iter().all(|t| numbers(t).is_some()),
+                    t => t.is_some_and(|t| numbers(t).is_some() || types::is_nothing(t)),
+                };
+                if !(sizes(&x.ty) && sizes(&y.ty)) {
+                    return Err(super::Why::new(span, "these have no size to compare"));
+                }
                 if numbers(present(&x.ty)).is_some() && numbers(present(&y.ty)).is_some() {
                     let s = match op {
                         Lt => "<",
@@ -1134,7 +1206,11 @@ impl Writer<'_> {
                 let (name, set, lets) = self.each(binds, domain, cx)?;
                 let count = kind == QuantKind::Count;
                 let filter = filter.map(|f| self.text(f, NOT, cx)).transpose()?;
+                let at = body.span;
                 let body = self.expr(body, cx, None)?;
+                if !count {
+                    self.number(&body, at)?;
+                }
                 let s = match (count, filter) {
                     (true, f) => {
                         let f = f.map(|f| format!("{f} /\\ ")).unwrap_or_default();
@@ -1365,6 +1441,10 @@ impl Writer<'_> {
                 _ => return Err(unclear()),
             },
             Min | Max => {
+                if let [x, y] = xs.as_slice() {
+                    self.number(x, span)?;
+                    self.number(y, span)?;
+                }
                 let h = self.helper(if b == Min { Helper::Min } else { Helper::Max });
                 if let [x, y] = xs.as_slice() {
                     let ty = match (
@@ -1380,9 +1460,12 @@ impl Writer<'_> {
                     return Ok(X::tight(format!("{h}({{{}, {}}})", x.s, y.s), range(ty)));
                 }
                 let (set, ty) = self.as_set(x, span)?;
+                let one = X::tight("", ty.clone());
+                self.number(&one, span)?;
                 X::tight(format!("{h}({})", set.s), ty)
             }
             Abs => {
+                self.number(x, span)?;
                 let h = self.helper(Helper::Abs);
                 let ty = numbers(present(&x.ty)).flatten().map(|(lo, hi)| {
                     let low = if lo <= 0 && hi >= 0 {
@@ -1456,6 +1539,8 @@ impl Writer<'_> {
                 )
             }
             Range => {
+                self.number(&xs[0], span)?;
+                self.number(&xs[1], span)?;
                 let depth = cx.bound.len();
                 let (lo, hi) = (xs[0].at(OPERATOR + 1), xs[1].at(OPERATOR + 1));
                 let i = self.binder_around(cx, "i", &lo);

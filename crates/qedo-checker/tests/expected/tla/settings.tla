@@ -44,7 +44,7 @@ x_small == x <= 6
 
 \* y possible
 \* Possible if TLC finds this violated.
-y_possible == ~(y = 2)
+y_possible == TypeOK => ~(y = 2)
 ========================================================
 
 ---- settings.cfg
@@ -107,7 +107,7 @@ x_small == x <= 6
 
 \* y possible
 \* Possible if TLC finds this violated.
-y_possible == ~(y = 3)
+y_possible == TypeOK => ~(y = 3)
 ========================================================
 
 ---- settings.cfg
@@ -170,7 +170,7 @@ x_small == x <= 6
 
 \* y possible
 \* Possible if TLC finds this violated.
-y_possible == ~(y = 2)
+y_possible == TypeOK => ~(y = 2)
 ========================================================
 
 ---- settings.cfg
@@ -233,7 +233,7 @@ x_small == x <= 6
 
 \* y possible
 \* Possible if TLC finds this violated.
-y_possible == ~(y = 3)
+y_possible == TypeOK => ~(y = 3)
 ========================================================
 
 ---- settings.cfg

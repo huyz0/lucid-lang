@@ -93,7 +93,7 @@ nobody_has_to_shout == served ~> loud
 
 \* a request can come
 \* Possible if TLC finds this violated.
-a_request_can_come == ~asked
+a_request_can_come == TypeOK => ~asked
 
 \* progress: no cycle without a progress step
 progress_no_cycle_without_a_progress_step == [](<>last.progress)

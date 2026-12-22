@@ -1,0 +1,8 @@
+# The way to the copy leads through one that is not there yet.
+actor P count 2:
+    var x: 0..2 = 0
+    var next: P or none = none
+action Set:
+    P[1].next.x = 1
+action Take:
+    P[1].next = P[2]

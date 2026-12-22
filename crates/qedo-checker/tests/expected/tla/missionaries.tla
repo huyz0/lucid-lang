@@ -44,7 +44,7 @@ nobody_is_eaten == safe("east") /\ safe("west")
 
 \* everyone can cross
 \* Possible if TLC finds this violated.
-everyone_can_cross == ~(missionaries["west"] = 3 /\ cannibals["west"] = 3)
+everyone_can_cross == TypeOK => ~(missionaries["west"] = 3 /\ cannibals["west"] = 3)
 ============================================================
 
 ---- missionaries.cfg

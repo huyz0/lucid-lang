@@ -44,11 +44,11 @@ both_cannot_win == ~(wins("x") /\ wins("o"))
 
 \* x can win
 \* Possible if TLC finds this violated.
-x_can_win == ~wins("x")
+x_can_win == TypeOK => ~wins("x")
 
 \* a draw is possible
 \* Possible if TLC finds this violated.
-a_draw_is_possible == ~(full /\ ~wins("x") /\ ~wins("o"))
+a_draw_is_possible == TypeOK => ~(full /\ ~wins("x") /\ ~wins("o"))
 =========================================================
 
 ---- tictactoe.cfg

@@ -54,7 +54,7 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 
 \* disk survives a restart
 \* Possible if TLC finds this violated.
-disk_survives_a_restart == ~(\E s \in Server: disk[s] = 2 /\ count[s] = 0)
+disk_survives_a_restart == TypeOK => ~(\E s \in Server: disk[s] = 2 /\ count[s] = 0)
 
 \* work keeps happening
 work_keeps_happening == [](<>(\A s \in Server: count[s] = 2))

@@ -372,7 +372,7 @@ both_are_done == <>(pc = "Done")
 
 \* a pause
 \* Possible if TLC finds this violated.
-a_pause == ~(pc \in {"between 2", "between"})
+a_pause == TypeOK => ~(pc \in {"between 2", "between"})
 
 \* sums are small
 sums_are_small == sum <= 12

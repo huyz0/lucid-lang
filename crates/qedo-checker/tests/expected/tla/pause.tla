@@ -145,7 +145,7 @@ other_actors_keep_going == <>steady
 
 \* it can still run
 \* Possible if TLC finds this violated.
-it_can_still_run == ~(ran /\ stepped /\ got /\ nagged)
+it_can_still_run == TypeOK => ~(ran /\ stepped /\ got /\ nagged)
 =====================================================
 
 ---- pause.cfg

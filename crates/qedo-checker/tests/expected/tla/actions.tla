@@ -55,11 +55,11 @@ mode_follows_x == (mode = "high") = (x >= 4)
 
 \* high is possible
 \* Possible if TLC finds this violated.
-high_is_possible == ~(mode = "high")
+high_is_possible == TypeOK => ~(mode = "high")
 
 \* all counted
 \* Possible if TLC finds this violated.
-all_counted == ~(\A m \in {"low", "mid", "high"}: hits[m] = 3)
+all_counted == TypeOK => ~(\A m \in {"low", "mid", "high"}: hits[m] = 3)
 =======================================================
 
 ---- actions.cfg

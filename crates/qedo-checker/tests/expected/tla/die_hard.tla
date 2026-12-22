@@ -59,7 +59,7 @@ big_jug_never_holds_4 == big # 4
 
 \* 4 gallons is reachable
 \* Possible if TLC finds this violated.
-_4_gallons_is_reachable == ~(big = 4)
+_4_gallons_is_reachable == TypeOK => ~(big = 4)
 ========================================================
 
 ---- die_hard.cfg

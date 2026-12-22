@@ -64,7 +64,7 @@ x_2 == x <= 3
 
 \* y is never 6
 \* Possible if TLC finds this violated.
-y_is_never_6 == ~(y = 6)
+y_is_never_6 == TypeOK => ~(y = 6)
 
 \* y
 y_2 == y <= 3
@@ -77,7 +77,7 @@ far == 4 \notin matched
 
 \* scenario: three
 \* Possible if TLC finds this violated.
-scenario_three == 3 \notin matched_2
+scenario_three == TypeOK => 3 \notin matched_2
 =========================================================
 
 ---- int_range.cfg

@@ -35,7 +35,7 @@ c_2 == \A a \in s: a = a
 
 \* e
 \* Possible if TLC finds this violated.
-e == ~(\E a \in A: a \in {"ana"})
+e == TypeOK => ~(\E a \in A: a \in {"ana"})
 
 \* Left out: "a": this mixes copies of an actor with other values that are written the same in TLA+.
 

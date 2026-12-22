@@ -85,7 +85,7 @@ only_one_value_is_chosen ==
 
 \* a value can be chosen
 \* Possible if TLC finds this violated.
-a_value_can_be_chosen == ~(\E v \in {"v1", "v2"}: chosen_3(v))
+a_value_can_be_chosen == TypeOK => ~(\E v \in {"v1", "v2"}: chosen_3(v))
 =====================================================
 
 ---- paxos.cfg

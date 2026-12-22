@@ -116,7 +116,7 @@ suspects_are_exactly_the_silent_nodes == pc = "report" => suspected = {n \in 1..
 
 \* a crash is noticed
 \* Possible if TLC finds this violated.
-a_crash_is_noticed == ~(suspected # {})
+a_crash_is_noticed == TypeOK => ~(suspected # {})
 ================================================================
 
 ---- failure_detector.cfg

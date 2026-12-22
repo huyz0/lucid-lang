@@ -109,7 +109,7 @@ one_leader_per_term ==
 
 \* a leader can be elected
 \* Possible if TLC finds this violated.
-a_leader_can_be_elected == ~(\E s \in Server: role[s] = "leader")
+a_leader_can_be_elected == TypeOK => ~(\E s \in Server: role[s] = "leader")
 
 \* Left out: "can always elect again": TLA+ cannot say that something stays possible.
 =============================================================

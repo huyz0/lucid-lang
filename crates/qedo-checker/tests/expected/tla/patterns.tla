@@ -91,11 +91,11 @@ zero_stays_until_reset == 2 \notin matched_8
 
 \* scenario: both pay
 \* Possible if TLC finds this violated.
-scenario_both_pay == 2 \notin matched_9
+scenario_both_pay == TypeOK => 2 \notin matched_9
 
 \* scenario: reset after three
 \* Possible if TLC finds this violated.
-scenario_reset_after_three == 3 \notin matched_10
+scenario_reset_after_three == TypeOK => 3 \notin matched_10
 
 \* scenario: three from one
 scenario_three_from_one == 3 \notin matched_11
@@ -105,7 +105,7 @@ scenario_pay_after_reset == 2 \notin matched_12
 
 \* scenario: never happens
 \* Possible if TLC finds this violated.
-scenario_never_happens == 4 \notin matched_13
+scenario_never_happens == TypeOK => 4 \notin matched_13
 ========================================================
 
 ---- patterns.cfg

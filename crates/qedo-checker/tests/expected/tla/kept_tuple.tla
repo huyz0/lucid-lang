@@ -183,7 +183,7 @@ rounds_toward_zero == ~(v = -4)
 
 \* seven by minus two
 \* Possible if TLC finds this violated.
-seven_by_minus_two == ~(v = -3)
+seven_by_minus_two == TypeOK => ~(v = -3)
 ==========================================================
 
 ---- kept_tuple.cfg

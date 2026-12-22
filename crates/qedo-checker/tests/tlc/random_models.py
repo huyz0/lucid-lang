@@ -557,7 +557,8 @@ class Model:
         if not found:
             return False
         test, place, t = self.one(found)
-        if test is None:
+        # Sometimes the condition is forgotten.
+        if test is None or test.endswith("!= none") and self.often(10):
             self.line(i, f"{place} = {self.expr(t, scope, 1)}")
             return True
         self.line(i, f"if {test}:")

@@ -66,12 +66,12 @@ variant_field == msg.n = 1
 
 \* step in an if
 \* Possible if TLC finds this violated.
-step_in_an_if == ~(pc = "inside")
+step_in_an_if == TypeOK => ~(pc = "inside")
 
 \* map with a filter
 map_with_a_filter == [k \in {k \in {0, 1}: k = 1} |-> 1] = (1 :> 1)
 
-\* Left out: "an empty map is the empty set": this mixes different kinds of values, which TLA+ tools cannot compare.
+\* Left out: "an empty map is the empty set": a number is needed here.
 ======================================================
 
 ---- values.cfg
@@ -91,4 +91,4 @@ CHECK_DEADLOCK FALSE
 CONSTRAINT TypeOK
 INVARIANT step_in_an_if
 
----- left out: an empty map is the empty set: this mixes different kinds of values, which TLA+ tools cannot compare
+---- left out: an empty map is the empty set: a number is needed here

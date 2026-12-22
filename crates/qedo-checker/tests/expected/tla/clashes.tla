@@ -67,30 +67,30 @@ x_moves == x # was_x_2 \/ ~(\E e \in Elems(last.events): e.kind = "step" /\ e.ac
 
 \* types
 \* Possible if TLC finds this violated.
-types == ~(msg = [type |-> "Data", type__ |-> 1, type_ |-> FALSE])
+types == TypeOK => ~(msg = [type |-> "Data", type__ |-> 1, type_ |-> FALSE])
 
 \* never of type 2
 never_of_type_2 == ~(msg = [type |-> "Data", type__ |-> 2, type_ |-> TRUE])
 
 \* a rule with a name that is much too long to be the name of a file, which TLC needs for each goal
 \* Possible if TLC finds this violated.
-a_rule_with_a_name_that_is_much_too_long_to_be_the_name_of_a == ~(odd(x) /\ f = 2)
+a_rule_with_a_name_that_is_much_too_long_to_be_the_name_of_a == TypeOK => ~(odd(x) /\ f = 2)
 
 \* each
 \* With a = A[1]: possible if TLC finds this violated.
-each == ~(v[1] = 3)
+each == TypeOK => ~(v[1] = 3)
 
 \* each
 \* With a = A[2]: possible if TLC finds this violated.
-each_2 == ~(v[2] = 3)
+each_2 == TypeOK => ~(v[2] = 3)
 
 \* scenario: one after the other
 \* With a = A[1]: possible if TLC finds this violated.
-scenario_one_after_the_other == 3 \notin matched
+scenario_one_after_the_other == TypeOK => 3 \notin matched
 
 \* scenario: one after the other
 \* With a = A[2]: possible if TLC finds this violated.
-scenario_one_after_the_other_2 == 3 \notin matched_2
+scenario_one_after_the_other_2 == TypeOK => 3 \notin matched_2
 =======================================================
 
 ---- clashes.cfg

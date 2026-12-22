@@ -86,7 +86,7 @@ moves_recorded == last.ended \/ ((\E e \in Elems(last.events): e.kind = "step" /
 
 \* spins happen
 \* Possible if TLC finds this violated.
-spins_happen == last.ended \/ ~(\E e \in Elems(last.events): e.kind = "step" /\ e.actor = none /\ e.name = "Spin")
+spins_happen == TypeOK => (last.ended \/ ~(\E e \in Elems(last.events): e.kind = "step" /\ e.actor = none /\ e.name = "Spin"))
 
 \* progress: no cycle without a progress step
 progress_no_cycle_without_a_progress_step == [](<>last.progress)

@@ -1,0 +1,11 @@
+# The message leads the monitor to a variable of the model.
+type M = Data(from: P, n: 0..2) | Ping
+var c: 0..1 = 0
+actor P count 2:
+    var x: 0..2 = 0
+action T:
+    c = 1 - c
+monitor "m":
+    var s: M = Data(from: P[1], n: 0)
+    on T:
+        s.from.x = 1

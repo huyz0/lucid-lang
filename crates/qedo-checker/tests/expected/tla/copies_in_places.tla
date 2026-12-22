@@ -36,6 +36,9 @@ Take ==
 
 Through ==
     /\ h # none
+    /\ Assert(h # none, "there is no copy here")
+    /\ Assert(h # none, "there is no copy here")
+    /\ Assert(2 # none, "there is no copy here")
     /\ h' = none
     /\ x' = [x EXCEPT ![h] = 1, ![2] = 2]
     /\ next' = [next EXCEPT ![h] = 2]
@@ -51,6 +54,7 @@ Map ==
 
 Field ==
     /\ pair.right = none
+    /\ Assert([pair EXCEPT !.right = 2].right # none, "there is no copy here")
     /\ pair' = [pair EXCEPT !.right = 2]
     /\ x' = [x EXCEPT ![pair.left] = 0, ![[pair EXCEPT !.right = 2].right] = 2]
     /\ UNCHANGED <<h, l, m, both, next>>
@@ -71,11 +75,11 @@ Spec == Init /\ [][Next]_vars
 
 \* both change
 \* Possible if TLC finds this violated.
-both_change == ~(x[1] = 1 /\ x[2] = 2)
+both_change == TypeOK => ~(x[1] = 1 /\ x[2] = 2)
 
 \* the first counts
 \* Possible if TLC finds this violated.
-the_first_counts == ~(x[1] = 2)
+the_first_counts == TypeOK => ~(x[1] = 2)
 ================================================================
 
 ---- copies_in_places.cfg

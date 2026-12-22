@@ -42,7 +42,7 @@ Spec == Init /\ [][Next \/ Terminating]_vars
 
 \* both ends
 \* Possible if TLC finds this violated.
-both_ends == ~(x = -3 /\ y = 3)
+both_ends == TypeOK => ~(x = -3 /\ y = 3)
 ==========================================================
 
 ---- int_bounds.cfg

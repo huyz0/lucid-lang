@@ -90,11 +90,11 @@ alternate == pc[1] = "work" => turn = 1
 
 \* the log fills
 \* Possible if TLC finds this violated.
-the_log_fills == ~(log = <<1, 2>>)
+the_log_fills == TypeOK => ~(log = <<1, 2>>)
 
 \* steps in a match can be named
 \* Possible if TLC finds this violated.
-steps_in_a_match_can_be_named == ~(pc[1] = "finish")
+steps_in_a_match_can_be_named == TypeOK => ~(pc[1] = "finish")
 
 ProgressStep ==
     \/ \E self \in Worker: Worker_pass(self)

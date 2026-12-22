@@ -234,3 +234,118 @@ fn reports_mistakes_in_the_model_and_the_command() {
         "{err}"
     );
 }
+
+/// What Qedo reports as an error of the model must not get a meaning in TLA+,
+/// where a copy of an actor is written like a number.
+#[test]
+fn refuses_values_of_the_wrong_kind() {
+    let model = "\
+const N = {ana, ben}
+type Phase = low | mid | high
+type M = Data(id: 1..2, n: 0..2) | Ping
+channel q: M max 1
+channel r per P: M max 1
+var ph: Phase = mid
+var on_: 0..3 or none = none
+var ids: set of 1..2 = {}
+var li: list of 1..2 max 2 = []
+var mm: map 1..2 to 0..2 = {1: 0, 2: 0}
+var win: 0..2 = 0
+var both: (0..2, 0..2) = (0, 1)
+var pp: P or none = none
+var ps: set of P = {}
+var who: N = ana
+var cc: C or none = none
+var msg: M = Ping
+var edges: set of (1..2, 1..2) = {}
+actor C in N:
+    var z: 0..1 = 0
+actor D count 2:
+    var y: 0..1 = 0
+actor P count 2:
+    var x: 0..2 = 0
+    action A:
+        ";
+    let place = "this value is of another kind than its place, and may be written the same in TLA+";
+    let mixed = "this mixes copies of an actor with other values that are written the same in TLA+";
+    let number = "a number is needed here";
+    let size = "these have no size to compare";
+    let other = "this is a copy of another actor";
+    let field = "a field of a message cannot be assigned";
+    let fits = "";
+    let cases = [
+        ("win = me", place),
+        ("on_ = me", place),
+        ("li = [me]", place),
+        ("mm[me] = 1", place),
+        ("win = mm[me]", place),
+        ("pp = 1", place),
+        ("pp = me.id", place),
+        ("pp = D[1]", place),
+        ("cc = ana", place),
+        ("send Data(id: me, n: 0) on q", place),
+        ("both = (me, 1)", place),
+        ("both = [0, 1]", place),
+        ("ids = {me}", place),
+        ("who = me", place),
+        ("who = cc", fits),
+        ("who = C[ana]", fits),
+        ("pp = me", fits),
+        ("when me in ids", mixed),
+        ("when me not in ids", mixed),
+        ("when me in li", mixed),
+        ("when me in mm", mixed),
+        ("when me in 1..2", mixed),
+        ("when me.id in ps", mixed),
+        ("when {me} subset of ids", mixed),
+        ("ids = ids - {me}", mixed),
+        ("ids = with(ids, me)", mixed),
+        ("when me in ps and me.id in ids", fits),
+        ("when me == P[1] and cc == none", fits),
+        ("win = me mod 2", number),
+        ("win = 1 + me", number),
+        ("win = P[2] - me", number),
+        ("win = me * 1", number),
+        ("win = me / 2", number),
+        ("when 1..me == {1}", number),
+        ("when -me < 0", number),
+        ("win = abs(me)", number),
+        ("win = max(ps)", number),
+        ("win = max(me, 1)", number),
+        ("win = min(1, me)", number),
+        ("win = len(range(1, me))", number),
+        ("win = len(range(me, 2))", number),
+        ("win = li[me]", number),
+        ("win = both[me]", number),
+        ("win = sum p in P: p", number),
+        ("win = sum p in P: p.x", fits),
+        ("win = on_ mod 2", fits),
+        ("when me < P[2]", size),
+        ("when ph >= high", size),
+        ("when (me, 1) < (me, 2)", size),
+        ("when (win, 1) < (1, win)", fits),
+        ("when both < (1, win) and on_ > 1", fits),
+        ("when P[D[1]].x == 0", other),
+        ("win = P[me].x", fits),
+        ("send Ping on r[D[1]]", other),
+        ("msg.n = 1", field),
+        ("msg = Data(id: 1, n: 2)", fits),
+    ];
+    let mut failures = String::new();
+    for (line, want) in cases {
+        let got = text(&format!("{model}{line}\n"), "kinds");
+        let why = match got.starts_with("line ") {
+            true => got.trim_end().split_once(": ").expect("a reason").1,
+            false => "",
+        };
+        let why = if got.is_empty() {
+            "no valid model"
+        } else {
+            why
+        };
+        if why != want {
+            failures += &format!("{line}\n  want: {want}\n  got:  {why}\n");
+        }
+    }
+    assert!(failures.is_empty(), "{failures}");
+}
