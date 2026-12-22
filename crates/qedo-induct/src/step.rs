@@ -1,10 +1,10 @@
 //! The steps of a model: every path through every action and process step.
 
-use crate::expr::{part, sort, Cx, Duty, Env, State, R};
-use crate::model::Name;
+use crate::expr::{part, short, sort, Cx, Duty, Env, State, R};
+use crate::model::{Actor, Channel, Model, Name};
 use crate::smt;
 use crate::value::{Ty, Val};
-use qedo_core::ast::{AssignOp, Expr, ExprKind as E, Init, Stmt, StmtKind, TypeExpr};
+use qedo_core::ast::{AssignOp, Expr, ExprKind as E, Handler, Init, Stmt, StmtKind, TypeExpr};
 use qedo_core::Span;
 
 /// The position of a process that has ended.
@@ -19,6 +19,8 @@ enum Op<'a> {
     Do(&'a Stmt),
     /// A parameter of an action.
     Param(&'a str, &'a TypeExpr),
+    /// Takes a message that has the shape of a pattern from a channel.
+    Receive(&'a Expr, &'a Expr),
     Test(&'a Expr, usize),
     Case(&'a Expr, &'a Expr, usize),
     For(&'a [qedo_core::ast::Ident], &'a Expr, Vec<Op<'a>>),
@@ -48,6 +50,9 @@ pub struct Pick {
     pub symbol: String,
     pub ty: Ty,
     pub name: String,
+    /// What an example shows instead of the choice, such as the message at a
+    /// position, with its type.
+    pub shown: Option<(Ty, String)>,
 }
 
 /// Something that must hold on the way through a step.
@@ -69,6 +74,9 @@ struct Labels<'a> {
 #[derive(Clone, Debug)]
 pub enum Holds {
     Value(Ty),
+    /// The messages that wait in a channel, as a list. The checker sorts the
+    /// messages of a channel with `reorder`, but nothing can see their order.
+    Messages(Ty),
     /// The position of a process: one of these.
     Position(Vec<usize>),
     /// Whether a copy has crashed.
@@ -86,7 +94,7 @@ pub struct Slot {
 impl Slot {
     pub fn sort(&self, cx: &Cx) -> String {
         let one = match &self.holds {
-            Holds::Value(ty) => sort(cx.m, ty),
+            Holds::Value(ty) | Holds::Messages(ty) => sort(cx.m, ty),
             Holds::Position(_) => "Int".into(),
             Holds::Crashed => "Bool".into(),
         };
@@ -207,6 +215,7 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
             at.fresh = true;
         }
         StmtKind::Stop => code.push(Op::Stop),
+        StmtKind::Receive { pattern, channel } => code.push(Op::Receive(pattern, channel)),
         _ => code.push(Op::Do(s)),
     }
     Ok(())
@@ -248,7 +257,7 @@ impl Op<'_> {
     fn line(&self, cx: &Cx) -> Option<usize> {
         let span = match self {
             Op::Do(s) => s.span,
-            Op::Test(e, _) | Op::Case(e, ..) | Op::For(_, e, _) => e.span,
+            Op::Test(e, _) | Op::Case(e, ..) | Op::For(_, e, _) | Op::Receive(e, _) => e.span,
             _ => return None,
         };
         Some(cx.m.line(span))
@@ -305,6 +314,13 @@ impl<'a> System<'a> {
             }
             codes.push(process);
         }
+        for c in &cx.m.channels {
+            slots.push(Slot {
+                key: c.name.into(),
+                actor: c.per,
+                holds: Holds::Messages(cx.queue_type(c)?),
+            });
+        }
         Ok(System { slots, codes })
     }
 
@@ -329,7 +345,7 @@ impl<'a> System<'a> {
         for slot in &self.slots {
             let term = &state[&slot.key];
             let one = |cx: &mut Cx, term: &str| match &slot.holds {
-                Holds::Value(ty) => cx.fits(ty, term),
+                Holds::Value(ty) | Holds::Messages(ty) => cx.fits(ty, term),
                 Holds::Position(steps) => Ok(smt::or(
                     steps
                         .iter()
@@ -385,6 +401,19 @@ impl<'a> System<'a> {
                     })?);
                 }
             }
+        }
+        for c in &cx.m.channels {
+            let queues = &state[c.name];
+            all.push(match c.per {
+                None => smt::eq(&format!("(len {queues})"), "0"),
+                Some(a) => {
+                    let copies = cx.copies(a)?;
+                    cx.each(&copies, "Int", |_, id| {
+                        let queue = smt::select(queues, id);
+                        Ok(smt::eq(&format!("(len {queue})"), "0"))
+                    })?
+                }
+            });
         }
         let env = Env::new(state);
         for e in &cx.m.assumes {
@@ -458,6 +487,12 @@ impl<'a> System<'a> {
             for action in &actor.actions {
                 run.action(action, up(start(&action.name.name)))?;
             }
+            for h in &actor.handlers {
+                run.handler(h, up(start(&handler_name(&h.event))))?;
+            }
+            for queue in ignoring(run.cx.m, actor)? {
+                run.ignore(actor, queue, up(start("ignores a message")))?;
+            }
             let position = format!("{}@", actor.name);
             if let Some(p) = &self.codes[a] {
                 run.process = Some(position.clone());
@@ -493,6 +528,14 @@ impl<'a> System<'a> {
                 }
             }
         }
+        for channel in &run.cx.m.channels {
+            if channel.lossy {
+                run.fault(channel, false, start(String::new()))?;
+            }
+            if channel.duplicate {
+                run.fault(channel, true, start(String::new()))?;
+            }
+        }
         Ok((run.done, run.checks))
     }
 
@@ -521,6 +564,172 @@ impl<'a> System<'a> {
 }
 
 type Locals = Vec<(String, Val)>;
+
+/// The name of a handler, as the checker writes it.
+fn handler_name(event: &Expr) -> String {
+    let name = match &event.kind {
+        E::Call { callee, .. } => callee,
+        _ => event,
+    };
+    match &name.kind {
+        E::Name(n) => format!("on {}", n.name),
+        _ => "on a message".into(),
+    }
+}
+
+/// The queues that an actor with `ignore` drops messages from.
+fn ignoring<'a>(m: &'a Model<'a>, actor: &Actor<'a>) -> R<Vec<&'a Expr>> {
+    let mut out: Vec<(&str, &Expr)> = vec![];
+    if actor.ignored.is_empty() {
+        return Ok(vec![]);
+    }
+    for queue in actor.handlers.iter().filter_map(|h| h.channel.as_ref()) {
+        let channel = channel_named(m, queue)?;
+        if !out.iter().any(|(c, _)| *c == channel.name) {
+            out.push((channel.name, queue));
+        }
+    }
+    Ok(out.into_iter().map(|(_, queue)| queue).collect())
+}
+
+/// A queue of a channel.
+struct Queue<'a> {
+    channel: &'a Channel<'a>,
+    /// The copy it belongs to.
+    copy: Option<String>,
+    term: String,
+    message: Ty,
+    capacity: String,
+}
+
+impl Queue<'_> {
+    fn len(&self) -> String {
+        format!("(len {})", self.term)
+    }
+
+    fn item(&self, at: &str) -> String {
+        smt::select(&format!("(items {})", self.term), at)
+    }
+
+    fn full(&self) -> String {
+        smt::less(">=", &self.len(), &self.capacity)
+    }
+
+    /// The queue with a message at its end.
+    fn with(&self, message: &str) -> String {
+        let (len, items) = (self.len(), format!("(items {})", self.term));
+        let items = smt::store(&items, &len, message);
+        format!("(lst {} {items})", smt::math("+", &len, "1"))
+    }
+
+    /// The queue with each item from another position.
+    fn moved(&self, cx: &mut Cx, len: &str, from: impl Fn(&str) -> String) -> String {
+        if let Some(places) = short(&self.term, &self.capacity) {
+            let mut items = format!("(items {})", self.term);
+            for (i, _) in places {
+                items = smt::store(&items, &i, &self.item(&from(&i)));
+            }
+            return format!("(lst {len} {items})");
+        }
+        let i = cx.fresh();
+        let item = self.item(&from(&i));
+        format!("(lst {len} (lambda (({i} Int)) {item}))")
+    }
+
+    /// The queue without the message at a position.
+    fn without(&self, cx: &mut Cx, at: &str) -> String {
+        self.moved(cx, &smt::math("-", &self.len(), "1"), |i| {
+            let next = smt::math("+", i, "1");
+            match at {
+                "0" => next,
+                _ => smt::ite(&smt::less("<", i, at), i, &next),
+            }
+        })
+    }
+
+    /// The queue with the message at a position twice.
+    fn twice(&self, cx: &mut Cx, at: &str) -> String {
+        self.moved(cx, &smt::math("+", &self.len(), "1"), |i| {
+            let before = smt::math("-", i, "1");
+            smt::ite(&smt::less("<=", i, at), i, &before)
+        })
+    }
+
+    /// Replaces the queue in a state.
+    fn put(&self, path: &mut Path, new: String) {
+        let key = self.channel.name;
+        let new = match &self.copy {
+            Some(id) => {
+                path.touched.push(("Int".into(), id.clone()));
+                smt::store(&path.state[key], id, &new)
+            }
+            None => new,
+        };
+        path.state.insert(key.into(), new);
+    }
+}
+
+/// The channel of `net` or `inbox[s]`.
+fn channel_named<'a>(m: &'a Model<'a>, e: &Expr) -> R<&'a Channel<'a>> {
+    let name = match &e.kind {
+        E::Index { base, .. } => base,
+        _ => e,
+    };
+    if let E::Name(n) = &name.kind {
+        if let Some(Name::Channel(c)) = m.names.get(n.name.as_str()) {
+            return Ok(&m.channels[*c]);
+        }
+    }
+    Err(m.stop(e.span, "this channel"))
+}
+
+/// The queue `net` or `inbox[s]`.
+fn queue<'a>(cx: &mut Cx<'a>, env: &Env, e: &Expr) -> R<Queue<'a>> {
+    let channel = channel_named(cx.m, e)?;
+    let index = match &e.kind {
+        E::Index { index, .. } => Some(index),
+        _ => None,
+    };
+    let copy = match (channel.per, index) {
+        (None, None) => None,
+        (Some(a), Some(index)) => {
+            let key = cx.eval(env, index)?;
+            Some(cx.copy(a, &key, index.span)?)
+        }
+        _ => return cx.stop(e.span, "this channel"),
+    };
+    one_queue(cx, env.state, channel, copy)
+}
+
+/// A value as a message of a channel.
+fn message_term(cx: &mut Cx, to: &Channel, value: &Val, span: Span) -> R<String> {
+    let ty = cx.ty(to.message)?;
+    let message = cx.store(value, &ty, span)?;
+    let fits = cx.fits(&ty, &message)?;
+    let why = format!("the message does not have the type of `{}`", to.name);
+    cx.must(fits, why, span);
+    Ok(message)
+}
+
+fn one_queue<'a>(
+    cx: &mut Cx<'a>,
+    state: &State,
+    channel: &'a Channel<'a>,
+    copy: Option<String>,
+) -> R<Queue<'a>> {
+    let all = &state[channel.name];
+    let empty = State::new();
+    Ok(Queue {
+        channel,
+        term: match &copy {
+            Some(id) => smt::select(all, id),
+            None => all.clone(),
+        },
+        copy,
+        message: cx.ty(channel.message)?,
+        capacity: cx.int(&Env::new(&empty), channel.capacity)?,
+    })
+}
 
 struct Run<'c, 'a> {
     cx: &'c mut Cx<'a>,
@@ -554,6 +763,194 @@ impl<'a> Run<'_, 'a> {
         for path in self.run(&code, 0, path, vec![], vec![])? {
             self.end(path);
         }
+        Ok(())
+    }
+
+    fn handler(&mut self, h: &'a Handler, path: Path) -> R<()> {
+        let Some(channel) = &h.channel else {
+            return self.cx.stop(h.span, "a handler without a channel");
+        };
+        let mut code = vec![Op::Receive(&h.event, channel)];
+        block(self.cx, &h.body, &mut code, &mut Labels::default())?;
+        code.push(Op::End);
+        for path in self.run(&code, 0, path, vec![], vec![])? {
+            self.end(path);
+        }
+        Ok(())
+    }
+
+    /// Drops a message that the actor ignores.
+    fn ignore(&mut self, actor: &Actor<'a>, name: &'a Expr, mut path: Path) -> R<()> {
+        let queue = self.eval(&mut path, &vec![], |cx, env| queue(cx, env, name))?;
+        let (at, message) = self.deliver(&mut path, &queue);
+        // Other names never match a message of this channel.
+        let known = |e: &&&Expr| match (&e.kind, &queue.message) {
+            (E::Name(n), Ty::Union(of)) => {
+                matches!(self.cx.m.names.get(n.name.as_str()), Some(Name::Variant(at, _)) if at == of)
+            }
+            (E::Name(n), Ty::OneOf { names: true, .. }) => {
+                matches!(self.cx.m.names.get(n.name.as_str()), Some(Name::Sym(_)))
+            }
+            _ => false,
+        };
+        let ignored: Vec<&Expr> = actor.ignored.iter().filter(known).copied().collect();
+        let mut any = vec![];
+        for e in ignored {
+            let shape = self.eval(&mut path, &vec![], |cx, env| matches(cx, env, e, &message))?;
+            any.push(shape.0);
+        }
+        path.cond.push(smt::or(any));
+        let rest = queue.without(self.cx, &at);
+        queue.put(&mut path, rest);
+        self.done.push(path);
+        Ok(())
+    }
+
+    /// Loses a message of a channel, or copies it.
+    fn fault(&mut self, channel: &'a Channel<'a>, twice: bool, mut path: Path) -> R<()> {
+        path.name = match twice {
+            true => format!("duplicate a message in {}", channel.name),
+            false => format!("lose a message from {}", channel.name),
+        };
+        let copy = match channel.per {
+            None => None,
+            Some(a) => {
+                let copy = self.pick(&mut path, "queue", Ty::Actor(a));
+                let has = self.cx.copies(a)?.has(&copy);
+                path.cond.push(has);
+                Some(copy)
+            }
+        };
+        let state = path.state.clone();
+        let queue = one_queue(self.cx, &state, channel, copy)?;
+        let at = self.position(&mut path, &queue);
+        let new = match twice {
+            true => {
+                path.cond.push(smt::not(&queue.full()));
+                queue.twice(self.cx, &at)
+            }
+            false => queue.without(self.cx, &at),
+        };
+        queue.put(&mut path, new);
+        self.done.push(path);
+        Ok(())
+    }
+
+    /// Any position of a queue that has a message.
+    fn position(&mut self, path: &mut Path, queue: &Queue) -> String {
+        let at = self.pick(path, "message", Ty::Int);
+        let shown = (queue.message.clone(), queue.item(&at));
+        if let Some(pick) = path.picks.last_mut() {
+            pick.shown = Some(shown);
+        }
+        let inside = [smt::less("<=", "0", &at), smt::less("<", &at, &queue.len())];
+        path.cond.extend(inside);
+        at
+    }
+
+    /// The position of a message that can arrive next, and the message.
+    fn deliver(&mut self, path: &mut Path, queue: &Queue) -> (String, Val) {
+        let at = match queue.channel.reorder {
+            true => self.position(path, queue),
+            false => {
+                path.cond.push(smt::less("<", "0", &queue.len()));
+                "0".into()
+            }
+        };
+        let message = Val::Term(queue.message.clone(), queue.item(&at));
+        (at, message)
+    }
+
+    fn receive(
+        &mut self,
+        path: &mut Path,
+        locals: &mut Locals,
+        pattern: &'a Expr,
+        channel: &'a Expr,
+    ) -> R<()> {
+        let queue = self.eval(path, locals, |cx, env| queue(cx, env, channel))?;
+        let (at, message) = self.deliver(path, &queue);
+        let (cond, bound) =
+            self.eval(path, locals, |cx, env| matches(cx, env, pattern, &message))?;
+        path.cond.push(cond);
+        locals.extend(bound);
+        let rest = queue.without(self.cx, &at);
+        queue.put(path, rest);
+        Ok(())
+    }
+
+    fn send(
+        &mut self,
+        path: &mut Path,
+        locals: &Locals,
+        message: &'a Expr,
+        channel: &'a Expr,
+    ) -> R<()> {
+        let (queue, message) = self.eval(path, locals, |cx, env| {
+            let value = cx.eval(env, message)?;
+            let to = channel_named(cx.m, channel)?;
+            let message = message_term(cx, to, &value, message.span)?;
+            Ok((queue(cx, env, channel)?, message))
+        })?;
+        let new = queue.with(&message);
+        let new = match queue.channel.drop_when_full {
+            true => smt::ite(&queue.full(), &queue.term, &new),
+            false => {
+                path.cond.push(smt::not(&queue.full()));
+                new
+            }
+        };
+        queue.put(path, new);
+        Ok(())
+    }
+
+    /// Sends a message to the queue of every copy.
+    fn broadcast(
+        &mut self,
+        path: &mut Path,
+        locals: &Locals,
+        message: &'a Expr,
+        channel: &'a Expr,
+        span: Span,
+    ) -> R<()> {
+        let (channel, message) = self.eval(path, locals, |cx, env| {
+            let value = cx.eval(env, message)?;
+            let channel = channel_named(cx.m, channel)?;
+            Ok((channel, message_term(cx, channel, &value, message.span)?))
+        })?;
+        let Some(a) = channel.per else {
+            return self.cx.stop(span, "this channel");
+        };
+        let state = path.state.clone();
+        let copies = self.cx.copies(a)?;
+        let after = |cx: &mut Cx<'a>, id: &str| -> R<(String, String)> {
+            let queue = one_queue(cx, &state, channel, Some(id.into()))?;
+            let new = queue.with(&message);
+            Ok(match channel.drop_when_full {
+                true => ("true".into(), smt::ite(&queue.full(), &queue.term, &new)),
+                false => (smt::not(&queue.full()), new),
+            })
+        };
+        let room = |cx: &mut Cx<'a>, id: &str| Ok(after(cx, id)?.0);
+        let room = self.cx.each(&copies, "Int", room)?;
+        path.cond.push(room);
+        let old = state[channel.name].clone();
+        let new = match &copies.items {
+            Some(items) => {
+                let mut new = old;
+                for (id, _) in items {
+                    path.touched.push(("Int".into(), id.clone()));
+                    new = smt::store(&new, id, &after(self.cx, id)?.1);
+                }
+                new
+            }
+            None => {
+                let (_, new) = after(self.cx, &copies.var)?;
+                let new = smt::ite(&copies.cond, &new, &smt::select(&old, &copies.var));
+                format!("(lambda (({} Int)) {new})", copies.var)
+            }
+        };
+        path.state.insert(channel.name.into(), new);
         Ok(())
     }
 
@@ -631,6 +1028,9 @@ impl<'a> Run<'_, 'a> {
                     let fits = self.cx.fits(&ty, &symbol)?;
                     path.cond.push(fits);
                     locals.push(((*name).into(), Val::Term(ty, symbol)));
+                }
+                Op::Receive(pattern, channel) => {
+                    self.receive(&mut path, &mut locals, pattern, channel)?
                 }
                 Op::Test(cond, to) => {
                     let cond = self.eval(&mut path, &locals, |cx, env| cx.truth(env, cond))?;
@@ -715,6 +1115,7 @@ impl<'a> Run<'_, 'a> {
             symbol: symbol.clone(),
             ty,
             name: name.into(),
+            shown: None,
         });
         symbol
     }
@@ -770,6 +1171,10 @@ impl<'a> Run<'_, 'a> {
                 })?;
                 path.state.insert(key, term);
                 path.touched.extend(touched);
+            }
+            StmtKind::Send { message, channel } => self.send(path, locals, message, channel)?,
+            StmtKind::Broadcast { message, channel } => {
+                self.broadcast(path, locals, message, channel, s.span)?
             }
             _ => return self.cx.stop(s.span, "this statement"),
         }
@@ -975,7 +1380,10 @@ fn assign(
     }
     let value = match op {
         AssignOp::Set => {
-            let value = cx.eval(env, value)?;
+            let mut value = cx.eval(env, value)?;
+            if !matches!(ty, Ty::Opt(_)) {
+                value = cx.present(&value, span);
+            }
             cx.store(&value, &ty, span)?
         }
         AssignOp::Add | AssignOp::Sub => {

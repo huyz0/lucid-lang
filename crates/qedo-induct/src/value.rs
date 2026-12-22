@@ -6,6 +6,9 @@ use crate::smt;
 /// instead of using a quantifier.
 pub const SMALL: usize = 64;
 
+/// The same for the positions of a list.
+pub const SHORT: i64 = 16;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ty {
     Bool,

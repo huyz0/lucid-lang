@@ -623,6 +623,20 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             let i = eval(env, i, frame)?;
             actor_index(env, *a, &i, span)
         }
+        K::Queue(c, copy) => {
+            let ch = &env.m.channels[*c as usize];
+            let copy = match (copy, ch.per) {
+                (Some(i), Some(a)) => {
+                    let i = eval(env, i, frame)?;
+                    match actor_index(env, a, &i, span)? {
+                        Value::Actor(_, c) => c,
+                        _ => unreachable!("actor_index returns a copy"),
+                    }
+                }
+                _ => 0,
+            };
+            read(env, (ch.base + copy) as usize, span)
+        }
         K::Neg(x) => {
             let v = eval(env, x, frame)?;
             let i = as_int(env, &v, span)?;

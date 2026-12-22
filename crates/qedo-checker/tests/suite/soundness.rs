@@ -317,3 +317,43 @@ expect \"until\": always (x < 3 or eventually y == 1)
         assert!(notes[4].ends_with("its `for each` has no values to go through."));
     }
 }
+
+/// Rules about messages that name copies, in queues that each copy has.
+#[test]
+fn rules_that_look_into_a_channel() {
+    let src = "type Msg = Hello(from: Node) | Bye
+channel inbox per Node: Msg max 2 (reorder)
+channel line: Msg max 2
+actor Node count 3:
+    var greeted: bool = false
+    action Greet:
+        when not greeted
+        pick to from Node - {me}
+        send Hello(from: me) on inbox[to]
+        send Hello(from: me) on line
+        greeted = true
+expect \"not to itself\": always (all p in Node: Hello(from: p) not in inbox[p])
+expect \"greeted\": always (all p in Node: all m in inbox[p]: m.from.greeted)
+expect \"all in line\": always (len(line) == count p in Node: p.greeted)
+expect \"no bye\": always Bye not in line
+expect \"an empty box\": always (some p in Node: len(inbox[p]) == 0)
+expect \"quiet\": always (all p in Node: len(inbox[p]) == 0)
+expect \"two at once\": possible (some p in Node: len(inbox[p]) == 2)
+expect \"grows\": always len(line) >= len(was line)
+check:
+    deadlock off
+";
+    verdicts(
+        src,
+        &[
+            "not to itself",
+            "greeted",
+            "all in line",
+            "no bye",
+            "an empty box",
+            "two at once",
+            "grows",
+        ],
+        &["quiet"],
+    );
+}

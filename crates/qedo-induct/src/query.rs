@@ -218,7 +218,7 @@ impl<'a> Proof<'a> {
             }
         }
         for slot in &sys.slots {
-            if let Holds::Value(ty) = &slot.holds {
+            if let Holds::Value(ty) | Holds::Messages(ty) = &slot.holds {
                 size_facts(ty, &mut facts);
             }
         }
@@ -286,13 +286,24 @@ impl<'a> Proof<'a> {
                 out.push_str(&format!("(assert {part})\n"));
             }
         }
-        out.push_str("(check-sat)\n");
-        let ask = match find {
+        let mut ask = match find {
             true => example::terms(self, q),
             false => vec![],
         };
+        // The solver gives no value for a term with a `lambda`, so a constant
+        // stands for it.
+        for (i, (term, sort)) in ask.iter_mut().enumerate() {
+            if term.contains("(lambda ") {
+                out.push_str(&format!(
+                    "(declare-const shown!{i} {sort})\n(assert (= shown!{i} {term}))\n"
+                ));
+                *term = format!("shown!{i}");
+            }
+        }
+        out.push_str("(check-sat)\n");
         if !ask.is_empty() {
-            out.push_str(&format!("(get-value ({}))\n", ask.join(" ")));
+            let terms: Vec<_> = ask.into_iter().map(|(term, _)| term).collect();
+            out.push_str(&format!("(get-value ({}))\n", terms.join(" ")));
         }
         out
     }
@@ -579,6 +590,10 @@ impl<'a> Search<'_, 'a> {
                 }
             };
             verdicts.push(((*name).into(), verdict));
+        }
+        for name in &self.m.monitors {
+            let why = "a proof by induction does not cover monitors".into();
+            verdicts.push(((*name).into(), Some(Verdict::Skipped(why))));
         }
         let mut set = |name: &str, verdict: Verdict| {
             if let Some((_, v)) = verdicts.iter_mut().find(|(n, _)| n == name) {

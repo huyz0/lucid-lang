@@ -25,6 +25,10 @@ pub fn ty_of(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>) -> Option<Ty
             actor: *a,
             copies: m.actors[*a as usize].copies,
         }),
+        K::Queue(c, _) => {
+            let ch = &m.channels[*c as usize];
+            Some(Ty::List(Box::new(ch.msg_ty.clone()), ch.capacity))
+        }
         K::Neg(_)
         | K::Quant {
             kind: QuantKind::Count | QuantKind::Sum,

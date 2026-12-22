@@ -84,6 +84,38 @@ fn names_and_kinds() {
         "`net` is a channel; use it with `send … on` or `from`",
     );
     t.rejects(
+        "def waiting = len(net)\naction A:\n    x = waiting",
+        "only a rule can look into a channel; a step takes messages with `on` or `receive`",
+    );
+    t.accepts("def waiting = len(net)\nexpect \"w\": always waiting < 9");
+    t.accepts("expect \"w\": always (net == [] or net[0] == first(net))");
+    let mix = "channel mix: 0..3 max 2 (reorder)\nchannel own per P: 0..3 max 2\n";
+    t.rejects(
+        &format!("{mix}expect \"w\": always own == []"),
+        "`own` has one queue per actor copy; say which, like `own[p]`",
+    );
+    for order in [
+        "mix == []",
+        "mix[0] == 1",
+        "first(mix) == 1",
+        "[m for m in mix] == []",
+    ] {
+        t.rejects(
+            &format!("{mix}expect \"w\": always {order}"),
+            "the messages in `mix` have no order, because the channel is `reorder`; use it with `in`, `len`, `all`, `some` or `count`",
+        );
+    }
+    for set in [
+        "1 in mix",
+        "1 not in was mix",
+        "len(mix) == 0",
+        "(all m in mix: m == 1)",
+        "(sum m in was mix: m) == 0",
+        "{m for m in mix} == {}",
+    ] {
+        t.accepts(&format!("{mix}expect \"w\": always {set}"));
+    }
+    t.rejects(
         "action A:\n    x = Colour { x: 1 }",
         "`Colour` is not a record type",
     );

@@ -844,7 +844,26 @@ impl<'a> Compiler<'a> {
         self.compile_defs();
         self.defs_ready = true;
         self.compile_units();
+        self.steps_read_no_queue();
         self.compile_rest();
+    }
+
+    /// Reports steps that look into a channel through a definition.
+    fn steps_read_no_queue(&mut self) {
+        let mut found = vec![];
+        for ins in self.m.programs.iter().flat_map(|p| &p.code) {
+            crate::visit::instruction(&ins.i, &mut |e, _| {
+                if crate::explore::reads_queue(&self.m.defs, e) {
+                    found.push(e.span);
+                }
+            });
+        }
+        for span in found {
+            self.error(
+                span,
+                "only a rule can look into a channel; a step takes messages with `on` or `receive`",
+            );
+        }
     }
 
     fn settings(&mut self) {

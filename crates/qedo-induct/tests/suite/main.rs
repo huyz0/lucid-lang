@@ -252,7 +252,21 @@ fn what_can_fail_in_a_step() {
 #[test]
 fn models_out_of_reach() {
     let cases = [
-        ("channel net: int max 1", "channels"),
+        ("channel net: int max 1 (sync)", "`sync` channels"),
+        (
+            "channel net per n: int max 1",
+            "a channel per something else than an actor",
+        ),
+        (
+            "channel net: int max 1\nactor A:\n    defer Ping\n    on 1 from net:\n        n = 1",
+            "`defer`",
+        ),
+        ("actor A:\n    on 1 from n:\n        n = 1", "this channel"),
+        (
+            "const M = 2\nchannel net: int max M\naction A:\n    n = count i in net: i > 0\n\
+             check:\n    M in 1..2",
+            "a count or sum over a list of any size",
+        ),
         ("actor A pool 2:\n    process:\n        then x", "pools"),
         (
             "actor A:\n    timer t: 0..5\n    process:\n        start t for 3\n        then x",
@@ -608,4 +622,144 @@ actor A:
     let lines = ["A.line 8", "A.line 10", "A.line 13", "A.line 19"];
     assert_eq!(steps[..4], lines);
     assert_eq!(steps[4..], ["A.named", "A.second"]);
+}
+
+const PROVED: [Verdict; 2] = [Verdict::Proved, Verdict::Proved];
+
+/// A model with three nodes and one action, for the rule `always {rule}`.
+fn messages(options: &str, action: &str, rule: &str) -> Vec<Verdict> {
+    let src = format!(
+        "type Msg = Data(n: 0..3) | Noise\nconst N = 3\nvar k: 0..5 = any\n\
+         channel net: Msg max 2 {options}\nchannel box per Node: Msg max 1 {options}\n\
+         actor Node count N:\n    var got: 0..3 = 0\n    {action}\n\
+         expect \"rule\": always {rule}\ncheck:\n    deadlock off\n"
+    );
+    let every = src.replace("off\n", "off\n    N in 1..3\n");
+    let of = |src: &str| {
+        let report = report(src).unwrap();
+        report.rules.into_iter().map(|o| o.verdict)
+    };
+    // The same for three nodes as for any number.
+    let verdicts: Vec<_> = of(&src).collect();
+    for (one, all) in verdicts.iter().zip(of(&every)) {
+        let kind = std::mem::discriminant;
+        assert_eq!(kind(one), kind(&all), "{action}: {rule}: {one:?} {all:?}");
+    }
+    verdicts
+}
+
+#[test]
+fn what_a_broadcast_does() {
+    let all = "action Call(n: 0..2):\n        broadcast Data(n: n) on box";
+    let filled = "((all p in Node: box[p] == was box[p]) or (all p in Node: len(box[p]) == 1))";
+    assert_eq!(messages("", all, filled), PROVED);
+    let same = "(all p in Node: all q in Node: box[p] == box[q])";
+    assert_eq!(messages("", all, same), PROVED);
+    let empty = "(all p in Node: was box[p] == [] or box[p] == was box[p])";
+    assert_eq!(messages("(drop when full)", all, empty), PROVED);
+    assert_eq!(
+        messages(
+            "(drop when full)",
+            all,
+            "(all p in Node: Data(n: 3) not in box[p])"
+        ),
+        PROVED
+    );
+    // One full queue blocks the step, unless the channel drops.
+    let all_or_none =
+        "((all p in Node: was box[p] == []) or (all p in Node: box[p] == was box[p]))";
+    assert_eq!(messages("", all, all_or_none), PROVED);
+    let some = messages("(drop when full)", all, all_or_none);
+    assert!(matches!(some[0], Verdict::NotInductive(_)), "{some:?}");
+}
+
+#[test]
+fn what_can_fail_with_messages() {
+    let fails = |action: &str| match messages("", action, "k == k").remove(1) {
+        Verdict::Proved => String::new(),
+        Verdict::NotInductive(text) => {
+            let (_, why) = text.split_once("fails:  ").unwrap();
+            why.to_owned()
+        }
+        other => panic!("{other:?}"),
+    };
+    let type_error = "line 9: `n` gets a value outside its type";
+    let cases = [
+        ("action A:\n        send Data(n: k) on net", type_error),
+        ("action A:\n        broadcast Data(n: k) on box", type_error),
+        (
+            "action A:\n        when k < 4\n        send Data(n: k) on net",
+            "",
+        ),
+        (
+            "action A:\n        when me.id == 1\n        send Noise on box[Node[k]]",
+            "line 10: `Node` has no such copy",
+        ),
+        ("on Data(n: x) from net:\n        got = x", ""),
+        (
+            "on Data(n: x) from net:\n        got = x + 1",
+            "line 9: `got` leaves its type",
+        ),
+        (
+            "on Data(n: 1) from box[me]:\n        got = 1 / got",
+            "line 9: division by zero",
+        ),
+    ];
+    for (action, why) in cases {
+        assert_eq!(fails(action), why, "{action}");
+    }
+}
+
+#[test]
+fn the_steps_of_a_channel_have_names() {
+    let step = |options: &str, action: &str, rule: &str| {
+        let verdicts = messages(options, action, rule);
+        let Verdict::NotInductive(text) = &verdicts[0] else {
+            panic!("{verdicts:?}");
+        };
+        let step = text.lines().find_map(|l| l.strip_prefix("step:   "));
+        step.unwrap().to_owned()
+    };
+    let shrinks = "len(box[Node[1]]) >= len(was box[Node[1]])";
+    let quiet = "action A:\n        got = 0";
+    let lost = step(
+        "(lossy)",
+        quiet,
+        &format!("({shrinks} or was box[Node[1]] != [Noise])"),
+    );
+    assert_eq!(
+        lost,
+        "lose a message from box with queue = Node[1], message = Noise"
+    );
+    let grows = "(len(net) <= len(was net) or net[0] != Noise)";
+    let twice = step("(duplicate)", quiet, grows);
+    assert_eq!(twice, "duplicate a message in net with message = Noise");
+    let ignores = "ignore Noise\n    on Data(n: x) from box[me]:\n        got = x";
+    let ignored = step(
+        "",
+        ignores,
+        &format!("({shrinks} or was box[Node[1]] != [Noise])"),
+    );
+    assert_eq!(ignored, "Node[1].ignores a message");
+    let taken = step(
+        "",
+        ignores,
+        &format!("({shrinks} or was box[Node[1]] == [Noise])"),
+    );
+    assert_eq!(taken, "Node[1].on Data");
+}
+
+#[test]
+fn an_actor_ignores_only_what_it_lists() {
+    let kept = "(Data(n: 2) not in was net or Data(n: 2) in net)";
+    let other = "ignore Noise\n    on Data(n: 1) from net:\n        got = 1";
+    assert_eq!(messages("", other, kept)[0], Verdict::Proved);
+    let data = other.replace("ignore Noise", "ignore Data");
+    assert!(matches!(
+        messages("", &data, kept)[0],
+        Verdict::NotInductive(_)
+    ));
+    // Names of something else match no message.
+    let unknown = other.replace("ignore Noise", "ignore k, Node");
+    assert_eq!(messages("", &unknown, kept)[0], Verdict::Proved);
 }

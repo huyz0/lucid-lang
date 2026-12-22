@@ -67,6 +67,44 @@ PROVED a step is always possible
 The rules support each other, so their order does not matter. A rule that
 fails is left out, and the others are checked again without it.
 
+### Messages
+
+A state that never occurs can also have messages that nobody sends. Rules can
+look into a channel, so they can exclude such a state:
+
+```qedo
+model "Requests"
+
+const N = 3
+type Msg = Ask(from: Client) | Done
+channel net: Msg max N
+channel back per Client: Msg max 1
+
+actor Client count N:
+    var served: bool = false
+    process:
+        send Ask(from: me) on net
+        then wait
+        receive Done from back[me]
+        served = true
+
+actor Server:
+    on Ask(from: c) from net:
+        send Done on back[c]
+
+check:
+    N in 1..3
+    deadlock off
+
+expect "nobody is served too early": for each c in Client:
+    never (c.served and c is at start)
+expect "clients only ask": always (all m in net: m != Done)
+expect "the server only answers": always (all c in Client: all m in back[c]: m == Done)
+```
+
+Here `net` is the list of messages that wait, the next one first. A channel
+with one queue for each copy needs the copy, as in `back[c]`.
+
 ## Results
 
 | Line | Meaning |
@@ -90,13 +128,15 @@ rule, and 2 otherwise.
 The proof reads rules of the form `always`, `never`, `for each … always` and
 `conserved`, with `was` for the state before a step, rules about the initial
 state only, and [`refines`](refinement.md). It covers variables of
-every type, actions, processes with steps, crashes and restarts. Counts and
+every type, actions, processes with steps, crashes and restarts, and channels
+with all their options. Counts and
 sums can go over any number of copies.
 
 It does not cover:
 
 - rules about what is possible or what happens later, and event patterns
-- channels, pools and timers
+- pools and timers
+- monitors
 - `for` in a step over a set of any size, and a count or sum of any size that
   depends on the name of a quantifier
 - `explore only where`, `max depth` and the bound of `int`, which it ignores.

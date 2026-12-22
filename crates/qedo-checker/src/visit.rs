@@ -20,6 +20,11 @@ pub fn walk(e: &E, f: &mut dyn FnMut(&E)) {
             walk(a, f);
             walk(b, f);
         }
+        K::Queue(_, copy) => {
+            if let Some(copy) = copy {
+                walk(copy, f);
+            }
+        }
         K::Cond(a, b, c) => {
             walk(a, f);
             walk(b, f);

@@ -413,6 +413,7 @@ pub fn state_free(defs: &[Def], e: &E) -> bool {
         matches!(
             e.k,
             K::Global(_)
+                | K::Queue(..)
                 | K::Own { .. }
                 | K::Me
                 | K::Was(_)
@@ -423,6 +424,12 @@ pub fn state_free(defs: &[Def], e: &E) -> bool {
                 | K::Expired(_)
         )
     })
+}
+
+/// Whether an expression reads the messages in a channel, itself or through
+/// the definitions it calls.
+pub fn reads_queue(defs: &[Def], e: &E) -> bool {
+    reaches(defs, e, &|e| matches!(e.k, K::Queue(..)))
 }
 
 /// Whether some part of `e`, or of a definition it calls (directly or not),

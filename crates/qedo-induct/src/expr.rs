@@ -1,8 +1,8 @@
 //! Expressions as SMT terms.
 
-use crate::model::{Model, Name, Stop};
+use crate::model::{Channel, Model, Name, Stop};
 use crate::smt;
-use crate::value::{Set, Ty, Val, SMALL};
+use crate::value::{Set, Ty, Val, SHORT, SMALL};
 use qedo_core::ast::{
     Arg, BinaryOp as B, CollectionKind, Expr, ExprKind as E, Multiplicity, QuantKind as Q, TypeDef,
     TypeExpr, TypeKind, UnaryOp as U,
@@ -419,6 +419,14 @@ impl<'a> Cx<'a> {
             }
             Ty::List(t, max) => {
                 let len = format!("(len {term})");
+                if let Some(places) = short(term, max) {
+                    let mut all = vec![smt::between("0", &len, max)];
+                    for (i, held) in places {
+                        let item = smt::select(&format!("(items {term})"), &i);
+                        all.push(smt::implies(&held, &self.fits(t, &item)?));
+                    }
+                    return Ok(smt::and(all));
+                }
                 let var = self.fresh();
                 let item = self.fits(t, &smt::select(&format!("(items {term})"), &var))?;
                 let inside = smt::and([smt::less("<=", "0", &var), smt::less("<", &var, &len)]);
@@ -498,10 +506,26 @@ impl<'a> Cx<'a> {
     // ---- Values ----
 
     pub fn int(&mut self, env: &Env, e: &Expr) -> R<String> {
-        match self.eval(env, e)? {
+        let value = self.eval(env, e)?;
+        match self.present(&value, e.span) {
             Val::Term(ty, term) if ty.is_int() => Ok(term),
             _ => self.stop(e.span, "this value as a number"),
         }
+    }
+
+    /// A value where `none` is an error.
+    pub fn present(&mut self, v: &Val, span: Span) -> Val {
+        let Val::Term(Ty::Opt(ty), term) = v else {
+            return v.clone();
+        };
+        self.must(smt::not(&is_none(term)), "the value is `none`", span);
+        Val::Term((**ty).clone(), some(term))
+    }
+
+    /// A number where any other value is an error.
+    fn number(&mut self, v: &Val, span: Span) -> R<String> {
+        let v = self.present(v, span);
+        self.store(&v, &Ty::Int, span)
     }
 
     pub fn truth(&mut self, env: &Env, e: &Expr) -> R<String> {
@@ -1043,14 +1067,14 @@ impl<'a> Cx<'a> {
                 self.at(base, &key, span)
             }
             Val::Term(Ty::List(..), t) => {
-                let i = self.store(i, &Ty::Int, span)?;
+                let i = self.number(i, span)?;
                 let len = format!("(len {t})");
                 let inside = smt::and([smt::less("<=", "0", &i), smt::less("<", &i, &len)]);
                 self.must(inside, "the position is outside of the list", span);
                 Ok(self.item(base, &i))
             }
             _ => {
-                let i = self.store(i, &Ty::Int, span)?;
+                let i = self.number(i, span)?;
                 let at = smt::number(&i).and_then(|n| usize::try_from(n).ok());
                 match (at, width(base)) {
                     (Some(at), Some(n)) if at < n => Ok(part(base, at)),
@@ -1179,6 +1203,15 @@ impl<'a> Cx<'a> {
             E::Index { base, index } => {
                 if let E::Name(n) = &base.kind {
                     let hidden = env.locals.iter().any(|(l, _)| *l == n.name);
+                    if let (Some(Name::Channel(c)), false) =
+                        (self.m.names.get(n.name.as_str()), hidden)
+                    {
+                        if let Some(a) = self.m.channels[*c].per {
+                            let key = self.eval(env, index)?;
+                            let copy = self.copy(a, &key, span)?;
+                            return self.messages(env, *c, Some(&copy), span);
+                        }
+                    }
                     if let (Some(Name::Actor(a)), false) =
                         (self.m.names.get(n.name.as_str()), hidden)
                     {
@@ -1300,18 +1333,36 @@ impl<'a> Cx<'a> {
                 body,
             } => {
                 let over = self.eval(env, domain)?;
-                if is_list(&over) && matches!(kind, Q::Count | Q::Sum) {
-                    // It takes an item as often as the list has it.
-                    return self.stop(span, "a count or sum over a list");
-                }
-                let domain = self.set(over, domain.span)?;
+                let list = Some(over.clone()).filter(|v| matches!(v, Val::Term(Ty::List(..), _)));
+                let domain = match (&list, kind) {
+                    // Through the positions, which needs no search for one.
+                    // An item counts as often as the list has it.
+                    (Some(Val::Term(Ty::List(_, max), t)), _) if short(t, max).is_some() => {
+                        self.items(Ty::Int, short(t, max).unwrap_or_default())
+                    }
+                    (Some(Val::Term(_, t)), Q::All | Q::ForEach | Q::Some) => {
+                        let last = smt::math("-", &format!("(len {t})"), "1");
+                        self.range("0".into(), last)?
+                    }
+                    (_, Q::Count | Q::Sum) if is_list(&over) => {
+                        return self.stop(span, "a count or sum over a list of any size");
+                    }
+                    _ => self.set(over, domain.span)?,
+                };
                 let names: Vec<_> = names.iter().map(|n| n.name.as_str()).collect();
                 let filter = filter.as_deref();
+                let elem = domain.elem.clone();
+                let item = |cx: &Self, at: &str| match &list {
+                    Some(list) => cx.item(list, at),
+                    None => Val::Term(elem.clone(), at.into()),
+                };
                 match kind {
                     Q::All | Q::ForEach => {
-                        Val::bool(self.quantify(env, &names, &domain, filter, body, true)?)
+                        Val::bool(self.quantify(env, &names, &domain, &item, filter, body, true)?)
                     }
-                    Q::Some => Val::bool(self.quantify(env, &names, &domain, filter, body, false)?),
+                    Q::Some => {
+                        Val::bool(self.quantify(env, &names, &domain, &item, filter, body, false)?)
+                    }
                     Q::Map => match (names.as_slice(), filter) {
                         ([name], None) => return self.map(env, name, domain, body),
                         _ => return self.stop(span, "this map"),
@@ -1321,8 +1372,8 @@ impl<'a> Cx<'a> {
                         let [name] = names.as_slice() else {
                             return self.stop(span, "a count with several names");
                         };
-                        return self.total(&domain, count, span, |cx, item| {
-                            let env = env.bind(name, Val::Term(domain.elem.clone(), item.into()));
+                        return self.total(&domain, count, span, |cx, at| {
+                            let env = env.bind(name, item(cx, at));
                             let in_filter = match filter {
                                 Some(f) => cx.truth(&env, f)?,
                                 None => "true".into(),
@@ -1444,11 +1495,13 @@ impl<'a> Cx<'a> {
         })))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn quantify(
         &mut self,
         env: &Env,
         names: &[&str],
         domain: &Set,
+        item: &dyn Fn(&Self, &str) -> Val,
         filter: Option<&Expr>,
         body: &Expr,
         all: bool,
@@ -1470,9 +1523,9 @@ impl<'a> Cx<'a> {
         own.var = self.fresh();
         own.cond = domain.cond.replace(&domain.var, &own.var);
         let sort = sort(self.m, &own.elem);
-        let holds = self.each(&own, &sort, |cx, item| {
-            let env = env.bind(name, Val::Term(domain.elem.clone(), item.into()));
-            let part = cx.quantify(&env, rest, domain, filter, body, all)?;
+        let holds = self.each(&own, &sort, |cx, at| {
+            let env = env.bind(name, item(cx, at));
+            let part = cx.quantify(&env, rest, domain, item, filter, body, all)?;
             Ok(if all { part } else { smt::not(&part) })
         })?;
         Ok(if all { holds } else { smt::not(&holds) })
@@ -1580,8 +1633,29 @@ impl<'a> Cx<'a> {
                 let ty = self.declared(def, *at)?;
                 Val::Set(Box::new(self.all(&ty)?))
             }
+            Some(Name::Channel(c)) => return self.messages(env, *c, None, span),
             None => return self.stop(span, &format!("the name `{name}`")),
         })
+    }
+
+    /// The messages that wait in a channel, as a list.
+    fn messages(&mut self, env: &Env, at: usize, copy: Option<&str>, span: Span) -> R<Val> {
+        let channel = &self.m.channels[at];
+        let Some(all) = env.state.get(channel.name) else {
+            return self.stop(span, "a channel here");
+        };
+        let term = match copy {
+            Some(id) => smt::select(all, id),
+            None => all.clone(),
+        };
+        Ok(Val::Term(self.queue_type(channel)?, term))
+    }
+
+    /// The type of a list with the messages of one queue.
+    pub fn queue_type(&mut self, channel: &Channel) -> R<Ty> {
+        let empty = State::new();
+        let capacity = self.int(&Env::new(&empty), channel.capacity)?;
+        Ok(Ty::List(Box::new(self.ty(channel.message)?), capacity))
     }
 
     fn apply(
@@ -1638,7 +1712,10 @@ impl<'a> Cx<'a> {
             let Some((_, arg)) = arg else {
                 return self.stop(span, "this message");
             };
-            let value = self.eval(env, &arg.value)?;
+            let mut value = self.eval(env, &arg.value)?;
+            if !matches!(ty, Ty::Opt(_)) {
+                value = self.present(&value, span);
+            }
             let term = self.store(&value, ty, span)?;
             let fits = self.fits(ty, &term)?;
             self.must(
@@ -1859,10 +1936,7 @@ impl<'a> Cx<'a> {
                 Val::bool(if op == B::In { held } else { smt::not(&held) })
             }
             B::Range => {
-                let (lo, hi) = (
-                    self.store(&a, &Ty::Int, span)?,
-                    self.store(&b, &Ty::Int, span)?,
-                );
+                let (lo, hi) = (self.number(&a, span)?, self.number(&b, span)?);
                 Val::Set(Box::new(self.range(lo, hi)?))
             }
             B::Subset => {
@@ -1881,10 +1955,7 @@ impl<'a> Cx<'a> {
             }
             B::Lt | B::Le | B::Gt | B::Ge => Val::bool(self.compare(op, &a, &b, span)?),
             _ => {
-                let (a, b) = (
-                    self.store(&a, &Ty::Int, span)?,
-                    self.store(&b, &Ty::Int, span)?,
-                );
+                let (a, b) = (self.number(&a, span)?, self.number(&b, span)?);
                 Val::int(self.arithmetic(op, &a, &b, span)?)
             }
         })
@@ -1913,17 +1984,14 @@ impl<'a> Cx<'a> {
             _ => ">=",
         };
         let Some(n) = width(a).filter(|n| Some(*n) == width(b)) else {
-            let (a, b) = (
-                self.store(a, &Ty::Int, span)?,
-                self.store(b, &Ty::Int, span)?,
-            );
+            let (a, b) = (self.number(a, span)?, self.number(b, span)?);
             return Ok(smt::less(symbol, &a, &b));
         };
         // Tuples are compared from the first number to the last.
         let mut out = if symbol.len() == 2 { "true" } else { "false" }.to_owned();
         for i in (0..n).rev() {
-            let x = self.store(&part(a, i), &Ty::Int, span)?;
-            let y = self.store(&part(b, i), &Ty::Int, span)?;
+            let x = self.number(&part(a, i), span)?;
+            let y = self.number(&part(b, i), span)?;
             let first = smt::less(&symbol[..1], &x, &y);
             out = smt::or([first, smt::and([smt::eq(&x, &y), out])]);
         }
@@ -1993,6 +2061,14 @@ fn some(term: &str) -> String {
     } else {
         format!("(val {term})")
     }
+}
+
+/// The positions of a list that is never long, and whether each has an item.
+pub fn short(list: &str, max: &str) -> Option<Vec<(String, String)>> {
+    let max = smt::number(max).filter(|max| *max <= SHORT)?;
+    let len = format!("(len {list})");
+    let place = |i: i64| (i.to_string(), smt::less("<", &i.to_string(), &len));
+    Some((0..max).map(place).collect())
 }
 
 fn is_list(v: &Val) -> bool {

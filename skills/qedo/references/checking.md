@@ -50,7 +50,7 @@ Checking "Two transfers"
 
 ## Proofs for every size
 
-`qedo induct` proves `always`, `never` and `conserved` rules by induction, for any number of copies when `check:` sweeps the count. `NOT PROVED` shows a step from a state that may never occur. Do not report it as a bug: run `qedo check` first. If the rule holds there, add a rule that excludes the state shown, usually one that ties a variable to where the processes are, such as `always (all p in Worker: (p is at critical) == (holder == p))`. Channels, pools, timers and liveness are not covered.
+`qedo induct` proves `always`, `never` and `conserved` rules by induction, for any number of copies when `check:` sweeps the count. `NOT PROVED` shows a step from a state that may never occur. Do not report it as a bug: run `qedo check` first. If the rule holds there, add a rule that excludes the state shown, usually one that ties a variable to where the processes are, such as `always (all p in Worker: (p is at critical) == (holder == p))`. A rule can also exclude messages, such as `always (all c in Client: Refused not in inbox[c])`. Pools, timers and liveness are not covered.
 
 ## Following a simpler model
 
@@ -127,7 +127,8 @@ The checker stores every reachable state. The product of all variable ranges is 
 | `` `Data` needs its fields `` / `` `Ping` has no fields `` | `Data(n: 1)`; `Ping` without `()` |
 | `a message handler needs from channel` | `on Msg(…) from net:` |
 | `this channel has one queue per actor copy; say which` | `inbox[c]`, `inbox[me]` |
-| `` `to_client` is a channel; use it with send … on or from `` | channels cannot be read in expressions; keep a counter |
+| `` `to_client` is a channel; use it with send … on or from `` | a step cannot read a channel, but a rule can; in a step, keep a counter |
+| `the messages in net have no order, because the channel is reorder` | `m in net`, `len(net)`, `all m in net: …`, `some`, `count` |
 | `an actor may have only one process` | merge them, or use actions |
 | `these can never be equal` | a typo or the wrong variable: the two sides have different types, such as `light == 3` |
 | `this case can never match`, `… never carries this message` | the name in the pattern belongs to another type |

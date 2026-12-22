@@ -432,6 +432,7 @@ impl<'a> Scan<'a, '_> {
             | K::Was(a)
             | K::ActorIndex(_, a) => subs.push(a),
             K::Index(a, b) | K::Binary(_, a, b) => subs.extend([&**a, &**b]),
+            K::Queue(_, copy) => subs.extend(copy.as_deref()),
             K::Cond(a, b, c) => subs.extend([&**a, &**b, &**c]),
             K::Call(_, xs) | K::Builtin(_, xs) | K::Tuple(xs) | K::List(xs) | K::Set(xs) => {
                 subs.extend(xs.iter())

@@ -65,6 +65,8 @@ pub enum K {
     Index(Box<E>, Box<E>),
     /// `A[i]`: the copy of actor `actor` with id (or key) `i`.
     ActorIndex(u32, Box<E>),
+    /// The messages waiting in a channel, of the copy it is indexed with.
+    Queue(u32, Option<Box<E>>),
     Neg(Box<E>),
     Not(Box<E>),
     Binary(BinaryOp, Box<E>, Box<E>),

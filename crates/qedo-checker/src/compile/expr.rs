@@ -76,6 +76,9 @@ impl Compiler<'_> {
                 K::Field(b(base), self.syms.intern(&field.name))
             }
             ExprKind::Index { base, index } => {
+                if let Some(queue) = self.queue(cx, e, true) {
+                    return queue;
+                }
                 if let ExprKind::Name(n) = &base.kind {
                     if cx.lookup(&n.name).is_none() {
                         if let Some(G::Actor(a)) = self.globals.get(&n.name).cloned() {
@@ -140,7 +143,10 @@ impl Compiler<'_> {
                 }
                 _ => {
                     let l = self.expr(cx, lhs);
-                    let r = self.expr(cx, rhs);
+                    let r = match op {
+                        BinaryOp::In | BinaryOp::NotIn => self.members(cx, rhs),
+                        _ => self.expr(cx, rhs),
+                    };
                     if matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::In | BinaryOp::NotIn) {
                         self.comparable(cx, *op, (lhs, &l), (rhs, &r));
                     }
@@ -163,7 +169,10 @@ impl Compiler<'_> {
             ),
             ExprKind::EmptyBraces => K::Lit(Value::empty_set()),
             ExprKind::Comprehension { kind, element, value, names, domain, filter } => {
-                let domain = self.expr(cx, domain);
+                let domain = match kind {
+                    ast::CollectionKind::List => self.expr(cx, domain),
+                    _ => self.members(cx, domain),
+                };
                 cx.push();
                 let binds: Vec<Local> = names
                     .iter()
@@ -185,7 +194,7 @@ impl Compiler<'_> {
                 if *kind == QuantKind::ForEach {
                     return self.bad(e, "`for each` is only allowed at the start of a property");
                 }
-                let domain = self.expr(cx, domain);
+                let domain = self.members(cx, domain);
                 cx.push();
                 let binds: Vec<Local> = names
                     .iter()
@@ -315,13 +324,9 @@ impl Compiler<'_> {
                     self.lit(Value::set(all), e)
                 }
             }
-            Some(G::Channel(_)) => self.bad(
-                e,
-                format!(
-                    "`{}` is a channel; use it with `send … on` or `from`",
-                    n.name
-                ),
-            ),
+            Some(G::Channel(_)) => self
+                .queue(cx, e, true)
+                .unwrap_or_else(|| self.lit(Value::None, e)),
             None => {
                 if n.name == "_" {
                     return self.bad(e, "`_` only matches anything in a `case` pattern");
@@ -333,6 +338,72 @@ impl Compiler<'_> {
                 self.lit(Value::None, e)
             }
         }
+    }
+
+    /// An expression whose value is only used as a collection without an order.
+    fn members(&mut self, cx: &mut Cx, e: &ast::Expr) -> E {
+        if let ExprKind::Unary {
+            op: UnaryOp::Was,
+            operand,
+        } = &e.kind
+        {
+            if cx.state {
+                return E::new(K::Was(Box::new(self.members(cx, operand))), e.span);
+            }
+        }
+        match self.queue(cx, e, false) {
+            Some(queue) => queue,
+            None => self.expr(cx, e),
+        }
+    }
+
+    /// The messages that wait in `net` or `inbox[s]`, if `e` names a channel.
+    /// `ordered`: whether the value shows their order.
+    fn queue(&mut self, cx: &mut Cx, e: &ast::Expr, ordered: bool) -> Option<E> {
+        let name = match &e.kind {
+            ExprKind::Index { base, .. } => base,
+            _ => e,
+        };
+        let ExprKind::Name(n) = &name.kind else {
+            return None;
+        };
+        if cx.lookup(&n.name).is_some() {
+            return None;
+        }
+        let Some(G::Channel(c)) = self.globals.get(&n.name).cloned() else {
+            return None;
+        };
+        let ch = &self.m.channels[c as usize];
+        if !cx.property {
+            let msg = format!(
+                "`{}` is a channel; use it with `send … on` or `from`",
+                n.name
+            );
+            return Some(self.bad(e, msg));
+        }
+        if ordered && ch.delivery == Delivery::Reorder {
+            let msg = format!(
+                "the messages in `{}` have no order, because the channel is `reorder`; use it with `in`, `len`, `all`, `some` or `count`",
+                n.name
+            );
+            return Some(self.bad(e, msg));
+        }
+        // An item of a channel without copies.
+        if ch.per.is_none() && matches!(e.kind, ExprKind::Index { .. }) {
+            return None;
+        }
+        let queue = self.chan_ref(cx, e)?;
+        if self.queue_per_copy(&queue) {
+            return Some(self.bad(
+                e,
+                format!(
+                    "`{}` has one queue per actor copy; say which, like `{}[p]`",
+                    n.name, n.name
+                ),
+            ));
+        }
+        let index = queue.index.map(Box::new);
+        Some(E::new(K::Queue(queue.chan, index), e.span))
     }
 
     fn def_ref(&mut self, id: u32, e: &ast::Expr) -> E {
@@ -444,7 +515,13 @@ impl Compiler<'_> {
                         format!("`{}` takes {want} argument(s), not {}", n.name, args.len()),
                     );
                 }
-                let vals = args.iter().map(|a| self.expr(cx, &a.value)).collect();
+                let vals = args
+                    .iter()
+                    .map(|a| match b {
+                        Builtin::Len => self.members(cx, &a.value),
+                        _ => self.expr(cx, &a.value),
+                    })
+                    .collect();
                 return E::new(K::Builtin(b, vals), e.span);
             }
         }

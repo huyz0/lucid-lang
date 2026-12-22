@@ -422,6 +422,7 @@ channel inbox per Server: Msg max 2          # one channel per Server copy: inbo
 - Options, each of which only adds steps: `reorder`; `lossy` (an extra action may delete any message); `duplicate` (an extra action may copy any message); `sync` (no buffer: `send` and a matching `receive` happen as one joint step).
 - `broadcast m on inbox` sends `m` to every copy's channel of a `per` channel in one step (UPPAAL-style broadcast). It is disabled if any of them is full, unless the channel drops when full.
 - **Unmatched messages.** On a FIFO channel only the head is deliverable. If an actor has no handler matching the head message, the channel is stuck, which shows up as a deadlock or a liveness failure. Inside an actor, `ignore Msg` drops such messages and `defer Msg` lets later messages be delivered first (P's `ignore` and `defer`).
+- **Rules can look into a channel.** In `expect`, `def`, `done when` and `explore only where`, `net` and `inbox[s]` are the list of waiting messages, the next one first: `always len(net) <= 2`, `never Release in inbox[s]`, `all m in net: m != Noise`. The messages of a `reorder` channel have no order, so only `in`, `not in`, `len`, `all`, `some`, `count`, `sum` and set comprehensions take them. A step cannot look into a channel, not even through a `def`.
 - **Fair loss.** On a `lossy` channel, a message that is sent again and again is eventually delivered (the standard fair-loss link assumption). Without it, every liveness property over a lossy channel would fail trivially. `(unfair loss)` removes the assumption.
 
 ### 6.2 Faults
@@ -586,7 +587,7 @@ check:
 
 The explicit engine is the reference: every other engine is tested against it on a shared corpus of models.
 
-*Implementation status:* `qedo induct` proves invariants, step rules, the absence of runtime errors and the absence of deadlock for every value of the swept constants ([induction.md](induction.md)). It looks one step back (k = 1) and does not cover channels, pools or timers yet.
+*Implementation status:* `qedo induct` proves invariants, step rules, the absence of runtime errors and the absence of deadlock for every value of the swept constants ([induction.md](induction.md)). It looks one step back (k = 1) and does not cover pools or timers yet.
 
 ### 8.3 Symmetry, stated precisely
 

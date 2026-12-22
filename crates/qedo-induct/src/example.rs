@@ -1,7 +1,7 @@
 //! Examples: which values to ask the solver for, and how to show them the
 //! way Qedo writes them.
 
-use crate::expr::Cx;
+use crate::expr::{sort, Cx};
 use crate::query::{Proof, Question};
 use crate::smt;
 use crate::step::{Holds, Slot};
@@ -22,17 +22,20 @@ enum Line {
     Position(String, usize),
 }
 
+/// Terms to ask the solver for, with their sorts.
+type Terms = Vec<(String, String)>;
+
 /// The lines of an example, with the terms they need in order.
 #[derive(Default)]
 struct Example {
-    terms: Vec<String>,
+    terms: Terms,
     choices: Vec<Line>,
     before: Vec<Line>,
     after: Vec<Line>,
 }
 
 /// The terms whose values make up the example of a question.
-pub fn terms(proof: &Proof, q: &Question) -> Vec<String> {
+pub fn terms(proof: &Proof, q: &Question) -> Terms {
     example(proof, q).terms
 }
 
@@ -51,7 +54,11 @@ fn example(proof: &Proof, q: &Question) -> Example {
             choices.push(Line::Value(String::new(), me));
         }
         for p in &path.picks {
-            value(&mut cx, p.name.clone(), &p.ty, &p.symbol, terms, choices);
+            let (ty, term) = match &p.shown {
+                Some((ty, term)) => (ty, term),
+                None => (&p.ty, &p.symbol),
+            };
+            value(&mut cx, p.name.clone(), ty, term, terms, choices);
         }
     }
     let states = [
@@ -69,9 +76,9 @@ fn example(proof: &Proof, q: &Question) -> Example {
 }
 
 /// A variable of the model, or of each copy of an actor.
-fn variable(cx: &mut Cx, slot: &Slot, term: &str, terms: &mut Vec<String>, out: &mut Vec<Line>) {
+fn variable(cx: &mut Cx, slot: &Slot, term: &str, terms: &mut Terms, out: &mut Vec<Line>) {
     let Some(a) = slot.actor else {
-        if let Holds::Value(ty) = &slot.holds {
+        if let Holds::Value(ty) | Holds::Messages(ty) = &slot.holds {
             value(cx, slot.key.clone(), ty, term, terms, out);
         }
         return;
@@ -83,9 +90,13 @@ fn variable(cx: &mut Cx, slot: &Slot, term: &str, terms: &mut Vec<String>, out: 
         let term = smt::select(term, &id);
         match &slot.holds {
             Holds::Value(ty) => value(cx, format!("{copy}.{var}"), ty, &term, terms, out),
+            Holds::Messages(ty) => {
+                let label = format!("{}[{copy}]", slot.key);
+                value(cx, label, ty, &term, terms, out)
+            }
             Holds::Crashed => value(cx, format!("{copy} crashed"), &Ty::Bool, &term, terms, out),
             Holds::Position(_) => {
-                terms.push(term);
+                terms.push((term, "Int".into()));
                 out.push(Line::Position(copy, a));
             }
         }
@@ -93,14 +104,7 @@ fn variable(cx: &mut Cx, slot: &Slot, term: &str, terms: &mut Vec<String>, out: 
 }
 
 /// A line for a value, or one for each key of a map.
-fn value(
-    cx: &mut Cx,
-    label: String,
-    ty: &Ty,
-    term: &str,
-    terms: &mut Vec<String>,
-    out: &mut Vec<Line>,
-) {
+fn value(cx: &mut Cx, label: String, ty: &Ty, term: &str, terms: &mut Terms, out: &mut Vec<Line>) {
     if let Ty::Map(k, v) = ty {
         if let Some(keys) = cx.all(k).ok().and_then(|s| s.items) {
             for (key, _) in keys {
@@ -114,12 +118,12 @@ fn value(
     out.push(Line::Value(label, shape));
 }
 
-fn shape(cx: &mut Cx, ty: &Ty, term: &str, terms: &mut Vec<String>) -> Shape {
+fn shape(cx: &mut Cx, ty: &Ty, term: &str, terms: &mut Terms) -> Shape {
     match ty {
         Ty::Set(t) => {
             if let Some(items) = cx.all(t).ok().and_then(|s| s.items) {
                 let member = |(item, _): (String, String)| {
-                    terms.push(smt::select(term, &item));
+                    terms.push((smt::select(term, &item), "Bool".into()));
                     show(cx, t, &item)
                 };
                 return Shape::Set(items.into_iter().map(member).collect());
@@ -127,7 +131,7 @@ fn shape(cx: &mut Cx, ty: &Ty, term: &str, terms: &mut Vec<String>) -> Shape {
         }
         Ty::List(t, max) => {
             if let Some(max @ 0..=16) = smt::number(max) {
-                terms.push(format!("(len {term})"));
+                terms.push((format!("(len {term})"), "Int".into()));
                 let item = |i: i64| smt::select(&format!("(items {term})"), &i.to_string());
                 let items = (0..max).map(|i| shape(cx, t, &item(i), terms));
                 return Shape::List(items.collect());
@@ -135,7 +139,7 @@ fn shape(cx: &mut Cx, ty: &Ty, term: &str, terms: &mut Vec<String>) -> Shape {
         }
         _ => {}
     }
-    terms.push(term.to_owned());
+    terms.push((term.to_owned(), sort(cx.m, ty)));
     Shape::One(ty.clone())
 }
 
