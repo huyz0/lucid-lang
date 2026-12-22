@@ -990,24 +990,14 @@ impl<'a> Compiler<'a> {
                 },
             };
             let mut crash = false;
-            let mut pause = None;
             for m in &a.modifiers {
                 let w: Vec<&str> = m.words.iter().map(|w| w.name.as_str()).collect();
                 match w.as_slice() {
                     ["may", "crash"] => crash = true,
-                    ["may", "pause"] => pause = Some(m.span),
-                    ["restart", "resetting", ..] => {}
+                    // Applied when the units get their fairness.
+                    ["may", "pause"] | ["restart", "resetting", ..] => {}
                     _ => self.error(m.span, format!("unknown actor option `{}`", m.text())),
                 }
-            }
-            if let Some(span) = pause {
-                self.m.note(
-                    span,
-                    format!(
-                    "`may pause` is not implemented yet; copies of `{}` are still assumed fair.",
-                    a.name.name
-                ),
-                );
             }
             self.m.actors.push(Actor {
                 name: a.name.name.clone(),
@@ -1825,7 +1815,14 @@ impl<'a> Compiler<'a> {
             let Some(p) = &self.m.actors[a].process else {
                 continue;
             };
-            if p.fairness != Fairness::Weak {
+            // The units say how fair it really is: `may pause` overrides
+            // what the process asks for.
+            let weak = self.m.units.iter().any(|u| {
+                matches!(u.kind, UnitKind::Process)
+                    && u.owner.is_some_and(|(owner, _)| owner as usize == a)
+                    && u.fairness == Fairness::Weak
+            });
+            if !weak {
                 continue;
             }
             let lossy = self.m.programs[p.prog as usize]

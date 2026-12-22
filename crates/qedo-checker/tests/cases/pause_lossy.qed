@@ -1,0 +1,19 @@
+# No note tells you to write `process (strongly fair)` for a copy that may
+# pause: that would not make its process fair.
+model "A paused radio"
+
+type Msg = Ping | Pong
+
+channel radio: Msg max 1 (lossy)
+
+var got: bool = false
+
+actor Radio (may pause):
+    process:
+        receive Ping from radio
+        got = true
+
+action Call:
+    send Ping on radio
+
+expect "a message may never get through": eventually got

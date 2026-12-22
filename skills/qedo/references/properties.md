@@ -37,7 +37,7 @@ Operators nest freely: `always (P implies eventually Q)`. A failure is a lasso: 
 ## Fairness (what liveness assumes)
 
 - Default: every fairness unit is weakly fair: if it stays enabled, it eventually steps. A unit is one action of one copy, one process of one copy, or one message handler of one copy. Parameters and `pick` values are not units.
-- `(unfair)` on an action or process: it may never run (use for the environment: users, arrivals, timeouts you do not want to rely on).
+- `(unfair)` on an action or process: it may never run (use for the environment: users, arrivals, timeouts you do not want to rely on). The checker finds a run where it stops only if another step can go on; when no other step is possible, it takes this one. To rule that out, add an unrelated action that can always run, such as `action Tick: beat = not beat`. Do that in a separate copy of the model, because `Tick` also hides deadlocks.
 - `(strongly fair)`: if it is enabled again and again, it eventually runs. Needed when a competitor can keep disabling it (a lock taken by others).
 - If a liveness property fails with a lasso where something enabled never runs, check whether the right unit is fair. If it passes, ask whether it passes only because of a fairness assumption you would not get in reality.
 

@@ -1,0 +1,50 @@
+# A copy that may pause can stop forever, so none of its steps is fair.
+# `Tick` keeps the rest of the system going meanwhile.
+model "Pauses"
+
+type Msg = Ping | Pong
+
+channel net: Msg max 1
+channel other: Msg max 1
+
+var ran: bool = false
+var stepped: bool = false
+var got: bool = false
+var steady: bool = false
+var nagged: bool = false
+var beat: bool = false
+
+actor Paused (may pause):
+    action Run:
+        ran = true
+    process:
+        stepped = true
+    on Ping from net:
+        got = true
+
+actor Deaf (may pause):
+    on Ping from other:
+        stop
+    ignore Pong
+
+actor Steady:
+    process:
+        send Ping on net
+        steady = true
+
+actor Nagger:
+    process:
+        send Pong on other
+        then
+        send Pong on other
+        nagged = true
+
+action Tick:
+    beat = not beat
+
+expect "an action may never run": eventually ran
+expect "a process may never step": eventually stepped
+expect "a message may stay": eventually got
+expect "an ignored message may stay": eventually nagged
+expect "other actors keep going": eventually steady
+expect "it can still run": possible (ran and stepped and got and nagged)
