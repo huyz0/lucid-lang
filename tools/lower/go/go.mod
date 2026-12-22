@@ -1,4 +1,4 @@
-module lucid-lower-go
+module qedo-lower-go
 
 go 1.24.0
 

@@ -1,4 +1,4 @@
-package lucid
+package qedo
 
 import (
 	"reflect"

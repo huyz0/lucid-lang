@@ -3,7 +3,7 @@ package bank;
 import java.util.HashMap;
 import java.util.Map;
 
-// @lucid.part Bank
+// @qedo.part Bank
 final class JavaBook {
   static final class Account {
     int balance;

@@ -11,13 +11,13 @@ model's directory. CLI input and output file arguments use the working directory
 
 ```sh
 mkdir -p target/attached
-lucid attach examples/bank.lucid --to ../crates/lucid-trace/tests/bank.rs \
+qedo attach examples/bank.qed --to ../crates/qedo-trace/tests/bank.rs \
   --reset set --observe balances -o target/attached/bank.attach.yaml
-lucid bind examples/bank.lucid --attach target/attached/bank.attach.yaml \
+qedo bind examples/bank.qed --attach target/attached/bank.attach.yaml \
   -o target/attached/bank.rs
-lucid tests --negative examples/bank.lucid -o target/attached/tests.json
-diff -u crates/lucid-trace/tests/generated/bank.rs target/attached/bank.rs
-cargo test -p lucid-trace --test bank
+qedo tests --negative examples/bank.qed -o target/attached/tests.json
+diff -u crates/qedo-trace/tests/generated/bank.rs target/attached/bank.rs
+cargo test -p qedo-trace --test bank
 ```
 
 The example compares the generated adapter with the one compiled by the Rust
@@ -31,22 +31,22 @@ Generating an adapter alone does not execute tests or prove correctness.
 Add `--inline` to the discovery command without `-o` and paste the printed
 header before the model declaration. For example, the Bank header is
 
-```lucid
-# @lucid.attach
+```qedo
+# @qedo.attach
 # model: Bank
-# source: ../crates/lucid-trace/tests/bank.rs
+# source: ../crates/qedo-trace/tests/bank.rs
 # host: Bank
 # reset: set
 # observe: balances
 # state: alice bob
 # action.Teller.transfer: transfer
-# @lucid.end
+# @qedo.end
 ```
 
-Run `lucid bind examples/bank.lucid` to print the adapter. Regular model checks
+Run `qedo bind examples/bank.qed` to print the adapter. Regular model checks
 ignore this header. The sidecar is the same block without the two markers or
 comment prefixes. Choose one format. Providing both is an error. Existing
-`lucid bind model.lucid source.kt` uses source annotations independently.
+`qedo bind model.qed source.kt` uses source annotations independently.
 Attachment commands print to stdout by default and refuse to overwrite files with `-o`.
 
 ## Mapping rules
@@ -83,7 +83,7 @@ With Z3 on PATH, check the [plain Java bank](../examples/attached/Bank.java)
 from the repository root.
 
 ```sh
-lucid prove examples/bank.lucid --attach examples/attached/bank.attach.yaml \
+qedo prove examples/bank.qed --attach examples/attached/bank.attach.yaml \
   --impl Bank --action Teller.transfer
 ```
 
@@ -122,11 +122,11 @@ output directory.
 
 ```sh
 mkdir -p target/trace
-lucid instrument examples/bank.lucid --attach examples/attached/bank.attach.yaml \
+qedo instrument examples/bank.qed --attach examples/attached/bank.attach.yaml \
   --impl Bank --action Teller.transfer --actor-id teller -o target/trace/Bank.java
 javac -d target/trace target/trace/Bank.java examples/attached/RunBank.java
 java -cp target/trace RunBank 2>target/trace/bank.log
-lucid verify examples/bank.lucid target/trace/bank.log
+qedo verify examples/bank.qed target/trace/bank.log
 ```
 
 The example attempts four transfers. Three succeed and emit JSON records with
@@ -149,7 +149,7 @@ because these values appear in the log.
 **Use an isolated test instance with disposable data.** The `service`
 command resets the service before each case and sends real action requests.
 It leaves the last state in place. It requires no application source or
-Lucid library. The API must already provide equivalent operations.
+Qedo library. The API must already provide equivalent operations.
 
 Run the [local example](../examples/attached/bank_service.py) in one terminal.
 
@@ -160,13 +160,13 @@ python3 examples/attached/bank_service.py 8080
 In another terminal run the following command with curl on PATH.
 
 ```sh
-lucid service examples/bank.lucid --attach examples/attached/service.attach.yaml \
+qedo service examples/bank.qed --attach examples/attached/service.attach.yaml \
   --base-url http://127.0.0.1:8080
 ```
 
 The bank passes six cases, including two refusals. Stop the example with
 Ctrl+C. The [service mapping](../examples/attached/service.attach.yaml)
-can also go inside a model's `# @lucid.attach` header. Choose a dedicated
+can also go inside a model's `# @qedo.attach` header. Choose a dedicated
 service mapping in place of a source binding. The origin is supplied
 explicitly on the command line. Use HTTP or HTTPS with no path or credentials.
 
@@ -182,7 +182,7 @@ hyphens. State keys default to variable names. Optional `state.alice:
 fromBalance` renames a field for both reset and observation. `id: teller`
 renames the default request key `id`. `accepted: ok` renames the default
 Boolean response key `accepted`. Extra observation fields are ignored.
-Lucid compares sets without regard to ordering and checks list elements in order.
+Qedo compares sets without regard to ordering and checks list elements in order.
 
 The command uses deterministic ordinary actions and numeric IDs for counted
 actors. It generates transition tests and refusal probes before sending any

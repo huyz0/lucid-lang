@@ -1,6 +1,6 @@
 package bank;
 
-// @lucid.part Bank
+// @qedo.part Bank
 final class JavaLedger {
   private JavaLedger() {}
 

@@ -84,7 +84,7 @@ export type ParsedSpec = ReturnType<typeof parse>;
 export function parse(source: string) {
   const lines = source.split("\n"),
     clean = lines.map(code);
-  // Logical lines follow Lucid's lexer. Never treat a continuation as a
+  // Logical lines follow Qedo's lexer. Never treat a continuation as a
   // new declaration or statement, even when it is flush left.
   const heads = new Map<number, number>();
   const continuation = new Set<number>();

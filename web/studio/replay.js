@@ -4,7 +4,7 @@ import { parse } from "./machine.js";
 export function readReplay(text) {
   const r = JSON.parse(text);
   if (
-    r?.format !== "lucid-studio/1" ||
+    r?.format !== "qedo-studio/1" ||
     typeof r.source !== "string" ||
     typeof r.model !== "string" ||
     typeof r.path !== "string" ||
@@ -13,7 +13,7 @@ export function readReplay(text) {
     !r.runs.length ||
     !r.actions
   )
-    throw Error("Expected lucid-studio/1");
+    throw Error("Expected qedo-studio/1");
   r.model = r.model.replaceAll("\r\n", "\n");
   if (!Array.isArray(r.parts ?? [])) throw Error("Invalid parts");
   r.files = [r, ...(r.parts ?? [])].map(({ path, source }) => {

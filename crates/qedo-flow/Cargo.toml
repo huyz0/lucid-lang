@@ -1,0 +1,12 @@
+[package]
+name = "qedo-flow"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Proves that compiled code follows a Qedo model"
+
+[dependencies]
+qedo-core.workspace = true
+serde_json = "1"

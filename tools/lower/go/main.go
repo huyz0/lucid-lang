@@ -1,7 +1,7 @@
-// Command lucid-lower-go prints one Go method, and the functions it calls, in
+// Command qedo-lower-go prints one Go method, and the functions it calls, in
 // the format described in design/flow-format.md.
 //
-//	lucid-lower-go bank.go Bank Transfer
+//	qedo-lower-go bank.go Bank Transfer
 package main
 
 import (
@@ -31,7 +31,7 @@ type lowering struct {
 
 func main() {
 	if len(os.Args) != 4 {
-		fail("usage: lucid-lower-go <file.go> <type> <method>")
+		fail("usage: qedo-lower-go <file.go> <type> <method>")
 	}
 	out, err := lower(os.Args[1], os.Args[2], os.Args[3])
 	if err != nil {
@@ -85,7 +85,7 @@ func lower(file, typ, method string) (obj, error) {
 			l.done[f.String()] = l.function(f)
 		}
 	}
-	return obj{"lucid_flow": 1, "entry": entry.String(), "fields": fields, "functions": l.done}, nil
+	return obj{"qedo_flow": 1, "entry": entry.String(), "fields": fields, "functions": l.done}, nil
 }
 
 // typeName is the format's name for a type, or "" if values of it cannot be

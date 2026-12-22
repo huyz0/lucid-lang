@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Lucid Studio</title>
+    <title>Qedo Studio</title>
   </head>
   <body>
     <header>
@@ -17,13 +17,13 @@
             opacity=".5"
             d="M2 25h28l-4-8-4 8H2v4h26l2-4"
           /></svg
-        >Lucid <span>Studio</span></strong
+        >Qedo <span>Studio</span></strong
       >
       <div class="space"></div>
       <button id="help" title="Keyboard shortcuts" data-i="Keyboard"></button>
       <button id="theme" title="Toggle theme"></button>
       <div class="divider"></div>
-      <button id="openReplay" title="Open a Lucid proof or trace report">
+      <button id="openReplay" title="Open a Qedo proof or trace report">
         Replay report
       </button>
       <input
@@ -32,7 +32,7 @@
         id="replayFile"
         accept=".json,application/json"
       />
-      <input hidden type="file" id="localInput" accept=".lucid" multiple />
+      <input hidden type="file" id="localInput" accept=".qed" multiple />
       <button id="openFile" data-i="FolderOpen" aria-label="Open local file">
         Open
       </button>
@@ -153,7 +153,7 @@
       <span id="status"></span>
       <div class="space"></div>
       <span id="cursor"></span><span>Spaces 4</span><span>UTF-8</span
-      ><span data-i="CodeXml">Lucid</span>
+      ><span data-i="CodeXml">Qedo</span>
     </footer>
     <dialog>
       <form>
@@ -166,7 +166,7 @@
       </form>
     </dialog>
     <div id="dropFiles" hidden data-i="FolderOpen">
-      <b>Open .lucid files</b><span>Drop here to edit locally</span>
+      <b>Open .qed files</b><span>Drop here to edit locally</span>
     </div>
     <div id="toast" role="status" hidden></div>
   </body>

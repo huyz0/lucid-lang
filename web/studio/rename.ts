@@ -20,7 +20,7 @@ type Blocked = {
   col?: never;
 };
 export type ResolvedRename = Exclude<ReturnType<typeof prepare>, Blocked>;
-import { references } from "./pkg/lucid_wasm_viz.js";
+import { references } from "./pkg/qedo_wasm_viz.js";
 import { propertyName } from "./machine.ts";
 
 const processTag = /#\s*@name\s+([A-Za-z_]\w*)\b/;
@@ -45,7 +45,7 @@ function blocked(message: string): Blocked {
 function identifier(next: string) {
   return /^[A-Za-z_]\w*$/.test(next) && next !== "me" && next !== "_"
     ? ""
-    : "Choose a valid Lucid identifier.";
+    : "Choose a valid Qedo identifier.";
 }
 function property(source: string, from: number, to: number) {
   return propertyName("expect " + source.slice(from, to) + ":");
@@ -84,7 +84,7 @@ function prepare(
   }
   // Re-resolve the proposed document and require exactly the same binding
   // for every occurrence, including names outside the edited group. This
-  // catches capture even when both versions are well-formed Lucid.
+  // catches capture even when both versions are well-formed Qedo.
   function error(next: string) {
     if (next === name) return "";
     if (quoted) {

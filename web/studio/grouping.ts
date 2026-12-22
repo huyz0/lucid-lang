@@ -134,7 +134,7 @@ export function groupEditor(
         source.add(new Option("Custom expression", ""));
         options(source, items);
         source.value = items.some(([, v]) => v === value) ? value : "";
-        expr.placeholder = "Lucid expression, e.g. count > 0";
+        expr.placeholder = "Qedo expression, e.g. count > 0";
         expr.rows = 2;
         expr.spellcheck = false;
         expr.value = value;

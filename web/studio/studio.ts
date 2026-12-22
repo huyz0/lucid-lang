@@ -74,8 +74,8 @@ interface Controls {
   prev: HTMLButtonElement;
 }
 import { keys, renameKeys, renameKey, mac } from "./shortcuts.ts";
-import { initSync } from "./pkg/lucid_wasm_viz.js";
-import bytes from "./pkg/lucid_wasm_viz_bg.wasm?binary";
+import { initSync } from "./pkg/qedo_wasm_viz.js";
+import bytes from "./pkg/qedo_wasm_viz_bg.wasm?binary";
 const checkerModule = new WebAssembly.Module(bytes);
 initSync({ module: checkerModule });
 function createWorker() {
@@ -103,13 +103,13 @@ import { installLibrary } from "./library.ts";
 import { createBuilder } from "./builder.ts";
 import { createEditor } from "./editor.ts";
 import { draw, value, highlightTransitions } from "./graph.ts";
-import traffic from "./traffic-light.lucid";
-import bank from "../../examples/bank.lucid";
-import crossing from "../../examples/crossing.lucid";
-import pipeline from "./pipeline.lucid";
-import garage from "./parking-garage.lucid";
-import requestReply from "../../examples/request_reply.lucid";
-import transfer from "../../examples/transfer.lucid";
+import traffic from "./traffic-light.qed";
+import bank from "../../examples/bank.qed";
+import crossing from "../../examples/crossing.qed";
+import pipeline from "./pipeline.qed";
+import garage from "./parking-garage.qed";
+import requestReply from "../../examples/request_reply.qed";
+import transfer from "../../examples/transfer.qed";
 import {
   PanelLeft,
   TriangleAlert,
@@ -436,14 +436,14 @@ function list() {
     row.className = "file" + (f === current ? " chosen" : "");
     const button = elementOf(row.firstElementChild, HTMLButtonElement);
     required(button.querySelector("span"), "span").textContent =
-      f.name + ".lucid";
+      f.name + ".qed";
     button.classList.toggle("dirty", dirty(f));
     button.setAttribute(
       "aria-label",
-      f.name + ".lucid" + (dirty(f) ? ", unsaved changes" : ""),
+      f.name + ".qed" + (dirty(f) ? ", unsaved changes" : ""),
     );
     button.title =
-      (f.local?.handle?.name ?? f.name + ".lucid") +
+      (f.local?.handle?.name ?? f.name + ".qed") +
       (dirty(f) ? " · Unsaved changes" : "") +
       " · Double-click to rename";
     button.onclick = () => {
@@ -452,7 +452,7 @@ function list() {
     bindRename(button, f);
     required(row.lastElementChild, "row.lastElementChild").setAttribute(
       "aria-label",
-      "Options for " + f.name + ".lucid",
+      "Options for " + f.name + ".qed",
     );
     elementOf(row.lastElementChild, HTMLButtonElement).onclick = () => {
       options(f);
@@ -460,7 +460,7 @@ function list() {
   });
   bindRename($("filename"), current);
   $("filename").innerHTML =
-    icon("FileCode2") + "<span>" + esc(current.name) + ".lucid</span>";
+    icon("FileCode2") + "<span>" + esc(current.name) + ".qed</span>";
   $("filename").classList.toggle("dirty", dirty(current));
   updateFileStatus();
   outline.render(current, doc, editor);
@@ -481,7 +481,7 @@ function bindRename(button: HTMLElement, file: Draft) {
 function specName(value: string) {
   return value
     .trim()
-    .replace(/\.lucid$/i, "")
+    .replace(/\.qed$/i, "")
     .trim();
 }
 function fileError(value: string, file?: Draft) {
@@ -536,7 +536,7 @@ function nameDialog() {
 function options(file: Draft) {
   if (writing === file) return;
   modal(
-    file.name + ".lucid",
+    file.name + ".qed",
     '<button type="button" id="rename">' +
       icon("Pencil") +
       ' Rename</button><button type="button" id="delete">' +
@@ -555,7 +555,7 @@ function options(file: Draft) {
   };
   $("delete").onclick = () => {
     modal(
-      "Delete " + file.name + ".lucid?",
+      "Delete " + file.name + ".qed?",
       "<p>" +
         (dirty(file) ? "Unsaved changes will be lost. " : "") +
         'Remove this draft and snapshot from this tab? Files on disk are unaffected.</p><button class="primary">Delete</button>',
@@ -605,9 +605,9 @@ function updateFileStatus() {
     (linked ? "Save to " + linked.name : "Save to disk") + " (Ctrl S)",
   );
   $("filename").title =
-    (linked?.name ?? current.name + ".lucid") + " · " + status;
+    (linked?.name ?? current.name + ".qed") + " · " + status;
   document.title =
-    (dirty(current) ? "• " : "") + current.name + ".lucid — Lucid Studio";
+    (dirty(current) ? "• " : "") + current.name + ".qed — Qedo Studio";
   if (writing || files.some(dirty))
     window.addEventListener("beforeunload", warnOnClose);
   else window.removeEventListener("beforeunload", warnOnClose);
@@ -667,10 +667,10 @@ async function importFiles(pending: Promise<Opened>[]) {
     editor.focus();
   }
   if (skipped)
-    toast("Skipped " + skipped + " file(s). Choose UTF-8 .lucid files.");
+    toast("Skipped " + skipped + " file(s). Choose UTF-8 .qed files.");
   else if (existing) toast("Already open. Kept your current edits.");
 }
-$("openFile").title = keys("Open local .lucid files (Ctrl O)");
+$("openFile").title = keys("Open local .qed files (Ctrl O)");
 $("openFile").onclick = async () => {
   try {
     const jobs = await pickFiles();
@@ -734,7 +734,7 @@ function finishSave(
   file.clean = source;
   if (file.source === source) snapshot(file);
   list();
-  toast((local.handle ? "Saved " : "Download started for ") + name + ".lucid");
+  toast((local.handle ? "Saved " : "Download started for ") + name + ".qed");
 }
 function saveDownload(file: Draft, source: string, raw: string, as: boolean) {
   function exportCopy(name: string) {
@@ -760,7 +760,7 @@ function saveDownload(file: Draft, source: string, raw: string, as: boolean) {
     },
   );
   const input = $("downloadName");
-  input.value = file.name + ".lucid";
+  input.value = file.name + ".qed";
   input.oninput = () => {
     input.setCustomValidity("");
   };
@@ -788,7 +788,7 @@ async function saveFile(as: boolean) {
         "That file is open in Studio. Choose a different name with Save As.",
       );
     if (await writeLocal(target, raw, owner ? local?.raw : undefined)) {
-      finishSave(file, source, target.name.slice(0, -6), {
+      finishSave(file, source, target.name.replace(/\.qed$/i, ""), {
         raw,
         handle: target,
       });
@@ -876,7 +876,7 @@ $("load").onclick = () => {
             '<button type="button">' +
             icon("FileCode2") +
             esc(f.name) +
-            ".lucid</button>",
+            ".qed</button>",
         )
         .join("") +
       (saved.length ? "" : "<p>No saved copies yet.</p>"),
@@ -898,14 +898,14 @@ $("load").onclick = () => {
               validate();
             }
             builder.restore(f);
-            toast("Loaded " + f.name + ".lucid");
+            toast("Loaded " + f.name + ".qed");
           }
           if (f.saved != null && f.source !== f.saved)
             modal(
               "Replace unsaved changes?",
               "<p>Restore the saved copy of " +
                 esc(f.name) +
-                '.lucid?</p><button class="primary">Restore</button>',
+                '.qed?</p><button class="primary">Restore</button>',
               restore,
             );
           else restore();
@@ -1087,7 +1087,7 @@ function validate({ layout }: { layout?: Resume } = {}) {
   setIssues([]);
   started = performance.now();
   if (!current.source.trim()) {
-    errors([{ message: "Enter a Lucid specification." }]);
+    errors([{ message: "Enter a Qedo specification." }]);
     return;
   }
   worker = createWorker();

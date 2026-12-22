@@ -5,7 +5,7 @@ export function code(line) {
 export function parse(source) {
   const lines = source.split("\n"),
     clean = lines.map(code);
-  // Logical lines follow Lucid's lexer. Never treat a continuation as a
+  // Logical lines follow Qedo's lexer. Never treat a continuation as a
   // new declaration or statement, even when it is flush left.
   const heads = new Map();
   let depth = 0,

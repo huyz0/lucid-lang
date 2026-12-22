@@ -18,8 +18,8 @@
     ],
     "noEmit": true,
     "paths": {
-      "@lucid-lang/react": [
-        "../lucid-react/src/index.ts"
+      "@qedo/react": [
+        "../qedo-react/src/index.ts"
       ]
     }
   },

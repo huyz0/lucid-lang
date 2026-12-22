@@ -1,7 +1,7 @@
-# Proposal 04: Lucid as Characters and Letters
+# Proposal 04: Qedo as Characters and Letters
 
 > **Style:** actors and message passing (in the family of P, Erlang and the actor model).
-> **One-line pitch:** a Lucid model is a small play. *Characters* live in their own houses, keep their own memories, and can only influence each other by *posting letters*. The checker is a nosy director who tries every possible order the post office could deliver those letters in, looking for a story where something goes wrong.
+> **One-line pitch:** a Qedo model is a small play. *Characters* live in their own houses, keep their own memories, and can only influence each other by *posting letters*. The checker is a nosy director who tries every possible order the post office could deliver those letters in, looking for a story where something goes wrong.
 
 ---
 
@@ -23,7 +23,7 @@ Design principles:
 3. **The post office is the villain.** All the nondeterminism lives in *which* letter gets delivered next (and optionally whether letters get lost or duplicated). Students learn to blame the right thing.
 4. **Plain English keywords.** `character`, `letter`, `when … arrives`, `send … to …`, `reply`, `wait for`, `never`, `always`, `eventually`. No symbols a teen would have to look up.
 5. **Every answer is a story.** When the checker finds a bug, it plays back a sequence diagram with envelopes flying between characters, and narrates it in numbered sentences.
-6. **Small worlds.** All numbers have ranges and all casts are finite, so the checker can try *every* possibility. We tell the learner this honestly: "Lucid checked all 4,812 ways this could play out."
+6. **Small worlds.** All numbers have ranges and all casts are finite, so the checker can try *every* possibility. We tell the learner this honestly: "Qedo checked all 4,812 ways this could play out."
 
 ---
 
@@ -66,7 +66,7 @@ The world state is: every character's memory and mood, plus every letter current
 
 **Delivery order.** By default the post office is *polite*: letters from the same sender to the same recipient arrive in the order they were sent (like TCP), but letters from different senders can arrive in any interleaving. The `post office:` block can relax this:
 
-```lucid
+```qedo
 post office:
     letters can arrive in any order   # no per-sender ordering
     letters can get lost               # any letter may vanish
@@ -77,9 +77,9 @@ Each of these just adds more possible steps. Nothing else in the language change
 
 ### 2.4 `wait for`: the friendly ask
 
-Pure actor code gets messy fast because every request/response needs a separate mood. Lucid lets you write it straight-line:
+Pure actor code gets messy fast because every request/response needs a separate mood. Qedo lets you write it straight-line:
 
-```lucid
+```qedo
 send PleaseGive to left
 wait for Granted from left
 ```
@@ -90,7 +90,7 @@ The compiler splits the handler at `wait for` into two moods (a hidden "waiting 
 
 Properties are written in the same plain words and can look at anything: memories, moods and letters in flight.
 
-```lucid
+```qedo
 rule "never overdrawn":
     never Bank.balance < 0
 
@@ -122,7 +122,7 @@ Under the hood: `never P` and `always P` are invariants; `eventually P` and `aft
 
 A controller wants the car light to go red and the walk sign to show WALK. It sends both letters at once. Looks fine. It isn't.
 
-```lucid
+```qedo
 model "Pedestrian crossing"
 
 letter TurnRed
@@ -179,7 +179,7 @@ The visual: two envelopes leave the Controller at the same moment; the one to th
 
 **The fix** uses `wait for`:
 
-```lucid
+```qedo
 character Controller:
     when ButtonPressed arrives:
         send TurnRed to the CarLight
@@ -193,13 +193,13 @@ character CarLight:
         reply IAmRed
 ```
 
-Lucid now reports: *"All 9 possible stories checked. No rule broken. No deadlock."*
+Qedo now reports: *"All 9 possible stories checked. No rule broken. No deadlock."*
 
 ### 3.2 Bank transfer: check-then-act race
 
 Two ATMs serve the same account. Each one asks the bank for the balance, checks it, then tells the bank the new balance.
 
-```lucid
+```qedo
 model "Two ATMs, one account"
 
 letter WhatsMyBalance
@@ -244,7 +244,7 @@ rule "the bank never hands out money it doesn't have":
 
 **The fix** moves the decision to where the data lives:
 
-```lucid
+```qedo
 letter Withdraw(amount: 0..100)
 letter Approved
 letter Declined
@@ -267,7 +267,7 @@ A nice extension for older students: turn on `letters can be delivered twice` an
 
 Forks are characters too. That's the point: a fork is a resource that answers requests.
 
-```lucid
+```qedo
 model "Dining philosophers"
 
 letter PickUp
@@ -342,17 +342,17 @@ Extra views for when a learner is ready:
 ## 5. Implementation sketch (Rust + WASM)
 
 ```
-lucid/
+qedo/
   crates/
-    lucid-syntax/   lexer (logos) + parser (chumsky), indentation-aware; error recovery
+    qedo-syntax/   lexer (logos) + parser (chumsky), indentation-aware; error recovery
                      with friendly messages (ariadne-style spans)
-    lucid-ir/       name resolution, range/type checking, desugaring:
+    qedo-ir/       name resolution, range/type checking, desugaring:
                        - `wait for` → hidden moods + continuation handlers
                        - `the X` → unique instance lookup
                        - rules → compiled predicate bytecode
-    lucid-check/    explicit-state model checker
-    lucid-trace/    trace → narration + layout data (pure data, no rendering)
-    lucid-wasm/     wasm-bindgen API: compile(src), check(opts) → stream of progress
+    qedo-check/    explicit-state model checker
+    qedo-trace/    trace → narration + layout data (pure data, no rendering)
+    qedo-wasm/     wasm-bindgen API: compile(src), check(opts) → stream of progress
                      events, step(state, choice) for the what-if scrubber
   web/               TypeScript + SVG renderer (Svelte or Solid), Monaco/CodeMirror editor
 ```
@@ -368,7 +368,7 @@ lucid/
 
 **Properties.** Invariants are checked on every new state. Deadlock means: no step is enabled and at least one character is in a `wait for` mood or has non-empty undeliverable mail. Liveness (`eventually`, `after … eventually`) uses a Büchi product with an on-the-fly nested DFS, or an SCC pass (Tarjan) over the explored graph for small models, with per-character weak fairness encoded as acceptance conditions.
 
-**Browser.** The checker runs in a Web Worker so the UI stays responsive, and streams progress ("12,400 stories explored…"). A memory cap (default 256 MB) stops gracefully with "Lucid checked 2.1 million states and found nothing wrong so far, but couldn't finish. Try making numbers smaller." Same crates also build a native CLI (`lucid check model.mbl`) for CI and larger models.
+**Browser.** The checker runs in a Web Worker so the UI stays responsive, and streams progress ("12,400 stories explored…"). A memory cap (default 256 MB) stops gracefully with "Qedo checked 2.1 million states and found nothing wrong so far, but couldn't finish. Try making numbers smaller." Same crates also build a native CLI (`qedo check model.mbl`) for CI and larger models.
 
 **Milestones.**
 1. Parser + IR + BFS invariants + text narration (CLI). The three examples above become the test suite.
@@ -393,7 +393,7 @@ lucid/
 ### Weaknesses
 
 * **Shared-memory problems feel indirect.** Classic mutex/lock algorithms (Peterson's, bakery) need you to model memory cells as characters. It works, but it's less direct than TLA+'s global variables. *Mitigation:* offer a built-in `Box` character type ("a shared whiteboard") that answers Read/Write letters, plus maybe an escape hatch shared `world` block for advanced users.
-* **Less abstract.** TLA+ shines at describing *what* a system must achieve at a high level and refining it. Lucid actors push you toward *how*, i.e. a specific protocol. Refinement checking ("this protocol implements that spec") is out of scope for v1.
+* **Less abstract.** TLA+ shines at describing *what* a system must achieve at a high level and refining it. Qedo actors push you toward *how*, i.e. a specific protocol. Refinement checking ("this protocol implements that spec") is out of scope for v1.
 * **Atomic handlers can hide bugs.** A handler runs all at once, which is sometimes unrealistically strong. Learners must split handlers (or use `wait for`) to expose finer interleavings. We should teach this explicitly and maybe add a `pause` statement that marks an explicit interleaving point.
 * **State explosion from mailboxes.** In-flight letters multiply states quickly; unbounded sending needs a mailbox bound (`mailbox holds up to 3`) and the checker must report when the bound was hit.
 * **Temporal logic is limited.** Only `always`, `never`, `eventually`, `after … eventually`. Fine for teens, insufficient for experts. Possible later extension: a "pro mode" with LTL formulas.
@@ -401,7 +401,7 @@ lucid/
 
 ### Summary table
 
-| | TLA+ | Lucid (actors) |
+| | TLA+ | Qedo (actors) |
 |---|---|---|
 | Core idea | Global state + next-state relation | Characters + letters + post office |
 | Concurrency source | Any enabled action | Letter delivery order + ideas |
@@ -422,7 +422,7 @@ The core above is deliberately small. These additions keep the same plain-Englis
 
 A `watcher` is an invisible character that sees **every letter sent** but can't send anything. It checks properties about history, which plain state invariants can't express.
 
-```lucid
+```qedo
 watcher NoDoubleSpend:
     approved_total: 0..200 = 0
     sees Approved(amount) from Bank:
@@ -434,7 +434,7 @@ Watchers can also have moods and be `hot` (must eventually leave this mood), whi
 
 ### 7.2 Crashes, restarts and timers
 
-```lucid
+```qedo
 post office:
     characters can crash (up to 1)     # any character may stop mid-story
 character Server:
@@ -454,7 +454,7 @@ Crash/restart and timeouts are what make real protocols (Raft, Paxos, leader ele
 
 ### 7.4 Ask for an example, not just a bug (from Alloy)
 
-```lucid
+```qedo
 show me a story where Bank.balance is 0 and atm1.cash_given is 80
 ```
 
@@ -462,7 +462,7 @@ The checker searches for a *witness* and plays it. Students use this to sanity-c
 
 ### 7.5 Scripted stories as tests (from Quint `run`)
 
-```lucid
+```qedo
 story "a single customer gets cash":
     atm1 has idea "customer asks for cash"
     deliver everything
@@ -473,7 +473,7 @@ Stories run in CI as regression tests and double as tutorials.
 
 ### 7.6 "Behaves like" (refinement and linearizability, from TLA+ and Stateright)
 
-```lucid
+```qedo
 simple model Account:
     balance: 0..100 = 100
     action withdraw(n): if balance >= n: balance = balance - n
@@ -486,7 +486,7 @@ Every story of the detailed protocol must look like a story of the simple one. F
 
 ### 7.7 Chance and speed (from FizzBee and PRISM)
 
-```lucid
+```qedo
 either (90%): send Ack to sender
 or (10%):     nothing      # the packet was dropped
 ```
@@ -504,7 +504,7 @@ With percentages, the checker can also answer `how likely is eventually Bank.bal
 | Inductive invariant check | Prove a rule for all sizes in one step | Apalache, TLAPS-lite |
 | Systematic random testing of real code | Check Rust code that uses the same actors | P's PChecker, Stateright |
 
-The learner never chooses unless they want to: Lucid picks BFS, falls back to simulation when memory runs out, and says what it did.
+The learner never chooses unless they want to: Qedo picks BFS, falls back to simulation when memory runs out, and says what it did.
 
 ### 7.9 Tooling
 
@@ -513,15 +513,15 @@ The learner never chooses unless they want to: Lucid picks BFS, falls back to si
 * **Language server:** errors, hover types, go-to-definition, rename, formatter, for VS Code and the in-browser editor.
 * **Share links:** model + trace encoded in a URL, so a teacher can send "look at step 7".
 * **Exports:** traces as ITF JSON (Quint/Apalache format), models to TLA+ for experts, diagrams to SVG/PNG/Mermaid.
-* **Trace checking real systems:** `lucid replay app.log` checks a log from a real program against the model (like P's PObserve). This is the bridge from classroom to industry.
+* **Trace checking real systems:** `qedo replay app.log` checks a log from a real program against the model (like P's PObserve). This is the bridge from classroom to industry.
 
 ---
 
 ## 8. Feature comparison
 
-✓ = built in, ~ = possible but awkward or partial, ✗ = not available. "Lucid" columns describe this proposal: v1 is milestones 1 to 4, later is everything in section 7.
+✓ = built in, ~ = possible but awkward or partial, ✗ = not available. "Qedo" columns describe this proposal: v1 is milestones 1 to 4, later is everything in section 7.
 
-| Feature | TLA+/TLC | PlusCal | Quint | Apalache | Alloy 6 | P | SPIN | Stateright | FizzBee | **Lucid v1** | **Lucid later** |
+| Feature | TLA+/TLC | PlusCal | Quint | Apalache | Alloy 6 | P | SPIN | Stateright | FizzBee | **Qedo v1** | **Qedo later** |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Readable by a beginner | ✗ | ~ | ~ | ✗ | ~ | ~ | ✗ | ✗ | ✓ | **✓** | **✓** |
 | Static types | ✗ | ✗ | ✓ | ✓ | ✓ | ✓ | ~ | ✓ | ✗ | **✓** | **✓** |
@@ -551,9 +551,9 @@ The learner never chooses unless they want to: Lucid picks BFS, falls back to si
 | Check logs of real systems | ~ | ~ | ~ (ITF) | ✗ | ✗ | ✓ (PObserve) | ✗ | ✗ | ✗ | ✗ | **✓** |
 | Language server / IDE | ✓ | ✓ | ✓ | ~ | ~ | ✓ | ~ | (Rust) | ~ | **✓** | **✓** |
 
-**Where Lucid wins:** approachability, visual and narrated traces, what-if branching, network and crash faults as one-line settings, POR plus symmetry for free from the actor structure, and everything running in a browser tab.
+**Where Qedo wins:** approachability, visual and narrated traces, what-if branching, network and crash faults as one-line settings, POR plus symmetry for free from the actor structure, and everything running in a browser tab.
 
-**Where Lucid deliberately doesn't compete (yet):** machine-checked unbounded proofs (TLAPS) and Alloy-style relational structure modelling. Lucid's answer to "prove it for any number of nodes" is the inductive invariant check plus exporting to TLA+ for the experts.
+**Where Qedo deliberately doesn't compete (yet):** machine-checked unbounded proofs (TLAPS) and Alloy-style relational structure modelling. Qedo's answer to "prove it for any number of nodes" is the inductive invariant check plus exporting to TLA+ for the experts.
 
 *Comparison based on the public docs of each tool as of late 2026; cells marked ~ deserve a second look during the synthesis step.*
 
@@ -561,7 +561,7 @@ The learner never chooses unless they want to: Lucid picks BFS, falls back to si
 
 ## 9. Open questions for the final design
 
-1. Should the final Lucid be *actors only*, or should actors be one layer over a shared-state core that other proposals (e.g. a rules/state-machine style) define? My recommendation: make the **core semantics** a shared-state transition system (that's what the checker sees anyway) and let `character`/`letter` be the *friendly surface* most models use, with a plain `world` block as the escape hatch.
+1. Should the final Qedo be *actors only*, or should actors be one layer over a shared-state core that other proposals (e.g. a rules/state-machine style) define? My recommendation: make the **core semantics** a shared-state transition system (that's what the checker sees anyway) and let `character`/`letter` be the *friendly surface* most models use, with a plain `world` block as the escape hatch.
 2. Is deferral-by-default right, or should an unhandled letter be an error (as P's "unhandled event" is)? Deferral is friendlier; an error catches more bugs. Possibly a warning with an `ignore Letter` opt-out.
 3. Indentation-sensitive syntax vs `end` keywords: indentation reads better but copy-paste from chat apps breaks it. The editor could auto-fix indentation.
-4. File extension: `.mbl` or `.lucid`.
+4. File extension: `.mbl` or `.qed`.

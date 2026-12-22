@@ -1,5 +1,5 @@
 import { atIndex, required } from "./guards.ts";
-import type { Explorer } from "./pkg/lucid_wasm_viz.js";
+import type { Explorer } from "./pkg/qedo_wasm_viz.js";
 export interface TreeRequest {
   open: string[];
   page: number;

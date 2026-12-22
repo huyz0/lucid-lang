@@ -1,6 +1,6 @@
 package bank
 
-// @lucid.part Bank
+// @qedo.part Bank
 func subtractFunds(value int) int {
 	return value - 9
 }

@@ -1,6 +1,6 @@
 package bank
 
-// @lucid.part Bank
+// @qedo.part Bank
 internal object StandardPosting : Posting {
     override fun post(source: Account, destination: Account, a: Int, b: Int) {
         val payer = source

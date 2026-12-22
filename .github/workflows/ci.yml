@@ -36,9 +36,9 @@ jobs:
       - name: Test
         run: cargo test --workspace
       - name: Test the slow models (optimised build)
-        run: cargo test --release -p lucid-checker --test suite golden
+        run: cargo test --release -p qedo-checker --test suite golden
       - name: Build for the browser
-        run: cargo build -p lucid-core -p lucid-checker -p lucid-wasm-viz --lib --target wasm32-unknown-unknown --release
+        run: cargo build -p qedo-core -p qedo-checker -p qedo-wasm-viz --lib --target wasm32-unknown-unknown --release
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -47,7 +47,7 @@ jobs:
       - name: Generate Studio checker bindings
         run: |
           cargo install wasm-bindgen-cli --version 0.2.130 --locked
-          wasm-bindgen --target web --out-dir web/studio/pkg target/wasm32-unknown-unknown/release/lucid_wasm_viz.wasm
+          wasm-bindgen --target web --out-dir web/studio/pkg target/wasm32-unknown-unknown/release/qedo_wasm_viz.wasm
       - name: Lint, type check and build Studio
         working-directory: web/studio
         run: |
@@ -59,15 +59,15 @@ jobs:
         run: npm test
       - uses: taiki-e/install-action@cargo-llvm-cov
       - name: Coverage of the parser (at least 95% of lines)
-        run: cargo llvm-cov -p lucid-core --fail-under-lines 95 --summary-only
+        run: cargo llvm-cov -p qedo-core --fail-under-lines 95 --summary-only
       - name: Coverage of the checker (at least 95% of lines)
-        run: cargo llvm-cov -p lucid-checker --fail-under-lines 95 --summary-only
+        run: cargo llvm-cov -p qedo-checker --fail-under-lines 95 --summary-only
       - name: Coverage of the prover (at least 95% of lines)
-        run: cargo llvm-cov -p lucid-flow --fail-under-lines 95 --summary-only
+        run: cargo llvm-cov -p qedo-flow --fail-under-lines 95 --summary-only
       - name: Coverage of proofs by induction (at least 95% of lines)
-        run: cargo llvm-cov -p lucid-induct --fail-under-lines 95 --summary-only
+        run: cargo llvm-cov -p qedo-induct --fail-under-lines 95 --summary-only
       - name: Coverage of the Rust trace library (at least 95% of lines)
-        run: cargo llvm-cov -p lucid-trace --fail-under-lines 95 --summary-only
+        run: cargo llvm-cov -p qedo-trace --fail-under-lines 95 --summary-only
 
   # Proofs from compiler output: every translator on methods that are right,
   # wrong or beyond what a proof can follow.
@@ -91,7 +91,7 @@ jobs:
       - name: Install proof solver
         run: sudo apt-get update && sudo apt-get install -y z3
       - name: Build the checker
-        run: cargo build --release -p lucid-checker
+        run: cargo build --release -p qedo-checker
       - name: Vet
         run: go -C tools/lower/go vet ./...
       - uses: actions/setup-node@v4
@@ -104,9 +104,9 @@ jobs:
       - name: Build the Kotlin cases
         run: gradle -p tools/lower/cases/kotlin classes
       - name: Check the verdicts
-        run: python3 tools/lower/check.py target/release/lucid
+        run: python3 tools/lower/check.py target/release/qedo
 
-  # The React renderer, the lucid-render command and the demo page.
+  # The React renderer, the qedo-render command and the demo page.
   web:
     runs-on: ubuntu-latest
     defaults:
@@ -127,19 +127,19 @@ jobs:
         run: npm ci
       - name: Type check
         run: npm run typecheck
-      # The lucid-trace bank example runs the built command.
+      # The qedo-trace bank example runs the built command.
       - name: Build the checker
-        run: cargo build --release -p lucid-checker
+        run: cargo build --release -p qedo-checker
       - name: Tests with coverage (at least 95% of lines)
         run: npm run coverage
         env:
-          LUCID: ${{ github.workspace }}/target/release/lucid
+          QEDO: ${{ github.workspace }}/target/release/qedo
       - name: Build
         run: npm run build
       - name: Draw the examples with the built command
         run: |
-          for m in ../examples/*.lucid; do
-            LUCID=../target/release/lucid node lucid-render/dist/bin.js "$m" --all --format png --out-dir images
+          for m in ../examples/*.qed; do
+            QEDO=../target/release/qedo node qedo-render/dist/bin.js "$m" --all --format png --out-dir images
           done
           ls images
       - uses: actions/upload-artifact@v4
@@ -155,7 +155,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [lucid-react, lucid-render, lucid-trace]
+        package: [qedo-react, qedo-render, qedo-trace]
     defaults:
       run:
         working-directory: web
@@ -167,7 +167,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
-      - run: npm run build -w lucid-react
+      - run: npm run build -w qedo-react
       - name: Mutation testing
         run: npm run mutants -w ${{ matrix.package }}
       - uses: actions/upload-artifact@v4
@@ -214,15 +214,15 @@ jobs:
           curl -sSfL -o tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
           echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar" | sha256sum --check
       - name: Build the checker
-        run: cargo build --release -p lucid-checker
+        run: cargo build --release -p qedo-checker
       - name: Compare with TLC
-        run: python3 crates/lucid-checker/tests/tlc/cross_check.py tla2tools.jar target/release/lucid
+        run: python3 crates/qedo-checker/tests/tlc/cross_check.py tla2tools.jar target/release/qedo
 
   # Mutation testing on the lines a pull request changes: every mutant that
   # still compiles must make some test fail. Run a whole crate locally with
-  # `cargo mutants -p lucid-core` or `cargo mutants -p lucid-checker`.
+  # `cargo mutants -p qedo-core` or `cargo mutants -p qedo-checker`.
   # Split into shards so a large pull request still finishes in time.
-  # The translators in tools/lower and lucid-lower-rust are left out. Each of
+  # The translators in tools/lower and qedo-lower-rust are left out. Each of
   # their tests starts a compiler, and the `lower` job compares verdicts.
   mutants:
     if: github.event_name == 'pull_request'
@@ -245,7 +245,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y z3
           mkdir "$RUNNER_TEMP/solver"
           sudo mv /usr/bin/z3 "$RUNNER_TEMP/solver/"
-          echo "LUCID_TEST_SOLVER=$RUNNER_TEMP/solver" >> "$GITHUB_ENV"
+          echo "QEDO_TEST_SOLVER=$RUNNER_TEMP/solver" >> "$GITHUB_ENV"
       - name: Diff against the base branch
         run: git diff origin/${{ github.base_ref }}...HEAD > pr.diff
       - name: Mutation testing (changed lines only)
@@ -255,7 +255,7 @@ jobs:
           # Exit code 2 means a mutant survived. 3 means some mutants made the
           # tests hang until the timeout, which also counts as caught.
           status=0
-          cargo mutants -p lucid-core -p lucid-checker -p lucid-flow -p lucid-induct -p lucid-trace --profile mutants --in-diff pr.diff --shard ${{ matrix.shard }}/8 --timeout 180 -j 2 || status=$?
+          cargo mutants -p qedo-core -p qedo-checker -p qedo-flow -p qedo-induct -p qedo-trace --profile mutants --in-diff pr.diff --shard ${{ matrix.shard }}/8 --timeout 180 -j 2 || status=$?
           if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then exit "$status"; fi
           # With timeouts the exit code is 3 even if some mutants survived.
           if [ -s mutants.out/missed.txt ]; then
@@ -275,7 +275,7 @@ jobs:
       run:
         working-directory: libs/go
     env:
-      LUCID: ${{ github.workspace }}/target/release/lucid
+      QEDO: ${{ github.workspace }}/target/release/qedo
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -285,7 +285,7 @@ jobs:
           go-version: "1.24"
           cache-dependency-path: libs/go/go.mod
       - name: Build the checker
-        run: cargo build --release -p lucid-checker
+        run: cargo build --release -p qedo-checker
       - name: Vet
         run: go vet ./...
       - name: Tests
@@ -308,7 +308,7 @@ jobs:
       run:
         working-directory: libs/jvm
     env:
-      LUCID: ${{ github.workspace }}/target/release/lucid
+      QEDO: ${{ github.workspace }}/target/release/qedo
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -321,16 +321,16 @@ jobs:
         with:
           gradle-version: "8.14.3"
       - name: Build the checker
-        run: cargo build --release -p lucid-checker
+        run: cargo build --release -p qedo-checker
       - name: Tests and coverage
         run: gradle check
       - name: Mutation testing
         if: github.event_name == 'pull_request'
-        run: gradle :lucid-trace:pitest
+        run: gradle :qedo-trace:pitest
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: jvm-reports
           path: |
-            libs/jvm/lucid-trace/build/reports
+            libs/jvm/qedo-trace/build/reports
             libs/jvm/examples/bank-kotlin/build/reports

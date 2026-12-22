@@ -1,6 +1,6 @@
 package bank
 
-// @lucid.part Bank
+// @qedo.part Bank
 internal class Account(@Volatile var balance: Int)
 
 internal class Book {

@@ -1,16 +1,16 @@
 {
-  "name": "lucid-web",
+  "name": "qedo-web",
   "private": true,
   "workspaces": [
-    "lucid-react",
-    "lucid-render",
-    "lucid-trace",
+    "qedo-react",
+    "qedo-render",
+    "qedo-trace",
     "demo"
   ],
   "scripts": {
-    "build": "npm run build -w lucid-react && npm run build -w lucid-render && npm run build -w lucid-trace && npm run build -w demo",
-    "test": "npm test -w lucid-react -w lucid-render -w lucid-trace",
-    "coverage": "npm run coverage -w lucid-react -w lucid-render -w lucid-trace",
+    "build": "npm run build -w qedo-react && npm run build -w qedo-render && npm run build -w qedo-trace && npm run build -w demo",
+    "test": "npm test -w qedo-react -w qedo-render -w qedo-trace",
+    "coverage": "npm run coverage -w qedo-react -w qedo-render -w qedo-trace",
     "typecheck": "npm run typecheck --workspaces"
   }
 }

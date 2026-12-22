@@ -1,8 +1,8 @@
 # Design
 
-The concluded Lucid language design, synthesised from the ten style proposals in [`../proposals/`](../proposals/).
+The concluded Qedo language design, synthesised from the ten style proposals in [`../proposals/`](../proposals/).
 
-- [`lucid-spec-v0.md`](lucid-spec-v0.md): the v0 language specification (syntax, semantics, properties, checker engines, browser visualization, feature comparison, roadmap).
+- [`qedo-spec-v0.md`](qedo-spec-v0.md): the v0 language specification (syntax, semantics, properties, checker engines, browser visualization, feature comparison, roadmap).
 - [`evaluation.md`](evaluation.md): how the ten proposals were scored, verified facts about TLA+, Quint, Alloy 6, P and SPIN, and which ideas were taken from which proposal.
 - [`gap-review.md`](gap-review.md): feature-by-feature comparison with TLA+, Quint, Alloy 6, P, SPIN, UPPAAL and nuXmv, and what was added, deferred or rejected for spec v0.3.
 - [`flow-format.md`](flow-format.md): proofs from compiler output, what they cover, and how to add a language.

@@ -3,19 +3,19 @@ package bank
 import (
 	"sync"
 
-	lucid "github.com/huyz0/lucid-lang/libs/go"
+	qedo "github.com/huyz0/qedo/libs/go"
 )
 
-// @lucid.part Bank
+// @qedo.part Bank
 // Racy is buggy: it reads the balances, waits for a slow ledger, then writes
 // what it read minus 10, so two tellers can both start from 30.
 type Racy struct {
 	mu     sync.Mutex
 	book   Book
-	Tracer *lucid.Tracer
+	Tracer *qedo.Tracer
 }
 
-func NewRacy(t *lucid.Tracer) *Racy { return &Racy{book: newBook(), Tracer: t} }
+func NewRacy(t *qedo.Tracer) *Racy { return &Racy{book: newBook(), Tracer: t} }
 
 func (b *Racy) Set(alice, bob int) {
 	b.book.accounts[1].balance, b.book.accounts[2].balance = alice, bob
@@ -28,8 +28,8 @@ func (b *Racy) Transfer(teller int) bool {
 	if a < 10 {
 		return false
 	}
-	// @lucid.yield b.Tracer teller
-	b.Tracer.Checkpoint(teller) // lucid:generated
+	// @qedo.yield b.Tracer teller
+	b.Tracer.Checkpoint(teller) // qedo:generated
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	var writer Posting = StandardPosting{}
@@ -48,8 +48,8 @@ func (b *Racy) Transfer(teller int) bool {
 	writer.post(source, destination, a, c)
 	afterAlice := b.book.accounts[1].balance
 	afterBob := b.book.accounts[2].balance
-	// @lucid.commit Teller.transfer b.Tracer teller alice=afterAlice bob=afterBob
-	b.Tracer.Step("transfer").Actor("Teller", teller).Set("alice", afterAlice).Set("bob", afterBob).Emit() // lucid:generated
+	// @qedo.commit Teller.transfer b.Tracer teller alice=afterAlice bob=afterBob
+	b.Tracer.Step("transfer").Actor("Teller", teller).Set("alice", afterAlice).Set("bob", afterBob).Emit() // qedo:generated
 	return true
 }
 

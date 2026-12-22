@@ -1,14 +1,16 @@
-# Lucid
+# Qedo
+
+Say it "KED-oh". The name comes from *QED*, the words that end a proof.
 
 **A formal modeling language as easy as Scratch and as rigorous as TLA+.**
 
-Lucid lets you describe how a system behaves (a traffic light, a bank transfer, a multiplayer game lobby, a distributed lock) and then *watch* every possible way it can run. A model checker explores all reachable states and, when something goes wrong, plays the bug back to you as an animation you can step through in the browser.
+Qedo lets you describe how a system behaves (a traffic light, a bank transfer, a multiplayer game lobby, a distributed lock) and then *watch* every possible way it can run. A model checker explores all reachable states and, when something goes wrong, plays the bug back to you as an animation you can step through in the browser.
 
-The goal: a curious teenager should be able to read a Lucid model, predict what it does, and find a concurrency bug in it, in the same afternoon.
+The goal: a curious teenager should be able to read a Qedo model, predict what it does, and find a concurrency bug in it, in the same afternoon.
 
 ## Why
 
-TLA+, Alloy, Promela and friends are powerful but hard to approach: unfamiliar math notation, text-only counterexamples, and tooling that assumes a background in logic. Lucid keeps the core idea (model states and transitions, then check properties over *all* behaviors) and changes everything around it:
+TLA+, Alloy, Promela and friends are powerful but hard to approach: unfamiliar math notation, text-only counterexamples, and tooling that assumes a background in logic. Qedo keeps the core idea (model states and transitions, then check properties over *all* behaviors) and changes everything around it:
 
 - **Readable first.** Plain words over symbols. A model reads like a short story about the system.
 - **Visual by default.** Every model renders as a diagram; every counterexample replays as an animation.
@@ -18,13 +20,13 @@ TLA+, Alloy, Promela and friends are powerful but hard to approach: unfamiliar m
 ## Try it
 
 ```sh
-cargo install --git https://github.com/huyz0/lucid-lang lucid-checker   # installs `lucid`
-lucid check examples/transfer.lucid
+cargo install --git https://github.com/huyz0/qedo qedo-checker   # installs `qedo`
+qedo check examples/transfer.qed
 ```
 
 Two transfers read both balances, then write them back:
 
-```lucid
+```qedo
 actor Transfer count 2:
     var a: 0..100 = 0
     var b: 0..100 = 0
@@ -51,13 +53,13 @@ The checker finds the shortest run that loses money:
   6. Transfer[2] ran step write: bob = 70, Transfer[2] is done
 ```
 
-`lucid check` exits 0 when every property holds, 1 when one fails, 2 for a
+`qedo check` exits 0 when every property holds, 1 when one fails, 2 for a
 mistake in the model, and 3 when states or time ran out before the end.
 
 ## Learn more
 
-- [The language, as it works today](skills/lucid/SKILL.md), with one page per topic. AI coding agents can install it as a skill: `npx skills add huyz0/lucid-lang`.
-- [The specification](design/lucid-spec-v0.md), which also covers what is planned. It says at the top what is not built yet.
+- [The language, as it works today](skills/qedo/SKILL.md), with one page per topic. AI coding agents can install it as a skill: `npx skills add huyz0/qedo`.
+- [The specification](design/qedo-spec-v0.md), which also covers what is planned. It says at the top what is not built yet.
 - [Changes](CHANGELOG.md), [how to contribute](CONTRIBUTING.md) and [how to report a security problem](SECURITY.md).
 
 ## Status
@@ -70,73 +72,73 @@ compared with TLC on ten models in CI.
 
 ## Drawings and Studio
 
-`lucid check --json` writes the model's structure and
-every trace as JSON, the React components in [`web/lucid-react`](web/lucid-react)
+`qedo check --json` writes the model's structure and
+every trace as JSON, the React components in [`web/qedo-react`](web/qedo-react)
 draw it (model diagram, state view, trace timeline, sequence diagram, state
 graph, and an interactive viewer that links them), and
-[`lucid-render`](web/lucid-render) saves any of those views as SVG or PNG:
+[`qedo-render`](web/qedo-render) saves any of those views as SVG or PNG:
 
 ```text
-cargo build --release -p lucid-checker
+cargo build --release -p qedo-checker
 cd web && npm ci && npm run build
-LUCID=../target/release/lucid node lucid-render/dist/bin.js ../examples/transfer.lucid --all --format png
+QEDO=../target/release/qedo node qedo-render/dist/bin.js ../examples/transfer.qed --all --format png
 ```
 
-[Lucid Studio](web/studio/README.md) lets you edit a specification as code or a visual model, run the checker and explore state graphs in your browser. Drafts stay in memory until you close or reload the page.
+[Qedo Studio](web/studio/README.md) lets you edit a specification as code or a visual model, run the checker and explore state graphs in your browser. Drafts stay in memory until you close or reload the page.
 
 ## Checking real code
 
 Real code can be checked against a model too (§8.5 of the spec). The code
-logs a small JSON event at each step through its usual logger, `lucid verify`
-checks every logged run against the model, and `lucid tests` writes test
+logs a small JSON event at each step through its usual logger, `qedo verify`
+checks every logged run against the model, and `qedo tests` writes test
 cases from the model for the code's own test suite:
 
 ```text
-lucid verify examples/bank.lucid app.log
-lucid tests examples/bank.lucid -o bank-tests.json
+qedo verify examples/bank.qed app.log
+qedo tests examples/bank.qed -o bank-tests.json
 ```
 
 To prove rules for any number of actors instead of one size, use
-[`lucid induct examples/lock.lucid`](design/induction.md). To check a detailed
+[`qedo induct examples/lock.qed`](design/induction.md). To check a detailed
 design against a simpler one, write
-[`refines "bank.lucid"`](design/refinement.md) in the detailed model.
+[`refines "bank.qed"`](design/refinement.md) in the detailed model.
 There are [built-in models](design/patterns.md) of locks, leases, retries,
 sagas and other common designs to check against.
 
 Libraries for writing the events and running the generated tests plug into
-each language's usual logging: [Rust](crates/lucid-trace) (`tracing`),
+each language's usual logging: [Rust](crates/qedo-trace) (`tracing`),
 [Go](libs/go) (`slog`), [Java and Kotlin](libs/jvm) (SLF4J) and
-[TypeScript](web/lucid-trace) (pino, winston, console, OpenTelemetry). Each
+[TypeScript](web/qedo-trace) (pino, winston, console, OpenTelemetry). Each
 has the bank example: a correct implementation, one with a lost update that
 trace checking catches, and one with an off-by-one guard that the generated
 tests catch.
 
 Use [native annotations](design/native-annotations.md) such as `@location("src")`
 above the model or `@bind("withdraw")` above an action to map existing code.
-Inspect matches with `lucid bindings model.lucid --resolve`. Run
-[`lucid lsp`](design/native-annotations.md#language-server) for editor support.
+Inspect matches with `qedo bindings model.qed --resolve`. Run
+[`qedo lsp`](design/native-annotations.md#language-server) for editor support.
 
 To leave application sources unchanged, [attach a model](design/attached-models.md)
 using a separate YAML mapping or a comment header in the model. Both generate
-the same test adapters as source bindings. Use `lucid prove` for supported
-sequential methods or `lucid instrument` for a separate trace build. To
+the same test adapters as source bindings. Use `qedo prove` for supported
+sequential methods or `qedo instrument` for a separate trace build. To
 exercise a disposable HTTP service, [run generated cases against its API](design/attached-models.md#external-http-services).
 
 For Java, Kotlin, Go, Rust and TypeScript, [source bindings](design/implementation-bindings.md)
-generate typed adapters from `// @lucid.` comments. Run `lucid tests --negative` with
+generate typed adapters from `// @qedo.` comments. Run `qedo tests --negative` with
 these adapters to check that disabled actions refuse without changing state.
 [Regenerate the five bank adapters](examples/bind-bank.sh) from the repository root.
 
 ```sh
-cargo build -p lucid-checker
-export LUCID="$PWD/target/debug/lucid"
+cargo build -p qedo-checker
+export QEDO="$PWD/target/debug/qedo"
 sh examples/bind-bank.sh
-"$LUCID" tests --negative examples/bank.lucid
+"$QEDO" tests --negative examples/bank.qed
 ```
 
 For [automatic trace instrumentation](design/implementation-bindings.md#phase-4--automatic-trace-instrumentation),
-place `// @lucid.commit Teller.transfer tracer teller` after a successful transfer
-while still holding the lock. `lucid instrument model.lucid source.kt --write`
+place `// @qedo.commit Teller.transfer tracer teller` after a successful transfer
+while still holding the lock. `qedo instrument model.qed source.kt --write`
 inserts the event and state snapshot. Use `--check` in CI to detect stale code.
 The bank suite tests both successful transfers and a lost update in all five languages.
 
@@ -144,7 +146,7 @@ You can also [generate the model from inline contracts](design/implementation-bi
 The five [multi-file bank projects](design/implementation-bindings.md#phase-9--project-discovery-and-multi-file-contracts)
 split state declarations, the racy implementation and arithmetic helpers into separate files.
 [Compiler-backed resolution](design/implementation-bindings.md#phase-10--compiler-backed-implementation-resolution)
-lets `lucid resolve`, targeted `instrument` and `prove --compiler` select
+lets `qedo resolve`, targeted `instrument` and `prove --compiler` select
 a concrete action across those files in all five languages.
 [Interprocedural proofs](design/implementation-bindings.md#phase-11--interprocedural-proofs-across-files)
 follow a guard wrapper into the transfer and check the helper calculations
@@ -163,31 +165,31 @@ Alice and Bob as the two original transfer accounts.
 [Runtime transfers and concurrent map changes](design/implementation-bindings.md#phase-17--runtime-transfers-and-concurrent-map-changes)
 verify arbitrary endpoints and amounts across a checkpoint, including
 closing and reopening an ID while a transfer is suspended.
-Pass the project directory to discover `@lucid.part` files or the entry file
-to load its explicit `@lucid.include` list.
+Pass the project directory to discover `@qedo.part` files or the entry file
+to load its explicit `@qedo.include` list.
 Use [model discovery and filtering](design/implementation-bindings.md#phase-18--model-discovery-and-filtering)
 to select one model or a group. The five bank projects each contain Bank
 (the default), BankLimit, Inventory and Door.
 
 ```sh
 src=libs/go/examples/bank/bank.go
-"$LUCID" models libs/go/examples/bank
-"$LUCID" check libs/go/examples/bank --model Inventory
-"$LUCID" check libs/go/examples/bank --model 'Bank*'
-"$LUCID" check libs/go/examples/bank --all --exclude-model Door
-"$LUCID" extract libs/go/examples/bank --model Bank
-"$LUCID" check "$src"
-"$LUCID" tests --negative "$src"
+"$QEDO" models libs/go/examples/bank
+"$QEDO" check libs/go/examples/bank --model Inventory
+"$QEDO" check libs/go/examples/bank --model 'Bank*'
+"$QEDO" check libs/go/examples/bank --all --exclude-model Door
+"$QEDO" extract libs/go/examples/bank --model Bank
+"$QEDO" check "$src"
+"$QEDO" tests --negative "$src"
 ```
 
 [Controlled concurrency exploration](design/implementation-bindings.md#phase-6--controlled-concurrency-exploration)
-uses `// @lucid.yield` checkpoints to try different execution orders on real
+uses `// @qedo.yield` checkpoints to try different execution orders on real
 implementations. The bank tests enumerate all six orders of two calls with one
 checkpoint each, check their commit logs and replay a discovered lost update.
 
 ```sh
-"$LUCID" schedules examples/bank.lucid --action Teller.transfer
-cargo test -p lucid-trace --test bank explore_and_replay -- --nocapture
+"$QEDO" schedules examples/bank.qed --action Teller.transfer
+cargo test -p qedo-trace --test bank explore_and_replay -- --nocapture
 ```
 
 [Static implementation proofs](design/implementation-bindings.md#phase-7--static-implementation-proofs)
@@ -196,13 +198,13 @@ in Java, Kotlin, Go, Rust and TypeScript. The proof checks guards, updates and
 one intervening peer transfer under the documented assumptions.
 
 ```sh
-"$LUCID" prove libs/go/examples/bank/bank.go --impl Locked --action Teller.transfer
+"$QEDO" prove libs/go/examples/bank/bank.go --impl Locked --action Teller.transfer
 # Expect a lost-update counterexample and exit 1
-"$LUCID" prove libs/go/examples/bank/bank.go --impl Racy --action Teller.transfer --solver cvc5
+"$QEDO" prove libs/go/examples/bank/bank.go --impl Racy --action Teller.transfer --solver cvc5
 ```
 
 To prove a method of an existing project without a fixed code shape, use
-[`lucid prove --lower`](design/native-annotations.md#proofs-from-compiler-output).
+[`qedo prove --lower`](design/native-annotations.md#proofs-from-compiler-output).
 It reads what the compiler of Go, Java, Kotlin, Rust or TypeScript made of the method. [A translator](design/flow-format.md)
 adds another language.
 
@@ -219,29 +221,29 @@ the full host source and any replayed values.
 | [`proposals/`](proposals/) | Competing language design proposals, one file each: `NN-style-name.md` |
 | [`research/`](research/) | Prior-art notes: TLA+, PlusCal, Alloy, P, Quint, Promela/SPIN, Scratch, statecharts |
 | [`design/`](design/) | The final, chosen language spec and its rationale |
-| [`crates/`](crates/) | Rust workspace for the implementation: the parser is in `lucid-core`, the checker in `lucid-checker`, and `lucid-wasm-viz` exposes the checker to the browser |
-| [`web/`](web/) | TypeScript: Lucid Studio (the browser editor), the React renderer, the `lucid-render` image tool, a demo viewer page and the `@lucid-lang/trace` library |
+| [`crates/`](crates/) | Rust workspace for the implementation: the parser is in `qedo-core`, the checker in `qedo-checker`, and `qedo-wasm-viz` exposes the checker to the browser |
+| [`web/`](web/) | TypeScript: Qedo Studio (the browser editor), the React renderer, the `qedo-render` image tool, a demo viewer page and the `@qedo/trace` library |
 | [`libs/`](libs/) | Libraries for checking real code against a model: Go and Java/Kotlin |
-| [`skills/lucid/`](skills/lucid/) | Agent skill that teaches Lucid to AI coding agents; its models are checked in CI |
+| [`skills/qedo/`](skills/qedo/) | Agent skill that teaches Qedo to AI coding agents; its models are checked in CI |
 | [`examples/`](examples/) | Small models with bugs to find, used by the renderer's tests |
 
 ## Architecture
 
     crates/
-      lucid-core      lexer, parser and AST
-      lucid-checker   explicit-state model checker: invariants, deadlock, patterns,
+      qedo-core      lexer, parser and AST
+      qedo-checker   explicit-state model checker: invariants, deadlock, patterns,
                       `possible` and `always possible`, liveness under fairness
-      lucid-wasm-viz  WebAssembly binding: check(source) -> Lucid View JSON
-      lucid-trace     Rust library: step events through `tracing`, generated-test runner
+      qedo-wasm-viz  WebAssembly binding: check(source) -> Qedo View JSON
+      qedo-trace     Rust library: step events through `tracing`, generated-test runner
     libs/
       go              Go library: step events through `slog`, generated-test runner
       jvm             Java/Kotlin library: SLF4J, JUnit 5 dynamic tests
     web/
-      lucid-react     React components that draw models, states and traces as SVG
-      lucid-render    lucid-render command: any view as SVG or PNG
-      studio          Lucid Studio: edit, check and explore models in the browser
+      qedo-react     React components that draw models, states and traces as SVG
+      qedo-render    qedo-render command: any view as SVG or PNG
+      studio          Qedo Studio: edit, check and explore models in the browser
       demo            a page with the interactive viewer over the test models
-      lucid-trace     TypeScript library: pino/winston/OTel sinks, test runner
+      qedo-trace     TypeScript library: pino/winston/OTel sinks, test runner
 
 ## License
 

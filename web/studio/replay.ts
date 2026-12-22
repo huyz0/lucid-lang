@@ -33,7 +33,7 @@ const runSchema = v.object({
 type Run = v.InferOutput<typeof runSchema>;
 const reportSchema = v.object({
   ...part.entries,
-  format: v.literal("lucid-studio/1"),
+  format: v.literal("qedo-studio/1"),
   model: text,
   implementation: v.nullish(text),
   parts: v.nullish(v.array(part)),
@@ -45,7 +45,7 @@ type ReplayReport = ReturnType<typeof readReplay>;
 // Imported evidence is data only. Keep coordinates tied to its exact snapshot.
 export function readReplay(text: string) {
   const data: unknown = JSON.parse(text);
-  if (!v.is(reportSchema, data)) throw Error("Expected lucid-studio/1");
+  if (!v.is(reportSchema, data)) throw Error("Expected qedo-studio/1");
   const files = [data, ...(data.parts ?? [])].map(({ path, source }) => ({
     path,
     lines: source.split(/\r?\n/),

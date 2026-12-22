@@ -1,4 +1,4 @@
-package lucid
+package qedo
 
 import (
 	"encoding/json"
@@ -10,10 +10,10 @@ import (
 	"testing"
 )
 
-// A TestFile is a file written by `lucid tests`.
+// A TestFile is a file written by `qedo tests`.
 type TestFile struct {
 	Model string
-	// Each variable's type, as `lucid tests` describes it.
+	// Each variable's type, as `qedo tests` describes it.
 	Types map[string]any
 	Tests []TestCase
 }
@@ -67,7 +67,7 @@ func (s Step) describe() string {
 }
 
 type fileJSON struct {
-	LucidTests int            `json:"lucid_tests"`
+	QedoTests int            `json:"qedo_tests"`
 	Model      string         `json:"model"`
 	Types      map[string]any `json:"types"`
 	Tests      *[]struct {
@@ -76,14 +76,14 @@ type fileJSON struct {
 	} `json:"tests"`
 }
 
-// ParseTests reads a file written by `lucid tests`.
+// ParseTests reads a file written by `qedo tests`.
 func ParseTests(data []byte) (*TestFile, error) {
 	var f fileJSON
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, fmt.Errorf("not a test file: %w", err)
 	}
-	if f.LucidTests != 1 {
-		return nil, errors.New("not a test file: `lucid_tests` must be 1")
+	if f.QedoTests != 1 {
+		return nil, errors.New("not a test file: `qedo_tests` must be 1")
 	}
 	if f.Tests == nil {
 		return nil, errors.New("not a test file: no `tests`")
@@ -181,7 +181,7 @@ func (r Report) Summary() string {
 // Options change how tests run.
 type Options struct {
 	// Record, if set, gives a tracer per test; each observed state is written
-	// as a step event so `lucid verify` can check runs whose steps were open.
+	// as a step event so `qedo verify` can check runs whose steps were open.
 	Record func(test string) *Tracer
 }
 

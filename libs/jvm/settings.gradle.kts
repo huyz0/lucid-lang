@@ -1,4 +1,4 @@
-rootProject.name = "lucid-jvm"
+rootProject.name = "qedo-jvm"
 
-include("lucid-trace")
+include("qedo-trace")
 include("examples:bank-kotlin")

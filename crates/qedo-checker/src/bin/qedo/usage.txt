@@ -1,0 +1,27 @@
+usage: qedo check [--json] [--workers N] [--time-limit T] [--progress]
+                   [--max-states N] [--max-depth N] [--no-symmetry]
+                   [--disk DIR [--resume] [--checkpoint-every T]]
+                   [--simulate [--runs N] [--seed N]] <model>...
+                   [--all | --model PATTERN ...] [--exclude-model PATTERN ...]
+       qedo models <source>... [--json] [--model PATTERN ...] [--exclude-model PATTERN ...]
+       qedo schedules <model> [--model NAME] --action <Actor.action> [--points N] [--max N] [--sample N --seed S | --replay <ids>]
+       qedo resolve <source> [--model NAME] --impl <type> --action <Actor.action>
+       qedo prove <source|model.qed> [--compiler] [--model NAME|--attach file.attach.yaml] --impl <type> --action <Actor.action> [--solver z3|cvc5] [--timeout-ms N] [--smt-out <dir>] [--studio <file>]
+       qedo prove <source|model.qed> --lower|--flow <file> [--model NAME|--attach file.attach.yaml] [--impl <type>] --action <Actor.action> [--solver z3|cvc5] [--timeout-ms N] [--smt-out <dir>]
+       qedo induct <model.qed> [--timeout-ms N] [--max-size N] [--smt-out <dir>]
+       qedo patterns [name]
+       qedo extract <source> [--model NAME] [-o <model.qed>]
+       qedo instrument <model.qed> [--attach file.attach.yaml] --impl TYPE --action KEY [--actor-id NAME] -o NEW_FILE
+       qedo instrument [model] <source> [--model NAME] [--impl <type> --action <Actor.action>] [--write|--check]
+       qedo bind [model] <source> [--model NAME] [-o <file>]
+       qedo attach <model.qed> --to <source> [--host TYPE] [--reset NAME] [--observe NAME] [--package NAME] [--inline] [-o file]
+       qedo bind <model.qed> [--attach file.attach.yaml] [-o file]
+       qedo locations <model.qed>
+       qedo lsp
+       qedo bindings <model.qed> [--resolve]
+       qedo service <model.qed> [--attach file.attach.yaml] --base-url ORIGIN [--max N]
+       qedo verify [--model NAME] [--json] [--gap N] [--studio <file> [--impl <type>]] <model> <log>...
+       qedo tests [--negative] [--cover steps|states|transitions] [--max N] [-o <file>] <model> [--model NAME]
+       qedo --version
+check exits 0 when every property holds, 1 when one fails, 2 for a mistake in the
+model or the command, 3 when nothing failed but states or time ran out first

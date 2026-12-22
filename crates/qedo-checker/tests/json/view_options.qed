@@ -1,0 +1,21 @@
+# Corners of Qedo View JSON: every kind of `view` option key, options that
+# are not colours, and a process step that can fail.
+model "View options"
+
+type Colour = red | green
+
+var light: Colour = red
+var n: 0..2 = 0
+
+actor Worker:
+    process:
+        if n == 2:
+            fail "too many"
+        n += 1
+        then again
+        n -= 1
+
+view:
+    light as chip colours {red: "#d33", 1: "#eee", "green": "#2a2", n: 3, -1: "#000", (1, 2): "#fff"}
+    n as bar {red}
+    Worker as card

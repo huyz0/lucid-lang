@@ -1,0 +1,104 @@
+model "Everything"
+use "lock.qed" as Lock with N = 4, M = 2
+const N = 3
+const Names = (set ana ben)
+type Colour = red | yellow | green
+type Msg = Request(from: Client, amount: 1..3) | Reply(ok: bool) | Ping
+type Account = { owner: Names, money: 0..100 }
+type Small = 0..5
+type Signal = Start | Stop | Pause(seconds: 1..3)
+var light: Colour = any
+var start_light: Colour = any of (set red green)
+var log: list of (Msg) max 4 = (list)
+var pairs: set of ((Names, 0..3)) = {}
+var accounts: map (Names) to (Account) = (map-for k: (record Account owner: k money: 0) [k in Names])
+var holder: map (1..N) to (Client or none) = (map-of [f in (.. 1 N)] none)
+var total: int = 0
+def double(x: 0..10) = (* x 2)
+def rich = (set-for (. a owner) [a in (call values accounts)] if (> (. a money) 50))
+assume (!= light yellow)
+channel net: Msg max 3 (lossy, reorder, duplicate)
+channel inbox per Server: Msg max 2 (drop when full)
+action Tick (strongly fair):
+  let (a, b) = (tuple 1 2)
+  pick c from Names weighted (map ana: 9 ben: 1)
+  when (< a b)
+  if (== light red):
+    light = green
+  elif (== light green):
+    light = yellow
+  else:
+    light = red
+  for k in Names:
+    (. ([] accounts k) money) += 1
+  total -= 1
+  assert (>= total -5), "total too low"
+  match light:
+    case red:
+      fail "cannot be red here"
+    case green:
+      total = 0
+action Deposit(amount: 1..5) (unfair, progress):
+  (. ([] accounts ana) money) += amount
+actor Client count N (may crash, restart resetting log total, may pause):
+  var waiting: bool = false
+  action Ask:
+    when (not waiting)
+    send (call Request from: me amount: 1) on net
+    waiting = true
+  on (call Reply ok: o) from ([] inbox 1):
+    waiting = false
+  ignore Ping
+actor Server in Names is (. Lock User):
+  timer election: 0..5
+  defer Ping, Reply
+  process (unfair):
+    start election for 3
+    then wait
+    when (expired election)
+    receive (call Request from: c amount: a) from net
+    broadcast Ping on inbox
+    then
+    loop:
+      spawn (call Worker job: 1)
+      then again
+    stop
+actor Worker pool 4:
+  var job: 0..3 = 0
+  var note: bool
+  def busy = (> job 0)
+  process:
+    job = 0
+monitor "every request is answered":
+  var open: set of (Client) = {}
+  on (receives Server (call Request from: c)):
+    open = (| open (set c))
+  on (receives ([] Client c) Reply):
+    open = (- open (set c))
+  pending when (!= open {})
+  assert (<= (call len open) 2), "too many open requests"
+done when (== total 3)
+expect "safe": (always (>= total -5))
+expect "eventually green": (always (eventually (== light green)))
+expect "pairs": (for-each [c d in Client] where (!= c d) (never (then-immediately (. c Ask) (. d Ask))))
+expect "recoverable": (always (possible (all [s in Server] (is-at s wait))))
+expect "step rule": (always (<= total (+ (was total) 1)))
+expect "progress": (always (eventually (last-step (receives Server Request))))
+expect "conserved": (conserved (+ (sum [k in Names] (. ([] accounts k) money)) total))
+scenario "happy path": (then-without (. ([] Client 2) Ask) (. ([] Client 1) Ask) (receives Server Request))
+scenario "double" (impossible): (then (. ([] Client 1) Ask) (. ([] Client 1) Ask))
+view:
+  Client as ring
+  holder as edges from key to value
+  light as chip colours (map red: "#d33" yellow: "#eb0" green: "#2a2")
+  total, light as bars
+  show money = (sum [k in Names] (. ([] accounts k) money))
+check:
+  N in (.. 2 4)
+  int in (.. -8 8)
+  max depth 40
+  symmetry auto
+  deadlock off
+  explore only where (<= (call len log) 3)
+  ignore history
+  seed 42

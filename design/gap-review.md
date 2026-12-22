@@ -1,15 +1,15 @@
-# Lucid: gap review against other modeling languages
+# Qedo: gap review against other modeling languages
 
-> Status: review of spec v0.2, 2026-12-19. Result: spec v0.3 (see `lucid-spec-v0.md` §13).
-> Method: list what each established tool offers to modelers, mark whether Lucid v0.2 had it, then add, defer or reject each gap with a reason.
+> Status: review of spec v0.2, 2026-12-19. Result: spec v0.3 (see `qedo-spec-v0.md` §13).
+> Method: list what each established tool offers to modelers, mark whether Qedo v0.2 had it, then add, defer or reject each gap with a reason.
 
 ## 1. Tools compared
 
-| Tool | Kind | Why it matters for Lucid | Sources checked |
+| Tool | Kind | Why it matters for Qedo | Sources checked |
 |---|---|---|---|
-| TLA+ with TLC, Apalache, TLAPS | general state-machine specs | the reference Lucid is modelled on | [TLC config file docs](https://docs.tlapl.us/using:tlc:config_file), [TLA+ web explorer](https://docs.tlapl.us/using:tla_web_explorer) |
-| PlusCal | algorithm language that compiles to TLA+ | closest analogue of Lucid processes | (TLA+ docs) |
-| Quint | typed, programmer-friendly TLA | closest analogue of Lucid's goals | [Quint language summary](https://quint.sh/docs/lang), [What Quint does](https://quint.sh/docs/what-does-quint-do) |
+| TLA+ with TLC, Apalache, TLAPS | general state-machine specs | the reference Qedo is modelled on | [TLC config file docs](https://docs.tlapl.us/using:tlc:config_file), [TLA+ web explorer](https://docs.tlapl.us/using:tla_web_explorer) |
+| PlusCal | algorithm language that compiles to TLA+ | closest analogue of Qedo processes | (TLA+ docs) |
+| Quint | typed, programmer-friendly TLA | closest analogue of Qedo's goals | [Quint language summary](https://quint.sh/docs/lang), [What Quint does](https://quint.sh/docs/what-does-quint-do) |
 | Alloy 6 | relational logic + temporal logic | structural modeling, instance finding | [Alloy 6](https://alloytools.org/alloy6.html) |
 | P | communicating state machines | distributed systems at AWS/Microsoft | [P state machines](https://p-org.github.io/P/manual/statemachines), [P monitors](https://p-org.github.io/P/manual/monitors), [What is P](https://p-org.github.io/P/whatisP) |
 | SPIN / Promela | processes + channels, LTL | protocol verification, reductions | [Promela reference](https://web.mit.edu/spin_v6.4.7/Doc/Quick.html) |
@@ -73,15 +73,15 @@
 
 | Feature | Seen in | v0.2 | Decision |
 |---|---|---|---|
-| REPL | Quint | ❌ | **Added**: `lucid repl`. |
+| REPL | Quint | ❌ | **Added**: `qedo repl`. |
 | Conditional breakpoints while simulating | TLA+ debugger | ❌ | **Added**: `pause when P` in explore mode. |
-| State-graph export | TLC `-dump dot` | ◐ | **Added**: `lucid graph --dot/--json`. |
+| State-graph export | TLC `-dump dot` | ◐ | **Added**: `qedo graph --dot/--json`. |
 | "Why is this unreachable?" | Alloy unsat-core highlighting | ❌ | **Added**: for a failing `possible`/`scenario`, the editor shows guards that never became true on any path toward the target. |
 | Instance finding (configurations) | Alloy `run` | ◐ | **Documented**: a model with `any` initial values, `assume` and `possible`, and no actions, is a configuration search; the symbolic engine is the right backend. |
 
-## 3. Things Lucid deliberately does not do
+## 3. Things Qedo deliberately does not do
 
-Dense real-time clocks (UPPAAL), interactive theorem proving (TLAPS, PVerifier), unbounded recursive data, strings, process-algebra syntax (CSP/mCRL2 operators), and exact probabilistic model checking (PRISM, Storm). Each is a different kind of tool. Lucid's answer is `--tla` export for proofs and unbounded specs, and pointing users to UPPAAL or PRISM for real-time or probabilistic questions.
+Dense real-time clocks (UPPAAL), interactive theorem proving (TLAPS, PVerifier), unbounded recursive data, strings, process-algebra syntax (CSP/mCRL2 operators), and exact probabilistic model checking (PRISM, Storm). Each is a different kind of tool. Qedo's answer is `--tla` export for proofs and unbounded specs, and pointing users to UPPAAL or PRISM for real-time or probabilistic questions.
 
 ## 4. Net effect
 

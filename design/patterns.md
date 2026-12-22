@@ -1,31 +1,31 @@
 # Patterns
 
-Lucid has models of common designs built in. A design that
+Qedo has models of common designs built in. A design that
 [refines](refinement.md) one follows its rules. Say what its names mean in your
 model:
 
-```lucid
+```qedo
 refines "patterns/lock" where:
     Owners means Worker
     held means map w in Worker: w is at critical
 ```
 
-`lucid check` then looks for a step that the pattern does not allow, and
-`lucid induct` proves that there is none for any number of workers.
+`qedo check` then looks for a step that the pattern does not allow, and
+`qedo induct` proves that there is none for any number of workers.
 
 | Pattern | What it promises | Names to give a meaning | Example |
 |---|---|---|---|
-| `patterns/lock` | One owner at a time | `Owners`, `held` | [spin lock](../examples/patterns/spin_lock.lucid) |
-| `patterns/read_write_lock` | Many readers or one writer | `Owners`, `reading`, `writing` | [shared file](../examples/patterns/shared_file.lucid) |
-| `patterns/semaphore` | At most `Places` owners | `Owners`, `Places`, `held` | [connection pool](../examples/patterns/connection_pool.lucid) |
-| `patterns/lease` | A late owner's token is refused | `granted`, `accepted` | [leader writes](../examples/patterns/leader_writes.lucid) |
-| `patterns/once` | A repeated request takes effect once | `Requests`, `effects` | [payments](../examples/patterns/payments.lucid) |
-| `patterns/retry` | A limited number of tries, none after success | `Requests`, `Most`, `tries`, `succeeded` | [webhook](../examples/patterns/webhook.lucid) |
-| `patterns/saga` | Every step done, or those done undone in reverse order | `Sagas`, `Last`, `made`, `undoing` | [order](../examples/patterns/order.lucid) |
-| `patterns/permission` | A right is used only while a user has it | `Users`, `Rights`, `allowed`, `used` | [documents](../examples/patterns/documents.lucid) |
+| `patterns/lock` | One owner at a time | `Owners`, `held` | [spin lock](../examples/patterns/spin_lock.qed) |
+| `patterns/read_write_lock` | Many readers or one writer | `Owners`, `reading`, `writing` | [shared file](../examples/patterns/shared_file.qed) |
+| `patterns/semaphore` | At most `Places` owners | `Owners`, `Places`, `held` | [connection pool](../examples/patterns/connection_pool.qed) |
+| `patterns/lease` | A late owner's token is refused | `granted`, `accepted` | [leader writes](../examples/patterns/leader_writes.qed) |
+| `patterns/once` | A repeated request takes effect once | `Requests`, `effects` | [payments](../examples/patterns/payments.qed) |
+| `patterns/retry` | A limited number of tries, none after success | `Requests`, `Most`, `tries`, `succeeded` | [webhook](../examples/patterns/webhook.qed) |
+| `patterns/saga` | Every step done, or those done undone in reverse order | `Sagas`, `Last`, `made`, `undoing` | [order](../examples/patterns/order.qed) |
+| `patterns/permission` | A right is used only while a user has it | `Users`, `Rights`, `allowed`, `used` | [documents](../examples/patterns/documents.qed) |
 
 A name that your model also uses for the same thing needs no meaning.
-`lucid patterns` lists the patterns, and `lucid patterns lock` prints one. To
+`qedo patterns` lists the patterns, and `qedo patterns lock` prints one. To
 change a pattern, save it to a file and refine that file.
 
 ## Mistakes that they find

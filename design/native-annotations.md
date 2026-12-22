@@ -18,7 +18,7 @@ latest commit, merge into main and verify the resulting patch.
 
 ## Syntax
 
-```lucid
+```qedo
 @location("../src", package="bank")
 @bind("Bank")
 @reset("set")
@@ -51,7 +51,7 @@ existing locations. Parsing and model checking do not load implementations.
 
 ## Finding local sources
 
-Run `lucid locations model.lucid` to list the matching sources at each
+Run `qedo locations model.qed` to list the matching sources at each
 explicit location. Output includes the model path and declaration line.
 The command reads local files only. A URL is a service target, so this
 command rejects it.
@@ -71,7 +71,7 @@ command rejects it.
 
 ## Inspecting local bindings
 
-Run `lucid bindings model.lucid` to print a JSON plan without executing
+Run `qedo bindings model.qed` to print a JSON plan without executing
 application code. The model name supplies the default host. A model or
 actor can override it with `@bind("demo.Bank")`. Reset and observation
 methods inherit independently. An action can keep that host and bind a
@@ -82,7 +82,7 @@ a location on the same declaration is an error.
 
 The report uses qualified actor names and byte offsets for actions.
 A null method means the action still needs convention discovery.
-Variable names default to their Lucid spelling. Use `@field("total")`
+Variable names default to their Qedo spelling. Use `@field("total")`
 to change the implementation name. Two variables cannot claim one field.
 Ignored actors, actions and variables appear under `ignored`. Ignoring an
 actor excludes its whole subtree. Keep legacy attachment headers separate
@@ -90,7 +90,7 @@ from native annotations.
 
 ## Discovery
 
-Run `lucid bindings model.lucid --resolve` to select a file and find each
+Run `qedo bindings model.qed --resolve` to select a file and find each
 method declaration. With just `@location("src")`, a model named Bank
 looks for Bank and maps Teller.debit to debit. Go uses Debit. Conventional
 reset and observe methods (Reset and Observe in Go) are included when
@@ -107,13 +107,13 @@ visibility when building an adapter.
 ## Verification without application edits
 
 Add `@location("attached/Bank.java")` directly above the model declaration
-in a copy of examples/bank.lucid saved as examples/native-bank.lucid.
+in a copy of examples/bank.qed saved as examples/native-bank.qed.
 Then run these commands from the repository root.
 
 ```sh
-lucid bind examples/native-bank.lucid
-lucid prove examples/native-bank.lucid --impl Bank --action Teller.transfer
-lucid instrument examples/native-bank.lucid --impl Bank --action Teller.transfer --actor-id teller -o Staged.java
+qedo bind examples/native-bank.qed
+qedo prove examples/native-bank.qed --impl Bank --action Teller.transfer
+qedo instrument examples/native-bank.qed --impl Bank --action Teller.transfer --actor-id teller -o Staged.java
 ```
 
 Generated adapters require a single host and complete reset, observation,
@@ -135,7 +135,7 @@ Rust and TypeScript, and uses the compiler of the language: Go 1.24, JDK 17 or
 later, `rustc`, or Node.js with the project's `typescript`.
 [Build Kotlin first](flow-format.md#java-and-kotlin).
 
-```lucid
+```qedo
 @location("account.go")
 @bind("Account")
 model "Account"
@@ -157,7 +157,7 @@ check:
 ```
 
 ```sh
-lucid prove account.lucid --lower --action take
+qedo prove account.qed --lower --action take
 ```
 
 `@field` can name a field of a struct stored in the object. Parameters of the
@@ -168,7 +168,7 @@ a language.
 
 For a disposable HTTP test service, annotate the model and action like this.
 
-```lucid
+```qedo
 @location(url="http://localhost:8080")
 @reset("POST /test/reset")
 @observe("GET /balances")
@@ -187,7 +187,7 @@ actor Teller count 2:
         bob += 10
 ```
 
-Only `lucid service bank.lucid --base-url http://localhost:8080` sends
+Only `qedo service bank.qed --base-url http://localhost:8080` sends
 requests. It resets service state. The origin must match exactly. Use
 JSON keys `id` and `accepted` for the actor ID and result. The existing
 service sidecar supports custom names for those keys.
@@ -201,21 +201,21 @@ or offer implementation navigation.
 
 ## Language server
 
-Run `lucid lsp` through an editor's Language Server Protocol client.
-Use stdio, the file pattern `*.lucid` and language ID `lucid`. Put the
-Lucid executable on PATH and open the folder containing both models and
+Run `qedo lsp` through an editor's Language Server Protocol client.
+Use stdio, the file pattern `*.qed` and language ID `qedo`. Put the
+Qedo executable on PATH and open the folder containing both models and
 implementation files.
 
 For example, in Neovim with the built-in LSP client, add this to init.lua.
 
 ```lua
-vim.filetype.add({ extension = { lucid = "lucid" } })
+vim.filetype.add({ extension = { qedo = "qedo" } })
 vim.api.nvim_create_autocmd("FileType", {
-  pattern = "lucid",
+  pattern = "qedo",
   callback = function()
     vim.lsp.start({
-      name = "lucid",
-      cmd = { "lucid", "lsp" },
+      name = "qedo",
+      cmd = { "qedo", "lsp" },
       root_dir = vim.fs.root(0, { ".git" }) or vim.fn.getcwd(),
     })
   end,
@@ -225,17 +225,17 @@ vim.api.nvim_create_autocmd("FileType", {
 For Helix, add these entries to languages.toml.
 
 ```toml
-[language-server.lucid]
-command = "lucid"
+[language-server.qed]
+command = "qedo"
 args = ["lsp"]
 
 [[language]]
-name = "lucid"
-scope = "source.lucid"
-file-types = ["lucid"]
+name = "qedo"
+scope = "source.qed"
+file-types = ["qedo"]
 roots = [".git"]
 comment-token = "#"
-language-servers = ["lucid"]
+language-servers = ["qedo"]
 ```
 
 The server accepts full-document edits. It publishes parser and type

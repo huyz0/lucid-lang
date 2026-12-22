@@ -26,7 +26,7 @@ import javax.tools.ToolProvider;
  *
  * <pre>java Lower Bank.kt Bank transfer</pre>
  *
- * It reads class files from LUCID_JVM_CLASSPATH, or from the build directories of Gradle and
+ * It reads class files from QEDO_JVM_CLASSPATH, or from the build directories of Gradle and
  * Maven. Java sources without class files are compiled to a temporary directory.
  */
 public final class Lower {
@@ -217,7 +217,7 @@ public final class Lower {
     final Map<String, Object> functions = new LinkedHashMap<>();
     final Deque<Member> todo = new ArrayDeque<>();
     /** Class files the user chose. They may be older than the source. */
-    final String given = System.getenv("LUCID_JVM_CLASSPATH");
+    final String given = System.getenv("QEDO_JVM_CLASSPATH");
     boolean older;
 
     Lower(Path source) throws IOException {
@@ -247,7 +247,7 @@ public final class Lower {
         }
         boolean java = source.toString().endsWith(".java");
         if (java && (given == null || given.isEmpty())) {
-            var out = Files.createTempDirectory("lucid-classes");
+            var out = Files.createTempDirectory("qedo-classes");
             try {
                 compile(out, path);
                 read(out);
@@ -299,7 +299,7 @@ public final class Lower {
         var files = compiler.getStandardFileManager(null, null, null).getJavaFileObjects(source);
         if (!compiler.getTask(errors, null, null, options, null, files).call()) {
             throw new Problem("cannot compile " + source.getFileName()
-                    + ". Set LUCID_JVM_CLASSPATH to its classes and libraries.\n" + errors);
+                    + ". Set QEDO_JVM_CLASSPATH to its classes and libraries.\n" + errors);
         }
     }
 
@@ -316,7 +316,7 @@ public final class Lower {
             if (stale && !classes.containsKey(c.name)) {
                 if (given == null || given.isEmpty()) {
                     throw new Problem(source.getFileName() + " is newer than " + file
-                            + ". Build the project first. If the build has nothing to do, set LUCID_JVM_CLASSPATH to "
+                            + ". Build the project first. If the build has nothing to do, set QEDO_JVM_CLASSPATH to "
                             + dir + " to use these classes.");
                 }
                 older = true;
@@ -334,7 +334,7 @@ public final class Lower {
                 .toList();
         if (types.isEmpty()) {
             throw new Problem("no class " + (prefix + type).replace('/', '.')
-                    + " was found. Build the project first, or set LUCID_JVM_CLASSPATH.");
+                    + " was found. Build the project first, or set QEDO_JVM_CLASSPATH.");
         }
         if (types.size() > 1) {
             throw new Problem("several classes are named " + type);
@@ -371,7 +371,7 @@ public final class Lower {
             }
         }
         var program = new LinkedHashMap<String, Object>();
-        program.put("lucid_flow", 1);
+        program.put("qedo_flow", 1);
         program.put("entry", entry.id());
         // A superclass outside the project may have more fields.
         if (hierarchy.get(hierarchy.size() - 1).parent.equals("java/lang/Object")) {

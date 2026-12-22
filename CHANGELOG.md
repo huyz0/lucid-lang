@@ -1,12 +1,17 @@
 # Changes
 
-Notable changes to Lucid, newest first. Versions follow [Semantic Versioning](https://semver.org); before 1.0, a minor version may change the language or the command line.
+Notable changes to Qedo, newest first. Versions follow [Semantic Versioning](https://semver.org); before 1.0, a minor version may change the language or the command line.
 
 ## Unreleased (0.0.1)
 
-The first release: the parser, the checker, the `lucid` command, the language server, Lucid Studio, the drawing tools, and the libraries that check Java, Kotlin, Go, Rust and TypeScript code against a model.
+The first release: the parser, the checker, the `qedo` command, the language server, Qedo Studio, the drawing tools, and the libraries that check Java, Kotlin, Go, Rust and TypeScript code against a model.
 
-If you used the repository before this release, these results and rules changed.
+If you used the repository before this release, these names, results and rules changed.
+
+### The name
+
+- The language was called Lucid. It is now Qedo, model files end in `.qed`, and the command is `qedo`.
+- Everything else that carried the old name follows: `@qedo.` annotations, `QEDO_` environment variables, the crates, the npm, Go and Java packages, and the `"qedo"` key of log records. The old names no longer work. To move a project, rename its `.lucid` files and replace `lucid` in annotations, imports and logs.
 
 ### Verdicts that were wrong
 
@@ -30,8 +35,8 @@ If you used the repository before this release, these results and rules changed.
 
 - A note when a property holds only because its condition never happens.
 - A note when a fair process may wait forever on a lossy channel.
-- `lucid check` exits 3 when nothing failed but states or time ran out first.
-- `lucid --version`.
-- `lucid prove --lower` proves methods that already exist in Go, Java, Kotlin, Rust and TypeScript, from what their compiler makes of them.
-- `lucid induct` proves rules for any number of actors.
-- `refines "simple.lucid" where x means …` checks that a model follows a simpler one, and `lucid patterns` has eight simpler models to follow.
+- `qedo check` exits 3 when nothing failed but states or time ran out first.
+- `qedo --version`.
+- `qedo prove --lower` proves methods that already exist in Go, Java, Kotlin, Rust and TypeScript, from what their compiler makes of them.
+- `qedo induct` proves rules for any number of actors.
+- `refines "simple.qed" where x means …` checks that a model follows a simpler one, and `qedo patterns` has eight simpler models to follow.

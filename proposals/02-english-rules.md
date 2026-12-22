@@ -1,6 +1,6 @@
-# Proposal 02 — Lucid as Plain-English Rules
+# Proposal 02 — Qedo as Plain-English Rules
 
-> **Style:** controlled natural language. A Lucid model reads like a rulebook
+> **Style:** controlled natural language. A Qedo model reads like a rulebook
 > for a board game: *things*, *rules*, and *promises*. A teenager should be able
 > to read a model out loud and understand it before they know it is "code".
 
@@ -44,7 +44,7 @@ This proposal makes those plain words *the actual syntax*. Four principles:
 
 ### 2.1 File shape
 
-```lucid
+```qedo
 model "Traffic Light"
 
 things:
@@ -68,7 +68,7 @@ lines, like Python or YAML. Comments start with `--` or `note:`.
 
 ### 2.2 Things (state)
 
-```lucid
+```qedo
 things:
   light is one of red, yellow, green
   cars waiting is a number from 0 to 5
@@ -87,7 +87,7 @@ things:
 
 Groups (the "constants" of TLA+) are declared up front:
 
-```lucid
+```qedo
 groups:
   accounts are alice, bob
   philosophers are ana, ben, cy
@@ -100,7 +100,7 @@ the single biggest readability win and the single biggest parsing cost (see §6)
 
 ### 2.3 Start
 
-```lucid
+```qedo
 start:
   light is red
   cars waiting is 0
@@ -115,7 +115,7 @@ If a thing is not mentioned, **every** allowed value is a possible start
 A rule is a named move. It has an optional `who`, a `when` (guard), and a
 `then` (effect).
 
-```lucid
+```qedo
 rule "turn green":
   when light is red
   then light becomes green
@@ -129,7 +129,7 @@ rule "turn green":
 
 **Rules with a "who"** (parameterised actions):
 
-```lucid
+```qedo
 rule "a philosopher picks up the left fork":
   for any philosopher p
   when holder of left fork of p is nobody
@@ -141,7 +141,7 @@ phrase replaces TLA+'s `\E p \in Philosophers : ...`.
 
 **Choice inside a rule** (nondeterminism):
 
-```lucid
+```qedo
 rule "a car arrives":
   when cars waiting < 5
   then cars waiting becomes cars waiting + some number from 1 to 2
@@ -151,10 +151,10 @@ rule "a car arrives":
 
 **Steps for "processes"** (PlusCal-style labels, but as English):
 
-Concurrency bugs live between steps, so Lucid lets you write a *script* that
+Concurrency bugs live between steps, so Qedo lets you write a *script* that
 is split into atomic steps automatically:
 
-```lucid
+```qedo
 script "transfer" for each worker w:
   step "read":   seen of w becomes balance of alice
   step "check":  when seen of w >= 30, otherwise stop
@@ -170,7 +170,7 @@ run. The compiler desugars a script into ordinary rules plus a hidden
 
 Three kinds, each with one fixed keyword:
 
-```lucid
+```qedo
 promises:
   never: light is green and light is red            -- safety, invariant
   always: balance of alice + balance of bob is 100  -- safety, invariant
@@ -181,7 +181,7 @@ promises:
 
 * `never: X` ≡ `always: not X` (both kept because teenagers think in "never").
 * `eventually` and `whenever … eventually …` need fairness to be meaningful;
-  Lucid makes **weak fairness on every rule the default** and lets you turn
+  Qedo makes **weak fairness on every rule the default** and lets you turn
   it off with `rule "x" (may be ignored):`. This flips TLA+'s default because
   the most common beginner confusion is "why does nothing ever happen?".
 * `nobody is stuck forever` = no deadlock (some rule is always enabled, or a
@@ -189,7 +189,7 @@ promises:
 
 Quantified promises read naturally:
 
-```lucid
+```qedo
   never: two philosophers hold the same fork
   for each philosopher p, eventually p is eating
 ```
@@ -199,7 +199,7 @@ pattern deserving its own phrase.
 
 ### 2.6 Picture (optional)
 
-```lucid
+```qedo
 picture:
   show light as traffic light
   show balance of each account as bar
@@ -208,7 +208,7 @@ picture:
 
 A small set of built-in widgets (`traffic light`, `bar`, `counter`, `box`,
 `queue`, `table`, `arrow from X to Y`) bound to things. With no `picture`
-section, Lucid auto-draws: enums → coloured chips, numbers → counters,
+section, Qedo auto-draws: enums → coloured chips, numbers → counters,
 maps → a row of boxes per group member.
 
 ### 2.7 Complete keyword list
@@ -220,11 +220,11 @@ whenever forever two show as may be ignored note`
 
 ### 2.8 Advanced features (same plain-English style)
 
-Easy to read must not mean toy. Each feature below gives Lucid something the
+Easy to read must not mean toy. Each feature below gives Qedo something the
 tools in §5 have, and it keeps the read-aloud rule.
 
 **Richer data.**
-```lucid
+```qedo
 things:
   order of each customer is a record with item (one of tea, cake), paid (yes or no)
   inbox of each server is a list of message, at most 3 long
@@ -235,7 +235,7 @@ helpers are words: `size of`, `first of`, `rest of`, `add X to Y`,
 `remove X from Y`, `X is in Y`, `biggest of`, `count of each X where ...`.
 
 **Messages and networks** (like P, Promela channels, Quint's message soups):
-```lucid
+```qedo
 channels:
   wire from client to server carries request, may lose, may reorder, at most 2
 
@@ -256,7 +256,7 @@ recovery for any group, without writing the failure rules by hand.
 roughly what UPPAAL offers but bounded and simple.
 
 **Reusable parts (modules).**
-```lucid
+```qedo
 use "lock.mbl" as lock for each fork
 model "Philosophers, version 2" extends "Dining Philosophers"
 ```
@@ -269,7 +269,7 @@ modules.
 and no recursion beyond a bounded depth.
 
 **Refinement ("this detailed model behaves like that simple one").**
-```lucid
+```qedo
 promises:
   this model acts like "Simple Bank" where
     money of alice means balance of alice
@@ -286,15 +286,15 @@ is an example run, not a failure; Alloy users rely on this. Strong fairness is
 **Several ways to check, one language.**
 | Mode | What it does | Comparable to |
 |---|---|---|
-| `lucid check` | exhaustive BFS, shortest replay | TLC, SPIN |
-| `lucid explore --random 10000` | random runs, for big models | Quint `run`, TLC `-simulate`, P |
-| `lucid prove --depth 20` | symbolic bounded check with an SMT solver (Z3), numbers can be unbounded | Apalache, Kani |
-| `lucid prove --induction` | inductive invariant check | Apalache `--inductive` |
-| `lucid play` | REPL and click-to-step simulator | Quint REPL |
-| `lucid tests` | turns traces into JSON or test cases | Quint ITF traces, P test generation |
+| `qedo check` | exhaustive BFS, shortest replay | TLC, SPIN |
+| `qedo explore --random 10000` | random runs, for big models | Quint `run`, TLC `-simulate`, P |
+| `qedo prove --depth 20` | symbolic bounded check with an SMT solver (Z3), numbers can be unbounded | Apalache, Kani |
+| `qedo prove --induction` | inductive invariant check | Apalache `--inductive` |
+| `qedo play` | REPL and click-to-step simulator | Quint REPL |
+| `qedo tests` | turns traces into JSON or test cases | Quint ITF traces, P test generation |
 
 **Tooling.** LSP server (hover shows what a thing is, go-to-definition,
-rename), formatter, `lucid explain` (prints the model back as a paragraph),
+rename), formatter, `qedo explain` (prints the model back as a paragraph),
 trace export (JSON, Quint ITF compatible) and a GitHub Action.
 
 ---
@@ -303,7 +303,7 @@ trace export (JSON, Quint ITF compatible) and a GitHub Action.
 
 ### 3.1 Traffic light
 
-```lucid
+```qedo
 model "Traffic Light"
 
 things:
@@ -352,7 +352,7 @@ this is the intended learning loop.
 Two workers each try to move £30 from Alice to Bob. Each does read → check →
 write, which is the classic lost-update bug.
 
-```lucid
+```qedo
 model "Bank Transfer"
 
 groups:
@@ -399,7 +399,7 @@ promises:
 
 The fix is written in the same language — merge the steps so they are atomic:
 
-```lucid
+```qedo
     step "check and move the money, all at once":
       when balance of alice >= 30, otherwise stop
       balance of alice becomes balance of alice - 30
@@ -408,7 +408,7 @@ The fix is written in the same language — merge the steps so they are atomic:
 
 ### 3.3 Dining philosophers
 
-```lucid
+```qedo
 model "Dining Philosophers"
 
 groups:
@@ -507,9 +507,9 @@ Line 20: "light becomes blue" — light can only be red, yellow, or green.
 ## 5. Feature comparison with other tools
 
 ✅ = built in · ◐ = partial, or needs a workaround or a separate tool · ❌ = missing.
-"Lucid" means this proposal, including §2.8.
+"Qedo" means this proposal, including §2.8.
 
-| Feature | TLA+ / TLC | PlusCal | Quint | Apalache | Alloy 6 | P | Promela / SPIN | **Lucid (English)** |
+| Feature | TLA+ / TLC | PlusCal | Quint | Apalache | Alloy 6 | P | Promela / SPIN | **Qedo (English)** |
 |---|---|---|---|---|---|---|---|---|
 | Readable by a beginner | ❌ math notation | ◐ | ◐ TypeScript-like | ❌ (TLA+) | ◐ | ◐ C#-like | ◐ C-like | ✅ plain English |
 | Unchanged variables stay as they are | ❌ `UNCHANGED` | ✅ | ❌ explicit | ❌ | ✅ (frame conditions) | ✅ | ✅ | ✅ |
@@ -534,17 +534,17 @@ Line 20: "light becomes blue" — light can only be red, yellow, or green.
 | Modules and reuse | ✅ | ◐ | ✅ | ✅ | ✅ | ✅ | ◐ | ✅ `use` / `extends` |
 | Unbounded data | ✅ (proofs only) | ✅ | ✅ (symbolic) | ✅ | ❌ scopes | ✅ | ❌ | ◐ only in `prove` mode |
 
-**Where Lucid wins:** beginner readability, fair by default, no frame
+**Where Qedo wins:** beginner readability, fair by default, no frame
 problem, a built-in animated replay, everything running in the browser,
 channels and crashes in one line, and every checking mode (exhaustive,
 random, SMT, refinement) in one tool. Today a TLA+ user needs TLC, Apalache
 and TLAPS from three projects for that.
 
-**Where Lucid loses:** no mechanical proofs (TLAPS), and nothing like
+**Where Qedo loses:** no mechanical proofs (TLAPS), and nothing like
 Alloy's relational logic for "find any structure that satisfies this". The
 `can it happen that ...` question covers the common Alloy use, but relations
 and transitive closure (`reachable from`) would need a dedicated design pass.
-P and SPIN are faster on very large message-passing state spaces. Lucid's
+P and SPIN are faster on very large message-passing state spaces. Qedo's
 browser checker is capped by memory, and the native CLI is the answer there.
 
 (Feature claims for other tools come from their public docs as of late 2026:
@@ -568,7 +568,7 @@ external.)
 ## 7. Weaknesses vs. TLA+ (honest list)
 
 * **Less expressive.** No unbounded sets, no higher-order functions, no
-  refinement mappings, no real proofs (TLAPS). Lucid is for *exploring*
+  refinement mappings, no real proofs (TLAPS). Qedo is for *exploring*
   designs, not proving them. An escape hatch (`calculate: ...` with a tiny
   expression language) can be added later.
 * **Verbosity.** `balance of alice becomes balance of alice - 30` vs
@@ -593,16 +593,16 @@ external.)
 ## 8. Rust / WASM implementation sketch
 
 ```
-lucid/
+qedo/
   crates/
-    lucid-syntax/    lexer + parser → AST (logos + hand-written recursive descent)
-    lucid-check/     name resolution, typing, desugaring scripts → rules
-    lucid-core/      IR: State = Vec<Value> (packed), Rule = guard + effects
-    lucid-mc/        model checker: BFS, hashing, symmetry, SCC liveness
-    lucid-explain/   trace → English sentences, diffs per step
-    lucid-smt/       symbolic bounded/inductive checking via Z3 (native CLI; optional z3.wasm in browser)
-    lucid-lsp/       tower-lsp language server (hover, rename, diagnostics)
-    lucid-wasm/      wasm-bindgen API: parse(), check(), step(), enabled_rules()
+    qedo-syntax/    lexer + parser → AST (logos + hand-written recursive descent)
+    qedo-check/     name resolution, typing, desugaring scripts → rules
+    qedo-core/      IR: State = Vec<Value> (packed), Rule = guard + effects
+    qedo-mc/        model checker: BFS, hashing, symmetry, SCC liveness
+    qedo-explain/   trace → English sentences, diffs per step
+    qedo-smt/       symbolic bounded/inductive checking via Z3 (native CLI; optional z3.wasm in browser)
+    qedo-lsp/       tower-lsp language server (hover, rename, diagnostics)
+    qedo-wasm/      wasm-bindgen API: parse(), check(), step(), enabled_rules()
   web/                TypeScript + Svelte/React UI, SVG widgets, Monaco/CodeMirror
 ```
 
@@ -642,20 +642,20 @@ which widgets pulse in the UI.
 
 **WASM API.**
 ```ts
-const m = lucid.parse(source);           // { ok, diagnostics, model }
-const r = await lucid.check(m, { maxStates: 2_000_000 });
+const m = qedo.parse(source);           // { ok, diagnostics, model }
+const r = await qedo.check(m, { maxStates: 2_000_000 });
 // r = { status: "ok" | "broken", promise, trace: Step[], loopStart?: number, stats }
-lucid.enabledRules(m, state);            // for "what if" mode
+qedo.enabledRules(m, state);            // for "what if" mode
 ```
 
-**CLI** (`lucid check model.mbl`) shares everything except the UI, for CI use
+**CLI** (`qedo check model.mbl`) shares everything except the UI, for CI use
 and for students who outgrow the browser.
 
 ---
 
 ## 9. Recommendation for the final language
 
-Even if another style wins overall, I'd recommend Lucid adopt from this
+Even if another style wins overall, I'd recommend Qedo adopt from this
 proposal:
 
 1. `becomes` + "everything else stays the same" as the update model.

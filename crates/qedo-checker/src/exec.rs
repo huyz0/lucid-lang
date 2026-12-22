@@ -1,0 +1,1320 @@
+//! Running steps: every way a unit can move from one state to the next.
+//!
+//! A step writes only the slots it changes: its result is the state before
+//! it plus a short list of replaced slots ([`Change`]), so trying a step
+//! copies nothing, and storing the state after it copies the unchanged
+//! slots' bytes in runs.
+
+use crate::eval::{self, as_bool, as_int, elements, eval, set_local, Env, EvalError, St, R};
+use crate::ir::*;
+use crate::ty::{Misfit, Ty};
+use crate::value::Value;
+use qedo_core::ast::AssignOp;
+use qedo_core::Span;
+use std::cell::Cell;
+use std::sync::Arc;
+
+/// One result of trying a unit in a state.
+#[derive(Clone, Debug)]
+pub enum Outcome {
+    Next {
+        state: Vec<Value>,
+        events: Vec<Event>,
+        progress: bool,
+    },
+    /// A runtime error, `fail` or failed `assert`.
+    Error(EvalError),
+    /// An `int` left the explored range; the step is skipped.
+    IntBound,
+}
+
+/// A slot replaced by a step, with its new value.
+pub type Change = (u32, Value);
+
+/// What a step did. A step that only has its own event (no messages)
+/// needs no allocation.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Events {
+    own: Option<Event>,
+    /// Every event, when there is more than the step's own.
+    all: Vec<Event>,
+}
+
+impl Events {
+    pub fn as_slice(&self) -> &[Event] {
+        if self.all.is_empty() {
+            self.own.as_slice()
+        } else {
+            &self.all
+        }
+    }
+
+    pub fn into_vec(self) -> Vec<Event> {
+        if self.all.is_empty() {
+            self.own.into_iter().collect()
+        } else {
+            self.all
+        }
+    }
+}
+
+/// [`Outcome`], with the state after the step given as the slots it changed
+/// (each once).
+#[derive(Debug)]
+pub(crate) enum Step {
+    Next {
+        changes: Vec<Change>,
+        events: Events,
+        progress: bool,
+    },
+    Error(EvalError),
+    IntBound,
+}
+
+/// Reused buffers, one set per thread, so trying a step does not ask the
+/// allocator for memory each time.
+pub(crate) mod pool {
+    use super::Change;
+    use crate::value::Value;
+    use std::cell::RefCell;
+
+    /// How many spare buffers of each kind a thread keeps.
+    const KEEP: usize = 64;
+
+    thread_local! {
+        static VALUES: RefCell<Vec<Vec<Value>>> = const { RefCell::new(Vec::new()) };
+        static CHANGES: RefCell<Vec<Vec<Change>>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// An empty buffer, reused when one is spare.
+    pub fn take() -> Vec<Value> {
+        VALUES.with(|f| f.borrow_mut().pop()).unwrap_or_default()
+    }
+
+    /// A buffer holding a copy of `s`.
+    pub fn copy(s: &[Value]) -> Vec<Value> {
+        let mut v = take();
+        v.extend_from_slice(s);
+        v
+    }
+
+    /// Hands a buffer back for reuse.
+    pub fn give(mut v: Vec<Value>) {
+        if v.capacity() == 0 {
+            return;
+        }
+        v.clear();
+        VALUES.with(|f| {
+            let mut f = f.borrow_mut();
+            if f.len() < KEEP {
+                f.push(v);
+            }
+        });
+    }
+
+    /// A copy of `s` in a reused buffer.
+    pub fn copy_changes(s: &[Change]) -> Vec<Change> {
+        let mut v = CHANGES.with(|f| f.borrow_mut().pop()).unwrap_or_default();
+        v.extend_from_slice(s);
+        v
+    }
+
+    /// Hands a list of changes back for reuse.
+    pub fn give_changes(mut v: Vec<Change>) {
+        if v.capacity() == 0 {
+            return;
+        }
+        v.clear();
+        CHANGES.with(|f| {
+            let mut f = f.borrow_mut();
+            if f.len() < KEEP {
+                f.push(v);
+            }
+        });
+    }
+}
+
+/// Replaces slot `slot` in `changes` (adding it the first time).
+fn put(changes: &mut Vec<Change>, slot: usize, v: Value) {
+    match changes.iter_mut().find(|(s, _)| *s as usize == slot) {
+        Some(c) => c.1 = v,
+        None => changes.push((slot as u32, v)),
+    }
+}
+
+/// The state `w` works on: its start with the changes so far. (A macro, so
+/// it borrows only those two fields and the frame stays free to change.)
+macro_rules! st {
+    ($w:expr) => {
+        St {
+            base: $w.base,
+            over: &$w.changes,
+        }
+    };
+}
+
+struct Work<'s> {
+    /// The state before the step.
+    base: &'s [Value],
+    /// The slots written so far, each once.
+    changes: Vec<Change>,
+    frame: Vec<Value>,
+    /// Events after the step's own (which [`Run::step`] holds).
+    events: Vec<Event>,
+}
+
+impl<'s> Work<'s> {
+    fn new(base: &'s [Value], frame: Vec<Value>) -> Work<'s> {
+        Work {
+            base,
+            changes: Vec::new(),
+            frame,
+            events: Vec::new(),
+        }
+    }
+
+    /// Sets slot `slot` to `v`.
+    fn set(&mut self, slot: usize, v: Value) {
+        put(&mut self.changes, slot, v);
+    }
+
+    /// Slot `slot`, to change in place.
+    fn slot_mut(&mut self, slot: usize) -> &mut Value {
+        let at = match self.changes.iter().position(|(s, _)| *s as usize == slot) {
+            Some(p) => p,
+            None => {
+                self.changes.push((slot as u32, self.base[slot].clone()));
+                self.changes.len() - 1
+            }
+        };
+        &mut self.changes[at].1
+    }
+
+    /// A copy to explore one choice of a `pick` with.
+    fn fork(&self) -> Work<'s> {
+        Work {
+            base: self.base,
+            changes: pool::copy_changes(&self.changes),
+            frame: pool::copy(&self.frame),
+            events: self.events.clone(),
+        }
+    }
+}
+
+impl Drop for Work<'_> {
+    fn drop(&mut self) {
+        pool::give(std::mem::take(&mut self.frame));
+        pool::give_changes(std::mem::take(&mut self.changes));
+    }
+}
+
+/// A frame of `n` empty locals, in a reused buffer.
+fn new_frame(n: usize) -> Vec<Value> {
+    let mut f = pool::take();
+    f.resize(n, Value::None);
+    f
+}
+
+struct Run<'a> {
+    m: &'a Model,
+    start: &'a [Value],
+    me: Option<(u32, u32)>,
+    prog: &'a Program,
+    out: Vec<Step>,
+    /// The step's own event, first in the events of every outcome.
+    step: Option<Event>,
+    progress: bool,
+    /// Running a process step (so the end of the body ends the process).
+    process: bool,
+    /// The events of the step, for monitor handlers (`last step is`).
+    events: &'a [Event],
+}
+
+fn env<'a>(r: &'a Run<'a>, state: St<'a>) -> Env<'a> {
+    Env {
+        m: r.m,
+        state,
+        prev: r.start,
+        me: r.me,
+        events: r.events,
+        progress: false,
+        depth: Cell::new(0),
+    }
+}
+
+fn key_fn(m: &Model) -> impl Fn(u32, u32) -> Option<Value> + '_ {
+    move |a, c| {
+        m.actors[a as usize]
+            .keys
+            .as_ref()
+            .map(|k| k[c as usize].clone())
+    }
+}
+
+/// Every outcome of unit `u` in `state`, after monitors have seen it.
+pub fn successors(m: &Model, state: &[Value], u: usize) -> Vec<Outcome> {
+    let mut out = Vec::new();
+    steps(m, state, u, &mut out);
+    out.into_iter()
+        .map(|s| match s {
+            Step::Next {
+                changes,
+                events,
+                progress,
+            } => Outcome::Next {
+                state: St {
+                    base: state,
+                    over: &changes,
+                }
+                .to_vec(),
+                events: events.into_vec(),
+                progress,
+            },
+            Step::Error(e) => Outcome::Error(e),
+            Step::IntBound => Outcome::IntBound,
+        })
+        .collect()
+}
+
+/// A step that changes one slot.
+fn one_change(slot: usize, v: Value) -> Step {
+    Step::Next {
+        changes: vec![(slot as u32, v)],
+        events: Events::default(),
+        progress: false,
+    }
+}
+
+/// [`successors`], as changes to `state`, appended to `out`.
+pub(crate) fn steps(m: &Model, state: &[Value], u: usize, out: &mut Vec<Step>) {
+    let unit = &m.units[u];
+    if let Some((a, c)) = unit.owner {
+        let actor = &m.actors[a as usize];
+        if !eval::alive(m, state, a, c) {
+            return;
+        }
+        let crashed = actor
+            .crashed
+            .is_some_and(|off| state[actor.slot(c, off)] == Value::Bool(true));
+        if crashed != matches!(unit.kind, UnitKind::Restart { .. }) {
+            return;
+        }
+    }
+    let first = out.len();
+    match &unit.kind {
+        UnitKind::Program {
+            prog,
+            event,
+            progress,
+        } => {
+            let p = &m.programs[*prog as usize];
+            let mut r = Run {
+                m,
+                start: state,
+                me: unit.owner,
+                prog: p,
+                out: std::mem::take(out),
+                step: event.map(|name| Event::Step {
+                    who: unit.owner,
+                    name,
+                }),
+                progress: *progress,
+                process: false,
+                events: &[],
+            };
+            r.exec(0, Work::new(state, new_frame(p.frame)));
+            *out = r.out;
+        }
+        UnitKind::Process => process_step(m, state, unit, out),
+        UnitKind::Ignore {
+            chan,
+            instance,
+            names,
+        } => {
+            let ch = &m.channels[*chan as usize];
+            let slot = (ch.base + instance) as usize;
+            let Value::List(q) = &state[slot] else {
+                return;
+            };
+            for p in delivery_positions(q, ch.delivery) {
+                let name = match &q[p] {
+                    Value::Sym(s) | Value::Variant(s, _) => Some(*s),
+                    _ => None,
+                };
+                if name.is_some_and(|n| names.contains(&n)) {
+                    let mut l = q.as_ref().clone();
+                    l.remove(p);
+                    out.push(one_change(slot, Value::list(l)));
+                }
+            }
+        }
+        UnitKind::Lose { chan, instance } => {
+            let ch = &m.channels[*chan as usize];
+            let slot = (ch.base + instance) as usize;
+            let Value::List(q) = &state[slot] else {
+                return;
+            };
+            for p in distinct_positions(q) {
+                let mut l = q.as_ref().clone();
+                l.remove(p);
+                out.push(one_change(slot, Value::list(l)));
+            }
+        }
+        UnitKind::Duplicate { chan, instance } => {
+            let ch = &m.channels[*chan as usize];
+            let slot = (ch.base + instance) as usize;
+            let Value::List(q) = &state[slot] else {
+                return;
+            };
+            if q.len() >= ch.capacity {
+                return;
+            }
+            for p in distinct_positions(q) {
+                let mut l = q.as_ref().clone();
+                l.insert(p, q[p].clone());
+                if ch.delivery == Delivery::Reorder {
+                    l.sort();
+                }
+                out.push(one_change(slot, Value::list(l)));
+            }
+        }
+        UnitKind::Crash => {
+            let (a, c) = unit.owner.expect("crash belongs to a copy");
+            let actor = &m.actors[a as usize];
+            let slot = actor.slot(c, actor.crashed.expect("crash needs a crashed flag"));
+            out.push(one_change(slot, Value::Bool(true)));
+        }
+        UnitKind::Restart { reset } => {
+            let (a, c) = unit.owner.expect("restart belongs to a copy");
+            let actor = &m.actors[a as usize];
+            let mut s = Vec::new();
+            put(
+                &mut s,
+                actor.slot(c, actor.crashed.expect("restart needs a crashed flag")),
+                Value::Bool(false),
+            );
+            if let (Some(pc), Some(p)) = (actor.pc, &actor.process) {
+                put(&mut s, actor.slot(c, pc), Value::Int(p.entry as i64));
+            }
+            if let Some((base, n)) = actor.frame {
+                for l in 0..n {
+                    put(&mut s, (base + c * n + l) as usize, Value::None);
+                }
+            }
+            for t in &actor.timers {
+                put(&mut s, actor.slot(c, *t), Value::None);
+            }
+            let mut states = vec![s];
+            for &var in reset {
+                let choices = match initial_values(m, a, c, var) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        out.push(Step::Error(e));
+                        return;
+                    }
+                };
+                let mut next = Vec::new();
+                for st in &states {
+                    for v in &choices {
+                        let mut st2 = st.clone();
+                        put(&mut st2, actor.slot(c, var), v.clone());
+                        next.push(st2);
+                    }
+                }
+                states = next;
+            }
+            out.extend(states.into_iter().map(|changes| Step::Next {
+                changes,
+                events: Events::default(),
+                progress: false,
+            }));
+        }
+        UnitKind::Tick => {
+            let mut changes = Vec::new();
+            for actor in &m.actors {
+                for c in 0..actor.copies {
+                    for t in &actor.timers {
+                        let slot = actor.slot(c, *t);
+                        if let Value::Int(v) = state[slot] {
+                            if v > 0 {
+                                changes.push((slot as u32, Value::Int(v - 1)));
+                            }
+                        }
+                    }
+                }
+            }
+            if !changes.is_empty() {
+                out.push(Step::Next {
+                    changes,
+                    events: Events::default(),
+                    progress: false,
+                });
+            }
+        }
+    }
+    if !m.monitors.is_empty() {
+        for step in out.split_off(first) {
+            run_monitors(m, state, step, out);
+        }
+    }
+}
+
+/// The possible initial values of a copy's variable (for restarts and
+/// pools). Initial values cannot read variables, so no state is needed.
+fn initial_values(m: &Model, a: u32, c: u32, var: u32) -> R<Vec<Value>> {
+    let actor = &m.actors[a as usize];
+    let v = &actor.vars[var as usize];
+    let env = Env {
+        me: Some((a, c)),
+        ..Env::new(m, &[])
+    };
+    let mut frame = Vec::new();
+    match &v.init {
+        Init::Value(e) => {
+            let x = eval(&env, e, &mut frame)?;
+            Ok(vec![v.ty.coerce(x, &key_fn(m))])
+        }
+        Init::Any => {
+            v.ty.values()
+                .map_err(|e| EvalError::new(Span::default(), e))
+        }
+        Init::AnyOf(e) => {
+            let x = eval(&env, e, &mut frame)?;
+            elements(&env, &x, e.span)
+        }
+    }
+}
+
+/// Positions of distinct messages (removing any copy of an equal message gives
+/// the same result on a reordering channel).
+fn distinct_positions(q: &[Value]) -> impl Iterator<Item = usize> + '_ {
+    (0..q.len()).filter(|&i| !q[..i].contains(&q[i]))
+}
+
+fn delivery_positions(q: &[Value], delivery: Delivery) -> impl Iterator<Item = usize> + '_ {
+    distinct_positions(match delivery {
+        Delivery::Fifo => &q[..q.len().min(1)],
+        Delivery::Reorder => q,
+    })
+}
+
+#[test]
+fn delivery_visits_only_the_first_copy_in_queue_order() {
+    let q = [3, 2, 3, 1, 2].map(Value::Int);
+    assert!(delivery_positions(&[], Delivery::Fifo).next().is_none());
+    assert!(delivery_positions(&q, Delivery::Fifo).eq([0]));
+    assert!(delivery_positions(&q, Delivery::Reorder).eq([0, 1, 3]));
+}
+
+fn process_step(m: &Model, state: &[Value], unit: &Unit, out: &mut Vec<Step>) {
+    let (a, c) = unit.owner.expect("a process belongs to a copy");
+    let actor = &m.actors[a as usize];
+    let p = actor
+        .process
+        .as_ref()
+        .expect("a process unit has a process");
+    let pc_slot = actor.slot(c, actor.pc.expect("a process has a pc"));
+    let Value::Int(pc) = state[pc_slot] else {
+        return;
+    };
+    if pc < 0 {
+        return;
+    }
+    let pc = pc as usize;
+    let prog = &m.programs[p.prog as usize];
+    let mut frame = new_frame(prog.frame);
+    if let Some((base, n)) = actor.frame {
+        for l in 0..n {
+            frame[l as usize] = state[(base + c * n + l) as usize].clone();
+        }
+    }
+    let name = p.label_at.get(&pc).copied().unwrap_or(0);
+    let mut r = Run {
+        m,
+        start: state,
+        me: Some((a, c)),
+        prog,
+        out: std::mem::take(out),
+        step: Some(Event::Step {
+            who: Some((a, c)),
+            name,
+        }),
+        progress: p.progress.contains(&pc),
+        process: true,
+        events: &[],
+    };
+    r.exec(pc, Work::new(state, frame));
+    *out = r.out;
+}
+
+/// Runs the monitors' handlers after step `o` and appends every result to
+/// `out`: usually one, more when a handler makes a `pick`.
+fn run_monitors(m: &Model, start: &[Value], o: Step, out: &mut Vec<Step>) {
+    let Step::Next {
+        changes,
+        events,
+        progress,
+    } = o
+    else {
+        return out.push(o);
+    };
+    let evs = events.as_slice();
+    // What the model may look like so far, one entry per choice made.
+    let mut alts = vec![changes];
+    for h in m.monitors.iter().flat_map(|mon| &mon.handlers) {
+        // A `[condition]` handler runs at most once a step, not once per event.
+        let watched = match h.event {
+            EventPat::State(_) => &evs[..evs.len().min(1)],
+            _ => evs,
+        };
+        for ev in watched {
+            // Only prepare locals for event kinds this handler can match.
+            // Actor expressions and bindings still run in match_event.
+            if !matches!(
+                (&h.event, ev),
+                (EventPat::State(_), _)
+                    | (EventPat::Step { .. }, Event::Step { .. })
+                    | (EventPat::Send { .. }, Event::Send { .. })
+                    | (EventPat::Receive { .. }, Event::Receive { .. })
+            ) {
+                continue;
+            }
+            let mut next = Vec::with_capacity(alts.len());
+            for changes in alts {
+                run_handler(m, start, h, ev, evs, changes, &mut next, out);
+            }
+            alts = next;
+        }
+    }
+    // The last result takes the events, so the usual single one copies nothing.
+    let Some(last) = alts.pop() else { return };
+    out.extend(alts.into_iter().map(|changes| Step::Next {
+        changes,
+        events: events.clone(),
+        progress,
+    }));
+    out.push(Step::Next {
+        changes: last,
+        events,
+        progress,
+    });
+}
+
+/// Runs handler `h` for event `ev` in the state `changes` leads to: adds each
+/// state it may end in to `next`, and each error to `out`.
+#[allow(clippy::too_many_arguments)]
+fn run_handler(
+    m: &Model,
+    start: &[Value],
+    h: &MonitorHandler,
+    ev: &Event,
+    evs: &[Event],
+    changes: Vec<Change>,
+    next: &mut Vec<Vec<Change>>,
+    out: &mut Vec<Step>,
+) {
+    let prog = &m.programs[h.prog as usize];
+    let mut frame = new_frame(prog.frame);
+    let env = Env {
+        state: St {
+            base: start,
+            over: &changes,
+        },
+        events: evs,
+        ..Env::new(m, start)
+    };
+    match eval::match_event(&env, &h.event, ev, &mut frame) {
+        Ok(true) => {}
+        Ok(false) => {
+            pool::give(frame);
+            return next.push(changes);
+        }
+        Err(e) => return out.push(Step::Error(e)),
+    }
+    let mut r = Run {
+        m,
+        start,
+        me: None,
+        prog,
+        out: vec![],
+        step: None,
+        progress: false,
+        process: false,
+        events: evs,
+    };
+    let mut w = Work::new(start, frame);
+    w.changes = pool::copy_changes(&changes);
+    r.exec(0, w);
+    // A blocked handler leaves the previous changes intact.
+    if r.out.is_empty() {
+        return next.push(changes);
+    }
+    pool::give_changes(changes);
+    for s in r.out {
+        match s {
+            Step::Next { changes, .. } => next.push(changes),
+            other => out.push(other),
+        }
+    }
+}
+
+impl Run<'_> {
+    fn error(&mut self, e: EvalError) {
+        if e.int_bound {
+            self.out.push(Step::IntBound);
+        } else {
+            self.out.push(Step::Error(e));
+        }
+    }
+
+    fn finish(&mut self, mut w: Work<'_>) {
+        let mut all = std::mem::take(&mut w.events);
+        let own = if all.is_empty() {
+            self.step.clone()
+        } else {
+            if let Some(e) = &self.step {
+                all.insert(0, e.clone());
+            }
+            None
+        };
+        let events = Events { own, all };
+        self.out.push(Step::Next {
+            changes: std::mem::take(&mut w.changes),
+            events,
+            progress: self.progress,
+        });
+    }
+
+    /// Runs instructions from `pc`, forking at every `pick`.
+    fn exec(&mut self, mut pc: usize, mut w: Work<'_>) {
+        // Every loop inside a step is a bounded `for`, and every process loop
+        // ends a step, so this always finishes.
+        loop {
+            let ins = &self.prog.code[pc];
+            let span = ins.span;
+            match &ins.i {
+                I::Assign { target, op, value } => {
+                    let res = self.assign(&mut w, target, *op, value);
+                    if let Err(e) = res {
+                        return self.error(e);
+                    }
+                    pc += 1;
+                }
+                I::Let(l, e) => {
+                    let v = { eval(&env(self, st!(w)), e, &mut w.frame) };
+                    match v {
+                        Ok(v) => set_local(&mut w.frame, *l, v),
+                        Err(e) => return self.error(e),
+                    }
+                    pc += 1;
+                }
+                I::LetTuple(ls, e) => {
+                    let v = { eval(&env(self, st!(w)), e, &mut w.frame) };
+                    match v {
+                        Ok(Value::Tuple(t)) if t.len() == ls.len() => {
+                            for (l, x) in ls.iter().zip(t.iter()) {
+                                set_local(&mut w.frame, *l, x.clone());
+                            }
+                        }
+                        Ok(v) => {
+                            let shown = self.m.show(&v);
+                            return self.error(EvalError::new(
+                                span,
+                                format!("expected a tuple of {} values, got {shown}", ls.len()),
+                            ));
+                        }
+                        Err(e) => return self.error(e),
+                    }
+                    pc += 1;
+                }
+                I::When(c) => {
+                    let r = {
+                        let en = env(self, st!(w));
+                        eval(&en, c, &mut w.frame).and_then(|v| as_bool(&en, &v, c.span))
+                    };
+                    match r {
+                        Ok(true) => pc += 1,
+                        Ok(false) => return,
+                        Err(e) => return self.error(e),
+                    }
+                }
+                I::Pick(l, d) => {
+                    let r = {
+                        let en = env(self, st!(w));
+                        eval::eval_ref(&en, d, &mut w.frame).and_then(|v| elements(&en, &v, d.span))
+                    };
+                    let vals = match r {
+                        Ok(v) => v,
+                        Err(e) => return self.error(e),
+                    };
+                    // The last choice reuses `w`; the others work on copies.
+                    let mut vals = vals.into_iter().peekable();
+                    while let Some(v) = vals.next() {
+                        let mut w2 = if vals.peek().is_none() {
+                            std::mem::replace(&mut w, Work::new(&[], Vec::new()))
+                        } else {
+                            w.fork()
+                        };
+                        set_local(&mut w2.frame, *l, v);
+                        self.exec(pc + 1, w2);
+                    }
+                    return;
+                }
+                I::JumpIfNot(c, t) => {
+                    let r = {
+                        let en = env(self, st!(w));
+                        eval(&en, c, &mut w.frame).and_then(|v| as_bool(&en, &v, c.span))
+                    };
+                    match r {
+                        Ok(true) => pc += 1,
+                        Ok(false) => pc = *t,
+                        Err(e) => return self.error(e),
+                    }
+                }
+                I::Jump(t) => pc = *t,
+                I::Match {
+                    value,
+                    pat,
+                    otherwise,
+                } => {
+                    let r = {
+                        let en = env(self, st!(w));
+                        eval(&en, value, &mut w.frame)
+                            .and_then(|v| eval::match_pat(&en, pat, &v, &mut w.frame))
+                    };
+                    match r {
+                        Ok(true) => pc += 1,
+                        Ok(false) => pc = *otherwise,
+                        Err(e) => return self.error(e),
+                    }
+                }
+                I::ForInit(iter, d) => {
+                    let r = {
+                        let en = env(self, st!(w));
+                        eval::eval_ref(&en, d, &mut w.frame).and_then(|v| elements(&en, &v, d.span))
+                    };
+                    match r {
+                        Ok(v) => set_local(&mut w.frame, *iter, Value::list(v)),
+                        Err(e) => return self.error(e),
+                    }
+                    pc += 1;
+                }
+                I::ForNext { iter, vars, exit } => {
+                    // Keep the remaining list in execution order for process
+                    // checkpoints. Forked frames copy only on mutation.
+                    let first = match w.frame.get_mut(*iter as usize) {
+                        Some(Value::List(rest)) if !rest.is_empty() => {
+                            Arc::make_mut(rest).remove(0)
+                        }
+                        _ => {
+                            pc = *exit;
+                            continue;
+                        }
+                    };
+                    if vars.len() == 1 {
+                        set_local(&mut w.frame, vars[0], first);
+                    } else {
+                        match first {
+                            Value::Tuple(t) if t.len() == vars.len() => {
+                                for (l, x) in vars.iter().zip(t.iter()) {
+                                    set_local(&mut w.frame, *l, x.clone());
+                                }
+                            }
+                            v => {
+                                let shown = self.m.show(&v);
+                                return self.error(EvalError::new(
+                                    span,
+                                    format!(
+                                        "expected a tuple of {} values, got {shown}",
+                                        vars.len()
+                                    ),
+                                ));
+                            }
+                        }
+                    }
+                    pc += 1;
+                }
+                I::Then { next, clear } => {
+                    let (a, c) = self.me.expect("then runs in a process");
+                    let actor = &self.m.actors[a as usize];
+                    w.set(
+                        actor.slot(c, actor.pc.expect("pc")),
+                        Value::Int(*next as i64),
+                    );
+                    for l in clear {
+                        set_local(&mut w.frame, *l, Value::None);
+                    }
+                    if let Some((base, n)) = actor.frame {
+                        for l in 0..n {
+                            let v = w.frame.get(l as usize).cloned().unwrap_or(Value::None);
+                            w.set((base + c * n + l) as usize, v);
+                        }
+                    }
+                    return self.finish(w);
+                }
+                I::Stop | I::End => {
+                    if self.process {
+                        let (a, c) = self.me.expect("a process runs in a copy");
+                        return match self.end_process(w, a, c) {
+                            Ok(ends) => ends.into_iter().for_each(|w| self.finish(w)),
+                            Err(e) => self.error(e),
+                        };
+                    }
+                    return self.finish(w);
+                }
+                I::Fail(msg) => {
+                    return self.error(EvalError::new(span, msg.clone()));
+                }
+                I::Assert(c, msg) => {
+                    let r = {
+                        let en = env(self, st!(w));
+                        eval(&en, c, &mut w.frame).and_then(|v| as_bool(&en, &v, c.span))
+                    };
+                    match r {
+                        Ok(true) => pc += 1,
+                        Ok(false) => return self.error(EvalError::new(span, msg.clone())),
+                        Err(e) => return self.error(e),
+                    }
+                }
+                I::Send {
+                    chan,
+                    msg,
+                    broadcast,
+                } => match self.send(&mut w, chan, msg, *broadcast, span) {
+                    Ok(true) => pc += 1,
+                    Ok(false) => return,
+                    Err(e) => return self.error(e),
+                },
+                I::Receive { chan, pat } => {
+                    let r = self.receive(&w, chan, pat, span);
+                    let choices = match r {
+                        Ok(c) => c,
+                        Err(e) => return self.error(e),
+                    };
+                    for (w2, ok) in choices.into_iter().map(|c| (c, true)) {
+                        if ok {
+                            self.exec(pc + 1, w2);
+                        }
+                    }
+                    return;
+                }
+                I::Spawn { actor, args } => match self.spawn(&mut w, *actor, args, span) {
+                    Ok(true) => pc += 1,
+                    Ok(false) => return,
+                    Err(e) => return self.error(e),
+                },
+                I::StartTimer { target, duration } => {
+                    let d = {
+                        let en = env(self, st!(w));
+                        eval(&en, duration, &mut w.frame)
+                            .and_then(|v| as_int(&en, &v, duration.span))
+                    };
+                    let res = match d {
+                        Ok(d) => {
+                            let value = E::new(K::Lit(Value::Int(d)), duration.span);
+                            self.assign(&mut w, target, AssignOp::Set, &value)
+                        }
+                        Err(e) => Err(e),
+                    };
+                    if let Err(e) = res {
+                        return self.error(e);
+                    }
+                    pc += 1;
+                }
+            }
+        }
+    }
+
+    /// A process finished: mark it done, or return a pool copy to its pool.
+    fn end_process<'s>(&self, mut w: Work<'s>, a: u32, c: u32) -> R<Vec<Work<'s>>> {
+        let actor = &self.m.actors[a as usize];
+        let pc = actor.slot(c, actor.pc.expect("pc"));
+        if let Some((base, n)) = actor.frame {
+            for l in 0..n {
+                w.set((base + c * n + l) as usize, Value::None);
+            }
+        }
+        w.frame.iter_mut().for_each(|v| *v = Value::None);
+        let Some(alive) = actor.alive else {
+            w.set(pc, Value::Int(-1));
+            return Ok(vec![w]);
+        };
+        w.set(actor.slot(c, alive), Value::Bool(false));
+        w.set(
+            pc,
+            Value::Int(actor.process.as_ref().map_or(0, |p| p.entry as i64)),
+        );
+        let mut ends = vec![w];
+        for var in 0..actor.vars.len() as u32 {
+            let vals = initial_values(self.m, a, c, var)?;
+            let mut next = Vec::with_capacity(ends.len() * vals.len());
+            for w in &ends {
+                for v in &vals {
+                    let mut w = w.fork();
+                    w.set(actor.slot(c, var), v.clone());
+                    next.push(w);
+                }
+            }
+            ends = next;
+        }
+        Ok(ends)
+    }
+
+    /// Finds the slot and type a target's root refers to.
+    fn root(&self, w: &mut Work, root: &Root, span: Span) -> R<Option<(usize, &str)>> {
+        Ok(match root {
+            Root::Global(s) => Some((*s as usize, &self.m.slots[*s as usize].name)),
+            Root::Own { actor, var } => {
+                let (_, c) = self
+                    .me
+                    .ok_or_else(|| EvalError::new(span, "no actor is taking this step"))?;
+                let a = &self.m.actors[*actor as usize];
+                let slot = a.slot(c, *var);
+                Some((slot, self.m.syms.name(a.vars[*var as usize].name)))
+            }
+            Root::Local(_) => None,
+            Root::ActorVar(e, f) => {
+                let v = { eval(&env(self, st!(w)), e, &mut w.frame)? };
+                let Value::Actor(a, c) = v else {
+                    let shown = self.m.show(&v);
+                    return Err(EvalError::new(
+                        span,
+                        format!("expected an actor copy, got {shown}"),
+                    ));
+                };
+                let actor = &self.m.actors[a as usize];
+                let Some(&var) = actor.var_index.get(f) else {
+                    return Err(EvalError::new(
+                        span,
+                        format!(
+                            "`{}` has no variable `{}`",
+                            actor.name,
+                            self.m.syms.name(*f)
+                        ),
+                    ));
+                };
+                let slot = actor.slot(c, var);
+                Some((slot, &self.m.slots[slot].name))
+            }
+        })
+    }
+
+    fn assign(&self, w: &mut Work, target: &LVal, op: AssignOp, value: &E) -> R<()> {
+        let span = target.span;
+        let Some((slot, name)) = self.root(w, &target.root, span)? else {
+            return Err(EvalError::new(span, "only variables can be assigned"));
+        };
+        // Keys along the path are evaluated before anything changes.
+        let mut keys = Vec::with_capacity(target.path.len());
+        for p in &target.path {
+            keys.push(match p {
+                PathStep::Index(e) => Some(eval(&env(self, st!(w)), e, &mut w.frame)?),
+                PathStep::Field(_) => None,
+            });
+        }
+        let mut v = eval(&env(self, st!(w)), value, &mut w.frame)?;
+        let mut ty: &Ty = &self.m.slots[slot].ty;
+        // Render only the path leading up to a diagnostic.
+        let shown_name = |len| {
+            use std::fmt::Write;
+            let mut text = name.to_owned();
+            for (p, k) in target.path.iter().zip(&keys).take(len) {
+                match (p, k) {
+                    (PathStep::Index(_), Some(k)) => write!(text, "[{}]", self.m.show(k)).unwrap(),
+                    (PathStep::Field(f), _) => write!(text, ".{}", self.m.syms.name(*f)).unwrap(),
+                    _ => {}
+                }
+            }
+            text
+        };
+        for (i, (p, k)) in target.path.iter().zip(&keys).enumerate() {
+            ty = match (ty, p) {
+                (Ty::Optional(t), _) => t,
+                _ => ty,
+            };
+            match (p, k) {
+                (PathStep::Index(_), Some(k)) => {
+                    ty = match ty {
+                        Ty::Map(_, t) | Ty::List(t, _) => t,
+                        Ty::Tuple(ts) => match k {
+                            Value::Int(i) if *i >= 0 && (*i as usize) < ts.len() => {
+                                &ts[*i as usize]
+                            }
+                            _ => {
+                                return Err(EvalError::new(
+                                    span,
+                                    format!(
+                                        "position {} is outside a tuple of length {}",
+                                        self.m.show(k),
+                                        ts.len()
+                                    ),
+                                ))
+                            }
+                        },
+                        _ => ty,
+                    };
+                }
+                (PathStep::Field(f), _) => {
+                    ty = match ty {
+                        Ty::Record(fs) => match fs.iter().find(|(s, _)| s == f) {
+                            Some((_, t)) => t,
+                            None => {
+                                return Err(EvalError::new(
+                                    span,
+                                    format!(
+                                        "`{}` has no field `{}`",
+                                        shown_name(i),
+                                        self.m.syms.name(*f)
+                                    ),
+                                ))
+                            }
+                        },
+                        _ => ty,
+                    };
+                }
+                _ => {}
+            }
+        }
+        if op != AssignOp::Set {
+            let cur = {
+                let mut cur = st!(w)[slot].clone();
+                let en = env(self, st!(w));
+                for (p, k) in target.path.iter().zip(&keys) {
+                    cur = match (p, k) {
+                        (PathStep::Index(_), Some(k)) => eval::index(&en, &cur, k, span)?,
+                        (PathStep::Field(f), _) => eval::field(&en, &cur, *f, span)?,
+                        _ => cur,
+                    };
+                }
+                cur
+            };
+            let en = env(self, st!(w));
+            let a = as_int(&en, &cur, span)?;
+            let b = as_int(&en, &v, value.span)?;
+            let r = if op == AssignOp::Add {
+                a.checked_add(b)
+            } else {
+                a.checked_sub(b)
+            };
+            v = Value::Int(r.ok_or_else(|| EvalError::new(span, "the number is too large"))?);
+        }
+        let v = ty.coerce(v, &key_fn(self.m));
+        if let Err(misfit) = ty.check(&v, self.m.settings.int_bound) {
+            return Err(EvalError {
+                message: format!(
+                    "`{}` would become {}; its type is {}",
+                    shown_name(target.path.len()),
+                    self.m.show(&v),
+                    ty.show(self.m)
+                ),
+                span,
+                int_bound: misfit == Misfit::IntBound,
+            });
+        }
+        let mut place = w.slot_mut(slot);
+        for (p, k) in target.path.iter().zip(&keys) {
+            place = match (p, k, place) {
+                (PathStep::Index(_), Some(k), Value::Map(m)) => {
+                    let m = Arc::make_mut(m);
+                    let key = if m.contains_key(k) {
+                        k.clone()
+                    } else {
+                        match k {
+                            Value::Actor(a, c) => match key_fn(self.m)(*a, *c) {
+                                Some(key) if m.contains_key(&key) => key,
+                                _ => {
+                                    return Err(EvalError::new(
+                                        span,
+                                        format!("{} is not a key of this map", self.m.show(k)),
+                                    ))
+                                }
+                            },
+                            _ => {
+                                return Err(EvalError::new(
+                                    span,
+                                    format!("{} is not a key of this map", self.m.show(k)),
+                                ))
+                            }
+                        }
+                    };
+                    m.get_mut(&key).expect("key checked above")
+                }
+                (PathStep::Index(_), Some(k), Value::List(l))
+                | (PathStep::Index(_), Some(k), Value::Tuple(l)) => {
+                    let n = match k {
+                        Value::Int(n) => *n,
+                        _ => {
+                            return Err(EvalError::new(
+                                span,
+                                format!("a list position must be a number, not {}", self.m.show(k)),
+                            ))
+                        }
+                    };
+                    if n < 0 || n as usize >= l.len() {
+                        return Err(EvalError::new(
+                            span,
+                            format!("position {n} is outside a list of length {}", l.len()),
+                        ));
+                    }
+                    &mut Arc::make_mut(l)[n as usize]
+                }
+                (PathStep::Field(f), _, Value::Record(fs)) => {
+                    let fs = Arc::make_mut(fs);
+                    match fs.iter_mut().find(|(s, _)| s == f) {
+                        Some((_, x)) => x,
+                        None => {
+                            return Err(EvalError::new(
+                                span,
+                                format!("no field `{}`", self.m.syms.name(*f)),
+                            ))
+                        }
+                    }
+                }
+                (_, _, other) => {
+                    let shown = self.m.show(other);
+                    return Err(EvalError::new(
+                        span,
+                        format!("{shown} cannot be updated this way"),
+                    ));
+                }
+            };
+        }
+        *place = v;
+        Ok(())
+    }
+
+    /// The channel instance (slot) a reference names.
+    fn chan_slot(&self, state: St, frame: &mut Vec<Value>, c: &ChanRef, span: Span) -> R<usize> {
+        let ch = &self.m.channels[c.chan as usize];
+        let inst = match (&c.index, ch.per) {
+            (None, _) => 0,
+            (Some(e), Some(a)) => {
+                let v = { eval(&env(self, state), e, frame)? };
+                match eval::actor_index(&env(self, state), a, &v, span)? {
+                    Value::Actor(_, c) => c,
+                    _ => unreachable!("actor_index returns a copy"),
+                }
+            }
+            (Some(_), None) => 0,
+        };
+        Ok((ch.base + inst) as usize)
+    }
+
+    fn send(&self, w: &mut Work, c: &ChanRef, msg: &E, broadcast: bool, span: Span) -> R<bool> {
+        let ch = &self.m.channels[c.chan as usize];
+        let v = { eval(&env(self, st!(w)), msg, &mut w.frame)? };
+        let v = ch.msg_ty.coerce(v, &key_fn(self.m));
+        if let Err(misfit) = ch.msg_ty.check(&v, self.m.settings.int_bound) {
+            return Err(EvalError {
+                message: format!(
+                    "{} is not a message of `{}`, whose type is {}",
+                    self.m.show(&v),
+                    ch.name,
+                    ch.msg_ty.show(self.m)
+                ),
+                span,
+                int_bound: misfit == Misfit::IntBound,
+            });
+        }
+        let slots = if broadcast {
+            ch.base as usize..ch.base as usize + ch.instances as usize
+        } else {
+            let slot = self.chan_slot(st!(w), &mut w.frame, c, span)?;
+            slot..slot + 1
+        };
+        let full = slots
+            .clone()
+            .any(|s| matches!(&st!(w)[s], Value::List(q) if q.len() >= ch.capacity));
+        if full && !ch.drop_when_full {
+            return Ok(false);
+        }
+        for s in slots {
+            if let Value::List(q) = w.slot_mut(s) {
+                if q.len() >= ch.capacity {
+                    continue;
+                }
+                let q = Arc::make_mut(q);
+                q.push(v.clone());
+                if ch.delivery == Delivery::Reorder {
+                    q.sort();
+                }
+            }
+        }
+        w.events.push(Event::Send {
+            who: self.me,
+            msg: v,
+        });
+        Ok(true)
+    }
+
+    fn receive<'w>(&self, w: &Work<'w>, c: &ChanRef, pat: &Pat, span: Span) -> R<Vec<Work<'w>>> {
+        let ch = &self.m.channels[c.chan as usize];
+        let mut probe = pool::copy(&w.frame);
+        let slot = self.chan_slot(st!(w), &mut probe, c, span);
+        pool::give(probe);
+        let slot = slot?;
+        let Value::List(q) = &st!(w)[slot] else {
+            return Ok(vec![]);
+        };
+        let mut out = Vec::new();
+        for p in delivery_positions(q, ch.delivery) {
+            let mut frame = pool::copy(&w.frame);
+            let ok = {
+                let en = env(self, st!(w));
+                eval::match_pat(&en, pat, &q[p], &mut frame)?
+            };
+            if !ok {
+                pool::give(frame);
+                continue;
+            }
+            let mut l = q.as_ref().clone();
+            let msg = l.remove(p);
+            let mut changes = pool::copy_changes(&w.changes);
+            put(&mut changes, slot, Value::list(l));
+            let mut events = w.events.clone();
+            events.push(Event::Receive { who: self.me, msg });
+            out.push(Work {
+                base: w.base,
+                changes,
+                frame,
+                events,
+            });
+        }
+        Ok(out)
+    }
+
+    fn spawn(&self, w: &mut Work, a: u32, args: &[(u32, E)], span: Span) -> R<bool> {
+        let actor = &self.m.actors[a as usize];
+        let alive = actor.alive.expect("spawn needs a pool");
+        let Some(c) =
+            (0..actor.copies).find(|&c| st!(w)[actor.slot(c, alive)] == Value::Bool(false))
+        else {
+            return Ok(false);
+        };
+        let mut vals = Vec::new();
+        for (var, e) in args {
+            let v = { eval(&env(self, st!(w)), e, &mut w.frame)? };
+            let ty = &actor.vars[*var as usize].ty;
+            let v = ty.coerce(v, &key_fn(self.m));
+            if let Err(misfit) = ty.check(&v, self.m.settings.int_bound) {
+                return Err(EvalError {
+                    message: format!(
+                        "`{}` of a new `{}` would be {}; its type is {}",
+                        self.m.syms.name(actor.vars[*var as usize].name),
+                        actor.name,
+                        self.m.show(&v),
+                        ty.show(self.m)
+                    ),
+                    span,
+                    int_bound: misfit == Misfit::IntBound,
+                });
+            }
+            vals.push((*var, v));
+        }
+        w.set(actor.slot(c, alive), Value::Bool(true));
+        for (var, v) in vals {
+            w.set(actor.slot(c, var), v);
+        }
+        Ok(true)
+    }
+}

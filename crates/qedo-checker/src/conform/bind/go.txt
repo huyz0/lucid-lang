@@ -1,0 +1,36 @@
+import (
+	"fmt"
+
+	qedo "github.com/huyz0/qedo/libs/go"
+)
+
+type $HostBinding struct{ target $Host }
+
+func (a $HostBinding) Reset(s qedo.Step) {
+	a.target.$reset($args)
+}
+
+func (a $HostBinding) Run(s qedo.Step) error {
+	key := s.Step
+	if s.Actor != "" {
+		key = s.Actor + "." + key
+	}
+	var accepted bool
+	switch key {
+$actions
+	default:
+		return fmt.Errorf("unknown action %s", key)
+	}
+	if accepted && s.Refuse {
+		return fmt.Errorf("accepted disabled action")
+	}
+	if !accepted && !s.Refuse {
+		return fmt.Errorf("refused enabled action")
+	}
+	return nil
+}
+
+func (a $HostBinding) Observe() map[string]any {
+	$pattern := a.target.$observe()
+	return map[string]any{$fields}
+}

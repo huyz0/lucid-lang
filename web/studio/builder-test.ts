@@ -71,7 +71,7 @@ export async function exerciseBuilder(page: Page) {
   assert.notEqual((await visibleBox(card)).x, pos.x);
   await click("#saveOptions");
   await click("#load");
-  await page.locator("dialog").getByText("visual.lucid").click();
+  await page.locator("dialog").getByText("visual.qed").click();
   assert.ok(Math.abs((await visibleBox(card)).x - pos.x) < 1);
   await page.reload();
   await page.waitForSelector("[data-key=red]");

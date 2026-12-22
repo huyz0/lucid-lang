@@ -24,7 +24,7 @@ declare global {
 }
 
 const types = [
-  { description: "Lucid specification", accept: { "text/plain": [".lucid"] } },
+  { description: "Qedo specification", accept: { "text/plain": [".qed"] } },
 ];
 export interface LocalFile {
   handle?: FileSystemFileHandle;
@@ -48,10 +48,10 @@ export async function openLocal(
   file: File,
   handle?: FileSystemFileHandle,
 ): Promise<Opened> {
-  if (!/\.lucid$/i.test(file.name)) throw Error("Choose a .lucid file.");
+  if (!/\.qed$/i.test(file.name)) throw Error("Choose a .qed file.");
   const raw = await read(file);
   return {
-    name: file.name.slice(0, -6) || "untitled",
+    name: file.name.replace(/\.qed$/i, "") || "untitled",
     source: raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"),
     local: handle ? { handle, raw } : { raw },
   };
@@ -71,10 +71,10 @@ export function droppedFiles(data: DataTransfer) {
   if (!items.length) return Array.from(data.files, (file) => openLocal(file));
   return items.map(async (item) => {
     const file = item.getAsFile();
-    if (!file) throw Error("Drop .lucid files, not folders.");
+    if (!file) throw Error("Drop .qed files, not folders.");
     const handle = await item.getAsFileSystemHandle?.().catch(() => null);
     if (handle?.kind === "directory")
-      throw Error("Choose individual .lucid files.");
+      throw Error("Choose individual .qed files.");
     return openLocal(
       file,
       typeof FileSystemFileHandle !== "undefined" &&
@@ -98,10 +98,9 @@ export async function pickDestination(name: string) {
   if (!window.showSaveFilePicker) return null;
   const handle = await window.showSaveFilePicker({
     types,
-    suggestedName: name + ".lucid",
+    suggestedName: name + ".qed",
   });
-  if (!/\.lucid$/i.test(handle.name))
-    throw Error("Save with a .lucid extension.");
+  if (!/\.qed$/i.test(handle.name)) throw Error("Save with a .qed extension.");
   return handle;
 }
 
@@ -137,7 +136,7 @@ export async function writeLocal(
 
 export function download(name: string, raw: string) {
   const link = document.createElement("a");
-  link.download = name + ".lucid";
+  link.download = name + ".qed";
   link.href = URL.createObjectURL(
     new Blob([raw], { type: "text/plain;charset=utf-8" }),
   );

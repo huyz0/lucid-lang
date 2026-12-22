@@ -1,6 +1,6 @@
 package bank
 
-// @lucid.part Bank
+// @qedo.part Bank
 type StandardPosting struct{}
 
 func (StandardPosting) post(source, destination *Account, a, b int) {
