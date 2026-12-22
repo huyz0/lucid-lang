@@ -102,7 +102,9 @@ class Model:
 
     def local(self, base, scope):
         """A name for one expression or block, often used before elsewhere."""
-        free = [n for n in "ijk" if n not in (r[0] for r in scope.reads)]
+        # The second ones are names that the export takes itself.
+        names = "ijk" if self.often(80) else ["x", "q", "s", "t", "ks", "msg", "new", "test", "to"]
+        free = [n for n in names if n not in (r[0] for r in scope.reads)]
         return self.one(free) if free and self.often(60) else self.fresh(base)
 
     # Types.

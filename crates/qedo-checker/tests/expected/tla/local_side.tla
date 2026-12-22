@@ -19,9 +19,10 @@ Init ==
     /\ y = 0
 
 A ==
-    /\ LET j_1 == IF Cardinality(s) > 0 THEN Min(s) ELSE 1
-       IN  /\ s' = (IF y = 0 \/ (\E j \in s: j > 1) THEN s ELSE {k \in 0..2: k > y})
-           /\ y' = (IF y = 0 \/ (\E j \in s: j > 1) THEN j_1 ELSE 0)
+    /\ LET test == y = 0 \/ (\E j \in s: j > 1)
+           j_1 == IF Cardinality(s) > 0 THEN Min(s) ELSE 1
+       IN  /\ s' = (IF test THEN s ELSE {k \in 0..2: k > y})
+           /\ y' = (IF test THEN j_1 ELSE 0)
 
 Next ==
     \/ A

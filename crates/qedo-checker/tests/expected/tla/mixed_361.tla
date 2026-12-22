@@ -56,10 +56,11 @@ Act10 ==
          /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "Act10"]>>, FALSE)
 
 Act12 ==
-    /\ LET test == Sum([i \in DOMAIN SelectSeq(v6, LAMBDA x13: v5) |-> LET x15 == SelectSeq(v6, LAMBDA x13: v5)[i] IN v7[TRUE]]) # v7[v5]
+    /\ LET test == \A x14 \in 0..1: 3 > v7[v5]
+           test_1 == Sum([i \in DOMAIN SelectSeq(v6, LAMBDA x13: v5) |-> LET x15 == SelectSeq(v6, LAMBDA x13: v5)[i] IN v7[TRUE]]) # v7[v5]
            new_v6 == IF Len(SelectSeq(v6, LAMBDA x13: v5)) < 1 THEN Append(SelectSeq(v6, LAMBDA x13: v5), IF w8["red"] THEN "green" ELSE "green") ELSE SelectSeq(v6, LAMBDA x13: v5)
-       IN  /\ ((\A x14 \in 0..1: 3 > v7[v5]) => (test => Assert(Len(new_v6) <= 1 /\ new_v6 \in Seq({"red", "green"}), "v6 would leave its type")))
-           /\ v6' = (IF \A x14 \in 0..1: 3 > v7[v5] THEN IF test THEN IF Len(new_v6) < 1 THEN Append(new_v6, IF w8["red"] THEN "green" ELSE "green") ELSE new_v6 ELSE SelectSeq(v6, LAMBDA x13: v5) ELSE SelectSeq(v6, LAMBDA x13: v5))
+       IN  /\ (test => (test_1 => Assert(Len(new_v6) <= 1 /\ new_v6 \in Seq({"red", "green"}), "v6 would leave its type")))
+           /\ v6' = (IF test THEN IF test_1 THEN IF Len(new_v6) < 1 THEN Append(new_v6, IF w8["red"] THEN "green" ELSE "green") ELSE new_v6 ELSE SelectSeq(v6, LAMBDA x13: v5) ELSE SelectSeq(v6, LAMBDA x13: v5))
            /\ UNCHANGED <<v5, v7, w8, Actor1_crashed, w9, pc, Actor2_crashed>>
            /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "Act12"]>>, FALSE)
 

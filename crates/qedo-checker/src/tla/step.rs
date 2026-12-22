@@ -159,6 +159,18 @@ pub(super) fn mentions(s: &str, name: &str) -> bool {
     parts.any(|p| p.split(|c| !word(c)).any(|w| w == name))
 }
 
+/// Whether an expression binds names. If so, it gets a name of its own where
+/// other names are bound before it is used.
+fn binds(s: &str) -> bool {
+    let words = ["\\A", "\\E", "LET ", "LAMBDA ", "CHOOSE "];
+    let in_word = |c: char| c.is_ascii_alphanumeric() || "_<>, ".contains(c);
+    words.iter().any(|w| s.contains(w))
+        || (s.match_indices(" \\in ")).any(|(i, _)| {
+            let before = s[..i].trim_end_matches(in_word);
+            before.ends_with(['{', '[', ':'])
+        })
+}
+
 /// Whether TLC tries the parts of this condition one by one when it stands as
 /// a line of an action, even those that make no sense after the others.
 fn falls_apart(s: &str, splits: &[String]) -> bool {
@@ -211,8 +223,9 @@ impl Val {
 
     /// Whether some part of the text mentions `name`.
     pub fn mentions(&self, name: &str) -> bool {
-        let places = self.places.iter().map(|p| &p.1 .0);
-        places.chain([&self.base.0]).any(|s| mentions(s, name))
+        let mut places = self.places.iter();
+        mentions(&self.base.0, name)
+            || places.any(|(p, v)| mentions(&v.0, name) || p.iter().any(|p| mentions(p, name)))
     }
 
     /// The value at `path`.
@@ -487,7 +500,9 @@ impl<'m> Writer<'m> {
         let mut v = (x.s.clone(), x.level);
         if v.0.len() > LONG {
             let name = format!("new_{}", self.vars[var].name);
+            path.cx.pending = at.clone();
             let name = self.named(&mut path.cx, sink, &name);
+            path.cx.pending.clear();
             sink.lets.push(Item::Let(name.clone(), v.0));
             v = (name, TIGHT);
         }
@@ -790,14 +805,16 @@ impl<'m> Writer<'m> {
         let bag = ch.delivery == Delivery::Reorder;
         path.cx.checked = true;
         let mut x = self.expr(msg, &mut path.cx, Some(&ch.msg_ty))?;
-        if x.s.len() > LONG / 2 && (all || self.events) {
+        if (x.s.len() > LONG / 2 || binds(&x.s)) && (all || self.events) {
             let name = self.named(&mut path.cx, sink, "msg");
             sink.lets.push(Item::Let(name.clone(), x.s));
             x = X::tight(name, x.ty);
         }
         let (var, mut at) = self.queue(c, &mut path.cx, sink)?;
         if let Some(to) = at.first_mut().filter(|to| to.contains("Assert(")) {
+            path.cx.pending = vec![x.s.clone()];
             let name = self.named(&mut path.cx, sink, "to");
+            path.cx.pending.clear();
             let text = std::mem::replace(to, format!("[{name}]"));
             let text = text[1..text.len() - 1].to_string();
             sink.lets.push(Item::Let(name, text));
@@ -879,7 +896,7 @@ impl<'m> Writer<'m> {
                 format!("a loop inside one step may go through at most {LOOP} elements, and there could be more here"),
             )
         };
-        if x.s.len() > 20 {
+        if x.s.len() > 20 || binds(&x.s) {
             let name = self.named(&mut path.cx, sink, "all");
             sink.lets.push(Item::Let(name.clone(), x.s));
             x = X::tight(name, x.ty);
@@ -1113,7 +1130,7 @@ impl<'m> Writer<'m> {
         let mut c = c.clone();
         let mut lets = vec![];
         let mut yes = yes;
-        if c.s.len() > LONG / 3 {
+        if c.s.len() > LONG / 3 || binds(&c.s) {
             let name = self.named(&mut yes.1.cx, sink, "test");
             lets.push(Item::Let(name.clone(), c.s));
             c = X::tight(name, Ty::Bool);
@@ -1488,7 +1505,9 @@ impl<'m> Writer<'m> {
         let (var, at) = self.queue(chan, &mut path.cx, &mut sink)?;
         self.pour(sink, out);
         let q = self.change(path, var).at(&at);
+        path.cx.pending = at.clone();
         let msg = self.binder(&mut path.cx, "msg");
+        path.cx.pending.clear();
         let rest = match ch.delivery {
             Delivery::Fifo => {
                 out.push(Item::Is(format!("{} # <<>>", q.at(OPERATOR))));
@@ -1540,7 +1559,9 @@ impl<'m> Writer<'m> {
             path.cx.checked = true;
             values.push((*var, self.expr(e, &mut path.cx, Some(ty))?));
         }
+        path.cx.pending = values.iter().map(|(_, x)| x.s.clone()).collect();
         let new = self.binder(&mut path.cx, "new");
+        path.cx.pending.clear();
         let min = self.helper(Helper::Min);
         let text = format!("{min}({{{c} \\in {copies}: ~{free}}})");
         // The name is used below, so it has to come after the condition.

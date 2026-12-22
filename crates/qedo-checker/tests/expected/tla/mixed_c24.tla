@@ -32,10 +32,11 @@ Record(events, progress) ==
     /\ was_v0' = v0
 
 H ==
-    /\ v0' = v1
-    /\ v1' = v1
-    /\ UNCHANGED <<n1, n2>>
-    /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "H"]>>, FALSE)
+    /\ LET test == \A w2 \in {1, 1}: v1
+       IN  /\ v0' = v1
+           /\ v1' = v1
+           /\ UNCHANGED <<n1, n2>>
+           /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "H"]>>, FALSE)
 
 G(self) ==
     /\ LET new_n2 == [n2 EXCEPT ![self].p[1] = IF 1 \in DOMAIN n2[self].p THEN n1[self] ELSE n2[self].p[1], ![self].p[2] = IF 2 \in DOMAIN n2[self].p THEN n1[self] ELSE n2[self].p[2]][self].p

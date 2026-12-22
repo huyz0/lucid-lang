@@ -76,6 +76,8 @@ pub(super) struct Cx {
     pub names: Rc<Vec<String>>,
     /// Names bound around this expression.
     pub bound: Vec<String>,
+    /// Texts that will stand in the scope of the names bound now.
+    pub pending: Vec<String>,
     pub depth: usize,
     /// The next value goes where its whole type is checked.
     pub checked: bool,
@@ -90,6 +92,7 @@ impl Cx {
             locals: vec![],
             names: Rc::new(names.to_vec()),
             bound,
+            pending: vec![],
             depth: 0,
             checked: false,
         }
@@ -109,6 +112,7 @@ impl Cx {
         // A name on its own is free again after its scope.
         locals.any(|x| x.s != name && super::step::mentions(&x.s, name))
             || self.view.changes.values().any(|v| v.mentions(name))
+            || (self.pending.iter()).any(|s| super::step::mentions(s, name))
     }
 
     pub fn name(&self, l: Local) -> String {
@@ -175,7 +179,7 @@ impl Writer<'_> {
     }
 
     /// A name for something bound around `text`, which may bind names too.
-    fn binder_around(&mut self, cx: &mut Cx, base: &str, text: &str) -> String {
+    pub fn binder_around(&mut self, cx: &mut Cx, base: &str, text: &str) -> String {
         loop {
             let name = self.binder(cx, base);
             if !super::step::mentions(text, &name) {
@@ -1090,6 +1094,7 @@ impl Writer<'_> {
         let mut inner = Cx::new(cx.view.clone(), cx.me.clone(), &def.names);
         inner.bound = cx.bound.clone();
         inner.depth = cx.depth + 1;
+        inner.pending = args.iter().map(|a| a.s.clone()).collect();
         let mut lets = String::new();
         for (l, a) in args.into_iter().enumerate() {
             let l = l as Local;
@@ -1100,6 +1105,7 @@ impl Writer<'_> {
                 lets += &format!("{name} == {} ", a.s);
             }
         }
+        inner.pending.clear();
         let body = self.expr(&def.body, &mut inner, None)?;
         if lets.is_empty() {
             return Ok(body);
@@ -1107,9 +1113,16 @@ impl Writer<'_> {
         Ok(X::new(format!("LET {lets}IN {}", body.s), OPEN, body.ty))
     }
 
-    /// Like `over`, but several names are one tuple.
-    fn tuples(&mut self, binds: &[Local], domain: &E, cx: &mut Cx) -> R<(String, String, Ty)> {
-        let (names, set, ty) = self.over(binds, domain, cx)?;
+    /// Like `over`, but several names are one tuple. With `again`, the set is
+    /// also written where the names are bound.
+    fn tuples(
+        &mut self,
+        binds: &[Local],
+        domain: &E,
+        again: bool,
+        cx: &mut Cx,
+    ) -> R<(String, String, Ty)> {
+        let (names, set, ty) = self.over(binds, domain, again, cx)?;
         Ok(match binds {
             [_] => (names, set, ty),
             many => {
@@ -1121,12 +1134,19 @@ impl Writer<'_> {
     }
 
     /// A comma-separated list of bound names in `domain`.
-    fn over(&mut self, binds: &[Local], domain: &E, cx: &mut Cx) -> R<(String, String, Ty)> {
+    fn over(
+        &mut self,
+        binds: &[Local],
+        domain: &E,
+        again: bool,
+        cx: &mut Cx,
+    ) -> R<(String, String, Ty)> {
         let d = self.expr(domain, cx, None)?;
+        let text = if again { d.s.as_str() } else { "" };
         let (set, ty) = self.as_set(&d, domain.span)?;
         let names: Vec<String> = binds
             .iter()
-            .map(|l| self.bind(cx, *l, ty.clone()))
+            .map(|l| self.bind_around(cx, *l, ty.clone(), text))
             .collect();
         Ok((names.join(", "), set.at(OPERATOR), ty))
     }
@@ -1199,7 +1219,7 @@ impl Writer<'_> {
     ) -> R<X> {
         match kind {
             QuantKind::All | QuantKind::Some => {
-                let (names, set, _) = self.over(binds, domain, cx)?;
+                let (names, set, _) = self.over(binds, domain, false, cx)?;
                 let (sign, link) = match kind {
                     QuantKind::All => ("\\A", "=>"),
                     _ => ("\\E", "/\\"),
@@ -1255,7 +1275,7 @@ impl Writer<'_> {
                         "`map` with several names has no counterpart in TLA+",
                     ));
                 }
-                let (name, mut set, kt) = self.over(binds, domain, cx)?;
+                let (name, mut set, kt) = self.over(binds, domain, false, cx)?;
                 if let Some(f) = filter {
                     set = format!("{{{name} \\in {set}: {}}}", self.text(f, OPEN, cx)?);
                 }
@@ -1298,7 +1318,8 @@ impl Writer<'_> {
             }
             _ => false,
         };
-        let (name, all, kt) = self.tuples(binds, domain, cx)?;
+        let again = value.is_some() && !same;
+        let (name, all, kt) = self.tuples(binds, domain, again, cx)?;
         let some = |w: &mut Self, name: &str, cx: &mut Cx| match filter {
             Some(f) => Ok(format!("{{{name} \\in {all}: {}}}", w.text(f, OPEN, cx)?)),
             None => Ok(all.clone()),
@@ -1341,7 +1362,8 @@ impl Writer<'_> {
         let y = self.expr(element, cx, None)?;
         let others = some(self, &later, cx)?;
         let less = self.less(&kt, &name, &later, element.span)?;
-        let key = self.binder(cx, "k");
+        let texts = format!("{set} {others} {} {}", x.s, y.s);
+        let key = self.binder_around(cx, "k", &texts);
         let last = format!(
             "CHOOSE {name} \\in {set}: {} = {key} /\\ \\A {later} \\in {others}: {} = {key} => ~{}",
             x.at(OPERATOR),
@@ -1544,7 +1566,7 @@ impl Writer<'_> {
                 let m = x.atom();
                 let sorted = self.sorted(&format!("DOMAIN {m}"), &k, false, cx, span)?;
                 let depth = cx.bound.len();
-                let ks = self.binder(cx, "ks");
+                let ks = self.binder_around(cx, "ks", &m);
                 let i = self.binder_around(cx, "i", &m);
                 cx.bound.truncate(depth);
                 let most = k.values().map_or(usize::MAX, |k| k.len());
@@ -1803,7 +1825,7 @@ impl Writer<'_> {
                 let set = self.set_of(k).ok_or_else(|| {
                     super::Why::new(span, "a map with lists as keys has no counterpart in TLA+")
                 })?;
-                let k = self.binder(cx, "k");
+                let k = self.binder_around(cx, "k", x);
                 let v = self.has_type(&format!("{x}[{k}]"), v, cx, span)?;
                 let each = bool_x(format!("\\A {k} \\in DOMAIN {x}: {}", v.s), OPEN);
                 let keys = bool_x(format!("DOMAIN {x} = {}", set.at(OPERATOR)), COMPARE);

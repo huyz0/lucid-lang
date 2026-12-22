@@ -40,8 +40,8 @@ Init ==
 
 Fill ==
     /\ (\E k \in DOMAIN m: m[k] # "kim") = TRUE
-    /\ LET new_s == s \cup {IF Cardinality(s) < 2 THEN Sorted({"bob", "amy"} \ s, LAMBDA a, b: Before(a, b))[1] ELSE "bob"}
-           new_n == (((("wim" :> 1) @@ ("vic" :> 2))[Sorted({"wim", "vic"}, LAMBDA a, b: Before(b, a))[1]] + Len(<<"zoe", "yan">>)) + <<"xia", 1>>[2]) - 2
+    /\ LET new_s == s \cup {IF Cardinality(s) < 2 THEN Sorted({"bob", "amy"} \ s, LAMBDA a_1, b_1: Before(a_1, b_1))[1] ELSE "bob"}
+           new_n == (((("wim" :> 1) @@ ("vic" :> 2))[Sorted({"wim", "vic"}, LAMBDA a_1, b_1: Before(b_1, a_1))[1]] + Len(<<"zoe", "yan">>)) + <<"xia", 1>>[2]) - 2
        IN  /\ m' = [m EXCEPT ![Sorted({"nia", "mia"} \ {k \in DOMAIN m: m[k] = "kim"}, LAMBDA a, b: Before(a, b))[1]] = "kim"]
            /\ s' = new_s
            /\ n' = new_n

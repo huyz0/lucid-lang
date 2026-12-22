@@ -1031,7 +1031,7 @@ impl<'m> Writer<'m> {
                         self.reads_of(e, &mut HashSet::new(), &mut reads);
                         own = reads.me;
                     }
-                    let f = self.binder(&mut cx, "f");
+                    let f = self.binder_around(&mut cx, "f", &set.s);
                     match &copies {
                         None => format!("{name} \\in {}", set.at(OPERATOR)),
                         Some(c) if !own => format!("{name} \\in [{c} -> {}]", set.s),
