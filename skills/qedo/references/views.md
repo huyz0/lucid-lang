@@ -2,7 +2,7 @@
 
 A `view:` block says how to draw a model: its colours, bars and groups of states. It never changes the steps or the results of a check. A model without one is drawn with default colours, so add a view only to make a picture easier to read. The model at the end uses most forms and passes `qedo check`.
 
-```qedo
+```
 view:
     light as state colours {red: "#d33", yellow: "#eb0", green: "#2a2"}
     cars, waiting as bar
@@ -36,7 +36,7 @@ There is one rule per line, and a rule can name several variables. In a drawing,
 
 `group Name = expression` puts the states with the same value in one group, so a large state graph can be read. Studio opens with the first group, unless another one has a saved layout, and lists all of them under **Group by**.
 
-```qedo
+```
 view:
     group ByLight = light                # one group per colour
     group ByBoth = (light, cars)         # one group per pair

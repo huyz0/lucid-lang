@@ -113,8 +113,10 @@ fn skill_links_point_at_files() {
             if target.contains("://") || target.starts_with('#') {
                 continue;
             }
+            // The site's build checks the part after `#`.
+            let file = target.split('#').next().unwrap_or(target);
             assert!(
-                base.join(target).exists(),
+                base.join(file).exists(),
                 "{} links to missing {target}",
                 path.display()
             );
