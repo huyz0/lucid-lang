@@ -86,14 +86,15 @@ impl Cx {
         self.locals[l] = Some(x);
     }
 
-    /// Whether something that may be written here binds `name` inside.
+    /// Whether something that may be written here mentions `name`.
     fn hides(&self, name: &str) -> bool {
         let mut locals = self.locals.iter().flatten();
-        locals.any(|x| super::step::binds(&x.s, name))
-            || self.view.changes.values().any(|v| v.binds(name))
+        // A name on its own is free again after its scope.
+        locals.any(|x| x.s != name && super::step::mentions(&x.s, name))
+            || self.view.changes.values().any(|v| v.mentions(name))
     }
 
-    fn name(&self, l: Local) -> String {
+    pub fn name(&self, l: Local) -> String {
         let name = self.names.get(l as usize).map_or("x", |n| n.as_str());
         name.trim_matches(|c| c == '<' || c == '>').to_string()
     }
@@ -141,6 +142,7 @@ impl Writer<'_> {
             k += 1;
         }
         self.binders.insert(name.clone());
+        self.step_names.insert(name.clone());
         cx.bound.push(name.clone());
         name
     }
@@ -149,10 +151,18 @@ impl Writer<'_> {
     fn binder_around(&mut self, cx: &mut Cx, base: &str, text: &str) -> String {
         loop {
             let name = self.binder(cx, base);
-            if !super::step::binds(text, &name) {
+            if !super::step::mentions(text, &name) {
                 return name;
             }
         }
+    }
+
+    /// Binds local `l` to a fresh name that `text`, which stays in its scope,
+    /// does not mention.
+    fn bind_around(&mut self, cx: &mut Cx, l: Local, ty: Ty, text: &str) -> String {
+        let name = self.binder_around(cx, &cx.name(l), text);
+        cx.set(l, X::tight(name.clone(), ty));
+        name
     }
 
     /// Binds local `l`, whose values have type `ty`, to a fresh name.
@@ -332,6 +342,12 @@ impl Writer<'_> {
     }
 
     fn joined(&self, a: &Ty, b: &Ty, span: Span) -> R<Ty> {
+        if types::confuses(self.m, a, b, true) {
+            return Err(super::Why::new(
+                span,
+                "this mixes copies of an actor with other values that are written the same in TLA+",
+            ));
+        }
         join(self.m, a, b).ok_or_else(|| {
             super::Why::new(
                 span,
@@ -726,31 +742,42 @@ impl Writer<'_> {
                     _ => bool_x(format!("~{}", self.less(&ty, &x, &y, span)?.atom()), NOT),
                 }
             }
-            In | NotIn => match kind {
-                Some(Ty::Set(_)) => {
-                    let s = if op == In { "\\in" } else { "\\notin" };
-                    bool_x(sign(s), COMPARE)
+            In | NotIn => {
+                if let Some(Ty::Set(t) | Ty::Map(t, _) | Ty::List(t, _)) = kind {
+                    self.joined(&x.ty, t, span)?;
                 }
-                Some(Ty::Map(..)) => {
-                    let s = if op == In { "\\in" } else { "\\notin" };
-                    bool_x(
-                        format!("{} {s} DOMAIN {}", x.at(OPERATOR), y.atom()),
-                        COMPARE,
-                    )
+                match kind {
+                    Some(Ty::Set(_)) => {
+                        let s = if op == In { "\\in" } else { "\\notin" };
+                        bool_x(sign(s), COMPARE)
+                    }
+                    Some(Ty::Map(..)) => {
+                        let s = if op == In { "\\in" } else { "\\notin" };
+                        bool_x(
+                            format!("{} {s} DOMAIN {}", x.at(OPERATOR), y.atom()),
+                            COMPARE,
+                        )
+                    }
+                    Some(Ty::List(..)) => {
+                        let s = if op == In { "\\in" } else { "\\notin" };
+                        let elems = self.helper(Helper::Elems);
+                        bool_x(format!("{} {s} {elems}({})", x.at(OPERATOR), y.s), COMPARE)
+                    }
+                    _ => return Err(super::Why::new(span, "it is not clear what this looks in")),
                 }
-                Some(Ty::List(..)) => {
-                    let s = if op == In { "\\in" } else { "\\notin" };
-                    let elems = self.helper(Helper::Elems);
-                    bool_x(format!("{} {s} {elems}({})", x.at(OPERATOR), y.s), COMPARE)
-                }
-                _ => return Err(super::Why::new(span, "it is not clear what this looks in")),
-            },
-            Subset => bool_x(sign("\\subseteq"), COMPARE),
+            }
+            Subset => {
+                self.joined(&x.ty, &y.ty, span)?;
+                bool_x(sign("\\subseteq"), COMPARE)
+            }
             Union | Intersect => {
                 let ty = self.joined(&x.ty, &y.ty, span)?;
                 op2(if op == Union { "\\cup" } else { "\\cap" }, ty)
             }
-            Sub if matches!(kind, Some(Ty::Set(_))) => op2("\\", x.ty.clone()),
+            Sub if matches!(kind, Some(Ty::Set(_))) => {
+                self.joined(&x.ty, &y.ty, span)?;
+                op2("\\", x.ty.clone())
+            }
             Add if matches!(kind, Some(Ty::List(..))) => {
                 let Ty::List(t, _) = self.joined(&x.ty, &y.ty, span)? else {
                     return Err(super::Why::new(span, "this adds a list to something else"));
@@ -950,7 +977,7 @@ impl Writer<'_> {
                 let mut lets = String::from("LET ");
                 for l in binds {
                     let i = self.binder_around(cx, "i", &d.s);
-                    let x = self.bind(cx, *l, (**t).clone());
+                    let x = self.bind_around(cx, *l, (**t).clone(), &d.s);
                     lets += &format!("{x} == {}[{i}] ", d.atom());
                     names.push(i);
                 }
@@ -958,7 +985,8 @@ impl Writer<'_> {
             }
             _ => {
                 let (set, ty) = self.as_set(&d, domain.span)?;
-                let names = binds.iter().map(|l| self.bind(cx, *l, ty.clone()));
+                let bind = |l: &Local| self.bind_around(cx, *l, ty.clone(), &d.s);
+                let names = binds.iter().map(bind);
                 (names.collect(), set.at(OPERATOR), String::new())
             }
         };
@@ -1071,7 +1099,7 @@ impl Writer<'_> {
             return self.list_of(element, binds, domain, filter, cx);
         }
         let same = matches!((&element.k, binds), (K::Local(l), [b]) if l == b);
-        let (name, mut set, kt) = {
+        let (name, all, kt) = {
             let (names, set, ty) = self.over(binds, domain, cx)?;
             match binds {
                 [_] => (names, set, ty),
@@ -1081,9 +1109,11 @@ impl Writer<'_> {
                 }
             }
         };
-        if let Some(f) = filter {
-            set = format!("{{{name} \\in {set}: {}}}", self.text(f, OPEN, cx)?);
-        }
+        let some = |w: &mut Self, name: &str, cx: &mut Cx| match filter {
+            Some(f) => Ok(format!("{{{name} \\in {all}: {}}}", w.text(f, OPEN, cx)?)),
+            None => Ok(all.clone()),
+        };
+        let set = some(self, &name, cx)?;
         let x = self.expr(element, cx, None)?;
         let Some(value) = value else {
             let ty = Ty::Set(Box::new(x.ty));
@@ -1114,12 +1144,13 @@ impl Writer<'_> {
                 "a map made from a list has no counterpart in TLA+",
             ));
         }
-        let later = self.bind(cx, *l, kt.clone());
+        let later = self.bind_around(cx, *l, kt.clone(), &all);
         let y = self.expr(element, cx, None)?;
+        let others = some(self, &later, cx)?;
         let less = self.less(&kt, &name, &later, element.span)?;
         let key = self.binder(cx, "k");
         let last = format!(
-            "CHOOSE {name} \\in {set}: {} = {key} /\\ \\A {later} \\in {set}: {} = {key} => ~{}",
+            "CHOOSE {name} \\in {set}: {} = {key} /\\ \\A {later} \\in {others}: {} = {key} => ~{}",
             x.at(OPERATOR),
             y.at(OPERATOR),
             less.atom()

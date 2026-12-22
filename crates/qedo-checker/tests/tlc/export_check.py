@@ -35,6 +35,11 @@ ORDINARY = re.compile(r"$|from here|the pattern is complete|this step changes|no
 UNREADABLE = re.compile(
     r"\*\*\* Errors|Parsing or semantic|Lexical error|Fatal errors|Unknown operator|"
     r"Could not parse|Multiply-defined|does not (?:exist|parse)")
+# Errors that are answers. Any other means that TLC did not get to one.
+ANSWERS = re.compile(
+    r"Error: (?:Invariant|Action property|Property|Temporal propert|The (?:invariant|property) of|"
+    r"The behavior up to|The following behavior|The number of states|Deadlock reached|"
+    r"This was|The error occurred|The nested|In evaluat)")
 
 
 def run(command, cwd=None):
@@ -62,7 +67,15 @@ class Tlc:
                  "-Xshare:auto", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-Xmx1g",
                  "-cp", self.jar, "tlc2.TLC", "-workers", "1", "-metadir", own,
                  "-config", path, *options, module + ".tla"], folder)
-        return None if code is None else out + err
+        return None if code is None else re.sub("(?m)^Picked up .*\n", "", out + err)
+
+
+def finished(out):
+    """Whether TLC got to an answer."""
+    if re.search("tautology|is equal to FALSE", out) or BROKEN.search(out):
+        return True
+    strange = [l for l in out.splitlines() if l.startswith("Error:") and not ANSWERS.match(l)]
+    return not strange and re.search(r"\d+ distinct states? found", out) is not None or "by the initial state" in out
 
 
 def gist(out):
@@ -112,7 +125,7 @@ def compare(tlc, folder, module, check, left_out):
     if lost:
         return "error", f"the export says nothing about {lost}"
     asked = [l for l in lines if l.startswith("PROPERTY")]
-    runs = [l for l in asked if re.search(r"<>|~>", body(text, l.split()[1]))]
+    runs = [l for l in asked if re.search(r"<>|~>|\[\](?!\[)", body(text, l.split()[1]))]
     now = [l for l in lines if l.startswith(("INVARIANT", "PROPERTY")) and l not in runs]
     now += [f"INVARIANT {g}" for g in sorted(goals)]
     # TLC names only the first rule that a state breaks, and Qedo does not go
@@ -129,6 +142,8 @@ def compare(tlc, folder, module, check, left_out):
             return "error", f"TLC cannot read the module\n{gist(out)}"
         if "can't handle a number this big" in out:
             return "skip", "too big a number for TLC"
+        if "java.lang.ArrayIndexOutOfBounds" not in out and not finished(out):
+            return "error", f"TLC gave no answer\n{out[-600:]}"
         found = set(re.findall(r"(?:Invariant|property|Property) (\w+) is violated", out))
         # TLC stops at these even with -continue, sometimes with an error of its own.
         stops = re.findall(r"The (?:invariant|property) of (\w+) is equal to FALSE|(\w+) is violated by the initial", out)
@@ -154,10 +169,11 @@ def compare(tlc, folder, module, check, left_out):
     if bool(wrong) != broken:
         return "error", f"a step or rule goes wrong: Qedo {broken}, TLC {bool(wrong)}\n{gist(out)}"
     if broken:
+        # TLC stops at the first error. What it found until then has to be true.
+        for rule, ops in names.items():
+            if violated & set(ops) and verdicts.get(rule) in ("holds",):
+                return "verdict", f'"{rule}" holds in Qedo, and not in TLC\n{gist(out)}'
         return "ok", "goes wrong in both"
-    # A step that leaves the range of `int` half-way is no step at all in TLC.
-    if ends and not stuck and "int" in check["incomplete"]:
-        ends = False
     if ends != stuck:
         return "deadlock", f"deadlock: Qedo {stuck}\n{gist(out)}"
     # Runs that leave the explored part are cut in different ways: in TLC, a
@@ -178,7 +194,7 @@ def compare(tlc, folder, module, check, left_out):
         # some mixes of ENABLED and LET.
         if "is either undefined or not an operator" in found:
             return "skip", "TLC loses a variable"
-        if BROKEN.search(found):
+        if BROKEN.search(found) or UNREADABLE.search(found) or not finished(found):
             return "error", f"TLC cannot check {name}\n{gist(found)}"
         if "Temporal properties were violated" in found:
             violated.add(name)
@@ -200,7 +216,8 @@ def compare(tlc, folder, module, check, left_out):
     states = re.findall(r"(\d+) distinct states found", out)
     if "Record(" not in text and not cut and int(states[-1]) != check["states"]:
         return "states", f"Qedo {check['states']} states, TLC {states[-1]}"
-    return "ok", f"{check['states']} states"
+    note = f", {len(left_out)} rules left out" if left_out else ""
+    return "ok", f"{check['states']} states{note}"
 
 
 def check(tlc, qedo, path, folder):
@@ -212,9 +229,16 @@ def check(tlc, qedo, path, folder):
         refused = os.path.basename(path).startswith("refused_")
         if (kind == "unsupported") != refused and not os.path.basename(path).startswith("random"):
             kind = "error"
+        if "error: " not in err and kind == "invalid":
+            kind = "error"
         return [(kind, err.strip())]
     modules = [os.path.basename(l)[:-4] for l in out.splitlines() if l.endswith(".tla")]
     left_out = {re.match(r"LEFT OUT (.*?): ", l)[1] for l in err.splitlines() if l.startswith("LEFT OUT ")}
+    # TLA+ has no words for these; everything else has to be there.
+    reasons = [l for l in err.splitlines() if l.startswith("LEFT OUT ")]
+    odd = [l for l in reasons if not re.search(r"TLA\+ (cannot say|has no)", l)]
+    if odd and not os.path.basename(path).startswith("left_out"):
+        return [("error", odd[0])]
     code, out, err = run([qedo, "check", "--json", "--no-symmetry", "--workers", "1", path])
     if code is None:
         return [("skip", "Qedo took too long")]
@@ -268,9 +292,10 @@ def main():
     for note, n in notes.most_common(20):
         print(f"{n:>6} {note}")
     print(", ".join(f"{n} {kind}" for kind, n in counts.most_common()))
-    # Skipping too much would hide what goes wrong.
-    if seeds is not None and counts["skip"] > 10 + len(jobs) / 20:
-        print("too many models were skipped")
+    # Leaving out too much would hide what goes wrong.
+    refused = counts["skip"] + counts["invalid"] + (counts["unsupported"] if seeds is not None else 0)
+    if refused > 5 + sum(counts.values()) / 8:
+        print("too many models were not compared")
         bad += 1
     sys.exit(1 if bad else 0)
 

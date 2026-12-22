@@ -167,6 +167,33 @@ pub(super) fn join(m: &Model, a: &Ty, b: &Ty) -> Option<Ty> {
     })
 }
 
+/// Whether a value of `a` and one of `b` may be written the same in TLA+ but
+/// differ in Qedo: a copy of `actor A in S` is not its element of `S`. The two
+/// count as equal only when they are compared directly, at the `top`.
+pub(super) fn confuses(m: &Model, a: &Ty, b: &Ty, top: bool) -> bool {
+    let keyed =
+        |t: &Ty| matches!(t, Ty::Actor { actor, .. } if m.actors[*actor as usize].keys.is_some());
+    let inner = |a: &Ty, b: &Ty| confuses(m, a, b, false);
+    let fields = |a: &[(u32, Ty)], b: &[(u32, Ty)]| a.iter().zip(b).any(|(x, y)| inner(&x.1, &y.1));
+    match (a, b) {
+        (Ty::Optional(a), Ty::Optional(b)) => confuses(m, a, b, top),
+        (Ty::Optional(a), b) | (b, Ty::Optional(a)) => confuses(m, a, b, top),
+        (Ty::Actor { actor: x, .. }, Ty::Actor { actor: y, .. }) => x != y && keyed(a) && keyed(b),
+        (Ty::Actor { .. }, other) | (other, Ty::Actor { .. }) => {
+            (keyed(a) || keyed(b)) && !top && !is_nothing(other)
+        }
+        (Ty::Set(a), Ty::Set(b)) | (Ty::List(a, _), Ty::List(b, _)) => inner(a, b),
+        (Ty::Map(a, x), Ty::Map(b, y)) => inner(a, b) || inner(x, y),
+        (Ty::Tuple(a), Ty::Tuple(b)) => a.iter().zip(b).any(|(x, y)| inner(x, y)),
+        (Ty::Record(a), Ty::Record(b)) => fields(a, b),
+        (Ty::Union(a), Ty::Union(b)) => a.iter().any(|(n, f)| {
+            let same = b.iter().find(|(o, _)| o == n);
+            same.is_some_and(|(_, g)| fields(f, g))
+        }),
+        _ => false,
+    }
+}
+
 /// Whether every value of `from` is certainly one of `to`.
 pub(super) fn fits(m: &Model, from: &Ty, to: &Ty) -> bool {
     let (Some(from), Some(to)) = (&plain(m, from), &plain(m, to)) else {
@@ -224,19 +251,6 @@ pub(super) fn vague(t: &Ty) -> bool {
         Ty::Record(fs) => fs.iter().any(|(_, t)| vague(t)),
         Ty::Union(vs) => vs.iter().any(|(_, fs)| fs.iter().any(|(_, t)| vague(t))),
         Ty::OneOf(s) => s.iter().any(|v| matches!(v, Value::Set(_) | Value::Map(_))),
-        _ => false,
-    }
-}
-
-/// Whether values of `t` hold an `int`, whose range the checker cuts off.
-pub(super) fn has_int(t: &Ty) -> bool {
-    match t {
-        Ty::Int => true,
-        Ty::Set(x) | Ty::Optional(x) | Ty::List(x, _) => has_int(x),
-        Ty::Map(k, v) => has_int(k) || has_int(v),
-        Ty::Tuple(ts) => ts.iter().any(has_int),
-        Ty::Record(fs) => fs.iter().any(|(_, t)| has_int(t)),
-        Ty::Union(vs) => vs.iter().any(|(_, fs)| fs.iter().any(|(_, t)| has_int(t))),
         _ => false,
     }
 }

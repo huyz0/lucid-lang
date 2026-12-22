@@ -251,8 +251,9 @@ const OWN: &[&str] = &[
     "Terminating",
     "Finish",
     "Explored",
-    "InBounds",
-    "IntBound",
+    "Fairness",
+    "ProgressStep",
+    "FairStep",
     "View",
     "last",
     "events",
@@ -420,6 +421,8 @@ struct Writer<'m> {
     shared: HashSet<String>,
     /// Every name ever bound inside an expression.
     binders: HashSet<String>,
+    /// Those of the current unit.
+    step_names: HashSet<String>,
     helpers: BTreeSet<Helper>,
     operators: Vec<Operator>,
     /// The operators with `\/` inside.
@@ -460,6 +463,7 @@ impl<'m> Writer<'m> {
             renamed: HashSet::new(),
             taken: words.map(|s| s.to_string()).collect(),
             binders: HashSet::new(),
+            step_names: HashSet::new(),
             helpers: BTreeSet::new(),
             operators: vec![],
             splits: vec![],
@@ -905,19 +909,11 @@ impl<'m> Writer<'m> {
         Ok(out)
     }
 
-    /// Whether every variable is of its type or, given bounds, whether every `int`
-    /// is within them.
-    fn typed(&mut self, bound: Option<(i64, i64)>) -> R<Vec<Item>> {
+    /// Whether every variable is of its type.
+    fn typed(&mut self) -> R<Vec<Item>> {
         let mut out = vec![];
         for v in self.vars.clone().iter().filter(|v| v.typed) {
-            let mut ty = v.ty.clone();
-            let name = v.name.clone();
-            if let Some(bound) = bound {
-                if !types::has_int(&ty) {
-                    continue;
-                }
-                ty = types::bounded(&ty, bound);
-            }
+            let (ty, name) = (v.ty.clone(), v.name.clone());
             let mut cx = Cx::new(View::now(), None, &[]);
             let copies = v.per.map(|a| self.copies(a));
             // The members of a bag are its keys.

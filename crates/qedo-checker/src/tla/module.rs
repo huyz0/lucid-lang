@@ -44,12 +44,23 @@ struct Shape<'a> {
     marks: Vec<String>,
     /// Runs that end take one more step, which clears what is remembered.
     finish: bool,
-    /// Steps out of the explored numbers are cut off, though TLC still looks
-    /// at the states they lead to.
-    bounded: bool,
 }
 
 impl Shape<'_> {
+    fn unfair(&self) -> impl Iterator<Item = &Unit> {
+        let unfair = |u: &&Unit| u.fairness == Fairness::Unfair;
+        self.units.iter().filter(unfair)
+    }
+
+    /// The steps that a run cannot leave out forever. It may stop where none
+    /// of them is possible.
+    fn owed(&self) -> &'static str {
+        match self.unfair().next() {
+            Some(_) => "FairStep",
+            None => "Next",
+        }
+    }
+
     /// Whether the variable `last` exists.
     fn last(&self) -> bool {
         self.memory.events || self.memory.progress || self.finish
@@ -71,12 +82,11 @@ pub(super) fn write(
     }
     let runs = |p: &Property| p.instances.iter().any(|i| matches!(i.check, Check::Ltl(_)));
     let live = m.properties.iter().any(runs);
-    let mut shape = Shape {
+    let shape = Shape {
         units,
         memory,
         marks,
         finish: live && !memory.is_empty(),
-        bounded: false,
     };
     let stop = m.settings.deadlock && (m.done_when.is_some() || m.has_processes);
     let init = start(&mut w, &shape, patterns)?;
@@ -85,13 +95,11 @@ pub(super) fn write(
         false => Default::default(),
     };
     let ended = if stop { Some(w.ended()?) } else { None };
-    let bounds = w.typed(Some(m.settings.int_bound))?;
-    let typed = w.typed(None)?;
+    let typed = w.typed()?;
     let explored = match &m.settings.constraint {
         Some(c) => Some(w.condition(c, &mut Cx::new(View::now(), None, &[]))?.s),
         None => None,
     };
-    shape.bounded = !bounds.is_empty();
     let rules = rules(&mut w, &shape);
 
     w.actor_sets.extend(units.iter().filter_map(|u| u.each));
@@ -166,10 +174,25 @@ pub(super) fn write(
         out += "    FALSE\n";
     }
     let mut steps = "Next".to_string();
+    if live && shape.owed() == "FairStep" {
+        out += "\n\\* A run may stop where none of these is possible.\nFairStep ==\n";
+        let fair = units.iter().filter(|u| u.fairness != Fairness::Unfair);
+        let fair: String = fair.map(|u| format!("    \\/ {}\n", call(&w, u))).collect();
+        out += if fair.is_empty() {
+            "    FALSE\n"
+        } else {
+            &fair
+        };
+        if shape.finish {
+            steps = "(~last.ended /\\ Next)".into();
+        }
+    }
     if let Some(ended) = &ended {
         out += &format!(
-            "\n\\* The run may stop here, so this is no deadlock.\nEnded == {}\nTerminating == Ended /\\ UNCHANGED vars\n",
-            ended.s
+            "\n\\* The run may stop here, so this is no deadlock.\nEnded == {}\nTerminating == Ended{} /\\ UNCHANGED vars\n",
+            ended.s,
+            // TLC would look at each side of `\\/` on its own.
+            if w.whole(ended) { "" } else { " = TRUE" }
         );
         steps += " \\/ Terminating";
     }
@@ -187,13 +210,6 @@ pub(super) fn write(
     if let Some(c) = explored {
         out += &format!("\nExplored == {c}\n");
         config += "CONSTRAINT Explored\n";
-    }
-    if !bounds.is_empty() {
-        let (lo, hi) = m.settings.int_bound;
-        out += &format!("\n\\* `int` is only explored from {lo} to {hi}.\nInBounds ==\n    ");
-        print(&bounds, 4, &mut out);
-        out += "IntBound == InBounds'\n";
-        config += "ACTION_CONSTRAINT IntBound\n";
     }
     if !m.settings.ignore.is_empty() {
         let hidden: HashSet<usize> = m
@@ -339,7 +355,7 @@ fn remember(
     let mut items = vec![];
     let mut done = vec![
         Item::Is("~last.ended".into()),
-        Item::Is("~ENABLED Next".into()),
+        Item::Is(format!("~ENABLED {}", shape.owed())),
     ];
     if shape.last() {
         let now = last(shape, "events", "progress", "FALSE");
@@ -374,6 +390,17 @@ fn remember(
     Ok((record, finish))
 }
 
+/// A step of any copy.
+fn call(w: &Writer, u: &Unit) -> String {
+    match u.each {
+        Some(a) => format!(
+            "(\\E self \\in {}: {}(self))",
+            w.actor_names[a as usize], u.name
+        ),
+        None => u.name.clone(),
+    }
+}
+
 /// The fairness of the steps, exactly as Qedo sees it.
 fn fair(w: &Writer, shape: &Shape) -> String {
     let mut out = String::new();
@@ -404,13 +431,20 @@ fn fair(w: &Writer, shape: &Shape) -> String {
             None => fair,
         });
     }
-    // Some step is always taken while there is one, even an unfair one.
-    if shape.units.iter().any(|u| u.fairness == Fairness::Unfair) {
-        let moves = shape.units.iter().all(|u| u.moves);
-        lines.push(weak("Next", moves));
-    }
     if shape.finish {
-        lines.push("WF_vars(Finish)".into());
+        // A run may also go on forever with steps that need not happen.
+        let mut one = vec!["WF_vars(Finish)".to_string()];
+        if shape.unfair().next().is_some() {
+            one.push("[]<><<Next>>_vars".into());
+            one.extend(shape.unfair().filter(|u| !u.moves).map(|u| {
+                let idle = format!("ENABLED ({} /\\ UNCHANGED vars)", call(w, u));
+                format!("[]<>({idle})")
+            }));
+        }
+        lines.push(match one.len() {
+            1 => one.concat(),
+            _ => format!("({})", one.join(" \\/ ")),
+        });
     }
     if idle {
         out += "\n\\* A step that would change nothing counts as taken.";
@@ -465,11 +499,6 @@ fn rule(
         let mut cx = Cx::new(View::rule(), None, &i.names);
         let mut memory = Memory::default();
         crate::visit::check(&i.check, &mut |e| memory.note(w, e));
-        // TLC looks at the state a cut step leads to before it is cut.
-        let inside = |x: X| match shape.bounded {
-            true => X::new(format!("InBounds => {}", x.at(NOT)), 1, x.ty),
-            false => x,
-        };
         // The step that ends a run is none of the model's.
         let over = |x: X| match shape.finish && !memory.is_empty() {
             true => X::new(format!("last.ended \\/ {}", x.at(NOT)), 3, x.ty),
@@ -486,7 +515,7 @@ fn rule(
         match &i.check {
             Check::Invariant(e) => {
                 let x = w.expr(e, &mut cx, None)?;
-                all.push(inside(over(x)));
+                all.push(over(x));
             }
             Check::Start(e) => {
                 lasting = true;
@@ -503,11 +532,7 @@ fn rule(
                     .expr(e, &mut Cx::new(step, None, &i.names), None)?
                     .at(OPERATOR);
                 let same = X::new(format!("{next} = {now}"), 5, crate::ty::Ty::Bool);
-                let same = match shape.bounded {
-                    true => format!("IntBound => {}", same.s),
-                    false => same.s,
-                };
-                let s = format!("[][{same}]_vars");
+                let s = format!("[][{}]_vars", same.s);
                 all.push(X::new(s, 4, crate::ty::Ty::Bool));
             }
             c @ Check::Ltl(_) if super::is_progress(c) && !shape.memory.progress => {
@@ -518,18 +543,26 @@ fn rule(
                 for s in steps {
                     text += &format!("    \\/ {s}\n");
                 }
-                let s = "[]<><<ProgressStep>>_vars \\/ <>[](~ENABLED Next)";
+                let mut stops = format!("<>[](~ENABLED {})", shape.owed());
+                if shape.unfair().next().is_some() {
+                    let idle = shape.unfair().filter(|u| !u.moves);
+                    let idle =
+                        idle.map(|u| format!(" /\\ ~ENABLED ({} /\\ UNCHANGED vars)", call(w, u)));
+                    let idle: String = idle.collect();
+                    stops = format!("(<>[][FALSE]_vars /\\ <>[](~ENABLED FairStep{idle}))");
+                }
+                let s = format!("[]<><<ProgressStep>>_vars \\/ {stops}");
                 all.push(X::new(s, 3, crate::ty::Ty::Bool));
             }
             Check::Ltl(f) => {
                 lasting = true;
                 all.push(w.formula(f, &mut cx)?);
             }
-            Check::Never(p) => all.push(inside(steps(p, mark))),
-            Check::Witness(p) => possible.push(inside(steps(p, mark))),
+            Check::Never(p) => all.push(steps(p, mark)),
+            Check::Witness(p) => possible.push(steps(p, mark)),
             Check::Possible(e) => {
                 let x = w.expr(e, &mut cx, None)?;
-                possible.push(inside(over(not(x))));
+                possible.push(over(not(x)));
             }
             Check::AlwaysPossible(_) => {
                 return Err(Why::new(

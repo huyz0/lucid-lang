@@ -89,6 +89,11 @@ class Model:
         self.names += 1
         return f"{base}{self.names}"
 
+    def local(self, base, scope):
+        """A name for one expression or block, often used before elsewhere."""
+        free = [n for n in "ijk" if n not in (r[0] for r in scope.reads)]
+        return self.one(free) if free and self.often(60) else self.fresh(base)
+
     # Types.
 
     def small(self):
@@ -228,7 +233,7 @@ class Model:
             return self.list(t, scope, d)
         if k == "map":
             key, v = t.of
-            x = self.fresh("k")
+            x = self.local("k", scope)
             body = self.expr(v, scope.plus(x, key), d)
             return f"(map {x} in {self.domain(key)}: {body})"
         if k == "tuple":
@@ -299,7 +304,7 @@ class Model:
 
     def members(self, scope, d):
         """A new name, a set or list to take it from, and its type."""
-        x = self.fresh("x")
+        x = self.local("x", scope)
         have = [(n, t) for n, t in scope.reads if t.kind in ("set", "list")]
         if have and self.often(40):
             n, t = self.one(have)
@@ -319,7 +324,7 @@ class Model:
         of = t.of[0]
         have = self.reading(scope, lambda u: u == t)
         r = self.r.random()
-        x = self.fresh("x")
+        x = self.local("x", scope)
         if r < 0.25 and have:
             return f"{self.one(['with', 'without'])}({self.one(have)}, {self.expr(of, scope, d)})"
         if r < 0.45 and d > 0:
@@ -348,7 +353,7 @@ class Model:
             if r < 0.7:
                 return f"(rest({l}) if len({l}) > 0 else {l})"
             if r < 0.8:
-                x = self.fresh("x")
+                x = self.local("x", scope)
                 keep = self.bool(scope.plus(x, of), d - 1)
                 return f"[{x} for {x} in {l} if {keep}]"
         return "[" + ", ".join(self.expr(of, scope, d - 1) for _ in range(self.r.randint(0, most))) + "]"
@@ -390,6 +395,18 @@ class Model:
         if r < 0.8 and d > 0:
             t = self.small()
             return f"({self.expr(t, scope, d - 1)} {self.one(['in', 'not in'])} {self.set(set_of(t), scope, d - 1)})"
+        lists = [(n, t) for n, t in scope.reads if t.kind == "list"]
+        if lists and self.often(12):
+            # The second half makes sense only after the first.
+            n, t = self.one(lists)
+            v, x = self.expr(t.of[0], scope, 0), self.local("x", scope)
+            return self.one([
+                f"(len({n}) == 0 or {n}[0] == {v})",
+                f"({n} == [] or last({n}) != {v})",
+                f"(len({n}) > 0 implies {n}[0] == {v})",
+                f"(len({n}) > 0 and {n}[len({n}) - 1] == {v})",
+                f"(some {x} in 0..1: {x} >= len({n}) or {n}[{x}] == {v})",
+            ])
         sets = [(n, t) for n, t in scope.reads if t.kind == "set"]
         if r < 0.84 and sets:
             n, t = self.one(sets)
@@ -453,7 +470,7 @@ class Model:
             self.block(i + 1, scope.plus(x, t), 1, False)
             return scope
         if r < 0.24:
-            t, x = self.type(), self.fresh("l")
+            t, x = self.type(), self.local("l", scope)
             if t.kind == "tuple":
                 y = self.fresh("l")
                 self.line(i, f"let ({x}, {y}) = {self.expr(t, scope, 1)}")
@@ -462,7 +479,7 @@ class Model:
                 self.line(i, f"let {x} = {self.expr(t, scope, 1)}")
                 return scope.plus(x, t)
         if r < 0.31:
-            t, x = self.small(), self.fresh("p")
+            t, x = self.small(), self.local("p", scope)
             s = self.domain(t) if self.often(60) else self.set(set_of(t), scope, 1)
             self.line(i, f"pick {x} from {s}")
             return scope.plus(x, t)
@@ -506,7 +523,8 @@ class Model:
         if numeric(t) and self.often(35):
             up = t.kind == "int" or self.often(4)
             if up:
-                self.line(i, f"{name} {self.one(['+=', '-='])} 1")
+                for _ in range(self.one([1, 1, 2])):
+                    self.line(i, f"{name} {self.one(['+=', '-='])} {self.one([1, 1, 3, 9])}")
             else:
                 lo, hi = t.of
                 step = self.one([f"min({name} + 1, {hi})", f"max({name} - 1, {lo})"])
@@ -551,7 +569,7 @@ class Model:
         name = self.fresh("Act")
         param = ""
         if self.often(20):
-            t, x = self.small(), self.fresh("q")
+            t, x = self.small(), self.local("q", scope)
             param = f"({x}: {t.text})"
             scope = scope.plus(x, t)
         self.line(i, f"action {name}{param}{self.options(*self.progress())}:")
@@ -579,7 +597,7 @@ class Model:
                 c = self.one(mine)
                 at = f"{c['name']}[me]" if c["per"] else c["name"]
                 if self.often(50):
-                    x = self.fresh("m")
+                    x = self.local("m", scope)
                     self.line(i, f"receive {x} from {at}")
                     inside = inside.plus(x, self.union)
                 else:
@@ -670,7 +688,7 @@ class Model:
         show = lambda v: v[0] + (f"({', '.join(f'{f}: {t.text}' for f, t in v[1])})" if v[1] else "")
         self.line(0, "type Msg = " + " | ".join(show(v) for v in variants))
         for _ in range(self.one([2, 2, 3, 4])):
-            t = self.type() if self.often(95) else INT
+            t = self.type() if self.often(90) else INT
             name = self.fresh("v")
             self.globals.append((name, t))
             self.line(0, f"var {name}: {t.text} = {self.initial(t)}")
@@ -855,7 +873,7 @@ class Model:
         if r < 0.8:
             return f"{p()} leads to {p()}"
         if r < 0.9:
-            t, x = self.small(), self.fresh("x")
+            t, x = self.small(), self.local("x", scope)
             return f"for each {x} in {self.domain(t)}: always eventually {self.bool(scope.plus(x, t), 1)}"
         a, b = f"eventually {p()}", f"always {p()}"
         return f"({a}) {self.one(['and', 'or', 'implies'])} ({b})"
