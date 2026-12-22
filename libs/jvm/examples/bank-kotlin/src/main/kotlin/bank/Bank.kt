@@ -1,29 +1,29 @@
 package bank
 
-import io.github.huyz0.lucid.Tracer
+import io.github.huyz0.qedo.Tracer
 
-/** Moves money from Alice to Bob, 10 at a time (examples/bank.lucid). */
-// @lucid.package bank
-// @lucid.model Bank Bank
-// @lucid.default
-// @lucid.include Accounts.kt
-// @lucid.include BankState.kt
-// @lucid.include RacyBank.kt
-// @lucid.include TransferMath.kt
-// @lucid.include Ledger.kt
-// @lucid.include Posting.kt
-// @lucid.include StandardPosting.kt
-// @lucid.include ReversePosting.kt
-// @lucid.state alice bob
-// @lucid.reset set
-// @lucid.observe balances
-// @lucid.action Teller.transfer transfer
-// @lucid.enabled alice >= 10
-// @lucid.ensures alice == old(alice) - 10
-// @lucid.ensures bob == old(bob) + 10
-// @lucid.done alice < 10
-// @lucid.invariant "money is conserved": alice + bob == 30
-// @lucid.possible "Bob can get everything": bob == 30
+/** Moves money from Alice to Bob, 10 at a time (examples/bank.qed). */
+// @qedo.package bank
+// @qedo.model Bank Bank
+// @qedo.default
+// @qedo.include Accounts.kt
+// @qedo.include BankState.kt
+// @qedo.include RacyBank.kt
+// @qedo.include TransferMath.kt
+// @qedo.include Ledger.kt
+// @qedo.include Posting.kt
+// @qedo.include StandardPosting.kt
+// @qedo.include ReversePosting.kt
+// @qedo.state alice bob
+// @qedo.reset set
+// @qedo.observe balances
+// @qedo.action Teller.transfer transfer
+// @qedo.enabled alice >= 10
+// @qedo.ensures alice == old(alice) - 10
+// @qedo.ensures bob == old(bob) + 10
+// @qedo.done alice < 10
+// @qedo.invariant "money is conserved": alice + bob == 30
+// @qedo.possible "Bob can get everything": bob == 30
 interface Bank {
     fun set(alice: Int, bob: Int)
     fun transfer(teller: Int): Boolean
@@ -43,8 +43,8 @@ open class LockedBank(private val tracer: Tracer) : Bank {
     }
 
     override fun transfer(teller: Int): Boolean {
-        // @lucid.yield tracer teller
-        tracer.checkpoint(teller) // lucid:generated
+        // @qedo.yield tracer teller
+        tracer.checkpoint(teller) // qedo:generated
         synchronized(this) {
             if (book.accounts.getValue(1).balance < 10) return false
             val writer: Posting = if (teller == 1) StandardPosting else ReversePosting
@@ -60,8 +60,8 @@ open class LockedBank(private val tracer: Tracer) : Bank {
             writer.post(source, destination, book.accounts.getValue(1).balance, book.accounts.getValue(2).balance)
             val afterAlice = book.accounts.getValue(1).balance
             val afterBob = book.accounts.getValue(2).balance
-            // @lucid.commit Teller.transfer tracer teller alice=afterAlice bob=afterBob
-            tracer.step("transfer").actor("Teller", teller).set("alice", afterAlice).set("bob", afterBob).emit() // lucid:generated
+            // @qedo.commit Teller.transfer tracer teller alice=afterAlice bob=afterBob
+            tracer.step("transfer").actor("Teller", teller).set("alice", afterAlice).set("bob", afterBob).emit() // qedo:generated
             return true
         }
     }
@@ -96,18 +96,18 @@ class StrictBank(tracer: Tracer) : LockedBank(tracer) {
     override fun transfer(teller: Int): Boolean = balances().first > 10 && super.transfer(teller)
 }
 
-// @lucid.model BankLimit
-// @lucid.var remaining: 0..2 = 2
-// @lucid.action spend
-// @lucid.enabled remaining > 0
-// @lucid.ensures remaining == old(remaining) - 1
-// @lucid.done remaining == 0
-// @lucid.possible "limit reached": remaining == 0
+// @qedo.model BankLimit
+// @qedo.var remaining: 0..2 = 2
+// @qedo.action spend
+// @qedo.enabled remaining > 0
+// @qedo.ensures remaining == old(remaining) - 1
+// @qedo.done remaining == 0
+// @qedo.possible "limit reached": remaining == 0
 
-// @lucid.model Inventory
-// @lucid.include BankState.kt
-// @lucid.action ship
-// @lucid.enabled stock > 0
-// @lucid.ensures stock == old(stock) - 1
-// @lucid.done stock == 0
-// @lucid.possible "sold out": stock == 0
+// @qedo.model Inventory
+// @qedo.include BankState.kt
+// @qedo.action ship
+// @qedo.enabled stock > 0
+// @qedo.ensures stock == old(stock) - 1
+// @qedo.done stock == 0
+// @qedo.possible "sold out": stock == 0

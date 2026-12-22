@@ -299,7 +299,7 @@ export function createExpressions({
       icon("ListTree") +
       "Split lines</button></div>" +
       card(root) +
-      '<div class="exprPreview"><small>Lucid source</small><pre>' +
+      '<div class="exprPreview"><small>Qedo source</small><pre>' +
       esc(root.text) +
       "</pre></div>";
     const head = lineAt(root.from);
@@ -415,7 +415,7 @@ export function createExpressions({
           return;
         if (tree === null) {
           problem(
-            "Lucid could not parse this change. Check brackets, names and operators.",
+            "Qedo could not parse this change. Check brackets, names and operators.",
           );
           return;
         }
@@ -440,7 +440,7 @@ export function createExpressions({
       );
       form(
         "Edit " + n.role.toLowerCase(),
-        '<label>Lucid expression<textarea id="exprText" required spellcheck="false">' +
+        '<label>Qedo expression<textarea id="exprText" required spellcheck="false">' +
           esc(n.text) +
           '</textarea></label><small>Use parentheses around expressions that span multiple lines.</small><select id="exprInsert" aria-label="Insert symbol"><option value="">Insert a name…</option>' +
           names.map((name) => "<option>" + esc(name) + "</option>").join("") +

@@ -1,4 +1,4 @@
-# Lucid Studio
+# Qedo Studio
 
 Open `dist/index.html` directly in Chrome after building. The single file includes
 the editor, fonts, examples and Rust checker. No server is needed. Each page
@@ -12,7 +12,7 @@ does not send it to a server.
 | Save | Ctrl+S | ⌘S |
 | Save As | Ctrl+Shift+S | ⇧⌘S |
 
-Select **Open** or drop one or more UTF-8 `.lucid` files anywhere in Studio.
+Select **Open** or drop one or more UTF-8 `.qed` files anywhere in Studio.
 Editing the source or visual model changes the same draft. A dot marks
 unsaved edits. Switching drafts keeps edits, and Studio asks the browser
 to warn before leaving with unsaved changes.
@@ -43,12 +43,12 @@ detaches it from its original file so the next save uses the new name.
 - The speech bubble beside Find toggles inline messages for the session. They start off. When multiple problems share a line, Studio shows one message and the remaining count.
 - Click a validation error or failed property to reveal its source and matching builder node. If syntax prevents a visual match, the editor still highlights the reported line.
 - Choose **Replay report** to open a local JSON snapshot exported by
-  [lucid prove or verify](../../design/implementation-bindings.md#phase-8--source-linked-replay-and-diagnostics)
+  [qedo prove or verify](../../design/implementation-bindings.md#phase-8--source-linked-replay-and-diagnostics)
   with `--studio`. Use the location buttons under the editor to inspect the
   original guard, snapshot, writes and contract directives. Reports include
   full host source. Changing the draft disconnects the snapshot until the
   original model text is restored.
-- Open `crossing.lucid` and choose **Replay** beside the failed property to inspect the counterexample.
+- Open `crossing.qed` and choose **Replay** beside the failed property to inspect the counterexample.
   Use Reset to leave the trace. Graph playback follows the first outgoing edge.
   Use Inspector to choose other outgoing transitions.
 - Outline links and highlighting are based on source patterns. The Rust checker
@@ -65,12 +65,12 @@ In **State graph → Group by**, choose a global variable, actor copy, actor
 field or saved group. This menu is temporary. Use **Manage groups** or
 **Builder → Appearance → State groups** to add, edit or remove a saved
 rule. For a custom expression, choose **Custom expression** and enter a
-Lucid expression. **Apply** writes one undoable source edit. Selecting a
+Qedo expression. **Apply** writes one undoable source edit. Selecting a
 group line in the editor reveals the corresponding form.
 
-Open `transfer.lucid` for three ways to look at the same reachable states.
+Open `transfer.qed` for three ways to look at the same reachable states.
 
-```lucid
+```qedo
 view:
     group AliceBalance = alice
     group FirstTransfer = Transfer[1]
@@ -81,7 +81,7 @@ The first named rule is the default after validation. A group name must
 be a unique identifier within the view rules. A direct actor selection
 groups by declared local variables, process position, and lifecycle flags.
 Choose an individual field such as `Transfer[1].a` for a narrower view.
-Expressions may also return predicates, tuples and other Lucid values.
+Expressions may also return predicates, tuples and other Qedo values.
 An expression that fails to evaluate for a particular state puts that
 state in **Undefined**.
 
@@ -94,10 +94,10 @@ navigation leave the checked transitions and verdicts unchanged.
 ### Nested groups
 
 A top-level comma adds a level. Parentheses keep a tuple or function call
-together as one value. For example, open `transfer.lucid` and choose
+together as one value. For example, open `transfer.qed` and choose
 **Group by → Investigation**.
 
-```lucid
+```qedo
 view:
     group Investigation = alice, Transfer[1], alice + bob == 100
     group Balances = (alice, bob)
@@ -133,7 +133,7 @@ update that map on release. Use **Ctrl Z** to undo a change. Click the
 layout save button again to capture a different set of open branches or
 page. Unsaved layouts are temporary and disappear on revalidation.
 
-```lucid
+```qedo
 view:
     graph as positions {
         "S0": "80, 100",
@@ -224,7 +224,7 @@ keeps the other ends and manual bends intact.
 Click **Save layout** to write the points and their references to the
 specification. Later changes update the saved layout on release.
 
-```lucid
+```qedo
 view:
     graph as positions {
         "point S0.send": "bottom 33%",
@@ -264,7 +264,7 @@ nodes. Once saved, dragging updates the source on release. For example,
 the following rule routes a transition above its endpoints and moves its
 label a little further up.
 
-```lucid
+```qedo
 view:
     graph as positions {
         "routing": "orthogonal",
@@ -293,7 +293,7 @@ saved mappings.
 
 ## Exploring large graphs
 
-Open **parking-garage.lucid → State graph** for a model with 1,025 states.
+Open **parking-garage.qed → State graph** for a model with 1,025 states.
 With no saved groups, the overview partitions checker state IDs into eight ranges. These are
 navigation groups, not claims that the states have equivalent behaviour.
 
@@ -326,7 +326,7 @@ named colour or click a swatch to pick a hex colour. Choose **Default** to
 remove an override. Click a line reference to reveal the matching source.
 Edits are undoable, and typing a rule in the editor updates the panel.
 
-```lucid
+```qedo
 view:
     Phase as colours {idle: "slate", waiting: "amber", served: "green"}
     Client.state as state colours {waiting: "#c08233"}
@@ -334,8 +334,8 @@ view:
     state when Client[1].state == served and Client[2].state == served as colour "green"
 ```
 
-Open `request-reply.lucid` to try the actor example. Try `traffic-light.lucid`
-for a shared enum palette, `crossing.lucid` for boolean overrides, or
+Open `request-reply.qed` to try the actor example. Try `traffic-light.qed`
+for a shared enum palette, `crossing.qed` for boolean overrides, or
 **Majority vote** for a rule that uses a definition.
 
 - Named colours are slate, blue, mint, green, amber, yellow, orange and red.
@@ -358,8 +358,8 @@ upgrading wasm-bindgen.
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
-cargo build --release --locked -p lucid-wasm-viz --target wasm32-unknown-unknown
-wasm-bindgen --target web --out-dir web/studio/pkg target/wasm32-unknown-unknown/release/lucid_wasm_viz.wasm
+cargo build --release --locked -p qedo-wasm-viz --target wasm32-unknown-unknown
+wasm-bindgen --target web --out-dir web/studio/pkg target/wasm32-unknown-unknown/release/qedo_wasm_viz.wasm
 cd web/studio
 npm ci
 npm run lint
@@ -447,9 +447,9 @@ Replacing a declaration identifier in one valid editor edit also updates
 its references. Whole-file pastes and edits to individual uses remain
 ordinary text edits. For a staged rename with cancellation, use F2.
 
-Lucid processes are anonymous. Studio keeps a display name on the header
+Qedo processes are anonymous. Studio keeps a display name on the header
 as `process: # @name HandleRequests`. Editing that comment updates both
-views. Named steps use Lucid's `then` syntax and update references such as
+views. Named steps use Qedo's `then` syntax and update references such as
 `Worker is at ready`. Focus a node button and press **Enter** outside
 rename mode to open its full editor.
 
@@ -479,15 +479,15 @@ which can differ from the declarations visible in Builder.
 
 ## System builder
 
-Open **pipeline.lucid** for a passing producer/worker model, or
-**request-reply.lucid** for a lossy network with counterexamples.
+Open **pipeline.qed** for a passing producer/worker model, or
+**request-reply.qed** for a lossy network with counterexamples.
 Choose **Builder → System** to work on actors and channels in any file.
 
 - Click or drag **Actor** and **Channel** onto the canvas. Drag a card header
   to move it. Double-click its name to rename it or press Enter on the
   focused header to edit all declaration details.
 - Double-click a channel's message type to edit a single-line variant declaration.
-  Payload expressions and indexed queue references use Lucid syntax.
+  Payload expressions and indexed queue references use Qedo syntax.
 - Drag an actor port to a channel to send, or a channel port to an actor
   to receive. Choose a standalone behavior or append a process step. Double-click
   the message label to edit its pattern or destination queue.
@@ -539,7 +539,7 @@ Type errors and failing properties appear in Validation. While source syntax
 is incomplete the expression pane waits for a parseable document. Some
 special forms appear as one editable source fragment. Formatting and replacing
 an entire subtree can change whitespace or remove comments inside it. Use
-parentheses, brackets or braces for multiline Lucid expressions.
+parentheses, brackets or braces for multiline Qedo expressions.
 ## Editor folding
 
 The source editor and example viewer show vertical guides for nested blocks.

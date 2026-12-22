@@ -243,7 +243,7 @@ export function createEditor(
     wrapping.of([]),
     EditorState.tabSize.of(4),
     EditorView.contentAttributes.of({
-      "aria-label": "Lucid source",
+      "aria-label": "Qedo source",
       spellcheck: "false",
       autocorrect: "off",
     }),

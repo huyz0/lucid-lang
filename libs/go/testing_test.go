@@ -1,4 +1,4 @@
-package lucid
+package qedo
 
 import (
 	"encoding/json"
@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-const counterTests = `{"lucid_tests":1,"model":"Counter","types":{"n":"int","s":{"set":"int"}},"tests":[
+const counterTests = `{"qedo_tests":1,"model":"Counter","types":{"n":"int","s":{"set":"int"}},"tests":[
  {"name":"up","steps":[{"init":true,"state":{"n":0,"s":[]}},{"step":"Up","state":{"n":1,"s":[1]}}]},
  {"name":"twice","steps":[{"init":true,"state":{"n":0,"s":[]}},{"step":"Up","actor":"C","id":1,"state":{"n":1,"s":[1]}},{"step":"Up","actor":"C","id":2,"state":{"n":2,"s":[2,1]}}]}]}`
 
@@ -49,24 +49,24 @@ func TestParse(t *testing.T) {
 	if f.Model != "Counter" || len(f.Tests) != 2 || f.Tests[1].Steps[1].Who() != "C[1]" || f.Tests[1].Steps[1].IntID() != 1 {
 		t.Fatalf("%+v", f)
 	}
-	bare := file(t, `{"lucid_tests":1,"tests":[{"steps":[{"init":true,"open":true,"state":3}]}]}`)
+	bare := file(t, `{"qedo_tests":1,"tests":[{"steps":[{"init":true,"open":true,"state":3}]}]}`)
 	want := &TestFile{Tests: []TestCase{{Name: "test", Steps: []Step{{Init: true, Open: true, State: map[string]any{}}}}}}
 	if !reflect.DeepEqual(bare, want) {
 		t.Fatalf("%+v", bare)
 	}
 	for text, msg := range map[string]string{
 		"x":                              "not a test file: ",
-		"{}":                             "`lucid_tests` must be 1",
-		`{"lucid_tests":1}`:              "no `tests`",
-		`{"lucid_tests":1,"tests":[{}]}`: "a test needs `steps`",
-		`{"lucid_tests":1,"tests":[{"steps":[]}]}`:             "must start with its initial state",
-		`{"lucid_tests":1,"tests":[{"steps":[{"step":"a"}]}]}`: "must start with its initial state",
+		"{}":                             "`qedo_tests` must be 1",
+		`{"qedo_tests":1}`:              "no `tests`",
+		`{"qedo_tests":1,"tests":[{}]}`: "a test needs `steps`",
+		`{"qedo_tests":1,"tests":[{"steps":[]}]}`:             "must start with its initial state",
+		`{"qedo_tests":1,"tests":[{"steps":[{"step":"a"}]}]}`: "must start with its initial state",
 	} {
 		if _, err := ParseTests([]byte(text)); err == nil || !strings.Contains(err.Error(), msg) {
 			t.Errorf("%s: %v", text, err)
 		}
 	}
-	empty := file(t, `{"lucid_tests":1,"tests":[]}`)
+	empty := file(t, `{"qedo_tests":1,"tests":[]}`)
 	if len(empty.Tests) != 0 || empty.Tests == nil {
 		t.Fatal("no tests")
 	}
@@ -119,11 +119,11 @@ func TestFailures(t *testing.T) {
 	if got := first(fake{seen: map[string]any{"m": 1}}, f); got != "initial state: the code reports `m`, which the model does not have" {
 		t.Error(got)
 	}
-	open := file(t, `{"lucid_tests":1,"tests":[{"name":"t","steps":[{"init":true,"state":{"b":false}},{"step":"Pick","open":true,"state":{"b":true}}]}]}`)
+	open := file(t, `{"qedo_tests":1,"tests":[{"name":"t","steps":[{"init":true,"state":{"b":false}},{"step":"Pick","open":true,"state":{"b":true}}]}]}`)
 	if got := first(fake{seen: map[string]any{"b": false}}, open); got != "step 1 (Pick): expected b = true, the code has false (the model allows other outcomes here; make the code take this one)" {
 		t.Error(got)
 	}
-	shut := file(t, `{"lucid_tests":1,"tests":[{"name":"t","steps":[{"init":true,"state":{"b":false}},{"step":"Pick","state":{"b":true}}]}]}`)
+	shut := file(t, `{"qedo_tests":1,"tests":[{"name":"t","steps":[{"init":true,"state":{"b":false}},{"step":"Pick","state":{"b":true}}]}]}`)
 	if got := first(fake{seen: map[string]any{"b": false}}, shut); got != "step 1 (Pick): expected b = true, the code has false" {
 		t.Error(got)
 	}
@@ -135,16 +135,16 @@ func TestRecord(t *testing.T) {
 	Run(f, func() Adapter { return &counter{by: 1} }, Options{Record: func(name string) *Tracer { return NewTracer(log).WithRun(name) }})
 	lines := strings.Split(strings.TrimSpace(log.Lines()), "\n")
 	want := []string{
-		`{"lucid":{"init":true,"state":{"n":0,"s":[]},"run":"up","seq":0}}`,
-		`{"lucid":{"step":"Up","state":{"n":1,"s":[1]},"run":"up","seq":1}}`,
-		`{"lucid":{"init":true,"state":{"n":0,"s":[]},"run":"twice","seq":0}}`,
-		`{"lucid":{"step":"Up","actor":"C","id":1,"state":{"n":1,"s":[1]},"run":"twice","seq":1}}`,
-		`{"lucid":{"step":"Up","actor":"C","id":2,"state":{"n":2,"s":[1,2]},"run":"twice","seq":2}}`,
+		`{"qedo":{"init":true,"state":{"n":0,"s":[]},"run":"up","seq":0}}`,
+		`{"qedo":{"step":"Up","state":{"n":1,"s":[1]},"run":"up","seq":1}}`,
+		`{"qedo":{"init":true,"state":{"n":0,"s":[]},"run":"twice","seq":0}}`,
+		`{"qedo":{"step":"Up","actor":"C","id":1,"state":{"n":1,"s":[1]},"run":"twice","seq":1}}`,
+		`{"qedo":{"step":"Up","actor":"C","id":2,"state":{"n":2,"s":[1,2]},"run":"twice","seq":2}}`,
 	}
 	if !reflect.DeepEqual(lines, want) {
 		t.Fatalf("%q", lines)
 	}
-	single := file(t, `{"lucid_tests":1,"tests":[{"name":"t","steps":[{"init":true,"state":{}},{"step":"go","actor":"Server","state":{}}]}]}`)
+	single := file(t, `{"qedo_tests":1,"tests":[{"name":"t","steps":[{"init":true,"state":{}},{"step":"go","actor":"Server","state":{}}]}]}`)
 	log2 := &Memory{}
 	Run(single, func() Adapter { return fake{} }, Options{Record: func(string) *Tracer { return NewTracer(log2) }})
 	if !strings.Contains(log2.Lines(), `{"step":"go","actor":"Server","seq":1}`) {

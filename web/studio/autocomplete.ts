@@ -23,7 +23,7 @@ import {
 } from "@codemirror/autocomplete";
 import { keymap, EditorView } from "@codemirror/view";
 import { Prec } from "@codemirror/state";
-import { completions } from "./pkg/lucid_wasm_viz.js";
+import { completions } from "./pkg/qedo_wasm_viz.js";
 
 const templates: Record<string, string> = {
   actor: "actor #{Worker}:\n\tprocess:\n\t\tassert #{true}",
@@ -188,7 +188,7 @@ function source(ctx: CompletionContext): CompletionResult | null {
     if (kind === "builtin") {
       const [signature, body] = builtins[label] ?? [
         label + "(…)",
-        "Lucid built-in function.",
+        "Qedo built-in function.",
       ];
       options.push({
         label,
@@ -267,7 +267,7 @@ function source(ctx: CompletionContext): CompletionResult | null {
       info: documentation(
         label,
         null,
-        help[label] || "Lucid · " + data.context,
+        help[label] || "Qedo · " + data.context,
       ),
     });
   }

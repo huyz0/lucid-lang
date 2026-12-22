@@ -28,7 +28,7 @@ import assert from "node:assert/strict";
 // Bank reports omit source metadata or emit null when no field or branch applies.
 import { readReplay } from "./replay.ts";
 const report = {
-  format: "lucid-studio/1",
+  format: "qedo-studio/1",
   source: "transfer",
   path: "Bank.java",
   model: "var x: bool = false",
@@ -53,7 +53,7 @@ assert.equal(
   replayWith({ field: null, branch: null }).actions.transfer?.[0]?.field,
   null,
 );
-assert.throws(() => replayWith({ field: "invalid" }), /Expected lucid-studio/);
+assert.throws(() => replayWith({ field: "invalid" }), /Expected qedo-studio/);
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
@@ -171,7 +171,7 @@ try {
   await page.click("#saveOptions");
   await page.click("#load");
   await page
-    .getByRole("button", { name: "trial.lucid", exact: true })
+    .getByRole("button", { name: "trial.qed", exact: true })
     .last()
     .click();
   await page.click("dialog .primary");

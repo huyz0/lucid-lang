@@ -1,49 +1,49 @@
 # Flow programs
 
-`lucid prove --lower` checks a method that already exists against a model
+`qedo prove --lower` checks a method that already exists against a model
 action. It reads what the compiler made of the method, not the shape of its
 source, so renaming a variable or moving code to a helper does not matter.
 This page describes the format between the compilers and the prover. You need
 it to add a language.
 
 ```text
-source ──▶ translator for the language ──▶ flow program ──▶ lucid-flow ──▶ Z3 or cvc5
+source ──▶ translator for the language ──▶ flow program ──▶ qedo-flow ──▶ Z3 or cvc5
                                                  model ────────┘
 ```
 
 A translator is a program that uses the compiler of its language. The prover,
-the crate `lucid-flow`, contains nothing about any language.
+the crate `qedo-flow`, contains nothing about any language.
 
 | Language | Translator | Reads |
 | --- | --- | --- |
 | Go | [`tools/lower/go`](../tools/lower/go/main.go), built in | SSA from `golang.org/x/tools/go/ssa` |
 | Java, Kotlin | [`tools/lower/jvm`](../tools/lower/jvm/Lower.java), built in | JVM bytecode |
-| Rust | [`crates/lucid-lower-rust`](../crates/lucid-lower-rust/src/lib.rs), part of `lucid` | MIR from `rustc` |
+| Rust | [`crates/qedo-lower-rust`](../crates/qedo-lower-rust/src/lib.rs), part of `qedo` | MIR from `rustc` |
 | TypeScript | [`tools/lower/ts`](../tools/lower/ts/lower.cjs), built in | the typed syntax tree from `typescript` |
 
 ## Add a language
 
-Lucid runs the translator like this:
+Qedo runs the translator like this:
 
 ```text
 <translator> <source file> <type> <method>
 ```
 
 It prints one flow program and exits 0, or explains the problem on standard
-error and exits with another code. For a file `bank.xyz` Lucid uses, in order:
+error and exits with another code. For a file `bank.xyz` Qedo uses, in order:
 
-1. the program named in `LUCID_LOWER_XYZ`
-2. `lucid-lower-xyz` on `PATH`
+1. the program named in `QEDO_LOWER_XYZ`
+2. `qedo-lower-xyz` on `PATH`
 3. the built-in translator
 
 The translators for Go and the JVM are compiled on first use, which needs Go
-1.24 or JDK 17, or a later one. The one for TypeScript needs Node.js. The result is kept in `LUCID_CACHE`, or `lucid` in the user's cache directory.
+1.24 or JDK 17, or a later one. The one for TypeScript needs Node.js. The result is kept in `QEDO_CACHE`, or `qedo` in the user's cache directory.
 
-Use `lucid prove --flow program.json` to try a program without a translator.
+Use `qedo prove --flow program.json` to try a program without a translator.
 Add a directory with cases to `tools/lower/cases` and run them all:
 
 ```sh
-python3 tools/lower/check.py target/debug/lucid xyz
+python3 tools/lower/check.py target/debug/qedo xyz
 ```
 
 The prover does not need changes. `@bind` finds methods by their name in the
@@ -51,11 +51,11 @@ source, which needs a parser for the language in `conform/attach.rs`.
 
 ## Java and Kotlin
 
-The translator looks for class files in `LUCID_JVM_CLASSPATH`, or else in the
+The translator looks for class files in `QEDO_JVM_CLASSPATH`, or else in the
 build directories of Gradle and Maven above the source. Build a Kotlin project
 first. It refuses class files that are older than the source,
 unless you set the variable. The proof then lists that as an assumption. A Java source is
-compiled on the spot, and needs `LUCID_JVM_CLASSPATH` only if it uses libraries.
+compiled on the spot, and needs `QEDO_JVM_CLASSPATH` only if it uses libraries.
 
 Final fields that hold a `ReentrantLock` or a plain `Object` count as locks of
 the object. A call through an interface is followed if one class in the project
@@ -92,7 +92,7 @@ a crate with its own type named like `Mutex` or `Option`.
 ## TypeScript
 
 The translator uses the package `typescript` that the project has installed, or
-the one next to the file named in `LUCID_TYPESCRIPT`. It needs version 5 or 6
+the one next to the file named in `QEDO_TYPESCRIPT`. It needs version 5 or 6
 and the compiler option `strictNullChecks`. A file with a type error is refused.
 
 JavaScript runs a method without `await` to its end, so calls of it cannot
@@ -121,7 +121,7 @@ unsupported.
 
 ```json
 {
-  "lucid_flow": 1,
+  "qedo_flow": 1,
   "entry": "Account.Take",
   "fields": ["n"],
   "functions": {

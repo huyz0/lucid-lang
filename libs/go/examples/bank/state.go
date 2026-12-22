@@ -1,17 +1,17 @@
 package bank
 
-// @lucid.part Bank
-// @lucid.var alice: 0..30 = 30
-// @lucid.var bob: 0..30 = 0
-// @lucid.actor Teller count 2
+// @qedo.part Bank
+// @qedo.var alice: 0..30 = 30
+// @qedo.var bob: 0..30 = 0
+// @qedo.actor Teller count 2
 const initialAlice = 30
 
-// @lucid.part Inventory
-// @lucid.var stock: 0..3 = 3
+// @qedo.part Inventory
+// @qedo.var stock: 0..3 = 3
 
-// @lucid.model Door
-// @lucid.var opened: bool = false
-// @lucid.action toggle
-// @lucid.enabled true
-// @lucid.ensures opened == not old(opened)
-// @lucid.possible "door opens": opened
+// @qedo.model Door
+// @qedo.var opened: bool = false
+// @qedo.action toggle
+// @qedo.enabled true
+// @qedo.ensures opened == not old(opened)
+// @qedo.possible "door opens": opened

@@ -1,0 +1,188 @@
+use std::{fs, path::PathBuf, process::Command};
+
+const MODEL: &str = include_str!("../../../examples/bank.qed");
+const TRAIT:&str="trait Bank { fn set(&self,a:i64,b:i64); fn balances(&self)->(i64,i64); fn transfer(&self,t:u32)->bool; }";
+struct Project(PathBuf);
+impl Project {
+    fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("qedo-attach-{tag}-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let p = Self(dir);
+        p.write("bank.qed", MODEL);
+        p
+    }
+    fn write(&self, path: &str, text: &str) {
+        fs::write(self.0.join(path), text).unwrap();
+    }
+    fn cli(&self, args: &[&str], ok: bool) -> String {
+        let out = Command::new(env!("CARGO_BIN_EXE_qedo"))
+            .current_dir(&self.0)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(if ok { 0 } else { 2 }),
+            "{args:?} {out:?}"
+        );
+        String::from_utf8(if ok { out.stdout } else { out.stderr }).unwrap()
+    }
+}
+impl Drop for Project {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+#[test]
+fn unannotated_hosts_match_the_adapters_exercised_by_native_suites() {
+    let p = Project::new("hosts");
+    let fixtures = [
+        ("rs",TRAIT,"crates/qedo-trace/tests/generated/bank.rs"),
+        ("kt","interface Bank {\n fun set(a:Int,b:Int)\n fun balances():Pair<Int,Int>\n fun transfer(t:Int):Boolean\n}\n","libs/jvm/examples/bank-kotlin/src/test/kotlin/bank/KotlinBankBinding.kt"),
+        ("java","interface Bank { void set(int a,int b); Snapshot balances(); boolean transfer(int t); }","libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaBankBinding.java"),
+        ("go","package bank\ntype Bank interface { Set(int,int); Balances()(int,int); Transfer(int) bool }\n","libs/go/examples/bank/binding_test.go"),
+        ("ts","export interface Bank { set(a:number,b:number):void; balances():[number,number]; transfer(t:number):boolean; }","web/qedo-trace/examples/binding.ts"),
+        ("ts","export abstract class Bank { abstract set(a:number,b:number):void; abstract balances():[number,number]; abstract transfer(t:number):boolean; }","web/qedo-trace/examples/binding.ts")
+    ];
+    for (ext, src, expected) in fixtures {
+        let source = format!("bank.{ext}");
+        p.write(&source, src);
+        let mut args = vec![
+            "attach",
+            "bank.qed",
+            "--to",
+            &source,
+            "--reset",
+            if ext == "go" { "Set" } else { "set" },
+            "--observe",
+            match ext {
+                "go" => "Balances",
+                "java" => "balances getFirst getSecond",
+                _ => "balances",
+            },
+        ];
+        if ext != "rs" {
+            args.extend(["--package", "bank"]);
+        }
+        let config = p.cli(&args, true);
+        p.write(
+            "bank.attach.yaml",
+            &format!("# explicit mapping\n\n{config}"),
+        );
+        let bind = ["bind", "bank.qed", "--attach", "bank.attach.yaml"];
+        let adapter = p.cli(&bind, true);
+        let checked = fs::read_to_string(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join(expected),
+        )
+        .unwrap();
+        assert_eq!(adapter.replace("\r\n", "\n"), checked.replace("\r\n", "\n"));
+        args.push("--inline");
+        let header = p.cli(&args, true);
+        p.write("bank.qed", &format!("# Test model\n{header}{MODEL}"));
+        p.cli(&["check", "bank.qed"], true);
+        assert_eq!(p.cli(&["bind", "bank.qed"], true), adapter);
+        assert!(p.cli(&bind, false).contains("exactly one"));
+        p.write("bank.qed", MODEL);
+        assert_eq!(fs::read_to_string(p.0.join(source)).unwrap(), src);
+    }
+}
+
+#[test]
+fn reject_invalid_and_stale_bindings() {
+    let p = Project::new("invalid");
+    let src="class Bank { void reset(){} int[] observe(){return null;} boolean pay(int t){return true;} }";
+    p.write("Bank.java", src);
+    let config="model: Bank\nhost: Bank\nsource: Bank.java\nstate: alice bob\nreset: reset\nobserve: observe\naction.Teller.transfer: pay\n";
+    let bind = ["bind", "bank.qed", "--attach", "bank.attach.yaml"];
+    for (from, to, err) in [
+        ("pay", "transfer", "missing method"),
+        ("pay", "pay()", "invalid"),
+        ("Bank.java", "bad:source", "invalid"),
+        (
+            "alice bob",
+            "alice bob()",
+            "invalid or duplicate attachment field state",
+        ),
+        (
+            "observe: observe",
+            "observe: ",
+            "invalid or duplicate attachment field observe",
+        ),
+        ("pay", "pay\nreset: other", "duplicate"),
+        ("state: ", "states: ", "invalid"),
+        ("alice bob", "alice", "each"),
+        ("host: Bank", "host: Missing", "missing host"),
+        ("model: Bank", "model: Other", "expected model"),
+        ("reset: reset", "reset", "expected key"),
+        ("source: Bank.java", "", "missing attachment"),
+        ("action.Teller.transfer: pay", "", "expected actions"),
+    ] {
+        p.write("bank.attach.yaml", &config.replace(from, to));
+        assert!(p.cli(&bind, false).contains(err), "{from} -> {to}");
+    }
+    p.write("bank.attach.yaml", config);
+    let mut args = bind.to_vec();
+    args.extend(["-o", "Bank.java"]);
+    p.cli(&args, false);
+    assert_eq!(fs::read_to_string(p.0.join("Bank.java")).unwrap(), src);
+    args[5] = "Generated.java";
+    p.cli(&args, true);
+    assert!(fs::read_to_string(p.0.join("Generated.java"))
+        .unwrap()
+        .contains("target.pay("));
+    p.write(
+        "Bank.java",
+        &src.replace("void reset", "void pay(){} void reset"),
+    );
+    assert!(p.cli(&bind, false).contains("ambiguous method"));
+    p.write("Bank.java", &src.repeat(2));
+    assert!(p.cli(&bind, false).contains("ambiguous host"));
+    p.write("Bank.java", "class Bank {");
+    assert!(p.cli(&bind, false).contains("cannot parse"));
+    for (header, err) in [
+        ("# @qedo.attach", "missing # @qedo.end"),
+        ("# @qedo.end", "unexpected attachment marker"),
+        (
+            "# @qedo.attach\n# @qedo.attach",
+            "unexpected attachment marker",
+        ),
+        ("", "exactly one"),
+    ] {
+        p.write("bank.qed", &format!("{header}\n{MODEL}"));
+        assert!(p.cli(&["bind", "bank.qed"], false).contains(err));
+    }
+}
+
+#[test]
+fn discovery_requires_a_standalone_model_and_unique_methods() {
+    let p = Project::new("discovery");
+    let args = ["attach", "bank.qed", "--to", "bank.go", "--package", "bank"];
+    p.write("bank.go", "package bank\ntype Bank struct {}\n");
+    assert!(p.cli(&args, false).contains("missing host"));
+    p.write("bank.go","package bank\ntype Bank interface { Reset(int,int); Observe()(int,int); Transfer(int) bool }\n");
+    p.cli(&args, true);
+    p.cli(&["attach", "bank.qed"], false);
+    assert!(p
+        .cli(&["attach", "bank.go", "--to", "bank.go"], false)
+        .starts_with("usage:"));
+    p.cli(
+        &[
+            "attach",
+            "bank.qed",
+            "--to",
+            "bank.go",
+            "--host",
+            "Bank\nsource: file",
+        ],
+        false,
+    );
+    p.cli(&["bind", "bank.qed", "--model", "Bank"], false);
+    p.cli(&["bind", "bank.qed", "bank.go", "--attach", "extra"], false);
+    p.write("bank.qed", &MODEL.replace("\"Bank\"", "\"Bank model\""));
+    assert!(p.cli(&args, false).contains("identifier"));
+    p.write("bank.qed",&MODEL.replace("done when", "actor Clerk count 2:\n    action transfer:\n        when alice >= 10\n        alice -= 10\n        bob += 10\n\ndone when"));
+    assert!(p.cli(&args, false).contains("ambiguous action"));
+}

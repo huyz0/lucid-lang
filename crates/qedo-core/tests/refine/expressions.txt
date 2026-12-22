@@ -1,0 +1,27 @@
+const K = 2
+const J = K + 1
+type P = {at: 0..3}
+def twice(n: int, by: int) = n * by + K
+def top = twice(x, by: 2)
+def shadow(x: int) = x + 1
+var x: 0..9 = 0
+var s: set of 0..9 = {}
+action A:
+    when top > 0 and shadow(x) != -x or x in {1, K, J}
+    when none != (x if x > 1 else none) and len(s) >= 0 and "a" == "a"
+    when all i, j in s where i < j: some x in s: x == i mod j
+    when (count i in s: i > 1) <= (sum i in s: i / 1) and (map i in s: i) == {i: i for i in s if i > 0}
+    when {i + x for i in s} subset of (s | s & {}) and [x] == [i for i in [1, 2]]
+    when (1, true)[0] == P { at: 1 }.at and {1: 2}[1] not in s and s == {}
+    x = 1
+=====
+type P = {at: 0..3}
+var x: 0..9 = 0
+var s: set of 0..9 = {}
+refines "simple.qed"
+=====
+type P = { at: 0..3 }
+var x: 0..9 = 0
+var s: set of (0..9) = {}
+expect "starts like simple.qed": (and (== x 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== s (was s))) (and (or (and (> (+ (* (was x) 2) 2) 0) (!= (+ (was x) 1) (neg (was x)))) (in (was x) (set 1 2 (+ 2 1)))) (and (and (and (!= none (if (> (was x) 1) (was x) none)) (>= (call len (was s)) 0)) (== "a" "a")) (and (all [i'1 j'2 in (was s)] where (< i'1 j'2) (some [x'3 in (was s)] (== x'3 (mod i'1 j'2)))) (and (and (<= (count [i'4 in (was s)] (> i'4 1)) (sum [i'5 in (was s)] (/ i'5 1))) (== (map-of [i'6 in (was s)] i'6) (map-for i'7: i'7 [i'7 in (was s)] if (> i'7 0)))) (and (and (subset (set-for (+ i'8 (was x)) [i'8 in (was s)]) (| (was s) (& (was s) {}))) (== (list (was x)) (list-for i'9 [i'9 in (list 1 2)]))) (and (and (and (== ([] (tuple 1 true) 0) (. (record P at: 1) at)) (not-in ([] (map 1: 2) 1) (was s))) (== (was s) {})) (and (in 1 (.. 0 9)) (and (== x 1) (== s (was s))))))))))))

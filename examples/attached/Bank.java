@@ -1,4 +1,4 @@
-// A plain Java implementation with no dependency on Lucid.
+// A plain Java implementation with no dependency on Qedo.
 public final class Bank {
     private int alice = 30;
     private int bob;

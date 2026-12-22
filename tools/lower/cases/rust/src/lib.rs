@@ -1,4 +1,4 @@
-//! Methods to prove against `model.lucid`, or the model next to each file.
+//! Methods to prove against `model.qed`, or the model next to each file.
 #![allow(clippy::all, dead_code)]
 mod account;
 mod atomic;

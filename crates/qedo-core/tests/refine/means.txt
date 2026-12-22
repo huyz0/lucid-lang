@@ -1,0 +1,83 @@
+type T = a | b
+type U = {n: 0..1}
+var money: 0..3 = 0
+=====
+refines "missing.qed"
+-----
+refines "simple.qed"
+-----
+var x: 0..3 = 0
+refines "simple.qed" where money means x, other means x
+-----
+type T = a | b | c
+var money: 0..3 = 0
+refines "simple.qed"
+-----
+type T = 0..3
+type U = {n: 0..2}
+var money: 0..3 = 0
+refines "simple.qed"
+-----
+refines
+-----
+refines "simple.qed" where money = 3
+-----
+refines "simple.qed" where money means
+-----
+var money: 0..3 = 0
+refines "simple.qed" money
+=====
+error: cannot read this file: no such file
+ --> 1:9
+  |
+1 | refines "missing.qed"
+  |         ^^^^^^^^^^^^^
+-----
+error: `refines` does not say what the variable `money` of simple.qed means
+ --> 1:9
+  |
+1 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+  = help: add `money means` and an expression
+-----
+error: simple.qed has no variable or constant `other`
+ --> 2:43
+  |
+2 | refines "simple.qed" where money means x, other means x
+  |                                           ^^^^^
+-----
+error: simple.qed declares `T` differently
+ --> 3:9
+  |
+3 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed declares `U` differently
+ --> 4:9
+  |
+4 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: expected a declaration such as `var`, `action`, `actor` or `expect`, found 'refines'
+ --> 1:1
+  |
+1 | refines
+  | ^^^^^^^
+-----
+error: expected `means`, like `money means alice + bob`, found '='
+ --> 1:34
+  |
+1 | refines "simple.qed" where money = 3
+  |                                  ^
+-----
+error: expected an expression, found end of line
+ --> 1:39
+  |
+1 | refines "simple.qed" where money means
+  |                                       ^
+-----
+error: expected the end of the line, found 'money'
+ --> 2:22
+  |
+2 | refines "simple.qed" money
+  |                      ^^^^^

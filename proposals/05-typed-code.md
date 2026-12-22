@@ -1,7 +1,7 @@
-# Proposal 05: Lucid as Typed Code
+# Proposal 05: Qedo as Typed Code
 
 > **Style:** typed programming-language syntax (Rust / TypeScript flavoured: records, enums, functions).
-> **One-line pitch:** If you can read a small TypeScript or Rust program, you can read a Lucid model. The checker then shows you every way it can go wrong as a playable animation.
+> **One-line pitch:** If you can read a small TypeScript or Rust program, you can read a Qedo model. The checker then shows you every way it can go wrong as a playable animation.
 
 ---
 
@@ -14,7 +14,7 @@ TLA+ is powerful but asks newcomers to learn three things at once: set theory no
 - functions,
 - "this runs, then that runs".
 
-Lucid-as-typed-code keeps those, and adds just **four new ideas**:
+Qedo-as-typed-code keeps those, and adds just **four new ideas**:
 
 | New idea | Keyword | Plain-English meaning |
 |---|---|---|
@@ -89,7 +89,7 @@ action name(param: Type, ...) when guard {
 
 ### 2.4 Processes (concurrency made visible)
 
-Concurrency bugs are the whole point of a model checker, so Lucid gives them first-class syntax. A `process` is a little program with its own program counter. Each `step` label is one atomic step. Between steps, **any other process may run**.
+Concurrency bugs are the whole point of a model checker, so Qedo gives them first-class syntax. A `process` is a little program with its own program counter. Each `step` label is one atomic step. Between steps, **any other process may run**.
 
 ```rust
 process Worker(id: 0..2) {
@@ -121,7 +121,7 @@ Fairness is chosen per action with an attribute, defaulting to *weak fairness fo
 
 ### 2.6 Views (how it's drawn)
 
-The visual layer is declared in the same file, so the model "comes with its own cartoon". Views are optional; without one Lucid auto-draws a table of state fields plus a state graph.
+The visual layer is declared in the same file, so the model "comes with its own cartoon". Views are optional; without one Qedo auto-draws a table of state fields plus a state graph.
 
 ```rust
 view {
@@ -242,7 +242,7 @@ model Bank {
      (with a bigger Money type, money_conserved fails here: 3 + 14 = 17, not 10)
 ```
 
-Lucid actually reports the **first** thing that breaks: here the bounded type `Money` overflows at step 6, which itself is a good lesson ("Bob got money that never existed"). The fix the tutorial walks through: merge `check` and `withdraw` into one atomic step (a "lock"), rerun, all green.
+Qedo actually reports the **first** thing that breaks: here the bounded type `Money` overflows at step 6, which itself is a good lesson ("Bob got money that never existed"). The fix the tutorial walks through: merge `check` and `withdraw` into one atomic step (a "lock"), rerun, all green.
 
 ### 3.3 Dining philosophers
 
@@ -354,17 +354,17 @@ The browser UI has three panes:
 ## 6. Implementation sketch (Rust + WASM)
 
 ```
-lucid/
+qedo/
 ├── crates/
-│   ├── lucid-syntax     # lexer + parser (logos + hand-written Pratt / or chumsky), CST with spans
-│   ├── lucid-types      # name resolution, type checking, bounded-type size computation
-│   ├── lucid-ir         # lowered IR: State layout, Transition list, Property list
-│   ├── lucid-eval       # interpreter for IR expressions & action bodies (no unsafe, deterministic)
-│   ├── lucid-check      # BFS explorer, state hashing, SCC liveness, symmetry
-│   ├── lucid-trace      # counterexample -> Trace { steps, diffs, explanations }
-│   ├── lucid-lsp        # language server (diagnostics, hover shows "state space size")
-│   ├── lucid-cli        # `lucid check model.mbl`, JSON output
-│   └── lucid-wasm       # wasm-bindgen API for the browser
+│   ├── qedo-syntax     # lexer + parser (logos + hand-written Pratt / or chumsky), CST with spans
+│   ├── qedo-types      # name resolution, type checking, bounded-type size computation
+│   ├── qedo-ir         # lowered IR: State layout, Transition list, Property list
+│   ├── qedo-eval       # interpreter for IR expressions & action bodies (no unsafe, deterministic)
+│   ├── qedo-check      # BFS explorer, state hashing, SCC liveness, symmetry
+│   ├── qedo-trace      # counterexample -> Trace { steps, diffs, explanations }
+│   ├── qedo-lsp        # language server (diagnostics, hover shows "state space size")
+│   ├── qedo-cli        # `qedo check model.mbl`, JSON output
+│   └── qedo-wasm       # wasm-bindgen API for the browser
 └── web/                  # TypeScript + Svelte/React; Monaco editor; SVG/Canvas widgets
 ```
 
@@ -386,19 +386,19 @@ Key decisions:
   ```
   The web UI renders only from this format, so the CLI, tests, and VS Code extension all share it.
 - **Errors as teaching:** compiler diagnostics use `ariadne`/`miette`-style labelled spans with beginner wording ("`balance` is a map; use `balance[Alice]` to read one entry").
-- **Interop:** optional `lucid export --tla` to emit TLA+ for users who graduate to TLC/Apalache.
+- **Interop:** optional `qedo export --tla` to emit TLA+ for users who graduate to TLC/Apalache.
 
-Milestones: (1) parser + typechecker + safety BFS in CLI, (2) WASM + trace viewer, (3) processes + channels + timeline, (4) liveness + fairness, (5) views/widgets + teaching mode, (6) symmetry, POR + bytecode speed-ups, (7) SMT backend (`lucid-smt` crate, Z3 native / z3.wasm) for symbolic and inductive checking, (8) refinement, trace validation, test generation.
+Milestones: (1) parser + typechecker + safety BFS in CLI, (2) WASM + trace viewer, (3) processes + channels + timeline, (4) liveness + fairness, (5) views/widgets + teaching mode, (6) symmetry, POR + bytecode speed-ups, (7) SMT backend (`qedo-smt` crate, Z3 native / z3.wasm) for symbolic and inductive checking, (8) refinement, trace validation, test generation.
 
 ---
 
 ## 7. Feature-rich: matching and beating existing tools
 
-Easy syntax must not mean a toy. Below are the extra features this proposal adds so Lucid covers what TLA+, PlusCal, Quint, Alloy, P, Promela/SPIN and Apalache each do best.
+Easy syntax must not mean a toy. Below are the extra features this proposal adds so Qedo covers what TLA+, PlusCal, Quint, Alloy, P, Promela/SPIN and Apalache each do best.
 
 ### 7.1 Extra language features
 
-| Feature | Lucid syntax | Borrowed from |
+| Feature | Qedo syntax | Borrowed from |
 |---|---|---|
 | Message channels (bounded, lossy, reordering options) | `channel<Msg, cap 3, lossy, unordered> net;` with `send net(m);` and `step recv when let Some(m) = receive net { ... }` | Promela `chan`, P events |
 | State machines with events | `machine Door { state Open { on Close => Closed } ... }` desugars to actions | P, Statecharts |
@@ -417,7 +417,7 @@ Easy syntax must not mean a toy. Below are the extra features this proposal adds
 | Real-time / clocks (bounded) | `clock t: 0..10;` with `when t >= 3` guards | UPPAAL (timed automata, simplified) |
 | Probabilities (simulation) | `action drop_msg() weight 0.1` | PRISM-lite, P simulation |
 
-### 7.2 Extra checking engines (all behind one `lucid check` command)
+### 7.2 Extra checking engines (all behind one `qedo check` command)
 
 | Engine | When to use | Comparable to |
 |---|---|---|
@@ -434,7 +434,7 @@ Easy syntax must not mean a toy. Below are the extra features this proposal adds
 
 ### 7.3 Tooling and visualisation
 
-| Feature | Lucid | Closest existing |
+| Feature | Qedo | Closest existing |
 |---|---|---|
 | Browser playground, zero install | yes (WASM) | Alloy4Fun (Alloy only), Quint has none built in |
 | Built-in animated views declared in the model | `view { ... }` | TLA+ Animation module (manual SVG), Alloy visualiser (static) |
@@ -442,10 +442,10 @@ Easy syntax must not mean a toy. Below are the extra features this proposal adds
 | Step-through debugger with "what if" branching | yes | TLA+ debugger (VS Code), Quint REPL |
 | State-graph explorer | yes (small models) | TLC dot dump (manual) |
 | Plain-English failure explanation | yes | none |
-| REPL | `lucid repl` | Quint REPL |
+| REPL | `qedo repl` | Quint REPL |
 | LSP, formatter, VS Code extension | yes | Quint, TLA+ extension |
 | Test generation (export counterexamples/paths as unit tests in Rust, TS, Python) | yes | Quint/Informal "model-based testing", P test codegen |
-| Export to TLA+ / Quint | `lucid export --tla`, `--quint` | Quint to TLA+ |
+| Export to TLA+ / Quint | `qedo export --tla`, `--quint` | Quint to TLA+ |
 | Import TLA+ subset | stretch goal | none |
 | Shareable links to a model + counterexample | URL-encoded, like Rust Playground | Alloy4Fun |
 | Teaching mode (guided lessons, hints, challenges) | yes | none |
@@ -454,7 +454,7 @@ Easy syntax must not mean a toy. Below are the extra features this proposal adds
 
 Legend: ✅ first-class, 🟡 partial/indirect, ❌ missing.
 
-| | Lucid (this) | TLA+/TLC | PlusCal | Quint | Alloy 6 | P | Promela/SPIN | Apalache |
+| | Qedo (this) | TLA+/TLC | PlusCal | Quint | Alloy 6 | P | Promela/SPIN | Apalache |
 |---|---|---|---|---|---|---|---|---|
 | Teen-readable syntax | ✅ | ❌ | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | ❌ |
 | Static types | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | 🟡 | 🟡 |
@@ -496,4 +496,4 @@ Honest gaps: no deductive proof system in v1 (TLAPS-style), and relational model
 
 ### Verdict
 
-This style is the best fit if Lucid's audience is "kids who already code a bit" and if the project wants a real language with tooling (LSP, types, imports). It pairs well with a block-based or diagram-first *front end* for younger beginners that compiles down to this same textual form.
+This style is the best fit if Qedo's audience is "kids who already code a bit" and if the project wants a real language with tooling (LSP, types, imports). It pairs well with a block-based or diagram-first *front end* for younger beginners that compiles down to this same textual form.

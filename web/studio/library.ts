@@ -54,7 +54,7 @@ export function installLibrary({
         });
       $("lessonIntro").innerHTML =
         "<b>" + esc(l.title) + "</b><p>" + esc(l.description) + "</p>";
-      $("sampleName").textContent = l.name + ".lucid";
+      $("sampleName").textContent = l.name + ".qed";
       sample.set(l.source);
       const doc = parse(l.source),
         model = systemModel(doc);

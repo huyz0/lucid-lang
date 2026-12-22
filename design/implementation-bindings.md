@@ -1,8 +1,8 @@
-# Checking implementations against Lucid models
+# Checking implementations against Qedo models
 
 ## Decision and scope
 
-Use one opt-in source comment format and one generator in the Lucid CLI. Put the
+Use one opt-in source comment format and one generator in the Qedo CLI. Put the
 comments on a test fixture or on the production interface. The model owns the
 transition rules. It can be handwritten or extracted from the same source
 file as the binding. The host compiler type-checks generated calls. The existing
@@ -11,18 +11,18 @@ Rust and TypeScript the same conformance checks without five compiler plugins.
 
 [Rattle](https://github.com/anthropics/rattle/tree/main/rattle) generates proof
 obligations about an intermediate representation and connects proofs to machine
-code under specific assumptions. Lucid checks a finite transition system and
+code under specific assumptions. Qedo checks a finite transition system and
 samples the implementation by replaying paths. A green suite means the bound
 observations agreed on those paths. It cannot establish linearizability, absence
 of hidden side effects, liveness, or correctness for every implementation history.
 
 ## Phase 1 — contract
 
-    // @lucid.model Bank Bank
-    // @lucid.state alice bob
-    // @lucid.reset set
-    // @lucid.observe balances
-    // @lucid.action Teller.transfer transfer
+    // @qedo.model Bank Bank
+    // @qedo.state alice bob
+    // @qedo.reset set
+    // @qedo.observe balances
+    // @qedo.action Teller.transfer transfer
 
 The first line names the model and host type. State order is both the argument
 order of reset and the component order of the snapshot. Each action maps a
@@ -39,7 +39,7 @@ Use a small typed facade for domain conversions or nonstandard signatures.
 
 ## Phase 2 — compilation
 
-    lucid bind examples/bank.lucid path/to/Bank.kt -o GeneratedBank.kt
+    qedo bind examples/bank.qed path/to/Bank.kt -o GeneratedBank.kt
 
 The extension selects the emitter. Bind the declarations against the compiled
 model before writing output. Match every state variable and every action,
@@ -58,17 +58,17 @@ The existing handwritten Adapter API remains available.
 
 | Input | Generated type | Snapshot and host conventions | Native entry point |
 | --- | --- | --- | --- |
-| Java | `JavaBankBinding` | Array, or getters listed after the snapshot method. The bank uses `balances getFirst getSecond` for Kotlin interop. | JUnit 5 `LucidTests.dynamicTests` |
-| Kotlin | `KotlinBankBinding` | Scalar for one variable, destructurable snapshot for more. | JUnit 5 `LucidTests.dynamicTests` |
-| Go | `BankBinding` | Interface or value type, multiple return values in state order. Use a test file in the same package. | `lucid.ForEach` with `testing.T` |
+| Java | `JavaBankBinding` | Array, or getters listed after the snapshot method. The bank uses `balances getFirst getSecond` for Kotlin interop. | JUnit 5 `QedoTests.dynamicTests` |
+| Kotlin | `KotlinBankBinding` | Scalar for one variable, destructurable snapshot for more. | JUnit 5 `QedoTests.dynamicTests` |
+| Go | `BankBinding` | Interface or value type, multiple return values in state order. Use a test file in the same package. | `qedo.ForEach` with `testing.T` |
 | Rust | `BankBinding` | Boxed object-safe trait, single value or tuple. Use `i64` for integer state and `u32` for IDs. Include the generated file in the test module. | `testing::run` in `#[test]` |
 | TypeScript | `BankBinding` | Exported interface or class, tuple snapshot including for one element, Boolean or promised Boolean action. | `forEachTest` with Vitest |
 
 The host name in the model directive replaces `Bank` in the generated name.
-Add `// @lucid.package bank` for the Go package or the TypeScript sibling module
+Add `// @qedo.package bank` for the Go package or the TypeScript sibling module
 `./bank`. JVM packages are optional and can be dotted. Rust uses the surrounding
-module. The Rust test crate needs `serde_json` and `lucid-trace`. TypeScript
-imports the public types of `@lucid-lang/trace`. The examples map this import
+module. The Rust test crate needs `serde_json` and `qedo-trace`. TypeScript
+imports the public types of `@qedo/trace`. The examples map this import
 to the workspace source for testing before a package build.
 
 ### Build integration and diagnostics
@@ -90,7 +90,7 @@ for a sweep and prints a warning.
 
 ## Phase 3 — execution
 
-    lucid tests --negative examples/bank.lucid -o tests.json
+    qedo tests --negative examples/bank.qed -o tests.json
 
 Keep the ordinary positive path cover. Additionally take one shortest prefix
 to each reachable model state and probe each disabled action copy on a fresh
@@ -120,7 +120,7 @@ observes state after reset and each successful check. A returned false on a
 positive step fails immediately. A returned true on a negative step fails even
 if the snapshot is unchanged. Returning false on a negative step leads to the
 ordinary state comparison. Recorded runs omit refusal attempts, so the remaining
-events can be passed to `lucid verify`. The type of each state value continues
+events can be passed to `qedo verify`. The type of each state value continues
 to come from the test document.
 
 The default positive cover is transitions. Changing `--cover` changes the
@@ -129,7 +129,7 @@ state, independent of the positive cover. The total budget defaults to 1,000
 cases. Generation costs an extra interpreter call per state and action copy,
 plus replay and serialization of each refusal prefix. For large models this can
 dominate test size. Reduce the model or increase `--max` explicitly. The command
-rejects multiple outcomes and unsupported unit kinds. Run `lucid check`
+rejects multiple outcomes and unsupported unit kinds. Run `qedo check`
 separately to evaluate the model's own properties.
 
 ### Reproducing the bank suite
@@ -137,18 +137,18 @@ separately to evaluate the model's own properties.
 From the repository root, with the native toolchains and web dependencies installed,
 
 ```sh
-cargo build -p lucid-checker
-export LUCID="$PWD/target/debug/lucid"
-"$LUCID" check examples/bank.lucid
+cargo build -p qedo-checker
+export QEDO="$PWD/target/debug/qedo"
+"$QEDO" check examples/bank.qed
 sh examples/bind-bank.sh
-cargo test -p lucid-checker --test bindings --test contracts
-cargo test -p lucid-trace --test bank
+cargo test -p qedo-checker --test bindings --test contracts
+cargo test -p qedo-trace --test bank
 (cd libs/go && go test -count=1 ./...)
 (cd libs/jvm && gradle check --rerun-tasks)
-(cd web && npm run typecheck -w lucid-trace && npm test -w lucid-trace)
+(cd web && npm run typecheck -w qedo-trace && npm test -w qedo-trace)
 ```
 
-The Go, JVM and TypeScript examples skip CLI-dependent tests without `LUCID`.
+The Go, JVM and TypeScript examples skip CLI-dependent tests without `QEDO`.
 Use an absolute path so it survives the working directory changes. Rust's bank
 test calls the checker library directly. Keep model and adapter generation on
 the same revision. The current wire format does not fingerprint the source.
@@ -174,7 +174,7 @@ A wrapper observing the object after return would have the same problem.
     if (alice < 10) return false
     alice -= 10
     bob += 10
-    // @lucid.commit Teller.transfer tracer teller
+    // @qedo.commit Teller.transfer tracer teller
     return true
 }
 ```
@@ -189,10 +189,10 @@ sink never re-enters the same critical section.
 
 | Language | Marker after the writes |
 | --- | --- |
-| Java and Kotlin | `// @lucid.commit Teller.transfer tracer teller` |
-| Go | `// @lucid.commit Teller.transfer b.Tracer teller alice=b.alice bob=b.bob` |
-| Rust | `// @lucid.commit Teller.transfer self.tracer teller alice=b.0 bob=b.1` |
-| TypeScript | `// @lucid.commit Teller.transfer this.tracer teller alice=this.alice bob=this.bob` |
+| Java and Kotlin | `// @qedo.commit Teller.transfer tracer teller` |
+| Go | `// @qedo.commit Teller.transfer b.Tracer teller alice=b.alice bob=b.bob` |
+| Rust | `// @qedo.commit Teller.transfer self.tracer teller alice=b.0 bob=b.1` |
+| TypeScript | `// @qedo.commit Teller.transfer this.tracer teller alice=this.alice bob=this.bob` |
 
 Instrumentation works independently of the test binding declarations. The
 compiled model supplies the action names, actor cardinality and state names.
@@ -205,17 +205,17 @@ that the marker is protected, or that a field represents the intended variable.
 ### Regeneration and CI
 
 ```sh
-src=crates/lucid-trace/examples/bank.rs
-"$LUCID" instrument examples/bank.lucid "$src"          # preview on stdout
-"$LUCID" instrument examples/bank.lucid "$src" --write
-"$LUCID" instrument examples/bank.lucid "$src" --check
-cargo run -q -p lucid-trace --example bank > bank.log
-"$LUCID" verify examples/bank.lucid bank.log
+src=crates/qedo-trace/examples/bank.rs
+"$QEDO" instrument examples/bank.qed "$src"          # preview on stdout
+"$QEDO" instrument examples/bank.qed "$src" --write
+"$QEDO" instrument examples/bank.qed "$src" --check
+cargo run -q -p qedo-trace --example bank > bank.log
+"$QEDO" verify examples/bank.qed bank.log
 ```
 
 The generated statement immediately follows its marker and ends in
-`// lucid:generated`. Rust chains also start with `// lucid:begin`. Reserve
-these tags for Lucid. Edit the directive and regenerate. When removing a marker,
+`// qedo:generated`. Rust chains also start with `// qedo:begin`. Reserve
+these tags for Qedo. Edit the directive and regenerate. When removing a marker,
 remove its generated statement too. The CLI rejects orphan tags. Preview and
 check leave the input untouched. Check returns 0 when current, 1 when stale,
 and 2 for errors. Write validates the entire file first and replaces a changed
@@ -249,39 +249,39 @@ remain outside this guarantee.
 ## Phase 5 — inline contracts
 
 The five bank examples now use the same declarative comments. The checker's
-[contract tests](../crates/lucid-checker/tests/contracts.rs) keep the
-[handwritten bank](../examples/bank.lucid) as an independent reference.
-Extracting an annotated file produces ordinary Lucid source that can be
+[contract tests](../crates/qedo-checker/tests/contracts.rs) keep the
+[handwritten bank](../examples/bank.qed) as an independent reference.
+Extracting an annotated file produces ordinary Qedo source that can be
 reviewed, checked, visualized and used with existing trace tooling.
 
 ```go
-// @lucid.package bank
-// @lucid.model Bank Bank
-// @lucid.var alice: 0..30 = 30
-// @lucid.var bob: 0..30 = 0
-// @lucid.actor Teller count 2
-// @lucid.state alice bob
-// @lucid.reset Set
-// @lucid.observe Balances
-// @lucid.action Teller.transfer Transfer
-// @lucid.enabled alice >= 10
-// @lucid.ensures alice == old(alice) - 10
-// @lucid.ensures bob == old(bob) + 10
-// @lucid.done alice < 10
-// @lucid.invariant "money is conserved": alice + bob == 30
-// @lucid.possible "Bob can get everything": bob == 30
+// @qedo.package bank
+// @qedo.model Bank Bank
+// @qedo.var alice: 0..30 = 30
+// @qedo.var bob: 0..30 = 0
+// @qedo.actor Teller count 2
+// @qedo.state alice bob
+// @qedo.reset Set
+// @qedo.observe Balances
+// @qedo.action Teller.transfer Transfer
+// @qedo.enabled alice >= 10
+// @qedo.ensures alice == old(alice) - 10
+// @qedo.ensures bob == old(bob) + 10
+// @qedo.done alice < 10
+// @qedo.invariant "money is conserved": alice + bob == 30
+// @qedo.possible "Bob can get everything": bob == 30
 ```
 
 ### Using a contract
 
 ```sh
 src=libs/go/examples/bank/bank.go
-"$LUCID" extract "$src" -o target/bank.lucid
-"$LUCID" check "$src"
-"$LUCID" tests --negative "$src" -o target/bank-tests.json
-"$LUCID" verify "$src" bank.log
-"$LUCID" bind "$src" -o libs/go/examples/bank/binding_test.go
-"$LUCID" instrument "$src" --check
+"$QEDO" extract "$src" -o target/bank.qed
+"$QEDO" check "$src"
+"$QEDO" tests --negative "$src" -o target/bank-tests.json
+"$QEDO" verify "$src" bank.log
+"$QEDO" bind "$src" -o libs/go/examples/bank/binding_test.go
+"$QEDO" instrument "$src" --check
 ```
 
 Omit `-o` to print the extracted model. The CLI accepts Java, Kotlin, Go,
@@ -289,7 +289,7 @@ Rust and TypeScript source extensions in the model position. With one host
 file, `bind` and `instrument` use it for both inputs. With two files the
 first supplies the model and the second supplies the binding or commit sites.
 An explicit external model takes precedence. The library entry point is
-`lucid_checker::conform::contracts::extract(source)`.
+`qedo_checker::conform::contracts::extract(source)`.
 
 ### Semantics and validation
 
@@ -311,19 +311,19 @@ An explicit external model takes precedence. The library entry point is
   Bare variable reads on the right are ambiguous and rejected. The generator
   computes **all** right-hand sides in fresh local variables before assigning
   any state. Thus `x == old(y)` and `y == old(x)` swap their values even
-  though Lucid executes statements sequentially. Locals introduce no extra
+  though Qedo executes statements sequentially. Locals introduce no extra
   model transitions. A regression test covers swapping, conditional updates,
   Boolean state and collisions with temporary names.
 * Guards, `done`, `invariant` and `possible` read the current state directly.
   The last two require distinct quoted labels and emit `always` and
   `possible` expectations. The optional `done` predicate specifies normal
   termination for deadlock checks.
-* Expressions use Lucid syntax and its parser. Supported operations include
+* Expressions use Qedo syntax and its parser. Supported operations include
   arithmetic, comparisons, Boolean connectives and conditional expressions.
   Contract validation checks types and resolves names. The generated source
   must parse and compile before extraction succeeds. Directive errors identify
-  the host line. Lucid compiler errors refer to the generated model.
-* Arithmetic uses Lucid's integer semantics. Run `check` to detect errors
+  the host line. Qedo compiler errors refer to the generated model.
+* Arithmetic uses Qedo's integer semantics. Run `check` to detect errors
   in reachable states, including assignments outside the declared range.
   Do not assume the host's integer overflow, division or rounding behavior
   matches the model. No host expressions are evaluated during extraction.
@@ -345,10 +345,10 @@ Holding a mutex across a checkpoint can block another actor that needs the
 mutex, which appears as a timeout.
 
 ```go
-// @lucid.yield b.Tracer teller
+// @qedo.yield b.Tracer teller
 ```
 
-Run `lucid instrument` to generate a checkpoint using the given tracer and
+Run `qedo instrument` to generate a checkpoint using the given tracer and
 actor ID. An ordinary tracer returns immediately in Go, Rust and the JVM. In
 TypeScript the generated await yields a microtask. Replay supplies a special
 tracer that hands control back to the scheduler. The scheduler selects which
@@ -359,17 +359,17 @@ about the other actor. No requirement to wait for all readers is encoded.
 
 ```sh
 src=libs/go/examples/bank/bank.go
-"$LUCID" schedules "$src" --action Teller.transfer
-"$LUCID" schedules "$src" --action Teller.transfer --replay 1,2,1,2
-"$LUCID" schedules "$src" --action Teller.transfer --points 5 --sample 40 --seed 71
-cargo test -p lucid-trace --test bank explore_and_replay -- --nocapture
+"$QEDO" schedules "$src" --action Teller.transfer
+"$QEDO" schedules "$src" --action Teller.transfer --replay 1,2,1,2
+"$QEDO" schedules "$src" --action Teller.transfer --points 5 --sample 40 --seed 71
+cargo test -p qedo-trace --test bank explore_and_replay -- --nocapture
 ```
 
 The CLI emits one comma-separated replay token per line. It does not load or
 run host code. Feed the output into the native replay helper and verify the
 resulting JSON lines. The command with `--replay` validates and emits one token
 for rerunning an individual order. The Rust API exposes the same planner as
-`lucid_checker::conform::schedules::plans`.
+`qedo_checker::conform::schedules::plans`.
 
 The current workload invokes one action once on each numbered copy of a single
 actor type. The model supplies the copy count. `--points N` is the number of
@@ -379,7 +379,7 @@ checkpoint or return. With no checkpoints the only choices are serial orders.
 The planner limits a schedule to 256 segments. Exhaustive mode enumerates
 distinct multiset permutations in lexicographic order. It returns an error
 without emitting partial results if it would exceed `--max` (default 1,000).
-`--sample N --seed S` uses Lucid's reproducible random generator to shuffle
+`--sample N --seed S` uses Qedo's reproducible random generator to shuffle
 the segments N times and omit duplicate orders. The sample count is a draw
 budget, limited by `--max`. Sampling can miss bugs.
 
@@ -394,7 +394,7 @@ Keep disabled-action testing in the sequential negative suite.
 | --- | --- |
 | Java | `Schedule.replay(token, t -> new JavaBank(t)::transfer)` |
 | Kotlin | `Schedule.replay(token) { t -> java.util.function.IntPredicate(LockedBank(t)::transfer) }` |
-| Go | `lucid.Replay(token, func(t *lucid.Tracer) func(int) bool { return NewLocked(t).Transfer })` |
+| Go | `qedo.Replay(token, func(t *qedo.Tracer) func(int) bool { return NewLocked(t).Transfer })` |
 | Rust | `schedule::replay(token, \|t\| { let b = locked(t); move \|id\| b.transfer(id) })` |
 | TypeScript | `await replay(token, t => { const b = new SafeBank(t); return id => b.transfer(id); })` |
 
@@ -438,14 +438,14 @@ They check types, dispatch and integration assumptions that the solver cannot se
 
 ```sh
 src=libs/go/examples/bank/bank.go
-"$LUCID" prove "$src" --impl Locked --action Teller.transfer
-"$LUCID" prove "$src" --impl Strict --action Teller.transfer --solver cvc5
-"$LUCID" prove "$src" --impl Racy --action Teller.transfer --smt-out target/go-racy
+"$QEDO" prove "$src" --impl Locked --action Teller.transfer
+"$QEDO" prove "$src" --impl Strict --action Teller.transfer --solver cvc5
+"$QEDO" prove "$src" --impl Racy --action Teller.transfer --smt-out target/go-racy
 z3 target/go-racy/interference-initial.smt2
 ```
 
-The last two Lucid commands should exit with 1. Use a fresh output directory.
-Lucid creates one standalone file per obligation before invoking the solver
+The last two Qedo commands should exit with 1. Use a fresh output directory.
+Qedo creates one standalone file per obligation before invoking the solver
 and refuses to overwrite existing files. Each contains the assumptions, scope
 and a search for a violation. Run them in the order shown by the CLI.
 A satisfying result for a peer query only has meaning after the sequential
@@ -453,21 +453,21 @@ queries pass. The CLI requests concrete values for the first violation.
 
 | Source | Proved within scope | Early refusal | Lost update |
 | --- | --- | --- | --- |
-| [bank.rs](../crates/lucid-trace/tests/bank.rs) | Locked | Strict | Racy |
+| [bank.rs](../crates/qedo-trace/tests/bank.rs) | Locked | Strict | Racy |
 | [bank.go](../libs/go/examples/bank/bank.go) | Locked | Strict | Racy |
-| [bank.ts](../web/lucid-trace/examples/bank.ts) | SafeBank | StrictBank | RacyBank |
+| [bank.ts](../web/qedo-trace/examples/bank.ts) | SafeBank | StrictBank | RacyBank |
 | [Bank.kt](../libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/Bank.kt) | LockedBank | StrictBank | RacyBank |
 | [JavaBankTest.java](../libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaBankTest.java) | JavaBank | StrictJavaBank | RacyJavaBank |
 
 ### Translation and trust boundary
 
-The model side reuses the phase 5 extractor and Lucid type checker. It lowers
+The model side reuses the phase 5 extractor and Qedo type checker. It lowers
 bounded integers, comparisons, Boolean connectives, addition and subtraction
 from the contract AST into quantifier-free linear integer arithmetic. The
 generated temporaries make every right-hand side read the pre-state. Ranges
 and `always` invariants define the domain. This includes valid states even
 when no execution reaches them. Check `possible`, completion and reachability
-separately with `lucid check`.
+separately with `qedo check`.
 
 The implementation side parses the host source with the corresponding
 Tree-sitter grammar. It selects the requested type and bound method and matches
@@ -532,7 +532,7 @@ miss the bug. Phase 6 can reproduce the same failure on the real runtime.
 | ERROR | 2 | Solver, protocol or output failure |
 
 `--timeout-ms` sets the solver budget per query (default 5000).
-`cargo test -p lucid-checker --test proof -- --nocapture` checks translation
+`cargo test -p qedo-checker --test proof -- --nocapture` checks translation
 and runs the matrix for each installed solver. CI installs Z3. Tests also
 mutate the guard, credit amount and return value while keeping the contract
 fixed, and require unsupported statements to fail closed.
@@ -545,14 +545,14 @@ counterexample or a nonconforming log still gives exit 1.
 
 ```sh
 src=libs/go/examples/bank/bank.go
-"$LUCID" prove "$src" --impl Racy --action Teller.transfer --studio lost.json
-"$LUCID" prove "$src" --impl Strict --action Teller.transfer --studio guard.json
-"$LUCID" verify "$src" run.log --impl Racy --studio observed.json
+"$QEDO" prove "$src" --impl Racy --action Teller.transfer --studio lost.json
+"$QEDO" prove "$src" --impl Strict --action Teller.transfer --studio guard.json
+"$QEDO" verify "$src" run.log --impl Racy --studio observed.json
 ```
 
 Serve `web/studio` locally and open [the replay viewer](../web/studio/replay.html).
 Choose a report, select a run and move the step slider. Click a source
-location to compare the host statement with the Lucid declaration, guard or update.
+location to compare the host statement with the Qedo declaration, guard or update.
 
 ### What the links mean
 
@@ -580,7 +580,7 @@ location to compare the host statement with the Lucid declaration, guard or upda
 
 ### Snapshot and portability
 
-The separate `lucid-studio/1` JSON document contains the original host file,
+The separate `qedo-studio/1` JSON document contains the original host file,
 extracted model, implementation name, action-indexed ranges and ordered runs.
 It leaves the existing `verify --json` output unchanged. Host ranges are
 half-open, with one-based lines and Unicode scalar columns. Studio validates
@@ -596,12 +596,12 @@ discovered lost update per language. Each log file is created exclusively.
 Use the toolchains and CLI described above and a built Studio with Chrome.
 
 ```sh
-export LUCID="$PWD/target/debug/lucid"
-export LUCID_REPLAY_DIR="$(mktemp -d)"
-cargo test -p lucid-trace --test bank explore_and_replay_lost_update
+export QEDO="$PWD/target/debug/qedo"
+export QEDO_REPLAY_DIR="$(mktemp -d)"
+cargo test -p qedo-trace --test bank explore_and_replay_lost_update
 (cd libs/go && go test -count=1 ./examples/bank)
 (cd libs/jvm && gradle --rerun-tasks :examples:bank-kotlin:test)
-(cd web/lucid-trace && ../node_modules/.bin/vitest run examples/bank.test.ts)
+(cd web/qedo-trace && ../node_modules/.bin/vitest run examples/bank.test.ts)
 sh web/studio/bank-reports.sh
 python3 -m http.server 8000 --bind 127.0.0.1 --directory web/studio
 ```
@@ -613,27 +613,27 @@ a lost-update counterexample and a deviating log.
 ## Phase 9 — project discovery and multi-file contracts
 
 A model belongs to one host language. Its entry file contains one
-`// @lucid.model Name HostType`. Other source files join it with one
-`// @lucid.part Name` each. The host type can be omitted for model-only
+`// @qedo.model Name HostType`. Other source files join it with one
+`// @qedo.part Name` each. The host type can be omitted for model-only
 projects. Each file contributes declarations in its own language's line
 comments. The example uses an entry file and a state file.
 
 ```go
 // bank.go
-// @lucid.model Bank Bank
-// @lucid.include state.go
-// @lucid.action Teller.transfer Transfer
-// @lucid.enabled alice >= 10
-// @lucid.ensures alice == old(alice) - 10
-// @lucid.ensures bob == old(bob) + 10
+// @qedo.model Bank Bank
+// @qedo.include state.go
+// @qedo.action Teller.transfer Transfer
+// @qedo.enabled alice >= 10
+// @qedo.ensures alice == old(alice) - 10
+// @qedo.ensures bob == old(bob) + 10
 ```
 
 ```go
 // state.go
-// @lucid.part Bank
-// @lucid.var alice: 0..30 = 30
-// @lucid.var bob: 0..30 = 0
-// @lucid.actor Teller count 2
+// @qedo.part Bank
+// @qedo.var alice: 0..30 = 30
+// @qedo.var bob: 0..30 = 0
+// @qedo.actor Teller count 2
 const initialAlice = 30
 ```
 
@@ -645,25 +645,25 @@ const initialAlice = 30
   Every matching part is included exactly once. The walk skips symbolic links
   and directories named `.git`, `.gradle`, `.idea`, `vendor`, `node_modules`,
   `target`, `build`, `dist` or `out`. No build system or classpath is needed.
-* An entry file loads only the parts listed in `@lucid.include`. A listed file
+* An entry file loads only the parts listed in `@qedo.include`. A listed file
   is required in both modes. Paths are relative to the entry, without spaces,
   absolute paths, symlinks or parent traversal. Only a root can include files.
   List all required parts to keep single-file and directory commands equivalent.
-* Use `lucid_checker::conform::project::load` from native Rust code. It returns
+* Use `qedo_checker::conform::project::load` from native Rust code. It returns
   the ordered input paths, original entry source, binding directives and
-  type-checked Lucid text. The string-only `contracts::extract` has no
+  type-checked Qedo text. The string-only `contracts::extract` has no
   filesystem context and continues to handle self-contained contracts.
 
 ```sh
 p=libs/go/examples/bank
-"$LUCID" extract "$p" --model Bank
-"$LUCID" check "$p" --model Bank
-"$LUCID" tests "$p" --model Bank --negative
-"$LUCID" bind "$p" --model Bank
-"$LUCID" instrument "$p" "$p/bank.go" --model Bank --check
-"$LUCID" schedules "$p" --model Bank --action Teller.transfer
-"$LUCID" prove "$p" --model Bank --impl Locked --action Teller.transfer
-"$LUCID" verify "$p" run.log --model Bank --impl Racy --studio observed.json
+"$QEDO" extract "$p" --model Bank
+"$QEDO" check "$p" --model Bank
+"$QEDO" tests "$p" --model Bank --negative
+"$QEDO" bind "$p" --model Bank
+"$QEDO" instrument "$p" "$p/bank.go" --model Bank --check
+"$QEDO" schedules "$p" --model Bank --action Teller.transfer
+"$QEDO" prove "$p" --model Bank --impl Locked --action Teller.transfer
+"$QEDO" verify "$p" run.log --model Bank --impl Racy --studio observed.json
 ```
 
 ### Resolution and boundaries
@@ -671,7 +671,7 @@ p=libs/go/examples/bank
 Each candidate containing a marker is parsed independently with the existing
 Tree-sitter grammar. Only standalone line comments count. This excludes sample
 directives inside multiline strings or block comments. Tree-sitter supplies
-syntax and locations. Lucid links fragments by explicit model name, orders the
+syntax and locations. Qedo links fragments by explicit model name, orders the
 root first and parts by path, then resolves all variables and actors before
 checking expressions. Keep an action and its guard and effects in one file.
 Duplicate or missing declarations, conflicting effects and incomplete frames
@@ -685,15 +685,15 @@ as verification evidence. Phase 10 adds compiler-backed selection and cross-file
 
 | Language | Entry | State and actor |
 | --- | --- | --- |
-| Rust | [bank.rs](../crates/lucid-trace/tests/bank.rs) | [bank/state.rs](../crates/lucid-trace/tests/bank/state.rs) |
+| Rust | [bank.rs](../crates/qedo-trace/tests/bank.rs) | [bank/state.rs](../crates/qedo-trace/tests/bank/state.rs) |
 | Go | [bank.go](../libs/go/examples/bank/bank.go) | [state.go](../libs/go/examples/bank/state.go) |
-| TypeScript | [bank.ts](../web/lucid-trace/examples/bank.ts) | [bank-state.ts](../web/lucid-trace/examples/bank-state.ts) |
+| TypeScript | [bank.ts](../web/qedo-trace/examples/bank.ts) | [bank-state.ts](../web/qedo-trace/examples/bank-state.ts) |
 | Kotlin | [Bank.kt](../libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/Bank.kt) | [BankState.kt](../libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/BankState.kt) |
 | Java | [JavaBankTest.java](../libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaBankTest.java) | [BankState.java](../libs/jvm/examples/bank-kotlin/src/test/java/bank/BankState.java) |
 
 The native implementations use their state file's initial-balance constant.
 The inline declaration still gives the expected value explicitly. Run
-`cargo test -p lucid-checker --test contracts` to compare assembly by file
+`cargo test -p qedo-checker --test contracts` to compare assembly by file
 and directory against the handwritten bank, generated tests and schedules.
 
 ## Phase 10 — compiler-backed implementation resolution
@@ -709,8 +709,8 @@ part in the project as described in phase 9.
 | Java | javac analyzes package siblings with annotation processing disabled. Check subtype, override and signature. | [RacyJavaBank.java](../libs/jvm/examples/bank-kotlin/src/test/java/bank/RacyJavaBank.java) |
 | Kotlin | Standalone Kotlin Analysis API loads the source directory, SDK and dependencies. Check overridden callable IDs and parameter and result types. | [RacyBank.kt](../libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/RacyBank.kt) |
 | Go | go/packages loads the active non-test package with syntax. go/types checks the pointer method set against the interface and finds the direct method. | [racy.go](../libs/go/examples/bank/racy.go) |
-| Rust | Cargo invokes rustc on the integration test. Match a typed MIR method header and source impl location, then check the declared trait in the source. | [bank/racy.rs](../crates/lucid-trace/tests/bank/racy.rs) |
-| TypeScript | The TypeScript compiler reads the nearest tsconfig, checks structural assignability to the entry interface and resolves a declared method. | [racy-bank.ts](../web/lucid-trace/examples/racy-bank.ts) |
+| Rust | Cargo invokes rustc on the integration test. Match a typed MIR method header and source impl location, then check the declared trait in the source. | [bank/racy.rs](../crates/qedo-trace/tests/bank/racy.rs) |
+| TypeScript | The TypeScript compiler reads the nearest tsconfig, checks structural assignability to the entry interface and resolves a declared method. | [racy-bank.ts](../web/qedo-trace/examples/racy-bank.ts) |
 
 ### Running the compiler path
 
@@ -720,19 +720,19 @@ the helpers for the languages you use. The TypeScript helper pins a JS
 compiler API independently of the web workspace's CLI.
 
 ```sh
-cargo build -p lucid-checker
-export LUCID="$PWD/target/debug/lucid"
-export LUCID_SYMBOLS_HOME="$PWD/tools/symbols"
+cargo build -p qedo-checker
+export QEDO="$PWD/target/debug/qedo"
+export QEDO_SYMBOLS_HOME="$PWD/tools/symbols"
 (cd tools/symbols/go && go build -o symbols .)
 (cd tools/symbols/typescript && npm ci --ignore-scripts)
 gradle -p tools/symbols/kotlin installSymbols
-(cd libs/jvm && gradle :examples:bank-kotlin:lucidClasspaths)
+(cd libs/jvm && gradle :examples:bank-kotlin:qedoClasspaths)
 
 src=libs/go/examples/bank/bank.go
-"$LUCID" resolve "$src" --impl Racy --action Teller.transfer
-"$LUCID" instrument "$src" --impl Racy --action Teller.transfer --check
-"$LUCID" instrument "$src" --impl Racy --action Teller.transfer --write
-"$LUCID" prove "$src" --compiler --impl Racy --action Teller.transfer --studio lost.json
+"$QEDO" resolve "$src" --impl Racy --action Teller.transfer
+"$QEDO" instrument "$src" --impl Racy --action Teller.transfer --check
+"$QEDO" instrument "$src" --impl Racy --action Teller.transfer --write
+"$QEDO" prove "$src" --compiler --impl Racy --action Teller.transfer --studio lost.json
 ```
 
 The last command should exit 1 with an interference counterexample. The
@@ -768,8 +768,8 @@ The initial signature is a counted actor ID and a Boolean result, including
 an awaited TypeScript result. Use simple implementation names, direct
 methods and an already type-checkable source set. Java and Kotlin default
 to the bank's test and main classpaths respectively. Set
-`LUCID_JVM_CLASSPATH` for another module. Rust defaults to a test named
-after the entry stem, overridable with `LUCID_RUST_TEST`. Its textual MIR
+`QEDO_JVM_CLASSPATH` for another module. Rust defaults to a test named
+after the entry stem, overridable with `QEDO_RUST_TEST`. Its textual MIR
 adapter is compiler-version sensitive and requires a visible trait impl
 and an `&self, u32` method returning `bool`. It does not resolve arbitrary
 aliases or macro-generated methods. Phase 11 builds on this selection to check supported direct calls.
@@ -777,7 +777,7 @@ aliases or macro-generated methods. Phase 11 builds on this selection to check s
 Run `sh tools/symbols/check-bank.sh` to remove each generated checkpoint
 in a temporary copy, require stale detection, regenerate via the compiler
 and compare both files byte for byte. Run the phase 8 collection commands
-with `export LUCID_COMPILER=1` to check five safe proofs, ten negative
+with `export QEDO_COMPILER=1` to check five safe proofs, ten negative
 proofs and five native logs. The browser test follows links between
 implementation and contract files in the resulting 20 reports.
 
@@ -792,9 +792,9 @@ contract through an incorrect guard, incorrect arithmetic or stale arguments.
 
 | Language | Helper source | Direct call supported here |
 | --- | --- | --- |
-| Rust | [math.rs](../crates/lucid-trace/tests/bank/math.rs) | An explicit crate module with a path attribute |
+| Rust | [math.rs](../crates/qedo-trace/tests/bank/math.rs) | An explicit crate module with a path attribute |
 | Go | [math.go](../libs/go/examples/bank/math.go) | A function in the same package |
-| TypeScript | [bank-math.ts](../web/lucid-trace/examples/bank-math.ts) | A namespace import from a sibling file |
+| TypeScript | [bank-math.ts](../web/qedo-trace/examples/bank-math.ts) | A namespace import from a sibling file |
 | Kotlin | [TransferMath.kt](../libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/TransferMath.kt) | A member of an internal object |
 | Java | [TransferMath.java](../libs/jvm/examples/bank-kotlin/src/test/java/bank/TransferMath.java) | A static method on a final class |
 
@@ -831,8 +831,8 @@ Use a new output directory, since report creation refuses to overwrite files.
 
 ```sh
 src=libs/go/examples/bank/bank.go
-"$LUCID" prove "$src" --compiler --impl Locked --action Teller.transfer
-cargo test -p lucid-checker --test proof
+"$QEDO" prove "$src" --compiler --impl Locked --action Teller.transfer
+cargo test -p qedo-checker --test proof
 ```
 
 The solver tests use both installed solvers. In temporary projects they fix
@@ -845,8 +845,8 @@ To add five compiler-backed helper failures to the 20 phase 8 reports, use
 the same absolute replay directory after collecting them.
 
 ```sh
-LUCID_HELPER_DIR="$LUCID_REPLAY_DIR" sh tools/symbols/check-bank.sh
-(cd web/studio && node build.mjs && node replay-test.mjs "$LUCID_REPLAY_DIR")
+QEDO_HELPER_DIR="$QEDO_REPLAY_DIR" sh tools/symbols/check-bank.sh
+(cd web/studio && node build.mjs && node replay-test.mjs "$QEDO_REPLAY_DIR")
 ```
 
 ### Boundaries
@@ -871,9 +871,9 @@ one layer without editing its caller.
 
 | Language | Intermediate functions | Ledger | Compiler evidence |
 | --- | --- | --- | --- |
-| Rust | [math.rs](../crates/lucid-trace/tests/bank/math.rs) | [ledger.rs](../crates/lucid-trace/tests/bank/ledger.rs) | rustc MIR definitions and direct call terminators |
+| Rust | [math.rs](../crates/qedo-trace/tests/bank/math.rs) | [ledger.rs](../crates/qedo-trace/tests/bank/ledger.rs) | rustc MIR definitions and direct call terminators |
 | Go | [math.go](../libs/go/examples/bank/math.go) | [ledger.go](../libs/go/examples/bank/ledger.go) | go/types static callees and declaration positions |
-| TypeScript | [bank-math.ts](../web/lucid-trace/examples/bank-math.ts) | [bank-ledger.ts](../web/lucid-trace/examples/bank-ledger.ts) | TypeScript resolved signatures and their declarations |
+| TypeScript | [bank-math.ts](../web/qedo-trace/examples/bank-math.ts) | [bank-ledger.ts](../web/qedo-trace/examples/bank-ledger.ts) | TypeScript resolved signatures and their declarations |
 | Kotlin | [TransferMath.kt](../libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/TransferMath.kt) | [Ledger.kt](../libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/Ledger.kt) | Kotlin Analysis API resolved functions and PSI declarations |
 | Java | [TransferMath.java](../libs/jvm/examples/bank-kotlin/src/test/java/bank/TransferMath.java) | [JavaLedger.java](../libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaLedger.java) | javac executable elements and declaration trees |
 
@@ -884,9 +884,9 @@ workspace root with a fresh report path.
 
 ```sh
 src=libs/go/examples/bank/bank.go
-"$LUCID" resolve "$src" --impl Strict --action Teller.transfer
-"$LUCID" prove "$src" --compiler --impl Locked --action Teller.transfer
-"$LUCID" prove "$src" --compiler --impl Racy --action Teller.transfer --studio race.json
+"$QEDO" resolve "$src" --impl Strict --action Teller.transfer
+"$QEDO" prove "$src" --compiler --impl Locked --action Teller.transfer
+"$QEDO" prove "$src" --compiler --impl Racy --action Teller.transfer --studio race.json
 ```
 
 The last command should exit 1. The first prints the reachable project calls
@@ -943,9 +943,9 @@ guard, checkpoint, lock or synchronous section, commit event and return.
 
 | Language | Interface | Teller 1 | Teller 2 | Mutable state |
 | --- | --- | --- | --- | --- |
-| Rust | [posting.rs](../crates/lucid-trace/tests/bank/posting.rs) | [standard.rs](../crates/lucid-trace/tests/bank/standard.rs) | [reverse.rs](../crates/lucid-trace/tests/bank/reverse.rs) | Shared references to boxed accounts |
+| Rust | [posting.rs](../crates/qedo-trace/tests/bank/posting.rs) | [standard.rs](../crates/qedo-trace/tests/bank/standard.rs) | [reverse.rs](../crates/qedo-trace/tests/bank/reverse.rs) | Shared references to boxed accounts |
 | Go | [posting.go](../libs/go/examples/bank/posting.go) | [standard.go](../libs/go/examples/bank/standard.go) | [reverse.go](../libs/go/examples/bank/reverse.go) | Account pointers |
-| TypeScript | [posting.ts](../web/lucid-trace/examples/posting.ts) | [standard-posting.ts](../web/lucid-trace/examples/standard-posting.ts) | [reverse-posting.ts](../web/lucid-trace/examples/reverse-posting.ts) | Account references |
+| TypeScript | [posting.ts](../web/qedo-trace/examples/posting.ts) | [standard-posting.ts](../web/qedo-trace/examples/standard-posting.ts) | [reverse-posting.ts](../web/qedo-trace/examples/reverse-posting.ts) | Account references |
 | Kotlin | [Posting.kt](../libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/Posting.kt) | [StandardPosting.kt](../libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/StandardPosting.kt) | [ReversePosting.kt](../libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/ReversePosting.kt) | Account references |
 | Java | [JavaPosting.java](../libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaPosting.java) | [JavaStandardPosting.java](../libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaStandardPosting.java) | [JavaReversePosting.java](../libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaReversePosting.java) | Account references |
 
@@ -987,13 +987,13 @@ workspace root. Use a fresh directory for Studio reports.
 
 ```sh
 src=libs/go/examples/bank/bank.go
-"$LUCID" resolve "$src" --impl Locked --action Teller.transfer
-"$LUCID" prove "$src" --compiler --impl Locked --action Teller.transfer
-cargo test -p lucid-checker --test proof
+"$QEDO" resolve "$src" --impl Locked --action Teller.transfer
+"$QEDO" prove "$src" --compiler --impl Locked --action Teller.transfer
+cargo test -p qedo-checker --test proof
 ```
 
-Run the phase 8 collection with `LUCID_COMPILER=1` and then run
-`LUCID_HELPER_DIR="$LUCID_REPLAY_DIR" sh tools/symbols/check-bank.sh`.
+Run the phase 8 collection with `QEDO_COMPILER=1` and then run
+`QEDO_HELPER_DIR="$QEDO_REPLAY_DIR" sh tools/symbols/check-bank.sh`.
 The script mutates temporary copies. It first checks the ledger and restores
 it, then changes only the reverse implementation to credit nine. A proof
 must identify teller 2 and the exact faulty assignment. Run the Studio
@@ -1016,15 +1016,15 @@ The proof must preserve their identity even when the two balances are equal.
 
 | Language | Heap representation | Balance mutation |
 | --- | --- | --- |
-| Rust | [Boxed accounts inside the mutex](../crates/lucid-trace/tests/bank/accounts.rs) | Shared borrow and `Cell::set` |
+| Rust | [Boxed accounts inside the mutex](../crates/qedo-trace/tests/bank/accounts.rs) | Shared borrow and `Cell::set` |
 | Go | [Pointers in a book](../libs/go/examples/bank/accounts.go) | Pointer field assignment |
-| TypeScript | [Readonly object references](../web/lucid-trace/examples/accounts.ts) | Mutable number field |
+| TypeScript | [Readonly object references](../web/qedo-trace/examples/accounts.ts) | Mutable number field |
 | Kotlin | [Immutable references](../libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/Accounts.kt) | Volatile integer field |
 | Java | [Final references](../libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaBook.java) | Integer field under the monitor |
 
 ### From allocation to post-state
 
-1. [Heap lowering](../crates/lucid-checker/src/conform/proof/heap.rs) checks
+1. [Heap lowering](../crates/qedo-checker/src/conform/proof/heap.rs) checks
    the project for one supported book layout with two fresh initializers.
    It maps each balance projection to an allocation slot. Rust snapshots
    the cells into a tuple immediately after posting for the generated trace.
@@ -1057,7 +1057,7 @@ script restores the arithmetic mutation before redirecting the payee in a
 temporary copy. For TypeScript it disables the unused-parameter diagnostic
 only in that copy because the bug leaves `destination` unused. The five
 `*-alias.json` files bring the Studio replay suite to 35 reports.
-`cargo test -p lucid-checker --test proof` also exercises caller argument
+`cargo test -p qedo-checker --test proof` also exercises caller argument
 aliasing, extra local references, unknown references, unsupported
 initializers and both write orders with the installed solvers.
 
@@ -1080,9 +1080,9 @@ accounts in the order determined by the runtime teller ID.
 
 | Language | Map declaration | Transfer |
 | --- | --- | --- |
-| Rust | [`HashMap<u32, Account>`](../crates/lucid-trace/tests/bank/accounts.rs) | [bank.rs](../crates/lucid-trace/tests/bank.rs) |
+| Rust | [`HashMap<u32, Account>`](../crates/qedo-trace/tests/bank/accounts.rs) | [bank.rs](../crates/qedo-trace/tests/bank.rs) |
 | Go | [`map[int]*Account`](../libs/go/examples/bank/accounts.go) | [bank.go](../libs/go/examples/bank/bank.go) |
-| TypeScript | [`ReadonlyMap<number, Account>`](../web/lucid-trace/examples/accounts.ts) | [bank.ts](../web/lucid-trace/examples/bank.ts) |
+| TypeScript | [`ReadonlyMap<number, Account>`](../web/qedo-trace/examples/accounts.ts) | [bank.ts](../web/qedo-trace/examples/bank.ts) |
 | Kotlin | [`Map<Int, Account>`](../libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/Accounts.kt) | [Bank.kt](../libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/Bank.kt) |
 | Java | [`Map<Integer, Account>`](../libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaBook.java) | [JavaBankTest.java](../libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaBankTest.java) |
 
@@ -1103,7 +1103,7 @@ The temporary alias on the second path is legal. No write has happened
 yet. Rejecting the transfer as soon as the two references coincide would
 produce a false alarm.
 
-[Map lowering](../crates/lucid-checker/src/conform/proof/accounts_map.rs)
+[Map lowering](../crates/qedo-checker/src/conform/proof/accounts_map.rs)
 checks for a fixed map containing exactly one fresh account per key. It
 evaluates each supported key expression for both actor IDs. The existing
 two-teller check in the proof generator bounds this enumeration. Each
@@ -1134,10 +1134,10 @@ Both failures are reported as `alias-update`. The first Studio source
 link opens the lookup or reassignment on the failing path. The remaining
 links show the posting writes, dispatch and map allocation.
 
-Run the phase 8 report collection with `LUCID_COMPILER=1`, then run
-`LUCID_HELPER_DIR="$LUCID_REPLAY_DIR" sh tools/symbols/check-bank.sh`.
+Run the phase 8 report collection with `QEDO_COMPILER=1`, then run
+`QEDO_HELPER_DIR="$QEDO_REPLAY_DIR" sh tools/symbols/check-bank.sh`.
 The five `*-lookup.json` and five `*-reassign.json` reports bring the
-replay suite to 45 cases. Run `node web/studio/replay-test.ts "$LUCID_REPLAY_DIR"`
+replay suite to 45 cases. Run `node web/studio/replay-test.ts "$QEDO_REPLAY_DIR"`
 after building Studio. The proof tests also check duplicate keys, unknown
 references, missing keys and reuse of a mutable reference across stores.
 
@@ -1162,9 +1162,9 @@ independent of the number of tellers.
 
 | Language | Book implementation | Safe bank API |
 | --- | --- | --- |
-| Rust | [accounts.rs](../crates/lucid-trace/tests/bank/accounts.rs) | [open_account, close_account](../crates/lucid-trace/tests/bank.rs) |
+| Rust | [accounts.rs](../crates/qedo-trace/tests/bank/accounts.rs) | [open_account, close_account](../crates/qedo-trace/tests/bank.rs) |
 | Go | [accounts.go](../libs/go/examples/bank/accounts.go) | [OpenAccount, CloseAccount](../libs/go/examples/bank/bank.go) |
-| TypeScript | [accounts.ts](../web/lucid-trace/examples/accounts.ts) | [openAccount, closeAccount](../web/lucid-trace/examples/bank.ts) |
+| TypeScript | [accounts.ts](../web/qedo-trace/examples/accounts.ts) | [openAccount, closeAccount](../web/qedo-trace/examples/bank.ts) |
 | Kotlin | [Accounts.kt](../libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/Accounts.kt) | [openAccount, closeAccount](../libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/Bank.kt) |
 | Java | [JavaBook.java](../libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaBook.java) | [openAccount, closeAccount](../libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaBankTest.java) |
 
@@ -1188,8 +1188,8 @@ Rust prevents a live borrow across map removal and checks the new value.
 
 ### Proof model
 
-Running `lucid prove` on the existing transfer project also checks the
-book operations. [Lifecycle lowering](../crates/lucid-checker/src/conform/proof/lifecycle.rs)
+Running `qedo prove` on the existing transfer project also checks the
+book operations. [Lifecycle lowering](../crates/qedo-checker/src/conform/proof/lifecycle.rs)
 locates the two method bodies using the host syntax tree. It verifies the
 remaining constructor, lowers early rejections, a single map operation and
 the return value, then emits these QF_LIA obligations for Z3 or cvc5.
@@ -1224,17 +1224,17 @@ projection. No deposit, withdrawal or arbitrary-party transfer API is implied.
 
 ### Reproduction
 
-Run `cargo test -p lucid-checker --test proof` with Z3 and cvc5 installed.
+Run `cargo test -p qedo-checker --test proof` with Z3 and cvc5 installed.
 The mutation tests also remove the duplicate and funded-account guards,
 skip each map operation and substitute an existing account where the
 language permits reference sharing. Unsupported bodies stop lowering.
 
-Use the phase 8 report collection with `LUCID_COMPILER=1`, then run
-`LUCID_HELPER_DIR="$LUCID_REPLAY_DIR" sh tools/symbols/check-bank.sh`.
+Use the phase 8 report collection with `QEDO_COMPILER=1`, then run
+`QEDO_HELPER_DIR="$QEDO_REPLAY_DIR" sh tools/symbols/check-bank.sh`.
 The script mutates temporary copies, changing the opening balance to 9
 and redirecting deletion to key 1. The five pairs of `*-open.json` and
 `*-close.json` bring Studio coverage to 55 reports. Run
-`node web/studio/replay-test.ts "$LUCID_REPLAY_DIR"` after building Studio
+`node web/studio/replay-test.ts "$QEDO_REPLAY_DIR"` after building Studio
 to verify the before, expected and actual views and linked mutation spans.
 
 ## Phase 17 — runtime transfers and concurrent map changes
@@ -1247,9 +1247,9 @@ contract because money can now leave the two original accounts.
 
 | Language | Safe implementation | Transfer | Read a live balance |
 | --- | --- | --- | --- |
-| Rust | [Locked](../crates/lucid-trace/tests/bank.rs) | `transfer_between` | `balance_of` |
+| Rust | [Locked](../crates/qedo-trace/tests/bank.rs) | `transfer_between` | `balance_of` |
 | Go | [Locked](../libs/go/examples/bank/bank.go) | `TransferBetween` | `BalanceOf` |
-| TypeScript | [SafeBank](../web/lucid-trace/examples/bank.ts) | `transferBetween` | `balanceOf` |
+| TypeScript | [SafeBank](../web/qedo-trace/examples/bank.ts) | `transferBetween` | `balanceOf` |
 | Kotlin | [LockedBank](../libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/Bank.kt) | `transferBetween` | `balanceOf` |
 | Java | [JavaBank](../libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaBankTest.java) | `transferBetween` | `balanceOf` |
 
@@ -1286,7 +1286,7 @@ with the same key cannot receive funds meant for the retired account.
 
 ### Proof and diagnostics
 
-[Runtime transfer lowering](../crates/lucid-checker/src/conform/proof/dynamic.rs)
+[Runtime transfer lowering](../crates/qedo-checker/src/conform/proof/dynamic.rs)
 checks the selected receiver's method signature, capture and lookup
 statements, checkpoint, lock boundaries, guards and both balance writes.
 The source reader supports the five idioms above. In compiler mode the
@@ -1315,7 +1315,7 @@ writes. The runtime proof is included when the selected type declares
 the supported method. Run, for example,
 
 ```sh
-lucid prove libs/go/examples/bank/bank.go --compiler --impl Locked \
+qedo prove libs/go/examples/bank/bank.go --compiler --impl Locked \
   --action Teller.transfer --studio bank-runtime.json
 ```
 
@@ -1348,19 +1348,19 @@ balance transfers.
 
 ## Phase 18 — model discovery and filtering
 
-Use `lucid models` to inspect named roots without linking includes, generating
+Use `qedo models` to inspect named roots without linking includes, generating
 adapters or running a solver. Each result gives the name, source path, one-based
 header line and default status. Results sort by name, path and line. Add
 `--json` for an array of objects with keys `name`, `file`, `line` and `default`.
 
 ```sh
 p=libs/go/examples/bank
-"$LUCID" models "$p"
-"$LUCID" check "$p" --model Inventory
-"$LUCID" check "$p" --model 'Bank*'
-"$LUCID" check "$p" --model Bank --model Door
-"$LUCID" check "$p" --all --exclude-model BankLimit
-"$LUCID" check "$p" --all --json
+"$QEDO" models "$p"
+"$QEDO" check "$p" --model Inventory
+"$QEDO" check "$p" --model 'Bank*'
+"$QEDO" check "$p" --model Bank --model Door
+"$QEDO" check "$p" --all --exclude-model BankLimit
+"$QEDO" check "$p" --all --json
 ```
 
 ### Selection
@@ -1371,23 +1371,23 @@ p=libs/go/examples/bank
   `--exclude-model` filters subtract from that union, or from all roots
   when used alone. An empty selection is an error.
 * Without selectors, a host project needs one root or one explicit
-  `// @lucid.default` inside a root. The default is local to the input
+  `// @qedo.default` inside a root. The default is local to the input
   being scanned. Duplicate host roots with the same name require a narrower
   input. Listing still shows every location. Commands that produce a single
   artifact, including `extract`, `prove` and `instrument`, accept one exact name.
-* Listing and explicit batch checks also discover named `.lucid` models.
+* Listing and explicit batch checks also discover named `.qed` models.
   A top-level `model "Name"` starts an independent section. Ordinary
   unfiltered checks of standalone files keep the existing parser behavior.
 * Checks run in discovery order with independent state spaces. Exit status
   1 indicates a violated property and 2 indicates invalid input. JSON output
-  for one check retains the Lucid View document format. Multiple selected
+  for one check retains the Qedo View document format. Multiple selected
   checks in one input produce an array of documents. Disk checkpoints require
   a single selection.
 
 ### Section boundaries and linking
 
 Tree-sitter identifies standalone line comments in the host grammar. Each
-`@lucid.model` or `@lucid.part` starts a section that ends at the next header
+`@qedo.model` or `@qedo.part` starts a section that ends at the next header
 or end of file. Directives before the first header belong to the first section.
 Put each model's bindings and trace markers in its own section. A source may
 contribute at most one section per model. The project keeps the original host
@@ -1413,7 +1413,7 @@ model checking directly from inline contracts.
 | Inventory | Entry with a part in the state file | Ship three items until sold out | 4 |
 | Door | State file | Toggle between open and closed | 2 |
 
-Run `cargo test -p lucid-checker --test contracts` to exercise these inputs,
+Run `cargo test -p qedo-checker --test contracts` to exercise these inputs,
 including exact and wildcard selection, failure isolation, JSON output and
 the hand-written Bank reference. The Studio bank report script selects Bank
 explicitly when resolving, instrumenting, proving and replaying the examples.

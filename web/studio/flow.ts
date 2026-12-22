@@ -21,7 +21,7 @@ const choices: Record<string, string> = {
   case: "Case",
 };
 const descriptions: Record<string, string> = {
-  statement: "Lucid statement",
+  statement: "Qedo statement",
   if: "Condition",
   elif: "Condition",
   match: "Expression",

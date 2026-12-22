@@ -1,5 +1,5 @@
-import quorum from "./quorum.lucid";
-import retry from "./retry.lucid";
+import quorum from "./quorum.qed";
+import retry from "./retry.qed";
 
 const examples: [string, string, string, string, string][] = [
   [

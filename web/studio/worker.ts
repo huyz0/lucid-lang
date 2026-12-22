@@ -42,7 +42,7 @@ export interface Projection {
 }
 import { hierarchy } from "./hierarchy.ts";
 let levels: Uint32Array[];
-import { initSync, Explorer, expressions } from "./pkg/lucid_wasm_viz.js";
+import { initSync, Explorer, expressions } from "./pkg/qedo_wasm_viz.js";
 
 let session: Explorer,
   activeIndex: number | undefined,

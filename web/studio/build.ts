@@ -9,7 +9,7 @@ const bundle = async (entry: string) => {
       bundle: true,
       minify: true,
       format: "iife",
-      loader: { ".lucid": "text", ".wasm": "binary", ".woff2": "dataurl" },
+      loader: { ".qed": "text", ".wasm": "binary", ".woff2": "dataurl" },
       define: { "import.meta.url": '"file:///unused"' },
     })
   ).outputFiles[0];

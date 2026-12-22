@@ -1,4 +1,4 @@
-module lucid.local/symbols
+module qedo.local/symbols
 
 go 1.25.0
 

@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { EditorState } from "@codemirror/state";
 import { problems, setProblems } from "./diagnostics.ts";
-import { initSync, check } from "./pkg/lucid_wasm_viz.js";
+import { initSync, check } from "./pkg/qedo_wasm_viz.js";
 
 initSync({
   module: readFileSync(
-    new URL("./pkg/lucid_wasm_viz_bg.wasm", import.meta.url),
+    new URL("./pkg/qedo_wasm_viz_bg.wasm", import.meta.url),
   ),
 });
 function suggestions(source: string) {

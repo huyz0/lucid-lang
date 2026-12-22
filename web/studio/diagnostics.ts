@@ -32,7 +32,7 @@ import {
   WidgetType,
 } from "@codemirror/view";
 
-// Lucid columns count Unicode characters. CodeMirror uses UTF-16 offsets.
+// Qedo columns count Unicode characters. CodeMirror uses UTF-16 offsets.
 export function offset(line: Line, column = 1) {
   return (
     line.from +

@@ -8,7 +8,7 @@ export default defineConfig({
   base: "./",
   plugins: [react()],
   resolve: {
-    alias: { "@lucid-lang/react": fileURLToPath(new URL("../lucid-react/src/index.ts", import.meta.url)) },
+    alias: { "@qedo/react": fileURLToPath(new URL("../qedo-react/src/index.ts", import.meta.url)) },
   },
   build: { chunkSizeWarningLimit: 2000 },
 });

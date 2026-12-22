@@ -1,4 +1,4 @@
-declare module "*.lucid" {
+declare module "*.qed" {
   const source: string;
   export default source;
 }

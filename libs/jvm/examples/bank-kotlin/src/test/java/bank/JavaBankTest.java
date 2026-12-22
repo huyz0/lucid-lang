@@ -1,6 +1,6 @@
 package bank;
 
-import io.github.huyz0.lucid.*;
+import io.github.huyz0.qedo.*;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -9,27 +9,27 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.*;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-// @lucid.package bank
-// @lucid.model Bank Bank
-// @lucid.default
-// @lucid.include JavaBook.java
-// @lucid.include BankState.java
-// @lucid.include RacyJavaBank.java
-// @lucid.include TransferMath.java
-// @lucid.include JavaLedger.java
-// @lucid.include JavaPosting.java
-// @lucid.include JavaStandardPosting.java
-// @lucid.include JavaReversePosting.java
-// @lucid.state alice bob
-// @lucid.reset set
-// @lucid.observe balances getFirst getSecond
-// @lucid.action Teller.transfer transfer
-// @lucid.enabled alice >= 10
-// @lucid.ensures alice == old(alice) - 10
-// @lucid.ensures bob == old(bob) + 10
-// @lucid.done alice < 10
-// @lucid.invariant "money is conserved": alice + bob == 30
-// @lucid.possible "Bob can get everything": bob == 30
+// @qedo.package bank
+// @qedo.model Bank Bank
+// @qedo.default
+// @qedo.include JavaBook.java
+// @qedo.include BankState.java
+// @qedo.include RacyJavaBank.java
+// @qedo.include TransferMath.java
+// @qedo.include JavaLedger.java
+// @qedo.include JavaPosting.java
+// @qedo.include JavaStandardPosting.java
+// @qedo.include JavaReversePosting.java
+// @qedo.state alice bob
+// @qedo.reset set
+// @qedo.observe balances getFirst getSecond
+// @qedo.action Teller.transfer transfer
+// @qedo.enabled alice >= 10
+// @qedo.ensures alice == old(alice) - 10
+// @qedo.ensures bob == old(bob) + 10
+// @qedo.done alice < 10
+// @qedo.invariant "money is conserved": alice + bob == 30
+// @qedo.possible "Bob can get everything": bob == 30
 class JavaBankTest {
   @Test void accountLifecycle() {
     var bank = new JavaBank();
@@ -68,8 +68,8 @@ class JavaBankTest {
     }
 
     public boolean transfer(int teller) {
-      // @lucid.yield tracer teller
-      tracer.checkpoint(teller); // lucid:generated
+      // @qedo.yield tracer teller
+      tracer.checkpoint(teller); // qedo:generated
       synchronized (this) {
         if (book.accounts.get(1).balance < 10) return false;
         JavaPosting writer = teller == 1 ? new JavaStandardPosting() : new JavaReversePosting();
@@ -85,8 +85,8 @@ class JavaBankTest {
         writer.post(source, destination, book.accounts.get(1).balance, book.accounts.get(2).balance);
         var afterAlice = book.accounts.get(1).balance;
         var afterBob = book.accounts.get(2).balance;
-        // @lucid.commit Teller.transfer tracer teller alice=afterAlice bob=afterBob
-        tracer.step("transfer").actor("Teller", teller).set("alice", afterAlice).set("bob", afterBob).emit(); // lucid:generated
+        // @qedo.commit Teller.transfer tracer teller alice=afterAlice bob=afterBob
+        tracer.step("transfer").actor("Teller", teller).set("alice", afterAlice).set("bob", afterBob).emit(); // qedo:generated
         return true;
       }
     }
@@ -124,14 +124,14 @@ class JavaBankTest {
     }
   }
 
-  private static String lucid() {
-    String cli = System.getenv("LUCID");
+  private static String qedo() {
+    String cli = System.getenv("QEDO");
     Assumptions.assumeTrue(cli != null && !cli.isBlank());
     return cli;
   }
 
   private TestFile cases() throws IOException, InterruptedException {
-    Process p = new ProcessBuilder(lucid(), "tests", "--negative", "src/test/java/bank/JavaBankTest.java")
+    Process p = new ProcessBuilder(qedo(), "tests", "--negative", "src/test/java/bank/JavaBankTest.java")
         .redirectError(ProcessBuilder.Redirect.INHERIT).start();
     String json = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
     Assertions.assertEquals(0, p.waitFor());
@@ -148,7 +148,7 @@ class JavaBankTest {
   @Test
   void exploreAndReplay(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
     String src = "src/test/java/bank/JavaBankTest.java";
-    var generator = new ProcessBuilder(lucid(), "schedules", src, "--action", "Teller.transfer").start();
+    var generator = new ProcessBuilder(qedo(), "schedules", src, "--action", "Teller.transfer").start();
     var plans = new String(generator.getInputStream().readAllBytes(), StandardCharsets.UTF_8).lines().toList();
     Assertions.assertEquals(0, generator.waitFor());
     Assertions.assertEquals(6, plans.size());
@@ -157,7 +157,7 @@ class JavaBankTest {
       for (boolean buggy : new boolean[]{false, true}) {
         var log = replay(plan, buggy);
         var file = Files.writeString(dir.resolve("bank.log"), log);
-        Process p = new ProcessBuilder(lucid(), "verify", src, file.toString()).redirectErrorStream(true).start();
+        Process p = new ProcessBuilder(qedo(), "verify", src, file.toString()).redirectErrorStream(true).start();
         String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         int code = p.waitFor();
         if (code == 0) {
@@ -172,7 +172,7 @@ class JavaBankTest {
     Assertions.assertEquals(4, failures.size());
     var first = failures.entrySet().iterator().next();
     Assertions.assertEquals(first.getValue(), replay(first.getKey(), true));
-    String reports = System.getenv("LUCID_REPLAY_DIR");
+    String reports = System.getenv("QEDO_REPLAY_DIR");
     if (reports != null) {
       Files.writeString(Path.of(reports, "java.log"), first.getValue(), java.nio.file.StandardOpenOption.CREATE_NEW);
     }
@@ -180,7 +180,7 @@ class JavaBankTest {
 
   @TestFactory
   Stream<DynamicTest> locked() throws Exception {
-    return LucidTests.dynamicTests(cases(), () -> new JavaBankBinding(new JavaBank()));
+    return QedoTests.dynamicTests(cases(), () -> new JavaBankBinding(new JavaBank()));
   }
 
   @Test
@@ -231,18 +231,18 @@ class JavaBankTest {
   }
 }
 
-// @lucid.model BankLimit
-// @lucid.var remaining: 0..2 = 2
-// @lucid.action spend
-// @lucid.enabled remaining > 0
-// @lucid.ensures remaining == old(remaining) - 1
-// @lucid.done remaining == 0
-// @lucid.possible "limit reached": remaining == 0
+// @qedo.model BankLimit
+// @qedo.var remaining: 0..2 = 2
+// @qedo.action spend
+// @qedo.enabled remaining > 0
+// @qedo.ensures remaining == old(remaining) - 1
+// @qedo.done remaining == 0
+// @qedo.possible "limit reached": remaining == 0
 
-// @lucid.model Inventory
-// @lucid.include BankState.java
-// @lucid.action ship
-// @lucid.enabled stock > 0
-// @lucid.ensures stock == old(stock) - 1
-// @lucid.done stock == 0
-// @lucid.possible "sold out": stock == 0
+// @qedo.model Inventory
+// @qedo.include BankState.java
+// @qedo.action ship
+// @qedo.enabled stock > 0
+// @qedo.ensures stock == old(stock) - 1
+// @qedo.done stock == 0
+// @qedo.possible "sold out": stock == 0

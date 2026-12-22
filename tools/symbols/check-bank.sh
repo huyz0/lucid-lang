@@ -1,31 +1,31 @@
 #!/bin/sh
 # Run from the workspace root with the helper tools and bank classpaths built.
 set -eu
-: "${LUCID:?Set LUCID to an absolute path to the native CLI}"
+: "${QEDO:?Set QEDO to an absolute path to the native CLI}"
 root=$PWD
-export LUCID_SYMBOLS_HOME="$root/tools/symbols"
+export QEDO_SYMBOLS_HOME="$root/tools/symbols"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 jvm=libs/jvm/examples/bank-kotlin
-tar -cf - Cargo.toml Cargo.lock crates libs/go "$jvm/src" "$jvm/build/lucid" web/lucid-trace/examples web/lucid-trace/src web/lucid-trace/tsconfig.json web/lucid-trace/package.json | (cd "$tmp" && tar -xf -)
+tar -cf - Cargo.toml Cargo.lock crates libs/go "$jvm/src" "$jvm/build/qedo" web/qedo-trace/examples web/qedo-trace/src web/qedo-trace/tsconfig.json web/qedo-trace/package.json | (cd "$tmp" && tar -xf -)
 cd "$tmp"
 ln -s "$root/web/node_modules" web/node_modules
 check() {
     echo "Checking $2"
-    sed -i '/[cC]heckpoint(.*lucid:generated/d' "$2"
+    sed -i '/[cC]heckpoint(.*qedo:generated/d' "$2"
     code=0
-    "$LUCID" instrument "$1" --impl "$3" --action Teller.transfer --check || code=$?
+    "$QEDO" instrument "$1" --impl "$3" --action Teller.transfer --check || code=$?
     test "$code" = 1
-    "$LUCID" instrument "$1" --impl "$3" --action Teller.transfer --write
+    "$QEDO" instrument "$1" --impl "$3" --action Teller.transfer --write
     cmp "$1" "$root/$1"
     cmp "$2" "$root/$2"
 
     # Optional negative proof. Only the helper in this disposable copy changes.
-    if [ -n "${LUCID_HELPER_DIR:-}" ]; then
+    if [ -n "${QEDO_HELPER_DIR:-}" ]; then
         sed -i 's/value + 9/value + 8/' "$4"
         code=0
-        "$LUCID" prove "$1" --compiler --impl "$5" --action Teller.transfer \
-            --studio "$LUCID_HELPER_DIR/${1##*.}-helper.json" >proof.log 2>&1 || code=$?
+        "$QEDO" prove "$1" --compiler --impl "$5" --action Teller.transfer \
+            --studio "$QEDO_HELPER_DIR/${1##*.}-helper.json" >proof.log 2>&1 || code=$?
         cat proof.log
         test "$code" = 1
         grep -q 'COUNTEREXAMPLE update' proof.log
@@ -38,8 +38,8 @@ check() {
         # interface, caller, first implementation and ledger untouched.
         sed -i -E 's/[[:alnum:]_:.]*credit\(b\)/b + 9/' "$6"
         code=0
-        "$LUCID" prove "$1" --compiler --impl "$5" --action Teller.transfer \
-            --studio "$LUCID_HELPER_DIR/${1##*.}-dispatch.json" >proof.log 2>&1 || code=$?
+        "$QEDO" prove "$1" --compiler --impl "$5" --action Teller.transfer \
+            --studio "$QEDO_HELPER_DIR/${1##*.}-dispatch.json" >proof.log 2>&1 || code=$?
         cat proof.log
         test "$code" = 1
         grep -q 'COUNTEREXAMPLE update' proof.log
@@ -52,12 +52,12 @@ check() {
         # This mutation makes destination unused. Keep all type checks,
         # relaxing only the unused-parameter lint in this disposable copy.
         if [ "${1##*.}" = ts ]; then
-            sed -i 's/"noUnusedParameters": true/"noUnusedParameters": false/' web/lucid-trace/tsconfig.json
+            sed -i 's/"noUnusedParameters": true/"noUnusedParameters": false/' web/qedo-trace/tsconfig.json
         fi
         sed -i '/payee .*destination/s/destination/source/' "$6"
         code=0
-        "$LUCID" prove "$1" --compiler --impl "$5" --action Teller.transfer \
-            --studio "$LUCID_HELPER_DIR/${1##*.}-alias.json" >proof.log 2>&1 || code=$?
+        "$QEDO" prove "$1" --compiler --impl "$5" --action Teller.transfer \
+            --studio "$QEDO_HELPER_DIR/${1##*.}-alias.json" >proof.log 2>&1 || code=$?
         cat proof.log
         test "$code" = 1
         grep -q 'COUNTEREXAMPLE alias-update' proof.log
@@ -65,7 +65,7 @@ check() {
         grep -q 'misdirected | .*payee .*source' proof.log
         cp "$root/$6" "$6"
         if [ "${1##*.}" = ts ]; then
-            cp "$root/web/lucid-trace/tsconfig.json" web/lucid-trace/tsconfig.json
+            cp "$root/web/qedo-trace/tsconfig.json" web/qedo-trace/tsconfig.json
         fi
 
         # A presence check accepts a different object at the same key.
@@ -85,8 +85,8 @@ check() {
                 label=dynamic-transfer
             fi
             code=0
-            "$LUCID" prove "$1" --compiler --impl "$5" --action Teller.transfer \
-                --studio "$LUCID_HELPER_DIR/${1##*.}-$fault.json" >proof.log 2>&1 || code=$?
+            "$QEDO" prove "$1" --compiler --impl "$5" --action Teller.transfer \
+                --studio "$QEDO_HELPER_DIR/${1##*.}-$fault.json" >proof.log 2>&1 || code=$?
             cat proof.log
             test "$code" = 1
             grep -q "COUNTEREXAMPLE $label " proof.log
@@ -114,8 +114,8 @@ check() {
                     ;;
             esac
             code=0
-            "$LUCID" prove "$1" --compiler --impl "$5" --action Teller.transfer \
-                --studio "$LUCID_HELPER_DIR/${1##*.}-$fault.json" >proof.log 2>&1 || code=$?
+            "$QEDO" prove "$1" --compiler --impl "$5" --action Teller.transfer \
+                --studio "$QEDO_HELPER_DIR/${1##*.}-$fault.json" >proof.log 2>&1 || code=$?
             cat proof.log
             test "$code" = 1
             grep -q 'COUNTEREXAMPLE alias-update' proof.log
@@ -132,8 +132,8 @@ check() {
                 close) sed -i -E '/(remove|delete)\(/s/id/1/g' "$7" ;;
             esac
             code=0
-            "$LUCID" prove "$1" --compiler --impl "$5" --action Teller.transfer \
-                --studio "$LUCID_HELPER_DIR/${1##*.}-$fault.json" >proof.log 2>&1 || code=$?
+            "$QEDO" prove "$1" --compiler --impl "$5" --action Teller.transfer \
+                --studio "$QEDO_HELPER_DIR/${1##*.}-$fault.json" >proof.log 2>&1 || code=$?
             cat proof.log
             test "$code" = 1
             grep -q "COUNTEREXAMPLE account-$fault " proof.log
@@ -146,17 +146,17 @@ check() {
         done
     fi
 }
-check crates/lucid-trace/tests/bank.rs crates/lucid-trace/tests/bank/racy.rs Racy crates/lucid-trace/tests/bank/ledger.rs Locked crates/lucid-trace/tests/bank/reverse.rs crates/lucid-trace/tests/bank/accounts.rs
+check crates/qedo-trace/tests/bank.rs crates/qedo-trace/tests/bank/racy.rs Racy crates/qedo-trace/tests/bank/ledger.rs Locked crates/qedo-trace/tests/bank/reverse.rs crates/qedo-trace/tests/bank/accounts.rs
 check libs/go/examples/bank/bank.go libs/go/examples/bank/racy.go Racy libs/go/examples/bank/ledger.go Locked libs/go/examples/bank/reverse.go libs/go/examples/bank/accounts.go
-check web/lucid-trace/examples/bank.ts web/lucid-trace/examples/racy-bank.ts RacyBank web/lucid-trace/examples/bank-ledger.ts SafeBank web/lucid-trace/examples/reverse-posting.ts web/lucid-trace/examples/accounts.ts
+check web/qedo-trace/examples/bank.ts web/qedo-trace/examples/racy-bank.ts RacyBank web/qedo-trace/examples/bank-ledger.ts SafeBank web/qedo-trace/examples/reverse-posting.ts web/qedo-trace/examples/accounts.ts
 check libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/Bank.kt libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/RacyBank.kt RacyBank libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/Ledger.kt LockedBank libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/ReversePosting.kt libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/Accounts.kt
 check libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaBankTest.java libs/jvm/examples/bank-kotlin/src/test/java/bank/RacyJavaBank.java RacyJavaBank libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaLedger.java JavaBank libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaReversePosting.java libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaBook.java
 
 # A name-only lookup would either reject this overload or select a decoy.
 java="$jvm/src/test/java/bank"
 sed -i '/final class RacyJavaBank extends/a\  public boolean transfer(String teller) { return false; }' "$java/RacyJavaBank.java"
-"$LUCID" instrument "$java/JavaBankTest.java" --impl RacyJavaBank --action Teller.transfer --check
+"$QEDO" instrument "$java/JavaBankTest.java" --impl RacyJavaBank --action Teller.transfer --check
 sed -i '/final class RacyJavaBank extends/i class Decoy { public boolean transfer(int teller) { return false; } }' "$java/RacyJavaBank.java"
 code=0
-"$LUCID" resolve "$java/JavaBankTest.java" --impl Decoy --action Teller.transfer || code=$?
+"$QEDO" resolve "$java/JavaBankTest.java" --impl Decoy --action Teller.transfer || code=$?
 test "$code" = 2

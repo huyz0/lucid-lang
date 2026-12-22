@@ -1,4 +1,4 @@
-// The bank example in Kotlin: three implementations of examples/bank.lucid,
+// The bank example in Kotlin: three implementations of examples/bank.qed,
 // checked with generated tests and with trace checking.
 plugins {
     kotlin("jvm") version "2.0.21"
@@ -9,7 +9,7 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 tasks.withType<JavaCompile> { options.release.set(17) }
 
 dependencies {
-    implementation(project(":lucid-trace"))
+    implementation(project(":qedo-trace"))
     testImplementation(platform("org.junit:junit-bom:5.11.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -17,16 +17,16 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
-    // The `lucid` command; the tests are skipped without it.
-    environment("LUCID", System.getenv("LUCID") ?: "")
+    // The `qedo` command; the tests are skipped without it.
+    environment("QEDO", System.getenv("QEDO") ?: "")
 }
 
-// Export the real compilation inputs for Lucid's out-of-process resolvers.
-tasks.register("lucidClasspaths") {
+// Export the real compilation inputs for Qedo's out-of-process resolvers.
+tasks.register("qedoClasspaths") {
     dependsOn("classes")
     doLast {
         for (name in listOf("main", "test")) {
-            val out = layout.buildDirectory.file("lucid/$name.classpath").get().asFile
+            val out = layout.buildDirectory.file("qedo/$name.classpath").get().asFile
             out.parentFile.mkdirs()
             out.writeText(sourceSets[name].compileClasspath.asPath)
         }

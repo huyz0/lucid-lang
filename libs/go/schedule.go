@@ -1,4 +1,4 @@
-package lucid
+package qedo
 
 import (
 	"fmt"
@@ -8,7 +8,7 @@ import (
 )
 
 // Replay makes a fresh shared implementation and drives one call per actor
-// through a token from lucid schedules. A positive signal is a checkpoint,
+// through a token from qedo schedules. A positive signal is a checkpoint,
 // a negative signal is completion. Only one actor is released at a time.
 func Replay(token string, makeAction func(*Tracer) func(int) bool) (string, error) {
 	parts := strings.Split(token, ",")

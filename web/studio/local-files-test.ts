@@ -29,30 +29,30 @@ export async function testLocalFiles(page: Page) {
     await (
       await chooser
     ).setFiles(
-      ["traffic-light.lucid", "extra.lucid"].map((name) => ({
+      ["traffic-light.qed", "extra.qed"].map((name) => ({
         name,
         mimeType: "text/plain",
         buffer: Buffer.from(source),
       })),
     );
     await page.waitForSelector('[data-key="idle"]');
-    assert.equal(await page.innerText("#filename"), "traffic-light (2).lucid");
-    assert.match(await page.innerText("#files"), /extra\.lucid/);
+    assert.equal(await page.innerText("#filename"), "traffic-light (2).qed");
+    assert.match(await page.innerText("#files"), /extra\.qed/);
     await rename("idle", "waiting");
     assert.equal(await warning(), true);
     const pending = page.waitForEvent("download");
     await page.keyboard.press("Meta+Shift+s");
-    await page.fill("#downloadName", "test-copy.lucid");
+    await page.fill("#downloadName", "test-copy.qed");
     await page.click("dialog .primary");
     const copy = await pending;
-    assert.equal(copy.suggestedFilename(), "test-copy.lucid");
+    assert.equal(copy.suggestedFilename(), "test-copy.qed");
     assert.equal(
       await readFile(await copy.path(), "utf8"),
       source.replaceAll("idle", "waiting"),
     );
     await page.evaluate((text) => {
       const dataTransfer = new DataTransfer();
-      dataTransfer.items.add(new File([text], "dropped.lucid"));
+      dataTransfer.items.add(new File([text], "dropped.qed"));
       dataTransfer.items.add(new File(["invalid"], "skip.txt"));
       document.body.dispatchEvent(
         new DragEvent("dragover", { dataTransfer, bubbles: true }),
@@ -62,7 +62,7 @@ export async function testLocalFiles(page: Page) {
       );
     }, source);
     await page.waitForSelector('[data-key="idle"]');
-    assert.equal(await page.innerText("#filename"), "dropped.lucid");
+    assert.equal(await page.innerText("#filename"), "dropped.qed");
     assert.doesNotMatch(await page.innerText("#files"), /skip\.txt/);
   };
 
@@ -80,13 +80,13 @@ export async function testLocalFiles(page: Page) {
   const initial = "\uFEFF" + source.replaceAll("\n", "\r\n");
   await page.evaluate(async (text) => {
     const dir = await navigator.storage.getDirectory();
-    const file = await dir.getFileHandle("original.lucid", { create: true });
+    const file = await dir.getFileHandle("original.qed", { create: true });
     const stream = await file.createWritable();
     await stream.write(text);
     await stream.close();
     window.showOpenFilePicker = () => Promise.resolve([file]);
     window.showSaveFilePicker = () =>
-      dir.getFileHandle("copy.lucid", { create: true });
+      dir.getFileHandle("copy.qed", { create: true });
   }, initial);
   const contents = (name: string) =>
     page.evaluate(async (n) => {
@@ -112,7 +112,7 @@ export async function testLocalFiles(page: Page) {
   await page.click("#saveAs");
   await page.waitForSelector("#save:enabled");
   assert.equal(await warning(), true);
-  assert.equal(await contents("original.lucid"), initial);
+  assert.equal(await contents("original.qed"), initial);
   await page.click("#openFile");
   await page.getByText("Already open.", { exact: false }).waitFor();
   assert.match(await page.innerText(".cm-content"), /ready/);
@@ -125,14 +125,14 @@ export async function testLocalFiles(page: Page) {
   await page.keyboard.press("Control+s");
   await page.getByText("Write permission denied.", { exact: false }).waitFor();
   assert.equal(await warning(), true);
-  assert.equal(await contents("original.lucid"), initial);
+  assert.equal(await contents("original.qed"), initial);
   await page.evaluate(() => {
     Reflect.deleteProperty(FileSystemFileHandle.prototype, "requestPermission");
   });
   await page.keyboard.press("Control+s");
   await dirty.waitFor({ state: "detached" });
   assert.equal(
-    await contents("original.lucid"),
+    await contents("original.qed"),
     initial.replaceAll("idle", "ready"),
   );
   assert.equal(await warning(), false);
@@ -143,17 +143,17 @@ export async function testLocalFiles(page: Page) {
   await page.keyboard.press("Control+Shift+s");
   await dirty.waitFor({ state: "detached" });
   assert.equal(
-    await contents("copy.lucid"),
+    await contents("copy.qed"),
     initial.replaceAll("idle", "doneNow"),
   );
   assert.equal(
-    await contents("original.lucid"),
+    await contents("original.qed"),
     initial.replaceAll("idle", "ready"),
   );
   await rename("doneNow", "finished");
   await page.evaluate(async () => {
     const dir = await navigator.storage.getDirectory();
-    const file = await dir.getFileHandle("copy.lucid");
+    const file = await dir.getFileHandle("copy.qed");
     const stream = await file.createWritable();
     await stream.write("external edit");
     await stream.close();
@@ -163,17 +163,17 @@ export async function testLocalFiles(page: Page) {
   });
   await page.keyboard.press("Meta+s");
   await page.getByText("Unsaved changes", { exact: true }).first().waitFor();
-  assert.equal(await contents("copy.lucid"), "external edit");
+  assert.equal(await contents("copy.qed"), "external edit");
   page.once("dialog", async (d) => {
     await d.accept();
   });
   await page.click("#save");
   await dirty.waitFor({ state: "detached" });
-  assert.match(await contents("copy.lucid"), /finished/);
+  assert.match(await contents("copy.qed"), /finished/);
   await page.evaluate(
     async (text) => {
       const dir = await navigator.storage.getDirectory();
-      const file = await dir.getFileHandle("original.lucid");
+      const file = await dir.getFileHandle("original.qed");
       const stream = await file.createWritable();
       await stream.write(text);
       await stream.close();
@@ -202,7 +202,7 @@ export async function testLocalFiles(page: Page) {
   assert.equal(await warning(), true);
   await page.click("#save");
   await dirty.waitFor({ state: "detached" });
-  assert.match(await contents("original.lucid"), /retrySave/);
+  assert.match(await contents("original.qed"), /retrySave/);
   await page.goto(url);
   await page.waitForSelector(".node", { state: "attached" });
 }

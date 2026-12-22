@@ -1,0 +1,99 @@
+//! The Qedo model checker.
+//!
+//! [`check`] parses a model, compiles it to a transition system
+//! ([`ir::Model`]), explores every reachable state, and decides each
+//! property: invariants, deadlock and runtime errors, `possible` and
+//! `always possible`, `conserved`, event patterns and scenarios, and
+//! temporal formulas under fairness (with lasso counterexamples).
+//!
+//! ```
+//! let src = "var x: 0..3 = 0\naction Up:\n    when x < 3\n    x += 1\nexpect \"small\": always x <= 3\n";
+//! let reports = qedo_checker::check(src).unwrap();
+//! assert!(reports[0].all_hold() || reports[0].result("small").is_some());
+//! ```
+//!
+//! Checking a model does no I/O unless [`explore::Options::disk`] asks for it,
+//! so the same code runs in the browser. [`conform`] compares models with the
+//! source code and the logs of programs, and brings in a parser per language.
+
+#![deny(unsafe_op_in_unsafe_fn)]
+
+pub mod checkpoint;
+pub mod cli;
+pub mod compile;
+pub mod conform;
+#[cfg(unix)]
+pub mod disk;
+pub mod eval;
+pub mod exec;
+pub mod explore;
+pub mod fxhash;
+pub mod infer;
+pub mod ir;
+pub mod json;
+pub mod live;
+pub mod report;
+pub mod sorted;
+pub mod store;
+pub mod symmetry;
+pub mod ty;
+mod vacuity;
+pub mod value;
+pub mod visit;
+mod workers;
+
+pub use explore::{PropResult, Trace, Verdict};
+pub use report::{render, Report};
+
+use qedo_core::Diagnostic;
+
+/// Parses, compiles and checks a model. A `check:` sweep gives one report per
+/// combination of constants. Syntax and model errors come back as diagnostics.
+pub fn check(src: &str) -> Result<Vec<Report>, Vec<Diagnostic>> {
+    check_with(src, &explore::Options::default())
+}
+
+/// [`check`] with options: worker threads, progress reports, a stop signal.
+/// The reports are the same whatever the number of workers.
+pub fn check_with(src: &str, opts: &explore::Options) -> Result<Vec<Report>, Vec<Diagnostic>> {
+    let load = opts.load.as_deref();
+    let parsed = qedo_core::refine::parse(src, load.map(|load| load as _));
+    if parsed.has_errors() {
+        return Err(parsed.diagnostics);
+    }
+    let models = compile::compile(src, &parsed.model)?;
+    let n = models.len();
+    let mut reports: Vec<Report> = models
+        .into_iter()
+        .enumerate()
+        .map(|(k, m)| match &opts.disk {
+            // Each model of a sweep gets its own directory, and checkpoints
+            // know the checker's version, the source and which model they
+            // are for.
+            Some(d) => {
+                let mut d = d.clone();
+                if n > 1 {
+                    d.dir = d.dir.join(format!("model-{}", k + 1));
+                }
+                let version = env!("CARGO_PKG_VERSION");
+                // With what `refines` stands for.
+                let outline = qedo_core::outline(&parsed.model);
+                let id = format!("{}\0{version}\0{k}\0{src}\0{outline}", d.model);
+                d.model = store::hash(id.as_bytes());
+                let opts = explore::Options {
+                    disk: Some(d),
+                    ..opts.clone()
+                };
+                report::run_with(m, &opts)
+            }
+            None => report::run_with(m, opts),
+        })
+        .collect();
+    // Some combinations of a sweep may have nothing to check, but not all.
+    if reports.iter().all(|r| r.error.is_none() && r.states == 0) {
+        for r in &mut reports {
+            r.error = Some(report::NO_START.into());
+        }
+    }
+    Ok(reports)
+}

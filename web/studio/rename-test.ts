@@ -1,10 +1,10 @@
 import { visibleBox } from "./test-helpers.ts";
 import type { Page } from "playwright-core";
-import { initSync } from "./pkg/lucid_wasm_viz.js";
+import { initSync } from "./pkg/qedo_wasm_viz.js";
 import { readFileSync } from "node:fs";
 initSync({
   module: readFileSync(
-    new URL("./pkg/lucid_wasm_viz_bg.wasm", import.meta.url),
+    new URL("./pkg/qedo_wasm_viz_bg.wasm", import.meta.url),
   ),
 });
 import assert from "node:assert/strict";
@@ -85,7 +85,7 @@ export async function testRename(page: Page) {
   await page.dblclick("#filename");
   await page.keyboard.insertText("Signals");
   await page.keyboard.press("Enter");
-  assert.match(await page.locator("#filename").innerText(), /Signals.lucid/);
+  assert.match(await page.locator("#filename").innerText(), /Signals.qed/);
   const change = async (selector: string, name: string, key = "Enter") => {
     await page.locator(selector).first().dblclick();
     await edit.waitFor();

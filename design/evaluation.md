@@ -1,10 +1,10 @@
-# Lucid: evaluation of the 10 style proposals
+# Qedo: evaluation of the 10 style proposals
 
-> Status: decision record, 2026-12-19. Input: `proposals/01..10`. Output: `design/lucid-spec-v0.md`.
+> Status: decision record, 2026-12-19. Input: `proposals/01..10`. Output: `design/qedo-spec-v0.md`.
 
 ## 1. What we were choosing
 
-Ten threads each designed Lucid in a different surface style. All ten agree on the same core semantics, because they all aim at TLA+'s practical subset:
+Ten threads each designed Qedo in a different surface style. All ten agree on the same core semantics, because they all aim at TLA+'s practical subset:
 
 - state is a finite set of bounded variables,
 - a step is one atomic guarded action, picked nondeterministically (interleaving),
@@ -66,7 +66,7 @@ Scores are 1 to 5. Total is the weighted sum scaled to 100.
 
 Proposals wrote their comparison tables from memory. These are the facts checked against current public docs (December 2026) and used in the spec's comparison table:
 
-| Tool | Verified capabilities relevant to Lucid | Source |
+| Tool | Verified capabilities relevant to Qedo | Source |
 |---|---|---|
 | TLA+ / TLC | Explicit-state checking of invariants and temporal properties with fairness; symmetry sets; random simulation mode; coverage; TLAPS for proofs. Browser: the TLA+ Web Explorer runs a JavaScript interpreter for interactive exploration, but efficient model checking "isn't currently a goal" and it is much slower than TLC. | [TLA+ Web Explorer docs](https://docs.tlapl.us/using:tla_web_explorer), [Toolbox paper](https://arxiv.org/pdf/1912.10633) |
 | Apalache | Symbolic (SMT) bounded model checking and inductive-invariant checking for TLA+; default backend of `quint verify`. | [Quint docs](https://quint.sh/docs/what-does-quint-do) |
@@ -80,11 +80,11 @@ Corrections to the proposals' tables:
 - Quint's liveness support is weaker than several proposals implied (partial, not in simulator).
 - P has *both* exhaustive (PEx) and proof (PVerifier) backends now, so "no proofs" is wrong for P.
 - Alloy 6's unbounded checking needs an external tool; its default is bounded.
-- No mainstream tool does fast exhaustive checking **in the browser with visual traces**; that gap is Lucid's opening.
+- No mainstream tool does fast exhaustive checking **in the browser with visual traces**; that gap is Qedo's opening.
 
 ## 5. Decision
 
-**No single proposal wins outright.** The top three (07, 01, 04) are within one point and win on *ideas* and *pictures*, but none has the lightest, most implementable surface. 06 has that surface. So Lucid v0 is:
+**No single proposal wins outright.** The top three (07, 01, 04) are within one point and win on *ideas* and *pictures*, but none has the lightest, most implementable surface. 06 has that surface. So Qedo v0 is:
 
 | Layer | Taken from | Why |
 |---|---|---|
@@ -102,4 +102,4 @@ Corrections to the proposals' tables:
 | Auto-drawn board + optional `picture` block | **09, 02, 05** | Every model has a picture, custom drawing optional. |
 | Blocks editor and rule-table view | **03, 08** | Later front ends/views over the same AST. |
 
-The full design is in [`lucid-spec-v0.md`](lucid-spec-v0.md).
+The full design is in [`qedo-spec-v0.md`](qedo-spec-v0.md).

@@ -1,6 +1,6 @@
 package bank
 
-// @lucid.part Bank
+// @qedo.part Bank
 type Account struct{ balance int }
 type Book struct{ accounts map[int]*Account }
 

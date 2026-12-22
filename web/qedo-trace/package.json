@@ -1,0 +1,28 @@
+{
+  "name": "@qedo/trace",
+  "version": "0.0.1",
+  "description": "Check real TypeScript code against a Qedo model: step events through your logger and a runner for generated tests",
+  "license": "MIT OR Apache-2.0",
+  "repository": "https://github.com/huyz0/qedo",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage",
+    "mutants": "stryker run"
+  },
+  "devDependencies": {
+    "@stryker-mutator/core": "^10.2.0",
+    "@stryker-mutator/vitest-runner": "^10.2.0",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

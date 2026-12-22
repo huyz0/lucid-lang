@@ -9,21 +9,21 @@ import (
 	"strings"
 	"testing"
 
-	lucid "github.com/huyz0/lucid-lang/libs/go"
+	qedo "github.com/huyz0/qedo/libs/go"
 )
 
-// The model, and the lucid command named by LUCID (CI builds it first).
+// The model, and the qedo command named by QEDO (CI builds it first).
 const model = "bank.go"
 
-func lucidCmd(t *testing.T) string {
-	bin := os.Getenv("LUCID")
+func qedoCmd(t *testing.T) string {
+	bin := os.Getenv("QEDO")
 	if bin == "" {
-		t.Skip("set LUCID to the lucid command to run the bank example")
+		t.Skip("set QEDO to the qedo command to run the bank example")
 	}
 	return bin
 }
 
-func quiet() *lucid.Tracer { return lucid.NewTracer(lucid.SinkFunc(func(json.RawMessage) {})) }
+func quiet() *qedo.Tracer { return qedo.NewTracer(qedo.SinkFunc(func(json.RawMessage) {})) }
 
 type permissive struct{ *Locked }
 
@@ -33,20 +33,20 @@ func (b permissive) Transfer(teller int) bool {
 }
 
 func TestDisabledTransfer(t *testing.T) {
-	r := lucid.Run(tests(t), func() lucid.Adapter {
+	r := qedo.Run(tests(t), func() qedo.Adapter {
 		return BankBinding{permissive{NewLocked(quiet())}}
-	}, lucid.Options{})
+	}, qedo.Options{})
 	if !strings.Contains(r.Summary(), "accepted disabled action") {
 		t.Fatal(r.Summary())
 	}
 }
 
-func tests(t *testing.T) *lucid.TestFile {
-	out, err := exec.Command(lucidCmd(t), "tests", "--negative", model).Output()
+func tests(t *testing.T) *qedo.TestFile {
+	out, err := exec.Command(qedoCmd(t), "tests", "--negative", model).Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := lucid.ParseTests(out)
+	f, err := qedo.ParseTests(out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,11 +54,11 @@ func tests(t *testing.T) *lucid.TestFile {
 }
 
 func TestGeneratedTestsPassTheLockedBank(t *testing.T) {
-	lucid.ForEach(t, tests(t), func() lucid.Adapter { return BankBinding{NewLocked(quiet())} }, lucid.Options{})
+	qedo.ForEach(t, tests(t), func() qedo.Adapter { return BankBinding{NewLocked(quiet())} }, qedo.Options{})
 }
 
 func TestGeneratedTestsFindTheStrictBank(t *testing.T) {
-	r := lucid.Run(tests(t), func() lucid.Adapter { return BankBinding{Strict{NewLocked(quiet())}} }, lucid.Options{})
+	r := qedo.Run(tests(t), func() qedo.Adapter { return BankBinding{Strict{NewLocked(quiet())}} }, qedo.Options{})
 	want := "✗ test 1: step 3 (Teller[1] transfer): the code refused it: refused enabled action"
 	if !strings.Contains(r.Summary(), want) {
 		t.Fatal(r.Summary())
@@ -66,7 +66,7 @@ func TestGeneratedTestsFindTheStrictBank(t *testing.T) {
 }
 
 func TestExploreAndReplay(t *testing.T) {
-	bin := lucidCmd(t)
+	bin := qedoCmd(t)
 	data, err := exec.Command(bin, "schedules", model, "--action", "Teller.transfer").Output()
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +77,7 @@ func TestExploreAndReplay(t *testing.T) {
 	}
 	replay := func(plan string, buggy bool) string {
 		t.Helper()
-		log, err := lucid.Replay(plan, func(tr *lucid.Tracer) func(int) bool {
+		log, err := qedo.Replay(plan, func(tr *qedo.Tracer) func(int) bool {
 			if buggy {
 				return NewRacy(tr).Transfer
 			}
@@ -114,7 +114,7 @@ func TestExploreAndReplay(t *testing.T) {
 	if len(failures) != 4 {
 		t.Fatal(failures)
 	}
-	if dir := os.Getenv("LUCID_REPLAY_DIR"); dir != "" {
+	if dir := os.Getenv("QEDO_REPLAY_DIR"); dir != "" {
 		for _, plan := range plans {
 			if log, ok := failures[plan]; ok {
 				f, err := os.OpenFile(filepath.Join(dir, "go.log"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
@@ -183,7 +183,7 @@ func TestMutateMapDuringTransfer(t *testing.T) {
 		if change == "spend" {
 			plan = "1,2,1,2"
 		}
-		_, err := lucid.Replay(plan, func(tr *lucid.Tracer) func(int) bool {
+		_, err := qedo.Replay(plan, func(tr *qedo.Tracer) func(int) bool {
 			b := NewLocked(tr)
 			if change != "insert" {
 				b.OpenAccount(42)

@@ -1,7 +1,7 @@
-# Proposal 01: Lucid as a Storyboard
+# Proposal 01: Qedo as a Storyboard
 
 > **Style:** storyboard and state machine (statecharts made of scenes and transitions)
-> **One-line pitch:** You draw a comic strip of your system. Lucid plays every possible comic strip and shows you the one where things go wrong.
+> **One-line pitch:** You draw a comic strip of your system. Qedo plays every possible comic strip and shows you the one where things go wrong.
 
 ---
 
@@ -9,9 +9,9 @@
 
 TLA+ asks you to think in predicates over primed variables (`x' = x + 1`). That works well for experts and is hard for everyone else. Most people already understand systems as **stories**: "the light is red, then it turns green, then yellow". Comics, flowcharts, video game levels and board games all work this way.
 
-Lucid-Storyboard is built on four ideas a teenager already has:
+Qedo-Storyboard is built on four ideas a teenager already has:
 
-| Everyday idea | Lucid word | TLA+ equivalent |
+| Everyday idea | Qedo word | TLA+ equivalent |
 |---|---|---|
 | A character in the story | `actor` | a process / part of the state |
 | Where the character is right now | `scene` | a value of a control-state variable |
@@ -34,7 +34,7 @@ Design rules for the language:
 
 ### 2.1 Overall shape
 
-```lucid
+```qedo
 story "Name of the model"
 
   # shared things every actor can see
@@ -108,7 +108,7 @@ Indentation is significant (like Python), so there are no braces or semicolons t
 
 ### 3.1 Traffic light (the "hello world")
 
-```lucid
+```qedo
 story "Traffic light at a crossing"
 
   kind Colour is red | green | yellow
@@ -150,7 +150,7 @@ story "Traffic light at a crossing"
     fair Light
 ```
 
-**What Lucid finds:** the `never` rule *fails*. Storyboard shown to the user:
+**What Qedo finds:** the `never` rule *fails*. Storyboard shown to the user:
 
 ```
  Panel 1            Panel 2              Panel 3
@@ -168,7 +168,7 @@ The fix a student writes: the light may only leave `Red` when `Walker is not in 
 
 Two ATMs withdraw from one account. Each reads the balance, then writes it later. This is the classic lost-update bug.
 
-```lucid
+```qedo
 story "Two cash machines, one account"
 
   world has
@@ -225,13 +225,13 @@ Panel 7                    Finished         balance 40, paid 120   ✖
           "Money appeared out of nowhere!"  40 + 120 ≠ 100
 ```
 
-The visualiser highlights `seen=100` in ATM#2 at panel 3 in orange with the tooltip *"this value is stale from panel 6 on"*, because Lucid tracks which reads were overwritten. That single highlight teaches what a race condition is better than a paragraph.
+The visualiser highlights `seen=100` in ATM#2 at panel 3 in orange with the tooltip *"this value is stale from panel 6 on"*, because Qedo tracks which reads were overwritten. That single highlight teaches what a race condition is better than a paragraph.
 
 **Fix in the language:** merge read and write into one `when` (one panel = atomic), or add a `world has lock: none | ATM = none` and guard with `when lock is none do lock becomes me`.
 
 ### 3.3 Dining philosophers
 
-```lucid
+```qedo
 story "Five philosophers, five forks"
 
   actor Fork count 5
@@ -275,7 +275,7 @@ story "Five philosophers, five forks"
     fair Philosopher
 ```
 
-**Lucid finds a deadlock** (no rule needed, deadlock is always checked):
+**Qedo finds a deadlock** (no rule needed, deadlock is always checked):
 
 ```
 Panel 1-5:  each philosopher goes Thinking → Hungry
@@ -305,7 +305,7 @@ Design notes:
 
 - Every rule **must** have a human message. The message, not the formula, is what shows up on the failure panel.
 - Conditions use the same vocabulary as transitions (`is in`, `any ... where`, `count of ... where`), so there is one small language to learn, not two.
-- `eventually` without `fair` produces a friendly warning: *"Without fairness, Lucid is allowed to make an actor stand still forever. Did you mean `fair Light`?"*. This one message heads off the most confusing part of TLA+ liveness.
+- `eventually` without `fair` produces a friendly warning: *"Without fairness, Qedo is allowed to make an actor stand still forever. Did you mean `fair Light`?"*. This one message heads off the most confusing part of TLA+ liveness.
 
 ---
 
@@ -339,20 +339,20 @@ Interaction:
 ## 6. Rust / WASM implementation sketch
 
 ```
-lucid/
+qedo/
   crates/
-    lucid-syntax/   # lexer (logos), indentation-aware parser (hand-written
+    qedo-syntax/   # lexer (logos), indentation-aware parser (hand-written
                      # recursive descent for good error messages), AST, spans
-    lucid-check/    # type check: ranges, scene names, kinds; friendly errors
-    lucid-ir/       # lower AST → flat TransitionSystem { layout, transitions,
+    qedo-check/    # type check: ranges, scene names, kinds; friendly errors
+    qedo-ir/       # lower AST → flat TransitionSystem { layout, transitions,
                      # rules }; each transition = guard bytecode + effect bytecode
-    lucid-engine/   # BFS safety, SCC liveness, symmetry, fingerprints
+    qedo-engine/   # BFS safety, SCC liveness, symmetry, fingerprints
                      # (no_std-friendly core so it compiles to wasm32)
-    lucid-trace/    # counterexample → Storyboard JSON (panels, diffs, provenance)
-    lucid-wasm/     # wasm-bindgen API: parse(), check(), step(), enabled()
-    lucid-cli/      # `lucid check file.lucid` for CI / native speed
+    qedo-trace/    # counterexample → Storyboard JSON (panels, diffs, provenance)
+    qedo-wasm/     # wasm-bindgen API: parse(), check(), step(), enabled()
+    qedo-cli/      # `qedo check file.qed` for CI / native speed
   web/
-    # TypeScript + Svelte (or Solid) UI; Monaco editor with Lucid grammar;
+    # TypeScript + Svelte (or Solid) UI; Monaco editor with Qedo grammar;
     # statechart layout via ELK.js; panels rendered to SVG
 ```
 
@@ -363,7 +363,7 @@ Key choices:
 - **Running in the browser:** the engine runs in a Web Worker so the UI never freezes; it streams progress (`states`, `depth`, `queue`) every 100 ms. Optional multi-threading with `wasm-bindgen-rayon` where `SharedArrayBuffer` is available.
 - **Two-way editing:** the AST keeps spans; dragging a transition arrow in the diagram emits a text edit for the corresponding `go` line. Text is always the source of truth, so diffs and git still work.
 - **Error messages:** Elm-style. Example: *"Scene `Grean` doesn't exist in actor `Light`. Did you mean `Green`?"* with the line underlined.
-- **Export:** `lucid export --tla` lowers the IR to TLA+ so advanced users can graduate to TLC/Apalache. This also lets us cross-check the engine against TLC in tests.
+- **Export:** `qedo export --tla` lowers the IR to TLA+ so advanced users can graduate to TLC/Apalache. This also lets us cross-check the engine against TLC in tests.
 
 Rough MVP scope (in order): parser + checker for safety on examples 3.1 and 3.2 → storyboard strip in the browser → deadlock + liveness → symmetry → picture views → two-way diagram editing.
 
@@ -386,7 +386,7 @@ Rough MVP scope (in order): parser + checker for safety on examples 3.1 and 3.2 
 
 - **Less expressive.** No unbounded sets, functions over infinite domains, or refinement mappings. Systems that are naturally "mathematical" (e.g. a spec of a sorting algorithm's result, or Paxos with arbitrary ballots) feel clumsy.
 - **Control-flow bias.** Statecharts shine for protocols and devices; data-heavy models (a key-value store's history) end up as one scene with many `when`s, and the picture stops helping.
-- **No refinement or proofs.** TLA+ can say "this implementation refines that spec" and TLAPS can prove things; Lucid only model-checks bounded instances.
+- **No refinement or proofs.** TLA+ can say "this implementation refines that spec" and TLAPS can prove things; Qedo only model-checks bounded instances.
 - **Hierarchy semantics are a trap.** Full Harel statecharts (history states, orthogonal regions inside one actor) are subtle. This proposal keeps only nesting and leaves out history and orthogonal regions; separate actors give parallelism instead. Even so, there will be edge cases to document.
 - **Indentation-significant syntax** is friendly to read but brittle when copy-pasted from chats or slides.
 - **State explosion is still real.** Small ranges and symmetry help, but students will hit "too many situations" and need guidance about abstraction.
@@ -397,7 +397,7 @@ The first seven sections describe the beginner core. This section adds the featu
 
 ### 8.1 Extra language features (beyond the core)
 
-| Feature | Lucid-Storyboard syntax | Inspired by |
+| Feature | Qedo-Storyboard syntax | Inspired by |
 |---|---|---|
 | Records, maps, sets, lists, tuples | `has inbox: list of Msg max 3`, `owner: map Fork to Philosopher` | TLA+, Quint |
 | User functions and helpers | `rule is_free(f) = f.held_by is none` | Quint `def`, TLA+ operators |
@@ -408,15 +408,15 @@ The first seven sections describe the beginner core. This section adds the featu
 | Code-like sequential bodies | `script` blocks with `then` steps that are desugared into scenes | PlusCal, Promela |
 | Faults | `may crash`, `may restart`, `lossy` / `duplicate` / `reorder` channels | P, Jepsen-style models |
 | Real time (bounded) | `timer t: 0..5`, `after 3 ticks` (discrete clocks) | UPPAAL (simplified) |
-| Modules and reuse | `use "mutex.lucid" as Lock`, `actor A is Lock.Client` | TLA+ `INSTANCE`, Quint modules |
-| Refinement | `this story refines "spec.lucid" mapping balance -> total` | TLA+ refinement, Alloy |
+| Modules and reuse | `use "mutex.qed" as Lock`, `actor A is Lock.Client` | TLA+ `INSTANCE`, Quint modules |
+| Refinement | `this story refines "spec.qed" mapping balance -> total` | TLA+ refinement, Alloy |
 | Structural facts | `fact every Fork is held by at most one Philosopher` | Alloy facts |
 | Scenarios (tests) | `scenario "both ATMs pay" expect reachable` / `expect impossible` | Quint `run`, P tests, Alloy `run` |
 | Assumptions | `assume amount <= 100` (filters the initial states) | TLA+ `ASSUME`, Alloy |
 
 ### 8.2 Property language (everything in TLA+'s practical subset, said in words)
 
-| Lucid | Temporal logic |
+| Qedo | Temporal logic |
 |---|---|
 | `never P`, `always P` | `[]~P`, `[]P` |
 | `eventually P` | `<>P` |
@@ -446,8 +446,8 @@ The first seven sections describe the beginner core. This section adds the featu
 ### 8.4 Tooling
 
 - **Browser playground**: editor, live diagram, checker, storyboard viewer. Nothing to install.
-- **LSP server** (`lucid-lsp`, Rust): completion, hover, go to definition, inline errors in VS Code and other editors.
-- **CLI** (`lucid check`, `lucid sim`, `lucid test`) for CI, with JSON and JUnit output.
+- **LSP server** (`qedo-lsp`, Rust): completion, hover, go to definition, inline errors in VS Code and other editors.
+- **CLI** (`qedo check`, `qedo sim`, `qedo test`) for CI, with JSON and JUnit output.
 - **Exporters**: TLA+, Graphviz/SVG statecharts, Mermaid, and trace export as JSON, GIF or video.
 - **Trace-to-test**: turn a counterexample into a unit test skeleton for Rust, TypeScript or Python (the "model-based testing" idea from P and Quint).
 - **Teaching mode**: guided puzzles ("make this rule pass"), hints, and the "What if?" branch simulator.
@@ -457,7 +457,7 @@ The first seven sections describe the beginner core. This section adds the featu
 
 Legend: ✅ built in, ◐ partial or awkward, ❌ missing.
 
-| Feature | **Lucid-SB** | TLA+/TLC | PlusCal | Quint | Apalache | Alloy 6 | P | Promela/SPIN |
+| Feature | **Qedo-SB** | TLA+/TLC | PlusCal | Quint | Apalache | Alloy 6 | P | Promela/SPIN |
 |---|---|---|---|---|---|---|---|---|
 | Beginner-readable syntax | ✅ | ❌ | ◐ | ◐ | ❌ | ◐ | ◐ | ◐ |
 | Model is also a diagram | ✅ | ❌ | ❌ | ❌ | ❌ | ◐ (instances) | ◐ | ❌ |
@@ -486,9 +486,9 @@ Legend: ✅ built in, ◐ partial or awkward, ❌ missing.
 
 The ratings for other tools are my best summary from their public documentation and common use. Treat them as a starting point to verify during the synthesis step, not as benchmark results.
 
-**Where Lucid-SB wins:** approachability, diagrams, browser-native checking, visual traces, built-in channels and faults, and statecharts together in one tool. No single existing tool combines these.
+**Where Qedo-SB wins:** approachability, diagrams, browser-native checking, visual traces, built-in channels and faults, and statecharts together in one tool. No single existing tool combines these.
 
-**Where it deliberately loses:** proofs (TLAPS), unbounded specifications, and the full mathematical freedom of TLA+. The plan is to cover those through **TLA+ export**, so a model can be handed to TLC, Apalache or TLAPS when it outgrows Lucid.
+**Where it deliberately loses:** proofs (TLAPS), unbounded specifications, and the full mathematical freedom of TLA+. The plan is to cover those through **TLA+ export**, so a model can be handed to TLC, Apalache or TLAPS when it outgrows Qedo.
 
 ---
 

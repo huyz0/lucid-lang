@@ -1,5 +1,5 @@
 {
-  "name": "lucid-demo",
+  "name": "qedo-demo",
   "private": true,
   "version": "0.0.1",
   "type": "module",
@@ -10,7 +10,7 @@
     "test": "echo 'no tests in the demo'"
   },
   "dependencies": {
-    "@lucid-lang/react": "0.0.1",
+    "@qedo/react": "0.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

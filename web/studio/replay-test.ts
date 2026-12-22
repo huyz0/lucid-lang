@@ -170,7 +170,7 @@ try {
         if (lang === "kt")
           await page.screenshot({ path: join(dir, "strict-guard.png") });
         await linked.locator('[data-role="enabled"]').click();
-        assert.match(await mark.innerText(), /@lucid.enabled/);
+        assert.match(await mark.innerText(), /@qedo.enabled/);
       } else {
         if (kind === "racy") {
           await selected("read");
@@ -192,7 +192,7 @@ try {
         assert.match((await mark.getAttribute("class")) ?? "", /fault/);
         assert.match(
           await page.innerText("#editor .cm-linkedLine"),
-          /let lucidNext/,
+          /let qedoNext/,
         );
         if (kind === "racy") {
           assert.match(
@@ -225,7 +225,7 @@ try {
           /math/i,
         );
         await linked.locator('[data-role="yield"]').click();
-        assert.match(await mark.innerText(), /@lucid.yield/);
+        assert.match(await mark.innerText(), /@qedo.yield/);
         assert.match(
           (await linked.locator("strong").getAttribute("title")) ?? "",
           /racy/i,
@@ -233,7 +233,7 @@ try {
         await page.click("#prev");
       }
       await linked.locator('[data-role="action"]').click();
-      assert.match(await mark.innerText(), /@lucid.action Teller.transfer/);
+      assert.match(await mark.innerText(), /@qedo.action Teller.transfer/);
       assert.equal(
         await linked.locator("strong").getAttribute("title"),
         report.path,

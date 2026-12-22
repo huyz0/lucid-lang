@@ -263,78 +263,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lucid-checker"
-version = "0.0.1"
-dependencies = [
- "crossbeam-utils",
- "lsp-server",
- "lucid-core",
- "lucid-flow",
- "lucid-induct",
- "lucid-lower-rust",
- "lucid-trace",
- "rayon-core",
- "serde_json",
- "tree-sitter",
- "tree-sitter-go",
- "tree-sitter-java",
- "tree-sitter-kotlin-ng",
- "tree-sitter-rust",
- "tree-sitter-typescript",
- "url",
-]
-
-[[package]]
-name = "lucid-core"
-version = "0.0.1"
-
-[[package]]
-name = "lucid-flow"
-version = "0.0.1"
-dependencies = [
- "lucid-core",
- "serde_json",
-]
-
-[[package]]
-name = "lucid-induct"
-version = "0.0.1"
-dependencies = [
- "lucid-core",
-]
-
-[[package]]
-name = "lucid-lower-rust"
-version = "0.0.1"
-dependencies = [
- "lucid-flow",
- "serde_json",
- "tree-sitter",
- "tree-sitter-rust",
-]
-
-[[package]]
-name = "lucid-trace"
-version = "0.0.1"
-dependencies = [
- "lucid-checker",
- "lucid-core",
- "serde",
- "serde_json",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "lucid-wasm-viz"
-version = "0.0.1"
-dependencies = [
- "lucid-checker",
- "lucid-core",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -383,6 +311,78 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "qedo-checker"
+version = "0.0.1"
+dependencies = [
+ "crossbeam-utils",
+ "lsp-server",
+ "qedo-core",
+ "qedo-flow",
+ "qedo-induct",
+ "qedo-lower-rust",
+ "qedo-trace",
+ "rayon-core",
+ "serde_json",
+ "tree-sitter",
+ "tree-sitter-go",
+ "tree-sitter-java",
+ "tree-sitter-kotlin-ng",
+ "tree-sitter-rust",
+ "tree-sitter-typescript",
+ "url",
+]
+
+[[package]]
+name = "qedo-core"
+version = "0.0.1"
+
+[[package]]
+name = "qedo-flow"
+version = "0.0.1"
+dependencies = [
+ "qedo-core",
+ "serde_json",
+]
+
+[[package]]
+name = "qedo-induct"
+version = "0.0.1"
+dependencies = [
+ "qedo-core",
+]
+
+[[package]]
+name = "qedo-lower-rust"
+version = "0.0.1"
+dependencies = [
+ "qedo-flow",
+ "serde_json",
+ "tree-sitter",
+ "tree-sitter-rust",
+]
+
+[[package]]
+name = "qedo-trace"
+version = "0.0.1"
+dependencies = [
+ "qedo-checker",
+ "qedo-core",
+ "serde",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "qedo-wasm-viz"
+version = "0.0.1"
+dependencies = [
+ "qedo-checker",
+ "qedo-core",
+ "wasm-bindgen",
 ]
 
 [[package]]

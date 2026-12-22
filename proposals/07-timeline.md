@@ -1,4 +1,4 @@
-# Proposal 07: Lucid, Timeline-First
+# Proposal 07: Qedo, Timeline-First
 
 > **Style:** timeline / trace-first. You describe *what is allowed to happen over time*,
 > and the primary picture is a sequence diagram: one vertical **lane** per actor,
@@ -15,7 +15,7 @@ tell **stories**:
 > "Alice checks the balance. Then Bob checks the balance. Then Alice takes out
 > 60. Then Bob takes out 60. Now the bank gave away 120 but only had 100."
 
-That story *is* the bug. A timeline-first Lucid puts that story front and center:
+That story *is* the bug. A timeline-first Qedo puts that story front and center:
 
 1. **Lanes are the nouns.** Each actor (a traffic light, an ATM, a philosopher) is
    a lane. A lane has a little bit of private state (`has`).
@@ -35,7 +35,7 @@ That story *is* the bug. A timeline-first Lucid puts that story front and center
    rule, with the marbles that matter glowing red.
 
 The picture is familiar too: *marble diagrams* are already a well-known way to draw
-streams of events over time (ReactiveX uses them). Lucid generalizes them to
+streams of events over time (ReactiveX uses them). Qedo generalizes them to
 whole concurrent systems.
 
 ### Design rules for the language
@@ -55,7 +55,7 @@ whole concurrent systems.
 
 ### 2.1 Building blocks at a glance
 
-```lucid
+```qedo
 model Name                     -- every file is one model
 
 type Color = Red | Yellow | Green          -- enumeration
@@ -104,7 +104,7 @@ counterexample* ("this step tried to set `money` to -20"), not a crash.
 
 ### 2.3 Lanes and steps
 
-```lucid
+```qedo
 lane kind Counter
   has n: 0..3 = 0
 
@@ -125,7 +125,7 @@ lane kind Counter
 
 Lanes are created in the `lanes` block:
 
-```lucid
+```qedo
 lanes
   NS is Light with color = Green, peer = EW   -- override start values
   EW is Light with peer = NS
@@ -138,7 +138,7 @@ A family of identical lanes lets the checker use symmetry (see §5).
 
 Messages are what make sequence diagrams interesting, so they're built in.
 
-```lucid
+```qedo
 lane kind Light
   has peer: Light
 
@@ -161,9 +161,9 @@ lane kind Light
 ### 2.5 Fairness, in plain words
 
 Liveness ("something good eventually happens") needs assumptions about who
-gets to run. Lucid uses two phrases on steps:
+gets to run. Qedo uses two phrases on steps:
 
-```lucid
+```qedo
   step eat when ... keeps trying:   -- weak fairness: if it stays possible,
                                     -- it will eventually happen
   step eat when ... never gives up: -- strong fairness: if it's possible again
@@ -181,7 +181,7 @@ history*. There are four kinds.
 
 ### 3.1 Snapshot rules (`always`)
 
-```lucid
+```qedo
 always money >= 0
 always not (NS.color is Green and EW.color is Green)
 ```
@@ -195,7 +195,7 @@ A **pattern** is a sequence of *events* separated by `then`. An event is a step
 marble (`Alice.check`), a message arrow (`Alice -> Bob: your_turn`), or a
 moment where something is true (`moment where money < 10`).
 
-```lucid
+```qedo
 never Alice.withdraw then Alice.withdraw
 ```
 
@@ -203,7 +203,7 @@ never Alice.withdraw then Alice.withdraw
 again." The events don't need to be next to each other: other marbles may
 happen in between. To control the gaps:
 
-```lucid
+```qedo
 never A.check then B.withdraw then A.withdraw
   where A, B are ATM and A is not B
 ```
@@ -222,7 +222,7 @@ be as long as you like without blowing up the checker.
 
 ### 3.3 Promises (`every … is followed by …`)
 
-```lucid
+```qedo
 every Phil(i).get_hungry is followed by Phil(i).eat
 every Alice -> Bank: request is followed by Bank -> Alice: reply
   within 6 steps                                 -- optional bound
@@ -234,14 +234,14 @@ sense with fairness (§2.5), and the checker tells you if you forgot it
 
 Also available:
 
-```lucid
+```qedo
 eventually NS.color is Green            -- on every timeline, at some point
 always eventually NS.color is Green     -- again and again, forever
 ```
 
 ### 3.4 Stories (`story`, `forbidden story`)
 
-```lucid
+```qedo
 story "full cycle":
   NS.slow, NS.stop, NS -> EW: your_turn, EW.slow, EW.stop
 
@@ -259,7 +259,7 @@ forbidden story "both green":
 
 ### 3.5 Cheat sheet vs TLA+
 
-| Lucid                                   | TLA+ (roughly)                          |
+| Qedo                                   | TLA+ (roughly)                          |
 |------------------------------------------|-----------------------------------------|
 | `always P`                               | `[]P` (invariant)                       |
 | `never E1 then E2`                       | safety property via history variable    |
@@ -278,7 +278,7 @@ forbidden story "both green":
 
 Two lights at a crossing hand the right of way to each other by message.
 
-```lucid
+```qedo
 model TrafficLight
 
 type Color = Red | Yellow | Green
@@ -321,7 +321,7 @@ The checker answers:
 **The bug a student will write.** "Let's be efficient and tell the other light
 as soon as we turn yellow":
 
-```lucid
+```qedo
   step slow when color is Green:
     set color to Yellow
     send your_turn to peer        -- moved here
@@ -348,7 +348,7 @@ Three marbles, and the arrow that caused it is red. A teenager can read that.
 Two ATMs share one account. Each withdraw is *two* steps (look, then take), so
 another ATM can sneak in between.
 
-```lucid
+```qedo
 model BankRace
 
 shared balance: 0..100 = 100
@@ -406,7 +406,7 @@ pass; the shaded gap disappears from the diagram.
 
 **Fix 2: a lock.**
 
-```lucid
+```qedo
 shared lock: Free | HeldBy(ATM) = Free
 
   step check when phase is Idle and lock is Free:
@@ -422,7 +422,7 @@ or A.refuse` to show the lock doesn't introduce a deadlock.
 
 ### 4.3 Dining philosophers (deadlock and starvation)
 
-```lucid
+```qedo
 model DiningPhilosophers
 
 const N = 5
@@ -568,24 +568,24 @@ Plain sentences, always with a picture link:
 ## 6. Implementation sketch (Rust → WASM)
 
 ```
-lucid/
+qedo/
   crates/
-    lucid-syntax   lexer (logos) + hand-written recursive-descent parser,
+    qedo-syntax   lexer (logos) + hand-written recursive-descent parser,
                     error recovery, spans for every node; friendly errors
                     ("did you mean `is`?")
-    lucid-ir       typed IR: lanes, steps (guard + effect list), finite
+    qedo-ir       typed IR: lanes, steps (guard + effect list), finite
                     types with bit widths, patterns
-    lucid-check    explorer, watcher-automaton compiler, liveness, symmetry,
+    qedo-check    explorer, watcher-automaton compiler, liveness, symmetry,
                     trace shrinking; no I/O, no threads required
-    lucid-trace    Trace JSON format: lanes, marbles, arrows, snapshots,
+    qedo-trace    Trace JSON format: lanes, marbles, arrows, snapshots,
                     rule overlays, lasso start index
-    lucid-cli      `lucid check file.mbl`, ASCII timelines (like above),
+    qedo-cli      `qedo check file.mbl`, ASCII timelines (like above),
                     JSON output, parallel exploration with rayon
-    lucid-wasm     wasm-bindgen API: parse(), check(stream callback),
+    qedo-wasm     wasm-bindgen API: parse(), check(stream callback),
                     simulate(step), replay(trace)
   web/
     timeline renderer (SVG, TypeScript; Svelte or plain web components),
-    editor (CodeMirror 6 with a Lucid grammar), state-graph view (elk.js)
+    editor (CodeMirror 6 with a Qedo grammar), state-graph view (elk.js)
 ```
 
 Key choices:
@@ -614,9 +614,9 @@ Key choices:
 
 ## 7. Feature comparison with other tools
 
-Goal: a beginner should never outgrow Lucid because some other tool "can do
-X and Lucid can't". Below is what the main tools offer, what timeline-first
-Lucid offers, and what we add (in **bold**) to match or beat them.
+Goal: a beginner should never outgrow Qedo because some other tool "can do
+X and Qedo can't". Below is what the main tools offer, what timeline-first
+Qedo offers, and what we add (in **bold**) to match or beat them.
 
 ### 7.1 The landscape
 
@@ -637,10 +637,10 @@ Lucid offers, and what we add (in **bold**) to match or beat them.
 
 ### 7.2 Feature matrix
 
-✔ = yes, ~ = partly / via another tool, ✘ = no. Lucid column = this proposal
+✔ = yes, ~ = partly / via another tool, ✘ = no. Qedo column = this proposal
 including the additions in §7.3.
 
-| Feature | TLA+/TLC | PlusCal | Quint | Alloy 6 | P | SPIN | **Lucid (07)** |
+| Feature | TLA+/TLC | PlusCal | Quint | Alloy 6 | P | SPIN | **Qedo (07)** |
 |---|---|---|---|---|---|---|---|
 | Teen-readable syntax | ✘ | ~ | ~ | ~ | ~ | ~ | ✔ |
 | Static types | ✘ | ✘ | ✔ | ✔ | ✔ | ✔ | ✔ |
@@ -671,25 +671,25 @@ including the additions in §7.3.
 | Modules / imports | ✔ | ✔ | ✔ | ✔ | ✔ | ~ | ✔ |
 | Export to other tools | ✘ | ✔ (→TLA+) | ✔ (→TLA+) | ✘ | ✔ (→code) | ✘ | ✔ (→TLA+, ITF) |
 
-### 7.3 Additions so Lucid matches or beats them
+### 7.3 Additions so Qedo matches or beats them
 
 These fit the timeline-first style naturally and are part of this proposal.
 
 1. **Trace checking of real logs** (beats P's PObserve and Quint's ITF on
-   ease of use). Because a Lucid run *is* a list of marbles, a log of a real
+   ease of use). Because a Qedo run *is* a list of marbles, a log of a real
    system can be loaded as one:
-   ```lucid
+   ```qedo
    check log "prod.jsonl" with mapping:
      event "atm.check"    { atm: A }  is A.check
      event "atm.withdraw" { atm: A }  is A.withdraw
    ```
-   Lucid replays it against the model, flags the first marble that the model
+   Qedo replays it against the model, flags the first marble that the model
    says couldn't happen, and evaluates every `never` rule on it. The same
    timeline view shows the real log.
 2. **Refinement** (matches TLA+/Event-B). A detailed model says which of its
    steps are "the same marble" as an abstract model's steps; other steps are
    invisible:
-   ```lucid
+   ```qedo
    model BankWithLocks refines BankSimple
      A.withdraw  looks like A.take_money
      A.check     is invisible
@@ -697,7 +697,7 @@ These fit the timeline-first style naturally and are part of this proposal.
    The checker confirms every detailed timeline, with invisible marbles hidden,
    is an allowed abstract timeline. The UI shows both diagrams side by side.
 3. **Three engines behind one button**: exhaustive BFS (default), random
-   simulation (`lucid run --random 10000`) for huge models, and bounded
+   simulation (`qedo run --random 10000`) for huge models, and bounded
    symbolic search with an SMT solver (CLI only; Bitwuzla/Z3) for big numeric
    ranges and for proving `always` rules inductive (Apalache-style).
 4. **Partial-order reduction and bitstate/swarm mode** (matches SPIN) for big
@@ -706,16 +706,16 @@ These fit the timeline-first style naturally and are part of this proposal.
    `when timer > 3`, and promises like `within 5 seconds`. Drawn as a time ruler
    next to the lanes. Checked with zone abstraction.
 6. **Chances** (v3, beyond all of the above except FizzBee): `choose with
-   chance 1/10: lose message` lets Lucid answer "how likely is this bad story?"
+   chance 1/10: lose message` lets Qedo answer "how likely is this bad story?"
    by computing probabilities over the explored graph (a Markov chain).
 7. **Tests as first-class** (matches Quint `run` and P test cases): `story`
-   blocks run in CI via `lucid test`, with JUnit/TAP output.
+   blocks run in CI via `qedo test`, with JUnit/TAP output.
 8. **Interop**: export the model to TLA+ (for TLC/Apalache/TLAPS) and traces
-   to ITF JSON, so Lucid users can graduate to the heavy tools without
-   rewriting. Import ITF traces to view TLA+/Quint counterexamples as Lucid
-   timelines; this alone makes Lucid's viewer useful to existing TLA+ users.
+   to ITF JSON, so Qedo users can graduate to the heavy tools without
+   rewriting. Import ITF traces to view TLA+/Quint counterexamples as Qedo
+   timelines; this alone makes Qedo's viewer useful to existing TLA+ users.
 9. **Tooling**: LSP (diagnostics, hover shows a lane's state type, go to
-   definition), formatter, REPL (`lucid play`), VS Code extension and the
+   definition), formatter, REPL (`qedo play`), VS Code extension and the
    web playground, sharing a model + trace as a URL.
 10. **Code generation stubs** (like P, v3): generate a Rust/TypeScript state
     machine skeleton per lane kind, with the `on`/`step` handlers to fill in,
@@ -725,9 +725,9 @@ These fit the timeline-first style naturally and are part of this proposal.
 
 - No interactive theorem prover for unbounded proofs; we lean on export to
   TLAPS and SMT-based inductive checks.
-- Alloy is still better for pure structure ("find any graph where…"); Lucid
+- Alloy is still better for pure structure ("find any graph where…"); Qedo
   is about behavior over time.
-- nuXmv/IC3-style symbolic engines will beat Lucid on huge synchronous
+- nuXmv/IC3-style symbolic engines will beat Qedo on huge synchronous
   hardware-like models.
 
 ---
@@ -737,12 +737,12 @@ These fit the timeline-first style naturally and are part of this proposal.
 ### Strengths
 
 - **Matches how people explain bugs.** A race condition is "B happened in the
-  gap between A's two steps". Lucid lets you write exactly that as a `never`
+  gap between A's two steps". Qedo lets you write exactly that as a `never`
   pattern and shows exactly that as a picture.
 - **Sequence diagrams are already familiar** from school projects and software
   docs; there's no new visual language to learn.
 - **History rules without history variables.** In TLA+ you'd add ghost
-  variables to remember "Alice already checked". Lucid's watchers do it for you.
+  variables to remember "Alice already checked". Qedo's watchers do it for you.
 - **Stories catch over-constrained models,** the most common beginner mistake in
   TLA+ (a spec that passes because nothing can happen).
 - **Messages and fairness are first-class and named in English,** so the
@@ -755,7 +755,7 @@ These fit the timeline-first style naturally and are part of this proposal.
 
 - **Less general than TLA+.** No unbounded sets, no arbitrary first-order
   quantification in rules, no refinement between specs, no proofs (TLAPS).
-  Lucid is a model checker for small finite worlds on purpose.
+  Qedo is a model checker for small finite worlds on purpose.
 - **Actor bias.** Lanes assume the system is "a few actors exchanging
   messages". Data-structure-heavy specs (e.g. a B-tree invariant) fit less
   naturally; they end up as one lane with lots of `shared` state, and the
@@ -772,7 +772,7 @@ These fit the timeline-first style naturally and are part of this proposal.
 
 ### Where it sits
 
-TLA+ is a mathematician's notebook. Timeline-first Lucid is a **comic strip
+TLA+ is a mathematician's notebook. Timeline-first Qedo is a **comic strip
 of your system**: each panel is a marble, the checker draws the strip where
 things go wrong, and the rules are written as "this strip must never appear".
 

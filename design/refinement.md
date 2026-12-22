@@ -4,26 +4,26 @@ A detailed model follows a simpler one if it starts like the simpler model,
 and each of its steps is a step of the simpler model or changes nothing there.
 Then every `always` rule of the simpler model holds in the detailed one too.
 
-[`examples/bank.lucid`](../examples/bank.lucid) moves money in one step.
-[`examples/two_step.lucid`](../examples/two_step.lucid) sends it first and
+[`examples/bank.qed`](../examples/bank.qed) moves money in one step.
+[`examples/two_step.qed`](../examples/two_step.qed) sends it first and
 delivers it later, and says how to see one as the other:
 
-```lucid
-refines "bank.lucid" where bob means bob + on_the_way
+```qedo
+refines "bank.qed" where bob means bob + on_the_way
 ```
 
 ```text
-$ lucid check two_step.lucid
-  ✓ "starts like bank.lucid" holds
-  ✓ "each step is a step of bank.lucid" holds
-  ✓ "money is conserved (bank.lucid)" holds
+$ qedo check two_step.qed
+  ✓ "starts like bank.qed" holds
+  ✓ "each step is a step of bank.qed" holds
+  ✓ "money is conserved (bank.qed)" holds
 ```
 
 `Send` is the transfer of the simpler model, since `bob + on_the_way` grows.
 `Deliver` changes nothing there. If `Send` took 10 and put 20 on the way, the
 second rule would fail and show the run.
 
-[`lucid induct`](induction.md) proves the same two rules for every size.
+[`qedo induct`](induction.md) proves the same two rules for every size.
 
 ## Meanings
 
@@ -31,8 +31,8 @@ second rule would fail and show the run.
 detailed model. A variable without one is the variable or `def` of the same
 name. A longer list goes on lines of its own:
 
-```lucid
-refines "bank.lucid" where:
+```qedo
+refines "bank.qed" where:
     alice means accounts[ana]
     bob means accounts[ben]
 ```
@@ -63,12 +63,12 @@ State rules about progress in the detailed model.
 
 The `always` and `never` rules of the simpler model appear as rules of the
 detailed one, with the file in parentheses. They follow from the other two, and
-`lucid induct` uses them, so the detailed model needs fewer rules of its own.
+`qedo induct` uses them, so the detailed model needs fewer rules of its own.
 Rules about what is possible or happens later are left out.
 
 ## How it works
 
-`lucid_core::refine` replaces `refines` with ordinary rules, so the checker
+`qedo_core::refine` replaces `refines` with ordinary rules, so the checker
 and the prover need no special case. An action becomes a condition on the
 states before and after a step:
 

@@ -17,7 +17,7 @@ class Unsupported extends Error {}
 let ts;
 
 function compiler(file) {
-  for (const from of [file, path.join(process.cwd(), "index.js"), process.env.LUCID_TYPESCRIPT]) {
+  for (const from of [file, path.join(process.cwd(), "index.js"), process.env.QEDO_TYPESCRIPT]) {
     if (!from) continue;
     try {
       return createRequire(from)("typescript");
@@ -27,7 +27,7 @@ function compiler(file) {
   }
   throw new Error(
     "cannot find the package typescript. Install it in the project, " +
-      "or set LUCID_TYPESCRIPT to a file next to a node_modules directory that has it",
+      "or set QEDO_TYPESCRIPT to a file next to a node_modules directory that has it",
   );
 }
 
@@ -116,7 +116,7 @@ class Lowering {
       const [id, ...rest] = this.queue.pop();
       this.functions[id] = new Body(this, ...rest).translate();
     }
-    return { lucid_flow: 1, entry, fields, functions: this.functions };
+    return { qedo_flow: 1, entry, fields, functions: this.functions };
   }
 
   /** The declaration of a member, which can come from a class it extends. */
@@ -1438,6 +1438,6 @@ function main([given, type, method, ...rest]) {
 try {
   main(process.argv.slice(2));
 } catch (error) {
-  process.stderr.write(`${process.env.LUCID_DEBUG ? error.stack : error.message}\n`);
+  process.stderr.write(`${process.env.QEDO_DEBUG ? error.stack : error.message}\n`);
   process.exitCode = 1;
 }

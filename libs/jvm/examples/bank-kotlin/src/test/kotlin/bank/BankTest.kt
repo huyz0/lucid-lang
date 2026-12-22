@@ -1,10 +1,10 @@
 package bank
 
-import io.github.huyz0.lucid.LucidTests
-import io.github.huyz0.lucid.Runner
-import io.github.huyz0.lucid.Schedule
-import io.github.huyz0.lucid.TestFile
-import io.github.huyz0.lucid.Tracer
+import io.github.huyz0.qedo.QedoTests
+import io.github.huyz0.qedo.Runner
+import io.github.huyz0.qedo.Schedule
+import io.github.huyz0.qedo.TestFile
+import io.github.huyz0.qedo.Tracer
 import java.nio.file.Files
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -13,14 +13,14 @@ import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 
-/** The model, and the `lucid` command named by LUCID (CI builds it first). */
+/** The model, and the `qedo` command named by QEDO (CI builds it first). */
 private const val MODEL = "src/main/kotlin/bank/Bank.kt"
 
-private fun lucid(): String = System.getenv("LUCID").orEmpty().also { assumeTrue(it.isNotEmpty(), "set LUCID to run") }
+private fun qedo(): String = System.getenv("QEDO").orEmpty().also { assumeTrue(it.isNotEmpty(), "set QEDO to run") }
 
-/** Runs `lucid` and returns its exit code and output. */
+/** Runs `qedo` and returns its exit code and output. */
 private fun run(vararg args: String): Pair<Int, String> {
-    val p = ProcessBuilder(lucid(), *args).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+    val p = ProcessBuilder(qedo(), *args).redirectError(ProcessBuilder.Redirect.DISCARD).start()
     val out = p.inputStream.bufferedReader().readText()
     return p.waitFor() to out
 }
@@ -54,7 +54,7 @@ class BankTest {
 
     @TestFactory
     fun generatedTestsPassTheLockedBank(): List<DynamicTest> =
-        LucidTests.dynamicTests(tests()) { KotlinBankBinding(LockedBank(quiet())) }.toList()
+        QedoTests.dynamicTests(tests()) { KotlinBankBinding(LockedBank(quiet())) }.toList()
 
     @Test
     fun generatedTestsFindTheStrictBank() {
@@ -102,7 +102,7 @@ class BankTest {
         assertEquals(4, failures.size)
         val (plan, log) = failures.entries.first()
         assertEquals(log, replay(plan, true))
-        System.getenv("LUCID_REPLAY_DIR")?.let {
+        System.getenv("QEDO_REPLAY_DIR")?.let {
             Files.writeString(java.nio.file.Path.of(it, "kt.log"), log, java.nio.file.StandardOpenOption.CREATE_NEW)
         }
     }

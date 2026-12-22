@@ -1,17 +1,17 @@
 # Proofs for every size
 
-`lucid check` visits every state of a model of one size, such as three
-workers. `lucid induct` proves rules for every size at once:
+`qedo check` visits every state of a model of one size, such as three
+workers. `qedo induct` proves rules for every size at once:
 
 ```sh
-lucid induct lock.lucid
+qedo induct lock.qed
 ```
 
 It needs [Z3](https://github.com/Z3Prover/z3) on `PATH`. A constant that the
 `check:` block sweeps stands for any whole number that the `assume` lines
 allow. A constant without a sweep keeps its value.
 
-```lucid
+```qedo
 model "Lock"
 
 const N = 3
@@ -41,7 +41,7 @@ them. Then no run can break them, however long it is.
 The model above has a correct lock, but the command does not prove it:
 
 ```text
-lock.lucid, for every N
+lock.qed, for every N
 NOT PROVED one at a time
     with N = 2
     before: holder = none, Worker[1] is at critical, Worker[2] is at start
@@ -52,12 +52,12 @@ NOT PROVED one at a time
 A worker in the critical step without the lock never occurs, but no rule says
 so. Add that rule, and the command proves both for any number of workers:
 
-```lucid
+```qedo
 expect "the holder works": always (all p in Worker: (p is at critical) == (holder == p))
 ```
 
 ```text
-lock.lucid, for every N
+lock.qed, for every N
 PROVED one at a time
 PROVED the holder works
 PROVED no step fails
@@ -73,7 +73,7 @@ fails is left out, and the others are checked again without it.
 |---|---|
 | `PROVED` | True in every state that any run can reach, for every size. |
 | `BROKEN` | False in the initial state that is shown. |
-| `NOT PROVED` | A step from the state that is shown breaks the rule. That state follows the proved rules but may never occur. Use `lucid check` to look for a run that breaks the rule, or add a rule that excludes the state. |
+| `NOT PROVED` | A step from the state that is shown breaks the rule. That state follows the proved rules but may never occur. Use `qedo check` to look for a run that breaks the rule, or add a rule that excludes the state. |
 | `UNKNOWN` | No answer in time, or a possible failure without an example at a small size. The line says which. Try `--timeout-ms` or `--max-size`. |
 | `not covered` | The proof leaves the rule out, with the reason. |
 
@@ -100,7 +100,7 @@ It does not cover:
 - `for` in a step over a set of any size, and a count or sum of any size that
   depends on the name of a quantifier
 - `explore only where`, `max depth` and the bound of `int`, which it ignores.
-  A proof holds without them, so it covers more states than `lucid check`.
+  A proof holds without them, so it covers more states than `qedo check`.
 
 The command names the line for anything else that it cannot translate.
 

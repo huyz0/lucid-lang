@@ -107,7 +107,7 @@ export function fixesFor(
   )
     word(token === "&" ? "and" : "or", from - 1, to);
   if (
-    message.includes("is not an operator in Lucid") &&
+    message.includes("is not an operator in Qedo") &&
     ["!", "%"].includes(token)
   )
     word(token === "!" ? "not" : "mod");

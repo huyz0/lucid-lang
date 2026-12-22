@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prove every method in tools/lower/cases and compare the results.
 
-    python3 tools/lower/check.py target/debug/lucid [language...]
+    python3 tools/lower/check.py target/debug/qedo [language...]
 
 The line above each method says what to expect:
 
@@ -12,7 +12,7 @@ The line above each method says what to expect:
 A wrong method marks the line the counterexample should name with `// here`.
 
 `// host: <type>` names the type that has the methods. A case file is checked
-against the model with the same name next to it, or against cases/model.lucid.
+against the model with the same name next to it, or against cases/model.qed.
 """
 
 import pathlib
@@ -50,14 +50,14 @@ def cases(source):
         yield host, METHOD.search(text)[1], found[1], found[2], line
 
 
-def prove(lucid, source, host, method, directory):
-    model = source.with_suffix(".lucid")
+def prove(qedo, source, host, method, directory):
+    model = source.with_suffix(".qed")
     if not model.exists():
-        model = CASES / "model.lucid"
+        model = CASES / "model.qed"
     text = model.read_text().replace("METHOD", method).replace("HOST", host)
-    path = pathlib.Path(directory) / f"{source.parent.name}-{source.stem}-{method}.lucid"
+    path = pathlib.Path(directory) / f"{source.parent.name}-{source.stem}-{method}.qed"
     path.write_text(text.replace("SOURCE", str(source)))
-    command = [lucid, "prove", path, "--lower", "--action", "take", "--timeout-ms", "20000"]
+    command = [qedo, "prove", path, "--lower", "--action", "take", "--timeout-ms", "20000"]
     run = subprocess.run(command, capture_output=True, text=True)
     # Several first runs may build the translator, which they say on stderr.
     return run.returncode, run.stderr + run.stdout
@@ -75,7 +75,7 @@ def matches(kind, detail, line, code, report):
 
 
 def main():
-    lucid = pathlib.Path(sys.argv[1]).resolve()
+    qedo = pathlib.Path(sys.argv[1]).resolve()
     chosen = sys.argv[2:]
     work = [
         (source, *case)
@@ -91,7 +91,7 @@ def main():
 
         def check(item):
             source, host, method, *_ = item
-            return prove(lucid, source, host, method, directory)
+            return prove(qedo, source, host, method, directory)
 
         # The first run may build the translator.
         first = check(work[0])

@@ -1,0 +1,512 @@
+//! Statements and processes, compiled to step programs.
+
+use super::{BindKind, Compiler, Cx, ProcBuild, G};
+use crate::infer;
+use crate::ir::*;
+use qedo_core::ast::{self, ExprKind, StmtKind};
+use qedo_core::Span;
+use std::collections::HashMap;
+
+impl Compiler<'_> {
+    pub fn block(&mut self, cx: &mut Cx, stmts: &[ast::Stmt], code: &mut Vec<Ins>) {
+        cx.push();
+        for s in stmts {
+            self.stmt(cx, s, code);
+        }
+        cx.pop();
+    }
+
+    fn emit(code: &mut Vec<Ins>, i: I, span: Span) -> usize {
+        code.push(Ins { i, span });
+        code.len() - 1
+    }
+
+    /// Ends the current step of a process.
+    fn then(
+        &mut self,
+        cx: &mut Cx,
+        code: &mut Vec<Ins>,
+        label: Option<u32>,
+        progress: bool,
+        span: Span,
+    ) {
+        let at = Self::emit(
+            code,
+            I::Then {
+                next: 0,
+                clear: vec![],
+            },
+            span,
+        );
+        let keep = cx.for_locals.clone();
+        if let Some(p) = cx.proc.as_mut() {
+            p.thens.push((at, label, progress, keep));
+        }
+        cx.expire_step_locals();
+        cx.effect = false;
+        cx.fresh = true;
+    }
+
+    fn stmt(&mut self, cx: &mut Cx, s: &ast::Stmt, code: &mut Vec<Ins>) {
+        let span = s.span;
+        let fresh_before = cx.fresh;
+        cx.fresh = false;
+        match &s.kind {
+            StmtKind::Assign { target, op, value } => {
+                let v = self.expr(cx, value);
+                if let Some(t) = self.lval(cx, target) {
+                    Self::emit(
+                        code,
+                        I::Assign {
+                            target: t,
+                            op: *op,
+                            value: v,
+                        },
+                        span,
+                    );
+                }
+                cx.effect = true;
+            }
+            StmtKind::Let { names, value } => {
+                let v = self.expr(cx, value);
+                if names.len() == 1 {
+                    let l = cx.local(&names[0].name, BindKind::Step);
+                    Self::emit(code, I::Let(l, v), span);
+                } else {
+                    let ls = names
+                        .iter()
+                        .map(|n| cx.local(&n.name, BindKind::Step))
+                        .collect();
+                    Self::emit(code, I::LetTuple(ls, v), span);
+                }
+            }
+            StmtKind::When(c) => {
+                if cx.effect {
+                    self.error_help(
+                        span,
+                        "`when` must come before any change in a step",
+                        "move this `when` above the assignments, or start a new step with `then`",
+                    );
+                }
+                let c = self.expr(cx, c);
+                Self::emit(code, I::When(c), span);
+            }
+            StmtKind::Pick { name, domain, .. } => {
+                let d = self.expr(cx, domain);
+                let l = cx.local(&name.name, BindKind::Step);
+                Self::emit(code, I::Pick(l, d), span);
+            }
+            StmtKind::If {
+                branches,
+                otherwise,
+            } => {
+                let mut ends = Vec::new();
+                let before = cx.effect;
+                let mut after = before;
+                let mut all_fresh = fresh_before || otherwise.is_some();
+                for (cond, body) in branches {
+                    let c = self.expr(cx, cond);
+                    let jump = Self::emit(code, I::JumpIfNot(c, 0), cond.span);
+                    cx.effect = before;
+                    cx.fresh = false;
+                    self.block(cx, body, code);
+                    all_fresh &= cx.fresh;
+                    after |= cx.effect;
+                    ends.push(Self::emit(code, I::Jump(0), span));
+                    let here = code.len();
+                    if let I::JumpIfNot(_, t) = &mut code[jump].i {
+                        *t = here;
+                    }
+                }
+                if let Some(body) = otherwise {
+                    cx.effect = before;
+                    cx.fresh = false;
+                    self.block(cx, body, code);
+                    all_fresh &= cx.fresh;
+                    after |= cx.effect;
+                }
+                cx.effect = after;
+                cx.fresh = all_fresh;
+                let end = code.len();
+                for j in ends {
+                    code[j].i = I::Jump(end);
+                }
+            }
+            StmtKind::Match { scrutinee, cases } => {
+                let v = self.expr(cx, scrutinee);
+                let ty = self.ty_of(cx, &v);
+                let mut ends = Vec::new();
+                let before = cx.effect;
+                let mut after = before;
+                for case in cases {
+                    cx.push();
+                    let pat = self.pattern(cx, &case.pattern);
+                    if let Some(t) = &ty {
+                        if !infer::may_match(t, &pat) {
+                            let t = t.show(self.synced());
+                            self.error(
+                                case.pattern.span,
+                                format!(
+                                    "this case can never match: the value is always one of {t}"
+                                ),
+                            );
+                        }
+                    }
+                    let test = Self::emit(
+                        code,
+                        I::Match {
+                            value: v.clone(),
+                            pat,
+                            otherwise: 0,
+                        },
+                        case.pattern.span,
+                    );
+                    cx.effect = before;
+                    self.block(cx, &case.body, code);
+                    after |= cx.effect;
+                    cx.pop();
+                    ends.push(Self::emit(code, I::Jump(0), span));
+                    let here = code.len();
+                    if let I::Match { otherwise, .. } = &mut code[test].i {
+                        *otherwise = here;
+                    }
+                }
+                cx.effect = after;
+                let end = code.len();
+                for j in ends {
+                    code[j].i = I::Jump(end);
+                }
+            }
+            StmtKind::For {
+                names,
+                domain,
+                body,
+            } => {
+                let d = self.expr(cx, domain);
+                cx.push();
+                let iter = cx.local("<loop>", BindKind::Scoped);
+                let vars: Vec<Local> = names
+                    .iter()
+                    .map(|n| cx.local(&n.name, BindKind::Scoped))
+                    .collect();
+                Self::emit(code, I::ForInit(iter, d), span);
+                let head = Self::emit(
+                    code,
+                    I::ForNext {
+                        iter,
+                        vars: vars.clone(),
+                        exit: 0,
+                    },
+                    span,
+                );
+                let saved = cx.for_locals.len();
+                cx.for_locals.push(iter);
+                cx.for_locals.extend(vars.iter().copied());
+                self.block(cx, body, code);
+                cx.for_locals.truncate(saved);
+                Self::emit(code, I::Jump(head), span);
+                let exit = code.len();
+                if let I::ForNext { exit: e, .. } = &mut code[head].i {
+                    *e = exit;
+                }
+                cx.pop();
+            }
+            StmtKind::Loop(body) => {
+                if cx.proc.is_none() {
+                    self.error(
+                        span,
+                        "`loop` is only allowed in a process; an action is one step and must end",
+                    );
+                    return;
+                }
+                let head = code.len();
+                self.block(cx, body, code);
+                // Each pass through a loop ends a step, as if the body ended
+                // with `then`, unless it already does.
+                if !cx.fresh {
+                    self.then(cx, code, None, false, span);
+                }
+                Self::emit(code, I::Jump(head), span);
+            }
+            StmtKind::Then { label, modifiers } => {
+                if cx.proc.is_none() {
+                    self.error_help(span, "`then` is only allowed in a process", "an action is one atomic step; use an actor `process` to split work into steps");
+                    return;
+                }
+                let mut progress = false;
+                for m in modifiers {
+                    match m.text().as_str() {
+                        "progress" => progress = true,
+                        other => self.error(
+                            m.span,
+                            format!("unknown step option `{other}`; expected progress"),
+                        ),
+                    }
+                }
+                let label = label.as_ref().map(|l| self.syms.intern(&l.name));
+                self.then(cx, code, label, progress, span);
+            }
+            StmtKind::Stop => {
+                Self::emit(code, I::Stop, span);
+            }
+            StmtKind::Fail(msg) => {
+                Self::emit(code, I::Fail(msg.value.clone()), span);
+            }
+            StmtKind::Assert { cond, message } => {
+                let c = self.expr(cx, cond);
+                let msg = message
+                    .as_ref()
+                    .map(|m| m.value.clone())
+                    .unwrap_or_else(|| format!("assertion on line {} failed", self.line_of(span)));
+                Self::emit(code, I::Assert(c, msg), span);
+            }
+            StmtKind::Send { message, channel } | StmtKind::Broadcast { message, channel } => {
+                let broadcast = matches!(s.kind, StmtKind::Broadcast { .. });
+                let m = self.expr(cx, message);
+                if let Some(c) = self.chan_ref(cx, channel) {
+                    let per = self.m.channels[c.chan as usize].per.is_some();
+                    if broadcast && (!per || c.index.is_some()) {
+                        self.error(channel.span, "`broadcast` needs a channel with one queue per actor copy, without `[…]`");
+                    } else if !broadcast && per && c.index.is_none() {
+                        self.error(
+                            channel.span,
+                            "this channel has one queue per actor copy; say which, like `inbox[s]`",
+                        );
+                    } else {
+                        Self::emit(
+                            code,
+                            I::Send {
+                                chan: c,
+                                msg: m,
+                                broadcast,
+                            },
+                            span,
+                        );
+                    }
+                }
+                cx.effect = true;
+            }
+            StmtKind::Receive { pattern, channel } => {
+                if cx.proc.is_none() {
+                    self.error_help(
+                        span,
+                        "`receive` is only allowed in a process",
+                        "in an actor, handle messages with `on Message from channel:`",
+                    );
+                    return;
+                }
+                if let Some(c) = self.chan_ref(cx, channel) {
+                    if c.index.is_none() && self.queue_per_copy(&c) {
+                        self.error(channel.span, "this channel has one queue per actor copy; say which, like `inbox[me]`");
+                    }
+                    let was = cx.pattern;
+                    cx.pattern = true;
+                    let pat = self.pattern(cx, pattern);
+                    cx.pattern = was;
+                    self.message_fits(c.chan, &pat, pattern.span);
+                    Self::emit(code, I::Receive { chan: c, pat }, span);
+                }
+            }
+            StmtKind::Spawn(call) => {
+                let (name, args) = match &call.kind {
+                    ExprKind::Call { callee, args } => match &callee.kind {
+                        ExprKind::Name(n) => (n, args.as_slice()),
+                        _ => {
+                            self.error(call.span, "expected `spawn Actor(var: value, …)`");
+                            return;
+                        }
+                    },
+                    ExprKind::Name(n) => (n, &[][..]),
+                    _ => {
+                        self.error(call.span, "expected `spawn Actor(var: value, …)`");
+                        return;
+                    }
+                };
+                let Some(G::Actor(a)) = self.globals.get(&name.name).cloned() else {
+                    self.error(name.span, format!("`{}` is not an actor", name.name));
+                    return;
+                };
+                if !self.m.actors[a as usize].pool {
+                    self.error(
+                        name.span,
+                        format!(
+                            "`{}` is not declared with `pool`, so it cannot be spawned",
+                            name.name
+                        ),
+                    );
+                    return;
+                }
+                let mut out = Vec::new();
+                for arg in args {
+                    let Some(n) = &arg.name else {
+                        self.error(
+                            arg.value.span,
+                            format!(
+                                "name the variable to set, like `spawn {}(var: value)`",
+                                name.name
+                            ),
+                        );
+                        continue;
+                    };
+                    let Some(&var) = self.actor_scopes[a as usize].vars.get(&n.name) else {
+                        self.error(
+                            n.span,
+                            format!("`{}` has no variable `{}`", name.name, n.name),
+                        );
+                        continue;
+                    };
+                    let v = self.expr(cx, &arg.value);
+                    out.push((var, v));
+                }
+                Self::emit(
+                    code,
+                    I::Spawn {
+                        actor: a,
+                        args: out,
+                    },
+                    span,
+                );
+                cx.effect = true;
+            }
+            StmtKind::StartTimer { timer, duration } => {
+                let d = self.expr(cx, duration);
+                let is_timer = match (&timer.kind, cx.actor) {
+                    (ExprKind::Name(n), Some(a)) => {
+                        let actor = &self.m.actors[a as usize];
+                        self.actor_scopes[a as usize]
+                            .vars
+                            .get(&n.name)
+                            .is_some_and(|v| actor.timers.contains(v))
+                    }
+                    _ => false,
+                };
+                if !is_timer {
+                    self.error(timer.span, "`start` needs one of this actor's timers");
+                    return;
+                }
+                if let Some(t) = self.lval(cx, timer) {
+                    Self::emit(
+                        code,
+                        I::StartTimer {
+                            target: t,
+                            duration: d,
+                        },
+                        span,
+                    );
+                }
+                cx.effect = true;
+            }
+        }
+    }
+
+    /// Compiles actor `a`'s process into a program whose steps end at `then`.
+    pub fn process(&mut self, a: u32, modifiers: &[ast::Modifier], body: &[ast::Stmt], span: Span) {
+        if self.m.actors[a as usize].process.is_some() {
+            self.error(span, "an actor may have only one process");
+            return;
+        }
+        let (fairness, progress_first) = self.unit_modifiers(modifiers);
+        let mut cx = Cx::new(Some(a));
+        cx.proc = Some(ProcBuild::default());
+        let mut code = Vec::new();
+        self.block(&mut cx, body, &mut code);
+        code.push(Ins { i: I::End, span });
+        let build = cx.proc.take().unwrap_or_default();
+        let frame = cx.frame;
+        // A step starts where a `then` leads, after skipping plain jumps.
+        let canon = |mut pc: usize, code: &[Ins]| -> Option<usize> {
+            for _ in 0..=code.len() {
+                match code[pc].i {
+                    I::Jump(t) => pc = t,
+                    _ => return Some(pc),
+                }
+            }
+            None
+        };
+        let Some(entry) = canon(0, &code) else {
+            self.error(span, "this process loops forever without a `then`");
+            return;
+        };
+        let mut labels: HashMap<u32, Vec<usize>> = HashMap::new();
+        let mut label_at: HashMap<usize, u32> = HashMap::new();
+        let mut progress = Vec::new();
+        let start = self.syms.intern("start");
+        labels.entry(start).or_default().push(entry);
+        label_at.insert(entry, start);
+        if progress_first {
+            progress.push(entry);
+        }
+        let all: Vec<Local> = (0..frame).collect();
+        for (at, label, prog, keep) in &build.thens {
+            let Some(next) = canon(at + 1, &code) else {
+                self.error(
+                    code[*at].span,
+                    "the code after this `then` loops forever without another `then`",
+                );
+                continue;
+            };
+            let clear = all.iter().copied().filter(|l| !keep.contains(l)).collect();
+            code[*at].i = I::Then { next, clear };
+            if let Some(l) = label {
+                let ps = labels.entry(*l).or_default();
+                if !ps.contains(&next) {
+                    ps.push(next);
+                }
+                label_at.insert(next, *l);
+            }
+            if *prog {
+                progress.push(next);
+            }
+        }
+        // Unlabelled steps are named after their first line.
+        let mut positions: Vec<usize> = build
+            .thens
+            .iter()
+            .filter_map(|(at, ..)| match code[*at].i {
+                I::Then { next, .. } => Some(next),
+                _ => None,
+            })
+            .collect();
+        positions.push(entry);
+        for p in positions {
+            if let std::collections::hash_map::Entry::Vacant(e) = label_at.entry(p) {
+                let name = if matches!(code[p].i, I::End) {
+                    "end".to_string()
+                } else {
+                    format!(
+                        "line {}",
+                        self.lines.line_col(self.src, code[p].span.start).0
+                    )
+                };
+                let sym = self.syms.intern(&name);
+                e.insert(sym);
+                labels.entry(sym).or_default().push(p);
+            }
+        }
+        let prog = self.m.programs.len() as u32;
+        self.m.programs.push(Program {
+            code,
+            frame: frame as usize,
+        });
+        let mut names: Vec<u32> = labels.keys().copied().collect();
+        names.sort();
+        self.m.actors[a as usize].step_names.extend(names);
+        self.m.actors[a as usize].process = Some(Process {
+            prog,
+            entry,
+            labels,
+            label_at,
+            progress,
+            fairness,
+        });
+        self.add_frame_slots(a, frame);
+        // The process starts at its entry step.
+        let actor = self.m.actors[a as usize].clone();
+        if let Some(pc) = actor.pc {
+            for copy in 0..actor.copies {
+                let slot = actor.slot(copy, pc);
+                self.m.slots[slot].init = SlotInit::Fixed(crate::value::Value::Int(entry as i64));
+            }
+        }
+    }
+}

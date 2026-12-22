@@ -1,35 +1,35 @@
-// Package bank holds three implementations of examples/bank.lucid: tellers
+// Package bank holds three implementations of examples/bank.qed: tellers
 // move 10 from Alice to Bob while Alice has at least 10.
 package bank
 
 import (
 	"sync"
 
-	lucid "github.com/huyz0/lucid-lang/libs/go"
+	qedo "github.com/huyz0/qedo/libs/go"
 )
 
 // A Bank moves money from Alice to Bob.
-// @lucid.package bank
-// @lucid.model Bank Bank
-// @lucid.default
-// @lucid.include accounts.go
-// @lucid.include state.go
-// @lucid.include racy.go
-// @lucid.include math.go
-// @lucid.include ledger.go
-// @lucid.include posting.go
-// @lucid.include standard.go
-// @lucid.include reverse.go
-// @lucid.state alice bob
-// @lucid.reset Set
-// @lucid.observe Balances
-// @lucid.action Teller.transfer Transfer
-// @lucid.enabled alice >= 10
-// @lucid.ensures alice == old(alice) - 10
-// @lucid.ensures bob == old(bob) + 10
-// @lucid.done alice < 10
-// @lucid.invariant "money is conserved": alice + bob == 30
-// @lucid.possible "Bob can get everything": bob == 30
+// @qedo.package bank
+// @qedo.model Bank Bank
+// @qedo.default
+// @qedo.include accounts.go
+// @qedo.include state.go
+// @qedo.include racy.go
+// @qedo.include math.go
+// @qedo.include ledger.go
+// @qedo.include posting.go
+// @qedo.include standard.go
+// @qedo.include reverse.go
+// @qedo.state alice bob
+// @qedo.reset Set
+// @qedo.observe Balances
+// @qedo.action Teller.transfer Transfer
+// @qedo.enabled alice >= 10
+// @qedo.ensures alice == old(alice) - 10
+// @qedo.ensures bob == old(bob) + 10
+// @qedo.done alice < 10
+// @qedo.invariant "money is conserved": alice + bob == 30
+// @qedo.possible "Bob can get everything": bob == 30
 type Bank interface {
 	Set(alice, bob int)
 	Transfer(teller int) bool
@@ -41,10 +41,10 @@ type Bank interface {
 type Locked struct {
 	mu     sync.Mutex
 	book   Book
-	Tracer *lucid.Tracer
+	Tracer *qedo.Tracer
 }
 
-func NewLocked(t *lucid.Tracer) *Locked { return &Locked{book: newBook(), Tracer: t} }
+func NewLocked(t *qedo.Tracer) *Locked { return &Locked{book: newBook(), Tracer: t} }
 
 func (b *Locked) OpenAccount(id int) bool {
 	b.mu.Lock()
@@ -65,8 +65,8 @@ func (b *Locked) Set(alice, bob int) {
 }
 
 func (b *Locked) Transfer(teller int) bool {
-	// @lucid.yield b.Tracer teller
-	b.Tracer.Checkpoint(teller) // lucid:generated
+	// @qedo.yield b.Tracer teller
+	b.Tracer.Checkpoint(teller) // qedo:generated
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.book.accounts[1].balance < 10 {
@@ -88,8 +88,8 @@ func (b *Locked) Transfer(teller int) bool {
 	writer.post(source, destination, b.book.accounts[1].balance, b.book.accounts[2].balance)
 	afterAlice := b.book.accounts[1].balance
 	afterBob := b.book.accounts[2].balance
-	// @lucid.commit Teller.transfer b.Tracer teller alice=afterAlice bob=afterBob
-	b.Tracer.Step("transfer").Actor("Teller", teller).Set("alice", afterAlice).Set("bob", afterBob).Emit() // lucid:generated
+	// @qedo.commit Teller.transfer b.Tracer teller alice=afterAlice bob=afterBob
+	b.Tracer.Step("transfer").Actor("Teller", teller).Set("alice", afterAlice).Set("bob", afterBob).Emit() // qedo:generated
 	return true
 }
 
@@ -147,18 +147,18 @@ func (b Strict) Transfer(teller int) bool {
 	return b.Locked.Transfer(teller)
 }
 
-// @lucid.model BankLimit
-// @lucid.var remaining: 0..2 = 2
-// @lucid.action spend
-// @lucid.enabled remaining > 0
-// @lucid.ensures remaining == old(remaining) - 1
-// @lucid.done remaining == 0
-// @lucid.possible "limit reached": remaining == 0
+// @qedo.model BankLimit
+// @qedo.var remaining: 0..2 = 2
+// @qedo.action spend
+// @qedo.enabled remaining > 0
+// @qedo.ensures remaining == old(remaining) - 1
+// @qedo.done remaining == 0
+// @qedo.possible "limit reached": remaining == 0
 
-// @lucid.model Inventory
-// @lucid.include state.go
-// @lucid.action ship
-// @lucid.enabled stock > 0
-// @lucid.ensures stock == old(stock) - 1
-// @lucid.done stock == 0
-// @lucid.possible "sold out": stock == 0
+// @qedo.model Inventory
+// @qedo.include state.go
+// @qedo.action ship
+// @qedo.enabled stock > 0
+// @qedo.ensures stock == old(stock) - 1
+// @qedo.done stock == 0
+// @qedo.possible "sold out": stock == 0
