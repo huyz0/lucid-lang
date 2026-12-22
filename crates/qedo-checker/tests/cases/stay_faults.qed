@@ -1,0 +1,40 @@
+# Nothing forces a paused actor, a restart or the loss of a message, not even
+# where no other step is possible.
+model "Faults that need not happen"
+
+type Msg = Ping | Pong
+
+channel net: Msg max 1 (lossy)
+
+var ran: bool = false
+var sent: bool = false
+var again: bool = false
+
+actor Paused (may pause):
+    action Run:
+        when not ran
+        ran = true
+
+actor Server (may crash, restart resetting up):
+    var up: bool = false
+    action Start:
+        when not up
+        up = true
+
+action Send:
+    when not sent
+    send Ping on net
+    sent = true
+
+action Again:
+    when sent and not again
+    send Pong on net
+    again = true
+
+check:
+    deadlock off
+
+expect "a paused actor may never run": eventually ran
+expect "a crashed server may never restart": always (Server[1].up implies eventually not Server[1].up)
+expect "a message may never be lost": eventually again
+expect "the first message is sent": eventually sent

@@ -19,6 +19,11 @@ pub type State = Arc<[Value]>;
 /// The unit number of the stutter step added to states with no successor.
 pub const STUTTER: u32 = u32::MAX;
 
+/// The kind of step of a run that stays where it is: no events. It counts as
+/// progress, because a run that has ended is not a livelock. The graph
+/// builder makes it the second kind it knows.
+pub(crate) const STAY_EVENTS: u32 = 1;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Edge {
     pub to: u32,
@@ -44,6 +49,9 @@ pub struct Graph {
     pub init: Vec<u32>,
     /// Whether a state's successors were explored (not cut by a bound).
     pub expanded: Vec<bool>,
+    /// Steps of fair units that are possible but have no edge, because they
+    /// leave the `int` range or hit an error: state and unit, in order.
+    pub cut: Vec<(u32, u32)>,
 }
 
 impl Graph {
@@ -60,6 +68,16 @@ impl Graph {
             + self.edge_start.capacity() * 4
             + self.edges.capacity() * std::mem::size_of::<Edge>()
             + self.expanded.capacity()
+            + self.cut.capacity() * 8
+    }
+
+    /// The fair units with a step of state `s` that has no edge.
+    pub fn cut_units(&self, s: u32) -> impl Iterator<Item = u32> + '_ {
+        let first = self.cut.partition_point(|&(state, _)| state < s);
+        self.cut[first..]
+            .iter()
+            .take_while(move |&&(state, _)| state == s)
+            .map(|&(_, unit)| unit)
     }
 
     pub fn out(&self, s: u32) -> &[Edge] {
@@ -724,6 +742,8 @@ struct Expansion {
     /// The first runtime error, with the unit that hit it.
     error: Option<(u32, EvalError)>,
     int_bound: bool,
+    /// The fair units with a step that was cut or failed (see [`Graph::cut`]).
+    cut: Vec<u32>,
     /// No successors and the state is a legitimate end (`done when`, every
     /// process finished).
     legit_end: bool,
@@ -916,6 +936,7 @@ fn expand_state(
         succs: first..first,
         error: None,
         int_bound: false,
+        cut: Vec::new(),
         legit_end: false,
         hits: cx
             .state_watches
@@ -943,6 +964,12 @@ fn expand_state(
     for u in 0..m.units.len() {
         crate::exec::steps(m, s, u, outs);
         for o in outs.drain(..) {
+            if !matches!(o, Step::Next { .. })
+                && m.units[u].fairness != Fairness::Unfair
+                && x.cut.last() != Some(&(u as u32))
+            {
+                x.cut.push(u as u32);
+            }
             match o {
                 Step::Next {
                     mut changes,
@@ -1078,8 +1105,6 @@ struct Builder<'m> {
     deadlock: Option<u32>,
     fired: Vec<u64>,
     max_depth: u32,
-    /// The kind of step of a state's stutter step.
-    ended: u32,
 }
 
 impl<'m> Builder<'m> {
@@ -1121,6 +1146,7 @@ impl<'m> Builder<'m> {
                 event_index: FxHashMap::default(),
                 init: Vec::new(),
                 expanded: Vec::new(),
+                cut: Vec::new(),
             },
             watches,
             results: m
@@ -1134,10 +1160,10 @@ impl<'m> Builder<'m> {
             deadlock: None,
             fired: vec![0u64; m.units.len()],
             max_depth: 0,
-            ended: 0,
         };
         let empty = b.g.intern_events(&[], false);
-        b.ended = b.g.intern_events(&[], true);
+        let stay = b.g.intern_events(&[], true);
+        assert_eq!(stay, STAY_EVENTS);
         let mut buf = Vec::new();
         for s in init {
             let s = match &m.symmetry {
@@ -1279,6 +1305,7 @@ impl<'m> Builder<'m> {
                 }
             }
         }
+        self.g.cut.extend(x.cut.iter().map(|&u| (i, u)));
         let any_error = x.error.is_some();
         if let Some((u, e)) = x.error {
             if self.runtime_error.is_none() {
@@ -1290,12 +1317,10 @@ impl<'m> Builder<'m> {
         }
         if self.g.edges.len() == first_edge {
             // Nothing can happen: the run stays here forever.
-            // A run that has ended is not a livelock, so staying put counts
-            // as progress (only `(progress)` checks look at this flag).
             self.g.edges.push(Edge {
                 to: i,
                 unit: STUTTER,
-                ev: self.ended,
+                ev: STAY_EVENTS,
             });
             // A step cut off by the `int` range exists in the model, so
             // the state is not a deadlock (the result is incomplete).
@@ -1392,6 +1417,11 @@ impl<'m> Builder<'m> {
         }
         o.u32s(&g.init)?;
         o.bytes(&g.expanded.iter().map(|&x| x as u8).collect::<Vec<_>>())?;
+        o.len(g.cut.len())?;
+        for &(s, u) in &g.cut {
+            o.u32(s)?;
+            o.u32(u)?;
+        }
         o.len(self.watches.len())?;
         for w in &self.watches {
             match &w.settled {
@@ -1483,6 +1513,7 @@ impl<'m> Builder<'m> {
             event_index: FxHashMap::default(),
             init: Vec::new(),
             expanded: Vec::new(),
+            cut: Vec::new(),
         };
         for _ in 0..i.len(u32::MAX as u64)? {
             let n = i.len(u32::MAX as u64)?;
@@ -1494,6 +1525,9 @@ impl<'m> Builder<'m> {
         }
         g.init = i.u32s()?;
         g.expanded = i.bytes()?.into_iter().map(|x| x != 0).collect();
+        for _ in 0..i.len(u32::MAX as u64)? {
+            g.cut.push((i.u32()?, i.u32()?));
+        }
         // The checksum vouches for the data and the model hash (which
         // includes the checker's version) for its meaning, so the graph is
         // taken as written; the kinds of step the builder interned first
@@ -1930,6 +1964,7 @@ pub fn simulate(
         b.g.edges.extend(edges.unwrap_or_default());
     }
     b.g.edge_start.push(b.g.edges.len() as u32);
+    b.g.cut.sort_unstable();
     b.limits.runs = done;
     b.finish(workers)
 }
@@ -2541,6 +2576,7 @@ mod engine_tests {
             assert_eq!(a.states.len(), b.states.len());
             assert_eq!(a.parent, b.parent);
             assert_eq!(a.expanded, b.expanded);
+            assert_eq!(a.cut, b.cut);
             assert_eq!(a.edge_start, b.edge_start);
             assert_eq!(a.edges, b.edges);
             for i in 0..a.states.len() as u32 {
@@ -2562,9 +2598,11 @@ mod engine_tests {
 
     #[test]
     fn graph_memory_counts_every_part() {
-        let m = model(COUNTER);
+        // The last step leaves the `int` range, so it is kept as cut.
+        let m = model("var n: int = 0\naction Up:\n    n = n + 1\n");
         let (ex, _) = explore(&m, initial_states(&m).unwrap());
         let g = &ex.graph;
+        assert_eq!(g.cut, [(8, 0)]);
         assert_eq!(
             g.memory(),
             g.states.memory()
@@ -2573,6 +2611,7 @@ mod engine_tests {
                 + g.edge_start.capacity() * 4
                 + g.edges.capacity() * std::mem::size_of::<Edge>()
                 + g.expanded.capacity()
+                + g.cut.capacity() * 8
         );
     }
 

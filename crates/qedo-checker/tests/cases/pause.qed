@@ -1,5 +1,6 @@
 # A copy that may pause can stop forever, so none of its steps is fair.
-# `Tick` keeps the rest of the system going meanwhile.
+# `Tick` keeps the rest of the system going meanwhile; see `stay.qed` for runs
+# where nothing else happens.
 model "Pauses"
 
 type Msg = Ping | Pong

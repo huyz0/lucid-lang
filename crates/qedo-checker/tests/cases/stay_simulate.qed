@@ -1,0 +1,28 @@
+# Random runs visit states out of order. In each of these, `Up` is possible
+# and fair, but its result is outside the `int` range.
+model "Simulated steps outside the int range"
+
+var x: int = 3
+var y: 0..9 = 0
+var out: bool = false
+
+action Up:
+    when not out
+    x = x + 1
+
+action Y(k: 0..9) (unfair):
+    when not out
+    y = k
+
+action Out (unfair):
+    when not out
+    out = true
+
+check:
+    int in 0..3
+    deadlock off
+    engine simulate
+    runs 20
+    max depth 20
+
+expect "it ends": eventually out

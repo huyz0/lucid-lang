@@ -1,0 +1,19 @@
+# `Up` is possible and fair in every state, and fails when `x` is 3. The error
+# is the result; a run that stays at 3 without it is not.
+model "A step that fails"
+
+var x: 0..3 = 0
+var y: bool = false
+
+action Up:
+    when not y
+    x = x + 1
+
+action Other (unfair):
+    when not y
+    y = true
+
+check:
+    deadlock off
+
+expect "something happens in the end": eventually y

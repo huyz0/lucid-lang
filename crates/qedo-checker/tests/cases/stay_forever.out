@@ -1,0 +1,20 @@
+Checking "An order that may stay open"
+  ✗ "payment is shipped (not pending forever)" fails after 2 steps (a run that repeats forever):
+    0. initial state: paid = false, cancelled = false, shipped = false, due (monitor) = false
+    1. Pay: paid = true, due (monitor) = true
+    2. nothing more happens (the run stays here) (back to step 1; repeats forever)
+  ✓ "it moves at once or never" holds
+  ✓ "a paid order is shipped at once or never" holds
+  ✗ "it may stay open" fails after 1 step (a run that repeats forever):
+    0. initial state: paid = false, cancelled = false, shipped = false, due (monitor) = false
+    1. nothing more happens (the run stays here) (back to step 0; repeats forever)
+  ✗ "it may never be paid" fails after 1 step (a run that repeats forever):
+    0. initial state: paid = false, cancelled = false, shipped = false, due (monitor) = false
+    1. nothing more happens (the run stays here) (back to step 0; repeats forever)
+  ✗ "it may never be shipped" fails after 2 steps (a run that repeats forever):
+    0. initial state: paid = false, cancelled = false, shipped = false, due (monitor) = false
+    1. Pay: paid = true, due (monitor) = true
+    2. nothing more happens (the run stays here) (back to step 1; repeats forever)
+  ✓ no runtime errors
+  ✓ no deadlock
+4 reachable states, 3 steps, longest shortest path 2.

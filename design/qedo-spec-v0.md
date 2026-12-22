@@ -291,7 +291,7 @@ LTL-based tools (TLA+/TLC, SPIN, Alloy, Quint) cannot state this directly; nuXmv
 expect "commits keep happening": always eventually (last step is Server.Commit)
 ```
 
-**Progress (livelock).** Marking an action or process step `(progress)` declares it as useful work. The checker then reports any fair cycle containing no progress step: the system runs forever without doing anything useful (SPIN's non-progress cycles, FDR's divergence). Shorthand for `always eventually (last step is any progress step)`; a run that has ended (no step is possible) is not a livelock, so staying put counts as progress.
+**Progress (livelock).** Marking an action or process step `(progress)` declares it as useful work. The checker then reports any fair cycle containing no progress step: the system runs forever without doing anything useful (SPIN's non-progress cycles, FDR's divergence). Shorthand for `always eventually (last step is any progress step)`; a run that stays in one state (§5.3) is not a livelock, so staying put counts as progress.
 
 ### 4.7 Monitors
 
@@ -370,13 +370,14 @@ For every action *A* (one per actor copy), and every combination of `pick` choic
 
 ### 5.3 Runs
 
-A **run** is an infinite sequence of states starting in an initial state, where each next state follows by one step. When no step is enabled (a legitimate end or a deadlock), the run repeats its last state forever (stuttering), so liveness properties are still defined.
+A **run** is an infinite sequence of states starting in an initial state, where each next state follows by one step. When no step is enabled (a legitimate end or a deadlock), the run repeats its last state forever (stuttering), so liveness properties are still defined. A run may also stay in a state forever when steps are possible there but none of them belongs to a fair unit (§5.4), because nothing forces such a step. It then stays for good, and that is not a deadlock.
 
 ### 5.4 Fairness
 
 By default every **fairness unit** is weakly fair: if it is enabled continuously from some point on, it eventually takes a step. A fairness unit is one action of one actor copy, one process of one actor copy, or one message handler of one actor copy. Top-level actions are one unit each.
 
-- `action A (unfair):` / `process (unfair):` removes the assumption (the unit may stand still forever). *Checker v0.1:* it finds such a run only while another step is possible; when only unfair units are enabled, one of them steps, as §5.3 says.
+- `action A (unfair):` / `process (unfair):` removes the assumption (the unit may stand still forever).
+- Crashes, restarts, and losing or duplicating a message are never forced.
 - `(strongly fair)` asks for strong fairness: if it is enabled again and again, it eventually takes a step.
 - Parameters and `pick` choices are not separate units: fairness promises *some* step of the unit, not every choice.
 

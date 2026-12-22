@@ -1,0 +1,7 @@
+Checking "Simulated steps outside the int range"
+  ✓ "it ends" holds
+  ✓ no runtime errors
+Simulated 20 random runs (seed 1): 20 states and 110 steps seen, up to 2 steps deep.
+Incomplete: a simulation follows only some runs. Each failure shown is real; a pass is not a proof.
+Incomplete: exploration stopped at the `int` range. Results cover only the explored part; a pass is not a proof.
+Never happened: Up.

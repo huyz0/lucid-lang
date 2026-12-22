@@ -1,0 +1,5 @@
+Checking "A step outside the int range"
+  ✓ "x goes on" holds
+  ✓ no runtime errors
+14 reachable states, 24 steps, longest shortest path 6.
+Incomplete: exploration stopped at the `int` range. Results cover only the explored part; a pass is not a proof.
