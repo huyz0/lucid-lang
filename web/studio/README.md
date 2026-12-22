@@ -6,11 +6,11 @@ keeps its own drafts and saved snapshots in JavaScript memory. Reloading or
 closing the page clears them. Save to disk to keep your work. Opening a file
 does not send it to a server.
 
-| Action | Windows | Mac |
-| --- | --- | --- |
-| Open files | Ctrl+O | ⌘O |
-| Save | Ctrl+S | ⌘S |
-| Save As | Ctrl+Shift+S | ⇧⌘S |
+| Action     | Windows      | Mac |
+| ---------- | ------------ | --- |
+| Open files | Ctrl+O       | ⌘O  |
+| Save       | Ctrl+S       | ⌘S  |
+| Save As    | Ctrl+Shift+S | ⇧⌘S |
 
 Select **Open** or drop one or more UTF-8 `.qed` files anywhere in Studio.
 Editing the source or visual model changes the same draft. A dot marks
@@ -364,6 +364,9 @@ and so does `owner/name@branch`.
   against that file from the same commit.
 - Models open as drafts. Studio cannot write to GitHub, so use **Save** to keep
   your edits. The menu of a model shows it on GitHub and copies a link to it.
+- The link that Studio copies names a commit. GitHub also finds commits of
+  forks under the address of the original, so such a link can show a version
+  that the owners of the repository never had.
 - Only public repositories work. GitHub allows 60 requests an hour from one
   address without signing in, and opening a repository takes about two.
 - Files over 1 MB, symbolic links, submodules and Git LFS files are not read.
@@ -437,7 +440,6 @@ mode with `noImplicitAny`, `strictNullChecks`, `noUncheckedIndexedAccess` and
 reserve the checks in `guards.ts` for required values. Shared editor,
 builder and checker types live in `types.ts`. Graph and routing types live
 in `geometry.ts`.
-
 
 ## Visual builder
 
@@ -523,7 +525,6 @@ constructs, including actors and multi-assignment actions, stay in the code
 editor. The State graph tab shows reachable states from the actual checker,
 which can differ from the declarations visible in Builder.
 
-
 ## System builder
 
 Open **pipeline.qed** for a passing producer/worker model, or
@@ -546,7 +547,6 @@ Choose **Builder → System** to work on actors and channels in any file.
 - Both views share one source document, undo history, and Rust checker.
   The System diagram is a source projection, so it can show unreachable
   actions. The State graph shows the checker's reachable states.
-
 
 ## Process flow and lessons
 
@@ -587,6 +587,7 @@ is incomplete the expression pane waits for a parseable document. Some
 special forms appear as one editable source fragment. Formatting and replacing
 an entire subtree can change whitespace or remove comments inside it. Use
 parentheses, brackets or braces for multiline Qedo expressions.
+
 ## Editor folding
 
 The source editor and example viewer show vertical guides for nested blocks.

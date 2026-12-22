@@ -696,6 +696,7 @@ async function importFiles(pending: Promise<Opened>[]) {
     ) {
       const refreshed = spec(match.name, source);
       refreshed.local = local;
+      if (match.origin) refreshed.origin = match.origin;
       files[files.indexOf(match)] = refreshed;
       if (!first || first === match) first = refreshed;
       continue;
@@ -2066,6 +2067,9 @@ function openLinked(name: string, source: string) {
 // index.html#repo=owner/name&model=specs/door.qed
 function openLinkedModel() {
   const link = new URLSearchParams(location.hash.slice(1));
+  // A newer link wins over a repository that is still loading.
+  if (dialog.open && ["source", "example", "repo"].some((k) => link.has(k)))
+    dialog.close();
   const source = link.get("source")?.replace(/\r\n?/g, "\n").trimEnd();
   if (source) {
     const name = (link.get("name") ?? "").replace(/[\\/:*?"<>|]/g, "").trim();

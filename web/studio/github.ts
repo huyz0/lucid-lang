@@ -75,12 +75,14 @@ const encoded = (path: string) =>
 async function request(url: string, signal?: AbortSignal, accept?: string) {
   const limit = AbortSignal.timeout(wait);
   try {
-    return await fetch(url, {
+    const response = await fetch(url, {
       signal: signal ? AbortSignal.any([signal, limit]) : limit,
       credentials: "omit",
       referrerPolicy: "no-referrer",
       ...(accept ? { headers: { accept } } : {}),
     });
+    // A connection can also drop while the body arrives.
+    return { response, body: await response.arrayBuffer() };
   } catch (error) {
     if (signal?.aborted) throw error;
     throw Error(
@@ -115,13 +117,15 @@ const sha = /^[0-9a-f]{40}$/;
 /** The commit that a branch, tag or commit names, or null if none has it. */
 async function commitOf(at: Address, ref: string, signal?: AbortSignal) {
   if (sha.test(ref)) return ref;
-  const response = await request(
-    api + at.owner + "/" + at.name + "/commits/" + encoded(ref),
+  // The slashes of a branch are escaped too. Otherwise `feature/status` would
+  // ask for the status of `feature`.
+  const { response, body } = await request(
+    api + at.owner + "/" + at.name + "/commits/" + encodeURIComponent(ref),
     signal,
     "application/vnd.github.sha",
   );
   if (response.ok) {
-    const commit = (await response.text()).trim();
+    const commit = new TextDecoder().decode(body).trim();
     if (sha.test(commit)) return commit;
     throw Error("GitHub gave an answer that Studio does not understand.");
   }
@@ -171,14 +175,14 @@ export async function openRepo(
   if (!commit)
     throw Error("There is no branch, tag or commit " + ref + " there.");
 
-  const response = await request(
+  const { response, body } = await request(
     api + at.owner + "/" + at.name + "/git/trees/" + commit + "?recursive=1",
     signal,
   );
   if (response.status === 404)
     throw Error("GitHub cannot find this repository at " + ref + ".");
   if (!response.ok) throw refusal(response);
-  const data: unknown = await response.json();
+  const data: unknown = JSON.parse(new TextDecoder().decode(body));
   if (!v.is(treeSchema, data))
     throw Error("GitHub gave an answer that Studio does not understand.");
   const files = new Map<string, number>(),
@@ -215,18 +219,20 @@ async function download(repo: Repo, path: string) {
   const size = repo.files.get(path);
   if (repo.links.has(path))
     throw Error(path + " is a link or a submodule, which Studio cannot follow");
-  if (size === undefined)
-    throw Error("there is no " + path + " in the repository");
-  if (size > largest) throw Error(path + " is larger than 1 MB");
-  const response = await request(
+  const missing = "there is no " + path + " in the repository";
+  const large = path + " is larger than 1 MB";
+  // A shortened list does not show that a file is missing.
+  if (size === undefined && !repo.partial) throw Error(missing);
+  if (size !== undefined && size > largest) throw Error(large);
+  const { response, body } = await request(
     raw + [repo.owner, repo.name, repo.commit].join("/") + "/" + encoded(path),
   );
+  if (response.status === 404) throw Error(missing);
   if (!response.ok) throw refusal(response);
+  if (body.byteLength > largest) throw Error(large);
   let text: string;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(
-      await response.arrayBuffer(),
-    );
+    text = new TextDecoder("utf-8", { fatal: true }).decode(body);
   } catch {
     throw Error(path + " is not a UTF-8 text file");
   }
@@ -267,6 +273,10 @@ export function modelFolders(repo: Repo) {
       Number(trial.test(a)) - Number(trial.test(b)) || (a < b ? -1 : 1),
   );
 }
+
+/** What to type to open the same version again. */
+export const addressOf = ({ owner, name, ref }: Address) =>
+  owner + "/" + name + (ref && ref !== "HEAD" ? "@" + ref : "");
 
 export const shortName = (repo: Repo) =>
   repo.owner + "/" + repo.name + " at " + repo.commit.slice(0, 7);

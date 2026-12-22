@@ -1534,3 +1534,39 @@ dialog:has(#repo) {
 #repoList small {
   margin: 12px 4px;
 }
+#repoList button {
+  height: auto !important;
+  min-height: 36px;
+  text-align: left;
+}
+#repoList span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 950px) {
+  #openRepo {
+    font-size: 0;
+    gap: 0;
+  }
+}
+@media (max-width: 850px) {
+  #docs {
+    display: none;
+  }
+  header {
+    padding: 0 4px;
+  }
+}
+@media (max-width: 440px) {
+  header strong {
+    font-size: 0;
+    gap: 0;
+  }
+  header button,
+  header .primary {
+    padding-inline: 4px !important;
+  }
+  #validate .icon {
+    display: none;
+  }
+}

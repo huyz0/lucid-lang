@@ -84,7 +84,8 @@ export async function testRepositories(page: Page) {
     "tests/lfs.qed": "version https://git-lfs.github.com/spec/v1\noid 1",
   };
   const requests: string[] = [];
-  let limited = false;
+  let limited = false,
+    broken = false;
   const cors = {
     "access-control-allow-origin": "*",
     "access-control-expose-headers": "x-ratelimit-remaining, x-ratelimit-reset",
@@ -93,6 +94,7 @@ export async function testRepositories(page: Page) {
     const url = new URL(route.request().url());
     const path = decodeURIComponent(url.pathname);
     requests.push(path);
+    if (broken) return route.abort();
     const reply = (status: number, body: string, headers = {}) =>
       route.fulfill({ status, body, headers: { ...cors, ...headers } });
     if (limited)
@@ -100,6 +102,9 @@ export async function testRepositories(page: Page) {
         "x-ratelimit-remaining": "0",
         "x-ratelimit-reset": "1700000000",
       });
+    // GitHub reads a plain slash here as the start of something else.
+    if (url.pathname.split("/").length > 6 && path.includes("/commits/"))
+      return reply(404, "{}");
     if (path.startsWith("/repos/a/b/commits/"))
       return ["HEAD", "main", "feature/x"].includes(path.slice(19))
         ? reply(200, commit)
@@ -211,6 +216,25 @@ export async function testRepositories(page: Page) {
     .first()
     .waitFor();
 
+  // GitHub shortened the list, so a file outside it may still be there.
+  texts["specs/unlisted.qed"] = simple;
+  await page.click("#openRepo");
+  assert.equal(await page.inputValue("#repoAddress"), "a/b@feature/x");
+  await page.fill(
+    "#repoAddress",
+    "https://github.com/a/b/blob/main/specs/unlisted.qed",
+  );
+  await page.click("#repoOpen");
+  await filename.getByText("unlisted.qed", { exact: true }).waitFor();
+  await page.click("#openRepo");
+  await page.fill(
+    "#repoAddress",
+    "https://github.com/a/b/blob/main/specs/absent.qed",
+  );
+  await page.click("#repoOpen");
+  await status.getByText("there is no specs/absent.qed").waitFor();
+  await page.click("#close");
+
   // Links open a model without the dialog, and a list without a model.
   page.once("dialog", (d) => void d.accept());
   await page.goto("about:blank");
@@ -221,10 +245,54 @@ export async function testRepositories(page: Page) {
     location.hash = "repo=a/b&ref=main";
   });
   await status.getByText("commit 0123456").waitFor();
+  for (const width of [
+    320, 360, 390, 430, 491, 551, 731, 768, 820, 951, 1440,
+  ]) {
+    await page.setViewportSize({ width, height: 900 });
+    const wide = await page.evaluate(
+      () => document.documentElement.scrollWidth,
+    );
+    assert.ok(wide <= width, "Page is " + wide + "px wide at " + width);
+  }
+
+  // Trying a link again opens what it names, after a lost connection too.
+  broken = true;
+  await page.evaluate(() => {
+    location.hash = "repo=a/b&ref=feature/x&model=specs/detailed.qed";
+  });
+  await status.getByText("Cannot reach GitHub").waitFor();
+  broken = false;
+  await page.click("#repoOpen");
+  await filename.getByText("detailed.qed", { exact: true }).waitFor();
+  assert.equal(requests.at(-1), "/a/b/" + commit + "/specs/simple.qed");
+  assert.ok(requests.includes("/repos/a/b/commits/feature/x"));
+
+  // A newer link wins over a repository that is still loading.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("https://api.github.com/repos/a/slow/**", async (route) => {
+    await held;
+    await route.abort().catch(() => undefined);
+  });
+  await page.evaluate(() => {
+    location.hash = "repo=a/slow&model=m.qed";
+  });
+  await status.getByText("Reading the list").waitFor();
+  await page.evaluate(() => {
+    location.hash = "example=bank";
+  });
+  await filename.getByText("bank.qed", { exact: true }).waitFor();
+  assert.equal(await page.locator("dialog").isVisible(), false);
+  release();
+  await page.evaluate(() => {
+    location.hash = "repo=a/b&ref=main";
+  });
+  await status.getByText("commit 0123456").waitFor();
   limited = true;
   await page.click("#repoOpen");
   await status.getByText("without signing in. Try again after").waitFor();
 
+  await page.unroute("https://api.github.com/repos/a/slow/**");
   await page.unroute("https://api.github.com/**");
   await page.unroute("https://raw.githubusercontent.com/**");
   await page.goto("about:blank");

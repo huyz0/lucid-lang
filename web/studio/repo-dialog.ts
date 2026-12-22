@@ -1,4 +1,5 @@
 import {
+  addressOf,
   modelFolders,
   openRepo,
   parseAddress,
@@ -30,7 +31,7 @@ export function installRepos({
     if (!dialog.open) request.abort();
   });
 
-  function show(text = "", start?: { at: Address; model?: string }) {
+  function show(start?: { at: Address; model?: string }) {
     modal(
       "Open a GitHub repository",
       '<div id="repo"><label>Public repository<input id="repoAddress" required placeholder="owner/name or a GitHub address" autocomplete="off" spellcheck="false"></label>' +
@@ -38,10 +39,13 @@ export function installRepos({
         '<p id="repoStatus" role="status"></p><div id="repoModels" hidden><input id="repoFilter" type="search" placeholder="Filter by path" aria-label="Filter by path"><div id="repoList"></div></div></div>',
       () => {
         const at = parseAddress(input.value);
-        if (at) void open(at);
+        // Trying a link again still opens the model that it names.
+        if (at)
+          void open(at, input.value === address ? start?.model : undefined);
         else report("Enter owner/name or an address on github.com.", true);
       },
     );
+    const address = start ? addressOf(start.at) : last ? addressOf(last) : "";
     const input = elementOf($("repoAddress"), HTMLInputElement);
     const filter = elementOf($("repoFilter"), HTMLInputElement);
     const button = elementOf($("repoOpen"), HTMLButtonElement);
@@ -153,7 +157,9 @@ export function installRepos({
       const item = document.createElement("button");
       item.type = "button";
       item.innerHTML = icon("FileCode2");
-      item.append(path.slice(path.lastIndexOf("/") + 1));
+      const name = document.createElement("span");
+      name.textContent = path.slice(path.lastIndexOf("/") + 1);
+      item.append(name);
       item.title = path;
       item.onclick = () => {
         request.abort();
@@ -163,12 +169,9 @@ export function installRepos({
       return item;
     }
 
-    input.value = text;
+    input.value = address;
     if (start) void open(start.at, start.model);
-    else if (last) {
-      input.value = last.owner + "/" + last.name;
-      list(last, "");
-    }
+    else if (last) list(last, "");
   }
 
   $("openRepo").onclick = () => {
@@ -177,8 +180,7 @@ export function installRepos({
 
   /** Follows `#repo=owner/name`, with `ref` and `model` if it has them. */
   return (link: URLSearchParams) => {
-    const text = link.get("repo") ?? "";
-    const at = parseAddress(text);
+    const at = parseAddress(link.get("repo") ?? "");
     if (!at) {
       toast("This link does not name a GitHub repository.");
       return;
@@ -186,8 +188,7 @@ export function installRepos({
     const ref = link.get("ref");
     if (ref) at.ref = ref;
     const model = link.get("model");
-    if (dialog.open) dialog.close();
-    show(text, { at, ...(model ? { model } : {}) });
+    show({ at, ...(model ? { model } : {}) });
   };
 }
 
