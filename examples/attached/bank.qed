@@ -1,0 +1,18 @@
+# The bank of ../bank.qed, with annotations that say where Bank.java implements
+# it. `qedo bindings --resolve` and Studio find the method of each action.
+@location("Bank.java")
+model "Bank"
+
+var alice: 0..30 = 30
+var bob: 0..30 = 0
+
+actor Teller count 2:
+    action transfer:
+        when alice >= 10
+        alice -= 10
+        bob += 10
+
+done when alice < 10
+
+expect "money is conserved": always alice + bob == 30
+expect "Bob can get everything": possible bob == 30

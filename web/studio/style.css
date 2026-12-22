@@ -680,10 +680,12 @@ b {
   padding: 4px 9px;
   font-weight: 550;
 }
-#results {
-  padding: 0 13px 6px;
+#outcome {
   overflow: auto;
   scrollbar-width: thin;
+}
+#results {
+  padding: 0 13px 6px;
 }
 .metrics {
   font-size: 11.5px;
@@ -1569,4 +1571,82 @@ dialog:has(#repo) {
   #validate .icon {
     display: none;
   }
+}
+
+#bindings {
+  border-top: 1px solid var(--line);
+  padding: 12px 18px 16px;
+  font-size: 12.5px;
+}
+#bindings > b {
+  display: block;
+  margin-bottom: 4px;
+}
+#bindings p {
+  margin: 4px 0 8px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+#bindings p.bad,
+#bindings .bad > span {
+  color: var(--error);
+}
+#bindings .binding {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+#bindings .binding > span {
+  overflow-wrap: anywhere;
+}
+#bindings button {
+  height: auto;
+  min-height: 30px;
+  max-width: 100%;
+  padding: 4px 8px;
+  font-size: 12.5px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+dialog .bar {
+  height: auto;
+  min-height: 49px;
+}
+#title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#close {
+  flex-shrink: 0;
+}
+dialog:has(#sourceView) {
+  width: min(900px, 94vw);
+}
+#sourceView a {
+  color: var(--text);
+}
+#sourceView pre {
+  max-height: 62dvh;
+  overflow: auto;
+  margin: 12px 0 0;
+  font:
+    12.5px/1.6 Jet,
+    monospace;
+}
+#sourceView pre > span {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+#sourceView i {
+  display: inline-block;
+  width: 46px;
+  padding-right: 14px;
+  text-align: right;
+  font-style: normal;
+  color: var(--faint);
+}
+#sourceView .found {
+  background: var(--selection);
 }

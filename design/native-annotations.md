@@ -195,9 +195,10 @@ service sidecar supports custom names for those keys.
 ## Studio
 
 Studio highlights annotation names and reports syntax, argument and
-declaration errors through the browser checker. It treats paths, packages
-and URLs as text. It does not load implementation files, contact endpoints
-or offer implementation navigation.
+declaration errors through the browser checker. For a model opened from a
+[GitHub repository](../web/studio/README.md#open-a-github-repository), it also
+finds the method of each action in that repository. For other models it treats
+paths and packages as text. It never contacts endpoints.
 
 ## Language server
 

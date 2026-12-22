@@ -85,6 +85,7 @@ import {
   type Origin,
 } from "./github.ts";
 import { installRepos } from "./repo-dialog.ts";
+import { installBindings } from "./bindings.ts";
 import type { Files } from "./worker.ts";
 import bytes from "./pkg/qedo_wasm_viz_bg.wasm?binary";
 const checkerModule = new WebAssembly.Module(bytes);
@@ -1029,6 +1030,14 @@ function setIssues(items: T.Diagnostic[]) {
   outline.problems(editor);
   builder.problems();
 }
+const sourceBindings = installBindings({
+  $,
+  icon,
+  modal,
+  jump: (line) => {
+    editor.revealLine(line);
+  },
+});
 function invalidate() {
   large = null;
   $("linkedSource").hidden = true;
@@ -1047,6 +1056,7 @@ function invalidate() {
   for (const id of ["canvas", "controls", "results", "duration", "badge"])
     $(id).replaceChildren();
   $("status").textContent = "Checking…";
+  sourceBindings.clear();
 }
 function finish(label: string, kind: string) {
   clearTimeout(timeout);
@@ -1209,6 +1219,7 @@ function validate({ layout }: { layout?: Resume } = {}) {
     active.postMessage(message);
   };
   const { source, origin } = current;
+  if (origin) void sourceBindings.check(origin, source);
   const names = origin ? refined(source) : [];
   if (!origin || !names.length) {
     run(source);

@@ -16,7 +16,57 @@ fn conventional(explicit: Option<&str>, default: &str, go: bool) -> String {
     name
 }
 
-fn require(methods: &BTreeMap<&str, Vec<usize>>, host: &str, name: &str) -> Result<usize, String> {
+/// Where a type declares each of its methods.
+type Methods = BTreeMap<String, Vec<usize>>;
+
+/// What the files say, so that a plan with many actions parses each file once.
+/// Files that cannot be read or parsed count too.
+#[derive(Default)]
+struct Seen {
+    packages: BTreeMap<(PathBuf, String), Result<bool, String>>,
+    hosts: BTreeMap<(PathBuf, String), Result<Option<Methods>, String>>,
+}
+
+impl Seen {
+    fn in_package(&mut self, at: &dyn Sources, file: &Path, name: &str) -> Result<bool, String> {
+        self.packages
+            .entry((file.to_owned(), name.to_owned()))
+            .or_insert_with(|| matches_package(at, file, name))
+            .clone()
+    }
+
+    fn methods(
+        &mut self,
+        at: &dyn Sources,
+        file: &Path,
+        host: &str,
+    ) -> Result<Option<&Methods>, String> {
+        self.hosts
+            .entry((file.to_owned(), host.to_owned()))
+            .or_insert_with(|| methods(at, file, host))
+            .as_ref()
+            .map(Option::as_ref)
+            .map_err(Clone::clone)
+    }
+}
+
+fn methods(at: &dyn Sources, file: &Path, host: &str) -> Result<Option<Methods>, String> {
+    let src = at.read(file)?;
+    // Most files of a folder say nothing about the type. Parsing is slow.
+    if !src.contains(host) {
+        return Ok(None);
+    }
+    let lang = ext(file);
+    let found = declarations(lang, &src, host)
+        .and_then(|found| match found {
+            None => struct_methods(lang, &src, host),
+            found => Ok(found),
+        })
+        .map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(found.map(|all| all.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()))
+}
+
+fn require(methods: &Methods, host: &str, name: &str) -> Result<usize, String> {
     match methods.get(name).map(Vec::as_slice) {
         Some([offset]) => Ok(*offset),
         None => Err(format!("missing method {host}.{name}")),
@@ -27,26 +77,28 @@ fn require(methods: &BTreeMap<&str, Vec<usize>>, host: &str, name: &str) -> Resu
 /// Resolve a single declaration. Search only its effective local roots.
 /// A duplicate type requires disambiguation even if only one has the method.
 pub fn resolve(key: &str, t: &mut Target) -> Result<(), String> {
+    resolve_in(&Disk, key, t, &mut Seen::default())
+}
+
+/// [`resolve`], with files from elsewhere than the disk.
+fn resolve_in(at: &dyn Sources, key: &str, t: &mut Target, seen: &mut Seen) -> Result<(), String> {
     let (namespace, host) = match t.host.rsplit_once('.') {
         Some((pkg, name)) => (Some(pkg), name),
         None => (None, t.host.as_str()),
     };
+    let mut files = t.files.clone();
+    if let Some(pkg) = namespace {
+        files.retain(|file| folder_matches(file, pkg) != Some(false));
+    }
+    at.expect(&files)?;
     let mut matched: Option<(&Path, _)> = None;
-    for file in &t.files {
+    for file in &files {
         if let Some(pkg) = namespace {
-            if !matches_package(file, pkg)? {
+            if !seen.in_package(at, file, pkg)? {
                 continue;
             }
         }
-        let src = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-        let lang = ext(file);
-        let found = declarations(lang, &src, host)
-            .and_then(|found| match found {
-                None => struct_methods(lang, &src, host),
-                found => Ok(found),
-            })
-            .map_err(|e| format!("{}: {e}", file.display()))?;
-        let Some(methods) = found else {
+        let Some(methods) = seen.methods(at, file, host)? else {
             continue;
         };
         if let Some((other, _)) = &matched {
@@ -57,14 +109,14 @@ pub fn resolve(key: &str, t: &mut Target) -> Result<(), String> {
                 file.display()
             ));
         }
-        let go = lang == "go";
+        let go = ext(file) == "go";
         let method = conventional(t.method.as_deref(), key.rsplit('.').next().unwrap(), go);
         let result = (|| {
-            let offset = require(&methods, host, &method)?;
+            let offset = require(methods, host, &method)?;
             let api = |binding: &Option<String>, default: &str| -> Result<_, String> {
                 let name = conventional(binding.as_deref(), default, go);
                 if binding.is_some() || methods.contains_key(name.as_str()) {
-                    require(&methods, host, &name)?;
+                    require(methods, host, &name)?;
                     Ok(Some(name))
                 } else {
                     Ok(None)
@@ -89,14 +141,31 @@ pub fn resolve(key: &str, t: &mut Target) -> Result<(), String> {
     Ok(())
 }
 
+impl Bindings {
+    /// Finds the method of every action, and says why for those without one.
+    pub fn resolve_each(&mut self, at: &dyn Sources) -> Vec<(String, Result<(), String>)> {
+        let mut used = BTreeSet::new();
+        let mut seen = Seen::default();
+        self.actions
+            .iter_mut()
+            .map(|(key, t)| {
+                let result = resolve_in(at, key, t, &mut seen).and_then(|()| {
+                    if used.insert((t.files[0].clone(), t.definition)) {
+                        Ok(())
+                    } else {
+                        Err(format!("ambiguous action mapping for {key}"))
+                    }
+                });
+                (key.clone(), result)
+            })
+            .collect()
+    }
+}
+
 pub fn discover_bindings(path: &Path, model: &Model) -> Result<Bindings, String> {
     let mut plan = bindings(path, model)?;
-    let mut used = BTreeSet::new();
-    for (key, t) in &mut plan.actions {
-        resolve(key, t)?;
-        if !used.insert((t.files[0].clone(), t.definition)) {
-            return Err(format!("ambiguous action mapping for {key}"));
-        }
+    for (_, result) in plan.resolve_each(&Disk) {
+        result?;
     }
     Ok(plan)
 }
