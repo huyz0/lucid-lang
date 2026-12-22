@@ -84,6 +84,24 @@ pub fn references(src: &str) -> String {
     result
 }
 
+/// The files that a model names in `refines`, without the built-in patterns.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn refined(src: &str) -> Vec<String> {
+    let mut names: Vec<_> = qedo_core::parse(src)
+        .model
+        .items
+        .into_iter()
+        .filter_map(|item| match item.kind {
+            qedo_core::ast::ItemKind::Refines { path, .. } => Some(path.value),
+            _ => None,
+        })
+        .filter(|name| !name.starts_with("patterns/"))
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
 /// Checks a model and returns its Qedo View JSON: the models and their
 /// results, or the syntax and model errors.
 pub fn check_json(src: &str) -> String {
@@ -110,6 +128,13 @@ mod tests {
             check_json("model \"m\"\nvar x: 0..1 = 0\naction Up:\n    when x < 1\n    x += 1\n");
         assert!(doc.contains("\"name\":\"m\""), "{doc}");
         assert!(doc.contains("\"states\":2"), "{doc}");
+    }
+
+    #[test]
+    fn finds_the_files_a_model_refines() {
+        let src = "var x: 0..1 = 0\nrefines \"b.qed\"\nrefines \"patterns/lock\"\nrefines \"../a.qed\"\nrefines \"b.qed\"";
+        assert_eq!(refined(src), ["../a.qed", "b.qed"]);
+        assert!(refined("var x: 0..1 = 0").is_empty());
     }
 
     #[test]

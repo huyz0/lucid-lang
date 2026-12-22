@@ -93,6 +93,36 @@ The last rule makes a state easy to find in a large graph: here, every state whe
 
 **Replay report** opens a file that [`qedo prove` or `qedo verify`](../../design/implementation-bindings.md#phase-8--source-linked-replay-and-diagnostics) wrote with `--studio`. It shows a failed proof or a logged run of your program beside the model and the source of the program. The file contains that source, so share it with care.
 
+## Open a GitHub repository
+
+Choose **GitHub**, enter `owner/name` or paste an address from github.com, and
+pick a model. Studio lists every `.qed` file at one commit, with folders of
+tests last. It skips the folders that the command line skips, such as
+`node_modules` and `target`. An address of a branch, folder or file works too,
+and so does `owner/name@branch`.
+
+- The browser reads the files straight from GitHub. GitHub sees your IP address
+  and what you open. Studio asks it for nothing until you open a repository or
+  follow a link to one.
+- A model that [refines another file](../../design/refinement.md) is checked
+  against that file from the same commit.
+- Models open as drafts. Studio cannot write to GitHub, so use **Save** to keep
+  your edits. The menu of a model shows it on GitHub and copies a link to it.
+- The link that Studio copies names a commit. GitHub also finds commits of
+  forks under the address of the original, so such a link can show a version
+  that the owners of the repository never had.
+- Only public repositories work. GitHub allows 60 requests an hour from one
+  address without signing in, and opening a repository takes about two.
+- Files over 1 MB, symbolic links, submodules and Git LFS files are not read.
+  GitHub shortens the list of very large repositories, and Studio says so.
+
+A link opens a repository or one of its models. `ref` is a branch, tag or
+commit, and can be left out:
+
+```text
+index.html#repo=huyz0/qedo&ref=main&model=examples/two_step.qed
+```
+
 ## Share a model as a link
 
 Add `#example=` and a name to Studio's address to open that model, such as `index.html#example=transfer`. The names are the files in the sidebar (`traffic-light`, `bank`, `crossing`, `transfer`, `request-reply`, `pipeline`, `parking-garage`) and the lessons (`retry`, `peterson`, `philosophers`, `buffer`, `lost-update`, `two-phase` and `quorum`). If the reader has edited that model, the link opens a fresh copy beside it.

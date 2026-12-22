@@ -852,6 +852,7 @@ input {
     width: 24px;
   }
   #openFile,
+  #openRepo,
   #save,
   .primary {
     padding: 0 8px;
@@ -870,6 +871,7 @@ input {
 }
 @media (max-width: 490px) {
   #save,
+  #openRepo,
   #openFile {
     font-size: 0;
     gap: 0;
@@ -1499,6 +1501,72 @@ dialog:has(#library) {
     display: none;
   }
   header strong {
+    display: none;
+  }
+}
+
+dialog:has(#repo) {
+  width: min(560px, 94vw);
+}
+#repo #repoStatus {
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+#repo #repoStatus.bad {
+  color: var(--error);
+}
+#repo label + small {
+  margin: 10px 0 0;
+}
+#repoList {
+  max-height: 42dvh;
+  overflow: auto;
+  margin-top: 12px;
+}
+#repoList b {
+  display: block;
+  padding: 12px 4px 4px;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+#repoList small {
+  margin: 12px 4px;
+}
+#repoList button {
+  height: auto !important;
+  min-height: 36px;
+  text-align: left;
+}
+#repoList span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 950px) {
+  #openRepo {
+    font-size: 0;
+    gap: 0;
+  }
+}
+@media (max-width: 850px) {
+  #docs {
+    display: none;
+  }
+  header {
+    padding: 0 4px;
+  }
+}
+@media (max-width: 460px) {
+  header strong {
+    font-size: 0;
+    gap: 0;
+  }
+  header button,
+  header .primary {
+    padding-inline: 4px !important;
+  }
+  #validate .icon {
     display: none;
   }
 }
