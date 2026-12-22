@@ -202,6 +202,20 @@ header button {
   height: 35px;
   color: var(--muted);
 }
+#docs {
+  color: var(--muted);
+  font-weight: 500;
+  padding: 8px;
+  border-radius: 7px;
+  text-decoration: none;
+}
+#docs:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+#docs:focus-visible {
+  outline: 2px solid var(--accent);
+}
 #save,
 #openFile,
 .primary {
@@ -823,6 +837,7 @@ input {
 }
 @media (max-width: 730px) {
   header kbd,
+  #docs,
   #help,
   .divider,
   strong span,
