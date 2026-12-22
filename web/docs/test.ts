@@ -1,0 +1,146 @@
+// Checks the built site in a browser and its models with the qedo command.
+// Run `npm run build` first. QEDO names the command, CHROME the browser.
+import { spawnSync } from "node:child_process";
+import { createServer } from "node:http";
+import assert from "node:assert/strict";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { studioHash } from "./src/studio-link.ts";
+
+const here = fileURLToPath(new URL(".", import.meta.url));
+const site = join(here, "build");
+const qedo = process.env.QEDO ?? "qedo";
+
+// Every model with an "Open in Studio" link must be one that Studio can check.
+const folder = mkdtempSync(join(tmpdir(), "qedo-docs-"));
+let models = 0;
+for (const file of readdirSync(join(here, "docs"), { recursive: true, encoding: "utf8" })) {
+  if (!file.endsWith(".md")) continue;
+  const text = readFileSync(join(here, "docs", file), "utf8");
+  for (const [, source = ""] of text.matchAll(/^```qedo[^\n]*\n([\s\S]*?)^```$/gm)) {
+    if (!studioHash(source)) continue;
+    const model = join(folder, `${models++}.qed`);
+    writeFileSync(model, source);
+    const { status, stdout, stderr, error } = spawnSync(qedo, ["check", model], {
+      encoding: "utf8",
+    });
+    if (error) throw error;
+    assert.ok(
+      status === 0 || status === 1,
+      `${file}: exit ${status}\n${stdout}${stderr}\n${source}`,
+    );
+  }
+}
+assert.ok(models > 20, `Only ${models} models found`);
+assert.equal(studioHash('refines "bank.qed" where a means b'), null);
+assert.equal(studioHash('model "M"\nrefines "bank.qed" where a means b'), null);
+assert.ok(studioHash('model "M"\nrefines "patterns/lock" where:'));
+
+const types: Record<string, string> = {
+  ".html": "text/html",
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".svg": "image/svg+xml",
+  ".json": "application/json",
+  ".woff2": "font/woff2",
+};
+const server = createServer((request, response) => {
+  const path = decodeURIComponent(new URL(request.url ?? "/", "http://x").pathname);
+  let file = join(site, path.replace(/^\/qedo\//, "/"));
+  if (existsSync(file) && statSync(file).isDirectory()) file = join(file, "index.html");
+  if (!path.startsWith("/qedo/") || !existsSync(file)) return void response.writeHead(404).end();
+  response.writeHead(200, { "Content-Type": types[extname(file)] ?? "application/octet-stream" });
+  response.end(readFileSync(file));
+});
+await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+const address = server.address();
+assert.ok(address && typeof address === "object");
+const home = `http://127.0.0.1:${address.port}/qedo/`;
+
+const browser = await chromium.launch(
+  process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: "chrome" },
+);
+try {
+  for (const colorScheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      colorScheme,
+      viewport: { width: 390, height: 844 },
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    const problems: string[] = [];
+    page.on("pageerror", (error) => problems.push(String(error)));
+    page.on("response", (r) => r.status() >= 400 && problems.push(`${r.status()} ${r.url()}`));
+    for (const path of [
+      "",
+      "docs/getting-started/",
+      "docs/examples/",
+      "docs/language/",
+      "docs/studio-guide/",
+      "docs/implementation-bindings/",
+    ]) {
+      await page.goto(home + path, { waitUntil: "networkidle" });
+      const found = await page.evaluate(() => {
+        const wide = document.documentElement.scrollWidth - innerWidth;
+        // Green, if any, shows as a colour whose green part clearly leads.
+        const green = new Set<string>();
+        for (const el of document.querySelectorAll("body *")) {
+          const style = getComputedStyle(el);
+          for (const colour of [
+            style.color,
+            style.backgroundColor,
+            style.borderTopColor,
+            style.fill,
+          ]) {
+            const [r = 0, g = 0, b = 0, a = 1] = (colour.match(/[\d.]+/g) ?? []).map(Number);
+            if (a && g > r + 12 && g > b + 12) green.add(`${el.className}: ${colour}`);
+          }
+        }
+        return {
+          wide,
+          green: [...green],
+          grey: getComputedStyle(document.body.parentElement!).backgroundColor,
+        };
+      });
+      assert.ok(found.wide <= 0, `${path} scrolls sideways by ${found.wide}px`);
+      assert.deepEqual(found.green, [], `${path} uses green`);
+      assert.equal(found.grey, colorScheme === "dark" ? "rgb(25, 25, 25)" : "rgb(255, 255, 255)");
+    }
+    assert.deepEqual(problems, []);
+    await context.close();
+  }
+
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  page.setDefaultTimeout(8000);
+  await page.goto(home + "docs/getting-started/");
+  await page.locator(".navbar__search-input").click();
+  await page.keyboard.type("lossy channel");
+  await page.locator('[class*="suggestion"]').first().waitFor();
+
+  if (existsSync(join(site, "studio/index.html"))) {
+    const [studio] = await Promise.all([
+      page.waitForEvent("popup"),
+      page.locator(".openStudio").first().click(),
+    ]);
+    studio.setDefaultTimeout(8000);
+    await studio.locator("#filename").getByText("road-crossing.qed", { exact: true }).waitFor();
+    await studio.locator("#badge").getByText("Failed").waitFor();
+    await studio.close();
+    await page.locator('.navbar a[href$="/studio/"]').click();
+    await page.waitForSelector("#editor .cm-content");
+  } else console.warn("Studio is not in the build, so its links were not tried.");
+  console.log(`Documentation tests passed (${models} models)`);
+} finally {
+  await browser.close();
+  server.close();
+}

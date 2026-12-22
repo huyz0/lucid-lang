@@ -35,6 +35,19 @@ export async function testLinks(page: Page) {
     /^https:/,
   );
 
+  // A link can carry the model itself. Its text and name are only text.
+  const source = 'model "A & B"\n\nvar x: 0..1 = 0 # 1 + 1 <img src=x>\n';
+  const link = new URLSearchParams({ name: "do/or <b>", source }).toString();
+  await follow(link);
+  await filename.getByText("door b.qed", { exact: true }).waitFor();
+  assert.equal(
+    (await page.locator("#editor .cm-line").allInnerTexts())
+      .join("\n")
+      .replaceAll("\n\n\n", "\n\n"),
+    source.trimEnd(),
+  );
+  assert.equal(await page.locator("img").count(), 0);
+
   // A pass over part of the states must not look like a proof.
   await page.click("#editor .cm-content");
   await page.keyboard.press("Control+a");

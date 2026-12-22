@@ -176,6 +176,29 @@ jobs:
           name: stryker-${{ matrix.package }}
           path: web/${{ matrix.package }}/reports
 
+  # The documentation site: links, looks and the models it offers to open.
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/docs/package-lock.json
+      - run: cargo build --release --locked -p qedo-checker
+      - name: Build and test the documentation
+        working-directory: web/docs
+        env:
+          QEDO: ${{ github.workspace }}/target/release/qedo
+        run: |
+          npm ci
+          npm run build
+          npm run typecheck
+          npm test
+
   # The oldest Rust that Cargo.toml promises, and known problems in what the
   # published packages depend on.
   release-readiness:

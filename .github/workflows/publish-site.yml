@@ -1,7 +1,7 @@
-# Publishes Qedo Studio on GitHub Pages, at <pages address>/studio/.
+# Publishes the documentation on GitHub Pages, with Studio in its studio/ folder.
 # It runs only when someone starts it from the Actions tab, so merging to main
 # never publishes. Settings > Pages > Source must be "GitHub Actions" first.
-name: Publish Studio
+name: Publish site
 
 on:
   workflow_dispatch:
@@ -27,7 +27,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: web/studio/package-lock.json
+          cache-dependency-path: |
+            web/studio/package-lock.json
+            web/docs/package-lock.json
       - name: Generate Studio checker bindings
         run: |
           cargo install wasm-bindgen-cli --version 0.2.130 --locked
@@ -39,17 +41,19 @@ jobs:
           npm ci
           npm run build
           npm test
-      # The root belongs to the documentation site. Until there is one, it
-      # forwards to Studio. Pages replaces the whole site on each deployment,
-      # so the documentation has to be built into the same `_site`.
-      - name: Lay out the site
+      - name: Build and test the documentation
+        working-directory: web/docs
+        env:
+          REQUIRE_STUDIO: 1
+          QEDO: ${{ github.workspace }}/target/release/qedo
         run: |
-          mkdir -p _site/studio
-          cp web/studio/dist/index.html _site/studio/index.html
-          echo '<!doctype html><meta charset="utf-8"><title>Qedo Studio</title><meta http-equiv="refresh" content="0; url=studio/"><a href="studio/">Open Qedo Studio</a>' > _site/index.html
+          cargo build --release --locked -p qedo-checker
+          npm ci
+          npm run build
+          npm test
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: _site
+          path: web/docs/build
 
   deploy:
     needs: build
@@ -59,7 +63,7 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}studio/
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5

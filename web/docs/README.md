@@ -1,0 +1,32 @@
+# Documentation site
+
+A [Docusaurus](https://docusaurus.io) site that shows the Markdown files of this repository, with Studio in its `studio/` folder.
+
+```sh
+npm ci
+npm start          # preview while you edit
+npm run build      # the finished site, in build/
+npm run typecheck
+QEDO=../../target/release/qedo npm test
+```
+
+Build [Studio](../studio/README.md) first to try the links to it. The tests use Google Chrome. Set `CHROME` to the path of another Chromium.
+
+## Change a page
+
+Most pages are copies, so edit the original. [`pages.ts`](pages.ts) lists each file, its place in the menu and any sections to leave out. [`prepare.ts`](prepare.ts) copies them into `docs/generated` and turns links into site links, or GitHub links for files that the site does not show. A broken link or anchor stops the build.
+
+Only the home page (`src/pages/index.tsx`) and `docs/getting-started.md` are written for the site.
+
+A `qedo` block that starts with `model "…"` gets an **Open in Studio** link. The tests check each of those models with `qedo check`.
+
+The colours are Studio's greys, without green. They are in `src/css/custom.css` and `src/code-theme.ts`.
+
+## Publish
+
+Nothing is published until someone runs the workflow:
+
+1. In the repository's **Settings → Pages**, set **Source** to **GitHub Actions**. This is needed once.
+2. In **Actions → Publish site**, choose **Run workflow** on `main`.
+
+The site goes to `https://huyz0.github.io/qedo/` and Studio to `https://huyz0.github.io/qedo/studio/`.

@@ -8,6 +8,7 @@ TypeScript packages that draw what the Qedo checker finds. They read
 | --- | --- |
 | [`qedo-react`](qedo-react) (`@qedo/react`) | React components that draw a model, a state or a trace as SVG |
 | [`qedo-render`](qedo-render) (`@qedo/render`) | the `qedo-render` command: any view as an SVG or PNG file |
+| [`docs`](docs) | the documentation site, which also publishes [Studio](studio) |
 | [`demo`](demo) | a page with the interactive viewer over the test models (`npm run dev -w demo`) |
 
 ```sh

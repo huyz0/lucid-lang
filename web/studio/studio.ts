@@ -1947,24 +1947,34 @@ installLibrary({
   load: loadLesson,
 });
 
-// Documentation can link to a model: index.html#example=transfer
-function openLinkedExample() {
-  const name = new URLSearchParams(location.hash.slice(1)).get("example");
+// Opens a model unless an unedited copy of it is open already. The reader may
+// have renamed, edited or deleted an earlier one.
+function openLinked(name: string, source: string) {
+  let draft = files.find((f) => f.source === source && f.name === name);
+  if (!draft) {
+    draft = spec(uniqueName(name), source);
+    files.push(draft);
+  }
+  if (draft !== current) open(draft);
+  building(true);
+}
+// Documentation can link to a model: index.html#example=transfer, or with the
+// model itself: index.html#name=door&source=...
+function openLinkedModel() {
+  const link = new URLSearchParams(location.hash.slice(1));
+  const source = link.get("source")?.replace(/\r\n?/g, "\n").trimEnd();
+  if (source) {
+    const name = (link.get("name") ?? "").replace(/[\\/:*?"<>|]/g, "").trim();
+    openLinked(name.slice(0, 80) || "linked", source);
+    return;
+  }
+  const name = link.get("example");
   if (!name) return;
   const lesson = lessons.find((l) => l.name === name);
   const index = examples.findIndex(([example]) => example === name);
   if (lesson) loadLesson(lesson);
-  else if (index >= 0) {
-    // The reader may have renamed, edited or deleted the first copy.
-    const source = atIndex(exampleSources, index);
-    let draft = files.find((f) => f.name === name && f.source === source);
-    if (!draft) {
-      draft = spec(uniqueName(name), source);
-      files.push(draft);
-    }
-    if (draft !== current) open(draft);
-    building(true);
-  } else toast("No example named " + name + ".");
+  else if (index >= 0) openLinked(name, atIndex(exampleSources, index));
+  else toast("No example named " + name + ".");
 }
-window.addEventListener("hashchange", openLinkedExample);
-openLinkedExample();
+window.addEventListener("hashchange", openLinkedModel);
+openLinkedModel();

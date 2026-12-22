@@ -1,0 +1,6 @@
+/node_modules/
+/build/
+/.docusaurus/
+# Copied from the rest of the repository by prepare.ts.
+/docs/generated/
+/static/studio/

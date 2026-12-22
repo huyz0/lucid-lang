@@ -38,7 +38,7 @@ If you used the repository before this release, these names, results and rules c
 - A note when a fair process may wait forever on a lossy channel.
 - `qedo check` exits 3 when nothing failed but states or time ran out first.
 - `qedo --version`.
-- Studio opens the example named in its address, such as `#example=transfer`.
+- Studio opens the example named in its address, such as `#example=transfer`, or the model that the address carries.
 - `qedo prove --lower` proves methods that already exist in Go, Java, Kotlin, Rust and TypeScript, from what their compiler makes of them.
 - `qedo induct` proves rules for any number of actors.
 - `refines "simple.qed" where x means …` checks that a model follows a simpler one, and `qedo patterns` has eight simpler models to follow.
