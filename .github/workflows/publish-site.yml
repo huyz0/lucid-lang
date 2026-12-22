@@ -1,11 +1,14 @@
-# Publishes the documentation on GitHub Pages, with Studio in its studio/ folder.
-# It runs only when someone starts it from the Actions tab, so merging to main
-# never publishes. Settings > Pages > Source must be "GitHub Actions" first.
+# Publishes the documentation on GitHub Pages, with Studio in its studio/ folder,
+# after every merge to main. It can also be started from the Actions tab.
+# Settings > Pages > Source must be "GitHub Actions".
 name: Publish site
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
+# A newer merge waits for the running deployment and replaces any older one waiting.
 concurrency:
   group: pages
   cancel-in-progress: false
