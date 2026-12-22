@@ -107,6 +107,31 @@ export async function testRepositories(page: Page) {
         i ? "class F" + i + " {}" : "class Bank { void pay() {} }",
       ]),
     ),
+    // Each package is looked up by itself.
+    "specs/rounds.qed":
+      'model "Rounds"' +
+      "\nvar n: 0..1 = 0" +
+      ["one", "two"]
+        .map(
+          (name) =>
+            '\n@location("../rounds/' +
+            name +
+            '", package="' +
+            name +
+            '")\n@bind("Host")\nactor ' +
+            name.toUpperCase() +
+            ":\n    action go:\n        n = 1 - n",
+        )
+        .join(""),
+    ...Object.fromEntries(
+      Array.from({ length: 80 }, (_, i) => {
+        const name = i % 2 ? "two" : "one";
+        return [
+          "rounds/" + name + "/H" + i + ".java",
+          "package " + name + "; class H" + i + " {}",
+        ];
+      }),
+    ),
     ...Object.fromEntries(
       Array.from({ length: 70 }, (_, i) => [
         "more/G" + i + ".java",
@@ -202,7 +227,7 @@ export async function testRepositories(page: Page) {
   await status.getByText("no branch, tag or commit gone").waitFor();
   await page.fill("#repoAddress", "a/b");
   await page.press("#repoAddress", "Enter");
-  await status.getByText("9 models in a/b").waitFor();
+  await status.getByText("10 models in a/b").waitFor();
   assert.match(await status.innerText(), /left out part of the list/);
   assert.equal(await page.locator("#repo img").count(), 0);
   assert.deepEqual(await page.locator("#repoList b").allInnerTexts(), [
@@ -363,6 +388,13 @@ export async function testRepositories(page: Page) {
   await page.keyboard.insertText('@location("..")');
   await bindings.getByRole("button", { name: /^Read 1\d\d files/ }).waitFor();
   assert.equal(reads("/more/G1.java"), 0);
+
+  // The question counts all files of a check, however many rounds it takes.
+  await page.evaluate(() => {
+    location.hash = "repo=a/b&ref=main&model=specs/rounds.qed";
+  });
+  await bindings.getByRole("button", { name: "Read 80 files" }).click();
+  await bindings.getByText("0 of 2 found").waitFor();
 
   // One failure ends the check at once, whatever the other files do.
   failing = true;

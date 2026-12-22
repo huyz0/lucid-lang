@@ -141,6 +141,9 @@ export function installBindings({
       if (finder?.repo !== repo) stop();
       const sources = (finder ??= new Finder(repo));
       const note = working("Looking for the methods…");
+      const allowed = agreed.get(repo) ?? new Set();
+      // A model can need its files in several rounds. The limit is for all.
+      const more = new Set<string>();
       for (;;) {
         const data = await sources.find(origin.path, source);
         if (stale()) return;
@@ -154,11 +157,10 @@ export function installBindings({
           show(origin, data);
           return;
         }
-        const allowed = agreed.get(repo) ?? new Set();
-        const more = wanted.filter((path) => !allowed.has(path));
-        if (more.length > free) {
-          ask(wanted.length, () => {
-            agreed.set(repo, new Set([...allowed, ...wanted]));
+        for (const path of wanted) if (!allowed.has(path)) more.add(path);
+        if (more.size > free) {
+          ask(more.size, () => {
+            agreed.set(repo, new Set([...allowed, ...more]));
             void check(origin, source);
             // The button that had the focus is gone.
             panel.focus();
