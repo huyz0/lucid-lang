@@ -278,6 +278,7 @@ actor P count 2:
     let place = "this value is of another kind than its place, and may be written the same in TLA+";
     let mixed = "this mixes copies of an actor with other values that are written the same in TLA+";
     let kinds = "this mixes different kinds of values, which TLA+ tools cannot compare";
+    let empty = "`{}` stands for the empty map here, which TLA+ tools cannot compare with a set";
     let number = "a number is needed here";
     let size = "these have no size to compare";
     let other = "this is a copy of another actor";
@@ -312,6 +313,8 @@ actor P count 2:
         ("ids = with(ids, me)", mixed),
         ("when me in ps and me.id in ids", fits),
         ("when me == P[1] and cc == none", fits),
+        ("when {mm, {}} != {}", empty),
+        ("when [{}, mm] != []", empty),
         ("win = me mod 2", number),
         ("win = 1 + me", number),
         ("win = P[2] - me", number),

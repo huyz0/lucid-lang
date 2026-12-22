@@ -88,7 +88,7 @@ and names. TLA+ writes a copy of
 `actor A count N` like a number and one of `actor A in S` like its element of
 `S`, so a model or rule that depends on the difference is refused or left out
 as well. So is one that mixes values of different kinds, by comparing a set
-with a list, counting with a copy, or putting either where a number belongs.
+with a list or keeping `{}` in a list of maps, counting with a copy, or putting either where a number belongs.
 Qedo reports most of these as errors when it gets there.
 
 Some differences remain, because TLC works in another way:

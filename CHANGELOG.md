@@ -35,6 +35,7 @@ If you used the repository before this release, these names, results and rules c
 - `p is at label` and `P.step` when the step belongs to another actor.
 - `was` and `last step is` where only one state is looked at: `always possible`, `conserved`, `assume`, `done when`, `explore only where`.
 - A monitor that changes a variable of an actor copy (`P[1].x = 1`).
+- A timer whose range has no 0 (`timer t: 1..3`). It counted down to 0 all the same.
 - Constants, types and sizes that call a `def`. They used to become `none`.
 - More than 1000 operators in one line. Very long ones used to crash the checker.
 

@@ -1054,6 +1054,9 @@ impl<'a> Compiler<'a> {
                     }
                     ast::ActorItem::Timer { name, ty, .. } => {
                         let t = self.ty(ty).unwrap_or(Ty::Range(0, 0));
+                        if matches!(t, Ty::Range(lo, hi) if !(lo..=hi).contains(&0)) {
+                            self.error(ty.span, "a timer counts down to 0, so its range needs a 0");
+                        }
                         self.actor_scopes[id]
                             .vars
                             .insert(name.name.clone(), vars.len() as u32);

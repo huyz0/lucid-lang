@@ -747,9 +747,42 @@ impl<'m> Writer<'m> {
         }
     }
 
+    /// Drops what was written after there were this many operators,
+    /// declarations and definitions.
+    fn forget(&mut self, (operators, recursive, definitions): (usize, usize, usize)) {
+        for o in self.operators.drain(operators..) {
+            self.taken.remove(&o.name);
+        }
+        self.recursive.truncate(recursive);
+        self.definitions.truncate(definitions);
+    }
+
+    /// Writes definition `id` for arguments of these types.
+    fn write_operator(&mut self, id: u32, params: Vec<Ty>, me: Option<u32>, own: bool) -> R<usize> {
+        let name = self.global(&self.m.defs[id as usize].name, None);
+        self.operators.push(Operator {
+            def: id,
+            params,
+            name,
+            ty: types::nothing(),
+            busy: true,
+            recursive: false,
+        });
+        let k = self.operators.len() - 1;
+        let before = (k + 1, self.recursive.len(), self.definitions.len());
+        self.define(k, me, own)?;
+        // The type of a recursive one is known only now, and those it calls
+        // may need it.
+        if self.operators[k].recursive {
+            self.forget(before);
+            self.define(k, me, own)?;
+        }
+        self.operators[k].busy = false;
+        Ok(k)
+    }
+
     /// A call of a definition that looks at the current state.
     fn operator(&mut self, id: u32, args: Vec<X>, cx: &Cx) -> R<X> {
-        let def = &self.m.defs[id as usize];
         let me = self.reads(id).me.then(|| cx.me.clone()).flatten();
         let me = me.filter(|(a, _)| !self.m.actors[*a as usize].single);
         let fits = |w: &Self, o: &Operator| {
@@ -765,31 +798,25 @@ impl<'m> Writer<'m> {
                 k
             }
             None => {
-                let params = args.iter().map(|a| self.widen(&a.ty)).collect();
-                let name = self.global(&def.name, None);
-                self.operators.push(Operator {
-                    def: id,
-                    params,
-                    name,
-                    ty: types::nothing(),
-                    busy: true,
-                    recursive: false,
-                });
-                let k = self.operators.len() - 1;
-                let before = (self.recursive.len(), self.definitions.len());
-                self.define(k, cx.me.as_ref().map(|m| m.0), me.is_some())?;
-                // The type of a recursive one is known only now, and those it
-                // calls may need it.
-                if self.operators[k].recursive {
-                    for o in self.operators.drain(k + 1..) {
-                        self.taken.remove(&o.name);
+                let of = cx.me.as_ref().map(|m| m.0);
+                let wide: Vec<Ty> = args.iter().map(|a| self.widen(&a.ty)).collect();
+                let before = (
+                    self.operators.len(),
+                    self.recursive.len(),
+                    self.definitions.len(),
+                );
+                let k = self.write_operator(id, wide, of, me.is_some())?;
+                // How many elements there may be depends on the arguments.
+                let ty = types::present(&self.operators[k].ty);
+                let many = matches!(ty, Ty::Set(_) | Ty::List(..));
+                match many && !self.operators[k].recursive {
+                    true => {
+                        self.forget(before);
+                        let exact = args.iter().map(|a| a.ty.clone()).collect();
+                        self.write_operator(id, exact, of, me.is_some())?
                     }
-                    self.recursive.truncate(before.0);
-                    self.definitions.truncate(before.1);
-                    self.define(k, cx.me.as_ref().map(|m| m.0), me.is_some())?;
+                    false => k,
                 }
-                self.operators[k].busy = false;
-                k
             }
         };
         let o = &self.operators[k];

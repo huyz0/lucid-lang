@@ -1,0 +1,17 @@
+# One side of a condition is a map without any keys.
+const K = {a, b}
+var m: map K to 0..1 = {k: 0 for k in K}
+var n: 0..2 = 0
+def on_(c: bool) = {k: 1 for k in K if m[k] == 1} if c else {}
+def off(c: bool) = {} if c else {k: 1 for k in K if m[k] == 0}
+def maybe(c: bool) = {} if c else (none if n == 0 else m)
+action F:
+    pick k from K
+    m[k] = 1 - m[k]
+    n = len(on_(m[a] == 1))
+action G:
+    n = len(off(n > 0))
+expect "a": always n <= 2
+expect "empty": always (on_(false) == {} and len(off(true)) == 0)
+expect "maybe": always (n > 0 or maybe(false) == none) and maybe(true) == {}
+expect "keys": always (a in on_(true)) == (m[a] == 1)

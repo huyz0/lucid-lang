@@ -70,7 +70,7 @@ b_2 == \A e \in Elems(t.q): Len(e) <= 2 /\ (\A v \in Elems(e): v \in 0..1)
 c == TypeOK => ~(\E x, y \in DOMAIN m: x # y /\ (m[x] = 2 /\ m[y] = 2 /\ k = 7))
 
 \* d
-d == m[t.p] = 0 \/ ~({} = {} /\ DOMAIN m = {})
+d == m[t.p] = 0 \/ m # <<>>
 =========================================================
 
 ---- mixed_c16.cfg

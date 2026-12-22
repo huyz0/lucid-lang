@@ -65,3 +65,13 @@ error: a message handler needs `from channel`
    |
 30 |     on Ping:
    |     ^^^^^^^^
+error: a timer counts down to 0, so its range needs a 0
+  --> 35:17
+   |
+35 |     timer late: 1..3
+   |                 ^^^^
+error: a timer counts down to 0, so its range needs a 0
+  --> 36:18
+   |
+36 |     timer below: -3..-1
+   |                  ^^^^^^

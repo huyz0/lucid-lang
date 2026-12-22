@@ -396,10 +396,26 @@ impl Writer<'_> {
             true => Err(
                 "this mixes copies of an actor with other values that are written the same in TLA+",
             ),
-            false => join(self.m, a, b)
-                .ok_or("this mixes different kinds of values, which TLA+ tools cannot compare"),
+            false => join(self.m, a, b).ok_or(match (a, b) {
+                (Ty::Set(t), Ty::Map(..)) | (Ty::Map(..), Ty::Set(t)) if types::is_nothing(t) => {
+                    "`{}` stands for the empty map here, which TLA+ tools cannot compare with a set"
+                }
+                _ => "this mixes different kinds of values, which TLA+ tools cannot compare",
+            }),
         };
         ty.map_err(|why| super::Why::new(span, why))
+    }
+
+    /// `x`, which stands where another value has type `other`: `{}` is also
+    /// the empty map.
+    fn as_map(&self, x: &X, other: &Ty) -> X {
+        let kind = |t: &Ty| types::plain(self.m, t);
+        match (kind(&x.ty), kind(present(other))) {
+            (Some(Ty::Set(t)), Some(Ty::Map(..))) if types::is_nothing(&t) => {
+                X::tight("<<>>", present(other).clone())
+            }
+            _ => x.clone(),
+        }
     }
 
     /// A field of a new record or message, whose type is `t`. Unless that is
@@ -497,6 +513,7 @@ impl Writer<'_> {
                 let x = self.expr(a, cx, want)?;
                 cx.checked = checked;
                 let y = self.expr(b, cx, want)?;
+                let (x, y) = (self.as_map(&x, &y.ty), self.as_map(&y, &x.ty));
                 let ty = self.joined(&x.ty, &y.ty, span)?;
                 X::new(format!("IF {} THEN {} ELSE {}", c.s, x.s, y.s), OPEN, ty)
             }
@@ -798,6 +815,7 @@ impl Writer<'_> {
             }
             Eq | Ne => {
                 let (x, y) = (self.expr(a, cx, None)?, self.expr(b, cx, None)?);
+                let (x, y) = (self.as_map(&x, &y.ty), self.as_map(&y, &x.ty));
                 let kinds = (types::plain(self.m, &x.ty), types::plain(self.m, &y.ty));
                 // A set and a map are equal only if both are empty.
                 let pair = match kinds {
@@ -1351,21 +1369,15 @@ impl Writer<'_> {
             }
             (_, [_]) => {
                 let (set, ty) = self.as_set(&d, domain.span)?;
-                (
-                    self.sorted(&set.s, &ty, false, cx, domain.span)?,
-                    ty,
-                    usize::MAX,
-                )
+                let most = ty.values().map_or(usize::MAX, |vs| vs.len());
+                (self.sorted(&set.s, &ty, false, cx, domain.span)?, ty, most)
             }
             (_, many) => {
                 let (set, ty) = self.as_set(&d, domain.span)?;
                 let sets = vec![format!("({})", set.s); many.len()].join(" \\X ");
                 let ty = Ty::Tuple(vec![ty; many.len()]);
-                (
-                    self.sorted(&sets, &ty, false, cx, domain.span)?,
-                    ty,
-                    usize::MAX,
-                )
+                let most = ty.values().map_or(usize::MAX, |vs| vs.len());
+                (self.sorted(&sets, &ty, false, cx, domain.span)?, ty, most)
             }
         };
         // One name per element; several names are places of a tuple.
