@@ -4,6 +4,7 @@ mod cli;
 mod compile_errors;
 mod conform;
 mod disk;
+mod export;
 mod golden;
 mod json;
 mod report;

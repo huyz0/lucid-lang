@@ -8,4 +8,5 @@ The concluded Qedo language design, synthesised from the ten style proposals in 
 - [`flow-format.md`](flow-format.md): proofs from compiler output, what they cover, and how to add a language.
 - [`induction.md`](induction.md): proofs for every size of a model, how to read the results, and what they cover.
 - [`refinement.md`](refinement.md): how to check a detailed model against a simpler one.
+- [`tla-export.md`](tla-export.md): writing a model for the tools of TLA+.
 - [`patterns.md`](patterns.md): built-in models of locks, leases, retries and other common designs.

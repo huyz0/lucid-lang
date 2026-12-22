@@ -8,6 +8,7 @@
 | `qedo check --json a.qed` | the same as Qedo View JSON (one file) | same |
 | `qedo patterns [name]` | lists the built-in models for `refines`, or prints one | 0, 2 unknown name |
 | `qedo induct a.qed` | proves rules for every value of the swept constants (needs `z3`) | 0 all proved, 1 an initial state breaks a rule, 2 not proved |
+| `qedo export --tla a.qed [--out DIR]` | writes the model for TLA+'s checker, TLC | 0, 2 the model has a mistake or a step without a translation |
 | `qedo verify …`, `qedo tests …` | check real code against the model | see conformance.md |
 
 Options of `qedo check`:
@@ -51,6 +52,10 @@ Checking "Two transfers"
 ## Proofs for every size
 
 `qedo induct` proves `always`, `never` and `conserved` rules by induction, for any number of copies when `check:` sweeps the count. `NOT PROVED` shows a step from a state that may never occur. Do not report it as a bug: run `qedo check` first. If the rule holds there, add a rule that excludes the state shown, usually one that ties a variable to where the processes are, such as `always (all p in Worker: (p is at critical) == (holder == p))`. Channels, pools, timers and liveness are not covered.
+
+## A second opinion from TLC
+
+`qedo export --tla model.qed --out tla` writes `model.tla`, a `model.cfg` with the rules that must hold, and one `model_<rule>.cfg` for each `possible` rule and scenario. A sweep gives one numbered module for each combination. Run TLC with `java -cp tla2tools.jar tlc2.TLC -config model.cfg model.tla`. For a `possible` rule, TLC must report its invariant as violated: that run shows how it happens. `always possible`, `next` and `until` cannot be said in TLA+ and are left out, with a line `LEFT OUT` for each. TLC may count more states, because the module remembers the last step for rules that ask about it.
 
 ## Following a simpler model
 

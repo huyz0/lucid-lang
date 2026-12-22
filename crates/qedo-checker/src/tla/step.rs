@@ -1,0 +1,1680 @@
+//! Steps, written as TLA+ actions.
+//!
+//! A step is a small program, and an action is one formula about the state
+//! before and after, so each program is run on symbols: every path through
+//! it ends in what each variable becomes. Both sides of an `if` are brought
+//! together again (`IF … THEN … ELSE …` in each value) unless one of them
+//! waits for a choice; then the rest of the step is written once per side.
+
+use super::expr::{quoted, Cx, AND, COMPARE, IMPLIES, NOT, OPEN, OPERATOR, TIGHT, X};
+use super::{Changes, Helper, Src, Unit, View, Why, Writer, R};
+use crate::ir::*;
+use crate::ty::Ty;
+use crate::value::Value;
+use qedo_core::ast::AssignOp;
+use qedo_core::Span;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
+
+/// Longer values are named, so that they are written once.
+const LONG: usize = 100;
+/// The most elements a loop inside one step may go through.
+const LOOP: usize = 32;
+
+/// One line of an action; those after a `Let` or a `Some` are inside it.
+#[derive(Clone, Debug)]
+pub(super) enum Item {
+    Is(String),
+    Let(String, String),
+    Some(String, String),
+    If(String, Vec<Item>, Vec<Item>),
+}
+
+/// Writes `items` as a list of conditions, starting at column `at` of the
+/// current line.
+pub(super) fn print(items: &[Item], at: usize, out: &mut String) {
+    let pad = " ".repeat(at);
+    if items.is_empty() {
+        out.push_str("TRUE\n");
+    }
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 {
+            out.push_str(&pad);
+        }
+        let rest = &items[i + 1..];
+        match item {
+            Item::Is(s) => *out += &format!("/\\ {s}\n"),
+            Item::Let(..) => {
+                out.push_str("/\\ LET ");
+                let mut n = 0;
+                while let Some(Item::Let(name, value)) = items.get(i + n) {
+                    if n > 0 {
+                        *out += &format!("{pad}       ");
+                    }
+                    *out += &format!("{name} == {value}\n");
+                    n += 1;
+                }
+                *out += &format!("{pad}   IN  ");
+                return print(&items[i + n..], at + 7, out);
+            }
+            Item::Some(name, set) => {
+                *out += &format!("/\\ \\E {name} \\in {set}:\n{pad}     ");
+                return print(rest, at + 5, out);
+            }
+            Item::If(c, a, b) => {
+                *out += &format!("/\\ IF {c}\n{pad}   THEN ");
+                print(a, at + 8, out);
+                *out += &format!("{pad}   ELSE ");
+                print(b, at + 8, out);
+            }
+        }
+    }
+}
+
+/// What a variable has become: its value before, with some places replaced.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Val {
+    base: (String, u8),
+    places: Vec<(Vec<String>, (String, u8))>,
+}
+
+fn tight((s, level): &(String, u8)) -> String {
+    X::new(s.as_str(), *level, Ty::Bool).atom()
+}
+
+/// Whether an expression binds `name`, which TLA+ does not allow where that
+/// name is in use.
+pub(super) fn binds(s: &str, name: &str) -> bool {
+    [" \\in ", " =="].iter().any(|end| {
+        s.match_indices(&format!("{name}{end}"))
+            .any(|(at, _)| !s[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+    })
+}
+
+/// Whether two steps of a path (`[1]`, `.f`) certainly differ.
+fn differ(a: &str, b: &str) -> bool {
+    let fixed = |s: &str| {
+        let key = s.trim_start_matches('[').trim_end_matches(']');
+        s.starts_with('.') || key.starts_with('"') || key.parse::<i64>().is_ok()
+    };
+    a != b && fixed(a) && fixed(b)
+}
+
+impl Val {
+    fn new(name: &str) -> Val {
+        Val {
+            base: (name.to_string(), TIGHT),
+            places: vec![],
+        }
+    }
+
+    fn full(&self) -> (String, u8) {
+        if self.places.is_empty() {
+            return self.base.clone();
+        }
+        let places = self.places.iter();
+        let places = places.map(|(p, v)| format!("!{} = {}", p.concat(), v.0));
+        let places: Vec<String> = places.collect();
+        let s = format!("[{} EXCEPT {}]", tight(&self.base), places.join(", "));
+        (s, TIGHT)
+    }
+
+    /// Whether some part of the text binds `name`.
+    pub fn binds(&self, name: &str) -> bool {
+        let places = self.places.iter().map(|p| &p.1 .0);
+        places.chain([&self.base.0]).any(|s| binds(s, name))
+    }
+
+    /// The value at `path`.
+    pub fn at(&self, path: &[String]) -> X {
+        let x = |(s, level): (String, u8)| X::new(s, level, Ty::Bool);
+        if path.is_empty() {
+            return x(self.full());
+        }
+        for (p, v) in self.places.iter().rev() {
+            if p == path {
+                return x(v.clone());
+            }
+            if path.starts_with(p) {
+                return X::tight(tight(v) + &path[p.len()..].concat(), Ty::Bool);
+            }
+            if !p.iter().zip(path).any(|(a, b)| differ(a, b)) {
+                return X::tight(self.full().0 + &path.concat(), Ty::Bool);
+            }
+        }
+        X::tight(tight(&self.base) + &path.concat(), Ty::Bool)
+    }
+
+    fn set(&mut self, path: Vec<String>, v: (String, u8)) {
+        if path.is_empty() {
+            self.base = v;
+            self.places.clear();
+            return;
+        }
+        if self.places.last().is_some_and(|(p, _)| *p == path) {
+            self.places.pop();
+        }
+        self.places.push((path, v));
+    }
+
+    /// `a` when `c` holds, `b` otherwise.
+    fn either(c: &str, a: &Val, b: &Val) -> Val {
+        let pick = |x: (String, u8), y: (String, u8)| match x == y {
+            true => x,
+            false => (format!("IF {c} THEN {} ELSE {}", x.0, y.0), OPEN),
+        };
+        if a.base != b.base {
+            return Val {
+                base: pick(a.full(), b.full()),
+                places: vec![],
+            };
+        }
+        let same = a.places.iter().zip(&b.places);
+        let same = same.take_while(|(x, y)| x == y).count();
+        let (x, y) = (&a.places[same..], &b.places[same..]);
+        let mut out = Val {
+            base: a.base.clone(),
+            places: a.places[..same].to_vec(),
+        };
+        if x.iter().map(|p| &p.0).eq(y.iter().map(|p| &p.0)) {
+            for ((p, v), (_, w)) in x.iter().zip(y) {
+                out.places.push((p.clone(), pick(v.clone(), w.clone())));
+            }
+            return out;
+        }
+        for (p, v) in x {
+            let now = out.at(p);
+            out.set(p.clone(), pick(v.clone(), (now.s, now.level)));
+        }
+        for (p, v) in y {
+            let now = out.at(p);
+            out.set(p.clone(), pick((now.s, now.level), v.clone()));
+        }
+        out
+    }
+}
+
+/// The elements a loop has left, in order; some only count on a condition.
+#[derive(Clone, Debug)]
+struct Loop {
+    items: Vec<(Option<String>, X)>,
+    /// The same as a sequence, for a process that stops in the middle.
+    seq: Rest,
+}
+
+#[derive(Clone, Debug)]
+enum Rest {
+    /// The items of this set.
+    In(String),
+    /// The end of this list, whose length is given.
+    Of(String, usize),
+    /// All of them.
+    All,
+}
+
+/// An event of the step, as a record.
+#[derive(Clone, Debug)]
+struct Did {
+    kind: &'static str,
+    text: String,
+}
+
+/// A value that may not fit where it was put.
+#[derive(Clone, Debug)]
+struct Doubt {
+    var: usize,
+    /// Only when this holds.
+    when: Vec<X>,
+    value: String,
+    ty: Ty,
+    name: String,
+    span: Span,
+}
+
+/// A way through a step so far.
+#[derive(Clone)]
+pub(super) struct Path {
+    cx: Cx,
+    loops: BTreeMap<Local, Loop>,
+    did: Vec<Did>,
+    doubts: Vec<Doubt>,
+    /// The state after certainly differs from the state before.
+    moved: bool,
+    /// Variables that certainly differ, unless they are set again.
+    counted: BTreeSet<usize>,
+    sent: BTreeSet<usize>,
+    received: BTreeSet<usize>,
+}
+
+/// What an instruction adds to the action.
+#[derive(Default)]
+struct Sink {
+    lets: Vec<Item>,
+    conds: Vec<X>,
+}
+
+impl Sink {
+    fn cond(&mut self, s: String, level: u8) {
+        self.conds.push(X::new(s, level, Ty::Bool));
+    }
+}
+
+/// The program being run.
+#[derive(Clone, Copy)]
+struct Code<'a> {
+    prog: &'a Program,
+    /// The actor whose process this is, with the step being taken.
+    process: Option<(u32, usize)>,
+    monitor: bool,
+}
+
+type Next<'k> = &'k mut dyn FnMut(&mut Writer, Path) -> R<Vec<Item>>;
+
+impl<'m> Writer<'m> {
+    /// `x` as a line of an action. TLC tries both sides of `\/` there, and
+    /// the second may make sense only when the first is false.
+    pub fn guard(&self, x: &X) -> Item {
+        let split = |s: &str| s.contains("\\/") || self.splits.iter().any(|n| s.contains(n));
+        Item::Is(match split(&x.s) && x.level != IMPLIES {
+            true => format!("({}) = TRUE", x.s),
+            false => x.at(AND),
+        })
+    }
+
+    fn pour(&self, sink: Sink, out: &mut Vec<Item>) {
+        out.extend(sink.lets);
+        out.extend(sink.conds.iter().map(|c| self.guard(c)));
+    }
+
+    fn spend(&mut self, span: Span) -> R<()> {
+        self.fuel = self.fuel.checked_sub(1).ok_or_else(|| {
+            Why::new(
+                span,
+                "this step has too many different ways to go to write them all out",
+            )
+        })?;
+        Ok(())
+    }
+
+    fn change(&self, path: &mut Path, var: usize) -> Val {
+        let known = path.cx.view.changes.get(&var).cloned();
+        known.unwrap_or_else(|| Val::new(&self.vars[var].name))
+    }
+
+    /// Replaces the place `at` of variable `var`.
+    fn put(&mut self, path: &mut Path, sink: &mut Sink, var: usize, at: Vec<String>, x: &X) {
+        let mut v = (x.s.clone(), x.level);
+        if v.0.len() > LONG {
+            let name = format!("new_{}", self.vars[var].name);
+            let name = self.binder(&mut path.cx, &name);
+            sink.lets.push(Item::Let(name.clone(), v.0));
+            v = (name, TIGHT);
+        }
+        let mut val = self.change(path, var);
+        val.set(at, v);
+        Rc::make_mut(&mut path.cx.view.changes).insert(var, val);
+        path.counted.remove(&var);
+    }
+
+    /// Replaces offset `offset` of the copy of actor `a` written `copy`.
+    fn put_own(
+        &mut self,
+        path: &mut Path,
+        sink: &mut Sink,
+        (a, offset, copy): (u32, u32, &str),
+        x: &X,
+    ) {
+        let single = self.m.actors[a as usize].single;
+        let at = if single {
+            vec![]
+        } else {
+            vec![format!("[{copy}]")]
+        };
+        self.put(path, sink, self.actor_var(a, offset), at, x);
+    }
+
+    /// Checks now the values that `TypeOK` would not see after the step:
+    /// those of `var`, which is about to change again, or all of them.
+    fn settle(&mut self, path: &mut Path, sink: &mut Sink, var: Option<usize>) -> R<()> {
+        let doubts = std::mem::take(&mut path.doubts);
+        let (now, later): (Vec<_>, _) =
+            (doubts.into_iter()).partition(|d| var.is_none_or(|v| v == d.var));
+        path.doubts = later;
+        for d in now {
+            let when = self.all(&d.when);
+            let under = |s: String, level: u8| match d.when.is_empty() {
+                true => (s, level),
+                false => (format!("{} => {s}", when.at(NOT)), IMPLIES),
+            };
+            let fits = self.has_type(&d.value, &d.ty, &mut path.cx, d.span)?;
+            let msg = quoted(&format!("{} would leave its type", d.name));
+            let (s, level) = under(format!("Assert({}, {msg})", fits.s), TIGHT);
+            sink.cond(s, level);
+            if super::types::has_int(&d.ty) {
+                let ty = super::types::bounded(&d.ty, self.m.settings.int_bound);
+                let fits = self.has_type(&d.value, &ty, &mut path.cx, d.span)?;
+                let (s, level) = under(fits.at(NOT), fits.level);
+                sink.cond(s, level);
+            }
+        }
+        Ok(())
+    }
+
+    /// Notes that `value` may not be of type `ty`.
+    fn doubt(&mut self, path: &mut Path, var: usize, value: &X, ty: &Ty, name: &str, span: Span) {
+        if self.may_misfit(&value.ty, ty) {
+            path.doubts.push(Doubt {
+                var,
+                when: vec![],
+                value: value.atom(),
+                ty: ty.clone(),
+                name: name.to_string(),
+                span,
+            });
+        }
+    }
+
+    fn assign(
+        &mut self,
+        path: &mut Path,
+        sink: &mut Sink,
+        target: &LVal,
+        op: AssignOp,
+        value: &E,
+    ) -> R<()> {
+        let span = target.span;
+        let single = |w: &Self, a: u32| w.m.actors[a as usize].single;
+        let (var, copy) = match &target.root {
+            Root::Global(s) => (self.slots[*s as usize].0, None),
+            Root::Own { actor, var } => {
+                let me = path.cx.me.clone().map(|m| m.1);
+                let me = me.filter(|_| !single(self, *actor));
+                (self.actor_var(*actor, *var), me)
+            }
+            Root::ActorVar(e, f) => {
+                let x = self.expr(e, &mut path.cx, None)?;
+                let Ty::Actor { actor, .. } = x.ty else {
+                    return Err(Why::new(span, "it is not clear which actor this is"));
+                };
+                let var = self.m.actors[actor as usize].var_index[f];
+                let copy = (!single(self, actor)).then_some(x.s);
+                (self.actor_var(actor, var), copy)
+            }
+            Root::Local(_) => return Err(Why::new(span, "only variables can be assigned")),
+        };
+        self.settle(path, sink, Some(var))?;
+        let mut at: Vec<String> = copy.iter().map(|c| format!("[{c}]")).collect();
+        let whole = at.len();
+        let mut cur = self.read(var, copy.as_deref(), Src::Now, &path.cx.view.changes);
+        for step in &target.path {
+            let (next, key) = match step {
+                PathStep::Index(i) => {
+                    let i = self.expr(i, &mut path.cx, None)?;
+                    let next = self.element(cur.clone(), &i, span)?;
+                    let bare = X::tight("", cur.ty.clone());
+                    let key = self.element(bare, &i, span)?.s;
+                    let known = match super::types::present(&cur.ty) {
+                        Ty::Map(k, _) => !self.may_misfit(&i.ty, k),
+                        Ty::Tuple(_) => true,
+                        _ => false,
+                    };
+                    if !known {
+                        let place = &key[1..key.len() - 1];
+                        let test = format!("{place} \\in DOMAIN {}", cur.atom());
+                        let msg = quoted(&format!("{} has no such place", self.vars[var].name));
+                        sink.cond(format!("Assert({test}, {msg})"), TIGHT);
+                    }
+                    (next, key)
+                }
+                PathStep::Field(f) => {
+                    let next = self.field(cur, *f, &path.cx, span)?;
+                    (next, format!(".{}", self.field_name(*f)))
+                }
+            };
+            cur = next;
+            at.push(key);
+        }
+        // Reading back the place itself is shorter than reading through it.
+        let val = self.change(path, var);
+        let now = val.at(&at);
+        let ty = cur.ty;
+        let mut x = self.expr(value, &mut path.cx, Some(&ty))?;
+        if op != AssignOp::Set {
+            let sign = if op == AssignOp::Add { "+" } else { "-" };
+            let numbers = |t: &Ty| super::types::numbers(t).flatten();
+            let sum = match (numbers(&ty), numbers(&x.ty)) {
+                (Some((a, b)), Some((c, d))) if op == AssignOp::Add => Some((a + c, b + d)),
+                (Some((a, b)), Some((c, d))) => Some((a - d, b - c)),
+                _ => None,
+            };
+            let fixed = matches!(value.k, K::Lit(Value::Int(n)) if n != 0);
+            let first = !path.cx.view.changes.contains_key(&var);
+            let s = format!("{} {sign} {}", now.atom(), x.atom());
+            x = X::new(s, 6, super::types::range(sum));
+            self.put(path, sink, var, at.clone(), &x);
+            if fixed && first {
+                path.counted.insert(var);
+            }
+        } else {
+            self.put(path, sink, var, at.clone(), &x);
+        }
+        let name = self.vars[var].name.clone();
+        let mut placed = self.change(path, var).at(&at);
+        placed.ty = x.ty;
+        self.doubt(path, var, &placed, &ty, &name, span);
+        debug_assert!(at.len() >= whole);
+        Ok(())
+    }
+
+    /// The queue a channel reference names, as a place of its variable.
+    fn queue(&mut self, c: &ChanRef, cx: &mut Cx) -> R<(usize, Vec<String>)> {
+        let ch = &self.m.channels[c.chan as usize];
+        let var = self.slots[ch.base as usize].0;
+        let at = match &c.index {
+            Some(e) => vec![format!("[{}]", self.expr(e, cx, None)?.s)],
+            None => vec![],
+        };
+        // The one queue of a single actor is not a function.
+        let single = ch.per.is_none_or(|a| self.m.actors[a as usize].single);
+        Ok((var, if single { vec![] } else { at }))
+    }
+
+    fn did(&self, me: &Option<(u32, String)>, kind: &'static str, rest: String) -> Did {
+        let (actor, id) = match me {
+            Some((a, me)) => (quoted(&self.m.actors[*a as usize].name), me.clone()),
+            None => ("none".into(), "none".into()),
+        };
+        Did {
+            kind,
+            text: format!("[kind |-> \"{kind}\", actor |-> {actor}, id |-> {id}, {rest}]"),
+        }
+    }
+
+    fn message(&self, me: &Option<(u32, String)>, kind: &'static str, c: u32, msg: &str) -> Did {
+        let chan = quoted(&self.m.channels[c as usize].name);
+        self.did(me, kind, format!("channel |-> {chan}, msg |-> {msg}"))
+    }
+
+    fn send(&mut self, path: &mut Path, sink: &mut Sink, c: &ChanRef, msg: &E, all: bool) -> R<()> {
+        let ch = &self.m.channels[c.chan as usize];
+        let bag = ch.delivery == Delivery::Reorder;
+        let mut x = self.expr(msg, &mut path.cx, Some(&ch.msg_ty))?;
+        if x.s.len() > LONG / 2 && (all || self.events) {
+            let name = self.binder(&mut path.cx, "msg");
+            sink.lets.push(Item::Let(name.clone(), x.s));
+            x = X::tight(name, x.ty);
+        }
+        let (var, at) = self.queue(c, &mut path.cx)?;
+        self.doubt(path, var, &x, &ch.msg_ty, "a message", msg.span);
+        // A full queue stops the step here, so what came before is checked.
+        self.settle(path, sink, None)?;
+        let len = if bag { "BagCardinality" } else { "Len" };
+        let one = X::tight(x.s.clone(), x.ty.clone());
+        let add = |q: &X| match bag {
+            true => format!("{} (+) SetToBag({{{}}})", q.atom(), one.s),
+            false => format!("Append({}, {})", q.s, one.s),
+        };
+        let level = if bag { 6 } else { TIGHT };
+        let room = |q: &X| format!("{len}({}) < {}", q.s, ch.capacity);
+        let depth = path.cx.bound.len();
+        let (at, value) = match (all, ch.per) {
+            (true, Some(per)) if !self.m.actors[per as usize].single => {
+                let copies = self.copies(per);
+                let q = self.binder(&mut path.cx, "q");
+                let now = self.change(path, var).at(&[format!("[{q}]")]);
+                let mut new = add(&now);
+                if ch.drop_when_full {
+                    new = format!("IF {} THEN {new} ELSE {}", room(&now), now.s);
+                } else {
+                    sink.cond(format!("\\A {q} \\in {copies}: {}", room(&now)), OPEN);
+                }
+                let s = format!("[{q} \\in {copies} |-> {new}]");
+                (vec![], X::tight(s, Ty::Bool))
+            }
+            _ => {
+                let now = self.change(path, var).at(&at);
+                let mut new = X::new(add(&now), level, Ty::Bool);
+                if ch.drop_when_full {
+                    let s = format!("IF {} THEN {} ELSE {}", room(&now), new.s, now.s);
+                    new = X::new(s, OPEN, Ty::Bool);
+                } else {
+                    sink.cond(room(&now), COMPARE);
+                }
+                (at, new)
+            }
+        };
+        path.cx.bound.truncate(depth);
+        // The names of the lets above stay in use.
+        for item in &sink.lets {
+            if let Item::Let(n, _) = item {
+                path.cx.bound.push(n.clone());
+            }
+        }
+        self.put(path, sink, var, at, &value);
+        path.sent.insert(var);
+        if self.events {
+            path.did
+                .push(self.message(&path.cx.me, "send", c.chan, &x.s));
+        }
+        Ok(())
+    }
+
+    /// What `for … in e` goes through.
+    fn elements(&mut self, e: &E, path: &mut Path, sink: &mut Sink) -> R<Loop> {
+        let all = |items: Vec<X>| Loop {
+            items: items.into_iter().map(|x| (None, x)).collect(),
+            seq: Rest::All,
+        };
+        if let Some(vs) = self.fixed(e) {
+            return Ok(all(vs.iter().map(|v| self.value(v, None)).collect()));
+        }
+        let mut x = self.expr(e, &mut path.cx, None)?;
+        let too_many = || {
+            Why::new(
+                e.span,
+                format!("a loop inside one step may go through at most {LOOP} elements here"),
+            )
+        };
+        if x.s.len() > 20 {
+            let name = self.binder(&mut path.cx, "all");
+            sink.lets.push(Item::Let(name.clone(), x.s));
+            x = X::tight(name, x.ty);
+        }
+        let ty = super::types::plain(self.m, &x.ty);
+        if let Some(Ty::List(t, n)) = ty.as_ref().map(super::types::present) {
+            if *n > LOOP {
+                return Err(too_many());
+            }
+            let item = |i| {
+                let one = X::tight(format!("{}[{i}]", x.atom()), (**t).clone());
+                (Some(format!("{i} <= Len({})", x.s)), one)
+            };
+            return Ok(Loop {
+                items: (1..=*n).map(item).collect(),
+                seq: Rest::Of(x.s.clone(), *n),
+            });
+        }
+        let (set, t) = self.as_set(&x, e.span)?;
+        let values = t.values().map_err(|_| too_many())?;
+        if values.len() > LOOP {
+            return Err(too_many());
+        }
+        let item = |v: &Value| {
+            let one = X {
+                ty: t.clone(),
+                ..self.value(v, None)
+            };
+            (
+                Some(format!("{} \\in {}", one.at(OPERATOR), set.at(OPERATOR))),
+                one,
+            )
+        };
+        Ok(Loop {
+            items: values.iter().map(item).collect(),
+            seq: Rest::In(set.at(OPERATOR)),
+        })
+    }
+
+    /// The elements of a collection that is the same in every state.
+    fn fixed(&self, e: &E) -> Option<Vec<Value>> {
+        let (mut used, mut bound) = (BTreeSet::new(), BTreeSet::new());
+        crate::visit::walk(e, &mut |x| match &x.k {
+            K::Local(l) => {
+                used.insert(*l);
+            }
+            K::Comprehension { binds, .. } | K::Quant { binds, .. } => bound.extend(binds),
+            _ => {}
+        });
+        if !used.is_subset(&bound) || !crate::explore::state_free(&self.m.defs, e) {
+            return None;
+        }
+        match crate::eval::eval_const(self.m, e, &mut vec![]).ok()? {
+            Value::Set(s) => Some(s.iter().cloned().collect()),
+            Value::List(l) => Some(l.to_vec()),
+            Value::Map(m) => Some(m.keys().cloned().collect()),
+            _ => None,
+        }
+    }
+
+    /// Gives the names of a loop their next value.
+    fn step_loop(&mut self, path: &mut Path, vars: &[Local], x: X, span: Span) -> R<()> {
+        if let [l] = vars {
+            path.cx.set(*l, x);
+            return Ok(());
+        }
+        for (i, l) in vars.iter().enumerate() {
+            let i = self.value(&Value::Int(i as i64), None);
+            let one = self.element(x.clone(), &i, span)?;
+            path.cx.set(*l, one);
+        }
+        Ok(())
+    }
+
+    /// The first conditions of a `match` or `if` at `ins`, setting names.
+    fn test(&mut self, ins: &I, path: &mut Path) -> R<Option<(X, usize)>> {
+        Ok(match ins {
+            I::JumpIfNot(c, t) => Some((self.expr(c, &mut path.cx, None)?, *t)),
+            I::Match {
+                value,
+                pat,
+                otherwise,
+            } => {
+                let x = self.expr(value, &mut path.cx, None)?;
+                let tests = self.pattern(pat, &x, &mut path.cx)?;
+                Some((self.all(&tests), *otherwise))
+            }
+            _ => None,
+        })
+    }
+
+    /// Runs one instruction that has a single result and does not decide
+    /// where to go. `false`: it is not one of those.
+    fn simple(&mut self, ins: &Ins, path: &mut Path, sink: &mut Sink, code: Code) -> R<bool> {
+        let span = ins.span;
+        match &ins.i {
+            I::Assign { target, op, value } => self.assign(path, sink, target, *op, value)?,
+            I::Let(l, e) => {
+                let x = self.expr(e, &mut path.cx, None)?;
+                if x.level == TIGHT && x.s.len() < 12 {
+                    path.cx.set(*l, x);
+                } else {
+                    let name = self.bind(&mut path.cx, *l, x.ty);
+                    sink.lets.push(Item::Let(name, x.s));
+                }
+            }
+            I::LetTuple(ls, e) => {
+                let x = self.expr(e, &mut path.cx, None)?;
+                let name = self.binder(&mut path.cx, "pair");
+                sink.lets.push(Item::Let(name.clone(), x.s));
+                self.step_loop(path, ls, X::tight(name, x.ty), span)?;
+            }
+            I::When(c) if !code.monitor => {
+                let c = self.expr(c, &mut path.cx, None)?;
+                sink.conds.push(c);
+            }
+            I::Assert(c, msg) => {
+                let c = self.expr(c, &mut path.cx, None)?;
+                sink.cond(format!("Assert({}, {})", c.s, quoted(msg)), TIGHT);
+            }
+            I::Send {
+                chan,
+                msg,
+                broadcast,
+            } => self.send(path, sink, chan, msg, *broadcast)?,
+            I::StartTimer { target, duration } => {
+                self.assign(path, sink, target, AssignOp::Set, duration)?
+            }
+            I::ForInit(l, e) => {
+                let all = self.elements(e, path, sink)?;
+                path.loops.insert(*l, all);
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// Runs from `pc` to `end` when no choice, wait or end of the step is on
+    /// the way, so that the paths can come together there.
+    fn region(
+        &mut self,
+        code: Code,
+        mut pc: usize,
+        end: usize,
+        mut path: Path,
+        sink: &mut Sink,
+    ) -> R<Option<Path>> {
+        while pc != end {
+            let ins = &code.prog.code[pc];
+            self.spend(ins.span)?;
+            if self.simple(ins, &mut path, sink, code)? {
+                if self.events && matches!(ins.i, I::Send { .. }) {
+                    return Ok(None);
+                }
+                pc += 1;
+                continue;
+            }
+            match &ins.i {
+                I::Jump(t) => pc = *t,
+                I::Fail(msg) => {
+                    sink.cond(format!("Assert(FALSE, {})", quoted(msg)), TIGHT);
+                    return Ok(Some(path));
+                }
+                I::JumpIfNot(..) | I::Match { .. } => {
+                    let mut yes = path.clone();
+                    let Some((c, no)) = self.test(&ins.i, &mut yes)? else {
+                        unreachable!("both kinds have a test")
+                    };
+                    let join = join_of(code.prog, no);
+                    match self.branch(code, &c, (pc + 1, yes), (no, path), join, sink)? {
+                        Some(p) => path = p,
+                        None => return Ok(None),
+                    }
+                    pc = join;
+                }
+                I::ForNext { iter, vars, exit } => {
+                    let Some(l) = path.loops.get_mut(iter) else {
+                        return Ok(None);
+                    };
+                    if l.items.is_empty() {
+                        pc = *exit;
+                        continue;
+                    }
+                    let (c, x) = l.items.remove(0);
+                    let mut yes = path.clone();
+                    self.step_loop(&mut yes, vars, x, ins.span)?;
+                    let next = match c {
+                        None => self.region(code, pc + 1, pc, yes, sink)?,
+                        Some(c) => {
+                            let c = X::new(c, COMPARE, Ty::Bool);
+                            self.branch(code, &c, (pc + 1, yes), (pc, path), pc, sink)?
+                        }
+                    };
+                    match next {
+                        Some(p) => path = p,
+                        None => return Ok(None),
+                    }
+                }
+                _ => return Ok(None),
+            }
+        }
+        Ok(Some(path))
+    }
+
+    /// Both sides of a condition, brought together at `join`.
+    fn branch(
+        &mut self,
+        code: Code,
+        c: &X,
+        yes: (usize, Path),
+        no: (usize, Path),
+        join: usize,
+        sink: &mut Sink,
+    ) -> R<Option<Path>> {
+        let base = no.1.clone();
+        let mut c = c.clone();
+        let mut lets = vec![];
+        let mut yes = yes;
+        if c.s.len() > LONG / 3 {
+            let name = self.binder(&mut yes.1.cx, "test");
+            lets.push(Item::Let(name.clone(), c.s));
+            c = X::tight(name, Ty::Bool);
+        }
+        let (mut a, mut b) = (Sink::default(), Sink::default());
+        let Some(p) = self.region(code, yes.0, join, yes.1, &mut a)? else {
+            return Ok(None);
+        };
+        let mut other = no.1;
+        other.cx.bound = p.cx.bound.clone();
+        let Some(q) = self.region(code, no.0, join, other, &mut b)? else {
+            return Ok(None);
+        };
+        sink.lets.extend(lets);
+        sink.lets.extend(a.lets);
+        sink.lets.extend(b.lets);
+        let not = X::new(format!("~{}", c.atom()), NOT, Ty::Bool);
+        for (side, when) in [(a.conds, &c), (b.conds, &not)] {
+            for x in side {
+                sink.cond(format!("{} => {}", when.at(NOT), x.at(NOT)), IMPLIES);
+            }
+        }
+        let mut out = base;
+        out.cx.bound = q.cx.bound.clone();
+        let (x, y) = (&p.cx.view.changes, &q.cx.view.changes);
+        let mut changes = BTreeMap::new();
+        for var in x.keys().chain(y.keys()) {
+            let fresh = Val::new(&self.vars[*var].name);
+            let (a, b) = (x.get(var).unwrap_or(&fresh), y.get(var).unwrap_or(&fresh));
+            let mut v = Val::either(&c.s, a, b);
+            if v.places.iter().any(|p| p.1 .0.len() > 3 * LONG) || v.base.0.len() > 3 * LONG {
+                let name = format!("new_{}", self.vars[*var].name);
+                let name = self.binder(&mut out.cx, &name);
+                sink.lets.push(Item::Let(name.clone(), v.full().0));
+                v = Val::new(&name);
+            }
+            changes.insert(*var, v);
+        }
+        let known = out.doubts.len();
+        for (side, when) in [(p.doubts, c.clone()), (q.doubts, not)] {
+            for mut d in side.into_iter().skip(known) {
+                d.when.insert(0, when.clone());
+                out.doubts.push(d);
+            }
+        }
+        out.cx.view.changes = Rc::new(changes);
+        out.moved = p.moved && q.moved;
+        out.counted = p.counted.intersection(&q.counted).copied().collect();
+        out.sent = p.sent.union(&q.sent).copied().collect();
+        Ok(Some(out))
+    }
+
+    /// Runs from `pc`, handing each path that gets through to `then`.
+    fn run(&mut self, code: Code, mut pc: usize, mut path: Path, then: Next) -> R<Vec<Item>> {
+        let mut out = vec![];
+        loop {
+            let ins = &code.prog.code[pc];
+            let span = ins.span;
+            self.spend(span)?;
+            let mut sink = Sink::default();
+            if self.simple(ins, &mut path, &mut sink, code)? {
+                self.pour(sink, &mut out);
+                pc += 1;
+                continue;
+            }
+            match &ins.i {
+                I::Jump(t) => pc = *t,
+                I::When(c) => {
+                    // A handler of a monitor that is not interested changes
+                    // nothing.
+                    let c = self.expr(c, &mut path.cx, None)?;
+                    let no = then(self, path.clone())?;
+                    let yes = self.run(code, pc + 1, path, then)?;
+                    out.push(Item::If(c.s, yes, no));
+                    return Ok(out);
+                }
+                I::Fail(msg) => {
+                    out.push(Item::Is(format!("Assert(FALSE, {})", quoted(msg))));
+                    return Ok(out);
+                }
+                I::Pick(..) if code.monitor => {
+                    return Err(Why::new(
+                        span,
+                        "a monitor that makes a choice has no counterpart in TLA+",
+                    ))
+                }
+                I::Pick(l, d) => {
+                    let d = self.expr(d, &mut path.cx, None)?;
+                    let (set, ty) = self.as_set(&d, span)?;
+                    let name = self.bind(&mut path.cx, *l, ty);
+                    out.push(Item::Some(name, set.at(OPERATOR)));
+                    pc += 1;
+                }
+                I::JumpIfNot(..) | I::Match { .. } => {
+                    let mut yes = path.clone();
+                    let Some((c, no)) = self.test(&ins.i, &mut yes)? else {
+                        unreachable!("both kinds have a test")
+                    };
+                    let join = join_of(code.prog, no);
+                    let sides = ((pc + 1, yes.clone()), (no, path.clone()));
+                    if let Some(p) = self.branch(code, &c, sides.0, sides.1, join, &mut sink)? {
+                        self.pour(sink, &mut out);
+                        path = p;
+                        pc = join;
+                        continue;
+                    }
+                    let yes = self.run(code, pc + 1, yes, then)?;
+                    let no = self.run(code, no, path, then)?;
+                    out.push(Item::If(c.s, yes, no));
+                    return Ok(out);
+                }
+                I::ForNext { iter, vars, exit } => {
+                    if let Some(l) = path.loops.get_mut(iter) {
+                        if l.items.is_empty() {
+                            pc = *exit;
+                            continue;
+                        }
+                        let (c, x) = l.items.remove(0);
+                        let mut yes = path.clone();
+                        self.step_loop(&mut yes, vars, x, span)?;
+                        let Some(c) = c else {
+                            path = yes;
+                            pc += 1;
+                            continue;
+                        };
+                        let c = X::new(c, COMPARE, Ty::Bool);
+                        let sides = ((pc + 1, yes.clone()), (pc, path.clone()));
+                        if let Some(p) = self.branch(code, &c, sides.0, sides.1, pc, &mut sink)? {
+                            self.pour(sink, &mut out);
+                            path = p;
+                            continue;
+                        }
+                        let yes = self.run(code, pc + 1, yes, then)?;
+                        let no = self.run(code, pc, path, then)?;
+                        out.push(Item::If(c.s, yes, no));
+                        return Ok(out);
+                    }
+                    // The process stopped inside this loop in an earlier step.
+                    let rest = self.expr(&E::new(K::Local(*iter), span), &mut path.cx, None)?;
+                    let end = self.run(code, *exit, path.clone(), then)?;
+                    let Ty::List(t, _) = rest.ty.clone() else {
+                        unreachable!("a loop keeps a list")
+                    };
+                    let mut more = path;
+                    let head = X::tight(format!("Head({})", rest.s), *t);
+                    self.step_loop(&mut more, vars, head, span)?;
+                    let tail = X::tight(format!("Tail({})", rest.s), rest.ty.clone());
+                    more.cx.set(*iter, tail);
+                    let more = self.run(code, pc + 1, more, then)?;
+                    out.push(Item::If(format!("{} = <<>>", rest.atom()), end, more));
+                    return Ok(out);
+                }
+                I::Then { next, clear } => {
+                    let (a, at) = code.process.expect("only processes have `then`");
+                    self.settle(&mut path, &mut sink, None)?;
+                    self.go_to(&mut path, &mut sink, a, *next);
+                    self.keep(&mut path, &mut sink, a, clear)?;
+                    path.moved |= self.steps[&(a, *next)] != self.steps[&(a, at)];
+                    self.reached.push((a, *next));
+                    self.pour(sink, &mut out);
+                    out.extend(then(self, path)?);
+                    return Ok(out);
+                }
+                I::Stop | I::End => {
+                    if let Some((a, _)) = code.process {
+                        self.settle(&mut path, &mut sink, None)?;
+                        self.end(&mut path, &mut sink, a, span)?;
+                    }
+                    self.pour(sink, &mut out);
+                    out.extend(then(self, path)?);
+                    return Ok(out);
+                }
+                I::Receive { chan, pat } => {
+                    self.receive(&mut path, &mut out, chan, pat)?;
+                    pc += 1;
+                }
+                I::Spawn { actor, args } => {
+                    self.settle(&mut path, &mut sink, None)?;
+                    self.spawn(&mut path, &mut sink, *actor, args, span)?;
+                    self.pour(sink, &mut out);
+                    pc += 1;
+                }
+                _ => unreachable!("handled as a simple instruction"),
+            }
+        }
+    }
+
+    fn me(path: &Path) -> String {
+        path.cx.me.clone().map_or_else(String::new, |m| m.1)
+    }
+
+    fn go_to(&mut self, path: &mut Path, sink: &mut Sink, a: u32, next: usize) {
+        let pc = self.m.actors[a as usize].pc.expect("a process has a pc");
+        let step = quoted(&self.steps[&(a, next)]);
+        let me = Self::me(path);
+        self.put_own(path, sink, (a, pc, &me), &X::tight(step, Ty::Bool));
+    }
+
+    /// Stores the names of the loops a process is inside of; `clear` are the
+    /// names that end with this step.
+    fn keep(&mut self, path: &mut Path, sink: &mut Sink, a: u32, clear: &[Local]) -> R<()> {
+        let me = Self::me(path);
+        for (l, var) in self.frames[a as usize].clone() {
+            let x = if clear.contains(&l) {
+                X::tight("none", super::types::nothing())
+            } else if let Some(rest) = path.loops.get(&l) {
+                let mut types = rest.items.iter().map(|i| &i.1.ty);
+                let ty = types.try_fold(super::types::nothing(), |t, u| {
+                    super::types::join(self.m, &t, u)
+                });
+                let items: Vec<String> = rest.items.iter().map(|i| i.1.s.clone()).collect();
+                let all = format!("<<{}>>", items.join(", "));
+                let s = match &rest.seq {
+                    Rest::All => all,
+                    Rest::In(set) => {
+                        let depth = path.cx.bound.len();
+                        let x = self.binder(&mut path.cx, "x");
+                        path.cx.bound.truncate(depth);
+                        format!("SelectSeq({all}, LAMBDA {x}: {x} \\in {set})")
+                    }
+                    Rest::Of(s, n) => {
+                        format!("SubSeq({s}, {}, Len({s}))", n - items.len() + 1)
+                    }
+                };
+                let ty = Box::new(ty.unwrap_or_else(super::types::nothing));
+                X::tight(s, Ty::List(ty, LOOP))
+            } else {
+                match path.cx.locals.get(l as usize).cloned().flatten() {
+                    Some(x) => x,
+                    None => X::tight("none", super::types::nothing()),
+                }
+            };
+            let old = self.kept.entry(var).or_insert_with(super::types::nothing);
+            if let Some(t) = super::types::join(self.m, old, &x.ty) {
+                *old = t;
+            }
+            let single = self.m.actors[a as usize].single;
+            let at = if single {
+                vec![]
+            } else {
+                vec![format!("[{me}]")]
+            };
+            self.put(path, sink, var, at, &x);
+        }
+        Ok(())
+    }
+
+    /// A process finished: it is done, or its copy goes back to the pool.
+    fn end(&mut self, path: &mut Path, sink: &mut Sink, a: u32, span: Span) -> R<()> {
+        let actor = &self.m.actors[a as usize];
+        let me = Self::me(path);
+        let none = X::tight("none", super::types::nothing());
+        for (_, var) in self.frames[a as usize].clone() {
+            let at = if actor.single {
+                vec![]
+            } else {
+                vec![format!("[{me}]")]
+            };
+            self.put(path, sink, var, at, &none);
+        }
+        path.moved = true;
+        let pc = actor.pc.expect("a process has a pc");
+        let Some(alive) = actor.alive else {
+            let done = X::tight("\"Done\"", Ty::Bool);
+            self.put_own(path, sink, (a, pc, &me), &done);
+            return Ok(());
+        };
+        let no = X::tight("FALSE", Ty::Bool);
+        self.put_own(path, sink, (a, alive, &me), &no);
+        let entry = actor.process.as_ref().map_or(0, |p| p.entry);
+        self.go_to(path, sink, a, entry);
+        let all: Vec<u32> = (0..actor.vars.len() as u32).collect();
+        self.reset(path, sink, a, &all, span)
+    }
+
+    /// Gives variables of a copy an initial value again.
+    fn reset(
+        &mut self,
+        path: &mut Path,
+        sink: &mut Sink,
+        a: u32,
+        vars: &[u32],
+        span: Span,
+    ) -> R<()> {
+        let me = Self::me(path);
+        for &var in vars {
+            let v = &self.m.actors[a as usize].vars[var as usize];
+            let mut fresh = Cx::new(View::now(), path.cx.me.clone(), &[]);
+            fresh.bound = path.cx.bound.clone();
+            let x = match &v.init {
+                Init::Value(e) => self.expr(e, &mut fresh, Some(&v.ty))?,
+                init => {
+                    let set = self.start_set(init, &v.ty, &mut fresh, span)?;
+                    let name = self.binder(&mut path.cx, self.m.syms.name(v.name));
+                    sink.lets.push(Item::Some(name.clone(), set.at(OPERATOR)));
+                    X::tight(name, v.ty.clone())
+                }
+            };
+            self.put_own(path, sink, (a, var, &me), &x);
+        }
+        Ok(())
+    }
+
+    fn receive(
+        &mut self,
+        path: &mut Path,
+        out: &mut Vec<Item>,
+        chan: &ChanRef,
+        pat: &Pat,
+    ) -> R<()> {
+        let ch = &self.m.channels[chan.chan as usize];
+        let (var, at) = self.queue(chan, &mut path.cx)?;
+        let q = self.change(path, var).at(&at);
+        let msg = self.binder(&mut path.cx, "msg");
+        let rest = match ch.delivery {
+            Delivery::Fifo => {
+                out.push(Item::Is(format!("{} # <<>>", q.at(OPERATOR))));
+                out.push(Item::Let(msg.clone(), format!("Head({})", q.s)));
+                X::tight(format!("Tail({})", q.s), Ty::Bool)
+            }
+            Delivery::Reorder => {
+                out.push(Item::Some(msg.clone(), format!("BagToSet({})", q.s)));
+                X::new(
+                    format!("{} (-) SetToBag({{{msg}}})", q.atom()),
+                    OPERATOR,
+                    Ty::Bool,
+                )
+            }
+        };
+        let x = X::tight(msg.clone(), ch.msg_ty.clone());
+        for c in self.pattern(pat, &x, &mut path.cx)? {
+            out.push(self.guard(&c));
+        }
+        let mut sink = Sink::default();
+        self.put(path, &mut sink, var, at, &rest);
+        self.pour(sink, out);
+        path.received.insert(var);
+        if self.events {
+            let did = self.message(&path.cx.me, "receive", chan.chan, &msg);
+            path.did.push(did);
+        }
+        Ok(())
+    }
+
+    fn spawn(
+        &mut self,
+        path: &mut Path,
+        sink: &mut Sink,
+        a: u32,
+        args: &[(u32, E)],
+        span: Span,
+    ) -> R<()> {
+        let alive = self.m.actors[a as usize].alive.expect("a pool");
+        let copies = self.copies(a);
+        let depth = path.cx.bound.len();
+        let c = self.binder(&mut path.cx, "c");
+        path.cx.bound.truncate(depth);
+        let free = self.read_own(a, alive, &c, &path.cx).atom();
+        sink.cond(format!("\\E {c} \\in {copies}: ~{free}"), OPEN);
+        let mut values = vec![];
+        for (var, e) in args {
+            let ty = &self.m.actors[a as usize].vars[*var as usize].ty;
+            values.push((*var, self.expr(e, &mut path.cx, Some(ty))?));
+        }
+        let new = self.binder(&mut path.cx, "new");
+        let min = self.helper(Helper::Min);
+        let text = format!("{min}({{{c} \\in {copies}: ~{free}}})");
+        // The name is used below, so it has to come after the condition.
+        let conds = std::mem::take(&mut sink.conds);
+        sink.lets.extend(conds.into_iter().map(|c| Item::Is(c.s)));
+        sink.lets.push(Item::Let(new.clone(), text));
+        self.put_own(path, sink, (a, alive, &new), &X::tight("TRUE", Ty::Bool));
+        for (var, x) in values {
+            let v = &self.m.actors[a as usize].vars[var as usize];
+            self.put_own(path, sink, (a, var, &new), &x);
+            self.doubt(
+                path,
+                self.actor_var(a, var),
+                &x,
+                &v.ty,
+                self.m.syms.name(v.name),
+                span,
+            );
+        }
+        path.moved = true;
+        Ok(())
+    }
+
+    fn path(&self, me: Option<(u32, String)>, names: &[String]) -> Path {
+        Path {
+            cx: Cx::new(View::now(), me, names),
+            loops: BTreeMap::new(),
+            did: vec![],
+            doubts: vec![],
+            moved: false,
+            counted: BTreeSet::new(),
+            sent: BTreeSet::new(),
+            received: BTreeSet::new(),
+        }
+    }
+
+    /// Lets the monitors watch the step, then writes what has changed.
+    fn finish(&mut self, mut path: Path, progress: bool) -> R<Vec<Item>> {
+        path.moved |= !path.counted.is_empty() || path.received.difference(&path.sent).count() > 0;
+        self.still &= path.moved;
+        let mut out = vec![];
+        let m = self.m;
+        let handlers: Vec<&MonitorHandler> = m.monitors.iter().flat_map(|m| &m.handlers).collect();
+        let kind = |p: &EventPat| match p {
+            EventPat::Step { .. } => "step",
+            EventPat::Send { .. } => "send",
+            EventPat::Receive { .. } => "receive",
+            _ => "",
+        };
+        // Name the events that some monitor looks at.
+        let watched = |d: &Did| handlers.iter().any(|h| kind(&h.event) == d.kind);
+        let mut dids = std::mem::take(&mut path.did);
+        for d in &mut dids {
+            if watched(d) {
+                let name = self.binder(&mut path.cx, "event");
+                let text = std::mem::replace(&mut d.text, name.clone());
+                out.push(Item::Let(name, text));
+            }
+        }
+        let texts: Vec<&str> = dids.iter().map(|d| d.text.as_str()).collect();
+        let events = format!("<<{}>>", texts.join(", "));
+        let mut todo = vec![];
+        for h in handlers {
+            for d in &dids {
+                if matches!(h.event, EventPat::State(_)) {
+                    todo.push((h, String::new()));
+                    break;
+                }
+                if kind(&h.event) == d.kind {
+                    todo.push((h, d.text.clone()));
+                }
+            }
+        }
+        out.extend(self.watch(path, &todo, &events, progress)?);
+        Ok(out)
+    }
+
+    fn watch(
+        &mut self,
+        mut path: Path,
+        todo: &[(&MonitorHandler, String)],
+        events: &str,
+        progress: bool,
+    ) -> R<Vec<Item>> {
+        let Some(((h, ev), rest)) = todo.split_first() else {
+            return Ok(self.write(path, events, progress));
+        };
+        let prog = &self.m.programs[h.prog as usize];
+        let outer = path.cx.clone();
+        path.cx.names = Rc::new(prog.names.clone());
+        path.cx.locals.clear();
+        path.cx.me = None;
+        path.cx.view.events = events.to_string();
+        let before = path.clone();
+        let c = self.event(&h.event, ev, &mut path.cx)?;
+        let code = Code {
+            prog,
+            process: None,
+            monitor: true,
+        };
+        let back = |mut p: Path| {
+            p.cx = Cx {
+                view: p.cx.view,
+                bound: p.cx.bound,
+                ..outer.clone()
+            };
+            p
+        };
+        // Most handlers only update what they remember.
+        let mut sink = Sink::default();
+        let end = prog.code.len() - 1;
+        let sides = ((0, path.clone()), (end, before.clone()));
+        if let Some(p) = self.branch(code, &c, sides.0, sides.1, end, &mut sink)? {
+            let mut out = vec![];
+            self.pour(sink, &mut out);
+            out.extend(self.watch(back(p), rest, events, progress)?);
+            return Ok(out);
+        }
+        let mut then =
+            |w: &mut Writer, p: Path| -> R<Vec<Item>> { w.watch(back(p), rest, events, progress) };
+        let no = then(self, before)?;
+        let yes = self.run(code, 0, path, &mut then)?;
+        Ok(vec![Item::If(c.s, yes, no)])
+    }
+
+    /// What every variable is after the step.
+    fn write(&mut self, path: Path, events: &str, progress: bool) -> Vec<Item> {
+        let mut out = vec![];
+        let mut same = vec![];
+        for (i, v) in self.vars.iter().enumerate() {
+            match path.cx.view.changes.get(&i) {
+                Some(val) => {
+                    let (s, level) = val.full();
+                    let new = X::new(s, level, Ty::Bool).at(OPERATOR);
+                    out.push(Item::Is(format!("{}' = {new}", v.name)))
+                }
+                None => same.push(v.name.as_str()),
+            }
+        }
+        match same.as_slice() {
+            [] => {}
+            [one] => out.push(Item::Is(format!("UNCHANGED {one}"))),
+            many => out.push(Item::Is(format!("UNCHANGED <<{}>>", many.join(", ")))),
+        }
+        if self.record {
+            let progress = if progress { "TRUE" } else { "FALSE" };
+            let events = if self.events { events } else { "<<>>" };
+            out.push(Item::Is(format!("Record({events}, {progress})")));
+        }
+        out
+    }
+
+    /// The conditions for a copy to take a step at all.
+    fn awake(&self, unit: &crate::ir::Unit, me: &Option<(u32, String)>) -> Vec<Item> {
+        let mut out = vec![];
+        if let Some((a, me)) = me {
+            let actor = &self.m.actors[*a as usize];
+            let cx = Cx::new(View::now(), None, &[]);
+            if let Some(alive) = actor.alive {
+                out.push(Item::Is(self.read_own(*a, alive, me, &cx).s));
+            }
+            if let Some(crashed) = actor.crashed {
+                let crashed = self.read_own(*a, crashed, me, &cx).atom();
+                let not = !matches!(unit.kind, UnitKind::Restart { .. });
+                out.push(Item::Is(format!("{}{crashed}", if not { "~" } else { "" })));
+            }
+        }
+        out
+    }
+
+    /// Every kind of step, with the copies that can take it.
+    pub fn units(&mut self) -> R<Vec<Unit>> {
+        let m = self.m;
+        let mut out: Vec<Unit> = vec![];
+        let mut seen = std::collections::HashSet::new();
+        for unit in &m.units {
+            // Units are per copy, actions take the copy as a parameter.
+            let key = match &unit.kind {
+                UnitKind::Program { prog, .. } => format!("program {prog}"),
+                UnitKind::Process => "process".into(),
+                UnitKind::Ignore { chan, instance, .. } => {
+                    let own = m.channels[*chan as usize].instances > 1 || *instance > 0;
+                    format!("ignore {chan} {own}")
+                }
+                UnitKind::Lose { chan, .. } => format!("lose {chan}"),
+                UnitKind::Duplicate { chan, .. } => format!("duplicate {chan}"),
+                UnitKind::Crash => "crash".into(),
+                UnitKind::Restart { .. } => "restart".into(),
+                UnitKind::Tick => "tick".into(),
+            };
+            if !seen.insert((unit.owner.map(|o| o.0), key)) {
+                continue;
+            }
+            self.still = true;
+            let new = self.unit(unit)?;
+            out.extend(new);
+        }
+        Ok(out)
+    }
+
+    fn unit(&mut self, unit: &crate::ir::Unit) -> R<Option<Unit>> {
+        let m = self.m;
+        // The copy is `self`, unless the actor has just one.
+        let mut each = None;
+        let me = unit.owner.map(|(a, _)| match m.actors[a as usize].single {
+            true => (a, "1".to_string()),
+            false => {
+                each = Some(a);
+                (a, "self".to_string())
+            }
+        });
+        let actor = me
+            .as_ref()
+            .map(|(a, _)| m.actors[*a as usize].name.as_str());
+        let mut items = self.awake(unit, &me);
+        let mut progress = false;
+        let nothing = |w: &Self| w.path(me.clone(), &[]);
+        let name;
+        match &unit.kind {
+            UnitKind::Program {
+                prog,
+                event,
+                progress: p,
+            } => {
+                progress = *p;
+                let program = &m.programs[*prog as usize];
+                let mut path = self.path(me.clone(), &program.names);
+                let code = Code {
+                    prog: program,
+                    process: None,
+                    monitor: false,
+                };
+                let what = match event {
+                    Some(e) => m.syms.name(*e).to_string(),
+                    None => {
+                        let of = unit.name.rsplit("on ").next().unwrap_or("message");
+                        format!("On_{of}")
+                    }
+                };
+                if let (Some(_), true) = (event, self.events) {
+                    let step = format!("name |-> {}", quoted(&what));
+                    path.did.push(self.did(&me, "step", step));
+                }
+                name = self.global(&what, actor);
+                let mut then = |w: &mut Writer, p: Path| w.finish(p, progress);
+                items.extend(self.run(code, 0, path, &mut then)?);
+            }
+            UnitKind::Process => return self.process(unit, me, each, items),
+            UnitKind::Ignore {
+                chan,
+                instance,
+                names,
+            } => {
+                let ch = &m.channels[*chan as usize];
+                let own = ch.instances > 1 || *instance > 0;
+                let who = E::new(K::Me, Span::default());
+                let c = ChanRef {
+                    chan: *chan,
+                    index: own.then_some(who),
+                };
+                let mut path = nothing(self);
+                self.receive(&mut path, &mut items, &c, &Pat::Any)?;
+                path.did.clear();
+                let msg = path.cx.bound.last().cloned().unwrap_or_default();
+                let x = X::tight(msg, ch.msg_ty.clone());
+                let mut any = vec![];
+                for n in names {
+                    let known = |vs: &[(u32, Vec<(u32, Ty)>)]| vs.iter().any(|(v, _)| v == n);
+                    match super::types::present(&ch.msg_ty) {
+                        Ty::Union(vs) if known(vs) => {
+                            any.push(format!("{}.type = {}", x.s, quoted(m.syms.name(*n))))
+                        }
+                        Ty::Union(_) => {}
+                        _ => any.push(format!("{} = {}", x.s, quoted(m.syms.name(*n)))),
+                    }
+                }
+                if any.is_empty() {
+                    return Ok(None);
+                }
+                items.push(Item::Is(match any.len() {
+                    1 => any.concat(),
+                    _ => format!("({})", any.join(" \\/ ")),
+                }));
+                name = self.global("Ignore", actor);
+                items.extend(self.finish(path, false)?);
+            }
+            UnitKind::Lose { chan, .. } | UnitKind::Duplicate { chan, .. } => {
+                let ch = &m.channels[*chan as usize];
+                let per = ch.per.filter(|a| !m.actors[*a as usize].single);
+                each = per;
+                let at: Vec<String> = per.iter().map(|_| "[self]".to_string()).collect();
+                let var = self.slots[ch.base as usize].0;
+                let q = Val::new(&self.vars[var].name).at(&at).s;
+                let mut path = nothing(self);
+                path.cx.bound.push("self".into());
+                let mut sink = Sink::default();
+                let lose = matches!(unit.kind, UnitKind::Lose { .. });
+                let new = if ch.delivery == Delivery::Reorder {
+                    let msg = self.binder(&mut path.cx, "msg");
+                    items.push(Item::Some(msg.clone(), format!("BagToSet({q})")));
+                    let sign = if lose { "(-)" } else { "(+)" };
+                    X::new(
+                        format!("{q} {sign} SetToBag({{{msg}}})"),
+                        OPERATOR,
+                        Ty::Bool,
+                    )
+                } else {
+                    let i = self.binder(&mut path.cx, "i");
+                    items.push(Item::Some(i.clone(), format!("DOMAIN {q}")));
+                    // The first of equal messages: the others do the same.
+                    let j = self.binder(&mut path.cx, "j");
+                    items.push(Item::Is(format!(
+                        "\\A {j} \\in 1..({i} - 1): {q}[{j}] # {q}[{i}]"
+                    )));
+                    let from = if lose { format!("{i} + 1") } else { i.clone() };
+                    let (start, end) = match lose {
+                        true => (format!("{i} - 1"), from),
+                        false => (i.clone(), from),
+                    };
+                    let s = format!("SubSeq({q}, 1, {start}) \\o SubSeq({q}, {end}, Len({q}))");
+                    X::new(s, OPERATOR, Ty::Bool)
+                };
+                if !lose {
+                    let len = match ch.delivery {
+                        Delivery::Reorder => "BagCardinality",
+                        Delivery::Fifo => "Len",
+                    };
+                    items.insert(0, Item::Is(format!("{len}({q}) < {}", ch.capacity)));
+                }
+                self.put(&mut path, &mut sink, var, at, &new);
+                self.pour(sink, &mut items);
+                path.moved = true;
+                let what = if lose { "Lose" } else { "Duplicate" };
+                name = self.global(what, Some(&ch.name));
+                items.extend(self.finish(path, false)?);
+            }
+            UnitKind::Crash | UnitKind::Restart { .. } => {
+                let (a, copy) = me.clone().expect("crashes belong to a copy");
+                let flag = m.actors[a as usize].crashed.expect("may crash");
+                let mut path = nothing(self);
+                let mut sink = Sink::default();
+                let crash = matches!(unit.kind, UnitKind::Crash);
+                let on = X::tight(if crash { "TRUE" } else { "FALSE" }, Ty::Bool);
+                self.put_own(&mut path, &mut sink, (a, flag, &copy), &on);
+                if let UnitKind::Restart { reset } = &unit.kind {
+                    if let Some(p) = &m.actors[a as usize].process {
+                        self.go_to(&mut path, &mut sink, a, p.entry);
+                    }
+                    let clear: Vec<Local> = self.frames[a as usize].iter().map(|f| f.0).collect();
+                    self.keep(&mut path, &mut sink, a, &clear)?;
+                    let none = X::tight("none", super::types::nothing());
+                    for t in &m.actors[a as usize].timers {
+                        self.put_own(&mut path, &mut sink, (a, *t, &copy), &none);
+                    }
+                    self.reset(&mut path, &mut sink, a, reset, Span::default())?;
+                }
+                self.pour(sink, &mut items);
+                path.moved = true;
+                name = self.global(if crash { "Crash" } else { "Restart" }, actor);
+                items.extend(self.finish(path, false)?);
+            }
+            UnitKind::Tick => {
+                let mut path = nothing(self);
+                let mut any = vec![];
+                let mut sink = Sink::default();
+                let on = |t: &str| format!("({t} # none /\\ {t} > 0)");
+                for (a, actor) in m.actors.iter().enumerate() {
+                    for t in &actor.timers {
+                        let var = self.actor_var(a as u32, *t);
+                        let v = self.vars[var].name.clone();
+                        let less = |t: &str| format!("IF {} THEN {t} - 1 ELSE {t}", on(t));
+                        let new = match actor.single {
+                            true => {
+                                any.push(on(&v));
+                                X::new(less(&v), OPEN, Ty::Bool)
+                            }
+                            false => {
+                                let c = self.binder(&mut path.cx, "c");
+                                path.cx.bound.pop();
+                                let copies = self.copies(a as u32);
+                                let one = format!("{v}[{c}]");
+                                any.push(format!("(\\E {c} \\in {copies}: {})", on(&one)));
+                                let s = format!("[{c} \\in {copies} |-> {}]", less(&one));
+                                X::tight(s, Ty::Bool)
+                            }
+                        };
+                        self.put(&mut path, &mut sink, var, vec![], &new);
+                    }
+                }
+                items.push(Item::Is(match any.len() {
+                    1 => any.concat(),
+                    _ => format!("({})", any.join(" \\/ ")),
+                }));
+                self.pour(sink, &mut items);
+                path.moved = true;
+                name = self.global("Tick", None);
+                items.extend(self.finish(path, false)?);
+            }
+        }
+        let mut text = String::new();
+        print(&items, 4, &mut text);
+        Ok(Some(Unit {
+            name,
+            each,
+            text: format!("    {text}"),
+            fairness: unit.fairness,
+            progress: if progress {
+                Progress::All
+            } else {
+                Progress::No
+            },
+            moves: self.still,
+            parts: vec![],
+        }))
+    }
+
+    /// A process is one unit whose steps are separate actions.
+    fn process(
+        &mut self,
+        unit: &crate::ir::Unit,
+        me: Option<(u32, String)>,
+        each: Option<u32>,
+        awake: Vec<Item>,
+    ) -> R<Option<Unit>> {
+        let m = self.m;
+        let (a, copy) = me.clone().expect("a process belongs to a copy");
+        let actor = &m.actors[a as usize];
+        let p = actor.process.as_ref().expect("a process");
+        let program = &m.programs[p.prog as usize];
+        let mut done: Vec<usize> = vec![];
+        let mut parts = vec![];
+        let mut good = vec![];
+        self.reached = vec![(a, p.entry)];
+        while let Some((_, at)) = self.reached.pop() {
+            if done.contains(&at) {
+                continue;
+            }
+            done.push(at);
+            let mut path = self.path(me.clone(), &program.names);
+            for (l, var) in self.frames[a as usize].clone() {
+                if let Some(ty) = self.kept.get(&var) {
+                    let single = actor.single;
+                    let copy = (!single).then_some(copy.as_str());
+                    let x = self.read(var, copy, Src::Now, &Changes::default());
+                    path.cx.set(
+                        l,
+                        X {
+                            ty: ty.clone(),
+                            ..x
+                        },
+                    );
+                }
+            }
+            let step = self.steps[&(a, at)].clone();
+            if self.events {
+                let label = p.label_at.get(&at).map_or("", |s| m.syms.name(*s));
+                let did = self.did(&me, "step", format!("name |-> {}", quoted(label)));
+                path.did.push(did);
+            }
+            let mut items = awake.clone();
+            let pc = self.read_own(a, actor.pc.expect("pc"), &copy, &path.cx).s;
+            items.push(Item::Is(format!("{pc} = {}", quoted(&step))));
+            let code = Code {
+                prog: program,
+                process: Some((a, at)),
+                monitor: false,
+            };
+            let progress = p.progress.contains(&at);
+            let mut then = |w: &mut Writer, p: Path| w.finish(p, progress);
+            items.extend(self.run(code, at, path, &mut then)?);
+            let name = self.global(&format!("{}_{step}", actor.name), None);
+            let mut text = String::new();
+            print(&items, 4, &mut text);
+            if progress {
+                good.push(name.clone());
+            }
+            parts.push((name, format!("    {text}")));
+        }
+        let name = self.global(&format!("{}_process", actor.name), None);
+        let arg = if each.is_some() { "(self)" } else { "" };
+        let text: Vec<String> = parts
+            .iter()
+            .map(|(n, _)| format!("    \\/ {n}{arg}\n"))
+            .collect();
+        Ok(Some(Unit {
+            name,
+            each,
+            text: text.concat(),
+            fairness: unit.fairness,
+            progress: match good.is_empty() {
+                true => Progress::No,
+                false => Progress::Parts(good),
+            },
+            moves: self.still,
+            parts,
+        }))
+    }
+}
+
+/// Where the two sides of a condition meet: the first ends with a jump there.
+fn join_of(prog: &Program, no: usize) -> usize {
+    match prog.code[no - 1].i {
+        I::Jump(t) => t,
+        _ => no,
+    }
+}
+
+/// Which steps of a unit are marked `(progress)`.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Progress {
+    No,
+    All,
+    /// These actions of a process.
+    Parts(Vec<String>),
+}
+
+/// Not used by steps themselves: the loops of each process.
+pub(super) type Kept = HashMap<usize, Ty>;

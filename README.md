@@ -105,6 +105,9 @@ design against a simpler one, write
 There are [built-in models](design/patterns.md) of locks, leases, retries,
 sagas and other common designs to check against.
 
+To get a second opinion from TLC or carry on in TLA+, write the model as a
+TLA+ module with [`qedo export --tla`](design/tla-export.md).
+
 Libraries for writing the events and running the generated tests plug into
 each language's usual logging: [Rust](crates/qedo-trace) (`tracing`),
 [Go](libs/go) (`slog`), [Java and Kotlin](libs/jvm) (SLF4J) and

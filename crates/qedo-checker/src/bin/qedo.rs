@@ -35,6 +35,9 @@ use args::{binding_inputs, host_source, parse_args, usage, Args};
 #[path = "qedo/attach.rs"]
 mod attach;
 #[cfg(not(target_family = "wasm"))]
+#[path = "qedo/export.rs"]
+mod export;
+#[cfg(not(target_family = "wasm"))]
 #[path = "qedo/flow.rs"]
 mod flow;
 #[cfg(not(target_family = "wasm"))]
@@ -90,6 +93,7 @@ fn native_command(cmd: &str, rest: &[String]) -> ExitCode {
         "resolve" => resolve::run(rest, false),
         "prove" => prove::run(rest),
         "induct" => induct::run(rest),
+        "export" => export::run(rest),
         "patterns" => patterns(rest),
         "locations" => attach::locations(rest),
         "lsp" if rest.is_empty() => lsp::run(),

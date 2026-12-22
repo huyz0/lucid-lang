@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""Exports models with `qedo export --tla` and compares what TLC and Qedo say.
+
+For each model this compares whether something goes wrong in a step, the
+verdict on every rule and on deadlocks, and the number of distinct states
+where both tools count the same things.
+
+Usage:
+  export_check.py tla2tools.jar qedo model.qed...
+  export_check.py tla2tools.jar qedo --random FIRST LAST [--keep DIR]
+
+`--random` writes the models of `random_models.py` with these seeds. Models
+where the tools disagree are kept in DIR.
+"""
+import collections
+import concurrent.futures
+import itertools
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import random_models
+
+LIMIT = 60
+# What TLC says when a step or a rule has no value.
+BROKEN = re.compile(
+    r"TLC threw|evaluat|Attempted|Assert|unexpected exception|\*\*\* Errors|"
+    r"Parsing or semantic|Unknown operator|not enumerable|Error: The .*argument")
+
+
+def run(command, cwd=None):
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=LIMIT, cwd=cwd)
+        return done.returncode, done.stdout, done.stderr
+    except subprocess.TimeoutExpired:
+        return None, "", ""
+
+
+class Tlc:
+    def __init__(self, jar, work):
+        self.jar = os.path.abspath(jar)
+        # Loading its classes takes TLC longer than most models do.
+        self.archive = os.path.join(work, "tlc.jsa")
+
+    def __call__(self, folder, module, config, *options):
+        with tempfile.TemporaryDirectory(dir=folder) as own:
+            path = os.path.join(own, "run.cfg")
+            with open(path, "w") as f:
+                f.write(config)
+            shared = "SharedArchiveFile" if os.path.exists(self.archive) else "ArchiveClassesAtExit"
+            code, out, err = run(
+                ["java", f"-Djava.io.tmpdir={own}", f"-XX:{shared}={self.archive}",
+                 "-Xshare:auto", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-Xmx1g",
+                 "-cp", self.jar, "tlc2.TLC", "-workers", "1", "-metadir", own,
+                 "-config", path, *options, module + ".tla"], folder)
+        return None if code is None else out + err
+
+
+def gist(out):
+    """The lines of TLC's output that say what it found."""
+    keep = [l for l in out.splitlines() if re.search(r"Error|violated|conflict|Unknown|FALSE$|^Attempted|^In |^The (exc|err|fir|sec|key)|^java|: java|tautology", l)]
+    return "\n".join(dict.fromkeys(l for l in keep if "behavior" not in l))[:600]
+
+
+def rules_of(text):
+    """The operator for each rule, by the rule's name in Qedo."""
+    lines, found = text.splitlines(), {}
+    for i, line in enumerate(lines):
+        m = re.match(r"(\w+) ==", line)
+        back = i - 1
+        if back >= 0 and lines[back].startswith("\\* Possible if"):
+            back -= 1
+        if m and m[1] != "ProgressStep" and back >= 0 and lines[back].startswith("\\* "):
+            found[lines[back][3:]] = m[1]
+    return found
+
+
+def body(text, name):
+    return re.search(rf"^{name} ==(.*?)(?=^\S|\Z)", text, re.M | re.S)[1]
+
+
+def compare(tlc, folder, module, check):
+    """Says how the tools disagree about one module, or None."""
+    with open(os.path.join(folder, module + ".tla")) as f:
+        text = f.read()
+    with open(os.path.join(folder, module + ".cfg")) as f:
+        lines = f.read().splitlines()
+    names = rules_of(text)
+    cut = set(check["incomplete"]) - {"int"}
+    if check["error"]:
+        return "skip", "no initial state" if "initial" in check["error"] else check["error"]
+    verdicts = {r["name"]: r["verdict"] for r in check["results"]}
+    broken = verdicts.pop("no runtime errors") == "fails" or "unknown" in verdicts.values()
+    stuck = verdicts.pop("no deadlock", "holds") == "fails"
+    if "max states" in cut or "max depth" in cut or "simulation" in cut:
+        return "skip", "too many states"
+
+    base = [l for l in lines if not l.startswith(("INVARIANT", "PROPERTY"))]
+    goals = [n for n in names.values() if f"\\* Possible if TLC finds this violated.\n{n} ==" in text]
+    asked = [l for l in lines if l.startswith("PROPERTY")]
+    runs = [l for l in asked if re.search(r"<>|~>", body(text, l.split()[1]))]
+    now = [l for l in lines if l.startswith(("INVARIANT", "PROPERTY")) and l not in runs]
+    now += [f"INVARIANT {g}" for g in goals]
+    violated, ends = set(), False
+    free = [l for l in base if not l.startswith("CHECK_DEADLOCK")] + ["CHECK_DEADLOCK FALSE"]
+    while True:
+        out = tlc(folder, module, "\n".join(base + now) + "\n", "-continue")
+        if out is None:
+            return "skip", "TLC took too long"
+        found = set(re.findall(r"(?:Invariant|property|Property) (\w+) is violated", out))
+        # TLC stops at these even with -continue, sometimes with an error of its own.
+        stops = re.findall(r"The invariant of (\w+) is equal to FALSE|(\w+) is violated by the initial", out)
+        stops = {a or b for a, b in stops}
+        found |= stops
+        violated |= found
+        # And at a deadlock.
+        if "Deadlock reached" in out and not ends:
+            ends, base = True, free
+            continue
+        if not stops and BROKEN.search(out) or "TypeOK" in violated:
+            break
+        # Of the rules that one state breaks, TLC names only the first.
+        now = [l for l in now if l.split()[1] not in violated]
+        missing = {names[r] for r, v in verdicts.items() if v in ("fails", "witnessed") and r in names}
+        missing -= violated
+        if not stops and not (missing & {l.split()[1] for l in now} and found):
+            break
+    wrong = "TypeOK" in violated or BROKEN.search(out)
+    if bool(wrong) != broken:
+        return "error", f"a step or rule goes wrong: Qedo {broken}, TLC {bool(wrong)}\n{gist(out)}"
+    if broken:
+        return "ok", "goes wrong in both"
+    if ends != stuck:
+        return "deadlock", f"deadlock: Qedo {stuck}\n{gist(out)}"
+    # Runs that leave the explored part are cut in different ways: in TLC, a
+    # fair step out of it rules the run out.
+    if check["incomplete"]:
+        verdicts = {r: v for r, v in verdicts.items() if f"PROPERTY {names.get(r)}" not in runs}
+        runs = []
+    for l in runs:
+        name = l.split()[1]
+        found = tlc(folder, module, "\n".join(free + [l]) + "\n")
+        if found is None:
+            return "skip", "TLC took too long"
+        # Of a rule that cannot fail, TLC says that it is a tautology.
+        if "tautology" in found:
+            continue
+        if BROKEN.search(found):
+            return "error", f"TLC cannot check {name}\n{gist(found)}"
+        if "Temporal properties were violated" in found:
+            violated.add(name)
+        elif "is violated" in found:
+            violated.add(name)
+        elif "No error has been found" not in found:
+            return "error", f"TLC says nothing about {name}\n{gist(found)}"
+    for rule, verdict in verdicts.items():
+        if rule in names and (verdict in ("fails", "witnessed")) != (names[rule] in violated):
+            # A goal that is never reached fails, and TLC finds no violation.
+            if names[rule] in goals and verdict == "fails" and names[rule] not in violated:
+                continue
+            return "verdict", f'"{rule}" {verdict} in Qedo\n{gist(out)}'
+    states = re.findall(r"(\d+) distinct states found", out)
+    if "Record(" not in text and not cut and int(states[-1]) != check["states"]:
+        return "states", f"Qedo {check['states']} states, TLC {states[-1]}"
+    return "ok", f"{check['states']} states"
+
+
+def check(tlc, qedo, path, folder):
+    """One result for each module of a model."""
+    code, out, err = run([qedo, "export", "--tla", path, "--out", folder])
+    if code != 0:
+        kind = "unsupported" if "UNSUPPORTED" in err else "error" if "panicked" in err else "invalid"
+        return [(kind, err.strip())]
+    code, out, err = run([qedo, "check", "--json", "--no-symmetry", "--workers", "1", path])
+    if code is None:
+        return [("skip", "Qedo took too long")]
+    models = json.loads(out)["models"]
+    base = re.sub(r"\W", "_", os.path.basename(path)[: -len(".qed")])
+    many = len(models) > 1
+    return [compare(tlc, folder, f"{base}_{k}" if many else base, m["check"])
+            for k, m in enumerate(models, 1)]
+
+
+def main():
+    jar, qedo, *rest = sys.argv[1:]
+    qedo = os.path.abspath(qedo)
+    keep = None
+    if "--keep" in rest:
+        at = rest.index("--keep")
+        keep = os.path.abspath(rest[at + 1])
+        del rest[at:at + 2]
+        os.makedirs(keep, exist_ok=True)
+    seeds = range(int(rest[1]), int(rest[2]) + 1) if rest[0] == "--random" else None
+    counts, notes, bad = collections.Counter(), collections.Counter(), 0
+    with tempfile.TemporaryDirectory() as work:
+        tlc = Tlc(jar, work)
+
+        def one(job):
+            folder = tempfile.mkdtemp(dir=work)
+            try:
+                path = job
+                if seeds is not None:
+                    path = os.path.join(folder, f"random{job}.qed")
+                    with open(path, "w") as f:
+                        f.write(random_models.model(job))
+                found = check(tlc, qedo, path, folder)
+                if keep and any(kind in BAD for kind, _ in found):
+                    shutil.copytree(folder, os.path.join(keep, os.path.basename(path)[:-4]), dirs_exist_ok=True)
+                return job, found
+            finally:
+                shutil.rmtree(folder, ignore_errors=True)
+
+        jobs = list(seeds) if seeds is not None else rest
+        first = [one(jobs[0])]
+        with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+            for job, found in itertools.chain(first, pool.map(one, jobs[1:])):
+                for kind, note in found:
+                    counts[kind] += 1
+                    if kind in BAD:
+                        bad += 1
+                        print(f"BAD {job}: {kind}: {note}\n", flush=True)
+                    elif seeds is None:
+                        print(f"{kind:<11} {os.path.basename(job)}: {note.splitlines()[0]}", flush=True)
+                    elif kind != "ok":
+                        notes[f"{kind}: {re.sub('[0-9]+', 'N', note.splitlines()[0])[:120]}"] += 1
+    for note, n in notes.most_common(20):
+        print(f"{n:>6} {note}")
+    print(", ".join(f"{n} {kind}" for kind, n in counts.most_common()))
+    sys.exit(1 if bad else 0)
+
+
+BAD = ("error", "deadlock", "verdict", "states")
+
+if __name__ == "__main__":
+    main()

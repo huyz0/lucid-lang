@@ -104,6 +104,7 @@ impl Model {
             note_spans: vec![],
             sweep: vec![],
             variant_fields: HashMap::new(),
+            constants: HashSet::new(),
             symmetry: None,
         }
     }
@@ -247,6 +248,8 @@ pub(crate) struct Cx {
     pub monitor: Option<usize>,
     pub scopes: Vec<Vec<(String, Bind)>>,
     pub frame: u32,
+    /// The names of the locals, as written in the model.
+    pub names: Vec<String>,
     /// May read state (false for constants and types).
     pub state: bool,
     /// Inside a property: `is at`, `last step is` and `was` are allowed.
@@ -272,6 +275,7 @@ impl Cx {
             monitor: None,
             scopes: vec![vec![]],
             frame: 0,
+            names: vec![],
             state: true,
             property: false,
             proc: None,
@@ -293,6 +297,7 @@ impl Cx {
     pub fn local(&mut self, name: &str, kind: BindKind) -> Local {
         let l = self.frame;
         self.frame += 1;
+        self.names.push(name.to_string());
         self.scopes
             .last_mut()
             .expect("a scope")
@@ -461,6 +466,7 @@ impl<'a> Compiler<'a> {
                         name: d.name.name.clone(),
                         params: d.params.len(),
                         frame: 0,
+                        names: vec![],
                         body: E::new(K::Lit(Value::None), d.span),
                     });
                     self.declare(&d.name, G::Def(id));
@@ -673,7 +679,9 @@ impl<'a> Compiler<'a> {
                                 None => ok = false,
                             }
                         }
-                        if !fields.is_empty() {
+                        if fields.is_empty() {
+                            self.m.constants.insert(sym);
+                        } else {
                             self.variants.insert(sym, fields.clone());
                         }
                         out.push((sym, fields));
@@ -1334,6 +1342,7 @@ impl<'a> Compiler<'a> {
                         name: d.name.name.clone(),
                         params: d.params.len(),
                         frame: 0,
+                        names: vec![],
                         body: E::new(K::Lit(Value::None), d.span),
                     });
                     self.actor_scopes[a].defs.insert(d.name.name.clone(), id);
@@ -1373,6 +1382,7 @@ impl<'a> Compiler<'a> {
             name: d.name.name.clone(),
             params: d.params.len(),
             frame: cx.frame as usize,
+            names: cx.names,
             body,
         };
     }
@@ -1472,6 +1482,7 @@ impl<'a> Compiler<'a> {
         self.m.programs.push(Program {
             code,
             frame: cx.frame as usize,
+            names: std::mem::take(&mut cx.names),
         });
         (prog, fairness, progress)
     }
@@ -1595,6 +1606,7 @@ impl<'a> Compiler<'a> {
                         self.m.programs.push(Program {
                             code,
                             frame: cx.frame as usize,
+                            names: cx.names,
                         });
                         let f = if lossy_fair {
                             Fairness::Strong
@@ -1871,6 +1883,7 @@ impl<'a> Compiler<'a> {
                 binding: String::new(),
                 check: Check::Ltl(f),
                 frame: 0,
+                names: vec![],
             }],
         });
     }

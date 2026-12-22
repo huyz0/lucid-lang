@@ -1,0 +1,782 @@
+"""Writes random Qedo models that use most of the language.
+
+`model(seed)` gives the text of a model. A third of them have one rule about
+whole runs, the others have some about states and steps. The same seed always
+gives the same model. `export_check.py` compares what Qedo and TLC say.
+"""
+import random
+
+
+class Ty:
+    """A type: `text` as written, `kind`, and what it is made of."""
+
+    def __init__(self, kind, text, *of):
+        self.kind, self.text, self.of = kind, text, of
+
+    def __eq__(self, other):
+        return isinstance(other, Ty) and self.text == other.text
+
+    def __hash__(self):
+        return hash(self.text)
+
+
+BOOL = Ty("bool", "bool")
+INT = Ty("int", "int")
+
+
+def between(lo, hi):
+    return Ty("range", f"{lo}..{hi}", lo, hi)
+
+
+def optional(t):
+    return Ty("optional", f"{t.text} or none", t)
+
+
+def set_of(t):
+    return Ty("set", f"set of {t.text}", t)
+
+
+def list_of(t, n):
+    return Ty("list", f"list of {t.text} max {n}", t, n)
+
+
+def map_of(k, v):
+    return Ty("map", f"map {k.text} to {v.text}", k, v)
+
+
+def pair(a, b):
+    return Ty("tuple", f"({a.text}, {b.text})", a, b)
+
+
+def numeric(t):
+    return t.kind in ("range", "int")
+
+
+class Scope:
+    """What an expression can read, and what a step can change."""
+
+    def __init__(self, reads, writes=(), me=None):
+        self.reads, self.writes, self.me = list(reads), list(writes), me
+
+    def plus(self, name, ty):
+        return Scope(self.reads + [(name, ty)], self.writes, self.me)
+
+
+class Model:
+    def __init__(self, seed):
+        self.r = random.Random(seed)
+        self.live = seed % 3 == 0
+        self.out = []
+        self.names = 0
+        self.globals = []
+        self.actors = []
+        self.channels = []
+        self.defs = []
+        self.events = []
+        self.settings = []
+        self.build()
+
+    # Choosing.
+
+    def often(self, percent):
+        return self.r.random() * 100 < percent
+
+    def one(self, xs):
+        return self.r.choice(list(xs))
+
+    def fresh(self, base):
+        self.names += 1
+        return f"{base}{self.names}"
+
+    # Types.
+
+    def small(self):
+        """A type with a few plain values."""
+        r = self.r.random()
+        if r < 0.4:
+            lo = self.one([0, 0, 0, 1, -1])
+            return between(lo, lo + self.one([1, 1, 2]))
+        if r < 0.55:
+            return BOOL
+        refs = [a["ref"] for a in self.actors if a["ref"]]
+        if r < 0.65 and refs:
+            return self.one(refs)
+        return self.enum
+
+    def type(self):
+        r = self.r.random()
+        if r < 0.55:
+            return self.small()
+        if r < 0.65:
+            return optional(self.small())
+        if r < 0.75:
+            return set_of(self.small())
+        if r < 0.83:
+            return list_of(self.small(), self.one([1, 2]))
+        if r < 0.9:
+            return map_of(self.key(), self.small())
+        if r < 0.94:
+            return pair(self.small(), self.small())
+        return self.one([self.record, self.union, optional(self.union)])
+
+    def key(self):
+        while True:
+            t = self.small()
+            if t.kind != "optional":
+                return t
+
+    # Values and expressions.
+
+    def values(self, t):
+        """Every value of a plain type."""
+        if t.kind == "range":
+            return [str(n) for n in range(t.of[0], t.of[1] + 1)]
+        if t.kind == "bool":
+            return ["true", "false"]
+        return list(t.of)
+
+    def literal(self, t):
+        k = t.kind
+        if k == "int":
+            return str(self.one([0, 1, 2, -1]))
+        if k in ("range", "bool", "names", "ref"):
+            return self.one(self.values(t))
+        if k == "optional":
+            return "none" if self.often(50) else self.literal(t.of[0])
+        if k == "set":
+            some = [v for v in self.values(t.of[0]) if self.often(40)]
+            return "{" + ", ".join(some) + "}"
+        if k == "list":
+            n = self.r.randint(0, t.of[1])
+            return "[" + ", ".join(self.literal(t.of[0]) for _ in range(n)) + "]"
+        if k == "map":
+            of = [f"{v}: {self.literal(t.of[1])}" for v in self.values(t.of[0])]
+            return "{" + ", ".join(of) + "}"
+        if k == "tuple":
+            return "(" + ", ".join(self.literal(x) for x in t.of) + ")"
+        if k == "record":
+            return self.fields(t.text, t.of, self.literal)
+        name, fields = self.one(t.of)
+        return self.fields(name, fields, self.literal, "()") if fields else name
+
+    def fields(self, name, fields, value, ends=" {}"):
+        inside = ", ".join(f"{f}: {value(t)}" for f, t in fields)
+        return f"{name}{ends[:-1]} {inside} {ends[-1]}" if ends[0] == " " else f"{name}({inside})"
+
+    def reading(self, scope, want):
+        """Paths of a readable type, through maps, records and tuples."""
+        found = []
+        for name, t in scope.reads:
+            if want(t):
+                found.append(name)
+            if t.kind == "map" and want(t.of[1]) and self.often(60):
+                found.append(f"{name}[{self.index(t.of[0], scope)}]")
+            if t.kind == "record":
+                found += [f"{name}.{f}" for f, u in t.of if want(u)]
+            if t.kind == "tuple":
+                found += [f"{name}[{i}]" for i, u in enumerate(t.of) if want(u)]
+        for a in self.actors:
+            for name, t in a["vars"]:
+                if want(t) and self.often(40):
+                    if a["ref"]:
+                        found.append(f"{self.one(a['ref'].of)}.{name}")
+                    else:
+                        found.append(f"{a['name']}.{name}")
+        return found
+
+    def index(self, t, scope):
+        """A plain name or value of type `t`."""
+        names = [n for n, u in scope.reads if u == t]
+        return self.one(names) if names and self.often(60) else self.literal(t)
+
+    def expr(self, t, scope, depth):
+        """An expression of type `t`, nearly always within its range."""
+        k = t.kind
+        have = self.reading(scope, lambda u: u == t)
+        if have and self.often(45 if depth else 75):
+            return self.one(have)
+        if depth <= 0:
+            if k == "ref" and scope.me == t.text and self.often(50):
+                return "me"
+            return self.literal(t)
+        d = depth - 1
+        if self.often(10):
+            c = self.bool(scope, d)
+            return f"({self.expr(t, scope, d)} if {c} else {self.expr(t, scope, d)})"
+        if k == "range":
+            lo, hi = t.of
+            n = self.number(scope, d)
+            if self.often(3):
+                return n
+            if lo == 0 and self.often(40):
+                return f"(({n}) mod {hi + 1})"
+            return f"min(max({n}, {lo}), {hi})"
+        if k == "int":
+            return self.number(scope, d)
+        if k == "bool":
+            return self.bool(scope, d)
+        if k == "optional":
+            return "none" if self.often(25) else self.expr(t.of[0], scope, d)
+        if k == "set":
+            return self.set(t, scope, d)
+        if k == "list":
+            return self.list(t, scope, d)
+        if k == "map":
+            key, v = t.of
+            x = self.fresh("k")
+            body = self.expr(v, scope.plus(x, key), d)
+            return f"(map {x} in {self.domain(key)}: {body})"
+        if k == "tuple":
+            return "(" + ", ".join(self.expr(x, scope, d) for x in t.of) + ")"
+        if k == "record":
+            return self.fields(t.text, t.of, lambda u: self.expr(u, scope, d))
+        if k == "union":
+            name, fields = self.one(t.of)
+            if not fields:
+                return name
+            return self.fields(name, fields, lambda u: self.expr(u, scope, d), "()")
+        return self.literal(t)
+
+    def domain(self, t):
+        if t.kind == "bool":
+            return "{true, false}"
+        return t.text
+
+    def number(self, scope, d):
+        have = self.reading(scope, numeric)
+        if d <= 0 or self.often(25):
+            return self.one(have) if have and self.often(75) else str(self.one([0, 1, 2, 3, -1]))
+        r = self.r.random()
+        a = lambda: self.number(scope, d - 1)
+        if r < 0.35:
+            return f"({a()} {self.one('+-')} {a()})"
+        if r < 0.42:
+            return f"({a()} * {self.one([2, 3, -1])})"
+        if r < 0.48:
+            return f"({a()} / {self.one([2, 3, -2])})"
+        if r < 0.54:
+            return f"({a()} mod {self.one([2, 3])})"
+        if r < 0.6:
+            return f"{self.one(['min', 'max'])}({a()}, {a()})"
+        if r < 0.64:
+            return f"abs({a()})"
+        big = self.reading(scope, lambda t: t.kind in ("set", "list", "map"))
+        if r < 0.76 and big:
+            return f"len({self.one(big)})"
+        if r < 0.86:
+            x, s, t = self.members(scope, d - 1)
+            return f"(count {x} in {s}: {self.bool(scope.plus(x, t), d - 1)})"
+        if r < 0.95:
+            x, s, t = self.members(scope, d - 1)
+            return f"(sum {x} in {s}: {self.number(scope.plus(x, t), d - 1)})"
+        return f"({a()} if {self.bool(scope, d - 1)} else {a()})"
+
+    def members(self, scope, d):
+        """A new name, a set or list to take it from, and its type."""
+        x = self.fresh("x")
+        have = [(n, t) for n, t in scope.reads if t.kind in ("set", "list")]
+        if have and self.often(40):
+            n, t = self.one(have)
+            return x, n, t.of[0]
+        t = self.small()
+        if self.often(25):
+            return x, f"({self.set(set_of(t), scope, d)})", t
+        return x, self.domain(t), t
+
+    def set(self, t, scope, d):
+        of = t.of[0]
+        have = self.reading(scope, lambda u: u == t)
+        r = self.r.random()
+        x = self.fresh("x")
+        if r < 0.25 and have:
+            return f"{self.one(['with', 'without'])}({self.one(have)}, {self.expr(of, scope, d)})"
+        if r < 0.45 and d > 0:
+            a, b = self.set(t, scope, d - 1), self.set(t, scope, d - 1)
+            return f"({a} {self.one('|&-')} {b})"
+        if r < 0.65 and d > 0:
+            body = self.bool(scope.plus(x, of), d - 1)
+            return f"{{{x} for {x} in {self.domain(of)} if {body}}}"
+        if r < 0.75 and d > 0:
+            y, s, u = self.members(scope, d - 1)
+            return f"{{{self.expr(of, scope.plus(y, u), d - 1)} for {y} in {s}}}"
+        if r < 0.85:
+            some = {self.expr(of, scope, d - 1) for _ in range(self.one([1, 2]))}
+            return "{" + ", ".join(sorted(some)) + "}"
+        return self.one(have) if have else self.literal(t)
+
+    def list(self, t, scope, d):
+        of, most = t.of
+        have = self.reading(scope, lambda u: u == t)
+        if have:
+            l = self.one(have)
+            item = self.expr(of, scope, d)
+            r = self.r.random()
+            if r < 0.5:
+                return f"(append({l}, {item}) if len({l}) < {most} else {l})"
+            if r < 0.7:
+                return f"(rest({l}) if len({l}) > 0 else {l})"
+            if r < 0.8:
+                x = self.fresh("x")
+                keep = self.bool(scope.plus(x, of), d - 1)
+                return f"[{x} for {x} in {l} if {keep}]"
+        return "[" + ", ".join(self.expr(of, scope, d - 1) for _ in range(self.r.randint(0, most))) + "]"
+
+    def bool(self, scope, d):
+        """A condition, tried again when it compares a thing with itself."""
+        for _ in range(4):
+            text = self.condition(scope, d)
+            sides = text.strip("()").split(" ")
+            if len(sides) != 3 or sides[0] != sides[2] and not self.fixed(sides):
+                break
+        return text
+
+    def fixed(self, sides):
+        """Whether both sides are plain values."""
+        plain = lambda s: s.lstrip("-").isdigit() or s in self.enum.of
+        return plain(sides[0]) and plain(sides[2])
+
+    def condition(self, scope, d):
+        have = self.reading(scope, lambda t: t.kind == "bool")
+        if d <= 0 and have and self.often(40):
+            return self.one(have)
+        r = self.r.random()
+        if d > 0 and r < 0.35:
+            a, b = self.bool(scope, d - 1), self.bool(scope, d - 1)
+            return f"({a} {self.one(['and', 'or', 'and', 'or', 'implies'])} {b})"
+        if d > 0 and r < 0.42:
+            return f"(not {self.bool(scope, d - 1)})"
+        if d > 0 and r < 0.55:
+            x, s, t = self.members(scope, d - 1)
+            return f"({self.one(['all', 'some'])} {x} in {s}: {self.bool(scope.plus(x, t), d - 1)})"
+        if r < 0.62 and scope.me is None:
+            at = self.places()
+            if at:
+                return self.one(at)
+        if r < 0.75:
+            op = self.one(["<", "<=", ">", ">=", "==", "!="])
+            return f"({self.number(scope, d)} {op} {self.number(scope, max(d - 1, 0))})"
+        if r < 0.8 and d > 0:
+            t = self.small()
+            return f"({self.expr(t, scope, d - 1)} {self.one(['in', 'not in'])} {self.set(set_of(t), scope, d - 1)})"
+        if r < 0.84:
+            sets = [(n, t) for n, t in scope.reads if t.kind == "set"]
+            if sets:
+                n, t = self.one(sets)
+                return f"({n} subset of {self.set(t, scope, d - 1)})"
+        vars = [(n, t) for n, t in scope.reads if t.kind != "bool"]
+        if not vars:
+            return self.one(["true", "false"])
+        n, t = self.one(vars)
+        return f"({n} {self.one(['==', '!='])} {self.expr(t, scope, max(d - 1, 0))})"
+
+    def places(self):
+        """Conditions on where the processes are."""
+        found = []
+        for a in self.actors:
+            copies = a["ref"].of if a["ref"] else [a["name"]]
+            for c in copies:
+                found += [f"({c} is at {s})" for s in a["steps"]]
+                if a["steps"]:
+                    found.append(f"({c} is done)")
+        return found
+
+    # Steps.
+
+    def line(self, indent, text):
+        self.out.append("    " * indent + text)
+
+    def guard(self, i, scope):
+        if self.often(45):
+            self.line(i, f"when {self.bool(scope, 1)}")
+
+    def block(self, i, scope, n, sends=True):
+        """Some statements; gives back whether there are any."""
+        for _ in range(n):
+            scope = self.statement(i, scope, sends)
+
+    def statement(self, i, scope, sends):
+        r = self.r.random()
+        if r < 0.12:
+            self.line(i, f"if {self.bool(scope, 1)}:")
+            self.block(i + 1, scope, 1, sends)
+            if self.often(30):
+                self.line(i, f"elif {self.bool(scope, 1)}:")
+                self.block(i + 1, scope, 1, sends)
+            if self.often(60):
+                self.line(i, "else:")
+                self.block(i + 1, scope, 1, sends)
+            return scope
+        if r < 0.17:
+            x, s, t = self.members(scope, 1)
+            self.line(i, f"for {x} in {s}:")
+            self.block(i + 1, scope.plus(x, t), 1, False)
+            return scope
+        if r < 0.24:
+            t, x = self.type(), self.fresh("l")
+            if t.kind in ("range", "names", "bool", "ref", "record"):
+                self.line(i, f"let {x} = {self.expr(t, scope, 1)}")
+                return scope.plus(x, t)
+        if r < 0.31:
+            t, x = self.small(), self.fresh("p")
+            s = self.domain(t) if self.often(60) else self.set(set_of(t), scope, 1)
+            self.line(i, f"pick {x} from {s}")
+            return scope.plus(x, t)
+        if r < 0.37:
+            unions = [(n, t) for n, t in scope.reads if t.kind == "union"]
+            if unions:
+                n, t = self.one(unions)
+                self.line(i, f"match {n}:")
+                self.cases(i + 1, t, scope, sends)
+                return scope
+        if r < 0.39:
+            self.line(i, f'assert {self.bool(scope, 1)}, "checked"')
+            return scope
+        if r < 0.5 and sends and self.channels:
+            self.send(i, scope)
+            return scope
+        self.assign(i, scope)
+        return scope
+
+    def cases(self, i, t, scope, sends):
+        for name, fields in t.of:
+            if self.often(20):
+                break
+            names = [(self.fresh("f"), u) for _, u in fields]
+            inside = scope
+            for x, u in names:
+                inside = inside.plus(x, u)
+            of = ", ".join(f"{f}: {x}" for (f, _), (x, _) in zip(fields, names))
+            self.line(i, f"case {name}({of}):" if fields else f"case {name}:")
+            self.block(i + 1, inside, 1, sends)
+        self.line(i, "case _:")
+        self.block(i + 1, scope, 1, sends)
+
+    def assign(self, i, scope):
+        name, t = self.one(scope.writes)
+        if numeric(t) and self.often(35):
+            up = t.kind == "int" or self.often(4)
+            if up:
+                self.line(i, f"{name} {self.one(['+=', '-='])} 1")
+            else:
+                lo, hi = t.of
+                step = self.one([f"min({name} + 1, {hi})", f"max({name} - 1, {lo})"])
+                self.line(i, f"{name} = {step}")
+        elif t.kind == "map" and self.often(70):
+            k = self.expr(t.of[0], scope, 1)
+            self.line(i, f"{name}[{k}] = {self.expr(t.of[1], scope, 1)}")
+        elif t.kind == "record" and self.often(60):
+            f, u = self.one(t.of)
+            self.line(i, f"{name}.{f} = {self.expr(u, scope, 1)}")
+        else:
+            value = next((v for v in (self.expr(t, scope, 2) for _ in range(5)) if v != name), name)
+            self.line(i, f"{name} = {value}")
+
+    def message(self, scope):
+        name, fields = self.one(self.union.of)
+        if not fields:
+            return name
+        return self.fields(name, fields, lambda u: self.expr(u, scope, 1), "()")
+
+    def send(self, i, scope):
+        c = self.one(self.channels)
+        if c["per"] and self.often(30):
+            self.line(i, f"broadcast {self.message(scope)} on {c['name']}")
+            return
+        to = f"[{self.expr(c['per'], scope, 1)}]" if c["per"] else ""
+        self.line(i, f"send {self.message(scope)} on {c['name']}{to}")
+
+    def options(self, *extra):
+        r = self.r.random()
+        some = list(extra)
+        if r < 0.2:
+            some.append("unfair")
+        elif r < 0.35:
+            some.append("strongly fair")
+        return f" ({', '.join(some)})" if some else ""
+
+    def progress(self):
+        return ["progress"] if self.live and self.often(8) else []
+
+    def action(self, i, scope, prefix=""):
+        name = self.fresh("Act")
+        param = ""
+        if self.often(20):
+            t, x = self.small(), self.fresh("q")
+            param = f"({x}: {t.text})"
+            scope = scope.plus(x, t)
+        self.line(i, f"action {name}{param}{self.options(*self.progress())}:")
+        self.guard(i + 1, scope)
+        self.block(i + 1, scope, self.one([1, 2, 2, 3]))
+        self.events.append(prefix + name)
+
+    def process(self, i, a, scope):
+        self.line(i, f"process{self.options()}:")
+        i += 1
+        looping = self.often(65)
+        if looping:
+            self.line(i, "loop:")
+            i += 1
+        steps = self.one([1, 2, 2, 3])
+        a["steps"].append("start")
+        for k in range(steps):
+            if k:
+                name = self.fresh("s")
+                self.line(i, f"then {name}{' (progress)' if self.progress() else ''}")
+                a["steps"].append(name)
+            inside = scope
+            mine = [c for c in self.channels if c["per"] in (None, a["ref"])]
+            if mine and self.often(35):
+                c = self.one(mine)
+                at = f"{c['name']}[me]" if c["per"] else c["name"]
+                if self.often(50):
+                    x = self.fresh("m")
+                    self.line(i, f"receive {x} from {at}")
+                    inside = inside.plus(x, self.union)
+                else:
+                    text, inside = self.pattern(inside)
+                    self.line(i, f"receive {text} from {at}")
+            else:
+                self.guard(i, scope)
+            if self.often(15) and k:
+                self.line(i, f"if {self.bool(inside, 1)}:")
+                name = self.fresh("s")
+                self.assign(i + 1, inside)
+                self.line(i + 1, f"then {name}")
+                a["steps"].append(name)
+                self.assign(i + 1, scope)
+            self.block(i, inside if self.often(50) else scope, self.one([1, 1, 2]))
+
+    def pattern(self, scope):
+        name, fields = self.one(self.union.of)
+        if not fields:
+            return name, scope
+        parts = []
+        for f, t in fields:
+            if self.often(20):
+                parts.append(f"{f}: _")
+                continue
+            x = self.fresh("f")
+            parts.append(f"{f}: {x}")
+            scope = scope.plus(x, t)
+        return f"{name}({', '.join(parts)})", scope
+
+    def handler(self, i, a, scope):
+        mine = [c for c in self.channels if c["per"] in (None, a["ref"])]
+        if not mine:
+            return
+        c = self.one(mine)
+        at = f"{c['name']}[me]" if c["per"] else c["name"]
+        text, inside = self.pattern(scope)
+        self.line(i, f"on {text} from {at}:")
+        if self.often(20):
+            self.line(i + 1, f"when {self.bool(inside, 1)}")
+        self.block(i + 1, inside, self.one([1, 2]))
+
+    def initial(self, t):
+        if t.kind not in ("list", "int") and self.often(10):
+            return "any"
+        return self.literal(t)
+
+    # The whole model.
+
+    def build(self):
+        r = self.r
+        names = ["red", "green", "blue"][: self.one([2, 3])]
+        self.enum = Ty("names", "Colour", *names)
+        self.line(0, 'model "Random"')
+        self.line(0, "type Colour = " + " | ".join(names))
+        plan = []
+        for _ in range(self.one([0, 1, 1, 2])):
+            name = self.fresh("Actor")
+            how = self.one(["one", "count", "count", "keyed"])
+            a = {"name": name, "vars": [], "steps": [], "ref": None, "how": how}
+            if how == "count":
+                a["ref"] = Ty("ref", name, *[f"{name}[{i}]" for i in range(1, self.one([1, 2, 2]) + 1)])
+            elif how == "keyed":
+                a["ref"] = Ty("ref", name, *[f"{name}[{n}]" for n in names[:2]])
+            plan.append(a)
+        self.actors = plan
+        fields = lambda: [(self.fresh("f"), self.small()) for _ in range(self.one([1, 2]))]
+        self.record = Ty("record", "Box", *fields())
+        self.line(0, "type Box = { " + ", ".join(f"{f}: {t.text}" for f, t in self.record.of) + " }")
+        variants = [("Ping", []), ("Data", fields()), ("Stop", [])][: self.one([2, 3])]
+        self.union = Ty("union", "Msg", *variants)
+        show = lambda v: v[0] + (f"({', '.join(f'{f}: {t.text}' for f, t in v[1])})" if v[1] else "")
+        self.line(0, "type Msg = " + " | ".join(show(v) for v in variants))
+        for _ in range(self.one([2, 2, 3, 4])):
+            t = self.type() if self.often(95) else INT
+            name = self.fresh("v")
+            self.globals.append((name, t))
+            self.line(0, f"var {name}: {t.text} = {self.initial(t)}")
+        for a in self.actors:
+            for _ in range(self.one([0, 1, 1])):
+                a["vars"].append((self.fresh("w"), self.small() if self.often(80) else self.type()))
+        for _ in range(self.one([0, 0, 1]) if self.actors else 0):
+            per = self.one([None] + [a["ref"] for a in self.actors if a["ref"]])
+            c = {"name": self.fresh("net"), "per": per}
+            some = [o for o in ["reorder", "lossy", "duplicate", "drop when full"] if self.often(18)]
+            if "lossy" in some and self.often(40):
+                some[some.index("lossy")] = "unfair loss"
+            text = f" ({', '.join(some)})" if some else ""
+            to = f" per {per.text}" if per else ""
+            self.line(0, f"channel {c['name']}{to}: Msg max {self.one([1, 1, 2])}{text}")
+            self.channels.append(c)
+        scope = Scope(self.globals, self.globals)
+        for _ in range(self.one([0, 0, 1])):
+            name, t = self.fresh("def"), self.one([BOOL, INT, self.small()])
+            self.line(0, f"def {name} = {self.expr(t, scope, 2)}")
+            scope = Scope(scope.reads + [(name, t)], scope.writes)
+        for _ in range(self.one([2, 3, 3, 4]) if not self.actors or self.often(60) else 0):
+            self.action(0, scope)
+        for a in self.actors:
+            self.actor(a, scope)
+        if self.often(15):
+            self.line(0, f"done when {self.bool(scope, 1)}")
+        if self.live:
+            self.line(0, f'expect "live": {self.temporal(scope)}')
+        else:
+            self.rules(scope)
+        self.line(0, "check:")
+        self.line(1, "max states 20000")
+        self.line(1, "int in -4..4")
+        if self.often(40):
+            self.line(1, "deadlock off")
+        if not self.live and self.often(6):
+            self.line(1, f"explore only where {self.bool(scope, 1)}")
+        self.text = "\n".join(self.out) + "\n"
+
+    def actor(self, a, scope):
+        how = a["how"]
+        copies = {
+            "one": "",
+            "count": f" count {len(a['ref'].of) if a['ref'] else 1}",
+            "keyed": " in {" + ", ".join(self.enum.of[:2]) + "}",
+        }[how]
+        faults = ""
+        if self.often(12):
+            faults = " (may crash)"
+            if self.often(70):
+                back = [n for n, _ in a["vars"] if self.often(60)]
+                faults = f" (may crash, restart resetting {', '.join(back)})" if back else faults
+        self.line(0, f"actor {a['name']}{copies}{faults}:")
+        for n, t in a["vars"]:
+            self.line(1, f"var {n}: {t.text} = {self.initial(t)}")
+        both = a["vars"] + scope.reads
+        writes = a["vars"] * 2 + scope.writes
+        me = a["ref"].text if a["ref"] else a["name"]
+        mine = Scope(both, writes, me)
+        if how == "count":
+            mine = mine.plus("me.id", between(1, len(a["ref"].of)))
+        elif how == "keyed":
+            mine = mine.plus("me.id", self.enum)
+        prefix = f"{self.one(a['ref'].of)}." if a["ref"] else f"{a['name']}."
+        timer = self.often(12)
+        if timer:
+            self.line(1, "timer clock: 0..2")
+        kinds = [k for k in ("process", "action", "handler") if self.often(50)] or ["action"]
+        if self.channels and "handler" not in kinds and self.often(50):
+            kinds.append("handler")
+        for k in kinds:
+            if k == "process":
+                self.process(1, a, mine)
+                self.events += [prefix + s for s in a["steps"]]
+            elif k == "action":
+                self.action(1, mine, prefix)
+            else:
+                self.handler(1, a, mine)
+        if timer:
+            self.line(1, "action Wind:")
+            self.line(2, f"when clock == none or clock expired")
+            self.line(2, "start clock for 1")
+            self.assign(2, mine)
+        if kinds == ["handler"] and self.out[-1].startswith("actor"):
+            self.action(1, mine, prefix)
+
+    # Rules.
+
+    def rules(self, scope):
+        n = 0
+        for _ in range(self.one([2, 3, 4])):
+            n += 1
+            r = self.r.random()
+            if r < 0.4:
+                rule = f"always {self.bool(scope, 2)}"
+            elif r < 0.5:
+                rule = f"never {self.bool(scope, 2)}"
+            elif r < 0.7:
+                rule = f"possible {self.bool(scope, 2)}"
+            elif r < 0.8:
+                rule = f"always {self.about_step(scope)}"
+            elif r < 0.85:
+                rule = f"conserved {self.number(scope, 1)}"
+            elif self.events:
+                rule = f"never ({self.sequence(scope)})"
+            else:
+                rule = f"always {self.bool(scope, 1)}"
+            self.line(0, f'expect "rule {n}": {rule}')
+        if self.often(15) and self.events:
+            self.line(0, f'scenario "a run": {self.sequence(scope)}')
+        if self.often(12):
+            self.monitor(scope)
+
+    def about_step(self, scope):
+        n, t = self.one(self.globals)
+        r = self.r.random()
+        if r < 0.4 and numeric(t):
+            return f"({n} {self.one(['<=', '>=', '=='])} was {n})"
+        if r < 0.7 and self.events:
+            return f"(last step is {self.one(self.events)} implies {self.bool(scope, 1)})"
+        return f"(was {n} == {self.literal(t)} implies {self.bool(scope, 1)})"
+
+    def event(self, scope):
+        if self.events and self.often(80):
+            return self.one(self.events)
+        return f"[{self.bool(scope, 1)}]"
+
+    def sequence(self, scope):
+        out = self.event(scope)
+        for _ in range(self.one([1, 1, 2])):
+            r = self.r.random()
+            if r < 0.5:
+                out += " then "
+            elif r < 0.75:
+                out += " then immediately "
+            else:
+                out += f" then, without {self.event(scope)}, "
+            out += self.event(scope)
+        return out
+
+    def monitor(self, scope):
+        self.line(0, 'monitor "watch":')
+        self.line(1, "var seen: 0..2 = 0")
+        inside = Scope([("seen", between(0, 2))] + scope.reads, [("seen", between(0, 2))])
+        self.line(1, f"on {self.event(scope)}:")
+        self.assign(2, inside)
+        self.line(1, f'assert {self.bool(inside, 1)}, "in order"')
+
+    def temporal(self, scope):
+        p = lambda: self.about_step(scope) if self.often(8) else self.bool(scope, 1)
+        r = self.r.random()
+        if r < 0.2:
+            return f"eventually {p()}"
+        if r < 0.4:
+            return f"always eventually {p()}"
+        if r < 0.55:
+            return f"eventually always {p()}"
+        if r < 0.8:
+            return f"{p()} leads to {p()}"
+        if r < 0.9:
+            t, x = self.small(), self.fresh("x")
+            return f"for each {x} in {self.domain(t)}: always eventually {self.bool(scope.plus(x, t), 1)}"
+        a, b = f"eventually {p()}", f"always {p()}"
+        return f"({a}) {self.one(['and', 'or', 'implies'])} ({b})"
+
+
+def model(seed):
+    return Model(seed).text
+
+
+if __name__ == "__main__":
+    import sys
+
+    print(model(int(sys.argv[1])), end="")

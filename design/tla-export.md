@@ -1,0 +1,96 @@
+# Export to TLA+
+
+`qedo export --tla` writes a model for the tools of TLA+, such as TLC:
+
+```sh
+qedo export --tla lock.qed --out tla
+cd tla && java -cp tla2tools.jar tlc2.TLC -config lock_2.cfg lock_2.tla
+```
+
+Use it to get a second opinion from another checker, or to carry on in TLA+
+when a model needs something that Qedo does not have.
+
+## What you get
+
+| File | Holds |
+| --- | --- |
+| `lock.tla` | the model as a TLA+ module |
+| `lock.cfg` | what TLC must check: every rule that has to hold |
+| `lock_<rule>.cfg` | one for each `possible` rule and scenario |
+
+A model with a sweep, such as `N in 1..3`, gives one module for each
+combination: `lock_1.tla`, `lock_2.tla` and so on. Comments at the top say
+which one it is.
+
+A `possible` rule turns into an invariant that says it never happens. TLC has
+to report that invariant as violated, and the run it prints shows how to get
+there. For a `scenario … (impossible)`, TLC has to find nothing.
+
+Here is a step of [`examples/lock.qed`](../examples/lock.qed) and what it
+turns into:
+
+```qedo
+process:
+    loop:
+        when holder == none
+        holder = me
+        then critical
+        holder = none
+```
+
+```text
+Worker_start(self) ==
+    /\ pc[self] = "start"
+    /\ holder = none
+    /\ holder' = self
+    /\ pc' = [pc EXCEPT ![self] = "critical"]
+
+Worker_critical(self) ==
+    /\ pc[self] = "critical"
+    /\ holder' = none
+    /\ pc' = [pc EXCEPT ![self] = "start"]
+```
+
+## How things are written
+
+| Qedo | TLA+ |
+| --- | --- |
+| variable of an actor | a function from its copies to values |
+| copies of `actor A count N` | the numbers `1..N` |
+| copies of `actor A in S` | the values of `S` |
+| names of an enum | strings |
+| message `Data(n: 1)` | the record `[type \|-> "Data", n \|-> 1]` |
+| `none` | the model value `none` |
+| list | a sequence, so the first place is 1 |
+| channel | a sequence, or a bag with `reorder` |
+| place in a `process` | the variable `pc` |
+| fair and strongly fair steps | `WF` and `SF` in `Fairness` |
+| `was`, `last step is`, patterns | extra variables that remember the last step |
+| leaving a type | `TypeOK`, or an `Assert` inside the step |
+| `explore only where`, `ignore`, `int in a..b` | `CONSTRAINT`, `VIEW`, `ACTION_CONSTRAINT` |
+
+TLC counts more states than Qedo when a module has the extra variables, and
+when Qedo treats copies of an actor as one (`symmetry auto`).
+
+## What is left out
+
+TLA+ has no way to say `always possible`, `next` or `until`. The command names
+these rules and leaves them out. A model with a step that has no translation is
+refused, with the line. That happens when a loop inside one step may go
+through more than 32 values, or when a step has too many different paths.
+
+`max depth`, `max states` and `engine simulate` are options of TLC's command
+line, so they are not in the files.
+
+## How it is tested
+
+[`export_check.py`](../crates/qedo-checker/tests/tlc/export_check.py) exports
+a model, runs TLC and Qedo, and compares the verdict on every rule, deadlocks,
+errors inside steps and the number of states. Continuous integration runs it on
+the example models. It can also write
+[random models](../crates/qedo-checker/tests/tlc/random_models.py) that mix
+most of the language:
+
+```sh
+python3 crates/qedo-checker/tests/tlc/export_check.py tla2tools.jar target/release/qedo --random 1 1000
+```

@@ -1,0 +1,561 @@
+//! The module around the steps: declarations, the start, fairness, the
+//! rules, and the configurations for TLC.
+
+use super::expr::{quoted, Cx, AND, NOT, OPERATOR, X};
+use super::step::{print, Item, Progress};
+use super::{Export, Helper, Memory, Src, Unit, View, Why, Writer, R};
+use crate::ir::*;
+use crate::value::Value;
+use std::collections::HashSet;
+
+/// The name of a property, as one word.
+fn slug(name: &str) -> String {
+    let words = name.split(|c: char| !c.is_ascii_alphanumeric());
+    let words: Vec<&str> = words.filter(|w| !w.is_empty()).collect();
+    words.join("_")
+}
+
+/// Rules of one kind, with the text of each.
+#[derive(Default)]
+struct Rules {
+    text: String,
+    invariants: Vec<String>,
+    properties: Vec<String>,
+    /// Name of the invariant to break, and of the property.
+    possible: Vec<(String, String)>,
+    left_out: Vec<(String, String)>,
+}
+
+struct Shape<'a> {
+    units: &'a [Unit],
+    memory: &'a Memory,
+    /// The variables that say how far each pattern has matched.
+    marks: Vec<String>,
+    /// Runs that end take one more step, which clears what is remembered.
+    finish: bool,
+}
+
+pub(super) fn write(
+    mut w: Writer,
+    name: &str,
+    units: &[Unit],
+    memory: &Memory,
+    patterns: &[(&Pattern, &[String])],
+) -> R<Export> {
+    let m = w.m;
+    let marks = patterns.iter().map(|_| w.global("matched", None)).collect();
+    let runs = |p: &Property| p.instances.iter().any(|i| matches!(i.check, Check::Ltl(_)));
+    let live = m.properties.iter().any(runs);
+    let shape = Shape {
+        units,
+        memory,
+        marks,
+        finish: live && !memory.is_empty(),
+    };
+    let stop = m.settings.deadlock && (m.done_when.is_some() || m.has_processes);
+    let init = start(&mut w, &shape, patterns)?;
+    let (record, finish) = match w.record {
+        true => remember(&mut w, &shape, patterns)?,
+        false => Default::default(),
+    };
+    let ended = if stop { Some(w.ended()?) } else { None };
+    let bounds = w.typed(Some(m.settings.int_bound))?;
+    let typed = w.typed(None)?;
+    let explored = match &m.settings.constraint {
+        Some(c) => Some(w.condition(c, &mut Cx::new(View::now(), None, &[]))?.s),
+        None => None,
+    };
+    let rules = rules(&mut w, &shape);
+
+    w.actor_sets.extend(units.iter().filter_map(|u| u.each));
+
+    // Everything is written, so the names in use are known.
+    let mut vars: Vec<String> = w.vars.iter().map(|v| v.name.clone()).collect();
+    vars.extend(remembered(&w, &shape));
+    let mut out = format!(
+        "{} MODULE {name} {}\n\\* {}\n\\* Written by `qedo export --tla`.\n",
+        "-".repeat(20),
+        "-".repeat(20),
+        m.name.replace('\n', " ")
+    );
+    for (n, v) in &m.sweep {
+        out += &format!("\\* With {n} = {}.\n", m.show(v));
+    }
+    out += "EXTENDS Integers, Sequences, FiniteSets, Bags, TLC\n\n";
+    out += "CONSTANT none\n";
+    let mut own = String::new();
+    if w.helpers.contains(&Helper::Before) {
+        let names: Vec<String> = names(m).iter().map(|s| quoted(s)).collect();
+        own += &format!("NameOrder == <<{}>>\n", names.join(", "));
+    }
+    for h in Helper::ALL {
+        if w.helpers.contains(&h) {
+            own += h.text();
+        }
+    }
+    for a in &w.actor_sets {
+        let all: Vec<String> = (0..m.actors[*a as usize].copies)
+            .map(|c| w.copy(*a, c))
+            .collect();
+        let all = match (&m.actors[*a as usize].keys, all.len()) {
+            (None, n @ 2..) => format!("1..{n}"),
+            _ => format!("{{{}}}", all.join(", ")),
+        };
+        own += &format!("{} == {all}\n", w.actor_names[*a as usize]);
+    }
+    if !own.is_empty() {
+        out += &format!("\n{own}");
+    }
+    if !vars.is_empty() {
+        out += &format!("\nVARIABLES {}\n", vars.join(", "));
+    }
+    out += &format!("vars == <<{}>>\n", vars.join(", "));
+    if !w.definitions.is_empty() {
+        out += &format!("\n{}", w.definitions.concat());
+    }
+    out += "\nTypeOK ==\n    ";
+    print(&typed, 4, &mut out);
+    out += "\nInit ==\n    ";
+    print(&init, 4, &mut out);
+    out += &record;
+    for u in units {
+        let arg = if u.each.is_some() { "(self)" } else { "" };
+        for (part, text) in &u.parts {
+            out += &format!("\n{part}{arg} ==\n{text}");
+        }
+        out += &format!("\n{}{arg} ==\n{}", u.name, u.text);
+    }
+    out += "\nNext ==\n";
+    for u in units {
+        out += &match u.each {
+            Some(a) => format!(
+                "    \\/ \\E self \\in {}: {}(self)\n",
+                w.actor_names[a as usize], u.name
+            ),
+            None => format!("    \\/ {}\n", u.name),
+        };
+    }
+    if units.is_empty() {
+        out += "    FALSE\n";
+    }
+    let mut steps = "Next".to_string();
+    if let Some(ended) = &ended {
+        out += &format!(
+            "\n\\* The run may stop here, so this is no deadlock.\nEnded == {}\nTerminating == Ended /\\ UNCHANGED vars\n",
+            ended.s
+        );
+        steps += " \\/ Terminating";
+    }
+    if shape.finish {
+        out += &finish;
+        steps += " \\/ Finish";
+    }
+    if live {
+        out += &fair(&w, &shape);
+        out += &format!("\nSpec == Init /\\ [][{steps}]_vars /\\ Fairness\n");
+    } else {
+        out += &format!("\nSpec == Init /\\ [][{steps}]_vars\n");
+    }
+    let mut config = String::from("SPECIFICATION Spec\nCONSTANT none = none\n");
+    if let Some(c) = explored {
+        out += &format!("\nExplored == {c}\n");
+        config += "CONSTRAINT Explored\n";
+    }
+    if !bounds.is_empty() {
+        let (lo, hi) = m.settings.int_bound;
+        out += &format!("\n\\* `int` is only explored from {lo} to {hi}.\nIntBound ==\n    ");
+        print(&bounds, 4, &mut out);
+        config += "ACTION_CONSTRAINT IntBound\n";
+    }
+    if !m.settings.ignore.is_empty() {
+        let hidden: HashSet<usize> = m
+            .settings
+            .ignore
+            .iter()
+            .map(|s| w.slots[*s as usize].0)
+            .collect();
+        let seen = vars.iter().enumerate().filter(|(i, _)| !hidden.contains(i));
+        let seen: Vec<&str> = seen.map(|(_, v)| v.as_str()).collect();
+        out += &format!("\nView == <<{}>>\n", seen.join(", "));
+        config += "VIEW View\n";
+    }
+    if !m.settings.deadlock {
+        config += "CHECK_DEADLOCK FALSE\n";
+    }
+    out += &rules.text;
+    for (name, why) in &rules.left_out {
+        out += &format!("\n\\* Left out: \"{name}\": {why}.\n");
+    }
+    out += &"=".repeat(48 + name.len());
+    out.push('\n');
+    let possible = rules.possible.iter();
+    let possible =
+        possible.map(|(n, p)| (n.clone(), p.clone(), format!("{config}INVARIANT {n}\n")));
+    let possible = possible.collect();
+    config += "INVARIANT TypeOK\n";
+    for i in &rules.invariants {
+        config += &format!("INVARIANT {i}\n");
+    }
+    for p in &rules.properties {
+        config += &format!("PROPERTY {p}\n");
+    }
+    Ok(Export {
+        module: out,
+        config,
+        possible,
+        left_out: rules.left_out,
+    })
+}
+
+/// Every plain name of the model, in the order Qedo sorts them.
+fn names(m: &Model) -> Vec<String> {
+    let plain = |s: &u32| !m.constants.contains(s);
+    let mut all = std::collections::BTreeSet::new();
+    let mut value = |v: &Value| {
+        let mut todo = vec![v.clone()];
+        while let Some(v) = todo.pop() {
+            match v {
+                Value::Sym(s) => {
+                    all.insert(s);
+                }
+                Value::Variant(_, vs) | Value::Tuple(vs) | Value::List(vs) => {
+                    todo.extend(vs.iter().cloned())
+                }
+                Value::Record(fs) => todo.extend(fs.iter().map(|f| f.1.clone())),
+                Value::Set(vs) => todo.extend(vs.iter().cloned()),
+                Value::Map(kvs) => {
+                    todo.extend(kvs.iter().flat_map(|(k, v)| [k.clone(), v.clone()]))
+                }
+                _ => {}
+            }
+        }
+    };
+    crate::visit::model(m, &mut |e, _| {
+        crate::visit::walk(e, &mut |x| {
+            if let K::Lit(v) = &x.k {
+                value(v);
+            }
+        })
+    });
+    for a in &m.actors {
+        a.keys.iter().flatten().for_each(&mut value);
+    }
+    for s in &m.slots {
+        let mut todo = vec![&s.ty];
+        while let Some(t) = todo.pop() {
+            use crate::ty::Ty;
+            match t {
+                Ty::OneOf(vs) => vs.iter().for_each(&mut value),
+                Ty::Set(t) | Ty::List(t, _) | Ty::Optional(t) => todo.push(t),
+                Ty::Map(k, v) => todo.extend([&**k, &**v]),
+                Ty::Tuple(ts) => todo.extend(ts),
+                Ty::Record(fs) => todo.extend(fs.iter().map(|f| &f.1)),
+                Ty::Union(vs) => todo.extend(vs.iter().flat_map(|v| v.1.iter().map(|f| &f.1))),
+                _ => {}
+            }
+        }
+    }
+    let names = all.iter().filter(|s| plain(s));
+    names.map(|s| m.syms.name(*s).to_string()).collect()
+}
+
+/// The variables that remember the last step.
+fn remembered(w: &Writer, shape: &Shape) -> Vec<String> {
+    let last = shape.memory.events || shape.memory.progress || shape.finish;
+    let mut out: Vec<String> = last.then(|| "last".to_string()).into_iter().collect();
+    let was = shape.memory.was.iter();
+    out.extend(was.map(|v| format!("was_{}", w.vars[*v].name)));
+    out.extend(shape.marks.iter().cloned());
+    out
+}
+
+/// What `last` holds: only what some rule asks for.
+fn last(shape: &Shape, events: &str, progress: &str, ended: &str) -> String {
+    let parts = [
+        (shape.memory.events, "events", events),
+        (shape.memory.progress, "progress", progress),
+        (shape.finish, "ended", ended),
+    ];
+    let parts = parts.iter().filter(|p| p.0);
+    let parts: Vec<String> = parts.map(|(_, n, v)| format!("{n} |-> {v}")).collect();
+    format!("[{}]", parts.join(", "))
+}
+
+fn start(w: &mut Writer, shape: &Shape, patterns: &[(&Pattern, &[String])]) -> R<Vec<Item>> {
+    let mut out: Vec<Item> = w.start()?.into_iter().map(Item::Is).collect();
+    for v in remembered(w, shape) {
+        if v == "last" {
+            out.push(Item::Is(format!(
+                "last = {}",
+                last(shape, "<<>>", "FALSE", "FALSE")
+            )));
+        } else if let Some(x) = v.strip_prefix("was_") {
+            out.push(Item::Is(format!("{v} = {x}")));
+        }
+    }
+    for ((p, names), mark) in patterns.iter().zip(&shape.marks) {
+        out.push(Item::Is(format!(
+            "{mark} = {}",
+            w.matched(p, mark, names, true)?
+        )));
+    }
+    for a in &w.m.assumes {
+        let x = w.expr(a, &mut Cx::new(View::now(), None, &[]), None)?;
+        out.push(w.guard(&x));
+    }
+    Ok(out)
+}
+
+/// `Record`, the end of every step, and `Finish`.
+fn remember(
+    w: &mut Writer,
+    shape: &Shape,
+    patterns: &[(&Pattern, &[String])],
+) -> R<(String, String)> {
+    let mut items = vec![];
+    let mut done = vec![
+        Item::Is("~last.ended".into()),
+        Item::Is("~ENABLED Next".into()),
+    ];
+    for v in remembered(w, shape) {
+        if v == "last" {
+            let now = last(shape, "events", "progress", "FALSE");
+            items.push(Item::Is(format!("last' = {now}")));
+            done.push(Item::Is(format!(
+                "last' = {}",
+                last(shape, "<<>>", "TRUE", "TRUE")
+            )));
+        } else if let Some(x) = v.strip_prefix("was_") {
+            items.push(Item::Is(format!("{v}' = {x}")));
+            done.push(Item::Is(format!("{v}' = {x}")));
+        }
+    }
+    for ((p, names), mark) in patterns.iter().zip(&shape.marks) {
+        items.push(Item::Is(format!(
+            "{mark}' = {}",
+            w.matched(p, mark, names, false)?
+        )));
+    }
+    let mut record = String::from(
+        "\n\\* What the rules need to know about the last step: its events, and\n\
+         \\* whether it was marked as progress.\nRecord(events, progress) ==\n    ",
+    );
+    print(&items, 4, &mut record);
+    let mut finish = String::new();
+    if shape.finish {
+        let same = w.vars.iter().map(|v| v.name.as_str());
+        let same: Vec<&str> = same.chain(shape.marks.iter().map(|s| s.as_str())).collect();
+        done.push(Item::Is(format!("UNCHANGED <<{}>>", same.join(", "))));
+        finish.push_str("\n\\* When a run ends, there is no last step any more.\nFinish ==\n    ");
+        print(&done, 4, &mut finish);
+    }
+    Ok((record, finish))
+}
+
+/// The fairness of the steps, exactly as Qedo sees it.
+fn fair(w: &Writer, shape: &Shape) -> String {
+    let mut out = String::new();
+    let mut lines = vec![];
+    let mut idle = false;
+    // A step that changes nothing also counts as taken; TLA+ does not see
+    // it, so where one is possible the step owes nothing.
+    let mut weak = |what: &str, moves: bool| {
+        idle |= !moves;
+        match moves {
+            true => format!("WF_vars({what})"),
+            false => format!("WF_vars({what} /\\ ~ENABLED ({what} /\\ UNCHANGED vars))"),
+        }
+    };
+    for u in shape.units {
+        let arg = if u.each.is_some() { "(self)" } else { "" };
+        let what = format!("{}{arg}", u.name);
+        let fair = match u.fairness {
+            Fairness::Unfair => continue,
+            Fairness::Weak => weak(&what, u.moves),
+            Fairness::Strong if u.moves => format!("SF_vars({what})"),
+            Fairness::Strong => {
+                format!("(SF_vars({what}) \\/ []<>(ENABLED ({what} /\\ UNCHANGED vars)))")
+            }
+        };
+        lines.push(match u.each {
+            Some(a) => format!("\\A self \\in {}: {fair}", w.actor_names[a as usize]),
+            None => fair,
+        });
+    }
+    // Some step is always taken while there is one, even an unfair one.
+    if shape.units.iter().any(|u| u.fairness == Fairness::Unfair) {
+        let moves = shape.units.iter().all(|u| u.moves);
+        lines.push(weak("Next", moves));
+    }
+    if shape.finish {
+        lines.push("WF_vars(Finish)".into());
+    }
+    if idle {
+        out += "\n\\* A step that would change nothing counts as taken.";
+    }
+    out += "\nFairness ==\n    ";
+    let items: Vec<Item> = lines.into_iter().map(Item::Is).collect();
+    print(&items, 4, &mut out);
+    out
+}
+
+fn rules(w: &mut Writer, shape: &Shape) -> Rules {
+    let m = w.m;
+    let mut out = Rules::default();
+    let mut marks = shape.marks.iter();
+    for p in &m.properties {
+        let marks: Vec<&String> = p
+            .instances
+            .iter()
+            .map(|i| match i.check {
+                Check::Never(_) | Check::Witness(_) => marks.next(),
+                _ => None,
+            })
+            .map(|m| m.unwrap_or(&p.name))
+            .collect();
+        let base = slug(&p.name);
+        let before = (w.operators.len(), w.definitions.len());
+        if let Err(why) = rule(w, shape, p, &base, &marks, &mut out) {
+            w.operators.truncate(before.0);
+            w.definitions.truncate(before.1);
+            out.left_out.push((p.name.replace('\n', " "), why.message));
+        }
+    }
+    out
+}
+
+fn rule(
+    w: &mut Writer,
+    shape: &Shape,
+    p: &Property,
+    base: &str,
+    marks: &[&String],
+    out: &mut Rules,
+) -> R<()> {
+    let title = format!("\n\\* {}\n", p.name.replace('\n', " "));
+    let mut all: Vec<X> = vec![];
+    let mut lasting = false;
+    let mut text = String::new();
+    let mut possible = vec![];
+    for (i, mark) in p.instances.iter().zip(marks) {
+        let mut cx = Cx::new(View::rule(), None, &i.names);
+        let mut memory = Memory::default();
+        crate::visit::check(&i.check, &mut |e| memory.note(w, e));
+        // The step that ends a run is none of the model's.
+        let over = |x: X| match shape.finish && !memory.is_empty() {
+            true => X::new(format!("last.ended \\/ {}", x.at(NOT)), 3, x.ty),
+            false => x,
+        };
+        let not = |x: X| X::new(format!("~{}", x.atom()), 4, x.ty);
+        let steps = |w: &Writer, p: &Pattern, mark: &str| {
+            let _ = w;
+            X::new(
+                format!("{} \\notin {mark}", p.events.len()),
+                5,
+                crate::ty::Ty::Bool,
+            )
+        };
+        match &i.check {
+            Check::Invariant(e) => {
+                let x = w.expr(e, &mut cx, None)?;
+                all.push(over(x));
+            }
+            Check::Start(e) => {
+                lasting = true;
+                all.push(w.expr(e, &mut cx, None)?);
+            }
+            Check::Conserved(e) => {
+                lasting = true;
+                let now = w.expr(e, &mut cx, None)?.at(OPERATOR);
+                let step = View {
+                    cur: Src::Next,
+                    ..View::now()
+                };
+                let next = w
+                    .expr(e, &mut Cx::new(step, None, &i.names), None)?
+                    .at(OPERATOR);
+                let s = format!("[][{next} = {now}]_vars");
+                all.push(X::new(s, 4, crate::ty::Ty::Bool));
+            }
+            c @ Check::Ltl(_) if super::is_progress(c) && !shape.memory.progress => {
+                lasting = true;
+                let steps: Vec<String> =
+                    shape.units.iter().filter_map(|u| progress(w, u)).collect();
+                text += "ProgressStep ==\n";
+                for s in steps {
+                    text += &format!("    \\/ {s}\n");
+                }
+                let s = "[]<><<ProgressStep>>_vars \\/ <>[](~ENABLED Next)";
+                all.push(X::new(s, 3, crate::ty::Ty::Bool));
+            }
+            Check::Ltl(f) => {
+                lasting = true;
+                all.push(w.formula(f, &mut cx)?);
+            }
+            Check::Never(p) => all.push(steps(w, p, mark)),
+            Check::Witness(p) => possible.push(steps(w, p, mark)),
+            Check::Possible(e) => {
+                let x = w.expr(e, &mut cx, None)?;
+                possible.push(over(not(x)));
+            }
+            Check::AlwaysPossible(_) => {
+                return Err(Why::new(
+                    p.span,
+                    "TLA+ cannot say that something stays possible",
+                ))
+            }
+        }
+    }
+    let mut one = |w: &mut Writer, xs: &[X], title: &str| {
+        let name = w.global(base, None);
+        out.text += title;
+        out.text += &text;
+        match xs {
+            [x] => out.text += &format!("{name} == {}\n", x.s),
+            xs => {
+                out.text += &format!("{name} ==\n    ");
+                let xs: Vec<Item> = xs.iter().map(|x| Item::Is(x.at(AND))).collect();
+                print(&xs, 4, &mut out.text);
+            }
+        }
+        name
+    };
+    if possible.is_empty() {
+        let name = one(w, &all, &title);
+        let list = if lasting {
+            &mut out.properties
+        } else {
+            &mut out.invariants
+        };
+        list.push(name);
+        return Ok(());
+    }
+    for (x, i) in possible.into_iter().zip(&p.instances) {
+        let title = match i.binding.is_empty() {
+            true => format!("{title}\\* Possible if TLC finds this violated.\n"),
+            false => format!(
+                "{title}\\* With {}: possible if TLC finds this violated.\n",
+                i.binding
+            ),
+        };
+        let name = one(w, &[x], &title);
+        out.possible.push((name, p.name.clone()));
+    }
+    Ok(())
+}
+
+/// The steps of a unit marked as progress.
+fn progress(w: &Writer, u: &Unit) -> Option<String> {
+    let names = match &u.progress {
+        Progress::No => return None,
+        Progress::All => std::slice::from_ref(&u.name),
+        Progress::Parts(names) => names,
+    };
+    let arg = if u.each.is_some() { "(self)" } else { "" };
+    let all: Vec<String> = names.iter().map(|n| format!("{n}{arg}")).collect();
+    let all = all.join(" \\/ ");
+    Some(match u.each {
+        Some(a) => format!("\\E self \\in {}: {all}", w.actor_names[a as usize]),
+        None => all,
+    })
+}

@@ -42,4 +42,5 @@ If you used the repository before this release, these names, results and rules c
 - Studio opens the example named in its address, such as `#example=transfer`, or the model that the address carries.
 - `qedo prove --lower` proves methods that already exist in Go, Java, Kotlin, Rust and TypeScript, from what their compiler makes of them.
 - `qedo induct` proves rules for any number of actors.
+- `qedo export --tla` writes a model for the tools of TLA+, such as TLC.
 - `refines "simple.qed" where x means …` checks that a model follows a simpler one, and `qedo patterns` has eight simpler models to follow.
