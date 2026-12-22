@@ -12,6 +12,7 @@ def twos(k: 0..3) = {1} if k == 0 else {x * 2 for x in twos(k - 1)}
 def total(k: 0..3) = 1 if k == 0 else (sum x in {total(k - 1), 10 * k + 1}: x)
 def has(k: 0..3) = k == 0 or (not has(k - 1)) or k in up(k)
 def all_have = has(3)
+def much(k: 0..3) = 0 if k == 0 else much(k - 1) + (1 if has(k) else 5)
 def later(k: 0..3) = has(2) if k == 0 else later(k - 1)
 def even(k: 0..3) = true if k == 0 else odd(k - 1)
 def odd(k: 0..3) = false if k == 0 else even(k - 1)
@@ -22,6 +23,7 @@ action Add:
     pick e from {(b, c), (c, d)}
     edges = with(edges, e)
     n = (n + 1) mod 4
+expect "much": always much(n) == n
 expect "reach": possible d in reach(3)
 expect "up": always up(n) == range(1, n + 1)
 expect "before": always len(before(n)) == n + 1 and before(n)[0] == n

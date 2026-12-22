@@ -436,6 +436,14 @@ impl Writer<'_> {
     }
 
     pub fn expr(&mut self, e: &E, cx: &mut Cx, want: Option<&Ty>) -> R<X> {
+        match self.known_expr(e, cx, want) {
+            // It may be fine once all types are known, in the next round.
+            Err(_) if self.guessed => Ok(X::tight("none", nothing())),
+            x => x,
+        }
+    }
+
+    fn known_expr(&mut self, e: &E, cx: &mut Cx, want: Option<&Ty>) -> R<X> {
         let span = e.span;
         let fail = |why: &str| Err(super::Why::new(span, why));
         let checked = std::mem::take(&mut cx.checked);
@@ -510,16 +518,9 @@ impl Writer<'_> {
             K::Cond(c, a, b) => {
                 let c = self.expr(c, cx, None)?;
                 cx.checked = checked;
-                let x = self.expr(a, cx, want);
+                let x = self.expr(a, cx, want)?;
                 cx.checked = checked;
-                let y = self.expr(b, cx, want);
-                let (x, y) = match (x, y) {
-                    (Err(why), Ok(x)) | (Ok(x), Err(why)) if why.open => {
-                        self.guessed = true;
-                        (x.clone(), x)
-                    }
-                    (x, y) => (x?, y?),
-                };
+                let y = self.expr(b, cx, want)?;
                 let (x, y) = (self.as_map(&x, &y.ty), self.as_map(&y, &x.ty));
                 let ty = self.joined(&x.ty, &y.ty, span)?;
                 X::new(format!("IF {} THEN {} ELSE {}", c.s, x.s, y.s), OPEN, ty)
@@ -801,17 +802,6 @@ impl Writer<'_> {
         Ok(X::tight(x.atom() + &at, ty))
     }
 
-    /// Expression `e`, which is true or false whatever its parts are.
-    fn holds(&mut self, e: &E, cx: &mut Cx) -> R<X> {
-        match self.expr(e, cx, None) {
-            Err(why) if why.open => {
-                self.guessed = true;
-                Ok(bool_x("TRUE".into(), TIGHT))
-            }
-            x => x,
-        }
-    }
-
     fn binary(&mut self, op: BinaryOp, a: &E, b: &E, cx: &mut Cx, span: Span) -> R<X> {
         use BinaryOp::*;
         match op {
@@ -821,8 +811,8 @@ impl Writer<'_> {
                     Or => ("\\/", OR),
                     _ => ("=>", IMPLIES),
                 };
-                let x = self.holds(a, cx)?;
-                let y = self.holds(b, cx)?;
+                let x = self.expr(a, cx, None)?;
+                let y = self.expr(b, cx, None)?;
                 // `/\` and `\/` do not mix without brackets, nor does `=>`
                 // chain.
                 let side = |x: &X| match op != Implies && x.level == level {
@@ -882,6 +872,11 @@ impl Writer<'_> {
         if op == Sub && matches!(kind, Some(Ty::Map(..))) {
             // `s - {}`, where `{}` is a map.
             self.joined(&x.ty, &y.ty, span)?;
+        }
+        let open = self.guessed && [&x, &y].iter().all(|x| types::is_nothing(&x.ty));
+        if open && matches!(op, Add | Sub) {
+            // Numbers or collections: the next round knows.
+            return Ok(X::tight("none", nothing()));
         }
         if matches!(op, Add | Sub | Mul | Div | Mod | Range) && !lists {
             self.number(&x, span)?;

@@ -25,13 +25,15 @@ Spec == Init /\ [][Next]_vars
 \* n
 n_2 == n < 3
 
-\* Left out: "same": this uses itself in every case.
+\* Left out: "same": it is not clear what kind of value this gives back, as it uses itself.
 
 \* Left out: "both": it is not clear what kind of value this gives back, as it uses itself.
 
 \* Left out: "inner": it is not clear what kind of value this gives back, as it uses itself.
 
 \* Left out: "deep": it is not clear what kind of value this gives back, as it uses itself.
+
+\* Left out: "nest": it is not clear what kind of value this gives back, as it uses itself.
 
 \* Left out: "wrap": this mixes different kinds of values, which TLA+ tools cannot compare.
 
@@ -44,13 +46,15 @@ CONSTANT none = none
 INVARIANT TypeOK
 INVARIANT n_2
 
----- left out: same: this uses itself in every case
+---- left out: same: it is not clear what kind of value this gives back, as it uses itself
 
 ---- left out: both: it is not clear what kind of value this gives back, as it uses itself
 
 ---- left out: inner: it is not clear what kind of value this gives back, as it uses itself
 
 ---- left out: deep: it is not clear what kind of value this gives back, as it uses itself
+
+---- left out: nest: it is not clear what kind of value this gives back, as it uses itself
 
 ---- left out: wrap: this mixes different kinds of values, which TLA+ tools cannot compare
 

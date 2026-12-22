@@ -3,6 +3,7 @@ var n: 0..2 = 0
 def same(k: 0..2) = same(k)
 def inner(k: 0..2) = k if k < 3 else same(k)
 def deep(k: 0..2) = {} if k == 0 else {deep(k - 1)}
+def nest(k: 0..2) = {nest(i) for i in 0..2 if i < k}
 def wrap(k: 0..2, q: 0..2) = 0 if k == 0 else wrap(k - 1, [q])
 def items(k: 0..2, q: list of 0..2 max 2) = 0 if k == 0 else items(k - 1, {1})
 def low(k: 0..2) = k < 3
@@ -13,6 +14,7 @@ expect "same": always n < 3 or same(n) == 1
 expect "both": always both
 expect "inner": always inner(n) == n
 expect "deep": always deep(n) != {5}
+expect "nest": always len(nest(0)) == 0
 expect "wrap": always wrap(n, 1) == 0
 expect "items": always items(n, [1]) == 0
 expect "n": always n < 3

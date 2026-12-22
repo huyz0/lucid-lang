@@ -26,24 +26,26 @@ Sum(f) == SumOver(f, DOMAIN f)
 VARIABLES edges, n
 vars == <<edges, n>>
 
-RECURSIVE reach(_)
 RECURSIVE up(_)
+RECURSIVE has(_)
+RECURSIVE much(_)
+RECURSIVE reach(_)
 RECURSIVE before(_)
 RECURSIVE twos(_)
 RECURSIVE total(_)
-RECURSIVE has(_)
 RECURSIVE later(_)
 RECURSIVE even(_)
 RECURSIVE grow(_, _)
 RECURSIVE send_(_, _)
 RECURSIVE names(_)
-reach(k) == IF k = 0 THEN {"a"} ELSE reach(k - 1) \cup {y \in {"a", "b", "c", "d"}: \E x \in reach(k - 1): <<x, y>> \in edges}
 up(k) == IF k > 0 THEN Append(up(k - 1), k) ELSE <<>>
+has(k) == k = 0 \/ ~has(k - 1) \/ k \in Elems(up(k))
+much(k) == IF k = 0 THEN 0 ELSE much(k - 1) + (IF has(k) THEN 1 ELSE 5)
+reach(k) == IF k = 0 THEN {"a"} ELSE reach(k - 1) \cup {y \in {"a", "b", "c", "d"}: \E x \in reach(k - 1): <<x, y>> \in edges}
 before(k) == IF k > 0 THEN <<k>> \o before(k - 1) ELSE <<0>>
 size(k) == IF k = 0 THEN 0 ELSE Len(up(k - 1)) + 1
 twos(k) == IF k = 0 THEN {1} ELSE {x * 2: x \in twos(k - 1)}
 total(k) == IF k = 0 THEN 1 ELSE Sum([x \in {total(k - 1), (10 * k) + 1} |-> x])
-has(k) == k = 0 \/ ~has(k - 1) \/ k \in Elems(up(k))
 all_have == TRUE
 later(k) == IF k = 0 THEN has(2) ELSE later(k - 1)
 odd(k) == IF k = 0 THEN FALSE ELSE even(k - 1)
@@ -69,6 +71,9 @@ Next ==
     \/ Add
 
 Spec == Init /\ [][Next]_vars
+
+\* much
+much_2 == much(n) = n
 
 \* reach
 \* Possible if TLC finds this violated.
@@ -115,6 +120,7 @@ names_2 == Cardinality(names(n)[2]) = n
 SPECIFICATION Spec
 CONSTANT none = none
 INVARIANT TypeOK
+INVARIANT much_2
 INVARIANT up_2
 INVARIANT before_2
 INVARIANT size_2

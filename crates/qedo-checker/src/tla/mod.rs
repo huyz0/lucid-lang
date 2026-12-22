@@ -30,18 +30,12 @@ use step::{Item, Kept, Progress, Val};
 pub struct Why {
     pub span: Span,
     pub message: String,
-    /// Only because the type of a definition is still being worked out.
-    open: bool,
 }
 
 impl Why {
     fn new(span: Span, message: impl Into<String>) -> Why {
         let message = message.into();
-        Why {
-            span,
-            message,
-            open: false,
-        }
+        Why { span, message }
     }
 }
 
@@ -435,6 +429,15 @@ struct Operator {
     recursive: bool,
 }
 
+/// The types of a recursive definition that was called with `args` first.
+#[derive(Clone)]
+struct Known {
+    def: u32,
+    args: Vec<Ty>,
+    params: Vec<Ty>,
+    ty: Ty,
+}
+
 #[derive(Clone)]
 struct Writer<'m> {
     m: &'m Model,
@@ -455,8 +458,12 @@ struct Writer<'m> {
     shared: HashSet<String>,
     /// Every name ever bound inside an expression.
     binders: HashSet<String>,
-    /// A definition was written without knowing the type of all its parts.
+    /// A definition was written without knowing the type of one it uses.
     guessed: bool,
+    /// What the last round found out about recursive definitions.
+    known: Vec<Known>,
+    /// This round found out more than the last one.
+    learned: bool,
     /// What definitions give back for arguments of these types.
     results: Vec<(u32, Vec<Ty>, Option<Ty>)>,
     /// Those of the current unit, with the number to try next.
@@ -503,6 +510,8 @@ impl<'m> Writer<'m> {
             taken: words.map(|s| s.to_string()).collect(),
             binders: HashSet::new(),
             guessed: false,
+            known: vec![],
+            learned: false,
             results: vec![],
             step_names: HashMap::new(),
             helpers: BTreeSet::new(),
@@ -774,45 +783,74 @@ impl<'m> Writer<'m> {
     }
 
     /// Writes definition `id` for arguments of these types. What a recursive
-    /// one gives back is worked out in rounds: the first leaves out what
-    /// depends on the calls of itself, and each round knows more.
-    fn write_operator(&mut self, id: u32, params: Vec<Ty>, me: Option<u32>, own: bool) -> R<usize> {
-        let first = !self.operators.iter().any(|o| o.busy);
-        let name = self.global(&self.m.defs[id as usize].name, None);
-        self.operators.push(Operator {
-            def: id,
-            params,
-            name,
-            ty: types::nothing(),
-            busy: true,
-            recursive: false,
-        });
-        let k = self.operators.len() - 1;
-        let before = (k + 1, self.recursive.len(), self.definitions.len());
-        // What was left out before belongs to the definition that calls this.
-        let guessed = self.guessed;
+    /// one gives back is worked out in rounds: the first knows nothing about
+    /// the calls of itself, and each round knows what the last one found.
+    fn write_operator(&mut self, id: u32, args: Vec<Ty>, me: Option<u32>, own: bool) -> R<usize> {
+        if self.operators.iter().any(|o| o.busy) {
+            return self.write_once(id, args, me, own);
+        }
+        let before = (
+            self.operators.len(),
+            self.recursive.len(),
+            self.definitions.len(),
+        );
+        self.known.clear();
         for _ in 0..ROUNDS {
-            self.guessed = false;
-            let old = self.operators[k].clone();
-            if let Err(mut why) = self.define(k, me, own) {
-                self.forget((k, before.1, before.2));
-                why.open &= !first;
-                return Err(why);
-            }
-            let o = &mut self.operators[k];
-            let stable = !o.recursive || (&o.params, &o.ty) == (&old.params, &old.ty);
-            if stable && !(first && self.guessed) {
-                o.busy = false;
-                self.guessed |= guessed;
-                return Ok(k);
+            (self.guessed, self.learned) = (false, false);
+            let k = self.write_once(id, args.clone(), me, own);
+            let guessed = std::mem::take(&mut self.guessed);
+            if k.is_err() || !(guessed || self.learned) {
+                return k;
             }
             self.forget(before);
+            if !self.learned {
+                break;
+            }
         }
-        self.forget((k, before.1, before.2));
         Err(Why::new(
             self.m.defs[id as usize].body.span,
             "it is not clear what kind of value this gives back, as it uses itself",
         ))
+    }
+
+    /// Writes definition `id` with what is known in this round.
+    fn write_once(&mut self, id: u32, args: Vec<Ty>, me: Option<u32>, own: bool) -> R<usize> {
+        let name = self.global(&self.m.defs[id as usize].name, None);
+        let at = (self.known.iter()).position(|o| o.def == id && o.args == args);
+        let (params, ty) = match at {
+            Some(i) => (self.known[i].params.clone(), self.known[i].ty.clone()),
+            None => (args.clone(), types::nothing()),
+        };
+        let k = self.operators.len();
+        let before = (k, self.recursive.len(), self.definitions.len());
+        self.operators.push(Operator {
+            def: id,
+            params: params.clone(),
+            name,
+            ty: ty.clone(),
+            busy: true,
+            recursive: false,
+        });
+        if let Err(why) = self.define(k, me, own) {
+            self.forget(before);
+            return Err(why);
+        }
+        let o = &mut self.operators[k];
+        o.busy = false;
+        if o.recursive && (&o.params, &o.ty) != (&params, &ty) {
+            self.learned = true;
+            let now = Known {
+                def: id,
+                args,
+                params: o.params.clone(),
+                ty: o.ty.clone(),
+            };
+            match at {
+                Some(i) => self.known[i] = now,
+                None => self.known.push(now),
+            }
+        }
+        Ok(k)
     }
 
     /// The type of definition `id` for just these arguments.
@@ -863,12 +901,7 @@ impl<'m> Writer<'m> {
         };
         let o = &mut self.operators[k];
         o.recursive |= o.busy;
-        if o.busy && types::is_nothing(&o.ty) {
-            return Err(Why {
-                open: true,
-                ..Why::new(span, "this uses itself in every case")
-            });
-        }
+        self.guessed |= o.busy && types::is_nothing(&o.ty);
         let mut ty = o.ty.clone();
         if !o.recursive && !self.operators.iter().any(|o| o.busy) {
             // How many values there may be depends on the arguments.

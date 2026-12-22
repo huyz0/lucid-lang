@@ -78,22 +78,21 @@ when Qedo treats copies of an actor as one (`symmetry auto`).
 
 TLA+ has no way to say `always possible`, `next` or `until`. The command names
 these rules and leaves them out. A model with a step that has no translation is
-refused, with the line. That happens when a loop inside one step goes through
-a collection that changes and may hold more than 32 values (which counts for
-most collections that a definition builds by using itself), when a step has too
-many different paths, or when a monitor makes a choice. It also happens for a
-map with several names (unless the keys are just these names, as in
-`{(a, b): 0 for a, b in S}`), for a map made from a list, for a list made from
-pairs, and where the result depends on the order of values other than numbers
-and names. A definition that uses itself is refused where the export cannot
-tell what kind of value it gives back, or where a step needs it for the state
-it leads to. TLA+ writes a copy of
-`actor A count N` like a number and one of `actor A in S` like its element of
-`S`, so a model or rule that depends on the difference is refused or left out
-as well. So is one that mixes values of different kinds, by comparing a set
-with a list or keeping `{}` in a list of maps, counting with a copy, or putting
-either where a number belongs.
-Qedo reports most of these as errors when it gets there.
+refused, with the line. That happens when a loop inside one step goes through a
+collection that changes and may hold more than 32 values (which counts for most
+collections that a definition builds by using itself), when a step has too many
+different paths, or when a monitor makes a choice. It also happens for a map
+with several names (unless the keys are just these names, as in `{(a, b): 0 for
+a, b in S}`), for a map made from a list, for a list made from pairs, and where
+the result depends on the order of values other than numbers and names. A
+definition that uses itself is refused where the export cannot tell what kind
+of value it gives back, as in `def f(x) = {f(y) for y in s[x]}`, or where a
+step needs it for the state it leads to. TLA+ writes a copy of `actor A count
+N` like a number and one of `actor A in S` like its element of `S`, so a model
+or rule that depends on the difference is refused or left out as well. So is
+one that mixes values of different kinds, by comparing a set with a list or
+keeping `{}` in a list of maps, counting with a copy, or putting either where a
+number belongs. Qedo reports most of these as errors when it gets there.
 
 Some differences remain, because TLC works in another way:
 
@@ -106,6 +105,8 @@ Some differences remain, because TLC works in another way:
 - Where the search ends at a bound such as `int in`, Qedo does not follow the
   runs that leave the explored part, and says that its answer is incomplete.
   For TLC such a run stops there, so a rule like `eventually n == 5` fails.
+- Qedo ends the search with an error where a definition calls itself several
+  hundred times in a row. TLC goes on for longer.
 - TLC has no numbers above 2,147,483,647 and stops with an error at one.
 - TLC looks at `done when` in every state, Qedo only where no step is
   possible. A condition that has no value in some state stops TLC there.
