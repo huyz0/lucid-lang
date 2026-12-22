@@ -267,6 +267,7 @@ const OWN: &[&str] = &[
     "Next",
     "Spec",
     "TypeOK",
+    "FieldOrder",
     "Record",
     "Ended",
     "Terminating",
@@ -441,8 +442,6 @@ struct Writer<'m> {
     actor_sets: BTreeSet<u32>,
     /// How each step of each process is called.
     steps: HashMap<(u32, usize), String>,
-    /// Variants whose fields need names of their own.
-    renamed: HashSet<u32>,
     taken: HashSet<String>,
     /// Names that several actors use: each gets the name of its actor.
     shared: HashSet<String>,
@@ -489,7 +488,6 @@ impl<'m> Writer<'m> {
             actor_names: vec![],
             actor_sets: BTreeSet::new(),
             steps: HashMap::new(),
-            renamed: HashSet::new(),
             taken: words.map(|s| s.to_string()).collect(),
             binders: HashSet::new(),
             step_names: HashMap::new(),
@@ -660,7 +658,6 @@ impl<'m> Writer<'m> {
         while fields.contains(&self.type_field) {
             self.type_field.push('_');
         }
-        self.rename_fields();
     }
 
     /// Names the steps of a process and returns the first.
@@ -679,50 +676,6 @@ impl<'m> Writer<'m> {
             self.steps.insert((a, at), name);
         }
         self.steps[&(a, p.entry)].clone()
-    }
-
-    /// TLC compares messages field by field and stops at values of different
-    /// kinds, so variants with the same field names but other types need
-    /// names of their own.
-    fn rename_fields(&mut self) {
-        let mut all: BTreeMap<u32, Vec<Ty>> = BTreeMap::new();
-        let mut note = |t: &Ty| {
-            let mut todo = vec![t.clone()];
-            while let Some(t) = todo.pop() {
-                match t {
-                    Ty::Union(vs) => {
-                        for (n, fs) in vs.iter().filter(|(_, fs)| !fs.is_empty()) {
-                            let tys: Vec<Ty> = fs.iter().map(|f| f.1.clone()).collect();
-                            todo.extend(tys.iter().cloned());
-                            all.insert(*n, tys);
-                        }
-                    }
-                    Ty::Set(t) | Ty::List(t, _) | Ty::Optional(t) => todo.push(*t),
-                    Ty::Map(k, v) => todo.extend([*k, *v]),
-                    Ty::Tuple(ts) => todo.extend(ts),
-                    Ty::Record(fs) => todo.extend(fs.iter().map(|f| f.1.clone())),
-                    _ => {}
-                }
-            }
-        };
-        self.m.slots.iter().for_each(|s| note(&s.ty));
-        let fields = |n: &u32| {
-            let mut names = self.m.variant_fields[n].clone();
-            names.sort();
-            names
-        };
-        for (n, tys) in &all {
-            for (o, others) in all.range(..n) {
-                let clash = |i: usize| {
-                    let f = self.m.variant_fields[n][i];
-                    let k = self.m.variant_fields[o].iter().position(|g| *g == f);
-                    k.is_some_and(|k| types::join(self.m, &tys[i], &others[k]).is_none())
-                };
-                if fields(n) == fields(o) && (0..tys.len()).any(clash) {
-                    self.renamed.insert(*n);
-                }
-            }
-        }
     }
 
     /// What `e` looks at, through every definition it calls.

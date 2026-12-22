@@ -745,13 +745,23 @@ class Model:
         fields = lambda: [(self.fresh("f"), self.small()) for _ in range(self.one([1, 2]))]
         self.record = Ty("record", "Box", *fields())
         self.line(0, "type Box = { " + ", ".join(f"{f}: {t.text}" for f, t in self.record.of) + " }")
-        variants = [("Ping", []), ("Data", fields()), ("Stop", [])][: self.one([2, 3])]
+        data = fields()
+        variants = [("Ping", []), ("Data", data), ("Stop", [])][: self.one([2, 3])]
+        if self.often(40):
+            # The same names, often for something else.
+            share = lambda f: f if self.often(70) else self.fresh("f")
+            variants.append(("More", [(share(f), self.small()) for f, _ in data]))
         self.union = Ty("union", "Msg", *variants)
         show = lambda v: v[0] + (f"({', '.join(f'{f}: {t.text}' for f, t in v[1])})" if v[1] else "")
         self.line(0, "type Msg = " + " | ".join(show(v) for v in variants))
         for _ in range(self.one([2, 2, 3, 4])):
             t = self.type() if self.often(90) else INT
             name = self.fresh("v")
+            if self.often(15):
+                # TLC orders fields by where it first met their names.
+                used = [n for n, _ in self.globals]
+                shared = [f for f, _ in [*self.record.of, *data] if f not in used]
+                name = self.one(shared + ["msg"] * ("msg" not in used))
             self.globals.append((name, t))
             self.line(0, f"var {name}: {t.text} = {self.initial(t)}")
         for a in self.actors:

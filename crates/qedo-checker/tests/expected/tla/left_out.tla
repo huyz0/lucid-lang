@@ -3,6 +3,9 @@
 \* Written by `qedo export --tla`.
 EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
+\* TLC compares fields in the order in which it finds their names.
+FieldOrder == [type |-> 0]
+
 CONSTANT none
 
 NameOrder == <<"pale", "dark">>
@@ -18,7 +21,7 @@ Sorted(S, Less(_, _)) ==
 VARIABLES x, row, pairs, far
 vars == <<x, row, pairs, far>>
 
-down(n) == IF n = 0 THEN 0 ELSE x + n
+down(n_1) == IF n_1 = 0 THEN 0 ELSE x + n_1
 
 TypeOK ==
     /\ x \in 0..2
@@ -53,6 +56,9 @@ order_of_pairs == pairs = {} \/ Sorted(pairs, LAMBDA a, b: a[1] < b[1] \/ (a[1] 
 \* map of a list
 map_of_a_list == Len(row) = 0 \/ Cardinality(DOMAIN [k \in Elems(row) |-> 0]) = 1
 
+\* map of pairs
+map_of_pairs == Cardinality(DOMAIN [<<a, b>> \in (0..1) \X (0..1) |-> 0]) = 4
+
 \* sum
 sum == down(2) >= 2
 
@@ -65,8 +71,6 @@ sum == down(2) >= 2
 \* Left out: "order of messages": this depends on the order of values that are not numbers or names.
 
 \* Left out: "pairs of a list": a list made from pairs of a list has no counterpart in TLA+.
-
-\* Left out: "map of pairs": a map with several names has no counterpart in TLA+.
 ========================================================
 
 ---- left_out.cfg
@@ -75,6 +79,7 @@ CONSTANT none = none
 INVARIANT TypeOK
 INVARIANT order_of_pairs
 INVARIANT map_of_a_list
+INVARIANT map_of_pairs
 INVARIANT sum
 
 ---- left out: next: TLA+ has no `next`
@@ -86,5 +91,3 @@ INVARIANT sum
 ---- left out: order of messages: this depends on the order of values that are not numbers or names
 
 ---- left out: pairs of a list: a list made from pairs of a list has no counterpart in TLA+
-
----- left out: map of pairs: a map with several names has no counterpart in TLA+

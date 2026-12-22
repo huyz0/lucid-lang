@@ -1,1 +1,1 @@
-line 7: it is not clear which actor this is
+line 7: only variables can be assigned

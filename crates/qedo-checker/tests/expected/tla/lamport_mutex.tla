@@ -3,6 +3,9 @@
 \* Written by `qedo export --tla`.
 EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
+\* TLC compares fields in the order in which it finds their names.
+FieldOrder == [type |-> 0]
+
 CONSTANT none
 
 Max(S) == CHOOSE m \in S: \A n \in S: m >= n

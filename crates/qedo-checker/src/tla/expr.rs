@@ -326,10 +326,7 @@ impl Writer<'_> {
         if name == "type" {
             name.clone_from(&self.type_field);
         }
-        match self.renamed.contains(&s) {
-            true => format!("{name}_{}", self.m.syms.name(s)),
-            false => name,
-        }
+        name
     }
 
     /// Variable `var`, or its value for one copy of its actor.
@@ -1134,6 +1131,19 @@ impl Writer<'_> {
         Ok(X::new(format!("LET {lets}IN {}", body.s), OPEN, body.ty))
     }
 
+    /// Like `over`, but several names are one tuple.
+    fn tuples(&mut self, binds: &[Local], domain: &E, cx: &mut Cx) -> R<(String, String, Ty)> {
+        let (names, set, ty) = self.over(binds, domain, cx)?;
+        Ok(match binds {
+            [_] => (names, set, ty),
+            many => {
+                let sets = vec![format!("({set})"); many.len()].join(" \\X ");
+                let ty = Ty::Tuple(vec![ty; many.len()]);
+                (format!("<<{names}>>"), sets, ty)
+            }
+        })
+    }
+
     /// A comma-separated list of bound names in `domain`.
     fn over(&mut self, binds: &[Local], domain: &E, cx: &mut Cx) -> R<(String, String, Ty)> {
         let d = self.expr(domain, cx, None)?;
@@ -1266,7 +1276,7 @@ impl Writer<'_> {
                 if binds.len() > 1 {
                     return Err(super::Why::new(
                         domain.span,
-                        "a map with several names has no counterpart in TLA+",
+                        "`map` with several names has no counterpart in TLA+",
                     ));
                 }
                 let (name, mut set, kt) = self.over(binds, domain, cx)?;
@@ -1304,17 +1314,15 @@ impl Writer<'_> {
         if kind == Comp::List {
             return self.list_of(element, binds, domain, filter, cx);
         }
-        let same = matches!((&element.k, binds), (K::Local(l), [b]) if l == b);
-        let (name, all, kt) = {
-            let (names, set, ty) = self.over(binds, domain, cx)?;
-            match binds {
-                [_] => (names, set, ty),
-                many => {
-                    let sets = vec![format!("({set})"); many.len()].join(" \\X ");
-                    (format!("<<{names}>>"), sets, ty)
-                }
+        let is = |e: &E, l: &Local| matches!(&e.k, K::Local(k) if k == l);
+        let same = match (&element.k, binds) {
+            (_, [b]) => is(element, b),
+            (K::Tuple(es), _) => {
+                es.len() == binds.len() && es.iter().zip(binds).all(|(e, b)| is(e, b))
             }
+            _ => false,
         };
+        let (name, all, kt) = self.tuples(binds, domain, cx)?;
         let some = |w: &mut Self, name: &str, cx: &mut Cx| match filter {
             Some(f) => Ok(format!("{{{name} \\in {all}: {}}}", w.text(f, OPEN, cx)?)),
             None => Ok(all.clone()),
@@ -1341,7 +1349,7 @@ impl Writer<'_> {
         let [l] = binds else {
             return Err(super::Why::new(
                 element.span,
-                "a map with several names has no counterpart in TLA+",
+                "a map with several names has no counterpart in TLA+, unless its keys are just these names",
             ));
         };
         if !matches!(
@@ -1370,7 +1378,8 @@ impl Writer<'_> {
         Ok(X::tight(
             format!(
                 "[{key} \\in {{{}: {name} \\in {set}}} |-> LET {again} == {last} IN {}]",
-                x.s, v.s
+                element_text(&x.s),
+                v.s
             ),
             ty,
         ))

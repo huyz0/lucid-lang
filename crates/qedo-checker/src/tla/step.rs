@@ -606,7 +606,7 @@ impl<'m> Writer<'m> {
                                 }
                             };
                         }
-                        return Err(Why::new(span, "it is not clear which actor this is"));
+                        return Err(Why::new(span, "only variables can be assigned"));
                     }
                 }
             }

@@ -3,6 +3,9 @@
 \* Written by `qedo export --tla`.
 EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
+\* TLC compares fields in the order in which it finds their names.
+FieldOrder == [type |-> 0]
+
 CONSTANT none
 
 NameOrder == <<"pale", "dark">>
@@ -21,7 +24,7 @@ TypeOK ==
     /\ Init_2 \in 0..2
     /\ xWF_x \in BOOLEAN
     /\ LET_ \in {"pale", "dark"}
-    /\ self_2 \in [type: {"Paint"}, value: {"pale", "dark"}] \cup [type: {"Count"}, value_Count: 0..2] \cup [type: {"Both"}, value: {"pale", "dark"}, size: 0..1] \cup [type: {"Quiet"}]
+    /\ self_2 \in [type: {"Paint"}, value: {"pale", "dark"}] \cup [type: {"Count"}, value: 0..2] \cup [type: {"Both"}, value: {"pale", "dark"}, size: 0..1] \cup [type: {"Quiet"}]
     /\ mood \in [type: {"Good"}, why: {"pale", "dark"}] \cup [type: {"Bad"}, why: {"pale", "dark"}]
     /\ x_1 \in 0..1
     /\ steps \in [BOOLEAN -> {"pale", "dark"}]
@@ -45,7 +48,7 @@ Init ==
 CHOOSE_ ==
     /\ Init_2 < 2
     /\ Init_2' = Init_2 + 1
-    /\ self_2' = [type |-> "Count", value_Count |-> Init_2 + 1]
+    /\ self_2' = [type |-> "Count", value |-> Init_2 + 1]
     /\ UNCHANGED <<xWF_x, LET_, mood, x_1, steps, flags, Vars_Init, pc, Vars_pc>>
 
 Spec_2 ==
@@ -60,7 +63,7 @@ Next_2 ==
     /\ xWF_x' = (IF self_2.type = "Paint" THEN self_2.value = "dark" ELSE xWF_x)
     /\ self_2' = (IF self_2.type = "Paint" THEN [type |-> "Both", value |-> self_2.value, size |-> x_1] ELSE IF self_2.type = "Both" THEN [type |-> "Quiet"] ELSE self_2)
     /\ mood' = (IF self_2.type = "Paint" THEN mood ELSE IF self_2.type = "Both" THEN mood ELSE IF self_2.type = "Count" THEN mood ELSE IF TRUE THEN [type |-> "Good", why |-> "dark"] ELSE mood)
-    /\ x_1' = (IF self_2.type = "Paint" THEN x_1 ELSE IF self_2.type = "Both" THEN 1 - self_2.size ELSE IF self_2.type = "Count" THEN self_2.value_Count % 2 ELSE x_1)
+    /\ x_1' = (IF self_2.type = "Paint" THEN x_1 ELSE IF self_2.type = "Both" THEN 1 - self_2.size ELSE IF self_2.type = "Count" THEN self_2.value % 2 ELSE x_1)
     /\ UNCHANGED <<Init_2, LET_, steps, flags, Vars_Init, pc, Vars_pc>>
 
 Vars_start ==

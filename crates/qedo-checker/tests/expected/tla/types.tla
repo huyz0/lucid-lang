@@ -3,6 +3,9 @@
 \* Written by `qedo export --tla`.
 EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
+\* TLC compares fields in the order in which it finds their names.
+FieldOrder == [type |-> 0]
+
 CONSTANT none
 
 Abs(n) == IF n < 0 THEN -n ELSE n
@@ -83,7 +86,7 @@ sets == seen \subseteq {0, 1, 2, 3} /\ seen \cap {9} = {} /\ seen \ seen = {} /\
 builtins == Abs(-2) = 2 /\ Min({3, 1}) = 1 /\ 7 \div 2 = 3 /\ 7 % 2 = 1 /\ [i \in 1..(3 - 1) |-> 1 + i - 1] = <<1, 2>>
 
 \* maps
-maps == DOMAIN ((2 :> FALSE) @@ (1 :> TRUE)) = {1, 2} /\ (LET ks == Sorted(DOMAIN ((1 :> TRUE)), LAMBDA a, b: a < b) IN [i \in DOMAIN ks |-> ((1 :> TRUE))[ks[i]]]) = <<TRUE>>
+maps == DOMAIN ((2 :> FALSE) @@ (1 :> TRUE)) = {1, 2} /\ (LET ks == Sorted(DOMAIN ((1 :> TRUE)), LAMBDA a_1, b_1: a_1 < b_1) IN [i \in DOMAIN ks |-> ((1 :> TRUE))[ks[i]]]) = <<TRUE>>
 
 \* powerset
 powerset == Cardinality(SUBSET {1, 2}) = 4

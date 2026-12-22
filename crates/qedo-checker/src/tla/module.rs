@@ -75,6 +75,18 @@ pub(super) fn write(
     patterns: &[(&Pattern, &[String])],
 ) -> R<Export> {
     let m = w.m;
+    // A pattern that cannot be written leaves out its rule only.
+    let mut broken = vec![];
+    let mut fine = vec![];
+    for (p, names) in patterns {
+        let mut one = |start| w.matched(p, "seen", names, start).err();
+        let why = one(true).or_else(|| one(false));
+        if why.is_none() {
+            fine.push((*p, *names));
+        }
+        broken.push(why);
+    }
+    let patterns = &fine[..];
     let marks = patterns.iter().map(|_| w.global("matched", None)).collect();
     for v in &memory.was {
         let name = w.global(&format!("was_{}", w.vars[*v].name), None);
@@ -100,7 +112,21 @@ pub(super) fn write(
         Some(c) => Some(w.condition(c, &mut Cx::new(View::now(), None, &[]))?.s),
         None => None,
     };
-    let rules = rules(&mut w, &shape);
+    let fields = m.variant_fields.values().flatten();
+    let fields: Vec<String> = fields.map(|f| w.field_name(*f)).collect();
+    // TLC compares records field by field, and orders the fields by where it
+    // first saw each name. These tell the records apart, so they go first.
+    let mut first = vec![];
+    if !fields.is_empty() {
+        first.push("type");
+    }
+    if memory.events {
+        first.extend(["kind", "actor", "channel"]);
+        w.taken.extend(["id", "msg"].map(String::from));
+    }
+    // TLC reads the names of the rules before the module.
+    w.taken.extend(fields);
+    let rules = rules(&mut w, &shape, broken);
 
     w.actor_sets.extend(units.iter().filter_map(|u| u.each));
 
@@ -117,6 +143,11 @@ pub(super) fn write(
         out += &format!("\\* With {n} = {}.\n", m.show(v));
     }
     out += "EXTENDS Integers, Sequences, FiniteSets, Bags, TLC\n\n";
+    if !first.is_empty() {
+        let first: Vec<String> = first.iter().map(|f| format!("{f} |-> 0")).collect();
+        out += "\\* TLC compares fields in the order in which it finds their names.\n";
+        out += &format!("FieldOrder == [{}]\n\n", first.join(", "));
+    }
     out += "CONSTANT none\n";
     let mut own = String::new();
     if w.helpers.contains(&Helper::Before) {
@@ -462,20 +493,32 @@ fn fair(w: &Writer, shape: &Shape) -> String {
     out
 }
 
-fn rules(w: &mut Writer, shape: &Shape) -> Rules {
+fn rules(w: &mut Writer, shape: &Shape, broken: Vec<Option<Why>>) -> Rules {
     let m = w.m;
     let mut out = Rules::default();
     let mut marks = shape.marks.iter();
+    let mut broken = broken.into_iter();
     for p in &m.properties {
+        let mut wrong = None;
         let marks: Vec<&String> = p
             .instances
             .iter()
             .map(|i| match i.check {
-                Check::Never(_) | Check::Witness(_) => marks.next(),
+                Check::Never(_) | Check::Witness(_) => match broken.next().flatten() {
+                    None => marks.next(),
+                    why => {
+                        wrong = why;
+                        None
+                    }
+                },
                 _ => None,
             })
             .map(|m| m.unwrap_or(&p.name))
             .collect();
+        if let Some(why) = wrong {
+            out.left_out.push((p.name.replace('\n', " "), why.message));
+            continue;
+        }
         let base = slug(&p.name);
         let before = (w.operators.len(), w.recursive.len(), w.definitions.len());
         w.fuel = super::step::FUEL;

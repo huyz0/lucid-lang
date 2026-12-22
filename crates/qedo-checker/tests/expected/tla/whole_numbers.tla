@@ -3,6 +3,9 @@
 \* Written by `qedo export --tla`.
 EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
+\* TLC compares fields in the order in which it finds their names.
+FieldOrder == [type |-> 0]
+
 CONSTANT none
 
 \* Division that rounds towards zero.
@@ -74,7 +77,7 @@ total_is_counted == total = by_flag[TRUE] + by_flag[FALSE]
 sides_mirror == pair.left = -both[1]
 
 \* logs are even
-logs_are_even == \A n \in Elems(log): n % 2 = 0
+logs_are_even == \A n_1 \in Elems(log): n_1 % 2 = 0
 
 \* half
 half == Quot(-3, 2) = -1 /\ (-3) % 2 = 1
