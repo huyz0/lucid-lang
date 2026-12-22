@@ -446,8 +446,16 @@ impl<'a> Cx<'a> {
         variants.iter().map(test).collect()
     }
 
+    /// The variants of a union, or a record as the only one, without a name.
+    pub fn names(&self, at: usize) -> Vec<Option<String>> {
+        match self.m.types[at].1 {
+            TypeDef::Union(vs) => vs.iter().map(|v| Some(v.name.name.clone())).collect(),
+            _ => vec![None],
+        }
+    }
+
     /// The selector of a field of a record or variant.
-    fn selector(&self, at: usize, variant: usize, field: usize) -> String {
+    pub fn selector(&self, at: usize, variant: usize, field: usize) -> String {
         let (name, def) = self.m.types[at];
         let of = match def {
             TypeDef::Union(variants) => &variants[variant].name.name,
@@ -580,6 +588,41 @@ impl<'a> Cx<'a> {
             }
             _ => return self.stop(span, "going through this value"),
         })
+    }
+
+    /// The values a `for` goes through, in its order, and whether each one is
+    /// there. The members of a set come in the order of their values.
+    pub fn in_order(&mut self, value: Val, span: Span) -> R<Vec<(Val, String)>> {
+        match &value {
+            Val::List(vs) => return Ok(vs.iter().map(|v| (v.clone(), "true".into())).collect()),
+            Val::Term(Ty::List(_, max), term) => {
+                let Some(places) = short(term, max) else {
+                    return self.stop(span, "`for` over a list of any size");
+                };
+                let item = |(at, held): (String, String)| (self.item(&value, &at), held);
+                return Ok(places.into_iter().map(item).collect());
+            }
+            _ => {}
+        }
+        let set = self.set(value, span)?;
+        let Some(items) = set.items else {
+            return self.stop(span, "`for` over a set of any size");
+        };
+        let value = |(item, held)| (Val::Term(set.elem.clone(), item), held);
+        if items.len() < 2 {
+            return Ok(items.into_iter().map(value).collect());
+        }
+        let mut sorted: BTreeMap<Place, (String, String)> = BTreeMap::new();
+        for (item, held) in items {
+            let Some(place) = place(&set.elem, &item) else {
+                let what = "`for` over values in an order that depends on the state";
+                return self.stop(span, what);
+            };
+            // An item written twice counts once.
+            let (_, before) = sorted.entry(place).or_insert((item, "false".into()));
+            *before = smt::or([&*before, &held]);
+        }
+        Ok(sorted.into_values().map(value).collect())
     }
 
     /// The type of a value, if it has a definite one.
@@ -1049,6 +1092,7 @@ impl<'a> Cx<'a> {
     }
 
     pub fn copy(&mut self, actor: usize, key: &Val, span: Span) -> R<String> {
+        let key = &self.present(key, span);
         if let Val::Term(Ty::Actor(a), t) = key {
             if *a == actor {
                 return Ok(t.clone());
@@ -1202,7 +1246,7 @@ impl<'a> Cx<'a> {
             }
             E::Index { base, index } => {
                 if let E::Name(n) = &base.kind {
-                    let hidden = env.locals.iter().any(|(l, _)| *l == n.name);
+                    let hidden = self.is_own(env, &n.name);
                     if let (Some(Name::Channel(c)), false) =
                         (self.m.names.get(n.name.as_str()), hidden)
                     {
@@ -1351,20 +1395,14 @@ impl<'a> Cx<'a> {
                 };
                 let names: Vec<_> = names.iter().map(|n| n.name.as_str()).collect();
                 let filter = filter.as_deref();
-                let elem = domain.elem.clone();
-                let item = |cx: &Self, at: &str| match &list {
-                    Some(list) => cx.item(list, at),
-                    None => Val::Term(elem.clone(), at.into()),
-                };
+                let over = Over { domain, list };
                 match kind {
                     Q::All | Q::ForEach => {
-                        Val::bool(self.quantify(env, &names, &domain, &item, filter, body, true)?)
+                        Val::bool(self.quantify(env, &names, &over, filter, body, true)?)
                     }
-                    Q::Some => {
-                        Val::bool(self.quantify(env, &names, &domain, &item, filter, body, false)?)
-                    }
+                    Q::Some => Val::bool(self.quantify(env, &names, &over, filter, body, false)?),
                     Q::Map => match (names.as_slice(), filter) {
-                        ([name], None) => return self.map(env, name, domain, body),
+                        ([name], None) => return self.map(env, name, over.domain, body),
                         _ => return self.stop(span, "this map"),
                     },
                     Q::Count | Q::Sum => {
@@ -1372,8 +1410,8 @@ impl<'a> Cx<'a> {
                         let [name] = names.as_slice() else {
                             return self.stop(span, "a count with several names");
                         };
-                        return self.total(&domain, count, span, |cx, at| {
-                            let env = env.bind(name, item(cx, at));
+                        return self.total(&over.domain, count, span, |cx, at| {
+                            let env = env.bind(name, over.item(cx, at));
                             let in_filter = match filter {
                                 Some(f) => cx.truth(&env, f)?,
                                 None => "true".into(),
@@ -1495,13 +1533,11 @@ impl<'a> Cx<'a> {
         })))
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn quantify(
         &mut self,
         env: &Env,
         names: &[&str],
-        domain: &Set,
-        item: &dyn Fn(&Self, &str) -> Val,
+        over: &Over,
         filter: Option<&Expr>,
         body: &Expr,
         all: bool,
@@ -1519,13 +1555,13 @@ impl<'a> Cx<'a> {
             });
         };
         // Each name needs a variable of its own.
-        let mut own = domain.clone();
+        let mut own = over.domain.clone();
         own.var = self.fresh();
-        own.cond = domain.cond.replace(&domain.var, &own.var);
+        own.cond = own.cond.replace(&over.domain.var, &own.var);
         let sort = sort(self.m, &own.elem);
         let holds = self.each(&own, &sort, |cx, at| {
-            let env = env.bind(name, item(cx, at));
-            let part = cx.quantify(&env, rest, domain, item, filter, body, all)?;
+            let env = env.bind(name, over.item(cx, at));
+            let part = cx.quantify(&env, rest, over, filter, body, all)?;
             Ok(if all { part } else { smt::not(&part) })
         })?;
         Ok(if all { holds } else { smt::not(&holds) })
@@ -1578,6 +1614,16 @@ impl<'a> Cx<'a> {
             count,
         });
         Ok(Val::int(name))
+    }
+
+    /// Whether a name here is a local one or belongs to the actor, so that it
+    /// hides one of the model.
+    fn is_own(&self, env: &Env, name: &str) -> bool {
+        let of_actor = |(a, _): &(usize, String)| {
+            let actor = &self.m.actors[*a];
+            actor.vars.iter().any(|v| v.name.name == name) || actor.defs.contains_key(name)
+        };
+        env.locals.iter().any(|(l, _)| l == name) || env.me.as_ref().is_some_and(of_actor)
     }
 
     fn name(&mut self, env: &Env, name: &str, span: Span) -> R<Val> {
@@ -2034,6 +2080,21 @@ pub fn is_none(term: &str) -> String {
     }
 }
 
+/// What a quantifier goes through: a set, or the positions of a list.
+struct Over {
+    domain: Set,
+    list: Option<Val>,
+}
+
+impl Over {
+    fn item(&self, cx: &Cx, at: &str) -> Val {
+        match &self.list {
+            Some(list) => cx.item(list, at),
+            None => Val::Term(self.domain.elem.clone(), at.into()),
+        }
+    }
+}
+
 /// The bounds of a type of numbers.
 fn bounds(ty: &Ty) -> Option<(String, String)> {
     match ty {
@@ -2055,7 +2116,7 @@ fn hull(a: &Option<(String, String)>, b: &Option<(String, String)>) -> Option<(S
 }
 
 /// The value inside an optional term that is not `none`.
-fn some(term: &str) -> String {
+pub fn some(term: &str) -> String {
     if term.starts_with("(some ") {
         smt::parts(term)[1].into()
     } else {
@@ -2071,12 +2132,40 @@ pub fn short(list: &str, max: &str) -> Option<Vec<(String, String)>> {
     Some((0..max).map(place).collect())
 }
 
+/// Where a known value comes among others of its type. The order of the
+/// variants is the one of the checker.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Place {
+    Bool(bool),
+    Int(i64),
+    None,
+    /// Names count in the order of their declarations, copies by position.
+    Name(i64),
+    Tuple(Vec<Place>),
+}
+
+fn place(ty: &Ty, term: &str) -> Option<Place> {
+    let parts = smt::parts(term);
+    Some(match ty {
+        Ty::Bool => Place::Bool(term.parse().ok()?),
+        Ty::Int | Ty::Range(..) | Ty::OneOf { names: false, .. } => Place::Int(smt::number(term)?),
+        Ty::OneOf { names: true, .. } | Ty::Actor(_) => Place::Name(smt::number(term)?),
+        Ty::Opt(_) if term.starts_with("(as none ") => Place::None,
+        Ty::Opt(t) if term.starts_with("(some ") => place(t, parts[1])?,
+        Ty::Tuple(ts) if term.starts_with("(tup") => {
+            let parts = ts.iter().zip(&parts[1..]);
+            Place::Tuple(parts.map(|(t, p)| place(t, p)).collect::<Option<_>>()?)
+        }
+        _ => return None,
+    })
+}
+
 fn is_list(v: &Val) -> bool {
     matches!(v, Val::List(_) | Val::Term(Ty::List(..), _))
 }
 
 /// The number of parts of a tuple.
-fn width(v: &Val) -> Option<usize> {
+pub fn width(v: &Val) -> Option<usize> {
     match v {
         Val::Tuple(vs) => Some(vs.len()),
         Val::Term(Ty::Tuple(ts), _) => Some(ts.len()),

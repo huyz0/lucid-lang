@@ -763,3 +763,117 @@ fn an_actor_ignores_only_what_it_lists() {
     let unknown = other.replace("ignore Noise", "ignore k, Node");
     assert_eq!(messages("", &unknown, kept)[0], Verdict::Proved);
 }
+
+#[test]
+fn an_actor_ignores_messages_among_other_values() {
+    // `none` and messages with fields are not names that `ignore` lists.
+    let src = "type Sig = Ping | Pong\nchannel net: Sig or none max 1\n\
+         actor A:\n    ignore Pong\n    on Ping from net:\n        stop\n\
+         expect \"rule\": always (was net != [{kept}] or net == [{kept}])\n";
+    let src = src.replace("        stop\n", "        assert true\n");
+    let of = |kept| names(&src.replace("{kept}", kept), |v| *v == Verdict::Proved);
+    assert_eq!(of("none"), ["rule", "no step fails"]);
+    assert_eq!(of("Pong"), ["no step fails"]);
+    assert_eq!(of("Ping"), ["no step fails"]);
+}
+
+#[test]
+fn a_crashed_actor_takes_no_message() {
+    let src = "channel net: 0..1 max 1\nvar x: 0..1 = 0\n\
+         actor A (may crash):\n    on _ from net:\n        x = 1\n\
+         expect \"rule\": always x == 0\n";
+    let text = example(src, "rule");
+    assert!(text.contains("A crashed = false"), "{text}");
+}
+
+#[test]
+fn an_actor_hides_names_of_channels() {
+    let src = "channel net: 0..1 max 1\nchannel box per A: 0..1 max 1\n\
+         actor A count 2:\n    var net: list of 0..3 max 2 = [3]\n\
+         \x20   var got: 0..3 = 0\n\
+         \x20   def box = map i in 1..2: 3\n\
+         \x20   action T:\n        when len(net) == 1 and net[0] == 3\n        got = box[1]\n\
+         expect \"rule\": always (all a in A: a.got in {0, 3})\n\
+         check:\n    deadlock off\n";
+    let proved = names(src, |v| *v == Verdict::Proved);
+    assert_eq!(proved, ["rule", "no step fails"]);
+}
+
+#[test]
+fn long_queues_and_lists_in_messages_are_shown() {
+    let src = "type Msg = Many(l: list of 0..3 max 2, s: set of 0..1) | One(n: 0..3) | Zero\n\
+         type Box = { l: list of 0..3 max 1, b: bool }\n\
+         channel net: Msg max 20\nvar m: Msg or none = Many(l: [3, 1], s: {1})\n\
+         var none_yet: Msg or none = none\nvar b: Box = Box { l: [2], b: true }\n\
+         var l: list of 0..1 max 18 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]\n\
+         expect \"rule\": always false\n";
+    let want = "state: m = Many(l: [3, 1], s: {1}), none_yet = none, b = { l: [2], b: true }, \
+         l = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, …], net = []";
+    assert_eq!(example(src, "rule"), want);
+    let fields = src
+        .replace("= Many(l: [3, 1], s: {1})", "= One(n: 2)")
+        .replace(": Msg or none = none", ": Msg = Zero");
+    let text = example(&fields, "rule");
+    assert!(text.contains("m = One(n: 2), none_yet = Zero"), "{text}");
+}
+
+#[test]
+fn values_in_an_order_that_is_not_known() {
+    let of = |domain: &str| {
+        let src = format!(
+            "const N = 2\nvar x: 0..3 = 0\nvar y: 0..3 = 1\nvar p: (0..3, 0..3) = (0, 1)\n\
+             var l: list of 0..3 max 20 = []\n\
+             action A:\n    for {domain}:\n        x = 1\n\
+             expect \"rule\": always x <= 3\ncheck:\n    N in 1..2\n    deadlock off\n"
+        );
+        let report = report(&src).unwrap();
+        match report.rules.into_iter().next().unwrap().verdict {
+            Verdict::Proved => String::new(),
+            Verdict::Skipped(why) => why,
+            other => panic!("{other:?}"),
+        }
+    };
+    let order = "induction does not support `for` over values in an order that \
+                 depends on the state yet (line 7)";
+    assert_eq!(of("i in {x, y}"), order);
+    assert_eq!(of("i in {x}"), "");
+    assert_eq!(of("i in {1, N}"), order);
+    let any = "induction does not support `for` over a set of any size yet (line 7)";
+    assert_eq!(of("i in 1..N"), any);
+    let long = "induction does not support `for` over a list of any size yet (line 7)";
+    assert_eq!(of("i in l"), long);
+    let names = "induction does not support these names for the parts of a value yet (line 7)";
+    assert_eq!(of("a, b, c in [p]"), names);
+    assert_eq!(of("a, b in [p]"), "");
+}
+
+#[test]
+fn an_actor_ignores_messages_of_each_channel_it_reads() {
+    let src = "type Sig = Ping | Pong\nchannel a: Sig max 1\nchannel b: Sig max 1\n\
+         actor A:\n    ignore Pong\n    on Ping from a:\n        assert true\n\
+         \x20   on Ping from b:\n        assert true\n\
+         expect \"a keeps\": always (was a != [Pong] or a == [Pong])\n\
+         expect \"b keeps\": always (was b != [Pong] or b == [Pong])\n";
+    let lost = names(src, |v| matches!(v, Verdict::NotInductive(_)));
+    assert_eq!(lost[..2], ["a keeps", "b keeps"]);
+}
+
+#[test]
+fn only_a_variable_that_can_be_none_takes_none() {
+    let of = |to: &str| {
+        let src = format!(
+            "var x: 0..1 = 0\nvar y: 0..1 or none = none\nvar z: 0..1 or none = none\n\
+             action A:\n    {to} = z\ncheck:\n    deadlock off\n\
+             expect \"rule\": always x == x\n"
+        );
+        report(&src).unwrap().rules.remove(1).verdict
+    };
+    assert_eq!(of("y"), Verdict::Proved);
+    let Verdict::NotInductive(text) = of("x") else {
+        panic!()
+    };
+    assert!(
+        text.ends_with("fails:  line 5: the value is `none`"),
+        "{text}"
+    );
+}

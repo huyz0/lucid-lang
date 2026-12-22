@@ -25,6 +25,7 @@ If you used the repository before this release, these names, results and rules c
 - A pool copy goes back to its pool with every one of its initial values, not only the first.
 - Leaving the `int` range is no longer reported as a deadlock.
 - Studio no longer marks a property as holding when the check stopped early. It says that no failure was found so far.
+- Symmetry reduction no longer treats copies as one when a step sends to the queue of a numbered copy, like `inbox[1]`.
 - A model with `may pause` no longer gets a note that its copies are still fair. They were already unfair, as the option asks. The note about lossy channels no longer suggests `process (strongly fair)` for such an actor, where it has no effect.
 
 ### Mistakes that are now errors
@@ -33,6 +34,7 @@ If you used the repository before this release, these names, results and rules c
 - `p is at label` and `P.step` when the step belongs to another actor.
 - `was` and `last step is` where only one state is looked at: `always possible`, `conserved`, `assume`, `done when`, `explore only where`.
 - Constants, types and sizes that call a `def`. They used to become `none`.
+- A negative `max` of a channel. It used to count as 0.
 - More than 1000 operators in one line. Very long ones used to crash the checker.
 
 ### Added

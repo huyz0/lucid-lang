@@ -357,6 +357,20 @@ impl Compiler<'_> {
         }
     }
 
+    /// Whether a name here is a local one, or one of the actor or monitor, so
+    /// that it hides one of the model.
+    fn is_own(&self, cx: &Cx, name: &str) -> bool {
+        let of_actor = |a: u32| {
+            let scope = &self.actor_scopes[a as usize];
+            scope.vars.contains_key(name) || scope.defs.contains_key(name)
+        };
+        cx.lookup(name).is_some()
+            || cx.actor.is_some_and(of_actor)
+            || cx
+                .monitor
+                .is_some_and(|m| self.monitor_vars[m].contains_key(name))
+    }
+
     /// The messages that wait in `net` or `inbox[s]`, if `e` names a channel.
     /// `ordered`: whether the value shows their order.
     fn queue(&mut self, cx: &mut Cx, e: &ast::Expr, ordered: bool) -> Option<E> {
@@ -367,7 +381,7 @@ impl Compiler<'_> {
         let ExprKind::Name(n) = &name.kind else {
             return None;
         };
-        if cx.lookup(&n.name).is_some() {
+        if self.is_own(cx, &n.name) {
             return None;
         }
         let Some(G::Channel(c)) = self.globals.get(&n.name).cloned() else {

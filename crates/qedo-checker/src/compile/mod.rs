@@ -861,7 +861,7 @@ impl<'a> Compiler<'a> {
         for span in found {
             self.error(
                 span,
-                "only a rule can look into a channel; a step takes messages with `on` or `receive`",
+                "only a rule or monitor can look into a channel; a step takes messages with `on` or `receive`",
             );
         }
     }
@@ -1247,7 +1247,12 @@ impl<'a> Compiler<'a> {
                 continue;
             };
             let msg_ty = self.ty(&c.message).unwrap_or(Ty::Bool);
-            let capacity = self.const_int(&c.capacity).unwrap_or(1).max(0) as usize;
+            let capacity = self.const_int(&c.capacity).unwrap_or(1);
+            if capacity < 0 {
+                let span = c.capacity.span;
+                self.error(span, "a channel's maximum length cannot be negative");
+            }
+            let capacity = capacity.max(0) as usize;
             let per = match &c.per {
                 None => None,
                 Some(p) => match self.globals.get(&p.name) {

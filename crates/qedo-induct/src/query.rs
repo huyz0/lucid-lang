@@ -630,7 +630,14 @@ impl<'a> Search<'_, 'a> {
         }
         let steps = kept.iter().filter(|r| r.kind == Kind::Step);
         let mut rest: Vec<_> = steps.map(|r| (r.name.as_str(), Part::Step(r))).collect();
-        rest.push((NO_FAILURE, Part::Failure));
+        // A monitor runs with every step, and can fail there.
+        match self.m.monitors.is_empty() {
+            true => rest.push((NO_FAILURE, Part::Failure)),
+            false => {
+                let why = "a proof by induction does not cover monitors, which can fail";
+                set(NO_FAILURE, Verdict::Skipped(why.into()));
+            }
+        }
         if self.m.deadlock {
             rest.push((NO_DEADLOCK, Part::Deadlock));
         }

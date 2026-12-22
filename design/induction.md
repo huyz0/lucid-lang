@@ -117,6 +117,7 @@ with one queue for each copy needs the copy, as in `back[c]`.
 
 Two results come without a rule. `no step fails` covers values outside their
 type, failed assertions, division by zero, missing keys and similar errors.
+Rules are proved for runs without such an error, so look at this line too.
 `a step is always possible` is the deadlock check. `deadlock off` turns it off.
 
 Examples come from sizes of 0 to 3. `--max-size` changes that limit. The exit
@@ -136,8 +137,9 @@ It does not cover:
 
 - rules about what is possible or what happens later, and event patterns
 - pools and timers
-- monitors
-- `for` in a step over a set of any size, and a count or sum of any size that
+- monitors, and with one in the model, `no step fails`
+- `for` in a step over a set of any size, or over values whose order depends on
+  the state (`for i in {x, y}`), and a count or sum of any size that
   depends on the name of a quantifier
 - `explore only where`, `max depth` and the bound of `int`, which it ignores.
   A proof holds without them, so it covers more states than `qedo check`.

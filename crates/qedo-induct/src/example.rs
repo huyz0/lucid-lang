@@ -1,11 +1,11 @@
 //! Examples: which values to ask the solver for, and how to show them the
 //! way Qedo writes them.
 
-use crate::expr::{sort, Cx};
+use crate::expr::{is_none, some, sort, Cx};
 use crate::query::{Proof, Question};
 use crate::smt;
 use crate::step::{Holds, Slot};
-use crate::value::Ty;
+use crate::value::{Ty, SHORT};
 use qedo_core::ast::{Multiplicity, TypeDef};
 
 /// How the answers to some terms make up a value.
@@ -13,9 +13,16 @@ enum Shape {
     One(Ty),
     /// Whether each of these is a member.
     Set(Vec<String>),
-    /// The length and the items up to the largest length.
+    /// The length and the items up to the largest length, or the first ones.
     List(Vec<Shape>),
+    /// Whether it is `none`, and the value if not.
+    Opt(Box<Shape>),
+    /// The variants with their names, each with whether it is this one and its
+    /// fields. A record has one without a name.
+    Variants(Vec<(Option<String>, Fields)>),
 }
+
+type Fields = Vec<(String, Shape)>;
 
 enum Line {
     Value(String, Shape),
@@ -130,17 +137,61 @@ fn shape(cx: &mut Cx, ty: &Ty, term: &str, terms: &mut Terms) -> Shape {
             }
         }
         Ty::List(t, max) => {
-            if let Some(max @ 0..=16) = smt::number(max) {
+            if let Some(max) = smt::number(max) {
                 terms.push((format!("(len {term})"), "Int".into()));
                 let item = |i: i64| smt::select(&format!("(items {term})"), &i.to_string());
-                let items = (0..max).map(|i| shape(cx, t, &item(i), terms));
+                let items = (0..max.min(SHORT)).map(|i| shape(cx, t, &item(i), terms));
                 return Shape::List(items.collect());
             }
+        }
+        Ty::Opt(t) if has_parts(cx, t) => {
+            terms.push((is_none(term), "Bool".into()));
+            return Shape::Opt(Box::new(shape(cx, t, &some(term), terms)));
+        }
+        Ty::Record(at) | Ty::Union(at) if has_parts(cx, ty) => {
+            let mut all = vec![];
+            for (v, name) in cx.names(*at).into_iter().enumerate() {
+                if let Some(name) = &name {
+                    terms.push((format!("((_ is C_{name}) {term})"), "Bool".into()));
+                }
+                let types = cx.field_types(*at, v).unwrap_or_default();
+                let mut fields = vec![];
+                for (i, t) in types.iter().enumerate() {
+                    let field = format!("({} {term})", cx.selector(*at, v, i));
+                    let label = cx.m.fields(*at, v)[i].name.name.clone();
+                    fields.push((label, shape(cx, t, &field, terms)));
+                }
+                all.push((name, fields));
+            }
+            return Shape::Variants(all);
         }
         _ => {}
     }
     terms.push((term.to_owned(), sort(cx.m, ty)));
     Shape::One(ty.clone())
+}
+
+/// Whether values of the type have a list or a set inside, which the solver
+/// shows as a function.
+fn has_parts(cx: &mut Cx, ty: &Ty) -> bool {
+    match ty {
+        Ty::Set(_) | Ty::List(..) => true,
+        Ty::Opt(t) => has_parts(cx, t),
+        Ty::Record(at) | Ty::Union(at) => (0..cx.names(*at).len()).any(|v| {
+            let types = cx.field_types(*at, v).unwrap_or_default();
+            types.iter().any(|t| has_parts(cx, t))
+        }),
+        _ => false,
+    }
+}
+
+/// A record, or a variant if it has a name.
+fn with_fields(name: Option<&str>, fields: &[String]) -> String {
+    match (name, fields) {
+        (Some(name), []) => name.into(),
+        (Some(name), _) => format!("{name}({})", fields.join(", ")),
+        (None, _) => format!("{{ {} }}", fields.join(", ")),
+    }
 }
 
 fn read(cx: &mut Cx, shape: &Shape, answers: &mut dyn Iterator<Item = &str>) -> String {
@@ -155,7 +206,29 @@ fn read(cx: &mut Cx, shape: &Shape, answers: &mut dyn Iterator<Item = &str>) -> 
         Shape::List(items) => {
             let len = next().parse().unwrap_or(0);
             let items: Vec<_> = items.iter().map(|i| read(cx, i, answers)).collect();
-            format!("[{}]", items[..items.len().min(len)].join(", "))
+            let more = if len > items.len() { ", …" } else { "" };
+            format!("[{}{more}]", items[..items.len().min(len)].join(", "))
+        }
+        Shape::Opt(inner) => {
+            let none = next() == "true";
+            let inner = read(cx, inner, answers);
+            if none {
+                "none".into()
+            } else {
+                inner
+            }
+        }
+        Shape::Variants(variants) => {
+            let mut shown = String::new();
+            for (name, fields) in variants {
+                let held = name.is_none() || answers.next() == Some("true");
+                let field = |(f, s): &(String, Shape)| format!("{f}: {}", read(cx, s, answers));
+                let fields: Vec<_> = fields.iter().map(field).collect();
+                if held {
+                    shown = with_fields(name.as_deref(), &fields);
+                }
+            }
+            shown
         }
     }
 }
@@ -198,11 +271,7 @@ fn show(cx: &mut Cx, ty: &Ty, text: &str) -> String {
                 .zip(parts.iter().skip(1))
                 .map(|((f, t), p)| format!("{}: {}", f.name.name, show(cx, &t, p)))
                 .collect();
-            match (variant, fields.as_slice()) {
-                (Some(_), []) => name.into(),
-                (Some(_), _) => format!("{name}({})", fields.join(", ")),
-                (None, _) => format!("{{ {} }}", fields.join(", ")),
-            }
+            with_fields(variant.map(|_| name), &fields)
         }
         _ => match parts.as_slice() {
             ["-", n] => format!("-{n}"),

@@ -334,7 +334,7 @@ actor Node count 3:
         greeted = true
 expect \"not to itself\": always (all p in Node: Hello(from: p) not in inbox[p])
 expect \"greeted\": always (all p in Node: all m in inbox[p]: m.from.greeted)
-expect \"all in line\": always (len(line) == count p in Node: p.greeted)
+expect \"all in line\": always (len(line) == (count p in Node: p.greeted))
 expect \"no bye\": always Bye not in line
 expect \"an empty box\": always (some p in Node: len(inbox[p]) == 0)
 expect \"quiet\": always (all p in Node: len(inbox[p]) == 0)
@@ -356,4 +356,41 @@ check:
         ],
         &["quiet"],
     );
+}
+
+/// A number names one copy, so the copies are not interchangeable.
+#[test]
+fn queues_of_copies_with_a_number() {
+    let model = |step: &str, rule: &str| {
+        format!(
+            "channel inbox per Node: 0..1 max 1
+var to: Node or none = none
+actor Node count 3:
+    action Send:
+        send 1 on inbox[me]
+    action Choose:
+        to = me
+action Last(n: 1..3):
+    {step}
+expect \"rule\": always {rule}
+check:
+    deadlock off
+"
+        )
+    };
+    let quiet = "when to != none\n    send 0 on inbox[to]";
+    verdicts(&model(quiet, "len(inbox[1]) == 0"), &[], &["rule"]);
+    verdicts(&model(quiet, "len(inbox[4 - 1]) == 0"), &[], &["rule"]);
+    let one = "(all p in Node: 0 not in inbox[p] or p == Node[2])";
+    verdicts(&model("send 0 on inbox[2]", one), &["rule"], &[]);
+    verdicts(&model("send 0 on inbox[n]", one), &[], &["rule"]);
+    let reduced = |step: &str, rule: &str| {
+        let report = &reports(&model(step, rule), None)[0];
+        report.model.symmetry.is_some()
+    };
+    let plain = "(all p in Node: len(inbox[p]) <= 1)";
+    assert!(reduced(quiet, plain));
+    assert!(!reduced("send 0 on inbox[n]", plain));
+    assert!(!reduced("send 0 on inbox[2]", plain));
+    assert!(!reduced(quiet, "len(inbox[1]) <= 1"));
 }

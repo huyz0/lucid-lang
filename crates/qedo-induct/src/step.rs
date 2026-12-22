@@ -1,10 +1,12 @@
 //! The steps of a model: every path through every action and process step.
 
-use crate::expr::{part, short, sort, Cx, Duty, Env, State, R};
+use crate::expr::{is_none, part, short, some, sort, width, Cx, Duty, Env, State, R};
 use crate::model::{Actor, Channel, Model, Name};
 use crate::smt;
 use crate::value::{Ty, Val};
-use qedo_core::ast::{AssignOp, Expr, ExprKind as E, Handler, Init, Stmt, StmtKind, TypeExpr};
+use qedo_core::ast::{
+    AssignOp, Expr, ExprKind as E, Handler, Ident, Init, Stmt, StmtKind, TypeExpr,
+};
 use qedo_core::Span;
 
 /// The position of a process that has ended.
@@ -573,7 +575,7 @@ fn handler_name(event: &Expr) -> String {
     };
     match &name.kind {
         E::Name(n) => format!("on {}", n.name),
-        _ => "on a message".into(),
+        _ => "on message".into(),
     }
 }
 
@@ -783,21 +785,12 @@ impl<'a> Run<'_, 'a> {
     fn ignore(&mut self, actor: &Actor<'a>, name: &'a Expr, mut path: Path) -> R<()> {
         let queue = self.eval(&mut path, &vec![], |cx, env| queue(cx, env, name))?;
         let (at, message) = self.deliver(&mut path, &queue);
-        // Other names never match a message of this channel.
-        let known = |e: &&&Expr| match (&e.kind, &queue.message) {
-            (E::Name(n), Ty::Union(of)) => {
-                matches!(self.cx.m.names.get(n.name.as_str()), Some(Name::Variant(at, _)) if at == of)
-            }
-            (E::Name(n), Ty::OneOf { names: true, .. }) => {
-                matches!(self.cx.m.names.get(n.name.as_str()), Some(Name::Sym(_)))
-            }
-            _ => false,
-        };
-        let ignored: Vec<&Expr> = actor.ignored.iter().filter(known).copied().collect();
         let mut any = vec![];
-        for e in ignored {
-            let shape = self.eval(&mut path, &vec![], |cx, env| matches(cx, env, e, &message))?;
-            any.push(shape.0);
+        for e in &actor.ignored {
+            let E::Name(n) = &e.kind else {
+                return self.cx.stop(e.span, "this message in `ignore`");
+            };
+            any.push(named(self.cx, &message, &n.name));
         }
         path.cond.push(smt::or(any));
         let rest = queue.without(self.cx, &at);
@@ -1058,25 +1051,14 @@ impl<'a> Run<'_, 'a> {
                     return Ok(out);
                 }
                 Op::For(names, domain, body) => {
-                    let set = self.eval(&mut path, &locals, |cx, env| {
+                    let items = self.eval(&mut path, &locals, |cx, env| {
                         let value = cx.eval(env, domain)?;
-                        cx.set(value, domain.span)
+                        cx.in_order(value, domain.span)
                     })?;
-                    let Some(items) = set.items else {
-                        return self.cx.stop(domain.span, "`for` over a set of any size");
-                    };
                     let mut paths = vec![path];
-                    for (item, held) in items {
-                        let value = Val::Term(set.elem.clone(), item);
+                    for (value, held) in items {
                         let mut inner = locals.clone();
-                        match *names {
-                            [name] => inner.push((name.name.clone(), value)),
-                            names => {
-                                for (i, name) in names.iter().enumerate() {
-                                    inner.push((name.name.clone(), part(&value, i)));
-                                }
-                            }
-                        }
+                        self.name(&mut inner, names, value, domain.span)?;
                         let mut next = vec![];
                         for mut path in paths {
                             let before = path.clone();
@@ -1106,6 +1088,20 @@ impl<'a> Run<'_, 'a> {
             }
             at += 1;
         }
+    }
+
+    /// Gives a value a name, or each part of a tuple.
+    fn name(&self, locals: &mut Locals, names: &[Ident], value: Val, span: Span) -> R<()> {
+        if let [name] = names {
+            locals.push((name.name.clone(), value));
+            return Ok(());
+        }
+        if width(&value) != Some(names.len()) {
+            return self.cx.stop(span, "these names for the parts of a value");
+        }
+        let parts = names.iter().enumerate();
+        locals.extend(parts.map(|(i, name)| (name.name.clone(), part(&value, i))));
+        Ok(())
     }
 
     fn pick(&mut self, path: &mut Path, name: &str, ty: Ty) -> String {
@@ -1147,14 +1143,7 @@ impl<'a> Run<'_, 'a> {
             }
             StmtKind::Let { names, value } => {
                 let value = self.eval(path, locals, |cx, env| cx.eval(env, value))?;
-                match names.as_slice() {
-                    [name] => locals.push((name.name.clone(), value)),
-                    names => {
-                        for (i, name) in names.iter().enumerate() {
-                            locals.push((name.name.clone(), part(&value, i)));
-                        }
-                    }
-                }
+                self.name(locals, names, value, s.span)?;
             }
             StmtKind::Pick { name, domain, .. } => {
                 let set = self.eval(path, locals, |cx, env| {
@@ -1228,14 +1217,44 @@ fn join(before: &Path, after: Vec<Path>) -> Vec<Path> {
     vec![out]
 }
 
+/// A value that is not `none`, and the condition for that.
+fn inside(value: &Val) -> (String, Val) {
+    match value {
+        Val::Term(Ty::Opt(ty), term) => {
+            let inner = Val::Term((**ty).clone(), some(term));
+            let (cond, value) = inside(&inner);
+            (smt::and([smt::not(&is_none(term)), cond]), value)
+        }
+        _ => ("true".into(), value.clone()),
+    }
+}
+
+/// Whether a value is this name, or this variant with any fields. A copy of
+/// an `actor A in Names` is not one of the names.
+fn named(cx: &Cx, value: &Val, name: &str) -> String {
+    let (cond, value) = inside(value);
+    let same = match (cx.m.names.get(name), &value) {
+        (Some(Name::Variant(at, _)), Val::Term(Ty::Union(of), term)) if at == of => {
+            format!("((_ is C_{name}) {term})")
+        }
+        (Some(Name::Sym(n)), Val::Term(Ty::OneOf { names: true, .. }, term)) => {
+            smt::eq(term, &smt::int(*n))
+        }
+        _ => "false".into(),
+    };
+    smt::and([cond, same])
+}
+
 /// Whether a value has the shape of a pattern, and the names it binds.
 fn matches(cx: &mut Cx, env: &Env, pattern: &Expr, value: &Val) -> R<(String, Locals)> {
     let span = pattern.span;
     let (name, args) = match &pattern.kind {
         E::Name(n) if n.name == "_" => return Ok(("true".into(), vec![])),
         E::Name(n) => match cx.m.names.get(n.name.as_str()) {
-            Some(Name::Variant(..)) => (n, &[][..]),
-            Some(Name::Sym(_) | Name::Const(_) | Name::Any) => {
+            Some(Name::Variant(..) | Name::Sym(_)) => {
+                return Ok((named(cx, value, &n.name), vec![]))
+            }
+            Some(Name::Const(_) | Name::Any) => {
                 let wanted = cx.eval(env, pattern)?;
                 return Ok((cx.equal(value, &wanted, span)?, vec![]));
             }
@@ -1250,18 +1269,21 @@ fn matches(cx: &mut Cx, env: &Env, pattern: &Expr, value: &Val) -> R<(String, Lo
             return Ok((cx.equal(value, &wanted, span)?, vec![]));
         }
     };
-    let (Some(Name::Variant(at, v)), Val::Term(Ty::Union(of), term)) =
-        (cx.m.names.get(name.name.as_str()), value)
-    else {
+    let Some(Name::Variant(at, v)) = cx.m.names.get(name.name.as_str()) else {
         return cx.stop(span, "this pattern");
     };
-    if at != of {
-        return cx.stop(span, "this pattern");
-    }
-    let mut cond = vec![format!("((_ is C_{}) {term})", name.name)];
+    let (at, v) = (*at, *v);
+    let mut cond = named(cx, value, &name.name);
+    let term = match inside(value).1 {
+        Val::Term(Ty::Union(of), term) if of == at => term,
+        // No value of this type has the shape.
+        _ => return cx.stop(span, "this pattern"),
+    };
+    // The names and conditions of a part count for the parts after it.
+    let mut env = env.clone();
     let mut bound = vec![];
-    let types = cx.field_types(*at, *v)?;
-    let fields = cx.m.fields(*at, *v);
+    let types = cx.field_types(at, v)?;
+    let fields = cx.m.fields(at, v);
     for (i, arg) in args.iter().enumerate() {
         let field = match &arg.name {
             Some(n) => fields.iter().position(|f| f.name.name == n.name),
@@ -1272,11 +1294,12 @@ fn matches(cx: &mut Cx, env: &Env, pattern: &Expr, value: &Val) -> R<(String, Lo
         };
         let select = format!("(f_{}_{} {term})", name.name, fields[field].name.name);
         let part = Val::Term(types[field].clone(), select);
-        let (c, b) = matches(cx, env, &arg.value, &part)?;
-        cond.push(c);
+        let (c, b) = cx.under(cond.clone(), |cx| matches(cx, &env, &arg.value, &part))?;
+        cond = smt::and([cond, c]);
+        env.locals.extend(b.iter().cloned());
         bound.extend(b);
     }
-    Ok((smt::and(cond), bound))
+    Ok((cond, bound))
 }
 
 /// The variable an assignment changes, its new term, and the positions it
