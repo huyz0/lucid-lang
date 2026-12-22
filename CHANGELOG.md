@@ -37,6 +37,7 @@ If you used the repository before this release, these names, results and rules c
 
 ### Added
 
+- Checks of large models need less memory. The steps between states are stored only when a rule follows them, which `always`, `never` and `possible` do not. Raft with 5 million states takes 443 MB instead of 762 MB without its `always possible` rule.
 - A note when a property holds only because its condition never happens.
 - A note when a fair process may wait forever on a lossy channel.
 - `qedo check` exits 3 when nothing failed but states or time ran out first.

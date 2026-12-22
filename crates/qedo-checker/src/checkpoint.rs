@@ -10,7 +10,7 @@ use crate::value::Value;
 use std::io::{self, Read, Write};
 
 /// The first bytes of a checkpoint (the last byte is the format version).
-pub const MAGIC: &[u8; 8] = b"QEDOCHK\x02";
+pub const MAGIC: &[u8; 8] = b"QEDOCHK\x03";
 
 /// FNV-1a, byte by byte, so it does not depend on how writes are split.
 #[derive(Clone, Copy)]

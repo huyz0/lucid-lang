@@ -33,7 +33,8 @@ pub struct StateGraph {
 }
 
 /// Inline JSON budget. Interactive clients can request the original compact
-/// graph separately via [`run_interactive`].
+/// graph separately via [`run_interactive`]. Larger graphs keep their steps
+/// only if a rule needs them (see [`explore::Options::all_steps`]).
 pub const MAX_GRAPH_STATES: usize = 64;
 
 fn small_graph(g: &explore::Graph) -> Option<StateGraph> {
@@ -112,7 +113,11 @@ pub fn run_with(m: Model, opts: &explore::Options) -> Report {
 /// Batch checks still release their graph immediately after each model.
 pub fn run_interactive(m: Model) -> (Report, Option<explore::Graph>) {
     let mut graph = None;
-    let report = run_inner(m, &explore::Options::default(), Some(&mut graph));
+    let opts = explore::Options {
+        all_steps: true,
+        ..Default::default()
+    };
+    let report = run_inner(m, &opts, Some(&mut graph));
     (report, graph)
 }
 
@@ -273,12 +278,7 @@ fn run_inner(
     let report = Report {
         results,
         states: ex.graph.states.len(),
-        steps: ex
-            .graph
-            .edges
-            .iter()
-            .filter(|e| e.unit != explore::STUTTER)
-            .count(),
+        steps: ex.graph.steps,
         depth: ex.max_depth,
         limits: ex.limits.clone(),
         fired,

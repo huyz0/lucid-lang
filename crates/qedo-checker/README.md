@@ -47,8 +47,11 @@ report), 1 when one fails or could not be checked, 2 for a model error.
    States are expanded in batches on all workers and merged in state order, so
    numbering and results do not depend on the number of threads. Invariants,
    `possible`, runtime errors and deadlock are decided during the search, as
-   are the state conditions later checks need. The state graph is kept
-   (compressed edges) for the later checks.
+   are the state conditions later checks need. The steps between states are
+   stored only when a later check follows them: temporal rules, `always
+   possible`, event patterns, scenarios, and `conserved` when runs start with
+   different values. Otherwise each state costs its encoding, 16 bytes for its
+   place and the step that found it, and 11 to 21 bytes in the hash table.
    - **Storage** (`store.rs`): each state is encoded to compact bytes in a
      segmented arena and found through an open-addressing hash table split
      into 64 shards by hash; a successor reuses the bytes of the slots it did
