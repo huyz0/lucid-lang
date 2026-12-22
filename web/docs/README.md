@@ -24,9 +24,6 @@ The colours are Studio's greys, without green. They are in `src/css/custom.css` 
 
 ## Publish
 
-Nothing is published until someone runs the workflow:
+Every merge to `main` publishes [the site](https://huyz0.github.io/qedo/) and [Studio](https://huyz0.github.io/qedo/studio/). The **Publish site** workflow builds and tests both first, so a failure leaves the published site as it was. To publish by hand, choose **Run workflow** on `main` in **Actions → Publish site**.
 
-1. In the repository's **Settings → Pages**, set **Source** to **GitHub Actions**. This is needed once.
-2. In **Actions → Publish site**, choose **Run workflow** on `main`.
-
-The site goes to `https://huyz0.github.io/qedo/` and Studio to `https://huyz0.github.io/qedo/studio/`.
+The repository's **Settings → Pages → Source** must be **GitHub Actions**.
