@@ -1282,10 +1282,11 @@ impl<'m> Builder<'m> {
 
     /// Takes in what a worker found about state `i`: records its state
     /// conditions and watch hits, and, if it is to be expanded, adds its
-    /// successors and appends its steps to the graph's edge buffer, with a
-    /// stutter step if it has none (unless the graph stores no steps). Returns whether it was expanded.
-    /// `numbered` holds numbers only for successors the workers couldn't
-    /// resolve, in encounter order. It is empty during serial insertion.
+    /// successors and (unless the graph stores no steps) appends its steps
+    /// to the graph's edge buffer, with a stutter step if it has none.
+    /// Returns whether it was expanded. `numbered` holds numbers only for
+    /// successors the workers couldn't resolve, in encounter order. It is
+    /// empty during serial insertion.
     fn absorb(
         &mut self,
         i: u32,
@@ -2166,26 +2167,16 @@ fn conserved_from_start(
     frame: usize,
     workers: usize,
 ) -> Verdict {
-    const BLOCK: usize = 1024;
     let g = &ex.graph;
     let value = |s: u32| state_value(m, e, frame, &g.state(s));
     let start = value(0).expect("it was worked out before the search");
-    let n = g.states.len();
-    let first = std::sync::atomic::AtomicU32::new(u32::MAX);
-    par_map(workers, n.div_ceil(BLOCK), 1, |b| {
-        use std::sync::atomic::Ordering::Relaxed;
-        let states = (b * BLOCK) as u32..((b + 1) * BLOCK).min(n) as u32;
-        if states.start < first.load(Relaxed) {
-            let mut states = states;
-            if let Some(s) = states.find(|&s| value(s).ok().as_ref() != Some(&start)) {
-                first.fetch_min(s, Relaxed);
-            }
-        }
+    let same = par_map(workers, g.states.len(), 256, |s| {
+        value(s as u32).is_ok_and(|v| v == start)
     });
-    let s = first.into_inner();
-    if s == u32::MAX {
+    let Some(s) = same.iter().position(|same| !same) else {
         return Verdict::Holds;
-    }
+    };
+    let s = s as u32;
     let mut t = Trace::from_path(g, &g.path_to(s));
     t.failure = Some(match value(s) {
         Ok(v) => changed(m, &start, &v),
