@@ -1,0 +1,198 @@
+//! `lucid induct`: its output, and that the checker agrees with each proof.
+#![cfg(unix)]
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn lucid(args: &[&str]) -> Output {
+    let mut dirs: Vec<PathBuf> = vec![];
+    // The mutation job keeps the solver off `PATH`, and names its directory.
+    dirs.extend(std::env::var_os("LUCID_TEST_SOLVER").map(PathBuf::from));
+    dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_lucid"));
+    command.args(args).current_dir(root());
+    command.env("PATH", std::env::join_paths(dirs).unwrap());
+    command.output().unwrap()
+}
+
+fn induct(args: &[&str]) -> (Option<i32>, String, String) {
+    let out = lucid(&[&["induct"], args].concat());
+    let text = |bytes| String::from_utf8(bytes).unwrap();
+    (out.status.code(), text(out.stdout), text(out.stderr))
+}
+
+const LOCK: &str = "examples/lock.lucid";
+const ALONE: &str = "crates/lucid-induct/tests/models/lock_alone.lucid";
+const BROKEN: &str = "crates/lucid-induct/tests/models/broken.lucid";
+
+#[test]
+fn a_proof_for_every_size() {
+    let want = "examples/lock.lucid, for every N\nPROVED one at a time\n\
+        PROVED the holder works\nPROVED no step fails\nPROVED a step is always possible\n";
+    assert_eq!(induct(&[LOCK]), (Some(0), want.into(), String::new()));
+    let bank = induct(&["examples/bank.lucid"]);
+    assert_eq!(bank.0, Some(0));
+    assert!(bank
+        .1
+        .starts_with("examples/bank.lucid, for this size\nPROVED"));
+    assert!(bank.1.contains(
+        "\nnot covered: Bob can get everything: \
+         a proof by induction does not cover what is possible\n"
+    ));
+}
+
+#[test]
+fn a_rule_without_a_proof() {
+    let (code, out, _) = induct(&[ALONE, "--timeout-ms", "5000"]);
+    assert_eq!(code, Some(2));
+    assert!(
+        out.contains("NOT PROVED one at a time\n    with N = 2\n    before: "),
+        "{out}"
+    );
+    assert!(out.contains("\n    step:   Worker["), "{out}");
+    assert!(out.contains("A state shown under NOT PROVED"), "{out}");
+    // Two workers are needed to break the rule.
+    let (code, out, _) = induct(&[ALONE, "--max-size", "1"]);
+    assert_eq!(code, Some(2));
+    assert!(
+        out.contains("UNKNOWN one at a time: it may fail, but no example at a small size does\n"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_rule_that_starts_broken() {
+    let (code, out, _) = induct(&[BROKEN]);
+    assert_eq!(code, Some(1));
+    assert!(
+        out.contains("BROKEN starts busy: not true at the start\n    with N = 1\n"),
+        "{out}"
+    );
+}
+
+#[test]
+fn questions_go_to_files() {
+    let dir = std::env::temp_dir().join(format!("lucid-induct-{}", std::process::id()));
+    let (code, _, _) = induct(&[LOCK, "--smt-out", dir.to_str().unwrap()]);
+    assert_eq!(code, Some(0));
+    let count = std::fs::read_dir(&dir).unwrap().count();
+    // Each question has a file of its own.
+    let last = dir.join(format!("{:04}.smt2", count - 1));
+    assert!(
+        count > 5
+            && std::fs::read_to_string(last)
+                .unwrap()
+                .contains("(check-sat)")
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn mistakes_are_reported() {
+    for args in [
+        &[][..],
+        &[LOCK, "--max-size", "0"],
+        &[LOCK, "--timeout-ms", "0"],
+        &[LOCK, "--max-size", "9"],
+        &[LOCK, BROKEN],
+    ] {
+        let (code, _, err) = induct(args);
+        assert_eq!(code, Some(2), "{args:?}");
+        assert!(err.contains("usage"), "{args:?}: {err}");
+    }
+    let (code, _, err) = induct(&["examples/request_reply.lucid"]);
+    let why =
+        "UNSUPPORTED examples/request_reply.lucid:8: induction does not support channels yet\n";
+    assert_eq!((code, err.as_str()), (Some(2), why));
+    let (code, _, err) = induct(&["examples/none.lucid"]);
+    assert_eq!(code, Some(2));
+    assert!(err.contains("examples/none.lucid"), "{err}");
+    let (code, _, err) = induct(&["crates/lucid-checker/tests/cases/errors_types.lucid"]);
+    assert_eq!(code, Some(2));
+    assert!(err.starts_with("error: "), "{err}");
+}
+
+#[test]
+fn a_missing_solver_is_an_error() {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_lucid"));
+    let out = command
+        .args(["induct", LOCK])
+        .env("PATH", "")
+        .current_dir(root())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8(out.stderr)
+        .unwrap()
+        .starts_with("ERROR z3: "));
+}
+
+/// The rules that `lucid check` found to fail.
+fn failures(file: &str) -> Vec<String> {
+    let out = lucid(&["check", "--time-limit", "20s", file]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    let failed = text.lines().filter_map(|l| l.trim().strip_prefix("✗ "));
+    let name = |line: &str| match line {
+        l if l.starts_with("no runtime errors") => "no step fails".to_owned(),
+        l if l.starts_with("no deadlock") => "a step is always possible".into(),
+        l => l.split('"').nth(1).unwrap_or_default().into(),
+    };
+    failed.map(name).collect()
+}
+
+/// Whatever induction proves must hold in every state the checker visits.
+#[test]
+fn the_checker_agrees_with_each_proof() {
+    // Too slow for each mutant. The check job runs it.
+    if std::env::var_os("LUCID_TEST_SOLVER").is_some() {
+        return;
+    }
+    let dirs = [
+        "examples",
+        "skills/lucid/examples",
+        "crates/lucid-checker/tests/cases",
+        "crates/lucid-checker/tests/conform",
+        "crates/lucid-core/tests/models",
+        "crates/lucid-core/tests/scenarios",
+        "crates/lucid-induct/tests/models",
+    ];
+    let mut files = vec![];
+    for dir in dirs {
+        for entry in std::fs::read_dir(root().join(dir)).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            if name.ends_with(".lucid") && !name.starts_with("errors") {
+                files.push(format!("{dir}/{name}"));
+            }
+        }
+    }
+    let (next, proofs) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    std::thread::scope(|s| {
+        for _ in 0..3 {
+            s.spawn(|| {
+                while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let (_, out, err) = induct(&[file, "--timeout-ms", "2000"]);
+                    assert!(
+                        !err.contains("ERROR") && !err.contains("panicked"),
+                        "{file}: {err}"
+                    );
+                    let proved: Vec<_> = out
+                        .lines()
+                        .filter_map(|l| l.strip_prefix("PROVED "))
+                        .collect();
+                    if proved.is_empty() {
+                        continue;
+                    }
+                    proofs.fetch_add(proved.len(), Ordering::Relaxed);
+                    for name in failures(file) {
+                        assert!(!proved.contains(&name.as_str()), "{file}: {name}");
+                    }
+                }
+            });
+        }
+    });
+    assert!(proofs.into_inner() > 150);
+}

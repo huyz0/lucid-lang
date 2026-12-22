@@ -1,0 +1,32 @@
+model "Readers and writers"
+
+const R = 2
+const W = 2
+var readers: set of Reader = {}
+var writer: Writer or none = none
+
+actor Reader count R:
+    process:
+        loop:
+            when writer == none
+            readers = readers | {me}
+            then reading
+            readers = readers - {me}
+
+actor Writer count W:
+    process:
+        loop:
+            when writer == none and readers == {}
+            writer = me
+            then writing
+            writer = none
+
+check:
+    R in 1..2
+    W in 1..2
+
+expect "writers are alone": always (writer == none or readers == {})
+expect "one writer at a time": for each w, v in Writer where w != v:
+    never (w is at writing and v is at writing)
+expect "the writer writes": always (all w in Writer: (w is at writing) == (writer == w))
+expect "readers read": always (all r in Reader: (r is at reading) == (r in readers))

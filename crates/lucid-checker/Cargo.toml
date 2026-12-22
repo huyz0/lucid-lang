@@ -16,6 +16,7 @@ lucid-core.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 lucid-flow.workspace = true
+lucid-induct.workspace = true
 lucid-lower-rust.workspace = true
 lucid-trace.workspace = true
 crossbeam-utils = "0.8"

@@ -1,0 +1,65 @@
+# Facts about values in the only state of the model.
+model "Facts about values"
+
+const Names = {ana, ben, cat}
+const Low = {2, 5, 9}
+type Colour = red | green | blue
+type Point = { x: 0..9, y: 0..9 }
+type Shape = Dot(at: Point) | Line(from: Point, long: int) | Empty
+type Small = 1..4
+
+var n: int = 7
+var neg: int = -7
+var yes: bool = true
+var c: Colour = green
+var who: Names = ben
+var low: Low = 5
+var small: Small = 3
+var p: Point = Point { y: 2, x: 1 }
+var dot: Shape = Dot(at: p1())
+var line: Shape = Line(from: Point { x: 0, y: 4 }, long: 6)
+var empty: Shape = Empty
+var pair: (0..9, bool) = (4, true)
+var opt: 0..9 or none = 3
+var gone: 0..9 or none = none
+var truth: bool or none = true
+var deep: (0..9 or none) or none = none
+
+def p1 = Point { x: 1, y: 1 }
+def twice(a: int) = a * 2
+def shift(q: Point, by: int) = q.x + by
+
+check:
+    deadlock off
+    int in -100..100
+
+expect "arithmetic": always (n + 1 == 8 and n - 9 == -2 and n * 3 == 21 and -n == neg)
+expect "division": always (n / 2 == 3 and neg / 2 == -3 and n / -2 == -3 and neg / -2 == 3)
+expect "remainder": always (n mod 4 == 3 and neg mod 4 == 1)
+expect "constant division": always (7 / 2 == 3 and -7 / 2 == -3 and -7 mod 4 == 1 and 6 / 3 == 2)
+expect "less": always (n < 8 and n > 6 and n <= 7 and n >= 7 and not (n < 7) and not (n > 7))
+expect "constants compared": always (1 < 2 and 2 > 1 and 1 <= 1 and 1 >= 1 and not (2 < 2) and not (2 > 2) and not (3 <= 2) and not (1 >= 2))
+expect "logic": always (yes and (yes or n == 0) and (n == 0 implies n == 1) and not (yes implies n == 0))
+expect "a condition guards": always ((n == 0 or 14 / n == 2) and (n == 0 implies 1 / n == 5) and not (n == 0 and 1 / n == 5))
+expect "choice": always ((1 if yes else 2) == 1 and (1 if n == 0 else 2) == 2 and (n if yes else 2) == 7)
+expect "choice of values": always ((none if n == 0 else 5) == 5 and (5 if n == 0 else none) == none and (opt if yes else none) == 3)
+expect "choice of sets": always (({1} if yes else {}) == {1} and ({} if yes else {1}) == {})
+expect "names": always (c == green and c != red and who == ben and who in Names and c in {green, blue} and not (c in {red}))
+expect "a type from a constant": always (low in Low and low == 5 and low != 9 and small in 1..4)
+expect "records": always (p == Point { x: 1, y: 2 } and p != p1() and p.x == 1 and p.y == 2)
+expect "variants": always (dot == Dot(at: p1()) and dot != empty and line.long == 6 and line.from.y == 4 and dot.at.x == 1)
+expect "tuples": always (pair == (4, true) and pair != (4, false) and pair[0] == 4 and pair[1])
+expect "tuples in order": always ((n, 2) < (8, 0) and (n, 2) <= (n, 2) and (n, 3) > (n, 2) and (n, 2) >= (6, 9) and not ((n, 2) < (n, 2)) and not ((n, 1) >= (n, 2)))
+expect "optional": always (opt == 3 and opt != none and gone == none and gone != 3 and opt != gone and opt in {3, 4} and not (gone in {3, 4}))
+expect "map literals": always ({1: 2, 3: 4}[3] == 4 and {1: 2, 3: 4}[1] == 2 and {1: 2} != {2: 2} and {1: 2} != {})
+expect "absolute": always (abs(neg) == 7 and abs(n) == 7 and abs(-3) == 3)
+expect "definitions": always (twice(n) == 14 and shift(p, 4) == 5)
+expect "a type as a set": always (c in Colour and (all d in Colour: d in {red, green, blue}) and not (some d in Colour: d not in {red, green}  and d != blue))
+expect "records without a variable": always (Point { x: n, y: 1 } == Point { y: 1, x: 7 } and Point { x: n, y: 1 } != Point { x: n, y: 2 })
+expect "no value": always (none == none and not (none in {1, 2}) and none in {none, 3} and gone in {none, 3} and opt in {none, 3} and not (opt in {none, 4}))
+expect "a choice with an optional value": always ((5 if yes else opt) == 5 and (5 if n == 0 else opt) == 3 and (5 if n == 0 else gone) == none)
+expect "a choice of records": always ((p if yes else p1()) == p and (p1() if yes else p).y == 1)
+expect "fields by position": always (Line(p, 6) == Line(from: p, long: 6) and Line(p, 6) != Line(p, 7) and Line(p, 6) != line)
+expect "not a number": always (not yes == false and (n == 7) == yes and (n == 7) != (n == 6))
+expect "optional values of several types": always (truth == true and truth != none and deep == none and (truth == none) == (gone != none))
+expect "nothing and a value": always (none != 3 and not (none == yes) and {none} != {3})

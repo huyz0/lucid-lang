@@ -1,0 +1,36 @@
+for every: N
+1: proved
+2: proved
+3: proved
+4: proved
+5: proved
+6: proved
+7: proved
+8: proved
+9: proved
+10: unknown: it can fail for some counts of a large set, perhaps not for its real count
+11: proved
+12: proved
+13: proved
+14: proved
+15: proved
+16: proved
+17: proved
+18: proved
+19: proved
+20: proved
+21: proved
+22: skipped: induction does not support values of these two types together yet (line 45)
+23: proved
+24: proved
+25: proved
+26: proved
+27: proved
+wrong 2: broken
+wrong 3: broken
+wrong 4: broken
+wrong 5: broken
+wrong 6: broken
+wrong 7: broken
+wrong 8: broken
+no step fails: proved

@@ -64,6 +64,8 @@ jobs:
         run: cargo llvm-cov -p lucid-checker --fail-under-lines 95 --summary-only
       - name: Coverage of the prover (at least 95% of lines)
         run: cargo llvm-cov -p lucid-flow --fail-under-lines 95 --summary-only
+      - name: Coverage of proofs by induction (at least 95% of lines)
+        run: cargo llvm-cov -p lucid-induct --fail-under-lines 95 --summary-only
       - name: Coverage of the Rust trace library (at least 95% of lines)
         run: cargo llvm-cov -p lucid-trace --fail-under-lines 95 --summary-only
 
@@ -253,7 +255,7 @@ jobs:
           # Exit code 2 means a mutant survived. 3 means some mutants made the
           # tests hang until the timeout, which also counts as caught.
           status=0
-          cargo mutants -p lucid-core -p lucid-checker -p lucid-flow -p lucid-trace --profile mutants --in-diff pr.diff --shard ${{ matrix.shard }}/8 --timeout 180 -j 2 || status=$?
+          cargo mutants -p lucid-core -p lucid-checker -p lucid-flow -p lucid-induct -p lucid-trace --profile mutants --in-diff pr.diff --shard ${{ matrix.shard }}/8 --timeout 180 -j 2 || status=$?
           if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then exit "$status"; fi
           # With timeouts the exit code is 3 even if some mutants survived.
           if [ -s mutants.out/missed.txt ]; then

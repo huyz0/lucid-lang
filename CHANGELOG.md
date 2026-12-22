@@ -33,3 +33,4 @@ If you used the repository before this release, these results and rules changed.
 - `lucid check` exits 3 when nothing failed but states or time ran out first.
 - `lucid --version`.
 - `lucid prove --lower` proves methods that already exist in Go, Java, Kotlin, Rust and TypeScript, from what their compiler makes of them.
+- `lucid induct` proves rules for any number of actors.

@@ -1,0 +1,24 @@
+# Each rule needs the one before it, and the first one is wrong. A proof that
+# relies on a rule without a proof is none.
+model "Chain"
+
+var a: 0..3 = 0
+var b: 0..3 = 0
+var c: 0..3 = 0
+
+action First:
+    a = 1
+
+action Second:
+    b = a
+
+action Third:
+    c = b
+
+expect "c": always c == 0
+expect "b": always b == 0
+expect "a": always a == 0
+expect "small": always a <= 1
+
+check:
+    deadlock off

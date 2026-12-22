@@ -1,0 +1,25 @@
+for every: 
+maps: proved
+map keys: proved
+lists: proved
+list parts: proved
+list literals: proved
+lists in lists: proved
+list members: proved
+smallest of others: proved
+counts: proved
+sums: proved
+map of a map: proved
+maps by truth: proved
+a choice of maps: proved
+a choice of lists: proved
+lists of lists: proved
+lists of other values: proved
+maps to other values: proved
+maps to nothing: proved
+one position of a value: proved
+a choice of stored maps: proved
+a choice of maps with some equal keys: proved
+lists of records: proved
+a choice of stored maps with different keys: proved
+no step fails: proved

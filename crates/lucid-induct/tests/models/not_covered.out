@@ -1,0 +1,24 @@
+for every: 
+possible: skipped: a proof by induction does not cover what is possible
+eventually: skipped: a proof by induction does not cover what happens over time
+leads to: skipped: a proof by induction does not cover what happens over time
+always possible: skipped: a proof by induction does not cover what is always possible
+always eventually: skipped: a proof by induction does not cover what happens over time
+never later: skipped: a proof by induction does not cover what happens over time
+events: skipped: a proof by induction does not cover event patterns
+last step: skipped: induction does not support `last step is` yet (line 29)
+count over a list: skipped: induction does not support a count or sum over a list yet (line 30)
+list comprehension: skipped: induction does not support a list comprehension yet (line 31)
+smallest of many: skipped: induction does not support the smallest or largest number of a set of any size yet (line 32)
+smallest name: skipped: induction does not support the smallest or largest number of a set of any size yet (line 33)
+count in a quantifier: skipped: induction does not support a count or sum of any size that depends on the name of a quantifier yet (line 34)
+a field of two variants: skipped: induction does not support a field that several variants have yet (line 35)
+powerset: skipped: induction does not support `powerset` yet (line 36)
+a map with a filter: skipped: induction does not support this map yet (line 37)
+a map with other keys: skipped: induction does not support this map comprehension yet (line 38)
+two names in a count: skipped: induction does not support a count with several names yet (line 39)
+sets of lists: skipped: induction does not support a set of lists or maps yet (line 40)
+covered: proved
+not later: skipped: a proof by induction does not cover what happens over time
+one side later: skipped: a proof by induction does not cover what happens over time
+no step fails: proved

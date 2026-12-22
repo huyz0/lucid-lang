@@ -1,0 +1,21 @@
+# A set gets a member that is outside of the type of its members.
+model "Outside of the type"
+const N = 3
+var s: set of 1..N = any
+var t: set of 0..9 = any
+var v: set of 1..N = any
+var m: int = 0
+actor Desk count N:
+    var k: int = 0
+var open: map Desk to bool = any
+var here: Desk = any
+expect "a": always len(s | {N + 5}) <= N
+expect "b": always len(t | {12}) <= 10
+expect "c": always len(s | {1}) <= N
+expect "d": always (s != 1..N or len(s | {N + 5}) == N + 1)
+expect "e": always len((1..N) | {m}) <= N
+expect "f": always len(s | v) <= N
+expect "g": always len({a for a in Desk if open[a]} | {here}) <= N
+check:
+    N in 1..3
+    deadlock off

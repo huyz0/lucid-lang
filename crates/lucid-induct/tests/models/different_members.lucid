@@ -1,0 +1,60 @@
+# Sets and values whose types allow different members.
+model "Members of different types"
+const N = 3
+const Names = {ana, ben, cat}
+var yes: bool = true
+var s: set of 1..3 = {1}
+var u: set of 1..9 = {8, 9}
+var ps: set of (0..1, 0..1) = {(0, 1)}
+var big: set of (0..5, 0..5) = {(5, 5)}
+var o: 0..2 or none = 1
+var w: 0..9 or none = 9
+var i: 1..3 = 1
+var j: 1..9 = 9
+var ls: list of 0..1 max 2 = [1]
+var lb: list of 0..9 max 9 = [9, 8, 7]
+var m: map 0..1 to set of 0..1 = any
+var so: set of (0..1 or none) = {none}
+var who: Names = ana
+var rows: map 0..1 to 0..9 = {0: 5, 1: 9}
+var few: map 0..1 to 0..1 = {0: 1, 1: 0}
+var x: 1..N = any
+var xs: set of 1..N = any
+var ys: set of 1..N + 9 = any
+expect "1": always len(u if yes else s) == 2
+expect "2": always len(s if not yes else u) == 2
+expect "3": always len(ps | {(5, 5)}) == 2
+expect "4": always len((ps | {(5, 5)}) if yes else ps) == 2
+expect "5": always len(big if yes else ps) == 1 and len(ps if not yes else big) == 1
+expect "6": always len({o, w} if yes else {o}) == 2
+expect "7": always len({(i, 1), (j, 2)} if yes else {}) == 2
+expect "8": always len({(o if not yes else w)} if yes else {}) == 1
+expect "9": always len({(a, 1) for a in {i, j}} if yes else {}) == 2
+expect "10": always len({x for x in (lb if yes else ls)}) == 3
+expect "11": always (some k in (ls if not yes else lb): k == 9)
+expect "12": always len((so | {5, 6}) if yes else so) == 3
+expect "13": always len(({5, 6} | so) if yes else so) == 3
+expect "14": always len(so | s | u) == 4
+expect "15": always (some q in {0: {8, 9}, 1: {1}}[0]: q == 9)
+expect "16": always len(({0: u, 1: s} if yes else {0: s, 1: s})[0]) == 2
+expect "17": always len(({0: s, 1: u} if yes else {0: s, 1: s})[1]) == 2
+expect "18": always len({o, 5}) == 2 and len({5, o}) == 2 and 5 in {o, 5}
+expect "19": always len({none} | {who}) == 2 and len({who} | {none}) == 2 and len({none} | {5}) == 2 and 5 in ({none} | {5}) and len({none, who, ben}) == 3
+expect "20": always len(({who} | {ben}) if yes else {}) == 2 and len(({who, ben} | {ben, cat}) if yes else {cat}) == 3
+expect "21": always ((rows, 1) if yes else (few, 2))[0][1] == 9 and ((few, 1) if yes else (rows, 2))[1] == 1
+expect "22": always (({0: 5, 1: 9}, 1) if yes else ({2: 3}, 1))[0][1] == 9
+expect "23": always ([9, 8] if yes else ls)[0] == 9 and len(ls if not yes else [9, 8, 7]) == 3
+expect "24": always len({z for z in ([9, 8] if yes else ls)} if yes else {}) == 2
+expect "25": always (some z in ([none, 9] if yes else [o]): z == 9)
+expect "26": always append(ls, 9)[1] == 9 and (some z in append(ls, 9): z == 9)
+expect "27": always len([] if yes else ls) == 0 and len({} if yes else {}) == 0
+expect "wrong 2": always len(xs if not yes else ys) <= N
+expect "wrong 3": always len(ys if yes else xs) <= N
+expect "wrong 4": always len(xs | ys) <= N
+expect "wrong 5": always len({k for k in ys if k > 0}) <= N
+expect "wrong 6": always len({k + 1 for k in xs}) < N
+expect "wrong 7": always (all k in (xs if not yes else ys): k <= N)
+expect "wrong 8": always (count k in (xs if not yes else ys): k > 0) <= N
+check:
+    N in 1..2
+    deadlock off

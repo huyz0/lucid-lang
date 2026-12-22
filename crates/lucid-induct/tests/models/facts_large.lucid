@@ -1,0 +1,39 @@
+# Facts about ranges, sets and maps that are too large to write out.
+model "Many"
+
+const Many = 100
+var big: set of 1..Many = {2, 30}
+var wide: map 1..Many to int = map i in (1..Many): i * 2
+var upper: set of 1..Many = {x for x in (1..Many) if x > 50}
+
+actor Desk:
+    var open: bool = true
+
+actor Crowd count Many:
+    var size: int = 1
+
+check:
+    deadlock off
+    int in -200..200
+
+expect "large sets": always (30 in big and not (31 in big) and (big | {40}) == {2, 30, 40} and big - {2} == {30} and big subset of (1..Many))
+expect "large ranges": always (20 in (1..Many) and not (101 in (1..Many)) and not (0 in (1..Many)) and 40 in (1..Many) and ((1..Many) & {0, 5}) == {5})
+expect "large maps": always (wide[21] == 42 and wide != (map i in (1..Many): i) and wide == (map i in (1..Many): i + i))
+expect "all of many": always ((all i in (1..Many): wide[i] > i) and not (all i in (1..Many): wide[i] > 2) and (all i in (1..Many) where i > 1: wide[i] > 2))
+expect "some of many": always ((some i in (1..Many): wide[i] == 200) and not (some i in (1..Many): wide[i] == 201) and not (some i in (1..Many) where i < 100: wide[i] == 200))
+expect "counts of many": always ((count i in (1..Many): wide[i] > 0) == 100 and (count i in (1..Many): wide[i] < 0) == 0 and (count i in (1..Many): i in (1..Many)) == Many)
+expect "sums of many": always ((sum i in (1..Many): 2) == 200 and (sum i in (1..Many): 0) == 0 and len(1..Many) == 100 and (sum w in Crowd: w.size) == 100)
+expect "a single actor": always (Desk.open and (all i in (1..Many): Crowd[i].size == 1))
+expect "large set comprehensions": always ({x for x in (1..Many) if x > 98} == {99, 100} and {x + 1 for x in (1..Many)} == (2..101) and {x + 1 for x in (1..Many) if x > 98} == {100, 101})
+expect "a set from a comprehension": always (51 in upper and not (50 in upper) and not (102 in upper))
+expect "a count in a quantifier": always ((all i in (1..Many): (count j in (1..Many): wide[j] > 0) >= i) and not (all i in (1..Many): (count j in (1..Many): wide[j] > 0) > i))
+var tens: set of (1..8, 1..8) = {(8, 8)}
+var more: set of (1..5, 1..13) = {(5, 13)}
+expect "parts of a large set": always (({x for x in big if x > 2} | {5}) == {5, 30} and ({3} | big) == {2, 3, 30} and ({3} & big) == {} and ({2, 3} - big) == {3} and (big | upper) != upper)
+expect "pairs up to a limit": always ((8, 8) in tens and not ((1, 1) in tens) and (5, 13) in more and not ((1, 1) in more))
+var sets: map 1..Many to set of 1..Many = map k in 1..Many: {k}
+expect "stored sets in a large map": always ((map k in 1..Many: sets[k] | {5})[2] | {6} == {2, 5, 6} and ((map k in 1..Many: sets[k])[2] | {5}) == {2, 5} and ((map k in 1..Many: sets[k])[2] - {2}) == {})
+expect "sets in a large map": always ((map k in 1..Many: {x for x in big if x != k})[2] == {30} and len((map k in 1..Many: k..k + 1)[7]) == 2 and (map k in 1..Many: big)[3] == big and (map k in 1..Many: {k, k + 1})[5] == {5, 6})
+var yes: bool = true
+expect "pairs from a large set": always (all p in ({(x + 1, 1) for x in big} if yes else {}): p[0] in {3, 31} and p[1] == 1) and (3, 1) in ({(x + 1, 1) for x in big} if yes else {})
+expect "a chosen set from a large map": always len((map k in 1..Many: {k + 1})[2] if yes else {}) >= 0

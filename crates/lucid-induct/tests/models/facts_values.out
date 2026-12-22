@@ -1,0 +1,32 @@
+for every: 
+arithmetic: proved
+division: proved
+remainder: proved
+constant division: proved
+less: proved
+constants compared: proved
+logic: proved
+a condition guards: proved
+choice: proved
+choice of values: proved
+choice of sets: proved
+names: proved
+a type from a constant: proved
+records: proved
+variants: proved
+tuples: proved
+tuples in order: proved
+optional: proved
+map literals: proved
+absolute: proved
+definitions: proved
+a type as a set: proved
+records without a variable: proved
+no value: proved
+a choice with an optional value: proved
+a choice of records: proved
+fields by position: proved
+not a number: proved
+optional values of several types: proved
+nothing and a value: proved
+no step fails: proved

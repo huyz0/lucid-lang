@@ -1,0 +1,33 @@
+# Types that are declared after the types that use them, and counts over
+# places of several types.
+model "Types in any order"
+
+const N = 3
+assume N >= 1
+
+type Box = { a: A, b: B or none, c: map 0..1 to C, d: (int, D), e: set of E, f: map F to int }
+type A = { x: 0..3 }
+type B = { x: 0..3 }
+type C = { x: 0..3 }
+type D = { x: 0..3 }
+type E = { x: 0..1 }
+type F = { x: 0..1 }
+
+var box: Box = Box { a: A { x: 1 }, b: none, c: map i in 0..1: C { x: i }, d: (1, D { x: 2 }), e: {E { x: 1 }}, f: map k in F: 3 }
+var lit: map 1..N to bool = map i in 1..N: false
+var pair: map (1..N, bool) to bool = any
+
+action Turn(i: 1..N, b: bool):
+    when not lit[i]
+    pair[(i, b)] = true
+    lit[i] = true
+
+action Open:
+    box.b = B { x: 2 }
+
+expect "box": always (box.a.x == 1 and box.c[1].x == 1 and box.d[1].x == 2 and E { x: 1 } in box.e and box.f[F { x: 0 }] == 3)
+expect "count": always (count i in 1..N: lit[i]) <= N
+
+check:
+    N in 1..2
+    deadlock off

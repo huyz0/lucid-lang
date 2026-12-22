@@ -1,0 +1,19 @@
+# True, but it needs a second rule for a proof.
+model "Lock"
+
+const N = 3
+var holder: Worker or none = none
+
+actor Worker count N:
+    process:
+        loop:
+            when holder == none
+            holder = me
+            then critical
+            holder = none
+
+check:
+    N in 1..3
+
+expect "one at a time": for each p, q in Worker where p != q:
+    never (p is at critical and q is at critical)

@@ -1,0 +1,227 @@
+# What each kind of statement does. The tests also expect that a step
+# reaches each value of `did`.
+model "Steps"
+
+const Names = {ana, ben}
+const Many = 40
+type Point = { x: 0..9, y: 0..9 }
+type Shape = Dot(at: Point) | Line(from: Point, long: 0..9) | Empty
+type Done = nothing | adds | subs | sets | puts | nests | items | fields | picks | bigpicks | branches | elses | loops | names | matches | lets | others | params | whens | copies | pairs
+
+var did: Done = nothing
+var n: 0..9 = 0
+var m: 0..9 = 0
+var p: Point = Point { x: 0, y: 0 }
+var ps: map Names to Point = map w in Names: Point { x: 0, y: 0 }
+var grid: map 0..2 to map 0..2 to 0..9 = map i in 0..2: map j in 0..2: 0
+var l: list of 0..9 max 3 = [1, 2, 3]
+var pair: (0..9, bool) = (0, false)
+var s: set of 0..9 = {}
+var big: map 1..Many to 0..9 = map i in 1..Many: 0
+var shape: Shape = Empty
+var size: 0..9 = 0
+var other: map 0..2 to map 0..2 to 0..9 = map i in 0..2: map j in 0..2: 0
+var pair2: (0..9, bool) = (0, false)
+var edges: set of (0..2, 0..2) = {(1, 2)}
+def next = n + 1
+
+actor Person in Names:
+    var said: 0..9 = 0
+    var heard: map 0..2 to 0..9 = map i in 0..2: 0
+    def more = said + 1
+    def add(by: int) = more + by
+    action Say:
+        when more < 9
+        said = add(0)
+        heard[1] = said
+        me.heard[2] = 4
+        did = names
+
+action Add:
+    when n < 9
+    n += 1
+    m = n
+    did = adds
+
+action Subtract:
+    when n > 0
+    n -= 1
+    n = n
+    did = subs
+
+action Set:
+    s = {1, 2}
+    s = s | {3}
+    s = s - {1}
+    did = sets
+
+action Put:
+    big[7] = 3
+    big[Many] = 5
+    did = puts
+
+action Nest:
+    grid[1][2] = 6
+    grid[1][1] = 2
+    grid[2][2] = 1
+    did = nests
+
+action Item:
+    when len(l) == 3
+    l[1] = 7
+    pair[0] = 5
+    pair[1] = true
+    did = items
+
+action Field:
+    p.x = 4
+    p.y = p.x + 1
+    ps[ana].y = 8
+    ps[ben] = p
+    did = fields
+
+action Pick:
+    pick v from {3, 6}
+    pick w from {v2 for v2 in {1, 2} if v2 > 1}
+    n = v + w
+    did = picks
+
+action PickMany:
+    pick v from 39..Many
+    pick w from Person
+    size = v - 38
+    w.said = 5
+    big[v] = 9
+    did = bigpicks
+
+action Branch:
+    if n == 0:
+        m = 1
+    elif n == 1:
+        m = 2
+    else:
+        m = 3
+    did = branches
+
+action Else:
+    m = 9
+    if n > 4:
+        m = 4
+    did = elses
+
+action Loop:
+    m = 0
+    for i in 1..3:
+        if i != 2:
+            m += i
+    for i in s:
+        m = 7 if i == 1 else m
+    did = loops
+
+action Match:
+    match shape:
+        case Dot(at: q):
+            m = q.x
+        case Line(from: _, long: 3):
+            m = 8
+        case Line(long: k):
+            m = k
+        case Empty:
+            m = 5
+    match n:
+        case 1:
+            size = 1
+        case other:
+            size = other
+    did = matches
+
+action Draw(kind: 0..2):
+    match kind:
+        case 0:
+            shape = Dot(at: p)
+        case 1:
+            shape = Line(from: p, long: n)
+        case _:
+            shape = Empty
+    did = nothing
+
+action Let:
+    let (a, b) = (n, pair)
+    let c = b[0]
+    n = m
+    m = a
+    size = c
+    did = lets
+
+action Other:
+    Person[ana].said = 3
+    for q in Person:
+        q.heard[0] = 2
+    did = others
+
+action Param(a: 2..4, b: Names, c: bool):
+    n = a
+    Person[b].said = a
+    pair = (a, c)
+    did = params
+
+action Copy:
+    other = grid
+    pair2 = pair
+    did = copies
+
+action Pairs:
+    size = 0
+    for a, b in edges:
+        size = a * 3 + b
+    if next == 3:
+        size = next + 1
+    did = pairs
+
+action Positional:
+    match shape:
+        case Line(q, k):
+            m = k
+            p = q
+        case _:
+            m = 0
+    did = nothing
+
+action When:
+    when n > 2
+    let next = n + 1
+    when next < 7
+    m = n
+    did = whens
+
+check:
+    deadlock off
+
+expect "add": always did != adds or (n == was n + 1 or was did == adds)
+expect "add in order": always did != adds or (m == n)
+expect "subtract": always did != subs or (n == was n - 1 or was did == subs)
+expect "sets": always did != sets or (s == {2, 3})
+expect "large maps": always did != puts or (big[7] == 3 and big[40] == 5)
+expect "the rest of a large map stays": always did != puts or (big[8] == was big[8])
+expect "nested maps": always did != nests or (grid[1][2] == 6 and grid[1][1] == 2 and grid[2][2] == 1)
+expect "the rest of a map stays": always did != nests or (grid[0][2] == was grid[0][2])
+expect "items": always did != items or (l[1] == 7 and pair == (5, true))
+expect "the rest of a list stays": always did != items or (l[0] == was l[0] and l[2] == was l[2])
+expect "fields": always did != fields or (p == Point { x: 4, y: 5 } and ps[ana].y == 8 and ps[ben] == p)
+expect "the rest of a record stays": always did != fields or (ps[ana].x == was ps[ana].x)
+expect "picks": always did != picks or (n == 5 or n == 8)
+expect "picks from many": always did != bigpicks or (size in 1..2 and (some w in Person: w.said == 5) and (some v in {39, 40}: big[v] == 9))
+expect "branches": always did != branches or (m == (1 if n == 0 else 2 if n == 1 else 3))
+expect "no else": always did != elses or (m == (4 if n > 4 else 9))
+expect "loops": always did != loops or (m == (7 if 1 in s else 4))
+expect "actors": always did != names or (some q in Person: q.heard[1] == q.said and q.heard[2] == 4 and q.said >= 1)
+expect "a match": always did != matches or (m == 5 or shape != Empty)
+expect "a match with a number": always did != matches or (size == n)
+expect "names in a match": always did != matches or (m == 8 or (match_long() implies m == shape.long))
+def match_long = some k in 0..9: shape == Line(from: p, long: k) and k != 3
+expect "lets": always did != lets or (was did == lets or (n == was m and m == was n and size == pair[0]))
+expect "other copies": always did != others or (Person[ana].said == 3 and (all q in Person: q.heard[0] == 2))
+expect "parameters": always did != params or (n in 2..4 and pair[0] == n and (some q in Person: q.said == n))
+expect "conditions": always did != whens or (n in 3..5 and m == n)
+expect "copies": always did != copies or (other == grid and pair2 == pair)
+expect "members that are pairs": always did != pairs or (size == (4 if n == 2 else 5 if edges == {(1, 2)} else size))
