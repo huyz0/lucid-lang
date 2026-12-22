@@ -1,0 +1,155 @@
+-------------------- MODULE mixed_146 --------------------
+\* Random 146
+\* Written by `qedo export --tla`.
+EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
+
+CONSTANT none
+
+Min(S) == CHOOSE m \in S: \A n \in S: m <= n
+Elems(s) == {s[i]: i \in DOMAIN s}
+RECURSIVE SumOver(_, _)
+SumOver(f, S) ==
+    IF S = {} THEN 0
+    ELSE LET x == CHOOSE x \in S: TRUE IN f[x] + SumOver(f, S \ {x})
+Sum(f) == SumOver(f, DOMAIN f)
+Actor1 == {1}
+
+VARIABLES v5, v6, w7, crashed, seen, matched, matched_2
+vars == <<v5, v6, w7, crashed, seen, matched, matched_2>>
+
+TypeOK ==
+    /\ v5 \in Int
+    /\ v6 \in {"red", "green"}
+    /\ w7 \in [Actor1 -> SUBSET {"red", "green"}]
+    /\ crashed \in [Actor1 -> BOOLEAN]
+    /\ seen \in 0..2
+
+Init ==
+    /\ v5 = 2
+    /\ v6 = "red"
+    /\ w7 \in [Actor1 -> SUBSET {"red", "green"}]
+    /\ crashed = [self \in Actor1 |-> FALSE]
+    /\ seen = 0
+    /\ matched = {}
+    /\ matched_2 = {}
+
+\* What the rules need to know about the last step: its events, and
+\* whether it was marked as progress.
+Record(events, progress) ==
+    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "Act8" THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "Act8") THEN {2} ELSE {}) \cup (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "Act8" THEN {} ELSE matched \cap {1})
+    /\ matched_2' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "Act8" THEN {1} ELSE {}) \cup (IF 1 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "Act10") THEN {2} ELSE {}) \cup (IF 2 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = "Actor1" /\ e.id = 1 /\ e.name = "Act14") THEN {3} ELSE {}) \cup (matched_2 \cap {1}) \cup (matched_2 \cap {2})
+
+Act8 ==
+    /\ (3 >= v5 => v6 # v6)
+    /\ LET event == [kind |-> "step", actor |-> none, id |-> none, name |-> "Act8"]
+           test == event.kind = "step" /\ event.actor = none /\ event.name = "Act10"
+       IN  /\ v6' = "red"
+           /\ seen' = (IF test THEN Min({seen + 1, 2}) ELSE seen)
+           /\ UNCHANGED <<v5, w7, crashed>>
+           /\ Record(<<event>>, FALSE)
+
+Act10 ==
+    /\ LET event == [kind |-> "step", actor |-> none, id |-> none, name |-> "Act10"]
+           test == event.kind = "step" /\ event.actor = none /\ event.name = "Act10"
+       IN  /\ v5' = (IF 1 = v5 /\ v6 # "green" THEN v5 ELSE v5) % 3
+           /\ seen' = (IF test THEN Min({seen + 1, 2}) ELSE seen)
+           /\ UNCHANGED <<v6, w7, crashed>>
+           /\ Record(<<event>>, FALSE)
+
+Act12 ==
+    /\ \E q13 \in 0..2:
+         /\ v5 # -1
+         /\ LET event == [kind |-> "step", actor |-> none, id |-> none, name |-> "Act12"]
+                test == event.kind = "step" /\ event.actor = none /\ event.name = "Act10"
+            IN  /\ v5' = v5 + 1
+                /\ v6' = "red"
+                /\ seen' = (IF test THEN Min({seen + 1, 2}) ELSE seen)
+                /\ UNCHANGED <<w7, crashed>>
+                /\ Record(<<event>>, FALSE)
+
+Act14(self) ==
+    /\ ~crashed[self]
+    /\ ~(2 = self)
+    /\ LET event == [kind |-> "step", actor |-> "Actor1", id |-> self, name |-> "Act14"]
+           test == event.kind = "step" /\ event.actor = none /\ event.name = "Act10"
+       IN  /\ w7' = [w7 EXCEPT ![self] = {x15 \in {"red", "green"}: 0 <= v5}]
+           /\ seen' = (IF test THEN Min({seen + 1, 2}) ELSE seen)
+           /\ UNCHANGED <<v5, v6, crashed>>
+           /\ Record(<<event>>, FALSE)
+
+Crash(self) ==
+    /\ ~crashed[self]
+    /\ crashed' = [crashed EXCEPT ![self] = TRUE]
+    /\ UNCHANGED <<v5, v6, w7, seen>>
+    /\ Record(<<>>, FALSE)
+
+Restart(self) ==
+    /\ crashed[self]
+    /\ \E w7_1 \in SUBSET {"red", "green"}:
+         /\ w7' = [w7 EXCEPT ![self] = w7_1]
+         /\ crashed' = [crashed EXCEPT ![self] = FALSE]
+         /\ UNCHANGED <<v5, v6, seen>>
+         /\ Record(<<>>, FALSE)
+
+Next ==
+    \/ Act8
+    \/ Act10
+    \/ Act12
+    \/ \E self \in Actor1: Act14(self)
+    \/ \E self \in Actor1: Crash(self)
+    \/ \E self \in Actor1: Restart(self)
+
+Spec == Init /\ [][Next]_vars
+
+\* `int` is only explored from -4 to 4.
+IntBound ==
+    /\ v5' \in -4..4
+
+\* watch: in order
+watch_in_order == \E x18 \in {TRUE}: v5 < seen
+
+\* rule 1
+\* Possible if TLC finds this violated.
+rule_1 == ~((1 > v5 \/ v5 <= 0) /\ ~(v5 = 0))
+
+\* rule 2
+rule_2 == 2 \notin matched
+
+\* rule 3
+\* Possible if TLC finds this violated.
+rule_3 == ~((v5 # 3 \/ v5 <= 3) /\ 1 \in {})
+
+\* rule 4
+rule_4 == [][Sum([x17 \in 0..1 |-> -1]) = Sum([x17 \in 0..1 |-> -1])]_vars
+
+\* scenario: a run
+\* Possible if TLC finds this violated.
+scenario_a_run == 3 \notin matched_2
+=========================================================
+
+---- mixed_146.cfg
+SPECIFICATION Spec
+CONSTANT none = none
+ACTION_CONSTRAINT IntBound
+INVARIANT TypeOK
+INVARIANT watch_in_order
+INVARIANT rule_2
+PROPERTY rule_4
+
+---- mixed_146_rule_1.cfg: rule 1
+SPECIFICATION Spec
+CONSTANT none = none
+ACTION_CONSTRAINT IntBound
+INVARIANT rule_1
+
+---- mixed_146_rule_3.cfg: rule 3
+SPECIFICATION Spec
+CONSTANT none = none
+ACTION_CONSTRAINT IntBound
+INVARIANT rule_3
+
+---- mixed_146_scenario_a_run.cfg: scenario: a run
+SPECIFICATION Spec
+CONSTANT none = none
+ACTION_CONSTRAINT IntBound
+INVARIANT scenario_a_run

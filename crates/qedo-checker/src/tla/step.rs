@@ -934,14 +934,18 @@ impl<'m> Writer<'m> {
                     }
                     // The process stopped inside this loop in an earlier step.
                     let rest = self.expr(&E::new(K::Local(*iter), span), &mut path.cx, None)?;
-                    let end = self.run(code, *exit, path.clone(), then)?;
-                    let Ty::List(t, _) = rest.ty.clone() else {
+                    let Ty::List(t, n) = rest.ty.clone() else {
                         unreachable!("a loop keeps a list")
                     };
+                    if n == 0 {
+                        pc = *exit;
+                        continue;
+                    }
+                    let end = self.run(code, *exit, path.clone(), then)?;
                     let mut more = path;
-                    let head = X::tight(format!("Head({})", rest.s), *t);
+                    let head = X::tight(format!("Head({})", rest.s), (*t).clone());
                     self.step_loop(&mut more, vars, head, span)?;
-                    let tail = X::tight(format!("Tail({})", rest.s), rest.ty.clone());
+                    let tail = X::tight(format!("Tail({})", rest.s), Ty::List(t, n - 1));
                     more.cx.set(*iter, tail);
                     let more = self.run(code, pc + 1, more, then)?;
                     out.push(Item::If(format!("{} = <<>>", rest.atom()), end, more));

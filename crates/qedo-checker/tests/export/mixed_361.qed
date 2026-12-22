@@ -1,0 +1,41 @@
+model "Random 361"
+type Colour = red | green
+type Box = { f3: Colour }
+type Msg = Ping | Data(f4: Actor2) | Stop
+var v5: bool = true
+var v6: list of Colour max 1 = [green]
+var v7: map bool to -1..1 = {true: 1, false: 0}
+action Act10(q11: 1..2):
+    when (0 == q11)
+    assert ((q11 != 2) and (q11 > v7[v5])), "checked"
+    v6 = (append(v6, red) if len(v6) < 1 else v6)
+action Act12:
+    v6 = [x13 for x13 in v6 if v5]
+    if (all x14 in 0..1: (3 > v7[v5])):
+        if ((sum x15 in v6: v7[true]) != v7[v5]):
+            for x16 in Actor1:
+                v6 = (append(v6, (green if Actor1[red].w8 else green)) if len(v6) < 1 else v6)
+actor Actor1 in {red, green} (may crash):
+    var w8: bool = false
+    action Act17:
+        v6 = (append(v6, red) if len(v6) < 1 else v6)
+        v5 = w8
+actor Actor2 in {red, green} (may crash, restart resetting w9):
+    var w9: Actor2 = Actor2[green]
+    process:
+        loop:
+            when (me.id not in {me.id})
+            for x19 in v6:
+                pick p20 from ({2} | {1, 3})
+            v7[v5] = min(max(0, -1), 1)
+            then s24
+            when (some x25 in v6: (me.id == red))
+            for x26 in 0..1:
+                v7 = (map k27 in {true, false}: min(max(v7[false], -1), 1))
+done when (all x28 in {true, false}: (Actor2[green] is at s24))
+expect "rule 1": always (last step is Act12 implies ((Actor2[green] is at start) or (Actor2[red] is at start)))
+expect "rule 2": always (((Actor2[red] is at s24) or Actor1[red].w8) or ((Actor2[green] is done) and v5))
+check:
+    max states 20000
+    int in -4..4
+    deadlock off

@@ -108,7 +108,7 @@ pub(super) fn quoted(s: &str) -> String {
 fn place(i: &X) -> String {
     match i.s.parse::<i64>() {
         Ok(n) => format!("[{}]", n + 1),
-        Err(_) => format!("[{} + 1]", i.at(OPERATOR)),
+        Err(_) => format!("[{} + 1]", i.atom()),
     }
 }
 
@@ -134,6 +134,16 @@ impl Writer<'_> {
         self.binders.insert(name.clone());
         cx.bound.push(name.clone());
         name
+    }
+
+    /// A name for something bound around `text`, which may bind names too.
+    fn binder_around(&mut self, cx: &mut Cx, base: &str, text: &str) -> String {
+        loop {
+            let name = self.binder(cx, base);
+            if !super::step::binds(text, &name) {
+                return name;
+            }
+        }
     }
 
     /// Binds local `l`, whose values have type `ty`, to a fresh name.
@@ -922,7 +932,7 @@ impl Writer<'_> {
                 let mut names = vec![];
                 let mut lets = String::from("LET ");
                 for l in binds {
-                    let i = self.binder(cx, "i");
+                    let i = self.binder_around(cx, "i", &d.s);
                     let x = self.bind(cx, *l, (**t).clone());
                     lets += &format!("{x} == {}[{i}] ", d.atom());
                     names.push(i);
@@ -1286,31 +1296,35 @@ impl Writer<'_> {
                 let sorted = self.sorted(&format!("DOMAIN {m}"), &k, false, cx, span)?;
                 let depth = cx.bound.len();
                 let ks = self.binder(cx, "ks");
-                let i = self.binder(cx, "i");
+                let i = self.binder_around(cx, "i", &m);
                 cx.bound.truncate(depth);
+                let most = k.values().map_or(usize::MAX, |k| k.len());
                 X::new(
                     format!("LET {ks} == {sorted} IN [{i} \\in DOMAIN {ks} |-> {m}[{ks}[{i}]]]"),
                     OPEN,
-                    Ty::List(v, usize::MAX),
+                    Ty::List(v, most),
                 )
             }
             Range => {
                 let depth = cx.bound.len();
-                let i = self.binder(cx, "i");
-                cx.bound.truncate(depth);
                 let (lo, hi) = (xs[0].at(OPERATOR + 1), xs[1].at(OPERATOR + 1));
+                let i = self.binder_around(cx, "i", &lo);
+                cx.bound.truncate(depth);
                 let ends = (
                     numbers(present(&xs[0].ty)).flatten(),
                     numbers(present(&xs[1].ty)).flatten(),
                 );
-                let ty = match ends {
-                    (Some((lo, _)), Some((_, hi))) if lo < hi => Some((lo, hi - 1)),
-                    _ => None,
+                let (ty, most) = match ends {
+                    (Some((lo, _)), Some((_, hi))) if lo < hi => {
+                        (Some((lo, hi - 1)), (hi - lo) as usize)
+                    }
+                    _ => (None, usize::MAX),
                 };
-                X::tight(
-                    format!("[{i} \\in 1..({hi} - {lo}) |-> {lo} + {i} - 1]"),
-                    Ty::List(Box::new(range(ty)), usize::MAX),
-                )
+                let s = match lo.as_str() {
+                    "0" => format!("[{i} \\in 1..{hi} |-> {i} - 1]"),
+                    _ => format!("[{i} \\in 1..({hi} - {lo}) |-> {lo} + {i} - 1]"),
+                };
+                X::tight(s, Ty::List(Box::new(range(ty)), most))
             }
             Powerset => X::new(
                 format!("SUBSET {}", x.atom()),
@@ -1518,7 +1532,7 @@ impl Writer<'_> {
                 let each = match self.set_of(e) {
                     Some(s) => bool_x(format!("{x} \\in Seq({})", s.s), COMPARE),
                     None => {
-                        let i = self.binder(cx, "i");
+                        let i = self.binder_around(cx, "i", x);
                         let e = self.has_type(&format!("{x}[{i}]"), e, cx, span)?;
                         bool_x(format!("\\A {i} \\in DOMAIN {x}: {}", e.s), OPEN)
                     }

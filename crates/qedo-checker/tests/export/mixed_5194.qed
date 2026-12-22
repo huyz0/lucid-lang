@@ -1,0 +1,34 @@
+model "Random 5194"
+type Colour = red | green
+type Box = { f3: bool }
+type Msg = Ping | Data(f4: bool) | Stop
+var v5: map bool to Actor2 = {true: Actor2[1], false: Actor2[1]}
+var v6: bool = true
+channel net8: Msg max 1 (lossy)
+action Act9 (unfair):
+    when (v6 and (1 > 1))
+    for x10 in 0..2:
+        assert ((0 != x10) and (2 != x10)), "checked"
+action Act11(q12: Actor1) (unfair):
+    for x13 in keys(v5):
+        v6 = x13
+    if (q12 != q12):
+        send Stop on net8
+action Act14 (strongly fair):
+    when (1 not in {1})
+    assert (v6 or reachable({(Actor2[1].w7, green), (red, red)}, green, green)), "checked"
+    v5[v6] = Actor2[1]
+actor Actor1 in {red, green}:
+    process:
+        v5[reachable({(green, green), (green, me.id)}, green, me.id)] = Actor2[1]
+actor Actor2 count 1:
+    var w7: Colour = red
+    action Act16 (unfair):
+        v5[v6] = (Actor2[1] if v6 else me)
+        w7 = green
+        v5 = ((map k17 in {true, false}: Actor2[1]) if ((1 - me.id) > me.id) else v5)
+expect "rule 1": never ((sum x18 in 0..1: x18) >= (-1 / -2))
+expect "rule 2": never (some x19 in Colour: (Actor1[green] is at start))
+check:
+    max states 20000
+    int in -4..4

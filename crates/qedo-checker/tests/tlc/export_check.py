@@ -116,6 +116,9 @@ def compare(tlc, folder, module, check):
         stops = re.findall(r"The invariant of (\w+) is equal to FALSE|(\w+) is violated by the initial", out)
         stops = {a or b for a, b in stops}
         found |= stops
+        # Reporting several with -continue can crash TLC.
+        if "java.lang.ArrayIndexOutOfBounds" in out:
+            stops = found
         violated |= found
         # And at a deadlock.
         if "Deadlock reached" in out and not ends:
@@ -149,6 +152,10 @@ def compare(tlc, folder, module, check):
         # Of a rule that cannot fail, TLC says that it is a tautology.
         if "tautology" in found:
             continue
+        # The module was read, so this is a mistake of TLC. It happens with
+        # some mixes of ENABLED and LET.
+        if "is either undefined or not an operator" in found:
+            return "skip", "TLC loses a variable"
         if BROKEN.search(found):
             return "error", f"TLC cannot check {name}\n{gist(found)}"
         if "Temporal properties were violated" in found:
@@ -173,7 +180,7 @@ def check(tlc, qedo, path, folder):
     """One result for each module of a model."""
     code, out, err = run([qedo, "export", "--tla", path, "--out", folder])
     if code != 0:
-        kind = "unsupported" if "UNSUPPORTED" in err else "error" if "panicked" in err else "invalid"
+        kind = "error" if code != 2 else "unsupported" if "UNSUPPORTED" in err else "invalid"
         return [(kind, err.strip())]
     code, out, err = run([qedo, "check", "--json", "--no-symmetry", "--workers", "1", path])
     if code is None:

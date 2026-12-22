@@ -1,0 +1,34 @@
+model "Random 497"
+type Colour = red | green | blue
+type Box = { f2: 0..1, f3: Colour }
+type Msg = Ping | Data(f4: bool, f5: Colour) | Stop
+var v6: int = -1
+var v7: map 0..1 to 0..2 = {0: 1, 1: 2}
+def def8 = v6
+action Act9 (unfair):
+    v6 = (v6 + v6)
+    v6 = (def8 + v6)
+action Act10(q11: -1..0) (unfair):
+    v7[((v7[1]) mod 2)] = q11
+    v6 = (def8 if (-1 == def8) else v7[0])
+action Act12:
+    when (def8 != -1)
+    let l13 = min(max(v6, 1), 2)
+    v7[v7[1]] = min(max(l13, 0), 2)
+actor Actor1 count 1:
+    action Act14:
+        v7[(0 if (v7[1] > me.id) else 1)] = min(max(v6, 0), 2)
+        v6 = (v6 if ((1 <= v7[1]) or (2 >= v6)) else me.id)
+done when ((def8 == -1) implies (def8 != v6))
+expect "rule 1": conserved (sum x15 in Colour: def8)
+expect "rule 2": possible (v6 == def8)
+expect "rule 3": always (def8 != 2)
+expect "rule 4": always (some x16 in ({x17 for x17 in Colour if (v7[0] < def8)}): ((v6 > 3) and (def8 < v7[0])))
+monitor "watch":
+    var seen: 0..2 = 0
+    on [((v6 != def8) implies (v6 > 0))]:
+        seen = min(max((v6 if (1 != seen) else v6), 0), 2)
+    assert ((2 <= seen) or (1 == def8)), "in order"
+check:
+    max states 20000
+    int in -4..4

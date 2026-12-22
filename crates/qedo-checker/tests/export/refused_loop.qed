@@ -1,0 +1,11 @@
+# A loop inside one step may go through at most 32 values, unless they are
+# the same in every state.
+var few: set of 1..6 = {1, 2}
+var x: 0..9 = 0
+action A:
+    for s in powerset(1..6):
+        x = len(s)
+action B:
+    for s in powerset(few):
+        x = len(s)
+expect "small": always x < 9
