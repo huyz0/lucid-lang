@@ -370,6 +370,65 @@ chmod +x "$3""#,
     );
 }
 
+#[test]
+fn the_built_in_jvm_translator_runs_from_its_class_files() {
+    let dir = Dir::new("jvm");
+    // Stands for the JDK: `javac -d <classes> Lower.java` and
+    // `java -cp <classes> Lower <source> <type> <method>`.
+    dir.script(
+        "bin/javac",
+        r#"[ "$1 $3" = "-d Lower.java" ] && [ -s Lower.java ] || exit 9
+echo build >> "$LOG"
+mkdir "$2""#,
+    );
+    dir.script(
+        "bin/java",
+        r#"[ "$1 $3 $5 $6" = "-cp Lower Acc take" ] && [ -d "$2" ] || exit 9
+cat right.json"#,
+    );
+    let log = dir.path("log");
+    for (file, source) in [
+        ("Acc.java", "class Acc { boolean take() { return true; } }"),
+        (
+            "Acc.kt",
+            "class Acc {\n    fun take(): Boolean {\n        return true\n    }\n}\n",
+        ),
+    ] {
+        dir.write(file, source);
+        let model = MODEL.replace("acc.go", file).replace("Take", "take");
+        dir.write("acc.lucid", &model);
+        let mut c = dir.prove(&["--lower"]);
+        let text = run(c.env("PATH", dir.search()).env("LOG", &log), 0);
+        assert!(text.contains(PROVED), "{file}: {text}");
+    }
+    assert_eq!(fs::read_to_string(&log).unwrap(), "build\n");
+}
+
+#[test]
+fn two_first_uses_can_build_a_translator_at_once() {
+    let dir = Dir::new("twice");
+    dir.write("Acc.java", "class Acc { boolean take() { return true; } }");
+    let model = MODEL.replace("acc.go", "Acc.java").replace("Take", "take");
+    dir.write("acc.lucid", &model);
+    dir.script("bin/java", "cat right.json");
+    let ask = || {
+        let mut c = dir.prove(&["--lower"]);
+        c.env("PATH", dir.search());
+        c
+    };
+    // A compiler that leaves nothing behind.
+    dir.script("bin/javac", "true");
+    let text = run(&mut ask(), 2);
+    assert!(
+        text.contains("UNSUPPORTED Acc take: No such file"),
+        "{text}"
+    );
+    // Another process finishes first.
+    dir.script("bin/javac", r#"mkdir "$2" lower && touch lower/other"#);
+    let text = run(&mut ask(), 0);
+    assert!(text.contains(PROVED), "{text}");
+}
+
 const RUST: &str = "pub struct Acc { n: i32 }
 pub struct Else { n: i32 }
 impl Else { fn take(&self) {} }

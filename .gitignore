@@ -11,3 +11,6 @@ libs/jvm/.gradle/
 libs/jvm/**/build/
 # Go coverage profiles
 libs/go/*.out
+# Class files of the Kotlin proof cases
+tools/lower/cases/kotlin/.gradle/
+tools/lower/cases/kotlin/build/

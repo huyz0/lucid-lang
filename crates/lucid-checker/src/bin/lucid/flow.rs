@@ -30,6 +30,11 @@ const GO: [(&str, &str); 3] = [
     ),
 ];
 
+const JVM: [(&str, &str); 1] = [(
+    "Lower.java",
+    include_str!("../../../../../tools/lower/jvm/Lower.java"),
+)];
+
 fn output(cmd: &mut Command) -> Result<String, String> {
     let name = cmd.get_program().to_string_lossy().into_owned();
     let out = cmd.output().map_err(|e| format!("{name}: {e}"))?;
@@ -64,7 +69,11 @@ fn unpack(name: &str, files: &[(&str, &str)]) -> Result<PathBuf, String> {
         if fs::read_to_string(&path).is_ok_and(|old| old == *text) {
             continue;
         }
-        fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        // Another process may read the file at the same moment.
+        let part = dir.join(format!("{file}-{}", std::process::id()));
+        fs::write(&part, text)
+            .and_then(|()| fs::rename(&part, &path))
+            .map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(dir)
 }
@@ -82,7 +91,13 @@ fn install(
         eprintln!("building the {language} translator (first use)");
         let part = dir.join(format!("lower-{}", std::process::id()));
         output(build(&part).current_dir(&dir))?;
-        fs::rename(&part, &tool).map_err(|e| e.to_string())?;
+        if let Err(e) = fs::rename(&part, &tool) {
+            // Another process may have finished first.
+            let _ = fs::remove_dir_all(&part);
+            if !tool.exists() {
+                return Err(e.to_string());
+            }
+        }
     }
     Ok(tool)
 }
@@ -95,6 +110,16 @@ fn builtin(ext: &str) -> Result<Command, String> {
             c
         })
         .map(Command::new),
+        "java" | "kt" => {
+            let classes = install("JVM", &JVM, |to| {
+                let mut c = Command::new("javac");
+                c.arg("-d").arg(to).arg("Lower.java");
+                c
+            })?;
+            let mut c = Command::new("java");
+            c.arg("-cp").arg(classes).arg("Lower");
+            Ok(c)
+        }
         _ => Err(format!(
             "no translator for .{ext} files: put lucid-lower-{ext} on PATH"
         )),
