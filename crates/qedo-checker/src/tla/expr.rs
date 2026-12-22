@@ -101,6 +101,15 @@ impl Cx {
 
 /// `"text"`, as TLA+ writes it.
 pub(super) fn quoted(s: &str) -> String {
+    // TLC reads no other letters.
+    let plain = |c: char| {
+        if matches!(c, ' '..='~' | '\n') {
+            c
+        } else {
+            '?'
+        }
+    };
+    let s: String = s.chars().map(plain).collect();
     format!("{s:?}").replace("\\'", "'")
 }
 
@@ -270,7 +279,11 @@ impl Writer<'_> {
 
     /// The name of field `i` of variant `s`.
     pub fn variant_field(&self, s: Sym, i: usize) -> String {
-        let name = self.field_name(self.m.variant_fields[&s][i]);
+        let mut name = self.field_name(self.m.variant_fields[&s][i]);
+        // `type` says which variant it is.
+        if name == "type" {
+            name.clone_from(&self.type_field);
+        }
         match self.renamed.contains(&s) {
             true => format!("{name}_{}", self.m.syms.name(s)),
             false => name,
@@ -293,7 +306,7 @@ impl Writer<'_> {
                 None => v.name.clone(),
             },
             Src::Next => format!("{}'", v.name),
-            Src::Before => format!("was_{}", v.name),
+            Src::Before => self.was[&var].clone(),
         };
         X::tight(base + &key.concat(), ty)
     }
@@ -862,10 +875,14 @@ impl Writer<'_> {
             return self.operator(id, args, cx);
         }
         // The definition is needed in another state than the current one.
+        self.spend(span)?;
         if cx.depth > 20 {
             return Err(super::Why::new(
                 span,
-                format!("`{}` calls itself and looks at the last step", def.name),
+                format!(
+                    "`{}` is needed in another state than the current one, and calls too many others or itself",
+                    def.name
+                ),
             ));
         }
         let mut inner = Cx::new(cx.view.clone(), cx.me.clone(), &def.names);

@@ -28,13 +28,10 @@ Init ==
 
 Proc_released(self) ==
     /\ pc[self] = "released"
-    /\ (1 # self => Assert((clock[self] + 1) \in 0..4, "clock would leave its type"))
-    /\ (1 # self => Len(net[1]) < 6)
-    /\ (2 # self => Assert((clock[self] + 1) \in 0..4, "clock would leave its type"))
-    /\ (2 # self => Len(net[2]) < 6)
-    /\ (3 # self => Assert((clock[self] + 1) \in 0..4, "clock would leave its type"))
-    /\ (3 # self => Len(net[3]) < 6)
     /\ Assert((clock[self] + 1) \in 0..4, "clock would leave its type")
+    /\ (1 # self => Len(net[1]) < 6)
+    /\ (2 # self => Len(net[2]) < 6)
+    /\ (3 # self => Len(net[3]) < 6)
     /\ clock' = [clock EXCEPT ![self] = clock[self] + 1]
     /\ queue' = [queue EXCEPT ![self][self] = clock[self] + 1]
     /\ acks' = [acks EXCEPT ![self] = {self}]

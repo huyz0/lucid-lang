@@ -71,8 +71,6 @@ Actor1_s24(self) ==
     /\ ~crashed[self]
     /\ pc[self] = "s24"
     /\ ~(v4 # ("blue" :> -1) @@ ("green" :> 0) @@ ("red" :> -1))
-    /\ Assert((def7 - self) \in Int, "v5 would leave its type")
-    /\ (def7 - self) \in -4..4
     /\ v5' = def7 - self
     /\ pc' = [pc EXCEPT ![self] = "start"]
     /\ UNCHANGED <<v4, w6, crashed>>
@@ -116,15 +114,17 @@ Fairness ==
 Spec == Init /\ [][Next \/ Terminating]_vars /\ Fairness
 
 \* `int` is only explored from -4 to 4.
-IntBound ==
-    /\ v5' \in -4..4
+InBounds ==
+    /\ v5 \in -4..4
+IntBound == InBounds'
 
 \* live
 live == ~(<>(pc[1] = "Done" /\ v5 # 2)) \/ [](pc[1] = "Done" \/ pc[1] = "s24")
 
-\* progress: no cycle without a progress step
 ProgressStep ==
     \/ \E self \in Actor1: Actor1_s22(self)
+
+\* progress: no cycle without a progress step
 progress_no_cycle_without_a_progress_step == []<><<ProgressStep>>_vars \/ <>[](~ENABLED Next)
 ========================================================
 

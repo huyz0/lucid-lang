@@ -76,8 +76,20 @@ when Qedo treats copies of an actor as one (`symmetry auto`).
 
 TLA+ has no way to say `always possible`, `next` or `until`. The command names
 these rules and leaves them out. A model with a step that has no translation is
-refused, with the line. That happens when a loop inside one step may go
-through more than 32 values, or when a step has too many different paths.
+refused, with the line. That happens when a loop inside one step goes through
+a collection that changes and may hold more than 32 values, when a step has too
+many different paths, or when a monitor makes a choice.
+
+Some differences remain, because TLC works in another way:
+
+- TLC computes a value only when it needs it. Qedo reports that `let z = 3 / y`
+  divides by zero even if nothing uses `z`, or if a later `when` stops the
+  step. TLC says nothing there.
+- TLC has no numbers above 2,147,483,647 and stops with an error at one.
+- When every step out of a state leaves the range of `int` half-way, TLC
+  reports a deadlock. Qedo only notes that it did not explore further.
+- TLC reads only plain letters, so others in the message of an `assert` turn
+  into `?`.
 
 `max depth`, `max states` and `engine simulate` are options of TLC's command
 line, so they are not in the files.
@@ -87,7 +99,7 @@ line, so they are not in the files.
 [`export_check.py`](../crates/qedo-checker/tests/tlc/export_check.py) exports
 a model, runs TLC and Qedo, and compares the verdict on every rule, deadlocks,
 errors inside steps and the number of states. Continuous integration runs it on
-the example models. It can also write
+the example models, and every night on 10,000 new random ones. It can also write
 [random models](../crates/qedo-checker/tests/tlc/random_models.py) that mix
 most of the language:
 

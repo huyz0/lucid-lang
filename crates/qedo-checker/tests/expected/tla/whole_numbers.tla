@@ -53,26 +53,27 @@ Next ==
 Spec == Init /\ [][Next]_vars
 
 \* `int` is only explored from -3 to 3.
-IntBound ==
-    /\ total' \in -3..3
-    /\ Len(log') <= 2 /\ log' \in Seq(-3..3)
-    /\ by_flag' \in [BOOLEAN -> -3..3]
-    /\ pair' \in [left: -3..3, right: BOOLEAN]
-    /\ both' \in (-3..3) \X BOOLEAN
-    /\ last_one' \in (-3..3) \cup {none}
-    /\ msg' \in [type: {"Add"}, n: -3..3] \cup [type: {"Stop"}]
+InBounds ==
+    /\ total \in -3..3
+    /\ Len(log) <= 2 /\ log \in Seq(-3..3)
+    /\ by_flag \in [BOOLEAN -> -3..3]
+    /\ pair \in [left: -3..3, right: BOOLEAN]
+    /\ both \in (-3..3) \X BOOLEAN
+    /\ last_one \in (-3..3) \cup {none}
+    /\ msg \in [type: {"Add"}, n: -3..3] \cup [type: {"Stop"}]
+IntBound == InBounds'
 
 \* total is counted
-total_is_counted == total = by_flag[TRUE] + by_flag[FALSE]
+total_is_counted == InBounds => total = by_flag[TRUE] + by_flag[FALSE]
 
 \* sides mirror
-sides_mirror == pair.left = -both[1]
+sides_mirror == InBounds => pair.left = -both[1]
 
 \* logs are even
-logs_are_even == \A n \in Elems(log): n % 2 = 0
+logs_are_even == InBounds => (\A n \in Elems(log): n % 2 = 0)
 
 \* half
-half == Quot(-3, 2) = -1 /\ (-3) % 2 = 1
+half == InBounds => (Quot(-3, 2) = -1 /\ (-3) % 2 = 1)
 =============================================================
 
 ---- whole_numbers.cfg

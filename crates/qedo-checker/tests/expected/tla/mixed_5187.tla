@@ -27,7 +27,7 @@ Init ==
 
 Act8 ==
     /\ (\A x9 \in Elems(v5): 2 <= x9)
-    /\ (~(1 \in {0}) => Assert(Len((IF Len(v5) < 1 THEN Append(v5, Min({Max({-1, 0}), 1})) ELSE v5)) <= 1 /\ (IF Len(v5) < 1 THEN Append(v5, Min({Max({-1, 0}), 1})) ELSE v5) \in Seq(0..1), "v5 would leave its type"))
+    /\ Assert(Len((IF Len(v5) < 1 THEN Append(v5, Min({Max({-1, 0}), 1})) ELSE v5)) <= 1 /\ (IF Len(v5) < 1 THEN Append(v5, Min({Max({-1, 0}), 1})) ELSE v5) \in Seq(0..1), "v5 would leave its type")
     /\ v5' = (IF Len(v5) < 1 THEN Append(v5, Min({Max({-1, 0}), 1})) ELSE v5)
     /\ v6' = (IF 1 \in {0} THEN "red" ELSE v6)
     /\ net7' = (IF 1 \in {0} THEN net7 ELSE [q \in Actor2 |-> IF Len(net7[q]) < 1 THEN Append(net7[q], [type |-> "Ping"]) ELSE net7[q]])

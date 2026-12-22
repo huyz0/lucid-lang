@@ -43,7 +43,6 @@ Client_asked(self) ==
     /\ grants[self] # <<>>
     /\ LET msg == Head(grants[self])
        IN  /\ msg.type = "Grant"
-           /\ Assert(Len((IF Len(arrivals) < 2 THEN Append(arrivals, self) ELSE <<self>>)) <= 2 /\ (IF Len(arrivals) < 2 THEN Append(arrivals, self) ELSE <<self>>) \in Seq(Client), "arrivals would leave its type")
            /\ inside' = inside \cup {msg.to}
            /\ arrivals' = (IF Len(arrivals) < 2 THEN Append(arrivals, self) ELSE <<self>>)
            /\ granted_to' = [granted_to EXCEPT ![self] = msg.to]

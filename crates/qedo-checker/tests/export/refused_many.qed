@@ -1,0 +1,5 @@
+# Too many values to write a step for each.
+var x: 0..1 = 0
+action A:
+    for i in 1..200000:
+        x = 1 - x

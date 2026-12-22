@@ -148,6 +148,26 @@ fn writes_a_module_and_a_configuration_for_each_goal() {
 }
 
 #[test]
+fn module_names_are_not_those_of_tlc() {
+    let dir = std::env::temp_dir().join(format!("qedo-export-{}-names", std::process::id()));
+    drop(std::fs::remove_dir_all(&dir));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (file, module) in [("Bags", "MBags"), ("bags", "bags"), ("TLC", "MTLC")] {
+        let path = dir.join(format!("{file}.qed"));
+        std::fs::write(&path, CUPS).unwrap();
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_qedo"))
+            .args(["export", "--tla", path.to_str().unwrap(), "--out"])
+            .arg(&dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        assert!(dir.join(format!("{module}.tla")).exists(), "{module}");
+        std::fs::remove_file(path).unwrap();
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn numbers_the_modules_of_a_sweep() {
     let src = CUPS.replace("expect \"full\"", "check:\n    N in 1..2\nexpect \"full\"");
     let (code, _, err, files) = export("sweep", &src, &["--tla", "3 cups.qed", "--out", "out"]);

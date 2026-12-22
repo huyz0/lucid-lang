@@ -38,15 +38,16 @@ Spec == Init /\ [][Next]_vars
 Explored == y < 3
 
 \* `int` is only explored from -4 to 4.
-IntBound ==
-    /\ x' \in -4..4
+InBounds ==
+    /\ x \in -4..4
+IntBound == InBounds'
 
 \* x small
-x_small == x <= 6
+x_small == InBounds => x <= 6
 
 \* y possible
 \* Possible if TLC finds this violated.
-y_possible == ~(y = 2)
+y_possible == InBounds => ~(y = 2)
 ========================================================
 
 ---- settings.cfg
@@ -103,15 +104,16 @@ Spec == Init /\ [][Next]_vars
 Explored == y < 3
 
 \* `int` is only explored from -4 to 4.
-IntBound ==
-    /\ x' \in -4..4
+InBounds ==
+    /\ x \in -4..4
+IntBound == InBounds'
 
 \* x small
-x_small == x <= 6
+x_small == InBounds => x <= 6
 
 \* y possible
 \* Possible if TLC finds this violated.
-y_possible == ~(y = 3)
+y_possible == InBounds => ~(y = 3)
 ========================================================
 
 ---- settings.cfg
@@ -168,15 +170,16 @@ Spec == Init /\ [][Next]_vars
 Explored == y < 3
 
 \* `int` is only explored from -4 to 4.
-IntBound ==
-    /\ x' \in -4..4
+InBounds ==
+    /\ x \in -4..4
+IntBound == InBounds'
 
 \* x small
-x_small == x <= 6
+x_small == InBounds => x <= 6
 
 \* y possible
 \* Possible if TLC finds this violated.
-y_possible == ~(y = 2)
+y_possible == InBounds => ~(y = 2)
 ========================================================
 
 ---- settings.cfg
@@ -233,15 +236,16 @@ Spec == Init /\ [][Next]_vars
 Explored == y < 3
 
 \* `int` is only explored from -4 to 4.
-IntBound ==
-    /\ x' \in -4..4
+InBounds ==
+    /\ x \in -4..4
+IntBound == InBounds'
 
 \* x small
-x_small == x <= 6
+x_small == InBounds => x <= 6
 
 \* y possible
 \* Possible if TLC finds this violated.
-y_possible == ~(y = 3)
+y_possible == InBounds => ~(y = 3)
 ========================================================
 
 ---- settings.cfg

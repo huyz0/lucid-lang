@@ -29,12 +29,13 @@ Terminating == Ended /\ UNCHANGED vars
 Spec == Init /\ [][Next \/ Terminating]_vars
 
 \* `int` is only explored from -8 to 8.
-IntBound ==
-    /\ x' \in -8..8
+InBounds ==
+    /\ x \in -8..8
+IntBound == InBounds'
 
 \* reaches the top
 \* Possible if TLC finds this violated.
-reaches_the_top == ~(x = 5 + 1)
+reaches_the_top == InBounds => ~(x = 5 + 1)
 =========================================================
 
 ---- sweep_int.cfg
@@ -79,12 +80,13 @@ Terminating == Ended /\ UNCHANGED vars
 Spec == Init /\ [][Next \/ Terminating]_vars
 
 \* `int` is only explored from -8 to 8.
-IntBound ==
-    /\ x' \in -8..8
+InBounds ==
+    /\ x \in -8..8
+IntBound == InBounds'
 
 \* reaches the top
 \* Possible if TLC finds this violated.
-reaches_the_top == ~(x = 5 + 2)
+reaches_the_top == InBounds => ~(x = 5 + 2)
 =========================================================
 
 ---- sweep_int.cfg

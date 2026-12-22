@@ -1,0 +1,8 @@
+# The value leaves its type before the step waits for a message.
+channel net: 0..2 max 1
+var x: 0..2 = 0
+actor A:
+    process:
+        x += 3
+        receive m from net
+        x = m

@@ -35,7 +35,6 @@ Record(events, progress) ==
 Producer_produced(self) ==
     /\ Producer_pc[self] = "produced"
     /\ Len(buffer) < 2
-    /\ Assert(Len(Append(buffer, next_item[self])) <= 2 /\ Append(buffer, next_item[self]) \in Seq(0..3), "buffer would leave its type")
     /\ buffer' = Append(buffer, next_item[self])
     /\ next_item' = [next_item EXCEPT ![self] = (next_item[self] + 1) % 4]
     /\ Producer_pc' = [Producer_pc EXCEPT ![self] = "produced"]

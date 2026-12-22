@@ -92,9 +92,10 @@ every_hungry_philosopher_eats ==
     /\ (pc[4] = "take_second" ~> pc[4] = "eat")
     /\ (pc[5] = "take_second" ~> pc[5] = "eat")
 
-\* progress: no cycle without a progress step
 ProgressStep ==
     \/ \E self \in Phil: Phil_eat(self)
+
+\* progress: no cycle without a progress step
 progress_no_cycle_without_a_progress_step == []<><<ProgressStep>>_vars \/ <>[](~ENABLED Next)
 
 \* Left out: "no deadlock possible": TLA+ cannot say that something stays possible.

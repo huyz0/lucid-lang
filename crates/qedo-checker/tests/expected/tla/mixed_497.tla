@@ -70,24 +70,25 @@ Terminating == Ended /\ UNCHANGED vars
 Spec == Init /\ [][Next \/ Terminating]_vars
 
 \* `int` is only explored from -4 to 4.
-IntBound ==
-    /\ v6' \in -4..4
+InBounds ==
+    /\ v6 \in -4..4
+IntBound == InBounds'
 
 \* watch: in order
-watch_in_order == 2 <= seen \/ 1 = def8
+watch_in_order == InBounds => (2 <= seen \/ 1 = def8)
 
 \* rule 1
-rule_1 == [][Sum([x15 \in {"red", "green", "blue"} |-> v6']) = Sum([x15 \in {"red", "green", "blue"} |-> def8])]_vars
+rule_1 == [][IntBound => Sum([x15 \in {"red", "green", "blue"} |-> v6']) = Sum([x15 \in {"red", "green", "blue"} |-> def8])]_vars
 
 \* rule 2
 \* Possible if TLC finds this violated.
-rule_2 == ~(v6 = def8)
+rule_2 == InBounds => ~(v6 = def8)
 
 \* rule 3
-rule_3 == def8 # 2
+rule_3 == InBounds => def8 # 2
 
 \* rule 4
-rule_4 == \E x16 \in {x17 \in {"red", "green", "blue"}: v7[0] < def8}: v6 > 3 /\ def8 < v7[0]
+rule_4 == InBounds => (\E x16 \in {x17 \in {"red", "green", "blue"}: v7[0] < def8}: v6 > 3 /\ def8 < v7[0])
 =========================================================
 
 ---- mixed_497.cfg

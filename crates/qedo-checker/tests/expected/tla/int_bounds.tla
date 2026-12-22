@@ -37,13 +37,14 @@ Terminating == Ended /\ UNCHANGED vars
 Spec == Init /\ [][Next \/ Terminating]_vars
 
 \* `int` is only explored from -3 to 3.
-IntBound ==
-    /\ x' \in -3..3
-    /\ y' \in -3..3
+InBounds ==
+    /\ x \in -3..3
+    /\ y \in -3..3
+IntBound == InBounds'
 
 \* both ends
 \* Possible if TLC finds this violated.
-both_ends == ~(x = -3 /\ y = 3)
+both_ends == InBounds => ~(x = -3 /\ y = 3)
 ==========================================================
 
 ---- int_bounds.cfg

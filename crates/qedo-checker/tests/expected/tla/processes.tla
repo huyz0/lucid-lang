@@ -32,9 +32,7 @@ Worker_work(self) ==
     /\ IF rounds[self] = 2
        THEN /\ pc' = [pc EXCEPT ![self] = "Done"]
             /\ UNCHANGED <<turn, log, rounds>>
-       ELSE /\ Assert(Len(Append(log, self)) <= 4 /\ Append(log, self) \in Seq(0..2), "log would leave its type")
-            /\ Assert((rounds[self] + 1) \in 0..2, "rounds would leave its type")
-            /\ log' = Append(log, self)
+       ELSE /\ log' = Append(log, self)
             /\ rounds' = [rounds EXCEPT ![self] = rounds[self] + 1]
             /\ pc' = [pc EXCEPT ![self] = "pass"]
             /\ UNCHANGED turn
@@ -52,7 +50,6 @@ Worker_pass(self) ==
 Worker_again(self) ==
     /\ pc[self] = "again"
     /\ turn = self
-    /\ Assert((rounds[self] + 1) \in 0..2, "rounds would leave its type")
     /\ rounds' = [rounds EXCEPT ![self] = rounds[self] + 1]
     /\ pc' = [pc EXCEPT ![self] = "finish"]
     /\ UNCHANGED <<turn, log>>
@@ -99,9 +96,10 @@ the_log_fills == ~(log = <<1, 2>>)
 \* Possible if TLC finds this violated.
 steps_in_a_match_can_be_named == ~(pc[1] = "finish")
 
-\* progress: no cycle without a progress step
 ProgressStep ==
     \/ \E self \in Worker: Worker_pass(self)
+
+\* progress: no cycle without a progress step
 progress_no_cycle_without_a_progress_step == []<><<ProgressStep>>_vars \/ <>[](~ENABLED Next)
 =========================================================
 

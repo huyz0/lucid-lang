@@ -11,7 +11,17 @@ fn module_name(path: &str) -> String {
     let stem = stem.to_string_lossy();
     let keep = |c: char| if c.is_ascii_alphanumeric() { c } else { '_' };
     let name: String = stem.chars().map(keep).collect();
-    match name.starts_with(|c: char| c.is_ascii_alphabetic()) {
+    // TLC would read these instead of its own modules.
+    let own = [
+        "Bags",
+        "FiniteSets",
+        "Integers",
+        "Naturals",
+        "Reals",
+        "Sequences",
+        "TLC",
+    ];
+    match name.starts_with(|c: char| c.is_ascii_alphabetic()) && !own.contains(&name.as_str()) {
         true => name,
         false => format!("M{name}"),
     }

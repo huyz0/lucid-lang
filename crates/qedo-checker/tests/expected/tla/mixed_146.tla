@@ -102,29 +102,30 @@ Next ==
 Spec == Init /\ [][Next]_vars
 
 \* `int` is only explored from -4 to 4.
-IntBound ==
-    /\ v5' \in -4..4
+InBounds ==
+    /\ v5 \in -4..4
+IntBound == InBounds'
 
 \* watch: in order
-watch_in_order == \E x18 \in {TRUE}: v5 < seen
+watch_in_order == InBounds => (\E x18 \in {TRUE}: v5 < seen)
 
 \* rule 1
 \* Possible if TLC finds this violated.
-rule_1 == ~((1 > v5 \/ v5 <= 0) /\ ~(v5 = 0))
+rule_1 == InBounds => ~((1 > v5 \/ v5 <= 0) /\ ~(v5 = 0))
 
 \* rule 2
-rule_2 == 2 \notin matched
+rule_2 == InBounds => 2 \notin matched
 
 \* rule 3
 \* Possible if TLC finds this violated.
-rule_3 == ~((v5 # 3 \/ v5 <= 3) /\ 1 \in {})
+rule_3 == InBounds => ~((v5 # 3 \/ v5 <= 3) /\ 1 \in {})
 
 \* rule 4
-rule_4 == [][Sum([x17 \in 0..1 |-> -1]) = Sum([x17 \in 0..1 |-> -1])]_vars
+rule_4 == [][IntBound => Sum([x17 \in 0..1 |-> -1]) = Sum([x17 \in 0..1 |-> -1])]_vars
 
 \* scenario: a run
 \* Possible if TLC finds this violated.
-scenario_a_run == 3 \notin matched_2
+scenario_a_run == InBounds => 3 \notin matched_2
 =========================================================
 
 ---- mixed_146.cfg

@@ -35,7 +35,6 @@ Proc_start(self) ==
 
 Proc_take_ticket(self) ==
     /\ pc[self] = "take_ticket"
-    /\ Assert((Max({number[q]: q \in Proc}) + 1) \in 0..4, "number would leave its type")
     /\ number' = [number EXCEPT ![self] = Max({number[q]: q \in Proc}) + 1]
     /\ pc' = [pc EXCEPT ![self] = "done_choosing"]
     /\ loop' = [loop EXCEPT ![self] = none]
@@ -158,7 +157,6 @@ Proc_start(self) ==
 
 Proc_take_ticket(self) ==
     /\ pc[self] = "take_ticket"
-    /\ Assert((Max({number[q]: q \in Proc}) + 1) \in 0..4, "number would leave its type")
     /\ number' = [number EXCEPT ![self] = Max({number[q]: q \in Proc}) + 1]
     /\ pc' = [pc EXCEPT ![self] = "done_choosing"]
     /\ loop' = [loop EXCEPT ![self] = none]

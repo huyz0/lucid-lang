@@ -11,8 +11,19 @@ use std::collections::HashSet;
 /// The name of a property, as one word.
 fn slug(name: &str) -> String {
     let words = name.split(|c: char| !c.is_ascii_alphanumeric());
-    let words: Vec<&str> = words.filter(|w| !w.is_empty()).collect();
-    words.join("_")
+    let mut out = String::new();
+    // The name is also that of a file.
+    for w in words.filter(|w| !w.is_empty()) {
+        if !out.is_empty() && out.len() + w.len() > 60 {
+            break;
+        }
+        if !out.is_empty() {
+            out.push('_');
+        }
+        out += w;
+    }
+    out.truncate(100);
+    out
 }
 
 /// Rules of one kind, with the text of each.
@@ -33,6 +44,16 @@ struct Shape<'a> {
     marks: Vec<String>,
     /// Runs that end take one more step, which clears what is remembered.
     finish: bool,
+    /// Steps out of the explored numbers are cut off, though TLC still looks
+    /// at the states they lead to.
+    bounded: bool,
+}
+
+impl Shape<'_> {
+    /// Whether the variable `last` exists.
+    fn last(&self) -> bool {
+        self.memory.events || self.memory.progress || self.finish
+    }
 }
 
 pub(super) fn write(
@@ -44,13 +65,18 @@ pub(super) fn write(
 ) -> R<Export> {
     let m = w.m;
     let marks = patterns.iter().map(|_| w.global("matched", None)).collect();
+    for v in &memory.was {
+        let name = w.global(&format!("was_{}", w.vars[*v].name), None);
+        w.was.insert(*v, name);
+    }
     let runs = |p: &Property| p.instances.iter().any(|i| matches!(i.check, Check::Ltl(_)));
     let live = m.properties.iter().any(runs);
-    let shape = Shape {
+    let mut shape = Shape {
         units,
         memory,
         marks,
         finish: live && !memory.is_empty(),
+        bounded: false,
     };
     let stop = m.settings.deadlock && (m.done_when.is_some() || m.has_processes);
     let init = start(&mut w, &shape, patterns)?;
@@ -65,6 +91,7 @@ pub(super) fn write(
         Some(c) => Some(w.condition(c, &mut Cx::new(View::now(), None, &[]))?.s),
         None => None,
     };
+    shape.bounded = !bounds.is_empty();
     let rules = rules(&mut w, &shape);
 
     w.actor_sets.extend(units.iter().filter_map(|u| u.each));
@@ -111,7 +138,7 @@ pub(super) fn write(
     }
     out += &format!("vars == <<{}>>\n", vars.join(", "));
     if !w.definitions.is_empty() {
-        out += &format!("\n{}", w.definitions.concat());
+        out += &format!("\n{}{}", w.recursive.concat(), w.definitions.concat());
     }
     out += "\nTypeOK ==\n    ";
     print(&typed, 4, &mut out);
@@ -163,8 +190,9 @@ pub(super) fn write(
     }
     if !bounds.is_empty() {
         let (lo, hi) = m.settings.int_bound;
-        out += &format!("\n\\* `int` is only explored from {lo} to {hi}.\nIntBound ==\n    ");
+        out += &format!("\n\\* `int` is only explored from {lo} to {hi}.\nInBounds ==\n    ");
         print(&bounds, 4, &mut out);
+        out += "IntBound == InBounds'\n";
         config += "ACTION_CONSTRAINT IntBound\n";
     }
     if !m.settings.ignore.is_empty() {
@@ -261,10 +289,9 @@ fn names(m: &Model) -> Vec<String> {
 
 /// The variables that remember the last step.
 fn remembered(w: &Writer, shape: &Shape) -> Vec<String> {
-    let last = shape.memory.events || shape.memory.progress || shape.finish;
-    let mut out: Vec<String> = last.then(|| "last".to_string()).into_iter().collect();
-    let was = shape.memory.was.iter();
-    out.extend(was.map(|v| format!("was_{}", w.vars[*v].name)));
+    let last = shape.last().then(|| "last".to_string());
+    let mut out: Vec<String> = last.into_iter().collect();
+    out.extend(w.was.values().cloned());
     out.extend(shape.marks.iter().cloned());
     out
 }
@@ -283,15 +310,12 @@ fn last(shape: &Shape, events: &str, progress: &str, ended: &str) -> String {
 
 fn start(w: &mut Writer, shape: &Shape, patterns: &[(&Pattern, &[String])]) -> R<Vec<Item>> {
     let mut out: Vec<Item> = w.start()?.into_iter().map(Item::Is).collect();
-    for v in remembered(w, shape) {
-        if v == "last" {
-            out.push(Item::Is(format!(
-                "last = {}",
-                last(shape, "<<>>", "FALSE", "FALSE")
-            )));
-        } else if let Some(x) = v.strip_prefix("was_") {
-            out.push(Item::Is(format!("{v} = {x}")));
-        }
+    if shape.last() {
+        let none = last(shape, "<<>>", "FALSE", "FALSE");
+        out.push(Item::Is(format!("last = {none}")));
+    }
+    for (v, was) in &w.was {
+        out.push(Item::Is(format!("{was} = {}", w.vars[*v].name)));
     }
     for ((p, names), mark) in patterns.iter().zip(&shape.marks) {
         out.push(Item::Is(format!(
@@ -317,18 +341,16 @@ fn remember(
         Item::Is("~last.ended".into()),
         Item::Is("~ENABLED Next".into()),
     ];
-    for v in remembered(w, shape) {
-        if v == "last" {
-            let now = last(shape, "events", "progress", "FALSE");
-            items.push(Item::Is(format!("last' = {now}")));
-            done.push(Item::Is(format!(
-                "last' = {}",
-                last(shape, "<<>>", "TRUE", "TRUE")
-            )));
-        } else if let Some(x) = v.strip_prefix("was_") {
-            items.push(Item::Is(format!("{v}' = {x}")));
-            done.push(Item::Is(format!("{v}' = {x}")));
-        }
+    if shape.last() {
+        let now = last(shape, "events", "progress", "FALSE");
+        items.push(Item::Is(format!("last' = {now}")));
+        let end = last(shape, "<<>>", "TRUE", "TRUE");
+        done.push(Item::Is(format!("last' = {end}")));
+    }
+    for (v, was) in &w.was {
+        let same = Item::Is(format!("{was}' = {}", w.vars[*v].name));
+        items.push(same.clone());
+        done.push(same);
     }
     for ((p, names), mark) in patterns.iter().zip(&shape.marks) {
         items.push(Item::Is(format!(
@@ -414,10 +436,12 @@ fn rules(w: &mut Writer, shape: &Shape) -> Rules {
             .map(|m| m.unwrap_or(&p.name))
             .collect();
         let base = slug(&p.name);
-        let before = (w.operators.len(), w.definitions.len());
+        let before = (w.operators.len(), w.recursive.len(), w.definitions.len());
+        w.fuel = super::step::FUEL;
         if let Err(why) = rule(w, shape, p, &base, &marks, &mut out) {
             w.operators.truncate(before.0);
-            w.definitions.truncate(before.1);
+            w.recursive.truncate(before.1);
+            w.definitions.truncate(before.2);
             out.left_out.push((p.name.replace('\n', " "), why.message));
         }
     }
@@ -441,14 +465,18 @@ fn rule(
         let mut cx = Cx::new(View::rule(), None, &i.names);
         let mut memory = Memory::default();
         crate::visit::check(&i.check, &mut |e| memory.note(w, e));
+        // TLC looks at the state a cut step leads to before it is cut.
+        let inside = |x: X| match shape.bounded {
+            true => X::new(format!("InBounds => {}", x.at(NOT)), 1, x.ty),
+            false => x,
+        };
         // The step that ends a run is none of the model's.
         let over = |x: X| match shape.finish && !memory.is_empty() {
             true => X::new(format!("last.ended \\/ {}", x.at(NOT)), 3, x.ty),
             false => x,
         };
         let not = |x: X| X::new(format!("~{}", x.atom()), 4, x.ty);
-        let steps = |w: &Writer, p: &Pattern, mark: &str| {
-            let _ = w;
+        let steps = |p: &Pattern, mark: &str| {
             X::new(
                 format!("{} \\notin {mark}", p.events.len()),
                 5,
@@ -458,7 +486,7 @@ fn rule(
         match &i.check {
             Check::Invariant(e) => {
                 let x = w.expr(e, &mut cx, None)?;
-                all.push(over(x));
+                all.push(inside(over(x)));
             }
             Check::Start(e) => {
                 lasting = true;
@@ -474,7 +502,12 @@ fn rule(
                 let next = w
                     .expr(e, &mut Cx::new(step, None, &i.names), None)?
                     .at(OPERATOR);
-                let s = format!("[][{next} = {now}]_vars");
+                let same = X::new(format!("{next} = {now}"), 5, crate::ty::Ty::Bool);
+                let same = match shape.bounded {
+                    true => format!("IntBound => {}", same.s),
+                    false => same.s,
+                };
+                let s = format!("[][{same}]_vars");
                 all.push(X::new(s, 4, crate::ty::Ty::Bool));
             }
             c @ Check::Ltl(_) if super::is_progress(c) && !shape.memory.progress => {
@@ -492,11 +525,11 @@ fn rule(
                 lasting = true;
                 all.push(w.formula(f, &mut cx)?);
             }
-            Check::Never(p) => all.push(steps(w, p, mark)),
-            Check::Witness(p) => possible.push(steps(w, p, mark)),
+            Check::Never(p) => all.push(inside(steps(p, mark))),
+            Check::Witness(p) => possible.push(inside(steps(p, mark))),
             Check::Possible(e) => {
                 let x = w.expr(e, &mut cx, None)?;
-                possible.push(over(not(x)));
+                possible.push(inside(over(not(x))));
             }
             Check::AlwaysPossible(_) => {
                 return Err(Why::new(
@@ -508,8 +541,10 @@ fn rule(
     }
     let mut one = |w: &mut Writer, xs: &[X], title: &str| {
         let name = w.global(base, None);
+        if !text.is_empty() {
+            out.text += &format!("\n{text}");
+        }
         out.text += title;
-        out.text += &text;
         match xs {
             [x] => out.text += &format!("{name} == {}\n", x.s),
             xs => {

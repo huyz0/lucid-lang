@@ -1,0 +1,21 @@
+# TLC looks at the states just outside the range of `int`; no rule is about
+# them.
+var x: int = 0
+var y: int = 0
+var both: list of int max 2 = [0]
+action A:
+    x += 1
+action B:
+    y = x * 2
+action C:
+    both[0] += 2
+    both = [both[0] - 1]
+expect "x": always x <= 3
+expect "y is never 6": possible y == 6
+expect "y": always y <= 3
+expect "sum": conserved (0 if x <= 3 else 1)
+expect "far": never (A then A then A then A)
+scenario "three": A then A then A
+check:
+    int in 0..3
+    deadlock off

@@ -34,8 +34,7 @@ Init ==
 Walker_start ==
     /\ pc = "start"
     /\ IF 1 \in todo
-       THEN /\ Assert((sum + 1) \in 0..12, "sum would leave its type")
-            /\ sum' = sum + 1
+       THEN /\ sum' = sum + 1
             /\ pc' = "between"
             /\ loop' = SelectSeq(<<2, 3>>, LAMBDA x: x \in todo)
             /\ n' = 1
@@ -45,8 +44,7 @@ Walker_start ==
             /\ k' = none
             /\ UNCHANGED <<todo, row, done, turn>>
        ELSE /\ IF 2 \in todo
-               THEN /\ Assert((sum + 2) \in 0..12, "sum would leave its type")
-                    /\ sum' = sum + 2
+               THEN /\ sum' = sum + 2
                     /\ pc' = "between"
                     /\ loop' = SelectSeq(<<3>>, LAMBDA x: x \in todo)
                     /\ n' = 2
@@ -56,8 +54,7 @@ Walker_start ==
                     /\ k' = none
                     /\ UNCHANGED <<todo, row, done, turn>>
                ELSE /\ IF 3 \in todo
-                       THEN /\ Assert((sum + 3) \in 0..12, "sum would leave its type")
-                            /\ sum' = sum + 3
+                       THEN /\ sum' = sum + 3
                             /\ pc' = "between"
                             /\ loop' = SelectSeq(<<>>, LAMBDA x: x \in todo)
                             /\ n' = 3
@@ -90,8 +87,7 @@ Walker_rest ==
 Walker_again ==
     /\ pc = "again"
     /\ IF done + k > 4
-       THEN /\ Assert((done + k) \in 0..9, "done would leave its type")
-            /\ done' = done + k
+       THEN /\ done' = done + k
             /\ pc' = "Done"
             /\ loop' = none
             /\ n' = none
@@ -101,8 +97,7 @@ Walker_again ==
             /\ k' = none
             /\ UNCHANGED <<todo, row, turn, sum>>
        ELSE /\ IF Walker_loop_2 = <<>>
-               THEN /\ Assert((done + k) \in 0..9, "done would leave its type")
-                    /\ done' = done + k
+               THEN /\ done' = done + k
                     /\ pc' = "Done"
                     /\ loop' = none
                     /\ n' = none
@@ -111,8 +106,7 @@ Walker_again ==
                     /\ Walker_loop_2' = none
                     /\ k' = none
                     /\ UNCHANGED <<todo, row, turn, sum>>
-               ELSE /\ Assert((done + k) \in 0..9, "done would leave its type")
-                    /\ done' = done + k
+               ELSE /\ done' = done + k
                     /\ sum' = 0
                     /\ pc' = "again"
                     /\ loop' = none
@@ -224,8 +218,7 @@ Walker_between ==
 Walker_between_2 ==
     /\ pc = "between 2"
     /\ IF loop = <<>>
-       THEN /\ Assert((done + 1) \in 0..9, "done would leave its type")
-            /\ done' = done + 1
+       THEN /\ done' = done + 1
             /\ pc' = "rest"
             /\ loop' = none
             /\ n' = none
@@ -234,9 +227,7 @@ Walker_between_2 ==
             /\ Walker_loop_2' = none
             /\ k' = none
             /\ UNCHANGED <<todo, row, turn, sum>>
-       ELSE /\ Assert((done + 1) \in 0..9, "done would leave its type")
-            /\ Assert((sum + Head(loop)) \in 0..12, "sum would leave its type")
-            /\ done' = done + 1
+       ELSE /\ done' = done + 1
             /\ sum' = sum + Head(loop)
             /\ pc' = "between"
             /\ loop' = Tail(loop)

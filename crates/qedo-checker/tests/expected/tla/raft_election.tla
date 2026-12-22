@@ -31,10 +31,9 @@ Init ==
 Timeout(self) ==
     /\ ~crashed[self]
     /\ role[self] # "leader" /\ term[self] < 3
-    /\ (1 # self => Assert((term[self] + 1) \in 0..3, "term would leave its type"))
+    /\ Assert((term[self] + 1) \in 0..3, "term would leave its type")
     /\ (1 # self => Assert([type |-> "RequestVote", term |-> term[self] + 1, from |-> self] \in [type: {"RequestVote"}, term: 1..3, from: 1..2] \cup [type: {"Vote"}, term: 1..3, from: 1..2, granted: BOOLEAN], "a message would leave its type"))
     /\ (1 # self => BagCardinality(inbox[1]) < 2)
-    /\ (2 # self => Assert((term[self] + 1) \in 0..3, "term would leave its type"))
     /\ (2 # self => Assert([type |-> "RequestVote", term |-> term[self] + 1, from |-> self] \in [type: {"RequestVote"}, term: 1..3, from: 1..2] \cup [type: {"Vote"}, term: 1..3, from: 1..2, granted: BOOLEAN], "a message would leave its type"))
     /\ (2 # self => BagCardinality(inbox[2]) < 2)
     /\ term' = [term EXCEPT ![self] = term[self] + 1]

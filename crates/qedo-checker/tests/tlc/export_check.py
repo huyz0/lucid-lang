@@ -28,8 +28,13 @@ import random_models
 LIMIT = 60
 # What TLC says when a step or a rule has no value.
 BROKEN = re.compile(
-    r"TLC threw|evaluat|Attempted|Assert|unexpected exception|\*\*\* Errors|"
-    r"Parsing or semantic|Unknown operator|not enumerable|Error: The .*argument")
+    r"TLC threw|evaluat|Attempted|Assert|unexpected exception|not enumerable|Error: The .*argument")
+# What Qedo says about a rule that is just not true.
+ORDINARY = re.compile(r"$|from here|the pattern is complete|this step changes|no step is possible")
+# What TLC says when it cannot read the module.
+UNREADABLE = re.compile(
+    r"\*\*\* Errors|Parsing or semantic|Lexical error|Fatal errors|Unknown operator|"
+    r"Could not parse|Multiply-defined|does not (?:exist|parse)")
 
 
 def run(command, cwd=None):
@@ -67,53 +72,66 @@ def gist(out):
 
 
 def rules_of(text):
-    """The operator for each rule, by the rule's name in Qedo."""
-    lines, found = text.splitlines(), {}
-    for i, line in enumerate(lines):
-        m = re.match(r"(\w+) ==", line)
-        back = i - 1
-        if back >= 0 and lines[back].startswith("\\* Possible if"):
-            back -= 1
-        if m and m[1] != "ProgressStep" and back >= 0 and lines[back].startswith("\\* "):
-            found[lines[back][3:]] = m[1]
-    return found
+    """The operators for each rule, by the rule's name in Qedo, and which of
+    them TLC has to find violated."""
+    names, goals = {}, set()
+    for top, said, name in re.findall(r"^\\\* (.*)\n((?:\\\* .*\n)*)(\w+) ==", text, re.M):
+        names.setdefault(top, []).append(name)
+        if said.endswith("ossible if TLC finds this violated.\n"):
+            goals.add(name)
+    return names, goals
 
 
 def body(text, name):
     return re.search(rf"^{name} ==(.*?)(?=^\S|\Z)", text, re.M | re.S)[1]
 
 
-def compare(tlc, folder, module, check):
+def compare(tlc, folder, module, check, left_out):
     """Says how the tools disagree about one module, or None."""
     with open(os.path.join(folder, module + ".tla")) as f:
         text = f.read()
     with open(os.path.join(folder, module + ".cfg")) as f:
         lines = f.read().splitlines()
-    names = rules_of(text)
+    names, goals = rules_of(text)
     cut = set(check["incomplete"]) - {"int"}
     if check["error"]:
         return "skip", "no initial state" if "initial" in check["error"] else check["error"]
     verdicts = {r["name"]: r["verdict"] for r in check["results"]}
     broken = verdicts.pop("no runtime errors") == "fails" or "unknown" in verdicts.values()
+    # A rule that has no value in some state, such as one that divides by zero.
+    for r in check["results"]:
+        trace = r.get("trace") or {}
+        if r["name"] in verdicts and trace.get("steps") and not ORDINARY.match(trace.get("failure") or ""):
+            broken = True
     stuck = verdicts.pop("no deadlock", "holds") == "fails"
     if "max states" in cut or "max depth" in cut or "simulation" in cut:
         return "skip", "too many states"
 
     base = [l for l in lines if not l.startswith(("INVARIANT", "PROPERTY"))]
-    goals = [n for n in names.values() if f"\\* Possible if TLC finds this violated.\n{n} ==" in text]
+    lost = [r for r in verdicts if r not in names and r not in left_out]
+    if lost:
+        return "error", f"the export says nothing about {lost}"
     asked = [l for l in lines if l.startswith("PROPERTY")]
     runs = [l for l in asked if re.search(r"<>|~>", body(text, l.split()[1]))]
     now = [l for l in lines if l.startswith(("INVARIANT", "PROPERTY")) and l not in runs]
-    now += [f"INVARIANT {g}" for g in goals]
+    now += [f"INVARIANT {g}" for g in sorted(goals)]
+    # TLC names only the first rule that a state breaks, and Qedo does not go
+    # on from a state where something went wrong.
+    now.sort(key=lambda l: l != "INVARIANT TypeOK")
+    base.append("CONSTRAINT TypeOK")
     violated, ends = set(), False
     free = [l for l in base if not l.startswith("CHECK_DEADLOCK")] + ["CHECK_DEADLOCK FALSE"]
     while True:
         out = tlc(folder, module, "\n".join(base + now) + "\n", "-continue")
         if out is None:
             return "skip", "TLC took too long"
+        if UNREADABLE.search(out):
+            return "error", f"TLC cannot read the module\n{gist(out)}"
+        if "can't handle a number this big" in out:
+            return "skip", "too big a number for TLC"
         found = set(re.findall(r"(?:Invariant|property|Property) (\w+) is violated", out))
         # TLC stops at these even with -continue, sometimes with an error of its own.
-        stops = re.findall(r"The invariant of (\w+) is equal to FALSE|(\w+) is violated by the initial", out)
+        stops = re.findall(r"The (?:invariant|property) of (\w+) is equal to FALSE|(\w+) is violated by the initial", out)
         stops = {a or b for a, b in stops}
         found |= stops
         # Reporting several with -continue can crash TLC.
@@ -128,7 +146,7 @@ def compare(tlc, folder, module, check):
             break
         # Of the rules that one state breaks, TLC names only the first.
         now = [l for l in now if l.split()[1] not in violated]
-        missing = {names[r] for r, v in verdicts.items() if v in ("fails", "witnessed") and r in names}
+        missing = {n for r, v in verdicts.items() if v in ("fails", "witnessed") for n in names.get(r, ())}
         missing -= violated
         if not stops and not (missing & {l.split()[1] for l in now} and found):
             break
@@ -137,12 +155,16 @@ def compare(tlc, folder, module, check):
         return "error", f"a step or rule goes wrong: Qedo {broken}, TLC {bool(wrong)}\n{gist(out)}"
     if broken:
         return "ok", "goes wrong in both"
+    # A step that leaves the range of `int` half-way is no step at all in TLC.
+    if ends and not stuck and "int" in check["incomplete"]:
+        ends = False
     if ends != stuck:
         return "deadlock", f"deadlock: Qedo {stuck}\n{gist(out)}"
     # Runs that leave the explored part are cut in different ways: in TLC, a
     # fair step out of it rules the run out.
     if check["incomplete"]:
-        verdicts = {r: v for r, v in verdicts.items() if f"PROPERTY {names.get(r)}" not in runs}
+        verdicts = {r: v for r, v in verdicts.items()
+                    if not any(f"PROPERTY {n}" in runs for n in names.get(r, ()))}
         runs = []
     for l in runs:
         name = l.split()[1]
@@ -165,11 +187,16 @@ def compare(tlc, folder, module, check):
         elif "No error has been found" not in found:
             return "error", f"TLC says nothing about {name}\n{gist(found)}"
     for rule, verdict in verdicts.items():
-        if rule in names and (verdict in ("fails", "witnessed")) != (names[rule] in violated):
-            # A goal that is never reached fails, and TLC finds no violation.
-            if names[rule] in goals and verdict == "fails" and names[rule] not in violated:
-                continue
-            return "verdict", f'"{rule}" {verdict} in Qedo\n{gist(out)}'
+        ops = set(names.get(rule, ()))
+        if not ops:
+            continue
+        if ops <= goals:
+            # Possible only if TLC reaches every one of them.
+            said = "witnessed" if ops <= violated else "fails"
+        else:
+            said = "fails" if ops & violated else "holds"
+        if said != verdict:
+            return "verdict", f'"{rule}" {verdict} in Qedo, {said} in TLC\n{gist(out)}'
     states = re.findall(r"(\d+) distinct states found", out)
     if "Record(" not in text and not cut and int(states[-1]) != check["states"]:
         return "states", f"Qedo {check['states']} states, TLC {states[-1]}"
@@ -181,15 +208,19 @@ def check(tlc, qedo, path, folder):
     code, out, err = run([qedo, "export", "--tla", path, "--out", folder])
     if code != 0:
         kind = "error" if code != 2 else "unsupported" if "UNSUPPORTED" in err else "invalid"
+        # Only models made for it may be refused, so that no gap goes unseen.
+        refused = os.path.basename(path).startswith("refused_")
+        if (kind == "unsupported") != refused and not os.path.basename(path).startswith("random"):
+            kind = "error"
         return [(kind, err.strip())]
+    modules = [os.path.basename(l)[:-4] for l in out.splitlines() if l.endswith(".tla")]
+    left_out = {re.match(r"LEFT OUT (.*?): ", l)[1] for l in err.splitlines() if l.startswith("LEFT OUT ")}
     code, out, err = run([qedo, "check", "--json", "--no-symmetry", "--workers", "1", path])
     if code is None:
         return [("skip", "Qedo took too long")]
     models = json.loads(out)["models"]
-    base = re.sub(r"\W", "_", os.path.basename(path)[: -len(".qed")])
-    many = len(models) > 1
-    return [compare(tlc, folder, f"{base}_{k}" if many else base, m["check"])
-            for k, m in enumerate(models, 1)]
+    return [compare(tlc, folder, module, m["check"], left_out)
+            for module, m in zip(modules, models, strict=True)]
 
 
 def main():
@@ -237,6 +268,10 @@ def main():
     for note, n in notes.most_common(20):
         print(f"{n:>6} {note}")
     print(", ".join(f"{n} {kind}" for kind, n in counts.most_common()))
+    # Skipping too much would hide what goes wrong.
+    if seeds is not None and counts["skip"] > 10 + len(jobs) / 20:
+        print("too many models were skipped")
+        bad += 1
     sys.exit(1 if bad else 0)
 
 

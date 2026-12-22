@@ -1,0 +1,7 @@
+# The value leaves its type, and then there is nothing to choose.
+var x: 0..2 = 0
+var some_of: set of 0..2 = {}
+action A:
+    x += 3
+    pick k from some_of
+    x = k

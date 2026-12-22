@@ -251,6 +251,7 @@ const OWN: &[&str] = &[
     "Terminating",
     "Finish",
     "Explored",
+    "InBounds",
     "IntBound",
     "View",
     "last",
@@ -423,6 +424,8 @@ struct Writer<'m> {
     operators: Vec<Operator>,
     /// The operators with `\/` inside.
     splits: Vec<String>,
+    /// Those that call themselves, declared before all others.
+    recursive: Vec<String>,
     /// Their text, each after those it uses.
     definitions: Vec<String>,
     /// Steps end with `Record(…)`.
@@ -430,6 +433,12 @@ struct Writer<'m> {
     /// Steps say what they did.
     events: bool,
     fuel: usize,
+    /// How many values were not certain to be of their type.
+    doubts: usize,
+    /// What a field of a message that is called `type` is called.
+    type_field: String,
+    /// The variables that remember what others were before the last step.
+    was: BTreeMap<usize, String>,
     /// Every path of the current unit changes the state.
     still: bool,
     reached: Vec<(u32, usize)>,
@@ -454,11 +463,15 @@ impl<'m> Writer<'m> {
             helpers: BTreeSet::new(),
             operators: vec![],
             splits: vec![],
+            recursive: vec![],
             definitions: vec![],
             shared: HashSet::new(),
             record: false,
             events: false,
-            fuel: 20_000,
+            fuel: step::FUEL,
+            doubts: 0,
+            type_field: String::new(),
+            was: BTreeMap::new(),
             still: true,
             reached: vec![],
         };
@@ -601,6 +614,17 @@ impl<'m> Writer<'m> {
                 let v = var(self, name, of, per, &types::nothing(), init, false);
                 self.frames[a].push((l, v));
             }
+        }
+        // TLC finds no states without a variable.
+        if self.vars.is_empty() {
+            let init = Start::Text("0".into());
+            var(self, "unused", None, None, &types::nothing(), init, false);
+        }
+        let fields = m.variant_fields.values().flatten();
+        let fields: HashSet<String> = fields.map(|f| self.field_name(*f)).collect();
+        self.type_field = "type_".into();
+        while fields.contains(&self.type_field) {
+            self.type_field.push('_');
         }
         self.rename_fields();
     }
@@ -765,10 +789,16 @@ impl<'m> Writer<'m> {
                     recursive: false,
                 });
                 let k = self.operators.len() - 1;
+                let before = (self.recursive.len(), self.definitions.len());
                 self.define(k, cx.me.as_ref().map(|m| m.0), me.is_some())?;
-                // The type of a recursive one is known only now.
+                // The type of a recursive one is known only now, and those it
+                // calls may need it.
                 if self.operators[k].recursive {
-                    self.definitions.pop();
+                    for o in self.operators.drain(k + 1..) {
+                        self.taken.remove(&o.name);
+                    }
+                    self.recursive.truncate(before.0);
+                    self.definitions.truncate(before.1);
                     self.define(k, cx.me.as_ref().map(|m| m.0), me.is_some())?;
                 }
                 self.operators[k].busy = false;
@@ -802,12 +832,12 @@ impl<'m> Writer<'m> {
         let body = self.expr(&def.body, &mut cx, None)?;
         let o = &mut self.operators[k];
         o.ty = body.ty;
-        let mut text = String::new();
         if o.recursive {
             let holes = vec!["_"; params.len()].join(", ");
-            text += &format!("RECURSIVE {}({holes})\n", o.name);
+            self.recursive
+                .push(format!("RECURSIVE {}({holes})\n", o.name));
         }
-        text += &match params.is_empty() {
+        let text = match params.is_empty() {
             true => format!("{} == {}\n", o.name, body.s),
             false => format!("{}({}) == {}\n", o.name, params.join(", "), body.s),
         };
@@ -859,11 +889,12 @@ impl<'m> Writer<'m> {
                         self.reads_of(e, &mut HashSet::new(), &mut reads);
                         own = reads.me;
                     }
+                    let f = self.binder(&mut cx, "f");
                     match &copies {
                         None => format!("{name} \\in {}", set.at(OPERATOR)),
                         Some(c) if !own => format!("{name} \\in [{c} -> {}]", set.s),
                         Some(c) => format!(
-                            "{name} \\in {{f \\in [{c} -> UNION {{{0}: self \\in {c}}}]: \\A self \\in {c}: f[self] \\in {1}}}",
+                            "{name} \\in {{{f} \\in [{c} -> UNION {{{0}: self \\in {c}}}]: \\A self \\in {c}: {f}[self] \\in {1}}}",
                             set.s,
                             set.at(OPERATOR)
                         ),
@@ -874,18 +905,18 @@ impl<'m> Writer<'m> {
         Ok(out)
     }
 
-    /// Whether every variable is of its type (with a prime, after the step).
+    /// Whether every variable is of its type or, given bounds, whether every `int`
+    /// is within them.
     fn typed(&mut self, bound: Option<(i64, i64)>) -> R<Vec<Item>> {
         let mut out = vec![];
         for v in self.vars.clone().iter().filter(|v| v.typed) {
             let mut ty = v.ty.clone();
-            let mut name = v.name.clone();
+            let name = v.name.clone();
             if let Some(bound) = bound {
                 if !types::has_int(&ty) {
                     continue;
                 }
                 ty = types::bounded(&ty, bound);
-                name.push('\'');
             }
             let mut cx = Cx::new(View::now(), None, &[]);
             let copies = v.per.map(|a| self.copies(a));

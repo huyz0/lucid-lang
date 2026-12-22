@@ -38,7 +38,6 @@ P_set_turn(self) ==
 P_wait(self) ==
     /\ pc[self] = "wait"
     /\ (~flag[other(self)] \/ turn = self) = TRUE
-    /\ Assert((in_critical + 1) \in 0..2, "in_critical would leave its type")
     /\ in_critical' = in_critical + 1
     /\ pc' = [pc EXCEPT ![self] = "critical"]
     /\ UNCHANGED <<flag, turn>>
@@ -46,7 +45,6 @@ P_wait(self) ==
 P_critical(self) ==
     /\ pc[self] = "critical"
     /\ Assert(in_critical = 1, "two processes in the critical section")
-    /\ Assert((in_critical - 1) \in 0..2, "in_critical would leave its type")
     /\ in_critical' = in_critical - 1
     /\ pc' = [pc EXCEPT ![self] = "leave"]
     /\ UNCHANGED <<flag, turn>>

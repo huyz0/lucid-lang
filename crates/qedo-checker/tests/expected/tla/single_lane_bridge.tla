@@ -22,14 +22,12 @@ Init ==
 Car_arrived(self) ==
     /\ pc[self] = "arrived"
     /\ on_bridge[IF side[self] = "left" THEN "right" ELSE "left"] = 0
-    /\ Assert((on_bridge[side[self]] + 1) \in 0..4, "on_bridge would leave its type")
     /\ on_bridge' = [on_bridge EXCEPT ![side[self]] = on_bridge[side[self]] + 1]
     /\ pc' = [pc EXCEPT ![self] = "crossing"]
     /\ UNCHANGED side
 
 Car_crossing(self) ==
     /\ pc[self] = "crossing"
-    /\ Assert((on_bridge[side[self]] - 1) \in 0..4, "on_bridge would leave its type")
     /\ on_bridge' = [on_bridge EXCEPT ![side[self]] = on_bridge[side[self]] - 1]
     /\ side' = [side EXCEPT ![self] = IF side[self] = "left" THEN "right" ELSE "left"]
     /\ pc' = [pc EXCEPT ![self] = "arrived"]

@@ -26,7 +26,6 @@ Node_start ==
 Node_ready ==
     /\ pc = "ready"
     /\ wait = 0
-    /\ Assert((fired + 1) \in 0..2, "fired would leave its type")
     /\ fired' = fired + 1
     /\ pc' = "again"
     /\ UNCHANGED wait
@@ -40,7 +39,6 @@ Node_again ==
 Node_done ==
     /\ pc = "done"
     /\ wait = 0
-    /\ Assert((fired + 1) \in 0..2, "fired would leave its type")
     /\ fired' = fired + 1
     /\ pc' = "Done"
     /\ UNCHANGED wait

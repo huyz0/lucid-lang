@@ -24,7 +24,6 @@ Init ==
 A_extra ==
     /\ A_pc = "extra"
     /\ x < 2
-    /\ Assert((x + 1) \in 0..2, "x would leave its type")
     /\ x' = x + 1
     /\ A_pc' = "mid"
     /\ UNCHANGED <<y, z, B_pc, C_pc>>
@@ -35,7 +34,6 @@ A_mid ==
        THEN /\ A_pc' = "extra"
             /\ UNCHANGED <<x, y, z, B_pc, C_pc>>
        ELSE /\ x < 2
-            /\ Assert((x + 1) \in 0..2, "x would leave its type")
             /\ x' = x + 1
             /\ A_pc' = "mid"
             /\ UNCHANGED <<y, z, B_pc, C_pc>>
@@ -48,8 +46,7 @@ B_start ==
     /\ B_pc = "start"
     /\ y < 2
     /\ IF y + 1 = 1
-       THEN /\ Assert((y + 1) \in 0..2, "y would leave its type")
-            /\ y' = y + 1
+       THEN /\ y' = y + 1
             /\ B_pc' = "one"
             /\ UNCHANGED <<x, z, A_pc, C_pc>>
        ELSE /\ Assert((y + 1) \in 0..2, "y would leave its type")
@@ -74,8 +71,7 @@ C_start ==
             /\ z' = z + 1
             /\ C_pc' = "start"
             /\ UNCHANGED <<x, y, A_pc, B_pc>>
-       ELSE /\ Assert((z + 1) \in 0..2, "z would leave its type")
-            /\ z' = z + 1
+       ELSE /\ z' = z + 1
             /\ C_pc' = "two"
             /\ UNCHANGED <<x, y, A_pc, B_pc>>
 

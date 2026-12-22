@@ -37,8 +37,6 @@ Transfer_read_bob(self) ==
 
 Transfer_write(self) ==
     /\ pc[self] = "write"
-    /\ Assert((a[self] - 10) \in 0..100, "alice would leave its type")
-    /\ Assert((b[self] + 10) \in 0..100, "bob would leave its type")
     /\ alice' = a[self] - 10
     /\ bob' = b[self] + 10
     /\ pc' = [pc EXCEPT ![self] = "Done"]
