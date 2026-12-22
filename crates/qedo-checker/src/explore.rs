@@ -1189,7 +1189,13 @@ impl<'m> Builder<'m> {
                 });
             }
         }
-        let layout = crate::store::Layout::new(m.slots.len(), &m.settings.ignore);
+        // A simulated run goes on from its own last state, not from a stored
+        // one that differs in ignored variables, so it tells all apart.
+        let ignored = match m.settings.engine {
+            Engine::Simulate => &[],
+            Engine::Explore => &m.settings.ignore[..],
+        };
+        let layout = crate::store::Layout::new(m.slots.len(), ignored);
         let mut b = Builder {
             m,
             keep_steps: needs_steps(m, &init),
@@ -1277,7 +1283,7 @@ impl<'m> Builder<'m> {
     /// Takes in what a worker found about state `i`: records its state
     /// conditions and watch hits, and, if it is to be expanded, adds its
     /// successors and appends its steps to the graph's edge buffer, with a
-    /// stutter step if it has none. Returns whether it was expanded.
+    /// stutter step if it has none (unless the graph stores no steps). Returns whether it was expanded.
     /// `numbered` holds numbers only for successors the workers couldn't
     /// resolve, in encounter order. It is empty during serial insertion.
     fn absorb(
@@ -2011,7 +2017,7 @@ pub fn simulate(
                 // The first state is initial; every later one was added as a
                 // successor when the state before it was expanded.
                 let (id, new) = b.g.states.insert(&step.bytes, step.view, step.hash);
-                debug_assert!(!new, "a run only visits states already found");
+                assert!(!new, "a run only visits states already found");
                 out.resize(b.g.states.len(), None);
                 if out[id as usize].is_none() {
                     let (mut x, mut bufs) = (step.x, step.bufs);

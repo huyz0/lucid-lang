@@ -26,6 +26,7 @@ If you used the repository before this release, these names, results and rules c
 - Leaving the `int` range is no longer reported as a deadlock.
 - Studio no longer marks a property as holding when the check stopped early. It says that no failure was found so far.
 - A model with `may pause` no longer gets a note that its copies are still fair. They were already unfair, as the option asks. The note about lossy channels no longer suggests `process (strongly fair)` for such an actor, where it has no effect.
+- `ignore x` together with `engine simulate` no longer crashes. Simulated runs now tell states apart by every variable, so each run shown is real.
 
 ### Mistakes that are now errors
 

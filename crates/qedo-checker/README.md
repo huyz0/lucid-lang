@@ -65,8 +65,8 @@ report), 1 when one fails or could not be checked, 2 for a model error.
      prefetched ahead of their lookups.
    - **On disk** (`disk.rs`, `checkpoint.rs`): with `--disk`, each full
      segment of states is appended to a file and mapped back read-only, so
-     the system pages states in and out while the hash table, the spans of
-     states and the graph stay in memory; comparisons and expansion read the
+     the system pages states in and out while the hash table, the place of
+     each state and the graph stay in memory; comparisons and expansion read the
      bytes as before. If writing fails the states stay in memory and the
      report says so. A checkpoint is taken between batches: the states (by
      place in the state file, plus a hash of each segment), the graph,
@@ -89,7 +89,7 @@ report), 1 when one fails or could not be checked, 2 for a model error.
      merged in run order; every visited state is fully expanded, so failures
      are real, but a pass is not a proof.
 3. **Graph checks**: `always possible` with one backward search, `conserved`
-   per edge, event patterns and scenarios with a product search.
+   per step (or per state, when the steps are not stored), event patterns and scenarios with a product search.
 4. **Liveness** (`live.rs`): the negated formula becomes a generalized Büchi
    automaton (GPVW tableau); the product with the state graph is searched for a
    fair strongly connected component (weak and strong fairness per unit; the

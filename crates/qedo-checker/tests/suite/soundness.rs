@@ -317,3 +317,45 @@ expect \"until\": always (x < 3 or eventually y == 1)
         assert!(notes[4].ends_with("its `for each` has no values to go through."));
     }
 }
+
+/// Simulated runs go on from their own states, which may differ from stored
+/// ones in ignored variables. They must not be mixed up.
+#[test]
+fn simulated_runs_with_ignored_variables_are_real() {
+    let src = "var a: 0..6 = 0
+var b: 0..6 = 0
+var c: 0..6 = 0
+action A:
+    when a < 6
+    a += 1
+    b = c
+action B:
+    when c < 6 and b < 2
+    c += 1
+expect \"small\": always c < 5
+check:
+    deadlock off
+    ignore b
+";
+    let mut failed = 0;
+    for seed in 0..40 {
+        let opts = Options {
+            engine: Some(qedo_checker::ir::Engine::Simulate),
+            runs: Some(10),
+            seed: Some(seed),
+            ..Options::default()
+        };
+        let r = &check_with(src, &opts).unwrap()[0];
+        assert_eq!(r.error, None);
+        let Verdict::Fails(t) = &r.result("small").unwrap().verdict else {
+            continue;
+        };
+        failed += 1;
+        for w in t.steps.windows(2) {
+            let (before, after) = (&w[0].state, &w[1].state);
+            let want = if before[0] == after[0] { 1 } else { 2 };
+            assert_eq!(after[1], before[want], "seed {seed}");
+        }
+    }
+    assert!(failed > 0);
+}
