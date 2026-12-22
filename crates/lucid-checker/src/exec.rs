@@ -453,9 +453,8 @@ pub(crate) fn steps(m: &Model, state: &[Value], u: usize, out: &mut Vec<Step>) {
         }
     }
     if !m.monitors.is_empty() {
-        for o in &mut out[first..] {
-            let s = std::mem::replace(o, Step::IntBound);
-            *o = run_monitors(m, state, s);
+        for step in out.split_off(first) {
+            run_monitors(m, state, step, out);
         }
     }
 }
@@ -548,85 +547,114 @@ fn process_step(m: &Model, state: &[Value], unit: &Unit, out: &mut Vec<Step>) {
     *out = r.out;
 }
 
-fn run_monitors(m: &Model, start: &[Value], o: Step) -> Step {
+/// Runs the monitors' handlers after step `o` and appends every result to
+/// `out`: usually one, more when a handler makes a `pick`.
+fn run_monitors(m: &Model, start: &[Value], o: Step, out: &mut Vec<Step>) {
     let Step::Next {
-        mut changes,
+        changes,
         events,
         progress,
     } = o
     else {
-        return o;
+        return out.push(o);
     };
     let evs = events.as_slice();
-    for mon in &m.monitors {
-        for h in &mon.handlers {
-            // A `[condition]` handler runs at most once a step, not once per event.
-            let watched = match h.event {
-                EventPat::State(_) => &evs[..evs.len().min(1)],
-                _ => evs,
-            };
-            for ev in watched {
-                // Only prepare locals for event kinds this handler can match.
-                // Actor expressions and bindings still run in match_event.
-                if !matches!(
-                    (&h.event, ev),
-                    (EventPat::State(_), _)
-                        | (EventPat::Step { .. }, Event::Step { .. })
-                        | (EventPat::Send { .. }, Event::Send { .. })
-                        | (EventPat::Receive { .. }, Event::Receive { .. })
-                ) {
-                    continue;
-                }
-                let prog = &m.programs[h.prog as usize];
-                let mut frame = new_frame(prog.frame);
-                let matched = {
-                    let env = Env {
-                        state: St {
-                            base: start,
-                            over: &changes,
-                        },
-                        events: evs,
-                        ..Env::new(m, start)
-                    };
-                    match eval::match_event(&env, &h.event, ev, &mut frame) {
-                        Ok(b) => b,
-                        Err(e) => return Step::Error(e),
-                    }
-                };
-                if !matched {
-                    pool::give(frame);
-                    continue;
-                }
-                let mut r = Run {
-                    m,
-                    start,
-                    me: None,
-                    prog,
-                    out: vec![],
-                    step: None,
-                    progress: false,
-                    process: false,
-                    events: evs,
-                };
-                let mut w = Work::new(start, frame);
-                // A blocked handler leaves the previous changes intact.
-                w.changes = pool::copy_changes(&changes);
-                r.exec(0, w);
-                match r.out.into_iter().next() {
-                    Some(Step::Next { changes: c, .. }) => {
-                        pool::give_changes(changes);
-                        changes = c;
-                    }
-                    Some(other) => return other,
-                    None => {}
-                }
+    // What the model may look like so far, one entry per choice made.
+    let mut alts = vec![changes];
+    for h in m.monitors.iter().flat_map(|mon| &mon.handlers) {
+        // A `[condition]` handler runs at most once a step, not once per event.
+        let watched = match h.event {
+            EventPat::State(_) => &evs[..evs.len().min(1)],
+            _ => evs,
+        };
+        for ev in watched {
+            // Only prepare locals for event kinds this handler can match.
+            // Actor expressions and bindings still run in match_event.
+            if !matches!(
+                (&h.event, ev),
+                (EventPat::State(_), _)
+                    | (EventPat::Step { .. }, Event::Step { .. })
+                    | (EventPat::Send { .. }, Event::Send { .. })
+                    | (EventPat::Receive { .. }, Event::Receive { .. })
+            ) {
+                continue;
             }
+            let mut next = Vec::with_capacity(alts.len());
+            for changes in alts {
+                run_handler(m, start, h, ev, evs, changes, &mut next, out);
+            }
+            alts = next;
         }
     }
-    Step::Next {
+    // The last result takes the events, so the usual single one copies nothing.
+    let Some(last) = alts.pop() else { return };
+    out.extend(alts.into_iter().map(|changes| Step::Next {
         changes,
+        events: events.clone(),
+        progress,
+    }));
+    out.push(Step::Next {
+        changes: last,
         events,
         progress,
+    });
+}
+
+/// Runs handler `h` for event `ev` in the state `changes` leads to: adds each
+/// state it may end in to `next`, and each error to `out`.
+#[allow(clippy::too_many_arguments)]
+fn run_handler(
+    m: &Model,
+    start: &[Value],
+    h: &MonitorHandler,
+    ev: &Event,
+    evs: &[Event],
+    changes: Vec<Change>,
+    next: &mut Vec<Vec<Change>>,
+    out: &mut Vec<Step>,
+) {
+    let prog = &m.programs[h.prog as usize];
+    let mut frame = new_frame(prog.frame);
+    let env = Env {
+        state: St {
+            base: start,
+            over: &changes,
+        },
+        events: evs,
+        ..Env::new(m, start)
+    };
+    match eval::match_event(&env, &h.event, ev, &mut frame) {
+        Ok(true) => {}
+        Ok(false) => {
+            pool::give(frame);
+            return next.push(changes);
+        }
+        Err(e) => return out.push(Step::Error(e)),
+    }
+    let mut r = Run {
+        m,
+        start,
+        me: None,
+        prog,
+        out: vec![],
+        step: None,
+        progress: false,
+        process: false,
+        events: evs,
+    };
+    let mut w = Work::new(start, frame);
+    w.changes = pool::copy_changes(&changes);
+    r.exec(0, w);
+    // A blocked handler leaves the previous changes intact.
+    if r.out.is_empty() {
+        return next.push(changes);
+    }
+    pool::give_changes(changes);
+    for s in r.out {
+        match s {
+            Step::Next { changes, .. } => next.push(changes),
+            other => out.push(other),
+        }
     }
 }
 
@@ -827,9 +855,10 @@ impl Run<'_> {
                 I::Stop | I::End => {
                     if self.process {
                         let (a, c) = self.me.expect("a process runs in a copy");
-                        if let Err(e) = self.end_process(&mut w, a, c) {
-                            return self.error(e);
-                        }
+                        return match self.end_process(w, a, c) {
+                            Ok(ends) => ends.into_iter().for_each(|w| self.finish(w)),
+                            Err(e) => self.error(e),
+                        };
                     }
                     return self.finish(w);
                 }
@@ -897,7 +926,7 @@ impl Run<'_> {
     }
 
     /// A process finished: mark it done, or return a pool copy to its pool.
-    fn end_process(&self, w: &mut Work, a: u32, c: u32) -> R<()> {
+    fn end_process<'s>(&self, mut w: Work<'s>, a: u32, c: u32) -> R<Vec<Work<'s>>> {
         let actor = &self.m.actors[a as usize];
         let pc = actor.slot(c, actor.pc.expect("pc"));
         if let Some((base, n)) = actor.frame {
@@ -906,23 +935,29 @@ impl Run<'_> {
             }
         }
         w.frame.iter_mut().for_each(|v| *v = Value::None);
-        if let Some(alive) = actor.alive {
-            w.set(actor.slot(c, alive), Value::Bool(false));
-            w.set(
-                pc,
-                Value::Int(actor.process.as_ref().map_or(0, |p| p.entry as i64)),
-            );
-            for var in 0..actor.vars.len() as u32 {
-                let vals = initial_values(self.m, a, c, var)?;
-                w.set(
-                    actor.slot(c, var),
-                    vals.into_iter().next().unwrap_or(Value::None),
-                );
-            }
-        } else {
+        let Some(alive) = actor.alive else {
             w.set(pc, Value::Int(-1));
+            return Ok(vec![w]);
+        };
+        w.set(actor.slot(c, alive), Value::Bool(false));
+        w.set(
+            pc,
+            Value::Int(actor.process.as_ref().map_or(0, |p| p.entry as i64)),
+        );
+        let mut ends = vec![w];
+        for var in 0..actor.vars.len() as u32 {
+            let vals = initial_values(self.m, a, c, var)?;
+            let mut next = Vec::with_capacity(ends.len() * vals.len());
+            for w in &ends {
+                for v in &vals {
+                    let mut w = w.fork();
+                    w.set(actor.slot(c, var), v.clone());
+                    next.push(w);
+                }
+            }
+            ends = next;
         }
-        Ok(())
+        Ok(ends)
     }
 
     /// Finds the slot and type a target's root refers to.

@@ -1,10 +1,12 @@
 //! Expressions, patterns, assignment targets, channel references and events.
 
 use super::{Bind, BindKind, Compiler, Cx, G};
+use crate::infer;
 use crate::ir::*;
 use crate::ty::Ty;
 use crate::value::Value;
 use lucid_core::ast::{self, BinaryOp, ExprKind, ItemKind, QuantKind, UnaryOp};
+use lucid_core::Span;
 
 pub(super) const BUILTINS: &[(&str, Builtin, usize, usize)] = &[
     ("len", Builtin::Len, 1, 1),
@@ -139,6 +141,9 @@ impl Compiler<'_> {
                 _ => {
                     let l = self.expr(cx, lhs);
                     let r = self.expr(cx, rhs);
+                    if matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::In | BinaryOp::NotIn) {
+                        self.comparable(cx, *op, (lhs, &l), (rhs, &r));
+                    }
                     K::Binary(*op, b(l), b(r))
                 }
             },
@@ -164,6 +169,7 @@ impl Compiler<'_> {
                     .iter()
                     .map(|n| cx.local(&n.name, BindKind::Scoped))
                     .collect();
+                cx.go_through(&binds, self.ty_of(cx, &domain));
                 let filter = filter.as_ref().map(|f| b(self.expr(cx, f)));
                 let element = self.expr(cx, element);
                 let value = value.as_ref().map(|v| b(self.expr(cx, v)));
@@ -185,6 +191,7 @@ impl Compiler<'_> {
                     .iter()
                     .map(|n| cx.local(&n.name, BindKind::Scoped))
                     .collect();
+                cx.go_through(&binds, self.ty_of(cx, &domain));
                 let filter = filter.as_ref().map(|f| b(self.expr(cx, f)));
                 let body = self.expr(cx, body);
                 cx.pop();
@@ -204,6 +211,9 @@ impl Compiler<'_> {
                     self.error_help(step.span, format!("no process has a step named `{}`", step.name), help);
                 }
                 let s = self.expr(cx, subject);
+                if let (true, Some(a)) = (self.all_labels.contains(&step.name), self.actor_of(cx, &s)) {
+                    self.has_step(a, step, false);
+                }
                 K::IsAt(b(s), self.syms.intern(&step.name))
             }
             ExprKind::IsDone(s) => K::IsDone(b(self.expr(cx, s))),
@@ -500,6 +510,109 @@ impl Compiler<'_> {
         }
     }
 
+    /// Whether `c` names a channel with a queue per actor copy, but no copy.
+    pub fn queue_per_copy(&self, c: &ChanRef) -> bool {
+        c.index.is_none() && self.m.channels[c.chan as usize].per.is_some()
+    }
+
+    /// Reports a pattern that matches no message of channel `chan`.
+    pub fn message_fits(&mut self, chan: u32, pat: &Pat, span: Span) {
+        let ch = &self.m.channels[chan as usize];
+        if !infer::may_match(&ch.msg_ty, pat) {
+            let (name, ty) = (ch.name.clone(), ch.msg_ty.clone());
+            let ty = ty.show(self.synced());
+            self.error(
+                span,
+                format!("`{name}` never carries this message; its type is {ty}"),
+            );
+        }
+    }
+
+    /// The type of `e`, where it is plain to see.
+    pub fn ty_of(&self, cx: &Cx, e: &E) -> Option<Ty> {
+        infer::ty_of(&self.m, e, &|l| cx.local_tys.get(&l).cloned())
+    }
+
+    /// The actor whose copy `e` is, where it is plain to see.
+    fn actor_of(&self, cx: &Cx, e: &E) -> Option<u32> {
+        match self.ty_of(cx, e)? {
+            Ty::Actor { actor, .. } => Some(actor),
+            Ty::OneOf(s) => {
+                let mut copies = s.iter().map(|v| match v {
+                    Value::Actor(a, _) => Some(*a),
+                    _ => None,
+                });
+                let first = copies.next()??;
+                copies.all(|a| a == Some(first)).then_some(first)
+            }
+            _ => None,
+        }
+    }
+
+    /// Reports `l == r`, `l != r`, `l in r` or `l not in r` when the two sides
+    /// can never be equal, whatever the state.
+    fn comparable(&mut self, cx: &Cx, op: BinaryOp, l: (&ast::Expr, &E), r: (&ast::Expr, &E)) {
+        // A named constant may well be chosen so that a comparison is always
+        // false (`const Limit = none`), and `for each` goes through values
+        // that differ from each other.
+        if self.is_const(cx, l.0) || self.is_const(cx, r.0) {
+            return;
+        }
+        let Some(lt) = self.ty_of(cx, l.1) else {
+            return;
+        };
+        let rt = match (op, &r.1.k) {
+            (BinaryOp::Eq | BinaryOp::Ne, _) => self.ty_of(cx, r.1),
+            // Each item written out must make sense.
+            (_, K::Set(items) | K::List(items)) => {
+                let types: Vec<Ty> = items.iter().filter_map(|i| self.ty_of(cx, i)).collect();
+                types
+                    .into_iter()
+                    .find(|t| !infer::may_equal(&self.m, &lt, t))
+            }
+            _ => self.ty_of(cx, r.1).and_then(infer::element_ty),
+        };
+        let Some(rt) = rt else {
+            return;
+        };
+        if !infer::may_equal(&self.m, &lt, &rt) {
+            let m = self.synced();
+            let side = |t: &Ty| infer::only(t).map_or_else(|| t.show(m), |v| m.show(&v));
+            let msg = format!(
+                "these can never be equal: the left side is {}, the right side is {}",
+                side(&lt),
+                side(&rt)
+            );
+            self.error(l.1.span.to(r.1.span), msg);
+        }
+    }
+
+    /// Whether `e` is, or lists, a declared constant or a `for each` value.
+    fn is_const(&self, cx: &Cx, e: &ast::Expr) -> bool {
+        match &e.kind {
+            ExprKind::Name(n) => match cx.lookup(&n.name) {
+                Some(b) => matches!(b, Bind::Value(_)),
+                None => matches!(self.globals.get(&n.name), Some(G::Const(_))),
+            },
+            ExprKind::Set(items) | ExprKind::List(items) | ExprKind::Tuple(items) => {
+                items.iter().any(|i| self.is_const(cx, i))
+            }
+            _ => false,
+        }
+    }
+
+    /// Reports a step or action `name` that the actor of `who` does not have.
+    fn has_step(&mut self, a: u32, name: &ast::Ident, actions: bool) {
+        let scope = &self.actor_scopes[a as usize];
+        if scope.labels.contains(&name.name) || actions && scope.actions.contains(&name.name) {
+            return;
+        }
+        let actor = &self.m.actors[a as usize].name;
+        let what = if actions { "action or step" } else { "step" };
+        let msg = format!("`{actor}` has no {what} named `{}`", name.name);
+        self.error(name.span, msg);
+    }
+
     /// `net` or `inbox[s]`.
     pub fn chan_ref(&mut self, cx: &mut Cx, e: &ast::Expr) -> Option<ChanRef> {
         let (name, index) = match &e.kind {
@@ -522,12 +635,6 @@ impl Compiler<'_> {
         };
         let per = self.m.channels[c as usize].per.is_some();
         match (per, index) {
-            (true, None) => None.or({
-                Some(ChanRef {
-                    chan: c,
-                    index: None,
-                })
-            }),
             (false, Some(_)) => {
                 self.error(
                     e.span,
@@ -674,14 +781,23 @@ impl Compiler<'_> {
                 }
             }
             ExprKind::Field { base, field } => {
-                if !self.all_actions.contains(&field.name) && !self.all_labels.contains(&field.name)
-                {
+                let known =
+                    self.all_actions.contains(&field.name) || self.all_labels.contains(&field.name);
+                if !known {
                     self.error(
                         field.span,
                         format!("`{}` is not an action or a process step", field.name),
                     );
                 }
                 let who = self.who(cx, base);
+                let actor = match &who {
+                    Who::AnyCopy(a) | Who::Bind(a, _) => Some(*a),
+                    Who::Expr(e) => self.actor_of(cx, e),
+                    _ => None,
+                };
+                if let (true, Some(a)) = (known, actor) {
+                    self.has_step(a, field, true);
+                }
                 EventPat::Step {
                     who,
                     name: self.syms.intern(&field.name),

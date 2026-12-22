@@ -168,6 +168,7 @@ impl<'a> Parser<'a> {
     fn seq(&mut self) -> PResult<Expr> {
         let mut lhs = self.cond()?;
         while self.at(T::Then) {
+            self.chain()?;
             self.bump();
             let kind = if self.eat_word("immediately") {
                 SeqKind::Immediately
@@ -226,6 +227,7 @@ impl<'a> Parser<'a> {
     fn or(&mut self) -> PResult<Expr> {
         let mut lhs = self.and()?;
         while self.eat(T::Or) {
+            self.chain()?;
             let rhs = self.and()?;
             lhs = self.binary(BinaryOp::Or, lhs, rhs);
         }
@@ -235,6 +237,7 @@ impl<'a> Parser<'a> {
     fn and(&mut self) -> PResult<Expr> {
         let mut lhs = self.not()?;
         while self.eat(T::And) {
+            self.chain()?;
             let rhs = self.not()?;
             lhs = self.binary(BinaryOp::And, lhs, rhs);
         }
@@ -367,6 +370,7 @@ impl<'a> Parser<'a> {
                 T::Pipe => BinaryOp::Union,
                 _ => return Ok(lhs),
             };
+            self.chain()?;
             self.bump();
             let rhs = self.multiplicative()?;
             lhs = self.binary(op, lhs, rhs);
@@ -383,6 +387,7 @@ impl<'a> Parser<'a> {
                 T::Amp => BinaryOp::Intersect,
                 _ => return Ok(lhs),
             };
+            self.chain()?;
             self.bump();
             let rhs = self.unary()?;
             lhs = self.binary(op, lhs, rhs);
@@ -434,6 +439,9 @@ impl<'a> Parser<'a> {
         let start = self.start();
         let mut e = self.primary()?;
         loop {
+            if matches!(self.kind(), T::Dot | T::LBracket | T::LParen) {
+                self.chain()?;
+            }
             match self.kind() {
                 T::Dot => {
                     self.bump();

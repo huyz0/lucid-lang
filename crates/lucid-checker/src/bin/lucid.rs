@@ -11,7 +11,10 @@
 //!   `--max-depth` replace the model's own limits. `--disk DIR` keeps
 //!   explored states in DIR instead of memory and writes a checkpoint there
 //!   every `--checkpoint-every` (default 10m) and when the time limit
-//!   stops the search; `--resume` continues from it.
+//!   stops the search; `--resume` continues from it. The exit code is 0 when
+//!   every property holds, 1 when one fails, 2 for a mistake in the model or
+//!   the command, and 3 when nothing failed but the check ran out of states
+//!   or time before it was finished.
 //! - `lucid verify [--model NAME] [--json] [--gap N] model.lucid log…` checks logged runs of
 //!   real code against a model (trace checking, §8.5 of the spec).
 //! - `lucid schedules model --action Actor.action` emits bounded actor schedules.
@@ -59,6 +62,10 @@ fn main() -> ExitCode {
         return usage();
     };
     match cmd.as_str() {
+        "--version" | "-V" if rest.is_empty() => {
+            println!("lucid {}", env!("CARGO_PKG_VERSION"));
+            ExitCode::SUCCESS
+        }
         "schedules" => schedules_cmd(rest),
         "extract" => extract_cmd(rest),
         "check" => check(rest),
@@ -220,6 +227,7 @@ fn check(rest: &[String]) -> ExitCode {
     let batch = json && selected.len() > 1;
     let mut docs = vec![];
     let mut ok = true;
+    let mut cut_short = false;
     let inputs = selected.into_iter().map(Ok).chain(
         args.files
             .iter()
@@ -233,6 +241,7 @@ fn check(rest: &[String]) -> ExitCode {
         };
         match lucid_checker::check_with(&src, &opts) {
             Ok(reports) => {
+                cut_short |= reports.iter().any(|r| r.cut_short());
                 if json {
                     docs.push(lucid_checker::json::document(&src, &reports));
                     ok &= reports.iter().all(|r| r.all_hold());
@@ -259,10 +268,10 @@ fn check(rest: &[String]) -> ExitCode {
     if json {
         print_documents(&docs, batch)
     }
-    if ok {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(1)
+    match (ok, cut_short) {
+        (false, _) => ExitCode::from(1),
+        (true, true) => ExitCode::from(3),
+        (true, false) => ExitCode::SUCCESS,
     }
 }
 

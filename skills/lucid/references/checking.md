@@ -4,7 +4,7 @@
 
 | Command | Does | Exit |
 | --- | --- | --- |
-| `lucid check a.lucid [b.lucid …]` | checks each model, prints results | 0 all hold, 1 a property fails, 2 model error |
+| `lucid check a.lucid [b.lucid …]` | checks each model, prints results | 0 all hold, 1 a property fails, 2 model error, 3 nothing failed but `max states` or the time limit stopped the check |
 | `lucid check --json a.lucid` | the same as Lucid View JSON (one file) | same |
 | `lucid verify …`, `lucid tests …` | check real code against the model | see conformance.md |
 
@@ -30,7 +30,7 @@ Checking "Two transfers"
 - Runtime errors end with the step that failed and why: `` `m[ana]` would become 4; its type is 0..3 ``.
 - `Never happened: …` lists steps that never ran (dead code, or a guard that is never true). Treat it as a hint that the model may not do what you think.
 - `Incomplete: …` means a limit cut the search (depth, states, `explore only where`, or an `int` leaving its bound). A pass is then not a proof.
-- `Note: …` reports settings that are accepted but not implemented.
+- `Note: …` reports settings that are accepted but not implemented, and properties that hold only because their condition never happens (see properties.md, Vacuity).
 
 ## The `check:` block
 
@@ -66,7 +66,10 @@ check:
 | `max states 100000` | stop after this many states (incomplete) | 5,000,000 |
 | `explore only where P` | keep states where P is false but do not expand them (TLC `CONSTRAINT`) | off |
 | `deadlock off` / `deadlock on` | the automatic deadlock check | on |
-| `symmetry`, `engine`, `memory`, `strategy`, `seed` | accepted, no effect yet (a note says so) | |
+| `symmetry auto` / `symmetry off` | check states that differ only in which copy is which once; not used with liveness or event-pattern properties | `auto` |
+| `engine explore` / `engine simulate` | visit every state, or follow `runs N` random runs from `seed N` | `explore` |
+| `ignore x` | leave a variable out of what tells states apart (one that only records) | none |
+| `memory`, `strategy` | accepted, no effect yet (a note says so) | |
 
 `lucid verify` and `lucid tests` use the first combination of a sweep.
 
@@ -94,6 +97,13 @@ The checker stores every reachable state. The product of all variable ranges is 
 | `this channel has one queue per actor copy; say which` | `inbox[c]`, `inbox[me]` |
 | `` `to_client` is a channel; use it with send … on or from `` | channels cannot be read in expressions; keep a counter |
 | `an actor may have only one process` | merge them, or use actions |
+| `these can never be equal` | a typo or the wrong variable: the two sides have different types, such as `light == 3` |
+| `this case can never match`, `… never carries this message` | the name in the pattern belongs to another type |
+| `` `P` has no step named `x` `` | the label or action belongs to another actor |
+| `… is about one state, so it cannot use was or last step is` | use `always` or `never` for conditions on steps |
+| `constants, types and sizes cannot use the definition` | write the value out, or make it a `const` |
+| `no initial state satisfies the assume conditions` | the `assume`s contradict each other or the initial values |
+| `this expression is too long` | a line may chain at most 1000 operators; split it with `def` |
 | `unknown check setting` | see the table above |
 | `` `enabled` / `sync` / `defer` / modules … not supported by the checker yet `` | rewrite without them (an explicit guard condition, a buffered channel) |
 

@@ -379,97 +379,54 @@ pub fn holds<'a>(
     as_bool(&env, &v, e.span)
 }
 
-/// Whether an expression looks at the step (`was`, `last step is`), so it
-/// must be checked on every edge, not only on new states.
-pub fn step_sensitive(e: &E) -> bool {
-    fn go(e: &E) -> bool {
-        match &e.k {
-            K::Was(_) | K::LastStep(_) => true,
-            K::Lit(_) | K::Global(_) | K::Own { .. } | K::Local(_) | K::Me | K::Enabled(_) => false,
-            K::Field(a, _)
-            | K::Neg(a)
-            | K::Not(a)
-            | K::IsAt(a, _)
-            | K::IsDone(a)
-            | K::Expired(a)
-            | K::ActorIndex(_, a) => go(a),
-            K::Index(a, b) | K::Binary(_, a, b) => go(a) || go(b),
-            K::Cond(a, b, c) => go(a) || go(b) || go(c),
-            K::Call(_, xs) | K::Builtin(_, xs) | K::Tuple(xs) | K::List(xs) | K::Set(xs) => {
-                xs.iter().any(go)
-            }
-            K::Variant(_, xs) => xs.iter().any(|(x, _)| go(x)),
-            K::Record(xs) => xs.iter().any(|(_, x, _)| go(x)),
-            K::MapLit(kvs) => kvs.iter().any(|(k, v)| go(k) || go(v)),
-            K::Comprehension {
-                element,
-                value,
-                domain,
-                filter,
-                ..
-            } => {
-                go(element)
-                    || value.as_deref().is_some_and(go)
-                    || go(domain)
-                    || filter.as_deref().is_some_and(go)
-            }
-            K::Quant {
-                domain,
-                filter,
-                body,
-                ..
-            } => go(domain) || filter.as_deref().is_some_and(go) || go(body),
-        }
-    }
-    go(e)
+/// Whether an expression looks at the step (`was`, `last step is`), itself or
+/// through the definitions it calls, so it must be checked on every edge, not
+/// only on new states.
+pub fn step_sensitive(defs: &[Def], e: &E) -> bool {
+    reaches(defs, e, &|e| matches!(e.k, K::Was(_) | K::LastStep(_)))
 }
 
-/// Whether an expression reads no state at all (so it can be computed once).
-/// Field access is allowed: on an actor copy it fails without a state, and
-/// the caller then keeps the expression as it is.
-pub fn state_free(e: &E) -> bool {
-    fn go(e: &E) -> bool {
-        match &e.k {
+/// Whether an expression reads no state at all, itself or through the
+/// definitions it calls (so it can be computed once). Field access is
+/// allowed: on an actor copy it fails without a state, and the caller then
+/// keeps the expression as it is.
+pub fn state_free(defs: &[Def], e: &E) -> bool {
+    !reaches(defs, e, &|e| {
+        matches!(
+            e.k,
             K::Global(_)
-            | K::Own { .. }
-            | K::Me
-            | K::Was(_)
-            | K::LastStep(_)
-            | K::Enabled(_)
-            | K::IsAt(..)
-            | K::IsDone(_)
-            | K::Expired(_) => false,
-            K::Lit(_) | K::Local(_) => true,
-            K::Field(a, _) | K::Neg(a) | K::Not(a) | K::ActorIndex(_, a) => go(a),
-            K::Index(a, b) | K::Binary(_, a, b) => go(a) && go(b),
-            K::Cond(a, b, c) => go(a) && go(b) && go(c),
-            K::Call(_, xs) | K::Builtin(_, xs) | K::Tuple(xs) | K::List(xs) | K::Set(xs) => {
-                xs.iter().all(go)
+                | K::Own { .. }
+                | K::Me
+                | K::Was(_)
+                | K::LastStep(_)
+                | K::Enabled(_)
+                | K::IsAt(..)
+                | K::IsDone(_)
+                | K::Expired(_)
+        )
+    })
+}
+
+/// Whether some part of `e`, or of a definition it calls (directly or not),
+/// satisfies `hit`.
+fn reaches(defs: &[Def], e: &E, hit: &dyn Fn(&E) -> bool) -> bool {
+    let mut seen = vec![false; defs.len()];
+    let mut todo = vec![e];
+    while let Some(e) = todo.pop() {
+        let mut found = false;
+        crate::visit::walk(e, &mut |x| {
+            found |= hit(x);
+            if let K::Call(id, _) = x.k {
+                if !std::mem::replace(&mut seen[id as usize], true) {
+                    todo.push(&defs[id as usize].body);
+                }
             }
-            K::Variant(_, xs) => xs.iter().all(|(x, _)| go(x)),
-            K::Record(xs) => xs.iter().all(|(_, x, _)| go(x)),
-            K::MapLit(kvs) => kvs.iter().all(|(k, v)| go(k) && go(v)),
-            K::Comprehension {
-                element,
-                value,
-                domain,
-                filter,
-                ..
-            } => {
-                go(element)
-                    && value.as_deref().is_none_or(go)
-                    && go(domain)
-                    && filter.as_deref().is_none_or(go)
-            }
-            K::Quant {
-                domain,
-                filter,
-                body,
-                ..
-            } => go(domain) && filter.as_deref().is_none_or(go) && go(body),
+        });
+        if found {
+            return true;
         }
     }
-    go(e)
+    false
 }
 
 /// One state-level check run during exploration.
@@ -826,7 +783,7 @@ impl StateConds {
                 let ids = atoms
                     .into_iter()
                     .map(|e| {
-                        (!step_sensitive(&e)).then(|| {
+                        (!step_sensitive(&m.defs, &e)).then(|| {
                             c.exprs.push((e, inst.frame));
                             c.exprs.len() - 1
                         })
@@ -1134,7 +1091,7 @@ impl<'m> Builder<'m> {
                     cond: cond.clone(),
                     frame: inst.frame,
                     possible,
-                    on_edges: step_sensitive(cond),
+                    on_edges: step_sensitive(&m.defs, cond),
                     done: false,
                     settled: None,
                 });
@@ -1327,7 +1284,10 @@ impl<'m> Builder<'m> {
                 unit: STUTTER,
                 ev: self.ended,
             });
-            if m.settings.deadlock && self.deadlock.is_none() && !any_error && !x.legit_end {
+            // A step cut off by the `int` range exists in the model, so
+            // the state is not a deadlock (the result is incomplete).
+            let stuck = !any_error && !x.int_bound && !x.legit_end;
+            if m.settings.deadlock && self.deadlock.is_none() && stuck {
                 self.deadlock = Some(i);
             }
         }
@@ -1970,7 +1930,7 @@ pub fn always_possible(ex: &Exploration, key: (usize, usize)) -> Verdict {
     let c = ex.conds.of[&key][0].expect("the condition looks only at states");
     let mut good = vec![false; n];
     let mut queue = VecDeque::new();
-    for s in 0..n {
+    for (s, good) in good.iter_mut().enumerate() {
         let ok = match ex.conds.value(c, s as u32) {
             Ok(b) => b,
             Err(e) => {
@@ -1981,7 +1941,7 @@ pub fn always_possible(ex: &Exploration, key: (usize, usize)) -> Verdict {
         };
         // States whose successors were not explored might still reach P.
         if ok || !g.expanded[s] {
-            good[s] = true;
+            *good = true;
             queue.push_back(s as u32);
         }
     }
@@ -2241,30 +2201,37 @@ mod tests {
     /// that part sits.
     #[test]
     fn step_sensitive_looks_into_every_part() {
-        assert!(!step_sensitive(&lit()));
-        assert!(step_sensitive(&was()));
+        assert!(!step_sensitive(&[], &lit()));
+        assert!(step_sensitive(&[], &was()));
         for (x, y) in [(was(), lit()), (lit(), was())] {
-            assert!(step_sensitive(&e(K::Binary(
-                BinaryOp::And,
-                b(x.clone()),
-                b(y.clone())
-            ))));
-            assert!(step_sensitive(&e(K::Index(b(x.clone()), b(y.clone())))));
-            assert!(step_sensitive(&e(K::MapLit(vec![(x.clone(), y.clone())]))));
+            assert!(step_sensitive(
+                &[],
+                &e(K::Binary(BinaryOp::And, b(x.clone()), b(y.clone())))
+            ));
+            assert!(step_sensitive(
+                &[],
+                &e(K::Index(b(x.clone()), b(y.clone())))
+            ));
+            assert!(step_sensitive(
+                &[],
+                &e(K::MapLit(vec![(x.clone(), y.clone())]))
+            ));
         }
-        assert!(!step_sensitive(&e(K::Binary(
-            BinaryOp::And,
-            b(lit()),
-            b(lit())
-        ))));
+        assert!(!step_sensitive(
+            &[],
+            &e(K::Binary(BinaryOp::And, b(lit()), b(lit())))
+        ));
         for c in [
             e(K::Cond(b(was()), b(lit()), b(lit()))),
             e(K::Cond(b(lit()), b(was()), b(lit()))),
             e(K::Cond(b(lit()), b(lit()), b(was()))),
         ] {
-            assert!(step_sensitive(&c));
+            assert!(step_sensitive(&[], &c));
         }
-        assert!(!step_sensitive(&e(K::Cond(b(lit()), b(lit()), b(lit())))));
+        assert!(!step_sensitive(
+            &[],
+            &e(K::Cond(b(lit()), b(lit()), b(lit())))
+        ));
         let comp = |el: E, value: Option<E>, domain: E, filter: Option<E>| {
             e(K::Comprehension {
                 kind: Comp::Set,
@@ -2275,16 +2242,14 @@ mod tests {
                 filter: filter.map(b),
             })
         };
-        assert!(step_sensitive(&comp(was(), None, lit(), None)));
-        assert!(step_sensitive(&comp(lit(), Some(was()), lit(), None)));
-        assert!(step_sensitive(&comp(lit(), None, was(), None)));
-        assert!(step_sensitive(&comp(lit(), None, lit(), Some(was()))));
-        assert!(!step_sensitive(&comp(
-            lit(),
-            Some(lit()),
-            lit(),
-            Some(lit())
-        )));
+        assert!(step_sensitive(&[], &comp(was(), None, lit(), None)));
+        assert!(step_sensitive(&[], &comp(lit(), Some(was()), lit(), None)));
+        assert!(step_sensitive(&[], &comp(lit(), None, was(), None)));
+        assert!(step_sensitive(&[], &comp(lit(), None, lit(), Some(was()))));
+        assert!(!step_sensitive(
+            &[],
+            &comp(lit(), Some(lit()), lit(), Some(lit()))
+        ));
         let quant = |domain: E, filter: Option<E>, body: E| {
             e(K::Quant {
                 kind: QuantKind::All,
@@ -2294,10 +2259,23 @@ mod tests {
                 body: b(body),
             })
         };
-        assert!(step_sensitive(&quant(was(), None, lit())));
-        assert!(step_sensitive(&quant(lit(), Some(was()), lit())));
-        assert!(step_sensitive(&quant(lit(), None, was())));
-        assert!(!step_sensitive(&quant(lit(), Some(lit()), lit())));
+        assert!(step_sensitive(&[], &quant(was(), None, lit())));
+        assert!(step_sensitive(&[], &quant(lit(), Some(was()), lit())));
+        assert!(step_sensitive(&[], &quant(lit(), None, was())));
+        assert!(!step_sensitive(&[], &quant(lit(), Some(lit()), lit())));
+        // Definitions, called directly or through others, once or in a circle.
+        let def = |body: E| Def {
+            name: String::new(),
+            params: 0,
+            frame: 0,
+            body,
+        };
+        let call = |i: u32| e(K::Call(i, vec![]));
+        let defs = [def(was()), def(call(0)), def(call(2)), def(lit())];
+        let of = [0, 1, 2, 3].map(|i| step_sensitive(&defs, &call(i)));
+        assert_eq!(of, [true, true, false, false]);
+        let of = [0, 1, 2, 3].map(|i| state_free(&defs, &call(i)));
+        assert_eq!(of, [false, false, true, true]);
     }
 }
 

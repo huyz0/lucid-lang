@@ -1,7 +1,9 @@
 [package]
 name = "lucid-checker"
+description = "Model checker and command line for Lucid, a formal modeling language that reads like ordinary code"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
@@ -10,12 +12,12 @@ name = "lucid"
 path = "src/bin/lucid.rs"
 
 [dependencies]
-lucid-core = { path = "../lucid-core" }
+lucid-core.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-lucid-flow = { path = "../lucid-flow" }
-lucid-lower-rust = { path = "../lucid-lower-rust" }
-lucid-trace = { path = "../lucid-trace", default-features = false }
+lucid-flow.workspace = true
+lucid-lower-rust.workspace = true
+lucid-trace.workspace = true
 crossbeam-utils = "0.8"
 rayon-core = "1.13"
 serde_json = "1"

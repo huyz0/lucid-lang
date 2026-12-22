@@ -1,16 +1,19 @@
 [package]
 name = "lucid-wasm-viz"
+description = "The Lucid model checker for the browser"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+publish = false
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-lucid-core = { path = "../lucid-core" }
-lucid-checker = { path = "../lucid-checker" }
+lucid-core.workspace = true
+lucid-checker.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
