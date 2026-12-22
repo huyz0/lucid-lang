@@ -1,0 +1,31 @@
+# Many can read at once, but a writer is alone.
+model "Read-write lock"
+
+const N = 3
+const Owners = 1..N
+var reading: map Owners to bool = map o in Owners: false
+var writing: map Owners to bool = map o in Owners: false
+
+action StartRead(o: Owners):
+    when not (some p in Owners: writing[p])
+    reading[o] = true
+
+action StopRead(o: Owners):
+    when reading[o]
+    reading[o] = false
+
+action StartWrite(o: Owners):
+    when not (some p in Owners: reading[p] or writing[p])
+    writing[o] = true
+
+action StopWrite(o: Owners):
+    when writing[o]
+    writing[o] = false
+
+expect "one writer": for each o, p in Owners where o != p:
+    never (writing[o] and writing[p])
+expect "no reader next to a writer": for each o, p in Owners:
+    never (writing[o] and reading[p])
+
+check:
+    N in 1..3

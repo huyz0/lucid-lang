@@ -95,6 +95,11 @@ pub enum ItemKind {
         alias: Option<Ident>,
         with: Vec<(Ident, Expr)>,
     },
+    /// `refines "bank.lucid" where money means alice + bob`
+    Refines {
+        path: StrLit,
+        means: Vec<(Ident, Expr)>,
+    },
 }
 
 /// A word list in parentheses after a declaration: `(unfair)`, `(strongly fair)`,

@@ -1,0 +1,10 @@
+for every: N
+all off: proved
+each off: proved
+no step before: proved
+small: broken
+bounded: proved
+later: skipped: a proof by induction does not cover what happens over time
+x is used: proved
+no step fails: proved
+a step is always possible: proved

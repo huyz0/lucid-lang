@@ -170,6 +170,7 @@ fn formula(x: &Formula, f: &mut dyn FnMut(&E)) {
 pub fn check(c: &Check, f: &mut dyn FnMut(&E)) {
     match c {
         Check::Invariant(e)
+        | Check::Start(e)
         | Check::Possible(e)
         | Check::AlwaysPossible(e)
         | Check::Conserved(e) => f(e),

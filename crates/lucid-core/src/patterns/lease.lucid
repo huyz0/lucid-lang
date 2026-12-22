@@ -1,0 +1,19 @@
+# A lease can run out while its owner still works, so each grant has a higher
+# token. The resource refuses a token that is lower than one it has seen.
+model "Lease with fencing tokens"
+
+var granted: int = 0
+var accepted: int = 0
+
+action Grant:
+    granted += 1
+
+action Accept:
+    pick token from accepted..granted
+    accepted = token
+
+expect "a late owner is refused": always accepted >= was accepted
+expect "tokens come from grants": always accepted <= granted
+
+check:
+    int in 0..6

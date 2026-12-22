@@ -679,7 +679,8 @@ A runner takes an adapter with three operations: `reset(initial state)`, `run(st
 | Feature | Syntax | Inspired by |
 |---|---|---|
 | Modules | `use "lock.lucid" as Lock`, `actor Client is Lock.User`, `use … with N = 4` | TLA+ `INSTANCE`, Quint modules |
-| Refinement | `refines "simple-bank.lucid" where money means alice + bob` (every step maps to an abstract step or a no-op) | TLA+ refinement |
+| Refinement (built, [refinement.md](refinement.md)) | `refines "simple-bank.lucid" where money means alice + bob` (every step maps to an abstract step or a no-op) | TLA+ refinement |
+| Patterns (built, [patterns.md](patterns.md)) | `refines "patterns/lock" where Owners means Worker, held means …`; also read-write locks, semaphores, leases, once, retry, saga and permission | PlusCal and P pattern libraries |
 | Hierarchical states | `state Hungry:` blocks with `on enter` / `on exit` inside an actor, as an alternative to `process` for event-driven designs (nesting only, no history states) | Harel statecharts, P state machines |
 | Trace checking (built, §8.5) | `lucid verify model.lucid app.log` checks a real system's logged runs against the model and its invariants | TLA+ trace validation, P PObserve |
 | Model-based testing (built, §8.5) | `lucid tests model.lucid` writes test cases; runners for Go, Rust, Java/Kotlin and TypeScript drive real code through them | Quint MBT, P |

@@ -18,6 +18,8 @@ pub mod diagnostic;
 pub mod lexer;
 pub mod outline;
 pub mod parser;
+pub mod patterns;
+pub mod refine;
 pub mod span;
 
 pub use diagnostic::{Diagnostic, Severity};

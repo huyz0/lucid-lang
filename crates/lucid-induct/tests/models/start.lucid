@@ -1,0 +1,21 @@
+# Rules without `always` are about the initial states only.
+model "Start"
+
+const N = 3
+var x: 0..N = any
+var used: map 1..N to bool = map i in 1..N: false
+
+action Go(i: 1..N):
+    x = 0
+    used[i] = true
+
+check:
+    N in 1..3
+
+expect "all off": all i in 1..N: not used[i]
+expect "each off": for each i in 1..N: not used[i]
+expect "no step before": x == was x
+expect "small": x <= 1
+expect "bounded": -x <= 0
+expect "later": eventually x == 0
+expect "x is used": not (x < 0)

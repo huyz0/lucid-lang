@@ -1,0 +1,65 @@
+const N = 3
+var free: 0..N = N
+var holds: map Client to bool = map c in Client: false
+actor Client count N:
+    def mine = holds[me]
+    def next = me.id + 1
+    action Take:
+        when free > 0 and not mine
+        holds[me] = true
+        free -= 1
+    action Drop (fair):
+        when mine and next > 1
+        holds[me] = false
+        free += 1
+actor Clock:
+    action Tick:
+        when me.id == 1 and free == N
+        free = 0
+const Names = {ana, ben}
+actor User in Names:
+    action Skip:
+        when me.id == ana
+        free = 1
+=====
+const N = 3
+var free: 0..N = N
+var holds: map Client to bool = map c in Client: false
+actor Client count N:
+    action Go:
+        when false
+actor Clock:
+    action Go:
+        when false
+const Names = {ana, ben}
+actor User in Names:
+    action Go:
+        when false
+refines "simple.lucid"
+-----
+const Names = {ana, ben}
+var free: 0..3 = 3
+var holds: map 1..3 to bool = map c in 1..3: false
+refines "simple.lucid"
+=====
+const N = 3
+var free: 0..N = N
+var holds: map (Client) to (bool) = (map-of [c in Client] false)
+actor Client count N:
+  action Go:
+    when false
+actor Clock:
+  action Go:
+    when false
+const Names = (set ana ben)
+actor User in Names:
+  action Go:
+    when false
+expect "starts like simple.lucid": (and (== free N) (== holds (map-of [c'1 in Client] false)))
+expect "each step is a step of simple.lucid": (always (or (or (or (or (and (== free (was free)) (== holds (was holds))) (some [me'2 in Client] (and (and (> (was free) 0) (not ([] (was holds) me'2))) (and (in me'2 Client) (and (in (- (was free) 1) (.. 0 N)) (and (== free (- (was free) 1)) (== holds (map-of [k'3 in Client] (if (== k'3 me'2) true ([] (was holds) k'3)))))))))) (some [me'2 in Client] (and (and ([] (was holds) me'2) (> (+ (. me'2 id) 1) 1)) (and (in me'2 Client) (and (in (+ (was free) 1) (.. 0 N)) (and (== free (+ (was free) 1)) (== holds (map-of [k'4 in Client] (if (== k'4 me'2) false ([] (was holds) k'4)))))))))) (and (and (== 1 1) (== (was free) N)) (and (in 0 (.. 0 N)) (and (== free 0) (== holds (was holds)))))) (some [me'5 in User] (and (== (. me'5 id) ana) (and (in 1 (.. 0 N)) (and (== free 1) (== holds (was holds))))))))
+-----
+error: simple.lucid, line 3: this model needs the same declaration of `Client`
+ --> 4:9
+  |
+4 | refines "simple.lucid"
+  |         ^^^^^^^^^^^^^^

@@ -166,7 +166,7 @@ impl Explorer {
 
     pub fn check(&mut self, src: &str) -> String {
         *self = Self::default();
-        let parsed = lucid_core::parse(src);
+        let parsed = lucid_core::refine::parse(src, None);
         if parsed.has_errors() {
             return json::editor_errors(src, &parsed.diagnostics);
         }

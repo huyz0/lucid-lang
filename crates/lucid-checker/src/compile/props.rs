@@ -325,6 +325,7 @@ impl Compiler<'_> {
                 let span = c.span;
                 Some(Check::Invariant(E::new(K::Not(Box::new(c)), span)))
             }
+            _ if !temporal(f) => Some(Check::Start(self.expr(cx, f))),
             _ => self.formula(cx, f).map(Check::Ltl),
         }
     }

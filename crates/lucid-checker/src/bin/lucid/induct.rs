@@ -1,6 +1,6 @@
 //! `lucid induct`: proves the rules of a model for every size.
 
-use super::{parse_args, read, usage};
+use super::{loader, parse_args, read, usage};
 use lucid_induct::{prove, Limits, Verdict, Z3};
 use std::path::Path;
 use std::process::ExitCode;
@@ -28,7 +28,7 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
     };
     let err = ExitCode::from(2);
     // The checker finds mistakes in the model with better messages.
-    let parsed = lucid_core::parse(&src);
+    let parsed = lucid_core::refine::parse(&src, Some(&loader(path)));
     let errors = match parsed.has_errors() {
         true => parsed.diagnostics.clone(),
         false => lucid_checker::compile::compile(&src, &parsed.model)

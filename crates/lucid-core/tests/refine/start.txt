@@ -1,0 +1,59 @@
+const K = 2
+const Names = {ana, ben}
+type Small = 0..K
+type Opt = Small or none
+type P = {at: Small}
+var a: Small = any
+var b: Small = any of {1, 2}
+var c: Opt = any
+var d: set of Small = any
+var e: map Names to Small
+var f: list of Small max K = any
+var g: list of bool max 3 = any
+var h: (Small, bool, 1..2) = any
+var i: (bool, bool) = any
+var j: bool = any
+var k: set of bool = any
+var l: P or none = any
+var m: map bool to bool = any
+var n: Small = a + K
+assume a < b
+=====
+const Names = {ana, ben}
+type Small = 0..2
+type P = {at: Small}
+var a: 0..2 = 0
+var b: 0..2 = 0
+var c: 0..2 or none = none
+var d: set of 0..2 = {}
+var e: map Names to 0..2 = {ana: 0, ben: 1}
+var f: list of 0..2 max 2 = []
+var g: list of bool max 3 = []
+var h: (0..2, bool, 1..2) = (0, true, 1)
+var i: (bool, bool) = (true, true)
+var j: bool = true
+var k: set of bool = {}
+var l: P or none = none
+var m: map bool to bool = {true: true, false: false}
+var n: 0..9 = 2
+refines "simple.lucid"
+=====
+const Names = (set ana ben)
+type Small = 0..2
+type P = { at: Small }
+var a: 0..2 = 0
+var b: 0..2 = 0
+var c: 0..2 or none = none
+var d: set of (0..2) = {}
+var e: map (Names) to (0..2) = (map ana: 0 ben: 1)
+var f: list of (0..2) max 2 = (list)
+var g: list of (bool) max 3 = (list)
+var h: (0..2, bool, 1..2) = (tuple 0 true 1)
+var i: (bool, bool) = (tuple true true)
+var j: bool = true
+var k: set of (bool) = {}
+var l: P or none = none
+var m: map (bool) to (bool) = (map true: true false: false)
+var n: 0..9 = 2
+expect "starts like simple.lucid": (and (and (and (and (and (and (and (and (and (and (in a (.. 0 2)) (in b (set 1 2))) (or (== c none) (in c (.. 0 2)))) (all [x'1 in d] (in x'1 (.. 0 2)))) (and (all [k'2 in e] (and (in k'2 Names) (in ([] e k'2) (.. 0 2)))) (all [k'3 in Names] (in k'3 e)))) (and (<= (call len f) 2) (all [x'4 in f] (in x'4 (.. 0 2))))) (<= (call len g) 3)) (and (in ([] h 0) (.. 0 2)) (in ([] h 2) (.. 1 2)))) (and (all [k'7 in m] (in k'7 (set false true))) (all [k'8 in (set false true)] (in k'8 m)))) (== n (+ a 2))) (< a b))
+expect "each step is a step of simple.lucid": (always (and (and (and (and (and (and (and (and (and (and (and (and (and (== a (was a)) (== b (was b))) (== c (was c))) (== d (was d))) (== e (was e))) (== f (was f))) (== g (was g))) (== h (was h))) (== i (was i))) (== j (was j))) (== k (was k))) (== l (was l))) (== m (was m))) (== n (was n))))

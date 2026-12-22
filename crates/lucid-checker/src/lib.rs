@@ -56,7 +56,8 @@ pub fn check(src: &str) -> Result<Vec<Report>, Vec<Diagnostic>> {
 /// [`check`] with options: worker threads, progress reports, a stop signal.
 /// The reports are the same whatever the number of workers.
 pub fn check_with(src: &str, opts: &explore::Options) -> Result<Vec<Report>, Vec<Diagnostic>> {
-    let parsed = lucid_core::parse(src);
+    let load = opts.load.as_deref();
+    let parsed = lucid_core::refine::parse(src, load.map(|load| load as _));
     if parsed.has_errors() {
         return Err(parsed.diagnostics);
     }
@@ -75,7 +76,9 @@ pub fn check_with(src: &str, opts: &explore::Options) -> Result<Vec<Report>, Vec
                     d.dir = d.dir.join(format!("model-{}", k + 1));
                 }
                 let version = env!("CARGO_PKG_VERSION");
-                let id = format!("{}\0{version}\0{k}\0{src}", d.model);
+                // With what `refines` stands for.
+                let outline = lucid_core::outline(&parsed.model);
+                let id = format!("{}\0{version}\0{k}\0{src}\0{outline}", d.model);
                 d.model = store::hash(id.as_bytes());
                 let opts = explore::Options {
                     disk: Some(d),

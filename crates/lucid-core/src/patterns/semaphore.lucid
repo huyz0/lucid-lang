@@ -1,0 +1,22 @@
+# At most a fixed number of owners hold a place.
+model "Semaphore"
+
+const N = 3
+const Places = 2
+const Owners = 1..N
+var held: map Owners to bool = map o in Owners: false
+
+action Take(o: Owners):
+    when not held[o] and (count p in Owners: held[p]) < Places
+    held[o] = true
+
+action Release(o: Owners):
+    when held[o]
+    held[o] = false
+
+assume Places >= 1
+expect "enough places": always (count o in Owners: held[o]) <= Places
+
+check:
+    N in 1..4
+    Places in 1..3

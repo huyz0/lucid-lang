@@ -1787,6 +1787,10 @@ impl<'a> Compiler<'a> {
                     item.span,
                     "modules (`use`) are not supported by the checker yet",
                 ),
+                ItemKind::Refines { path, .. } => self.m.note(
+                    path.span,
+                    format!("`refines` is not checked here: cannot read {}", path.value),
+                ),
                 _ => {}
             }
         }

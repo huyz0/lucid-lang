@@ -570,6 +570,11 @@ impl Index {
                     }
                 }
             },
+            I::Refines { means, .. } => {
+                for (_, value) in means {
+                    self.expr(cx, value);
+                }
+            }
             I::Var(v) => self.var(cx, v),
             I::Def(d) => self.def(cx, d),
             I::Action(a) => self.action(cx, a),

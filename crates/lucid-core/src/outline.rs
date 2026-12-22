@@ -250,6 +250,14 @@ impl Outline {
                 };
                 self.line(format!("use {:?}{alias}{with}", path.value));
             }
+            ItemKind::Refines { path, means } => {
+                self.line(format!("refines {:?}", path.value));
+                self.nested(|o| {
+                    for (name, e) in means {
+                        o.line(format!("{} means {}", name.name, sexpr(e)));
+                    }
+                });
+            }
         }
     }
 

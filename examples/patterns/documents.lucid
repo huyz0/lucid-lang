@@ -1,0 +1,34 @@
+# Opening a document checks the right once. Later edits rely on the session,
+# so taking the right away closes it.
+model "Documents"
+
+const N = 2
+const People = 1..N
+type Right = read | edit
+const Rights = {read, edit}
+var rights: map People to set of Right = map p in People: {}
+var session: map People to Right or none = map p in People: none
+
+action Share(p: People, r: Right):
+    rights[p] = with(rights[p], r)
+
+action Unshare(p: People, r: Right):
+    rights[p] = without(rights[p], r)
+    if session[p] == r:
+        session[p] = none
+
+action Open(p: People, r: Right):
+    when r in rights[p] and session[p] == none
+    session[p] = r
+
+action Close(p: People):
+    session[p] = none
+
+refines "patterns/permission" where:
+    Users means People
+    Rights means Rights
+    allowed means rights
+    used means map p in People: {r for r in Rights if session[p] == r}
+
+check:
+    N in 1..2

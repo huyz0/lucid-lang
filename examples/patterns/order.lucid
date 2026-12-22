@@ -1,0 +1,40 @@
+# An order reserves stock, charges the card and ships. If the card is refused,
+# the stock is released.
+model "Order"
+
+const N = 2
+type Status = new | reserved | charged | shipped | refused | cancelled
+const Orders = 1..N
+var status: map Orders to Status = map o in Orders: new
+
+action Reserve(o: Orders):
+    when status[o] == new
+    status[o] = reserved
+
+action Charge(o: Orders):
+    when status[o] == reserved
+    status[o] = charged
+
+action Refuse(o: Orders):
+    when status[o] == reserved
+    status[o] = refused
+
+action Release(o: Orders):
+    when status[o] == refused
+    status[o] = cancelled
+
+action Ship(o: Orders):
+    when status[o] == charged
+    status[o] = shipped
+
+def steps(s: Status) = 0 if s in {new, cancelled} else 1 if s in {reserved, refused} else 2 if s == charged else 3
+
+refines "patterns/saga" where:
+    Sagas means Orders
+    Last means 3
+    made means map o in Orders: steps(status[o])
+    undoing means map o in Orders: status[o] in {refused, cancelled}
+
+check:
+    N in 1..3
+    deadlock off

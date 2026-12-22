@@ -1,0 +1,21 @@
+# Sending and delivering money are separate steps. Whoever counts the money
+# on the way as Bob's sees the single step of bank.lucid.
+model "Two-step transfer"
+var alice: 0..30 = 30
+var bob: 0..30 = 0
+var on_the_way: 0..30 = 0
+
+action Send:
+    when alice >= 10
+    alice -= 10
+    on_the_way += 10
+
+action Deliver:
+    when on_the_way > 0
+    on_the_way -= 10
+    bob += 10
+
+done when alice < 10 and on_the_way == 0
+refines "bank.lucid" where bob means bob + on_the_way
+expect "money is conserved": always alice + bob + on_the_way == 30
+expect "whole transfers": always on_the_way mod 10 == 0

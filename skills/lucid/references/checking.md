@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | `lucid check a.lucid [b.lucid …]` | checks each model, prints results | 0 all hold, 1 a property fails, 2 model error, 3 nothing failed but `max states` or the time limit stopped the check |
 | `lucid check --json a.lucid` | the same as Lucid View JSON (one file) | same |
+| `lucid patterns [name]` | lists the built-in models for `refines`, or prints one | 0, 2 unknown name |
 | `lucid induct a.lucid` | proves rules for every value of the swept constants (needs `z3`) | 0 all proved, 1 an initial state breaks a rule, 2 not proved |
 | `lucid verify …`, `lucid tests …` | check real code against the model | see conformance.md |
 
@@ -36,6 +37,18 @@ Checking "Two transfers"
 ## Proofs for every size
 
 `lucid induct` proves `always`, `never` and `conserved` rules by induction, for any number of copies when `check:` sweeps the count. `NOT PROVED` shows a step from a state that may never occur. Do not report it as a bug: run `lucid check` first. If the rule holds there, add a rule that excludes the state shown, usually one that ties a variable to where the processes are, such as `always (all p in Worker: (p is at critical) == (holder == p))`. Channels, pools, timers and liveness are not covered.
+
+## Following a simpler model
+
+`refines "bank.lucid" where bob means bob + on_the_way` checks that the model starts like the simpler one and that each step is a step of the simpler model or changes nothing there. `lucid check` and `lucid induct` report both as rules. Give a meaning to each variable of the simpler model that has no variable of the same name. The simpler model must use actions and shared variables only: no channels, processes, pools or variables inside actors. It does not check progress. Constants can have meanings too.
+
+Built-in simpler models: `patterns/lock`, `read_write_lock`, `semaphore`, `lease` (fencing tokens), `once` (idempotency), `retry`, `saga` and `permission`. `lucid patterns lock` prints one. Prefer them to writing the rules yourself:
+
+```text
+refines "patterns/lock" where:
+    Owners means Worker
+    held means map w in Worker: w is at critical
+```
 
 ## The `check:` block
 

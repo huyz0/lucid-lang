@@ -134,6 +134,7 @@ impl<'a> Model<'a> {
                 }
                 ItemKind::Channel(_) => return stop("channels"),
                 ItemKind::Use { .. } => return stop("`use`"),
+                ItemKind::Refines { .. } => return stop("`refines` without its file"),
                 ItemKind::Assume(e) => m.assumes.push(e),
                 ItemKind::DoneWhen(e) => m.done.push(e),
                 ItemKind::Expect { name, formula } => m.rules.push((&name.value, formula)),
