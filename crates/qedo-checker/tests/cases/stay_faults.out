@@ -1,0 +1,29 @@
+Checking "Faults that need not happen"
+  ✗ "a paused actor may never run" fails after 6 steps (a run that repeats forever):
+    0. initial state: ran = false, sent = false, again = false, Server.up = false, Server crashed = false, net = []
+    1. Send, sent Ping: sent = true, net = [Ping]
+    2. Server crashes: Server crashed = true
+    3. lose a message from net: net = []
+    4. Again, sent Pong: again = true, net = [Pong]
+    5. lose a message from net: net = []
+    6. nothing more happens (the run stays here) (back to step 5; repeats forever)
+  ✗ "a crashed server may never restart" fails after 8 steps (a run that repeats forever):
+    0. initial state: ran = false, sent = false, again = false, Server.up = false, Server crashed = false, net = []
+    1. Send, sent Ping: sent = true, net = [Ping]
+    2. Paused.Run: ran = true
+    3. Server.Start: Server.up = true
+    4. Server crashes: Server crashed = true
+    5. lose a message from net: net = []
+    6. Again, sent Pong: again = true, net = [Pong]
+    7. lose a message from net: net = []
+    8. nothing more happens (the run stays here) (back to step 7; repeats forever)
+  ✗ "a message may never be lost" fails after 5 steps (a run that repeats forever):
+    0. initial state: ran = false, sent = false, again = false, Server.up = false, Server crashed = false, net = []
+    1. Send, sent Ping: sent = true, net = [Ping]
+    2. Paused.Run: ran = true
+    3. Server.Start: Server.up = true
+    4. Server crashes: Server crashed = true
+    5. nothing more happens (the run stays here) (back to step 4; repeats forever)
+  ✓ "the first message is sent" holds
+  ✓ no runtime errors
+40 reachable states, 102 steps, longest shortest path 7.

@@ -1,0 +1,43 @@
+# `Up` leaves the `int` range, so it has no result, but it is still possible.
+# A run may go round without it only through a state where it is not possible.
+# `Down` is unfair, so nothing forces it, whether or not it has a result.
+model "Going round without a step"
+
+var x: int = 3
+var off: bool = false
+
+action Idle (unfair):
+    when x == 3
+    x = 3
+
+action Up:
+    when x == 3 and not off
+    x = x + 1
+
+action Switch (unfair):
+    when x == 3 and not off
+    off = true
+
+action Reset:
+    when off
+    off = false
+
+action Leave (unfair):
+    when off
+    x = 0
+    off = false
+
+action Down (unfair):
+    when x == 0
+    x = x - 1
+
+action Back (unfair):
+    when x == 0
+    x = 3
+
+check:
+    int in 0..3
+    deadlock off
+
+expect "the switch is used on the way round": eventually x == 0
+expect "a run may stay at 0": always (x == 0 implies eventually x == 3)

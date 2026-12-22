@@ -38,7 +38,7 @@
 </g>
 <g>
 <text x="20" y="265" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#cf222e" text-anchor="start">✗</text>
-<text x="38" y="265" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">work keeps happening — fails after 6 steps (repeats forever)</text>
+<text x="38" y="265" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">work keeps happening — fails after 9 steps (repeats forever)</text>
 </g>
 <g>
 <text x="20" y="283" font-family="&#x27;Liberation Sans&#x27;, Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#1a7f37" text-anchor="start">✓</text>

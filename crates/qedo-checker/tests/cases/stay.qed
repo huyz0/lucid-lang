@@ -1,0 +1,30 @@
+# Nothing forces an unfair step, so a run may stay where only such steps are
+# possible. Where a fair step is possible, the run must go on.
+model "A request that may never come"
+
+var lit: bool = false
+var asked: bool = false
+var loud: bool = false
+var served: bool = false
+
+action Light (strongly fair):
+    when not lit
+    lit = true
+
+action Ask (unfair):
+    when not asked
+    asked = true
+
+action Shout (unfair):
+    when asked and not loud
+    loud = true
+
+action Serve (progress):
+    when asked
+    served = true
+
+expect "a request may never come": eventually asked
+expect "the light goes on before the wait": eventually lit
+expect "a request is served": always (asked implies eventually served)
+expect "nobody has to shout": always (served implies eventually loud)
+expect "a request can come": possible asked

@@ -47,7 +47,8 @@ Events for patterns and monitors: `Client[1] sends Request`, `Server receives Re
 - `may crash`: adds a step that crashes the copy; a crashed copy takes no steps and receives nothing.
 - `restart resetting x, y`: adds a step that brings a crashed copy back with x, y at their initial values; other variables persist (like a disk). Needs `may crash`.
 - Liveness rarely holds with crashes, because a copy may crash just before every delivery. Check recovery with `always possible P` instead.
-- `may pause`: the copy may stop taking steps, so all its steps are unfair (see [Fairness](properties.md#fairness-what-liveness-assumes) for the limit of that).
+- `may pause`: the copy may stop taking steps, so all its steps are unfair.
+- Crashes, restarts and the loss or duplication of a message are never forced either: a run may stop where only they are possible.
 
 ## Discrete time
 

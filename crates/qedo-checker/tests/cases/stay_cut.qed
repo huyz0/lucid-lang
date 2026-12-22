@@ -1,0 +1,16 @@
+# The search stops before the last request. It did not look at the steps of the
+# last state it found, so it must not claim that a run stays there.
+model "A search that was cut"
+
+var asked: 0..5 = 0
+
+action Ask:
+    when asked < 5
+    asked = asked + 1
+
+done when asked == 5
+
+check:
+    max depth 2
+
+expect "every request comes": eventually asked == 5

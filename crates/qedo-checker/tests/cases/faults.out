@@ -5,14 +5,17 @@ Checking "Faults"
     2. Server[1].Work: Server[1].count = 2, Server[1].disk = 2
     3. Server[1] crashes: Server[1] crashed = true
     4. Server[1] restarts: Server[1].count = 0, Server[1] crashed = false
-  ✗ "work keeps happening" fails after 6 steps (a run that repeats forever):
+  ✗ "work keeps happening" fails after 9 steps (a run that repeats forever):
     0. initial state: Server[1].count = 0, Server[1].disk = 0, Server[1] crashed = false, Server[2].count = 0, Server[2].disk = 0, Server[2] crashed = false
     1. Server[1].Work: Server[1].count = 1, Server[1].disk = 1
     2. Server[2].Work: Server[2].count = 1, Server[2].disk = 1
-    3. Server[1].Work: Server[1].count = 2, Server[1].disk = 2
-    4. Server[1] crashes: Server[1] crashed = true
-    5. Server[1] restarts: Server[1].count = 0, Server[1] crashed = false
-    6. Server[1].Work (back to step 2; repeats forever)
+    3. Server[2].Work: Server[2].count = 2, Server[2].disk = 2
+    4. Server[2] crashes: Server[2] crashed = true
+    5. Server[2] restarts: Server[2].count = 0, Server[2] crashed = false
+    6. Server[1].Work: Server[1].count = 2, Server[1].disk = 2
+    7. Server[1] crashes: Server[1] crashed = true
+    8. Server[2] crashes: Server[2] crashed = true
+    9. nothing more happens (the run stays here) (back to step 8; repeats forever)
   ✓ no runtime errors
   ✓ no deadlock
 100 reachable states, 280 steps, longest shortest path 10.

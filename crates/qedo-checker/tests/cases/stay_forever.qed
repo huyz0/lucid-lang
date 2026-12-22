@@ -1,0 +1,35 @@
+# A run that stops where only unfair steps are possible stops for good. It
+# cannot wait for one step and then go on.
+model "An order that may stay open"
+
+var paid: bool = false
+var cancelled: bool = false
+var shipped: bool = false
+
+action Pay (unfair):
+    when not paid and not cancelled
+    paid = true
+
+action Cancel (unfair):
+    when not paid and not cancelled
+    cancelled = true
+
+action Ship (unfair):
+    when paid and not shipped
+    shipped = true
+
+done when shipped or cancelled
+
+monitor "payment is shipped":
+    var due: bool = false
+    on Pay:
+        due = true
+    on Ship:
+        due = false
+    pending when due
+
+expect "it moves at once or never": (next (paid or cancelled)) or (always not (paid or cancelled))
+expect "a paid order is shipped at once or never": always (last step is Pay implies ((next shipped) or (always not shipped)))
+expect "it may stay open": next (paid or cancelled)
+expect "it may never be paid": (not shipped) until (paid or cancelled)
+expect "it may never be shipped": paid leads to shipped

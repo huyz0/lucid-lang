@@ -2,7 +2,7 @@ Checking "A paused radio"
   ✗ "a message may never get through" fails after 2 steps (a run that repeats forever):
     0. initial state: got = false, Radio is at start, radio = []
     1. Call, sent Ping: radio = [Ping]
-    2. lose a message from radio (back to step 0; repeats forever)
+    2. nothing more happens (the run stays here) (back to step 1; repeats forever)
   ✓ no runtime errors
   ✓ no deadlock
 4 reachable states, 5 steps, longest shortest path 3.

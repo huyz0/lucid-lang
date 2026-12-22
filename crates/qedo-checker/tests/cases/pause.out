@@ -4,9 +4,9 @@ Checking "Pauses"
     1. Paused ran step start: stepped = true, Paused is done
     2. Steady ran step start, sent Ping: steady = true, Steady is done, net = [Ping]
     3. Paused received Ping: got = true, net = []
-    4. Nagger ran step start, sent Pong: Nagger is at line 39, other = [Pong]
+    4. Nagger ran step start, sent Pong: Nagger is at line 40, other = [Pong]
     5. Deaf ignores a message: other = []
-    6. Nagger ran step line 39, sent Pong: nagged = true, Nagger is done, other = [Pong]
+    6. Nagger ran step line 40, sent Pong: nagged = true, Nagger is done, other = [Pong]
     7. Deaf ignores a message: other = []
     8. Tick: beat = true
     9. Tick (back to step 7; repeats forever)
@@ -15,9 +15,9 @@ Checking "Pauses"
     1. Paused.Run: ran = true
     2. Steady ran step start, sent Ping: steady = true, Steady is done, net = [Ping]
     3. Paused received Ping: got = true, net = []
-    4. Nagger ran step start, sent Pong: Nagger is at line 39, other = [Pong]
+    4. Nagger ran step start, sent Pong: Nagger is at line 40, other = [Pong]
     5. Deaf ignores a message: other = []
-    6. Nagger ran step line 39, sent Pong: nagged = true, Nagger is done, other = [Pong]
+    6. Nagger ran step line 40, sent Pong: nagged = true, Nagger is done, other = [Pong]
     7. Deaf ignores a message: other = []
     8. Tick: beat = true
     9. Tick (back to step 7; repeats forever)
@@ -26,9 +26,9 @@ Checking "Pauses"
     1. Paused ran step start: stepped = true, Paused is done
     2. Paused.Run: ran = true
     3. Steady ran step start, sent Ping: steady = true, Steady is done, net = [Ping]
-    4. Nagger ran step start, sent Pong: Nagger is at line 39, other = [Pong]
+    4. Nagger ran step start, sent Pong: Nagger is at line 40, other = [Pong]
     5. Deaf ignores a message: other = []
-    6. Nagger ran step line 39, sent Pong: nagged = true, Nagger is done, other = [Pong]
+    6. Nagger ran step line 40, sent Pong: nagged = true, Nagger is done, other = [Pong]
     7. Deaf ignores a message: other = []
     8. Tick: beat = true
     9. Tick (back to step 7; repeats forever)
@@ -38,7 +38,7 @@ Checking "Pauses"
     2. Paused.Run: ran = true
     3. Steady ran step start, sent Ping: steady = true, Steady is done, net = [Ping]
     4. Paused received Ping: got = true, net = []
-    5. Nagger ran step start, sent Pong: Nagger is at line 39, other = [Pong]
+    5. Nagger ran step start, sent Pong: Nagger is at line 40, other = [Pong]
     6. Tick: beat = true
     7. Tick (back to step 5; repeats forever)
   ✓ "other actors keep going" holds
@@ -48,9 +48,9 @@ Checking "Pauses"
     2. Paused.Run: ran = true
     3. Steady ran step start, sent Ping: steady = true, Steady is done, net = [Ping]
     4. Paused received Ping: got = true, net = []
-    5. Nagger ran step start, sent Pong: Nagger is at line 39, other = [Pong]
+    5. Nagger ran step start, sent Pong: Nagger is at line 40, other = [Pong]
     6. Deaf ignores a message: other = []
-    7. Nagger ran step line 39, sent Pong: nagged = true, Nagger is done, other = [Pong]
+    7. Nagger ran step line 40, sent Pong: nagged = true, Nagger is done, other = [Pong]
   ✓ no runtime errors
   ✓ no deadlock
 120 reachable states, 476 steps, longest shortest path 9.

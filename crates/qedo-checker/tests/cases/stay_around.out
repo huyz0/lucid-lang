@@ -1,0 +1,14 @@
+Checking "Going round without a step"
+  ✗ "the switch is used on the way round" fails after 2 steps (a run that repeats forever):
+    0. initial state: x = 3, off = false
+    1. Switch: off = true
+    2. Reset (back to step 0; repeats forever)
+  ✗ "a run may stay at 0" fails after 3 steps (a run that repeats forever):
+    0. initial state: x = 3, off = false
+    1. Switch: off = true
+    2. Leave: x = 0, off = false
+    3. nothing more happens (the run stays here) (back to step 2; repeats forever)
+  ✓ no runtime errors
+3 reachable states, 6 steps, longest shortest path 2.
+Incomplete: exploration stopped at the `int` range. Results cover only the explored part; a pass is not a proof.
+Never happened: Up, Down.
