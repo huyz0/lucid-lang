@@ -130,7 +130,7 @@ remain supported separately.
 
 Add `--lower` to check the method as the compiler sees it. This accepts
 local variables, helpers, early returns, pointers, bounded loops and mutexes,
-where the recognizer above needs a fixed shape. Go, Java and Kotlin are supported so
+where the recognizer above needs a fixed shape. Go, Java, Kotlin and Rust are supported so
 far. Go needs Go 1.24 or later on PATH the first time, and the others JDK 17.
 [Build Kotlin first](flow-format.md#java-and-kotlin).
 

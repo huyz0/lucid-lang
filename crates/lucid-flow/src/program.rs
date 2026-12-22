@@ -113,7 +113,17 @@ pub enum Op {
     Object,
     /// Any value of the type.
     Unknown(Type),
+    /// The same address, or a new object with unknown contents if the address
+    /// is unknown.
+    Unique(Operand),
+    /// True in some builds of the program and false in others.
+    Either,
     Call(String, Vec<Operand>),
+    /// Copy every field of the struct at one address to another address.
+    Copy {
+        from: Operand,
+        to: Operand,
+    },
     Put(Operand, String, Type, Operand),
     Lock(Operand),
     Unlock(Operand),
@@ -125,6 +135,10 @@ pub enum Op {
     /// Without a reason, the caught failure is raised again.
     Fail(Option<String>),
     Unsupported(String),
+    /// The line to report if the function returns next.
+    Mark,
+    /// The compiler proved that this cannot run.
+    Unreachable,
 }
 
 #[derive(Clone, Debug)]
@@ -262,6 +276,8 @@ impl Instr {
                 "new" => Op::New,
                 "object" => Op::Object,
                 "unknown" => Op::Unknown(ty(text(v, "type")?)?),
+                "either" => Op::Either,
+                "unique" => Op::Unique(get("value")?),
                 _ => {
                     result = false;
                     match name {
@@ -278,6 +294,12 @@ impl Instr {
                             ty(text(v, "type")?)?,
                             get("value")?,
                         ),
+                        "copy" => Op::Copy {
+                            from: get("from")?,
+                            to: get("of")?,
+                        },
+                        "unreachable" => Op::Unreachable,
+                        "mark" => Op::Mark,
                         "lock" => Op::Lock(get("of")?),
                         "unlock" => Op::Unlock(get("of")?),
                         "assume" => Op::Assume(own("why")?),
@@ -316,7 +338,12 @@ impl Instr {
     pub fn ends_block(&self) -> bool {
         matches!(
             self.op,
-            Op::Jump(_) | Op::Branch(..) | Op::Return(_) | Op::Fail(_) | Op::Unsupported(_)
+            Op::Jump(_)
+                | Op::Branch(..)
+                | Op::Return(_)
+                | Op::Fail(_)
+                | Op::Unsupported(_)
+                | Op::Unreachable
         )
     }
 }

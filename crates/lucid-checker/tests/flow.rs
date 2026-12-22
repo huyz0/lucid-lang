@@ -447,11 +447,10 @@ fn a_model_binds_directly_to_a_struct() {
         &MODEL.replace("acc.go", "acc.rs").replace("Take", "take"),
     );
     run(&mut dir.prove(&["--flow", "right.json"]), 0);
-    let text = run(&mut dir.prove(&["--lower"]), 2);
-    assert!(
-        text.ends_with("no translator for .rs files: put lucid-lower-rs on PATH\n"),
-        "{text}"
-    );
+    // The translator for Rust is part of the command.
+    let text = run(&mut dir.prove(&["--lower"]), 1);
+    assert!(text.contains("COUNTEREXAMPLE guard-1"), "{text}");
+    assert!(text.ends_with("at acc.rs:5\n"), "{text}");
     // Generated tests need an interface to create implementations.
     let mut bind = Command::new(env!("CARGO_BIN_EXE_lucid"));
     let text = run(bind.current_dir(&dir.0).args(["bind", "acc.lucid"]), 2);

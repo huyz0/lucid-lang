@@ -155,6 +155,7 @@ fn malformed_operations_are_named() {
             json!({"op": "unsupported", "why": "x"}),
             "block 0 must have one end",
         ),
+        (json!({"op": "unreachable"}), "block 0 must have one end"),
         (
             json!({"op": "branch", "if": true, "then": 0, "else": 0}),
             "block 0 must have one end",

@@ -102,9 +102,13 @@ struct Frame<'a> {
 struct State<'a> {
     frames: Vec<Frame<'a>>,
     memory: BTreeMap<(usize, String), Val>,
+    /// Structs in new objects whose fields are unknown instead of zero.
+    opaque: BTreeSet<(usize, String)>,
     cond: Vec<String>,
     exact: Vec<String>,
     write: Option<Site>,
+    /// The line that decided the result.
+    mark: Option<Site>,
     /// The failure a handler caught last.
     caught: Option<(String, Site)>,
     objects: usize,
@@ -112,6 +116,21 @@ struct State<'a> {
     sections: usize,
     /// Lock and critical section of each access to the model's state.
     accesses: BTreeSet<Option<(String, usize)>>,
+}
+
+impl State<'_> {
+    /// Record an access to a field the model describes.
+    fn touched(&mut self) {
+        let section = self.held.first().map(|l| (l.clone(), self.sections));
+        self.accesses.insert(section);
+    }
+
+    /// Whether the field belongs to a struct with unknown contents.
+    fn hides(&self, object: usize, path: &str) -> bool {
+        self.opaque
+            .iter()
+            .any(|(o, p)| *o == object && below(p, path).is_some())
+    }
 }
 
 struct Machine<'a> {
@@ -201,6 +220,17 @@ fn join(path: &str, field: &str) -> String {
     }
 }
 
+/// The rest of `path` inside the struct at `start`, or `*` for the same place.
+fn below<'p>(start: &str, path: &'p str) -> Option<&'p str> {
+    if start.is_empty() && !path.is_empty() {
+        return Some(path);
+    }
+    match path.strip_prefix(start)? {
+        "" => Some("*"),
+        rest => rest.strip_prefix('.'),
+    }
+}
+
 fn leaf(path: &str) -> &str {
     path.rsplit('.').next().unwrap_or(path)
 }
@@ -247,9 +277,11 @@ pub fn run(program: &Program, bound: &BTreeMap<String, (String, Kind)>) -> Resul
             result: None,
         }],
         memory: BTreeMap::new(),
+        opaque: BTreeSet::new(),
         cond: vec![],
         exact: vec![],
         write: None,
+        mark: None,
         caught: None,
         objects: 0,
         held: vec![],
@@ -269,6 +301,9 @@ pub fn run(program: &Program, bound: &BTreeMap<String, (String, Kind)>) -> Resul
             frame.next += 1;
             let line = instr.line.unwrap_or(frame.function.line);
             let mut site = (frame.function.file.clone(), line);
+            if let Op::Unreachable = instr.op {
+                break;
+            }
             let outcome = match machine.step(&mut state, instr, &site, &mut work) {
                 Ok(None) => continue,
                 Ok(Some(Outcome::Failure(mut why))) => {
@@ -284,7 +319,10 @@ pub fn run(program: &Program, bound: &BTreeMap<String, (String, Kind)>) -> Resul
                         Err(why) => Outcome::Unsupported(why),
                     }
                 }
-                Ok(Some(outcome)) => outcome,
+                Ok(Some(outcome)) => {
+                    site = state.mark.take().unwrap_or(site);
+                    outcome
+                }
                 Err(why) => Outcome::Unsupported(why),
             };
             machine.finish(state, outcome, site);
@@ -370,8 +408,7 @@ impl<'a> Machine<'a> {
             (Type::Bool, Kind::Bool) => {}
             _ => return Err(format!("the type of {path} does not match the model")),
         }
-        let section = state.held.first().map(|l| (l.clone(), state.sections));
-        state.accesses.insert(section);
+        state.touched();
         Ok(())
     }
 
@@ -397,13 +434,14 @@ impl<'a> Machine<'a> {
         if let Some(value) = state.memory.get(&(object, path.clone())) {
             return Ok(Some(value.clone()));
         }
-        let value = if object != 0 {
+        let zero = object != 0 && !state.hides(object, &path);
+        let value = if zero {
             match ty {
                 Type::Int(_) => Val::Int("0".into()),
                 Type::Bool => Val::Bool("false".into()),
                 Type::Ref => Val::Null,
             }
-        } else if let Some((name, kind)) = self.bound.get(&path) {
+        } else if let (0, Some((name, kind))) = (object, self.bound.get(&path)) {
             let name = format!("pre_{name}");
             if *kind == Kind::Bool {
                 Val::Bool(name)
@@ -472,6 +510,96 @@ impl<'a> Machine<'a> {
             }
             _ => Err("expected an object".into()),
         }
+    }
+
+    /// Returns false if an address is null.
+    fn copy(
+        &mut self,
+        state: &mut State<'a>,
+        from: Val,
+        to: Val,
+        site: &Site,
+    ) -> Result<bool, String> {
+        let (object, path) = match (&from, to) {
+            (Val::Null, _) | (_, Val::Null) => return Ok(false),
+            (_, Val::Ref(object, path)) => (object, path),
+            (_, Val::Unknown | Val::Object) => {
+                return Err("a struct is copied through another reference".into())
+            }
+            _ => return Err("expected an object".into()),
+        };
+        let mut values = BTreeMap::new();
+        let mut hidden = BTreeSet::new();
+        match from {
+            Val::Ref(source, start) => {
+                for ((o, p), value) in &state.memory {
+                    if let (true, Some(rest)) = (*o == source, below(&start, p)) {
+                        values.insert(join(&path, rest), value.clone());
+                    }
+                }
+                for (o, p) in &state.opaque {
+                    if let (true, Some(rest)) = (*o == source, below(&start, p)) {
+                        hidden.insert(join(&path, rest));
+                    }
+                }
+                if source == 0 {
+                    // Fields that were not read yet.
+                    hidden.insert(path.clone());
+                    for (p, (name, kind)) in self.bound {
+                        if let Some(rest) = below(&start, p) {
+                            state.touched();
+                            let term = format!("pre_{name}");
+                            let value = match kind {
+                                Kind::Int => Val::Int(term),
+                                Kind::Bool => Val::Bool(term),
+                            };
+                            values.entry(join(&path, rest)).or_insert(value);
+                        }
+                    }
+                } else if state.hides(source, &start) {
+                    hidden.insert(path.clone());
+                }
+            }
+            Val::Unknown | Val::Object => {
+                self.unaliased(&from);
+                hidden.insert(path.clone());
+            }
+            _ => return Err("expected an object".into()),
+        }
+        if object == 0 {
+            if values
+                .values()
+                .any(|v| matches!(v, Val::Ref(object, _) if *object != 0))
+            {
+                return Err("a new object becomes reachable from outside the method".into());
+            }
+            for (p, (_, kind)) in self.bound {
+                if below(&path, p).is_none() {
+                    continue;
+                }
+                state.touched();
+                state.write = Some(site.clone());
+                let value = match (values.remove(p), kind) {
+                    (Some(v), Kind::Int) => Val::Int(v.integer()?),
+                    (Some(v), Kind::Bool) => Val::Bool(v.boolean()?),
+                    (None, _) if hidden.iter().any(|h| below(h, p).is_some()) => {
+                        return Err(format!("{p} is overwritten with an unknown value"))
+                    }
+                    (None, Kind::Int) => Val::Int("0".into()),
+                    (None, Kind::Bool) => Val::Bool("false".into()),
+                };
+                values.insert(p.clone(), value);
+            }
+            hidden.clear();
+        }
+        let inside = |o: &usize, p: &str| *o == object && below(&path, p).is_some();
+        state.memory.retain(|(o, p), _| !inside(o, p));
+        state.opaque.retain(|(o, p)| !inside(o, p));
+        state
+            .memory
+            .extend(values.into_iter().map(|(p, v)| ((object, p), v)));
+        state.opaque.extend(hidden.into_iter().map(|p| (object, p)));
+        Ok(true)
     }
 
     fn equal(&mut self, a: &Val, b: &Val) -> Result<String, String> {
@@ -663,6 +791,30 @@ impl<'a> Machine<'a> {
                 let why = why.clone().unwrap_or_else(|| "failure".into());
                 return Ok(Some(Outcome::Failure(why)));
             }
+            Op::Unique(of) => match value(of)? {
+                Val::Unknown | Val::Object => {
+                    state.objects += 1;
+                    state.opaque.insert((state.objects, String::new()));
+                    Val::Ref(state.objects, String::new())
+                }
+                known => known,
+            },
+            Op::Either => {
+                let name = format!("any_{}", self.run.symbols.len());
+                self.input(name, Type::Bool)
+            }
+            Op::Copy { from, to } => {
+                return if self.copy(state, value(from)?, value(to)?, site)? {
+                    Ok(None)
+                } else {
+                    null()
+                };
+            }
+            Op::Mark => {
+                state.mark = Some(site.clone());
+                return Ok(None);
+            }
+            Op::Unreachable => return Ok(None),
             Op::Unsupported(why) => return Err(why.clone()),
         };
         if let (Some(to), Some(frame)) = (&instr.to, state.frames.last_mut()) {

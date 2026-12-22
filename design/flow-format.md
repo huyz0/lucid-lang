@@ -18,6 +18,7 @@ the crate `lucid-flow`, contains nothing about any language.
 | --- | --- | --- |
 | Go | [`tools/lower/go`](../tools/lower/go/main.go), built in | SSA from `golang.org/x/tools/go/ssa` |
 | Java, Kotlin | [`tools/lower/jvm`](../tools/lower/jvm/Lower.java), built in | JVM bytecode |
+| Rust | [`crates/lucid-lower-rust`](../crates/lucid-lower-rust/src/lib.rs), part of `lucid` | MIR from `rustc` |
 
 ## Add a language
 
@@ -34,8 +35,8 @@ error and exits with another code. For a file `bank.xyz` Lucid uses, in order:
 2. `lucid-lower-xyz` on `PATH`
 3. the built-in translator
 
-The built-in translators are compiled on first use, which needs Go 1.24 or
-JDK 17, or a later one. The result is kept in `LUCID_CACHE`, or `lucid` in the user's cache directory.
+The translators for Go and the JVM are compiled on first use, which needs Go
+1.24 or JDK 17, or a later one. The result is kept in `LUCID_CACHE`, or `lucid` in the user's cache directory.
 
 Use `lucid prove --flow program.json` to try a program without a translator.
 Add a directory with cases to `tools/lower/cases` and run them all:
@@ -58,6 +59,34 @@ compiled on the spot, and needs `LUCID_JVM_CLASSPATH` only if it uses libraries.
 Final fields that hold a `ReentrantLock` or a plain `Object` count as locks of
 the object. A call through an interface is followed if one class in the project
 implements it. Annotations do not have to be kept in the class files.
+
+## Rust
+
+The translator runs `cargo rustc`, or `rustc` for a file without a package, and
+reads the MIR it prints. The format of MIR can change with each compiler. The
+tests use the current stable one. An unknown form is unsupported, and never
+guessed.
+
+The method must take `&self` or `&mut self`. Rust guarantees that nothing else
+uses the object during a call with `&mut self`, so the report says that such
+calls cannot interleave.
+
+| In the source | In the model |
+| --- | --- |
+| `n: i32`, `Cell<i32>`, `AtomicI32` or `Arc<Mutex<i32>>` | `@field("n")` |
+| `state: Mutex<State>` with a field `n` | `@field("state.n")` |
+| an enum `stage` | `@field("stage")`, the number of the variant, from 0 |
+| `Result` and `Option` as results | `Ok` and `Some` accept the call |
+
+The translation covers builds with and without overflow checks. `debug_assert!`
+is left out, as in a release build. `usize` has 64 bits.
+
+A function of another crate is assumed to change only what it gets as `&mut`,
+and not to panic. The report names each one. Rust guarantees the first part,
+except for `unsafe` code. A function that gets a lock, a cell, a function
+pointer, or a closure that changes something is unsupported. So are `async`
+methods, trait objects of the crate, generic functions that get a number, and
+a crate with its own type named like `Mutex` or `Option`.
 
 ## A program
 
@@ -87,7 +116,8 @@ implements it. Annotations do not have to be kept in the class files.
 `functions` holds the entry method and every function it calls. The names of
 the keys are free. The first parameter of the entry method is the object the
 model describes. `fields` lists the fields of that object, so that a model
-cannot name one that does not exist. Other parameters match the parameters of the action by name.
+cannot name one that does not exist. A name such as `state.n` allows that part
+of a struct, and `state` allows every part. Other parameters match the parameters of the action by name.
 
 `result` says how the method reports whether it accepted the call:
 
@@ -102,7 +132,7 @@ cannot interleave. Leave it out if locks are the only reason, since the prover
 follows those.
 
 Each block is a list of operations. The last one, and no other, is `jump`,
-`branch`, `return`, `fail` or `unsupported`. Execution starts at block 0.
+`branch`, `return`, `fail`, `unsupported` or `unreachable`. Execution starts at block 0.
 Registers can change and belong to one call. An operation without `line` uses
 the line of its function.
 
@@ -132,6 +162,8 @@ These store a result in the register `to`.
 | `new` | | a new object with zero in every field |
 | `object` | | some object that is not null |
 | `unknown` | `type` | any value of the type |
+| `unique` | `value` | the same address, or a new object with unknown contents if the address is unknown. Only for references that nothing else overlaps. |
+| `either` | | true in some builds of the program and false in others. The proof covers both. |
 
 These do not need `to`. Only `call` can have it.
 
@@ -139,6 +171,7 @@ These do not need `to`. Only `call` can have it.
 | --- | --- | --- |
 | `call` | `function` `args` | runs another function |
 | `put` | `of` `field` `type` `value` | writes a field |
+| `copy` | `from` `of` | replaces the struct at the address `of` by the one at `from` |
 | `lock` `unlock` | `of` | takes or releases the lock of an object |
 | `assume` | `why` | prints an assumption with the proof |
 | `jump` | `to-block` | continues in another block |
@@ -146,6 +179,8 @@ These do not need `to`. Only `call` can have it.
 | `return` | `value`, optional | ends the call |
 | `fail` | `why` | panics or throws. Without `why`, the caught failure continues. |
 | `unsupported` | `why` | stops the proof if this can be reached |
+| `unreachable` | | leaves out a path the compiler proved impossible |
+| `mark` | | makes a report name this line for the next result of the method |
 
 An operation can name a block in `catch`. That block runs next if the
 operation fails, or if a function it calls fails without a handler of its own.

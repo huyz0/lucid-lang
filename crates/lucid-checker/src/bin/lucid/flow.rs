@@ -126,9 +126,10 @@ fn builtin(ext: &str) -> Result<Command, String> {
     }
 }
 
-fn translator(ext: &str) -> Result<Command, String> {
+/// The program for an extension. The translator for Rust is part of this one.
+fn translator(ext: &str) -> Result<Option<Command>, String> {
     if let Some(tool) = env::var_os(format!("LUCID_LOWER_{}", ext.to_uppercase())) {
-        return Ok(Command::new(tool));
+        return Ok(Some(Command::new(tool)));
     }
     let name = Path::new(&format!("lucid-lower-{ext}")).with_extension(env::consts::EXE_EXTENSION);
     let found = env::var_os("PATH")
@@ -137,8 +138,9 @@ fn translator(ext: &str) -> Result<Command, String> {
         .map(|dir| dir.join(&name))
         .find(|path| path.is_file());
     match found {
-        Some(path) => Ok(Command::new(path)),
-        None => builtin(ext),
+        Some(path) => Ok(Some(Command::new(path))),
+        None if ext == "rs" => Ok(None),
+        None => builtin(ext).map(Some),
     }
 }
 
@@ -148,12 +150,10 @@ fn plan(args: &Args, project: &Project, ty: &str, key: &str) -> Result<Plan, Str
         None => {
             let method = project.method(key)?;
             let source = project.path.canonicalize().map_err(|e| e.to_string())?;
-            output(
-                translator(project.language())?
-                    .arg(source)
-                    .arg(ty)
-                    .arg(method),
-            )?
+            match translator(project.language())? {
+                Some(mut tool) => output(tool.arg(source).arg(ty).arg(method))?,
+                None => lucid_lower_rust::lower(&source, ty, method)?,
+            }
         }
     };
     let program = Program::parse(&json)?;
