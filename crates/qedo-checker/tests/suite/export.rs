@@ -203,7 +203,7 @@ action A:
     assert_eq!((code, out.as_str()), (2, ""));
     assert_eq!(
         err,
-        "UNSUPPORTED 3 cups.qed:4: a loop inside one step may go through at most 32 elements here\n"
+        "UNSUPPORTED 3 cups.qed:4: a loop inside one step may go through at most 32 elements, and there could be more here\n"
     );
     assert!(files.is_empty());
 }

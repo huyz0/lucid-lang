@@ -1,0 +1,12 @@
+# Definitions that use themselves, with names.
+const N = {a, b, c, d}
+var next: map N to N = {a: b, b: c, c: d, d: d}
+var n: 0..3 = 0
+def walk(k: 0..3, x: N) = x if k == 0 else walk(k - 1, next[x])
+def chain(x: N) = [x] if next[x] == x else [x] + chain(next[x])
+action Cut:
+    pick x from N
+    next[x] = x
+expect "p": possible walk(3, a) == a
+expect "q": always len(chain(a)) in 1..4
+expect "r": always chain(a)[0] == a and last(chain(a)) == walk(3, a)

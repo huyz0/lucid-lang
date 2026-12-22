@@ -1,0 +1,37 @@
+# In each of these the call inside is used in another way.
+type R = { n: 0..9, on_: bool }
+type M = Got(n: 0..9) | Lost
+const N = {a, b, c, d}
+var edges: set of (N, N) = {(a, b)}
+var n: 0..3 = 0
+def reach(k: 0..3) = {a} if k == 0 else reach(k - 1) | {y for y in N if (some x in reach(k - 1): (x, y) in edges)}
+def up(k: 0..3) = append(up(k - 1), k) if k > 0 else []
+def before(k: 0..3) = [k] + before(k - 1) if k > 0 else [0]
+def size(k: 0..3) = 0 if k == 0 else len(up(k - 1)) + 1
+def twos(k: 0..3) = {1} if k == 0 else {x * 2 for x in twos(k - 1)}
+def total(k: 0..3) = 1 if k == 0 else (sum x in {total(k - 1), 10 * k + 1}: x)
+def has(k: 0..3) = k == 0 or (not has(k - 1)) or k in up(k)
+def all_have = has(3)
+def later(k: 0..3) = has(2) if k == 0 else later(k - 1)
+def even(k: 0..3) = true if k == 0 else odd(k - 1)
+def odd(k: 0..3) = false if k == 0 else even(k - 1)
+def grow(r: R, k: 0..3) = r if k == 0 else grow(R { n: r.n + 1, on_: not r.on_ }, k - 1)
+def send_(m: M, k: 0..3) = m if k == 0 else send_(Got(n: k + 1), k - 1)
+def names(k: 0..3) = (a, {}) if k == 0 else (last(N - {names(k - 1)[0]}), names(k - 1)[1] | {k})
+action Add:
+    pick e from {(b, c), (c, d)}
+    edges = with(edges, e)
+    n = (n + 1) mod 4
+expect "reach": possible d in reach(3)
+expect "up": always up(n) == range(1, n + 1)
+expect "before": always len(before(n)) == n + 1 and before(n)[0] == n
+expect "size": always size(n) == n
+expect "twos": always (all x in twos(n): x in {1, 2, 4, 8})
+expect "total": always total(n) == [1, 12, 33, 64][n]
+expect "has": always has(n)
+expect "all have": always all_have
+expect "later": always later(n)
+expect "even": always even(n) == (n mod 2 == 0)
+expect "grow": always grow(R { n: 0, on_: true }, n).n == n
+expect "send": always send_(Lost, n) == (Lost if n == 0 else Got(n: 2))
+expect "names": always len(names(n)[1]) == n

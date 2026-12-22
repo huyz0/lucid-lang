@@ -316,7 +316,7 @@ def check(tlc, qedo, path, folder):
     left_out = {re.match(r"LEFT OUT (.*?): ", l)[1] for l in err.splitlines() if l.startswith("LEFT OUT ")}
     # TLA+ has no words for these; everything else has to be there.
     reasons = [l for l in err.splitlines() if l.startswith("LEFT OUT ")]
-    odd = [l for l in reasons if not re.search(r"TLA\+ (cannot say|has no)|TLA\+ tools cannot compare", l)]
+    odd = [l for l in reasons if not re.search(r"TLA\+ (cannot say|has no)|TLA\+ tools cannot compare|calls too many others or itself", l)]
     if odd and not os.path.basename(path).startswith("left_out"):
         return [("error", odd[0])]
     code, out, err = run([qedo, "check", "--json", "--no-symmetry", "--workers", "1", path])

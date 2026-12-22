@@ -1,0 +1,9 @@
+# The lists in the map grow with each call.
+const K = {a, b}
+var m: map K to (list of 0..2 max 2) = {k: [] for k in K}
+var n: 0..2 = 0
+def push(q: map K to (list of 0..2 max 2), k: 0..2) = q if k == 0 else push({x: append(q[x], k) for x in K}, k - 1)
+action A:
+    n = (n + 1) mod 3
+    m = push({k: [] for k in K}, n)
+expect "p": possible m[a] == [2, 1]

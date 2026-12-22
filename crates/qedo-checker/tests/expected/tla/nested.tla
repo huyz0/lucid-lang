@@ -39,7 +39,6 @@ vars == <<shelf, by_name, spans, bag, deep, links, step, maybe, groups>>
 
 total(l) == Sum([i_1 \in DOMAIN [i \in 1..Len(l) |-> i - 1] |-> LET i_2 == [i \in 1..Len(l) |-> i - 1][i_1] IN l[i_2 + 1]])
 twice(l) == l \o l
-twice_2(l) == l \o l
 
 TypeOK ==
     /\ (Len(shelf.items) <= 2 /\ shelf.items \in Seq([type: {"Box"}, size: {"small", "large"}, count: 0..2] \cup [type: {"Paper"}])) /\ shelf.owner \in {"ana", "ben"}
@@ -104,7 +103,7 @@ starts_as_given == shelf = [items |-> <<[type |-> "Box", size |-> "small", count
 divides == Quot(5, step) \in {5, -2} /\ 5 % Abs(step) \in {0, 1} /\ Quot(-5, step) >= -5
 
 \* lists add
-lists_add == twice(<<1, 2>>) = <<1, 2, 1, 2>> /\ Len(twice_2(by_name["ana"])) = 2 * Len(by_name["ana"])
+lists_add == twice(<<1, 2>>) = <<1, 2, 1, 2>> /\ Len(twice(by_name["ana"])) = 2 * Len(by_name["ana"])
 
 \* joined
 joined == Len(by_name["ana"] \o by_name["ben"]) <= 4

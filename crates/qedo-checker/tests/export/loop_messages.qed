@@ -1,0 +1,14 @@
+# Not every element of the set has the field.
+type M = Go(n: 0..1) | Halt
+var s: set of M = {Halt}
+var n: 0..3 = 0
+action T:
+    pick p from {Go(n: 0), Go(n: 1)}
+    s = with(s, p)
+    for x in s:
+        match x:
+            case Go(n: k): n = (n + k) mod 4
+            case Halt: n = 0
+    for x in s:
+        if x != Halt: n = x.n
+expect "p": possible n == 1

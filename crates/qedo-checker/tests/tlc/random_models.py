@@ -1,8 +1,9 @@
 """Writes random Qedo models that use most of the language.
 
 `model(seed)` gives the text of a model. A third of them have one rule about
-whole runs, the others have some about states and steps. The same seed always
-gives the same model. `export_check.py` compares what Qedo and TLC say.
+whole runs, the others have some about states and steps. A quarter of them give
+many of their expressions a name with `def`. The same seed always gives the same
+model. `export_check.py` compares what Qedo and TLC say.
 """
 import random
 
@@ -22,6 +23,9 @@ class Ty:
 
 BOOL = Ty("bool", "bool")
 INT = Ty("int", "int")
+
+# Stands for a definition's call of itself while its text is being made.
+AGAIN = "AGAIN"
 
 
 def between(lo, hi):
@@ -77,6 +81,11 @@ class Model:
         self.defs = []
         self.events = []
         self.settings = []
+        # Definitions with parameters, of the model and of the current actor.
+        self.outlines = seed % 4 == 1
+        self.shared, self.shared_defs = [], []
+        self.current, self.own, self.own_defs = None, [], []
+        self.inside = 0
         self.build()
 
     # Choosing.
@@ -202,6 +211,10 @@ class Model:
     def expr(self, t, scope, depth):
         """An expression of type `t`, nearly always within its range."""
         k = t.kind
+        if self.outlines and depth > 0 and self.inside < 3:
+            some = ("set", "list", "map", "optional", "tuple")
+            if self.often(45 if k in some else 20):
+                return self.outline(t, scope, depth)
         have = self.reading(scope, lambda u: u == t)
         if have and self.often(45 if depth else 75):
             return self.one(have)
@@ -254,6 +267,45 @@ class Model:
                 return name
             return self.fields(name, fields, lambda u: self.expr(u, scope, d), "()")
         return self.literal(t)
+
+    def outline(self, t, scope, depth):
+        """Calls a definition that gives a `t`: a new one or one from before."""
+        own = self.current and scope.me not in (None, "-") and self.often(65)
+        known = self.own if own else self.shared
+        same = [f for f in known if f[2] == t]
+        if same and self.often(45):
+            name, params, _ = self.one(same)
+            args = [self.expr(u, scope, 0) for _, u in params]
+            return f"{name}({', '.join(args)})" if args else name
+        # What it can read anyway needs no parameter.
+        seen = self.globals + (self.current["vars"] if own else [])
+        free = {n: u for n, u in scope.reads if n.isidentifier() and n != AGAIN}
+        for n, _ in seen:
+            free.pop(n, None)
+        some = [(n, u) for n, u in free.items() if self.often(60)][:3]
+        name = self.fresh("fn")
+        params = [(self.fresh("p") if self.often(70) else n, u) for n, u in some]
+        args = [n for n, _ in some]
+        reads = seen + params
+        if own:
+            reads = reads + self.current["vars"] + [s for s in scope.reads if s[0] == "me.id"]
+        body = Scope(reads, me=scope.me if own else "-")
+        self.inside += 1
+        if self.often(12):
+            # It calls itself until `left` is 0.
+            left = self.fresh("left")
+            last = self.expr(t, body, 1)
+            more = self.expr(t, body.plus(AGAIN, t).plus(left, between(0, 2)), depth)
+            again = f"{name}({', '.join([f'{left} - 1'] + [n for n, _ in params])})"
+            text = f"{last} if {left} <= 0 else {more.replace(AGAIN, again)}"
+            params, args = [(left, between(0, 2))] + params, ["2"] + args
+        else:
+            text = self.expr(t, body, depth)
+        self.inside -= 1
+        head = f"({', '.join(f'{n}: {u.text}' for n, u in params)})" if params else ""
+        (self.own_defs if own else self.shared_defs).append(f"def {name}{head} = {text}")
+        known.append((name, params, t))
+        return f"{name}({', '.join(args)})" if args else name
 
     def domain(self, t):
         if t.kind == "bool":
@@ -313,6 +365,10 @@ class Model:
     def members(self, scope, d):
         """A new name, a set or list to take it from, and its type."""
         x = self.local("x", scope)
+        if self.outlines and self.inside < 3 and self.often(45):
+            t = self.small()
+            many = set_of(t) if self.often(60) else list_of(t, self.one([1, 2, 3]))
+            return x, self.outline(many, scope, max(d, 1)), t
         have = [(n, t) for n, t in scope.reads if t.kind in ("set", "list")]
         if have and self.often(40):
             n, t = self.one(have)
@@ -814,6 +870,7 @@ class Model:
             self.line(1, "deadlock off")
         if not self.live and self.often(6):
             self.line(1, f"explore only where {self.bool(scope, 1)}")
+        self.out += self.shared_defs
         self.text = "\n".join(self.out) + "\n"
 
     def actor(self, a, scope):
@@ -831,6 +888,8 @@ class Model:
                 back = [n for n, _ in a["vars"] if self.often(60)]
                 faults = f" (may crash, restart resetting {', '.join(back)})" if back else faults
         self.line(0, f"actor {a['name']}{copies}{faults}:")
+        top = len(self.out)
+        self.current, self.own, self.own_defs = a, [], []
         for n, t in a["vars"]:
             self.line(1, f"var {n}: {t.text} = {self.initial(t)}")
         both = a["vars"] + scope.reads
@@ -865,6 +924,8 @@ class Model:
             self.assign(2, mine)
         if kinds == ["handler"] and self.out[-1].startswith("actor"):
             self.action(1, mine, prefix)
+        self.out[top:top] = ["    " + d for d in self.own_defs]
+        self.current = None
 
     # Rules.
 

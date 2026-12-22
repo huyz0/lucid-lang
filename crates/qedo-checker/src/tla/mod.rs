@@ -30,16 +30,25 @@ use step::{Item, Kept, Progress, Val};
 pub struct Why {
     pub span: Span,
     pub message: String,
+    /// Only because the type of a definition is still being worked out.
+    open: bool,
 }
 
 impl Why {
     fn new(span: Span, message: impl Into<String>) -> Why {
         let message = message.into();
-        Why { span, message }
+        Why {
+            span,
+            message,
+            open: false,
+        }
     }
 }
 
 type R<T> = Result<T, Why>;
+
+/// How often the type of a recursive definition is worked out anew.
+const ROUNDS: usize = 12;
 
 /// A model written in TLA+.
 #[derive(Clone, Debug)]
@@ -446,6 +455,10 @@ struct Writer<'m> {
     shared: HashSet<String>,
     /// Every name ever bound inside an expression.
     binders: HashSet<String>,
+    /// A definition was written without knowing the type of all its parts.
+    guessed: bool,
+    /// What definitions give back for arguments of these types.
+    results: Vec<(u32, Vec<Ty>, Option<Ty>)>,
     /// Those of the current unit, with the number to try next.
     step_names: HashMap<String, usize>,
     helpers: BTreeSet<Helper>,
@@ -489,6 +502,8 @@ impl<'m> Writer<'m> {
             steps: HashMap::new(),
             taken: words.map(|s| s.to_string()).collect(),
             binders: HashSet::new(),
+            guessed: false,
+            results: vec![],
             step_names: HashMap::new(),
             helpers: BTreeSet::new(),
             operators: vec![],
@@ -742,6 +757,7 @@ impl<'m> Writer<'m> {
             Ty::Optional(t) => Ty::Optional(wide(t)),
             Ty::Set(t) => Ty::Set(wide(t)),
             Ty::List(t, _) => Ty::List(wide(t), usize::MAX),
+            Ty::Map(k, t) => Ty::Map(k.clone(), wide(t)),
             Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| self.widen(t)).collect()),
             _ => t,
         }
@@ -757,8 +773,11 @@ impl<'m> Writer<'m> {
         self.definitions.truncate(definitions);
     }
 
-    /// Writes definition `id` for arguments of these types.
+    /// Writes definition `id` for arguments of these types. What a recursive
+    /// one gives back is worked out in rounds: the first leaves out what
+    /// depends on the calls of itself, and each round knows more.
     fn write_operator(&mut self, id: u32, params: Vec<Ty>, me: Option<u32>, own: bool) -> R<usize> {
+        let first = !self.operators.iter().any(|o| o.busy);
         let name = self.global(&self.m.defs[id as usize].name, None);
         self.operators.push(Operator {
             def: id,
@@ -770,63 +789,112 @@ impl<'m> Writer<'m> {
         });
         let k = self.operators.len() - 1;
         let before = (k + 1, self.recursive.len(), self.definitions.len());
-        self.define(k, me, own)?;
-        // The type of a recursive one is known only now, and those it calls
-        // may need it.
-        if self.operators[k].recursive {
+        // What was left out before belongs to the definition that calls this.
+        let guessed = self.guessed;
+        for _ in 0..ROUNDS {
+            self.guessed = false;
+            let old = self.operators[k].clone();
+            if let Err(mut why) = self.define(k, me, own) {
+                self.forget((k, before.1, before.2));
+                why.open &= !first;
+                return Err(why);
+            }
+            let o = &mut self.operators[k];
+            let stable = !o.recursive || (&o.params, &o.ty) == (&old.params, &old.ty);
+            if stable && !(first && self.guessed) {
+                o.busy = false;
+                self.guessed |= guessed;
+                return Ok(k);
+            }
             self.forget(before);
-            self.define(k, me, own)?;
         }
-        self.operators[k].busy = false;
-        Ok(k)
+        self.forget((k, before.1, before.2));
+        Err(Why::new(
+            self.m.defs[id as usize].body.span,
+            "it is not clear what kind of value this gives back, as it uses itself",
+        ))
+    }
+
+    /// The type of definition `id` for just these arguments.
+    fn result(&mut self, id: u32, args: &[X], me: Option<u32>) -> Option<Ty> {
+        let args: Vec<Ty> = args.iter().map(|a| a.ty.clone()).collect();
+        let known = |r: &&(u32, Vec<Ty>, Option<Ty>)| r.0 == id && r.1 == args;
+        if let Some(r) = self.results.iter().find(known) {
+            return r.2.clone();
+        }
+        let mut other = self.clone();
+        let (mut cx, _) = other.enter(id, &args, me);
+        let body = other.expr(&self.m.defs[id as usize].body, &mut cx, None);
+        let ty = body.ok().map(|x| x.ty);
+        self.results = other.results;
+        self.results.push((id, args, ty.clone()));
+        ty
     }
 
     /// A call of a definition that looks at the current state.
-    fn operator(&mut self, id: u32, args: Vec<X>, cx: &Cx) -> R<X> {
+    fn operator(&mut self, id: u32, args: Vec<X>, cx: &Cx, span: Span) -> R<X> {
         let me = self.reads(id).me.then(|| cx.me.clone()).flatten();
         let me = me.filter(|(a, _)| !self.m.actors[*a as usize].single);
-        let fits = |w: &Self, o: &Operator| {
+        let of = cx.me.as_ref().map(|m| m.0);
+        let fits = |o: &Operator| {
             o.def == id
-                && o.params
-                    .iter()
-                    .zip(&args)
-                    .all(|(p, a)| types::fits(w.m, &a.ty, p))
+                && (o.params.iter().zip(&args)).all(|(p, a)| {
+                    types::fits(self.m, &a.ty, p) && !types::confuses(self.m, &a.ty, p, false)
+                })
         };
-        let k = match self.operators.iter().position(|o| fits(self, o)) {
-            Some(k) => {
-                self.operators[k].recursive |= self.operators[k].busy;
+        let busy = |o: &Operator| o.def == id && o.busy;
+        let k = match (
+            self.operators.iter().position(fits),
+            self.operators.iter().position(busy),
+        ) {
+            (Some(k), _) => k,
+            (None, Some(k)) => {
+                let mut params = vec![];
+                for (p, a) in self.operators[k].params.iter().zip(&args) {
+                    params.push(self.joined_in(p, &self.widen(&a.ty), false, span)?);
+                }
+                self.operators[k].params = params;
                 k
             }
-            None => {
-                let of = cx.me.as_ref().map(|m| m.0);
-                let wide: Vec<Ty> = args.iter().map(|a| self.widen(&a.ty)).collect();
-                let before = (
-                    self.operators.len(),
-                    self.recursive.len(),
-                    self.definitions.len(),
-                );
-                let k = self.write_operator(id, wide, of, me.is_some())?;
-                // How many elements there may be depends on the arguments.
-                let ty = types::present(&self.operators[k].ty);
-                let many = matches!(ty, Ty::Set(_) | Ty::List(..));
-                match many && !self.operators[k].recursive {
-                    true => {
-                        self.forget(before);
-                        let exact = args.iter().map(|a| a.ty.clone()).collect();
-                        self.write_operator(id, exact, of, me.is_some())?
-                    }
-                    false => k,
-                }
+            (None, None) => {
+                let wide = args.iter().map(|a| self.widen(&a.ty)).collect();
+                self.write_operator(id, wide, of, me.is_some())?
             }
         };
+        let o = &mut self.operators[k];
+        o.recursive |= o.busy;
+        if o.busy && types::is_nothing(&o.ty) {
+            return Err(Why {
+                open: true,
+                ..Why::new(span, "this uses itself in every case")
+            });
+        }
+        let mut ty = o.ty.clone();
+        if !o.recursive && !self.operators.iter().any(|o| o.busy) {
+            // How many values there may be depends on the arguments.
+            ty = self.result(id, &args, of).unwrap_or(ty);
+        }
         let o = &self.operators[k];
         let all: Vec<&str> = (me.iter().map(|m| m.1.as_str()))
             .chain(args.iter().map(|a| a.s.as_str()))
             .collect();
         Ok(match all.is_empty() {
-            true => X::tight(o.name.clone(), o.ty.clone()),
-            false => X::tight(format!("{}({})", o.name, all.join(", ")), o.ty.clone()),
+            true => X::tight(o.name.clone(), ty),
+            false => X::tight(format!("{}({})", o.name, all.join(", ")), ty),
         })
+    }
+
+    /// The names in the body of definition `id`, for arguments of these types.
+    fn enter(&mut self, id: u32, args: &[Ty], me: Option<u32>) -> (Cx, Vec<String>) {
+        let me = me.map(|a| match self.m.actors[a as usize].single {
+            true => (a, "1".to_string()),
+            false => (a, "self".to_string()),
+        });
+        let mut cx = Cx::new(View::now(), me, &self.m.defs[id as usize].names);
+        let params = args.iter().enumerate();
+        let params = params.map(|(l, ty)| self.bind(&mut cx, l as Local, ty.clone()));
+        let params = params.collect();
+        (cx, params)
     }
 
     /// Writes operator `k`; `me` is the actor it is defined in, and `own`
@@ -834,18 +902,16 @@ impl<'m> Writer<'m> {
     fn define(&mut self, k: usize, me: Option<u32>, own: bool) -> R<()> {
         let o = self.operators[k].clone();
         let def = &self.m.defs[o.def as usize];
-        let me = me.map(|a| match self.m.actors[a as usize].single {
-            true => (a, "1".to_string()),
-            false => (a, "self".to_string()),
-        });
-        let mut cx = Cx::new(View::now(), me, &def.names);
+        let (mut cx, names) = self.enter(o.def, &o.params, me);
         let mut params: Vec<String> = own.then(|| "self".to_string()).into_iter().collect();
-        for (l, ty) in o.params.iter().enumerate() {
-            params.push(self.bind(&mut cx, l as Local, ty.clone()));
-        }
+        params.extend(names);
         let body = self.expr(&def.body, &mut cx, None)?;
+        let ty = match self.operators[k].recursive {
+            true => self.joined(&o.ty, &self.widen(&body.ty), def.body.span)?,
+            false => body.ty,
+        };
         let o = &mut self.operators[k];
-        o.ty = body.ty;
+        o.ty = ty;
         if o.recursive {
             let holes = vec!["_"; params.len()].join(", ");
             self.recursive

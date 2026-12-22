@@ -354,7 +354,7 @@ impl Writer<'_> {
         Ok(self.expr(e, cx, None)?.at(level))
     }
 
-    fn joined(&self, a: &Ty, b: &Ty, span: Span) -> R<Ty> {
+    pub fn joined(&self, a: &Ty, b: &Ty, span: Span) -> R<Ty> {
         self.joined_in(a, b, true, span)
     }
 
@@ -391,7 +391,7 @@ impl Writer<'_> {
     }
 
     /// The type for both; `top` when a copy may stand for its key.
-    fn joined_in(&self, a: &Ty, b: &Ty, top: bool, span: Span) -> R<Ty> {
+    pub fn joined_in(&self, a: &Ty, b: &Ty, top: bool, span: Span) -> R<Ty> {
         let ty = match types::confuses(self.m, a, b, top) {
             true => Err(
                 "this mixes copies of an actor with other values that are written the same in TLA+",
@@ -510,9 +510,16 @@ impl Writer<'_> {
             K::Cond(c, a, b) => {
                 let c = self.expr(c, cx, None)?;
                 cx.checked = checked;
-                let x = self.expr(a, cx, want)?;
+                let x = self.expr(a, cx, want);
                 cx.checked = checked;
-                let y = self.expr(b, cx, want)?;
+                let y = self.expr(b, cx, want);
+                let (x, y) = match (x, y) {
+                    (Err(why), Ok(x)) | (Ok(x), Err(why)) if why.open => {
+                        self.guessed = true;
+                        (x.clone(), x)
+                    }
+                    (x, y) => (x?, y?),
+                };
                 let (x, y) = (self.as_map(&x, &y.ty), self.as_map(&y, &x.ty));
                 let ty = self.joined(&x.ty, &y.ty, span)?;
                 X::new(format!("IF {} THEN {} ELSE {}", c.s, x.s, y.s), OPEN, ty)
@@ -794,6 +801,17 @@ impl Writer<'_> {
         Ok(X::tight(x.atom() + &at, ty))
     }
 
+    /// Expression `e`, which is true or false whatever its parts are.
+    fn holds(&mut self, e: &E, cx: &mut Cx) -> R<X> {
+        match self.expr(e, cx, None) {
+            Err(why) if why.open => {
+                self.guessed = true;
+                Ok(bool_x("TRUE".into(), TIGHT))
+            }
+            x => x,
+        }
+    }
+
     fn binary(&mut self, op: BinaryOp, a: &E, b: &E, cx: &mut Cx, span: Span) -> R<X> {
         use BinaryOp::*;
         match op {
@@ -803,8 +821,8 @@ impl Writer<'_> {
                     Or => ("\\/", OR),
                     _ => ("=>", IMPLIES),
                 };
-                let x = self.expr(a, cx, None)?;
-                let y = self.expr(b, cx, None)?;
+                let x = self.holds(a, cx)?;
+                let y = self.holds(b, cx)?;
                 // `/\` and `\/` do not mix without brackets, nor does `=>`
                 // chain.
                 let side = |x: &X| match op != Implies && x.level == level {
@@ -1061,7 +1079,7 @@ impl Writer<'_> {
                 _ => reads.vars.is_empty(),
             };
         if plain {
-            return self.operator(id, args, cx);
+            return self.operator(id, args, cx, span);
         }
         // The definition is needed in another state than the current one.
         self.spend(span)?;

@@ -1054,8 +1054,11 @@ impl<'a> Compiler<'a> {
                     }
                     ast::ActorItem::Timer { name, ty, .. } => {
                         let t = self.ty(ty).unwrap_or(Ty::Range(0, 0));
-                        if matches!(t, Ty::Range(lo, hi) if !(lo..=hi).contains(&0)) {
-                            self.error(ty.span, "a timer counts down to 0, so its range needs a 0");
+                        if !counts_down(&t) {
+                            self.error(
+                                ty.span,
+                                "a timer counts down to 0, so it needs a range with a 0, like `0..3`",
+                            );
                         }
                         self.actor_scopes[id]
                             .vars
@@ -1936,6 +1939,17 @@ impl<'a> Compiler<'a> {
             }
         }
         self.m.actors[a as usize].frame = Some((base, n));
+    }
+}
+
+/// Whether a timer with a value of type `t` keeps to it until it is 0.
+fn counts_down(t: &Ty) -> bool {
+    match t {
+        Ty::Int => true,
+        Ty::Range(lo, hi) => (*lo..=*hi).contains(&0),
+        Ty::OneOf(s) => (0..).zip(s.iter()).all(|(n, v)| *v == Value::Int(n)),
+        Ty::Optional(t) => counts_down(t),
+        _ => false,
     }
 }
 

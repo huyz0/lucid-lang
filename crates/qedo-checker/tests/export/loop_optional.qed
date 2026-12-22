@@ -1,0 +1,11 @@
+# Not every element of the set is a copy.
+actor A count 2:
+    var v: 0..2 = 0
+    var peers: set of (A or none) = {none}
+    action T:
+        pick p from A
+        peers = with(peers, p)
+        for x in peers:
+            if x != none:
+                x.v = (x.v + 1) mod 3
+expect "p": possible A[1].v == 2

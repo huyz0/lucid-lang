@@ -16,8 +16,7 @@ vars == <<lo, hi, l, s, x>>
 span(a, b) == a..b
 rev(x_1) == LET s_1 == [i \in 1..Len(x_1) |-> i - 1] IN [i \in DOMAIN s_1 |-> LET i_1 == s_1[i] IN x_1[((Len(x_1) - 1) - i_1) + 1]]
 evens(q) == {v \in q: v % 2 = 0}
-evens_2(q) == {v \in q: v % 2 = 0}
-size(q) == Cardinality(evens_2(q))
+size(q) == Cardinality(evens(q))
 
 TypeOK ==
     /\ lo \in 0..3

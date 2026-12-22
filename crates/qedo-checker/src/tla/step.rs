@@ -865,13 +865,18 @@ impl<'m> Writer<'m> {
         };
         if let Some(vs) = self.fixed(e) {
             self.spend_all(vs.len(), e.span)?;
-            return Ok(all(vs.iter().map(|v| self.value(v)).collect()));
+            // Of values of different kinds, each may be any of them.
+            let ty = super::types::plain(self.m, &super::types::one_of(vs.iter().cloned()));
+            return Ok(all(vs
+                .iter()
+                .map(|v| self.one_of(v, ty.as_ref()))
+                .collect()));
         }
         let mut x = self.expr(e, &mut path.cx, None)?;
         let too_many = || {
             Why::new(
                 e.span,
-                format!("a loop inside one step may go through at most {LOOP} elements here"),
+                format!("a loop inside one step may go through at most {LOOP} elements, and there could be more here"),
             )
         };
         if x.s.len() > 20 {
@@ -899,7 +904,7 @@ impl<'m> Writer<'m> {
             return Err(too_many());
         }
         let item = |v: &Value| {
-            let one = self.value(v);
+            let one = self.one_of(v, Some(&t));
             (
                 Some(format!("{} \\in {}", one.at(OPERATOR), set.at(OPERATOR))),
                 one,
@@ -909,6 +914,19 @@ impl<'m> Writer<'m> {
             items: values.iter().map(item).collect(),
             seq: Rest::In(set.at(OPERATOR)),
         })
+    }
+
+    /// Element `v` of a collection of type `ty`.
+    fn one_of(&self, v: &Value, ty: Option<&Ty>) -> X {
+        let one = self.value(v);
+        match ty {
+            // The number itself says more.
+            Some(ty) if super::types::numbers(ty).is_none() => X {
+                ty: ty.clone(),
+                ..one
+            },
+            _ => one,
+        }
     }
 
     /// The elements of a collection that is the same in every state.

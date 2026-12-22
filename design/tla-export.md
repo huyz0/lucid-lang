@@ -79,16 +79,20 @@ when Qedo treats copies of an actor as one (`symmetry auto`).
 TLA+ has no way to say `always possible`, `next` or `until`. The command names
 these rules and leaves them out. A model with a step that has no translation is
 refused, with the line. That happens when a loop inside one step goes through
-a collection that changes and may hold more than 32 values, when a step has too
+a collection that changes and may hold more than 32 values (which counts for
+most collections that a definition builds by using itself), when a step has too
 many different paths, or when a monitor makes a choice. It also happens for a
 map with several names (unless the keys are just these names, as in
 `{(a, b): 0 for a, b in S}`), for a map made from a list, for a list made from
 pairs, and where the result depends on the order of values other than numbers
-and names. TLA+ writes a copy of
+and names. A definition that uses itself is refused where the export cannot
+tell what kind of value it gives back, or where a step needs it for the state
+it leads to. TLA+ writes a copy of
 `actor A count N` like a number and one of `actor A in S` like its element of
 `S`, so a model or rule that depends on the difference is refused or left out
 as well. So is one that mixes values of different kinds, by comparing a set
-with a list or keeping `{}` in a list of maps, counting with a copy, or putting either where a number belongs.
+with a list or keeping `{}` in a list of maps, counting with a copy, or putting
+either where a number belongs.
 Qedo reports most of these as errors when it gets there.
 
 Some differences remain, because TLC works in another way:
