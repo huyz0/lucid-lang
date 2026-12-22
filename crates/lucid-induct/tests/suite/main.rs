@@ -409,7 +409,7 @@ fn values_of_the_wrong_type_are_refused() {
     let declared = "type P = { x: int }\ntype Q = { x: int }\ntype U = A(i: int) | Aa\n\
         type V = B(i: int) | Bb\nconst Names = {ana, ben}\nvar p: P = P { x: 1 }\n\
         var q: Q = Q { x: 1 }\nvar u: U = Aa\nvar v: V = Bb\nvar t: (int, int) = (1, 2)\n\
-        var who: Names = ana\nvar yes: bool = true\nvar n: int = 1\nvar a: Desk = Desk[1]\n\
+        var who: Names = ana\nconst Low = {2, 5}\nvar low: Low = 2\nvar yes: bool = true\nvar n: int = 1\nvar a: Desk = Desk[1]\n\
         var numbers: list of int max 2 = []\nvar maybe: list of (int or none) max 2 = []\n\
         var pair: (int, int) = (1, 2)\nvar pairs: (int or none, int) = (1, 2)\n\
         var tuples: set of (int, int) = {}\n\
@@ -441,6 +441,7 @@ fn values_of_the_wrong_type_are_refused() {
         "n = t[n]",
         "yes = {(1, 2)} == {(1, 2, 3)}",
         "yes = u == v",
+        "yes = {who} == ({who} | {low})",
         "yes = {1: 2} == n",
         "yes = {1: 2} == [1]",
         "yes = {1} == [1]",

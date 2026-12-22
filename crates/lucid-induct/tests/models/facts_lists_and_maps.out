@@ -21,4 +21,5 @@ one position of a value: proved
 a choice of stored maps: proved
 a choice of maps with some equal keys: proved
 lists of records: proved
+a choice of stored maps with different keys: proved
 no step fails: proved

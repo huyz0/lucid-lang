@@ -14,4 +14,6 @@ parts of a large set: proved
 pairs up to a limit: proved
 stored sets in a large map: proved
 sets in a large map: proved
+pairs from a large set: proved
+a chosen set from a large map: proved
 no step fails: proved
