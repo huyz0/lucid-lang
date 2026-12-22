@@ -1,0 +1,19 @@
+# What may not fit is checked where `y` stands for something else.
+type Op = up | twice | swap | drop
+var a: 0..3 = 0
+var s: set of 0..3 = {0, 1, 2}
+action Change:
+    pick op from Op
+    match op:
+        case up:
+            s = {y + 1 for y in s if y > 0 and y != a and y != a + 1 and y < 3}
+        case twice:
+            s = {y * 2 for y in s if y > 0 and y != a and y != a + 1 and y < 2}
+        case swap:
+            s = {3 - y for y in s if y > 0 and y != a and y != a + 1 and y < 3}
+        case drop:
+            s = {y - 1 for y in s if y > 0 and y != a and y != a + 1 and y < 3}
+    let y = (len(s) * 2 + a) mod 4
+    pick w from {y, 0}
+    a = w
+expect "a": always a < 3

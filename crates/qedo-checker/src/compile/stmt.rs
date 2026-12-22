@@ -3,7 +3,8 @@
 use super::{BindKind, Compiler, Cx, ProcBuild, G};
 use crate::infer;
 use crate::ir::*;
-use qedo_core::ast::{self, ExprKind, StmtKind};
+use crate::value::Value;
+use qedo_core::ast::{self, BinaryOp, ExprKind, StmtKind};
 use qedo_core::Span;
 use std::collections::HashMap;
 
@@ -138,9 +139,12 @@ impl Compiler<'_> {
                 let mut ends = Vec::new();
                 let before = cx.effect;
                 let mut after = before;
+                let mut all_fresh = true;
+                let mut pats = vec![];
                 for case in cases {
                     cx.push();
                     let pat = self.pattern(cx, &case.pattern);
+                    pats.push(pat.clone());
                     if let Some(t) = &ty {
                         if !infer::may_match(t, &pat) {
                             let t = t.show(self.synced());
@@ -162,7 +166,9 @@ impl Compiler<'_> {
                         case.pattern.span,
                     );
                     cx.effect = before;
+                    cx.fresh = false;
                     self.block(cx, &case.body, code);
+                    all_fresh &= cx.fresh;
                     after |= cx.effect;
                     cx.pop();
                     ends.push(Self::emit(code, I::Jump(0), span));
@@ -172,6 +178,7 @@ impl Compiler<'_> {
                     }
                 }
                 cx.effect = after;
+                cx.fresh = all_fresh && (fresh_before || infer::covers(ty.as_ref(), &pats));
                 let end = code.len();
                 for j in ends {
                     code[j].i = I::Jump(end);
@@ -183,6 +190,7 @@ impl Compiler<'_> {
                 body,
             } => {
                 let d = self.expr(cx, domain);
+                let runs = never_empty(&d);
                 cx.push();
                 let iter = cx.local("<loop>", BindKind::Scoped);
                 let vars: Vec<Local> = names
@@ -210,6 +218,8 @@ impl Compiler<'_> {
                     *e = exit;
                 }
                 cx.pop();
+                // Without elements, no `then` of the body is reached.
+                cx.fresh &= fresh_before || runs;
             }
             StmtKind::Loop(body) => {
                 if cx.proc.is_none() {
@@ -509,5 +519,18 @@ impl Compiler<'_> {
                 self.m.slots[slot].init = SlotInit::Fixed(crate::value::Value::Int(entry as i64));
             }
         }
+    }
+}
+
+/// Whether a loop over `e` certainly has something to go through.
+fn never_empty(e: &E) -> bool {
+    match &e.k {
+        K::Lit(Value::Set(s)) => !s.is_empty(),
+        K::Lit(Value::List(xs)) => !xs.is_empty(),
+        K::Set(xs) | K::List(xs) => !xs.is_empty(),
+        K::Binary(BinaryOp::Range, a, b) => {
+            matches!((&a.k, &b.k), (K::Lit(Value::Int(a)), K::Lit(Value::Int(b))) if a <= b)
+        }
+        _ => false,
     }
 }

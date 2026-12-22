@@ -4,7 +4,7 @@ use crate::expr::{part, sort, Cx, Duty, Env, State, R};
 use crate::model::Name;
 use crate::smt;
 use crate::value::{Ty, Val};
-use qedo_core::ast::{AssignOp, Expr, ExprKind as E, Init, Stmt, StmtKind, TypeExpr};
+use qedo_core::ast::{AssignOp, Case, Expr, ExprKind as E, Init, Stmt, StmtKind, TypeExpr};
 use qedo_core::Span;
 
 /// The position of a process that has ended.
@@ -161,16 +161,22 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
         }
         StmtKind::Match { scrutinee, cases } => {
             let mut ends = vec![];
+            let mut fresh = true;
             for case in cases {
                 code.push(Op::Enter);
                 let test = code.len();
                 code.push(Op::Jump(0));
+                at.fresh = false;
                 block(cx, &case.body, code, at)?;
+                fresh &= at.fresh;
                 code.push(Op::Leave);
                 ends.push(code.len());
                 code.push(Op::Jump(0));
                 code[test] = Op::Case(scrutinee, &case.pattern, code.len());
             }
+            // Otherwise there may be no case for a value.
+            let any = |c: &Case| matches!(&c.pattern.kind, E::Name(n) if n.name == "_");
+            at.fresh = fresh && (fresh_before || cases.iter().any(any));
             for end in ends {
                 code[end] = Op::Jump(code.len());
             }

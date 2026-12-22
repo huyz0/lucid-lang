@@ -350,7 +350,7 @@ struct Did {
 
 /// A value that may not fit where it was put.
 #[derive(Clone, Debug)]
-struct Doubt {
+pub(super) struct Doubt {
     id: usize,
     var: usize,
     /// Only when this holds.
@@ -361,14 +361,22 @@ struct Doubt {
     span: Span,
 }
 
+impl Doubt {
+    /// Whether what is written about it mentions `name`.
+    pub fn mentions(&self, name: &str) -> bool {
+        mentions(&self.value, name) || self.when.iter().any(|w| mentions(&w.s, name))
+    }
+}
+
 /// A way through a step so far.
 #[derive(Clone)]
 pub(super) struct Path {
     cx: Cx,
     loops: BTreeMap<Local, Loop>,
     did: Vec<Did>,
-    doubts: Vec<Doubt>,
     /// The state after certainly differs from the state before.
+    /// The starts of the `loop:`s that it went back to.
+    passes: BTreeSet<usize>,
     moved: bool,
     /// The process goes on to another place.
     left: bool,
@@ -532,10 +540,10 @@ impl<'m> Writer<'m> {
     /// Checks now the values that `TypeOK` would not see after the step:
     /// those of `var`, which is about to change again, or all of them.
     fn settle(&mut self, path: &mut Path, sink: &mut Sink, var: Option<usize>) -> R<()> {
-        let doubts = std::mem::take(&mut path.doubts);
+        let doubts = std::mem::take(&mut path.cx.doubts);
         let (now, later): (Vec<_>, _) =
             (doubts.into_iter()).partition(|d| var.is_none_or(|v| v == d.var));
-        path.doubts = later;
+        path.cx.doubts = later;
         for d in now {
             let when = self.all(&d.when);
             let fits = self.has_type(&d.value, &d.ty, &mut path.cx, d.span)?;
@@ -563,7 +571,7 @@ impl<'m> Writer<'m> {
         self.takes(&value.ty, ty, span)?;
         if self.may_misfit(&value.ty, ty) {
             self.doubts += 1;
-            path.doubts.push(Doubt {
+            path.cx.doubts.push(Doubt {
                 id: self.doubts,
                 var,
                 when: vec![],
@@ -1165,13 +1173,13 @@ impl<'m> Writer<'m> {
         // A value from before that one side replaces is checked for both.
         let mut out = base;
         out.cx.bound = q.cx.bound.clone();
-        let known: BTreeSet<usize> = out.doubts.iter().map(|d| d.id).collect();
-        let open = |side: &Path, d: &Doubt| side.doubts.iter().any(|e| e.id == d.id);
-        let (keep, check) = (out.doubts.drain(..)).partition(|d| open(&p, d) && open(&q, d));
-        out.doubts = check;
+        let known: BTreeSet<usize> = out.cx.doubts.iter().map(|d| d.id).collect();
+        let open = |side: &Path, d: &Doubt| side.cx.doubts.iter().any(|e| e.id == d.id);
+        let (keep, check) = (out.cx.doubts.drain(..)).partition(|d| open(&p, d) && open(&q, d));
+        out.cx.doubts = check;
         let mut first = Sink::default();
         self.settle(&mut out, &mut first, None)?;
-        out.doubts = keep;
+        out.cx.doubts = keep;
         let again = |c: &Cond| first.conds.iter().any(|f| f.x.s == c.x.s);
         a.conds.retain(|x| !again(x));
         b.conds.retain(|x| !again(x));
@@ -1200,11 +1208,11 @@ impl<'m> Writer<'m> {
             }
             changes.insert(*var, v);
         }
-        let doubts = [(p.doubts, c.clone()), (q.doubts, not.clone())];
+        let doubts = [(p.cx.doubts, c.clone()), (q.cx.doubts, not.clone())];
         for (side, when) in doubts {
             for mut d in side.into_iter().filter(|d| !known.contains(&d.id)) {
                 d.when.insert(0, when.clone());
-                out.doubts.push(d);
+                out.cx.doubts.push(d);
             }
         }
         out.cx.view.changes = Rc::new(changes);
@@ -1227,7 +1235,17 @@ impl<'m> Writer<'m> {
                 continue;
             }
             match &ins.i {
-                I::Jump(t) => pc = *t,
+                I::Jump(t) => {
+                    // Each pass of a `loop:` ends a step. Where another one
+                    // starts already, no run gets: a `match` without a case
+                    // for the value, or an empty list that never is empty.
+                    let next = !matches!(code.prog.code[*t].i, I::ForNext { .. });
+                    if *t <= pc && next && !path.passes.insert(*t) {
+                        out.push(Item::Is("FALSE".into()));
+                        return Ok(out);
+                    }
+                    pc = *t;
+                }
                 I::When(c) => {
                     // A handler of a monitor that is not interested changes
                     // nothing.
@@ -1584,7 +1602,7 @@ impl<'m> Writer<'m> {
             cx: Cx::new(View::now(), me, names),
             loops: BTreeMap::new(),
             did: vec![],
-            doubts: vec![],
+            passes: BTreeSet::new(),
             moved: false,
             left: false,
             watching: false,
@@ -1665,6 +1683,7 @@ impl<'m> Writer<'m> {
             p.cx = Cx {
                 view: p.cx.view,
                 bound: p.cx.bound,
+                doubts: p.cx.doubts,
                 ..outer.clone()
             };
             p
@@ -2041,6 +2060,7 @@ impl<'m> Writer<'m> {
             };
             let progress = p.progress.contains(&at);
             let mut then = |w: &mut Writer, p: Path| w.finish(p, progress);
+            path.passes.insert(at);
             items.extend(self.run(code, at, path, &mut then)?);
             let name = self.global(&format!("{}_{step}", actor.name), None);
             let mut text = String::new();

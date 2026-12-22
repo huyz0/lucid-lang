@@ -1,0 +1,63 @@
+# Each pass of a `loop:` ends a step, also when a `for` in it finds nothing.
+# It ends no second one where a step has just ended.
+const K = {a, b}
+var s: set of 0..1 = {0}
+var l: list of 0..1 max 1 = []
+action Empty:
+    s = {}
+actor Changing:
+    process:
+        loop:
+            for x in s:
+                then a_
+actor Empty_list:
+    process:
+        loop:
+            for x in l:
+                then a_
+actor Range_:
+    process:
+        loop:
+            for x in 0..0:
+                then a_
+actor Names:
+    process:
+        loop:
+            for x in K:
+                then a_
+actor Items:
+    process:
+        loop:
+            for x in [1]:
+                then a_
+actor Written:
+    process:
+        loop:
+            for x in {len(l)}:
+                then a_
+actor In_order:
+    process:
+        loop:
+            for x in [len(l)]:
+                then a_
+actor No_range:
+    process:
+        loop:
+            for x in 1..0:
+                then a_
+actor Later:
+    process:
+        loop:
+            then b_
+            for x in s:
+                then a_
+actor Last:
+    var n: 0..1 = 0
+    process:
+        loop:
+            for x in 0..1:
+                then a_
+                n = 1 - n
+expect "s": possible s == {}
+check:
+    deadlock off

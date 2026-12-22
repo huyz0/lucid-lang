@@ -8,7 +8,7 @@
 
 use crate::ir::*;
 use crate::ty::Ty;
-use crate::value::Value;
+use crate::value::{Sym, Value};
 use qedo_core::ast::{BinaryOp, QuantKind};
 use std::sync::Arc;
 
@@ -208,6 +208,21 @@ fn same_kind(m: &Model, a: &Value, b: &Value) -> bool {
         (Value::Actor(..), Value::Actor(..)) => keyed(a) || keyed(b),
         _ => keyed(a) || keyed(b) || std::mem::discriminant(a) == std::mem::discriminant(b),
     }
+}
+
+/// Whether every value of type `t` matches one of `pats`.
+pub fn covers(t: Option<&Ty>, pats: &[Pat]) -> bool {
+    let any = |p: &Pat| matches!(p, Pat::Any | Pat::Bind(_));
+    let name = |x: &Sym| {
+        pats.iter()
+            .any(|p| matches!(p, Pat::Variant(y, fs) if x == y && fs.iter().all(|f| any(&f.1))))
+    };
+    pats.iter().any(any)
+        || match t {
+            Some(Ty::OneOf(s)) => s.iter().all(|v| matches!(v, Value::Sym(x) if name(x))),
+            Some(Ty::Union(xs)) => xs.iter().all(|(x, _)| name(x)),
+            _ => false,
+        }
 }
 
 /// Whether a value of type `t` may match pattern `p`. Only the names of

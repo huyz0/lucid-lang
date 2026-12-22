@@ -79,8 +79,9 @@ when Qedo treats copies of an actor as one (`symmetry auto`).
 TLA+ has no way to say `always possible`, `next` or `until`. The command names
 these rules and leaves them out. A model with a step that has no translation is
 refused, with the line. That happens when a loop inside one step goes through a
-collection that changes and may hold more than 32 values (which counts for most
-collections that a definition builds by using itself), when a step has too many
+collection that changes and may hold more than 32 values (which counts for ranges
+up to a `sum`, and for most collections that a definition builds by using
+itself), when a step has too many
 different paths, or when a monitor makes a choice. It also happens for a map
 with several names (unless the keys are just these names, as in `{(a, b): 0 for
 a, b in S}`), for a map made from a list, for a list made from pairs, and where

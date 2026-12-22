@@ -1,5 +1,6 @@
 //! Expressions and values, written in TLA+.
 
+use super::step::Doubt;
 use super::types::{self, fits, join, nothing, numbers, one_of, present, range};
 use super::{Changes, Helper, Src, View, Writer, R};
 use crate::ir::*;
@@ -78,6 +79,9 @@ pub(super) struct Cx {
     pub bound: Vec<String>,
     /// Texts that will stand in the scope of the names bound now.
     pub pending: Vec<String>,
+    /// What the step put somewhere without knowing that it fits. It is
+    /// checked later on.
+    pub doubts: Vec<Doubt>,
     pub depth: usize,
     /// The next value goes where its whole type is checked.
     pub checked: bool,
@@ -93,6 +97,7 @@ impl Cx {
             names: Rc::new(names.to_vec()),
             bound,
             pending: vec![],
+            doubts: vec![],
             depth: 0,
             checked: false,
         }
@@ -112,6 +117,7 @@ impl Cx {
         // A name on its own is free again after its scope.
         locals.any(|x| x.s != name && super::step::mentions(&x.s, name))
             || self.view.changes.values().any(|v| v.mentions(name))
+            || self.doubts.iter().any(|d| d.mentions(name))
             || (self.pending.iter()).any(|s| super::step::mentions(s, name))
     }
 
@@ -141,6 +147,21 @@ fn place(i: &X) -> String {
         Ok(n) => format!("[{}]", n + 1),
         Err(_) => format!("[{} + 1]", i.atom()),
     }
+}
+
+/// The type of the number of elements in a collection of type `t`, or of all
+/// ways to choose `names` of them.
+fn count(t: Option<&Ty>, names: usize) -> Ty {
+    let most = match t {
+        Some(Ty::Set(t) | Ty::Map(t, _)) => t.cardinality(),
+        Some(Ty::List(_, n)) => Some(*n as u128),
+        _ => None,
+    };
+    let most = most.and_then(|n| n.checked_pow(names as u32));
+    range(
+        most.and_then(|n| i32::try_from(n).ok())
+            .map(|n| (0, n.into())),
+    )
 }
 
 fn bool_x(s: String, level: u8) -> X {
@@ -1175,10 +1196,17 @@ impl Writer<'_> {
     }
 
     /// Binds names to every combination of elements, keeping count of equal
-    /// ones: the bound pattern, the set it is in, and what to define first.
-    fn each(&mut self, binds: &[Local], domain: &E, cx: &mut Cx) -> R<(String, String, String)> {
+    /// ones: the bound pattern, the set it is in, what to define first, and
+    /// how many there may be.
+    fn each(
+        &mut self,
+        binds: &[Local],
+        domain: &E,
+        cx: &mut Cx,
+    ) -> R<(String, String, String, Ty)> {
         let d = self.expr(domain, cx, None)?;
         let kind = types::plain(self.m, &d.ty);
+        let count = count(kind.as_ref().map(present), binds.len());
         let (names, set, lets) = match kind.as_ref().map(present) {
             Some(Ty::List(t, _)) => {
                 let mut names = vec![];
@@ -1199,11 +1227,11 @@ impl Writer<'_> {
             }
         };
         Ok(match names.as_slice() {
-            [one] => (one.clone(), set, lets),
+            [one] => (one.clone(), set, lets, count),
             many => {
                 let set = format!("({set})");
                 let sets = vec![set; many.len()].join(" \\X ");
-                (format!("<<{}>>", many.join(", ")), sets, lets)
+                (format!("<<{}>>", many.join(", ")), sets, lets, count)
             }
         })
     }
@@ -1237,7 +1265,7 @@ impl Writer<'_> {
                 ))
             }
             QuantKind::Count | QuantKind::Sum => {
-                let (name, set, lets) = self.each(binds, domain, cx)?;
+                let (name, set, lets, most) = self.each(binds, domain, cx)?;
                 let count = kind == QuantKind::Count;
                 let filter = filter.map(|f| self.text(f, NOT, cx)).transpose()?;
                 let at = body.span;
@@ -1261,11 +1289,7 @@ impl Writer<'_> {
                         format!("{sum}([{name} \\in {set} |-> {lets}{body}])")
                     }
                 };
-                let ty = if count {
-                    self.count(&domain.k, binds.len())
-                } else {
-                    Ty::Int
-                };
+                let ty = if count { most } else { Ty::Int };
                 Ok(X::tight(s, ty))
             }
             QuantKind::Map => {
@@ -1287,14 +1311,6 @@ impl Writer<'_> {
                 domain.span,
                 "`for each` only starts a property",
             )),
-        }
-    }
-
-    /// The type of `count … in …` for a fixed set.
-    fn count(&self, domain: &K, names: usize) -> Ty {
-        match (domain, names) {
-            (K::Lit(Value::Set(s)), 1) => Ty::Range(0, s.len() as i64),
-            _ => Ty::Int,
         }
     }
 
@@ -1460,15 +1476,11 @@ impl Writer<'_> {
         let kind = kind.as_ref().map(present);
         Ok(match b {
             Len => match kind {
-                Some(Ty::Set(_)) => {
-                    let most = args.first().map(|a| self.count(&a.k, 1));
-                    X::tight(format!("Cardinality({})", x.s), most.unwrap_or(Ty::Int))
+                Some(Ty::Set(_)) => X::tight(format!("Cardinality({})", x.s), count(kind, 1)),
+                Some(Ty::Map(..)) => {
+                    X::tight(format!("Cardinality(DOMAIN {})", x.atom()), count(kind, 1))
                 }
-                Some(Ty::Map(..)) => X::tight(format!("Cardinality(DOMAIN {})", x.atom()), Ty::Int),
-                Some(Ty::List(_, n)) => {
-                    let most = i64::try_from(*n).ok();
-                    X::tight(format!("Len({})", x.s), range(most.map(|n| (0, n))))
-                }
+                Some(Ty::List(..)) => X::tight(format!("Len({})", x.s), count(kind, 1)),
                 Some(Ty::Tuple(ts)) => self.value(&Value::Int(ts.len() as i64)),
                 _ => return Err(unclear()),
             },
