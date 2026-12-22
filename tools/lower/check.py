@@ -59,7 +59,8 @@ def prove(lucid, source, host, method, directory):
     path.write_text(text.replace("SOURCE", str(source)))
     command = [lucid, "prove", path, "--lower", "--action", "take", "--timeout-ms", "20000"]
     run = subprocess.run(command, capture_output=True, text=True)
-    return run.returncode, run.stdout + run.stderr
+    # Several first runs may build the translator, which they say on stderr.
+    return run.returncode, run.stderr + run.stdout
 
 
 def matches(kind, detail, line, code, report):

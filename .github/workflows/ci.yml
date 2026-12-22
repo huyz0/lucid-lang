@@ -79,12 +79,21 @@ jobs:
         with:
           go-version: "1.24"
           cache-dependency-path: tools/lower/go/go.sum
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
       - name: Install proof solver
         run: sudo apt-get update && sudo apt-get install -y z3
       - name: Build the checker
         run: cargo build --release -p lucid-checker
       - name: Vet
         run: go -C tools/lower/go vet ./...
+      - name: Build the Kotlin cases
+        run: gradle -p tools/lower/cases/kotlin classes
       - name: Check the verdicts
         run: python3 tools/lower/check.py target/release/lucid
 
