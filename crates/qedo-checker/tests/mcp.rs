@@ -266,7 +266,7 @@ fn check_a_model() {
     let text = c
         .call("check", json!({"path": "examples/transfer.qed"}))
         .unwrap();
-    let first = "FAILS: at least one rule is broken.\n  \"money is conserved\"\n\nChecking ";
+    let first = "FAILS: at least one rule is broken or cannot be checked.\n  \"money is conserved\"\n\nChecking ";
     assert!(text.starts_with(first), "{text}");
     assert!(text.contains("✗ \"money is conserved\" fails after 6 steps:\n    0. initial state"));
     assert!(text.contains("✓ \"both transfers can finish\" holds\n"));
@@ -288,7 +288,7 @@ fn check_a_model() {
     // A model that cannot start is no pass either.
     let stuck = "var x: 0..1 = 0\nassume x == 1\n";
     let text = c.call("check", json!({"source": stuck})).unwrap();
-    let first = "FAILS: at least one rule is broken.\n  the model itself\n";
+    let first = "FAILS: at least one rule is broken or cannot be checked.\n  the model itself\n";
     assert!(text.starts_with(first), "{text}");
     let unknown = "var x: 0..1 = 0\naction A:\n    x = 1\nexpect \"small\": always x < 1\n";
     let text = c
@@ -304,6 +304,14 @@ fn check_a_model() {
         .unwrap();
     assert!(text.starts_with("NOT DECIDED: "), "{text}");
     assert_eq!(text.matches("not found in the part").count(), 2, "{text}");
+    // A goal that was not found is not listed with the rules that are broken.
+    let both = "var x: 0..5 = 0\naction Up:\n    x = (x + 1) mod 6\n\
+        expect \"goal\": possible x == 3\nexpect \"small\": for each n in 1..2: always x < n\n\
+        check:\n    max depth 2\n";
+    let text = c.call("check", json!({"source": both})).unwrap();
+    let first =
+        "FAILS: at least one rule is broken or cannot be checked.\n  \"small\" for n = 1\n\n";
+    assert!(text.starts_with(first), "{text}");
     c.close();
 }
 
@@ -313,7 +321,7 @@ fn a_long_answer_begins_with_what_is_broken() {
     let many = "const N = 1\nvar x: 0..1 = 0\naction Go:\n    x = 1 - x\n\
         expect \"odd\": always N mod 40 != 7\ncheck:\n    N in 1..100\n";
     let text = c.call("check", json!({"source": many})).unwrap();
-    let first = "FAILS: at least one rule is broken.\n  \"odd\" with N = 7\n  \"odd\" with N = 47\n  \"odd\" with N = 87\n\n";
+    let first = "FAILS: at least one rule is broken or cannot be checked.\n  \"odd\" with N = 7\n  \"odd\" with N = 47\n  \"odd\" with N = 87\n\n";
     assert!(text.starts_with(first), "{text}");
     assert!(text.contains(" lines left out "));
     let all = many.replace("!= 7", "== 99");
@@ -336,6 +344,15 @@ fn a_time_limit_stops_a_check() {
     assert!(text.contains("the time limit"));
     let took = start.elapsed().as_secs_f64();
     assert!((1.0..40.0).contains(&took), "{took}");
+    // Also when a few states have very many steps.
+    let wide = "var a: 0..150 = 0\nvar b: 0..150 = 0\naction F:\n    pick v from 0..150\n    \
+        pick w from 0..150\n    a = v\n    b = w\n";
+    let start = Instant::now();
+    let text = c
+        .call("check", json!({"source": wide, "time_limit": 1}))
+        .unwrap();
+    assert!(text.starts_with("NOT DECIDED: "), "{text}");
+    assert!(start.elapsed() < Duration::from_secs(30));
     c.close();
 }
 
@@ -437,6 +454,11 @@ fn walk_through_a_model() {
     assert!(text.contains("\nState now:\n  alice = 40\n"), "{text}");
     assert!(text.contains("\n  Transfer[1].a is 50\n"), "{text}");
     assert!(text.contains("\n  alice + bob is "), "{text}");
+    let was = |steps: Value| json!({"source": UP, "steps": steps, "show": ["x - was x"]});
+    let now = c.call("explore", was(json!([0, 0]))).unwrap();
+    assert!(now.contains("\n  x - was x is 1\n"), "{now}");
+    let now = c.call("explore", was(json!([]))).unwrap();
+    assert!(now.contains("\n  x - was x is 0\n"), "{now}");
     assert!(text.contains("\nThe run ends here, in a finished state.\n"));
     assert!(
         text.contains("\nBroken here: \"money is conserved\"\n"),
@@ -467,6 +489,12 @@ fn walk_through_a_model() {
     assert!(text.ends_with("the model checks N = 1; N = 2"), "{text}");
     let none = json!({"source": several, "constants": {"M": 1}});
     c.call("explore", none).unwrap_err();
+    for (most, last) in [(100, "; N = 100"), (101, "; N = 100; …")] {
+        let many = several.replace("1..2", &format!("1..{most}"));
+        let none = json!({"source": many, "constants": {"N": 0}});
+        let text = c.call("explore", none).unwrap_err();
+        assert!(text.ends_with(last), "{text}");
+    }
     c.close();
 }
 
@@ -484,14 +512,16 @@ fn what_check_does_differently_from_a_walk() {
              check:\n    {setting}\n"
         )
     };
-    let stops = "`check` does not go on from here";
     let depth = limits("max depth 2");
-    assert!(!walk(&depth, json!([0])).contains(stops));
+    assert!(!walk(&depth, json!([0])).contains("as long as"));
     let text = walk(&depth, json!([0, 0]));
-    assert!(text.contains("from here (`max depth`).\n"), "{text}");
+    assert!(
+        text.contains("\nThis run is as long as `max depth`, "),
+        "{text}"
+    );
     assert!(text.contains("\nOnly `check` can judge: \"later\", \"back\"\n"));
     let only = limits("explore only where x < 1");
-    assert!(!walk(&only, json!([])).contains(stops));
+    assert!(!walk(&only, json!([])).contains("does not go on"));
     let text = walk(&only, json!([0]));
     assert!(
         text.contains("from here (`explore only where`).\n"),
@@ -529,7 +559,15 @@ fn other_files_are_found_from_the_model() {
     let path = json!({"path": model.to_str().unwrap()});
     let text = c.call("check", path.clone()).unwrap();
     assert!(text.starts_with("HOLDS: "), "{text}");
-    c.call("explore", path).unwrap();
+    c.call("explore", path.clone()).unwrap();
+    // The other file matters: this one does something else.
+    fs::write(
+        dir.join("simple.qed"),
+        simple.replace("y = 1 - y", "when y == 1\n    y = 0"),
+    )
+    .unwrap();
+    let text = c.call("check", path).unwrap();
+    assert!(text.starts_with("FAILS: "), "{text}");
     c.close();
     fs::remove_dir_all(dir).unwrap();
 }
@@ -638,7 +676,8 @@ impl Solver {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("qedo mcp {name} {}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let script = "#!/bin/sh\necho $$ >> \"$0.pids\"\nexec sleep 60\n";
+        let script =
+            "#!/bin/sh\necho $$ >> \"$0.pids\"\necho \"$@\" >> \"$0.args\"\nexec sleep 60\n";
         fs::write(dir.join("z3"), script).unwrap();
         fs::set_permissions(dir.join("z3"), fs::Permissions::from_mode(0o755)).unwrap();
         Solver(dir)
@@ -672,7 +711,7 @@ impl Solver {
 #[test]
 fn solvers_end_with_their_call() {
     let prove = |id: i32| {
-        let arguments = json!({"path": "examples/lock.qed", "timeout": 50});
+        let arguments = json!({"path": "examples/lock.qed", "timeout": 3600});
         let params = json!({"name": "prove", "arguments": arguments, "_meta": meta()});
         json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params}).to_string()
     };
@@ -680,6 +719,8 @@ fn solvers_end_with_their_call() {
     let mut c = Client::with(vec![solver.0.clone()]);
     c.write(&prove(70));
     solver.wait(|n| n > 0);
+    let asked = fs::read_to_string(solver.0.join("z3.args")).unwrap();
+    assert!(asked.contains(" -t:3600000\n"), "{asked}");
     // The id is taken until the call ends.
     c.write(&prove(70));
     let refused = c.read();
@@ -689,6 +730,13 @@ fn solvers_end_with_their_call() {
     c.write(&prove(71));
     solver.wait(|n| n > 0);
     c.close();
+    solver.wait(|n| n == 0);
+    // Also when the server has no time to end them.
+    let mut c = Client::with(vec![solver.0.clone()]);
+    c.write(&prove(72));
+    solver.wait(|n| n > 0);
+    c.child.kill().unwrap();
+    c.child.wait().unwrap();
     solver.wait(|n| n == 0);
     fs::remove_dir_all(solver.0).unwrap();
 }
@@ -726,7 +774,8 @@ fn progress_and_cancelling() {
         assert_eq!(params["progressToken"], "p1");
         assert!(params["message"].as_str().unwrap().contains("states"));
         let now = params["progress"].as_u64().unwrap();
-        assert!(now > last);
+        // One a second.
+        assert!(now >= last + 900, "{last} {now}");
         last = now;
     }
     // The server still answers, and says nothing more about a cancelled call.

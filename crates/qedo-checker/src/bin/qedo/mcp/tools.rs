@@ -72,7 +72,7 @@ pub(super) fn list() -> Value {
             json!({
                 "path": path,
                 "source": source,
-                "time_limit": count("Stop exploring after this many seconds and report what was found. 60 if left out. Rules about whole runs are then checked on that part, which can take longer."),
+                "time_limit": count("Stop exploring after this many seconds and report what was found. 60 if left out. The step in progress is finished first, and rules about whole runs are then checked on that part, so the answer can take longer."),
                 "max_states": count("Stop after this many states, instead of the model's own limit"),
                 "simulate": count("Follow this many random runs instead of every state. For models that are too large: a pass proves nothing."),
                 "seed": {"type": "integer", "minimum": 0, "description": "Picks the random runs of `simulate`"},
@@ -259,11 +259,13 @@ fn check(job: &Job) -> Outcome {
         ..Options::all_cores()
     };
     if let Some(token) = job.token.clone() {
+        let stop = job.stop.clone();
         let second = Duration::from_secs(1);
         let gate = Mutex::new(Gate::new(start, second, second));
         options.progress = Some(Arc::new(move |p| {
             let now = Instant::now();
-            if gate.lock().expect("not poisoned").due(now) {
+            let due = gate.lock().expect("not poisoned").due(now);
+            if due && !stop.load(Ordering::Relaxed) {
                 super::send(&json!({
                     "jsonrpc": "2.0",
                     "method": "notifications/progress",
@@ -299,7 +301,7 @@ fn check(job: &Job) -> Outcome {
 /// incomplete check.
 fn verdict(reports: &[Report]) -> &'static str {
     if reports.iter().any(Report::breaks) {
-        "FAILS: at least one rule is broken."
+        "FAILS: at least one rule is broken or cannot be checked."
     } else if reports.iter().all(|r| r.all_hold() && !r.limits.any()) {
         "HOLDS: every rule holds in every reachable state."
     } else {
@@ -320,10 +322,12 @@ fn broken(reports: &[Report]) -> String {
         if r.error.is_some() {
             names.push(format!("  the model itself{sweep}\n"));
         }
-        for result in &r.results {
-            if !matches!(result.verdict, Verdict::Holds | Verdict::Witnessed(_)) {
-                names.push(format!("  \"{}\"{sweep}\n", result.name));
-            }
+        for result in r.results.iter().filter(|result| result.breaks()) {
+            let instance = match result.binding.as_str() {
+                "" => String::new(),
+                values => format!(" for {values}"),
+            };
+            names.push(format!("  \"{}\"{instance}{sweep}\n", result.name));
         }
     }
     let more = names.len().saturating_sub(MOST);
@@ -461,7 +465,8 @@ fn explore(job: &Job) -> Outcome {
             .iter()
             .find(|(n, _)| *n == group)
             .expect("added");
-        let env = qedo_checker::eval::Env::new(&m, state);
+        let mut env = qedo_checker::eval::Env::new(&m, state);
+        env.prev = &run[steps.len().saturating_sub(1)].state;
         let value = match qedo_checker::eval::eval(&env, &levels[0], &mut vec![]) {
             Ok(v) => m.show(&v),
             Err(e) => format!("error: {}", e.message),
@@ -486,7 +491,7 @@ fn explore(job: &Job) -> Outcome {
         return Ok(out);
     }
     if let Some(limit) = beyond(&m, state, steps.len()) {
-        out.push_str(&format!("\n`check` does not go on from here ({limit}).\n"));
+        out.push_str(&format!("\n{limit}\n"));
     }
     out.push_str("\nPossible next steps:\n");
     let hidden = choices.len().saturating_sub(CHOICES);
@@ -520,7 +525,10 @@ fn pick(job: &Job, models: Vec<Model>) -> Result<Model, String> {
             known.is_some_and(|(_, value)| m.show(value) == text(v))
         })
     };
-    let all: Vec<_> = models.iter().take(CHOICES).map(constants).collect();
+    let mut all: Vec<_> = models.iter().take(CHOICES).map(constants).collect();
+    if models.len() > CHOICES {
+        all.push("…".into());
+    }
     let found = models.into_iter().find(fits);
     found.ok_or_else(|| match all[0].as_str() {
         "" => "the model checks only one value of each constant, so leave out `constants`".into(),
@@ -528,14 +536,15 @@ fn pick(job: &Job, models: Vec<Model>) -> Result<Model, String> {
     })
 }
 
-/// The setting that keeps a check from going past a state, if one does.
+/// What to say if a setting may keep a check from going past a state.
 fn beyond(m: &Model, state: &explore::State, depth: usize) -> Option<&'static str> {
     if m.settings.max_depth.is_some_and(|most| depth >= most) {
-        return Some("`max depth`");
+        return Some("This run is as long as `max depth`, so `check` goes on only if a shorter one leads here.");
     }
     let constraint = m.settings.constraint.as_ref()?;
     let within = explore::holds(m, constraint, 0, state, &state[..], &[], false);
-    (!matches!(within, Ok(true))).then_some("`explore only where`")
+    (!matches!(within, Ok(true)))
+        .then_some("`check` does not go on from here (`explore only where`).")
 }
 
 fn after(changes: &[String]) -> String {
@@ -546,19 +555,21 @@ fn after(changes: &[String]) -> String {
 }
 
 /// Runs another command of `qedo`, so that a call that is cancelled ends at
-/// once. The exit code says what was found, and 2 that nothing was.
+/// once: it ends when its input does. The exit code says what was found, and 2 that nothing was.
 fn command(job: &Job, args: &[String]) -> Outcome {
     let program = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut command = Command::new(program);
     command
+        .args(["mcp", super::CHILD])
         .args(args)
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    // Its own group, so that its solvers end with it.
+    // Its own group, so that it can end its solvers.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = command.spawn().map_err(|e| e.to_string())?;
+    let mut input = child.stdin.take();
     let mut out = child.stdout.take().expect("piped");
     let mut err = child.stderr.take().expect("piped");
     let errors = std::thread::spawn(move || {
@@ -573,11 +584,7 @@ fn command(job: &Job, args: &[String]) -> Outcome {
     });
     let status = loop {
         if job.stop.load(Ordering::Relaxed) {
-            #[cfg(unix)]
-            let _ = Command::new("kill")
-                .args(["-KILL", "--", &format!("-{}", child.id())])
-                .status();
-            let _ = child.kill();
+            drop(input.take());
         }
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
             break status;
@@ -593,7 +600,6 @@ fn command(job: &Job, args: &[String]) -> Outcome {
         Some(0..=1) => Ok(text),
         // Rules that were not proved are an answer too.
         Some(2) if errors.is_empty() => Ok(text),
-        Some(2) => Err(text),
         _ => Err(format!("qedo {}: {status}\n{text}", args[0])),
     }
 }
@@ -613,7 +619,7 @@ fn prove(job: &Job) -> Outcome {
         if seconds > LONGEST {
             return Err(format!("`timeout` is at most {LONGEST} seconds"));
         }
-        args.extend(["--timeout-ms".into(), (seconds * 1000).to_string()]);
+        args.extend(["--timeout-ms".into(), format!("{seconds}000")]);
     }
     command(job, &args)
 }

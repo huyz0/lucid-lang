@@ -84,12 +84,7 @@ impl Report {
     /// Whether a property fails, or cannot be checked for a reason other than
     /// the limits of the exploration.
     pub fn breaks(&self) -> bool {
-        self.error.is_some()
-            || self.results.iter().any(|r| match r.verdict {
-                Verdict::Fails(_) => true,
-                Verdict::Unknown(_) => !self.limits.any(),
-                _ => false,
-            })
+        self.error.is_some() || self.results.iter().any(PropResult::breaks)
     }
 
     /// Whether the check ran out of states or time before it was finished.
@@ -322,7 +317,7 @@ fn decide(
     key: (usize, usize),
 ) -> Verdict {
     let missing = |why: &str| match ex.limits.any() {
-        true => Verdict::Unknown("not found in the part that was explored".into()),
+        true => Verdict::Unknown(explore::NOT_FOUND.into()),
         false => Verdict::Fails(Trace {
             steps: vec![],
             loop_start: None,

@@ -12,7 +12,10 @@ use crate::store::StateStore;
 use crate::value::Value;
 use std::cell::Cell;
 use std::collections::VecDeque;
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 pub type State = Arc<[Value]>;
 
@@ -203,6 +206,21 @@ pub struct PropResult {
     /// The `for each` values of the instance that failed, if any.
     pub binding: String,
     pub verdict: Verdict,
+}
+
+/// Why a goal that was not reached is undecided when some states were left out.
+pub(crate) const NOT_FOUND: &str = "not found in the part that was explored";
+
+impl PropResult {
+    /// Whether the property fails, or cannot be checked for a reason other
+    /// than the limits of the exploration.
+    pub fn breaks(&self) -> bool {
+        match &self.verdict {
+            Verdict::Fails(_) => true,
+            Verdict::Unknown(why) => why != NOT_FOUND,
+            Verdict::Holds | Verdict::Witnessed(_) => false,
+        }
+    }
 }
 
 /// Why a check did not cover the whole state space.
@@ -483,7 +501,8 @@ pub struct Options {
     pub workers: usize,
     /// Called after each batch of states with the numbers so far.
     pub progress: Option<ProgressFn>,
-    /// Asked after each batch; `true` stops the exploration (a time limit).
+    /// Asked before each state, and with `disk` after each batch; `true` stops
+    /// the exploration (a time limit).
     pub stop: Option<StopFn>,
     /// Settings that replace the model's own (from the command line).
     pub engine: Option<Engine>,
@@ -867,7 +886,21 @@ struct Ctx<'a> {
     /// needs their bytes even when the state already exists.
     lookup: bool,
     /// Out of time: only evaluate, do not expand.
-    stopped: bool,
+    stopped: AtomicBool,
+    /// Says whether the time is up, if that may happen between two states.
+    stop: Option<&'a StopFn>,
+}
+
+impl Ctx<'_> {
+    fn out_of_time(&self) -> bool {
+        if !self.stopped.load(Ordering::Relaxed) {
+            if !self.stop.is_some_and(|stop| stop()) {
+                return false;
+            }
+            self.stopped.store(true, Ordering::Relaxed);
+        }
+        true
+    }
 }
 
 /// Computes the successors of a state (on a worker thread), and evaluates
@@ -945,7 +978,7 @@ fn expand_state(
             .collect(),
         conds: c0..b.conds.len(),
     };
-    if cx.stopped {
+    if cx.out_of_time() {
         x.expand = Expand::Stopped;
         return x;
     }
@@ -1210,7 +1243,8 @@ impl<'m> Builder<'m> {
             layout: self.g.states.layout(),
             graph: &self.g,
             lookup: false,
-            stopped,
+            stopped: AtomicBool::new(stopped),
+            stop: None,
         }
     }
 
@@ -1642,6 +1676,10 @@ pub fn explore_with(
         let batch_end = b.g.states.len().min(i + 2048 * workers);
         let mut cx = b.ctx(stopped);
         cx.lookup = workers > 1;
+        // A checkpoint needs every state before it to be expanded.
+        if opts.disk.is_none() {
+            cx.stop = opts.stop.as_ref();
+        }
         let g = &b.g;
         const RUN: usize = 32;
         let n = (i..batch_end).len().div_ceil(RUN);
@@ -1653,7 +1691,7 @@ pub fn explore_with(
             xs.reserve(range.len());
             expand_run(m, g, range, &cx, bufs, |x| xs.push(x));
         });
-        drop(cx);
+        let cut = !stopped && cx.stopped.into_inner();
         let numbered = if workers > 1 {
             b.number_new(runs, &mut pool)
         } else {
@@ -1703,7 +1741,8 @@ pub fn explore_with(
             bufs.clear();
         }
         b.progress(opts, i);
-        let stop = !stopped && i < b.g.states.len() && opts.stop.as_ref().is_some_and(|s| s());
+        let left = !stopped && i < b.g.states.len();
+        let stop = cut || left && opts.stop.as_ref().is_some_and(|s| s());
         #[cfg(unix)]
         if let Some(c) = &mut disk {
             if !stopped && (stop || c.due()) {
@@ -2637,15 +2676,28 @@ mod engine_tests {
 
     #[test]
     fn stopping_cuts_only_unfinished_searches() {
-        // Everything fits in the first batch: nothing is left to cut.
-        let m = model("var x: 0..1 = 0\naction A:\n    x = 0\n");
-        let stop = Options {
-            stop: Some(Arc::new(|| true)),
-            ..Options::default()
+        // Time for `n` states.
+        let after = |n: usize| {
+            let asked = std::sync::atomic::AtomicUsize::new(0);
+            Options {
+                stop: Some(Arc::new(move || asked.fetch_add(1, Ordering::Relaxed) >= n)),
+                ..Options::default()
+            }
         };
-        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &stop).unwrap();
+        let m = model("var x: 0..1 = 0\naction A:\n    x = 0\n");
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &after(1)).unwrap();
         assert!(!ex.limits.time);
-        // A bigger search is cut after its first batch.
+        assert_eq!(ex.graph.edges.len(), 1);
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &after(0)).unwrap();
+        assert!(ex.limits.time);
+        assert_eq!(ex.graph.edges.len(), 0);
+        // The states of one batch are not all expanded.
+        let m = model("var x: 0..99 = any\naction A:\n    x = 0\n");
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &after(7)).unwrap();
+        assert!(ex.limits.time);
+        assert_eq!((ex.graph.states.len(), ex.graph.edges.len()), (100, 7));
+        let stop = after(0);
+        // A bigger search is cut too.
         let m = model("var x: 0..9999 = 0\naction Up:\n    when x < 9999\n    x += 1\n");
         let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &stop).unwrap();
         assert!(ex.limits.time);

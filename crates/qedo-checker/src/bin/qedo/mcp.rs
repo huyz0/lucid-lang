@@ -13,7 +13,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 #[path = "mcp/guide.rs"]
@@ -42,8 +42,12 @@ const INSTRUCTIONS: &str = "Qedo checks models of concurrent and distributed des
 Its language is new, so call `guide` before you write a model. Then call `check`, and \
 `explore` to follow single runs. A rule that fails comes with the shortest run that breaks it.";
 
-/// How long calls may still take when the client has closed the input.
-const GRACE: Duration = Duration::from_secs(1);
+/// How long calls may still take when the client has closed the input, in
+/// hundredths of a second.
+const GRACE: usize = 100;
+
+/// `qedo mcp --child …`: another command of `qedo`, run for the server.
+pub(super) const CHILD: &str = "--child";
 
 /// Tools read a large model with deep expressions, as the command does on
 /// its main thread.
@@ -137,10 +141,27 @@ pub(super) fn run() -> ExitCode {
 
 /// Waits until no call is running, but not long.
 fn finished(running: &Running) {
-    let start = Instant::now();
-    while start.elapsed() < GRACE && !running.lock().expect("not poisoned").is_empty() {
+    for _ in 0..GRACE {
+        if running.lock().expect("not poisoned").is_empty() {
+            return;
+        }
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// Ends this process, with the solvers that it started, once its standard
+/// input ends. The server holds the other end, so that happens when it stops
+/// the call and also when it is killed.
+pub(super) fn end_with_parent() {
+    std::thread::spawn(|| {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        // The process leads its own group.
+        #[cfg(unix)]
+        let _ = std::process::Command::new("kill")
+            .args(["-KILL", "--", &format!("-{}", std::process::id())])
+            .status();
+        std::process::exit(1);
+    });
 }
 
 /// Handles one message. A tool call goes on in its own thread.
@@ -195,6 +216,7 @@ fn era(method: &str, params: &Map<String, Value>, greeted: bool) -> Result<bool,
             format!("`_meta` needs `{CAPABILITIES_KEY}`"),
         )),
         Some(other) => Err(Failure {
+            // The earlier revisions cannot be asked for in a request.
             data: Some(json!({"supported": [MODERN], "requested": other})),
             ..failure(UNSUPPORTED_VERSION, "Unsupported protocol version")
         }),
@@ -293,23 +315,17 @@ fn call(id: Value, mut params: Map<String, Value>, modern: bool, running: &Runni
     };
     let work = move || {
         let run = std::panic::AssertUnwindSafe(|| tool(&job));
-        let result = match std::panic::catch_unwind(run) {
-            Ok(outcome) => {
-                let (text, error) = match outcome {
-                    Ok(text) => (text, false),
-                    Err(text) => (text, true),
-                };
-                let content = json!([{"type": "text", "text": text}]);
-                Ok(finish(
-                    json!({"content": content, "isError": error}),
-                    modern,
-                ))
-            }
-            Err(_) => Err(failure(-32603, format!("`{name}` stopped unexpectedly"))),
+        let outcome = std::panic::catch_unwind(run)
+            .unwrap_or_else(|_| Err(format!("`{name}` stopped unexpectedly")));
+        let (text, error) = match outcome {
+            Ok(text) => (text, false),
+            Err(text) => (text, true),
         };
+        let content = json!([{"type": "text", "text": text}]);
+        let result = json!({"content": content, "isError": error});
         // Nobody waits for the answer of a cancelled call.
         if !stop.load(Ordering::Relaxed) {
-            answer(&id, result);
+            answer(&id, Ok(finish(result, modern)));
         }
         calls.lock().expect("not poisoned").remove(&key);
     };

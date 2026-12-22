@@ -64,7 +64,10 @@ mod service;
 mod studio;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    run(&std::env::args().skip(1).collect::<Vec<_>>())
+}
+
+fn run(args: &[String]) -> ExitCode {
     let Some((cmd, rest)) = args.split_first() else {
         return usage();
     };
@@ -97,7 +100,14 @@ fn native_command(cmd: &str, rest: &[String]) -> ExitCode {
         "patterns" => patterns(rest),
         "locations" => attach::locations(rest),
         "lsp" if rest.is_empty() => lsp::run(),
-        "mcp" if rest.is_empty() => mcp::run(),
+        "mcp" => match rest {
+            [] => mcp::run(),
+            [first, command @ ..] if first == mcp::CHILD => {
+                mcp::end_with_parent();
+                run(command)
+            }
+            _ => usage(),
+        },
         "bindings" => attach::bindings(rest),
         "service" => service::run(rest),
         "attach" => attach::discover(rest),

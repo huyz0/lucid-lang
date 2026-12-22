@@ -19,8 +19,12 @@ const USAGE: &str = include_str!("../../src/bin/qedo/usage.txt");
 
 #[test]
 fn lsp_rejects_extra_arguments_before_starting_stdio() {
-    for server in ["lsp", "mcp"] {
-        let (code, stdout, stderr) = qedo(&[server, "unexpected.qed"]);
+    for args in [
+        &["lsp", "unexpected.qed"][..],
+        &["mcp", "unexpected.qed"],
+        &["mcp", "unexpected.qed", "--version"],
+    ] {
+        let (code, stdout, stderr) = qedo(args);
         assert_eq!(code, 2);
         assert!(stdout.is_empty());
         assert_eq!(stderr, USAGE);
@@ -301,7 +305,15 @@ fn a_rule_that_cannot_be_checked_is_no_pass() {
     report.results[0].verdict = qedo_checker::Verdict::Unknown("why".into());
     assert!(report.breaks());
     report.limits.depth = true;
-    assert!(!report.breaks());
+    assert!(report.breaks());
+    // Only a goal that was not found may still be found.
+    let source = "var x: 0..5 = 0\naction Up:\n    x = (x + 1) mod 6\n\
+        expect \"goal\": possible x == 3\ncheck:\n    max depth 2\n";
+    let report = qedo_checker::check(source).unwrap().remove(0);
+    assert!(!report.breaks() && !report.all_hold());
+    let source = source.replace("possible x == 3", "eventually 1 / (x - 1) == 5");
+    let report = qedo_checker::check(&source).unwrap().remove(0);
+    assert!(report.breaks());
 }
 
 #[test]
