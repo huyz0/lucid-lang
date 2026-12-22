@@ -34,7 +34,7 @@ There is one rule per line, and a rule can name several variables. In a drawing,
 
 ## Groups
 
-`group Name = expression` puts the states with the same value in one group, so a large state graph can be read. Studio opens with the first group and lists the others under **Group by**.
+`group Name = expression` puts the states with the same value in one group, so a large state graph can be read. Studio opens with the first group, unless another one has a saved layout, and lists all of them under **Group by**.
 
 ```qedo
 view:

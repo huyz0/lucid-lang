@@ -10,7 +10,7 @@ To start, open **Examples** in the sidebar. It has seven lessons with comments, 
 
 Studio checks the model shortly after each edit. **Validation** lists every rule with its result.
 
-- Choose **Replay** beside a failed rule to walk through the run that breaks it. Each step shows what changed and where it is in the code.
+- Choose **Replay** beside a failed rule to walk through the run that breaks it. Each step names what ran and shows every value after it. If the step is an action, Studio also marks it in the code.
 - Click an error or a failed rule to go to its line and to its place in the picture.
 - **Fix** offers a correction for common mistakes, such as a misspelled name or a range written backwards. **Fix all** lets you review all of them first. A mistake that needs a decision about the design has no fix.
 - Open **State graph** to see every state that the model can reach. In **Inspector**, choose any next step to follow a run of your own.
@@ -58,7 +58,7 @@ view:
     group Investigation = alice, Transfer[1], alice + bob == 100
 ```
 
-Studio opens with the first one. Commas make groups inside groups: `Investigation` groups by Alice's balance, then by the first transfer, then by whether the money adds up. Parentheses make one combined value. A state where the expression has no value goes to **Undefined**.
+Studio opens with the first one, unless another grouping has a saved layout. Commas make groups inside groups: `Investigation` groups by Alice's balance, then by the first transfer, then by whether the money adds up. Parentheses make one combined value. A state where the expression has no value goes to **Undefined**.
 
 Groups and filters change only the picture, never the result of a check.
 
