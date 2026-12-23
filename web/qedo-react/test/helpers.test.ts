@@ -108,6 +108,19 @@ describe("hints", () => {
     expect(hintFor(m, "x")).toBeNull();
   });
 
+  it("takes chips from a colour rule only where no other rule gives a shape", () => {
+    const grid = view(["x"], ["grid"]);
+    const chips = view(["x"], ["chip", "colours"], { 1: "red" });
+    const want = { widget: "grid", colours: { 1: "#cf222e" } };
+    expect(hintFor(model([grid, chips]), "x")).toEqual(want);
+    expect(hintFor(model([chips, grid]), "x")).toEqual(want);
+    expect(hintFor(model([chips]), "x")?.widget).toBe("chip");
+  });
+
+  it("has no colours for names that every object has", () => {
+    expect(hintFor(model([view(["x"], ["bar"])]), "x")!.colours.constructor).toBeUndefined();
+  });
+
   it("reads the direction of arrows", () => {
     const words = (...w: string[]) => hintFor(model([view(["x"], w)]), "x");
     expect(words("edges")).toEqual({ widget: "edges", colours: {} });

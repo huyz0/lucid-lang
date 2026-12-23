@@ -113,7 +113,7 @@ function cells(items: Value[], k: "list" | "set" | "tuple", hint: Hint | null, m
   const shown = items.slice(0, MAX_ITEMS);
   const parts: { s: string; w: number; fill: string | null }[] = shown.map((v) => {
     const s = truncate(show(v), CHIP, 160);
-    const fill = v.k === "enum" ? (hint?.colours[s] ?? colourFor(s)) : null;
+    const fill = v.k === "enum" ? (hint?.colours[v.v] ?? colourFor(v.v)) : null;
     return { s, w: measure(s, CHIP) + 12, fill };
   });
   if (items.length > shown.length) {
@@ -262,7 +262,7 @@ function grid(value: Value, hint: Hint | null): Widget | null {
       <g>
         {rows.flatMap((row, i) =>
           row.map((v, j) => {
-            const fill = v?.k === "enum" ? (hint?.colours[v.v] ?? colourFor(v.v)) : hint?.colours[labels[i][j]];
+            const fill = v?.k === "enum" ? (hint?.colours[v.v] ?? colourFor(v.v)) : v === null ? undefined : hint?.colours[show(v)];
             return (
               <g key={`${i},${j}`}>
                 <rect
@@ -299,9 +299,9 @@ function edges(entries: [Value, Value][], hint: Hint | null): Widget {
   const at = new Map(right.map((v, i) => [show(v), i]));
   const boxes = (values: Value[]) => {
     const drawn = values.map((v) => {
-      const s = truncate(show(v), CHIP, 140);
-      const asked = hint?.colours[s];
-      return chip(s, asked ?? (v.k === "enum" ? colourFor(s) : theme.panel));
+      const s = show(v);
+      const fill = hint?.colours[s] ?? (v.k === "enum" ? colourFor(s) : theme.panel);
+      return chip(truncate(s, CHIP, 140), fill);
     });
     return { drawn, w: Math.max(0, ...drawn.map((d) => d.w)) };
   };

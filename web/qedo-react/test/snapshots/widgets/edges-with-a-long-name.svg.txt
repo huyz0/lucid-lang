@@ -1,0 +1,21 @@
+w=229.2 h=22
+<svg>
+<g>
+<path d="M 33.6 31 L 83.6 31 M 78.3 28.1 L 83.6 31 L 78.3 33.9" fill="none" stroke="#656d76" stroke-width="1.3">
+</path>
+<g>
+<g>
+<rect x="10" y="22" width="20.6" height="18" rx="9" fill="#f6f8fa" stroke="#d0d7de">
+</rect>
+<text x="20.3" y="35" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">1</text>
+</g>
+</g>
+<g>
+<g>
+<rect x="86.6" y="22" width="152.6" height="18" rx="9" fill="#eac54f">
+</rect>
+<text x="162.9" y="35" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">a_value_with_a_very_…</text>
+</g>
+</g>
+</g>
+</svg>

@@ -81,6 +81,7 @@ function ring(boxes: { w: number; h: number }[]) {
 export function StateView({ model, state, prev = null, caption, title = "State", className }: StateViewProps) {
   const idPrefix = useIdPrefix();
   const diff = changed(model, prev, state);
+  const messageOf = new Map(model.channels.map((c) => [c.name, c.message]));
   const typeOf = new Map(model.globals.map((g) => [g.name, g.type]));
   const make = (key: string, name: string, value: Value, type: string | null, hintName: string): Line => ({
     key,
@@ -283,7 +284,7 @@ export function StateView({ model, state, prev = null, caption, title = "State",
 
   section(
     "CHANNELS",
-    state.channels.map((q) => make(`c:${q.name}`, q.name, { k: "list", items: q.messages }, null, q.channel)),
+    state.channels.map((q) => make(`c:${q.name}`, q.name, { k: "list", items: q.messages }, messageOf.get(q.channel) ?? null, q.channel)),
   );
 
   const height = y + PAD;

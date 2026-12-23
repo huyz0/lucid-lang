@@ -42,11 +42,16 @@ export function hintFor(model: Model, name: string, type: string | null = null):
     return null;
   }
   // The name's own colours win, value by value, over its actor's and its type's.
-  const hint: Hint = { widget: "", colours: {} };
+  // No prototype, since a value may be called `constructor`.
+  const hint: Hint = { widget: "", colours: Object.create(null) };
   for (const rules of [ofType, named(actor), named(name)]) {
     Object.assign(hint.colours, colours(rules.filter((h) => h.widget.includes("colours")).at(-1)?.options ?? {}));
   }
-  const shape = shapes.filter((h) => h.widget[0] !== "colours" && h.widget[0] !== "state").at(-1)?.widget;
+  // `chip colours` is a shape only where no other rule gives one.
+  const shape = (
+    shapes.filter((h) => !h.widget.includes("colours")).at(-1) ??
+    shapes.filter((h) => h.widget[0] !== "colours" && h.widget[0] !== "state").at(-1)
+  )?.widget;
   if (shape !== undefined) {
     hint.widget = WIDGETS[shape[0]] ?? shape[0] ?? "";
     if (hint.widget === "edges" && shape[1] === "from" && shape[2] === "value") {

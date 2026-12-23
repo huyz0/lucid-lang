@@ -72,6 +72,8 @@ const CASES: Case[] = [
   { name: "edges", value: map([int(1), en("a")], [int(2), { k: "none" }], [int(3), en("a")]), hint: hint("edges", { 1: "#e0a30c" }) },
   { name: "edges back", value: map([int(1), en("a")]), hint: { ...hint("edges"), reverse: true } },
   { name: "edges to sets", value: map([en("a"), set(int(1), int(2), int(3))], [en("b"), list(int(3))]), hint: hint("edges") },
+  { name: "edges with a long name", value: map([int(1), en("a_value_with_a_very_long_name")]), hint: hint("edges", { a_value_with_a_very_long_name: "#eac54f" }) },
+  { name: "list with a long name", value: list(en("a_value_with_a_very_long_name")), hint: hint("list", { a_value_with_a_very_long_name: "#eac54f" }) },
   { name: "edges to none", value: map([en("a"), { k: "none" }]), hint: hint("edges") },
   { name: "edges of a list", value: list(int(1)), hint: hint("edges") },
   { name: "edges of an empty map", value: map(), hint: hint("edges") },

@@ -16,7 +16,7 @@ There is one rule per line, and a rule can name several variables. If two rules 
 | --- | --- | --- | --- |
 | `light as state colours {red: "#d33"}` | colours the values of one variable | yes | yes |
 | `light as chip colours {red: "#d33"}` | the same, and it also colours numbers in drawings | yes | yes |
-| `Colour as colours {red: "red"}` | colours every variable of an enum type | yes | yes |
+| `Colour as colours {red: "red"}` | colours the variables of an enum type (in drawings, not those of a monitor) | yes | yes |
 | `Go as transition {colour: "blue"}` | colours the arrows of an action | yes | no |
 | `state when P as colour "red"` | colours the whole state where P is true | yes | yes |
 | `show total = alice + bob` | adds a value worked out from the state, in the state and in each step of a run | yes | yes |
@@ -30,7 +30,7 @@ There is one rule per line, and a rule can name several variables. If two rules 
 
 ## Colours
 
-- Write one of the names slate, blue, mint, green, amber, yellow, orange and red, or a hex colour such as `"#d33"` or `"#dd3333"`. Another name is ignored.
+- Write one of the names slate, blue, mint, green, amber, yellow, orange and red, or a hex colour such as `"#d33"` or `"#dd3333"`. Another name gives the default colour.
 - A colour map can use the values of an enum, `true` and `false`, or numbers: `walking as state colours {true: "#36c"}`. For numbers in a drawing, write `chip colours`.
 - The colours of a variable win over those of its type, value by value.
 - For a variable of an actor, name the actor: `Client.phase as state colours {idle: "#888"}`. For its action, write `Client.Ask as transition {colour: "blue"}`.
@@ -38,7 +38,7 @@ There is one rule per line, and a rule can name several variables. If two rules 
 
 ## Shapes and extra values
 
-- `show name = expression` takes any expression about one state. If it has no value in a state, such as a division by zero, that state leaves it out. The name must not be a variable. It can have a rule of its own: `total as chip`.
+- `show name = expression` takes an expression about one state, like `state when`. To show `enabled(Go)`, put it in a `def` first. A state where the expression has no value, for example because it divides by zero, leaves it out, so a value that never appears has a mistake in it. The name must not be a variable. It can have a rule of its own: `total as chip`.
 - `edges` can end with `from key to value` or `from value to key` for the direction of the arrows. A value that is a set or list gets one arrow for each item, and `none` gets no arrow.
 - `grid` takes a list or map whose values are lists or maps, such as `map 1..3 to map 1..3 to Mark`, or a map from pairs `(row, column)`. `none` is an empty cell.
 - A map with more than 16 keys has no arrows, and a grid has at most 16 rows and 16 columns. A larger value keeps its usual drawing.
