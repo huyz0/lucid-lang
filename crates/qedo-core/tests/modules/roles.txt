@@ -1,0 +1,295 @@
+use "lock.qed" as L
+var held: 0..1 = 0
+actor Client count 3 is L.User (may crash):
+    var seen: 0..3 = 0
+    action Look:
+        seen = turns
+expect "free": possible L.held == Client[1]
+-----
+use "lock.qed" as L
+actor Client is L.User
+-----
+use "lock.qed" as L
+actor A is L.User
+actor B is L.User
+actor C is A
+actor D is L.Nobody
+actor E is L.held
+actor F is M.User
+-----
+use "lock.qed" as L with limit = seen
+var seen: 0..3 = 0
+actor A is L.User:
+    var seen: 0..3 = 0
+-----
+use "lock.qed" as L with limit = seen
+var seen: 0..3 = 0
+actor A is L.User:
+    var other: 0..3 = 0
+    action seen:
+        other = 1
+-----
+use "deep.qed" as D
+actor Main is D.Own
+actor Other count D.L.N is D.L.Nothing
+-----
+use "owner.qed" as L
+var spare: 0..1 = 0
+var busy: 0..1 = 0
+actor A is L.Owner:
+    var free: bool = true
+    def ready = true
+    timer late: 0..2
+    action Take:
+        when free and busy == 0 and spare == 0
+-----
+use "uses.qed" as L with wire = net
+channel net: 0..3 max 1
+channel other: 0..3 max 1
+const Max = 3
+var x: 0..3 = 0
+actor A is L.Role:
+    var net: 0..1 = 0
+    var min: 0..1 = 0
+    action enter:
+        match x:
+            case Max:
+                x = max(1, 2)
+            case v:
+                x = v
+    on 1 from net:
+        x = 1
+-----
+use "uses.qed" as L
+channel other: 0..3 max 1
+actor A is L.Role:
+    def min(a: 0..3) = a
+    on 1 from other:
+        min = 1
+-----
+use "mail.qed" as L
+channel other: 0..3 max 1
+actor A is L.Role:
+    on 1 from other:
+        got = 1
+    ignore 2
+-----
+use "mail.qed" as L
+type S = got | lost
+var s: S = lost
+var t: S = lost
+actor A is L.Role:
+    action Look:
+        match s:
+            case got:
+                t = got
+            case lost:
+                t = lost
+===== mail.qed
+channel mail per Role: 0..3 max 1
+actor Role count 1:
+    var got: 0..1 = 0
+    on 1 from mail[me]:
+        got = 1
+===== uses.qed
+channel wire: 0..3 max 1
+actor Role count 1:
+    var Max: 0..3 = 0
+    var v: 0..3 = 0
+    def max(a: 0..3, b: 0..3) = 3
+    process:
+        loop:
+            receive 0 from wire
+            then enter
+            Max = min(1, 2)
+    on 2 from wire:
+        Max = 1
+    ignore 3
+===== owner.qed
+var held: 0..3 = 0
+actor Owner count 2:
+    def free = held == 0
+    var ready: 0..1 = 0
+    var busy: 0..1 = 0
+    timer late: 0..1
+    action Take:
+        when free
+        held += 1
+===== lock.qed
+const N = 2
+var held: User or none = none
+var limit: 0..3 = 0
+actor User count N (may pause):
+    var turns: 0..3 = 0
+    process:
+        when held == none and turns < limit
+        held = me
+        turns += 1
+        then
+        held = none
+actor Nothing
+def client(Client: User) = held == Client
+===== deep.qed
+use "lock.qed" as L
+actor Own is L.User
+=====>
+var held: 0..1 = 0
+actor Client count 3 (may crash, may pause):
+  var seen: 0..3 = 0
+  action Look:
+    seen = turns
+  var turns: 0..3 = 0
+  process:
+    when (and (== L.held none) (< turns L.limit))
+    L.held = me
+    turns += 1
+    then
+    L.held = none
+expect "free": (possible (== L.held ([] Client 1)))
+const L.N = 2
+var L.held: Client or none = none
+var L.limit: 0..3 = 0
+actor L.Nothing:
+def L.client(L.Client: Client) = (== L.held L.Client)
+-----
+actor Client count L.N (may pause):
+  var turns: 0..3 = 0
+  process:
+    when (and (== L.held none) (< turns L.limit))
+    L.held = me
+    turns += 1
+    then
+    L.held = none
+const L.N = 2
+var L.held: Client or none = none
+var L.limit: 0..3 = 0
+actor L.Nothing:
+def L.client(L.Client: Client) = (== L.held L.Client)
+-----
+error: `A` already is `L.User`
+ --> 3:12
+  |
+3 | actor B is L.User
+  |            ^^^^^^
+error: an actor can only be an actor of a module, like `Lock.User`
+ --> 4:12
+  |
+4 | actor C is A
+  |            ^
+error: there is no actor `L.Nobody`
+ --> 5:12
+  |
+5 | actor D is L.Nobody
+  |            ^^^^^^^^
+error: there is no actor `L.held`
+ --> 6:12
+  |
+6 | actor E is L.held
+  |            ^^^^^^
+error: an actor can only be an actor of a module, like `Lock.User`
+ --> 7:12
+  |
+7 | actor F is M.User
+  |            ^^^^^^
+-----
+error: lock.qed, line 4: `A` declares `seen`, which `L.User` uses for something else
+ --> 1:5
+  |
+1 | use "lock.qed" as L with limit = seen
+  |     ^^^^^^^^^^
+-----
+var seen: 0..3 = 0
+actor A count L.N (may pause):
+  var other: 0..3 = 0
+  action seen:
+    other = 1
+  var turns: 0..3 = 0
+  process:
+    when (and (== L.held none) (< turns seen))
+    L.held = me
+    turns += 1
+    then
+    L.held = none
+const L.N = 2
+var L.held: A or none = none
+actor L.Nothing:
+def L.client(L.Client: A) = (== L.held L.Client)
+-----
+actor Main count D.L.N (may pause):
+  var turns: 0..3 = 0
+  process:
+    when (and (== D.L.held none) (< turns D.L.limit))
+    D.L.held = me
+    turns += 1
+    then
+    D.L.held = none
+actor Other count D.L.N:
+const D.L.N = 2
+var D.L.held: Main or none = none
+var D.L.limit: 0..3 = 0
+def D.L.client(D.L.Client: Main) = (== D.L.held D.L.Client)
+-----
+error: owner.qed, line 2: `A` declares `free`, and so does `L.Owner`
+ --> 1:5
+  |
+1 | use "owner.qed" as L
+  |     ^^^^^^^^^^^
+error: owner.qed, line 2: `A` declares `late`, and so does `L.Owner`
+ --> 1:5
+  |
+1 | use "owner.qed" as L
+  |     ^^^^^^^^^^^
+error: owner.qed, line 2: `A` declares `ready`, and so does `L.Owner`
+ --> 1:5
+  |
+1 | use "owner.qed" as L
+  |     ^^^^^^^^^^^
+error: owner.qed, line 2: `A` declares `Take`, and so does `L.Owner`
+ --> 1:5
+  |
+1 | use "owner.qed" as L
+  |     ^^^^^^^^^^^
+error: `A` uses `busy` for something else than what `L.Owner` declares
+ --> 4:7
+  |
+4 | actor A is L.Owner:
+  |       ^
+-----
+error: uses.qed, line 2: `A` declares `enter`, and so does `L.Role`
+ --> 1:5
+  |
+1 | use "uses.qed" as L with wire = net
+  |     ^^^^^^^^^^
+error: `A` uses `Max` for something else than what `L.Role` declares
+ --> 6:7
+  |
+6 | actor A is L.Role:
+  |       ^
+error: `A` uses `max` for something else than what `L.Role` declares
+ --> 6:7
+  |
+6 | actor A is L.Role:
+  |       ^
+-----
+error: uses.qed, line 2: `A` declares `min`, which `L.Role` uses for something else
+ --> 1:5
+  |
+1 | use "uses.qed" as L
+  |     ^^^^^^^^^^
+error: uses.qed, line 2: `A` and `L.Role` receive from different channels, and an `ignore` would be about both
+ --> 1:5
+  |
+1 | use "uses.qed" as L
+  |     ^^^^^^^^^^
+-----
+error: mail.qed, line 2: `A` and `L.Role` receive from different channels, and an `ignore` would be about both
+ --> 1:5
+  |
+1 | use "mail.qed" as L
+  |     ^^^^^^^^^^
+-----
+error: `A` uses `got` for something else than what `L.Role` declares
+ --> 5:7
+  |
+5 | actor A is L.Role:
+  |       ^

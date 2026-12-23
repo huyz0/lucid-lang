@@ -26,7 +26,7 @@ pub fn plans(
     if action_ids(m)?.get(action) != Some(&true) {
         return Err(format!("expected a counted actor action, found {action}"));
     }
-    let owner = action.split_once('.').unwrap().0;
+    let owner = action.rsplit_once('.').unwrap().0;
     let copies = m.actors.iter().find(|a| a.name == owner).unwrap().copies;
     let len = points
         .checked_add(1)

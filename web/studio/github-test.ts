@@ -82,6 +82,8 @@ export async function testRepositories(page: Page) {
     "specs/simple.qed": simple,
     "specs/detailed.qed":
       simple.replace("simple", "detailed") + '\nrefines "simple.qed"',
+    "specs/lib/counter.qed": 'use "../simple.qed" as Inner',
+    "specs/modules.qed": 'use "lib/counter.qed" as Lib\n' + simple,
     "specs/broken.qed": simple + '\nrefines "../../secret.qed"',
     "specs/<img src=x>.qed": simple,
     "src/Bank.java":
@@ -227,11 +229,12 @@ export async function testRepositories(page: Page) {
   await status.getByText("no branch, tag or commit gone").waitFor();
   await page.fill("#repoAddress", "a/b");
   await page.press("#repoAddress", "Enter");
-  await status.getByText("10 models in a/b").waitFor();
+  await status.getByText("12 models in a/b").waitFor();
   assert.match(await status.innerText(), /left out part of the list/);
   assert.equal(await page.locator("#repo img").count(), 0);
   assert.deepEqual(await page.locator("#repoList b").allInnerTexts(), [
     "specs",
+    "specs/lib",
     "tests",
   ]);
   await page.fill("#repoFilter", "DETAIL");
@@ -492,6 +495,18 @@ export async function testRepositories(page: Page) {
   assert.equal(requests[0], "/repos/a/b/commits/feature/x");
   await page.locator("#badge").getByText("All passed").waitFor();
   assert.equal(requests.at(-1), "/a/b/" + commit + "/specs/simple.qed");
+
+  // A module can use a file that only the module names.
+  await retry(
+    "repo=a/b&ref=feature/x&model=specs/modules.qed",
+    "a/b@feature/x",
+    "modules.qed",
+  );
+  await page.locator("#badge").getByText("All passed").waitFor();
+  assert.deepEqual(requests.slice(-2), [
+    "/a/b/" + commit + "/specs/lib/counter.qed",
+    "/a/b/" + commit + "/specs/simple.qed",
+  ]);
 
   // A newer link wins over a repository that is still loading.
   let release = () => {};

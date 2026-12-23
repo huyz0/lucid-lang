@@ -114,6 +114,10 @@ impl Index {
         use ItemKind as I;
         match item {
             I::Const { name, .. } => self.declare(name, "const", None),
+            // Its names are not in this file.
+            I::Use {
+                alias: Some(name), ..
+            } => self.declare(name, "module", Some(format!("{}.", name.name))),
             I::Type { name, def } => {
                 self.declare(name, "type", None);
                 let fields = |fs: &[Field]| {
@@ -214,6 +218,16 @@ impl Index {
         s.ty.clone()
     }
     fn global(&mut self, n: &Ident) -> Ty {
+        // `Lock.Phase` as a type.
+        if let Some((module, _)) = n.name.split_once('.') {
+            let start = n.span.start as usize;
+            let module = Ident {
+                name: module.into(),
+                span: Span::new(start, start + module.len()),
+            };
+            self.hit(self.get("", &module), &module);
+            return Some(n.name.clone());
+        }
         self.hit(self.get("", n), n)
     }
     fn member(&mut self, t: Ty, n: &Ident) -> Ty {
@@ -739,6 +753,13 @@ mod tests {
         assert_eq!(groups(src, "open"), vec![vec![4, 8, 9, 10], vec![6, 8, 12]]);
         assert_eq!(groups(src, "c"), vec![vec![7, 8], vec![9, 9], vec![10, 10]]);
         assert!(groups(src, "peer").is_empty());
+    }
+    #[test]
+    fn modules() {
+        let src = "use \"lock.qed\" as Lock with N = 2\nvar x: Lock.Phase = Lock.idle\nactor A is Lock.User:\n    var held: bool = true\nexpect \"x\": always Lock.held == A";
+        assert_eq!(groups(src, "Lock"), vec![vec![1, 2, 2, 3, 5]]);
+        // The `held` of the module is another one.
+        assert_eq!(groups(src, "held"), vec![vec![4]]);
     }
     #[test]
     fn unstable_receiver_and_invalid_syntax() {

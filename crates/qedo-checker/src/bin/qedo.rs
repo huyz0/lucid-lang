@@ -259,11 +259,11 @@ fn check(rest: &[String]) -> ExitCode {
         || args.value("--model").is_some()
         || args.value("--exclude-model").is_some();
     #[cfg(target_family = "wasm")]
-    let selected: Vec<(String, String)> = if bulk { return usage() } else { vec![] };
+    let selected: Vec<(String, String, String)> = if bulk { return usage() } else { vec![] };
     #[cfg(not(target_family = "wasm"))]
     let selected = if bulk {
         match models::sources(&args) {
-            Ok(v) => v,
+            Ok(v) => v.into_iter().map(|s| (s.label, s.path, s.text)).collect(),
             Err(code) => return code,
         }
     } else {
@@ -281,10 +281,10 @@ fn check(rest: &[String]) -> ExitCode {
         args.files
             .iter()
             .filter(|_| !bulk)
-            .map(|path| model_source(path, None).map(|src| (path.clone(), src))),
+            .map(|path| model_source(path, None).map(|src| (path.clone(), path.clone(), src))),
     );
     for input in inputs {
-        let (path, src) = match input {
+        let (label, path, src) = match input {
             Ok(v) => v,
             Err(code) => return code,
         };
@@ -308,7 +308,7 @@ fn check(rest: &[String]) -> ExitCode {
                     return ExitCode::from(2);
                 }
                 for d in diags {
-                    eprintln!("{path}:\n{}\n", d.render(&src));
+                    eprintln!("{label}:\n{}\n", d.render(&src));
                 }
                 return ExitCode::from(2);
             }

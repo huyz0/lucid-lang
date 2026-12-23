@@ -26,9 +26,14 @@ impl Attachment {
                             .all(|b| b.is_ascii_alphanumeric() || b" ./_-".contains(&b))
                 }
                 "package" => value.split('.').all(bind::ident),
-                "state" | "observe" => {
-                    !value.is_empty() && value.split_whitespace().all(bind::ident)
+                // `bind` explains why `Lock.owner` cannot be bound.
+                "state" => {
+                    !value.is_empty()
+                        && value
+                            .split_whitespace()
+                            .all(|v| v.split('.').all(bind::ident))
                 }
+                "observe" => !value.is_empty() && value.split_whitespace().all(bind::ident),
                 "model" | "host" | "reset" => bind::ident(value),
                 _ => {
                     key.strip_prefix("action.")

@@ -186,3 +186,30 @@ fn discovery_requires_a_standalone_model_and_unique_methods() {
     p.write("bank.qed",&MODEL.replace("done when", "actor Clerk count 2:\n    action transfer:\n        when alice >= 10\n        alice -= 10\n        bob += 10\n\ndone when"));
     assert!(p.cli(&args, false).contains("ambiguous action"));
 }
+
+#[test]
+fn code_is_bound_to_variables_of_the_main_model() {
+    let p = Project::new("modules");
+    p.write("Bank.java", "class Bank { void reset(){} int[] observe(){return null;} boolean pay(int t){return true;} }");
+    let config = "model: Bank\nhost: Bank\nsource: Bank.java\nstate: B.alice B.bob\nreset: reset\nobserve: observe\naction.B.Teller.transfer: pay\n";
+    p.write("bank.attach.yaml", config);
+    let bind = ["bind", "main.qed", "--attach", "bank.attach.yaml"];
+    p.write("main.qed", "model \"Bank\"\nuse \"bank.qed\" as B\n");
+    let error = p.cli(&bind, false);
+    assert!(error.contains("cannot be bound to B.alice"), "{error}");
+    let main = "model \"Bank\"
+use \"bank.qed\" as B with alice = alice, bob = bob
+var alice: 0..30 = 30
+var bob: 0..30 = 0
+";
+    p.write("main.qed", main);
+    p.write(
+        "bank.attach.yaml",
+        &config.replace("B.alice B.bob", "alice bob"),
+    );
+    assert!(p.cli(&bind, true).contains("B.Teller"));
+    let mut prove = vec!["prove", "main.qed", "--attach", "bank.attach.yaml"];
+    prove.extend(["--impl", "Bank", "--action", "B.Teller.transfer"]);
+    let error = p.cli(&prove, false);
+    assert!(error.contains("uses modules"), "{error}");
+}

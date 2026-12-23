@@ -29,7 +29,7 @@ const WIDGETS: Record<string, string> = {
  * A hint on an actor also applies to its variables.
  */
 export function hintFor(model: Model, name: string): Hint | null {
-  const actor = name.includes(".") ? name.slice(0, name.indexOf(".")) : null;
+  const actor = name.includes(".") ? name.slice(0, name.lastIndexOf(".")) : null;
   let found: Hint | null = null;
   for (const h of model.view) {
     if (h.show !== null) {

@@ -157,7 +157,7 @@ pub struct Explorer {
     reports: Vec<Report>,
     graphs: Vec<Option<Graph>>,
     order: Option<Order>,
-    /// What `refines` may read. `None` leaves files that it names unchecked.
+    /// What `use` and `refines` may read. `None` leaves files that it names unchecked.
     files: Option<BTreeMap<String, Result<String, String>>>,
 }
 
@@ -168,12 +168,12 @@ impl Explorer {
         Self::default()
     }
 
-    /// Gives the text of a file that `refines` names, for the next check.
+    /// Gives the text of a file that the model names, for the next check.
     pub fn provide(&mut self, name: String, source: String) {
         self.files.get_or_insert_default().insert(name, Ok(source));
     }
 
-    /// Says why a file that `refines` names cannot be read.
+    /// Says why a file that the model names cannot be read.
     pub fn unavailable(&mut self, name: String, why: String) {
         self.files.get_or_insert_default().insert(name, Err(why));
     }

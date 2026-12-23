@@ -1,0 +1,19 @@
+# A lock with one owner at a time, for `use "lock.qed" as Lock`.
+model "Lock"
+
+const N = 2
+var held: Owner or none = none
+def free = held == none
+
+actor Owner count N:
+    process:
+        loop:
+            when free
+            held = me
+            then release
+            held = none
+            then again
+
+expect "nobody takes it from its owner":
+    always (was held == none or held == none or held == was held)
+expect "it can be taken": possible not free

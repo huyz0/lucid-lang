@@ -16,6 +16,7 @@
 pub mod ast;
 pub mod diagnostic;
 pub mod lexer;
+pub mod modules;
 pub mod outline;
 pub mod parser;
 pub mod patterns;
