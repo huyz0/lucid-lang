@@ -581,8 +581,8 @@ pub struct Options {
 /// Where and how to keep states on disk (see [`Options::disk`]).
 #[derive(Clone, Debug)]
 pub struct DiskOptions {
-    /// The directory for the state file (`states.bin`) and the checkpoint
-    /// (`checkpoint.bin`).
+    /// The directory for the files with states and steps and the checkpoint
+    /// (`checkpoint.bin`). Resuming needs all of them.
     pub dir: std::path::PathBuf,
     /// Continue from the checkpoint in `dir` instead of starting over.
     pub resume: bool,
