@@ -3,6 +3,7 @@
 use crate::explore::{self, Exploration, Limits, PropResult, Trace, Verdict};
 use crate::ir::*;
 use crate::live;
+use crate::places::Covered;
 use crate::value::Value;
 use std::fmt::Write as _;
 
@@ -17,6 +18,8 @@ pub struct Report {
     pub limits: Limits,
     /// Steps taken per unit, by unit name.
     pub fired: Vec<(String, u64)>,
+    /// The steps that the model writes, and which of them happened.
+    pub coverage: Vec<Covered>,
     /// A model error found while checking (for example a bad initial value).
     pub error: Option<String>,
     /// The whole reachable graph, kept only for small models (for drawing).
@@ -68,6 +71,7 @@ impl Report {
             depth: 0,
             limits: Limits::default(),
             fired: vec![],
+            coverage: vec![],
             graph: None,
         }
     }
@@ -289,6 +293,7 @@ fn run_inner(
         .collect();
     let report = Report {
         results,
+        coverage: crate::places::coverage(&m, &fired_n, &ex.graph.events),
         states: ex.graph.states.len(),
         steps: ex.graph.steps,
         depth: ex.max_depth,

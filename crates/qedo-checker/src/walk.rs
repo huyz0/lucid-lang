@@ -12,7 +12,7 @@
 
 use crate::eval::{eval, Env, EvalError};
 use crate::exec::{successors, Outcome};
-use crate::explore::{holds, State, TraceStep};
+use crate::explore::{holds, State, Trace, TraceStep};
 use crate::ir::*;
 use crate::report::describe_step;
 use crate::value::Value;
@@ -93,6 +93,23 @@ pub fn choices(m: &Model, state: &State) -> Vec<Choice> {
         }
     }
     out
+}
+
+/// The steps of a counterexample or witness, as if they were taken one by one.
+pub fn replay(m: &Model, trace: &Trace) -> Vec<Taken> {
+    let before = std::iter::once(None).chain(trace.steps.iter().map(Some));
+    let steps = trace.steps.iter().zip(before).map(|(step, before)| {
+        let same = |c: &Choice| match &c.result {
+            Ok(t) => t.progress && t.events == step.events && t.state == step.state,
+            Err(_) => false,
+        };
+        let choices = before.map_or(vec![], |before| choices(m, &before.state));
+        Taken {
+            step: step.clone(),
+            progress: choices.iter().any(same),
+        }
+    });
+    steps.collect()
 }
 
 fn failed(m: &Model, unit: u32, why: String) -> Choice {
@@ -220,6 +237,20 @@ mod tests {
         let full = &next[0].result.as_ref().unwrap().state;
         let next = choices(&m, full);
         assert_eq!(next.len(), 2, "{:?}", texts(&next));
+    }
+
+    #[test]
+    fn a_trace_is_replayed_with_its_progress() {
+        let src = "var x: 0..2 = 0\naction Up (progress):\n    when x == 0\n    x = 1\n\
+                   action Two:\n    when x == 1\n    x = 2\nexpect \"small\": always x < 2\n";
+        let report = crate::check(src).unwrap().remove(0);
+        let crate::Verdict::Fails(trace) = &report.result("small").unwrap().verdict else {
+            panic!("it fails");
+        };
+        let run = replay(&report.model, trace);
+        let progress: Vec<_> = run.iter().map(|t| t.progress).collect();
+        assert_eq!(progress, [false, true, false]);
+        assert_eq!(run[2].state, trace.steps[2].state);
     }
 
     #[test]

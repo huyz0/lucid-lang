@@ -1,0 +1,94 @@
+//! Works out expressions that are not part of a model in one of its states.
+use qedo_checker::{
+    eval::{eval, Env},
+    ir::Model,
+    value::Value,
+};
+use qedo_core::Diagnostic;
+
+/// One model for each combination of constants.
+pub(super) fn compile(path: &str, source: &str) -> Result<Vec<Model>, Vec<Diagnostic>> {
+    let parsed = qedo_core::refine::parse(source, Some(&crate::loader(path)));
+    match parsed.has_errors() {
+        true => Err(parsed.diagnostics),
+        false => qedo_checker::compile::compile(source, &parsed.model),
+    }
+}
+
+/// Expressions compiled into a model, as groups of its `view`.
+pub(super) struct Expressions {
+    name: String,
+}
+
+impl Expressions {
+    /// Adds expressions to a model that has no mistakes itself.
+    pub(super) fn add(
+        path: &str,
+        source: &str,
+        expressions: &[String],
+    ) -> Result<(Expressions, Vec<Model>), String> {
+        // A name that the model does not use.
+        let mut name = "QedoShown".to_string();
+        while source.contains(&name) {
+            name.push('_');
+        }
+        let mut more = format!("{source}\nview:\n");
+        for (i, e) in expressions.iter().enumerate() {
+            if e.contains(['\n', '\r', '#']) || e.trim().is_empty() {
+                return Err(format!("expected an expression of one line, not `{e}`"));
+            }
+            more.push_str(&format!("    group {name}{i} = ({e})\n"));
+        }
+        let models = compile(path, &more).map_err(|diagnostics| {
+            let messages = diagnostics.iter().map(|d| d.message.as_str());
+            messages.collect::<Vec<_>>().join("; ")
+        })?;
+        let added = Expressions { name };
+        for (i, e) in expressions.iter().enumerate() {
+            if added.levels(&models[0], i).len() != 1 {
+                return Err(format!("expected one expression, not `{e}`"));
+            }
+        }
+        Ok((added, models))
+    }
+
+    fn levels<'m>(&self, m: &'m Model, i: usize) -> &'m [qedo_checker::ir::E] {
+        let name = format!("{}{i}", self.name);
+        let group = m.view_groups.iter().find(|(n, _)| *n == name);
+        &group.expect("added to every model").1
+    }
+
+    /// The value of expression `i` in a state reached from `prev`.
+    pub(super) fn value(
+        &self,
+        m: &Model,
+        i: usize,
+        prev: &[Value],
+        state: &[Value],
+    ) -> Result<Value, String> {
+        let mut env = Env::new(m, state);
+        env.prev = prev;
+        eval(&env, &self.levels(m, i)[0], &mut vec![]).map_err(|e| e.message)
+    }
+}
+
+/// A value of an argument as text. Some clients write 60 as 60.0.
+pub(super) fn whole(v: &serde_json::Value) -> String {
+    let text = v.to_string();
+    text.strip_suffix(".0").map_or(text.clone(), str::to_string)
+}
+
+/// Whether a model has the values that were chosen for its constants.
+pub(super) fn fits(m: &Model, chosen: &serde_json::Map<String, serde_json::Value>) -> bool {
+    chosen.iter().all(|(name, v)| {
+        let text = v.as_str().map_or_else(|| whole(v), str::to_string);
+        let known = m.sweep.iter().find(|(n, _)| n == name);
+        known.is_some_and(|(_, value)| m.show(value) == text)
+    })
+}
+
+/// The constants of a sweep, such as `N = 3`.
+pub(super) fn constants(m: &Model) -> String {
+    let values = m.sweep.iter().map(|(n, v)| format!("{n} = {}", m.show(v)));
+    values.collect::<Vec<_>>().join(", ")
+}

@@ -36,6 +36,12 @@ use args::{binding_inputs, host_source, parse_args, usage, Args};
 #[path = "qedo/attach.rs"]
 mod attach;
 #[cfg(not(target_family = "wasm"))]
+#[path = "qedo/dap.rs"]
+mod dap;
+#[cfg(not(target_family = "wasm"))]
+#[path = "qedo/expressions.rs"]
+mod expressions;
+#[cfg(not(target_family = "wasm"))]
 #[path = "qedo/flow.rs"]
 mod flow;
 #[cfg(not(target_family = "wasm"))]
@@ -100,6 +106,7 @@ fn native_command(cmd: &str, rest: &[String]) -> ExitCode {
         "patterns" => patterns(rest),
         "locations" => attach::locations(rest),
         "lsp" if rest.is_empty() => lsp::run(),
+        "dap" if rest.is_empty() => dap::run(),
         "mcp" => match rest {
             [] => mcp::run(),
             [first, command @ ..] if first == mcp::CHILD => {

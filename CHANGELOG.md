@@ -45,6 +45,8 @@ If you used the repository before this release, these names, results and rules c
 - `qedo check` exits 3 when nothing failed but states or time ran out first.
 - `qedo --version`.
 - `qedo mcp` lets AI agents check models, walk through runs, prove rules, compare logs and read about the language, over the Model Context Protocol.
+- `qedo dap` steps through a run of a model in any editor that speaks the Debug Adapter Protocol: forwards, back, to breakpoints, or another way at any state.
+- `qedo check --json` says which actions, handlers and process steps happen, under `coverage`.
 - Studio opens models from public GitHub repositories, and links can point to one. For models with annotations it shows which method in the repository implements each action.
 - `qedo bindings --resolve` skips files that do not mention the type, so a broken one no longer stops it.
 - Studio opens the example named in its address, such as `#example=transfer`, or the model that the address carries.

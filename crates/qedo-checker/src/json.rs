@@ -404,7 +404,7 @@ fn model(w: &mut W, src: &str, lines: &LineIndex, r: &Report, view: &[Hint], pos
     w.close(']');
 
     w.key("check");
-    check(w, m, &roles, r);
+    check(w, src, lines, m, &roles, r);
     w.close('}');
 }
 
@@ -485,23 +485,32 @@ fn process(w: &mut W, src: &str, lines: &LineIndex, m: &Model, p: &Process) {
 /// Where a process step starting at `at` can go: the steps after its `then`s,
 /// and whether it can finish the process.
 pub fn step_exits(code: &[Ins], at: usize) -> (Vec<usize>, bool) {
-    let mut seen = vec![false; code.len()];
-    let mut todo = vec![at];
     let mut next = Vec::new();
     let mut done = false;
+    for pc in step_code(code, at) {
+        match &code[pc].i {
+            I::Then { next: n, .. } if !next.contains(n) => next.push(*n),
+            I::Stop | I::End => done = true,
+            _ => {}
+        }
+    }
+    next.sort_unstable();
+    (next, done)
+}
+
+/// The positions that a process step starting at `at` can reach.
+pub(crate) fn step_code(code: &[Ins], at: usize) -> Vec<usize> {
+    let mut seen = vec![false; code.len()];
+    let mut todo = vec![at];
+    let mut out = Vec::new();
     while let Some(pc) = todo.pop() {
         if pc >= code.len() || seen[pc] {
             continue;
         }
         seen[pc] = true;
+        out.push(pc);
         match &code[pc].i {
-            I::Then { next: n, .. } => {
-                if !next.contains(n) {
-                    next.push(*n);
-                }
-            }
-            I::Stop | I::End => done = true,
-            I::Fail(_) => {}
+            I::Then { .. } | I::Stop | I::End | I::Fail(_) => {}
             I::Jump(t) => todo.push(*t),
             I::JumpIfNot(_, t) | I::Match { otherwise: t, .. } | I::ForNext { exit: t, .. } => {
                 todo.push(*t);
@@ -510,8 +519,7 @@ pub fn step_exits(code: &[Ins], at: usize) -> (Vec<usize>, bool) {
             _ => todo.push(pc + 1),
         }
     }
-    next.sort_unstable();
-    (next, done)
+    out
 }
 
 /// The actors (or `None` for top-level actions) that send and receive on each
@@ -639,7 +647,7 @@ fn role(roles: &[Role], slot: usize) -> Role {
     roles[slot]
 }
 
-fn check(w: &mut W, m: &Model, roles: &[Role], r: &Report) {
+fn check(w: &mut W, src: &str, lines: &LineIndex, m: &Model, roles: &[Role], r: &Report) {
     w.open('{');
     w.key("states");
     w.num(r.states);
@@ -683,6 +691,23 @@ fn check(w: &mut W, m: &Model, roles: &[Role], r: &Report) {
         w.str(name);
         w.key("count");
         w.num(n);
+        w.close('}');
+    }
+    w.close(']');
+    w.key("coverage");
+    w.open('[');
+    for c in &r.coverage {
+        w.item();
+        w.open('{');
+        w.key("name");
+        w.str(&c.place.name);
+        let (first, last) = c.place.lines(src, lines);
+        w.key("line");
+        w.num(first);
+        w.key("end_line");
+        w.num(last);
+        w.key("happened");
+        w.bool(c.happened);
         w.close('}');
     }
     w.close(']');

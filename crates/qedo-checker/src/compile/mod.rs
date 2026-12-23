@@ -44,6 +44,11 @@ impl Interner {
     pub fn name(&self, s: Sym) -> &str {
         &self.names[s as usize]
     }
+
+    /// The name of every symbol, in order.
+    pub fn names(&self) -> &[String] {
+        &self.names
+    }
 }
 
 impl Names for Model {
