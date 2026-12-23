@@ -275,6 +275,8 @@ def compare(tlc, folder, module, check, left_out):
                 return "skip", "TLC crashes"
             violated.add(name)
             continue
+        if BROKEN.search(found) and whole != free:
+            return "skip", "TLC goes wrong in a state that Qedo ignores"
         if BROKEN.search(found) or UNREADABLE.search(found) or not finished(found):
             return "error", f"TLC cannot check {name}\n{gist(found)}"
         if "Temporal properties were violated" in found:

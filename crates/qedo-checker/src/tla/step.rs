@@ -806,8 +806,11 @@ impl<'m> Writer<'m> {
                     return Err(Why::new(e.span, "this is a copy of another actor"));
                 }
                 Ty::Actor { .. } => {}
-                // A number or key, which nothing looks at below.
-                _ if single => x = self.copy_at(ch.per.expect("an index"), x, e.span)?,
+                // A number or key. Nothing looks at it if there is one queue,
+                // and `EXCEPT` skips a place that is not there.
+                _ if single || ch.drop_when_full => {
+                    x = self.copy_at(ch.per.expect("an index"), x, e.span)?
+                }
                 _ => {}
             }
             self.present(sink, &x);

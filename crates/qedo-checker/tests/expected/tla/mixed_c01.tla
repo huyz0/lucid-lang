@@ -52,7 +52,7 @@ Fairness ==
 Spec == Init /\ [][Next]_vars /\ Fairness
 
 \* l0
-l0 == ~([](<>(Cardinality({<<w5, w6>> \in (0..2) \X (0..2): w5 # w6 /\ v2 # v2}) > 1))) \/ <>(v2["green"] = v2["red"])
+l0 == ~([](<>(Cardinality({<<w5, w6>> \in (0..2) \X (0..2): w5 # w6 /\ v2 # v2}) > 1 /\ vars = vars))) \/ <>(v2["green"] = v2["red"])
 
 \* l1
 l1 == ~([](<>(v1 /\ "green" \in v0))) \/ <>(v2["red"] = 1)

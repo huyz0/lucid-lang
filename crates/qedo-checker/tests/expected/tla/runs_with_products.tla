@@ -38,7 +38,7 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 def == <>(\E now_1 \in {vars}: both = 3)
 
 \* param
-param == [](<>(\E now_1 \in {vars}: twice(x) = 6 /\ now = 0))
+param == [](<>(\E now_1 \in {vars}: (twice(x) = 6 /\ now = 0) /\ vars = vars))
 
 \* plain
 plain == (\E now_1 \in {vars}: x * y = 0) ~> (\E now_1 \in {vars}: x = 3 /\ 2 * y = 2)

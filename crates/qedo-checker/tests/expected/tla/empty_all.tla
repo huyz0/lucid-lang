@@ -50,28 +50,28 @@ Fairness ==
 Spec == Init /\ [][Next]_vars /\ Fairness
 
 \* ev
-ev == <>((\A i \in 1..0: x = i) = TRUE)
+ev == <>((\A i \in 1..0: x = i) = TRUE /\ vars = vars)
 
 \* to
-to == x = 1 ~> (\A i \in 1..0: x = i) = TRUE
+to == x = 1 ~> ((\A i \in 1..0: x = i) = TRUE /\ vars = vars)
 
 \* from
-from == (\E i \in 1..0: x = i) = TRUE ~> x = 1
+from == ((\E i \in 1..0: x = i) = TRUE /\ vars = vars) ~> x = 1
 
 \* own
-own == <>((\A i \in 1..0: d[i]) = TRUE)
+own == <>((\A i \in 1..0: d[i]) = TRUE /\ vars = vars)
 
 \* def
-def == <>(reached(0) = TRUE)
+def == <>(reached(0) = TRUE /\ vars = vars)
 
 \* and
-and == <>((\A i \in 1..0: x = i) = TRUE) /\ [](<>(x = 0))
+and == <>((\A i \in 1..0: x = i) = TRUE /\ vars = vars) /\ [](<>(x = 0))
 
 \* not
-not == <>((~(\E i \in 1..0: x # i)) = TRUE)
+not == <>((~(\E i \in 1..0: x # i)) = TRUE /\ vars = vars)
 
 \* none
-none_2 == <>((\E i \in 1..0: x = i) = TRUE)
+none_2 == <>((\E i \in 1..0: x = i) = TRUE /\ vars = vars)
 =========================================================
 
 ---- empty_all.cfg
@@ -138,28 +138,28 @@ Fairness ==
 Spec == Init /\ [][Next]_vars /\ Fairness
 
 \* ev
-ev == <>((\A i \in 1..1: x = i) = TRUE)
+ev == <>((\A i \in 1..1: x = i) = TRUE /\ vars = vars)
 
 \* to
-to == x = 1 ~> (\A i \in 1..1: x = i) = TRUE
+to == x = 1 ~> ((\A i \in 1..1: x = i) = TRUE /\ vars = vars)
 
 \* from
-from == (\E i \in 1..1: x = i) = TRUE ~> x = 1
+from == ((\E i \in 1..1: x = i) = TRUE /\ vars = vars) ~> x = 1
 
 \* own
-own == <>((\A i \in 1..1: d[i]) = TRUE)
+own == <>((\A i \in 1..1: d[i]) = TRUE /\ vars = vars)
 
 \* def
-def == <>(reached(1) = TRUE)
+def == <>(reached(1) = TRUE /\ vars = vars)
 
 \* and
-and == <>((\A i \in 1..1: x = i) = TRUE) /\ [](<>(x = 0))
+and == <>((\A i \in 1..1: x = i) = TRUE /\ vars = vars) /\ [](<>(x = 0))
 
 \* not
-not == <>((~(\E i \in 1..1: x # i)) = TRUE)
+not == <>((~(\E i \in 1..1: x # i)) = TRUE /\ vars = vars)
 
 \* none
-none_2 == <>((\E i \in 1..1: x = i) = TRUE)
+none_2 == <>((\E i \in 1..1: x = i) = TRUE /\ vars = vars)
 =========================================================
 
 ---- empty_all.cfg

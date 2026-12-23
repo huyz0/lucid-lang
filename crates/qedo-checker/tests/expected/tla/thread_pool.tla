@@ -78,7 +78,7 @@ Fairness ==
 Spec == Init /\ [][Next \/ Terminating]_vars /\ Fairness
 
 \* every job finishes
-every_job_finishes == <>(Cardinality(finished) = 4)
+every_job_finishes == <>(Cardinality(finished) = 4 /\ vars = vars)
 
 \* no job twice
 no_job_twice == Cardinality(finished) <= 4

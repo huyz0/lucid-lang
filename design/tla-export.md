@@ -71,6 +71,10 @@ Worker_critical(self) ==
 | `int in a..b` | `IF … ELSE UNCHANGED vars`: a step that leaves the range leads nowhere |
 | unfair steps | `FairStep` holds the others: a run may stop where none of them is possible |
 
+In a rule such as `eventually C`, TLC gives a wrong answer if it sees that `C`
+is the same in every state. The module has `C /\ vars = vars` there, unless `C`
+plainly depends on a variable.
+
 TLC counts more states than Qedo when a module has the extra variables, and
 when Qedo treats copies of an actor as one (`symmetry auto`) or skips orders of
 steps (`skip orders on`).

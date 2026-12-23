@@ -371,7 +371,7 @@ Fairness ==
 Spec == Init /\ [][Next \/ Terminating]_vars /\ Fairness
 
 \* both are done
-both_are_done == <>(pc = "Done")
+both_are_done == <>(pc = "Done" /\ vars = vars)
 
 \* a pause
 \* Possible if TLC finds this violated.

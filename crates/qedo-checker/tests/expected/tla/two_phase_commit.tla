@@ -111,7 +111,7 @@ consistent == ~((\E r \in {"r1", "r2", "r3"}: has_committed(r)) /\ (\E r \in {"r
 commit_is_possible == TypeOK => ~(\A r \in {"r1", "r2", "r3"}: has_committed(r))
 
 \* everyone decides
-everyone_decides == <>((\A r \in {"r1", "r2", "r3"}: state[r] # "working") = TRUE)
+everyone_decides == <>((\A r \in {"r1", "r2", "r3"}: state[r] # "working") = TRUE /\ vars = vars)
 ================================================================
 
 ---- two_phase_commit.cfg

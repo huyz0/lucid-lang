@@ -41,7 +41,7 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 always_some_token == tokens >= 1
 
 \* stabilizes
-stabilizes == <>([](tokens = 1))
+stabilizes == <>([](tokens = 1 /\ vars = vars))
 
 \* Left out: "can always stabilize": TLA+ cannot say that something stays possible.
 ======================================================

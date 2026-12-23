@@ -103,7 +103,7 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 delivered_in_order == \A i \in Elems([i \in 1..Len(delivered) |-> i - 1]): delivered[i + 1] = i
 
 \* progress
-progress_2 == <>(Len(delivered) = 3)
+progress_2 == <>(Len(delivered) = 3 /\ vars = vars)
 
 \* scenario: a lost message is resent
 \* Possible if TLC finds this violated.

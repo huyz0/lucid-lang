@@ -72,7 +72,7 @@ c == TypeOK => (last.ended \/ ~(was_x = 3))
 d_2 == last.ended \/ was_x = was_x
 
 \* e
-e_2 == <>([](was_x + 1 < g(1)))
+e_2 == <>([](was_x + 1 < g(1) /\ vars = vars))
 =========================================================
 
 ---- mixed_c05.cfg

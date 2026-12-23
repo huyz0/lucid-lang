@@ -326,17 +326,6 @@ fn field_names(names: &[String], module: &str) -> Vec<String> {
     names.iter().map(one).collect()
 }
 
-/// Whether some part of `v` has fields.
-fn holds_fields(v: &Value) -> bool {
-    match v {
-        Value::Record(_) | Value::Variant(..) => true,
-        Value::Tuple(vs) | Value::List(vs) => vs.iter().any(holds_fields),
-        Value::Set(vs) => vs.iter().any(holds_fields),
-        Value::Map(kvs) => kvs.iter().any(|(k, v)| holds_fields(k) || holds_fields(v)),
-        _ => false,
-    }
-}
-
 /// A TLA+ variable: one of the model, or one variable of every copy of an
 /// actor.
 #[derive(Clone, Debug)]
@@ -1008,9 +997,12 @@ impl<'m> Writer<'m> {
         let o = &mut self.operators[k];
         o.ty = ty;
         if o.recursive {
-            let holes = vec!["_"; params.len()].join(", ");
+            let holes = match params.len() {
+                0 => String::new(),
+                n => format!("({})", vec!["_"; n].join(", ")),
+            };
             self.recursive
-                .push(format!("RECURSIVE {}({holes})\n", o.name));
+                .push(format!("RECURSIVE {}{holes}\n", o.name));
         }
         let text = match params.is_empty() {
             true => format!("{} == {}\n", o.name, body.s),
@@ -1166,41 +1158,61 @@ impl<'m> Writer<'m> {
         })
     }
 
-    /// Whether the text of `e` certainly depends on the state. TLC does not
-    /// count an argument that goes unused, and a field of a constant may have
-    /// the name of an actor's variable.
-    fn reads_surely(&self, e: &E) -> bool {
+    /// Whether `e` has a plain shape (`None` if not), and then whether its
+    /// text depends on the state. TLC goes by the text: an argument may go
+    /// unused, a field may belong to a constant, and so on, so only what
+    /// surely names a variable counts. `copies` are names for copies of actors,
+    /// and `calls` is how many definitions it may go into.
+    fn plainly_reads(&self, e: &E, copies: &[Local], calls: usize) -> Option<bool> {
         let m = self.m;
-        let reaches = |hit: &dyn Fn(&E) -> bool| crate::explore::reaches(&m.defs, e, hit);
-        let unused = |id: u32| {
-            let def = &m.defs[id as usize];
-            let mut used = HashSet::new();
-            crate::visit::walk(&def.body, &mut |x| {
-                if let K::Local(l) = x.k {
-                    used.insert(l as usize);
-                }
-            });
-            (0..def.params).any(|p| !used.contains(&p))
+        let all = |xs: &[&E]| {
+            let mut any = false;
+            for x in xs {
+                any |= self.plainly_reads(x, copies, calls)?;
+            }
+            Some(any)
         };
-        if reaches(&|x| matches!(x.k, K::Call(id, _) if unused(id))) {
-            return false;
-        }
-        let records = reaches(&|x| match &x.k {
-            K::Lit(v) => holds_fields(v),
-            K::Record(_) | K::Variant(..) => true,
+        let copy = |x: &E| match &x.k {
+            K::Lit(Value::Actor(..)) | K::Me => true,
+            K::ActorIndex(_, i) => matches!(i.k, K::Lit(_)),
+            K::Local(l) => copies.contains(l),
             _ => false,
-        });
-        let runs = |a: u32| m.actors[a as usize].pc.is_some();
-        reaches(&|x| match &x.k {
-            K::Global(_) | K::Own { .. } | K::IsAt(..) | K::LastStep(_) => true,
+        };
+        match &e.k {
+            K::Lit(_) | K::Local(_) => Some(false),
+            // No definition gets here from inside a `was`, where there is no
+            // last step.
+            K::Global(_) | K::Own { .. } | K::LastStep(_) => Some(true),
+            K::IsAt(x, _) => copy(x).then_some(true),
             // Without a process this is just `FALSE`.
-            K::IsDone(of) => match of.k {
-                K::ActorIndex(a, _) | K::Lit(Value::Actor(a, _)) => runs(a),
-                _ => (0..m.actors.len() as u32).all(runs),
-            },
-            K::Field(_, f) => !records && m.actors.iter().any(|a| a.var_index.contains_key(f)),
-            _ => false,
-        })
+            K::IsDone(x) => {
+                let runs = m.actors.iter().all(|a| a.pc.is_some());
+                (copy(x) && runs).then_some(true)
+            }
+            // The number of a copy is none of its variables.
+            K::Field(x, f) => (copy(x) && m.syms.name(*f) != "id").then_some(true),
+            K::Not(x) => all(&[x]),
+            K::Binary(_, x, y) | K::Index(x, y) => all(&[x, y]),
+            K::Quant {
+                kind: QuantKind::All | QuantKind::Some,
+                binds,
+                domain,
+                filter: None,
+                body,
+            } => {
+                let actor = |v: &Value| matches!(v, Value::Actor(..));
+                let copies = match &domain.k {
+                    K::Lit(Value::Set(s)) if s.iter().all(actor) => &[copies, binds].concat(),
+                    K::Lit(_) => copies,
+                    _ => return None,
+                };
+                self.plainly_reads(body, copies, calls)
+            }
+            K::Call(id, args) if args.is_empty() && calls > 0 => {
+                self.plainly_reads(&m.defs[*id as usize].body, &[], calls - 1)
+            }
+            _ => None,
+        }
     }
 
     /// A condition that TLC wants to look up in a state. Of one without
@@ -1214,7 +1226,7 @@ impl<'m> Writer<'m> {
         if reads.each {
             value = X::new(format!("{} = TRUE", value.atom()), COMPARE, Ty::Bool);
         }
-        Ok(match !self.reads_surely(e) {
+        Ok(match self.plainly_reads(e, &[], 9) != Some(true) {
             true => X::new(format!("{} /\\ vars = vars", value.at(NOT)), AND, Ty::Bool),
             false => value,
         })

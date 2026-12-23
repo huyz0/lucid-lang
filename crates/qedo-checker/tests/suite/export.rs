@@ -186,6 +186,22 @@ fn module_names_are_not_those_of_tlc() {
 }
 
 #[test]
+fn a_rule_about_runs_can_use_a_definition_without_an_end() {
+    // TLC gives up on this rule, so it is no model for the comparison.
+    let src = "var x: 0..2 = 0
+def low = x < 3 or low
+action A:
+    x = (x + 1) mod 3
+expect \"again\": always eventually low
+";
+    let module = text(src, "again");
+    assert!(
+        module.contains("again == [](<>(low /\\ vars = vars))"),
+        "{module}"
+    );
+}
+
+#[test]
 fn a_name_stays_on_its_line() {
     let src = CUPS
         .replace("\"low\"", "\"lo\rw\"")
