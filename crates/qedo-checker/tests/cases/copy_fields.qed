@@ -4,6 +4,8 @@ actor P count 2:
     def mine = a > 0
     action Go:
         a = 1
+var o: P or none = P[1]
+expect "held": always (o == none or not o.mine)
 expect "one": always not P[1].mine
 expect "each": always (all p in P: not p.mine)
 expect "none": always (all p in P: p.b)

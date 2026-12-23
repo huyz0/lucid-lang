@@ -57,7 +57,8 @@ impl Compiler<'_> {
             ExprKind::Field { base, field } => {
                 let known = self.static_actor(cx, base);
                 let base = self.expr(cx, base);
-                let actor = known.or_else(|| self.actor_of(cx, &base));
+                let actor = known
+                    .or_else(|| copies_of(infer::present(self.ty_of(cx, &base)?)));
                 if let Some(msg) = actor.and_then(|a| self.no_such_field(a, &field.name)) {
                     return self.bad(e, msg);
                 }
@@ -541,18 +542,7 @@ impl Compiler<'_> {
 
     /// The actor whose copy `e` is, where it is plain to see.
     fn actor_of(&self, cx: &Cx, e: &E) -> Option<u32> {
-        match self.ty_of(cx, e)? {
-            Ty::Actor { actor, .. } => Some(actor),
-            Ty::OneOf(s) => {
-                let mut copies = s.iter().map(|v| match v {
-                    Value::Actor(a, _) => Some(*a),
-                    _ => None,
-                });
-                let first = copies.next()??;
-                copies.all(|a| a == Some(first)).then_some(first)
-            }
-            _ => None,
-        }
+        copies_of(self.ty_of(cx, e)?)
     }
 
     /// Reports `l == r`, `l != r`, `l in r` or `l not in r` when the two sides
@@ -958,5 +948,21 @@ fn is_place(cx: &Cx, e: &ast::Expr, c: &Compiler) -> bool {
         // `x.f.g` and `A[1].v.g`: a field of a field is part of a value.
         ExprKind::Field { .. } => true,
         _ => false,
+    }
+}
+
+/// The actor of which all values of a type are copies.
+fn copies_of(t: Ty) -> Option<u32> {
+    match t {
+        Ty::Actor { actor, .. } => Some(actor),
+        Ty::OneOf(s) => {
+            let mut copies = s.iter().map(|v| match v {
+                Value::Actor(a, _) => Some(*a),
+                _ => None,
+            });
+            let first = copies.next()??;
+            copies.all(|a| a == Some(first)).then_some(first)
+        }
+        _ => None,
     }
 }

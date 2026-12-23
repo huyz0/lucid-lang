@@ -1,0 +1,37 @@
+# A choice and a message count as something that runs, and a loop that starts
+# in the middle of a process has a name for its start.
+type Msg = Ping | Pong
+channel c: Msg max 1
+var more: set of 0..1 = {}
+action Send:
+    send Ping on c
+actor F:
+    var w: 0..1 = 0
+    process:
+        loop:
+            w = 1 - w
+            then on_
+            pick v from {0, 1}
+            for i in more:
+                then again_
+actor G:
+    var w: 0..1 = 0
+    process:
+        loop:
+            w = 1 - w
+            then on_
+            receive Ping from c
+            for i in more:
+                then again_
+actor H:
+    var n: 0..2 = 0
+    process:
+        n = 1
+        loop:
+            for i in more:
+                then again_
+            for i in more:
+                then again_
+expect "choice": always (last step is F.on_ implies F.w == was F.w)
+expect "message": always (last step is G.on_ implies G.w == was G.w)
+expect "the start has a name": always H.n == 0

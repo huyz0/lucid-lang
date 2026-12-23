@@ -83,6 +83,7 @@ class Model:
         self.settings = []
         # Definitions with parameters, of the model and of the current actor.
         self.outlines = seed % 4 == 1
+        self.ends = seed % 4 == 3
         self.shared, self.shared_defs = [], []
         self.current, self.own, self.own_defs = None, [], []
         self.inside = 0
@@ -742,8 +743,59 @@ class Model:
                 self.block(i + 1, scope.plus(x, t), 1)
                 continue
             self.block(i, inside if self.often(50) else scope, self.one([1, 1, 2]))
+        if self.ends and self.often(75 if looping else 25):
+            self.ending(i, a, scope, 2)
+            return
         if self.often(20) or not looping and a["how"] == "pool" and self.often(50):
             self.line(i, "stop")
+
+    def ending(self, i, a, scope, depth):
+        """The end of a loop or branch, where a `then` may be the last to run."""
+
+        def then(i):
+            name = self.fresh("s")
+            self.line(i, f"then {name}")
+            a["steps"].append(name)
+
+        def end(i, scope):
+            if depth and self.often(35):
+                self.ending(i, a, scope, depth - 1)
+                return
+            some = self.often(60)
+            if some:
+                self.block(i, scope, 1)
+            if not some or self.often(80):
+                then(i)
+
+        if self.often(40):
+            then(i)
+            if self.often(50):
+                self.block(i, scope, 1)
+        r = self.r.random()
+        if r < 0.45:
+            x, over, t = self.members(scope, 1)
+            self.line(i, f"for {x} in {over}:")
+            end(i + 1, scope.plus(x, t))
+        elif r < 0.8:
+            have = [n for n, t in scope.reads if t == self.enum]
+            if have:
+                e = self.one(have)
+            else:
+                e = self.fresh("c")
+                self.line(i, f"pick {e} from Colour")
+            self.line(i, f"match {e}:")
+            for name in self.r.sample(self.enum.of, self.one([1, 2, len(self.enum.of)])):
+                self.line(i + 1, f"case {name}:")
+                end(i + 2, scope)
+        elif r < 0.95:
+            self.line(i, f"if {self.bool(scope, 1)}:")
+            end(i + 1, scope)
+            if self.often(70):
+                self.line(i, "else:")
+                end(i + 1, scope)
+        else:
+            self.line(i, "loop:")
+            end(i + 1, scope)
 
     def pattern(self, scope):
         name, fields = self.one(self.union.of)

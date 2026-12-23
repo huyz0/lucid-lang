@@ -30,7 +30,9 @@ LIMIT = 60
 BROKEN = re.compile(
     r"TLC threw|[Ee]valuat|Attempted|Assert|unexpected exception|not enumerable|Error: The .*argument")
 # Mistakes of TLC itself, which happen with -continue when it reports a lot.
-CRASH = re.compile(r"java\.lang\.ArrayIndexOutOfBounds|java\.io\.\w*Exception|java\.lang\.NullPointer")
+CRASH = re.compile(
+    r"java\.lang\.ArrayIndexOutOfBounds|java\.io\.\w*Exception|java\.lang\.NullPointer|"
+    r"This is probably a TLC bug")
 # What Qedo says about a rule that is just not true.
 ORDINARY = re.compile(r"$|from here|the pattern is complete|this step changes|no step is possible")
 # What TLC says when it cannot read the module.
@@ -248,7 +250,9 @@ def compare(tlc, folder, module, check, left_out):
         runs = []
     for l in runs:
         name = l.split()[1]
-        found = tlc(folder, module, "\n".join(free + [l]) + "\n")
+        # With a VIEW, TLC misses some runs that break a rule.
+        whole = [c for c in free if not c.startswith("VIEW")]
+        found = tlc(folder, module, "\n".join(whole + [l]) + "\n")
         if found is None:
             return "skip", "TLC took too long"
         # Of a rule that cannot fail, TLC says that it is a tautology.

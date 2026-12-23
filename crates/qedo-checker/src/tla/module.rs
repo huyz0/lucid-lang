@@ -252,7 +252,15 @@ pub(super) fn write(
             .collect();
         let seen = vars.iter().enumerate().filter(|(i, _)| !hidden.contains(i));
         let seen: Vec<&str> = seen.map(|(_, v)| v.as_str()).collect();
-        out += &format!("\nView == <<{}>>\n", seen.join(", "));
+        // TLC checks runs on the reduced graph, where it can miss one.
+        let note = match live {
+            true => {
+                "\\* All except what `ignore` names. With it, TLC may miss a run that breaks a\n\
+                 \\* rule with ~> or <>. To be sure, remove VIEW from the configuration.\n"
+            }
+            false => "",
+        };
+        out += &format!("\n{note}View == <<{}>>\n", seen.join(", "));
         config += "VIEW View\n";
     }
     if !m.settings.deadlock {

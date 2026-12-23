@@ -1116,6 +1116,9 @@ mod tests {
         // One that always takes one goes on: 0: then 1; 1: again 0
         let code = vec![ins(then(1)), ins(again(0))];
         assert_eq!(step_exits(&code, 1), (vec![1], false));
+        // Two ways to the same place: 0: if not c goto 2; 1: then 0; 2: then 0
+        let code = vec![ins(I::JumpIfNot(lit(), 2)), ins(then(0)), ins(then(0))];
+        assert_eq!(step_exits(&code, 0), (vec![0], false));
         // Unless something runs after that one: 0: then 1; 1: when; 2: again 0
         let code = vec![ins(then(1)), ins(I::When(lit())), ins(again(0))];
         assert_eq!(step_exits(&code, 1), (vec![0], false));

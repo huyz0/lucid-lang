@@ -74,6 +74,10 @@ Worker_critical(self) ==
 TLC counts more states than Qedo when a module has the extra variables, and
 when Qedo treats copies of an actor as one (`symmetry auto`).
 
+With a `VIEW`, TLC may miss a run that breaks a rule such as `eventually` or
+`leads to`. The module says so where it matters: remove `VIEW` from the
+configuration to be sure.
+
 ## What is left out
 
 TLA+ has no way to say `always possible`, `next` or `until`. The command names
