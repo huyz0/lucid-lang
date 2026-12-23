@@ -169,6 +169,41 @@ pub fn parts(term: &str) -> Vec<&str> {
     out
 }
 
+/// The name of a condition that `lift` took out.
+pub fn condition(i: usize) -> String {
+    format!("condition!{i}")
+}
+
+/// Puts names in the place of the conditions that bind a name, unless they are
+/// inside of a function.
+pub fn lift(term: &str, conditions: &mut Vec<String>) -> String {
+    let binds = ["(exists ", "(forall ", "(lambda "];
+    let mut out = String::new();
+    let mut rest = term;
+    while let Some(at) = binds.iter().filter_map(|b| rest.find(b)).min() {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let mut depth = 0;
+        let end = rest.find(|c| {
+            depth += i32::from(c == '(') - i32::from(c == ')');
+            depth == 0
+        });
+        let (whole, after) = rest.split_at(end.map_or(rest.len(), |end| end + 1));
+        rest = after;
+        if whole.starts_with("(lambda ") {
+            out.push_str(whole);
+            continue;
+        }
+        let known = conditions.iter().position(|c| c == whole);
+        let i = known.unwrap_or_else(|| {
+            conditions.push(whole.into());
+            conditions.len() - 1
+        });
+        out.push_str(&condition(i));
+    }
+    out + rest
+}
+
 /// `a[i]`, looking through writes at known positions.
 pub fn select(array: &str, index: &str) -> String {
     let mut array = array;
@@ -194,4 +229,24 @@ pub fn select(array: &str, index: &str) -> String {
 
 pub fn store(array: &str, index: &str, value: &str) -> String {
     format!("(store {array} {index} {value})")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conditions_are_taken_out() {
+        let mut found = vec![];
+        let some = "(exists ((x Int)) (> x (f 1)))";
+        let all = "(forall ((x Int)) (exists ((y Int)) (> x y)))";
+        let term = format!("(ite (and {some} {all}) (g {some}) 2)");
+        let lifted = "(ite (and condition!0 condition!1) (g condition!0) 2)";
+        assert_eq!(lift(&term, &mut found), lifted);
+        assert_eq!(found, [some, all]);
+        let function = format!("(select (lambda ((z Int)) {some}) 1)");
+        assert_eq!(lift(&function, &mut found), function);
+        assert_eq!(lift("(+ 1 2)", &mut found), "(+ 1 2)");
+        assert_eq!(found.len(), 2);
+    }
 }

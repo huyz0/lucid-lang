@@ -231,10 +231,13 @@ fn with_fields(name: Option<&str>, fields: &[String]) -> String {
 fn read(cx: &mut Cx, shape: &Shape, answers: &mut std::slice::Iter<&str>, full: bool) -> String {
     let mut next = || answers.next().copied().unwrap_or_default();
     match shape {
-        Shape::One(ty) => show(cx, ty, next()),
+        Shape::One(ty) => match next() {
+            text if is_value(text) => show(cx, ty, text),
+            text => hidden(text),
+        },
         Shape::Set(names) => {
             let answers: Vec<_> = names.iter().map(|_| next()).collect();
-            if answers.iter().any(|a| !["true", "false"].contains(a)) {
+            if !answers.iter().all(|a| is_value(a)) {
                 return hidden(&answers.join(" "));
             }
             let held = names
@@ -245,9 +248,12 @@ fn read(cx: &mut Cx, shape: &Shape, answers: &mut std::slice::Iter<&str>, full: 
             format!("{{{}}}", held.join(", "))
         }
         Shape::List(items) => {
-            let len = next().parse().unwrap_or(0);
+            let len = next();
             let items: Vec<_> = items.iter().map(|i| read(cx, i, answers, full)).collect();
-            list(&items, len, full)
+            match len.parse() {
+                Ok(len) => list(&items, len, full),
+                Err(_) => hidden(len),
+            }
         }
         Shape::Map(entries) => {
             let entry =
@@ -256,12 +262,12 @@ fn read(cx: &mut Cx, shape: &Shape, answers: &mut std::slice::Iter<&str>, full: 
             format!("{{{}}}", entries.join(", "))
         }
         Shape::Opt(inner) => {
-            let none = next() == "true";
+            let none = next();
             let inner = read(cx, inner, answers, full);
-            if none {
-                "none".into()
-            } else {
-                inner
+            match none {
+                "true" => "none".into(),
+                "false" => inner,
+                _ => hidden(none),
             }
         }
         Shape::Tuple(parts) => {
@@ -271,17 +277,31 @@ fn read(cx: &mut Cx, shape: &Shape, answers: &mut std::slice::Iter<&str>, full: 
         Shape::Variants(variants) => {
             let mut shown = String::new();
             for (name, fields) in variants {
-                let held = name.is_none() || answers.next() == Some(&"true");
+                let held = match name {
+                    Some(_) => answers.next().copied().unwrap_or_default(),
+                    None => "true",
+                };
                 let field =
                     |(f, s): &(String, Shape)| format!("{f}: {}", read(cx, s, answers, full));
                 let fields: Vec<_> = fields.iter().map(field).collect();
-                if held {
-                    shown = with_fields(name.as_deref(), &fields);
+                match held {
+                    "true" => shown = with_fields(name.as_deref(), &fields),
+                    "false" => {}
+                    _ => shown = hidden(held),
                 }
             }
             shown
         }
     }
+}
+
+/// Whether an answer of the solver is a value, or has functions inside, and is
+/// not some other formula.
+fn is_value(text: &str) -> bool {
+    let formulas = [
+        "(ite ", "(exists ", "(forall ", "(select ", "(val ", "((_ is ",
+    ];
+    !text.is_empty() && !formulas.iter().any(|f| text.contains(f))
 }
 
 /// Stands for a value that the solver gives as a formula, to compare it.
@@ -494,4 +514,62 @@ pub fn describe(proof: &Proof, q: &Question, values: &str) -> String {
         _ => changes.join(", "),
     };
     format!("{out}after:  {changes}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn answers_that_are_formulas() {
+        for text in ["1", "(- 1)", "(some 1)", "((as const (Array Int Int)) 1)"] {
+            assert!(is_value(text), "{text}");
+        }
+        for text in ["", "(ite (exists ((x Int)) (> x 1)) 1 2)", "(+ 1 (val x))"] {
+            assert!(!is_value(text), "{text}");
+        }
+        assert_eq!(entries("((as const (Array Int Int)) 1)").unwrap().1, "1");
+        assert!(entries("(- 1)").is_none());
+        let text = format!("{}, 1, {}]", hidden("(f 1)"), hidden("x"));
+        assert_eq!(hide(&text), "(not shown), 1, (not shown)]");
+    }
+
+    #[test]
+    fn values_that_are_not_known() {
+        let src = "type T = A(n: 0..1) | B\n";
+        let ast = qedo_core::parse(src).model;
+        let model = crate::model::Model::new(src, &ast).expect("a model");
+        let mut cx = Cx::new(&model, BTreeMap::new());
+        let int = || Shape::One(Ty::Int);
+        let variants = vec![
+            (Some("A".to_owned()), vec![("n".to_owned(), int())]),
+            (Some("B".to_owned()), vec![]),
+        ];
+        let formula = "(select x 1)";
+        let set = Shape::Set(vec!["1".into(), "2".into()]);
+        for (shape, answers, text) in [
+            (&int(), &["2"][..], "2"),
+            (&int(), &[formula], "(not shown)"),
+            (&set, &["false", "true"], "{2}"),
+            (&set, &["false", formula], "(not shown)"),
+            (&Shape::List(vec![int(), int()]), &["1", "2", "3"], "[2]"),
+            (&Shape::List(vec![int()]), &[formula, "2"], "(not shown)"),
+            (&Shape::Opt(Box::new(int())), &["true", "2"], "none"),
+            (&Shape::Opt(Box::new(int())), &["false", "2"], "2"),
+            (&Shape::Opt(Box::new(int())), &[formula, "2"], "(not shown)"),
+            (
+                &Shape::Variants(variants),
+                &["true", "1", "false"],
+                "A(n: 1)",
+            ),
+        ] {
+            let mut answers = answers.iter();
+            let shown = read(&mut cx, shape, &mut answers, true);
+            assert_eq!(hide(&shown), text);
+            assert!(answers.next().is_none());
+        }
+        let b = Shape::Variants(vec![(Some("B".into()), vec![])]);
+        let shown = read(&mut cx, &b, &mut [formula].iter(), true);
+        assert_eq!(hide(&shown), "(not shown)");
+    }
 }

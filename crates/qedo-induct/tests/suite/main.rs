@@ -1900,6 +1900,11 @@ fn types_that_are_not_covered() {
         let result = of(&format!("const S = {set}"), "S");
         assert_eq!(result.unwrap_err(), (constant.into(), 6), "{set}");
     }
+    // Of any size, only the range tells it from all copies.
+    let src = "const N = 2\nconst S = {p for p in P if p != P[1]}\nactor P count N:\n\
+               \x20   var n: 0..1 = 0\n    action A:\n        n = 1\nvar x: S = any\n\
+               expect \"rule\": always x != P[1]\ncheck:\n    N in 2..3\n";
+    assert_eq!(report(src).unwrap_err(), (constant.into(), 7));
     let bools = |n: usize| format!("({})", vec!["bool"; n].join(", "));
     assert_eq!(of("", &bools(8)).unwrap(), Verdict::Proved);
     let wide = "induction does not support a tuple with more than 8 parts yet";
@@ -2082,5 +2087,22 @@ fn loops_that_end_with_a_match() {
             true => assert_eq!(of(&cases).unwrap(), Verdict::Proved, "{cases}"),
             false => assert_eq!(of(&cases).unwrap_err(), (why.into(), 11)),
         }
+    }
+}
+
+#[test]
+fn examples_with_values_that_depend_on_a_search() {
+    let src = "type T = A | B\ntype R = {b: T or none, n: 0..3, l: list of T max 2}\n\
+               var seen: list of T max 4 = []\nvar o: T or none = none\n\
+               var r: R = R {b: none, n: 0, l: []}\nvar x: 0..3 = 0\nvar z: bool = false\n\
+               action Look:\n    when len(seen) == 1 and seen[0] == B and not z\n    z = true\n\
+               \x20   x = 2 if B in seen else 1\n    o = A if B in seen else none\n\
+               \x20   r = R {b: o, n: x, l: ([A] if B in seen else [])}\nexpect \"rule\": always not z\n";
+    let Verdict::NotInductive(text) = report(src).unwrap().rules.remove(0).verdict else {
+        panic!()
+    };
+    let after = text.split_once("after:  ").unwrap().1;
+    for shown in ["o = A", "r = { b: A, n: 2, l: [A] }", "x = 2", "z = true"] {
+        assert!(after.contains(shown), "{after}");
     }
 }

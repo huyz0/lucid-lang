@@ -844,3 +844,37 @@ fn names_in_the_other_branches() {
         assert!(first_error(&of(&after)).contains("in an earlier step"));
     }
 }
+
+/// A `when` comes first in its step after branches that all end theirs.
+#[test]
+fn conditions_after_branches() {
+    let of = |body: &str| {
+        let body = body.replace('\n', "\n        ");
+        let src = format!(
+            "type O = C(n: 0..1) | D\nchannel none_at_all: O max 0\nvar o: O = D\nvar x: 0..3 = 0\nactor P:\n\
+             \x20   process:\n        x = 1\n        {body}\n        when x == 1\n        x = 2\n"
+        );
+        first_error(&src)
+    };
+    let late = "`when` must come before any change in a step";
+    let then = "(the model compiled)";
+    for (body, result) in [
+        ("if x == 1:\n    then a\nelse:\n    then b", then),
+        ("if x == 1:\n    then a", late),
+        ("if x == 1:\n    then a\nelse:\n    x = 3", late),
+        (
+            "match o:\n    case C(n: _):\n        then a\n    case D:\n        then b",
+            then,
+        ),
+        (
+            "match o:\n    case C(n: 1):\n        then a\n    case D:\n        then b",
+            late,
+        ),
+        (
+            "match o:\n    case C(n: _):\n        x = 3\n    case D:\n        then b",
+            late,
+        ),
+    ] {
+        assert_eq!(of(body), result, "{body}");
+    }
+}

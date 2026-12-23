@@ -353,32 +353,34 @@ impl<'a> Proof<'a> {
                 out.push_str(&format!("(assert {part})\n"));
             }
         }
+        let before_shown = out.len();
         let mut ask = match find {
             true => example::terms(self, q),
             false => vec![],
         };
         // The solver gives no value for a term that binds a name, so a constant
         // stands for it.
+        let mut conditions: Vec<String> = vec![];
         for (i, (term, sort)) in ask.iter_mut().enumerate() {
-            if ["(lambda ", "(exists ", "(forall "]
-                .iter()
-                .any(|b| term.contains(b))
-            {
+            let lifted = smt::lift(term, &mut conditions);
+            *term = lifted;
+            if term.contains("(lambda ") {
+                out.push_str(&format!("(declare-const shown!{i} {sort})\n"));
                 let shown = format!("shown!{i}");
-                // With `=`, the solver puts the condition back in its place.
-                let same = match sort.as_str() {
-                    "Bool" => smt::or([
-                        smt::and([&shown, &*term]),
-                        smt::and([smt::not(&shown), smt::not(term)]),
-                    ]),
-                    _ => format!("(= {shown} {term})"),
-                };
-                out.push_str(&format!(
-                    "(declare-const {shown} {sort})\n(assert {same})\n"
-                ));
-                *term = format!("shown!{i}");
+                out.push_str(&match sort.as_str() {
+                    "Bool" => same_condition(&shown, term),
+                    _ => format!("(assert (= {shown} {term}))\n"),
+                });
+                *term = shown;
             }
         }
+        // Before the constants that use them.
+        let named = conditions.iter().enumerate().map(|(i, condition)| {
+            let name = smt::condition(i);
+            let same = same_condition(&name, condition);
+            format!("(declare-const {name} Bool)\n{same}")
+        });
+        out.insert_str(before_shown, &named.collect::<String>());
         out.push_str("(check-sat)\n");
         if !ask.is_empty() {
             let terms: Vec<_> = ask.into_iter().map(|(term, _)| term).collect();
@@ -386,6 +388,16 @@ impl<'a> Proof<'a> {
         }
         out
     }
+}
+
+/// Says that a constant has the value of a condition. With `=`, the solver
+/// would put the condition back in its place.
+fn same_condition(name: &str, condition: &str) -> String {
+    let same = smt::or([
+        smt::and([name, condition]),
+        smt::and([smt::not(name), smt::not(condition)]),
+    ]);
+    format!("(assert {same})\n")
 }
 
 /// Every type that the model writes down for its variables, channels,

@@ -119,7 +119,8 @@ impl Compiler<'_> {
             } => {
                 let mut ends = Vec::new();
                 let before = cx.effect;
-                let mut after = before;
+                // Without `else`, there is a way around the branches.
+                let mut after = before && otherwise.is_none();
                 let mut all_fresh = fresh_before || otherwise.is_some();
                 // A `then` in one branch does not end the names of another.
                 let names = cx.scopes.clone();
@@ -161,7 +162,7 @@ impl Compiler<'_> {
                 let ty = self.ty_of(cx, &v);
                 let mut ends = Vec::new();
                 let before = cx.effect;
-                let mut after = before;
+                let mut after = false;
                 let (mut all_fresh, mut pats) = (true, vec![]);
                 let names = cx.scopes.clone();
                 for case in cases {
@@ -204,8 +205,9 @@ impl Compiler<'_> {
                 if ends_step(std::slice::from_ref(s)) {
                     cx.expire_step_locals();
                 }
-                cx.effect = after;
-                cx.fresh = all_fresh && (fresh_before || infer::always_match(ty.as_ref(), &pats));
+                let always = infer::always_match(ty.as_ref(), &pats);
+                cx.effect = after || (before && !always);
+                cx.fresh = all_fresh && (fresh_before || always);
                 let end = code.len();
                 for j in ends {
                     code[j].i = I::Jump(end);
