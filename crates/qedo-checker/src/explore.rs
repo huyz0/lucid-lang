@@ -99,6 +99,11 @@ impl Graph {
         self.depths[self.depths.partition_point(|&(first, _)| first <= s) - 1].1
     }
 
+    /// The number of the next step to be stored.
+    fn next_step(&self) -> u32 {
+        u32::try_from(self.edges.len()).expect("too many steps to number")
+    }
+
     /// Records the depth of state `s`, the next one.
     fn push_depth(&mut self, s: u32, depth: u32) {
         if self.depths.last().is_none_or(|&(_, last)| last != depth) {
@@ -1712,7 +1717,7 @@ impl<'m> Builder<'m> {
             Exploration {
                 notes: self.g.states.disk_error().map_or_else(Vec::new, |e| {
                     vec![format!(
-                        "states were kept in memory after writing them to disk failed: {e}"
+                        "some states or steps were kept in memory after writing them to disk failed: {e}"
                     )]
                 }),
                 graph: self.g,
@@ -1820,7 +1825,7 @@ pub fn explore_with(
                 }
             }
             for x in xs.drain(..) {
-                let first_edge = b.g.edges.len() as u32;
+                let first_edge = b.g.next_step();
                 let expanded = b.absorb(i as u32, x, bufs, &mut numbered);
                 if b.g.complete {
                     b.g.edge_start.push(first_edge);
@@ -1852,7 +1857,7 @@ pub fn explore_with(
         }
     }
     if b.g.complete {
-        b.g.edge_start.push(b.g.edges.len() as u32);
+        b.g.edge_start.push(b.g.next_step());
     }
     #[cfg_attr(not(unix), allow(unused_mut))]
     let (mut ex, early) = b.finish(workers);
@@ -1942,6 +1947,7 @@ impl<'o> Checkpoints<'o> {
             std::fs::rename(&tmp, self.d.dir.join("checkpoint.bin"))
         };
         if let Err(e) = write() {
+            let _ = std::fs::remove_file(&tmp);
             if !self.failed {
                 self.notes
                     .push(format!("a checkpoint could not be written: {e}"));
@@ -2101,11 +2107,11 @@ pub fn simulate(
         b.absorb(s, x, &mut bufs, &mut [].iter());
     }
     for edges in out {
-        b.g.edge_start.push(b.g.edges.len() as u32);
+        b.g.edge_start.push(b.g.next_step());
         b.g.expanded.push(edges.is_some());
         b.g.edges.extend_from_slice(&edges.unwrap_or_default());
     }
-    b.g.edge_start.push(b.g.edges.len() as u32);
+    b.g.edge_start.push(b.g.next_step());
     b.g.cut.sort_unstable();
     b.limits.runs = done;
     b.finish(workers)

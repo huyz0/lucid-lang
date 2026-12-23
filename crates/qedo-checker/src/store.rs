@@ -780,7 +780,7 @@ impl StateStore {
                 }
             }
             Err(e) => {
-                spill.broken = true;
+                spill.give_up();
                 self.disk_result(Err(e));
             }
         }
@@ -1783,6 +1783,7 @@ mod tests {
         let mut mem = StateStore::new(lay(2));
         filled(&mut mem, 0, 900);
         same_store(&mem, &st);
+        assert!(st.spill.as_ref().unwrap().broken, "it does not try again");
         // (The device that stands for a full disk cannot be flushed.)
         st.spill = None;
         let data = saved(&st);

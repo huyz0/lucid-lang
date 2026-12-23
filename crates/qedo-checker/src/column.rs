@@ -180,6 +180,8 @@ impl<T: Plain> Column<T> {
             }
             Err(e) => {
                 stored.broken = true;
+                // Free what was written of it: a checkpoint may need the room.
+                let _ = stored.file.set_len(at as u64);
                 Err(e)
             }
         }

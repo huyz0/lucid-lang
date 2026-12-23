@@ -188,6 +188,13 @@ impl Spill {
         Ok((at, map))
     }
 
+    /// After a failed write: takes no more segments, and frees what was
+    /// written of the last one, since a checkpoint may need the room.
+    pub fn give_up(&mut self) {
+        self.broken = true;
+        let _ = self.file.set_len(self.end);
+    }
+
     /// Maps a segment written before.
     pub fn map(&self, at: u64, len: usize) -> std::io::Result<Mapped> {
         if !at.is_multiple_of(ALIGN) || at + len as u64 > self.end {
