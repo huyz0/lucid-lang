@@ -1319,3 +1319,84 @@ refines \"simple.qed\" where Boss means Server[1], Set means {Server[1]}
         assert_eq!(failures(&simple(when), detailed), [holds], "{when}");
     }
 }
+
+/// A copy equals the copy it is for, whichever is written first.
+#[test]
+fn copies_for_copies() {
+    let simple = |when: &str| {
+        format!(
+            "var author: Person or none = none
+var approved: Person or none = none
+actor Person count 2:
+    action Write:
+        when author == none
+        author = me
+    action Approve:
+        when author != none and approved == none
+        when {when}
+        approved = me
+"
+        )
+    };
+    let detailed = |when: &str| {
+        format!(
+            "var author: Editor or none = none
+var approved: Editor or none = none
+actor Person count 2
+actor Editor in Person:
+    action Write:
+        when author == none
+        author = me
+    action Approve:
+        when author != none and approved == none
+        when {when}
+        approved = me
+check:
+    deadlock off
+refines \"simple.qed\"
+"
+        )
+    };
+    for when in ["me != author", "author != me", "not (author == me)"] {
+        let simple = simple(when);
+        assert_eq!(failures(&simple, &detailed("me != author")), [""; 0]);
+        let step = "each step is a step of simple.qed";
+        assert_eq!(failures(&simple, &detailed("true")), [step], "{when}");
+    }
+}
+
+/// The key of a copy is found in a map, as in a set.
+#[test]
+fn copies_as_keys() {
+    let simple = |rule: &str| {
+        format!(
+            "const Names = {{ana, ben}}
+const Boss = ana
+var money: map Names to 0..3 = map n in Names: 3
+expect \"r\": always {rule}
+"
+        )
+    };
+    for (rule, boss, expected) in [
+        ("Boss in money", "Client[ana]", ""),
+        ("Boss in {ben: 1}", "Client[ana]", "r (simple.qed)"),
+        ("Boss not in {ben: 1}", "Client[ana]", ""),
+        ("money[Boss] == 3", "Client[ana]", ""),
+        // Not the key of its key, nor a copy with that key.
+        ("Boss not in money", "Helper[Client[ana]]", "r (simple.qed)"),
+        ("ana not in {Boss: 1}", "Client[ana]", "r (simple.qed)"),
+    ] {
+        let detailed = format!(
+            "const Names = {{ana, ben}}
+actor Client in Names
+actor Helper in Client
+var money: map Names to 0..3 = map n in Names: 3
+check:
+    deadlock off
+refines \"simple.qed\" where Boss means {boss}
+"
+        );
+        let found = failures(&simple(rule), &detailed).join(", ");
+        assert_eq!(found, expected, "{rule}, {boss}");
+    }
+}

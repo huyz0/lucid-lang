@@ -218,10 +218,13 @@ pub fn values_eq(env: &Env, a: &Value, b: &Value) -> bool {
     if a == b {
         return true;
     }
+    // Both can be copies: `actor Helper in Client`.
+    let stands = |copy: &Value, other: &Value| match copy {
+        Value::Actor(x, c) => env.key(*x, *c).as_ref() == Some(other),
+        _ => false,
+    };
     match (a, b) {
-        (Value::Actor(x, c), other) | (other, Value::Actor(x, c)) => {
-            env.key(*x, *c).as_ref() == Some(other)
-        }
+        (Value::Actor(..), _) | (_, Value::Actor(..)) => stands(a, b) || stands(b, a),
         (Value::Set(x), Value::Map(y)) | (Value::Map(y), Value::Set(x)) => {
             x.is_empty() && y.is_empty()
         }
@@ -276,14 +279,16 @@ fn alike(env: &Env, op: BinaryOp, a: &Value, b: &Value, span: Span) -> R<()> {
             (BinaryOp::In | BinaryOp::NotIn, Value::List(items)) => {
                 items.iter().all(|i| same(a, i))
             }
-            // The key of a copy is looked up in a set, but not a copy with that key.
+            // The key of a copy is looked up, but not a copy with that key.
             (BinaryOp::In | BinaryOp::NotIn, Value::Set(items)) => {
                 let key = key(a);
                 let of = |v| same_kind(items.iter().chain([v]));
                 of(a) || key.as_ref().is_some_and(of)
             }
             (BinaryOp::In | BinaryOp::NotIn, Value::Map(items)) => {
-                same_kind(items.keys().chain([a]))
+                let key = key(a);
+                let of = |v| same_kind(items.keys().chain([v]));
+                of(a) || key.as_ref().is_some_and(of)
             }
             (
                 BinaryOp::Subset | BinaryOp::Union | BinaryOp::Intersect | BinaryOp::Sub,
@@ -394,14 +399,14 @@ impl Kind {
 }
 
 fn contains(env: &Env, coll: &Value, x: &Value, span: Span) -> R<bool> {
+    let key = || match x {
+        Value::Actor(a, c) => env.key(*a, *c),
+        _ => None,
+    };
     match coll {
-        Value::Set(s) => Ok(s.contains(x)
-            || match x {
-                Value::Actor(a, c) => env.key(*a, *c).is_some_and(|k| s.contains(&k)),
-                _ => false,
-            }),
+        Value::Set(s) => Ok(s.contains(x) || key().is_some_and(|k| s.contains(&k))),
         Value::List(l) => Ok(l.iter().any(|y| values_eq(env, x, y))),
-        Value::Map(m) => Ok(m.contains_key(x)),
+        Value::Map(m) => Ok(m.contains_key(x) || key().is_some_and(|k| m.contains_key(&k))),
         _ => err(
             span,
             format!("`in` needs a set, list or map, got {}", env.show(coll)),

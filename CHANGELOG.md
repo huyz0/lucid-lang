@@ -26,6 +26,8 @@ If you used the repository before this release, these names, results and rules c
 - A pool copy goes back to its pool with every one of its initial values, not only the first.
 - Leaving the `int` range is no longer reported as a deadlock.
 - A pass through a `loop` ends a step even if no `case` of its last `match` fits, or its last `for` has nothing to go through. The check used to run forever.
+- For `actor Helper in Client`, `client == helper` is true like `helper == client`, which it was not. For `actor Client in Ids`, `me in m` finds the key `me.id` of a map, as `m[me]` and `me in ids` do.
+- `qedo induct` tells a copy of an actor from the id of what it is for, and takes no copy of `Helper in Client` where a type wants a `Client`, as `qedo check` does. It could prove rules about such values that are wrong.
 - `qedo induct` goes through the set of a `for` in the order of its values, each once, as `qedo check` does. It used to take the items of `{b, a}` as written, so a rule about the last one could be proved though it was wrong.
 - Studio no longer marks a property as holding when the check stopped early. It says that no failure was found so far.
 - A model with `may pause` no longer gets a note that its copies are still fair. They were already unfair, as the option asks. The note about lossy channels no longer suggests `process (strongly fair)` for such an actor, where it has no effect.

@@ -1,0 +1,11 @@
+for every: 
+both ways: proved
+keys: proved
+helpers: proved
+an optional field: proved
+no holder: broken
+the last value of a key: proved
+not the first: broken
+nobody: broken
+no step fails: proved
+a step is always possible: proved

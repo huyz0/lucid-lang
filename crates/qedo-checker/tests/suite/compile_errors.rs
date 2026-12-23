@@ -450,7 +450,7 @@ fn comparisons_that_are_never_true() {
                var nm: Named = Named[red]\nvar oth: Other = Other[1]\nvar one: One = Lone(v: 0)\nvar two: Pair = Two(v: 0)\n\
                var pairs: (0..1, 0..1) = (0, 0)\nvar triple: (bool, 0..1, bool) = (true, 0, true)\n\
                const Pings = [Ping]\nconst Keys = {0: red}\nconst Maps = [map k in {}: k]\nconst Full = [{0: red}]\n\
-               const Datas = [Data(n: 1, ok: true)]\nconst Lones = [Lone(v: 1)]\nactor Twin count 2:\n    var z: bool = false\n";
+               const Datas = [Data(n: 1, ok: true)]\nconst Lones = [Lone(v: 1)]\nactor Twin count 2:\n    var z: bool = false\nactor Aide in Node\n";
     let expect = |e: &str| format!("{pre}expect \"e\": always not ({e})");
     let c = "{red, green}";
     for (e, l, r) in [
@@ -545,6 +545,11 @@ fn comparisons_that_are_never_true() {
         "some p in Named: some q in Named: p == q",
         "some p in Named: some q in Node: p == q",
         "some p in Node: some q in Named: p == q",
+        "some a in Aide: n == a",
+        "some a in Aide: a == n",
+        "some a in Aide: some p in Node: p != a",
+        "Aide[Node[1]] == n",
+        "Aide[Node[1]] in {n}",
         "some p in Named: x == p",
         "some p in Named: p == red",
         "some p in Named: red == p",

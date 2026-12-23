@@ -72,6 +72,9 @@ fn values_of_the_same_kind_are_compared() {
         ("ana", "Boss != ana", "Named[ana]"),
         ("ana", "Boss not in Names", "Named[ana]"),
         ("Client[1]", "Client[1] != Boss", "Helper[Client[1]]"),
+        ("Client[1]", "Boss != Client[1]", "Helper[Client[1]]"),
+        ("ana", "Boss not in m", "Named[ana]"),
+        ("Client[1]", "Boss not in Client", "Helper[Client[1]]"),
     ] {
         assert_eq!(skipped(own, when, boss), None, "{own}, {when}, {boss}");
     }
@@ -106,6 +109,8 @@ fn other_values_are_not() {
         ("Server[1]", "Boss != Server[1]", "Helper[Client[1]]"),
         // Only a copy is looked up by its member of `S`.
         ("ana", "ana not in {Boss}", "Named[ana]"),
+        ("ana", "ana not in {Boss: 1}", "Named[ana]"),
+        ("Client[1]", "Client[1] not in {Boss}", "Helper[Client[1]]"),
     ] {
         let why = skipped(own, when, boss).unwrap_or_default();
         let kinds = why.contains("different kinds of values");
@@ -126,6 +131,13 @@ actor Client count 2:
 actor Server count 2
 actor Helper in Client
 actor Second in Helper
+const Names = {{ana, ben}}
+actor Named in Names
+actor Under in Named
+var maybe: Helper or none = none
+var name: Names = ana
+var pair: (Names, bool) = (ana, true)
+var mine: (Named, bool) = (Named[ana], true)
 expect \"r\": always {rule}
 "
         );
@@ -145,6 +157,17 @@ expect \"r\": always {rule}
         "Client[1] == Helper[Client[1]]",
         "(all h in Helper: h in Client)",
         "Second[Helper[Client[1]]] == Helper[Client[1]]",
+        "maybe != Client[1]",
+        "Client[1] != maybe",
+        "Helper[Client[1]] in {none, Client[1]}",
+        "Named[ana] == name",
+        "name == Named[ana]",
+        "Named[ana] in {ana: 1}",
+        "Named[ana] in {none, ana}",
+        "Named[ana] in {Under[Named[ana]].id}",
+        "pair in {(ana, true)}",
+        "pair in {none, (ana, true)}",
+        "({} | {}) in {Names}",
     ] {
         assert!(covered(rule), "{rule}");
     }
@@ -194,6 +217,15 @@ expect \"r\": always {rule}
         "Second[Helper[Client[1]]] != Boss",
         // The checker looks for the member of `S` just once.
         "Second[Helper[Client[1]]] == Client[1]",
+        "Under[Named[ana]] == name",
+        "name == Under[Named[ana]]",
+        "Under[Named[ana]] in Names",
+        "Under[Named[ana]] in {ana: 1}",
+        "{ana: 1}[Under[Named[ana]]] == 1",
+        // Nor in others.
+        "mine in {(ana, true)}",
+        "(Named[ana], true) in {none, (ana, true)}",
+        "Named in {Names}",
     ] {
         assert!(!covered(rule), "{rule}");
     }

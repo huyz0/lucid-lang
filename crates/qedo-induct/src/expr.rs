@@ -546,6 +546,14 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// The set that a value is, where the checker takes no list or map.
+    fn only_set(&mut self, value: Val, span: Span) -> R<Set> {
+        match value {
+            Val::Set(_) | Val::Empty | Val::Term(Ty::Set(_), _) => self.set(value, span),
+            _ => self.stop(span, "a list or map in place of a set"),
+        }
+    }
+
     /// A value as a set, a list as the set of its items, and a map as the set
     /// of its keys.
     pub fn set(&mut self, value: Val, span: Span) -> R<Set> {
@@ -809,19 +817,11 @@ impl<'a> Cx<'a> {
             }
             (Ty::Bool, Val::Term(Ty::Bool, t)) => t.clone(),
             // A copy of `actor A in Names` can stand for its name.
-            (Ty::OneOf { .. }, Val::Term(Ty::Actor(a), t))
-                if matches!(self.m.actors[*a].copies, Multiplicity::In(_)) =>
-            {
-                t.clone()
-            }
-            // The numbers of copies of different actors have nothing to do with
-            // each other, unless one is the member of `S` in `actor A in S`.
-            (Ty::Actor(to), Val::Term(Ty::Actor(at), t)) if to != at => {
-                let keyed = matches!(self.m.actors[*at].copies, Multiplicity::In(_));
-                if !keyed || self.copies(*at)?.elem != *ty {
-                    return self.stop(span, "a value of another type here");
-                }
-                t.clone()
+            (Ty::OneOf { .. }, Val::Term(Ty::Actor(a), t)) if self.stands(*a, ty)? => t.clone(),
+            // A place for copies of one actor takes no copy of another, not
+            // even of `actor Helper in Client` for its `Client`.
+            (Ty::Actor(to), Val::Term(Ty::Actor(at), _)) if to != at => {
+                return self.stop(span, "a value of another type here");
             }
             (want, Val::Term(have, t))
                 if sort(self.m, want) == "Int"
@@ -831,6 +831,30 @@ impl<'a> Cx<'a> {
                 t.clone()
             }
             _ => return self.stop(span, "a value of another type here"),
+        })
+    }
+
+    /// Whether a copy of an actor equals a value of a type: it is one of
+    /// `actor A in S`, and the type is that of the members of `S`. A copy of
+    /// `Helper in Client` is no member of what `Client` is in.
+    fn stands(&mut self, actor: usize, ty: &Ty) -> R<bool> {
+        Ok(matches!(self.m.actors[actor].copies, Multiplicity::In(_))
+            && same_kind(&self.copies(actor)?.elem, ty))
+    }
+
+    /// The term of a value that is compared with one of a type, or looked up
+    /// among such. Unlike in a place for a `Client`, a copy of
+    /// `actor Helper in Client` can be there for its `Client`.
+    pub fn look(&mut self, v: &Val, ty: &Ty, span: Span) -> R<String> {
+        Ok(match (ty, v) {
+            (Ty::Actor(to), Val::Term(Ty::Actor(at), t)) if to != at && self.stands(*at, ty)? => {
+                t.clone()
+            }
+            (Ty::Opt(inner), Val::Term(Ty::Actor(_), _)) => {
+                self.built.insert(sort(self.m, ty));
+                format!("(some {})", self.look(v, inner, span)?)
+            }
+            _ => self.store(v, ty, span)?,
         })
     }
 
@@ -915,13 +939,19 @@ impl<'a> Cx<'a> {
         Ok(same_kind(to, have)
             || match (to, have) {
                 (to, Ty::Opt(have)) => self.takes(to, have)?,
+                (Ty::Opt(to), have) => self.takes(to, have)?,
+                (Ty::Tuple(xs), Ty::Tuple(ys)) if xs.len() == ys.len() => {
+                    let mut all = true;
+                    for (x, y) in xs.iter().zip(ys) {
+                        all &= self.takes(x, y)?;
+                    }
+                    all
+                }
                 (Ty::Set(to), Ty::Set(have)) | (Ty::List(to, _), Ty::List(have, _)) => {
                     self.takes(to, have)?
                 }
-                (to, Ty::Actor(at)) => {
-                    matches!(self.m.actors[*at].copies, Multiplicity::In(_))
-                        && same_kind(to, &self.copies(*at)?.elem)
-                }
+                (Ty::Actor(_), Ty::Actor(_)) => false,
+                (to, Ty::Actor(at)) => self.stands(*at, to)?,
                 _ => false,
             })
     }
@@ -1064,8 +1094,8 @@ impl<'a> Cx<'a> {
             }
             (Val::Term(x, _), Val::Term(y, t)) => {
                 // Either side can be a copy that stands for its name.
-                let s = self.store(a, y, span).or_else(|_| {
-                    self.store(b, x, span)?;
+                let s = self.look(a, y, span).or_else(|_| {
+                    self.look(b, x, span)?;
                     let Val::Term(_, s) = a else { unreachable!() };
                     Ok(s.clone())
                 })?;
@@ -1134,7 +1164,7 @@ impl<'a> Cx<'a> {
     /// The key of a map or the id of a copy, as a term.
     fn key(&mut self, set: &Set, key: &Val, why: &str, span: Span) -> R<String> {
         self.found(key, &set.elem, span)?;
-        let term = self.store(key, &set.elem, span)?;
+        let term = self.look(key, &set.elem, span)?;
         self.must(set.has(&term), why, span);
         Ok(term)
     }
@@ -1367,7 +1397,7 @@ impl<'a> Cx<'a> {
                 let keys = self.set(keys, span)?;
                 let mut value: Option<Val> = None;
                 let items = keys.items.clone().unwrap_or_default();
-                for ((key, _), v) in items.iter().zip(&values).rev() {
+                for ((key, _), v) in items.iter().zip(&values) {
                     let v = self.eval(env, v)?;
                     value = Some(match value {
                         Some(rest) => {
@@ -1755,9 +1785,17 @@ impl<'a> Cx<'a> {
 
     /// The value of a field in a new record or message.
     fn field_term(&mut self, name: &str, value: &Val, ty: &Ty, span: Span) -> R<String> {
-        let term = self.store(value, ty, span)?;
-        let fits = self.fits(ty, &term)?;
         let why = format!("`{name}` gets a value outside its type");
+        let there = match (ty, value) {
+            (Ty::Opt(_), _) => None,
+            (_, Val::Term(Ty::Opt(of), t)) => {
+                self.must(smt::not(&is_none(t)), why.clone(), span);
+                Some(Val::Term((**of).clone(), some(t)))
+            }
+            _ => None,
+        };
+        let term = self.store(there.as_ref().unwrap_or(value), ty, span)?;
+        let fits = self.fits(ty, &term)?;
         self.must(fits, why, span);
         Ok(term)
     }
@@ -1853,10 +1891,12 @@ impl<'a> Cx<'a> {
             ("with" | "without", [s, v]) => {
                 let one = self.members(&[v], span)?;
                 let op = if name == "with" { B::Union } else { B::Sub };
-                let set = self.set(s.clone(), span)?;
+                let set = self.only_set(s.clone(), span)?;
                 self.combine(op, set, one, span)?
             }
-            ("keys", [v]) => Val::Set(Box::new(self.set(v.clone(), span)?)),
+            ("keys", [v @ (Val::Map { .. } | Val::Empty | Val::Term(Ty::Map(..), _))]) => {
+                Val::Set(Box::new(self.set(v.clone(), span)?))
+            }
             _ => return self.stop(span, &format!("`{name}`")),
         })
     }
@@ -1980,10 +2020,6 @@ impl<'a> Cx<'a> {
         if self.m.refined.contains(&span) {
             self.same_kinds(op, &a, &b, span)?;
         }
-        let list = |v: &Val| matches!(v, Val::List(_) | Val::Term(Ty::List(..), _));
-        if matches!(op, B::Subset | B::Union | B::Intersect | B::Sub) && (list(&a) || list(&b)) {
-            return self.stop(span, "a list in place of a set");
-        }
         let sets = |v: &Val| matches!(v, Val::Set(_) | Val::Empty | Val::Term(Ty::Set(_), _));
         Ok(match op {
             B::Eq => Val::bool(self.equal(&a, &b, span)?),
@@ -2001,17 +2037,17 @@ impl<'a> Cx<'a> {
                 Val::Set(Box::new(self.range(lo, hi)?))
             }
             B::Subset => {
-                let (a, b) = (self.set(a, span)?, self.set(b, span)?);
+                let (a, b) = (self.only_set(a, span)?, self.only_set(b, span)?);
                 let (a, b) = self.alike(a, b, span)?;
                 let sort = sort(self.m, &a.elem);
                 Val::bool(self.each(&a, &sort, |_, x| Ok(b.has(x)))?)
             }
             B::Union | B::Intersect => {
-                let (a, b) = (self.set(a, span)?, self.set(b, span)?);
+                let (a, b) = (self.only_set(a, span)?, self.only_set(b, span)?);
                 self.combine(op, a, b, span)?
             }
             B::Sub if sets(&a) => {
-                let (a, b) = (self.set(a, span)?, self.set(b, span)?);
+                let (a, b) = (self.only_set(a, span)?, self.only_set(b, span)?);
                 self.combine(op, a, b, span)?
             }
             B::Lt | B::Le | B::Gt | B::Ge => Val::bool(self.compare(op, &a, &b, span)?),
@@ -2045,13 +2081,17 @@ impl<'a> Cx<'a> {
         let [Some(a), Some(b)] = kinds else {
             return Ok(());
         };
+        let one = |t: Ty| match t {
+            Ty::Opt(t) => *t,
+            t => t,
+        };
+        let (a, b) = (one(a), one(b));
         // A copy of `actor A in S` equals its member of `S`.
         let mut same = same_kind(&a, &b);
         for (x, y) in [(&a, &b), (&b, &a)] {
             let Ty::Actor(at) = x else { continue };
-            let keyed = matches!(self.m.actors[*at].copies, Multiplicity::In(_));
-            if keyed && !(member && std::ptr::eq(x, &b)) {
-                same |= same_kind(&self.copies(*at)?.elem, y);
+            if !(member && std::ptr::eq(x, &b)) {
+                same |= self.stands(*at, y)?;
             }
         }
         if same {
@@ -2070,7 +2110,7 @@ impl<'a> Cx<'a> {
             (Val::None, elem) if !matches!(elem, Ty::Opt(_)) => Ok("false".into()),
             (_, elem) => {
                 self.found(v, elem, span)?;
-                let term = self.store(v, elem, span)?;
+                let term = self.look(v, elem, span)?;
                 Ok(set.has(&term))
             }
         }

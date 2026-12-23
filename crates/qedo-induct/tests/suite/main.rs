@@ -435,6 +435,9 @@ fn values_of_the_wrong_type_are_refused() {
         var both: set of (int or none, int) = {}\n\
         actor Desk count 2:\n    var k: int = 0\n\
         actor Lamp count 2\nvar desk: Desk or none = none\nvar lamp: Lamp or none = none\n\
+        actor Shade in Lamp\nactor Named in Names\nactor Under in Named\n\
+        type Lit = { by: Lamp }\nvar lit_by: Lit = Lit { by: Lamp[1] }\nvar lamps: set of Lamp = {}\n\
+        var beam: (Lamp, int) = (Lamp[1], 1)\nvar names: set of Names = {}\n\
         var lit: list of (Lamp or none, bool) max 1 = []\n";
     let changes = [
         "p = q",
@@ -453,6 +456,13 @@ fn values_of_the_wrong_type_are_refused() {
         "desk = lamp",
         "desk = Lamp[1]",
         "lit = [(desk, true)]",
+        // A copy of `actor Shade in Lamp` is no value of the type `Lamp`.
+        "lamp = Shade[Lamp[1]]",
+        "lit_by = Lit { by: Shade[Lamp[1]] }",
+        "lamps = Shade",
+        "beam = (Shade[Lamp[1]], 1)",
+        "who = Under[Named[ana]]",
+        "names = Under",
         "p = P { x: desk }",
         "yes = n",
         "a = 1",
@@ -479,6 +489,11 @@ fn values_of_the_wrong_type_are_refused() {
         "yes = {1} == ({1} | numbers)",
         "yes = {1} == ({1} & [1])",
         "yes = numbers subset of {1}",
+        "yes = {1: 2} subset of {1}",
+        "yes = with(numbers, 1) == {1}",
+        "yes = without({1: 2}, 1) == {}",
+        "yes = keys(numbers) == {}",
+        "yes = keys({1}) == {1}",
         "yes = (1, 2) in {(1, 2), (1, 2, 3)}",
         // These have the right type, but are not supported.
         "maybe = numbers",

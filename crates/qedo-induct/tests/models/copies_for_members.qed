@@ -6,6 +6,16 @@ var maybe: set of Ids or none = {}
 var lists: list of set of Ids max 1 = []
 var pair: (Ids, bool) = (ana, false)
 var kept: set of Client = {}
+var other: Ids or none = none
+var held: Client or none = none
+var both: (Ids, Ids or none) = (ana, none)
+var mine: (Client, Client or none) = (Client[ben], none)
+action Other(c: Client):
+    held = c
+    other = held
+action Both:
+    both = mine
+    mine = (Client[ana], held)
 action One:
     one = Client
 action Maybe:
@@ -21,3 +31,5 @@ action Unkeep:
 expect "ids": always one subset of Ids
 expect "the first": always maybe == {} or maybe == {ana}
 expect "empty": always one == {}
+expect "the other": always other == held or other == none
+expect "the pair": always both[0] == ana

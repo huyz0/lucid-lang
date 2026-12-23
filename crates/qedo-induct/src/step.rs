@@ -1014,7 +1014,7 @@ fn assign(
             (E::Index { index, .. }, Ty::Map(k, _)) => {
                 let i = cx.eval(env, index)?;
                 let next = cx.index(&now, &i, e.span)?;
-                let i = cx.store(&i, k, e.span)?;
+                let i = cx.look(&i, k, e.span)?;
                 touched.push((sort(cx.m, k), i.clone()));
                 (Place::Key(i), next)
             }

@@ -178,8 +178,8 @@ fn may_be(m: &Model, t: &Ty, v: &Value) -> bool {
         (Ty::Optional(t), v) => *v == Value::None || may_be(m, t, v),
         (Ty::OneOf(s), v) => s.iter().any(|x| same_kind(m, x, v)),
         (Ty::Actor { actor, .. }, Value::Actor(a, _)) if a == actor => true,
+        (_, Value::Actor(a, _)) if m.actors[*a as usize].keys.is_some() => true,
         (Ty::Actor { actor, .. }, _) => m.actors[*actor as usize].keys.is_some(),
-        (_, Value::Actor(a, _)) => m.actors[*a as usize].keys.is_some(),
         (Ty::Bool, Value::Bool(_))
         | (Ty::Int | Ty::Range(..), Value::Int(_))
         | (Ty::Record(_), Value::Record(_))
