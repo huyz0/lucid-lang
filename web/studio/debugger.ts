@@ -79,6 +79,8 @@ type Frame = v.InferOutput<typeof answers.frames>["stackFrames"][number];
 
 /** How long the debugger may think, as long as a check. */
 const LIMIT = 15000;
+/** How long something new waits for it. */
+const PATIENCE = 1000;
 /** How many steps of a run and possible next steps are listed. */
 const MOST = 200;
 
@@ -147,6 +149,8 @@ export function createDebugger(options: Options) {
   // What to begin with after the check that runs, and what to say then.
   let next: Begin | null = null,
     lasting = "";
+  // What the last session began with.
+  let begun: Begin | null = null;
   let about = "",
     notice = "",
     trouble = false,
@@ -259,12 +263,28 @@ export function createDebugger(options: Options) {
   }
 
   /**
-   * Whether a watched expression still keeps the worker busy. Something new
-   * then begins with another worker.
+   * Whether the worker is stuck with an old question. Something new then
+   * begins with another worker.
    */
   function busy() {
-    const [oldest] = waiting.values();
-    return oldest?.watch != null && performance.now() - since > 1000;
+    return waiting.size > 0 && performance.now() - since > PATIENCE;
+  }
+
+  /** Ends the session. A question that stays open is given up. */
+  function leave() {
+    const [open] = waiting.keys();
+    end();
+    if (open == null) return;
+    const rest = Math.max(0, since + PATIENCE - performance.now());
+    window.setTimeout(() => {
+      if (!waiting.has(open)) return;
+      const how = starting ? begun : null;
+      giveUp();
+      options.interrupt();
+      if (state === "checking") next = how;
+      else if (how) void begin(how);
+      else end();
+    }, rest);
   }
 
   /** Does one thing after the other. */
@@ -363,6 +383,7 @@ export function createDebugger(options: Options) {
     notice = "";
     trouble = false;
     starting = true;
+    begun = how;
     const mine = turn;
     options.show();
     panel.replaceChildren(el("small", "Starting…", "debugNote"), stopButton());
@@ -525,11 +546,7 @@ export function createDebugger(options: Options) {
 
   function stopButton() {
     const stop = button("X", "Stop debugging", () => {
-      if (waiting.size) {
-        giveUp();
-        options.interrupt();
-      }
-      end();
+      leave();
       (panel.querySelector("button") ?? $("debugTab")).focus();
     });
     stop.dataset.command = "stop";

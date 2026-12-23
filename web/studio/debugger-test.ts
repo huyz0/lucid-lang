@@ -421,8 +421,27 @@ export async function testDebugger(page: Page) {
   await watch.fill(slow);
   await watch.press("Enter");
   await press("stop");
-  await checked();
+  await own.getByRole("button").waitFor();
   assert.equal(await page.locator("#model").inputValue(), "2");
+
+  // A quick Stop does not check again, and another start does not wait.
+  const took = await page.locator("#duration").innerText();
+  await own.getByRole("button").click();
+  await panel.getByText("with N = 3 is yours").waitFor();
+  await page.evaluate(() => {
+    for (const command of ["next", "stop"])
+      document.querySelector<HTMLElement>(`[data-command=${command}]`)?.click();
+  });
+  await own.getByRole("button").waitFor();
+  assert.equal(await page.locator("#duration").innerText(), took);
+  await own.getByRole("button").click();
+  await watch.fill(slow);
+  await watch.press("Enter");
+  await section("Watch").locator("p", { hasText: slow }).waitFor();
+  await press("stop");
+  await panel.getByText("Loading…").waitFor();
+  await own.getByRole("button").waitFor();
+  assert.equal(await watch.count(), 0);
 
   // Nor does another model or another start. The page does not wait either.
   await own.getByRole("button").click();

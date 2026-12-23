@@ -1567,7 +1567,8 @@ function showModel(m: T.Model, resume?: Resume) {
     });
     $("results").prepend(...buttons);
     // A check that comes back does not leave the tab that is open.
-    if (resume) reset(null, resume);
+    if (resume || $("preview").classList.contains("debugging"))
+      reset(null, resume ?? {});
     else atIndex(buttons, 0).click();
   } else reset(null, resume ?? {});
   debug.sync(models, models.indexOf(m));
