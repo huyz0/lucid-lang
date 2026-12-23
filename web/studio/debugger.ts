@@ -128,6 +128,8 @@ export function createDebugger(options: Options) {
   const waiting = new Map<number, Question>();
   let last = 0,
     timer = 0,
+    // When the worker began with the oldest question.
+    since = 0,
     // Grows with each session and each picture, so that late answers are dropped.
     turn = 0,
     session = 0,
@@ -142,6 +144,9 @@ export function createDebugger(options: Options) {
   // A check is running, or it is over, or the debugger broke down after it.
   let state: "checking" | "ready" | "broken" = "checking";
   let choice: { models: T.Model[]; index: number } | null = null;
+  // What to begin with after the check that runs, and what to say then.
+  let next: Begin | null = null,
+    lasting = "";
   let about = "",
     notice = "",
     trouble = false,
@@ -175,6 +180,7 @@ export function createDebugger(options: Options) {
   function limit() {
     clearTimeout(timer);
     if (!waiting.size) return;
+    since = performance.now();
     timer = window.setTimeout(() => {
       fail(
         "took longer than 15 seconds",
@@ -212,10 +218,14 @@ export function createDebugger(options: Options) {
 
   function fail(what: string, advice = "Validate again.") {
     const watch = giveUp();
-    const reason =
-      watch == null
-        ? `The debugger ${what}. ${advice}`
-        : `The watched expression "${watch}" ${what}, so it is no longer watched. Validate again.`;
+    if (watch != null) {
+      // The model is not to blame, so its results come back.
+      options.interrupt();
+      lasting = `The watched expression "${watch}" ${what}, so it is no longer watched.`;
+      end(lasting, true);
+      return;
+    }
+    const reason = `The debugger ${what}. ${advice}`;
     state = "broken";
     options.broken(reason);
     end(reason, true);
@@ -246,6 +256,15 @@ export function createDebugger(options: Options) {
       typed = watch;
     }
     return watch;
+  }
+
+  /**
+   * Whether a watched expression still keeps the worker busy. Something new
+   * then begins with another worker.
+   */
+  function busy() {
+    const [oldest] = waiting.values();
+    return oldest?.watch != null && performance.now() - since > 1000;
   }
 
   /** Does one thing after the other. */
@@ -290,11 +309,20 @@ export function createDebugger(options: Options) {
   function sync(models: T.Model[] | null, index = 0) {
     // Its worker has been replaced, or it ended without results.
     if (!models?.length) abandon();
+    else if (busy()) {
+      options.interrupt();
+      return;
+    }
     choice = models?.length ? { models, index } : null;
     // A debugger that broke down is not tried again on the same model.
     if (state === "broken" && models) return;
     state = models ? "ready" : "checking";
-    end();
+    const how = next;
+    const last = lasting;
+    next = null;
+    lasting = "";
+    if (models?.length && how) void begin(how);
+    else end(models ? last : "", !!models && !!last);
   }
 
   async function open(args: Record<string, unknown>) {
@@ -338,7 +366,16 @@ export function createDebugger(options: Options) {
     starting = true;
     const mine = turn;
     options.show();
-    panel.replaceChildren(el("small", "Starting…", "debugNote"));
+    panel.replaceChildren(el("small", "Starting…", "debugNote"), stopButton());
+    if (busy()) {
+      abandon();
+      options.interrupt();
+      // The results are on their way again.
+      if (state === "checking") {
+        next = how;
+        return;
+      }
+    }
     try {
       await open({ ...how });
       await sendBreakpoints();
@@ -417,7 +454,15 @@ export function createDebugger(options: Options) {
     page.append(heading);
     if (frame) page.append(goBack(shown));
     else page.append(await possible());
-    page.append(await values(shown), await watches(shown), history());
+    page.append(await values(shown));
+    if (mine !== turn) return;
+    const watch = watches(shown);
+    page.append(watch.node, history());
+    // Most values are there at once. The page does not wait for the others.
+    await Promise.race([
+      watch.done,
+      new Promise((resolve) => setTimeout(resolve, 300)),
+    ]);
     if (mine !== turn) return;
     const top = panel.scrollTop;
     const active = document.activeElement;
@@ -469,9 +514,13 @@ export function createDebugger(options: Options) {
       node.dataset.command = node.dataset.focus = command;
       bar.append(node);
     }
+    bar.append(stopButton());
+    return bar;
+  }
+
+  function stopButton() {
     const stop = button("X", "Stop debugging", () => {
-      const busy = waiting.size > 0;
-      if (busy) {
+      if (waiting.size) {
         giveUp();
         options.interrupt();
       }
@@ -479,8 +528,7 @@ export function createDebugger(options: Options) {
       panel.querySelector("button")?.focus();
     });
     stop.dataset.command = "stop";
-    bar.append(stop);
-    return bar;
+    return stop;
   }
 
   const section = (title: string, ...parts: (Node | string)[]) => {
@@ -594,11 +642,25 @@ export function createDebugger(options: Options) {
     return node;
   }
 
-  async function watches(shown: Frame) {
+  function watches(shown: Frame) {
+    const mine = turn;
     const node = section("Watch");
     node.classList.add("debugValues", "debugWatch");
-    const rows = watched.map(async (expression) => {
+    const rows = watched.map((expression) => {
       const row = el("div");
+      const waits = el("p");
+      waits.append(el("span", expression), el("small", " …"));
+      row.append(
+        waits,
+        button("X", "Stop watching " + expression, () => {
+          unwatch(expression);
+          redraw();
+        }),
+      );
+      node.append(row);
+      return { expression, waits };
+    });
+    const fill = async (expression: string) => {
       try {
         const body = await ask(
           "evaluate",
@@ -607,23 +669,27 @@ export function createDebugger(options: Options) {
         );
         const { result, variablesReference } = v.parse(answers.value, body);
         const path = "Watch\n" + expression;
-        row.append(
-          await branch(path, expression, result, variablesReference, false),
+        return await branch(
+          path,
+          expression,
+          result,
+          variablesReference,
+          false,
         );
       } catch (error) {
         const wrong = el("p");
         wrong.append(el("span", expression), el("code", why(error), "bad"));
-        row.append(wrong);
+        return wrong;
       }
-      row.append(
-        button("X", "Stop watching " + expression, () => {
-          unwatch(expression);
-          redraw();
-        }),
-      );
-      return row;
-    });
-    node.append(...(await Promise.all(rows)));
+    };
+    // One at a time, so that the next step waits for one at most.
+    const all = async () => {
+      for (const { expression, waits } of rows) {
+        const value = await fill(expression);
+        if (mine !== turn) return;
+        waits.replaceWith(value);
+      }
+    };
     const form = el("form");
     const input = el("input");
     input.placeholder = "An expression, such as x + 1";
@@ -645,7 +711,7 @@ export function createDebugger(options: Options) {
       redraw();
     };
     node.append(form);
-    return node;
+    return { node, done: all() };
   }
 
   /** The run so far, the last step on top. */

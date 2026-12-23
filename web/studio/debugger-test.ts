@@ -181,6 +181,14 @@ export async function testDebugger(page: Page) {
   await page.locator("#files .file button").getByText("transfer.qed").click();
   assert.equal(await marked.count(), 0);
 
+  // A breakpoint goes when its whole line is deleted.
+  await gutter(14);
+  assert.equal(await dots.count(), 2);
+  await page.locator("#editor .cm-line").nth(13).click({ clickCount: 3 });
+  await page.keyboard.press("Delete");
+  assert.equal(await dots.count(), 1);
+  await page.keyboard.press("Control+z");
+
   // Breakpoints follow their line, are kept for each draft, and F9 sets them.
   await page.locator("#files .file button").getByText("bank.qed").click();
   assert.equal(await dots.count(), 0);
@@ -294,8 +302,11 @@ export async function testDebugger(page: Page) {
   await page.clock.fastForward(15000);
   const slow = "all i, j in 0..9000: i + j >= x";
   await panel.getByText(`"${slow}" took longer than 15 seconds`).waitFor();
-  assert.equal(await own.count(), 0);
   assert.equal(await marked.count(), 0);
+  // The results are back, and the reason is still there.
+  await own.getByRole("button").waitFor();
+  assert.equal(await page.locator("#badge").innerText(), "All passed");
+  await panel.getByText(`"${slow}" took longer than 15 seconds`).waitFor();
   // The expression is not watched any more, but can be corrected.
   const walk = async () => {
     await page.click("#validate");
@@ -311,7 +322,8 @@ export async function testDebugger(page: Page) {
   await watch.fill("x" + " + x".repeat(1000));
   await watch.press("Enter");
   await panel.getByText("stopped unexpectedly").waitFor();
-  await walk();
+  await own.getByRole("button").click();
+  await at("0. initial state");
   assert.equal(await watched.count(), 2, "those from before");
 
   // Another tab in between does not disturb the start.
@@ -362,6 +374,25 @@ export async function testDebugger(page: Page) {
   await press("stop");
   await checked();
   assert.equal(await page.locator("#model").inputValue(), "2");
+
+  // Nor does another model or another start. The page does not wait either.
+  await own.getByRole("button").click();
+  await panel.getByText("with N = 3 is yours").waitFor();
+  await watch.fill(slow);
+  await watch.press("Enter");
+  await section("Watch").locator("p", { hasText: slow }).waitFor();
+  await page.waitForTimeout(1200);
+  await page.selectOption("#model", { index: 1 });
+  await own.getByRole("button").click();
+  await panel.getByText("with N = 2 is yours").waitFor();
+  assert.equal(await watched.count(), 2, "the slow one is not there yet");
+  await page.waitForTimeout(1200);
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>("#validate")?.click();
+  });
+  await own.getByRole("button").click();
+  await panel.getByText("is yours").waitFor();
+  await press("stop");
 
   // Without the results of a check, another worker takes over at once.
   await edit(

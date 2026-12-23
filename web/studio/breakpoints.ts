@@ -36,7 +36,15 @@ const placed = StateField.define<Placed[]>({
     if (tr.docChanged) {
       // A breakpoint goes with its line, and is gone when the line is.
       const lines = new Map<number, Placed>();
+      const old = tr.startState.doc;
+      const cuts: [number, number][] = [];
+      tr.changes.iterChanges((from, to, start, end) => {
+        if (start === end) cuts.push([from, to]);
+      });
       for (const { at } of items) {
+        const next = Math.min(old.lineAt(at).to + 1, old.length);
+        if (cuts.some(([from, to]) => from <= at && at < to && to >= next))
+          continue;
         const moved = tr.changes.mapPos(at, 1, MapMode.TrackDel);
         if (moved == null) continue;
         const start = tr.state.doc.lineAt(moved).from;
