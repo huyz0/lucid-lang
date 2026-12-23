@@ -20,11 +20,16 @@ pub const ALL: [(&str, &str); 8] = [
 
 /// The source of a pattern.
 pub fn source(name: &str) -> Option<&'static str> {
-    let found = ALL.iter().find(|(known, _)| *known == name);
+    find(&ALL, name)
+}
+
+/// The source called `name` in `all`.
+pub fn find(all: &[(&str, &'static str)], name: &str) -> Option<&'static str> {
+    let found = all.iter().find(|(known, _)| *known == name);
     found.map(|(_, source)| *source)
 }
 
-/// What a pattern is for: the comment at its start.
+/// What a pattern or a part of the library is for: the comment at its start.
 pub fn about(source: &str) -> String {
     let lines = source.lines().map_while(|line| line.strip_prefix("# "));
     lines.collect::<Vec<_>>().join(" ")

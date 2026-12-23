@@ -125,7 +125,17 @@ impl Compiler<'_> {
                     }
                     K::Was(b(self.expr(cx, operand)))
                 }
-                UnaryOp::Enabled => return self.bad(e, "`enabled` is not supported by the checker yet"),
+                UnaryOp::Enabled => {
+                    if !cx.property || !cx.state {
+                        return self.bad(e, "`enabled` is only allowed in properties and definitions");
+                    }
+                    let pattern = std::mem::replace(&mut cx.pattern, false);
+                    let asks = std::mem::replace(&mut cx.asks, true);
+                    let ev = self.event(cx, operand);
+                    cx.asks = asks;
+                    cx.pattern = pattern;
+                    K::Enabled(Box::new(ev))
+                }
                 UnaryOp::Conserved => {
                     return self.bad(e, "`conserved` must be the whole property: `expect \"…\": conserved e`")
                 }
@@ -196,6 +206,21 @@ impl Compiler<'_> {
                 cx.pop();
                 K::Quant { kind: *kind, binds, domain: b(domain), filter, body: b(body) }
             }
+            ExprKind::Fold { result, first, names, domain, filter, body } => {
+                let first = self.expr(cx, first);
+                let domain = self.expr(cx, domain);
+                cx.push();
+                let result = cx.local(&result.name, BindKind::Scoped);
+                let binds: Vec<Local> = names
+                    .iter()
+                    .map(|n| cx.local(&n.name, BindKind::Scoped))
+                    .collect();
+                cx.go_through(&binds, self.ty_of(cx, &domain));
+                let filter = filter.as_ref().map(|f| b(self.expr(cx, f)));
+                let body = self.expr(cx, body);
+                cx.pop();
+                K::Fold { result, first: b(first), binds, domain: b(domain), filter, body: b(body) }
+            }
             ExprKind::IsAt { subject, step } => {
                 if !self.all_labels.contains(&step.name) {
                     let mut labels: Vec<&String> = self.all_labels.iter().collect();
@@ -217,6 +242,9 @@ impl Compiler<'_> {
             }
             ExprKind::IsDone(s) => K::IsDone(b(self.expr(cx, s))),
             ExprKind::Expired(t) => K::Expired(b(self.expr(cx, t))),
+            ExprKind::Message { subject, .. } if is_enabled(subject) => {
+                return self.bad(e, ENABLED_MESSAGE)
+            }
             ExprKind::Message { .. } | ExprKind::Seq { .. } => {
                 return self.bad(e, "event patterns (`sends`, `receives`, `then`) are only allowed in `never (…)`, `scenario`, `last step is` and monitors")
             }
@@ -456,9 +484,11 @@ impl Compiler<'_> {
     pub fn pattern(&mut self, cx: &mut Cx, e: &ast::Expr) -> Pat {
         match &e.kind {
             ExprKind::Name(n) if n.name == "_" => Pat::Any,
+            ExprKind::Name(n) if cx.asks && self.hides(cx, &n.name) => Pat::Eq(self.expr(cx, e)),
             ExprKind::Name(n) => match self.globals.get(&n.name).cloned() {
                 Some(G::EnumConst(s)) | Some(G::Variant(s, _)) => Pat::Variant(s, vec![]),
                 Some(G::Const(_)) => Pat::Eq(self.expr(cx, e)),
+                _ if cx.asks => Pat::Eq(self.expr(cx, e)),
                 _ => Pat::Bind(cx.local(&n.name, BindKind::Step)),
             },
             ExprKind::Call { callee, args } => {
@@ -764,7 +794,9 @@ impl Compiler<'_> {
     /// An event: `A.Step`, `A sends M`, `A receives M`, `[condition]`.
     pub fn event(&mut self, cx: &mut Cx, e: &ast::Expr) -> EventPat {
         match &e.kind {
-            ExprKind::List(items) if items.len() == 1 => EventPat::State(self.expr(cx, &items[0])),
+            ExprKind::List(items) if items.len() == 1 && !cx.asks => {
+                EventPat::State(self.expr(cx, &items[0]))
+            }
             ExprKind::Message {
                 subject,
                 direction,
@@ -809,12 +841,17 @@ impl Compiler<'_> {
                     name: self.syms.intern(&n.name),
                 },
                 _ => {
-                    self.error(e.span, format!("`{}` is not an event; expected an action like `Go`, a step like `A[1].Send`, a message like `A sends M`, or `[condition]`", n.name));
+                    let what = expected_event(cx);
+                    self.error(
+                        e.span,
+                        format!("`{}` is not an event; expected {what}", n.name),
+                    );
                     EventPat::State(E::new(K::Lit(Value::Bool(false)), e.span))
                 }
             },
             _ => {
-                self.error(e.span, "expected an event: an action like `Go`, a step like `A[1].Send`, a message like `A sends M`, or `[condition]`");
+                let what = expected_event(cx);
+                self.error(e.span, format!("expected an event: {what}"));
                 EventPat::State(E::new(K::Lit(Value::Bool(false)), e.span))
             }
         }
@@ -864,9 +901,9 @@ impl Compiler<'_> {
         self.actor_named(cx, &name.name)
     }
 
-    /// The actor that `name` means here, unless it is a local name or a
-    /// variable or definition of the actor or monitor around.
-    fn actor_named(&self, cx: &Cx, name: &str) -> Option<u32> {
+    /// Whether something here has `name`, so that it is not the global one: a
+    /// local name, or a variable or definition of the actor or monitor.
+    fn hides(&self, cx: &Cx, name: &str) -> bool {
         let own = cx.actor.is_some_and(|a| {
             let scope = &self.actor_scopes[a as usize];
             scope.vars.contains_key(name) || scope.defs.contains_key(name)
@@ -876,7 +913,14 @@ impl Compiler<'_> {
                 .get(m)
                 .is_some_and(|v| v.contains_key(name))
         };
-        if own || cx.monitor.is_some_and(watched) || cx.lookup(name).is_some() {
+        let me = name == "me" && cx.actor.is_some();
+        me || own || cx.monitor.is_some_and(watched) || cx.lookup(name).is_some()
+    }
+
+    /// The actor that `name` means here, unless it is a local name or a
+    /// variable or definition of the actor or monitor around.
+    fn actor_named(&self, cx: &Cx, name: &str) -> Option<u32> {
+        if self.hides(cx, name) {
             return None;
         }
         match self.globals.get(name) {
@@ -884,6 +928,23 @@ impl Compiler<'_> {
             _ => None,
         }
     }
+}
+
+/// The events that a place takes.
+fn expected_event(cx: &Cx) -> &'static str {
+    if cx.asks {
+        return "an action like `Go`, a step like `A[1].Send`, or a message like `(A sends M)`";
+    }
+    "an action like `Go`, a step like `A[1].Send`, a message like `A sends M`, or `[condition]`"
+}
+
+pub(super) const ENABLED_MESSAGE: &str =
+    "`enabled` takes a message in parentheses, like `enabled (A sends M)`";
+
+/// Whether `e` is `enabled A`, as at the start of `enabled A sends M`.
+pub(super) fn is_enabled(e: &ast::Expr) -> bool {
+    let op = UnaryOp::Enabled;
+    matches!(&e.kind, ExprKind::Unary { op: o, .. } if *o == op)
 }
 
 /// Whether `e` names a variable (so `e.f = …` updates a record field) rather

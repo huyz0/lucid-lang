@@ -1,0 +1,20 @@
+Checking "Folds"
+  ✓ "factorial" holds
+  ✓ "nothing to do" holds
+  ✓ "in order" holds
+  ✓ "a filter" holds
+  ✓ "the result in the filter" holds
+  ✓ "two names" holds
+  ✓ "a map" holds
+  ✓ "nested" holds
+  ✓ "the first that fits" holds
+  ✓ "with a filter" holds
+  ✓ "a choice of names" holds
+  ✗ "no choice" fails after 0 steps:
+    0. initial state: n = 0, l = [2, 0, 1], who = {}
+    `choose` found no value that fits
+  ✗ "not a condition" fails after 0 steps:
+    0. initial state: n = 0, l = [2, 0, 1], who = {}
+    expected true or false, got 2
+  ✓ no runtime errors
+40 reachable states, 95 steps, longest shortest path 3.

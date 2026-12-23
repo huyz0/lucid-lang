@@ -93,11 +93,12 @@ fn a_problem_at_the_end_of_a_file_is_in_that_file() {
 
 #[test]
 fn without_files_only_built_in_modules_are_read() {
-    let src = "use \"patterns/lock\" as Lock\nuse \"lock.qed\" as Other\nactor A is Other.User\n";
+    let src = "use \"patterns/lock\" as Lock\nuse \"library/quorums\" as Q\nuse \"lock.qed\" as Other\nactor A is Other.User\n";
     let parsed = refine::parse(src, None);
     assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
     let outline = qedo_core::outline(&parsed.model);
     assert!(outline.contains("var Lock.held:"), "{outline}");
+    assert!(outline.contains("def Q.is_majority("), "{outline}");
     assert!(outline.contains("use \"lock.qed\" as Other"), "{outline}");
     assert!(outline.contains("actor A is (. Other User)"), "{outline}");
 }

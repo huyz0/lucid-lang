@@ -304,6 +304,8 @@ pub(crate) struct Cx {
     pub effect: bool,
     /// Unresolved names in patterns become bindings.
     pub pattern: bool,
+    /// Inside `enabled`, where names in patterns are values.
+    pub asks: bool,
     /// Nothing has run yet in the current process step.
     pub fresh: bool,
     /// The types of locals, where known.
@@ -323,6 +325,7 @@ impl Cx {
             for_locals: vec![],
             effect: false,
             pattern: false,
+            asks: false,
             fresh: true,
             local_tys: HashMap::new(),
         }
@@ -1874,6 +1877,7 @@ impl<'a> Compiler<'a> {
         self.monitors();
         self.properties();
         self.progress_property();
+        self.enabled_in_steps();
         self.m.has_processes = self.m.actors.iter().any(|a| a.process.is_some());
     }
 
@@ -1884,6 +1888,25 @@ impl<'a> Compiler<'a> {
             self.error(
                 e.span,
                 format!("{place} is about one state, so it cannot use `was` or `last step is`"),
+            );
+        }
+    }
+
+    /// Reports a step that asks, through a definition, what is `enabled`: the
+    /// answer could depend on the step itself.
+    fn enabled_in_steps(&mut self) {
+        let mut found = vec![];
+        for ins in self.m.programs.iter().flat_map(|p| &p.code) {
+            crate::visit::instruction(&ins.i, &mut |e, _| {
+                if crate::explore::asks_enabled(&self.m.defs, e) {
+                    found.push(e.span);
+                }
+            });
+        }
+        for span in found {
+            self.error(
+                span,
+                "`enabled` is only allowed in properties, not in a step",
             );
         }
     }
@@ -1968,6 +1991,11 @@ impl<'a> Compiler<'a> {
                 let name = &self.m.slots[slot as usize].name;
                 self.m.note(self.ignore_spans[&slot], format!(
                     "`ignore {name}`: something other than `{name}` itself reads `{name}`, so states that differ only in it may behave differently; treating them as the same, as every check but `engine simulate` does, can hide or invent failures."
+                ));
+            } else if crate::visit::asked(&self.m, slot) {
+                let name = &self.m.slots[slot as usize].name;
+                self.m.note(self.ignore_spans[&slot], format!(
+                    "`ignore {name}`: a rule uses `enabled`, and whether a step can happen may depend on `{name}`, so treating states that differ only in it as the same can hide or invent failures."
                 ));
             }
         }

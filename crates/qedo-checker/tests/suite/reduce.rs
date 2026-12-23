@@ -461,6 +461,10 @@ fn it_says_when_every_order_is_followed() {
         "a rule compares a state with the one before",
     );
     note(
+        "def free = enabled W[1].try\nexpect \"r\": always (free implies lock == none)\n",
+        "`enabled` may depend on every variable",
+    );
+    note(
         "monitor \"m\":\n    var n: 0..1 = 0\n    on W[w].hold:\n        n = 1\n",
         "a monitor watches every step",
     );

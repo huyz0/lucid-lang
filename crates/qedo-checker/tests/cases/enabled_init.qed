@@ -1,0 +1,8 @@
+# There is no state yet to ask about.
+model "Too early"
+
+var x: 0..1 = 0
+def ready = enabled Go
+var early: bool = ready
+action Go:
+    x = 1

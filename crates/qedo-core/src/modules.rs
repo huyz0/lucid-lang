@@ -87,10 +87,21 @@ fn join(from: &str, path: &str) -> String {
 
 /// The source of a file that comes with Qedo.
 fn built_in(path: &str) -> Option<Result<String, String>> {
-    let name = path.strip_prefix("patterns/")?;
-    let known = crate::patterns::ALL.map(|(n, _)| n).join(", ");
-    let missing = format!("there is no pattern `{name}`; the patterns are {known}");
-    Some(crate::patterns::source(name).map_or(Err(missing), |s| Ok(s.into())))
+    use crate::{library, patterns};
+    let (folder, name) = path.split_once('/')?;
+    let all: &[(&str, &'static str)] = match folder {
+        "patterns" => &patterns::ALL,
+        // A folder of the model can have this name.
+        "library" if !name.ends_with(".qed") => &library::ALL,
+        _ => return None,
+    };
+    let known: Vec<_> = all.iter().map(|(n, _)| *n).collect();
+    let known = known.join(", ");
+    let missing = match folder {
+        "patterns" => format!("there is no pattern `{name}`; the patterns are {known}"),
+        _ => format!("there is no `{path}`; the library has {known}"),
+    };
+    Some(patterns::find(all, name).map_or(Err(missing), |s| Ok(s.into())))
 }
 
 /// Replaces each `use` by the declarations of the file, whose spans start
@@ -797,6 +808,8 @@ struct Names<'n> {
     own: Kinds,
     /// In an event that can bind a copy, as in `on Client[c] sends Ask`.
     binds: bool,
+    /// Inside `enabled`, where names in patterns are values.
+    asks: bool,
     /// Collects what an actor uses.
     uses: Option<&'n mut Uses>,
     /// Names of modules in patterns, and whether they are matched.
@@ -812,6 +825,7 @@ impl<'n> Names<'n> {
             scope: vec![],
             own: Kinds::new(),
             binds: false,
+            asks: false,
             uses: None,
             dotted: vec![],
             errors: vec![],
@@ -1264,8 +1278,9 @@ impl<'n> Names<'n> {
 
     /// A pattern binds every name in it that is not a value.
     fn pattern(&mut self, e: &mut Expr) {
-        self.expect_dotted(e, true);
+        self.expect_dotted(e, !self.asks);
         match &mut e.kind {
+            ExprKind::Name(n) if self.asks && n.name != "_" => self.name(n),
             ExprKind::Name(n) => {
                 self.uses(|uses| {
                     uses.matched.insert(n.name.clone());
@@ -1436,6 +1451,16 @@ impl<'n> Names<'n> {
                     self.expr(value);
                 }
             }
+            ExprKind::Unary {
+                op: UnaryOp::Enabled,
+                operand: event,
+            } => {
+                let binds = std::mem::replace(&mut self.binds, false);
+                let asks = std::mem::replace(&mut self.asks, true);
+                self.event(event);
+                self.asks = asks;
+                self.binds = binds;
+            }
             ExprKind::Unary { operand: e, .. }
             | ExprKind::IsAt { subject: e, .. }
             | ExprKind::IsDone(e)
@@ -1485,6 +1510,25 @@ impl<'n> Names<'n> {
             } => {
                 self.expr(domain);
                 self.within(|s| {
+                    s.bind_all(names);
+                    if let Some(e) = filter {
+                        s.expr(e);
+                    }
+                    s.expr(body);
+                });
+            }
+            ExprKind::Fold {
+                result,
+                first,
+                names,
+                domain,
+                filter,
+                body,
+            } => {
+                self.expr(first);
+                self.expr(domain);
+                self.within(|s| {
+                    s.bind_all(std::slice::from_mut(result));
                     s.bind_all(names);
                     if let Some(e) = filter {
                         s.expr(e);

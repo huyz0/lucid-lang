@@ -1066,6 +1066,28 @@ impl Simple<'_> {
                     body: self.boxed(body, &inner)?,
                 }
             }
+            ExprKind::Fold {
+                result,
+                first,
+                names,
+                domain,
+                filter,
+                body,
+            } => {
+                let first = self.boxed(first, env)?;
+                let domain = self.boxed(domain, env)?;
+                let (mut result, inner) = self.bind(std::slice::from_ref(result), env);
+                let (names, inner) = self.bind(names, &inner);
+                let filter = filter.as_ref().map(|e| self.boxed(e, &inner));
+                ExprKind::Fold {
+                    result: result.remove(0),
+                    first,
+                    names,
+                    domain,
+                    filter: filter.transpose()?,
+                    body: self.boxed(body, &inner)?,
+                }
+            }
             _ => return self.unsupported(e.span, "this expression"),
         };
         Ok(self.mk(kind))

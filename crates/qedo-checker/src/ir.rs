@@ -94,6 +94,15 @@ pub enum K {
         filter: Option<Box<E>>,
         body: Box<E>,
     },
+    /// `fold t from e for x in S: e`; `result` holds the result so far.
+    Fold {
+        result: Local,
+        first: Box<E>,
+        binds: Vec<Local>,
+        domain: Box<E>,
+        filter: Option<Box<E>>,
+        body: Box<E>,
+    },
     /// `x is at label`
     IsAt(Box<E>, Sym),
     /// `x is done`
@@ -104,8 +113,8 @@ pub enum K {
     Was(Box<E>),
     /// `last step is E`
     LastStep(Box<EventPat>),
-    /// `enabled A`: some unit in the list can take a step.
-    Enabled(Vec<u32>),
+    /// `enabled A`: some step from this state fits the pattern.
+    Enabled(Box<EventPat>),
 }
 
 impl E {

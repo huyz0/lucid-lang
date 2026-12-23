@@ -1,17 +1,17 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource/jetbrains-mono";
 
-/* Studio's greys. Links are underlined, since grey alone does not mark them. */
+/* Studio's greys, with one blue for the logo, titles, links and buttons. */
 :root {
   --ifm-font-family-base: "Inter Variable", system-ui, sans-serif;
   --ifm-font-family-monospace: "JetBrains Mono", ui-monospace, monospace;
-  --ifm-color-primary: #3d3d3a;
-  --ifm-color-primary-dark: #333330;
-  --ifm-color-primary-darker: #2b2b29;
-  --ifm-color-primary-darkest: #1f1f1d;
-  --ifm-color-primary-light: #555551;
-  --ifm-color-primary-lighter: #64645f;
-  --ifm-color-primary-lightest: #7c7c76;
+  --ifm-color-primary: #2b5fb3;
+  --ifm-color-primary-dark: #2756a1;
+  --ifm-color-primary-darker: #255198;
+  --ifm-color-primary-darkest: #1e437d;
+  --ifm-color-primary-light: #2f69c5;
+  --ifm-color-primary-lighter: #376fcb;
+  --ifm-color-primary-lightest: #5786d3;
   --ifm-background-color: #fff;
   --ifm-background-surface-color: #f7f7f5;
   --ifm-navbar-background-color: #f7f7f5;
@@ -19,8 +19,8 @@
   --ifm-heading-color: #242422;
   --ifm-color-content-secondary: #64645f;
   --ifm-menu-color: #55554f;
-  --ifm-menu-color-active: #242422;
-  --ifm-menu-color-background-active: #e9e9e4;
+  --ifm-menu-color-active: var(--ifm-color-primary);
+  --ifm-menu-color-background-active: #e4ebf6;
   --ifm-menu-color-background-hover: #eeeee9;
   --ifm-toc-border-color: #e2e1dc;
   --ifm-table-border-color: #e2e1dc;
@@ -32,17 +32,18 @@
   --qedo-line: #e2e1dc;
   --qedo-bad: #ae4320;
   --docusaurus-highlighted-code-line-bg: #e6e6e1;
-  --search-local-highlight-color: #242422;
+  --search-local-highlight-color: var(--ifm-color-primary);
+  --search-local-muted-color: var(--ifm-color-content-secondary);
   --search-local-hit-active-color: #fff;
 }
 html[data-theme="dark"] {
-  --ifm-color-primary: #d6d6d0;
-  --ifm-color-primary-dark: #c4c4be;
-  --ifm-color-primary-darker: #b8b8b2;
-  --ifm-color-primary-darkest: #9c9c96;
-  --ifm-color-primary-light: #e2e2dd;
-  --ifm-color-primary-lighter: #ededea;
-  --ifm-color-primary-lightest: #fff;
+  --ifm-color-primary: #93b8f2;
+  --ifm-color-primary-dark: #73a3ee;
+  --ifm-color-primary-darker: #6398ec;
+  --ifm-color-primary-darkest: #3479e6;
+  --ifm-color-primary-light: #b3cdf6;
+  --ifm-color-primary-lighter: #c3d8f8;
+  --ifm-color-primary-lightest: #f4f8fe;
   --ifm-background-color: #191919;
   --ifm-background-surface-color: #202020;
   --ifm-navbar-background-color: #202020;
@@ -50,8 +51,8 @@ html[data-theme="dark"] {
   --ifm-heading-color: #ededea;
   --ifm-color-content-secondary: #afafaa;
   --ifm-menu-color: #afafaa;
-  --ifm-menu-color-active: #ededea;
-  --ifm-menu-color-background-active: #343432;
+  --ifm-menu-color-active: var(--ifm-color-primary);
+  --ifm-menu-color-background-active: #2a3342;
   --ifm-menu-color-background-hover: #2a2a2a;
   --ifm-toc-border-color: #373737;
   --ifm-table-border-color: #373737;
@@ -61,7 +62,8 @@ html[data-theme="dark"] {
   --qedo-bad: #ed936c;
   --docusaurus-highlighted-code-line-bg: #343434;
   --search-local-modal-background: #202020;
-  --search-local-highlight-color: #ededea;
+  --search-local-highlight-color: var(--ifm-color-primary);
+  --search-local-muted-color: var(--ifm-color-content-secondary);
   --search-local-hit-background: #2a2a2a;
   --search-local-hit-active-color: #191919;
 }
@@ -143,6 +145,12 @@ html .button.button--secondary:hover {
   color: var(--ifm-color-content-secondary);
   border: 1px solid var(--qedo-line);
   box-shadow: none;
+}
+/* Titles: a docs page, the search page and the page for a wrong address. */
+.markdown h1:first-child,
+.container > h1,
+.hero__title {
+  color: var(--ifm-color-primary);
 }
 .markdown h1:first-child {
   --ifm-h1-font-size: 2.4rem;
