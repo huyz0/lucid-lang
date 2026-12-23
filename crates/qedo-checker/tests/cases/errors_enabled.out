@@ -49,36 +49,41 @@ error: event patterns (`sends`, `receives`, `then`) are only allowed in `never (
    |
 26 | expect "no question": always some i in 0..1: P sends i
    |                                              ^^^^^^^^^
-error: expected an event: an action like `Go`, a step like `A[1].Send`, or a message like `(A sends M)`
-  --> 27:36
+error: an event pattern must be used as `never (pattern)` or in a `scenario`
+  --> 27:34
    |
-27 | expect "two steps": always enabled (Go then Go)
+27 | expect "a message alone": always P sends 1
+   |                                  ^^^^^^^^^
+error: expected an event: an action like `Go`, a step like `A[1].Send`, or a message like `(A sends M)`
+  --> 28:36
+   |
+28 | expect "two steps": always enabled (Go then Go)
    |                                    ^^^^^^^^^^^^
 error: `Go` is not an action or a process step
-  --> 28:45
+  --> 29:45
    |
-28 | expect "another actor": always enabled P[1].Go
+29 | expect "another actor": always enabled P[1].Go
    |                                             ^^
 error: `k` is not defined
-  --> 29:51
+  --> 30:51
    |
-29 | expect "out of scope": always enabled (P[1] sends k)
+30 | expect "out of scope": always enabled (P[1] sends k)
    |                                                   ^
    = help: declare it with `var`, `const`, `def` or `type`
 error: `t` is not defined
-  --> 30:69
+  --> 31:69
    |
-30 | expect "the result": always (fold t from 0 for i in 1..2: t + i) == t
+31 | expect "the result": always (fold t from 0 for i in 1..2: t + i) == t
    |                                                                     ^
    = help: declare it with `var`, `const`, `def` or `type`
 error: these can never be equal: the left side is int, the right side is none
-  --> 31:27
+  --> 32:27
    |
-31 | expect "the name": always (choose y in 0..1: y == x) == y
+32 | expect "the name": always (choose y in 0..1: y == x) == y
    |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 error: `y` is not defined
-  --> 31:57
+  --> 32:57
    |
-31 | expect "the name": always (choose y in 0..1: y == x) == y
+32 | expect "the name": always (choose y in 0..1: y == x) == y
    |                                                         ^
    = help: declare it with `var`, `const`, `def` or `type`

@@ -24,6 +24,7 @@ expect "no parentheses": always enabled P sends 1
 expect "no parentheses here": always (x == 1 and enabled P sends 1)
 expect "no parentheses, for some": always some i in 0..1: enabled P sends i
 expect "no question": always some i in 0..1: P sends i
+expect "a message alone": always P sends 1
 expect "two steps": always enabled (Go then Go)
 expect "another actor": always enabled P[1].Go
 expect "out of scope": always enabled (P[1] sends k)
