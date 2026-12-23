@@ -124,6 +124,16 @@ fn shown_values_are_checked() {
 }
 
 #[test]
+fn only_enum_types_are_named_in_a_view() {
+    let d = doc(
+        "const S = {1, 2}\ntype T = S\ntype U = u(n: 0..1) | v\ntype E = a | b\n\
+         var x: T = 1\nview:\n    T, U, x as colours {1: \"red\"}\n    T, E as colours {a: \"red\"}\n",
+    );
+    assert_eq!(d.matches(r#""types":"#).count(), 1, "{d}");
+    assert!(d.contains(r#""types":["{a, b}"]"#), "{d}");
+}
+
+#[test]
 fn control_characters_are_escaped() {
     // Diagnostics render with line breaks and tabs.
     let d = doc("var x: 0..3 = \n\tbad\r\n");

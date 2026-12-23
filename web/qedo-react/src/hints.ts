@@ -28,23 +28,28 @@ const WIDGETS: Record<string, string> = {
 };
 
 /**
- * The hint for a name: a global, a channel, an actor, or `Actor.var`, with the
- * colours of its type. A hint on an actor also applies to its variables. A
- * colour rule and a shape rule for one name are both kept.
+ * The hint for a name: a global, a channel, an actor, or `Actor.var`. A
+ * hint on an actor also applies to its variables. A colour rule and a shape
+ * rule for one name are both kept. The colours of enum types come with every
+ * name, since two types never share a value.
  */
-export function hintFor(model: Model, name: string, type: string | null = null): Hint | null {
+export function hintFor(model: Model, name: string): Hint | null {
   const actor = name.includes(".") ? name.slice(0, name.lastIndexOf(".")) : null;
   const rules = model.view.filter((h) => h.show === null);
   const named = (n: string | null) => rules.filter((h) => h.targets.some((t) => t.replace(/\s+/g, "") === n));
-  const ofType = rules.filter((h) => h.types?.some((t) => type?.includes(t)));
+  const ofTypes = rules.filter((h) => h.types !== undefined);
   const shapes = [...named(actor), ...named(name)];
-  if (ofType.length + shapes.length === 0) {
+  if (ofTypes.length + shapes.length === 0) {
     return null;
   }
-  // The name's own colours win, value by value, over its actor's and its type's.
+  // The name's own colours win, value by value, over its actor's and over those of types.
   // No prototype, since a value may be called `constructor`.
   const hint: Hint = { widget: "", colours: Object.create(null) };
-  for (const rules of [ofType, named(actor), named(name)]) {
+  for (const { types = [], options } of ofTypes) {
+    const values = types.flatMap((t) => t.slice(1, -1).split(", "));
+    Object.assign(hint.colours, colours(Object.fromEntries(Object.entries(options).filter(([v]) => values.includes(v)))));
+  }
+  for (const rules of [named(actor), named(name)]) {
     Object.assign(hint.colours, colours(rules.filter((h) => h.widget.includes("colours")).at(-1)?.options ?? {}));
   }
   // `chip colours` is a shape only where no other rule gives one.

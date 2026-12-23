@@ -92,20 +92,22 @@ describe("hints", () => {
     expect(hintFor(options, "x")).toEqual({ widget: "bar", colours: {} });
   });
 
-  it("uses the colours of a type, unless the variable has its own", () => {
-    const colours = { ...view(["Other", "Mood"], ["colours"], { a: "red", b: "blue" }), types: ["{x}", "{a, b}"] };
-    const m = model([view(["y"], ["state", "colours"], { a: "blue" }), view(["P"], ["colours"], { a: "slate" }), colours]);
-    const own = { a: "#cf222e", b: "#0969da" };
-    expect(hintFor(m, "x", "{a, b}")).toEqual({ widget: "", colours: own });
-    expect(hintFor(m, "x", "set of {a, b}")).toEqual({ widget: "", colours: own });
+  it("uses the colours of types, unless the name has its own", () => {
+    const typed = (options: Record<string, string>, ...types: string[]) => ({ ...view(["T"], ["colours"], options), types });
+    const m = model([
+      view(["y"], ["state", "colours"], { a: "blue" }),
+      view(["P"], ["colours"], { a: "slate" }),
+      typed({ a: "red", b: "blue", 1: "red" }, "{x}", "{a, b}"),
+      typed({ x: "green" }, "{x}"),
+    ]);
+    const own = { a: "#cf222e", b: "#0969da", x: "#1a7f37" };
+    expect(hintFor(m, "anything")).toEqual({ widget: "", colours: own });
     // Value by value: the variable or actor names a colour for `a` only.
-    expect(hintFor(m, "y", "{a, b}")).toEqual({ widget: "", colours: { ...own, a: "#0969da" } });
-    expect(hintFor(m, "P.x", "{a, b}")).toEqual({ widget: "", colours: { ...own, a: "#656d76" } });
+    expect(hintFor(m, "y")).toEqual({ widget: "", colours: { ...own, a: "#0969da" } });
+    expect(hintFor(m, "P.x")).toEqual({ widget: "", colours: { ...own, a: "#656d76" } });
     // A type gives colours, never a shape.
-    const chips = model([{ ...view(["Mood"], ["chip", "colours"], { a: "red" }), types: ["{a, b}"] }]);
-    expect(hintFor(chips, "x", "{a, b}")).toEqual({ widget: "", colours: { a: "#cf222e" } });
-    expect(hintFor(m, "x", "{a, b, c}")).toBeNull();
-    expect(hintFor(m, "x")).toBeNull();
+    const chips = model([{ ...typed({ a: "red" }, "{a}"), widget: ["chip", "colours"] }]);
+    expect(hintFor(chips, "z")).toEqual({ widget: "", colours: { a: "#cf222e" } });
   });
 
   it("takes chips from a colour rule only where no other rule gives a shape", () => {

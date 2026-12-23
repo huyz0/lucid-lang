@@ -1840,8 +1840,10 @@ impl<'a> Compiler<'a> {
                                 let Some(G::Type(i)) = self.globals.get(&n.name).cloned() else {
                                     continue;
                                 };
-                                if let Some(ty @ Ty::OneOf(_)) = self.type_item(i, n.span) {
-                                    self.m.view_types.push((n.name.clone(), ty));
+                                let ty = self.type_item(i, n.span);
+                                if matches!(&ty, Some(Ty::OneOf(vs)) if vs.iter().all(|v| matches!(v, Value::Sym(_))))
+                                {
+                                    self.m.view_types.extend(ty.map(|ty| (n.name.clone(), ty)));
                                 }
                             }
                         }
