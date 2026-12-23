@@ -2,6 +2,7 @@
 //! verdict is checked with and without symmetry reduction.
 
 use qedo_checker::explore::Options;
+use qedo_checker::value::Value;
 use qedo_checker::{check_with, Report, Verdict};
 
 fn reports(src: &str, symmetry: Option<bool>) -> Vec<Report> {
@@ -316,4 +317,78 @@ expect \"until\": always (x < 3 or eventually y == 1)
         );
         assert!(notes[4].ends_with("its `for each` has no values to go through."));
     }
+}
+
+/// Simulated runs go on from their own states, which may differ from stored
+/// ones in ignored variables. They must not be mixed up.
+#[test]
+fn simulated_runs_with_ignored_variables_are_real() {
+    let src = "var a: 0..6 = 0
+var b: 0..6 = 0
+var c: 0..6 = 0
+action A:
+    when a < 6
+    a += 1
+    b = c
+action B:
+    when c < 6 and b < 2
+    c += 1
+expect \"small\": always c < 5
+check:
+    deadlock off
+    ignore b
+";
+    let mut failed = 0;
+    for seed in 0..40 {
+        let opts = Options {
+            engine: Some(qedo_checker::ir::Engine::Simulate),
+            runs: Some(10),
+            seed: Some(seed),
+            ..Options::default()
+        };
+        let r = &check_with(src, &opts).unwrap()[0];
+        assert_eq!(r.error, None);
+        let Verdict::Fails(t) = &r.result("small").unwrap().verdict else {
+            continue;
+        };
+        failed += 1;
+        for w in t.steps.windows(2) {
+            let (before, after) = (&w[0].state, &w[1].state);
+            let want = if before[0] == after[0] { 1 } else { 2 };
+            assert_eq!(after[1], before[want], "seed {seed}");
+        }
+    }
+    assert!(failed > 0);
+}
+
+/// With symmetry reduction, a simulated trace is replayed by the ignored
+/// variables too, so that it ends in a state that breaks the rule.
+#[test]
+fn simulated_symmetric_runs_with_ignored_variables_end_in_the_failure() {
+    let src = "var b: 0..3 = 0
+var n: 0..9 = 0
+actor Client count 3:
+    var v: 0..1 = 0
+    action Go:
+        pick k from 0..3
+        when v == 0
+        v = 1
+        n += 1
+        b = k
+    action Back:
+        when v == 1 and b == 3
+        v = 0
+expect \"small\": always not (b == 2 and n == 3)
+check:
+    deadlock off
+    engine simulate
+    ignore b
+";
+    let r = &reports(src, None)[0];
+    assert!(r.model.symmetry.is_some());
+    let Verdict::Fails(t) = &r.result("small").unwrap().verdict else {
+        panic!("no failure found");
+    };
+    let last = &t.steps.last().unwrap().state;
+    assert_eq!(last[..2], [Value::Int(2), Value::Int(3)]);
 }

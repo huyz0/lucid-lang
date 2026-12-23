@@ -675,7 +675,7 @@ fn check(w: &mut W, m: &Model, roles: &[Role], r: &Report) {
     if r.limits.time {
         why.push("time");
     }
-    if r.limits.runs > 0 {
+    if r.limits.runs.is_some() {
         why.push("simulation");
     }
     w.strs(why);

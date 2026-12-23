@@ -8,8 +8,9 @@ impl<'a> Parser<'a> {
     /// A type, with any trailing `or none`: `map 1..N to Phil or none`.
     pub(super) fn type_expr(&mut self) -> PResult<TypeExpr> {
         let start = self.start();
-        let mut ty = self.type_atom()?;
+        let mut ty = self.nested(Self::type_atom)?;
         while self.at(T::Or) && self.nth(1) == T::KwNone {
+            self.chain()?;
             self.bump();
             self.bump();
             ty = TypeExpr {

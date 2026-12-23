@@ -174,7 +174,7 @@ fn real_edges(g: &Graph, s: u32) -> impl Iterator<Item = (usize, &explore::Edge)
 /// short ones on their way.
 fn deepest_first(g: &Graph) -> Vec<u32> {
     let mut order: Vec<u32> = (0..g.states.len() as u32).collect();
-    order.sort_by_key(|&s| std::cmp::Reverse(g.depth[s as usize]));
+    order.sort_by_key(|&s| std::cmp::Reverse(g.depth(s)));
     order
 }
 
@@ -249,7 +249,7 @@ fn cover_steps(m: &Model, g: &Graph) -> Vec<Path> {
     let mut first: FxHashMap<StepKey, (u32, explore::Edge)> = FxHashMap::default();
     let mut order = Vec::new();
     let mut by_depth: Vec<u32> = (0..g.states.len() as u32).collect();
-    by_depth.sort_by_key(|&s| g.depth[s as usize]);
+    by_depth.sort_by_key(|&s| g.depth(s));
     for s in by_depth {
         for (_, e) in real_edges(g, s) {
             let key = step_key(m, g, e.unit, e.ev);
