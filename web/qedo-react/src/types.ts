@@ -108,8 +108,10 @@ export interface ViewHint {
   options: Record<string, string>;
   /** For `show name = expr`: the expression text. */
   show: string | null;
-  /** For the colours of an enum type: its values, as a variable's type shows them. */
+  /** For `show name = expr`: the type of the value, where it is known. */
   type?: string;
+  /** The enum types among the targets, written as in a variable's type. */
+  types?: string[];
 }
 
 export interface Check {

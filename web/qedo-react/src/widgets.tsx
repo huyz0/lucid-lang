@@ -202,29 +202,54 @@ function distinct(values: Value[]): Value[] {
   return [...new Map(values.map((v) => [show(v), v])).values()];
 }
 
-/** The items of a list or tuple, or the values of a map. */
-function inside(v: Value): Value[] | null {
-  return v.k === "list" || v.k === "tuple" ? v.items : v.k === "map" ? v.entries.map(([, x]) => x) : null;
+/** The cells of a row with the column of each, or null if the value is not a row. */
+function inside(v: Value): [Value, Value][] | null {
+  if (v.k === "map") return v.entries;
+  return v.k === "list" || v.k === "tuple" ? v.items.map((x, i) => [{ k: "int", v: i }, x]) : null;
+}
+
+/** The columns of all rows in one order: numbers by size, others as the rows have them. */
+function columns(rows: Value[][]): Value[] {
+  const all: Value[] = [];
+  const at = (v: Value) => all.findIndex((x) => show(x) === show(v));
+  for (const row of rows) {
+    // From the end, so a new column goes before the next one that is known.
+    let next = all.length;
+    for (const v of [...row].reverse()) {
+      if (at(v) < 0) all.splice(next, 0, v);
+      next = at(v);
+    }
+  }
+  return all.every((v) => v.k === "int") ? all.sort((a, b) => Number(show(a)) - Number(show(b))) : all;
 }
 
 /** The cells of a list or map of lists or maps, or of a map from pairs `(row, column)`. */
 function sides(value: Value): (Value | null)[][] | null {
+  const rows = new Map<string, [Value, Value][]>();
   const pairs = value.k === "map" ? value.entries.map(([k]) => (k.k === "tuple" ? k.items : [])) : [];
   if (value.k === "map" && pairs.every((p) => p.length === 2)) {
-    const at = new Map(value.entries.map(([k, v]) => [show(k), v]));
-    const cols = distinct(pairs.map((p) => p[1]));
-    return distinct(pairs.map((p) => p[0])).map((a) =>
-      cols.map((b) => at.get(show({ k: "tuple", items: [a, b] })) ?? null),
-    );
+    pairs.forEach(([row, col], i) => {
+      const key = show(row);
+      rows.set(key, [...(rows.get(key) ?? []), [col, value.entries[i][1]]]);
+    });
+  } else {
+    for (const [k, v] of inside(value) ?? []) {
+      const row = inside(v);
+      if (row === null) return null;
+      rows.set(show(k), row);
+    }
   }
-  const rows = inside(value)?.map(inside);
-  return rows?.every((row) => row !== null) ? rows : null;
+  const cols = columns([...rows.values()].map((row) => row.map(([col]) => col)));
+  return [...rows.values()].map((row) => {
+    const cells = new Map(row.map(([col, v]) => [show(col), v]));
+    return cols.map((col) => cells.get(show(col)) ?? null);
+  });
 }
 
 /** Cells of one size in rows and columns, or null if the value has no such shape. */
 function grid(value: Value, hint: Hint | null): Widget | null {
   const rows = sides(value);
-  const across = Math.max(0, ...(rows ?? []).map((row) => row.length));
+  const across = rows?.[0]?.length ?? 0;
   if (rows === null || across === 0 || across > MAX_SIDE || rows.length > MAX_SIDE) {
     return null;
   }

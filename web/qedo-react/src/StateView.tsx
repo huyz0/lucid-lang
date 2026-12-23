@@ -152,7 +152,9 @@ export function StateView({ model, state, prev = null, caption, title = "State",
   );
   section(
     "SHOWN",
-    Object.entries(state.shown ?? {}).map(([n, v]) => make(`v:${n}`, n, v, null, n)),
+    Object.entries(state.shown ?? {}).map(([n, v]) =>
+      make(`v:${n}`, n, v, model.view.find((h) => h.show !== null && h.targets[0] === n && h.widget.length === 0)?.type ?? null, n),
+    ),
   );
   section(
     "MONITORS",

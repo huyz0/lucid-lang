@@ -117,6 +117,8 @@ fn shown_values_are_checked() {
     assert!(d.contains(&both), "{d}");
     let d = model("    show a = x\n    show a = 1\n");
     assert!(d.contains("`a` is already shown"), "{d}");
+    let d = model("    show x = 1\n");
+    assert!(d.contains("`x` is already a variable"), "{d}");
     let d = model("    show a = missing\n");
     assert!(d.contains("`missing` is not defined"), "{d}");
 }

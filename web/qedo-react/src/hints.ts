@@ -35,28 +35,22 @@ const WIDGETS: Record<string, string> = {
 export function hintFor(model: Model, name: string, type: string | null = null): Hint | null {
   const actor = name.includes(".") ? name.slice(0, name.lastIndexOf(".")) : null;
   const rules = model.view.filter((h) => h.show === null);
-  const named = (n: string) => rules.filter((h) => h.targets.some((t) => t.replace(/\s+/g, "") === n));
-  const found = [
-    ...rules.filter((h) => h.type !== undefined && type?.includes(h.type)),
-    ...(actor === null ? [] : named(actor)),
-    ...named(name),
-  ];
-  if (found.length === 0) {
+  const named = (n: string | null) => rules.filter((h) => h.targets.some((t) => t.replace(/\s+/g, "") === n));
+  const ofType = rules.filter((h) => h.types?.some((t) => type?.includes(t)));
+  const shapes = [...named(actor), ...named(name)];
+  if (ofType.length + shapes.length === 0) {
     return null;
   }
+  // The name's own colours win, value by value, over its actor's and its type's.
   const hint: Hint = { widget: "", colours: {} };
-  for (const h of found) {
-    const word = h.widget[0] ?? "";
-    if (h.widget.includes("colours")) {
-      hint.colours = colours(h.options);
-    }
-    if (word !== "colours" && word !== "state") {
-      hint.widget = WIDGETS[word] ?? word;
-      if (word === "edges" && h.widget[1] === "from" && h.widget[2] === "value") {
-        hint.reverse = true;
-      } else {
-        delete hint.reverse;
-      }
+  for (const rules of [ofType, named(actor), named(name)]) {
+    Object.assign(hint.colours, colours(rules.filter((h) => h.widget.includes("colours")).at(-1)?.options ?? {}));
+  }
+  const shape = shapes.filter((h) => h.widget[0] !== "colours" && h.widget[0] !== "state").at(-1)?.widget;
+  if (shape !== undefined) {
+    hint.widget = WIDGETS[shape[0]] ?? shape[0] ?? "";
+    if (hint.widget === "edges" && shape[1] === "from" && shape[2] === "value") {
+      hint.reverse = true;
     }
   }
   return hint;

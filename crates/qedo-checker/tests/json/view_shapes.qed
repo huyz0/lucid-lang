@@ -23,14 +23,15 @@ actor Phil count N:
 expect "nobody grabs": never holder[2] != none and holder[3] != none
 
 view:
-    Mood as colours {calm: "mint", hungry: "amber"}
-    Mark as colours {empty: "#fff", cross: "orange"}
+    Mood, Mark as colours {calm: "mint", hungry: "amber", cross: "orange"}
+    board as state colours {empty: "#fff"}
     Phil as ring
     Phil.meals as bar
     holder as edges from key to value
     board as grid
     show taken = count f in 1..N: holder[f] != none
     show free = {f for f in 1..N if holder[f] == none}
+    show mood = Phil[1].mood
     show first = 1 / (count f in 1..N: holder[f] != none)
     state when holder[2] != none as colour "blue"
     state when holder[3] != none as colour "nonsense"

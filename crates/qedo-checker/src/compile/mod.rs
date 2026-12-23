@@ -105,6 +105,7 @@ impl Model {
             properties: vec![],
             state_colours: vec![],
             view_shows: vec![],
+            view_types: vec![],
             view_groups: vec![],
             settings: Settings::default(),
             notes: vec![],
@@ -1814,12 +1815,35 @@ impl<'a> Compiler<'a> {
                             self.m.state_colours.push((predicate, colour.value.clone()));
                         }
                         if let ast::ViewItem::Show { name, value, .. } = view {
-                            if self.m.view_shows.iter().any(|(n, _)| n == &name.name) {
+                            if self.m.view_shows.iter().any(|s| s.name == name.name) {
                                 self.error(name.span, format!("`{}` is already shown", name.name));
                                 continue;
                             }
-                            let value = self.expr(&mut Cx::new(None), value);
-                            self.m.view_shows.push((name.name.clone(), value));
+                            if let Some(G::Var(_)) = self.globals.get(&name.name) {
+                                self.error(
+                                    name.span,
+                                    format!("`{}` is already a variable", name.name),
+                                );
+                                continue;
+                            }
+                            let cx = &mut Cx::new(None);
+                            let value = self.expr(cx, value);
+                            let ty = self.ty_of(cx, &value);
+                            let name = name.name.clone();
+                            self.m.view_shows.push(ViewShow { name, value, ty });
+                        }
+                        if let ast::ViewItem::Layout { targets, .. } = view {
+                            for target in targets {
+                                let ExprKind::Name(n) = &target.kind else {
+                                    continue;
+                                };
+                                let Some(G::Type(i)) = self.globals.get(&n.name).cloned() else {
+                                    continue;
+                                };
+                                if let Some(ty @ Ty::OneOf(_)) = self.type_item(i, n.span) {
+                                    self.m.view_types.push((n.name.clone(), ty));
+                                }
+                            }
                         }
                     }
                 }

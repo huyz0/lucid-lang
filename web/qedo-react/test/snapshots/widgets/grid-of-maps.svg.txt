@@ -16,5 +16,11 @@ w=44 h=48
 </rect>
 <text x="21" y="59" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">9</text>
 </g>
+<g>
+<rect x="32" y="44" width="22" height="22" fill="#ffffff" stroke="#d0d7de">
+</rect>
+<text x="43" y="59" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#1f2328" text-anchor="middle">
+</text>
+</g>
 </g>
 </svg>
