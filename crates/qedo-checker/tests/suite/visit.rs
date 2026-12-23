@@ -100,6 +100,8 @@ type R = {{ q: S, l: list of 0..1 max 1 }}
 type S = {{ n: 0..2 }}
 type T = {{ p: P, s: S }}
 const Two = {{P[1], P[2]}}
+type X = {{ x: 0..2 }}
+const Named = {{X {{ x: 0 }}, X {{ x: 1 }}, 1}}
 const Mixed = {{S {{ n: 0 }}, S {{ n: 1 }}, 1, P[1]}}
 const Records = {{T {{ p: P[1], s: S {{ n: 0 }} }}, 1}}
 var {declare}
@@ -157,6 +159,10 @@ fn a_change_through_a_copy_reads_the_variable_that_holds_it() {
     assert!(!steered(sets, "j[0].s.n = 1"));
     assert!(steered(sets, "j[0].p.x = 1"));
     assert!(steered(sets, "j[1].x = 1"));
+    // `x` is a field here, and only the other part is a copy.
+    let named = "j: (Named, P) = (X { x: 0 }, P[1])";
+    assert!(!steered(named, "j[0].x = 1"));
+    assert!(steered(named, "j[1].x = 1"));
     let direct = "j: Mixed = S { n: 0 }";
     assert!(!steered(direct, "j.n = 1"));
     assert!(steered(direct, "j.x = 1"));
