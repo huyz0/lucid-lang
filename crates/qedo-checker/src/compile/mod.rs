@@ -1993,8 +1993,17 @@ pub fn edit_distance(a: &str, b: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{dedup, edit_distance};
+    use super::{dedup, edit_distance, Interner};
     use qedo_core::{Diagnostic, Span};
+
+    #[test]
+    fn names_are_in_the_order_of_their_symbols() {
+        let mut syms = Interner::default();
+        for name in ["b", "a", "b"] {
+            syms.intern(name);
+        }
+        assert_eq!(syms.names(), ["b", "a"]);
+    }
 
     #[test]
     fn dedup_drops_only_exact_repeats() {
