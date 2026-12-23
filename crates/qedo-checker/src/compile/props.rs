@@ -258,6 +258,8 @@ impl Compiler<'_> {
                 .map(|(n, v)| {
                     // In a module the name is `Lock.n`.
                     let n = n.rsplit('.').next().unwrap_or(n);
+                    // `refines` puts a number after its own: `me'3`.
+                    let n = n.split('\'').next().unwrap_or(n);
                     format!("{n} = {}", self.show(v))
                 })
                 .collect::<Vec<_>>()

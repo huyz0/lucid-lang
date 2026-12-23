@@ -41,7 +41,7 @@ expect "small": (always (<= alice N))
 expect "starts like simple.qed": (== (+ alice bob) N)
 expect "each step is a step of simple.qed": (always (or (or (== (+ alice bob) (was (+ alice bob))) (some [n'1 in (.. 1 N)] (and (<= n'1 (was (+ alice bob))) (and (in (- (was (+ alice bob)) n'1) (.. 0 N)) (== (+ alice bob) (- (was (+ alice bob)) n'1)))))) (and (in (+ (was (+ alice bob)) 1) (.. 0 N)) (== (+ alice bob) (+ (was (+ alice bob)) 1)))))
 expect "never more (simple.qed)": (always (<= (+ alice bob) N))
-expect "it only (simple.qed)": (always (implies (== 1 1) (<= (+ alice bob) (+ (was (+ alice bob)) 1))))
+expect "it only (simple.qed)": (always (or (== (+ alice bob) (was (+ alice bob))) (implies (== 1 1) (<= (+ alice bob) (+ (was (+ alice bob)) 1)))))
 expect "each (simple.qed)": (for-each [k'2 in (.. 1 2)] where (< k'2 2) (never (== (+ alice bob) (- 0 k'2))))
 -----
 const N = 9
@@ -49,14 +49,14 @@ var money: 0..N = N
 expect "starts like simple.qed": (== money N)
 expect "each step is a step of simple.qed": (always (or (or (== money (was money)) (some [n'1 in (.. 1 N)] (and (<= n'1 (was money)) (and (in (- (was money) n'1) (.. 0 N)) (== money (- (was money) n'1)))))) (and (in (+ (was money) 1) (.. 0 N)) (== money (+ (was money) 1)))))
 expect "never more (simple.qed)": (always (<= money N))
-expect "it only (simple.qed)": (always (implies (== 1 1) (<= money (+ (was money) 1))))
+expect "it only (simple.qed)": (always (or (== money (was money)) (implies (== 1 1) (<= money (+ (was money) 1)))))
 expect "each (simple.qed)": (for-each [k'2 in (.. 1 2)] where (< k'2 2) (never (== money (- 0 k'2))))
 -----
 var pots: set of (0..5) = {}
 expect "starts like simple.qed": (== (sum [p in pots] p) 5)
 expect "each step is a step of simple.qed": (always (or (or (== (sum [p in pots] p) (was (sum [p in pots] p))) (some [n'1 in (.. 1 5)] (and (<= n'1 (was (sum [p in pots] p))) (and (in (- (was (sum [p in pots] p)) n'1) (.. 0 5)) (== (sum [p in pots] p) (- (was (sum [p in pots] p)) n'1)))))) (and (in (+ (was (sum [p in pots] p)) 1) (.. 0 5)) (== (sum [p in pots] p) (+ (was (sum [p in pots] p)) 1)))))
 expect "never more (simple.qed)": (always (<= (sum [p in pots] p) 5))
-expect "it only (simple.qed)": (always (implies (== 1 1) (<= (sum [p in pots] p) (+ (was (sum [p in pots] p)) 1))))
+expect "it only (simple.qed)": (always (or (== (sum [p in pots] p) (was (sum [p in pots] p))) (implies (== 1 1) (<= (sum [p in pots] p) (+ (was (sum [p in pots] p)) 1)))))
 expect "each (simple.qed)": (for-each [k'2 in (.. 1 2)] where (< k'2 2) (never (== (sum [p in pots] p) (- 0 k'2))))
 -----
 var alice: 0..5 = 5
@@ -64,5 +64,5 @@ def money = alice
 expect "starts like simple.qed": (== money 5)
 expect "each step is a step of simple.qed": (always (or (or (== money (was money)) (some [n'1 in (.. 1 5)] (and (<= n'1 (was money)) (and (in (- (was money) n'1) (.. 0 5)) (== money (- (was money) n'1)))))) (and (in (+ (was money) 1) (.. 0 5)) (== money (+ (was money) 1)))))
 expect "never more (simple.qed)": (always (<= money 5))
-expect "it only (simple.qed)": (always (implies (== 1 1) (<= money (+ (was money) 1))))
+expect "it only (simple.qed)": (always (or (== money (was money)) (implies (== 1 1) (<= money (+ (was money) 1)))))
 expect "each (simple.qed)": (for-each [k'2 in (.. 1 2)] where (< k'2 2) (never (== money (- 0 k'2))))

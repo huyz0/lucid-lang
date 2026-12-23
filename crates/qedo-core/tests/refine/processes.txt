@@ -33,7 +33,6 @@ refines "simple.qed" (progress) where:
     One is at start means m == Quiet
     One is at again means false
     One is at low means false
-    One is at high means m != Quiet
     Many.x means map i in 1..2: 1
     Many is at start means map i in 1..2: false
     Many is done means map i in 1..2: true

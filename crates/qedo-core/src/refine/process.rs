@@ -34,6 +34,9 @@ struct Flat {
     thens: Vec<(usize, Option<String>)>,
     /// Nothing has run yet in the current step.
     fresh: bool,
+    /// With `fresh`: the last case of each `match` where that is not so if no
+    /// case fits.
+    gaps: Vec<usize>,
 }
 
 /// The names that a process gives its steps.
@@ -88,18 +91,20 @@ impl Flat {
 
     fn statement(&mut self, s: &Stmt) {
         let before = std::mem::replace(&mut self.fresh, false);
+        self.gaps.clear();
         match &s.kind {
             StmtKind::If {
                 branches,
                 otherwise,
             } => {
-                let mut ends = vec![];
+                let (mut ends, mut gaps) = (vec![], vec![]);
                 let mut fresh = before || otherwise.is_some();
                 for (cond, body) in branches {
                     let test = self.hole();
                     self.fresh = false;
                     self.block(body);
                     fresh &= self.fresh;
+                    gaps.append(&mut self.gaps);
                     ends.push(self.hole());
                     self.code[test] = Op::Test(cond.clone(), self.code.len());
                 }
@@ -107,30 +112,46 @@ impl Flat {
                     self.fresh = false;
                     self.block(body);
                     fresh &= self.fresh;
+                    gaps.append(&mut self.gaps);
                 }
-                self.fresh = fresh;
+                self.ended(before, fresh, gaps);
                 self.fill(ends);
             }
             StmtKind::Match { scrutinee, cases } => {
-                let mut ends = vec![];
+                let (mut ends, mut gaps) = (vec![], vec![]);
+                let (mut fresh, mut last) = (true, 0);
                 for case in cases {
                     self.code.push(Op::Enter);
                     let test = self.hole();
+                    self.fresh = false;
                     self.block(&case.body);
+                    fresh &= self.fresh;
+                    gaps.append(&mut self.gaps);
                     self.code.push(Op::Leave);
                     ends.push(self.hole());
                     let (value, pattern) = (scrutinee.clone(), case.pattern.clone());
                     self.code[test] = Op::Case(value, pattern, self.code.len());
+                    last = test;
                 }
+                gaps.push(last);
+                self.ended(before, fresh, gaps);
                 self.fill(ends);
             }
             StmtKind::Loop(body) => {
                 let head = self.code.len();
                 self.block(body);
                 // Each pass ends a step, unless the body already does.
-                if !self.fresh {
-                    self.then(None);
+                let gaps = std::mem::take(&mut self.gaps);
+                if self.fresh {
+                    self.code.push(Op::Jump(head));
                 }
+                for gap in gaps {
+                    let end = self.code.len();
+                    if let Op::Case(_, _, otherwise) = &mut self.code[gap] {
+                        *otherwise = end;
+                    }
+                }
+                self.then(None);
                 self.code.push(Op::Jump(head));
             }
             StmtKind::Then { label, .. } => {
@@ -139,6 +160,13 @@ impl Flat {
             StmtKind::Stop => self.code.push(Op::Stop),
             _ => self.code.push(Op::Do(s.clone())),
         }
+    }
+
+    /// After an `if` or `match`: whether each branch leaves a new step.
+    fn ended(&mut self, before: bool, fresh: bool, gaps: Vec<usize>) {
+        self.fresh = fresh;
+        // Without a step in a branch, it is still the one from before.
+        self.gaps = if fresh && !before { gaps } else { vec![] };
     }
 
     fn then(&mut self, label: Option<String>) {
@@ -188,11 +216,29 @@ impl Simple<'_> {
         for (&at, names) in &process.steps {
             let what = |step: &String| format!("{name} is at {step}");
             known.extend(names.iter().map(what));
+            let mut twice = names.iter().filter(|s| given(means, &what(s)).is_some());
+            if let (Some(first), Some(second)) = (twice.next(), twice.next()) {
+                let message = format!(
+                    "`{}` and `{}` are the same step in {}, so give one of them a meaning",
+                    what(first),
+                    what(second),
+                    self.file.value
+                );
+                return Err(crate::Diagnostic::error(self.file.span, message));
+            }
             // A name of two steps does not tell them apart.
             let alone = |step: &&String| {
                 let same = |names: &&Vec<String>| names.contains(step);
                 process.steps.values().filter(same).count() == 1
             };
+            let several = names.iter().filter(|s| !alone(s));
+            if let Some(name) = several.map(what).find(|s| given(means, s).is_some()) {
+                let message = format!(
+                    "`{name}` is the name of several steps in {}, so it cannot have a meaning",
+                    self.file.value
+                );
+                return Err(crate::Diagnostic::error(self.file.span, message));
+            }
             let own = |step: &&String| real.is_some_and(|r| self.real[r].steps.contains(*step));
             let mut alone = names.iter().filter(alone);
             let meant = alone.clone().find_map(|step| given(means, &what(step)));
@@ -295,7 +341,7 @@ impl Simple<'_> {
         let me = path.env.me.as_ref().expect("a copy").copy.clone();
         let key = format!("{actor}@");
         let all = path.env.vars[&key].clone();
-        let mut conditions = vec![];
+        let mut ends = vec![];
         for &at in process.steps.keys() {
             let mut path = path.clone();
             let here = match copies.set {
@@ -304,23 +350,17 @@ impl Simple<'_> {
             };
             let here = self.eq(here, self.position_number(Some(at)));
             path.parts.push(Part::Holds(here));
-            let mut ends = vec![];
             self.run(&process.code, at, path, vec![], &mut ends)?;
-            for (mut path, next) in ends {
-                let next = self.position_number(next);
-                let next = match &copies.set {
-                    Some(set) => self.replaced(all.clone(), set.clone(), me.clone(), next),
-                    None => next,
-                };
-                path.env.vars.insert(key.clone(), next);
-                conditions.push(self.explains(path, step));
-            }
-            if conditions.len() > MOST_PATHS {
-                return self.stop(
-                    self.file.span,
-                    &format!("the process of `{actor}` has too many paths"),
-                );
-            }
+        }
+        let mut conditions = vec![];
+        for (mut path, next) in ends {
+            let next = self.position_number(next);
+            let next = match &copies.set {
+                Some(set) => self.replaced(all.clone(), set.clone(), me.clone(), next),
+                None => next,
+            };
+            path.env.vars.insert(key.clone(), next);
+            conditions.push(self.explains(path, step));
         }
         Ok(conditions)
     }
@@ -335,6 +375,10 @@ impl Simple<'_> {
         out: &mut Vec<(Path, Option<usize>)>,
     ) -> Res<()> {
         loop {
+            if out.len() == MOST_PATHS {
+                let message = format!("a process in {} has too many paths", self.file.value);
+                return Err(crate::Diagnostic::error(self.file.span, message));
+            }
             match &code[at] {
                 Op::Enter => scopes.push(path.env.locals.len()),
                 Op::Leave => {
@@ -363,7 +407,10 @@ impl Simple<'_> {
                     let matches = self.holds(matches, self.mk(ExprKind::Bool(true)));
                     no.parts
                         .push(Part::Holds(self.unary(UnaryOp::Not, matches)));
-                    self.run(code, *otherwise, no, scopes.clone(), out)?;
+                    // The names of the case end with it.
+                    let mut outside = scopes.clone();
+                    outside.pop();
+                    self.run(code, *otherwise, no, outside, out)?;
                 }
                 Op::Jump(to) => {
                     at = *to;

@@ -547,13 +547,10 @@ fn segment(
                 writes(m, target, WRITE, me, &mut now);
                 todo.push(pc + 1);
             }
-            I::Let(..)
-            | I::LetTuple(..)
-            | I::When(_)
-            | I::Pick(..)
-            | I::ForInit(..)
-            | I::Assert(..) => todo.push(pc + 1),
-            I::JumpIfNot(_, to) => todo.extend([pc + 1, *to]),
+            I::Let(..) | I::LetTuple(..) | I::When(_) | I::Pick(..) | I::Assert(..) => {
+                todo.push(pc + 1)
+            }
+            I::JumpIfNot(_, to) | I::ForInit(_, _, to) => todo.extend([pc + 1, *to]),
             I::Jump(to) => todo.push(*to),
             I::Match { otherwise, .. } => todo.extend([pc + 1, *otherwise]),
             I::ForNext { exit, .. } => {

@@ -5,7 +5,7 @@
 //! So in the detailed model, again and again, the action is not possible or a
 //! step is a step of it. Then every run is one of the simpler model.
 
-use super::{Env, Path, Res, Simple};
+use super::{Env, Not, Path, Res, Simple};
 use crate::ast::*;
 
 /// Whether a formula is about what happens later.
@@ -135,9 +135,17 @@ impl Simple<'_> {
         Ok(any.unwrap_or_else(|| self.mk(ExprKind::Bool(false))))
     }
 
-    /// A rule about what happens later. `next` is left out: a step that
-    /// changes nothing in the simpler model can come between.
+    /// A rule about what happens later. `next` and `was` are left out: a step
+    /// that changes nothing in the simpler model can come between.
     pub(super) fn formula(&mut self, e: &Expr, env: &Env) -> Res<Expr> {
+        let formula = self.later(e, env)?;
+        match self.detailed.finds(&formula, Not::Steps) {
+            Some(what) => self.unsupported(e.span, &what),
+            None => Ok(formula),
+        }
+    }
+
+    fn later(&mut self, e: &Expr, env: &Env) -> Res<Expr> {
         if !temporal(e) {
             return match &e.kind {
                 ExprKind::Unary { op, operand }
@@ -151,11 +159,11 @@ impl Simple<'_> {
         }
         match &e.kind {
             ExprKind::Unary { op, operand } if *op != UnaryOp::Next => {
-                let operand = self.formula(operand, env)?;
+                let operand = self.later(operand, env)?;
                 Ok(self.unary(*op, operand))
             }
             ExprKind::Binary { op, lhs, rhs } => {
-                let (lhs, rhs) = (self.formula(lhs, env)?, self.formula(rhs, env)?);
+                let (lhs, rhs) = (self.later(lhs, env)?, self.later(rhs, env)?);
                 Ok(self.binary(*op, lhs, rhs))
             }
             _ => self.unsupported(e.span, "this rule"),

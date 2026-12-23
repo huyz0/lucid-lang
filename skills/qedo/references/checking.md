@@ -56,7 +56,7 @@ Checking "Two transfers"
 
 ## Following a simpler model
 
-`refines "bank.qed" where bob means bob + on_the_way` checks that the model starts like the simpler one and that each step is a step of the simpler model or changes nothing there. `qedo check` and `qedo induct` report both as rules. Give a meaning to each variable of the simpler model that has no variable of the same name. Constants can have meanings too. The simpler model cannot have channels, timers or pools.
+`refines "bank.qed" where bob means bob + on_the_way` checks that the model starts like the simpler one and that each step is a step of the simpler model or changes nothing there. `qedo check` and `qedo induct` report both as rules. Give a meaning to each variable of the simpler model that has no variable of the same name. Constants can have meanings too. A constant's meaning must not change, and no meaning can use `was`, `last step is` or `enabled`. The simpler model cannot have channels, timers or pools.
 
 For an actor of the simpler model, give a map from the copies: `Client.paid means map c in Client: …`, `Client is at waiting means map c in Client: …`, `Client is done means …`. A variable or step that the detailed actor also has needs no meaning. `Client means Server` names another actor for the copies. Name every step of the simpler process.
 

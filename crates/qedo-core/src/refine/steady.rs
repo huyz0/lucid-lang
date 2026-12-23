@@ -1,0 +1,171 @@
+//! What a meaning may use. A meaning says what one state of the detailed model
+//! looks like, so it cannot look at the step before. What the simpler model
+//! takes as fixed, such as a constant, must be fixed in the detailed model too.
+
+use super::MOST_CALLS;
+use crate::ast::*;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// What an expression must not use.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Not {
+    /// The step before, or steps that can come.
+    Steps,
+    /// Anything that can change, which includes steps.
+    Change,
+}
+
+/// The names of the detailed model that matter for [`Not`].
+#[derive(Default)]
+pub(super) struct Detailed {
+    vars: BTreeSet<String>,
+    /// The variables of actors.
+    fields: BTreeSet<String>,
+    defs: BTreeMap<String, DefDecl>,
+}
+
+impl Detailed {
+    pub fn new(model: &Model) -> Detailed {
+        let mut all = Detailed::default();
+        for item in &model.items {
+            match &item.kind {
+                ItemKind::Var(v) => drop(all.vars.insert(v.name.name.clone())),
+                ItemKind::Def(d) => drop(all.defs.insert(d.name.name.clone(), d.clone())),
+                ItemKind::Actor(a) => all.fields.extend(a.items.iter().filter_map(|i| match i {
+                    ActorItem::Var(v) => Some(v.name.name.clone()),
+                    _ => None,
+                })),
+                _ => {}
+            }
+        }
+        all
+    }
+
+    /// The first thing in `e` that it must not use.
+    pub fn finds(&self, e: &Expr, not: Not) -> Option<String> {
+        self.find(e, &[], not, 0)
+    }
+
+    fn name(&self, name: &str, not: Not, depth: usize) -> Option<String> {
+        if not == Not::Change && self.vars.contains(name) {
+            return Some(format!("`{name}`"));
+        }
+        let def = self.defs.get(name).filter(|_| depth < MOST_CALLS)?;
+        let params: Vec<_> = def.params.iter().map(|p| p.name.name.clone()).collect();
+        self.find(&def.body, &params, not, depth + 1)
+    }
+
+    fn find(&self, e: &Expr, hidden: &[String], not: Not, depth: usize) -> Option<String> {
+        let own = match &e.kind {
+            ExprKind::Unary { op, .. } => match op {
+                UnaryOp::Was => Some("`was`".to_owned()),
+                UnaryOp::Enabled => Some("`enabled`".to_owned()),
+                _ => None,
+            },
+            ExprKind::LastStep(_) => Some("`last step is`".to_owned()),
+            ExprKind::Name(n) if !hidden.contains(&n.name) => self.name(&n.name, not, depth),
+            _ if not == Not::Steps => None,
+            ExprKind::Field { field, .. } if self.fields.contains(&field.name) => {
+                Some(format!("`{}`", field.name))
+            }
+            ExprKind::IsAt { .. } | ExprKind::IsDone(_) | ExprKind::Expired(_) => {
+                Some("the step of an actor".to_owned())
+            }
+            _ => None,
+        };
+        let (outside, names, inside) = parts(e);
+        let inner: Vec<_> = hidden.iter().cloned().chain(names).collect();
+        let mut found = own;
+        for (parts, hidden) in [(outside, hidden), (inside, &inner)] {
+            for part in parts {
+                found = found.or_else(|| self.find(part, hidden, not, depth));
+            }
+        }
+        found
+    }
+}
+
+/// The parts of an expression: those that see the same names as the whole,
+/// the names that it binds, and the parts that see these.
+fn parts(e: &Expr) -> (Vec<&Expr>, Vec<String>, Vec<&Expr>) {
+    let own = |names: &[Ident]| names.iter().map(|n| n.name.clone()).collect::<Vec<_>>();
+    match &e.kind {
+        ExprKind::Int(_)
+        | ExprKind::Bool(_)
+        | ExprKind::None
+        | ExprKind::Str(_)
+        | ExprKind::Name(_)
+        | ExprKind::EmptyBraces => (vec![], vec![], vec![]),
+        ExprKind::Field { base: e, .. }
+        | ExprKind::Unary { operand: e, .. }
+        | ExprKind::IsAt { subject: e, .. }
+        | ExprKind::IsDone(e)
+        | ExprKind::Expired(e)
+        | ExprKind::LastStep(e) => (vec![e], vec![], vec![]),
+        ExprKind::Index { base: a, index: b }
+        | ExprKind::Binary { lhs: a, rhs: b, .. }
+        | ExprKind::Seq { lhs: a, rhs: b, .. }
+        | ExprKind::Message {
+            subject: a,
+            message: b,
+            ..
+        } => (vec![a, b], vec![], vec![]),
+        ExprKind::Call { callee, args } => {
+            let args = args.iter().map(|a| &a.value);
+            let all = std::iter::once(&**callee).chain(args);
+            (all.collect(), vec![], vec![])
+        }
+        ExprKind::Record { fields, .. } => {
+            (fields.iter().map(|(_, e)| e).collect(), vec![], vec![])
+        }
+        ExprKind::Cond {
+            then,
+            cond,
+            otherwise,
+        } => (vec![then, cond, otherwise], vec![], vec![]),
+        ExprKind::Tuple(es) | ExprKind::List(es) | ExprKind::Set(es) => {
+            (es.iter().collect(), vec![], vec![])
+        }
+        ExprKind::MapLit(pairs) => {
+            let all = pairs.iter().flat_map(|(k, v)| [k, v]);
+            (all.collect(), vec![], vec![])
+        }
+        ExprKind::Comprehension {
+            element,
+            value,
+            names,
+            domain,
+            filter,
+            ..
+        } => {
+            let inside = [Some(element), value.as_ref(), filter.as_ref()];
+            let inside = inside.into_iter().flatten().map(|e| &**e);
+            (vec![domain], own(names), inside.collect())
+        }
+        ExprKind::Quantifier {
+            names,
+            domain,
+            filter,
+            body,
+            ..
+        } => {
+            let inside = [Some(body), filter.as_ref()];
+            let inside = inside.into_iter().flatten().map(|e| &**e);
+            (vec![domain], own(names), inside.collect())
+        }
+        ExprKind::Fold {
+            result,
+            first,
+            names,
+            domain,
+            filter,
+            body,
+        } => {
+            let inside = [Some(body), filter.as_ref()];
+            let inside = inside.into_iter().flatten().map(|e| &**e);
+            let mut own = own(names);
+            own.push(result.name.clone());
+            (vec![first, domain], own, inside.collect())
+        }
+    }
+}

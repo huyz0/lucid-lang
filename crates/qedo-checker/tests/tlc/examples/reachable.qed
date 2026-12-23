@@ -26,6 +26,7 @@ action Step:
 done when finished
 
 expect "nodes after a marked one are not forgotten": always (all n in marked: succ(n) subset of marked | todo)
+expect "both together": always marked | from_(todo) == from_(marked | todo)
 expect "marked and still to come": always from_({1}) == marked | from_(todo)
 expect "it marks what can be reached": always (finished implies marked == from_({1}))
 expect "it ends": eventually finished

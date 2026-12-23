@@ -844,16 +844,18 @@ impl Run<'_> {
                         Err(e) => return self.error(e),
                     }
                 }
-                I::ForInit(iter, d) => {
+                I::ForInit(iter, d, nothing) => {
                     let r = {
                         let en = env(self, st!(w));
                         eval::eval_ref(&en, d, &mut w.frame).and_then(|v| elements(&en, &v, d.span))
                     };
                     match r {
-                        Ok(v) => set_local(&mut w.frame, *iter, Value::list(v)),
+                        Ok(v) => {
+                            pc = if v.is_empty() { *nothing } else { pc + 1 };
+                            set_local(&mut w.frame, *iter, Value::list(v));
+                        }
                         Err(e) => return self.error(e),
                     }
-                    pc += 1;
                 }
                 I::ForNext { iter, vars, exit } => {
                     // Keep the remaining list in execution order for process

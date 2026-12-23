@@ -9,6 +9,10 @@ var schedule: list of Client max 3 = []
 def available = {r for r in Resources if (all c in Client: r not in c.held)}
 def scheduled = {schedule[i] for i in range(0, len(schedule))}
 def waiting = {c for c in Client if c.wanted != {} and c not in scheduled}
+# What is free now or after the clients before place `i` have had their turn.
+def before(i: int) = {r for r in Resources if r in available
+    or (some j in range(0, i): r in schedule[j].wanted | schedule[j].held)
+    or (some c in Client where c not in scheduled: r in c.held)}
 def place(c: Client) = choose i in range(0, len(schedule)): schedule[i] == c
 
 action Schedule:
@@ -43,6 +47,8 @@ expect "a resource has one holder": always (all a, b in Client where a != b: a.h
 expect "scheduled clients want something": always (all c in scheduled: c.wanted != {})
 expect "nobody holds what an earlier client wants": always (all i, j in range(0, len(schedule)) where j < i:
     schedule[i].held & schedule[j].wanted == {})
+expect "a client can get what it wants once the earlier ones are done": always (all i in range(0, len(schedule)):
+    schedule[i].wanted subset of before(i))
 expect "clients return what they hold": for each c in Client: c.wanted == {} leads to c.held == {}
 expect "clients get what they want": for each c in Client: for each r in Resources: r in c.wanted leads to r in c.held
 expect "clients are satisfied again and again": for each c in Client: always eventually c.wanted == {}

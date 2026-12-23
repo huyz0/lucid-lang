@@ -524,7 +524,10 @@ pub(crate) fn step_code(code: &[Ins], at: usize) -> Vec<usize> {
         match &code[pc].i {
             I::Then { .. } | I::Stop | I::End | I::Fail(_) => {}
             I::Jump(t) => todo.push(*t),
-            I::JumpIfNot(_, t) | I::Match { otherwise: t, .. } | I::ForNext { exit: t, .. } => {
+            I::JumpIfNot(_, t)
+            | I::Match { otherwise: t, .. }
+            | I::ForInit(_, _, t)
+            | I::ForNext { exit: t, .. } => {
                 todo.push(*t);
                 todo.push(pc + 1);
             }

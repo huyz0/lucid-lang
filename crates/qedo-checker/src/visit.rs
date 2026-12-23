@@ -141,7 +141,7 @@ pub fn instruction(i: &I, f: &mut dyn FnMut(&E, Option<Slot>)) {
         | I::When(e)
         | I::Pick(_, e)
         | I::JumpIfNot(e, _)
-        | I::ForInit(_, e)
+        | I::ForInit(_, e, _)
         | I::Assert(e, _) => f(e, None),
         I::Match { value, pat, .. } => {
             f(value, None);

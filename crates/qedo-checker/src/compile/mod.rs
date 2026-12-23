@@ -308,6 +308,9 @@ pub(crate) struct Cx {
     pub asks: bool,
     /// Nothing has run yet in the current process step.
     pub fresh: bool,
+    /// With `fresh`: tests of a `match` or `for` where that is not so if no
+    /// case fits or there is nothing to go through.
+    pub gaps: Vec<usize>,
     /// The types of locals, where known.
     pub local_tys: HashMap<Local, Ty>,
 }
@@ -327,6 +330,7 @@ impl Cx {
             pattern: false,
             asks: false,
             fresh: true,
+            gaps: vec![],
             local_tys: HashMap::new(),
         }
     }
@@ -336,6 +340,13 @@ impl Cx {
             state: false,
             ..Cx::new(None)
         }
+    }
+
+    /// After a statement with branches: whether each leaves a new step.
+    pub fn ended(&mut self, before: bool, fresh: bool, gaps: Vec<usize>) {
+        self.fresh = fresh;
+        // Without a step in a branch, it is still the one from before.
+        self.gaps = if fresh && !before { gaps } else { vec![] };
     }
 
     pub fn local(&mut self, name: &str, kind: BindKind) -> Local {

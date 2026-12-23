@@ -26,6 +26,20 @@ refines "simple.qed" (safety)
 refines "simple.qed" where A is on means 1
 -----
 refines "simple.qed" where A. means 1
+-----
+refines "simple.qed" where A is at start means 1
+-----
+refines "simple.qed" where A is done means true
+-----
+refines "simple.qed" where A is at start means not true
+-----
+refines "simple.qed" where A is at start means 1 == 1
+-----
+refines "simple.qed" where A is at start means b is at start
+-----
+refines "simple.qed" where A is at start means b is done
+-----
+refines "simple.qed" where A.x means {1: 2, 2: 3}
 =====
 error: simple.qed has no variable, constant, actor or step `A is at one`
  --> 1:69
@@ -71,3 +85,52 @@ error: expected `means`, like `money means alice + bob`, found '1'
   |
 1 | refines "simple.qed" where A. means 1
   |                                     ^
+-----
+error: `A` has several copies in simple.qed, so this needs a map from them
+ --> 1:28
+  |
+1 | refines "simple.qed" where A is at start means 1
+  |                            ^^^^^^^^^^^^^
+  = help: write `A is at start means map c in A: …`
+-----
+error: `A` has several copies in simple.qed, so this needs a map from them
+ --> 1:28
+  |
+1 | refines "simple.qed" where A is done means true
+  |                            ^^^^^^^^^
+  = help: write `A is done means map c in A: …`
+-----
+error: `A` has several copies in simple.qed, so this needs a map from them
+ --> 1:28
+  |
+1 | refines "simple.qed" where A is at start means not true
+  |                            ^^^^^^^^^^^^^
+  = help: write `A is at start means map c in A: …`
+-----
+error: `A` has several copies in simple.qed, so this needs a map from them
+ --> 1:28
+  |
+1 | refines "simple.qed" where A is at start means 1 == 1
+  |                            ^^^^^^^^^^^^^
+  = help: write `A is at start means map c in A: …`
+-----
+error: `A` has several copies in simple.qed, so this needs a map from them
+ --> 1:28
+  |
+1 | refines "simple.qed" where A is at start means b is at start
+  |                            ^^^^^^^^^^^^^
+  = help: write `A is at start means map c in A: …`
+-----
+error: `A` has several copies in simple.qed, so this needs a map from them
+ --> 1:28
+  |
+1 | refines "simple.qed" where A is at start means b is done
+  |                            ^^^^^^^^^^^^^
+  = help: write `A is at start means map c in A: …`
+-----
+error: `refines` does not say when `A is at start` in simple.qed
+ --> 1:9
+  |
+1 | refines "simple.qed" where A.x means {1: 2, 2: 3}
+  |         ^^^^^^^^^^^^
+  = help: add `A is at start means` and an expression

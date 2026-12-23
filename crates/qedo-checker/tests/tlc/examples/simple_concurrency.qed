@@ -15,4 +15,5 @@ actor P count N:
         y = P[(me.id + N - 2) mod N + 1].x
 
 expect "someone reads a 1": always ((all p in P: p is done) implies (some p in P: p.y == 1))
+expect "each writes before it reads": always (all p in P: p is at read or p is done implies p.x == 1)
 expect "all end": eventually (all p in P: p is done)

@@ -121,6 +121,9 @@ def main():
     goals = [g for g in GOALS if not only or g[0] in only]
     failures = 0
     ported = {f[:-4] for f in os.listdir(HERE) if f.endswith(".qed")}
+    unknown = set(only) - ported
+    if unknown:
+        sys.exit(f"there is no {', '.join(sorted(unknown))}")
     if ported != {p[0] for p in PAIRS}:
         sys.exit(f"not every model is compared: {ported ^ {p[0] for p in PAIRS}}")
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:

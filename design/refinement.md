@@ -42,16 +42,20 @@ A path like `patterns/lock` names a [built-in model](patterns.md).
 
 - A constant can have a meaning too. Without one, a constant that both models
   declare has the value of the detailed model.
+- A constant, and the copies of an actor, must have a meaning that never
+  changes. A meaning describes one state, so it cannot use `was`,
+  `last step is` or `enabled`.
 - An actor that both declare has the copies of the detailed model. If only the
   simpler model declares it, its copies are the numbers or values it counts.
   `Client means Server` says that the servers are its copies.
 - The simpler model's records, unions and named values must be declared in the
-  detailed model with the same text.
+  detailed model with the same text. A name for another type, such as
+  `type Small = 0..3`, may differ if none of these uses it.
 
 ## Actors and processes
 
 The simpler model can have actors with variables and a process. For several
-copies, the meaning is a map from them.
+copies, the meaning is a map with exactly the copies as its keys.
 
 [`examples/critical.qed`](../examples/critical.qed) says what a lock is for, and
 [`examples/ticket_lock.qed`](../examples/ticket_lock.qed) is a lock that does it:
@@ -72,7 +76,7 @@ refines "critical.qed" (progress) where:
   and the step that led there breaks the rule.
 
 Each step of the simpler process needs a name of its own, so write `then` with
-a name.
+a name. If a step has two names, give a meaning to one of them.
 
 ## Progress
 
@@ -97,7 +101,7 @@ takes one at some point. It fails if the lock can leave a client out. With
 An `(unfair)` action, or an actor that `may pause`, gives no rule.
 
 The rules of the simpler model about what happens later, such as `eventually`
-and `leads to`, then appear too, except those with `next`.
+and `leads to`, then appear too, except those with `next` or `was`.
 
 ## What it covers
 
@@ -112,6 +116,7 @@ that it cannot translate.
 The `always` and `never` rules of the simpler model appear as rules of the
 detailed one, with the file in parentheses. They follow from the other two, and
 `qedo induct` uses them, so the detailed model needs fewer rules of its own.
+A rule with `was` allows steps that change nothing in the simpler model.
 Rules about what is possible are left out.
 
 ## How it works

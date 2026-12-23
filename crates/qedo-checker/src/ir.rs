@@ -193,7 +193,8 @@ pub enum I {
         pat: Pat,
         otherwise: usize,
     },
-    ForInit(Local, E),
+    /// Goes through the value, or jumps if there is nothing in it.
+    ForInit(Local, E, usize),
     /// Takes the next element into `vars` (destructuring a tuple when there are
     /// several), or jumps to `exit` when none are left.
     ForNext {

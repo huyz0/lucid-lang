@@ -22,6 +22,7 @@ impl Compiler<'_> {
     }
 
     /// Ends the current step of a process.
+    /// The end of a step, which is where the next one starts.
     fn then(
         &mut self,
         cx: &mut Cx,
@@ -49,8 +50,8 @@ impl Compiler<'_> {
 
     fn stmt(&mut self, cx: &mut Cx, s: &ast::Stmt, code: &mut Vec<Ins>) {
         let span = s.span;
-        let fresh_before = cx.fresh;
-        cx.fresh = false;
+        let fresh_before = std::mem::replace(&mut cx.fresh, false);
+        cx.gaps.clear();
         match &s.kind {
             StmtKind::Assign { target, op, value } => {
                 let v = self.expr(cx, value);
@@ -104,6 +105,7 @@ impl Compiler<'_> {
                 let before = cx.effect;
                 let mut after = before;
                 let mut all_fresh = fresh_before || otherwise.is_some();
+                let mut gaps = vec![];
                 for (cond, body) in branches {
                     let c = self.expr(cx, cond);
                     let jump = Self::emit(code, I::JumpIfNot(c, 0), cond.span);
@@ -111,6 +113,7 @@ impl Compiler<'_> {
                     cx.fresh = false;
                     self.block(cx, body, code);
                     all_fresh &= cx.fresh;
+                    gaps.append(&mut cx.gaps);
                     after |= cx.effect;
                     ends.push(Self::emit(code, I::Jump(0), span));
                     let here = code.len();
@@ -123,10 +126,11 @@ impl Compiler<'_> {
                     cx.fresh = false;
                     self.block(cx, body, code);
                     all_fresh &= cx.fresh;
+                    gaps.append(&mut cx.gaps);
                     after |= cx.effect;
                 }
                 cx.effect = after;
-                cx.fresh = all_fresh;
+                cx.ended(fresh_before, all_fresh, gaps);
                 let end = code.len();
                 for j in ends {
                     code[j].i = I::Jump(end);
@@ -138,6 +142,8 @@ impl Compiler<'_> {
                 let mut ends = Vec::new();
                 let before = cx.effect;
                 let mut after = before;
+                let (mut all_fresh, mut gaps) = (true, vec![]);
+                let mut last = None;
                 for case in cases {
                     cx.push();
                     let pat = self.pattern(cx, &case.pattern);
@@ -162,7 +168,10 @@ impl Compiler<'_> {
                         case.pattern.span,
                     );
                     cx.effect = before;
+                    cx.fresh = false;
                     self.block(cx, &case.body, code);
+                    all_fresh &= cx.fresh;
+                    gaps.append(&mut cx.gaps);
                     after |= cx.effect;
                     cx.pop();
                     ends.push(Self::emit(code, I::Jump(0), span));
@@ -170,8 +179,11 @@ impl Compiler<'_> {
                     if let I::Match { otherwise, .. } = &mut code[test].i {
                         *otherwise = here;
                     }
+                    last = Some(test);
                 }
                 cx.effect = after;
+                gaps.extend(last);
+                cx.ended(fresh_before, all_fresh, gaps);
                 let end = code.len();
                 for j in ends {
                     code[j].i = I::Jump(end);
@@ -189,7 +201,7 @@ impl Compiler<'_> {
                     .iter()
                     .map(|n| cx.local(&n.name, BindKind::Scoped))
                     .collect();
-                Self::emit(code, I::ForInit(iter, d), span);
+                let init = Self::emit(code, I::ForInit(iter, d, 0), span);
                 let head = Self::emit(
                     code,
                     I::ForNext {
@@ -205,11 +217,16 @@ impl Compiler<'_> {
                 self.block(cx, body, code);
                 cx.for_locals.truncate(saved);
                 Self::emit(code, I::Jump(head), span);
-                let exit = code.len();
-                if let I::ForNext { exit: e, .. } = &mut code[head].i {
-                    *e = exit;
+                let end = code.len();
+                for at in [init, head] {
+                    if let I::ForInit(_, _, to) | I::ForNext { exit: to, .. } = &mut code[at].i {
+                        *to = end;
+                    }
                 }
                 cx.pop();
+                // A pass without a step may be the only one.
+                let fresh = cx.fresh && (fresh_before || cx.gaps.is_empty());
+                cx.ended(fresh_before, fresh, vec![init]);
             }
             StmtKind::Loop(body) => {
                 if cx.proc.is_none() {
@@ -223,10 +240,21 @@ impl Compiler<'_> {
                 self.block(cx, body, code);
                 // Each pass through a loop ends a step, as if the body ended
                 // with `then`, unless it already does.
-                if !cx.fresh {
-                    self.then(cx, code, None, false, span);
+                let gaps = std::mem::take(&mut cx.gaps);
+                if cx.fresh {
+                    Self::emit(code, I::Jump(head), span);
                 }
-                Self::emit(code, I::Jump(head), span);
+                for gap in &gaps {
+                    let end = code.len();
+                    if let I::Match { otherwise: to, .. } | I::ForInit(_, _, to) = &mut code[*gap].i
+                    {
+                        *to = end;
+                    }
+                }
+                if !cx.fresh || !gaps.is_empty() {
+                    self.then(cx, code, None, false, span);
+                    Self::emit(code, I::Jump(head), span);
+                }
             }
             StmtKind::Then { label, modifiers } => {
                 if cx.proc.is_none() {

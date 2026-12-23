@@ -52,7 +52,7 @@ error: simple.qed declares `T` differently
 3 | refines "simple.qed"
   |         ^^^^^^^^^^^^
 -----
-error: simple.qed declares `U` differently
+error: simple.qed declares `T` differently
  --> 4:9
   |
 4 | refines "simple.qed"

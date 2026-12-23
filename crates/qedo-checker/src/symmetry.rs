@@ -222,7 +222,7 @@ impl<'a> Scan<'a, '_> {
         for p in &m.programs {
             self.numeric.clear();
             for ins in &p.code {
-                if let I::ForInit(_, dom) = &ins.i {
+                if let I::ForInit(_, dom, _) = &ins.i {
                     self.order(dom);
                 }
                 crate::visit::instruction(&ins.i, &mut |e, _| self.expr(e));

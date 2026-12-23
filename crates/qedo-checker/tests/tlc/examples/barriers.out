@@ -3,9 +3,13 @@ Checking "Reusable barrier"
   ✓ "the lock is taken while someone holds it" holds
   ✓ "the count is right" holds
   ✓ "one gate at a time" holds
+  ✓ "one side at a time" holds
+  ✓ "a gate opens once all have come" holds
+  ✓ "the last one opens the gate" holds
+  ✓ "an open gate lets exactly those through who wait" holds
   ✓ "starts like barrier.qed" holds
   ✓ "each step is a step of barrier.qed" holds
   ✓ "nobody leaves while others are outside (barrier.qed)" holds
   ✓ no runtime errors
   ✓ no deadlock
-All 9 properties hold in all 29,279 reachable states.
+All 13 properties hold in all 29,279 reachable states.

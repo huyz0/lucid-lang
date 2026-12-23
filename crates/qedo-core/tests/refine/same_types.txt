@@ -1,0 +1,62 @@
+const N = 3
+type Small = 0..N
+type Row = list of Small max 2
+type R = {rows: Row}
+type T = red | green
+var r: R = any
+=====
+const N = 3
+type Small = 0..N
+type Row = list of Small max 2
+type R = {rows: Row}
+var r: R = any
+refines "simple.qed"
+-----
+const N = 3
+type Small = 0..7
+type Row = list of Small max 2
+type R = {rows: Row}
+var r: R = any
+refines "simple.qed"
+-----
+const N = 3
+type Small = 0..N
+type Row = list of Small max 2
+type R = {rows: Row}
+var r: R = any
+refines "simple.qed" where N means 2
+-----
+const N = 3
+type Small = 0..N
+type Row = list of Small max 2
+type R = {rows: Row}
+var r: R = any
+refines "simple.qed" where r means r
+=====
+const N = 3
+type Small = 0..N
+type Row = list of (Small) max 2
+type R = { rows: Row }
+var r: R = any
+expect "starts like simple.qed": true
+expect "each step is a step of simple.qed": (always (== r (was r)))
+-----
+error: simple.qed declares `R` differently
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed declares `R` differently
+ --> 6:9
+  |
+6 | refines "simple.qed" where N means 2
+  |         ^^^^^^^^^^^^
+-----
+const N = 3
+type Small = 0..N
+type Row = list of (Small) max 2
+type R = { rows: Row }
+var r: R = any
+expect "starts like simple.qed": true
+expect "each step is a step of simple.qed": (always (== r (was r)))

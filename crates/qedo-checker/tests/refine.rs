@@ -497,3 +497,141 @@ fn the_command_reads_the_file_next_to_the_model() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Rules that must not hold only because of how they are written.
+#[test]
+fn a_false_step_is_not_explained_away() {
+    let step = "each step is a step of simple.qed";
+    // A name of a block ends with it, whether or not a case fits.
+    let simple = "
+type M = a | b
+var m: M = b
+var y: 0..9 = 0
+var z: 0..9 = 1
+actor P:
+    process:
+        if m == b:
+            let y = 7
+            match m:
+                case a:
+                    z = 2
+        z = y
+";
+    assert_eq!(refines(simple, simple), Ok([true, true]));
+    let detailed = simple.replace("        z = y\n", "        z = 7\n");
+    assert_eq!(refines(simple, &detailed), Ok([true, false]));
+
+    // A name in a pattern binds, although a variable has it too.
+    let simple = "
+type T = Dot(n: 0..2) | No
+var m: T = Dot(1)
+var x: 0..2 = 0
+var y: 0..2 = 0
+action A:
+    match m:
+        case Dot(x): y = x
+        case _: y = 2
+check:
+    deadlock off
+";
+    assert_eq!(refines(simple, simple), Ok([true, true]));
+    let detailed = simple.replace("y = x", "y = 2");
+    assert_eq!(refines(simple, &detailed), Ok([true, false]));
+
+    // The one copy of the simpler model has the id 1.
+    let simple = "var x: 0..3 = 0\nactor C:\n    action A:\n        x = C.id\n";
+    let detailed = "
+var x: 0..3 = 0
+actor S count 3:
+    action A:
+        when me.id == 2
+        x = 1
+refines \"simple.qed\" where C means S[2]
+";
+    assert_eq!(failures(simple, detailed), [""; 0]);
+    let detailed = detailed.replace("x = 1", "x = 2");
+    assert_eq!(failures(simple, &detailed), [step]);
+
+    // Types may differ in size.
+    let simple =
+        "type Small = 0..3\nvar x: 0..9 = 0\naction A(n: 0..9):\n    when n in Small\n    x = n\n";
+    assert_eq!(refines(simple, simple), Ok([true, true]));
+    let detailed = simple.replace("0..3", "0..7");
+    assert_eq!(refines(simple, &detailed), Ok([true, false]));
+}
+
+/// A step between two others may change nothing in the simpler model.
+#[test]
+fn rules_about_steps_allow_others_between() {
+    let simple = "
+var x: 0..1 = 0
+var went: bool = false
+action A:
+    x = 1 - x
+    went = true
+expect \"moves\": always (went implies x != was x)
+expect \"never rests\": never (went and x == was x)
+expect \"goes on\": always eventually x != was x
+";
+    let detailed = "
+var x: 0..1 = 0
+var went: bool = false
+var y: 0..1 = 0
+action A:
+    x = 1 - x
+    went = true
+action B:
+    y = 1 - y
+refines \"simple.qed\" (progress)
+";
+    let results = reports(simple, detailed).unwrap();
+    let names: Vec<_> = results[0].results.iter().map(|r| r.name.as_str()).collect();
+    assert!(names.contains(&"moves (simple.qed)"), "{names:?}");
+    assert!(!names.contains(&"goes on (simple.qed)"), "{names:?}");
+    assert_eq!(failures(simple, detailed), [""; 0]);
+    let wrong = detailed.replace("    x = 1 - x\n", "    y = 0\n");
+    assert_eq!(
+        failures(simple, &wrong),
+        [
+            "each step is a step of simple.qed",
+            "A happens as in simple.qed",
+            "moves (simple.qed)",
+            "never rests (simple.qed)",
+        ]
+    );
+}
+
+/// A loop where no case may fit ends a step all the same.
+#[test]
+fn a_loop_without_a_step_in_it() {
+    let simple = "
+type T = red | green
+var m: T = red
+actor P:
+    process:
+        loop:
+            match m:
+                case green:
+                    m = red
+                    then b
+action Go:
+    m = green
+";
+    assert_eq!(refines(simple, simple), Ok([true, true]));
+}
+
+#[test]
+fn copies_are_shown_without_numbers() {
+    let simple = "
+var n: map 1..2 to 0..1 = {1: 0, 2: 0}
+actor C count 2:
+    action A:
+        when n[me.id] == 0
+        n[me.id] = 1
+";
+    let detailed =
+        simple.replace("action A:", "action A (unfair):") + "refines \"simple.qed\" (progress)\n";
+    let reports = reports(simple, &detailed).unwrap();
+    let text = qedo_checker::render(&reports[0]);
+    assert!(text.contains("(for me = C[1])"), "{text}");
+}

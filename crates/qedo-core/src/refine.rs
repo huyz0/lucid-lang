@@ -14,11 +14,13 @@
 
 mod process;
 mod progress;
+mod steady;
 
 use crate::ast::*;
 use crate::{Diagnostic, LineIndex, Span};
 use process::Process;
 use std::collections::{BTreeMap, BTreeSet};
+use steady::{Detailed, Not};
 
 /// Reads another model file, given its path as the model writes it.
 pub type Load<'l> = &'l dyn Fn(&str) -> Result<String, String>;
@@ -125,15 +127,18 @@ fn refines(
         lines: LineIndex::new(source),
         source,
         declared: declared(detailed),
+        detailed: Detailed::new(detailed),
         same: types(detailed),
         real: actors(detailed),
         actors: BTreeMap::new(),
+        other: BTreeSet::new(),
         given: BTreeMap::new(),
         consts: BTreeMap::new(),
         types: BTreeMap::new(),
         defs: BTreeMap::new(),
         vars: vec![],
         names: declared(&parsed.model),
+        values: parsed.model.items.iter().flat_map(fixed).collect(),
         fresh: 0,
         depth: 0,
     };
@@ -189,47 +194,51 @@ fn actors(model: &Model) -> BTreeMap<String, Real> {
     all
 }
 
-/// Every name that expressions of a model can use.
-fn declared(model: &Model) -> BTreeSet<String> {
-    let mut names = BTreeSet::new();
-    for item in &model.items {
-        match &item.kind {
-            ItemKind::Const { name, value } => {
-                names.insert(name.name.clone());
-                // `const Names = {ana, ben}` declares the names it lists.
-                if let ExprKind::Set(es) = &value.kind {
-                    names.extend(es.iter().filter_map(|e| match &e.kind {
-                        ExprKind::Name(n) => Some(n.name.clone()),
-                        _ => None,
-                    }));
-                }
+/// The names with a fixed value that an item declares: a constant, and what
+/// it, an enum or a union lists.
+fn fixed(item: &Item) -> Vec<String> {
+    let mut names = vec![];
+    match &item.kind {
+        ItemKind::Const { name, value } => {
+            names.push(name.name.clone());
+            // `const Names = {ana, ben}` declares the names it lists.
+            if let ExprKind::Set(es) = &value.kind {
+                names.extend(es.iter().filter_map(|e| match &e.kind {
+                    ExprKind::Name(n) => Some(n.name.clone()),
+                    _ => None,
+                }));
             }
-            ItemKind::Type { name, def } => {
-                names.insert(name.name.clone());
-                if let TypeDef::Union(variants) = def {
-                    names.extend(variants.iter().map(|v| v.name.name.clone()));
-                }
-            }
-            ItemKind::Var(v) => {
-                names.insert(v.name.name.clone());
-            }
-            ItemKind::Def(d) => {
-                names.insert(d.name.name.clone());
-            }
-            ItemKind::Actor(a) => {
-                names.insert(a.name.name.clone());
-            }
-            _ => {}
         }
+        ItemKind::Type {
+            def: TypeDef::Union(variants),
+            ..
+        } => names.extend(variants.iter().map(|v| v.name.name.clone())),
+        _ => {}
     }
     names
 }
 
-/// The records and unions of a model as text.
+/// Every name that expressions of a model can use.
+fn declared(model: &Model) -> BTreeSet<String> {
+    let mut names: BTreeSet<_> = model.items.iter().flat_map(fixed).collect();
+    for item in &model.items {
+        let name = match &item.kind {
+            ItemKind::Type { name, .. } => name,
+            ItemKind::Var(v) => &v.name,
+            ItemKind::Def(d) => &d.name,
+            ItemKind::Actor(a) => &a.name,
+            _ => continue,
+        };
+        names.insert(name.name.clone());
+    }
+    names
+}
+
+/// The types of a model as text.
 fn types(model: &Model) -> BTreeMap<String, String> {
     let items = model.items.iter();
     let types = items.filter_map(|item| match &item.kind {
-        ItemKind::Type { name, def } if !matches!(def, TypeDef::Alias(_)) => {
+        ItemKind::Type { name, .. } => {
             let alone = Model {
                 items: vec![item.clone()],
                 ..Model::default()
@@ -248,13 +257,18 @@ struct Simple<'a> {
     lines: LineIndex,
     /// The names of the detailed model.
     declared: BTreeSet<String>,
-    /// The records and unions of the detailed model.
+    detailed: Detailed,
+    /// The types of the detailed model.
     same: BTreeMap<String, String>,
     /// The actors of the detailed model.
     real: BTreeMap<String, Real>,
     /// The names of the simpler model.
     names: BTreeSet<String>,
+    /// Those that a pattern compares with. It binds any other name.
+    values: BTreeSet<String>,
     actors: BTreeMap<String, Copies>,
+    /// The names that mean something else in the detailed model.
+    other: BTreeSet<String>,
     /// Constants with a meaning in the detailed model.
     given: BTreeMap<String, Expr>,
     consts: BTreeMap<String, Expr>,
@@ -341,6 +355,19 @@ impl From<Env> for Path {
     fn from(env: Env) -> Path {
         Path { env, parts: vec![] }
     }
+}
+
+/// Whether an expression is plainly a truth value or a number, not a map.
+fn plain(e: &Expr) -> bool {
+    matches!(
+        &e.kind,
+        ExprKind::Int(_)
+            | ExprKind::Bool(_)
+            | ExprKind::Unary { .. }
+            | ExprKind::Binary { .. }
+            | ExprKind::IsAt { .. }
+            | ExprKind::IsDone(_)
+    )
 }
 
 /// The meaning that `refines` gives a name.
@@ -436,17 +463,23 @@ impl Simple<'_> {
     // ---- Declarations ----
 
     fn declare(&mut self, model: &Model, means: &[(Ident, Expr)]) -> Res<()> {
-        for (name, text) in types(model) {
-            if self.same.get(&name).is_some_and(|own| *own != text) {
-                let message = format!("{} declares `{name}` differently", self.file.value);
-                return Err(Diagnostic::error(self.file.span, message));
-            }
+        for (i, (name, meaning)) in means.iter().enumerate() {
+            let message = if given(&means[..i], &name.name).is_some() {
+                format!("`{}` has two meanings", name.name)
+            } else if let Some(what) = self.detailed.finds(meaning, Not::Steps) {
+                format!("a meaning is about one state, so it cannot use {what}")
+            } else {
+                continue;
+            };
+            return Err(Diagnostic::error(name.span, message));
         }
+        self.differ(model, means)?;
         let mut steps = BTreeSet::new();
         for item in &model.items {
             match &item.kind {
                 ItemKind::Const { name, value } => {
                     if let Some(meaning) = given(means, &name.name) {
+                        self.steady(&name.name, &meaning)?;
                         self.given.insert(name.name.clone(), meaning);
                     }
                     self.consts.insert(name.name.clone(), value.clone());
@@ -491,6 +524,55 @@ impl Simple<'_> {
         Ok(())
     }
 
+    /// Finds the types that both models declare in different ways. Only those
+    /// that stand for another type may do so.
+    fn differ(&mut self, model: &Model, means: &[(Ident, Expr)]) -> Res<()> {
+        let consts = model.items.iter().filter_map(|i| match &i.kind {
+            ItemKind::Const { name, .. } => Some(name.name.clone()),
+            _ => None,
+        });
+        // The same text means something else if a name in it does.
+        self.other = consts.filter(|n| given(means, n).is_some()).collect();
+        let types = types(model);
+        loop {
+            let before = self.other.len();
+            for (name, text) in &types {
+                let mut words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
+                let own = self.same.get(name);
+                if own.is_some_and(|own| own != text || words.any(|w| self.other.contains(w))) {
+                    self.other.insert(name.clone());
+                }
+            }
+            if self.other.len() == before {
+                break;
+            }
+        }
+        let differs = |i: &Item| match &i.kind {
+            ItemKind::Type { name, def } => {
+                let alias = matches!(def, TypeDef::Alias(_));
+                (!alias && self.other.contains(&name.name)).then(|| name.name.clone())
+            }
+            _ => None,
+        };
+        if let Some(name) = model.items.iter().find_map(differs) {
+            let message = format!("{} declares `{name}` differently", self.file.value);
+            return Err(Diagnostic::error(self.file.span, message));
+        }
+        Ok(())
+    }
+
+    /// Reports a meaning that can change, for something that cannot.
+    fn steady(&self, name: &str, meaning: &Expr) -> Res<()> {
+        let Some(what) = self.detailed.finds(meaning, Not::Change) else {
+            return Ok(());
+        };
+        let message = format!(
+            "`{name}` cannot change in {}, but its meaning uses {what}, which can",
+            self.file.value
+        );
+        Err(Diagnostic::error(self.file.span, message))
+    }
+
     fn var(
         &mut self,
         key: String,
@@ -529,6 +611,9 @@ impl Simple<'_> {
         let single = a.multiplicity == Multiplicity::Single;
         let own = self.real.contains_key(name).then(|| self.name(name));
         let meaning = given(means, name).or(own);
+        if let Some(meaning) = &meaning {
+            self.steady(name, meaning)?;
+        }
         // The actor of the detailed model that has the copies.
         let real = meaning.as_ref().and_then(|e| match &e.kind {
             ExprKind::Name(n) => self.real.get_key_value(&n.name),
@@ -563,6 +648,19 @@ impl Simple<'_> {
             Multiplicity::In(e) => Some(self.expr(e, &Env::default())?),
             Multiplicity::Pool(_) => return self.unsupported(a.span, "a pool"),
         };
+        let about = [format!("{name}."), format!("{name} is ")];
+        let single = means.iter().find(|(n, meaning)| {
+            let about = about.iter().any(|a| n.name.starts_with(a));
+            ids.is_some() && about && plain(meaning)
+        });
+        if let Some((n, _)) = single {
+            let message = format!(
+                "`{name}` has several copies in {}, so this needs a map from them",
+                self.file.value
+            );
+            let help = format!("write `{} means map c in {name}: …`", n.name);
+            return Err(Diagnostic::error(n.span, message).with_help(help));
+        }
         let one = meaning.clone().unwrap_or_else(|| self.mk(ExprKind::Int(1)));
         let mut copies = Copies {
             set: ids.map(|ids| meaning.unwrap_or(ids)),
@@ -676,7 +774,8 @@ impl Simple<'_> {
 
     /// The rules of the simpler model about every state and step. They follow
     /// from the other two, and help a proof by induction. With `progress`,
-    /// also those about what happens later.
+    /// also those about what happens later. A rule about steps is only about
+    /// those that change something in the simpler model.
     fn rules(&mut self, model: &Model, progress: bool) -> Vec<(String, Expr)> {
         let env = self.state(|_, meaning| meaning);
         let mut all = vec![];
@@ -695,7 +794,19 @@ impl Simple<'_> {
         match &e.kind {
             _ if progress && progress::temporal(e) => self.formula(e, env),
             ExprKind::Unary { op, operand } if matches!(op, UnaryOp::Always | UnaryOp::Never) => {
-                let operand = self.expr(operand, env)?;
+                let mut operand = self.expr(operand, env)?;
+                // Meanings do not look back, so this is the rule's own `was`.
+                if self.detailed.finds(&operand, Not::Steps).is_some() {
+                    let before = self.state(|s, meaning| s.unary(UnaryOp::Was, meaning));
+                    let same = self.becomes(&before);
+                    operand = match op {
+                        UnaryOp::Always => self.binary(BinaryOp::Or, same, operand),
+                        _ => {
+                            let step = self.unary(UnaryOp::Not, same);
+                            self.binary(BinaryOp::And, step, operand)
+                        }
+                    };
+                }
                 Ok(self.unary(*op, operand))
             }
             ExprKind::Quantifier {
@@ -925,7 +1036,7 @@ impl Simple<'_> {
         path: &mut Path,
     ) -> Res<()> {
         let (name, args) = match &pattern.kind {
-            ExprKind::Name(n) if !self.names.contains(&n.name) => {
+            ExprKind::Name(n) if !self.values.contains(&n.name) => {
                 path.env.local(&n.name, value, ty);
                 return Ok(());
             }
@@ -1348,7 +1459,14 @@ impl Simple<'_> {
         if let Some(copies) = self.actors.get(&name.name) {
             return Ok(copies.set.clone().unwrap_or(copies.one.clone()));
         }
+        let alias = matches!(self.types.get(&name.name), Some(TypeDef::Alias(_)));
+        let same = self.declared.contains(&name.name) && !self.other.contains(&name.name);
+        if alias && !same {
+            let kind = TypeKind::Named(name.clone());
+            return self.values(&TypeExpr { kind, span });
+        }
         if self.declared.contains(&name.name) {
+            self.steady(&name.name, &self.name(&name.name))?;
             return Ok(self.name(&name.name));
         }
         if let Some(value) = self.consts.get(&name.name).cloned() {
@@ -1590,6 +1708,8 @@ impl Simple<'_> {
             return Ok(None);
         };
         match self.actors.get(&n.name) {
+            // The only copy, whichever one of the detailed model it is.
+            Some(copies) if copies.set.is_none() => Ok(Some(self.mk(ExprKind::Int(1)))),
             Some(copies) if !copies.real => self.expr(copy, env).map(Some),
             _ => Ok(None),
         }
