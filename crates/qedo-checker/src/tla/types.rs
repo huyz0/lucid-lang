@@ -124,6 +124,26 @@ fn keys(m: &Model, actor: u32) -> Option<Ty> {
     plain(m, &one_of(keys.iter().cloned()))
 }
 
+/// The type of a value of type `from` once it is in a place of type `to`: a
+/// copy of `actor A in S` turns into its element of `S` there, except in a
+/// place for copies (see [`Ty::coerce`]).
+pub(super) fn placed(m: &Model, from: &Ty, to: &Ty) -> Ty {
+    let bx = |a, b| Box::new(placed(m, a, b));
+    match (from, to) {
+        (_, Ty::Actor { .. }) => from.clone(),
+        (Ty::Optional(t), to) => Ty::Optional(bx(t, present(to))),
+        (from, Ty::Optional(to)) => placed(m, from, to),
+        (Ty::Actor { actor, .. }, _) => keys(m, *actor).unwrap_or_else(|| from.clone()),
+        (Ty::Set(a), Ty::Set(b)) => Ty::Set(bx(a, b)),
+        (Ty::List(a, n), Ty::List(b, _)) => Ty::List(bx(a, b), *n),
+        (Ty::Map(k, v), Ty::Map(l, w)) => Ty::Map(bx(k, l), bx(v, w)),
+        (Ty::Tuple(a), Ty::Tuple(b)) if a.len() == b.len() => {
+            Ty::Tuple(a.iter().zip(b).map(|(a, b)| placed(m, a, b)).collect())
+        }
+        _ => from.clone(),
+    }
+}
+
 /// A type that holds the values of both, or `None` when TLA+ could not even
 /// compare them.
 pub(super) fn join(m: &Model, a: &Ty, b: &Ty) -> Option<Ty> {

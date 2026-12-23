@@ -476,7 +476,7 @@ impl Writer<'_> {
         let x = self.expr(e, cx, Some(t))?;
         self.takes(&x.ty, t, e.span)?;
         if checked || !self.may_misfit(&x.ty, t) {
-            return Ok(x);
+            return Ok(self.placed(x, Some(t)));
         }
         let depth = cx.bound.len();
         let test = self.has_type(&x.atom(), t, cx, e.span)?;
@@ -485,6 +485,14 @@ impl Writer<'_> {
         Ok(or_fail(&test.s, &x, &msg, t.clone()))
     }
 
+    /// `x`, which goes to a place of type `want`, if that is known.
+    fn placed(&self, x: X, want: Option<&Ty>) -> X {
+        let ty = want.map_or_else(|| x.ty.clone(), |t| types::placed(self.m, &x.ty, t));
+        X { ty, ..x }
+    }
+
+    /// The text and type of `e`. With `want`, the value goes straight to a
+    /// place of that type.
     pub fn expr(&mut self, e: &E, cx: &mut Cx, want: Option<&Ty>) -> R<X> {
         match self.known_expr(e, cx, want) {
             // It may be fine once all types are known, in the next round.
@@ -549,7 +557,7 @@ impl Writer<'_> {
                 X::new(format!("-{}", x.atom()), OPERATOR, range(ty))
             }
             K::Not(x) => bool_x(format!("~{}", self.text(x, TIGHT, cx)?), NOT),
-            K::Binary(op, a, b) => self.binary(*op, a, b, cx, span)?,
+            K::Binary(op, a, b) => self.binary(*op, (a, b), cx, want, span)?,
             K::Cond(c, a, b) => {
                 let c = self.expr(c, cx, None)?;
                 cx.checked = checked;
@@ -557,11 +565,12 @@ impl Writer<'_> {
                 cx.checked = checked;
                 let y = self.expr(b, cx, want)?;
                 let (x, y) = (self.as_map(&x, &y.ty), self.as_map(&y, &x.ty));
+                let (x, y) = (self.placed(x, want), self.placed(y, want));
                 let ty = self.kept(&x.ty, &y.ty, span)?;
                 X::new(format!("IF {} THEN {} ELSE {}", c.s, x.s, y.s), OPEN, ty)
             }
             K::Call(id, args) => self.call(*id, args, cx, span)?,
-            K::Builtin(b, args) => self.builtin(*b, args, cx, span)?,
+            K::Builtin(b, args) => self.builtin(*b, args, cx, want, span)?,
             K::Variant(s, fields) => {
                 let mut out = format!("[type |-> {}", self.sym(*s));
                 let mut tys = vec![];
@@ -607,6 +616,7 @@ impl Writer<'_> {
                 for x in xs {
                     cx.checked = checked;
                     let x = self.expr(x, cx, want)?;
+                    let x = self.placed(x, want);
                     ty = self.kept(&ty, &x.ty, span)?;
                     out.push(x);
                 }
@@ -631,6 +641,7 @@ impl Writer<'_> {
                     let k = self.expr(k, cx, None)?;
                     cx.checked = checked;
                     let v = self.expr(v, cx, want)?;
+                    let v = self.placed(v, want);
                     kt = self.kept(&kt, &k.ty, span)?;
                     vt = self.kept(&vt, &v.ty, span)?;
                     out.push((k, v));
@@ -867,7 +878,14 @@ impl Writer<'_> {
         Ok(X::tight(x.atom() + &at, ty))
     }
 
-    fn binary(&mut self, op: BinaryOp, a: &E, b: &E, cx: &mut Cx, span: Span) -> R<X> {
+    fn binary(
+        &mut self,
+        op: BinaryOp,
+        (a, b): (&E, &E),
+        cx: &mut Cx,
+        want: Option<&Ty>,
+        span: Span,
+    ) -> R<X> {
         use BinaryOp::*;
         match op {
             And | Or | Implies => {
@@ -1010,16 +1028,21 @@ impl Writer<'_> {
                 self.joined(&x.ty, &y.ty, span)?;
                 bool_x(sign("\\subseteq"), COMPARE)
             }
-            Union | Intersect => {
+            Union => {
+                let (x, y) = (&self.placed(x.clone(), want), &self.placed(y.clone(), want));
+                op2("\\cup", self.joined(&x.ty, &y.ty, span)?)
+            }
+            Intersect => {
                 let ty = self.joined(&x.ty, &y.ty, span)?;
-                op2(if op == Union { "\\cup" } else { "\\cap" }, ty)
+                op2("\\cap", ty)
             }
             Sub if matches!(kind, Some(Ty::Set(_))) => {
                 self.joined(&x.ty, &y.ty, span)?;
                 op2("\\", x.ty.clone())
             }
             Add if matches!(kind, Some(Ty::List(..))) => {
-                let Ty::List(t, _) = self.joined(&x.ty, &y.ty, span)? else {
+                let (to, by) = (self.placed(x.clone(), want), self.placed(y.clone(), want));
+                let Ty::List(t, _) = self.joined(&to.ty, &by.ty, span)? else {
                     return Err(super::Why::new(span, "this adds a list to something else"));
                 };
                 let most = |t: &Ty| match types::plain(self.m, t) {
@@ -1508,7 +1531,14 @@ impl Writer<'_> {
         ))
     }
 
-    fn builtin(&mut self, b: Builtin, args: &[E], cx: &mut Cx, span: Span) -> R<X> {
+    fn builtin(
+        &mut self,
+        b: Builtin,
+        args: &[E],
+        cx: &mut Cx,
+        want: Option<&Ty>,
+        span: Span,
+    ) -> R<X> {
         use Builtin::*;
         let unclear = || super::Why::new(span, "it is not clear what kind of collection this is");
         let xs = self.exprs(args, cx)?;
@@ -1584,14 +1614,20 @@ impl Writer<'_> {
                 let Some(Ty::List(t, n)) = kind else {
                     return Err(unclear());
                 };
-                let ty = self.kept(t, &xs[1].ty, span)?;
+                let want = match want.map(present) {
+                    Some(Ty::List(t, _)) => Some(&**t),
+                    _ => None,
+                };
+                let one = self.placed(xs[1].clone(), want);
+                let ty = self.kept(t, &one.ty, span)?;
                 X::tight(
                     format!("Append({}, {})", x.s, xs[1].s),
                     Ty::List(Box::new(ty), n.saturating_add(1)),
                 )
             }
             With | Without => {
-                let one = Ty::Set(Box::new(xs[1].ty.clone()));
+                let one = X::tight("", Ty::Set(Box::new(xs[1].ty.clone())));
+                let one = self.placed(one, want.filter(|_| b == With)).ty;
                 let ty = self.joined(&x.ty, &one, span)?;
                 let (sign, ty) = match b {
                     With => ("\\cup", ty),
@@ -1662,6 +1698,8 @@ impl Writer<'_> {
                 X::tight(format!("{h}({})", x.s), x.ty.clone())
             }
             Reachable => {
+                let pair = Ty::Tuple(vec![xs[1].ty.clone(), xs[2].ty.clone()]);
+                self.joined(&x.ty, &Ty::Set(Box::new(pair)), span)?;
                 let h = self.helper(Helper::Closure);
                 bool_x(
                     format!("<<{}, {}>> \\in {h}({})", xs[1].s, xs[2].s, x.s),
@@ -1678,7 +1716,7 @@ impl Writer<'_> {
             Pat::Any => {}
             Pat::Bind(l) => cx.set(*l, x.clone()),
             Pat::Eq(e) => {
-                let y = self.expr(e, cx, Some(&x.ty))?;
+                let y = self.expr(e, cx, None)?;
                 self.joined(&x.ty, &y.ty, e.span)?;
                 let s = format!("{} = {}", x.at(OPERATOR), y.at(OPERATOR));
                 out.push(bool_x(s, COMPARE));
@@ -1793,8 +1831,7 @@ impl Writer<'_> {
         Ok(self.all(&all))
     }
 
-    /// Whether a value of type `a` may equal one of type `b`, or the export
-    /// cannot tell them apart.
+    /// Whether a value of type `a` may equal one of type `b`.
     fn may_be(&self, a: &Ty, b: &Ty) -> bool {
         // A copy of an `actor A in S` stands for its element of `S`.
         let key = |t: &Ty| match t {
@@ -1810,7 +1847,7 @@ impl Writer<'_> {
         };
         match (actor(a), actor(b)) {
             (Some(x), Some(y)) if x != y => false,
-            _ => join(self.m, a, b).is_some() || crate::infer::may_equal(self.m, &key(a), &key(b)),
+            _ => crate::infer::may_equal(self.m, &key(a), &key(b)),
         }
     }
 
