@@ -1572,6 +1572,9 @@ function render(modelSnapshot = model) {
               ),
             )
             .join("") +
+          Object.entries(state.shown ?? {})
+            .map(([k, v]) => row(k, value(v)))
+            .join("") +
           (state.actors ?? [])
             .map(
               (a) =>

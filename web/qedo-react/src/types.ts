@@ -108,6 +108,8 @@ export interface ViewHint {
   options: Record<string, string>;
   /** For `show name = expr`: the expression text. */
   show: string | null;
+  /** For the colours of an enum type: its values, as a variable's type shows them. */
+  type?: string;
 }
 
 export interface Check {
@@ -169,6 +171,10 @@ export type Event =
   | { kind: "receive"; who: string | null; msg: Value };
 
 export interface State {
+  /** The colour of the last `state when … as colour` that holds here. */
+  colour?: string;
+  /** The values of the `show name = …` lines. */
+  shown?: Record<string, Value>;
   globals: Record<string, Value>;
   monitors: Record<string, Value>;
   actors: ActorState[];

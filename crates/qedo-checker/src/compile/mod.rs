@@ -104,6 +104,7 @@ impl Model {
             monitors: vec![],
             properties: vec![],
             state_colours: vec![],
+            view_shows: vec![],
             view_groups: vec![],
             settings: Settings::default(),
             notes: vec![],
@@ -1811,6 +1812,14 @@ impl<'a> Compiler<'a> {
                         {
                             let predicate = self.expr(&mut Cx::new(None), condition);
                             self.m.state_colours.push((predicate, colour.value.clone()));
+                        }
+                        if let ast::ViewItem::Show { name, value, .. } = view {
+                            if self.m.view_shows.iter().any(|(n, _)| n == &name.name) {
+                                self.error(name.span, format!("`{}` is already shown", name.name));
+                                continue;
+                            }
+                            let value = self.expr(&mut Cx::new(None), value);
+                            self.m.view_shows.push((name.name.clone(), value));
                         }
                     }
                 }

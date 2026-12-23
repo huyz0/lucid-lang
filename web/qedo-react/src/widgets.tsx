@@ -10,6 +10,9 @@ export const VALUE: Font = { kind: "mono", size: 12 };
 const CHIP: Font = { kind: "mono", size: 11 };
 const MAX_ITEMS = 8;
 const ROW_H = 22;
+/** Above these sizes, a map drawn as arrows and a grid fall back to the plain drawing. */
+const MAX_NODES = 16;
+const MAX_SIDE = 16;
 
 /** A value drawn at a size known before drawing. */
 export interface Widget {
@@ -20,7 +23,7 @@ export interface Widget {
 
 /**
  * Picks a widget for a value: enums and booleans as coloured chips, ranges as
- * bars when the `view` block asks, collections as rows of cells, maps as small
+ * bars and maps as arrows when the `view` block asks, collections as rows of cells, maps as small
  * tables, anything else as text. `y` is the top of the widget.
  */
 export function widget(value: Value, type: string | null, hint: Hint | null, maxWidth = 360): Widget {
@@ -37,6 +40,13 @@ export function widget(value: Value, type: string | null, hint: Hint | null, max
     if (kind === "bar" && range !== null) {
       return bar(value.v, range);
     }
+  }
+  if (kind === "grid") {
+    const drawn = grid(value, hint);
+    if (drawn !== null) return drawn;
+  }
+  if (kind === "edges" && value.k === "map" && value.entries.length > 0 && value.entries.length <= MAX_NODES) {
+    return edges(value.entries, hint);
   }
   if ((value.k === "list" || value.k === "set" || value.k === "tuple") && kind !== "number") {
     return cells(value.items, value.k, hint, maxWidth);
@@ -67,7 +77,7 @@ function chip(s: string, fill: string): Widget {
     h: ROW_H,
     draw: (x, y) => (
       <g>
-        <rect x={r(x)} y={r(y + 2)} width={r(w)} height={18} rx={9} fill={fill} />
+        <rect x={r(x)} y={r(y + 2)} width={r(w)} height={18} rx={9} fill={fill} stroke={fill === theme.panel ? theme.line : undefined} />
         <Label x={r(x + w / 2)} y={r(y + 15)} font={CHIP} fill={textOn(fill)} anchor="middle">
           {s}
         </Label>
@@ -186,4 +196,122 @@ function table(entries: [Value, Value][], hint: Hint | null, maxWidth: number): 
       );
     },
   };
+}
+
+function distinct(values: Value[]): Value[] {
+  return [...new Map(values.map((v) => [show(v), v])).values()];
+}
+
+/** The items of a list or tuple, or the values of a map. */
+function inside(v: Value): Value[] | null {
+  return v.k === "list" || v.k === "tuple" ? v.items : v.k === "map" ? v.entries.map(([, x]) => x) : null;
+}
+
+/** The cells of a list or map of lists or maps, or of a map from pairs `(row, column)`. */
+function sides(value: Value): (Value | null)[][] | null {
+  const pairs = value.k === "map" ? value.entries.map(([k]) => (k.k === "tuple" ? k.items : [])) : [];
+  if (value.k === "map" && pairs.every((p) => p.length === 2)) {
+    const at = new Map(value.entries.map(([k, v]) => [show(k), v]));
+    const cols = distinct(pairs.map((p) => p[1]));
+    return distinct(pairs.map((p) => p[0])).map((a) =>
+      cols.map((b) => at.get(show({ k: "tuple", items: [a, b] })) ?? null),
+    );
+  }
+  const rows = inside(value)?.map(inside);
+  return rows?.every((row) => row !== null) ? rows : null;
+}
+
+/** Cells of one size in rows and columns, or null if the value has no such shape. */
+function grid(value: Value, hint: Hint | null): Widget | null {
+  const rows = sides(value);
+  const across = Math.max(0, ...(rows ?? []).map((row) => row.length));
+  if (rows === null || across === 0 || across > MAX_SIDE || rows.length > MAX_SIDE) {
+    return null;
+  }
+  const labels = rows.map((row) => row.map((v) => (v === null || v.k === "none" ? "" : truncate(show(v), CHIP, 90))));
+  const cell = Math.max(ROW_H, ...labels.flat().map((s) => measure(s, CHIP) + 10));
+  return {
+    w: across * cell,
+    h: rows.length * ROW_H + 4,
+    draw: (x, y) => (
+      <g>
+        {rows.flatMap((row, i) =>
+          row.map((v, j) => {
+            const fill = v?.k === "enum" ? (hint?.colours[v.v] ?? colourFor(v.v)) : hint?.colours[labels[i][j]];
+            return (
+              <g key={`${i},${j}`}>
+                <rect
+                  x={r(x + j * cell)}
+                  y={r(y + 2 + i * ROW_H)}
+                  width={r(cell)}
+                  height={ROW_H}
+                  fill={fill ?? theme.card}
+                  stroke={theme.line}
+                />
+                <Label
+                  x={r(x + (j + 0.5) * cell)}
+                  y={r(y + 17 + i * ROW_H)}
+                  font={CHIP}
+                  fill={fill ? textOn(fill) : theme.ink}
+                  anchor="middle"
+                >
+                  {labels[i][j]}
+                </Label>
+              </g>
+            );
+          }),
+        )}
+      </g>
+    ),
+  };
+}
+
+/** A map as arrows from its keys to its values: a set or list gets one arrow per item, `none` gets none. */
+function edges(entries: [Value, Value][], hint: Hint | null): Widget {
+  const GAP = 56;
+  const ends = (v: Value) => (v.k === "none" ? [] : v.k === "set" || v.k === "list" ? v.items : [v]);
+  const right = distinct(entries.flatMap(([, v]) => ends(v)));
+  const at = new Map(right.map((v, i) => [show(v), i]));
+  const boxes = (values: Value[]) => {
+    const drawn = values.map((v) => {
+      const s = truncate(show(v), CHIP, 140);
+      const asked = hint?.colours[s];
+      return chip(s, asked ?? (v.k === "enum" ? colourFor(s) : theme.panel));
+    });
+    return { drawn, w: Math.max(0, ...drawn.map((d) => d.w)) };
+  };
+  const keys = boxes(entries.map(([k]) => k));
+  const values = boxes(right);
+  const h = Math.max(entries.length, right.length) * ROW_H;
+  const topOf = (count: number, i: number) => (h - count * ROW_H) / 2 + i * ROW_H;
+  const x2 = keys.w + GAP;
+  return {
+    w: right.length === 0 ? keys.w : x2 + values.w,
+    h,
+    draw: (x, y) => (
+      <g>
+        {entries.flatMap(([, v], i) =>
+          ends(v).map((end, k) => {
+            const from = [x + keys.w + 3, y + topOf(entries.length, i) + ROW_H / 2];
+            const to = [x + x2 - 3, y + topOf(right.length, at.get(show(end))!) + ROW_H / 2];
+            const [a, b] = hint?.reverse ? [to, from] : [from, to];
+            return <path key={`${i},${k}`} d={arrow(a, b)} fill="none" stroke={theme.muted} strokeWidth={1.3} />;
+          }),
+        )}
+        {keys.drawn.map((d, i) => (
+          <g key={`k${i}`}>{d.draw(x + keys.w - d.w, y + topOf(entries.length, i))}</g>
+        ))}
+        {values.drawn.map((d, i) => (
+          <g key={`v${i}`}>{d.draw(x + x2, y + topOf(right.length, i))}</g>
+        ))}
+      </g>
+    ),
+  };
+}
+
+/** A line from `a` to `b` with an open head at `b`. */
+function arrow([ax, ay]: number[], [bx, by]: number[]): string {
+  const angle = Math.atan2(by - ay, bx - ax);
+  const side = (turn: number) => `${r(bx - 6 * Math.cos(angle + turn))} ${r(by - 6 * Math.sin(angle + turn))}`;
+  return `M ${r(ax)} ${r(ay)} L ${r(bx)} ${r(by)} M ${side(0.5)} L ${r(bx)} ${r(by)} L ${side(-0.5)}`;
 }

@@ -4,7 +4,7 @@ import { hintFor } from "./hints.js";
 import { changed, position } from "./rows.js";
 import { Frame, Label, r, useIdPrefix } from "./svg.js";
 import { measure, wrap, type Font } from "./text.js";
-import { theme } from "./theme.js";
+import { colourOf, theme } from "./theme.js";
 import { widget, type Widget } from "./widgets.js";
 
 const PAD = 20;
@@ -41,8 +41,41 @@ function lineWidth(lines: Line[]): { nameW: number; w: number; h: number } {
 }
 
 /**
- * One state drawn as panels: shared variables, monitors, a card per actor
- * copy (with the step it is at), and the queue of each channel. Values that
+ * Places boxes around an ellipse, the first at the top and the rest clockwise,
+ * and grows it until no two boxes touch.
+ */
+function ring(boxes: { w: number; h: number }[]) {
+  const w = Math.max(...boxes.map((b) => b.w));
+  const h = Math.max(...boxes.map((b) => b.h));
+  const angles = boxes.map((_, i) => (2 * Math.PI * i) / boxes.length - Math.PI / 2);
+  const apart = (size: number) =>
+    angles.every((a, i) =>
+      angles
+        .slice(0, i)
+        .every(
+          (b) =>
+            size * Math.abs(Math.cos(a) - Math.cos(b)) >= 1.1 || size * Math.abs(Math.sin(a) - Math.sin(b)) >= 1.25,
+        ),
+    );
+  let size = 1;
+  while (!apart(size)) size += 0.05;
+  const [rx, ry] = [size * w, size * h];
+  return {
+    w: 2 * rx + w,
+    h: 2 * ry + h,
+    rx,
+    ry,
+    at: boxes.map((b, i) => ({
+      x: rx * (1 + Math.cos(angles[i])) + (w - b.w) / 2,
+      y: ry * (1 + Math.sin(angles[i])) + (h - b.h) / 2,
+    })),
+  };
+}
+
+/**
+ * One state drawn as panels: shared variables, the values of `show` lines,
+ * monitors, a card per actor copy (with the step it is at), and the queue of
+ * each channel. Values that
  * changed since `prev` are highlighted.
  */
 export function StateView({ model, state, prev = null, caption, title = "State", className }: StateViewProps) {
@@ -52,9 +85,10 @@ export function StateView({ model, state, prev = null, caption, title = "State",
   const make = (key: string, name: string, value: Value, type: string | null, hintName: string): Line => ({
     key,
     name,
-    w: widget(value, type, hintFor(model, hintName), 420),
+    w: widget(value, type, hintFor(model, hintName, type), 420),
   });
 
+  const colour = state.colour === undefined ? null : colourOf(state.colour);
   const parts: ReactNode[] = [];
   let y = PAD + 20;
   let width = PAD * 2 + measure(title, TITLE);
@@ -117,6 +151,10 @@ export function StateView({ model, state, prev = null, caption, title = "State",
     Object.entries(state.globals).map(([n, v]) => make(`g:${n}`, n, v, typeOf.get(n) ?? null, n)),
   );
   section(
+    "SHOWN",
+    Object.entries(state.shown ?? {}).map(([n, v]) => make(`v:${n}`, n, v, null, n)),
+  );
+  section(
     "MONITORS",
     Object.entries(state.monitors).map(([n, v]) => make(`m:${n}`, n, v, null, n)),
   );
@@ -143,16 +181,46 @@ export function StateView({ model, state, prev = null, caption, title = "State",
       </Label>,
     );
     y += 8;
+    // Where each card goes: the copies of an actor `as ring` in a circle, the others in rows.
+    const at = new Map<(typeof cards)[number], { x: number; y: number }>();
+    for (const [i, actor] of model.actors.entries()) {
+      const copies = cards.filter((c) => c.a.actor === i);
+      if (hintFor(model, actor.name)?.widget !== "ring" || copies.length < 3) continue;
+      const circle = ring(copies);
+      copies.forEach((c, k) => {
+        at.set(c, { x: PAD + circle.at[k].x, y: y + circle.at[k].y });
+      });
+      parts.push(
+        <ellipse
+          key={`ring-${actor.name}`}
+          cx={r(PAD + circle.w / 2)}
+          cy={r(y + circle.h / 2)}
+          rx={r(circle.rx)}
+          ry={r(circle.ry)}
+          fill="none"
+          stroke={theme.line}
+        />,
+      );
+      y += circle.h + 12;
+      width = Math.max(width, circle.w + PAD * 2);
+    }
     let x = PAD;
     let rowH = 0;
     for (const c of cards) {
+      if (at.has(c)) continue;
       if (x > PAD && x + c.w > PAD + MAX_WIDTH) {
         x = PAD;
         y += rowH + 12;
         rowH = 0;
       }
-      const cx = x;
-      const cy = y;
+      at.set(c, { x, y });
+      x += c.w + 12;
+      rowH = Math.max(rowH, c.h);
+      width = Math.max(width, x - 12 + PAD);
+    }
+    y += rowH === 0 ? -12 : rowH;
+    for (const c of cards) {
+      const { x: cx, y: cy } = at.get(c)!;
       const posKey = `s:${c.a.copy}`;
       const dim = !c.a.alive || c.a.crashed;
       let ly = cy + 34;
@@ -208,11 +276,7 @@ export function StateView({ model, state, prev = null, caption, title = "State",
           })}
         </g>,
       );
-      x += c.w + 12;
-      rowH = Math.max(rowH, c.h);
-      width = Math.max(width, x - 12 + PAD);
     }
-    y += rowH;
   }
 
   section(
@@ -223,6 +287,7 @@ export function StateView({ model, state, prev = null, caption, title = "State",
   const height = y + PAD;
   return (
     <Frame width={width} height={height} title={caption ? `${title}: ${caption}` : title} idPrefix={idPrefix} className={className}>
+      {colour !== null && <rect width={Math.ceil(width)} height={6} fill={colour} />}
       {parts}
     </Frame>
   );

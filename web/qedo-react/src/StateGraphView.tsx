@@ -4,7 +4,7 @@ import type { Model, State, StateGraph, Trace } from "./types.js";
 import { rows, stepName } from "./rows.js";
 import { arrowUrl, Frame, Label, r, useIdPrefix } from "./svg.js";
 import { measure, truncate, type Font } from "./text.js";
-import { theme } from "./theme.js";
+import { colourOf, textOn, theme } from "./theme.js";
 
 const PAD = 20;
 const TITLE: Font = { kind: "sans", size: 16, bold: true };
@@ -15,7 +15,7 @@ const MAX_LABEL = 230;
 
 /** A short text for a state: its values when few, else its number. */
 export function stateLabel(model: Model, s: State, index: number): string {
-  const rs = rows(model, s);
+  const rs = rows(model, s).filter((x) => x.group !== "shown");
   const text = rs.map((x) => x.text).join(", ");
   return rs.length <= 4 && text.length <= 40 ? text : `s${index}`;
 }
@@ -121,6 +121,8 @@ export function StateGraphView({ model, graph, trace = null, selected = null, ti
     const init = graph.init.includes(i);
     const hot = pathStates.has(i);
     const sel = selected === i;
+    const colour = s.colour === undefined ? null : colourOf(s.colour);
+    const fill = sel ? theme.accent : (colour ?? (hot ? theme.accentSoft : theme.panel));
     return (
       <g key={i}>
         <title>{`s${i}: ${rows(model, s).map((x) => `${x.label} = ${x.text}`).join(", ")}`}</title>
@@ -130,11 +132,11 @@ export function StateGraphView({ model, graph, trace = null, selected = null, ti
           width={r(p.w)}
           height={NODE_H}
           rx={12}
-          fill={sel ? theme.accent : hot ? theme.accentSoft : theme.panel}
+          fill={fill}
           stroke={hot || sel ? theme.accent : theme.line}
           strokeWidth={init ? 2.5 : 1}
         />
-        <Label x={r(p.x + p.w / 2)} y={r(p.y + 16)} font={NODE} fill={sel ? "#fff" : theme.ink} anchor="middle">
+        <Label x={r(p.x + p.w / 2)} y={r(p.y + 16)} font={NODE} fill={sel ? "#fff" : textOn(fill)} anchor="middle">
           {labels[i]}
         </Label>
       </g>

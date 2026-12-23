@@ -1,6 +1,6 @@
 # Qedo views
 
-A `view:` block says how to draw a model: its colours, bars and groups of states. It never changes the steps or the results of a check. A model without one is drawn with default colours, so add a view only to make a picture easier to read. The model at the end uses most forms and passes `qedo check`.
+A `view:` block says how to draw a model: its colours, shapes, extra values and groups of states. It never changes the steps or the results of a check. A model without one is drawn with default colours, so add a view only to make a picture easier to read. The model at the end uses most forms and passes `qedo check`.
 
 ```
 view:
@@ -10,27 +10,37 @@ view:
     group ByLight = light
 ```
 
-There is one rule per line, and a rule can name several variables. In a drawing, only the last rule for a name counts, so a `bar` rule after a colour rule replaces it. The rules work in two places: [Studio](https://github.com/huyz0/qedo/blob/main/web/studio/README.md#appearance) and the drawings that `qedo-render` [saves as SVG or PNG](checking.md#json-and-pictures). A drawing of a state needs a rule that prints a run, such as a failed rule or a `possible` one.
+There is one rule per line, and a rule can name several variables. If two rules give one name a shape, or two give it colours, the last one counts. The rules work in two places: [Studio](https://github.com/huyz0/qedo/blob/main/web/studio/README.md#appearance) and the drawings that `qedo-render` [saves as SVG or PNG](checking.md#json-and-pictures). A drawing of a state needs a rule that prints a run, such as a failed rule or a `possible` one.
 
 | Rule | Effect | Studio | Drawings |
 | --- | --- | --- | --- |
 | `light as state colours {red: "#d33"}` | colours the values of one variable | yes | yes |
 | `light as chip colours {red: "#d33"}` | the same, and it also colours numbers in drawings | yes | yes |
-| `Colour as colours {red: "red"}` | colours every variable of a type | yes | no |
+| `Colour as colours {red: "red"}` | colours every variable of an enum type | yes | yes |
 | `Go as transition {colour: "blue"}` | colours the arrows of an action | yes | no |
-| `state when P as colour "red"` | colours the whole state where P is true | yes | no |
+| `state when P as colour "red"` | colours the whole state where P is true | yes | yes |
+| `show total = alice + bob` | adds a value worked out from the state, in the state and in each step of a run | yes | yes |
 | `group ByLight = light` | groups the states of the state graph | yes | no |
 | `cars as bar` | draws a number in a range as a bar | no | yes |
 | `cars as chip` | draws a number as a coloured label | no | yes |
+| `Phil as ring` | puts the copies of an actor in a circle, from three copies on | no | yes |
+| `holder as edges` | draws a map as arrows from its keys to its values | no | yes |
+| `board as grid` | draws rows and columns | no | yes |
 | `graph as positions {…}` | keeps the layout that you saved in Studio | yes | no |
 
 ## Colours
 
-- Write a hex colour such as `"#d33"` or `"#dd3333"`. It works everywhere.
-- Studio also knows the names slate, blue, mint, green, amber, yellow, orange and red. Drawings do not know all of them, so use hex colours for a rule that a drawing uses.
+- Write one of the names slate, blue, mint, green, amber, yellow, orange and red, or a hex colour such as `"#d33"` or `"#dd3333"`. Another name is ignored.
 - A colour map can use the values of an enum, `true` and `false`, or numbers: `walking as state colours {true: "#36c"}`. For numbers in a drawing, write `chip colours`.
 - For a variable of an actor, name the actor: `Client.phase as state colours {idle: "#888"}`. For its action, write `Client.Ask as transition {colour: "blue"}`.
 - `state when` takes a condition about one state. It must be true or false; the checker does not report another kind of value. If several match, the last one wins. It also wins over the colours of variables and types.
+
+## Shapes and extra values
+
+- `show name = expression` takes any expression about one state. If it has no value in a state, such as a division by zero, that state leaves it out. The name can have a rule of its own: `total as chip`.
+- `edges` can end with `from key to value` or `from value to key` for the direction of the arrows. A value that is a set or list gets one arrow for each item, and `none` gets no arrow.
+- `grid` takes a list or map whose values are lists or maps, such as `map 1..3 to map 1..3 to Mark`, or a map from pairs `(row, column)`. `none` is an empty cell.
+- A map with more than 16 keys has no arrows, and a grid has at most 16 rows and 16 columns. A larger value keeps its usual drawing.
 
 ## Groups
 
@@ -50,11 +60,11 @@ Commas add levels. Parentheses make one value. Each group needs its own name. [G
 
 `graph as positions {…}` holds the places of the nodes that you move in Studio. **Save layout** writes it, so you never need to write it yourself. See [Saving graph positions](https://github.com/huyz0/qedo/blob/main/web/studio/README.md#saving-graph-positions).
 
-## Accepted without effect
+## Rules that change little or nothing
 
-These rules are part of the language, but nothing draws them yet: `show total = alice + bob`, and the widgets `table`, `list`, `queue`, `grid`, `ring`, `edges` and `card`. Lists, sets, maps, actors and channels already have a drawing of their own. `number` only turns a list, set or tuple into plain text.
+The widgets `table`, `list`, `queue` and `card` name the drawings that maps, lists, channels and actors have without a rule. `number` only turns a list, set or tuple into plain text.
 
-The checker reports an unknown name in `state when` and `group`. It does not report one in the other rules, so check the spelling if a rule does nothing.
+The checker reports an unknown name in `state when`, `group` and `show`. It does not report one in the other rules, so check the spelling if a rule does nothing.
 
 ## Example
 
@@ -94,6 +104,7 @@ view:
     cars as bar
     Arrive as transition {colour: "slate"}
     state when light == red and cars == 3 as colour "orange"
+    show room = 3 - cars
     group ByLight = light
     group ByLightThenCars = light, cars
 ```

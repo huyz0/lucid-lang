@@ -100,6 +100,28 @@ fn strings_are_escaped() {
 }
 
 #[test]
+fn shown_values_are_checked() {
+    let model = |view: &str| {
+        doc(&format!(
+            "var x: 0..1 = 0\naction Up:\n    when x < 1\n    x += 1\nview:\n{view}"
+        ))
+    };
+    let d = model("    show next = x + 1\n    show half = 1 / x\n");
+    let int = |v| format!(r#"{{"k":"int","v":{v}}}"#);
+    // `half` has no value while x is 0.
+    assert!(
+        d.contains(&format!(r#""shown":{{"next":{}}}"#, int(1))),
+        "{d}"
+    );
+    let both = format!(r#""shown":{{"next":{},"half":{}}}"#, int(2), int(1));
+    assert!(d.contains(&both), "{d}");
+    let d = model("    show a = x\n    show a = 1\n");
+    assert!(d.contains("`a` is already shown"), "{d}");
+    let d = model("    show a = missing\n");
+    assert!(d.contains("`missing` is not defined"), "{d}");
+}
+
+#[test]
 fn control_characters_are_escaped() {
     // Diagnostics render with line breaks and tabs.
     let d = doc("var x: 0..3 = \n\tbad\r\n");

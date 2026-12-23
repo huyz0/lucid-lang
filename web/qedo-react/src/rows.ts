@@ -3,10 +3,10 @@ import { same, show } from "./values.js";
 
 /** One line of a state, as the timeline and state graph list them. */
 export interface Row {
-  /** Stable across steps: `g:x`, `m:open`, `a:P[1]:x`, `s:P[1]`, `c:net`. */
+  /** Stable across steps: `g:x`, `m:open`, `a:P[1]:x`, `s:P[1]`, `c:net`, `v:total`. */
   key: string;
   label: string;
-  group: "global" | "monitor" | "actor" | "step" | "channel";
+  group: "global" | "monitor" | "actor" | "step" | "channel" | "shown";
   /** The value, or null for a process position. */
   value: Value | null;
   text: string;
@@ -65,6 +65,9 @@ export function rows(model: Model, state: State): Row[] {
   for (const q of state.channels) {
     const value: Value = { k: "list", items: q.messages };
     out.push({ key: `c:${q.name}`, label: q.name, group: "channel", value, text: show(value), hintName: q.channel });
+  }
+  for (const [name, value] of Object.entries(state.shown ?? {})) {
+    out.push({ key: `v:${name}`, label: name, group: "shown", value, text: show(value), hintName: name });
   }
   return out;
 }

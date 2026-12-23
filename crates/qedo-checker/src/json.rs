@@ -13,7 +13,7 @@ use crate::explore::{State, Trace, Verdict};
 use crate::ir::*;
 use crate::report::{describe_step, Report};
 use crate::value::{Names, Value};
-use qedo_core::ast::{Expr, ExprKind, ItemKind, ViewItem};
+use qedo_core::ast::{Expr, ExprKind, ItemKind, TypeDef, ViewItem};
 use qedo_core::LineIndex;
 use std::fmt::Write as _;
 
@@ -208,11 +208,24 @@ struct Hint {
     /// `colours {red: "#d33"}`: name and colour pairs.
     options: Vec<(String, String)>,
     show: Option<String>,
+    /// For the colours of an enum type: its values, written as in a variable's type.
+    ty: Option<String>,
 }
 
 fn view_hints(src: &str) -> Vec<Hint> {
     let parsed = qedo_core::parse(src);
     let text = |e: &Expr| src[e.span.range()].to_string();
+    let enum_named = |t: &Expr| {
+        let named = parsed.model.items.iter().find_map(|i| match &i.kind {
+            ItemKind::Type { name, def, .. } if name.name == text(t) => Some(def),
+            _ => None,
+        });
+        let Some(TypeDef::Union(values)) = named else {
+            return None;
+        };
+        let values: Vec<_> = values.iter().map(|v| v.name.name.as_str()).collect();
+        Some(format!("{{{}}}", values.join(", ")))
+    };
     let mut out = Vec::new();
     for item in &parsed.model.items {
         let ItemKind::View(items) = &item.kind else {
@@ -229,6 +242,7 @@ fn view_hints(src: &str) -> Vec<Hint> {
                         .map(|(i, e)| (i.to_string(), text(e)))
                         .collect(),
                     show: Some(levels.iter().map(text).collect::<Vec<_>>().join(", ")),
+                    ty: None,
                 },
                 ViewItem::StateColour {
                     condition, colour, ..
@@ -237,12 +251,14 @@ fn view_hints(src: &str) -> Vec<Hint> {
                     widget: vec!["colour".into()],
                     options: vec![("colour".into(), colour.value.clone())],
                     show: Some(text(condition)),
+                    ty: None,
                 },
                 ViewItem::Show { name, value, .. } => Hint {
                     targets: vec![name.name.clone()],
                     widget: vec![],
                     options: vec![],
                     show: Some(text(value)),
+                    ty: None,
                 },
                 ViewItem::Layout {
                     targets,
@@ -254,6 +270,7 @@ fn view_hints(src: &str) -> Vec<Hint> {
                     widget: widget.iter().map(|w| w.name.clone()).collect(),
                     options: options.as_ref().map(map_options).unwrap_or_default(),
                     show: None,
+                    ty: targets.first().and_then(enum_named),
                 },
             });
         }
@@ -410,6 +427,10 @@ fn model(w: &mut W, src: &str, lines: &LineIndex, r: &Report, view: &[Hint], pos
         w.close('}');
         w.key("show");
         w.opt_str(h.show.as_deref());
+        if let Some(ty) = &h.ty {
+            w.key("type");
+            w.str(ty);
+        }
         w.close('}');
     }
     w.close(']');
@@ -896,6 +917,18 @@ fn state(w: &mut W, m: &Model, roles: &[Role], s: &State) {
             w.str(colour);
             break;
         }
+    }
+    if !m.view_shows.is_empty() {
+        w.key("shown");
+        w.open('{');
+        for (name, e) in &m.view_shows {
+            // A value that does not exist in this state is left out.
+            if let Ok(v) = crate::eval::eval(&crate::eval::Env::new(m, s), e, &mut Vec::new()) {
+                w.key(name);
+                value(w, m, &v);
+            }
+        }
+        w.close('}');
     }
     w.key("globals");
     w.open('{');

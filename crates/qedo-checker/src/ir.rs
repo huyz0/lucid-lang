@@ -596,6 +596,8 @@ pub struct Model {
     pub properties: Vec<Property>,
     /// Display predicates evaluated only when serializing a reachable state.
     pub state_colours: Vec<(E, String)>,
+    /// `show name = value` lines, evaluated for each written state.
+    pub view_shows: Vec<(String, E)>,
     pub view_groups: Vec<(String, Vec<E>)>,
     pub settings: Settings,
     /// Things the result should mention, e.g. settings that are not implemented.

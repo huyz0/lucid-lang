@@ -97,6 +97,14 @@ action SwitchToUnavailable:
   );
   await color("light · Lock.red").selectOption("green");
   assert.match(await source(), /light as state colours {Lock.red: "green"}/);
+  await edit(styled + "\n    show next = [light, light]");
+  await page.click("#inspect");
+  await page.waitForSelector('#canvas article p:has-text("next") code');
+  assert.equal(
+    await page.locator('#canvas article p:has-text("next") code').innerText(),
+    "[red, red]",
+  );
+  await page.click("#buildTab");
   await edit(styled);
   await page.click("#statesMode");
   await page
