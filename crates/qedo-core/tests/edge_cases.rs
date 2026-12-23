@@ -231,6 +231,9 @@ fn deep_nesting_is_an_error_not_a_crash() {
         format!("expect \"x\": {}1{}\n", "{".repeat(deep), "}".repeat(deep)),
         format!("expect \"x\": {}x\n", "a if b else ".repeat(deep)),
         format!("expect \"x\": x{}\n", " implies x".repeat(deep)),
+        format!("expect \"x\": {}s: x\n", "all x in ".repeat(deep)),
+        format!("expect \"x\": {}s: x\n", "all x in s where ".repeat(deep)),
+        format!("expect \"x\": {}0\n", "fold t from ".repeat(deep)),
         format!("var x: {}bool\n", "set of ".repeat(deep)),
         format!("var x: {}bool{}\n", "(".repeat(deep), ")".repeat(deep)),
     ] {

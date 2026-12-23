@@ -1,0 +1,12 @@
+# Groups of nodes, and which of them are a majority.
+model "Quorums"
+
+const Nodes = 1..3
+
+def is_majority(group: set of Nodes) = 2 * len(group) > len(Nodes)
+def majorities = {g for g in powerset(Nodes) if is_majority(g)}
+# Whether any two groups share a node, as the groups of a protocol often must.
+def all_meet(groups: set of set of Nodes) = all a, b in groups: a & b != {}
+
+check:
+    deadlock off

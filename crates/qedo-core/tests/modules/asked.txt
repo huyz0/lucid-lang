@@ -1,0 +1,17 @@
+use "library/ask.qed" as A with Names = {eve}
+===== library/ask.qed
+const Names = {ana, ben}
+channel c: Names max 1
+actor S:
+    action Go:
+        pick n from Names
+        send n on c
+def via(ana: Names) = enabled (S sends ana)
+=====>
+channel A.c: A.Names max 1
+actor A.S:
+  action Go:
+    pick A.n from A.Names
+    send A.n on A.c
+def A.via(A.ana: A.Names) = (enabled (sends A.S A.ana))
+const A.Names = (set eve)

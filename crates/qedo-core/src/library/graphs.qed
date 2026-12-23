@@ -1,0 +1,32 @@
+# Directed graphs: sets of pairs `(from, to)`.
+model "Graphs"
+
+const Nodes = 1..4
+type Edges = set of (Nodes, Nodes)
+
+def targets(edges: Edges, n: Nodes) = {m for m in Nodes if (n, m) in edges}
+def sources(edges: Edges, n: Nodes) = {m for m in Nodes if (m, n) in edges}
+def both_ways(edges: Edges) = {(a, b) for a, b in Nodes if (a, b) in edges or (b, a) in edges}
+
+# The nodes at most `steps` edges away from `n`, and those at any distance.
+def within(edges: Edges, n: Nodes, steps: int) = (
+    fold seen from {n} for i in range(0, steps):
+        seen | {m for m in Nodes if (some k in seen: (k, m) in edges)}
+)
+def all_from(edges: Edges, n: Nodes) = within(edges, n, len(Nodes) - 1)
+
+# The fewest edges from `a` to `b`, or `none`.
+def distance(edges: Edges, a: Nodes, b: Nodes) = (
+    (choose d in range(0, len(Nodes)): b in within(edges, a, d))
+    if b in all_from(edges, a) else none
+)
+def has_cycle(edges: Edges) = some n in Nodes: (n, n) in closure(edges)
+def connected(edges: Edges) = all n in Nodes: all_from(both_ways(edges), n) == Nodes
+# Every node but the root has one edge to it, and a path from the root.
+def is_tree(edges: Edges, root: Nodes) = (
+    all_from(edges, root) == Nodes
+    and (all n in Nodes: len(sources(edges, n)) == (0 if n == root else 1))
+)
+
+check:
+    deadlock off

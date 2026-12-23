@@ -2,7 +2,7 @@
 //!
 //! | level | forms | function |
 //! |---|---|---|
-//! | 11 | `always`, `eventually`, `never`, `possible`, `next`, `conserved` (prefix); `until`, `leads to` (right-assoc); `for each`, `all`/`some`/`count`/`sum`/`map … in` | [`Parser::expr`] |
+//! | 11 | `always`, `eventually`, `never`, `possible`, `next`, `conserved` (prefix); `until`, `leads to` (right-assoc); `for each`, `all`/`some`/`count`/`sum`/`map`/`choose … in`, `fold … from … for` | [`Parser::expr`] |
 //! | 10½ | event sequences `A then B`, `then immediately`, `then, without E,` | `seq` |
 //! | 10 | `a if c else b` | `cond` |
 //! | 9 | `implies` (right-assoc) | `implies` |
@@ -59,8 +59,8 @@ impl<'a> Parser<'a> {
 
     fn expr_inner(&mut self) -> PResult<Expr> {
         let start = self.start();
-        if let Some(kind) = self.quantifier_kind() {
-            return self.quantifier(kind);
+        if let Some(e) = self.far_reaching() {
+            return e;
         }
         if let Some(op) = self.temporal_prefix() {
             self.bump();
@@ -110,8 +110,60 @@ impl<'a> Parser<'a> {
         })
     }
 
+    /// `all x in S: P`, `fold …` and the like, which reach to the end of the line.
+    fn far_reaching(&mut self) -> Option<PResult<Expr>> {
+        if self.at_word("fold") && self.nth(1) == T::Ident && self.nth(2) == T::From {
+            return Some(self.fold());
+        }
+        self.quantifier_kind().map(|kind| self.quantifier(kind))
+    }
+
+    /// `fold total from 0 for x in S where P: total + x`
+    fn fold(&mut self) -> PResult<Expr> {
+        let start = self.start();
+        self.bump();
+        let result = self.ident("a name for the result so far")?;
+        self.expect(
+            T::From,
+            "before the first result, like `fold t from 0 for x in S: t + x`",
+        )?;
+        let first = self.nested(Self::implies)?;
+        self.expect(
+            T::For,
+            "before the bound name, like `fold t from 0 for x in S: t + x`",
+        )?;
+        let names = self.ident_list("a name to bind, like `x` in `for x in S`")?;
+        self.expect(T::In, "after the bound name, like `for x in S`")?;
+        let (domain, filter, body) = self.quantified()?;
+        Ok(self.mk(
+            ExprKind::Fold {
+                result,
+                first: Box::new(first),
+                names,
+                domain,
+                filter,
+                body,
+            },
+            start,
+        ))
+    }
+
+    /// What follows `in`: `S where P: body`.
+    #[allow(clippy::type_complexity)]
+    fn quantified(&mut self) -> PResult<(Box<Expr>, Option<Box<Expr>>, Box<Expr>)> {
+        let domain = self.nested(Self::implies)?;
+        let filter = if self.eat(T::Where) {
+            Some(Box::new(self.nested(Self::implies)?))
+        } else {
+            None
+        };
+        self.expect(T::Colon, "before the body, like `all x in S: P`")?;
+        let body = self.expr_after_colon()?;
+        Ok((Box::new(domain), filter, Box::new(body)))
+    }
+
     /// Recognises the start of `all x in`, `some x in`, `count x in`, `sum x in`,
-    /// `map k in` and `for each x in`.
+    /// `choose x in`, `map k in` and `for each x in`.
     fn quantifier_kind(&self) -> Option<QuantKind> {
         let binder_follows = |n: usize| self.nth(n) == T::Ident;
         match self.kind() {
@@ -127,6 +179,9 @@ impl<'a> Parser<'a> {
                 } else {
                     QuantKind::Sum
                 })
+            }
+            T::Ident if self.at_word("choose") && binder_follows(1) && self.nth(2) == T::In => {
+                Some(QuantKind::Choose)
             }
             T::Map if binder_follows(1) && matches!(self.nth(2), T::In | T::Comma) => {
                 Some(QuantKind::Map)
@@ -144,21 +199,14 @@ impl<'a> Parser<'a> {
         }
         let names = self.ident_list("a name to bind, like `x` in `all x in S: …`")?;
         self.expect(T::In, "after the bound name, like `all x in S: …`")?;
-        let domain = self.implies()?;
-        let filter = if self.eat(T::Where) {
-            Some(Box::new(self.implies()?))
-        } else {
-            None
-        };
-        self.expect(T::Colon, "before the body, like `all x in S: P`")?;
-        let body = self.expr_after_colon()?;
+        let (domain, filter, body) = self.quantified()?;
         Ok(self.mk(
             ExprKind::Quantifier {
                 kind,
                 names,
-                domain: Box::new(domain),
+                domain,
                 filter,
-                body: Box::new(body),
+                body,
             },
             start,
         ))
@@ -540,12 +588,10 @@ impl<'a> Parser<'a> {
 
     pub(super) fn primary(&mut self) -> PResult<Expr> {
         let start = self.start();
-        match self.kind() {
-            T::All | T::KwSome | T::Ident | T::Map | T::For if self.quantifier_kind().is_some() => {
-                // Parse it anyway so the rest of the line still makes sense.
-                let kind = self.quantifier_kind().unwrap();
-                let e = self.quantifier(kind)?;
-                self.diags.push(
+        // Parse it anyway so the rest of the line still makes sense.
+        if let Some(e) = self.far_reaching() {
+            let e = e?;
+            self.diags.push(
                     crate::diagnostic::Diagnostic::error(
                         e.span,
                         "this needs parentheses because it is part of a larger expression",
@@ -554,8 +600,9 @@ impl<'a> Parser<'a> {
                         "forms like `all x in S: P` reach to the end of the line; write `(all x in S: P)`",
                     ),
                 );
-                Ok(e)
-            }
+            return Ok(e);
+        }
+        match self.kind() {
             T::Int => self.primary_atom(),
             T::Str => {
                 let s = self.string("")?;

@@ -1,0 +1,15 @@
+var x: 0..9 = 0
+var s: set of 0..9 = {}
+action A:
+    when (fold t from x for i, j in s where i < t: t + i * j + x) > (choose x in s where x > 1: x < 9)
+    x = 1
+=====
+var y: 0..9 = 0
+var s: set of 0..9 = {}
+refines "simple.qed" where:
+    x means y
+=====
+var y: 0..9 = 0
+var s: set of (0..9) = {}
+expect "starts like simple.qed": (and (== y 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== y (was y)) (== s (was s))) (and (> (fold t'1 (was y) [i'2 j'3 in (was s)] where (< i'2 t'1) (+ (+ t'1 (* i'2 j'3)) (was y))) (choose [x'4 in (was s)] where (> x'4 1) (< x'4 9))) (and (in 1 (.. 0 9)) (and (== y 1) (== s (was s)))))))

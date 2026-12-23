@@ -1,1 +1,1 @@
-{"version":1,"models":[],"errors":[{"message":"`enabled` is not supported by the checker yet","line":9,"text":"error: `enabled` is not supported by the checker yet\n --> 9:27\n  |\n9 | expect \"enabled\": always (enabled A or x == 1)\n  |                           ^^^^^^^^^"}]}
+{"version":1,"models":[],"errors":[{"message":"`sync` channels are not supported by the checker yet","line":4,"text":"error: `sync` channels are not supported by the checker yet\n --> 4:27\n  |\n4 | channel wire: 0..1 max 1 (sync)\n  |                           ^^^^"}]}
