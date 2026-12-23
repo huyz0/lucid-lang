@@ -499,13 +499,14 @@ fn process_places(m: &Model, x: &Unit, guard: Access, places: &mut Vec<Place>) -
         by.insert(from as i64, places.len());
         places.push(part);
     }
+    let end = places.len();
     places.push(Place {
         now: guard,
         ever: if again { all } else { Access::default() },
         sends: None,
         one_take: false,
     });
-    At::Process(pc, by, places.len() - 1)
+    At::Process(pc, by, end)
 }
 
 /// What the step that starts at `from` may touch besides `guard` (its
@@ -930,6 +931,13 @@ actor A count 2 (may crash, restart resetting x):
             y = 1
         else:
             fail \"no\"
+actor Steady:
+    var x: 0..3 = 0
+    var y: 0..3 = 0
+    process:
+        x = 1
+        then
+        y = 2
 ",
         "actor Boss:
     process:

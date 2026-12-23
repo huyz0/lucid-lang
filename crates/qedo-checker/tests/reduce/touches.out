@@ -106,6 +106,13 @@ actor A count 2 (may crash, restart resetting x):
             y = 1
         else:
             fail "no"
+actor Steady:
+    var x: 0..3 = 0
+    var y: 0..3 = 0
+    process:
+        x = 1
+        then
+        y = 2
 
 A[1] process: A[1].y w, A[1].t rw, A[1] step rw, A[1] crashed r, A[1] local 0 rw, A[1] local 1 rw, A[1] local 2 rw, A[1] local 3 rw; sends many, one take false; later A[1].x w, A[1].y w, A[1].t rw, A[1] step rw, A[1] crashed r, net t, A[1] local 0 rw, A[1] local 1 rw, A[1] local 2 rw, A[1] local 3 rw
 A[1] process: A[1].y w, A[1].t rw, A[1] step rw, A[1] crashed r, A[1] local 0 rw, A[1] local 1 rw, A[1] local 2 rw, A[1] local 3 rw; sends many, one take false; later A[1].x w, A[1].y w, A[1].t rw, A[1] step rw, A[1] crashed r, net t, A[1] local 0 rw, A[1] local 1 rw, A[1] local 2 rw, A[1] local 3 rw
@@ -135,6 +142,9 @@ A[2] ignores a message: A[2] crashed r, box[A[2]] t; sends 1, one take true
 A[2] ignores a message: A[2] crashed r, net t; sends 1, one take true
 A[2] crashes: A[2] crashed rw; sends 1, one take true
 A[2] restarts: A[2].x w, A[2].t w, A[2] step w, A[2] crashed rw, A[2] local 0 rw, A[2] local 1 rw, A[2] local 2 rw, A[2] local 3 rw; sends 1, one take true
+Steady process: Steady.x w, Steady step rw; sends 0, one take true; later Steady.x w, Steady.y w, Steady step rw
+Steady process: Steady.y w, Steady step rw; sends 0, one take true
+Steady process: Steady step rw; sends many, one take false; later 
 lose a message from net: net rw; sends many, one take true
 duplicate a message in net: net rw; sends many, one take true
 lose a message from box[A[1]]: box[A[1]] rw; sends many, one take true

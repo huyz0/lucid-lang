@@ -410,9 +410,9 @@ fn long_processes() {
         format!("actor Long:\n    var x: 0..3 = 0\n    process:\n        when g == 3\n{wait}");
     let src = format!(
         "var g: 0..3 = 0\n{long}{}",
-        two("", "x = 1\nthen\nx = g", "")
+        two("", "g = me.id\nthen\nx = 1\nthen\nx = g", "")
     );
-    states(&src, 9, 5);
+    states(&src, 31, 21);
 }
 
 #[test]
