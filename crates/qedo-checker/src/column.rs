@@ -299,7 +299,7 @@ mod tests {
         assert_eq!(c.slice(1..3), [[4, 5, 6], [7, 8, 9]]);
         assert_eq!(c.memory(), c.tail.capacity() * 12);
         assert_eq!(format!("{c:?}"), "[[1, 2, 3], [4, 5, 6], [7, 8, 9]]");
-        let nowhere = Path::new("/no/such/file");
+        let nowhere = std::path::Path::new("/no/such/file");
         let data = saved(&c);
         let back = Column::load(&mut In(&data[..]), nowhere).unwrap();
         assert_eq!(back, c);
