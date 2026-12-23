@@ -514,6 +514,28 @@ fn walk_by_hand_and_open_every_value() {
 }
 
 #[test]
+fn a_model_that_refines_another_has_the_same_names() {
+    let simple = Model::new(
+        "simple",
+        "var s: 0..9 = 0\naction Up:\n    when s < 2\n    s += 1\n",
+    );
+    let file = simple.0.file_name().unwrap().to_str().unwrap();
+    let source = format!(
+        "var x: 0..5 = 5\nactor W count 2:\n    var x: 0..5 = 0\n    action Go:\n        \
+         when x < 1\n        x += 1\nrefines \"{file}\" where s means W[1].x + W[2].x\n\
+         view:\n    group Mine = x\n"
+    );
+    let model = Model::new("detailed", &source);
+    let mut e = Editor::debug(json!({"program": model.path(), "walk": true}));
+    let mut x = || e.ask("evaluate", json!({"expression": "x"})).unwrap()["result"].take();
+    assert_eq!(x(), "5");
+    e.go("next");
+    let mut x = || e.ask("evaluate", json!({"expression": "x"})).unwrap()["result"].take();
+    assert_eq!(x(), "1");
+    e.close();
+}
+
+#[test]
 fn time_and_new_actors_have_lines_too() {
     let source = "actor Boss:\n    timer wait: 0..1\n    action Hire:\n        \
         start wait for 1\n        spawn Worker()\nactor Worker pool 1:\n    process:\n        stop\n";

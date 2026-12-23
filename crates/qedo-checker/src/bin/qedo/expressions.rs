@@ -14,14 +14,22 @@ pub(super) fn compile(path: &str, source: &str) -> Result<Vec<Model>, Vec<Diagno
     compile_as(path, source, None)
 }
 
-/// The last block of the source is about an actor.
-fn compile_as(path: &str, source: &str, of: Option<&str>) -> Result<Vec<Model>, Vec<Diagnostic>> {
+/// Compiles the groups whose names start with the first of `scope` as a part
+/// of the second, an actor.
+fn compile_as(
+    path: &str,
+    source: &str,
+    scope: Option<(&str, &str)>,
+) -> Result<Vec<Model>, Vec<Diagnostic>> {
     let mut parsed = qedo_core::refine::parse(source, Some(&crate::loader(path)));
-    if let (Some(of), Some(ItemKind::View(items))) =
-        (of, parsed.model.items.last_mut().map(|item| &mut item.kind))
-    {
-        for item in items {
-            if let ViewItem::Group { actor, .. } = item {
+    let items = parsed.model.items.iter_mut();
+    let views = items.filter_map(|item| match &mut item.kind {
+        ItemKind::View(items) => Some(items),
+        _ => None,
+    });
+    for item in views.flatten() {
+        if let (ViewItem::Group { name, actor, .. }, Some((ours, of))) = (item, scope) {
+            if name.name.starts_with(ours) {
                 *actor = Some(of.into());
             }
         }
@@ -58,10 +66,11 @@ impl Expressions {
             }
             more.push_str(&format!("    group {name}{i} = ({e})\n"));
         }
-        let models = compile_as(path, &more, actor).map_err(|diagnostics| {
-            let messages = diagnostics.iter().map(|d| d.message.as_str());
-            messages.collect::<Vec<_>>().join("; ")
-        })?;
+        let models =
+            compile_as(path, &more, actor.map(|a| (name.as_str(), a))).map_err(|diagnostics| {
+                let messages = diagnostics.iter().map(|d| d.message.as_str());
+                messages.collect::<Vec<_>>().join("; ")
+            })?;
         let added = Expressions { name };
         for (i, e) in expressions.iter().enumerate() {
             if added.levels(&models[0], i).len() != 1 {
