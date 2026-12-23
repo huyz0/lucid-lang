@@ -76,7 +76,7 @@ pub struct Cx<'a> {
     /// Conditions under which the current expression is evaluated.
     guards: Vec<String>,
     pub totals: Vec<Total>,
-    /// The sorts of the tuples and lists that were built.
+    /// The sorts of the tuples, lists and optional values that were built.
     pub built: BTreeSet<String>,
     /// Whether an expression used `was`.
     pub was: bool,
@@ -702,9 +702,23 @@ impl<'a> Cx<'a> {
         let own = sort(self.m, ty);
         if matches!(
             (ty, v),
-            (Ty::Tuple(_), Val::Tuple(_)) | (Ty::List(..), Val::List(_))
+            (Ty::Tuple(_), Val::Tuple(_)) | (Ty::List(..), Val::List(_)) | (Ty::Opt(_), _)
         ) {
             self.built.insert(own.clone());
+        }
+        let other = match (ty, v) {
+            (Ty::Set(to), Val::Set(s)) => {
+                let empty = s.items.as_ref().is_some_and(Vec::is_empty);
+                !empty && !self.takes(to, &s.elem)?
+            }
+            (
+                Ty::Set(_) | Ty::Tuple(_) | Ty::List(..) | Ty::Map(..),
+                Val::Term(have @ (Ty::Set(_) | Ty::Tuple(_) | Ty::List(..) | Ty::Map(..)), _),
+            ) => !self.takes(ty, have)?,
+            _ => false,
+        };
+        if other {
+            return self.stop(span, "a value of another type here");
         }
         Ok(match (ty, v) {
             (Ty::Set(_), Val::Term(have @ Ty::Set(_), _)) if sort(self.m, have) != own => {
@@ -892,9 +906,31 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// Whether a place for one type can have a value of the other: one of the
+    /// same kind, or a copy of `actor A in S` for its member of `S`.
+    fn takes(&mut self, to: &Ty, have: &Ty) -> R<bool> {
+        Ok(same_kind(to, have)
+            || match (to, have) {
+                (Ty::Opt(to), have) => self.takes(to, have)?,
+                (Ty::Set(to), Ty::Set(have)) | (Ty::List(to, _), Ty::List(have, _)) => {
+                    self.takes(to, have)?
+                }
+                (to, Ty::Actor(at)) => {
+                    matches!(self.m.actors[*at].copies, Multiplicity::In(_))
+                        && same_kind(to, &self.copies(*at)?.elem)
+                }
+                _ => false,
+            })
+    }
+
     /// Two sets with members of the same type.
     fn alike(&mut self, a: Set, b: Set, span: Span) -> R<(Set, Set)> {
-        let empty = b.items.as_ref().is_some_and(Vec::is_empty);
+        let none = |s: &Set| s.items.as_ref().is_some_and(Vec::is_empty);
+        // Copies of different actors, for example, have the same numbers.
+        if !none(&a) && !none(&b) && !same_kind(&a.elem, &b.elem) {
+            return self.stop(span, "sets of different types");
+        }
+        let empty = none(&b);
         if empty || matches!(a.elem, Ty::Opt(_)) {
             let b = self.fit(&b, &a.elem, span)?;
             return Ok((a, b));

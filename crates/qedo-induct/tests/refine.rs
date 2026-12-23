@@ -148,6 +148,29 @@ expect \"r\": always {rule}
     ] {
         assert!(covered(rule), "{rule}");
     }
+    // The same for the members of sets, the keys of maps, and what is in others.
+    for rule in [
+        "Client == Client",
+        "Client != {}",
+        "{} != Server",
+        "{c for c in Client if c.up} subset of Client",
+        "{1: Client} == {1: {}}",
+        "(map c in Client: 1) == (map c in Client: 1)",
+    ] {
+        assert!(covered(rule), "{rule}");
+    }
+    for rule in [
+        "Client != Server",
+        "Client == {1, 2}",
+        "{c for c in Client if c.up} != Server",
+        "Client & Server == {}",
+        "len(Client | {Boss}) == 3",
+        "Client != Helper",
+        "{1: Client} != {1: Server}",
+        "(map c in Client: 1) != (map s in Server: 1)",
+    ] {
+        assert!(!covered(rule), "{rule}");
+    }
     for rule in [
         "(some c in Client: c == Boss)",
         "(all c in Client: Boss != c)",

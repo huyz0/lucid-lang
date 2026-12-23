@@ -189,6 +189,7 @@ actor Client count 2:
     var own: Client = any
     var hides: Server = any
     def odd = Server
+    def min(a: 0..1, b: 0..1) = Server
 ";
     let conditions = [
         // A server is not a client. A set that is written out counts too.
@@ -279,6 +280,9 @@ actor Client count 2:
         ("[Server, abs(1)] == [Server]", 1),
         ("[me, was s] == [me]", 0),
         ("[me, (choose x in Server: true)] == [me]", 0),
+        ("[s, (choose x in Server: true)] == [s]", 1),
+        // The actor's own `min` hides that of the language.
+        ("[Server, min(1, 1)] == [Server]", 1),
         ("[s, me.own] == [s]", 0),
         ("[me, me.own] == [me]", 1),
         ("(some x in ([me] if true else [s]): x == me)", 0),
@@ -325,4 +329,25 @@ actor Client count 2:
     });
     let wrong: Vec<_> = wrong.into_iter().flatten().collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn rules_that_refines_made() {
+    let at = |start: u32, end: u32| {
+        let mut span = qedo_core::Span::at(start as usize);
+        span.end = end;
+        span
+    };
+    let name = at(10, 20);
+    for (formula, made) in [
+        (at(10, 20), true),
+        (at(10, 10), true),
+        (at(20, 20), true),
+        (at(15, 15), false),
+        (at(10, 19), false),
+        (at(11, 20), false),
+        (at(30, 40), false),
+    ] {
+        assert_eq!(qedo_core::refine::made(name, formula), made, "{formula:?}");
+    }
 }

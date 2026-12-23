@@ -630,8 +630,8 @@ impl Simple<'_> {
     }
 
     /// Whether some constant or variable is of another kind in the detailed
-    /// model, or the copies of an `actor A in S` do not equal their members of
-    /// `S` there.
+    /// model, or the ids of an actor are, or the copies of an `actor A in S` do
+    /// not equal their members of `S` there.
     fn other_kinds(&self) -> bool {
         let own = |kind: Option<Kind>| kind.and_then(|k| self.translated(k));
         let constant = |name: &String| {
@@ -640,12 +640,16 @@ impl Simple<'_> {
                 return false;
             }
             let meaning = given.cloned().unwrap_or_else(|| self.name(name));
-            let kind = own(self.own.kind(&self.name(name)));
-            let same = kind.is_some() && kind == self.detailed.kind(&meaning);
+            let kinds = [
+                own(self.own.kind(&self.name(name))),
+                self.detailed.kind(&meaning),
+            ];
+            if let [Some(own), Some(kind)] = kinds {
+                return own != kind;
+            }
             let text = |of: &Detailed| of.constant(name).map(|e| self.text(e));
             let text = text(&self.own).filter(|t| text(&self.detailed).as_ref() == Some(t));
-            let same_text = given.is_none() && text.is_some_and(|t| !self.means_other(&t));
-            !same && !same_text
+            given.is_some() || text.is_none_or(|t| self.means_other(&t))
         };
         let var = |v: &Var| {
             let copies = v.actor.as_ref().and_then(|a| self.actors[a].set.as_ref());
@@ -662,12 +666,11 @@ impl Simple<'_> {
                 Some(From::Actor { name, .. }) => self.detailed.members(&name).is_some(),
                 _ => true,
             };
-            self.own.members(name).is_some()
-                && match copies.ids {
-                    Ids::Own => false,
-                    Ids::Field => !keyed(),
-                    Ids::Differ(_) => true,
-                }
+            match copies.ids {
+                Ids::Own => false,
+                Ids::Field => self.own.members(name).is_some() && !keyed(),
+                Ids::Differ(_) => true,
+            }
         };
         self.consts.keys().any(constant)
             || self.vars.iter().any(var)
