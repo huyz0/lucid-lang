@@ -1,7 +1,7 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource/jetbrains-mono";
 
-/* Studio's greys, with one blue for the logo, titles, links and buttons. */
+/* Studio's greys, with one blue for titles, links and buttons. */
 :root {
   --ifm-font-family-base: "Inter Variable", system-ui, sans-serif;
   --ifm-font-family-monospace: "JetBrains Mono", ui-monospace, monospace;

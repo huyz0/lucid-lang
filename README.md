@@ -1,6 +1,6 @@
 # Qedo
 
-Say it "KED-oh". The name comes from *QED*, the words that end a proof.
+Say it "KED-oh". The name comes from *QED*, the letters that end a proof.
 
 **A formal modeling language as easy as Scratch and as rigorous as TLA+.**
 
