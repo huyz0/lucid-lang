@@ -1,6 +1,10 @@
 # A copy of `actor A in S` equals its member of `S`, but not what that is for.
 const Names = {ana, ben}
 type Grant = { to: Client, n: 0..1 }
+type Note = { by: Client or none }
+var note: Note = Note { by: none }
+action Write:
+    note = Note { by: holder }
 actor Client in Names:
     action Take:
         when me in debt and holder == none

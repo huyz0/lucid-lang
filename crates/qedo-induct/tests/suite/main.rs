@@ -437,7 +437,7 @@ fn values_of_the_wrong_type_are_refused() {
         actor Lamp count 2\nvar desk: Desk or none = none\nvar lamp: Lamp or none = none\n\
         actor Shade in Lamp\nactor Named in Names\nactor Under in Named\n\
         type Lit = { by: Lamp }\nvar lit_by: Lit = Lit { by: Lamp[1] }\nvar lamps: set of Lamp = {}\n\
-        var beam: (Lamp, int) = (Lamp[1], 1)\nvar names: set of Names = {}\n\
+        var beam: (Lamp, int) = (Lamp[1], 1)\nvar dim: (Shade, int) = (Shade[Lamp[1]], 1)\nvar shades: set of Shade = {}\nvar names: set of Names = {}\n\
         var lit: list of (Lamp or none, bool) max 1 = []\n";
     let changes = [
         "p = q",
@@ -463,6 +463,8 @@ fn values_of_the_wrong_type_are_refused() {
         "beam = (Shade[Lamp[1]], 1)",
         "who = Under[Named[ana]]",
         "names = Under",
+        "beam = dim",
+        "lamps = shades",
         "p = P { x: desk }",
         "yes = n",
         "a = 1",

@@ -20,6 +20,11 @@ action One:
     one = Client
 action Maybe:
     maybe = {c for c in Client if c.id == ana}
+action Again:
+    maybe = {}
+action Kept:
+    when kept == {c for c in Client if c.id == ana}
+    maybe = kept
 action Lists:
     lists = [Client]
 action Pair(c: Client):

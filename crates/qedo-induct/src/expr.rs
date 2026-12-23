@@ -940,8 +940,8 @@ impl<'a> Cx<'a> {
             || match (to, have) {
                 (to, Ty::Opt(have)) => self.takes(to, have)?,
                 (Ty::Opt(to), have) => self.takes(to, have)?,
-                (Ty::Tuple(xs), Ty::Tuple(ys)) if xs.len() == ys.len() => {
-                    let mut all = true;
+                (Ty::Tuple(xs), Ty::Tuple(ys)) => {
+                    let mut all = xs.len() == ys.len();
                     for (x, y) in xs.iter().zip(ys) {
                         all &= self.takes(x, y)?;
                     }

@@ -1382,6 +1382,8 @@ expect \"r\": always {rule}
         ("Boss in {ben: 1}", "Client[ana]", "r (simple.qed)"),
         ("Boss not in {ben: 1}", "Client[ana]", ""),
         ("money[Boss] == 3", "Client[ana]", ""),
+        ("(Client[ana], 1) != (ana, 1)", "Client[ana]", ""),
+        ("reachable({(ana, ben)}, ana, ben)", "Client[ana]", ""),
         // Not the key of its key, nor a copy with that key.
         ("Boss not in money", "Helper[Client[ana]]", "r (simple.qed)"),
         ("ana not in {Boss: 1}", "Client[ana]", "r (simple.qed)"),
@@ -1399,4 +1401,14 @@ refines \"simple.qed\" where Boss means {boss}
         let found = failures(&simple(rule), &detailed).join(", ");
         assert_eq!(found, expected, "{rule}, {boss}");
     }
+}
+
+/// `reachable` names two values of different kinds.
+#[test]
+fn a_path_from_another_kind() {
+    let simple = "const Boss = 1\nexpect \"r\": always not reachable({(1, 2)}, Boss, 2)\n";
+    let detailed = "actor Client count 2\nrefines \"simple.qed\" where Boss means Client[1]\n";
+    let reports = format!("{:?}", reports(simple, detailed));
+    let message = "the simpler model compares Client[1] with 1 here";
+    assert!(reports.contains(message), "{reports}");
 }
