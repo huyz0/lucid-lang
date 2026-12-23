@@ -7,6 +7,7 @@ mod disk;
 mod export;
 mod golden;
 mod json;
+mod reduce;
 mod report;
 mod runtime;
 mod skill;

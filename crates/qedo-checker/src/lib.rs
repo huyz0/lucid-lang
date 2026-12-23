@@ -33,6 +33,7 @@ pub mod infer;
 pub mod ir;
 pub mod json;
 pub mod live;
+mod reduce;
 pub mod report;
 pub mod sorted;
 pub mod store;

@@ -595,6 +595,8 @@ pub struct Settings {
     pub seed: u64,
     /// Symmetry reduction (`symmetry auto`, the default) or not (`off`).
     pub symmetry: bool,
+    /// Skip orders of steps that cannot matter (`skip orders on`).
+    pub skip_orders: bool,
     /// Slots left out of state identity (`ignore x`, TLC's VIEW).
     pub ignore: Vec<Slot>,
 }
@@ -626,6 +628,7 @@ impl Default for Settings {
             runs: 1000,
             seed: 1,
             symmetry: true,
+            skip_orders: false,
             ignore: vec![],
         }
     }
