@@ -534,3 +534,19 @@ fn the_example_holds() {
     };
     assert!(text.contains("✗ no deadlock"), "{text}");
 }
+
+#[test]
+fn selected_models_find_their_modules() {
+    let dir = std::env::temp_dir().join(format!("qedo-select-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("part.qed"), "var n: 0..2 = any\n").unwrap();
+    let main = "model \"Read/Write\"\nuse \"part.qed\" as P\ncheck:\n    deadlock off\n";
+    std::fs::write(dir.join("main.qed"), main).unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_qedo"))
+        .args(["check", "--all", "main.qed"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(out.status.success(), "{out:?}");
+}

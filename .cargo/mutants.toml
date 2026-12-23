@@ -28,6 +28,11 @@ exclude_re = [
     # Memory only: the size of the store's segments (a state that does not
     # fit gets a segment of its own).
     "store\\.rs:\\d+:\\d+: replace << with >>$",
+    # Memory only: how many entries a column on disk keeps in memory, and
+    # giving back the memory of pages that the system can read again.
+    "column\\.rs:\\d+:\\d+: replace << with >>$",
+    "in Mapped::release$",
+    "replace Mapped::release with",
     # Speed only: reused per-thread buffers (a fresh buffer works the same),
     # prefetching table entries, and how far ahead to prefetch.
     " pool::",

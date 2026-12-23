@@ -30,6 +30,13 @@ pub(super) fn parse_contract<'a>(
     source: &'a str,
     direct: bool,
 ) -> Result<Contract<'a>, String> {
+    if let Some(slot) = model.slots.iter().find(|s| s.name.contains('.')) {
+        return Err(format!(
+            "code cannot be bound to {}, which is in a module: declare the variable in this model \
+             and give it to the module using `with`",
+            slot.name
+        ));
+    }
     let mut c = Contract::default();
     for (i, line) in source.lines().enumerate() {
         let Some(body) = line.trim().strip_prefix("// @qedo.") else {

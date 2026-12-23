@@ -9,7 +9,7 @@
 //!   is given. `--simulate` follows random runs instead of every state
 //!   (`--runs`, `--seed`, `--max-depth` steps each); `--max-states` and
 //!   `--max-depth` replace the model's own limits. `--disk DIR` keeps
-//!   explored states in DIR instead of memory and writes a checkpoint there
+//!   states and steps in DIR instead of memory and writes a checkpoint there
 //!   every `--checkpoint-every` (default 10m) and when the time limit
 //!   stops the search; `--resume` continues from it. The exit code is 0 when
 //!   every property holds, 1 when one fails, 2 for a mistake in the model or
@@ -252,11 +252,11 @@ fn check(rest: &[String]) -> ExitCode {
         || args.value("--model").is_some()
         || args.value("--exclude-model").is_some();
     #[cfg(target_family = "wasm")]
-    let selected: Vec<(String, String)> = if bulk { return usage() } else { vec![] };
+    let selected: Vec<(String, String, String)> = if bulk { return usage() } else { vec![] };
     #[cfg(not(target_family = "wasm"))]
     let selected = if bulk {
         match models::sources(&args) {
-            Ok(v) => v,
+            Ok(v) => v.into_iter().map(|s| (s.label, s.path, s.text)).collect(),
             Err(code) => return code,
         }
     } else {
@@ -274,10 +274,10 @@ fn check(rest: &[String]) -> ExitCode {
         args.files
             .iter()
             .filter(|_| !bulk)
-            .map(|path| model_source(path, None).map(|src| (path.clone(), src))),
+            .map(|path| model_source(path, None).map(|src| (path.clone(), path.clone(), src))),
     );
     for input in inputs {
-        let (path, src) = match input {
+        let (label, path, src) = match input {
             Ok(v) => v,
             Err(code) => return code,
         };
@@ -301,7 +301,7 @@ fn check(rest: &[String]) -> ExitCode {
                     return ExitCode::from(2);
                 }
                 for d in diags {
-                    eprintln!("{path}:\n{}\n", d.render(&src));
+                    eprintln!("{label}:\n{}\n", d.render(&src));
                 }
                 return ExitCode::from(2);
             }

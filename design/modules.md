@@ -95,10 +95,15 @@ for another name instead of guessing which one is meant.
 A definition of yours cannot replace a built-in function in a module. If a module
 calls `min` and your model declares its own `min`, Qedo asks for another name.
 
+## Limits
+
+- The simpler model of [`refines`](refinement.md) cannot have a `use`.
+- `qedo prove`, which compares a model with code, refuses a model with modules.
+- `qedo bind` and `qedo instrument` need the variables in the main model. Give
+  them to the module using `with`.
+
 ## How it works
 
 `qedo_core::modules` replaces each `use` by the declarations before anything
-else sees the model. The checker, `qedo induct` and [`refines`](refinement.md)
-need no special case. `qedo prove`, which compares a model with code, refuses a
-model with modules for now. The tests check that each model in this repository
+else sees the model. The checker and `qedo induct` need no special case. The tests check that each model in this repository
 has the same states, steps and results when another file uses it.
