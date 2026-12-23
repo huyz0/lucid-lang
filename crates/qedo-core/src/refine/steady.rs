@@ -21,9 +21,11 @@ const MOST_TEXT: usize = 1000;
 /// The names of the detailed model that matter for [`Not`].
 #[derive(Default)]
 pub(super) struct Detailed {
-    vars: BTreeSet<String>,
+    vars: BTreeMap<String, TypeExpr>,
     /// The variables and timers of actors.
     fields: BTreeSet<String>,
+    /// The types of the variables, by actor and name.
+    field_types: BTreeMap<(String, String), TypeExpr>,
     defs: BTreeMap<String, DefDecl>,
     /// Also the names that stand for another type.
     consts: BTreeMap<String, Expr>,
@@ -52,6 +54,8 @@ pub(super) enum From {
 /// What sort of value something is.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Kind {
+    /// `none`, `{}` and what an empty list holds, which fit any kind.
+    Any,
     Bool,
     Number,
     Name,
@@ -70,6 +74,7 @@ pub(super) enum Kind {
 impl std::fmt::Display for Kind {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
+            Kind::Any => write!(f, "any values"),
             Kind::Bool => write!(f, "truth values"),
             Kind::Number => write!(f, "numbers"),
             Kind::Name => write!(f, "names"),
@@ -101,14 +106,16 @@ impl Kind {
         Kind::Set(Box::new(self))
     }
 
-    /// Whether values of several kinds are in it.
-    pub fn mixed(&self) -> bool {
-        match self {
-            Kind::Mixed => true,
-            Kind::Tuple(parts) => parts.iter().any(Kind::mixed),
-            Kind::Set(one) | Kind::List(one) => one.mixed(),
-            Kind::Map(both) => both.0.mixed() || both.1.mixed(),
-            _ => false,
+    /// Whether values of both kinds can be equal.
+    pub fn fits(&self, other: &Kind) -> bool {
+        match (self, other) {
+            (Kind::Any, _) | (_, Kind::Any) => true,
+            (Kind::Set(a), Kind::Set(b)) | (Kind::List(a), Kind::List(b)) => a.fits(b),
+            (Kind::Map(a), Kind::Map(b)) => a.0.fits(&b.0) && a.1.fits(&b.1),
+            (Kind::Tuple(a), Kind::Tuple(b)) => {
+                a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.fits(b))
+            }
+            (a, b) => a == b,
         }
     }
 
@@ -135,6 +142,7 @@ impl Kind {
     fn join(self, other: Kind) -> Kind {
         let both = |a: Box<Kind>, b: Box<Kind>| Box::new(a.join(*b));
         match (self, other) {
+            (Kind::Any, one) | (one, Kind::Any) => one,
             (a, b) if a == b => a,
             (Kind::Set(a), Kind::Set(b)) => Kind::Set(both(a, b)),
             (Kind::List(a), Kind::List(b)) => Kind::List(both(a, b)),
@@ -154,9 +162,10 @@ impl Kind {
     }
 }
 
-/// The kind of all of these that are known.
+/// The kind of all of these, if each is known.
 fn common(kinds: impl IntoIterator<Item = Option<Kind>>) -> Option<Kind> {
-    kinds.into_iter().flatten().reduce(Kind::join)
+    let kinds: Option<Vec<_>> = kinds.into_iter().collect();
+    Some(kinds?.into_iter().fold(Kind::Any, Kind::join))
 }
 
 type Kinds = BTreeMap<String, Option<Kind>>;
@@ -166,7 +175,7 @@ impl Detailed {
         let mut all = Detailed::default();
         for item in &model.items {
             match &item.kind {
-                ItemKind::Var(v) => drop(all.vars.insert(v.name.name.clone())),
+                ItemKind::Var(v) => drop(all.vars.insert(v.name.name.clone(), v.ty.clone())),
                 ItemKind::Def(d) => drop(all.defs.insert(d.name.name.clone(), d.clone())),
                 ItemKind::Const { name, value } => {
                     all.consts.insert(name.name.clone(), value.clone());
@@ -187,6 +196,12 @@ impl Detailed {
                     all.actors.insert(a.name.name.clone(), single);
                     if let Multiplicity::In(e) = &a.multiplicity {
                         all.members.insert(a.name.name.clone(), e.clone());
+                    }
+                    for item in &a.items {
+                        if let ActorItem::Var(v) = item {
+                            let key = (a.name.name.clone(), v.name.name.clone());
+                            all.field_types.insert(key, v.ty.clone());
+                        }
                     }
                     all.fields.extend(a.items.iter().filter_map(|i| match i {
                         ActorItem::Var(v) => Some(v.name.name.clone()),
@@ -260,7 +275,7 @@ impl Detailed {
             Kind::Tuple(parts) => parts.iter().any(|kind| self.has_mixed(kind, seen)),
             Kind::Set(one) | Kind::List(one) => self.has_mixed(one, seen),
             Kind::Map(both) => self.has_mixed(&both.0, seen) || self.has_mixed(&both.1, seen),
-            other => other.mixed(),
+            other => *other == Kind::Mixed,
         }
     }
 
@@ -283,8 +298,9 @@ impl Detailed {
                     None => self.kind_of_name(&n.name, seen),
                 }?
             }
+            ExprKind::None | ExprKind::EmptyBraces => Kind::Any,
             ExprKind::Int(_) => Kind::Number,
-            ExprKind::Bool(_) => Kind::Bool,
+            ExprKind::Bool(_) | ExprKind::IsAt { .. } | ExprKind::IsDone(_) => Kind::Bool,
             ExprKind::Unary { op, operand } => match op {
                 UnaryOp::Neg => Kind::Number,
                 UnaryOp::Not => Kind::Bool,
@@ -318,10 +334,8 @@ impl Detailed {
             }
             ExprKind::Record { name, .. } => Kind::Record(name.name.clone()),
             ExprKind::Call { callee, .. } => match &callee.kind {
-                ExprKind::Name(f) if self.defs.contains_key(&f.name) => return None,
-                ExprKind::Name(f) if ["len", "min", "max", "abs"].contains(&f.name.as_str()) => {
-                    Kind::Number
-                }
+                ExprKind::Name(f) if bound.iter().any(|(name, _)| *name == f.name) => return None,
+                ExprKind::Name(f) => self.kind_of_call(&f.name, seen)?,
                 _ => return None,
             },
             ExprKind::Index { base, index } => match self.kind_of(base, bound, seen)? {
@@ -339,6 +353,10 @@ impl Detailed {
                     Some(e) => self.kind_of(e, &[], seen)?.inside()?,
                     None => Kind::Number,
                 },
+                Kind::Copy(actor) => {
+                    let ty = self.field_types.get(&(actor, field.name.clone()))?;
+                    self.kind_of_type(ty, seen)?
+                }
                 Kind::Record(name) => {
                     let Some(TypeDef::Record(fs)) = self.types.get(&name) else {
                         return None;
@@ -391,6 +409,25 @@ impl Detailed {
         kind.small()
     }
 
+    /// The kind of what a function gives.
+    fn kind_of_call(&self, name: &str, seen: &mut Kinds) -> Option<Kind> {
+        let Some(def) = self.defs.get(name) else {
+            let number = ["len", "min", "max", "abs"].contains(&name);
+            return number.then_some(Kind::Number);
+        };
+        // Apart from the names, so a definition that uses itself ends.
+        let key = format!("{name}()");
+        if let Some(kind) = seen.get(&key) {
+            return kind.clone();
+        }
+        seen.insert(key.clone(), None);
+        let param = |p: &Param| (p.name.name.clone(), self.typed(&p.ty));
+        let params: Vec<_> = def.params.iter().map(param).collect();
+        let kind = self.kind_of(&def.body, &params, seen);
+        seen.insert(key, kind.clone());
+        kind
+    }
+
     /// The kind of what a name stands for. A type is the set of its values.
     fn kind_of_name(&self, name: &str, seen: &mut Kinds) -> Option<Kind> {
         if let Some(&one) = self.actors.get(name) {
@@ -412,7 +449,10 @@ impl Detailed {
             (_, Some(TypeDef::Record(_))) => Some(Kind::Record(name.into()).set()),
             (_, Some(TypeDef::Alias(t))) => self.kind_of_type(t, seen).map(Kind::set),
             _ if name == "bool" => Some(Kind::Bool.set()),
-            _ => (!self.vars.contains(name)).then_some(Kind::Name),
+            _ => match self.vars.get(name) {
+                Some(ty) => self.kind_of_type(ty, seen),
+                None => Some(Kind::Name),
+            },
         };
         seen.insert(name.into(), kind.clone());
         kind
@@ -543,7 +583,7 @@ impl Detailed {
     }
 
     fn name(&self, name: &str, not: Not, seen: &mut BTreeSet<String>) -> Option<String> {
-        if not == Not::Change && self.vars.contains(name) {
+        if not == Not::Change && self.vars.contains_key(name) {
             return Some(format!("`{name}`"));
         }
         let def = self.defs.get(name).filter(|_| seen.insert(name.into()))?;

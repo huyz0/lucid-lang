@@ -242,11 +242,6 @@ fn settled(env: &Env, a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Tuple(x), Value::Tuple(y)) => all(x, y),
         (Value::List(x), Value::List(y)) => all(x, y),
-        (Value::Record(x), Value::Record(y)) => {
-            let mut fields = x.iter().zip(y.iter());
-            x.len() == y.len() && fields.all(|(a, b)| a.0 == b.0 && settled(env, &a.1, &b.1))
-        }
-        (Value::Variant(m, x), Value::Variant(n, y)) => m == n && all(x, y),
         // A copy and its element may both be in the new set.
         (Value::Set(x), Value::Set(y)) => {
             let within = |x: &BTreeSet<Value>, y: &BTreeSet<Value>| {

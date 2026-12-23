@@ -146,7 +146,7 @@ impl<'a> Model<'a> {
                 ItemKind::DoneWhen(e) => m.done.push(e),
                 ItemKind::Expect { name, formula } => {
                     m.rules.push((&name.value, formula));
-                    if formula.span == name.span {
+                    if qedo_core::refine::made(name.span, formula.span) {
                         m.refined.push(Span::at(name.span.start as usize));
                     }
                 }

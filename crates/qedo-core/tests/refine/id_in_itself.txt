@@ -1,0 +1,11 @@
+const S = 1
+actor H in {1}
+=====
+type R = { r: R }
+actor H in {1}
+refines "simple.qed" where S means R, H means R
+=====
+type R = { r: R }
+actor H in (set 1):
+expect "starts like simple.qed": true
+expect "each step is a step of simple.qed": (always true)

@@ -1065,6 +1065,98 @@ refines \"simple.qed\" (progress){more}
     }
 }
 
+/// Collections of copies where the simpler model has their members of `S`. They
+/// are not looked through for the copy of a member, so a rule fails.
+#[test]
+fn collections_of_copies_for_members() {
+    let model = |var: &str, when: &str, change: &str, end: &str| {
+        format!(
+            "const Ids = 1..2
+var n: 0..3 = 0
+{var}
+actor Node in Ids:
+    var votes: set of {of} = {{}}
+    action Vote:
+        when n < 3{when}
+        n += 1
+        {change}
+{end}
+check:
+    deadlock off
+",
+            of = if var.contains("Node") || end.contains("Node") {
+                "Node"
+            } else {
+                "Ids"
+            },
+        )
+    };
+    let refines = "refines \"simple.qed\"";
+    let given = "def having(b: bool) = {c for c in Node if (c.votes != {}) == b}
+refines \"simple.qed\" where busy means having(true)";
+    for (var, when, change, copies, end) in [
+        (
+            "var busy: set of Ids = {}",
+            " and me.id not in busy",
+            "busy = busy | {me.id}",
+            "busy = busy | {me}",
+            refines,
+        ),
+        (
+            "var busy: list of Ids max 3 = []",
+            " and me.id not in busy",
+            "busy = append(busy, me.id)",
+            "busy = append(busy, me)",
+            refines,
+        ),
+        (
+            "var busy: map 1..1 to set of Ids = {1: {}}",
+            " and me.id not in busy[1]",
+            "busy[1] = busy[1] | {me.id}",
+            "busy[1] = busy[1] | {me}",
+            refines,
+        ),
+        (
+            "",
+            " and me.id not in votes",
+            "votes = votes | {me.id}",
+            "votes = votes | {me}",
+            "refines \"simple.qed\"\ndef about = Node",
+        ),
+    ] {
+        let simple = model(var, when, change, "");
+        let copy = var.replace(" Ids", " Node");
+        // The same node votes again.
+        let again = model(&copy, "", copies, end);
+        let failed = failures(&simple, &again);
+        assert_eq!(failed, ["each step is a step of simple.qed"], "{again}");
+    }
+    let simple = model(
+        "var busy: set of Ids = {}",
+        " and me.id not in busy",
+        "busy = busy | {me.id}",
+        "",
+    );
+    let again = model("", "", "votes = {me}", given);
+    let failed = failures(&simple, &again);
+    assert_eq!(failed, ["each step is a step of simple.qed"], "{again}");
+}
+
+/// A rule with one part only fails like any other, and is no mistake in the
+/// model.
+#[test]
+fn a_first_value_of_another_kind() {
+    let model = |owner: &str, first: &str| {
+        format!("var owner: {owner} or none = {first}\naction Take(o: {owner}):\n    owner = o\n")
+    };
+    let simple = format!("const Owners = 1..2\n{}", model("Owners", "1"));
+    let detailed = format!(
+        "actor Worker count 2\n{}refines \"simple.qed\" where Owners means Worker\n",
+        model("Worker", "Worker[1]")
+    );
+    assert_eq!(failures(&simple, &detailed), ["starts like simple.qed"]);
+}
+
 /// An action that sets a part of a map at a key of another kind cannot happen.
 #[test]
 fn a_key_of_another_kind() {
@@ -1085,6 +1177,35 @@ check:
         matches!(&open.verdict, Verdict::Unknown(why) if why.contains("different kinds of values")),
         "{open:?}"
     );
+}
+
+/// A set with one value more or less is another set, also if one of the others
+/// is a copy where the simpler model has its member of `S`.
+#[test]
+fn copies_in_other_sets() {
+    let model = |change: &str| {
+        format!(
+            "const Ids = 1..3
+var x: set of Ids = {{}}
+actor Client in Ids:
+    action Go:
+        when x == {{}} and me.id == 1
+        x = {change}
+check:
+    deadlock off
+"
+        )
+    };
+    for (simple, detailed, same) in [
+        ("{me}", "{1}", true),
+        ("{me, 2}", "{1, 2}", true),
+        ("{me}", "{1, 2}", false),
+        ("{me, 2}", "{1}", false),
+    ] {
+        let detailed = model(detailed) + "refines \"simple.qed\"\n";
+        let failed = failures(&model(simple), &detailed);
+        assert_eq!(failed.is_empty(), same, "{simple}: {detailed}");
+    }
 }
 
 /// A variable takes the member of `S` for a copy of `actor A in S`, also in a

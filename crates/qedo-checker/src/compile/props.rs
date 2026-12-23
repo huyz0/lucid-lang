@@ -133,7 +133,7 @@ impl Compiler<'_> {
         for item in &ast.items {
             match &item.kind {
                 ItemKind::Expect { name, formula } => {
-                    if formula.span == name.span {
+                    if qedo_core::refine::made(name.span, formula.span) {
                         self.m.refined.push(name.span);
                     }
                     let instances =

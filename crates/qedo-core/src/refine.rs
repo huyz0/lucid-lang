@@ -448,6 +448,13 @@ impl Env {
     }
 }
 
+/// Whether [`parse`] made this rule for a `refines` at `name`. Its parts are at
+/// the place of `name`, or at the empty place where that starts or ends.
+pub fn made(name: Span, formula: Span) -> bool {
+    formula == name
+        || formula.is_empty() && (formula.start == name.start || formula.end == name.end)
+}
+
 impl std::convert::From<Env> for Path {
     fn from(env: Env) -> Path {
         Path { env, parts: vec![] }
@@ -566,9 +573,6 @@ impl Simple<'_> {
         }
         let typed = |ty: &TypeExpr| self.own.typed(ty);
         let mut names = vec![];
-        for v in self.vars.iter().filter(|v| v.actor.is_none()) {
-            names.push((v.key.clone(), typed(&v.ty)));
-        }
         if let Some(Me { actor, .. }) = &env.me {
             for v in self.vars.iter().filter(|v| v.actor.as_ref() == Some(actor)) {
                 let name = v.key.rsplit('.').next().unwrap_or_default();
@@ -615,8 +619,10 @@ impl Simple<'_> {
             Kind::Copy(actor) if self.own.members(actor).is_some() => self.own.ids(actor),
             _ => None,
         };
-        let differ =
-            |a: &Kind, b: &Kind| a != b && key(a).as_ref() != Some(b) && key(b).as_ref() != Some(a);
+        let differ = |a: &Kind, b: &Kind| {
+            let is = |k: &Kind, other| key(k).is_some_and(|k| k.fits(other));
+            !a.fits(b) && !is(a, b) && !is(b, a)
+        };
         match op {
             BinaryOp::In | BinaryOp::NotIn => b.inside().is_some_and(|b| differ(&a, &b)),
             _ => differ(&a, &b),
@@ -648,14 +654,8 @@ impl Simple<'_> {
                 (Some(_), _) => None,
                 (None, kind) => kind,
             };
-            // Its first value is of its type, so another kind fails there. Only
-            // `int` has no list of values to look in.
-            let int = matches!(&v.ty.kind, TypeKind::Named(n) if n.name == "int");
-            match (own(self.own.typed(&v.ty)), kind) {
-                (Some(a), Some(b)) => a != b,
-                (_, None) => int && !matches!(v.init, Some(Init::Value(_))),
-                (None, _) => false,
-            }
+            let own = own(self.own.typed(&v.ty));
+            !own.is_some_and(|own| kind.is_some_and(|kind| kind.fits(&own)))
         };
         let copies = |(name, copies): (&String, &Copies)| {
             let keyed = || match copies.set.as_ref().map(|set| self.detailed.copies(set)) {
@@ -993,7 +993,7 @@ impl Simple<'_> {
             (None, Some(e)) => self.detailed.kind(e).and_then(Kind::inside),
             (None, None) => None,
         };
-        let [wants, has] = [wants, has].map(|kind| kind.filter(|k| !k.mixed()));
+        let [wants, has] = [wants, has].map(|kind| kind.filter(|k| !self.detailed.mixed(k)));
         let copy = real.clone().map(Kind::Copy);
         let same = |s: &Self| real.as_ref().is_some_and(|real| s.same_ids(name, real));
         let ids_are = match (wants, has) {
@@ -1826,7 +1826,6 @@ impl Simple<'_> {
                 let one = self.scalar();
                 Some(self.set(one))
             }
-            "len" | "abs" | "min" | "max" => Some(self.int()),
             _ => Some(self.scalar()),
         }
     }
@@ -2473,7 +2472,11 @@ impl Simple<'_> {
         // `with(s, e)` looks for `e` in `s`.
         let odd = match (f.name.as_str(), args) {
             ("with" | "without", [s, e]) => self.odd(BinaryOp::In, &e.value, &s.value, env),
-            ("reachable", _) => false,
+            ("reachable", [edges, from, to]) => {
+                let kind = self.kind(&edges.value, env);
+                kind.is_some_and(|kind| self.own.mixed(&kind))
+                    || self.odd(BinaryOp::Eq, &from.value, &to.value, env)
+            }
             _ => true,
         };
         let call = self.mk(call);

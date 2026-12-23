@@ -410,18 +410,11 @@ actor H in (list -1 2):
 expect "starts like simple.qed": (all [me'2 in H] (== ([] (map-of [c'1 in H] (. c'1 v)) me'2) 0))
 expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in H] (. c'1 v)) (was (map-of [c'1 in H] (. c'1 v)))) (some [me'4 in H] (and (== (. me'4 id) (. me'4 id)) (and (in me'4 H) (and (in 1 (.. 0 1)) (== (map-of [c'1 in H] (. c'1 v)) (map-of [k'5 in H] (if (== k'5 me'4) 1 ([] (was (map-of [c'1 in H] (. c'1 v))) k'5))))))))))
 -----
-const Names = (set ana ben)
-const More = (| Names (set cy))
-const Loop = (| Loop (set 1))
-type Color = red | blue
-type Small = 0..1
-type Pair = (Small, Names)
-type Rec = { a: 0..1 }
-actor Client count 2:
-actor H in Loop:
-  var v: 0..1 = 0
-expect "starts like simple.qed": (all [me'2 in H] (== ([] (map-of [c'1 in H] (. c'1 v)) me'2) 0))
-expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in H] (. c'1 v)) (was (map-of [c'1 in H] (. c'1 v)))) (some [me'4 in H] (and (== (. me'4 id) (. me'4 id)) (and (in me'4 H) (and (in 1 (.. 0 1)) (== (map-of [c'1 in H] (. c'1 v)) (map-of [k'5 in H] (if (== k'5 me'4) 1 ([] (was (map-of [c'1 in H] (. c'1 v))) k'5))))))))))
+error: simple.qed, line 12: it is not clear that the ids of `H` are the same in both models
+  --> 11:9
+   |
+11 | refines "simple.qed"
+   |         ^^^^^^^^^^^^
 -----
 error: simple.qed, line 12: it is not clear that the ids of `H` are the same in both models
   --> 11:9
@@ -573,7 +566,7 @@ error: simple.qed, line 12: the ids of `H` are names here, but numbers in the de
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are names here, but numbers in the detailed model
+error: simple.qed, line 12: it is not clear that the ids of `H` are the same in both models
   --> 11:9
    |
 11 | refines "simple.qed"
@@ -708,7 +701,7 @@ error: simple.qed, line 12: the ids of `H` are tuples (numbers, names) here, but
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are tuples (numbers, names) here, but numbers in the detailed model
+error: simple.qed, line 12: it is not clear that the ids of `H` are the same in both models
   --> 11:9
    |
 11 | refines "simple.qed"
@@ -829,7 +822,7 @@ error: simple.qed, line 12: the ids of `H` are copies of `Client` here, but numb
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are copies of `Client` here, but numbers in the detailed model
+error: simple.qed, line 12: it is not clear that the ids of `H` are the same in both models
   --> 11:9
    |
 11 | refines "simple.qed"
@@ -950,7 +943,7 @@ error: simple.qed, line 12: the ids of `H` are `Rec` records here, but numbers i
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are `Rec` records here, but numbers in the detailed model
+error: simple.qed, line 12: it is not clear that the ids of `H` are the same in both models
   --> 11:9
    |
 11 | refines "simple.qed"
@@ -1064,7 +1057,7 @@ error: simple.qed, line 12: the ids of `H` are truth values here, but numbers in
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are truth values here, but numbers in the detailed model
+error: simple.qed, line 12: it is not clear that the ids of `H` are the same in both models
   --> 11:9
    |
 11 | refines "simple.qed"

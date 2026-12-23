@@ -106,7 +106,6 @@ var x: 0..9 = 0
 def more(x: int) = (+ x 1)
 expect "starts like simple.qed": (== x 0)
 expect "each step is a step of simple.qed": (always (or (== x (was x)) (some [me'1 in (.. 1 2)] (and (in (was x) (.. 0 (call more 2))) (and (in me'1 (.. 0 9)) (== x me'1))))))
-looks at the kinds of values 2 times
 -----
 error: `limit` cannot change in simple.qed, but its meaning uses `x`, which can
  --> 3:9

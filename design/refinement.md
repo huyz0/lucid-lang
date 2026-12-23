@@ -63,6 +63,11 @@ A path like `patterns/lock` names a [built-in model](patterns.md).
   can never be true. A comparison that mixes kinds in the simpler model itself,
   such as `Limit != unlimited` for a number `Limit`, or a value that can be a
   client or a server, stays as it is.
+- Only two values that are compared directly are equal like that. A collection is
+  not looked through for the member of `Ids` that a copy equals. If the simpler
+  model has `busy: set of Ids` and the detailed one a `set of Client`, a rule
+  fails where the simpler model looks for `me.id` in it or adds it. The meaning
+  `busy means {c.id for c in busy}` has the members instead.
 - The simpler model's records, unions and named values must be declared in the
   detailed model with the same text. A name for another type, such as
   `type Small = 0..3`, may differ if none of these uses it. An actor or

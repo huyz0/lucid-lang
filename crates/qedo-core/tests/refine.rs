@@ -180,6 +180,9 @@ var held: map 0..1 to Nodes = any
 var pair: (0..1, Nodes) = any
 var two: (Client, Server) = any
 var n: 0..2 = 0
+var cs: set of Client = {}
+var cc: set of (Client, Client) = {}
+var nn: set of (Nodes, Nodes) = {}
 var q: list of Client max 1 = []
 var ns: list of Nodes max 1 = []
 actor Client count 2:
@@ -258,6 +261,37 @@ actor Client count 2:
         ("[{1: me}, {1: s}] == []", 0),
         ("[(1, me), (1, s)] == [pair]", 0),
         ("[(1, me), (0, me)] == []", 1),
+        ("[(1, me), (1, me, 1)] == []", 0),
+        ("(1, me) == (1, me, 1)", 0),
+        ("e == 1", 1),
+        ("f == me", 0),
+        // What an empty collection holds fits all.
+        ("[[]] == [[me]]", 1),
+        ("({}, 1) == ([me], 1)", 1),
+        ("({}, me) == ([me], s)", 0),
+        ("{1: {}} == {1: [me]}", 1),
+        ("{[]: 1} == {[me]: 1}", 1),
+        ("{[]: me} == {[me]: s}", 0),
+        ("n == none", 1),
+        // Collections of several kinds whose first part has one.
+        ("[me, len(q)] == [me]", 0),
+        ("[me, alike(me, s)] == [me]", 0),
+        ("[Server, abs(1)] == [Server]", 1),
+        ("[me, was s] == [me]", 0),
+        ("[me, (choose x in Server: true)] == [me]", 0),
+        ("[s, me.own] == [s]", 0),
+        ("[me, me.own] == [me]", 1),
+        ("(some x in ([me] if true else [s]): x == me)", 0),
+        ("(some x in ({me: 1} if true else {s: 1}): x == me)", 0),
+        ("((1, me) if true else (1, s))[1] == me", 0),
+        // Functions that look for a value.
+        ("with(cs, me) == cs", 2),
+        ("with(cs, s) == cs", 1),
+        ("without(cs, me) == cs", 2),
+        ("with(busy, me) == busy", 0),
+        ("reachable(cc, me, me)", 1),
+        ("reachable(cc, me, s)", 0),
+        ("reachable(nn, me, me)", 0),
     ];
     let detailed =
         format!("{head}actor Zed count 1\nrefines \"simple.qed\" where Other means Zed\n");
@@ -268,6 +302,7 @@ actor Client count 2:
         let (a, b) = two
         let c = held[0]
         let d = pair[1]
+        let (e, f) = (1, me) if true else (1, s)
         when {condition}
         n = 1
 "
@@ -281,6 +316,9 @@ actor Client count 2:
         looks(&detailed, &parsed.model)
     };
     let without = count("true");
+    // The first values of `p`, `pair` and `two` (one and two parts), those of
+    // the variables of the actor, and the new value of `n`.
+    assert_eq!(without, 7);
     let wrong = conditions.map(|(condition, wanted)| {
         let found = count(condition) - without;
         (found != wanted).then(|| format!("{condition}: {found} instead of {wanted}"))
