@@ -227,6 +227,9 @@ fn a_walk_begins_in_any_state_of_any_combination() {
     assert_eq!(none["models"][0]["starts"], 0, "{none}");
     let why = c.known(json!({"walk": true})).unwrap_err();
     assert!(why.contains(wrong), "{why}");
+    let mut c = Client::new("var x: 0..1 = any\nassume x > 1\n", None);
+    let why = c.known(json!({"walk": true})).unwrap_err();
+    assert_eq!(why, "the model has no initial state for these constants\n");
     let mut c = Client::new("var x: 0..1 = y\n", None);
     let mistake = c.ask("qedo/starts", json!({"program": "model.qed"}));
     assert!(mistake.unwrap_err().contains("--> 1:15"));
