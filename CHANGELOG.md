@@ -30,6 +30,7 @@ If you used the repository before this release, these names, results and rules c
 - A model with `may pause` no longer gets a note that its copies are still fair. They were already unfair, as the option asks. The note about lossy channels no longer suggests `process (strongly fair)` for such an actor, where it has no effect.
 - Symmetry reduction no longer treats copies as one when they are the keys of another actor, as in `actor Desk in Clerk`.
 - In `some` and `all`, an error for one value no longer counts if another value decides the result. It used to depend on the order of the values, and with symmetry reduction on the order of the copies.
+- Symmetry reduction no longer treats copies as one when a map takes the last of several copies for a key, as in `{0: p for p in P}`.
 - `==` between copies of two actors, one of them the key of the other, no longer depends on the side.
 - A restart gives a variable with `= any of {me}` the name of the copy again, as at the start, if its type has names.
 - Every message of a `lossy` or `duplicate` channel can be lost or repeated. In `[A, B, A]`, only the first `A` could be.

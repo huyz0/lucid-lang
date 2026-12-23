@@ -10,7 +10,7 @@ counts_that_grow: 22 questions, 742614ec2ded4c9e
 different_members: 178 questions, 0a0199366a5b75ea
 facts_actors: 23 questions, 27166b1a42af7203
 facts_large: 69 questions, 6b0374acb56a81e9
-facts_lists_and_maps: 110 questions, 469269972b8a1320
+facts_lists_and_maps: 110 questions, 1e25a106b876d516
 facts_sets: 88 questions, ab6040013a5a3968
 facts_values: 116 questions, 69e1a3f7140ab540
 flow: 27 questions, e19c4f8871a96f35
@@ -30,4 +30,4 @@ sets_used_twice: 60 questions, 51c1c4b2d20fdd7c
 start: 40 questions, 3c6485b3514d4b29
 steps: 289 questions, 12e7cdf4622faa96
 transfers: 46 questions, c636fa4a93aeea50
-types_in_any_order: 58 questions, 1e0948b37c0b801f
+types_in_any_order: 58 questions, 4132b5c0529adeb5

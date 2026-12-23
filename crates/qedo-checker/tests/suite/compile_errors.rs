@@ -105,6 +105,7 @@ fn names_and_kinds() {
         "[m for m in mix] == []",
         "(choose m in mix: true) == 1",
         "(map m in mix: 1) == {}",
+        "{0: m for m in mix} == {}",
         "(fold t from 0 for m in mix: t + m) == 1",
     ] {
         t.rejects(

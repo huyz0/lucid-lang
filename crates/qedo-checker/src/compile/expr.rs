@@ -182,8 +182,9 @@ impl Compiler<'_> {
             ExprKind::EmptyBraces => K::Lit(Value::empty_set()),
             ExprKind::Comprehension { kind, element, value, names, domain, filter } => {
                 let domain = match kind {
-                    ast::CollectionKind::List => self.expr(cx, domain),
-                    _ => self.members(cx, domain),
+                    ast::CollectionKind::Set => self.members(cx, domain),
+                    // In a map, the last of several values for a key counts.
+                    ast::CollectionKind::List | ast::CollectionKind::Map => self.expr(cx, domain),
                 };
                 cx.push();
                 let binds: Vec<Local> = names

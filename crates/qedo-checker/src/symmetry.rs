@@ -491,6 +491,16 @@ impl<'a> Scan<'a, '_> {
                 domain,
                 ..
             } => self.order(domain),
+            // The last of several values for a key counts.
+            K::Comprehension {
+                kind: Comp::Map,
+                element,
+                binds,
+                domain,
+                ..
+            } if !matches!((&element.k, &binds[..]), (K::Local(key), [l]) if key == l) => {
+                self.order(domain)
+            }
             K::Queue(c, copy) => self.queue(*c, copy.as_deref()),
             // The order of the copies decides the result.
             K::Quant {

@@ -298,6 +298,8 @@ actor Client count 3:
         "expect \"x\": always (holder == none or max(holder, holder) == holder)\n",
         "expect \"x\": always len([c for c in inside]) <= 3\n",
         "expect \"x\": always (order[0] < order[0] or true)\n",
+        "expect \"x\": always {0: c for c in Client}[0].v <= 3\n",
+        "expect \"x\": always {c.v: c for c in Client}[0].v <= 3\n",
         "expect \"x\": always ((holder if n > 1 else none) < holder or true)\n",
     ];
     for extra in cases {
@@ -316,6 +318,8 @@ actor Client count 3:
     let fine = [
         "expect \"x\": always (all c in Client: c.v < 3 or c.v == 3)\n",
         "expect \"x\": always (all i in 1..3: i < 4)\n",
+        "expect \"x\": always {c: c.v for c in Client} != votes or n == 0\n",
+        "expect \"x\": always {i mod 2: i for i in 1..3}[1] == 3\n",
         "expect \"x\": always max(n, 1) >= 1\n",
         "expect \"x\": always (holder == none or holder in Client)\n",
         "expect \"x\": always (all i in 1..3: all j in 1..3: i < j or i >= j)\n",

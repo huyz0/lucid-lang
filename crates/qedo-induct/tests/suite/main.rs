@@ -811,7 +811,7 @@ fn long_queues_and_lists_in_messages_are_shown() {
          var l: list of 0..1 max 18 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]\n\
          expect \"rule\": always false\n";
     let want = "state: may = { s: {0} }, m = Many(l: [3, 1], s: {1}), none_yet = none, b = { l: [2], b: true }, \
-         l = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, …], net = []";
+         l = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], net = []";
     assert_eq!(example(src, "rule"), want);
     let fields = src
         .replace("= Many(l: [3, 1], s: {1})", "= One(n: 2)")
@@ -1938,4 +1938,88 @@ fn examples_with_nested_values() {
         after("type Msg = C_a(n: 0..2) | C_b", "C_a(n: 2)"),
         "after:  net = [C_a(n: 2)]"
     );
+}
+
+#[test]
+fn examples_with_long_lists() {
+    let example = |head: &str, line: &str, rule: &str| {
+        let src = format!("{head}\naction Go:\n    {line}\nexpect \"rule\": always {rule}\n");
+        let verdict = report(&src).unwrap().rules.remove(0).verdict;
+        let Verdict::NotInductive(text) = verdict else {
+            panic!("{verdict:?}")
+        };
+        text
+    };
+    let zeros = |n: usize| vec!["0"; n].join(", ");
+    let grows = |n: usize| {
+        let rule = format!("len(l) <= {n}");
+        example("channel l: 0..1 max 80", "send 1 on l", &rule)
+    };
+    let step = |before: String, after: String| {
+        format!("before: l = {before}\nstep:   Go\nafter:  {after}")
+    };
+    for n in [15, 16] {
+        let after = format!("l = [{}, 1]", zeros(n));
+        assert_eq!(grows(n), step(format!("[{}]", zeros(n)), after));
+    }
+    let after = format!("l = [{}, …, 1] with 18 items", zeros(16));
+    assert_eq!(grows(17), step(format!("[{}]", zeros(17)), after));
+    let before = format!("[{}, …, 0] with 64 items", zeros(16));
+    let after = format!("l = [{}, …] with 65 items", zeros(16));
+    assert_eq!(grows(64), step(before, after));
+    // A change where nothing is shown.
+    let hidden = |at: usize| {
+        let rule = format!("(len(l) != 70 or ((all i in l: i == 0) and l[{at}] == 0))");
+        let head = "var l: list of 0..9 max 80 = []";
+        example(head, &format!("l[{at}] = 3"), &rule)
+    };
+    let shown = format!("[{}, …] with 70 items", zeros(16));
+    assert_eq!(hidden(20), step(shown.clone(), format!("l = {shown}")));
+    let unseen = "nothing that is shown here changes";
+    assert_eq!(hidden(66), step(shown, unseen.into()));
+}
+
+#[test]
+fn examples_with_sets_and_maps_inside() {
+    let after = |head: &str, value: &str| {
+        let src = format!(
+            "{head}\nvar x: T or none = none\naction Go:\n    x = {value}\n\
+             expect \"rule\": always x == none\n"
+        );
+        let Verdict::NotInductive(text) = report(&src).unwrap().rules.remove(0).verdict else {
+            panic!()
+        };
+        text.lines().last().unwrap().replace("after:  x = ", "")
+    };
+    let name = "type Name = ann | bob\ntype M = Req(n: 0..2, who: Name) | Off";
+    let of = |ty: &str, value: &str| after(&format!("{name}\ntype T = {ty}"), value);
+    assert_eq!(
+        of("map Name to 0..3", "{ann: 1, bob: 2}"),
+        "{ann: 1, bob: 2}"
+    );
+    assert_eq!(
+        of(
+            "(0..1, map Name to set of 0..1)",
+            "(1, {ann: {}, bob: {1}})"
+        ),
+        "(1, {ann: {}, bob: {1}})"
+    );
+    assert_eq!(
+        of("set of M", "{Off, Req(n: 2, who: bob)}"),
+        "{Req(n: 2, who: bob), Off}"
+    );
+    assert_eq!(of("set of M", "{}"), "{}");
+    assert_eq!(of("set of 0..99", "{7, 70}"), "{7, 70}");
+    assert_eq!(of("set of 0..99", "0..70"), "(not shown)");
+    let large = |ty: &str, value: &str| {
+        let value = format!("(map i in 0..99: {value})");
+        of(&format!("map 0..99 to {ty}"), &value)
+    };
+    assert_eq!(large("0..2", "1 if i == 7 else 0"), "{7: 1, others: 0}");
+    let list = "list of 0..3 max 20";
+    assert_eq!(
+        large(list, "([1, 2] if i == 7 else [])"),
+        "{7: [1, 2], others: []}"
+    );
+    assert_eq!(large(list, "[2, 2, 1]"), "{others: [2, 2, 1]}");
 }

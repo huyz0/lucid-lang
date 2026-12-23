@@ -5,14 +5,17 @@ use crate::expr::{is_none, some, sort, Cx, R};
 use crate::query::{Proof, Question};
 use crate::smt;
 use crate::step::{Holds, Slot};
-use crate::value::{Set, Ty, SHORT};
+use crate::value::{Set, Ty, SHORT, SMALL};
 use qedo_core::ast::{Multiplicity, TypeDef};
+use std::collections::BTreeMap;
 
 /// How the answers to some terms make up a value.
 enum Shape {
     One(Ty),
     /// Whether each of these is a member.
     Set(Vec<String>),
+    /// The value for each of these keys.
+    Map(Vec<(String, Shape)>),
     /// The length and the items up to the largest length, or the first ones.
     List(Vec<Shape>),
     /// Whether it is `none`, and the value if not.
@@ -144,11 +147,20 @@ fn shape(cx: &mut Cx, ty: &Ty, term: &str, terms: &mut Terms) -> Shape {
                 return Shape::Set(items.into_iter().map(member).collect());
             }
         }
+        Ty::Map(k, v) => {
+            if let Some(keys) = members(cx.all(k)) {
+                let entry = |(key, _): (String, String)| {
+                    let value = shape(cx, v, &smt::select(term, &key), terms);
+                    (show(cx, k, &key), value)
+                };
+                return Shape::Map(keys.into_iter().map(entry).collect());
+            }
+        }
         Ty::List(t, max) => {
             if let Some(max) = smt::number(max) {
                 terms.push((format!("(len {term})"), "Int".into()));
                 let item = |i: i64| smt::select(&format!("(items {term})"), &i.to_string());
-                let items = (0..max.min(SHORT)).map(|i| shape(cx, t, &item(i), terms));
+                let items = (0..max.min(SMALL as i64)).map(|i| shape(cx, t, &item(i), terms));
                 return Shape::List(items.collect());
             }
         }
@@ -184,11 +196,11 @@ fn shape(cx: &mut Cx, ty: &Ty, term: &str, terms: &mut Terms) -> Shape {
     Shape::One(ty.clone())
 }
 
-/// Whether values of the type have a list or a set inside, which the solver
-/// shows as a function.
+/// Whether values of the type have a list, set or map inside, which the
+/// solver shows as a function.
 fn has_parts(cx: &mut Cx, ty: &Ty) -> bool {
     match ty {
-        Ty::Set(_) | Ty::List(..) => true,
+        Ty::Set(_) | Ty::Map(..) | Ty::List(..) => true,
         Ty::Opt(t) => has_parts(cx, t),
         Ty::Tuple(ts) => ts.iter().any(|t| has_parts(cx, t)),
         Ty::Record(at) | Ty::Union(at) => (0..cx.names(*at).len()).any(|v| {
@@ -208,8 +220,10 @@ fn with_fields(name: Option<&str>, fields: &[String]) -> String {
     }
 }
 
-fn read(cx: &mut Cx, shape: &Shape, answers: &mut dyn Iterator<Item = &str>) -> String {
-    let mut next = || answers.next().unwrap_or_default();
+/// The text for a value. A long list is shortened, unless it is for a
+/// comparison.
+fn read(cx: &mut Cx, shape: &Shape, answers: &mut std::slice::Iter<&str>, full: bool) -> String {
+    let mut next = || answers.next().copied().unwrap_or_default();
     match shape {
         Shape::One(ty) => show(cx, ty, next()),
         Shape::Set(names) => {
@@ -219,13 +233,18 @@ fn read(cx: &mut Cx, shape: &Shape, answers: &mut dyn Iterator<Item = &str>) -> 
         }
         Shape::List(items) => {
             let len = next().parse().unwrap_or(0);
-            let items: Vec<_> = items.iter().map(|i| read(cx, i, answers)).collect();
-            let more = if len > items.len() { ", …" } else { "" };
-            format!("[{}{more}]", items[..items.len().min(len)].join(", "))
+            let items: Vec<_> = items.iter().map(|i| read(cx, i, answers, full)).collect();
+            list(&items, len, full)
+        }
+        Shape::Map(entries) => {
+            let entry =
+                |(key, s): &(String, Shape)| format!("{key}: {}", read(cx, s, answers, full));
+            let entries: Vec<_> = entries.iter().map(entry).collect();
+            format!("{{{}}}", entries.join(", "))
         }
         Shape::Opt(inner) => {
             let none = next() == "true";
-            let inner = read(cx, inner, answers);
+            let inner = read(cx, inner, answers, full);
             if none {
                 "none".into()
             } else {
@@ -233,14 +252,15 @@ fn read(cx: &mut Cx, shape: &Shape, answers: &mut dyn Iterator<Item = &str>) -> 
             }
         }
         Shape::Tuple(parts) => {
-            let parts: Vec<_> = parts.iter().map(|p| read(cx, p, answers)).collect();
+            let parts: Vec<_> = parts.iter().map(|p| read(cx, p, answers, full)).collect();
             format!("({})", parts.join(", "))
         }
         Shape::Variants(variants) => {
             let mut shown = String::new();
             for (name, fields) in variants {
-                let held = name.is_none() || answers.next() == Some("true");
-                let field = |(f, s): &(String, Shape)| format!("{f}: {}", read(cx, s, answers));
+                let held = name.is_none() || answers.next() == Some(&"true");
+                let field =
+                    |(f, s): &(String, Shape)| format!("{f}: {}", read(cx, s, answers, full));
                 let fields: Vec<_> = fields.iter().map(field).collect();
                 if held {
                     shown = with_fields(name.as_deref(), &fields);
@@ -251,10 +271,79 @@ fn read(cx: &mut Cx, shape: &Shape, answers: &mut dyn Iterator<Item = &str>) -> 
     }
 }
 
+/// A list of `len` items, of which the first are known.
+fn list(items: &[String], len: usize, full: bool) -> String {
+    let known = items.len().min(len);
+    let short = SHORT as usize;
+    if len <= short || (full && len == known) {
+        return format!("[{}]", items[..known].join(", "));
+    }
+    let first = items[..if full { known } else { short.min(known) }].join(", ");
+    match items.get(len - 1) {
+        // The last item, because messages arrive there.
+        Some(last) if len > short + 1 => format!("[{first}, …, {last}] with {len} items"),
+        Some(last) => format!("[{first}, {last}]"),
+        None => format!("[{first}, …] with {len} items"),
+    }
+}
+
+/// What an array from the solver has at some positions, and at all others.
+fn entries(text: &str) -> Option<(BTreeMap<&str, &str>, &str)> {
+    let mut found = BTreeMap::new();
+    let mut rest = text;
+    loop {
+        match smt::parts(rest).as_slice() {
+            ["store", array, key, value] => {
+                // The outer one was written later.
+                found.entry(*key).or_insert(*value);
+                rest = array;
+            }
+            [all, value] if all.starts_with("(as const ") => return Some((found, value)),
+            _ => return None,
+        }
+    }
+}
+
+/// A set, map or list from the solver, if it lists what is in it.
+fn show_array(cx: &mut Cx, ty: &Ty, text: &str) -> Option<String> {
+    Some(match ty {
+        Ty::Set(t) => {
+            let (found, "false") = entries(text)? else {
+                return None;
+            };
+            let known = found.into_iter().filter(|(_, held)| *held == "true");
+            let known: Vec<_> = known.map(|(item, _)| show(cx, t, item)).collect();
+            format!("{{{}}}", known.join(", "))
+        }
+        Ty::Map(k, v) => {
+            let (found, all) = entries(text)?;
+            let entry = |(key, value)| format!("{}: {}", show(cx, k, key), show(cx, v, value));
+            let mut known: Vec<_> = found.into_iter().map(entry).collect();
+            known.push(format!("others: {}", show(cx, v, all)));
+            format!("{{{}}}", known.join(", "))
+        }
+        Ty::List(t, _) => {
+            let parts = smt::parts(text);
+            let [_, len, items] = parts.as_slice() else {
+                return None;
+            };
+            let len: usize = len.parse().ok()?;
+            let (found, all) = entries(items)?;
+            let item = |i: usize| show(cx, t, found.get(&*i.to_string()).unwrap_or(&all));
+            let items: Vec<_> = (0..len.min(SMALL)).map(item).collect();
+            list(&items, len, false)
+        }
+        _ => return None,
+    })
+}
+
 /// A value from the solver as Qedo writes it.
 fn show(cx: &mut Cx, ty: &Ty, text: &str) -> String {
     let parts = smt::parts(text);
     match ty {
+        Ty::Set(_) | Ty::Map(..) | Ty::List(..) => {
+            show_array(cx, ty, text).unwrap_or_else(|| "(not shown)".into())
+        }
         Ty::OneOf { names: true, .. } => cx.m.show_sym(text),
         Ty::Actor(a) => {
             let name = cx.m.actors[*a].name;
@@ -306,28 +395,31 @@ pub fn describe(proof: &Proof, q: &Question, values: &str) -> String {
         .iter()
         .filter_map(|pair| smt::parts(pair).get(1).copied())
         .collect();
-    let mut answers = answers.into_iter();
     let mut cx = Cx::new(proof.cx.m, proof.cx.fixed.clone());
-    let mut read = |lines: &[Line]| -> Vec<String> {
-        let line = |line: &Line| match line {
-            Line::Value(label, shape) => match (label.as_str(), read(&mut cx, shape, &mut answers))
-            {
-                ("", value) => value,
-                (label, value) => format!("{label} = {value}"),
-            },
-            Line::Position(copy, actor) => {
-                let at = answers.next().and_then(smt::number);
-                match at.and_then(|at| proof.sys.label(*actor, at)) {
-                    Some(label) => format!("{copy} is at {label}"),
-                    None => format!("{copy} is done"),
+    let mut lines = |full: bool| {
+        let mut answers = answers.iter();
+        [&example.choices, &example.before, &example.after].map(|lines| {
+            let line = |line: &Line| match line {
+                Line::Value(label, shape) => {
+                    let value = read(&mut cx, shape, &mut answers, full);
+                    match label.as_str() {
+                        "" => value,
+                        label => format!("{label} = {value}"),
+                    }
                 }
-            }
-        };
-        lines.iter().map(line).collect()
+                Line::Position(copy, actor) => {
+                    let at = answers.next().and_then(|at| smt::number(at));
+                    match at.and_then(|at| proof.sys.label(*actor, at)) {
+                        Some(label) => format!("{copy} is at {label}"),
+                        None => format!("{copy} is done"),
+                    }
+                }
+            };
+            lines.iter().map(line).collect::<Vec<_>>()
+        })
     };
-    let choices = read(&example.choices);
-    let before = read(&example.before);
-    let after = read(&example.after);
+    let [choices, before, after] = lines(false);
+    let [_, all_before, all_after] = lines(true);
 
     let mut out = String::new();
     let sizes: Vec<_> = proof
@@ -359,9 +451,16 @@ pub fn describe(proof: &Proof, q: &Question, values: &str) -> String {
     if let Some(error) = &q.error {
         return format!("{out}fails:  {error}");
     }
-    let changes = before.iter().zip(&after).filter(|(old, new)| old != new);
-    let changes: Vec<_> = changes.map(|(_, new)| new.as_str()).collect();
+    let same = all_before.iter().zip(&all_after).map(|(a, b)| a == b);
+    let changes = after.iter().zip(same).filter(|(_, same)| !same);
+    let changes: Vec<_> = changes.map(|(new, _)| new.as_str()).collect();
     let changes = match changes.as_slice() {
+        [] if before
+            .iter()
+            .any(|b| b.contains('…') || b.contains("(not shown)")) =>
+        {
+            "nothing that is shown here changes".into()
+        }
         [] => "nothing changes".into(),
         _ => changes.join(", "),
     };
