@@ -19,7 +19,7 @@ use crate::ir::*;
 use crate::ty::Ty;
 use crate::value::Value;
 use expr::{quoted, Cx, AND, COMPARE, IMPLIES, NOT, OPEN, OPERATOR, OR, X};
-use qedo_core::ast::QuantKind;
+use qedo_core::ast::{BinaryOp, QuantKind};
 use qedo_core::Span;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -1154,6 +1154,14 @@ impl<'m> Writer<'m> {
     fn formula(&mut self, f: &Formula, cx: &mut Cx) -> R<X> {
         let x = |s: String, level| X::new(s, level, Ty::Bool);
         Ok(match f {
+            Formula::Atom(e) if self.multiplies(e, &mut HashSet::new()) => {
+                // TLC 1.7.4 takes a product for a constant here, and asks for
+                // it before there is a state, unless a variable comes first.
+                let now = self.binder(cx, "now");
+                let e = self.condition(e, cx)?;
+                cx.bound.pop();
+                x(format!("\\E {now} \\in {{vars}}: {}", e.s), OPEN)
+            }
             Formula::Atom(e) => self.condition(e, cx)?,
             // `a leads to b` is `always (not a or eventually b)`.
             Formula::Always(g) => {
@@ -1184,6 +1192,19 @@ impl<'m> Writer<'m> {
                 return Err(Why::new(Span::default(), "TLA+ has no `until`"));
             }
         })
+    }
+
+    /// Whether `e` contains a product, also in the definitions it uses.
+    fn multiplies(&self, e: &E, seen: &mut HashSet<u32>) -> bool {
+        let mut found = false;
+        let mut inner = vec![];
+        crate::visit::walk(e, &mut |x| match &x.k {
+            K::Binary(BinaryOp::Mul, ..) => found = true,
+            K::Call(id, _) if seen.insert(*id) => inner.push(*id),
+            _ => {}
+        });
+        let mut inner = inner.iter().map(|id| &self.m.defs[*id as usize].body);
+        found || inner.any(|e| self.multiplies(e, seen))
     }
 
     /// How far a pattern has matched after a step (or at the start): the set
@@ -1225,6 +1246,29 @@ impl<'m> Writer<'m> {
 
     /// Whether the step being taken matches `p`.
     fn step_matches(&mut self, p: &EventPat, cx: &mut Cx) -> R<X> {
+        // Every step looks at every pattern, so an error in one would leave
+        // the other rules without an answer.
+        let mut missing = None;
+        let m = self.m;
+        let mut look = |x: &E| {
+            if let K::ActorIndex(a, i) = &x.k {
+                let actor = &m.actors[*a as usize];
+                let there = match (&i.k, &actor.keys) {
+                    (K::Lit(Value::Actor(..)), _) => true,
+                    (K::Lit(v), Some(keys)) => keys.contains(v),
+                    (K::Lit(Value::Int(n)), None) => (1..=actor.copies.into()).contains(n),
+                    _ => true,
+                };
+                if !there {
+                    let why = format!("there is no such copy of {}", actor.name);
+                    missing = Some(Why::new(x.span, &why));
+                }
+            }
+        };
+        crate::visit::event_pat(p, &mut |e| crate::visit::walk(e, &mut look));
+        if let Some(why) = missing {
+            return Err(why);
+        }
         if let EventPat::State(c) = p {
             return self.expr(c, cx, None);
         }

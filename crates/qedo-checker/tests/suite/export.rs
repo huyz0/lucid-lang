@@ -158,6 +158,7 @@ fn module_names_are_not_those_of_tlc() {
         ("TLC", "MTLC"),
         ("WF_x", "MWF_x"),
         ("SF_x", "MSF_x"),
+        ("THEOREM", "MTHEOREM"),
     ] {
         let path = dir.join(format!("{file}.qed"));
         std::fs::write(&path, CUPS).unwrap();

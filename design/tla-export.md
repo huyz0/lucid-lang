@@ -87,18 +87,19 @@ collection that changes and may hold more than 32 values (which counts for
 ranges up to a `sum`, and for most collections that a definition builds by
 using itself), when a step has too many different paths, or when a monitor
 makes a choice. It also happens for a map with several names (unless the keys
-are just these names, as in `{(a, b): 0 for a, b in S}`), for a map made from a
-list, for a list made from pairs, and where values other than numbers and names
-are put in order, as in `values(m)` for a map whose keys are records. A
-definition that uses itself is refused where the export cannot tell what kind
-of value it gives back, as in `def f(x: 0..2) = {f(y) for y in s[x]}`, or where
-a step needs it for the state it leads to, or a rule for the one before
-(`was`). TLA+ writes a copy of `actor A count N` like a number and one of
-`actor A in S` like its element of `S`, so a model or rule that depends on the
-difference is refused or left out as well. So is one that mixes values of
-different kinds, by comparing a set with a list or keeping `{}` in a list of
-maps, counting with a copy, or putting either where a number belongs. Qedo
-reports most of these as errors when it gets there.
+are just these names, as in `{(a, b): 0 for a, b in S}`), for a map with lists
+as keys, a map made from a list or a list made from pairs, for a change to
+`t[i]` in a tuple with different types where `i` is no constant, and where
+values other than numbers and names are put in order, as in `values(m)` for a
+map whose keys are records. A definition that uses itself is refused where the
+export cannot tell what kind of value it gives back, as in `def f(x: 0..2) =
+{f(y) for y in s[x]}`, or where a step needs it for the state it leads to, or a
+rule for the one before (`was`). TLA+ writes a copy of `actor A count N` like a
+number and one of `actor A in S` like its element of `S`, so a model or rule
+that depends on the difference is refused or left out as well. So is one that
+mixes values of different kinds, by comparing a set with a list or keeping `{}`
+in a list of maps, counting with a copy, or putting either where a number
+belongs. Qedo reports most of these as errors when it gets there.
 
 Some differences remain, because TLC works in another way:
 
@@ -108,6 +109,9 @@ Some differences remain, because TLC works in another way:
 - A record or message that is built but neither stored nor sent, as in
   `when m != Data(n: x + 1)`, may hold an `int` outside of `int in`. TLC goes
   on where Qedo ends the search.
+- TLC looks at the patterns of all rules in every step. If one goes wrong, as in
+  `never ([3 / x == 1] then A)` where `x` is 0, it stops there. Qedo has no
+  answer to that rule only.
 - Where the search ends at a bound such as `int in`, Qedo does not follow the
   runs that leave the explored part, and says that its answer is incomplete.
   For TLC such a run stops there, so a rule like `eventually n == 5` fails.

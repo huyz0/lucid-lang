@@ -21,10 +21,21 @@ fn module_name(path: &str) -> String {
         "Sequences",
         "TLC",
     ];
+    // TLC cannot read a module with such a name.
+    let keywords = [
+        "ASSUME",
+        "ASSUMPTION",
+        "AXIOM",
+        "COROLLARY",
+        "LEMMA",
+        "PROPOSITION",
+        "THEOREM",
+    ];
     // `WF_x` and `SF_x` are the fairness of a step.
     let word = name.starts_with(|c: char| c.is_ascii_alphabetic());
     let fair = name.starts_with("WF_") || name.starts_with("SF_");
-    match word && !fair && !own.contains(&name.as_str()) {
+    let own = own.contains(&name.as_str()) || keywords.contains(&name.as_str());
+    match word && !fair && !own {
         true => name,
         false => format!("M{name}"),
     }

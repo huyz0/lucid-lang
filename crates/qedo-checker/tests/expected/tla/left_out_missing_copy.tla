@@ -1,0 +1,147 @@
+-------------------- MODULE left_out_missing_copy --------------------
+\* 
+\* Written by `qedo export --tla`.
+\* With N = 1.
+EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
+
+CONSTANT none
+
+Elems(s) == {s[i]: i \in DOMAIN s}
+C == {1}
+D == {"a", "b"}
+
+VARIABLES x, matched
+vars == <<x, matched>>
+
+TypeOK ==
+    /\ x \in 0..2
+
+Init ==
+    /\ x = 0
+    /\ matched = {}
+
+\* What the rules need to know about the last step: its events, and
+\* whether it was marked as progress.
+Record(events, progress) ==
+    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = "D" /\ e.id = "a" /\ e.name = "Go" THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = "D" /\ e.id = "b" /\ e.name = "Go") THEN {2} ELSE {}) \cup (matched \cap {1})
+
+C_Go(self) ==
+    /\ x' = (x + self) % 3
+    /\ Record(<<[kind |-> "step", actor |-> "C", id |-> self, name |-> "Go"]>>, FALSE)
+
+D_Go(self) ==
+    /\ x' = 0
+    /\ Record(<<[kind |-> "step", actor |-> "D", id |-> self, name |-> "Go"]>>, FALSE)
+
+Next ==
+    \/ \E self \in C: C_Go(self)
+    \/ \E self \in D: D_Go(self)
+
+Spec == Init /\ [][Next]_vars
+
+\* bound
+bound == x < 2
+
+\* reach
+\* Possible if TLC finds this violated.
+reach == TypeOK => ~(x = 2)
+
+\* names: of a set
+names_of_a_set == 2 \notin matched
+
+\* Left out: "scenario: both": there is no such copy of C.
+=====================================================================
+
+---- left_out_missing_copy.cfg
+SPECIFICATION Spec
+CONSTANT none = none
+INVARIANT TypeOK
+INVARIANT bound
+INVARIANT names_of_a_set
+
+---- left_out_missing_copy_reach.cfg: reach
+SPECIFICATION Spec
+CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
+INVARIANT reach
+
+---- left out: scenario: both: there is no such copy of C
+-------------------- MODULE left_out_missing_copy --------------------
+\* 
+\* Written by `qedo export --tla`.
+\* With N = 2.
+EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
+
+CONSTANT none
+
+Elems(s) == {s[i]: i \in DOMAIN s}
+C == 1..2
+D == {"a", "b"}
+
+VARIABLES x, matched, matched_2
+vars == <<x, matched, matched_2>>
+
+TypeOK ==
+    /\ x \in 0..2
+
+Init ==
+    /\ x = 0
+    /\ matched = {}
+    /\ matched_2 = {}
+
+\* What the rules need to know about the last step: its events, and
+\* whether it was marked as progress.
+Record(events, progress) ==
+    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = "D" /\ e.id = "a" /\ e.name = "Go" THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = "D" /\ e.id = "b" /\ e.name = "Go") THEN {2} ELSE {}) \cup (matched \cap {1})
+    /\ matched_2' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = "C" /\ e.id = 1 /\ e.name = "Go" THEN {1} ELSE {}) \cup (IF 1 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = "C" /\ e.id = 2 /\ e.name = "Go") THEN {2} ELSE {}) \cup (matched_2 \cap {1})
+
+C_Go(self) ==
+    /\ x' = (x + self) % 3
+    /\ Record(<<[kind |-> "step", actor |-> "C", id |-> self, name |-> "Go"]>>, FALSE)
+
+D_Go(self) ==
+    /\ x' = 0
+    /\ Record(<<[kind |-> "step", actor |-> "D", id |-> self, name |-> "Go"]>>, FALSE)
+
+Next ==
+    \/ \E self \in C: C_Go(self)
+    \/ \E self \in D: D_Go(self)
+
+Spec == Init /\ [][Next]_vars
+
+\* bound
+bound == x < 2
+
+\* reach
+\* Possible if TLC finds this violated.
+reach == TypeOK => ~(x = 2)
+
+\* names: of a set
+names_of_a_set == 2 \notin matched
+
+\* scenario: both
+\* Possible if TLC finds this violated.
+scenario_both == TypeOK => 2 \notin matched_2
+=====================================================================
+
+---- left_out_missing_copy.cfg
+SPECIFICATION Spec
+CONSTANT none = none
+INVARIANT TypeOK
+INVARIANT bound
+INVARIANT names_of_a_set
+
+---- left_out_missing_copy_reach.cfg: reach
+SPECIFICATION Spec
+CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
+INVARIANT reach
+
+---- left_out_missing_copy_scenario_both.cfg: scenario: both
+SPECIFICATION Spec
+CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
+INVARIANT scenario_both

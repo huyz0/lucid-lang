@@ -128,6 +128,9 @@ def first_error(out):
     found = []
     for part in re.split(r"(?m)^(?=Error: )", out):
         found.append((part, len(re.findall(r"(?m)^State \d+: ", part))))
+    if "Evaluating invariant TypeOK failed" in out:
+        # Another error came up while TLC looked for the run, and cut it short.
+        return None
     counts = []
     for (part, own), (_, after) in zip(found, found[1:] + [("", 0)]):
         # The run follows as an "error" of its own.
@@ -166,7 +169,8 @@ def compare(tlc, folder, module, check, left_out):
         return "skip", "too many states"
 
     base = [l for l in lines if not l.startswith(("INVARIANT", "PROPERTY"))]
-    lost = [r for r in verdicts if r not in names and r not in left_out]
+    lost = [r for r in verdicts if r not in names
+            and not any(l.startswith(f"{r}: ") for l in left_out)]
     if lost:
         return "error", f"the export says nothing about {lost}"
     asked = [l for l in lines if l.startswith("PROPERTY")]
@@ -317,10 +321,9 @@ def check(tlc, qedo, path, folder):
             kind = "error"
         return [(kind, err.strip())]
     modules = [os.path.basename(l)[:-4] for l in out.splitlines() if l.endswith(".tla")]
-    left_out = {re.match(r"LEFT OUT (.*?): ", l)[1] for l in err.splitlines() if l.startswith("LEFT OUT ")}
     # TLA+ has no words for these; everything else has to be there.
-    reasons = [l for l in err.splitlines() if l.startswith("LEFT OUT ")]
-    odd = [l for l in reasons if not re.search(r"TLA\+ (cannot say|has no)|TLA\+ tools cannot compare|calls too many others or itself", l)]
+    left_out = [l.removeprefix("LEFT OUT ") for l in err.splitlines() if l.startswith("LEFT OUT ")]
+    odd = [l for l in left_out if not re.search(r"TLA\+ (cannot say|has no)|TLA\+ tools cannot compare|calls too many others or itself", l)]
     if odd and not os.path.basename(path).startswith("left_out"):
         return [("error", odd[0])]
     code, out, err = run([qedo, "check", "--json", "--no-symmetry", "--workers", "1", path])

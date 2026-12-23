@@ -15,6 +15,7 @@ not_covered: 12 questions, 586e33f4de140aef
 outside_the_type: 32 questions, c9aebb55aa3a54d0
 passes: 24 questions, da45ff8cda68eeba
 passes_apart: 31 questions, 721d2f536bddc94c
+passes_go_on: 33 questions, 4f9b1f7315529727
 processes: 124 questions, 419138e13617b230
 quorum: 34 questions, 200355cc162034b0
 readers: 59 questions, 1b5134f412ce4048

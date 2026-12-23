@@ -133,36 +133,6 @@ fn canon(code: &[Op], mut at: usize) -> Option<usize> {
     None
 }
 
-/// Whether a step that starts at `start` may end at the end of a loop, by
-/// having the next one start at `head`.
-fn may_end(code: &[Op], start: usize, head: usize) -> bool {
-    let mut seen = std::collections::HashSet::new();
-    // With each place, whether something has run, and where the step started
-    // or the loop that it went back to since.
-    let mut todo = vec![(start, false, start)];
-    while let Some((at, ran, from)) = todo.pop() {
-        if !seen.insert((at, ran, from)) {
-            continue;
-        }
-        match code[at] {
-            Op::Then(_) | Op::Stop | Op::End => {}
-            Op::Again(to) if ran || from <= to => {
-                if to == head {
-                    return true;
-                }
-            }
-            Op::Again(to) => todo.push((to, ran, to)),
-            Op::Jump(to) => todo.push((to, ran, from)),
-            Op::Test(_, to, acts) | Op::Case(_, _, to, acts) => {
-                todo.extend([to, at + 1].map(|to| (to, ran || acts, from)))
-            }
-            Op::Do(_) | Op::For(..) => todo.push((at + 1, true, from)),
-            Op::Enter | Op::Leave | Op::Param(..) => todo.push((at + 1, ran, from)),
-        }
-    }
-    false
-}
-
 fn block<'a>(cx: &Cx, body: &'a [Stmt], code: &mut Vec<Op<'a>>, at: &mut Labels<'a>) -> R<()> {
     code.push(Op::Enter);
     for s in body {
@@ -298,22 +268,10 @@ fn process<'a>(cx: &Cx, body: &'a [Stmt], labels: &mut Vec<(String, usize)>) -> 
             None => steps.push((next, name)),
         }
     }
-    let mut heads = vec![];
     for (end, line) in at.ends {
-        let Op::Again(head) = code[end] else { continue };
-        let head = canon(&code, head).ok_or_else(|| forever(line))?;
-        code[end] = Op::Again(head);
-        heads.push((head, line));
-    }
-    // A loop never ends, so none comes after another one, and one round is
-    // enough.
-    for (head, line) in heads {
-        let new = steps.iter().all(|(p, _)| *p != head);
-        if new && steps.iter().any(|(p, _)| may_end(&code, *p, head)) {
-            steps.push((
-                head,
-                format!("line {}", code[head].line(cx).unwrap_or(line)),
-            ));
+        // A `then` leads there, too, so this position is one of `steps`.
+        if let Op::Again(head) = code[end] {
+            code[end] = Op::Again(canon(&code, head).ok_or_else(|| forever(line))?);
         }
     }
     Ok(Process { code, entry, steps })
