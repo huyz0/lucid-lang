@@ -96,6 +96,9 @@ pub struct Cx<'a> {
     /// Whether to leave out steps that can hit an error, instead of only those
     /// that do.
     pub strict: bool,
+    /// Ranges from constants. A range that a type spells out has a value, or
+    /// the model has an error, but the set of a constant can be empty.
+    pub maybe_empty: BTreeSet<(String, String)>,
 }
 
 pub fn sort(m: &Model, ty: &Ty) -> String {
@@ -140,6 +143,7 @@ impl<'a> Cx<'a> {
             quantified: vec![],
             exact: false,
             strict: false,
+            maybe_empty: BTreeSet::new(),
         }
     }
 
@@ -201,6 +205,7 @@ impl<'a> Cx<'a> {
                         // The range of a filtered set also has other values.
                         if let Some((lo, hi)) = &set.range {
                             if set.cond == smt::between(lo, &set.var, hi) {
+                                self.maybe_empty.insert((lo.clone(), hi.clone()));
                                 return Ok(Ty::Range(lo.clone(), hi.clone()));
                             }
                         }

@@ -221,7 +221,7 @@ impl<'a> Proof<'a> {
         }
         for slot in &sys.slots {
             if let Holds::Value(ty) | Holds::Messages(ty) = &slot.holds {
-                size_facts(ty, &mut facts);
+                size_facts(&cx, ty, &mut facts);
             }
         }
         cx.duties.clear();
@@ -326,19 +326,21 @@ impl<'a> Proof<'a> {
 }
 
 /// A range or list needs a sensible size, or the model has an error.
-fn size_facts(ty: &Ty, facts: &mut Vec<String>) {
+fn size_facts(cx: &Cx, ty: &Ty, facts: &mut Vec<String>) {
     match ty {
-        Ty::Range(lo, hi) => facts.push(smt::less("<=", lo, hi)),
+        Ty::Range(lo, hi) if !cx.maybe_empty.contains(&(lo.clone(), hi.clone())) => {
+            facts.push(smt::less("<=", lo, hi));
+        }
         Ty::List(t, max) => {
             facts.push(smt::less("<=", "0", max));
-            size_facts(t, facts);
+            size_facts(cx, t, facts);
         }
-        Ty::Opt(t) | Ty::Set(t) => size_facts(t, facts),
+        Ty::Opt(t) | Ty::Set(t) => size_facts(cx, t, facts),
         Ty::Map(k, v) => {
-            size_facts(k, facts);
-            size_facts(v, facts);
+            size_facts(cx, k, facts);
+            size_facts(cx, v, facts);
         }
-        Ty::Tuple(ts) => ts.iter().for_each(|t| size_facts(t, facts)),
+        Ty::Tuple(ts) => ts.iter().for_each(|t| size_facts(cx, t, facts)),
         _ => {}
     }
 }

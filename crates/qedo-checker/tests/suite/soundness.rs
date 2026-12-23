@@ -647,3 +647,18 @@ expect \"names\": always {X[ben].o} subset of Names
 ";
     verdicts(src, &["names"], &[]);
 }
+
+/// At N = 0 the variable can only be `none`, which is no mistake in the rule.
+#[test]
+fn comparisons_with_an_empty_type() {
+    let src = "const N = 1
+const S = 1..N
+var y: S or none = none
+action T:
+    y = none
+check:
+    N in 0..2
+expect \"none\": always (y == 1 or y == 2 or y == none)
+";
+    verdicts(src, &["none"], &[]);
+}

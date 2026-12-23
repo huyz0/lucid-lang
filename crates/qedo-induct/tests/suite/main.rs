@@ -1629,3 +1629,29 @@ fn counts_in_an_assumption() {
         ["rule", "no step fails", "a step is always possible"]
     );
 }
+
+/// `var x: 1..N` is an error for N = 0, but the constant `1..N` can be empty.
+#[test]
+fn a_constant_range_can_be_empty() {
+    let of = |ty: &str| {
+        let src = format!(
+            "const N = 1\nconst S = 1..N\nvar free: set of {ty} = {{}}\nchannel net: {ty} max 1\n\
+             action Take(i: S):\n    when i in free\n    free = free - {{i}}\n\
+             action Give(i: S):\n    when i not in free\n    free = free | {{i}}\n\
+             expect \"some place\": always (some i in S: i in free or i not in free)\n\
+             check:\n    N in 0..2\n"
+        );
+        let rules = report(&src).unwrap().rules;
+        [rules[0].verdict.clone(), rules[2].verdict.clone()]
+    };
+    let [place, deadlock] = of("S");
+    assert!(
+        matches!(&place, Verdict::Broken(e) if e.contains("N = 0")),
+        "{place:?}"
+    );
+    assert!(
+        matches!(&deadlock, Verdict::NotInductive(e) if e.contains("N = 0")),
+        "{deadlock:?}"
+    );
+    assert_eq!(of("1..N"), [Verdict::Proved, Verdict::Proved]);
+}

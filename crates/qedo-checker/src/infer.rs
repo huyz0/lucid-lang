@@ -253,6 +253,8 @@ pub fn may_equal(m: &Model, a: &Ty, b: &Ty) -> bool {
         _ => false,
     };
     match (a, b) {
+        // A constant with a set that is empty for one of the checked sizes.
+        (Ty::OneOf(s), _) | (_, Ty::OneOf(s)) if s.is_empty() => true,
         (Ty::OneOf(s), t) | (t, Ty::OneOf(s)) => s.iter().any(|v| may_be(m, t, v)),
         (Ty::Optional(_), Ty::Optional(_)) => true,
         (Ty::Optional(x), y) | (y, Ty::Optional(x)) => may_equal(m, x, y),
@@ -274,7 +276,7 @@ pub fn may_equal(m: &Model, a: &Ty, b: &Ty) -> bool {
 fn may_be(m: &Model, t: &Ty, v: &Value) -> bool {
     match (t, v) {
         (Ty::Optional(t), v) => *v == Value::None || may_be(m, t, v),
-        (Ty::OneOf(s), v) => s.iter().any(|x| same_kind(m, x, v)),
+        (Ty::OneOf(s), v) => s.is_empty() || s.iter().any(|x| same_kind(m, x, v)),
         (Ty::Actor { actor, .. }, Value::Actor(a, _)) => {
             // The copies of an actor can be the keys of another.
             let keyed = |a: u32| m.actors[a as usize].keys.is_some();
