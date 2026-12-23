@@ -374,9 +374,10 @@ pub(super) struct Path {
     cx: Cx,
     loops: BTreeMap<Local, Loop>,
     did: Vec<Did>,
+    /// Where the step started, or the start of the `loop:` that it went back
+    /// to since.
+    from: usize,
     /// The state after certainly differs from the state before.
-    /// The starts of the `loop:`s that it went back to.
-    passes: BTreeSet<usize>,
     moved: bool,
     /// The process goes on to another place.
     left: bool,
@@ -1235,16 +1236,10 @@ impl<'m> Writer<'m> {
                 continue;
             }
             match &ins.i {
-                I::Jump(t) => {
-                    // Each pass of a `loop:` ends a step. Where another one
-                    // starts already, no run gets: a `match` without a case
-                    // for the value, or an empty list that never is empty.
-                    let next = !matches!(code.prog.code[*t].i, I::ForNext { .. });
-                    if *t <= pc && next && !path.passes.insert(*t) {
-                        out.push(Item::Is("FALSE".into()));
-                        return Ok(out);
-                    }
-                    pc = *t;
+                I::Jump(t) => pc = *t,
+                I::Again { head, .. } if path.from > *head => {
+                    path.from = *head;
+                    pc = *head;
                 }
                 I::When(c) => {
                     // A handler of a monitor that is not interested changes
@@ -1346,7 +1341,7 @@ impl<'m> Writer<'m> {
                     out.push(Item::If(format!("{} = <<>>", rest.atom()), end, more));
                     return Ok(out);
                 }
-                I::Then { next, clear } => {
+                I::Then { next, clear } | I::Again { head: next, clear } => {
                     let (a, at) = code.process.expect("only processes have `then`");
                     self.go_to(&mut path, &mut sink, a, *next);
                     self.keep((&mut path, &mut sink), a, clear, span)?;
@@ -1602,7 +1597,7 @@ impl<'m> Writer<'m> {
             cx: Cx::new(View::now(), me, names),
             loops: BTreeMap::new(),
             did: vec![],
-            passes: BTreeSet::new(),
+            from: 0,
             moved: false,
             left: false,
             watching: false,
@@ -2060,7 +2055,7 @@ impl<'m> Writer<'m> {
             };
             let progress = p.progress.contains(&at);
             let mut then = |w: &mut Writer, p: Path| w.finish(p, progress);
-            path.passes.insert(at);
+            path.from = at;
             items.extend(self.run(code, at, path, &mut then)?);
             let name = self.global(&format!("{}_{step}", actor.name), None);
             let mut text = String::new();

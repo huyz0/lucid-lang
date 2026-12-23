@@ -13,7 +13,7 @@ lock: 23 questions, cc4e0a9ca0f53238
 lock_alone: 17 questions, 5ddffb6e0619c564
 not_covered: 12 questions, 586e33f4de140aef
 outside_the_type: 32 questions, c9aebb55aa3a54d0
-passes: 12 questions, e7ce196b474a8700
+passes: 25 questions, 16f214e84451b804
 processes: 124 questions, 419138e13617b230
 quorum: 34 questions, 200355cc162034b0
 readers: 59 questions, 1b5134f412ce4048

@@ -72,10 +72,20 @@ Changing_start ==
 Changing_a_ ==
     /\ Changing_pc = "a_"
     /\ IF loop = <<>>
-       THEN /\ Changing_pc' = "start"
-            /\ loop' = none
-            /\ x' = none
-            /\ UNCHANGED <<s, l, Empty_list_pc, Range__pc, Names_pc, Items_pc, Written_pc, In_order_pc, No_range_pc, Later_pc, n, Last_pc, Empty_list_loop, Empty_list_x, Range__loop, Range__x, Names_loop, Names_x, Items_loop, Items_x, Written_loop, Written_x, In_order_loop, In_order_x, No_range_loop, No_range_x, Later_loop, Later_x, Last_loop, Last_x>>
+       THEN /\ IF 0 \in s
+               THEN /\ Changing_pc' = "a_"
+                    /\ loop' = SelectSeq(<<1>>, LAMBDA x_1: x_1 \in s)
+                    /\ x' = 0
+                    /\ UNCHANGED <<s, l, Empty_list_pc, Range__pc, Names_pc, Items_pc, Written_pc, In_order_pc, No_range_pc, Later_pc, n, Last_pc, Empty_list_loop, Empty_list_x, Range__loop, Range__x, Names_loop, Names_x, Items_loop, Items_x, Written_loop, Written_x, In_order_loop, In_order_x, No_range_loop, No_range_x, Later_loop, Later_x, Last_loop, Last_x>>
+               ELSE /\ IF 1 \in s
+                       THEN /\ Changing_pc' = "a_"
+                            /\ loop' = SelectSeq(<<>>, LAMBDA x_1: x_1 \in s)
+                            /\ x' = 1
+                            /\ UNCHANGED <<s, l, Empty_list_pc, Range__pc, Names_pc, Items_pc, Written_pc, In_order_pc, No_range_pc, Later_pc, n, Last_pc, Empty_list_loop, Empty_list_x, Range__loop, Range__x, Names_loop, Names_x, Items_loop, Items_x, Written_loop, Written_x, In_order_loop, In_order_x, No_range_loop, No_range_x, Later_loop, Later_x, Last_loop, Last_x>>
+                       ELSE /\ Changing_pc' = "start"
+                            /\ loop' = none
+                            /\ x' = none
+                            /\ UNCHANGED <<s, l, Empty_list_pc, Range__pc, Names_pc, Items_pc, Written_pc, In_order_pc, No_range_pc, Later_pc, n, Last_pc, Empty_list_loop, Empty_list_x, Range__loop, Range__x, Names_loop, Names_x, Items_loop, Items_x, Written_loop, Written_x, In_order_loop, In_order_x, No_range_loop, No_range_x, Later_loop, Later_x, Last_loop, Last_x>>
        ELSE /\ Changing_pc' = "a_"
             /\ loop' = Tail(loop)
             /\ x' = Head(loop)
@@ -99,10 +109,15 @@ Empty_list_start ==
 
 Empty_list_a_ ==
     /\ Empty_list_pc = "a_"
-    /\ Empty_list_pc' = "start"
-    /\ Empty_list_loop' = none
-    /\ Empty_list_x' = none
-    /\ UNCHANGED <<s, l, Changing_pc, Range__pc, Names_pc, Items_pc, Written_pc, In_order_pc, No_range_pc, Later_pc, n, Last_pc, loop, x, Range__loop, Range__x, Names_loop, Names_x, Items_loop, Items_x, Written_loop, Written_x, In_order_loop, In_order_x, No_range_loop, No_range_x, Later_loop, Later_x, Last_loop, Last_x>>
+    /\ IF 1 <= Len(l)
+       THEN /\ Empty_list_pc' = "a_"
+            /\ Empty_list_loop' = SubSeq(l, 2, Len(l))
+            /\ Empty_list_x' = l[1]
+            /\ UNCHANGED <<s, l, Changing_pc, Range__pc, Names_pc, Items_pc, Written_pc, In_order_pc, No_range_pc, Later_pc, n, Last_pc, loop, x, Range__loop, Range__x, Names_loop, Names_x, Items_loop, Items_x, Written_loop, Written_x, In_order_loop, In_order_x, No_range_loop, No_range_x, Later_loop, Later_x, Last_loop, Last_x>>
+       ELSE /\ Empty_list_pc' = "start"
+            /\ Empty_list_loop' = none
+            /\ Empty_list_x' = none
+            /\ UNCHANGED <<s, l, Changing_pc, Range__pc, Names_pc, Items_pc, Written_pc, In_order_pc, No_range_pc, Later_pc, n, Last_pc, loop, x, Range__loop, Range__x, Names_loop, Names_x, Items_loop, Items_x, Written_loop, Written_x, In_order_loop, In_order_x, No_range_loop, No_range_x, Later_loop, Later_x, Last_loop, Last_x>>
 
 Empty_list_process ==
     \/ Empty_list_start
@@ -179,7 +194,10 @@ Written_start ==
                     /\ Written_loop' = SelectSeq(<<>>, LAMBDA x_1: x_1 \in {Len(l)})
                     /\ Written_x' = 1
                     /\ UNCHANGED <<s, l, Changing_pc, Empty_list_pc, Range__pc, Names_pc, Items_pc, In_order_pc, No_range_pc, Later_pc, n, Last_pc, loop, x, Empty_list_loop, Empty_list_x, Range__loop, Range__x, Names_loop, Names_x, Items_loop, Items_x, In_order_loop, In_order_x, No_range_loop, No_range_x, Later_loop, Later_x, Last_loop, Last_x>>
-               ELSE /\ FALSE
+               ELSE /\ Written_pc' = "start"
+                    /\ Written_loop' = none
+                    /\ Written_x' = none
+                    /\ UNCHANGED <<s, l, Changing_pc, Empty_list_pc, Range__pc, Names_pc, Items_pc, In_order_pc, No_range_pc, Later_pc, n, Last_pc, loop, x, Empty_list_loop, Empty_list_x, Range__loop, Range__x, Names_loop, Names_x, Items_loop, Items_x, In_order_loop, In_order_x, No_range_loop, No_range_x, Later_loop, Later_x, Last_loop, Last_x>>
 
 Written_a_ ==
     /\ Written_pc = "a_"
@@ -194,7 +212,10 @@ Written_a_ ==
                             /\ Written_loop' = SelectSeq(<<>>, LAMBDA x_1: x_1 \in {Len(l)})
                             /\ Written_x' = 1
                             /\ UNCHANGED <<s, l, Changing_pc, Empty_list_pc, Range__pc, Names_pc, Items_pc, In_order_pc, No_range_pc, Later_pc, n, Last_pc, loop, x, Empty_list_loop, Empty_list_x, Range__loop, Range__x, Names_loop, Names_x, Items_loop, Items_x, In_order_loop, In_order_x, No_range_loop, No_range_x, Later_loop, Later_x, Last_loop, Last_x>>
-                       ELSE /\ FALSE
+                       ELSE /\ Written_pc' = "start"
+                            /\ Written_loop' = none
+                            /\ Written_x' = none
+                            /\ UNCHANGED <<s, l, Changing_pc, Empty_list_pc, Range__pc, Names_pc, Items_pc, In_order_pc, No_range_pc, Later_pc, n, Last_pc, loop, x, Empty_list_loop, Empty_list_x, Range__loop, Range__x, Names_loop, Names_x, Items_loop, Items_x, In_order_loop, In_order_x, No_range_loop, No_range_x, Later_loop, Later_x, Last_loop, Last_x>>
        ELSE /\ Written_pc' = "a_"
             /\ Written_loop' = Tail(Written_loop)
             /\ Written_x' = Head(Written_loop)
@@ -211,7 +232,10 @@ In_order_start ==
             /\ In_order_loop' = SubSeq(<<Len(l)>>, 2, Len(<<Len(l)>>))
             /\ In_order_x' = <<Len(l)>>[1]
             /\ UNCHANGED <<s, l, Changing_pc, Empty_list_pc, Range__pc, Names_pc, Items_pc, Written_pc, No_range_pc, Later_pc, n, Last_pc, loop, x, Empty_list_loop, Empty_list_x, Range__loop, Range__x, Names_loop, Names_x, Items_loop, Items_x, Written_loop, Written_x, No_range_loop, No_range_x, Later_loop, Later_x, Last_loop, Last_x>>
-       ELSE /\ FALSE
+       ELSE /\ In_order_pc' = "start"
+            /\ In_order_loop' = none
+            /\ In_order_x' = none
+            /\ UNCHANGED <<s, l, Changing_pc, Empty_list_pc, Range__pc, Names_pc, Items_pc, Written_pc, No_range_pc, Later_pc, n, Last_pc, loop, x, Empty_list_loop, Empty_list_x, Range__loop, Range__x, Names_loop, Names_x, Items_loop, Items_x, Written_loop, Written_x, No_range_loop, No_range_x, Later_loop, Later_x, Last_loop, Last_x>>
 
 In_order_a_ ==
     /\ In_order_pc = "a_"
@@ -220,7 +244,10 @@ In_order_a_ ==
             /\ In_order_loop' = SubSeq(<<Len(l)>>, 2, Len(<<Len(l)>>))
             /\ In_order_x' = <<Len(l)>>[1]
             /\ UNCHANGED <<s, l, Changing_pc, Empty_list_pc, Range__pc, Names_pc, Items_pc, Written_pc, No_range_pc, Later_pc, n, Last_pc, loop, x, Empty_list_loop, Empty_list_x, Range__loop, Range__x, Names_loop, Names_x, Items_loop, Items_x, Written_loop, Written_x, No_range_loop, No_range_x, Later_loop, Later_x, Last_loop, Last_x>>
-       ELSE /\ FALSE
+       ELSE /\ In_order_pc' = "start"
+            /\ In_order_loop' = none
+            /\ In_order_x' = none
+            /\ UNCHANGED <<s, l, Changing_pc, Empty_list_pc, Range__pc, Names_pc, Items_pc, Written_pc, No_range_pc, Later_pc, n, Last_pc, loop, x, Empty_list_loop, Empty_list_x, Range__loop, Range__x, Names_loop, Names_x, Items_loop, Items_x, Written_loop, Written_x, No_range_loop, No_range_x, Later_loop, Later_x, Last_loop, Last_x>>
 
 In_order_process ==
     \/ In_order_start

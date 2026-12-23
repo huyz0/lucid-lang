@@ -4,7 +4,7 @@ use crate::expr::{part, sort, Cx, Duty, Env, State, R};
 use crate::model::Name;
 use crate::smt;
 use crate::value::{Ty, Val};
-use qedo_core::ast::{AssignOp, Case, Expr, ExprKind as E, Init, Stmt, StmtKind, TypeExpr};
+use qedo_core::ast::{AssignOp, Expr, ExprKind as E, Init, Stmt, StmtKind, TypeExpr};
 use qedo_core::Span;
 
 /// The position of a process that has ended.
@@ -23,6 +23,9 @@ enum Op<'a> {
     Case(&'a Expr, &'a Expr, usize),
     For(&'a [qedo_core::ast::Ident], &'a Expr, Vec<Op<'a>>),
     Jump(usize),
+    /// The end of a `loop:` that starts there. A pass that ended a step goes
+    /// on with the next pass; any other ends one here.
+    Again(usize),
     Then(usize),
     Stop,
     End,
@@ -41,6 +44,9 @@ pub struct Path {
     pub picks: Vec<Pick>,
     /// Positions the step may change, with their sorts.
     pub touched: Vec<(String, String)>,
+    /// Where the step started, or the start of the `loop:` that it went back
+    /// to since.
+    from: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -61,6 +67,8 @@ pub struct Check {
 struct Labels<'a> {
     /// Index of each `then`, and its label.
     thens: Vec<(usize, Option<&'a str>, usize)>,
+    /// The end of each `loop:` that seems to end a step in every pass.
+    ends: Vec<(usize, usize)>,
     /// Nothing has run yet in the current step.
     fresh: bool,
 }
@@ -112,12 +120,34 @@ struct Process<'a> {
 fn canon(code: &[Op], mut at: usize) -> Option<usize> {
     for _ in 0..=code.len() {
         match code[at] {
-            Op::Jump(to) => at = to,
+            Op::Jump(to) | Op::Again(to) => at = to,
             Op::Enter | Op::Leave => at += 1,
             _ => return Some(at),
         }
     }
     None
+}
+
+/// Whether a pass of the loop that ends at `end` and starts at `head` may come
+/// to its end without ending a step.
+fn may_pass(code: &[Op], head: usize, end: usize) -> bool {
+    let mut seen = vec![false; code.len()];
+    let mut todo = vec![head];
+    while let Some(at) = todo.pop() {
+        if at == end {
+            return true;
+        }
+        if std::mem::replace(&mut seen[at], true) {
+            continue;
+        }
+        match code[at] {
+            Op::Then(_) | Op::Again(_) | Op::Stop | Op::End => {}
+            Op::Jump(to) => todo.push(to),
+            Op::Test(_, to) | Op::Case(_, _, to) => todo.extend([to, at + 1]),
+            _ => todo.push(at + 1),
+        }
+    }
+    false
 }
 
 fn block<'a>(cx: &Cx, body: &'a [Stmt], code: &mut Vec<Op<'a>>, at: &mut Labels<'a>) -> R<()> {
@@ -174,9 +204,7 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
                 code.push(Op::Jump(0));
                 code[test] = Op::Case(scrutinee, &case.pattern, code.len());
             }
-            // Otherwise there may be no case for a value.
-            let any = |c: &Case| matches!(&c.pattern.kind, E::Name(n) if n.name == "_");
-            at.fresh = fresh && (fresh_before || cases.iter().any(any));
+            at.fresh = fresh;
             for end in ends {
                 code[end] = Op::Jump(code.len());
             }
@@ -203,8 +231,11 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
                 at.thens.push((code.len(), None, line));
                 code.push(Op::Then(0));
                 at.fresh = true;
+                code.push(Op::Jump(head));
+            } else {
+                at.ends.push((code.len(), line));
+                code.push(Op::Again(head));
             }
-            code.push(Op::Jump(head));
         }
         StmtKind::Then { label, .. } => {
             let label = label.as_ref().map(|l| l.name.as_str());
@@ -245,6 +276,17 @@ fn process<'a>(cx: &Cx, body: &'a [Stmt], labels: &mut Vec<(String, usize)>) -> 
             Some((_, old)) if label.is_some() => *old = name,
             Some(_) => {}
             None => steps.push((next, name)),
+        }
+    }
+    for (end, line) in at.ends {
+        let Op::Again(head) = code[end] else { continue };
+        let head = canon(&code, head).ok_or_else(|| forever(line))?;
+        code[end] = Op::Again(head);
+        if may_pass(&code, head, end) && steps.iter().all(|(p, _)| *p != head) {
+            steps.push((
+                head,
+                format!("line {}", code[head].line(cx).unwrap_or(line)),
+            ));
         }
     }
     Ok(Process { code, entry, steps })
@@ -441,6 +483,7 @@ impl<'a> System<'a> {
             state: state.clone(),
             picks: vec![],
             touched: vec![],
+            from: 0,
         };
         for action in &run.cx.m.actions {
             run.action(action, start(action.name.name.clone()))?;
@@ -469,6 +512,7 @@ impl<'a> System<'a> {
                 run.process = Some(position.clone());
                 for (at, label) in &p.steps {
                     let mut path = up(start(label));
+                    path.from = *at;
                     let now = smt::select(&state[&position], &me);
                     path.cond.push(smt::eq(&now, &at.to_string()));
                     for path in run.run(&p.code, *at, path, vec![], vec![])? {
@@ -622,7 +666,12 @@ impl<'a> Run<'_, 'a> {
                     at = *to;
                     continue;
                 }
-                Op::Then(next) => {
+                Op::Again(head) if path.from > *head => {
+                    path.from = *head;
+                    at = *head;
+                    continue;
+                }
+                Op::Then(next) | Op::Again(next) => {
                     self.goto(path, *next as i64);
                     return Ok(vec![]);
                 }

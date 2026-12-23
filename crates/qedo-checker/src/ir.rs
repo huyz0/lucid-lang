@@ -198,6 +198,12 @@ pub enum I {
         next: usize,
         clear: Vec<Local>,
     },
+    /// The end of a `loop:` that starts at `head`. A pass that ended a step
+    /// goes on with the next pass; any other ends one here.
+    Again {
+        head: usize,
+        clear: Vec<Local>,
+    },
     Stop,
     Fail(String),
     Assert(E, String),
@@ -220,6 +226,30 @@ pub enum I {
     },
     /// End of the body.
     End,
+}
+
+/// Whether a pass of the loop that ends at `end` and starts at `head` may come
+/// to its end without ending a step.
+pub fn may_pass(code: &[Ins], head: usize, end: usize) -> bool {
+    let mut seen = vec![false; code.len()];
+    let mut todo = vec![head];
+    while let Some(pc) = todo.pop() {
+        if pc == end {
+            return true;
+        }
+        if std::mem::replace(&mut seen[pc], true) {
+            continue;
+        }
+        match &code[pc].i {
+            I::Then { .. } | I::Again { .. } | I::Stop | I::Fail(_) | I::End => {}
+            I::Jump(t) => todo.push(*t),
+            I::JumpIfNot(_, t) | I::Match { otherwise: t, .. } | I::ForNext { exit: t, .. } => {
+                todo.extend([*t, pc + 1])
+            }
+            _ => todo.push(pc + 1),
+        }
+    }
+    false
 }
 
 #[derive(Clone, Debug, Default)]

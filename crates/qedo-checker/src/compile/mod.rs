@@ -240,6 +240,9 @@ pub(crate) struct ProcBuild {
     /// Instruction index of each `then`, the label and progress flag of the
     /// step it starts, and the loop locals alive across it.
     pub thens: Vec<(usize, Option<Sym>, bool, Vec<Local>)>,
+    /// The end of each `loop:` that seems to end a step in every pass, and the
+    /// loop locals alive across it.
+    pub ends: Vec<(usize, Vec<Local>)>,
 }
 
 /// The scope an expression or statement is compiled in.

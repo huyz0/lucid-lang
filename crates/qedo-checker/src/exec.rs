@@ -161,6 +161,9 @@ struct Work<'s> {
     frame: Vec<Value>,
     /// Events after the step's own (which [`Run::step`] holds).
     events: Vec<Event>,
+    /// Where the step started, or the start of the `loop:` that it went back
+    /// to since.
+    from: usize,
 }
 
 impl<'s> Work<'s> {
@@ -170,6 +173,7 @@ impl<'s> Work<'s> {
             changes: Vec::new(),
             frame,
             events: Vec::new(),
+            from: 0,
         }
     }
 
@@ -197,6 +201,7 @@ impl<'s> Work<'s> {
             changes: pool::copy_changes(&self.changes),
             frame: pool::copy(&self.frame),
             events: self.events.clone(),
+            from: self.from,
         }
     }
 }
@@ -555,7 +560,9 @@ fn process_step(m: &Model, state: &[Value], unit: &Unit, out: &mut Vec<Step>) {
         monitor: false,
         events: &[],
     };
-    r.exec(pc, Work::new(state, frame));
+    let mut w = Work::new(state, frame);
+    w.from = pc;
+    r.exec(pc, w);
     *out = r.out;
 }
 
@@ -696,6 +703,26 @@ impl Run<'_> {
             events,
             progress: self.progress,
         });
+    }
+
+    /// Ends a process step; the next one starts at `next`.
+    fn end_step(&mut self, mut w: Work<'_>, next: usize, clear: &[Local]) {
+        let (a, c) = self.me.expect("then runs in a process");
+        let actor = &self.m.actors[a as usize];
+        w.set(
+            actor.slot(c, actor.pc.expect("pc")),
+            Value::Int(next as i64),
+        );
+        for l in clear {
+            set_local(&mut w.frame, *l, Value::None);
+        }
+        if let Some((base, n)) = actor.frame {
+            for l in 0..n {
+                let v = w.frame.get(l as usize).cloned().unwrap_or(Value::None);
+                w.set((base + c * n + l) as usize, v);
+            }
+        }
+        self.finish(w);
     }
 
     /// Runs instructions from `pc`, forking at every `pick`.
@@ -847,23 +874,14 @@ impl Run<'_> {
                     }
                     pc += 1;
                 }
-                I::Then { next, clear } => {
-                    let (a, c) = self.me.expect("then runs in a process");
-                    let actor = &self.m.actors[a as usize];
-                    w.set(
-                        actor.slot(c, actor.pc.expect("pc")),
-                        Value::Int(*next as i64),
-                    );
-                    for l in clear {
-                        set_local(&mut w.frame, *l, Value::None);
+                I::Then { next, clear } => return self.end_step(w, *next, clear),
+                I::Again { head, clear } => {
+                    // Without a step since the pass began, it ends one here.
+                    if w.from <= *head {
+                        return self.end_step(w, *head, clear);
                     }
-                    if let Some((base, n)) = actor.frame {
-                        for l in 0..n {
-                            let v = w.frame.get(l as usize).cloned().unwrap_or(Value::None);
-                            w.set((base + c * n + l) as usize, v);
-                        }
-                    }
-                    return self.finish(w);
+                    w.from = *head;
+                    pc = *head;
                 }
                 I::Stop | I::End => {
                     if self.process {
@@ -1345,6 +1363,7 @@ impl Run<'_> {
             let mut events = w.events.clone();
             events.push(Event::Receive { who: self.me, msg });
             out.push(Work {
+                from: w.from,
                 base: w.base,
                 changes,
                 frame,

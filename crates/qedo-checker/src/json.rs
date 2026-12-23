@@ -503,6 +503,12 @@ pub fn step_exits(code: &[Ins], at: usize) -> (Vec<usize>, bool) {
             I::Stop | I::End => done = true,
             I::Fail(_) => {}
             I::Jump(t) => todo.push(*t),
+            I::Again { head, .. } => {
+                if may_pass(code, *head, pc) && !next.contains(head) {
+                    next.push(*head);
+                }
+                todo.push(*head);
+            }
             I::JumpIfNot(_, t) | I::Match { otherwise: t, .. } | I::ForNext { exit: t, .. } => {
                 todo.push(*t);
                 todo.push(pc + 1);
@@ -1131,5 +1137,40 @@ mod tests {
             ins(I::End),
         ];
         assert_eq!(step_exits(&code, 0), (vec![3, 5], true));
+        // A pass that may take no step ends one where the loop starts.
+        let next = |exit| I::ForNext {
+            iter: 0,
+            vars: vec![],
+            exit,
+        };
+        let then = |next| I::Then {
+            next,
+            clear: vec![],
+        };
+        let again = |head| I::Again {
+            head,
+            clear: vec![],
+        };
+        // 0: for … exit 3; 1: then 2; 2: jump 0; 3: again 0
+        let code = vec![ins(next(3)), ins(then(2)), ins(I::Jump(0)), ins(again(0))];
+        assert_eq!(step_exits(&code, 0), (vec![0, 2], false));
+        // One that always takes one goes on: 0: then 1; 1: again 0
+        let code = vec![ins(then(1)), ins(again(0))];
+        assert_eq!(step_exits(&code, 1), (vec![1], false));
+        assert!(!may_pass(&code, 0, 1));
+        // 0: if not c goto 2; 1: fail; 2: match, or 4; 3: end; 4: again 0
+        let code = vec![
+            ins(I::JumpIfNot(lit(), 2)),
+            ins(I::Fail("no".into())),
+            ins(I::Match {
+                value: lit(),
+                pat: Pat::Any,
+                otherwise: 4,
+            }),
+            ins(I::End),
+            ins(again(0)),
+        ];
+        assert!(may_pass(&code, 0, 4));
+        assert!(!may_pass(&code, 1, 4) && !may_pass(&code, 3, 4));
     }
 }

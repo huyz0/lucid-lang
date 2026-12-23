@@ -31,4 +31,21 @@ actor Missing:
                 case down:
                     then e
 
+# All cases are there, so the loop adds no step of its own.
+actor All:
+    process:
+        loop:
+            n = 1
+            then f
+            n = 2
+            match op:
+                case up:
+                    then g
+                case down:
+                    then h
+                case stay:
+                    then h
+
 expect "few": always n <= 3
+expect "g": always (All is at g implies n == 2)
+expect "at": always (Missing is at d or Missing is at e)

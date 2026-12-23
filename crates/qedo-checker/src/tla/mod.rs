@@ -666,7 +666,7 @@ impl<'m> Writer<'m> {
             let prog = &m.programs[p.prog as usize];
             let per = (!actor.single).then_some(a as u32);
             for l in 0..n {
-                let stays = |i: &Ins| matches!(&i.i, I::Then { clear, .. } if !clear.contains(&l));
+                let stays = |i: &Ins| matches!(&i.i, I::Then { clear, .. } | I::Again { clear, .. } if !clear.contains(&l));
                 if !prog.code.iter().any(stays) {
                     continue;
                 }

@@ -3,8 +3,7 @@
 use super::{BindKind, Compiler, Cx, ProcBuild, G};
 use crate::infer;
 use crate::ir::*;
-use crate::value::Value;
-use qedo_core::ast::{self, BinaryOp, ExprKind, StmtKind};
+use qedo_core::ast::{self, ExprKind, StmtKind};
 use qedo_core::Span;
 use std::collections::HashMap;
 
@@ -140,11 +139,9 @@ impl Compiler<'_> {
                 let before = cx.effect;
                 let mut after = before;
                 let mut all_fresh = true;
-                let mut pats = vec![];
                 for case in cases {
                     cx.push();
                     let pat = self.pattern(cx, &case.pattern);
-                    pats.push(pat.clone());
                     if let Some(t) = &ty {
                         if !infer::may_match(t, &pat) {
                             let t = t.show(self.synced());
@@ -178,7 +175,7 @@ impl Compiler<'_> {
                     }
                 }
                 cx.effect = after;
-                cx.fresh = all_fresh && (fresh_before || infer::covers(ty.as_ref(), &pats));
+                cx.fresh = all_fresh;
                 let end = code.len();
                 for j in ends {
                     code[j].i = I::Jump(end);
@@ -190,7 +187,6 @@ impl Compiler<'_> {
                 body,
             } => {
                 let d = self.expr(cx, domain);
-                let runs = never_empty(&d);
                 cx.push();
                 let iter = cx.local("<loop>", BindKind::Scoped);
                 let vars: Vec<Local> = names
@@ -218,8 +214,6 @@ impl Compiler<'_> {
                     *e = exit;
                 }
                 cx.pop();
-                // Without elements, no `then` of the body is reached.
-                cx.fresh &= fresh_before || runs;
             }
             StmtKind::Loop(body) => {
                 if cx.proc.is_none() {
@@ -232,11 +226,20 @@ impl Compiler<'_> {
                 let head = code.len();
                 self.block(cx, body, code);
                 // Each pass through a loop ends a step, as if the body ended
-                // with `then`, unless it already does.
+                // with `then`, unless it already does. A `for` without
+                // elements or a `match` without a case for the value may still
+                // get through without a step, which shows only as it runs.
                 if !cx.fresh {
                     self.then(cx, code, None, false, span);
+                    Self::emit(code, I::Jump(head), span);
+                    return;
                 }
-                Self::emit(code, I::Jump(head), span);
+                let clear = vec![];
+                let end = Self::emit(code, I::Again { head, clear }, span);
+                let keep = cx.for_locals.clone();
+                if let Some(p) = cx.proc.as_mut() {
+                    p.ends.push((end, keep));
+                }
             }
             StmtKind::Then { label, modifiers } => {
                 if cx.proc.is_none() {
@@ -427,7 +430,7 @@ impl Compiler<'_> {
         let canon = |mut pc: usize, code: &[Ins]| -> Option<usize> {
             for _ in 0..=code.len() {
                 match code[pc].i {
-                    I::Jump(t) => pc = t,
+                    I::Jump(t) | I::Again { head: t, .. } => pc = t,
                     _ => return Some(pc),
                 }
             }
@@ -446,7 +449,7 @@ impl Compiler<'_> {
         if progress_first {
             progress.push(entry);
         }
-        let all: Vec<Local> = (0..frame).collect();
+        let ends_with_step = |keep: &[Local]| (0..frame).filter(|l| !keep.contains(l)).collect();
         for (at, label, prog, keep) in &build.thens {
             let Some(next) = canon(at + 1, &code) else {
                 self.error(
@@ -455,7 +458,7 @@ impl Compiler<'_> {
                 );
                 continue;
             };
-            let clear = all.iter().copied().filter(|l| !keep.contains(l)).collect();
+            let clear = ends_with_step(keep);
             code[*at].i = I::Then { next, clear };
             if let Some(l) = label {
                 let ps = labels.entry(*l).or_default();
@@ -478,6 +481,15 @@ impl Compiler<'_> {
             })
             .collect();
         positions.push(entry);
+        for (end, keep) in &build.ends {
+            if let I::Again { head, clear } = &mut code[*end].i {
+                *clear = ends_with_step(keep);
+                let head = *head;
+                if may_pass(&code, head, *end) {
+                    positions.push(head);
+                }
+            }
+        }
         for p in positions {
             if let std::collections::hash_map::Entry::Vacant(e) = label_at.entry(p) {
                 let name = if matches!(code[p].i, I::End) {
@@ -519,18 +531,5 @@ impl Compiler<'_> {
                 self.m.slots[slot].init = SlotInit::Fixed(crate::value::Value::Int(entry as i64));
             }
         }
-    }
-}
-
-/// Whether a loop over `e` certainly has something to go through.
-fn never_empty(e: &E) -> bool {
-    match &e.k {
-        K::Lit(Value::Set(s)) => !s.is_empty(),
-        K::Lit(Value::List(xs)) => !xs.is_empty(),
-        K::Set(xs) | K::List(xs) => !xs.is_empty(),
-        K::Binary(BinaryOp::Range, a, b) => {
-            matches!((&a.k, &b.k), (K::Lit(Value::Int(a)), K::Lit(Value::Int(b))) if a <= b)
-        }
-        _ => false,
     }
 }

@@ -149,7 +149,13 @@ pub fn instruction(i: &I, f: &mut dyn FnMut(&E, Option<Slot>)) {
             lval(target, &mut |e| f(e, None));
             f(duration, None);
         }
-        I::Jump(_) | I::ForNext { .. } | I::Then { .. } | I::Stop | I::Fail(_) | I::End => {}
+        I::Jump(_)
+        | I::ForNext { .. }
+        | I::Then { .. }
+        | I::Again { .. }
+        | I::Stop
+        | I::Fail(_)
+        | I::End => {}
     }
 }
 
