@@ -6,6 +6,7 @@ import {
   type EditorState,
   type Extension,
   type Range,
+  type Transaction,
 } from "@codemirror/state";
 import {
   Decoration,
@@ -14,6 +15,7 @@ import {
   gutter,
   keymap,
 } from "@codemirror/view";
+import { invertedEffects } from "@codemirror/commands";
 import { foldedRanges, unfoldEffect } from "@codemirror/language";
 
 /** A line that the debugger stops at. */
@@ -30,29 +32,34 @@ interface Placed {
 
 const replace = StateEffect.define<Breakpoint[]>();
 const toggle = StateEffect.define<number>();
+/** Puts back the breakpoints at lines that an edit had deleted. */
+const restore = StateEffect.define<number[]>();
+
+/** A breakpoint goes with its line, and is gone when the line is. */
+function carried(items: Placed[], tr: Transaction): Placed[] {
+  const lines = new Map<number, Placed>();
+  const old = tr.startState.doc;
+  const cuts: [number, number][] = [];
+  tr.changes.iterChanges((from, to, start, end) => {
+    if (start === end) cuts.push([from, to]);
+  });
+  for (const { at } of items) {
+    const next = Math.min(old.lineAt(at).to + 1, old.length);
+    if (cuts.some(([from, to]) => from <= at && at < to && to >= next))
+      continue;
+    const moved = tr.changes.mapPos(at, 1, MapMode.TrackDel);
+    if (moved == null) continue;
+    const start = tr.state.doc.lineAt(moved).from;
+    // The debugger has not seen the new text yet.
+    lines.set(start, { at: start, refused: false });
+  }
+  return [...lines.values()];
+}
+
 const placed = StateField.define<Placed[]>({
   create: () => [],
   update(items, tr) {
-    if (tr.docChanged) {
-      // A breakpoint goes with its line, and is gone when the line is.
-      const lines = new Map<number, Placed>();
-      const old = tr.startState.doc;
-      const cuts: [number, number][] = [];
-      tr.changes.iterChanges((from, to, start, end) => {
-        if (start === end) cuts.push([from, to]);
-      });
-      for (const { at } of items) {
-        const next = Math.min(old.lineAt(at).to + 1, old.length);
-        if (cuts.some(([from, to]) => from <= at && at < to && to >= next))
-          continue;
-        const moved = tr.changes.mapPos(at, 1, MapMode.TrackDel);
-        if (moved == null) continue;
-        const start = tr.state.doc.lineAt(moved).from;
-        // The debugger has not seen the new text yet.
-        lines.set(start, { at: start, refused: false });
-      }
-      items = [...lines.values()];
-    }
+    if (tr.docChanged) items = carried(items, tr);
     for (const effect of tr.effects) {
       const { doc } = tr.state;
       if (effect.is(toggle)) {
@@ -68,6 +75,14 @@ const placed = StateField.define<Placed[]>({
           if (line < 1 || line > doc.lines) continue;
           const at = doc.line(line).from;
           lines.set(at, { at, refused });
+        }
+        items = [...lines.values()];
+      } else if (effect.is(restore)) {
+        const lines = new Map(items.map((item) => [item.at, item]));
+        for (const line of effect.value) {
+          if (line > doc.lines) continue;
+          const at = doc.line(line).from;
+          if (!lines.has(at)) lines.set(at, { at, refused: false });
         }
         items = [...lines.values()];
       } else continue;
@@ -156,6 +171,14 @@ export function breakpoints(changed: () => void): Extension {
   };
   return [
     placed,
+    // Undo brings back what an edit deleted.
+    invertedEffects.of((tr) => {
+      const before = tr.startState.field(placed);
+      if (!tr.docChanged || carried(before, tr).length === before.length)
+        return [];
+      const { doc } = tr.startState;
+      return [restore.of(before.map(({ at }) => doc.lineAt(at).number))];
+    }),
     current,
     gutter({
       class: "cm-breakpoints",

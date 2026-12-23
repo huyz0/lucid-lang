@@ -292,7 +292,6 @@ export function createDebugger(options: Options) {
     stopped = null;
     if (running) options.mark(null);
     starting = running = false;
-    $("preview").classList.remove("stepping");
     frames = [];
     total = frame = 0;
   }
@@ -388,7 +387,6 @@ export function createDebugger(options: Options) {
       }
       starting = false;
       running = true;
-      $("preview").classList.add("stepping");
       about = said.join("").trim();
       const problem = stopped.text;
       if (problem) {
@@ -525,7 +523,7 @@ export function createDebugger(options: Options) {
         options.interrupt();
       }
       end();
-      panel.querySelector("button")?.focus();
+      (panel.querySelector("button") ?? $("debugTab")).focus();
     });
     stop.dataset.command = "stop";
     return stop;

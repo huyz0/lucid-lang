@@ -187,7 +187,27 @@ export async function testDebugger(page: Page) {
   await page.locator("#editor .cm-line").nth(13).click({ clickCount: 3 });
   await page.keyboard.press("Delete");
   assert.equal(await dots.count(), 1);
+  // Undo brings it back, also after everything is deleted.
   await page.keyboard.press("Control+z");
+  assert.equal(await dots.count(), 2);
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Delete");
+  assert.equal(await dots.count(), 0);
+  await page.keyboard.press("Control+z");
+  assert.equal(await dots.count(), 2);
+  // A rename in the picture changes many lines, and leaves the others.
+  await page.click("#buildTab");
+  await page.locator("#builder").getByText("alice").first().dblclick();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.insertText("anna");
+  await page.keyboard.press("Enter");
+  await page.locator("#editor .cm-line").getByText("anna").first().waitFor();
+  assert.equal(await dots.count(), 2);
+  await page.click("#editor .cm-content");
+  await page.keyboard.press("Control+z");
+  assert.equal(await page.locator("#editor").getByText("anna").count(), 0);
+  assert.equal(await dots.count(), 2);
+  await gutter(14);
 
   // Breakpoints follow their line, are kept for each draft, and F9 sets them.
   await page.locator("#files .file button").getByText("bank.qed").click();

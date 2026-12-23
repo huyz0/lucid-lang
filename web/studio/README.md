@@ -26,7 +26,7 @@ A check stops after 15 seconds. For a larger model use [`qedo check`](../../skil
 - **Values** shows variables, actors and channels, and what the step changed. **Watch** an expression such as `x + 1` to see its value at each step.
 - Click a step in **The run so far** to look at it, or to go back to it.
 
-An edit ends the run, because the model is checked again. Breakpoints stay until you close the page.
+An edit ends the run, because the model is checked again. Breakpoints stay with their lines until you close the page.
 
 This is the debugger that [`qedo dap`](https://huyz0.github.io/qedo/docs/debug) runs in other editors. Here it is part of the page.
 

@@ -435,9 +435,9 @@ const editor = createEditor(
   },
   $("cursor"),
   (pos, clicked, fallback) => {
-    // A click in the code does not leave a run that is being stepped through.
-    const stepping = $("preview").matches(".debugging.stepping");
-    if (!stepping) builder.follow(pos, clicked, fallback);
+    // A click in the code does not leave the debugger.
+    const debugging = $("preview").classList.contains("debugging");
+    if (!debugging) builder.follow(pos, clicked, fallback);
   },
   followOutline,
   icon,
@@ -1566,7 +1566,9 @@ function showModel(m: T.Model, resume?: Resume) {
       return row;
     });
     $("results").prepend(...buttons);
-    atIndex(buttons, 0).click();
+    // A check that comes back does not leave the tab that is open.
+    if (resume) reset(null, resume);
+    else atIndex(buttons, 0).click();
   } else reset(null, resume ?? {});
   debug.sync(models, models.indexOf(m));
 }
