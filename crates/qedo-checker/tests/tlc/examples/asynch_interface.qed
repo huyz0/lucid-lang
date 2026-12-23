@@ -1,0 +1,24 @@
+# A handshake for one value at a time: the sender flips `ready`, the receiver
+# flips `ack`.
+# Ported from tlaplus/Examples, SpecifyingSystems/AsynchronousInterface.
+model "Asynchronous interface"
+
+type Data = d1 | d2 | d3
+
+var value: Data = any
+var ready: 0..1 = any
+var ack: 0..1 = any
+assume ack == ready
+
+action Send:
+    when ready == ack
+    pick d from Data
+    value = d
+    ready = 1 - ready
+
+action Receive:
+    when ready != ack
+    ack = 1 - ack
+
+expect "a value waits until it is received": always (was ready != was ack implies value == was value)
+expect "each value is received": ready != ack leads to ready == ack

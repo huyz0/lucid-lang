@@ -1,0 +1,7 @@
+Checking "Sum of a list"
+  ✓ "the total so far" holds
+  ✓ "the total is right" holds
+  ✓ "it ends" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 5 properties hold in all 4,492 reachable states.

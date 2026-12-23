@@ -1,0 +1,49 @@
+# A key-value store where each transaction works on its own snapshot. It may
+# commit only if no key that it wrote was committed by another one meanwhile.
+# Ported from tlaplus/Examples, KeyValueStore/KeyValueStore.tla.
+model "Key-value store with snapshots"
+
+const Keys = {k1, k2}
+const Vals = {v1, v2}
+var store: map Keys to (Vals or none) = {k: none for k in Keys}
+
+actor Tx count 2:
+    var open: bool = false
+    var snapshot: map Keys to (Vals or none) = {k: none for k in Keys}
+    var written: set of Keys = {}
+    var missed: set of Keys = {}
+
+    action Open:
+        when not open
+        open = true
+        snapshot = store
+    action Write(k: Keys, v: Vals):
+        when open and snapshot[k] != v
+        snapshot[k] = v
+        written = with(written, k)
+    action Remove(k: Keys):
+        when open and snapshot[k] != none
+        snapshot[k] = none
+        written = with(written, k)
+    action RollBack:
+        when open
+        open = false
+        snapshot = {k: none for k in Keys}
+        written = {}
+        missed = {}
+    action Commit:
+        when open and missed & written == {}
+        for k in written:
+            store[k] = snapshot[k]
+        for t in Tx:
+            if t.open and t != me:
+                Tx[t.id].missed = t.missed | written
+        open = false
+        snapshot = {k: none for k in Keys}
+        written = {}
+        missed = {}
+
+expect "a transaction knows what it missed": always (all t in Tx where t.open: all k in Keys
+    where store[k] != t.snapshot[k] and k not in t.written: k in t.missed)
+expect "a closed transaction leaves nothing": always (all t in Tx where not t.open:
+    t.written == {} and t.missed == {} and (all k in Keys: t.snapshot[k] == none))

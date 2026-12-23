@@ -123,7 +123,7 @@ request.
 
 | File | What it checks |
 |---|---|
-| `tests/golden.rs` | Full reports of the small feature models in `tests/cases/`, the 26 ported classics (`tests/expected/`) and the TLA+ mirrors (`tests/tlc/`). `UPDATE_GOLDEN=1` rewrites them; review the diff. |
+| `tests/golden.rs` | Full reports of the small feature models in `tests/cases/`, the 26 ported classics (`tests/expected/`) and the TLA+ mirrors and ports (`tests/tlc/`). `UPDATE_GOLDEN=1` rewrites them; review the diff. |
 | `tests/runtime.rs` | Every runtime error message, one tiny model each. |
 | `tests/compile_errors.rs` | Model errors, one snippet each. |
 | `tests/conform.rs` | Trace checking and test generation with the models in `tests/conform/`; generated tests of every example and classic are checked as logs and must conform. |
@@ -134,6 +134,7 @@ request.
 | `tests/json.rs` | Qedo View JSON of the examples, the classics and some feature cases, saved as the renderer's fixtures in `web/qedo-react/test/fixtures` (`UPDATE_GOLDEN=1` rewrites them). |
 | `bench/bench.py` | Times and peak memory of larger models in `bench/models/` (not run in CI). |
 | `tests/tlc/cross_check.py` | Compares state counts and counterexample lengths with TLC: `python3 tests/tlc/cross_check.py tla2tools.jar target/release/qedo`. |
+| `tests/tlc/cross_check_examples.py` | Compares the 29 models in `tests/tlc/examples`, ported from the [official TLA+ examples](https://github.com/tlaplus/Examples), with the originals. It takes the `specifications` folder of that repository as a third argument. |
 
 Coverage must stay at or above 95% of lines, and `cargo mutants -p qedo-checker`
 must report no missed mutants.

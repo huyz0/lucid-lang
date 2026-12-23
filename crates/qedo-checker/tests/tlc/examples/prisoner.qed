@@ -1,0 +1,37 @@
+# Prisoners visit a cell with one light. One of them counts how often the light
+# was on, and announces when everyone must have been there. If the light may be
+# on at the start, each of the others turns it on twice.
+# Ported from tlaplus/Examples, Prisoners_Single_Switch/Prisoner.tla.
+model "Prisoners and one switch"
+
+const Known = 0                # 1 if all know that the light is off at the start
+def limit = 1 if Known == 1 else 2
+def threshold = 3 if Known == 1 else 5
+
+var light: bool = any
+var counted: 1..6 = 1
+var announced: bool = false
+var visited: set of 1..3 = {}
+assume Known == 1 implies not light
+
+actor Counter:
+    action Visit:
+        visited = with(visited, 1)
+        if light:
+            light = false
+            counted += 1
+        announced = counted >= threshold
+
+actor Other count 2:
+    var signalled: 0..2 = 0
+    action Visit:
+        visited = with(visited, me.id + 1)
+        if not light and signalled < limit:
+            light = true
+            signalled += 1
+
+expect "an announcement is right": always (announced implies len(visited) == 3)
+expect "they are freed": eventually announced
+
+check:
+    Known in {0, 1}

@@ -1,0 +1,8 @@
+Checking "Reachable nodes"
+  ✓ "nodes after a marked one are not forgotten" holds
+  ✓ "marked and still to come" holds
+  ✓ "it marks what can be reached" holds
+  ✓ "it ends" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 6 properties hold in all 44 reachable states.

@@ -1,0 +1,18 @@
+# Lamport's exercise from "Teaching Concurrency": each process writes its own
+# variable and then reads the one of its neighbour. In the end some process has
+# read a 1.
+# Ported from tlaplus/Examples, TeachingConcurrency/Simple.tla.
+model "Teaching concurrency"
+
+const N = 5
+
+actor P count N:
+    var x: 0..1 = 0
+    var y: 0..1 = 0
+    process:
+        x = 1
+        then read
+        y = P[(me.id + N - 2) mod N + 1].x
+
+expect "someone reads a 1": always ((all p in P: p is done) implies (some p in P: p.y == 1))
+expect "all end": eventually (all p in P: p is done)

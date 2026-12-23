@@ -1,0 +1,6 @@
+Checking "Barrier"
+  ✓ "nobody leaves while others are outside" holds
+  ✓ "it opens again and again" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 64 reachable states.

@@ -1,0 +1,13 @@
+Checking "FIFO buffer"
+  ✓ "only stored messages come out" holds
+  ✓ "the buffer can fill" holds; it is reached in 6 steps:
+    0. initial state: input = { value: m1, ready: 0, ack: 0 }, output = { value: m1, ready: 0, ack: 0 }, queue = []
+    1. Send: input = { value: m1, ready: 1, ack: 0 }
+    2. Store: input = { value: m1, ready: 1, ack: 1 }, queue = [m1]
+    3. Send: input = { value: m1, ready: 0, ack: 1 }
+    4. Store: input = { value: m1, ready: 0, ack: 0 }, queue = [m1, m1]
+    5. Send: input = { value: m1, ready: 1, ack: 0 }
+    6. Store: input = { value: m1, ready: 1, ack: 1 }, queue = [m1, m1, m1]
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 3,864 reachable states.

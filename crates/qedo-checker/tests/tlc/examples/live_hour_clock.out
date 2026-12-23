@@ -1,0 +1,6 @@
+Checking "Hour clock"
+  ✓ "the clock always ticks again" holds
+  ✓ "every hour comes again" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 12 reachable states.

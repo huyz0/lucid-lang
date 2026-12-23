@@ -1,0 +1,7 @@
+Checking "Grow-only counter"
+  ✓ "nobody knows more about a node than itself" holds
+  ✓ "numbers only grow" holds
+  ✓ "all nodes agree in the end" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 5 properties hold in all 2,616 reachable states.

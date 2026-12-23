@@ -1,0 +1,5 @@
+Checking "Game of life"
+  ✓ "an empty board stays empty" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 3 properties hold in all 65,536 reachable states.

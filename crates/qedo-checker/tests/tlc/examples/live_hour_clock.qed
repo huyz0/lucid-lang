@@ -1,0 +1,11 @@
+# The clock of "Specifying Systems": it starts at any hour and ticks forever.
+# Ported from tlaplus/Examples, SpecifyingSystems/Liveness/LiveHourClock.tla.
+model "Hour clock"
+
+var hour: 1..12 = any
+
+action Tick:
+    hour = hour mod 12 + 1
+
+expect "the clock always ticks again": always eventually last step is Tick
+expect "every hour comes again": for each h in 1..12: always eventually hour == h

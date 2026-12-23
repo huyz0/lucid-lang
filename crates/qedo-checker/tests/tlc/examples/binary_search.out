@@ -1,0 +1,7 @@
+Checking "Binary search"
+  ✓ "the answer is right" holds
+  ✓ "it is not passed over" holds
+  ✓ "it ends" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 5 properties hold in all 1,971 reachable states.

@@ -1,0 +1,25 @@
+# A loop that adds up a list.
+# Ported from tlaplus/Examples, LoopInvariance/SumSequence.tla.
+model "Sum of a list"
+
+const MaxLength = 4
+var items: list of -1..3 max MaxLength = any
+var total: -4..12 = 0
+var at: 0..MaxLength = 0
+var finished: bool = false
+
+def sum_to(n: 0..MaxLength) = sum i in range(0, n): items[i]
+
+action Step:
+    when not finished
+    if at < len(items):
+        total += items[at]
+        at += 1
+    else:
+        finished = true
+
+done when finished
+
+expect "the total so far": always total == sum_to(at)
+expect "the total is right": always (finished implies total == sum_to(len(items)))
+expect "it ends": eventually finished

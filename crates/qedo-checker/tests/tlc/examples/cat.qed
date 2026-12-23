@@ -1,0 +1,27 @@
+# A cat hides in one of N boxes in a row and moves to a box beside it every
+# night. Each morning you may look in one box. Looking from box 2 up to box
+# N - 1, there once more, and back down, finds the cat.
+# Ported from tlaplus/Examples, Moving_Cat_Puzzle/Cat.tla.
+model "Moving cat"
+
+const N = 5
+type Direction = left | right
+type Box = 1..N
+
+var cat: Box = any
+var looked: 2..N - 1 = any
+var direction: Direction = any
+
+action Night:
+    pick b from {b for b in Box if abs(b - cat) == 1}
+    cat = b
+    let next_box = looked + 1 if direction == right else looked - 1
+    if next_box in 2..N - 1:
+        looked = next_box
+    else:
+        direction = left if direction == right else right
+
+expect "you find the cat": eventually cat == looked
+
+check:
+    N in 5..6

@@ -1,0 +1,6 @@
+Checking "Asynchronous interface"
+  ✓ "a value waits until it is received" holds
+  ✓ "each value is received" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 12 reachable states.

@@ -1,0 +1,23 @@
+# A counter that grows at every node. Nodes tell each other what they have seen
+# and take the larger number. The limit is a CONSTRAINT for TLC.
+# Ported from tlaplus/Examples, FiniteMonotonic/CRDT.tla.
+model "Grow-only counter"
+
+const Max = 2
+
+actor Node count 3:
+    var seen: map Node to 0..Max = {n: 0 for n in Node}
+    action Increment (unfair):
+        when seen[me] < Max
+        seen[me] += 1
+    action Gossip:
+        pick n from {n for n in Node if (some k in Node: seen[k] > n.seen[k])}
+        let mine = seen
+        for k in Node:
+            Node[n.id].seen[k] = max(n.seen[k], mine[k])
+
+done when all n in Node: n.seen == Node[1].seen
+
+expect "nobody knows more about a node than itself": always (all n, o in Node: n.seen[n] >= o.seen[n])
+expect "numbers only grow": always (all n, o in Node: n.seen[o] >= was n.seen[o])
+expect "all nodes agree in the end": always eventually (all n, o in Node: n.seen == o.seen)

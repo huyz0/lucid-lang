@@ -1,0 +1,46 @@
+# Two-phase commit. All messages ever sent stay in a set, where everyone can
+# read them. It does what transaction_commit.qed says.
+# Ported from tlaplus/Examples, transaction_commit/TwoPhase.tla.
+model "Two-phase commit over messages"
+
+type State = working | prepared | committed | aborted
+type Manager = init | commit | abort
+type Msg = Prepared(rm: RM) | Commit | Abort
+
+var manager: Manager = init
+var heard: set of RM = {}
+var msgs: set of Msg = {}
+
+action HearPrepared(r: RM):
+    when manager == init and Prepared(rm: r) in msgs
+    heard = with(heard, r)
+
+action DecideCommit:
+    when manager == init and len(heard) == 3
+    manager = commit
+    msgs = with(msgs, Commit)
+
+action DecideAbort:
+    when manager == init
+    manager = abort
+    msgs = with(msgs, Abort)
+
+actor RM count 3:
+    var state: State = working
+    action Prepare:
+        when state == working
+        state = prepared
+        msgs = with(msgs, Prepared(rm: me))
+    action GiveUp:
+        when state == working
+        state = aborted
+    action HearCommit:
+        when Commit in msgs
+        state = committed
+    action HearAbort:
+        when Abort in msgs
+        state = aborted
+
+refines "transaction_commit.qed"
+
+expect "all can commit": possible (all r in RM: r.state == committed)

@@ -87,7 +87,7 @@ Both checkers find 4 states and no error. In TLA+ a step is a formula that relat
 
 **What TLA+ does better**
 
-- It has been used on real systems for many years. Qedo is new, and its checker is compared with TLC on ten models.
+- It has been used on real systems for many years. Qedo is new, and its checker is compared with TLC on 39 models. 29 of them are ported from the [official TLA+ examples](https://github.com/tlaplus/Examples), and both checkers find the same states and verdicts.
 - Its mathematics is more general. Qedo keeps to values with limits, so that a check can finish.
 - It has more tools. [Apalache](https://apalache-mc.org) checks with a solver instead of visiting each state, and [TLAPS](https://github.com/tlaplus/tlapm) checks proofs that you write.
 

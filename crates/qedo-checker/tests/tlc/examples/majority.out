@@ -1,0 +1,7 @@
+Checking "Majority vote"
+  ✓ "a majority is found" holds
+  ✓ "the counter is what is left of the candidate" holds
+  ✓ "it ends" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 5 properties hold in all 2,733 reachable states.
