@@ -100,6 +100,7 @@ type R = {{ q: S, l: list of 0..1 max 1 }}
 type S = {{ n: 0..2 }}
 type T = {{ p: P, s: S }}
 const Two = {{P[1], P[2]}}
+const Records = {{T {{ p: P[1], s: S {{ n: 0 }} }}, 1}}
 var {declare}
 actor P count 2:
     var x: 0..2 = 0
@@ -145,6 +146,16 @@ fn a_change_through_a_copy_reads_the_variable_that_holds_it() {
     assert!(steered(pair, &i("j[i][0].x = 1")));
     let mixed = "j: (Two, 0..1) = (P[1], 0)";
     assert!(steered(mixed, &i("j[i].x = 1")));
+    // No copy has a variable of this name.
+    assert!(!steered("j: (S, P) = (S { n: 0 }, P[1])", &i("j[i].n = 1")));
+    assert!(!steered(
+        "j: (list of S max 1, P) = ([S { n: 0 }], P[1])",
+        &i("j[i][0].n = 1")
+    ));
+    let sets = "j: (Records, P) = (T { p: P[1], s: S { n: 0 } }, P[1])";
+    assert!(!steered(sets, "j[0].s.n = 1"));
+    assert!(steered(sets, "j[0].p.x = 1"));
+    assert!(steered(sets, "j[1].x = 1"));
     let parts = "j: (P, 0..1) = (P[1], 0)";
     assert!(steered(parts, "let i = 0\n    j[i].x = 1"));
 }

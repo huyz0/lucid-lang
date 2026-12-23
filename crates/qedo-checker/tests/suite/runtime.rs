@@ -105,6 +105,27 @@ fn places_that_break_off_before_a_copy() {
 }
 
 #[test]
+fn copies_that_depend_on_a_constant() {
+    // `j.y` is never read or changed while `j` is a copy of `P`.
+    for (copies, sweep) in [
+        ("{P[1]}", ""),
+        ("{P[1]}", "    N in 1..2\n"),
+        ("P", "    N in 1..2\n"),
+    ] {
+        let src = format!(
+            "const N = 1\nconst Q = {copies} if N == 1 else {{One}}\n\
+             actor P count 2:\n    var v: 0..1 = 0\nactor One:\n    var y: 0..1 = 0\n\
+             var j: Q = any\naction A:\n    when N == 2 and j.y == 0\n    j.y = 1\n\
+             check:\n    deadlock off\n{sweep}"
+        );
+        let reports =
+            qedo_checker::check(&src).unwrap_or_else(|d| panic!("{}\n{src}", d[0].render(&src)));
+        let out: String = reports.iter().map(qedo_checker::render).collect();
+        assert!(!out.contains("✗"), "{out}");
+    }
+}
+
+#[test]
 fn a_field_of_a_type_that_is_optional_twice() {
     let src = "type S = { n: 0..1 or none }\ntype O = S or none\nvar j: O or none = S { n: 0 }\n\
                var l: list of (O or none) max 1 = [S { n: 0 }]\n\
