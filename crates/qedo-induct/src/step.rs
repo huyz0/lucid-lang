@@ -13,6 +13,9 @@ use qedo_core::Span;
 const DONE: i64 = -1;
 /// More paths than this are too many for one step.
 const MOST_PATHS: usize = 2000;
+/// Longer terms than this take too much memory. Each change of a list or queue
+/// repeats the term of what was there.
+const LONGEST: usize = 3_000_000;
 
 /// One operation of a step. Positions are indexes into the code.
 enum Op<'a> {
@@ -1017,6 +1020,10 @@ impl<'a> Run<'_, 'a> {
             }
             if self.done.len() > MOST_PATHS {
                 return self.cx.stop(Span::default(), "steps with this many paths");
+            }
+            if path.state.values().any(|term| term.len() > LONGEST) {
+                let what = "a step that changes one queue or variable this many times";
+                return self.cx.stop(Span::default(), what);
             }
             match &code[at] {
                 Op::Enter => scopes.push(locals.len()),

@@ -1695,3 +1695,50 @@ fn two_counts_over_an_empty_range() {
     let split = report(src).unwrap().rules.remove(0).verdict;
     assert!(matches!(&split, Verdict::Broken(_)), "{split:?}");
 }
+
+/// The checker reports a size where some type has an error, also when nothing
+/// uses the type.
+#[test]
+fn sizes_that_are_an_error_do_not_count() {
+    let of = |part: &str| {
+        let src = format!(
+            "const N = 1\nconst S = 1..N\nvar k: 0..1 = 0\n{part}\naction T:\n    k = 1 - k\n\
+             expect \"rule\": always N >= 1\ncheck:\n    N in 1..2\n"
+        );
+        report(&src).unwrap().rules.remove(0).verdict
+    };
+    for part in [
+        "type Named = 1..N",
+        "type Named = { a: 1..N }",
+        "type Named = Ia(n: 1..N) | Ib",
+        "type Named = list of 0..1 max N - 1",
+        "action W(i: 1..N):\n    k = 0",
+        "actor A:\n    action W(i: (1..N, bool)):\n        k = 0",
+        "actor A:\n    var z: 1..N = any",
+        "channel c: 1..N max 1",
+        "channel c: 0..1 max N - 1",
+    ] {
+        assert_eq!(of(part), Verdict::Proved, "{part}");
+    }
+    for part in [
+        "type Named = S",
+        "action W(i: S):\n    k = 0",
+        "channel c: S max 1",
+    ] {
+        assert!(matches!(of(part), Verdict::Broken(_)), "{part}");
+    }
+}
+
+#[test]
+fn many_messages_in_one_step() {
+    let of = |n: usize| {
+        let src = format!(
+            "channel net: 0..20 max 12 (drop when full)\naction Fill:\n    for i in 1..{n}:\n\
+             \x20       send i on net\nexpect \"rule\": always len(net) <= 12\n"
+        );
+        report(&src).unwrap().rules.remove(0).verdict
+    };
+    assert_eq!(of(3), Verdict::Proved);
+    let why = "induction does not support a step that changes one queue or variable this many times yet (line 1)";
+    assert_eq!(of(12), Verdict::Skipped(why.into()));
+}

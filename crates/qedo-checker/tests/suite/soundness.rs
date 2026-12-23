@@ -719,3 +719,30 @@ expect \"no hit\": never hit
 ";
     verdicts(src, &["no hit"], &[]);
 }
+
+/// Working out the types for symmetry took twice as long for each operator.
+#[test]
+fn long_chains_take_no_time() {
+    let ends = |src: String| {
+        let (done, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(qedo_checker::check(&src).is_ok());
+        });
+        let ok = wait.recv_timeout(std::time::Duration::from_secs(60));
+        assert_eq!(ok, Ok(true));
+    };
+    let model = |defs: &str, set: &str| {
+        format!(
+            "{defs}var last: 0..90 = 0\nactor P count 2:\n    var v: 0..1 = 0\n    action G:\n\
+             \x20       when v == 1\n        for x in {set}:\n            last = x + x{}\ncheck:\n    deadlock off\n",
+            " + x".repeat(60)
+        )
+    };
+    let less: String = (0..60).map(|i| format!(" - {{{i}}}")).collect();
+    ends(model("", &format!("(0..90){less}")));
+    let mut defs = String::from("def d0(x: 0..1) = x..1\n");
+    for i in 1..60 {
+        defs += &format!("def d{i}(x: 0..1) = d{}(x) | d{0}(x)\n", i - 1);
+    }
+    ends(model(&defs, "d59(v)"));
+}

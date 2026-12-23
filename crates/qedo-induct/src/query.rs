@@ -2,11 +2,11 @@
 
 use crate::example;
 use crate::expr::{sort, Cx, Env, State, Total, R};
-use crate::model::{Model, Stop};
+use crate::model::{Model, Name, Stop};
 use crate::smt;
 use crate::step::{Path, System};
 use crate::value::Ty;
-use qedo_core::ast::{BinaryOp, Expr, ExprKind as E, QuantKind, TypeDef, UnaryOp as U};
+use qedo_core::ast::{BinaryOp, Expr, ExprKind as E, QuantKind, TypeDef, TypeExpr, UnaryOp as U};
 use qedo_core::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -219,12 +219,9 @@ impl<'a> Proof<'a> {
                 facts.push(term);
             }
         }
-        let own = m.actors.iter().flat_map(|a| &a.vars);
-        for v in m.vars.iter().chain(own) {
-            cx.size_facts(&v.ty, &mut facts)?;
-        }
-        for channel in &m.channels {
-            cx.size_facts(channel.message, &mut facts)?;
+        for t in types(m) {
+            // A type that nothing uses need not be supported.
+            let _ = cx.size_facts(t, &mut facts);
         }
         cx.duties.clear();
         Ok(Proof {
@@ -325,6 +322,30 @@ impl<'a> Proof<'a> {
         }
         out
     }
+}
+
+/// Every type that the model writes down for its variables, channels,
+/// parameters of actions and other types.
+fn types<'a>(m: &Model<'a>) -> Vec<&'a TypeExpr> {
+    let mut all = vec![];
+    for name in m.names.values() {
+        match name {
+            Name::Type(TypeDef::Alias(t), _) => all.push(t),
+            Name::Type(TypeDef::Record(fields), _) => all.extend(fields.iter().map(|f| &f.ty)),
+            Name::Type(TypeDef::Union(variants), _) => {
+                let fields = variants.iter().flat_map(|v| &v.fields);
+                all.extend(fields.map(|f| &f.ty));
+            }
+            _ => {}
+        }
+    }
+    let own = m.actors.iter().flat_map(|a| &a.vars);
+    all.extend(m.vars.iter().chain(own).map(|v| &v.ty));
+    all.extend(m.channels.iter().map(|c| c.message));
+    let own = m.actors.iter().flat_map(|a| &a.actions);
+    let params = m.actions.iter().chain(own).flat_map(|a| &a.params);
+    all.extend(params.map(|p| &p.ty));
+    all
 }
 
 /// The copy that takes the step, and its choices.

@@ -10,6 +10,7 @@ use crate::ir::*;
 use crate::ty::Ty;
 use crate::value::Value;
 use qedo_core::ast::{BinaryOp, QuantKind};
+use std::cell::Cell;
 use std::sync::Arc;
 
 /// The type of `e`; `None` when it is not plain. `local` gives the types of
@@ -22,11 +23,29 @@ pub fn ty_of(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>) -> Option<Ty
 /// at what a value can be: a mistake is not reported from it.
 pub fn wide_ty_of(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>) -> Option<Ty> {
     // No deeper than there are definitions: one may call itself.
-    known(m, e, local, Some(m.defs.len()))
+    let wide = Wide {
+        calls: m.defs.len(),
+        parts: &Cell::new(MOST_PARTS),
+    };
+    known(m, e, local, Some(wide))
 }
 
-/// `wide`: how many definitions may still be opened, for [`wide_ty_of`].
-fn known(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>, wide: Option<usize>) -> Option<Ty> {
+/// The most parts of definitions that [`wide_ty_of`] looks at. One that uses
+/// another twice, and so on, would take forever.
+const MOST_PARTS: usize = 5000;
+
+/// What [`wide_ty_of`] may still look at.
+#[derive(Clone, Copy)]
+struct Wide<'a> {
+    /// How many more definitions can be opened inside of each other.
+    calls: usize,
+    parts: &'a Cell<usize>,
+}
+
+fn known(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>, wide: Option<Wide>) -> Option<Ty> {
+    if let Some(w) = wide {
+        w.parts.set(w.parts.get().checked_sub(1)?);
+    }
     let ty = |e: &E| known(m, e, local, wide);
     match &e.k {
         K::Lit(v) => Some(Ty::OneOf(Arc::new([v.clone()].into()))),
@@ -63,10 +82,11 @@ fn known(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>, wide: Option<usi
             // `+` also joins lists, and `-` also takes the members of a set
             // out of another.
             BinaryOp::Add | BinaryOp::Sub => {
-                if ty(a).is_some_and(numeric) || ty(b).is_some_and(numeric) {
+                let (a, b) = (ty(a), ty(b));
+                if a.as_ref().is_some_and(numeric) || b.as_ref().is_some_and(numeric) {
                     return Some(Ty::Int);
                 }
-                wide.and_then(|_| joined(ty(a)?, ty(b), *op))
+                wide.and_then(|_| joined(a?, b, *op))
             }
             BinaryOp::Range => Some(Ty::Set(Box::new(Ty::Int))),
             BinaryOp::Intersect | BinaryOp::Union => wide.and_then(|_| joined(ty(a)?, ty(b), *op)),
@@ -114,10 +134,10 @@ fn known(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>, wide: Option<usi
         K::Was(x) => ty(x),
         K::Cond(_, a, b) => match (ty(a)?, ty(b)?) {
             (a, b) if a == b => Some(a),
-            (a, b) => (numeric(a) && numeric(b)).then_some(Ty::Int),
+            (a, b) => (numeric(&a) && numeric(&b)).then_some(Ty::Int),
         },
         _ => {
-            let calls = wide?;
+            let wide = wide?;
             match &e.k {
                 K::Builtin(Builtin::First | Builtin::Last, args) => element_ty(ty(&args[0])?),
                 K::Builtin(Builtin::Rest, args) => ty(&args[0]),
@@ -133,16 +153,21 @@ fn known(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>, wide: Option<usi
                         true => of.clone(),
                         false => local(l),
                     };
-                    let element = Box::new(known(m, element, &inner, wide)?);
+                    let element = Box::new(known(m, element, &inner, Some(wide))?);
                     Some(match kind {
                         Comp::Set => Ty::Set(element),
                         _ => Ty::List(element, usize::MAX),
                     })
                 }
                 K::Call(id, args) => {
-                    let calls = calls.checked_sub(1)?;
+                    let calls = wide.calls.checked_sub(1)?;
                     let inner = |l: Local| args.get(l as usize).and_then(ty);
-                    known(m, &m.defs[*id as usize].body, &inner, Some(calls))
+                    known(
+                        m,
+                        &m.defs[*id as usize].body,
+                        &inner,
+                        Some(Wide { calls, ..wide }),
+                    )
                 }
                 _ => None,
             }
@@ -199,7 +224,7 @@ fn var_ty(m: &Model, actor: u32, var: u32) -> Ty {
     m.actors[actor as usize].vars[var as usize].ty.clone()
 }
 
-fn numeric(t: Ty) -> bool {
+fn numeric(t: &Ty) -> bool {
     match t {
         Ty::Int | Ty::Range(..) => true,
         Ty::OneOf(s) => s.iter().all(|v| matches!(v, Value::Int(_))),

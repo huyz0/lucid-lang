@@ -23,11 +23,11 @@ not_covered: 15 questions, 46d8f4130ee140b8
 outside_the_type: 32 questions, 9160c5a73bbdd4ca
 patterns_in_order: 67 questions, 999e36d65009b28b
 processes: 124 questions, 419138e13617b230
-quorum: 36 questions, 48f9fdd5a4158e61
+quorum: 36 questions, ca30bbf030323789
 readers: 59 questions, 93f6d98c6197e2d7
 sets_of_optional: 49 questions, 9081afb6050e6430
 sets_used_twice: 60 questions, 5ea11fa8f99fe4d0
-start: 40 questions, 0c62a1bf0a5c4ae5
+start: 40 questions, 12534da7da79f665
 steps: 289 questions, c940dcf9499e4577
-transfers: 49 questions, afdea77b274d088e
-types_in_any_order: 58 questions, 359ff138671b0cf2
+transfers: 49 questions, 16d92ce827e2babc
+types_in_any_order: 58 questions, b40af420f874b260

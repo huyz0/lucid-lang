@@ -239,10 +239,8 @@ impl<'a> Cx<'a> {
     /// model has an error. The set of a constant can be empty.
     pub fn size_facts(&mut self, t: &TypeExpr, facts: &mut Vec<String>) -> R<()> {
         match &t.kind {
-            TypeKind::Named(n) => match self.m.names.get(n.name.as_str()) {
-                Some(Name::Type(TypeDef::Alias(t), _)) => self.size_facts(t, facts),
-                _ => Ok(()),
-            },
+            // The declaration of the type has its own facts.
+            TypeKind::Named(_) => Ok(()),
             TypeKind::Range { .. } => {
                 if let Ty::Range(lo, hi) = self.ty(t)? {
                     facts.push(smt::less("<=", &lo, &hi));
