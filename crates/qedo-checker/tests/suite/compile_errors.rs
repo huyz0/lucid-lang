@@ -872,6 +872,12 @@ fn conditions_after_branches() {
         ("for i in 1..1:\n    then a", then),
         ("for i in [x, 1]:\n    then a", then),
         ("for i in {x}:\n    then a", then),
+        ("for i in range(0, 1):\n    then a", then),
+        ("for i in range(1, 0):\n    then a", late),
+        (
+            "for j in 1..1:\n    for i in {y for y in 1..2 if j != 5}:\n        then a",
+            late,
+        ),
         ("for i in {}:\n    then a", late),
         ("for i in {y + x for y in 1..2}:\n    then a", then),
         ("for i in {y + x for y in 1..0}:\n    then a", late),

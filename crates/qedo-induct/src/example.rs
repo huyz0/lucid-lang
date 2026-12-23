@@ -185,10 +185,9 @@ fn shape(cx: &mut Cx, ty: &Ty, term: &str, terms: &mut Terms) -> Shape {
                 terms.push((format!("(len {term})"), "Int".into()));
                 let item = |i: i64| smt::select(&format!("(items {term})"), &i.to_string());
                 // Fewer inside of other lists.
-                let most = if terms.len() < 500 {
-                    SMALL as i64
-                } else {
-                    SHORT
+                let most = match terms.len() {
+                    0..500 => SMALL as i64,
+                    _ => SHORT,
                 };
                 let items = (0..max.min(most)).map(|i| shape(cx, t, &item(i), terms));
                 return Shape::List(items.collect());
@@ -650,6 +649,16 @@ mod tests {
         assert!(entries("(- 1)").is_none());
         let text = format!("{}, 1, {}]", hidden("(f 1)"), hidden("x"));
         assert_eq!(hide(&text), "(not shown), 1, (not shown)]");
+    }
+
+    #[test]
+    fn long_lists_are_shortened() {
+        let items: Vec<_> = (0..20).map(|i| i.to_string()).collect();
+        let all = format!("[{}]", items.join(", "));
+        assert_eq!(list(&items, 20, true), all);
+        let short = list(&items, 20, false);
+        assert!(short.ends_with("15, …, 19] with 20 items"), "{short}");
+        assert!(list(&items, 30, true).ends_with("19, …] with 30 items"));
     }
 
     #[test]

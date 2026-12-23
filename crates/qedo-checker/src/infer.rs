@@ -386,3 +386,107 @@ pub fn may_match(t: &Ty, p: &Pat) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn model() -> Model {
+        let src = "type M = Hi(n: 0..1) | End\nchannel net: M max 2\nvar x: 0..3 = 0\nvar y: 0..3 = 0\n\
+                   var s: set of 0..3 = {}\nactor P count 2:\n    var k: 0..1 = 0\n\
+                   def waiting = net\ndef both = {x, y}\ndef pair = [x, y]\ndef some_of = {i for i in s}\n\
+                   def as_list = [i for i in s]\ndef again(n: int) = again(n)\n\
+                   action Go:\n    x = 1\n";
+        let parsed = qedo_core::parse(src);
+        assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+        let mut models = crate::compile::compile(src, &parsed.model).expect("a model");
+        models.remove(0)
+    }
+
+    #[test]
+    fn types_of_definitions() {
+        let m = model();
+        let range = || Box::new(Ty::Range(0, 3));
+        let message = Box::new(m.channels[0].msg_ty.clone());
+        for (name, ty) in [
+            ("waiting", Some(Ty::List(message, 2))),
+            ("both", Some(Ty::Set(range()))),
+            ("pair", Some(Ty::List(range(), usize::MAX))),
+            ("some_of", Some(Ty::Set(range()))),
+            ("as_list", Some(Ty::List(range(), usize::MAX))),
+            ("again", None),
+        ] {
+            let def = m.defs.iter().find(|d| d.name == name).expect(name);
+            assert_eq!(wide_ty_of(&m, &def.body, &|_| None), ty, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_definition_that_calls_itself_is_opened_a_few_times() {
+        let m = model();
+        let again = m.defs.iter().find(|d| d.name == "again").unwrap();
+        let parts = Cell::new(MOST_PARTS);
+        let wide = Wide {
+            calls: 3,
+            parts: &parts,
+        };
+        assert_eq!(known(&m, &again.body, &|_| None, Some(wide)), None);
+        assert!(parts.get() > MOST_PARTS - 10, "{}", parts.get());
+    }
+
+    #[test]
+    fn types_of_joined_sets() {
+        let one_of = |vs: &[Value]| Ty::OneOf(Arc::new(vs.iter().cloned().collect()));
+        let set = |t: &Ty| Ty::Set(Box::new(t.clone()));
+        let (one, two) = (Value::Int(1), Value::Int(2));
+        let copy = |actor| Ty::Actor { actor, copies: 2 };
+        let first = one_of(&[Value::Actor(0, 1)]);
+        for (a, b, both) in [
+            (Ty::Bool, Ty::Bool, Some(Ty::Bool)),
+            (Ty::Bool, Ty::Int, None),
+            (
+                one_of(&[one.clone()]),
+                one_of(&[two.clone()]),
+                Some(one_of(&[one, two])),
+            ),
+            (first.clone(), copy(0), Some(copy(0))),
+            (copy(0), first.clone(), Some(copy(0))),
+            (first, copy(1), None),
+        ] {
+            let found = joined(set(&a), Some(set(&b)), BinaryOp::Union);
+            assert_eq!(found, both.as_ref().map(set), "{a:?} {b:?}");
+        }
+    }
+
+    #[test]
+    fn types_of_the_parts_of_constant_tuples() {
+        let one_of = |vs: &[i64]| Ty::OneOf(Arc::new(vs.iter().map(|n| Value::Int(*n)).collect()));
+        let pair = |a, b| Value::tuple(vec![Value::Int(a), Value::Int(b)]);
+        let pairs = Ty::OneOf(Arc::new([pair(1, 2), pair(1, 3)].into()));
+        assert_eq!(part_types(pairs), Some(vec![one_of(&[1]), one_of(&[2, 3])]));
+        assert_eq!(part_types(one_of(&[1])), None);
+    }
+
+    #[test]
+    fn a_constant_without_values_may_equal_anything() {
+        let m = model();
+        let empty = Ty::OneOf(Arc::new([].into()));
+        assert!(may_equal(&m, &empty, &Ty::Int));
+        assert!(may_equal(&m, &Ty::Bool, &empty));
+        assert!(!may_equal(&m, &Ty::Bool, &Ty::Int));
+    }
+
+    #[test]
+    fn patterns_that_always_match() {
+        let m = model();
+        let Ty::Union(all) = &m.channels[0].msg_ty else {
+            panic!()
+        };
+        let one = Ty::Union(Arc::new(vec![all[0].clone()]));
+        let (a, b) = (all[0].0, all[1].0);
+        assert!(always_match(Some(&one), &[Pat::Variant(a, vec![])]));
+        assert!(!always_match(Some(&one), &[Pat::Variant(b, vec![])]));
+        assert!(!always_match(None, &[Pat::Variant(a, vec![])]));
+        assert!(always_match(None, &[Pat::Any]));
+    }
+}

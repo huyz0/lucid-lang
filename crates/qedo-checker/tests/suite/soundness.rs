@@ -761,6 +761,8 @@ fn a_loop_never_runs_two_passes_in_one_step() {
         "match c:\n    case B:\n        then foo\n    case A: x = 1 - x",
         "x = 1\nmatch c:\n    case B:\n        then foo\n    case none:\n        then bar",
         "x = 1\nmatch o:\n    case C(n: 1):\n        then foo\n    case D:\n        then bar",
+        "match o:\n    case C(n: _): x = 1 - x\n    case D:\n        then foo",
+        "match o:\n    case D:\n        then foo\n    case C(n: _): x = 1 - x",
         "for i in s:\n    x = 2\n    then tick\nx = 1 - x",
         "x = 1\nfor i in s:\n    then tick",
         "x = 1\nfor i in s:\n    loop:\n        x = 2",
