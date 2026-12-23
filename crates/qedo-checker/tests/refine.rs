@@ -1382,7 +1382,6 @@ expect \"r\": always {rule}
         ("Boss in {ben: 1}", "Client[ana]", "r (simple.qed)"),
         ("Boss not in {ben: 1}", "Client[ana]", ""),
         ("money[Boss] == 3", "Client[ana]", ""),
-        ("not ((Boss, 1) == (ana, 1))", "Client[ana]", ""),
         ("reachable({(ana, ben)}, ana, ben)", "Client[ana]", ""),
         // Not the key of its key, nor a copy with that key.
         ("Boss not in money", "Helper[Client[ana]]", "r (simple.qed)"),
@@ -1393,6 +1392,7 @@ expect \"r\": always {rule}
 actor Client in Names
 actor Helper in Client
 var money: map Names to 0..3 = map n in Names: 3
+expect \"apart\": always not ((Client[ana], 1) == (ana, 1))
 check:
     deadlock off
 refines \"simple.qed\" where Boss means {boss}
