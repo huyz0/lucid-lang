@@ -323,10 +323,11 @@ pub fn may_match(t: &Ty, p: &Pat) -> bool {
     };
     match t {
         Ty::Optional(t) => may_match(t, p),
-        Ty::OneOf(s) => s.iter().any(|v| match v {
-            Value::Sym(x) | Value::Variant(x, _) => x == name,
-            _ => false,
-        }),
+        Ty::OneOf(s) => {
+            let named = |v: &Value| matches!(v, Value::Sym(x) | Value::Variant(x, _) if x == name);
+            // A constant can be empty for one of the checked sizes.
+            s.is_empty() || s.iter().any(named)
+        }
         Ty::Union(xs) => xs.iter().any(|(x, ts)| {
             x == name
                 && fields

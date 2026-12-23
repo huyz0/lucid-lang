@@ -688,6 +688,7 @@ fn fixed(m: &Model, e: &E, me: Option<(u32, u32)>) -> Option<Value> {
                 | K::Enabled(_)
                 | K::IsAt(..)
                 | K::IsDone(_)
+                | K::Queue(..)
         )
     });
     if local || reads {
@@ -748,6 +749,10 @@ fn part_reads(
         K::IsAt(who, label) => positions(m, fixed(m, who, me), Some(*label), out),
         K::IsDone(who) => positions(m, fixed(m, who, me), None, out),
         K::Call(id, _) => call(*id),
+        K::Queue(c, copy) => {
+            let index = copy.as_deref().cloned();
+            queues(m, &ChanRef { chan: *c, index }, false, READ, me, out);
+        }
         _ => {}
     });
 }

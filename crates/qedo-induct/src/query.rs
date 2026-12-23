@@ -4,7 +4,7 @@ use crate::example;
 use crate::expr::{sort, Cx, Env, State, Total, R};
 use crate::model::{Model, Stop};
 use crate::smt;
-use crate::step::{Holds, Path, System};
+use crate::step::{Path, System};
 use crate::value::Ty;
 use qedo_core::ast::{BinaryOp, Expr, ExprKind as E, QuantKind, TypeDef, UnaryOp as U};
 use qedo_core::Span;
@@ -219,10 +219,12 @@ impl<'a> Proof<'a> {
                 facts.push(term);
             }
         }
-        for slot in &sys.slots {
-            if let Holds::Value(ty) | Holds::Messages(ty) = &slot.holds {
-                size_facts(&cx, ty, &mut facts);
-            }
+        let own = m.actors.iter().flat_map(|a| &a.vars);
+        for v in m.vars.iter().chain(own) {
+            cx.size_facts(&v.ty, &mut facts)?;
+        }
+        for channel in &m.channels {
+            cx.size_facts(channel.message, &mut facts)?;
         }
         cx.duties.clear();
         Ok(Proof {
@@ -322,26 +324,6 @@ impl<'a> Proof<'a> {
             out.push_str(&format!("(get-value ({}))\n", terms.join(" ")));
         }
         out
-    }
-}
-
-/// A range or list needs a sensible size, or the model has an error.
-fn size_facts(cx: &Cx, ty: &Ty, facts: &mut Vec<String>) {
-    match ty {
-        Ty::Range(lo, hi) if !cx.maybe_empty.contains(&(lo.clone(), hi.clone())) => {
-            facts.push(smt::less("<=", lo, hi));
-        }
-        Ty::List(t, max) => {
-            facts.push(smt::less("<=", "0", max));
-            size_facts(cx, t, facts);
-        }
-        Ty::Opt(t) | Ty::Set(t) => size_facts(cx, t, facts),
-        Ty::Map(k, v) => {
-            size_facts(cx, k, facts);
-            size_facts(cx, v, facts);
-        }
-        Ty::Tuple(ts) => ts.iter().for_each(|t| size_facts(cx, t, facts)),
-        _ => {}
     }
 }
 
@@ -505,6 +487,7 @@ fn lemmas(used: &[&Total], q: &Question) -> Vec<String> {
                 (t.count, other.count, &t.range, t.range == other.range)
             {
                 let size = smt::math("+", &smt::math("-", hi, lo), "1");
+                let size = smt::ite(&smt::less("<=", lo, hi), &size, "0");
                 let both = smt::and([smt::eq(&t.value, "1"), smt::eq(&theirs, "1")]);
                 let shared = crate::expr::exists(&t.var, &t.sort, &both);
                 let many = smt::less(">", &smt::math("+", &t.name, &other.name), &size);

@@ -32,6 +32,7 @@ If you used the repository before this release, these names, results and rules c
 - In `some` and `all`, an error for one value no longer counts if another value decides the result. It used to depend on the order of the values, and with symmetry reduction on the order of the copies.
 - `==` between copies of two actors, one of them the key of the other, no longer depends on the side.
 - A restart gives a variable with `= any of {me}` the name of the copy again, as at the start, if its type has names.
+- Every message of a `lossy` or `duplicate` channel can be lost or repeated. In `[A, B, A]`, only the first `A` could be.
 - `ignore x` together with `engine simulate` no longer crashes. Simulated runs now tell states apart by every variable, so each run shown is real.
 
 ### Mistakes that are now errors

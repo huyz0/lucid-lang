@@ -662,3 +662,60 @@ expect \"none\": always (y == 1 or y == 2 or y == none)
 ";
     verdicts(src, &["none"], &[]);
 }
+
+#[test]
+fn faults_can_hit_every_message_of_a_queue() {
+    let of = |option: &str, rules: &str| {
+        format!(
+            "type M = A | B
+channel net: M max 4 ({option})
+var sent: 0..3 = 0
+action Send:
+    when sent < 3
+    if sent == 1:
+        send B on net
+    else:
+        send A on net
+    sent += 1
+check:
+    deadlock off
+{rules}"
+        )
+    };
+    let lost = "expect \"last\": never (sent == 3 and net == [A, B])
+expect \"first\": never (sent == 3 and net == [B, A])
+expect \"middle\": never (sent == 3 and net == [A, A])
+expect \"order\": never net == [B, B]
+";
+    verdicts(&of("lossy", lost), &["order"], &["last", "first", "middle"]);
+    let twice = "expect \"last\": never net == [A, B, A, A]
+expect \"first\": never net == [A, A, B, A]
+expect \"middle\": never net == [A, B, B, A]
+expect \"order\": never net == [B, A, B, A]
+";
+    verdicts(
+        &of("duplicate", twice),
+        &["order"],
+        &["last", "first", "middle"],
+    );
+}
+
+#[test]
+fn patterns_with_an_empty_type() {
+    let src = "const N = 1
+const Names = {ana, ben}
+const S = {i for i in Names if N > 0}
+var y: S or none = none
+var hit: bool = false
+action T:
+    match y:
+        case ana:
+            hit = true
+        case none:
+            hit = false
+check:
+    N in 0..2
+expect \"no hit\": never hit
+";
+    verdicts(src, &["no hit"], &[]);
+}

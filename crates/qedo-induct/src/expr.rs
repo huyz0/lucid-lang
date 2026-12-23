@@ -96,9 +96,6 @@ pub struct Cx<'a> {
     /// Whether to leave out steps that can hit an error, instead of only those
     /// that do.
     pub strict: bool,
-    /// Ranges from constants. A range that a type spells out has a value, or
-    /// the model has an error, but the set of a constant can be empty.
-    pub maybe_empty: BTreeSet<(String, String)>,
 }
 
 pub fn sort(m: &Model, ty: &Ty) -> String {
@@ -143,7 +140,6 @@ impl<'a> Cx<'a> {
             quantified: vec![],
             exact: false,
             strict: false,
-            maybe_empty: BTreeSet::new(),
         }
     }
 
@@ -205,7 +201,6 @@ impl<'a> Cx<'a> {
                         // The range of a filtered set also has other values.
                         if let Some((lo, hi)) = &set.range {
                             if set.cond == smt::between(lo, &set.var, hi) {
-                                self.maybe_empty.insert((lo.clone(), hi.clone()));
                                 return Ok(Ty::Range(lo.clone(), hi.clone()));
                             }
                         }
@@ -238,6 +233,35 @@ impl<'a> Cx<'a> {
                 ty => Ty::Opt(Box::new(ty)),
             },
         })
+    }
+
+    /// A range that a type spells out has a value, and a list a length, or the
+    /// model has an error. The set of a constant can be empty.
+    pub fn size_facts(&mut self, t: &TypeExpr, facts: &mut Vec<String>) -> R<()> {
+        match &t.kind {
+            TypeKind::Named(n) => match self.m.names.get(n.name.as_str()) {
+                Some(Name::Type(TypeDef::Alias(t), _)) => self.size_facts(t, facts),
+                _ => Ok(()),
+            },
+            TypeKind::Range { .. } => {
+                if let Ty::Range(lo, hi) = self.ty(t)? {
+                    facts.push(smt::less("<=", &lo, &hi));
+                }
+                Ok(())
+            }
+            TypeKind::List { elem, max } => {
+                let empty = State::new();
+                let max = self.int(&Env::new(&empty), max)?;
+                facts.push(smt::less("<=", "0", &max));
+                self.size_facts(elem, facts)
+            }
+            TypeKind::Optional(t) | TypeKind::Set(t) => self.size_facts(t, facts),
+            TypeKind::Map { key, value } => {
+                self.size_facts(key, facts)?;
+                self.size_facts(value, facts)
+            }
+            TypeKind::Tuple(ts) => ts.iter().try_for_each(|t| self.size_facts(t, facts)),
+        }
     }
 
     fn member_type(&mut self, t: &TypeExpr) -> R<Ty> {

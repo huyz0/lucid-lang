@@ -1655,3 +1655,43 @@ fn a_constant_range_can_be_empty() {
     );
     assert_eq!(of("1..N"), [Verdict::Proved, Verdict::Proved]);
 }
+
+/// A size where a type has an error is left out, also next to a constant with
+/// the same range.
+#[test]
+fn a_range_that_a_type_spells_out_has_a_value() {
+    let of = |ty: &str| {
+        let src = format!(
+            "const N = 2\nconst S = 1..N\nvar free: set of S = {{}}\nvar other: {ty}\n\
+             action Take(i: S):\n    free = free | {{i}}\n\
+             expect \"some place\": always (some i in S: i in free or i not in free)\n\
+             check:\n    N in 1..3\n"
+        );
+        report(&src).unwrap().rules.remove(0).verdict
+    };
+    for ty in [
+        "1..N or none = none",
+        "(1..N, bool) = any",
+        "set of 1..N = {}",
+        "map 1..N to bool = any",
+        "map bool to 1..N = any",
+        "list of 1..N max 1 = []",
+        "Alias = any\ntype Alias = 1..N",
+    ] {
+        assert_eq!(of(ty), Verdict::Proved, "{ty}");
+    }
+    for ty in ["bool = any", "set of S = {}", "list of 0..1 max N = []"] {
+        assert!(matches!(of(ty), Verdict::Broken(_)), "{ty}");
+    }
+}
+
+/// `3..N` has no members at N = 1, not N - 2 of them.
+#[test]
+fn two_counts_over_an_empty_range() {
+    let src = "const N = 4\nconst Extra = 3..N\nvar up: map Extra to bool = map i in Extra: false\n\
+               action Up(i: Extra):\n    up[i] = true\n\
+               def ups = count i in Extra: up[i]\ndef downs = count i in Extra: not up[i]\n\
+               expect \"split\": always ups + downs == N - 2\ncheck:\n    N in 1..4\n    deadlock off\n";
+    let split = report(src).unwrap().rules.remove(0).verdict;
+    assert!(matches!(&split, Verdict::Broken(_)), "{split:?}");
+}
