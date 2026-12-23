@@ -191,6 +191,33 @@ export function checks(qedo: () => string, debug: Debug) {
   };
   controller.refreshHandler = find;
 
+  // VS Code tells of a new folder, but on Linux often not of what came with it:
+  // a folder that is moved, unpacked or checked out. Many can come at once, so
+  // one search runs at a time, and one more for the folders that came meanwhile.
+  let searching = false;
+  let again = false;
+  const created = async (uri: vscode.Uri) => {
+    const path = vscode.workspace.asRelativePath(uri, false);
+    if (/(^|\/)(node_modules|target|\.git)(\/|$)/.test(path)) return;
+    try {
+      const { type } = await vscode.workspace.fs.stat(uri);
+      if (!(type & vscode.FileType.Directory)) return;
+    } catch {
+      return; // It is gone already.
+    }
+    again = true;
+    if (searching) return;
+    searching = true;
+    try {
+      while (again) {
+        again = false;
+        await find();
+      }
+    } finally {
+      searching = false;
+    }
+  };
+
   /** Checks one file and reports on the rules that were asked for. */
   const checkFile = async (
     run: vscode.TestRun,
@@ -363,7 +390,11 @@ export function checks(qedo: () => string, debug: Debug) {
   coverage.loadDetailedCoverage = (_, file) =>
     Promise.resolve(file instanceof Coverage ? file.lines() : []);
 
-  const everything = vscode.workspace.createFileSystemWatcher("**", true, true);
+  const everything = vscode.workspace.createFileSystemWatcher(
+    "**",
+    false,
+    true,
+  );
   const watcher = vscode.workspace.createFileSystemWatcher("**/*.qed");
   const changed = (document: vscode.TextDocument) => {
     if (document.languageId === "qedo" && document.uri.scheme === "file") {
@@ -375,6 +406,7 @@ export function checks(qedo: () => string, debug: Debug) {
     watcher.onDidCreate((uri) => void read(uri)),
     watcher.onDidChange((uri) => void read(uri)),
     everything,
+    everything.onDidCreate((uri) => void created(uri)),
     everything.onDidDelete((uri) => {
       // A folder goes with all that is in it.
       for (const [id, item] of controller.items) {

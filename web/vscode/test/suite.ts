@@ -1,6 +1,6 @@
 // What people do with the extension, in a real VS Code.
 import assert from "node:assert/strict";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import Mocha from "mocha";
 import * as vscode from "vscode";
@@ -397,6 +397,17 @@ expect "": always x`;
     await vscode.commands.executeCommand(
       "workbench.action.revertAndCloseActiveEditor",
     );
+  });
+
+  it("finds the models of a folder that is moved in", async () => {
+    const outside = join(folder().fsPath, "..", "outside");
+    await mkdir(join(outside, "deep"), { recursive: true });
+    await writeFile(join(outside, "deep/x.qed"), "var x: 0..1 = 0\n");
+    await rename(outside, file("moved").fsPath);
+    const id = file("moved/deep/x.qed").toString();
+    await until("model", () => api.controller.items.get(id));
+    await rm(file("moved").fsPath, { recursive: true });
+    await until("deletion", () => !api.controller.items.get(id));
   });
 
   it("forgets the models of a folder that is deleted", async () => {
