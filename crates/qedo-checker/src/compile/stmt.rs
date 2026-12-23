@@ -1,8 +1,9 @@
 //! Statements and processes, compiled to step programs.
 
 use super::{BindKind, Compiler, Cx, ProcBuild, G};
-use crate::infer;
 use crate::ir::*;
+use crate::value::Value;
+use crate::{eval, explore, infer, visit};
 use qedo_core::ast::{self, ExprKind, StmtKind};
 use qedo_core::Span;
 use std::collections::HashMap;
@@ -45,6 +46,22 @@ impl Compiler<'_> {
         cx.expire_step_locals();
         cx.effect = false;
         cx.fresh = true;
+    }
+
+    /// Whether an expression is a constant that has something to go through.
+    fn never_empty(&mut self, e: &E) -> bool {
+        let mut local = false;
+        visit::walk(e, &mut |e| local |= matches!(e.k, K::Local(_)));
+        if local || !explore::state_free(&self.m.defs, e) {
+            return false;
+        }
+        self.synced();
+        match eval::eval_const(&self.m, e, &mut vec![]) {
+            Ok(Value::Set(s)) => !s.is_empty(),
+            Ok(Value::List(l)) => !l.is_empty(),
+            Ok(Value::Map(m)) => !m.is_empty(),
+            _ => false,
+        }
     }
 
     fn stmt(&mut self, cx: &mut Cx, s: &ast::Stmt, code: &mut Vec<Ins>) {
@@ -145,6 +162,7 @@ impl Compiler<'_> {
                 let mut ends = Vec::new();
                 let before = cx.effect;
                 let mut after = before;
+                let (mut all_fresh, mut pats) = (true, vec![]);
                 let names = cx.scopes.clone();
                 for case in cases {
                     cx.scopes.clone_from(&names);
@@ -161,6 +179,7 @@ impl Compiler<'_> {
                             );
                         }
                     }
+                    pats.push(pat.clone());
                     let test = Self::emit(
                         code,
                         I::Match {
@@ -171,7 +190,9 @@ impl Compiler<'_> {
                         case.pattern.span,
                     );
                     cx.effect = before;
+                    cx.fresh = false;
                     self.block(cx, &case.body, code);
+                    all_fresh &= cx.fresh;
                     after |= cx.effect;
                     cx.pop();
                     ends.push(Self::emit(code, I::Jump(0), span));
@@ -184,6 +205,7 @@ impl Compiler<'_> {
                     cx.expire_step_locals();
                 }
                 cx.effect = after;
+                cx.fresh = all_fresh && (fresh_before || infer::always_match(ty.as_ref(), &pats));
                 let end = code.len();
                 for j in ends {
                     code[j].i = I::Jump(end);
@@ -195,6 +217,7 @@ impl Compiler<'_> {
                 body,
             } => {
                 let d = self.expr(cx, domain);
+                let runs = fresh_before || self.never_empty(&d);
                 if ends_step(body) {
                     cx.expire_step_locals();
                 }
@@ -225,6 +248,8 @@ impl Compiler<'_> {
                     *e = exit;
                 }
                 cx.pop();
+                // Without items, the body does not end the step.
+                cx.fresh &= runs;
             }
             StmtKind::Loop(body) => {
                 if cx.proc.is_none() {

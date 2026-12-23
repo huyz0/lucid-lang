@@ -1953,16 +1953,16 @@ fn examples_with_long_lists() {
     let zeros = |n: usize| vec!["0"; n].join(", ");
     let grows = |n: usize| {
         let rule = format!("len(l) <= {n}");
-        example("channel l: 0..1 max 80", "send 1 on l", &rule)
+        example("channel l: 0..0 max 80", "send 0 on l", &rule)
     };
     let step = |before: String, after: String| {
         format!("before: l = {before}\nstep:   Go\nafter:  {after}")
     };
     for n in [15, 16] {
-        let after = format!("l = [{}, 1]", zeros(n));
+        let after = format!("l = [{}, 0]", zeros(n));
         assert_eq!(grows(n), step(format!("[{}]", zeros(n)), after));
     }
-    let after = format!("l = [{}, …, 1] with 18 items", zeros(16));
+    let after = format!("l = [{}, …, 0] with 18 items", zeros(16));
     assert_eq!(grows(17), step(format!("[{}]", zeros(17)), after));
     let before = format!("[{}, …, 0] with 64 items", zeros(16));
     let after = format!("l = [{}, …] with 65 items", zeros(16));
@@ -2022,4 +2022,65 @@ fn examples_with_sets_and_maps_inside() {
         "{7: [1, 2], others: []}"
     );
     assert_eq!(large(list, "[2, 2, 1]"), "{others: [2, 2, 1]}");
+}
+
+/// The solver answers with a formula, or not at all, unless a constant stands
+/// for a term that goes through values.
+#[test]
+fn examples_with_values_from_a_search() {
+    let last = |src: &str| {
+        let Verdict::NotInductive(text) = report(src).unwrap().rules.remove(0).verdict else {
+            panic!()
+        };
+        text.split_once("after:  ").unwrap().1.to_owned()
+    };
+    let list =
+        "var w: 0..3 = 1\nvar b: bool = false\nvar l: list of 0..3 max 2 = [1]\naction Go:\n";
+    assert_eq!(
+        last(&format!(
+            "{list}    b = w in l\nexpect \"rule\": always not b\n"
+        )),
+        "b = true"
+    );
+    let names = "const Names = {ana, ben}\nvar s: set of P = {}\nvar w: P = P[ana]\n\
+                 var l: list of P max 2 = [P[ana]]\nactor P in Names:\n    action Go:\n\
+                 \x20       s = {w for y in l}\nexpect \"rule\": always s == {}\n";
+    let shown = last(names);
+    assert!(
+        ["s = {P[ana]}", "s = {P[ben]}"].contains(&&*shown),
+        "{shown}"
+    );
+    // What is not shown may have changed.
+    let map = "var m: map 0..99 to 0..2 = map i in 0..99: 0\nvar h: 0..1 = 0\naction Go:\n\
+               \x20   m = map i in 0..99: 2 - m[i]\n    h = 1 - h\n\
+               expect \"rule\": always m[3] != 2\n";
+    let shown = last(map);
+    assert!(shown.starts_with("m = (not shown), h = "), "{shown}");
+}
+
+#[test]
+fn loops_that_end_with_a_match() {
+    let of = |cases: &str| {
+        let src = format!(
+            "type M = A | B\nchannel net: M max 2\nvar x: 0..3 = 0\naction Send:\n    pick m from M\n\
+             \x20   send m on net\nactor P:\n    process:\n        loop:\n            receive m from net\n\
+             \x20           match m:\n{cases}expect \"rule\": always x <= 2\ncheck:\n    deadlock off\n"
+        );
+        report(&src).map(|r| r.rules.into_iter().next().unwrap().verdict)
+    };
+    let case = |name: &str, body: &str| format!("                case {name}:\n{body}");
+    let ends = "                    x = 2\n                    then foo\n";
+    let goes_on = "                    x = 1\n";
+    let why = "induction does not support a `match` in a loop where each case ends a step yet";
+    for (cases, covered) in [
+        (case("A", goes_on) + &case("B", ends), true),
+        (case("A", ends) + &case("B", goes_on), true),
+        (case("A", ends) + &case("_", ends), true),
+        (case("A", ends) + &case("B", ends), false),
+    ] {
+        match covered {
+            true => assert_eq!(of(&cases).unwrap(), Verdict::Proved, "{cases}"),
+            false => assert_eq!(of(&cases).unwrap_err(), (why.into(), 11)),
+        }
+    }
 }

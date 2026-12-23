@@ -70,6 +70,8 @@ struct Labels<'a> {
     thens: Vec<(usize, Option<&'a str>, Span)>,
     /// Nothing has run yet in the current step.
     fresh: bool,
+    /// How many loops are around the statement.
+    loops: usize,
 }
 
 /// What a variable of the state holds.
@@ -170,11 +172,14 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
         }
         StmtKind::Match { scrutinee, cases } => {
             let mut ends = vec![];
+            let mut fresh = true;
             for case in cases {
+                at.fresh = false;
                 code.push(Op::Enter);
                 let test = code.len();
                 code.push(Op::Jump(0));
                 block(cx, &case.body, code, at)?;
+                fresh &= at.fresh;
                 code.push(Op::Leave);
                 ends.push(code.len());
                 code.push(Op::Jump(0));
@@ -183,6 +188,12 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
             for end in ends {
                 code[end] = Op::Jump(code.len());
             }
+            let takes_all = |c: &qedo_core::ast::Case| matches!(&c.pattern.kind, E::Name(n) if !cx.m.names.contains_key(n.name.as_str()));
+            // Whether the last case is reached is for the checker to say.
+            if fresh && !fresh_before && at.loops > 0 && !cases.iter().any(takes_all) {
+                return cx.stop(s.span, "a `match` in a loop where each case ends a step");
+            }
+            at.fresh = fresh;
         }
         StmtKind::For {
             names,
@@ -197,10 +208,13 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
             }
             inner.push(Op::End);
             code.push(Op::For(names, domain, inner));
+            at.fresh = false;
         }
         StmtKind::Loop(body) => {
             let head = code.len();
+            at.loops += 1;
             block(cx, body, code, at)?;
+            at.loops -= 1;
             // Each pass ends a step, unless the body already does.
             if !at.fresh {
                 at.thens.push((code.len(), None, s.span));

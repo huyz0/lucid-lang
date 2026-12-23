@@ -31,6 +31,7 @@ If you used the repository before this release, these names, results and rules c
 - Symmetry reduction no longer treats copies as one when they are the keys of another actor, as in `actor Desk in Clerk`.
 - In `some` and `all`, an error for one value no longer counts if another value decides the result. It used to depend on the order of the values, and with symmetry reduction on the order of the copies.
 - Symmetry reduction no longer treats copies as one when a map takes the last of several copies for a key, as in `{0: p for p in P}`.
+- A `loop` in a process no longer runs two passes in one step, or forever, when its body ends in a `match` or `for` of which only some ways through reach a `then`.
 - `==` between copies of two actors, one of them the key of the other, no longer depends on the side.
 - A restart gives a variable with `= any of {me}` the name of the copy again, as at the start, if its type has names.
 - Every message of a `lossy` or `duplicate` channel can be lost or repeated. In `[A, B, A]`, only the first `A` could be.

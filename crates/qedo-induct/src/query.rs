@@ -357,12 +357,24 @@ impl<'a> Proof<'a> {
             true => example::terms(self, q),
             false => vec![],
         };
-        // The solver gives no value for a term with a `lambda`, so a constant
+        // The solver gives no value for a term that binds a name, so a constant
         // stands for it.
         for (i, (term, sort)) in ask.iter_mut().enumerate() {
-            if term.contains("(lambda ") {
+            if ["(lambda ", "(exists ", "(forall "]
+                .iter()
+                .any(|b| term.contains(b))
+            {
+                let shown = format!("shown!{i}");
+                // With `=`, the solver puts the condition back in its place.
+                let same = match sort.as_str() {
+                    "Bool" => smt::or([
+                        smt::and([&shown, &*term]),
+                        smt::and([smt::not(&shown), smt::not(term)]),
+                    ]),
+                    _ => format!("(= {shown} {term})"),
+                };
                 out.push_str(&format!(
-                    "(declare-const shown!{i} {sort})\n(assert (= shown!{i} {term}))\n"
+                    "(declare-const {shown} {sort})\n(assert {same})\n"
                 ));
                 *term = format!("shown!{i}");
             }

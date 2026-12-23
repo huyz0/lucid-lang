@@ -746,3 +746,66 @@ fn long_chains_take_no_time() {
     }
     ends(model(&defs, "d59(v)"));
 }
+
+/// Each pass of a loop ends a step, also when only some ways through its body
+/// do.
+#[test]
+fn a_loop_never_runs_two_passes_in_one_step() {
+    let head =
+        "type M = A | B\ntype O = C(n: 0..1) | D\nvar c: M or none = A\nvar o: O = C(n: 0)\n\
+                var x: 0..3 = 0\nvar s: set of 0..1 = {}\nactor P:\n    process:\n        loop:\n";
+    let tail =
+        "check:\n    deadlock off\nexpect \"rule\": always x != 1\nexpect \"any\": always x <= 3\n";
+    for body in [
+        "match c:\n    case A: x = 1 - x\n    case B:\n        then foo",
+        "match c:\n    case B:\n        then foo\n    case A: x = 1 - x",
+        "x = 1\nmatch c:\n    case B:\n        then foo\n    case none:\n        then bar",
+        "x = 1\nmatch o:\n    case C(n: 1):\n        then foo\n    case D:\n        then bar",
+        "for i in s:\n    x = 2\n    then tick\nx = 1 - x",
+        "x = 1\nfor i in s:\n    then tick",
+        "x = 1\nfor i in s:\n    loop:\n        x = 2",
+        "x = 1\nfor i in {}:\n    then tick",
+        "x = 1\nfor i in {me} - {me}:\n    then tick",
+    ] {
+        let body = body.replace('\n', "\n            ");
+        let src = format!("{head}            {body}\n{tail}");
+        verdicts(&src, &["any"], &["rule"]);
+    }
+}
+
+/// A body that always ends its step gets no step without effect.
+#[test]
+fn a_loop_that_always_ends_its_step() {
+    let states = |vars: &str, body: &str| {
+        let body = body.replace('\n', "\n            ");
+        let src = format!(
+            "type O = C(n: 0..1) | D\nvar x: 0..1 = 0\n{vars}\nactor P:\n    process:\n        loop:\n\
+             \x20           {body}\nexpect \"rule\": always x <= 1\n"
+        );
+        qedo_checker::check(&src).unwrap()[0].states
+    };
+    let plain = states("", "x = 1 - x\nthen a");
+    assert_eq!(plain, states("", "x = 1 - x"));
+    let o = "var o: O = D";
+    for (vars, body) in [
+        ("", "for i in 0..0:\n    x = 1 - x\n    then a"),
+        ("", "for i in [3]:\n    x = 1 - x\n    then a"),
+        ("", "for i in {3: 1}:\n    x = 1 - x\n    then a"),
+        (
+            o,
+            "x = 1 - x\nmatch o:\n    case C(n: _):\n        then b\n    case D:\n        then a",
+        ),
+        (
+            o,
+            "x = 1 - x\nmatch o:\n    case C(n: 1):\n        then b\n    case _:\n        then a",
+        ),
+        (
+            "type E = u | v\nvar m: E = v",
+            "x = 1 - x\nmatch m:\n    case u:\n        then b\n    case v:\n        then a",
+        ),
+    ] {
+        // Inside of a `for`, the step after `then` is one more place.
+        let more = usize::from(body.starts_with("for"));
+        assert_eq!(states(vars, body), plain + more, "{body}");
+    }
+}

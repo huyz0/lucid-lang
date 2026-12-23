@@ -160,7 +160,13 @@ fn shape(cx: &mut Cx, ty: &Ty, term: &str, terms: &mut Terms) -> Shape {
             if let Some(max) = smt::number(max) {
                 terms.push((format!("(len {term})"), "Int".into()));
                 let item = |i: i64| smt::select(&format!("(items {term})"), &i.to_string());
-                let items = (0..max.min(SMALL as i64)).map(|i| shape(cx, t, &item(i), terms));
+                // Fewer inside of other lists.
+                let most = if terms.len() < 500 {
+                    SMALL as i64
+                } else {
+                    SHORT
+                };
+                let items = (0..max.min(most)).map(|i| shape(cx, t, &item(i), terms));
                 return Shape::List(items.collect());
             }
         }
@@ -227,8 +233,15 @@ fn read(cx: &mut Cx, shape: &Shape, answers: &mut std::slice::Iter<&str>, full: 
     match shape {
         Shape::One(ty) => show(cx, ty, next()),
         Shape::Set(names) => {
-            let held = names.iter().filter(|_| next() == "true");
-            let held: Vec<_> = held.map(String::as_str).collect();
+            let answers: Vec<_> = names.iter().map(|_| next()).collect();
+            if answers.iter().any(|a| !["true", "false"].contains(a)) {
+                return hidden(&answers.join(" "));
+            }
+            let held = names
+                .iter()
+                .zip(answers)
+                .filter(|(_, held)| *held == "true");
+            let held: Vec<_> = held.map(|(name, _)| name.as_str()).collect();
             format!("{{{}}}", held.join(", "))
         }
         Shape::List(items) => {
@@ -269,6 +282,22 @@ fn read(cx: &mut Cx, shape: &Shape, answers: &mut std::slice::Iter<&str>, full: 
             shown
         }
     }
+}
+
+/// Stands for a value that the solver gives as a formula, to compare it.
+fn hidden(text: &str) -> String {
+    format!("\u{1}{text}\u{2}")
+}
+
+/// Leaves the formulas out.
+fn hide(text: &str) -> String {
+    let mut parts = text.split('\u{1}');
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        out.push_str("(not shown)");
+        out.push_str(part.split_once('\u{2}').map_or("", |(_, rest)| rest));
+    }
+    out
 }
 
 /// A list of `len` items, of which the first are known.
@@ -342,7 +371,7 @@ fn show(cx: &mut Cx, ty: &Ty, text: &str) -> String {
     let parts = smt::parts(text);
     match ty {
         Ty::Set(_) | Ty::Map(..) | Ty::List(..) => {
-            show_array(cx, ty, text).unwrap_or_else(|| "(not shown)".into())
+            show_array(cx, ty, text).unwrap_or_else(|| hidden(text))
         }
         Ty::OneOf { names: true, .. } => cx.m.show_sym(text),
         Ty::Actor(a) => {
@@ -401,7 +430,10 @@ pub fn describe(proof: &Proof, q: &Question, values: &str) -> String {
         [&example.choices, &example.before, &example.after].map(|lines| {
             let line = |line: &Line| match line {
                 Line::Value(label, shape) => {
-                    let value = read(&mut cx, shape, &mut answers, full);
+                    let mut value = read(&mut cx, shape, &mut answers, full);
+                    if !full {
+                        value = hide(&value);
+                    }
                     match label.as_str() {
                         "" => value,
                         label => format!("{label} = {value}"),
@@ -455,10 +487,7 @@ pub fn describe(proof: &Proof, q: &Question, values: &str) -> String {
     let changes = after.iter().zip(same).filter(|(_, same)| !same);
     let changes: Vec<_> = changes.map(|(new, _)| new.as_str()).collect();
     let changes = match changes.as_slice() {
-        [] if before
-            .iter()
-            .any(|b| b.contains('…') || b.contains("(not shown)")) =>
-        {
+        [] if before.iter().any(|b| b.contains('…')) => {
             "nothing that is shown here changes".into()
         }
         [] => "nothing changes".into(),

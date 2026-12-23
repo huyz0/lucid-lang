@@ -8,7 +8,7 @@
 
 use crate::ir::*;
 use crate::ty::Ty;
-use crate::value::Value;
+use crate::value::{Sym, Value};
 use qedo_core::ast::{BinaryOp, QuantKind};
 use std::cell::Cell;
 use std::sync::Arc;
@@ -343,6 +343,23 @@ fn same_kind(m: &Model, a: &Value, b: &Value) -> bool {
         (Value::Actor(..), Value::Actor(..)) => keyed(a) || keyed(b),
         _ => keyed(a) || keyed(b) || std::mem::discriminant(a) == std::mem::discriminant(b),
     }
+}
+
+/// Whether every value of type `t` matches one of the patterns.
+pub fn always_match(t: Option<&Ty>, pats: &[Pat]) -> bool {
+    let takes_all = |p: &Pat| matches!(p, Pat::Any | Pat::Bind(_));
+    let named = |name: &Sym| {
+        pats.iter().any(|p| match p {
+            Pat::Variant(x, fields) => x == name && fields.iter().all(|(_, p)| takes_all(p)),
+            _ => false,
+        })
+    };
+    pats.iter().any(takes_all)
+        || match t {
+            Some(Ty::Union(xs)) => xs.iter().all(|(x, _)| named(x)),
+            Some(Ty::OneOf(s)) => s.iter().all(|v| matches!(v, Value::Sym(x) if named(x))),
+            _ => false,
+        }
 }
 
 /// Whether a value of type `t` may match pattern `p`. Only the names of
