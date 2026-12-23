@@ -128,7 +128,7 @@ On_Z ==
 
 Ignore ==
     /\ \E msg \in BagToSet(s):
-         /\ (msg = "halt" \/ msg = "N" \/ msg = "A")
+         /\ msg = "halt"
          /\ s' = s (-) SetToBag({msg})
          /\ UNCHANGED <<x, b, m, c>>
          /\ Record(<<>>, FALSE)

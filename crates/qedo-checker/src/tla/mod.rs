@@ -1203,7 +1203,6 @@ impl<'m> Writer<'m> {
                 let actor = |v: &Value| matches!(v, Value::Actor(..));
                 let copies = match &domain.k {
                     K::Lit(Value::Set(s)) if s.iter().all(actor) => &[copies, binds].concat(),
-                    K::Lit(_) => copies,
                     _ => return None,
                 };
                 self.plainly_reads(body, copies, calls)

@@ -6,6 +6,7 @@ const Good = Limits { ok: true, n: 1 }
 const Many = [Limits { ok: true, n: 1 }]
 const ByName = {1: Limits { ok: false, n: 1 }}
 const Pairs = {(1, Limits { ok: false, n: 1 })}
+const Off = {Limits { ok: false, n: 1 }, Limits { ok: false, n: 2 }}
 const Lim = 3
 var x: 0..1 = 0
 var t: (0..1, 0..1) = (0, 0)
@@ -60,3 +61,4 @@ expect "through a definition": (was after_a) leads to x == 5
 expect "key": (some s in Server: s.id.up) leads to (all s in Server: not s.up)
 expect "number": Numbered[1].id == 2 leads to x == 0
 expect "size": len(t) == 3 leads to x == 0
+expect "of records": (some l in Off: l.ok) leads to x == 0

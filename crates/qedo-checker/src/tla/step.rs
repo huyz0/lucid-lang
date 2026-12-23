@@ -806,12 +806,9 @@ impl<'m> Writer<'m> {
                     return Err(Why::new(e.span, "this is a copy of another actor"));
                 }
                 Ty::Actor { .. } => {}
-                // A number or key. Nothing looks at it if there is one queue,
-                // and `EXCEPT` skips a place that is not there.
-                _ if single || ch.drop_when_full => {
-                    x = self.copy_at(ch.per.expect("an index"), x, e.span)?
-                }
-                _ => {}
+                // A number or key. TLC would not miss a queue that is not
+                // there: `EXCEPT` skips it.
+                _ => x = self.copy_at(ch.per.expect("an index"), x, e.span)?,
             }
             self.present(sink, &x);
             at.push(format!("[{}]", x.s));
@@ -1875,34 +1872,33 @@ impl<'m> Writer<'m> {
             UnitKind::Process => return self.process(unit, me, each, items),
             UnitKind::Ignore { chan, names, .. } => {
                 let ch = &m.channels[*chan as usize];
-                let own = ch.instances > 1;
-                let who = E::new(K::Me, Span::default());
+                let me = |_| E::new(K::Me, Span::default());
                 let c = ChanRef {
                     chan: *chan,
-                    index: own.then_some(who),
+                    index: ch.per.map(me),
                 };
                 let mut path = nothing(self);
                 self.receive(&mut path, &mut items, &c, &Pat::Any)?;
                 path.did.clear();
                 let msg = path.cx.bound.last().cloned().unwrap_or_default();
+                // Only a message is ignored by its name, not a copy of an actor.
+                let copy = matches!(super::types::present(&ch.msg_ty), Ty::Actor { .. });
                 let x = X::tight(msg, ch.msg_ty.clone());
                 let mut any = vec![];
                 for n in names {
-                    let known = |vs: &[(u32, Vec<(u32, Ty)>)]| vs.iter().any(|(v, _)| v == n);
-                    match super::types::present(&ch.msg_ty) {
-                        Ty::Union(vs) if known(vs) => {
-                            any.push(format!("{}.type = {}", x.s, quoted(m.syms.name(*n))))
-                        }
-                        Ty::Union(_) => {}
-                        _ => any.push(format!("{} = {}", x.s, quoted(m.syms.name(*n)))),
+                    let pat = Pat::Variant(*n, vec![]);
+                    if !copy && crate::infer::may_match(&ch.msg_ty, &pat) {
+                        let is = self.pattern(&pat, &x, &mut path.cx)?;
+                        any.push(self.all(&is));
                     }
                 }
-                if any.is_empty() {
-                    return Ok(None);
-                }
-                items.push(Item::Is(match any.len() {
-                    1 => any.concat(),
-                    _ => format!("({})", any.join(" \\/ ")),
+                items.push(Item::Is(match &any[..] {
+                    [] => return Ok(None),
+                    [one] => one.s.clone(),
+                    many => {
+                        let many: Vec<String> = many.iter().map(|x| x.at(NOT)).collect();
+                        format!("({})", many.join(" \\/ "))
+                    }
                 }));
                 name = self.global("Ignore", actor);
                 items.extend(self.finish(path, false)?);

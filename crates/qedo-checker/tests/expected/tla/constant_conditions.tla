@@ -176,6 +176,9 @@ number == (1 = 2 /\ vars = vars) ~> x = 0
 
 \* size
 size == (2 = 3 /\ vars = vars) ~> x = 0
+
+\* of records
+of_records == ((\E l \in {[n |-> 1, ok |-> FALSE], [n |-> 2, ok |-> FALSE]}: l.ok) = TRUE /\ vars = vars) ~> x = 0
 ===================================================================
 
 ---- constant_conditions.cfg
@@ -205,3 +208,4 @@ PROPERTY through_a_definition
 PROPERTY key
 PROPERTY number
 PROPERTY size
+PROPERTY of_records
