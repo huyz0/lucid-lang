@@ -309,6 +309,11 @@ impl<'a> Proof<'a> {
         self.totals(q).is_empty()
     }
 
+    /// Whether a term has a count or sum whose value the solver does not know.
+    pub fn has_total(&self, term: &str) -> bool {
+        self.cx.totals.iter().any(|t| term.contains(&t.name))
+    }
+
     /// The counts and sums in a question, or in what holds in every state.
     fn totals(&self, q: &Question) -> Vec<&Total> {
         let parts = self.facts(q).iter().chain(&q.parts).cloned();
@@ -361,6 +366,11 @@ impl<'a> Proof<'a> {
         // The solver gives no value for a term that binds a name, so a constant
         // stands for it.
         let mut conditions: Vec<String> = vec![];
+        for (term, _) in &mut ask {
+            if self.has_total(term) {
+                *term = "0".into();
+            }
+        }
         for (i, (term, sort)) in ask.iter_mut().enumerate() {
             let lifted = smt::lift(term, &mut conditions);
             *term = lifted;

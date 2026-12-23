@@ -292,9 +292,11 @@ impl Compiler<'_> {
             }
             StmtKind::Stop => {
                 Self::emit(code, I::Stop, span);
+                cx.effect = false;
             }
             StmtKind::Fail(msg) => {
                 Self::emit(code, I::Fail(msg.value.clone()), span);
+                cx.effect = false;
             }
             StmtKind::Assert { cond, message } => {
                 let c = self.expr(cx, cond);

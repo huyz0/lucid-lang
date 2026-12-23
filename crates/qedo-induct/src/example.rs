@@ -26,11 +26,16 @@ enum Shape {
     Variants(Vec<(Option<String>, Fields)>),
 }
 
+/// In the place of a value that the solver gives as a formula, or not at all.
+const NOT_SHOWN: &str = "(not shown)";
+
 type Fields = Vec<(String, Shape)>;
 
 enum Line {
     Value(String, Shape),
     Position(String, usize),
+    /// A variable of too many copies.
+    LeftOut(String),
 }
 
 /// Terms to ask the solver for, with their sorts.
@@ -101,8 +106,17 @@ fn variable(cx: &mut Cx, slot: &Slot, term: &str, terms: &mut Terms, out: &mut V
         }
         return;
     };
-    let copies = members(cx.copies(a)).unwrap_or_default();
     let var = slot.key.rsplit('.').next().unwrap_or_default();
+    let Some(copies) = members(cx.copies(a)) else {
+        let name = cx.m.actors[a].name;
+        out.push(Line::LeftOut(match &slot.holds {
+            Holds::Value(_) => format!("{name}[…].{var} = {NOT_SHOWN}"),
+            Holds::Messages(_) => format!("{}[…] = {NOT_SHOWN}", slot.key),
+            Holds::Crashed => format!("{name}[…] crashed = {NOT_SHOWN}"),
+            Holds::Position(_) => format!("{name}[…] is at {NOT_SHOWN}"),
+        }));
+        return;
+    };
     for (id, _) in copies {
         let copy = show(cx, &Ty::Actor(a), &id);
         let term = smt::select(term, &id);
@@ -314,7 +328,7 @@ fn hide(text: &str) -> String {
     let mut parts = text.split('\u{1}');
     let mut out = parts.next().unwrap_or_default().to_owned();
     for part in parts {
-        out.push_str("(not shown)");
+        out.push_str(NOT_SHOWN);
         out.push_str(part.split_once('\u{2}').map_or("", |(_, rest)| rest));
     }
     out
@@ -353,6 +367,18 @@ fn entries(text: &str) -> Option<(BTreeMap<&str, &str>, &str)> {
     }
 }
 
+/// Whether a number is one of the values of a type.
+fn may_be(ty: &Ty, text: &str) -> bool {
+    match ty {
+        Ty::Range(lo, hi) => match [lo, text, hi].map(smt::number) {
+            [Some(lo), Some(n), Some(hi)] => lo <= n && n <= hi,
+            _ => true,
+        },
+        Ty::OneOf { items, .. } => items.iter().any(|item| item == text),
+        _ => true,
+    }
+}
+
 /// A set, map or list from the solver, if it lists what is in it.
 fn show_array(cx: &mut Cx, ty: &Ty, text: &str) -> Option<String> {
     Some(match ty {
@@ -368,7 +394,10 @@ fn show_array(cx: &mut Cx, ty: &Ty, text: &str) -> Option<String> {
             let (found, all) = entries(text)?;
             let entry = |(key, value)| format!("{}: {}", show(cx, k, key), show(cx, v, value));
             let mut known: Vec<_> = found.into_iter().map(entry).collect();
-            known.push(format!("others: {}", show(cx, v, all)));
+            // Outside of its type, it is for keys that do not exist.
+            if may_be(v, all) {
+                known.push(format!("others: {}", show(cx, v, all)));
+            }
             format!("{{{}}}", known.join(", "))
         }
         Ty::List(t, _) => {
@@ -440,10 +469,12 @@ fn show(cx: &mut Cx, ty: &Ty, text: &str) -> String {
 pub fn describe(proof: &Proof, q: &Question, values: &str) -> String {
     let example = example(proof, q);
     let pairs = smt::parts(values);
-    let answers: Vec<&str> = pairs
-        .iter()
-        .filter_map(|pair| smt::parts(pair).get(1).copied())
-        .collect();
+    let answer = |((term, _), pair): (&(String, String), &&str)| match proof.has_total(term) {
+        true => format!("(val {term})"),
+        false => smt::parts(pair).get(1).copied().unwrap_or_default().into(),
+    };
+    let answers: Vec<String> = example.terms.iter().zip(&pairs).map(answer).collect();
+    let answers: Vec<&str> = answers.iter().map(String::as_str).collect();
     let mut cx = Cx::new(proof.cx.m, proof.cx.fixed.clone());
     let mut lines = |full: bool| {
         let mut answers = answers.iter();
@@ -459,6 +490,7 @@ pub fn describe(proof: &Proof, q: &Question, values: &str) -> String {
                         label => format!("{label} = {value}"),
                     }
                 }
+                Line::LeftOut(text) => text.clone(),
                 Line::Position(copy, actor) => {
                     let at = answers.next().and_then(|at| smt::number(at));
                     match at.and_then(|at| proof.sys.label(*actor, at)) {
@@ -507,7 +539,10 @@ pub fn describe(proof: &Proof, q: &Question, values: &str) -> String {
     let changes = after.iter().zip(same).filter(|(_, same)| !same);
     let changes: Vec<_> = changes.map(|(new, _)| new.as_str()).collect();
     let changes = match changes.as_slice() {
-        [] if before.iter().any(|b| b.contains('…')) => {
+        [] if before
+            .iter()
+            .any(|b| b.contains('…') || b.contains(NOT_SHOWN)) =>
+        {
             "nothing that is shown here changes".into()
         }
         [] => "nothing changes".into(),
@@ -532,6 +567,20 @@ mod tests {
         assert!(entries("(- 1)").is_none());
         let text = format!("{}, 1, {}]", hidden("(f 1)"), hidden("x"));
         assert_eq!(hide(&text), "(not shown), 1, (not shown)]");
+    }
+
+    #[test]
+    fn numbers_outside_of_a_type() {
+        let range = Ty::Range("1".into(), "3".into());
+        let found = ["0", "1", "3", "4"].map(|n| may_be(&range, n));
+        assert_eq!(found, [false, true, true, false]);
+        let names = Ty::OneOf {
+            names: true,
+            items: vec!["2".into()],
+        };
+        assert_eq!(["1", "2"].map(|n| may_be(&names, n)), [false, true]);
+        assert!(may_be(&Ty::Int, "9"));
+        assert!(may_be(&Ty::Range("1".into(), "c_N".into()), "9"));
     }
 
     #[test]

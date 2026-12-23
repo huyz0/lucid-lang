@@ -861,6 +861,12 @@ fn conditions_after_branches() {
     for (body, result) in [
         ("if x == 1:\n    then a\nelse:\n    then b", then),
         ("if x == 1:\n    then a", late),
+        ("if x == 1:\n    x = 3\n    stop\nelse:\n    then b", then),
+        (
+            "if x == 1:\n    x = 3\n    fail \"no\"\nelse:\n    then b",
+            then,
+        ),
+        ("if x == 1:\n    x = 3\n    stop", late),
         ("if x == 1:\n    then a\nelse:\n    x = 3", late),
         (
             "match o:\n    case C(n: _):\n        then a\n    case D:\n        then b",

@@ -196,7 +196,7 @@ impl<'a> Cx<'a> {
                         match &set.elem {
                             Ty::Actor(a) => {
                                 let all = self.copies(*a)?;
-                                if all.range == set.range && all.items == set.items {
+                                if (&all.range, &all.items) == (&set.range, &set.items) {
                                     return Ok(set.elem);
                                 }
                                 return self.stop(t.span, "a type from this constant");

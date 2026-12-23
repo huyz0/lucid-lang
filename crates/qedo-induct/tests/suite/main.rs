@@ -2110,3 +2110,55 @@ fn examples_with_values_that_depend_on_a_search() {
         assert!(after.contains(shown), "{after}");
     }
 }
+
+/// The solver only knows some facts about a count of a large set, so an
+/// example leaves its value out.
+#[test]
+fn examples_with_large_counts() {
+    let last = |src: &str| {
+        let Verdict::NotInductive(text) = report(src).unwrap().rules.remove(0).verdict else {
+            panic!()
+        };
+        text.split_once("after:  ").unwrap().1.to_owned()
+    };
+    let head = "var votes: set of 1..100 = {}\nvar won: bool = false\nvar closed: bool = false\n\
+                action Close:\n    closed = true\n    won = ";
+    for won in [
+        "len(votes) > 50",
+        "some v in votes: v > 3 and len(votes) > 50",
+    ] {
+        let src = format!("{head}{won}\nexpect \"rule\": always not closed\n");
+        assert_eq!(last(&src), "won = (not shown), closed = true");
+    }
+    let example = |head: &str, rule: &str| {
+        let src = format!(
+            "var d: bool = false\naction D:\n    d = true\n{head}:\n    var n: 0..2 = 0\n\
+             \x20   action Go:\n        n = 1\nexpect \"rule\": always {rule}\n"
+        );
+        let verdict = report(&src).unwrap().rules.remove(0).verdict;
+        let Verdict::NotInductive(text) = verdict else {
+            panic!("{verdict:?}")
+        };
+        text
+    };
+    let text = example("actor P count 70", "(all p in P: p.n != 1)");
+    assert!(text.contains("P[…].n = (not shown)"), "{text}");
+    assert!(
+        text.ends_with("nothing that is shown here changes"),
+        "{text}"
+    );
+    for (head, shown) in [
+        ("actor P count 70 (may crash)", "P[…] crashed = (not shown)"),
+        (
+            "channel box per P: 0..1 max 1\nactor P count 70",
+            "box[…] = (not shown)",
+        ),
+    ] {
+        let text = example(head, "not d");
+        assert!(text.contains(shown), "{text}");
+        assert!(text.ends_with("after:  d = true"), "{text}");
+    }
+    let process = "actor P count 70:\n    process:\n        then a\nactor Q";
+    let text = example(process, "not d");
+    assert!(text.contains("P[…] is at (not shown)"), "{text}");
+}
