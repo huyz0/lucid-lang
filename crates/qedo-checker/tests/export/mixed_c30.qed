@@ -1,0 +1,51 @@
+const N = {ana, ben}
+type M = Req(from: Client, n: 0..1) | Rep(n: 0..1) | Noise
+channel up: M max 2 (reorder)
+channel down per Client: M max 1
+actor Client in N:
+    var got: 0..2 = 0
+    process:
+        loop:
+            when got < 2
+            pick k from 0..1
+            send Req(from: me, n: k) on up
+            then wait
+            receive Rep(n: j) from down[me]
+            got = min(got + j + 1, 2)
+actor Server:
+    var h: map Client to 0..2 = map c in Client: 0
+    ignore Noise
+    on Req(from: c, n: k) from up:
+        h[c] = min(h[c] + 1, 2)
+        send Rep(n: k) on down[c]
+action Junk (unfair):
+    send Noise on up
+monitor "answered":
+    var open: set of Client = {}
+    var names: set of N = {}
+    on Server receives Req(from: c):
+        open = open | {c}
+        names = with(names, c.id)
+    on Client[c] receives Rep:
+        open = open - {Client[c]}
+        names = without(names, c)
+    on Client[c].wait:
+        assert Client[c] not in open, "still open"
+    on [Client[ana].got == 2 and was Client[ana].got == 1]:
+        open = {}
+    assert len(open) <= 1, "too many"
+    pending when open != {}
+monitor "second":
+    var cnt: 0..3 = 0
+    on Client[ben] sends Req(n: 1):
+        cnt = min(cnt + 1, 3)
+    on Junk:
+        cnt = 0
+    assert cnt < 3, "cnt"
+expect "a": for each c in Client: never (Client[c] sends Req then immediately Client[c] receives Rep)
+expect "b": for each p, q in Client where p != q: always (p.got == 2 implies q.got <= 2)
+expect "c": for each c in Client: possible (c.got == 2 and Server.h[c] == 1)
+expect "d": for each c in Client: eventually c.got == 2
+expect "e": always (last step is Server receives Req(n: 1) implies len(Server.h) == 2)
+expect "f": always (all c in Client: Server.h[c] <= 2)
+done when all c in Client: c.got == 2

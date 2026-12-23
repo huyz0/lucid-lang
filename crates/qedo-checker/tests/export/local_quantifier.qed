@@ -1,0 +1,8 @@
+# A name is used again after its scope.
+var s: set of 0..2 = {0, 1}
+var f: bool = false
+var y: 0..2 = 0
+action A:
+    f = (all a, b in s: a == b)
+    pick a from s
+    y = a

@@ -1,0 +1,15 @@
+# Qedo looks for the copy whoever took the step, once the name fits.
+const N = 1
+var g: 0..1 = 0
+var h: 0..1 = 0
+actor P count N:
+    action Up:
+        when g == 1 and me.id == 2
+        g = 0
+    action Down:
+        when g == 0
+        g = 1
+expect "x": always (last step is P[2].Up implies g == 0)
+check:
+    N in 1..2
+    deadlock off

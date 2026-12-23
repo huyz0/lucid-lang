@@ -1,0 +1,8 @@
+# The number of `h` when it is no copy is no value.
+actor P count 2:
+    var x: 0..1 = 0
+var h: P or none = P[1]
+var k: 0..2 or none = 0
+action Set:
+    k = h.id
+    h = none

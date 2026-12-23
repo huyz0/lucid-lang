@@ -1,0 +1,19 @@
+# A copy and its name look the same in TLA+, but only one is this name.
+type K = a | b
+var g: 0..2 = 0
+var h: 0..1 = 0
+var k: K = a
+actor Q in K:
+    var z: 0..1 = 0
+    action Go:
+        when g < 2
+        g += 1
+        let x = me if g == 1 else b
+        match x:
+            case a:
+                h = 1
+            case _:
+                g = g
+check:
+    deadlock off
+expect "h": always h == 0

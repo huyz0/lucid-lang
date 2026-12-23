@@ -1,0 +1,11 @@
+# TLC compares events field by field too.
+type A = Data(n: 0..1) | Ack
+channel p: 0..1 max 1
+channel q: A max 1
+actor S:
+    action Go:
+        send 1 on p
+        send Data(n: 0) on q
+expect "x": always (last step is S.Go implies last step is S sends Data(n: 0))
+check:
+    deadlock off

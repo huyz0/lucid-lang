@@ -22,9 +22,6 @@ pub type Load<'l> = &'l dyn Fn(&str) -> Result<String, String>;
 /// An action with more paths than this gives a property that is too large.
 const MOST_PATHS: usize = 128;
 
-/// A `def` that uses others more deeply than this uses itself.
-const MOST_CALLS: usize = 50;
-
 /// [`crate::parse`], and then, if the source has no errors, the modules that
 /// it uses and [`expand`].
 pub fn parse(source: &str, load: Option<Load>) -> crate::ParseResult {
@@ -123,7 +120,7 @@ fn refines(
         vars: vec![],
         names: declared(&parsed.model),
         fresh: 0,
-        depth: 0,
+        busy: vec![],
     };
     if let Some(first) = parsed.diagnostics.first() {
         return simple.stop(first.span, &first.message);
@@ -212,7 +209,8 @@ struct Simple<'a> {
     /// Each variable with its meaning in the detailed model.
     vars: Vec<(VarDecl, Expr)>,
     fresh: usize,
-    depth: usize,
+    /// The definitions being written out.
+    busy: Vec<String>,
 }
 
 /// What the names of the simpler model stand for at some point of a step.
@@ -1150,7 +1148,7 @@ impl Simple<'_> {
 
     /// The body of a `def` with values for its parameters.
     fn inline(&mut self, d: &DefDecl, args: Vec<Arg>, span: Span, env: &Env) -> Res<Expr> {
-        if self.depth == MOST_CALLS {
+        if self.busy.contains(&d.name.name) {
             return self.unsupported(span, "a `def` that uses itself");
         }
         let mut inner = env.clone();
@@ -1163,9 +1161,9 @@ impl Simple<'_> {
             let name = arg.name.map_or(p.name.name.clone(), |n| n.name);
             inner.locals.push((name, arg.value));
         }
-        self.depth += 1;
+        self.busy.push(d.name.name.clone());
         let body = self.expr(&d.body, &inner);
-        self.depth -= 1;
+        self.busy.pop();
         body
     }
 }

@@ -1,0 +1,79 @@
+Checking model
+  ✓ "step 1" holds; it is reached in 1 step:
+    0. initial state: t = (P[1], P[3]), q = [], at = {0: { left: P[1], right: none }, 1: { left: P[3], right: P[1] }}, P[1].x = 0, P[1].next = P[2], P[1].l = [P[2]], P[2].x = 0, P[2].next = P[2], P[2].l = [P[2]], P[3].x = 0, P[3].next = P[2], P[3].l = [P[2]], S is at start, net = []
+    1. P[1].Own: P[2].x = 1
+  ✓ "step 2" holds; it is reached in 2 steps:
+    0. initial state: t = (P[1], P[3]), q = [], at = {0: { left: P[1], right: none }, 1: { left: P[3], right: P[1] }}, P[1].x = 0, P[1].next = P[2], P[1].l = [P[2]], P[2].x = 0, P[2].next = P[2], P[2].l = [P[2]], P[3].x = 0, P[3].next = P[2], P[3].l = [P[2]], S is at start, net = []
+    1. P[1].Own: P[2].x = 1
+    2. P[2].Me: P[2].x = 2
+  ✓ "step 3" holds; it is reached in 3 steps:
+    0. initial state: t = (P[1], P[3]), q = [], at = {0: { left: P[1], right: none }, 1: { left: P[3], right: P[1] }}, P[1].x = 0, P[1].next = P[2], P[1].l = [P[2]], P[2].x = 0, P[2].next = P[2], P[2].l = [P[2]], P[3].x = 0, P[3].next = P[2], P[3].l = [P[2]], S is at start, net = []
+    1. P[1].Own: P[2].x = 1
+    2. P[2].Me: P[2].x = 2
+    3. Let: P[2].x = 3
+  ✓ "step 4" holds; it is reached in 4 steps:
+    0. initial state: t = (P[1], P[3]), q = [], at = {0: { left: P[1], right: none }, 1: { left: P[3], right: P[1] }}, P[1].x = 0, P[1].next = P[2], P[1].l = [P[2]], P[2].x = 0, P[2].next = P[2], P[2].l = [P[2]], P[3].x = 0, P[3].next = P[2], P[3].l = [P[2]], S is at start, net = []
+    1. P[1].Own: P[2].x = 1
+    2. P[2].Me: P[2].x = 2
+    3. Let: P[2].x = 3
+    4. Pick: P[2].x = 4
+  ✓ "step 5" holds; it is reached in 5 steps:
+    0. initial state: t = (P[1], P[3]), q = [], at = {0: { left: P[1], right: none }, 1: { left: P[3], right: P[1] }}, P[1].x = 0, P[1].next = P[2], P[1].l = [P[2]], P[2].x = 0, P[2].next = P[2], P[2].l = [P[2]], P[3].x = 0, P[3].next = P[2], P[3].l = [P[2]], S is at start, net = []
+    1. P[1].Own: P[2].x = 1
+    2. P[2].Me: P[2].x = 2
+    3. Let: P[2].x = 3
+    4. Pick: P[2].x = 4
+    5. For: P[2].x = 5
+  ✓ "step 6" holds; it is reached in 6 steps:
+    0. initial state: t = (P[1], P[3]), q = [], at = {0: { left: P[1], right: none }, 1: { left: P[3], right: P[1] }}, P[1].x = 0, P[1].next = P[2], P[1].l = [P[2]], P[2].x = 0, P[2].next = P[2], P[2].l = [P[2]], P[3].x = 0, P[3].next = P[2], P[3].l = [P[2]], S is at start, net = []
+    1. P[1].Own: P[2].x = 1
+    2. P[2].Me: P[2].x = 2
+    3. Let: P[2].x = 3
+    4. Pick: P[2].x = 4
+    5. For: P[2].x = 5
+    6. Places: P[3].x = 6
+  ✓ "step 8" holds; it is reached in 7 steps:
+    0. initial state: t = (P[1], P[3]), q = [], at = {0: { left: P[1], right: none }, 1: { left: P[3], right: P[1] }}, P[1].x = 0, P[1].next = P[2], P[1].l = [P[2]], P[2].x = 0, P[2].next = P[2], P[2].l = [P[2]], P[3].x = 0, P[3].next = P[2], P[3].l = [P[2]], S is at start, net = []
+    1. P[1].Own: P[2].x = 1
+    2. P[2].Me: P[2].x = 2
+    3. Let: P[2].x = 3
+    4. Pick: P[2].x = 4
+    5. For: P[2].x = 5
+    6. Places: P[3].x = 6
+    7. Param: P[2].x = 8
+  ✓ "step 9" holds; it is reached in 9 steps:
+    0. initial state: t = (P[1], P[3]), q = [], at = {0: { left: P[1], right: none }, 1: { left: P[3], right: P[1] }}, P[1].x = 0, P[1].next = P[2], P[1].l = [P[2]], P[2].x = 0, P[2].next = P[2], P[2].l = [P[2]], P[3].x = 0, P[3].next = P[2], P[3].l = [P[2]], S is at start, net = []
+    1. P[1].Own: P[2].x = 1
+    2. P[2].Me: P[2].x = 2
+    3. Let: P[2].x = 3
+    4. Pick: P[2].x = 4
+    5. For: P[2].x = 5
+    6. Places: P[3].x = 6
+    7. Param: P[2].x = 8
+    8. Queue, sent From(from: P[1], n: 1): q = [From(from: P[2], n: 0)], net = [From(from: P[1], n: 1)]
+    9. Match: q = [], P[2].x = 9
+  ✓ "receive" holds; it is reached in 9 steps:
+    0. initial state: t = (P[1], P[3]), q = [], at = {0: { left: P[1], right: none }, 1: { left: P[3], right: P[1] }}, P[1].x = 0, P[1].next = P[2], P[1].l = [P[2]], P[2].x = 0, P[2].next = P[2], P[2].l = [P[2]], P[3].x = 0, P[3].next = P[2], P[3].l = [P[2]], S is at start, net = []
+    1. P[1].Own: P[2].x = 1
+    2. P[2].Me: P[2].x = 2
+    3. Let: P[2].x = 3
+    4. Pick: P[2].x = 4
+    5. For: P[2].x = 5
+    6. Places: P[3].x = 6
+    7. Param: P[2].x = 8
+    8. Queue, sent From(from: P[1], n: 1): q = [From(from: P[2], n: 0)], net = [From(from: P[1], n: 1)]
+    9. S ran step start, S received From(from: P[1], n: 1): P[2].x = 0, S is done, net = []
+  ✓ "handler" holds; it is reached in 9 steps:
+    0. initial state: t = (P[1], P[3]), q = [], at = {0: { left: P[1], right: none }, 1: { left: P[3], right: P[1] }}, P[1].x = 0, P[1].next = P[2], P[1].l = [P[2]], P[2].x = 0, P[2].next = P[2], P[2].l = [P[2]], P[3].x = 0, P[3].next = P[2], P[3].l = [P[2]], S is at start, net = []
+    1. P[1].Own: P[2].x = 1
+    2. P[2].Me: P[2].x = 2
+    3. Let: P[2].x = 3
+    4. Pick: P[2].x = 4
+    5. For: P[2].x = 5
+    6. Places: P[3].x = 6
+    7. Param: P[2].x = 8
+    8. Queue, sent From(from: P[1], n: 1): q = [From(from: P[2], n: 0)], net = [From(from: P[1], n: 1)]
+    9. R received From(from: P[1], n: 1): P[2].x = 3, net = []
+  ✓ no runtime errors
+All 11 properties hold in all 99 reachable states.
+Never happened: P[1].Me, P[3].Me.

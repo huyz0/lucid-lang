@@ -1,0 +1,24 @@
+# A channel for each copy of an actor of which there is only one.
+type Msg = Put(v: 0..1) | Wipe
+channel q per Hub: Msg max 2
+channel loose per Hub: Msg max 1 (drop when full)
+actor Hub:
+    var got: 0..1 or none = none
+    on Put(v: v) from q[me]:
+        got = v
+    on Wipe from q[me]:
+        got = 0
+    on Put(v: v) from loose[me]:
+        got = 1
+    on Wipe from loose[me]:
+        got = none
+var sent: 0..2 = 0
+action Send:
+    when sent < 2
+    broadcast Put(v: sent mod 2) on q
+    broadcast Wipe on loose
+    sent += 1
+expect "one": possible Hub.got == 1
+def there(o: 0..1 or none) = o != none and o in q0
+const q0 = {0, 1}
+expect "there": always Hub.got == none or there(Hub.got)

@@ -1,0 +1,8 @@
+actor A in {3, 1}:
+    var v: 0..9 = 0
+    action G:
+        when v == 0
+        v = me.id
+expect "a": possible A[3].v == 3
+expect "s": always (sum a in A: a.v) <= 4
+expect "f": always first(A).v <= 1

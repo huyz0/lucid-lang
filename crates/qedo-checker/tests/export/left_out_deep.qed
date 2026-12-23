@@ -1,0 +1,7 @@
+# The value before the step, of a definition that calls itself.
+var x: 0..3 = 0
+def down(n: 0..3) = x if n == 0 else down(n - 1)
+action A:
+    x = (x + 1) mod 4
+expect "deep": always was down(2) <= 3
+expect "x": always x <= 3

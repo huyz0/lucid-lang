@@ -1,0 +1,8 @@
+# The step is over before the assertion fails.
+var x: int = 0
+action A:
+    x += 1
+    assert x <= 3, "small"
+check:
+    int in 0..3
+    deadlock off

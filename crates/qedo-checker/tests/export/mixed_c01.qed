@@ -1,0 +1,29 @@
+type Co = red | green
+type Rec = { p: list of (0..2, bool) max 2, q: set of (bool, Co) }
+type Uni = Aa(u: P, v: 0..1 or none) | Bb(u: 0..2) | Cc
+var v0: set of Co = {red, red}
+var v1: bool = false
+var v2: map Co to 0..1 = {red: 0, green: 1}
+actor P count 2:
+    var n1: 0..2 = 1
+    var n2: (Rec, -1..1) = (Rec { p: [(0, false), (1, false)], q: {(true, red), (false, green)} }, 1)
+    action G (strongly fair):
+        n2[0] = me.n2[0]
+        me.n2[0] = Rec { p: me.n2[0].p, q: {} }
+        if len(n2[0].p) < 2: n2[0].p = append(n2[0].p, (2, true))
+        v1 = v1
+action H (strongly fair):
+    when (green in v0)
+    v2[red] = (v2[red] if (v2 != v2) else v2[green])
+    if ((count w1, w2 in Co where w1 != w2: (w1 == w2)) > 1):
+        let h3 = v0
+        let h4 = v0
+    else:
+        v2[green] = v2[red]
+    v2[green] = v2[red]
+expect "l0": (always eventually ((count w5, w6 in 0..2 where w5 != w6: (v2 != v2)) > 1)) implies (eventually (v2[green] == v2[red]))
+expect "l1": (always eventually (v1 and (green in v0))) implies (eventually (v2[red] == 1))
+expect "l2": (always eventually (v2 != v2)) implies (eventually v1)
+check:
+    max states 600
+    deadlock off

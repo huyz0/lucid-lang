@@ -1,0 +1,8 @@
+# A list of two values is no pair.
+var jobs: list of list of 0..2 max 2 max 2 = [[1, 2]]
+var a: 0..2 = 0
+action Read:
+    for x, y in jobs:
+        a = y
+check:
+    deadlock off

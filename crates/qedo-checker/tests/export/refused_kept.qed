@@ -1,0 +1,10 @@
+# The name `y` holds numbers first and conditions later.
+var t: (set of 0..1, set of bool) = ({1}, {true})
+var v: 0..1 = 0
+actor P:
+    process:
+        for i in [0, 1]:
+            for y in t[i]:
+                v = 0
+                then mid
+                v = i if y == y else 0

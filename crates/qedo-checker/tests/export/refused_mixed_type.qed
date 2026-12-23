@@ -1,0 +1,8 @@
+# Nothing changes the part of `j` that mixes numbers and records.
+type S = { n: 0..1 }
+const V = {S { n: 0 }, S { n: 1 }, 0}
+var j: (0..1, V) = (0, 0)
+action A:
+    j[0] = 1
+check:
+    deadlock off

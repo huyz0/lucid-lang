@@ -1,0 +1,16 @@
+# A timer has `none` when it is off, but it cannot start with that.
+var delay: 1..3 or none = none
+var tries: 0..2 = 0
+actor Sender:
+    timer retry: 0..3
+    action Send:
+        when tries < 2 and (retry == none or retry expired)
+        tries += 1
+        start retry for delay
+    action Hint (unfair):
+        when delay == none
+        delay = 2
+expect "stops": eventually tries == 2
+expect "runs": possible Sender.retry == 2
+check:
+    deadlock off

@@ -1,0 +1,13 @@
+# TLC leaves `noted` out as well, and may miss runs then. The module says so.
+var noted: 0..2 = 0
+var a: bool = false
+var b: bool = false
+action First:
+    noted = 1
+    a = true
+action Second:
+    noted = 2
+    b = true
+expect "both wait": (not a) leads to (not a and not b)
+check:
+    ignore noted

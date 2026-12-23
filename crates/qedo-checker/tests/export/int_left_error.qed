@@ -1,0 +1,10 @@
+# `x` leaves its type before `y` leaves the range of `int`, so it counts.
+var y: int = 0
+var x: 0..2 = 0
+action A:
+    x += 3
+    y = 9
+    y = 0
+check:
+    int in 0..3
+    deadlock off

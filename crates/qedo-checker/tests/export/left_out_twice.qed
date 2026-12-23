@@ -1,0 +1,11 @@
+# A definition that cannot be written leaves out both rules that use it.
+var n: 0..2 = 0
+var s: set of (set of 0..1) = {{0}, {1}}
+def low(k: 0..2) = len(first(s)) + k
+action A:
+    n = (n + 1) mod 3
+action B:
+    s = {{0, 1}}
+expect "pattern": never ([low(n) == 9] then A)
+expect "rule": always low(n) < 9
+expect "other": always n < 3

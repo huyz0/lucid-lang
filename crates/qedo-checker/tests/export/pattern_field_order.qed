@@ -1,0 +1,69 @@
+# The names of the fields of events are in order when only patterns use them.
+type K = a | b
+type R = { n: 0..2, w: A or none }
+type U = Ack | Nak | Data(n: 0..2, w: A or none) | Col(k: K or none) | In(r: R)
+const N = 1
+var g: 0..2 = 0
+var ks: K = a
+var fr: A = A[1]
+var seen: set of A = {}
+var mk: map K to 0..2 = {a: 0, b: 1}
+var opt: U or none = none
+var steps: 0..3 = 0
+channel c0 per B: U or none max 1 (drop when full)
+action Env (unfair):
+    when steps < 2
+    steps += 1
+    pick y from K
+    send Nak on c0[B[2]]
+actor A count N:
+    var v: 0..2 = 0
+actor B count 2:
+    var v: 0..2 = 0
+    on Col(k: b) from c0[me]:
+        v = v
+    on x4 from c0[me]:
+        send x4 on c0[me]
+        broadcast Ack on c0
+    action Act5 (strongly fair):
+        when fr.v > v
+        v = v
+        for i6 in {a, b}:
+            send Col(k: i6) on c0[B[1]]
+    ignore Nak, In
+actor S:
+    var v: 0..2 = 0
+    process:
+        loop:
+            when v > 0
+            ks = ks
+            if (all z in B: z.v < 2):
+                stop
+            then l2
+            if {ks} != {}:
+                seen = with(seen, A[1])
+                S.v = min(g + 1, 2)
+            else:
+                broadcast Nak on c0
+            send none on c0[B[2]]
+            then l3
+            v = v
+            match v:
+                case 1:
+                    send none on c0[B[2]]
+                case _:
+                    g = v
+expect "x0": possible (ks == a and g != g)
+expect "x1": never (A[1] receives Data(n: _, w: _) then S sends _)
+expect "x2": possible (fr in seen and g != g)
+monitor "mon":
+    var mc: 0..3 = 0
+    var ms: set of A = {}
+    on A[i] receives _:
+        ms = with(ms, A[i])
+    on B[1].Act5:
+        ms = {}
+check:
+    deadlock off
+    max states 2500
+

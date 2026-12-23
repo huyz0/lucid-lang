@@ -1,0 +1,6 @@
+# A rule of two parts that the first state breaks: TLC gives only its line.
+var x: 0..2 = 0
+var y: 0..2 = 0
+action A:
+    x = (x + 1) mod 3
+expect "rule": x == 2 and y == 0

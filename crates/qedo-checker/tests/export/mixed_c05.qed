@@ -1,0 +1,14 @@
+var x: 0..3 = 0
+def d = x
+def g(k: 0..3) = d + k
+def up = was g(1) < g(1)
+def prev = was d
+action I:
+    x = (x + 1) mod 4
+action J:
+    x = 0
+expect "a": always (up or last step is J or x == 0)
+expect "b": always prev <= 3
+expect "c": possible prev == 3
+expect "d": always (was (was x) == was x)
+expect "e": eventually always up

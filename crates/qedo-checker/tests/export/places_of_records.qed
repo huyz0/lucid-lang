@@ -1,0 +1,26 @@
+# A record or message is only checked where the place for it is not.
+type K = red | green
+type R = { f: 0..2 }
+type M = Data(f: 0..2) | Stop
+const Nothing = map k in {0, 1} where k > 5: 1
+var n: 0..3 = 0
+var l: list of R max 2 = []
+var m: map K to R = {red: R { f: 0 }, green: R { f: 0 }}
+var s: set of R = {}
+var o: R or none = none
+var g: M = Stop
+var gs: list of M max 1 = []
+action Up:
+    n = min(n + 1, 3)
+action All:
+    l = [R { f: n }, R { f: n }]
+    m = {red: R { f: n }, green: R { f: 1 }}
+    s = {R { f: n }, R { f: 0 }}
+    o = R { f: n }
+    g = Data(f: n)
+    gs = [Data(f: n)]
+action Look:
+    when o != R { f: n } and g != Data(f: 2) and l != [R { f: n }]
+    when Data(f: n) not in {g} and Nothing == Nothing
+    n = 0
+expect "len": always len(l) <= 2

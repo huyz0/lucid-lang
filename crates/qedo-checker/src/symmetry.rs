@@ -591,7 +591,7 @@ impl<'a> Scan<'a, '_> {
 }
 
 /// The actors some of whose copies appear in `v`.
-fn actors_in(v: &Value, out: &mut HashSet<u32>) {
+pub(crate) fn actors_in(v: &Value, out: &mut HashSet<u32>) {
     match v {
         Value::Actor(a, _) => {
             out.insert(*a);

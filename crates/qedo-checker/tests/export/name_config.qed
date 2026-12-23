@@ -1,0 +1,7 @@
+# Rules named like words of the configuration.
+var v: 0..3 = 0
+action A:
+    v = (v + 1) mod 4
+expect "VIEW": always v < 4
+expect "NEXT": always eventually v == 0
+expect "INIT": possible v == 0

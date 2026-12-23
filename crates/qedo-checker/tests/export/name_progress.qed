@@ -1,0 +1,8 @@
+# The action is called like a part of the module.
+var x: 0..1 = 0
+action ProgressStep (progress):
+    when x == 0
+    x += 1
+action Back:
+    when x == 1
+    x -= 1

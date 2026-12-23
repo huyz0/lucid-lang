@@ -1,0 +1,15 @@
+# The name `k` belongs to one event, and TLA+ has no way to take it out.
+type M = Hi(n: 0..1)
+channel c: M max 1
+var x: 0..1 = 0
+def low() = last step is A sends Hi(n: k) and k == 0
+actor A:
+    action Send:
+        pick i from 0..1
+        send Hi(n: i) on c
+    on Hi(n: i) from c:
+        x = i
+expect "after": always (last step is A receives Hi(n: k) implies x == k)
+expect "goal": possible (last step is A sends Hi(n: k) and k == 1)
+expect "definition": possible low()
+expect "inside": always (last step is A receives Hi(n: 1) implies x == 1)

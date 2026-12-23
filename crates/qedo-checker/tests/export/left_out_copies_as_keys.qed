@@ -1,0 +1,17 @@
+# The copies of one actor are the keys of another. A message with one of them
+# is also one with its key, which TLA+ writes in another way.
+channel by: Clerk max 1
+var last: Desk = any
+var x: 0..1 = 0
+actor Clerk count 2:
+    action Call:
+        send me on by
+    on _ from by:
+        x = 1 - x
+actor Desk in Clerk:
+    action Take:
+        last = me
+expect "same": never Clerk[2] sends (last if x == 0 else last)
+expect "never": never Clerk[2] sends (last if last == Clerk[1] else Desk[Clerk[1]])
+check:
+    deadlock off

@@ -1,0 +1,13 @@
+# TLC follows every order of the steps and counts more states.
+var a: 0..3 = 0
+var b: 0..3 = 0
+action A:
+    when a < 3
+    a += 1
+action B:
+    when b < 3
+    b += 1
+expect "e": possible a == 3
+check:
+    skip orders on
+    deadlock off

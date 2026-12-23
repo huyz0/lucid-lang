@@ -1,0 +1,26 @@
+# TLC does not read a file that uses a name twice at one place.
+const K = {a, b}
+var s: set of 0..3 = {1, 2}
+var up: map K to bool = {k: true for k in K}
+var bids: map K to (map K to 0..2) = {k: {x: 1 for x in K} for k in K}
+var top: 0..9 = 0
+var some_f: set of 0..3 = any of {{f for f in 0..x if f > 0} for x in 0..1}
+def rank(n: 0..3, m: 0..3) = n + m if up[a] else n
+def both(k: K, m: map K to 0..9) = m[k] + (sum n in values(m): n)
+action Add(x: 0..3):
+    s = with(s, x)
+    top = min(9, len({k / 2: k for k in {k for k in s if k > 0}}))
+action Fail(x: K):
+    when up[x]
+    up[x] = false
+    top = rank((count m in K: up[m]), (count n in K: not up[n]))
+action Bid(k: K, x: K):
+    bids[k][x] = (bids[k][x] + 1) mod 3
+    top = both(first(K - {b}) if bids[k][x] > 1 else b, {k: bids[k][a] for k in K})
+expect "computed": always len({k / 2: k for k in {k for k in s if k > 0}}) <= 2
+expect "filtered": always len({k / 2: k for k in s if (some k in s: k > 2)}) <= 2
+expect "key": always len({i / 2: i for i in {k for k in s if k > 0}}) <= 2
+expect "rows": always max(values({k: max(values(bids[k])) for k in K})) <= 2
+expect "was": always (was rank((count m in K: up[m]), (count n in K: not up[n]))) <= 4
+expect "f": always len(some_f) <= 1
+expect "plain": always len({k: 1 for k in {k for k in s if k > 0}}) == len({k + 1 for k in {k for k in s if k > 0}})

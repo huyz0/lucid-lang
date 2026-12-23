@@ -1,0 +1,8 @@
+# A copy is no number, whatever TLA+ makes of it.
+actor Coin in {1, 2, 3}:
+    timer t: 0..3
+    action Drop:
+        when t == none
+        start t for me
+check:
+    deadlock off

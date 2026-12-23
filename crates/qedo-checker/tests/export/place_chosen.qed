@@ -1,0 +1,15 @@
+# Which place changes depends on a condition.
+type Colour = red | green
+var last: Colour or none = none
+var n: 0..2 = 0
+var m: map Colour to Colour = {red: green, green: red}
+var l: list of 0..2 max 2 = [0, 1]
+action Paint:
+    m[last if last != none else red] = red
+    last = green
+action List:
+    l[n if last == none else 0] = 2
+    n = min(n + 1, 1)
+action Back:
+    last = none
+expect "red": possible m[green] == red and m[red] == red

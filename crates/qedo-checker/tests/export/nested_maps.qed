@@ -1,0 +1,7 @@
+# Maps in maps, given key by key.
+var g: map 0..1 to map 0..1 to 0..5 = {0: {0: 1, 1: 2}, 1: {0: 3, 1: 4}}
+action A:
+    g[0][0] = 5
+expect "a": always g[1][1] == 4
+action B:
+    g = {0: {0: 1, 1: 2}, 1: {0: 3, 1: 4}}

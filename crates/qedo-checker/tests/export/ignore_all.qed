@@ -1,0 +1,6 @@
+# All states are the same one, so nothing is left for `View`.
+var x: 0..2 = 0
+action G:
+    x = (x + 1) mod 3
+check:
+    ignore x

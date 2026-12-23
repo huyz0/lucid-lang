@@ -452,6 +452,7 @@ fn boundaries() {
         late,
     );
     t.accepts("action B:\n    if x == 0:\n        let k = 1\n    when x > 0\n    x = 1");
+    t.accepts("actor T:\n    timer t: 0..2 or none\n    action S:\n        start t for 1");
     // Step names get suggestions only when they are close.
     t.rejects_with_help(
         "expect \"e\": possible Node[1] is at midle",
@@ -522,6 +523,8 @@ fn comparisons_that_are_never_true() {
         ("p.x == true", "0..1", "true"),
         ("l[0] == red", "0..1", "red"),
         ("mp[0] == 1", c, "1"),
+        ("tup[0] == 1", "bool", "1"),
+        ("tup[1] == red", "0..1", "red"),
         ("l == c", "list of 0..1 max 2", c),
         ("tup == (1, 1)", "(bool, 0..1)", "(1, 1)"),
         ("tup == (true, 1, 1)", "(bool, 0..1)", "(true, 1, 1)"),

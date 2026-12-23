@@ -1,0 +1,30 @@
+# How many elements there may be follows from the type of a collection.
+const K = {a, b}
+var s: set of 0..2 = {1}
+var l: list of 0..1 max 2 = [1]
+var m: map K to 0..2 = {k: 1 for k in K}
+var n: 0..9 = 0
+action Set:
+    when n == 0
+    for i in 1..len(s):
+        n += i
+action Map:
+    when n == 0
+    for i in range(0, len(m)):
+        n += i
+action Count:
+    when n == 0
+    for i in 1..(count x in s: x != 1):
+        n += i
+action Pairs:
+    when n == 0
+    for i in 1..(count x, y in l: x == y):
+        n += i
+action Few:
+    when n == 0
+    for i in {len(s), 1, min(len(l), 1)}:
+        n += i
+action Back:
+    n = 0
+    s = {0, 2}
+expect "n": possible n == 3

@@ -1,0 +1,53 @@
+name: Nightly
+
+# Random models, checked by Qedo and by TLC. New ones every night, so that the
+# two tools are compared on far more than a pull request has time for.
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+    inputs:
+      first:
+        description: The first seed (by default, seeds that no earlier night used)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  random-models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Download TLC
+        run: |
+          curl -sSfL -o tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar" | sha256sum --check
+      - name: Build the checker
+        run: cargo build --release --locked -p qedo-checker
+      - name: Compare 2,000 random models
+        env:
+          FIRST: ${{ inputs.first }}
+          PART: ${{ matrix.part }}
+        run: |
+          first=$(( ${FIRST:-$(( $(date +%s) / 86400 * 10000 ))} + PART * 2000 ))
+          echo "Seeds from $first"
+          python3 crates/qedo-checker/tests/tlc/export_check.py tla2tools.jar target/release/qedo \
+            --random "$first" $(( first + 1999 )) --keep different
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: different-${{ matrix.part }}
+          path: different
+          if-no-files-found: ignore

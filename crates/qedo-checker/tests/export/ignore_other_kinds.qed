@@ -1,0 +1,37 @@
+# `ignore` skips what cannot be called so: numbers, `none` and copies.
+type K = a | b
+type M = Ack | Data(k: K)
+channel nums: 0..3 max 1
+channel acks: M max 1
+channel maybe: M or none max 1
+channel copies: P max 1
+channel plain: K or none max 1
+var n: 0..2 = 0
+const Kind = {1: none, 2: a}
+const Msg = {1: none, 2: Ack}
+actor P in K:
+    var up: bool = false
+action E:
+    when n < 2
+    n += 1
+    send n on nums
+    send Ack on acks
+    send Msg[n] on maybe
+    send P[a] on copies
+    send Kind[n] on plain
+actor S:
+    var got: 0..3 = 0
+    on x from nums:
+        got = x
+    on Data(k: _) from acks:
+        got = 0
+    on none from maybe:
+        got = 1
+    on none from plain:
+        got = 2
+    on x from copies:
+        when x == P[b]
+    ignore a, Ack
+expect "p": possible S.got == 2
+check:
+    deadlock off

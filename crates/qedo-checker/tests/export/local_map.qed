@@ -1,0 +1,6 @@
+# A name is used again where TLA+ needs its own.
+var y: 0..9 = 0
+var m: map 0..1 to 0..3 = {0: 0, 1: 0}
+var s: set of 0..3 = {1, 2}
+action A:
+    m = {x mod 2: x for x in 0..3 if x in s}

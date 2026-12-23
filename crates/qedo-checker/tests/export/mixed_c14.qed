@@ -1,0 +1,5 @@
+var x: 0..3 = 0
+action A:
+    x = (x + 1) mod 4
+    if x == 9: fail "it’s — bad"
+expect "ok": always x <= 3

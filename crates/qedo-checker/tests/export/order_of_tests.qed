@@ -1,0 +1,17 @@
+# Steps go through a set of tests with `false` first.
+var s: set of bool = {true}
+var t: set of (bool, 0..1) = {(true, 0)}
+var n: 0..3 = 0
+var last: bool = false
+action Add:
+    s = {false, true}
+    t = {(true, 0), (false, 1), (false, 0)}
+action Go:
+    for x in s:
+        last = x
+        n = (n * 2 + (1 if x else 0)) mod 4
+action First:
+    last = first({true} | s)
+    n = first(t)[1]
+expect "last": always (last or n != 3)
+expect "two": possible n == 1 and last

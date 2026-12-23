@@ -1,0 +1,64 @@
+# TLC gives wrong answers for a condition in a rule about runs that does not
+# depend on the state, so the export adds something that does.
+type Limits = { ok: bool, n: 0..3 }
+const Cfg = Limits { ok: false, n: 1 }
+const Good = Limits { ok: true, n: 1 }
+const Many = [Limits { ok: true, n: 1 }]
+const ByName = {1: Limits { ok: false, n: 1 }}
+const Pairs = {(1, Limits { ok: false, n: 1 })}
+const Off = {Limits { ok: false, n: 1 }, Limits { ok: false, n: 2 }}
+const Lim = 3
+var x: 0..1 = 0
+var t: (0..1, 0..1) = (0, 0)
+def after_a = last step is A
+def late(i: 0..1) = Lim > 5
+def same(i: 0..1) = Lim < 5
+def big(i: 0..1) = i > 1
+def outer(i: 0..1) = late(i)
+def none_of(i: 0..2) = [k for k in [1, 2] if k > Lim]
+def any_ok = some c in Many: c.ok
+type Site = { up: bool, n: 1..2 }
+const Sites = {Site { up: false, n: 1 }, Site { up: false, n: 2 }}
+actor Server in Sites:
+    var up: bool = false
+    action Start:
+        up = true
+actor Numbered count 2:
+    var id: 0..3 = 3
+    var other: 0..1 = 0
+actor W:
+    var ok: bool = false
+    action Go:
+        ok = not ok
+actor Idle count 2:
+    process:
+        when x == 1
+        then b
+actor Plain count 2:
+    var ok: bool = false
+action A:
+    x = 1
+expect "field": Cfg.ok leads to x == 0
+expect "good field": x == 1 leads to Good.ok
+expect "never late": not eventually Cfg.ok
+expect "in a list": x == 1 leads to any_ok
+expect "in a map": ByName[1].ok leads to x == 0
+expect "in a tuple": (some p in Pairs: p[1].ok) leads to x == 0
+expect "built": (Limits { ok: Lim > 5, n: 1 }).ok leads to x == 0
+expect "argument": late(x) leads to x == 0
+expect "good argument": x == 1 leads to same(x)
+expect "through another": outer(x) leads to x == 0
+expect "used": big(x) leads to x == 0
+expect "a list": (some i in none_of(x): i == 1) leads to x == 1
+expect "before": (was (Lim > 5)) leads to x == 1
+expect "no process": (Plain[1] is done) leads to x == 0
+expect "done": eventually (Idle[1] is done)
+expect "at": (x == 1) leads to (Idle[1] is at b or Idle[1] is done)
+expect "copy": not W.ok leads to W.ok
+expect "every copy": (all s in Server: not s.up) leads to (some s in Server: s.up)
+expect "step before": (was (last step is A)) leads to x == 5
+expect "through a definition": (was after_a) leads to x == 5
+expect "key": (some s in Server: s.id.up) leads to (all s in Server: not s.up)
+expect "number": Numbered[1].id == 2 leads to x == 0
+expect "size": len(t) == 3 leads to x == 0
+expect "of records": (some l in Off: l.ok) leads to x == 0

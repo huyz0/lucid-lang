@@ -1,0 +1,26 @@
+# These look the same in TLA+ as what each of them needs, so TLC would go on.
+var row: (0..2, 0..2, 0..2) = (1, 2, 0)
+var line: list of 0..2 max 3 = [1, 2]
+var bag: set of 0..2 = {1}
+var ages: map 1..2 to 0..2 = {1: 0, 2: 1}
+var links: set of (0..2, 0..2) = {(0, 1), (1, 2)}
+var lines: set of list of 0..1 max 2 = {[0, 1]}
+action Go:
+    bag = {0, 1}
+expect "a set has no keys": always len(keys(bag)) > 0
+expect "nor a list": always len(keys(line)) > 0
+expect "a tuple has no rest": always len(rest(row)) == 2
+expect "nor a map": always len(rest(ages)) == 1
+expect "a list has no subsets": always len(powerset(line)) == 4
+expect "lists are not pairs": always len(closure(lines)) == 1
+expect "nor is a tuple a set of them": always len(closure(row)) == 3
+expect "a list never expires": never (line expired)
+expect "keys": always len(keys(ages)) == 2
+expect "no keys": always len(keys({})) == 0
+expect "rest": always rest(line) == [2]
+expect "subsets": always len(powerset(bag)) <= 4
+expect "steps": always len(closure(links)) == 3
+expect "no steps": always len(closure({})) == 0
+expect "row": always len(row) == 3
+check:
+    deadlock off

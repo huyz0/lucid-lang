@@ -1,0 +1,26 @@
+# A copy of one actor is no copy of the other with the same names.
+const Names = {ana, ben}
+channel c0: Clerk max 1
+channel c1: Boss max 1
+var g: 0..2 = 0
+actor Clerk in Names:
+    var z: 0..1 = 0
+actor Boss in Names:
+    var z: 0..1 = 0
+action Go:
+    when g == 0
+    g = 1
+    send Boss[ana] on c1
+    send Clerk[ben] on c0
+actor S:
+    on _ from c0:
+        when true
+    on _ from c1:
+        when true
+monitor "m":
+    var seen: 0..2 = 0
+    on S receives Clerk[ana]:
+        seen = 1
+    assert seen == 0, "a clerk"
+check:
+    deadlock off

@@ -1,0 +1,7 @@
+# A loop inside one step may go through a list of at most 32 places.
+var row: list of 0..1 max 40 = []
+var x: 0..1 = 0
+action A:
+    for r in row:
+        x = r
+expect "small": always x < 2

@@ -1,0 +1,23 @@
+# This looks at a number or a copy, which are written the same in TLA+.
+channel nums: 0..2 max 1
+channel refs: A max 1
+var n: 0..1 = 0
+actor A count 2:
+    var v: 0..2 = 0
+action E:
+    when n == 0
+    n = 1
+    send A[1] on refs
+actor S:
+    on x from nums:
+        when x == 1
+    on x from refs:
+        when true
+monitor "m":
+    var k: 0..2 = 0
+    on S receives x:
+        if x == 1:
+            k = 1
+    assert k == 0, "x"
+check:
+    deadlock off

@@ -1,0 +1,9 @@
+# Two files, also where `Full` and `full` name the same one.
+var x: 0..2 = 0
+action A:
+    x = (x + 1) mod 3
+expect "Full": possible x == 2
+expect "full": possible x == 1
+expect "FULL": always x <= 2
+expect "a name of exactly sixty letters and digits is not cut shorts": possible x == 0
+expect "a name of exactly sixty letters and digits is cut far shorter": possible x == 0

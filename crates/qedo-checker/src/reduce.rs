@@ -648,6 +648,12 @@ fn writes(m: &Model, l: &LVal, how: u8, me: Option<(u32, u32)>, out: &mut Access
         Root::Local(_) => {}
         Root::ActorVar(e, f) => variables(m, fixed(m, e, me), *f, key, how, out),
     }
+    // What comes before may hold a copy: this is a variable of it then.
+    for step in &l.path {
+        if let PathStep::Field(f) = step {
+            variables(m, None, *f, None, how, out);
+        }
+    }
 }
 
 /// Variable `f` of the copy `who`, or of any copy.

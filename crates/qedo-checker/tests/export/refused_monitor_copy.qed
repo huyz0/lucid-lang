@@ -1,0 +1,10 @@
+# The monitor's own variable holds a copy, whose variables belong to the model.
+actor P count 2:
+    var x: 0..1 = 0
+var z: 0..1 = 0
+action B:
+    z = 1 - z
+monitor "m":
+    var k: P = P[1]
+    on B:
+        k.x = 1

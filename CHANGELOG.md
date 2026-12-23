@@ -21,10 +21,12 @@ If you used the repository before this release, these names, results and rules c
 - A property that uses `was` or `last step is` through a `def` is now checked at every step. It used to look only at single states, so `never shrank` held whatever the model did.
 - Every choice of a `pick` in a monitor is explored, not only the first.
 - `conserved` of a value that names an actor copy no longer holds just because symmetry reduction treats the copies as one, and the order of `A - {me}` is no longer lost to it.
+- `h.x = …` where `h` is a variable, list element or field that holds an actor copy now changes that copy. It used to report that `h.x` has the wrong type.
 - A model whose `assume` conditions rule out every initial state is an error. All its properties used to hold.
 - `on M from inbox` for a channel with a queue per copy is an error that asks which queue. It used to read the first copy's.
 - A pool copy goes back to its pool with every one of its initial values, not only the first.
 - Leaving the `int` range is no longer reported as a deadlock.
+- `values(m)` is `[]` for an empty map that was written `{}`. It used to be an error.
 - Studio no longer marks a property as holding when the check stopped early. It says that no failure was found so far.
 - Symmetry reduction no longer treats copies as one when a step sends to the queue of a numbered copy, like `inbox[1]`.
 - A model with `may pause` no longer gets a note that its copies are still fair. They were already unfair, as the option asks. The note about lossy channels no longer suggests `process (strongly fair)` for such an actor, where it has no effect.
@@ -44,6 +46,8 @@ If you used the repository before this release, these names, results and rules c
 - Comparisons that can never be true (`light == 3`), and patterns that never match (`on Pong` from a channel that only carries `Ping`).
 - `p is at label` and `P.step` when the step belongs to another actor.
 - `was` and `last step is` where only one state is looked at: `always possible`, `conserved`, `assume`, `done when`, `explore only where`.
+- A monitor that changes a variable of an actor copy (`P[1].x = 1`).
+- A timer whose range has no 0 (`timer t: 1..3`). It counted down to 0 all the same.
 - Constants, types and sizes that call a `def`. They used to become `none`.
 - A negative `max` of a channel. It used to count as 0.
 - A `let` or `pick` from before a `loop`, or before a `for` that contains a `then`, that is used inside of it. Its value was gone when the body ran a second time.
@@ -68,6 +72,7 @@ If you used the repository before this release, these names, results and rules c
 - `qedo bindings --resolve` skips files that do not mention the type, so a broken one no longer stops it.
 - Studio opens the example named in its address, such as `#example=transfer`, or the model that the address carries.
 - `qedo prove --lower` proves methods that already exist in Go, Java, Kotlin, Rust and TypeScript, from what their compiler makes of them.
+- `qedo export --tla` writes a model for the tools of TLA+, such as TLC.
 - `qedo induct` proves rules for any number of actors, with messages between them, timers, crashes and restarts.
 - Rules can look into a channel: `always len(net) <= 2`, `never Release in inbox[s]`.
 - `use "lock.qed" as Lock with N = 3` puts the declarations of another file into a model, and `actor Client is Lock.Owner` takes the place of an actor in it.

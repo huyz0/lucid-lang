@@ -1,0 +1,16 @@
+# The same where another actor takes the message.
+actor One:
+    var y: 0..1 = 0
+channel q per One: 0..1 max 1
+var k: 0..2 = 1
+action Pick:
+    pick v from 1..2
+    k = v
+actor Other:
+    var y: 0..1 = 0
+    process:
+        loop:
+            receive 1 from q[k]
+            y = 1
+action Send:
+    send 1 on q[1]
