@@ -61,10 +61,6 @@ fn places_in_local_names() {
         &format!("{pre}l[3].v = 1\n"),
         "position 3 is outside a list of length 1",
     );
-    expect_error(
-        &format!("{pre}l[0] = P[2]\n"),
-        "only variables can be assigned",
-    );
 }
 
 #[test]

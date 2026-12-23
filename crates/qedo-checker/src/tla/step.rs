@@ -766,7 +766,7 @@ impl<'m> Writer<'m> {
         let now = val.at(&at);
         let ty = cur.ty;
         path.cx.checked = op == AssignOp::Set;
-        let place = Some(&ty).filter(|_| op == AssignOp::Set);
+        let place = (op == AssignOp::Set).then_some(&ty);
         let mut x = self.expr(value, &mut path.cx, place)?;
         if op != AssignOp::Set {
             self.number(&x, value.span)?;
