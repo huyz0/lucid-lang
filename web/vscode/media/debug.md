@@ -1,0 +1,3 @@
+- **Step Over** goes to the next step, **Step Back** to the one before.
+- The **Run and Debug** view shows every value, and what each step changed.
+- **Choose the Next Step** in the toolbar takes the run another way.

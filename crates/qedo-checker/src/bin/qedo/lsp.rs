@@ -33,7 +33,8 @@ fn serve() -> Result<(), Box<dyn std::error::Error>> {
         "textDocumentSync":{"openClose":true,"change":1},
         "completionProvider":{"triggerCharacters":["@"]},
         "semanticTokensProvider":{"legend":{"tokenTypes":["decorator","keyword","string","number"],"tokenModifiers":[]},"full":true},
-        "definitionProvider":true
+        "definitionProvider":true,
+        "documentSymbolProvider":true
     }))?;
     let roots = init["workspaceFolders"]
         .as_array()
@@ -57,6 +58,7 @@ fn serve() -> Result<(), Box<dyn std::error::Error>> {
                     .unwrap_or_default();
                 let result = match (req.method.as_str(), docs.get(uri)) {
                     ("textDocument/semanticTokens/full", Some(src)) => Ok(tokens(src)),
+                    ("textDocument/documentSymbol", Some(src)) => Ok(symbols(src)),
                     ("textDocument/completion", Some(src)) => {
                         Ok(completion(src, &req.params["position"]))
                     }
@@ -224,6 +226,72 @@ fn tokens(src: &str) -> Value {
     }
     json!({"data":data})
 }
+
+/// The outline of a model: what it declares, and the parts of its actors.
+fn symbols(src: &str) -> Value {
+    use qedo_core::ast::{ActorItem, ItemKind};
+    // The numbers of the protocol for kinds of symbols.
+    const MODULE: u8 = 2;
+    const CLASS: u8 = 5;
+    const METHOD: u8 = 6;
+    const RULE: u8 = 7;
+    const FIELD: u8 = 8;
+    const ENUM: u8 = 10;
+    const CHANNEL: u8 = 11;
+    const FUNCTION: u8 = 12;
+    const VARIABLE: u8 = 13;
+    const CONSTANT: u8 = 14;
+    const EVENT: u8 = 24;
+    let symbol = |name: &str, kind: u8, at: Span, whole: Span, children: Vec<Value>| {
+        json!({
+            // Editors refuse an empty name, which a new rule has at first.
+            "name":if name.is_empty() { "(no name)" } else { name },
+            "kind":kind,
+            "range":range(src, whole),
+            "selectionRange":range(src, at),
+            "children":children
+        })
+    };
+    let part = |item: &ActorItem| {
+        let (name, kind, at, whole) = match item {
+            ActorItem::Var(v) => (v.name.name.as_str(), VARIABLE, v.name.span, v.span),
+            ActorItem::Def(d) => (d.name.name.as_str(), FUNCTION, d.name.span, d.span),
+            ActorItem::Action(a) => (a.name.name.as_str(), METHOD, a.name.span, a.span),
+            ActorItem::Timer { name, span, .. } => (name.name.as_str(), FIELD, name.span, *span),
+            ActorItem::Process { span, .. } => ("process", METHOD, *span, *span),
+            ActorItem::Handler(h) => (&src[h.event.span.range()], EVENT, h.event.span, h.span),
+            _ => return None,
+        };
+        Some(symbol(name, kind, at, whole, vec![]))
+    };
+    let all = qedo_core::parse(src).model.items;
+    let items = all.iter().filter_map(|item| {
+        let mut children = vec![];
+        let (name, kind, at) = match &item.kind {
+            ItemKind::Use {
+                alias: Some(name), ..
+            } => (&name.name, MODULE, name.span),
+            ItemKind::Const { name, .. } => (&name.name, CONSTANT, name.span),
+            ItemKind::Type { name, .. } => (&name.name, ENUM, name.span),
+            ItemKind::Var(v) => (&v.name.name, VARIABLE, v.name.span),
+            ItemKind::Def(d) => (&d.name.name, FUNCTION, d.name.span),
+            ItemKind::Action(a) => (&a.name.name, METHOD, a.name.span),
+            ItemKind::Channel(c) => (&c.name.name, CHANNEL, c.name.span),
+            ItemKind::Actor(a) => {
+                children = a.items.iter().filter_map(part).collect();
+                (&a.name.name, CLASS, a.name.span)
+            }
+            ItemKind::Monitor(m) => (&m.name.value, RULE, m.name.span),
+            ItemKind::Expect { name, .. } | ItemKind::Scenario { name, .. } => {
+                (&name.value, RULE, name.span)
+            }
+            _ => return None,
+        };
+        Some(symbol(name, kind, at, item.span, children))
+    });
+    items.collect()
+}
+
 fn definition(src: &str, uri: &str, pos: &Value, roots: &[PathBuf]) -> Result<Value, String> {
     use qedo_checker::conform::native;
     use qedo_core::ast::{ActionDecl, ActorItem, ItemKind};

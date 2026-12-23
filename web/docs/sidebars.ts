@@ -5,6 +5,7 @@ export default {
   docs: [
     "getting-started",
     "generated/examples",
+    "vscode",
     "debug",
     "ai",
     "comparison",

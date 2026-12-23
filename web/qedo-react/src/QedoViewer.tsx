@@ -17,6 +17,8 @@ export interface QedoViewerProps {
   doc: QedoDocument;
   /** The tab shown first. */
   tab?: ViewerTab;
+  /** The step to show. The viewer goes there whenever this or `doc` changes. */
+  step?: number;
   /** Milliseconds per step when playing. */
   playInterval?: number;
 }
@@ -45,7 +47,7 @@ const button: CSSProperties = {
  * timeline column, a sequence row, the slider, or the arrow keys) moves every
  * view to it.
  */
-export function QedoViewer({ doc, tab: firstTab = "model", playInterval = 900 }: QedoViewerProps) {
+export function QedoViewer({ doc, tab: firstTab = "model", step: wanted, playInterval = 900 }: QedoViewerProps) {
   const [modelIndex, setModelIndex] = useState(0);
   const model = doc.models[modelIndex] ?? null;
   const firstResult = (i: number) => {
@@ -54,13 +56,17 @@ export function QedoViewer({ doc, tab: firstTab = "model", playInterval = 900 }:
     return r === null ? null : m.check.results.indexOf(r);
   };
   const [resultIndex, setResultIndex] = useState<number | null>(() => firstResult(0));
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(wanted ?? 0);
   const [tab, setTab] = useState<ViewerTab>(firstTab);
   const [playing, setPlaying] = useState(false);
 
   const trace = model !== null && resultIndex !== null ? model.check.results[resultIndex]?.trace ?? null : null;
   const count = trace?.steps.length ?? 0;
   const last = Math.max(0, count - 1);
+
+  useEffect(() => {
+    if (wanted !== undefined) setStep(wanted);
+  }, [wanted, doc]);
 
   useEffect(() => {
     if (!playing) return;

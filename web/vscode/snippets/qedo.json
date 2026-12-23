@@ -1,0 +1,58 @@
+{
+  "Model": {
+    "prefix": "model",
+    "body": [
+      "model \"${1:Name}\"",
+      "",
+      "var ${2:x}: 0..${3:3} = 0",
+      "",
+      "action ${4:Up}:",
+      "    when $2 < $3",
+      "    $2 += 1",
+      "",
+      "expect \"${5:x stays small}\": always $2 <= $3",
+      ""
+    ],
+    "description": "A small model"
+  },
+  "Variable": {
+    "prefix": "var",
+    "body": ["var ${1:name}: ${2:0..3} = ${3:0}"],
+    "description": "A variable"
+  },
+  "Action": {
+    "prefix": "action",
+    "body": ["action ${1:Name}:", "    when ${2:true}", "    $0"],
+    "description": "A step that can happen when its condition is true"
+  },
+  "Actor": {
+    "prefix": "actor",
+    "body": ["actor ${1:Name} count ${2:2}:", "    process:", "        $0"],
+    "description": "Several copies that do the same steps"
+  },
+  "Channel": {
+    "prefix": "channel",
+    "body": ["channel ${1:net}: ${2:Message} max ${3:2}"],
+    "description": "A channel for messages"
+  },
+  "Rule: always": {
+    "prefix": "always",
+    "body": ["expect \"${1:rule}\": always $0"],
+    "description": "Something that is true in every state"
+  },
+  "Rule: never": {
+    "prefix": "never",
+    "body": ["expect \"${1:rule}\": never $0"],
+    "description": "Something that is never true"
+  },
+  "Rule: eventually": {
+    "prefix": "eventually",
+    "body": ["expect \"${1:rule}\": eventually $0"],
+    "description": "Something that every run reaches"
+  },
+  "Rule: possible": {
+    "prefix": "possible",
+    "body": ["expect \"${1:rule}\": possible $0"],
+    "description": "Something that some run reaches"
+  }
+}

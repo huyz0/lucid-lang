@@ -205,3 +205,44 @@ actor Teller:
     }
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn outline() {
+    let uri = "untitled:demo";
+    let model = "model \"M\"\nconst N = 2\ntype T = a | b\nvar x: 0..1 = 0\ndef d = x\n\
+        action Up:\n    x = 1\nchannel net: 0..1 max 1\nactor A:\n    var y: 0..1 = 0\n    \
+        def e = y\n    timer t: 0..2\n    action Go:\n        y = 1\n    on 1 from net:\n        \
+        y = 0\n    on crash:\n        y = 0\n    process:\n        stop\nmonitor \"m\":\n    \
+        assert x < 2\nexpect \"r\": always x < 2\nscenario \"\": Up\nuse \"x.qed\" as L\n\
+        expect";
+    let replies = session(
+        json!({}),
+        vec![open(uri, model), request(uri, 1, "documentSymbol", 0, 0)],
+    );
+    let list = replies[1]["result"].as_array().unwrap();
+    let short = |s: &Value| {
+        let at = &s["selectionRange"]["start"];
+        let end = &s["range"]["end"]["line"];
+        format!(
+            "{} {} {}:{} {end}",
+            s["name"].as_str().unwrap(),
+            s["kind"],
+            at["line"],
+            at["character"]
+        )
+    };
+    let names: Vec<_> = list.iter().map(short).collect();
+    let wanted = "N 14 1:6 1|T 10 2:5 2|x 13 3:4 3|d 12 4:4 4|Up 6 5:7 6|net 11 7:8 7|\
+        A 5 8:6 19|m 7 20:8 21|r 7 22:7 22|(no name) 7 23:9 23|L 2 24:15 24";
+    assert_eq!(names.join("|"), wanted);
+    let actor = list.iter().find(|s| s["name"] == "A").unwrap();
+    let parts: Vec<_> = actor["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(short)
+        .collect();
+    let wanted = "y 13 9:8 9|e 12 10:8 10|t 8 11:10 11|Go 6 12:11 13|1 24 14:7 15|\
+        crash 24 16:7 17|process 6 18:4 19";
+    assert_eq!(parts.join("|"), wanted);
+}
