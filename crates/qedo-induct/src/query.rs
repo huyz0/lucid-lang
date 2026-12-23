@@ -1,7 +1,7 @@
 //! The questions a proof asks a solver, and what the answers mean.
 
 use crate::example;
-use crate::expr::{sort, Cx, Env, State, Total, R};
+use crate::expr::{sort, Cx, Duty, Env, State, Total, R};
 use crate::model::{Model, Name, Stop};
 use crate::smt;
 use crate::step::{Path, System};
@@ -187,12 +187,19 @@ fn temporal(e: &Expr) -> bool {
 }
 
 /// One question: whether some values satisfy `parts`.
+#[derive(Clone)]
 pub struct Question {
     pub parts: Vec<String>,
     /// The path the question is about.
     pub path: Option<Path>,
     /// What goes wrong in the example, if it is not a rule.
     pub error: Option<String>,
+    /// Whether the assumptions about constants are left out.
+    sizes_only: bool,
+}
+
+fn error(duty: &Duty) -> Option<String> {
+    Some(format!("{}: {}", duty.place, duty.why))
 }
 
 impl Question {
@@ -201,6 +208,7 @@ impl Question {
             parts,
             path: None,
             error: None,
+            sizes_only: false,
         }
     }
 }
@@ -212,6 +220,10 @@ pub struct Proof<'a> {
     pub now: State,
     /// What the constants and types allow.
     facts: Vec<String>,
+    /// How many of them do not come from an assumption.
+    sizes: usize,
+    /// Whether an assumption about constants can have an error.
+    errors: Vec<Question>,
 }
 
 impl<'a> Proof<'a> {
@@ -226,19 +238,32 @@ impl<'a> Proof<'a> {
                 facts.push(smt::less("<=", &lo, &hi));
             }
         }
-        let empty = State::new();
-        for e in &m.assumes {
-            // An assumption about constants alone holds in every state.
-            // With an error in it, the model has no states either.
-            cx.duties.clear();
-            if let Ok(term) = cx.truth(&Env::new(&empty), e) {
-                facts.extend(cx.duties.drain(..).map(|d| d.sure));
-                facts.push(term);
-            }
-        }
         for t in types(m) {
             // A type that nothing uses need not be supported.
             let _ = cx.size_facts(t, &mut facts);
+        }
+        let sizes = facts.len();
+        let mut errors = vec![];
+        let empty = State::new();
+        for e in &m.assumes {
+            // An assumption about constants alone holds in every state.
+            cx.duties.clear();
+            if let Ok(term) = cx.truth(&Env::new(&empty), e) {
+                // With an error in it, the model has no states either. The
+                // checker looks at the assumptions in order.
+                let duties = std::mem::take(&mut cx.duties);
+                for duty in &duties {
+                    let mut parts = facts[sizes..].to_vec();
+                    parts.push(smt::not(&duty.cond));
+                    errors.push(Question {
+                        error: error(duty),
+                        sizes_only: true,
+                        ..Question::about(parts)
+                    });
+                }
+                facts.extend(duties.into_iter().map(|d| d.sure));
+                facts.push(term);
+            }
         }
         cx.duties.clear();
         Ok(Proof {
@@ -246,7 +271,17 @@ impl<'a> Proof<'a> {
             sys,
             now,
             facts,
+            sizes,
+            errors,
         })
+    }
+
+    /// What holds in every state that a question is about.
+    fn facts(&self, q: &Question) -> &[String] {
+        match q.sizes_only {
+            true => &self.facts[..self.sizes],
+            false => &self.facts,
+        }
     }
 
     /// The condition that a rule is false or hits an error.
@@ -276,7 +311,7 @@ impl<'a> Proof<'a> {
 
     /// The counts and sums in a question, or in what holds in every state.
     fn totals(&self, q: &Question) -> Vec<&Total> {
-        let parts = self.facts.iter().chain(&q.parts).cloned();
+        let parts = self.facts(q).iter().chain(&q.parts).cloned();
         mentioned(&self.cx.totals, &Question::about(parts.collect()))
     }
 
@@ -313,7 +348,7 @@ impl<'a> Proof<'a> {
         for total in &used {
             out.push_str(&format!("(declare-const {} Int)\n", total.name));
         }
-        for part in self.facts.iter().chain(&q.parts).chain(&totals) {
+        for part in self.facts(q).iter().chain(&q.parts).chain(&totals) {
             if part != "true" {
                 out.push_str(&format!("(assert {part})\n"));
             }
@@ -828,6 +863,8 @@ fn sizes(names: &[&str], most: i64) -> Vec<BTreeMap<String, i64>> {
 /// What must be impossible for a part of the proof to hold.
 fn questions(proof: &mut Proof, part: Part, known: &[&Rule], find: bool) -> R<Vec<Question>> {
     let now = proof.now.clone();
+    // A rule that is not covered can leave some behind.
+    proof.cx.duties.clear();
     if let Part::Start(rule) = part {
         let start = proof.sys.initial(&mut proof.cx, &now)?;
         let duties = proof.cx.duties.drain(..).map(|d| d.sure);
@@ -855,7 +892,6 @@ fn questions(proof: &mut Proof, part: Part, known: &[&Rule], find: bool) -> R<Ve
             ..Question::about(parts)
         }
     };
-    let error = |duty: &crate::expr::Duty| Some(format!("{}: {}", duty.place, duty.why));
     let mut out = vec![];
     match part {
         Part::Start(_) => {}
@@ -882,6 +918,7 @@ fn questions(proof: &mut Proof, part: Part, known: &[&Rule], find: bool) -> R<Ve
             }
         }
         Part::Failure => {
+            out.extend(proof.errors.iter().cloned());
             proof.sys.initial(&mut proof.cx, &now)?;
             for duty in std::mem::take(&mut proof.cx.duties) {
                 out.push(Question {

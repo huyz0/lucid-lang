@@ -34,6 +34,7 @@ If you used the repository before this release, these names, results and rules c
 - A restart gives a variable with `= any of {me}` the name of the copy again, as at the start, if its type has names.
 - Every message of a `lossy` or `duplicate` channel can be lost or repeated. In `[A, B, A]`, only the first `A` could be.
 - `ignore x` together with `engine simulate` no longer crashes. Simulated runs now tell states apart by every variable, so each run shown is real.
+- A `then` in one branch of an `if` or `match` no longer ends the names of the other branches. Using such a name there was an error.
 
 ### Mistakes that are now errors
 

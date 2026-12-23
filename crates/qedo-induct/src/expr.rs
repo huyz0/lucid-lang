@@ -19,6 +19,10 @@ pub type State = BTreeMap<String, String>;
 /// Longer terms than this take too much memory. Each change of a list or queue
 /// repeats the term of what was there.
 pub const LONGEST: usize = 1_000_000;
+/// How many parts a tuple, list, record or map can have, with those inside.
+/// The same for a value, which most models use once.
+const LONGEST_VALUE: usize = 10_000_000;
+const MOST_PARTS: usize = 10_000;
 /// The parts of the largest tuple that the solver is told about.
 pub const WIDEST: usize = 8;
 const TOO_WIDE: &str = "a tuple with more than 8 parts";
@@ -99,6 +103,8 @@ pub struct Cx<'a> {
     /// Whether to leave out steps that can hit an error, instead of only those
     /// that do.
     pub strict: bool,
+    /// The last expression looked at.
+    pub at: Span,
 }
 
 pub fn sort(m: &Model, ty: &Ty) -> String {
@@ -143,6 +149,7 @@ impl<'a> Cx<'a> {
             quantified: vec![],
             exact: false,
             strict: false,
+            at: Span::default(),
         }
     }
 
@@ -551,8 +558,8 @@ impl<'a> Cx<'a> {
             for (item, cond) in items {
                 let holds = self.under(cond.clone(), |cx| part(cx, item))?;
                 len += holds.len();
-                if len > LONGEST {
-                    return self.stop(Span::default(), "an expression that gets this long");
+                if len > LONGEST_VALUE {
+                    return self.stop(self.at, "an expression that gets this long");
                 }
                 all.push(smt::implies(cond, &holds));
             }
@@ -1409,21 +1416,17 @@ impl<'a> Cx<'a> {
     // ---- Expressions ----
 
     pub fn eval(&mut self, env: &Env, e: &Expr) -> R<Val> {
+        self.at = e.span;
         let value = self.eval_any(env, e)?;
-        let term = match &value {
-            Val::Term(_, term) => term,
-            Val::Set(set) => &set.cond,
-            _ => return Ok(value),
+        self.at = e.span;
+        let long = match &value {
+            Val::Term(_, term) => term.len() > LONGEST_VALUE,
+            Val::Set(set) => set.cond.len() > LONGEST_VALUE,
+            _ => value.parts() > MOST_PARTS,
         };
-        self.short_enough(term, e.span)?;
-        Ok(value)
-    }
-
-    /// Stops at a term that is too long to go on with.
-    fn short_enough(&self, term: &str, span: Span) -> R<()> {
-        match term.len() > LONGEST {
-            true => self.stop(span, "an expression that gets this long"),
-            false => Ok(()),
+        match long {
+            true => self.stop(e.span, "an expression that gets this long"),
+            false => Ok(value),
         }
     }
 

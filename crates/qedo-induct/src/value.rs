@@ -87,6 +87,19 @@ pub enum Val {
 }
 
 impl Val {
+    /// The number of terms inside.
+    pub fn parts(&self) -> usize {
+        match self {
+            Val::Tuple(vs) | Val::List(vs) | Val::Record(_, vs) => {
+                1 + vs.iter().map(Val::parts).sum::<usize>()
+            }
+            Val::Map { value, .. } => 1 + value.parts(),
+            Val::Term(..) | Val::None | Val::Empty | Val::Set(_) => 1,
+        }
+    }
+}
+
+impl Val {
     pub fn int(term: String) -> Val {
         Val::Term(Ty::Int, term)
     }

@@ -5,7 +5,7 @@ channels_fifo: 75 questions, eec7fbdb106140e3
 channels_options: 96 questions, 4bfac4debac1185b
 constants: 52 questions, f4db1d3c5eb996dc
 copies_and_names: 45 questions, dc353e04bed0de9d
-counter: 40 questions, a93b0caa40919902
+counter: 40 questions, 780dc99245c091d2
 counts_that_grow: 22 questions, 742614ec2ded4c9e
 different_members: 178 questions, 0a0199366a5b75ea
 facts_actors: 23 questions, 27166b1a42af7203
@@ -29,5 +29,5 @@ sets_of_optional: 49 questions, 78ba41c4549d8960
 sets_used_twice: 60 questions, 51c1c4b2d20fdd7c
 start: 40 questions, 3c6485b3514d4b29
 steps: 289 questions, 12e7cdf4622faa96
-transfers: 46 questions, ba8c4ab633c0a6ca
-types_in_any_order: 58 questions, 15737be4aa7f4f07
+transfers: 46 questions, c636fa4a93aeea50
+types_in_any_order: 58 questions, 1e0948b37c0b801f

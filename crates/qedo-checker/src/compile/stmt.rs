@@ -104,7 +104,10 @@ impl Compiler<'_> {
                 let before = cx.effect;
                 let mut after = before;
                 let mut all_fresh = fresh_before || otherwise.is_some();
+                // A `then` in one branch does not end the names of another.
+                let names = cx.scopes.clone();
                 for (cond, body) in branches {
+                    cx.scopes.clone_from(&names);
                     let c = self.expr(cx, cond);
                     let jump = Self::emit(code, I::JumpIfNot(c, 0), cond.span);
                     cx.effect = before;
@@ -119,11 +122,15 @@ impl Compiler<'_> {
                     }
                 }
                 if let Some(body) = otherwise {
+                    cx.scopes.clone_from(&names);
                     cx.effect = before;
                     cx.fresh = false;
                     self.block(cx, body, code);
                     all_fresh &= cx.fresh;
                     after |= cx.effect;
+                }
+                if ends_step(std::slice::from_ref(s)) {
+                    cx.expire_step_locals();
                 }
                 cx.effect = after;
                 cx.fresh = all_fresh;
@@ -138,7 +145,9 @@ impl Compiler<'_> {
                 let mut ends = Vec::new();
                 let before = cx.effect;
                 let mut after = before;
+                let names = cx.scopes.clone();
                 for case in cases {
+                    cx.scopes.clone_from(&names);
                     cx.push();
                     let pat = self.pattern(cx, &case.pattern);
                     if let Some(t) = &ty {
@@ -170,6 +179,9 @@ impl Compiler<'_> {
                     if let I::Match { otherwise, .. } = &mut code[test].i {
                         *otherwise = here;
                     }
+                }
+                if ends_step(std::slice::from_ref(s)) {
+                    cx.expire_step_locals();
                 }
                 cx.effect = after;
                 let end = code.len();
@@ -518,7 +530,7 @@ impl Compiler<'_> {
 }
 
 /// Whether a body can end the step it starts in.
-fn ends_step(body: &[ast::Stmt]) -> bool {
+pub(super) fn ends_step(body: &[ast::Stmt]) -> bool {
     body.iter().any(|s| match &s.kind {
         StmtKind::Then { .. } | StmtKind::Loop(_) => true,
         StmtKind::If {

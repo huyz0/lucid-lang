@@ -1016,11 +1016,11 @@ impl<'a> Run<'_, 'a> {
                 return Ok(vec![]);
             }
             if self.done.len() > MOST_PATHS {
-                return self.cx.stop(Span::default(), "steps with this many paths");
+                return self.cx.stop(self.cx.at, "steps with this many paths");
             }
             if path.state.values().any(|term| term.len() > LONGEST) {
                 let what = "a step that changes one queue or variable this many times";
-                return self.cx.stop(Span::default(), what);
+                return self.cx.stop(self.cx.at, what);
             }
             match &code[at] {
                 Op::Enter => scopes.push(locals.len()),
@@ -1107,6 +1107,7 @@ impl<'a> Run<'_, 'a> {
                     if !self.simple(s, &mut path, &mut locals)? {
                         return Ok(vec![]);
                     }
+                    self.cx.at = s.span;
                 }
             }
             at += 1;

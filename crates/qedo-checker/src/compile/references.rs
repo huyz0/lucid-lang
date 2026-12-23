@@ -1,6 +1,6 @@
 //! Editor reference index. Run the declaration pass, then visit the original
 //! AST with compiler scopes. No lowering, sweep expansion or state exploration.
-use super::{Bind, BindKind, Compiler, Cx, G};
+use super::{stmt::ends_step, Bind, BindKind, Compiler, Cx, G};
 use qedo_core::{ast::*, Span};
 use std::collections::{HashMap, HashSet};
 
@@ -452,21 +452,32 @@ impl Index {
                     branches,
                     otherwise,
                 } => {
+                    let names = cx.scopes.clone();
                     for (c, b) in branches {
+                        cx.scopes.clone_from(&names);
                         self.expr(cx, c);
                         self.block(cx, b);
                     }
                     if let Some(b) = otherwise {
+                        cx.scopes.clone_from(&names);
                         self.block(cx, b);
+                    }
+                    if ends_step(std::slice::from_ref(s)) {
+                        cx.expire_step_locals();
                     }
                 }
                 S::Match { scrutinee, cases } => {
                     let t = self.expr(cx, scrutinee);
+                    let names = cx.scopes.clone();
                     for c in cases {
+                        cx.scopes.clone_from(&names);
                         cx.push();
                         self.pattern(cx, &c.pattern, t.clone());
                         self.block(cx, &c.body);
                         cx.pop();
+                    }
+                    if ends_step(std::slice::from_ref(s)) {
+                        cx.expire_step_locals();
                     }
                 }
                 S::For {

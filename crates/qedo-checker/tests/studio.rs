@@ -358,3 +358,23 @@ fn an_interactive_check_keeps_every_step() {
     let (_, graph) = report::run_interactive(models.pop().unwrap());
     assert_eq!(graph.unwrap().out(98)[0].to, 99);
 }
+
+/// A `then` in one branch does not end the names of another.
+#[test]
+fn uses_in_every_branch() {
+    let source = "var x: 0..3 = 0\nactor P:\n    process:\n        pick kind from 0..1\n\
+                  \x20       if kind == 1:\n            then b\n        elif kind == 0:\n            x = kind\n\
+                  \x20       else:\n            x = kind\n        match x:\n            case 1:\n                x = kind\n";
+    let uses = |source: &str| {
+        let groups = resolve(source).unwrap();
+        let name = |s: &qedo_core::Span| &source[s.start as usize..s.end as usize];
+        let found = groups.iter().find(|s| name(&s.declaration) == "kind");
+        found.unwrap().uses.len()
+    };
+    // The last one is after the step that `then` ends.
+    assert_eq!(uses(source), 4);
+    let cases = "var x: 0..3 = 0\nactor P:\n    process:\n        pick kind from 0..1\n\
+                 \x20       match kind:\n            case 1:\n                then b\n            case _:\n\
+                 \x20               x = kind\n        x = kind\n";
+    assert_eq!(uses(cases), 2);
+}

@@ -818,3 +818,25 @@ fn copies_of_copies_can_be_equal() {
         error(never)
     );
 }
+
+/// A `then` in one branch does not end the names of another.
+#[test]
+fn names_in_the_other_branches() {
+    let of = |body: &str| {
+        format!(
+            "var x: 0..3 = 0\nactor P:\n    process:\n        pick k from 0..1\n{body}\
+             expect \"in range\": always x <= 2\ncheck:\n    deadlock off\n"
+        )
+    };
+    let branches = "        if k == 1:\n            x = 1\n            then b\n            x = 2\n\
+                    \x20       elif k == 0:\n            x = k\n            then c\n\
+                    \x20       else:\n            x = k\n";
+    let cases =
+        "        match k:\n            case 1:\n                x = 1\n                then b\n\
+                 \x20               x = 2\n            case _:\n                x = k\n";
+    for body in [branches, cases] {
+        assert_eq!(first_error(&of(body)), "(the model compiled)", "{body}");
+        let after = format!("{body}        x = k\n");
+        assert!(first_error(&of(&after)).contains("in an earlier step"));
+    }
+}

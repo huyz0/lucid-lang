@@ -1739,7 +1739,7 @@ fn many_messages_in_one_step() {
         report(&src).unwrap().rules.remove(0).verdict
     };
     assert_eq!(of(3), Verdict::Proved);
-    let why = "induction does not support a step that changes one queue or variable this many times yet (line 1)";
+    let why = "induction does not support a step that changes one queue or variable this many times yet (line 4)";
     assert_eq!(of(12), Verdict::Skipped(why.into()));
 }
 
@@ -1765,7 +1765,13 @@ fn long_expressions() {
             "var l: list of 0..3 max 20 = []\naction Go:\n{body}\nexpect \"rule\": always len(l) <= 20\n"
         )
     };
+    let mut pairs = String::from("var x: 0..1 = 0\ndef a0 = (x, x)\n");
+    for i in 1..=18 {
+        pairs += &format!("def a{i} = (a{0}, a{0})\n", i - 1);
+    }
+    pairs += "action Go:\n    x = 1\nexpect \"rule\": always a18 == a18\n";
     for src in [
+        pairs,
         messages(10),
         list(&format!("{lets}    l = a16")),
         list(&format!("    l = {nested}")),
@@ -1773,6 +1779,16 @@ fn long_expressions() {
         let verdict = report(&src).unwrap().rules.remove(0).verdict;
         assert!(matches!(verdict, Verdict::Skipped(_)), "{verdict:?}");
     }
+    let sends =
+        |n| format!("action Go{n}:\n    for n in 1..3:\n        send Data(n: {n}) on net\n");
+    let src = format!(
+        "type M = Data(n: 0..3) | Ack(k: 0..1)\nchannel net: M max 16\n{}{}expect \"rule\": always (all a, b in net: a == b)\n",
+        sends(1),
+        sends(2)
+    );
+    let long = "induction does not support an expression that gets this long yet (line 9)";
+    let rule = report(&src).unwrap().rules.remove(0).verdict;
+    assert_eq!(rule, Verdict::Skipped(long.into()));
 }
 
 #[test]
@@ -1826,5 +1842,45 @@ fn examples_show_only_copies_that_there_are() {
     }
     for hidden in ["P[1]", "m[1]"] {
         assert!(!text.contains(hidden), "{hidden}: {text}");
+    }
+}
+
+/// What a skipped rule relies on says nothing about the others.
+#[test]
+fn a_rule_after_one_that_is_not_covered() {
+    let src =
+        "var x: 0..2 = 0\nvar bad: bool = false\naction A:\n    when x == 0\n    bad = true\n\
+               expect \"skipped\": always (2 / x == 1 and last step is A)\n\
+               expect \"x is one\": always x == 1\nexpect \"never bad\": never bad\n\
+               check:\n    deadlock off\n";
+    let rules = report(src).unwrap().rules;
+    assert!(matches!(rules[0].verdict, Verdict::Skipped(_)));
+    assert!(matches!(rules[1].verdict, Verdict::Broken(_)));
+    assert!(matches!(rules[2].verdict, Verdict::NotInductive(_)));
+}
+
+/// The checker looks at the assumptions in order, and stops at a false one.
+#[test]
+fn assumptions_that_can_have_an_error() {
+    let of = |first: &str, second: &str| {
+        let src = format!(
+            "const N = 1\nvar x: 0..1 = 0\nassume {first}\nassume {second}\naction T:\n    x = 1 - x\n\
+             expect \"rule\": always N >= 1\ncheck:\n    N in 0..2\n"
+        );
+        let mut rules = report(&src).unwrap().rules;
+        assert_eq!(rules[0].verdict, Verdict::Proved);
+        assert_eq!(rules[1].name, "no step fails");
+        rules.remove(1).verdict
+    };
+    assert_eq!(of("N >= 1", "4 / N > 1"), Verdict::Proved);
+    for (first, second, why) in [
+        ("4 / N > 1", "N >= 1", "line 3: division by zero"),
+        ("4 / N > 1", "true", "line 3: division by zero"),
+        ("true", "4 mod N == 0 and N >= 0", "line 4: "),
+    ] {
+        let Verdict::NotInductive(text) = of(first, second) else {
+            panic!("{first}, {second}")
+        };
+        assert!(text.contains("N = 0") && text.contains(why), "{text}");
     }
 }
