@@ -5,7 +5,7 @@
 
 **In one line:** describe your system as state plus the steps that change it; Qedo tries every possible order of steps and shows you, step by step, the run where a property breaks.
 
-> **What is built.** This document describes the v1.0 target. The checker in this repository does not have these parts yet: `enabled`, `sync` channels, `defer`, `urgent`, `state` blocks, partial-order reduction, approximate memory, the bounded symbolic engine, export to TLA+ and ITF, and the commands `sim`, `test`, `fmt`, `export` and `repl`. A model that uses one of them gets an error or a note, never a silent pass. The [skill](../skills/qedo/SKILL.md) describes the language as it works today.
+> **What is built.** This document describes the v1.0 target. The checker in this repository does not have these parts yet: `sync` channels, `defer`, `urgent`, `state` blocks, partial-order reduction, approximate memory, the bounded symbolic engine, export to TLA+ and ITF, and the commands `sim`, `test`, `fmt`, `export` and `repl`. A model that uses one of them gets an error or a note, never a silent pass. The [skill](../skills/qedo/SKILL.md) describes the language as it works today.
 
 ---
 
@@ -121,7 +121,7 @@ The editor shows the upper bound on state-space size implied by the types, befor
 | 10 | `a if c else b` |
 | 11 | temporal: `always`, `eventually`, `next`, `until`, `leads to`, `never`, `possible` (only in `expect`) |
 
-Comparisons do not chain (`a < b < c` is an error). **Quantifier-like forms** `all x in S: P`, `some x in S: P`, `count x in S: P`, `sum x in S: e` extend as far right as possible, and must be parenthesised when used inside a larger expression; the compiler rejects an unparenthesised one instead of guessing.
+Comparisons do not chain (`a < b < c` is an error). **Quantifier-like forms** `all x in S: P`, `some x in S: P`, `count x in S: P`, `sum x in S: e`, `choose x in S: P`, `fold t from e for x in S: b` extend as far right as possible, and must be parenthesised when used inside a larger expression; the compiler rejects an unparenthesised one instead of guessing.
 
 **Built-ins:** `len`, `min`, `max`, `abs`, `first`, `last` (of a list, or the smallest and largest of a set), `rest`, `append(l, x)`, `with(s, x)` / `without(s, x)` (pure set update), `keys` (a set), `values` (a list in key order, so repeated values are kept), `range(a, b)`.
 
@@ -129,7 +129,9 @@ Comparisons do not chain (`a < b < c` is an error). **Quantifier-like forms** `a
 
 **Relations and graphs:** a relation is a `set of (T, T)`. `closure(R)` is its transitive closure and `reachable(R, a, b)` asks whether `b` can be reached from `a` (Alloy's `^`). Useful for "no cycles in the wait-for graph" or "every node is connected".
 
-**`enabled A`** is true when action `A` (for example `ATM[1].Withdraw`) could take a step in the current state (TLA+ `ENABLED`).
+**`enabled A`** is true when action `A` (for example `ATM[1].Withdraw`) could take a step in the current state (TLA+ `ENABLED`). `A` is an action, a process step or a message, as in `last step is A`: `enabled Client[1].start`, `enabled (Server sends _)`. It is for properties, and definitions that they use. A step could make its own answer wrong, so it cannot ask. A step that would hit a runtime error does not count.
+
+**`choose x in S: P`** is the first value that fits (TLA+ `CHOOSE`), and a runtime error if none does. **`fold t from e for x in S: b`** goes through `S` in order: `t` starts as `e` and becomes `b` for each `x`.
 
 **Runtime errors are violations, not crashes.** Leaving a declared range, indexing outside a list, `first` of an empty list, division by zero and overflowing `list … max N` each end the run with a counterexample that names the line ("`balance` would become -20; its type is 0..100"). The checker also warns when a value reaches the edge of its range, since the real bug may sit just beyond it.
 

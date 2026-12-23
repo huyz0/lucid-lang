@@ -1,0 +1,23 @@
+use "folds.qed" as F with N = 3
+var t: 0..3 = 0
+===== folds.qed
+const N = 2
+var x: 0..3 = 0
+var t: 0..3 = 0
+actor P count 2:
+    action Go:
+        x = 1
+def total(n: 0..3) = fold t from t for i, j in 0..n where i < t: t + i * j * x + N
+def least = choose i in 0..N: i >= x
+def can(p: P) = enabled p.Go or enabled P[1].Go or enabled (P[N] sends x) and x == 1
+=====>
+var t: 0..3 = 0
+var F.x: 0..3 = 0
+var F.t: 0..3 = 0
+actor F.P count 2:
+  action Go:
+    F.x = 1
+def F.total(F.n: 0..3) = (fold F.t F.t [F.i F.j in (.. 0 F.n)] where (< F.i F.t) (+ (+ F.t (* (* F.i F.j) F.x)) F.N))
+def F.least = (choose [F.i in (.. 0 F.N)] (>= F.i F.x))
+def F.can(F.p: F.P) = (or (or (enabled (. F.p Go)) (enabled (. ([] F.P 1) Go))) (and (enabled (sends ([] F.P F.N) F.x)) (== F.x 1)))
+const F.N = 3

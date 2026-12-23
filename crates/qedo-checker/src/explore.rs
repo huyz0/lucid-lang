@@ -497,6 +497,12 @@ pub fn step_sensitive(defs: &[Def], e: &E) -> bool {
     reaches(defs, e, &|e| matches!(e.k, K::Was(_) | K::LastStep(_)))
 }
 
+/// Whether an expression asks what is `enabled`, itself or through the
+/// definitions it calls.
+pub fn asks_enabled(defs: &[Def], e: &E) -> bool {
+    reaches(defs, e, &|e| matches!(e.k, K::Enabled(_)))
+}
+
 /// Whether an expression reads no state at all, itself or through the
 /// definitions it calls (so it can be computed once). Field access is
 /// allowed: on an actor copy it fails without a state, and the caller then

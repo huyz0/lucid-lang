@@ -9,6 +9,11 @@ use qedo_core::ast::{self, BinaryOp, ExprKind, ItemKind, QuantKind, SeqKind, Una
 /// condition on one state).
 fn temporal(e: &ast::Expr) -> bool {
     match &e.kind {
+        // What a step does, asked of one state.
+        ExprKind::Unary {
+            op: UnaryOp::Enabled,
+            ..
+        } => false,
         ExprKind::Unary { op, operand } => {
             matches!(
                 op,

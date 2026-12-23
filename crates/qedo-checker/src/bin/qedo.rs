@@ -97,7 +97,8 @@ fn native_command(cmd: &str, rest: &[String]) -> ExitCode {
         "resolve" => resolve::run(rest, false),
         "prove" => prove::run(rest),
         "induct" => induct::run(rest),
-        "patterns" => patterns(rest),
+        "patterns" => built_in("pattern", "patterns", &qedo_core::patterns::ALL, rest),
+        "library" => built_in("library", "library", &qedo_core::library::ALL, rest),
         "locations" => attach::locations(rest),
         "lsp" if rest.is_empty() => lsp::run(),
         "mcp" => match rest {
@@ -122,19 +123,19 @@ fn read(path: &str) -> Result<String, ExitCode> {
     })
 }
 
-/// Lists the built-in patterns, or prints one.
-fn patterns(rest: &[String]) -> ExitCode {
-    use qedo_core::patterns::{about, source, ALL};
+/// Lists the built-in models of `folder`, or prints one.
+fn built_in(kind: &str, folder: &str, all: &[(&str, &'static str)], rest: &[String]) -> ExitCode {
+    use qedo_core::patterns::{about, find};
     match rest {
         [] => {
-            for (name, source) in ALL {
-                println!("patterns/{name}: {}", about(source));
+            for (name, source) in all {
+                println!("{folder}/{name}: {}", about(source));
             }
         }
         [name] => {
-            let short = name.strip_prefix("patterns/").unwrap_or(name);
-            let Some(source) = source(short) else {
-                eprintln!("there is no pattern `{short}`; `qedo patterns` lists them");
+            let short = name.strip_prefix(&format!("{folder}/")).unwrap_or(name);
+            let Some(source) = find(all, short) else {
+                eprintln!("there is no {kind} `{short}`; `qedo {folder}` lists them");
                 return ExitCode::from(2);
             };
             print!("{source}");

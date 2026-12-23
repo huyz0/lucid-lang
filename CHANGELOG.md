@@ -52,4 +52,6 @@ If you used the repository before this release, these names, results and rules c
 - `qedo prove --lower` proves methods that already exist in Go, Java, Kotlin, Rust and TypeScript, from what their compiler makes of them.
 - `qedo induct` proves rules for any number of actors.
 - `use "lock.qed" as Lock with N = 3` puts the declarations of another file into a model, and `actor Client is Lock.Owner` takes the place of an actor in it.
+- `use "library/quorums" as Q` gives a model ready definitions. `qedo library` lists the parts: quorums, clocks and graphs.
+- `enabled A` asks in a property whether a step can happen now, `fold t from 0 for x in S: t + x` goes through a collection, and `choose x in S: P` is the first value that fits.
 - `refines "simple.qed" where x means …` checks that a model follows a simpler one, and `qedo patterns` has eight simpler models to follow.

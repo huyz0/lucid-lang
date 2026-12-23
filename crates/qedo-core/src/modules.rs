@@ -87,10 +87,20 @@ fn join(from: &str, path: &str) -> String {
 
 /// The source of a file that comes with Qedo.
 fn built_in(path: &str) -> Option<Result<String, String>> {
-    let name = path.strip_prefix("patterns/")?;
-    let known = crate::patterns::ALL.map(|(n, _)| n).join(", ");
-    let missing = format!("there is no pattern `{name}`; the patterns are {known}");
-    Some(crate::patterns::source(name).map_or(Err(missing), |s| Ok(s.into())))
+    use crate::{library, patterns};
+    let (folder, name) = path.split_once('/')?;
+    let all: &[(&str, &'static str)] = match folder {
+        "patterns" => &patterns::ALL,
+        "library" => &library::ALL,
+        _ => return None,
+    };
+    let known: Vec<_> = all.iter().map(|(n, _)| *n).collect();
+    let known = known.join(", ");
+    let missing = match folder {
+        "patterns" => format!("there is no pattern `{name}`; the patterns are {known}"),
+        _ => format!("there is no `{path}`; the library has {known}"),
+    };
+    Some(patterns::find(all, name).map_or(Err(missing), |s| Ok(s.into())))
 }
 
 /// Replaces each `use` by the declarations of the file, whose spans start
@@ -1436,6 +1446,10 @@ impl<'n> Names<'n> {
                     self.expr(value);
                 }
             }
+            ExprKind::Unary {
+                op: UnaryOp::Enabled,
+                operand: event,
+            } => self.within(|s| s.event(event)),
             ExprKind::Unary { operand: e, .. }
             | ExprKind::IsAt { subject: e, .. }
             | ExprKind::IsDone(e)
@@ -1485,6 +1499,25 @@ impl<'n> Names<'n> {
             } => {
                 self.expr(domain);
                 self.within(|s| {
+                    s.bind_all(names);
+                    if let Some(e) = filter {
+                        s.expr(e);
+                    }
+                    s.expr(body);
+                });
+            }
+            ExprKind::Fold {
+                result,
+                first,
+                names,
+                domain,
+                filter,
+                body,
+            } => {
+                self.expr(first);
+                self.expr(domain);
+                self.within(|s| {
+                    s.bind_all(std::slice::from_mut(result));
                     s.bind_all(names);
                     if let Some(e) = filter {
                         s.expr(e);

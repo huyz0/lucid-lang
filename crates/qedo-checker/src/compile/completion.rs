@@ -235,7 +235,7 @@ fn context(parents: &[T], line: &[T]) -> (&'static str, &'static [&'static str])
     (
         "expression",
         &[
-            "true", "false", "not", "none", "all", "some", "map", "enabled",
+            "true", "false", "not", "none", "all", "some", "map", "fold", "choose", "enabled",
         ],
     )
 }

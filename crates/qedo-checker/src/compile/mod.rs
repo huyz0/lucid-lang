@@ -1857,6 +1857,7 @@ impl<'a> Compiler<'a> {
         self.monitors();
         self.properties();
         self.progress_property();
+        self.enabled_in_steps();
         self.m.has_processes = self.m.actors.iter().any(|a| a.process.is_some());
     }
 
@@ -1867,6 +1868,25 @@ impl<'a> Compiler<'a> {
             self.error(
                 e.span,
                 format!("{place} is about one state, so it cannot use `was` or `last step is`"),
+            );
+        }
+    }
+
+    /// Reports a step that asks, through a definition, what is `enabled`: the
+    /// answer could depend on the step itself.
+    fn enabled_in_steps(&mut self) {
+        let mut found = vec![];
+        for ins in self.m.programs.iter().flat_map(|p| &p.code) {
+            crate::visit::instruction(&ins.i, &mut |e, _| {
+                if crate::explore::asks_enabled(&self.m.defs, e) {
+                    found.push(e.span);
+                }
+            });
+        }
+        for span in found {
+            self.error(
+                span,
+                "`enabled` is only allowed in properties, not in a step",
             );
         }
     }

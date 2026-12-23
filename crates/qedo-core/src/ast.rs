@@ -511,6 +511,8 @@ pub enum QuantKind {
     Map,
     /// `for each x in S: F` (temporal; quantifies a whole formula)
     ForEach,
+    /// `choose x in S: P` (the first that fits)
+    Choose,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -608,6 +610,16 @@ pub enum ExprKind {
     /// `all x in S: P`, `for each p, q in Phil where p != q: F`, …
     Quantifier {
         kind: QuantKind,
+        names: Vec<Ident>,
+        domain: Box<Expr>,
+        filter: Option<Box<Expr>>,
+        body: Box<Expr>,
+    },
+    /// `fold t from 0 for x in S where P: t + x`
+    Fold {
+        /// The name of the result so far.
+        result: Ident,
+        first: Box<Expr>,
         names: Vec<Ident>,
         domain: Box<Expr>,
         filter: Option<Box<Expr>>,
@@ -788,6 +800,7 @@ pub fn sexpr(e: &Expr) -> String {
                 QuantKind::Sum => "sum",
                 QuantKind::Map => "map-of",
                 QuantKind::ForEach => "for-each",
+                QuantKind::Choose => "choose",
             };
             let mut s = format!("({k} [{} in {}]", names(ns), sexpr(domain));
             if let Some(f) = filter {
@@ -795,6 +808,21 @@ pub fn sexpr(e: &Expr) -> String {
             }
             s.push_str(&format!(" {})", sexpr(body)));
             s
+        }
+        ExprKind::Fold {
+            result,
+            first,
+            names: ns,
+            domain,
+            filter,
+            body,
+        } => {
+            let (first, domain) = (sexpr(first), sexpr(domain));
+            let mut s = format!("(fold {} {first} [{} in {domain}]", result.name, names(ns));
+            if let Some(f) = filter {
+                s.push_str(&format!(" where {}", sexpr(f)));
+            }
+            s + &format!(" {})", sexpr(body))
         }
         ExprKind::IsAt { subject, step } => format!("(is-at {} {})", sexpr(subject), step.name),
         ExprKind::IsDone(s) => format!("(is-done {})", sexpr(s)),

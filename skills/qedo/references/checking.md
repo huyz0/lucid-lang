@@ -7,6 +7,7 @@
 | `qedo check a.qed [b.qed …]` | checks each model, prints results | 0 all hold, 1 a property fails, 2 model error, 3 nothing failed but `max states` or the time limit stopped the check, or a `possible` goal was not found in the part that was explored |
 | `qedo check --json a.qed` | the same as Qedo View JSON (one file) | same |
 | `qedo patterns [name]` | lists the built-in models for `refines`, or prints one | 0, 2 unknown name |
+| `qedo library [name]` | lists the built-in modules for `use`, or prints one | 0, 2 unknown name |
 | `qedo induct a.qed` | proves rules for every value of the swept constants (needs `z3`) | 0 all proved, 1 an initial state breaks a rule, 2 not proved |
 | `qedo verify …`, `qedo tests …` | check real code against the model | see conformance.md |
 
@@ -137,7 +138,7 @@ The checker stores every reachable state. The product of all variable ranges is 
 | `no initial state satisfies the assume conditions` | the `assume`s contradict each other or the initial values |
 | `this expression is too long` | a line may chain at most 1000 operators; split it with `def` |
 | `unknown check setting` | see the table above |
-| `` `enabled` / `sync` / `defer` … not supported by the checker yet `` | rewrite without them (an explicit guard condition, a buffered channel) |
+| `` `sync` / `defer` … not supported by the checker yet `` | rewrite without them (an explicit guard condition, a buffered channel) |
 
 ## JSON and pictures
 

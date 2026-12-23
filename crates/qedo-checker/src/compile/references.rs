@@ -353,7 +353,44 @@ impl Index {
                     self.expr(cx, v);
                 }
                 cx.pop();
+                if let E::Quantifier {
+                    kind: QuantKind::Choose,
+                    ..
+                } = &e.kind
+                {
+                    return t;
+                }
                 return result;
+            }
+            E::Fold {
+                result,
+                first,
+                names,
+                domain,
+                filter,
+                body,
+            } => {
+                let start = self.expr(cx, first);
+                let t = self.expr(cx, domain);
+                cx.push();
+                self.bind(cx, result, start.clone(), BindKind::Scoped);
+                for n in names {
+                    self.bind(cx, n, t.clone(), BindKind::Scoped);
+                }
+                if let Some(f) = filter {
+                    self.expr(cx, f);
+                }
+                self.expr(cx, body);
+                cx.pop();
+                return start;
+            }
+            E::Unary {
+                op: UnaryOp::Enabled,
+                operand,
+            } => {
+                cx.push();
+                self.expr(cx, operand);
+                cx.pop();
             }
             E::Unary { operand, .. }
             | E::LastStep(operand)
@@ -760,6 +797,19 @@ mod tests {
         assert_eq!(groups(src, "Lock"), vec![vec![1, 2, 2, 3, 5]]);
         // The `held` of the module is another one.
         assert_eq!(groups(src, "held"), vec![vec![4]]);
+    }
+    #[test]
+    fn folds_and_choices() {
+        let src = "var t: 0..9 = 0\ntype P = { at: 0..9 }\nvar ps: set of P = {}\nactor A:\n    action G:\n        t = 1\ndef a = fold t from t for x in ps where x.at > t: t + x.at\ndef b = (choose x in ps: x.at > t).at\ndef c = enabled (A sends t) and t == 1";
+        // The variable, the result of the fold, and what `sends t` binds.
+        assert_eq!(
+            groups(src, "t").iter().map(Vec::len).collect::<Vec<_>>(),
+            [5, 3, 1]
+        );
+        assert_eq!(
+            groups(src, "x").iter().map(Vec::len).collect::<Vec<_>>(),
+            [3, 2]
+        );
     }
     #[test]
     fn unstable_receiver_and_invalid_syntax() {

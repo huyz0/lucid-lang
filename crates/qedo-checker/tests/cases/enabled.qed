@@ -1,0 +1,56 @@
+# `enabled A`: whether a step can happen in this state.
+model "Enabled"
+
+channel wire: 0..2 max 1
+var lock: 0..2 = 0
+var got: 0..2 = 0
+
+actor Client count 2:
+    var tries: 0..2 = 0
+    process:
+        when lock == 0
+        lock = me.id
+        then inside
+        lock = 0
+    action Try:
+        when tries < got
+        tries += 1
+    def waiting = not enabled me.start and not enabled me.inside
+
+actor Server:
+    action Poll:
+        when lock != 0
+        send 2 on wire
+    on x from wire:
+        got = x
+
+monitor "watch":
+    var seen: 0..1 = 0
+    on Server.Poll:
+        when lock == 2
+        seen = 1
+
+action Reset:
+    when lock == 0 and got == 2
+    got = 0
+
+def busy = not enabled Client.start
+def can_start(c: Client) = enabled c.start
+
+expect "an action of the model": always (enabled Reset == (lock == 0 and got == 2))
+expect "some copy": always (busy == (lock != 0 or (all c in Client: not c is at start)))
+expect "one copy": always (enabled Client[1].start == (lock == 0 and Client[1] is at start))
+expect "a copy in a definition": always all c in Client: (can_start(c) implies c is at start)
+expect "a step of a process": always (enabled Client[2].inside implies lock == 2)
+expect "an action of a copy": always (some c in Client: enabled c.Try) == (some c in Client: c.tries < got)
+expect "a message sent": always (enabled (Server sends 2) == (enabled Server.Poll))
+expect "never sent": always not enabled (Server sends 1)
+expect "a message received": always (enabled (Server receives _) implies not enabled Server.Poll)
+expect "before the step": always ((last step is Reset) implies was enabled Reset)
+expect "monitors do not block": always (lock == 1 and enabled (Server sends _) implies enabled Server.Poll)
+expect "in time": always (enabled Client[1].inside implies eventually lock == 0)
+expect "fails": always enabled Client.start
+expect "reached": possible (enabled Reset and enabled Client.start)
+
+check:
+    deadlock off

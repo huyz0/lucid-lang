@@ -1,0 +1,58 @@
+error: `enabled` is only allowed in properties and definitions
+ --> 5:11
+  |
+5 | const D = enabled Go
+  |           ^^^^^^^^^^
+error: `enabled` is only allowed in properties and definitions
+  --> 14:10
+   |
+14 |     when enabled P.Go2
+   |          ^^^^^^^^^^^^^
+error: `enabled` is only allowed in properties, not in a step
+  --> 17:10
+   |
+17 |     when not ready
+   |          ^^^^^^^^^
+error: `enabled` takes an action, a step or a message, like `enabled A[1].Send`
+  --> 20:30
+   |
+20 | expect "a condition": always enabled [x == 1]
+   |                              ^^^^^^^^^^^^^^^^
+error: `Stop` is not an event; expected an action like `Go`, a step like `A[1].Send`, a message like `A sends M`, or `[condition]`
+  --> 21:40
+   |
+21 | expect "not an action": always enabled Stop
+   |                                        ^^^^
+error: `Go` is not an action or a process step
+  --> 22:45
+   |
+22 | expect "another actor": always enabled P[1].Go
+   |                                             ^^
+error: `k` is not defined
+  --> 23:59
+   |
+23 | expect "out of scope": always (enabled (P[1] sends k) and k == 1)
+   |                                                           ^
+   = help: declare it with `var`, `const`, `def` or `type`
+error: these can never be equal: the left side is none, the right side is 1
+  --> 23:59
+   |
+23 | expect "out of scope": always (enabled (P[1] sends k) and k == 1)
+   |                                                           ^^^^^^
+error: `t` is not defined
+  --> 24:69
+   |
+24 | expect "the result": always (fold t from 0 for i in 1..2: t + i) == t
+   |                                                                     ^
+   = help: declare it with `var`, `const`, `def` or `type`
+error: these can never be equal: the left side is int, the right side is none
+  --> 25:27
+   |
+25 | expect "the name": always (choose y in 0..1: y == x) == y
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: `y` is not defined
+  --> 25:57
+   |
+25 | expect "the name": always (choose y in 0..1: y == x) == y
+   |                                                         ^
+   = help: declare it with `var`, `const`, `def` or `type`

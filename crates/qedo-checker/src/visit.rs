@@ -7,7 +7,7 @@ use crate::ir::*;
 pub fn walk(e: &E, f: &mut dyn FnMut(&E)) {
     f(e);
     match &e.k {
-        K::Lit(_) | K::Global(_) | K::Own { .. } | K::Local(_) | K::Me | K::Enabled(_) => {}
+        K::Lit(_) | K::Global(_) | K::Own { .. } | K::Local(_) | K::Me => {}
         K::Field(a, _)
         | K::Neg(a)
         | K::Not(a)
@@ -62,7 +62,21 @@ pub fn walk(e: &E, f: &mut dyn FnMut(&E)) {
             }
             walk(body, f);
         }
-        K::LastStep(p) => event_pat(p, &mut |x| walk(x, f)),
+        K::Fold {
+            first,
+            domain,
+            filter,
+            body,
+            ..
+        } => {
+            walk(first, f);
+            walk(domain, f);
+            if let Some(x) = filter {
+                walk(x, f);
+            }
+            walk(body, f);
+        }
+        K::LastStep(p) | K::Enabled(p) => event_pat(p, &mut |x| walk(x, f)),
     }
 }
 

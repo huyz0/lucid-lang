@@ -666,6 +666,7 @@ fn pages_about_the_language() {
     assert!(start.starts_with("---\nname: qedo\n"));
     assert!(start.contains("\n## Pages of this guide\n\nstart: "));
     assert!(start.contains("\npatterns/lock: Pattern: "));
+    assert!(start.contains("\nlibrary/graphs: Library: "));
     let list = c.ask("resources/list", json!({}))["resources"].take();
     let list = list.as_array().unwrap();
     assert!(list.len() > 15);

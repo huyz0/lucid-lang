@@ -126,6 +126,10 @@ fn quantifiers() {
 
 #[test]
 fn quantifier_inside_larger_expression_needs_parentheses() {
+    rejects("1 + fold t from 0 for x in S: t", "needs parentheses");
+    rejects("fold t from 0 for x in S where t", "before the body");
+    rejects("fold t from 0 x in S: t", "before the bound name");
+    rejects("choose x, y in S: x == y", "");
     rejects("1 + count p in Phil: p is at eat", "needs parentheses");
     rejects("a and all x in S: P", "needs parentheses");
 }

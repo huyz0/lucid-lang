@@ -1,0 +1,33 @@
+# `fold` and `choose`.
+model "Folds"
+
+const Names = {ana, ben, eve}
+var n: 0..4 = any
+var l: list of 0..4 max 3 = [2, 0, 1]
+var who: set of Names = {}
+
+action Add:
+    pick p from Names
+    who = with(who, p)
+
+def factorial(k: 0..4) = fold t from 1 for i in 1..k: t * i
+def reversed(items: list of 0..4 max 3) = fold r from [] for x in items: [x] + r
+def one_of(s: set of Names) = choose x in s: true
+
+expect "factorial": always (n == 4 implies factorial(n) == 24)
+expect "nothing to do": always factorial(0) == 1
+expect "in order": always reversed(l) == [1, 0, 2]
+expect "a filter": always (fold t from 0 for x in l where x != n: t * 10 + x) == (
+    201 if n > 2 else (21 if n == 0 else (20 if n == 1 else 1)))
+expect "the result in the filter": always (fold t from 0 for x in 1..4 where t < 3: t + x) == 3
+expect "two names": always (fold t from {} for a, b in 1..3 where a < b: with(t, 10 * a + b)) == {12, 13, 23}
+expect "a map": always (fold t from 0 for k in {2: 5, 3: 6}: t * 10 + k) == 23
+expect "nested": always (fold t from 0 for i in 1..3: t + (fold u from 0 for j in 1..i: u + j)) == 10
+expect "the first that fits": always (choose x in 0..4: x * x > n) == (1 if n == 0 else (2 if n < 4 else 3))
+expect "with a filter": always (choose x in l where x < 2: true) == 0
+expect "a choice of names": always (who == {} or one_of(who) in who)
+expect "no choice": always one_of(who) in Names
+expect "not a condition": always (choose x in l: x) == 0
+
+check:
+    deadlock off

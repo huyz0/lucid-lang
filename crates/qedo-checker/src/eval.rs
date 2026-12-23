@@ -852,10 +852,16 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
                     QuantKind::Map => {
                         map.insert(key, v);
                     }
+                    QuantKind::Choose => {
+                        if as_bool(env, &v, body.span)? {
+                            return Ok(binds.first().map_or(Value::None, |l| get_local(frame, *l)));
+                        }
+                    }
                     QuantKind::ForEach => unreachable!("for each is expanded when compiling"),
                 }
             }
             Ok(match kind {
+                QuantKind::Choose => return err(span, "`choose` found no value that fits"),
                 QuantKind::All => Value::Bool(true),
                 QuantKind::Some => Value::Bool(false),
                 QuantKind::Count => Value::Int(count),
@@ -863,6 +869,29 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
                 QuantKind::Map => Value::Map(Arc::new(map)),
                 QuantKind::ForEach => unreachable!("for each is expanded when compiling"),
             })
+        }
+        K::Fold {
+            result,
+            first,
+            binds,
+            domain,
+            filter,
+            body,
+        } => {
+            let mut so_far = eval(env, first, frame)?;
+            let d = eval_ref(env, domain, frame)?;
+            let mut items = Bindings::new(env, binds, &d, domain.span)?;
+            while items.advance(frame) {
+                set_local(frame, *result, so_far.clone());
+                if let Some(f) = filter {
+                    let fv = eval(env, f, frame)?;
+                    if !as_bool(env, &fv, f.span)? {
+                        continue;
+                    }
+                }
+                so_far = eval(env, body, frame)?;
+            }
+            Ok(so_far)
         }
         K::IsAt(subject, label) => {
             let (a, c) = copy_of(env, subject, frame)?;
@@ -916,7 +945,12 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             }
             Ok(Value::Bool(false))
         }
-        K::Enabled(_) => err(span, "`enabled` is not supported yet"),
+        K::Enabled(pat) => {
+            if env.state.base.len() < env.m.slots.len() {
+                return err(span, "`enabled` needs a state, so it cannot be used here");
+            }
+            crate::exec::can_step(env, pat, frame).map(Value::Bool)
+        }
     }
 }
 

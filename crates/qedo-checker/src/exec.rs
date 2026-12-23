@@ -5,7 +5,9 @@
 //! copies nothing, and storing the state after it copies the unchanged
 //! slots' bytes in runs.
 
-use crate::eval::{self, as_bool, as_int, elements, eval, set_local, Env, EvalError, St, R};
+use crate::eval::{
+    self, as_bool, as_int, elements, eval, match_event, set_local, Env, EvalError, St, R,
+};
 use crate::ir::*;
 use crate::ty::{Misfit, Ty};
 use crate::value::Value;
@@ -285,8 +287,46 @@ fn one_change(slot: usize, v: Value) -> Step {
     }
 }
 
+/// Whether some step from the state of `env` fits `pat`, whose expressions
+/// speak of that state.
+pub(crate) fn can_step(env: &Env, pat: &EventPat, frame: &mut Vec<Value>) -> R<bool> {
+    let state = env.state.to_vec();
+    let mut out = Vec::new();
+    for (u, unit) in env.m.units.iter().enumerate() {
+        // Most units have one action, which says enough to pass them over.
+        if let (EventPat::Step { name, .. }, UnitKind::Program { event, .. }) = (pat, &unit.kind) {
+            if *event != Some(*name) {
+                continue;
+            }
+        }
+        unit_steps(env.m, &state, u, &mut out);
+        for step in out.drain(..) {
+            let Step::Next { events, .. } = step else {
+                continue;
+            };
+            for event in events.as_slice() {
+                if match_event(env, pat, event, frame)? {
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    Ok(false)
+}
+
 /// [`successors`], as changes to `state`, appended to `out`.
 pub(crate) fn steps(m: &Model, state: &[Value], u: usize, out: &mut Vec<Step>) {
+    let first = out.len();
+    unit_steps(m, state, u, out);
+    if !m.monitors.is_empty() {
+        for step in out.split_off(first) {
+            run_monitors(m, state, step, out);
+        }
+    }
+}
+
+/// The steps of unit `u`, before the monitors see them.
+fn unit_steps(m: &Model, state: &[Value], u: usize, out: &mut Vec<Step>) {
     let unit = &m.units[u];
     if let Some((a, c)) = unit.owner {
         let actor = &m.actors[a as usize];
@@ -300,7 +340,6 @@ pub(crate) fn steps(m: &Model, state: &[Value], u: usize, out: &mut Vec<Step>) {
             return;
         }
     }
-    let first = out.len();
     match &unit.kind {
         UnitKind::Program {
             prog,
@@ -450,11 +489,6 @@ pub(crate) fn steps(m: &Model, state: &[Value], u: usize, out: &mut Vec<Step>) {
                     progress: false,
                 });
             }
-        }
-    }
-    if !m.monitors.is_empty() {
-        for step in out.split_off(first) {
-            run_monitors(m, state, step, out);
         }
     }
 }

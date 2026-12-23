@@ -125,7 +125,18 @@ impl Compiler<'_> {
                     }
                     K::Was(b(self.expr(cx, operand)))
                 }
-                UnaryOp::Enabled => return self.bad(e, "`enabled` is not supported by the checker yet"),
+                UnaryOp::Enabled => {
+                    if !cx.property || !cx.state {
+                        return self.bad(e, "`enabled` is only allowed in properties and definitions");
+                    }
+                    if matches!(operand.kind, ExprKind::List(_)) {
+                        return self.bad(e, "`enabled` takes an action, a step or a message, like `enabled A[1].Send`");
+                    }
+                    cx.push();
+                    let ev = self.event(cx, operand);
+                    cx.pop();
+                    K::Enabled(Box::new(ev))
+                }
                 UnaryOp::Conserved => {
                     return self.bad(e, "`conserved` must be the whole property: `expect \"…\": conserved e`")
                 }
@@ -195,6 +206,21 @@ impl Compiler<'_> {
                 let body = self.expr(cx, body);
                 cx.pop();
                 K::Quant { kind: *kind, binds, domain: b(domain), filter, body: b(body) }
+            }
+            ExprKind::Fold { result, first, names, domain, filter, body } => {
+                let first = self.expr(cx, first);
+                let domain = self.expr(cx, domain);
+                cx.push();
+                let result = cx.local(&result.name, BindKind::Scoped);
+                let binds: Vec<Local> = names
+                    .iter()
+                    .map(|n| cx.local(&n.name, BindKind::Scoped))
+                    .collect();
+                cx.go_through(&binds, self.ty_of(cx, &domain));
+                let filter = filter.as_ref().map(|f| b(self.expr(cx, f)));
+                let body = self.expr(cx, body);
+                cx.pop();
+                K::Fold { result, first: b(first), binds, domain: b(domain), filter, body: b(body) }
             }
             ExprKind::IsAt { subject, step } => {
                 if !self.all_labels.contains(&step.name) {
@@ -876,7 +902,8 @@ impl Compiler<'_> {
                 .get(m)
                 .is_some_and(|v| v.contains_key(name))
         };
-        if own || cx.monitor.is_some_and(watched) || cx.lookup(name).is_some() {
+        let me = name == "me" && cx.actor.is_some();
+        if me || own || cx.monitor.is_some_and(watched) || cx.lookup(name).is_some() {
             return None;
         }
         match self.globals.get(name) {
