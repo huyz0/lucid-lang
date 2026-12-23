@@ -6,8 +6,7 @@ const github = "https://github.com/huyz0/qedo";
 export default {
   title: "Qedo",
   tagline: "Describe how a system behaves, then watch every way it can run.",
-  // Follows the browser's own light or dark setting, unlike the logo.
-  favicon: "img/favicon.svg",
+  favicon: "img/logo.svg",
   url: "https://huyz0.github.io",
   baseUrl: "/qedo/",
   trailingSlash: true,
@@ -48,7 +47,7 @@ export default {
     colorMode: { respectPrefersColorScheme: true },
     navbar: {
       title: "Qedo",
-      logo: { alt: "", src: "img/logo.svg", srcDark: "img/logo-dark.svg" },
+      logo: { alt: "", src: "img/logo.svg" },
       items: [
         { to: "/docs/getting-started/", label: "Docs", activeBaseRegex: "/docs/(?!examples)" },
         { to: "/docs/examples/", label: "Examples" },
