@@ -84,6 +84,30 @@ actor W count 3:
 #[test]
 fn steps_on_own_variables_come_first() {
     states(WORKERS, 112, 26);
+    // The example in the changelog.
+    let five = "var lock: 1..5 or none = none
+var total: 0..5 = 0
+actor W count 5:
+    var a: 0..3 = 0
+    var b: 0..3 = 0
+    process:
+        a = 1
+        then
+        b = a + 1
+        then
+        a = b
+        then
+        b = 3
+        then ask
+        when lock == none
+        lock = me.id
+        then hold
+        total += 1
+        lock = none
+expect \"one\": for each p, q in W where p != q:
+    never (p is at hold and q is at hold)
+";
+    states(five, 14_256, 132);
 }
 
 /// Two copies that each take the steps in `body`, with `more` around them.
@@ -475,6 +499,16 @@ Looked at 26 states and 30 steps, and skipped orders of steps that cannot matter
     )
     .unwrap()[0];
     assert!(!off.skipped_orders);
+    // Studio shows the whole graph, so it needs every order.
+    let src = format!("{WORKERS}check:\n    skip orders on\n");
+    let parsed = qedo_core::parse(&src);
+    let model = qedo_checker::compile::compile(&src, &parsed.model)
+        .unwrap()
+        .remove(0);
+    let (shown, _) = qedo_checker::report::run_interactive(model);
+    assert!(!shown.skipped_orders);
+    let why = "because every step is kept to show the whole graph.";
+    assert!(render(&shown).contains(why), "{}", render(&shown));
     let json = |r: &Report| qedo_checker::json::document("", std::slice::from_ref(r));
     assert!(json(on).contains(r#""skipped_orders":true"#));
     assert!(!json(off).contains("skipped_orders"));

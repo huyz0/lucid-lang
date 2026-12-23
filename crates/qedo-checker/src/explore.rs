@@ -1871,8 +1871,8 @@ pub fn explore_with(
     #[cfg(not(unix))]
     let (mut b, mut i) = (Builder::new(m, init), 0usize);
     let keep_steps = b.keep_steps || opts.all_steps;
-    if opts.all_steps {
-        b.plan = None;
+    if opts.all_steps && b.plan.is_some() {
+        b.plan = Some(Err("every step is kept to show the whole graph"));
     }
     let mut stopped = false;
     // Reuse each run's allocations across batches and worker threads.

@@ -40,7 +40,7 @@ Checking "Two transfers"
 ```
 
 - Each numbered line is one atomic step: who ran what, then only the variables that changed. Message steps read `Server received Request(…), sent Reply(…)`; faults and time read `Server crashes`, `lose a message from net`, `time passes`.
-- Counterexamples are shortest, except for liveness, in random runs, and when the check was cut short. A liveness failure ends with `(back to step K; repeats forever)` (a lasso), or `nothing more happens (the run stays here)`.
+- Counterexamples are shortest, except for liveness, in random runs, with `skip orders on`, and when the check was cut short. A liveness failure ends with `(back to step K; repeats forever)` (a lasso), or `nothing more happens (the run stays here)`.
 - `for each` failures name the instance: `(for t = Teller[1])`.
 - `possible` and `scenario` passes print a witness. A `possible` failure says `no reachable state satisfies it`. If the search was cut short it is no failure: `not found in the part that was explored`.
 - `always possible` failures end with `from here, the condition can never become true again`.
@@ -100,7 +100,7 @@ check:
 | `explore only where P` | keep states where P is false but do not expand them (TLC `CONSTRAINT`) | off |
 | `deadlock off` / `deadlock on` | the automatic deadlock check | on |
 | `symmetry auto` / `symmetry off` | check states that differ only in which copy is which once; not used with liveness or event-pattern properties | `auto` |
-| `skip orders on` / `skip orders off` | when steps have nothing to do with each other, follow them in one order only (partial-order reduction). Verdicts stay the same, but fewer states are counted and a counterexample may not be the shortest. Helps when copies take several steps on their own variables or pass messages down a line; saves little when every step touches shared state. A note says when it cannot be used: with temporal rules, patterns, `always possible`, `was`, `last step is`, monitors, `ignore` or `max depth` | `off` |
+| `skip orders on` / `skip orders off` | when steps have nothing to do with each other, follow them in one order only (partial-order reduction). Verdicts stay the same, but fewer states are counted and a counterexample may not be the shortest. Helps when copies take several steps on their own variables or pass messages down a line; saves little when every step touches shared state. A note says when it cannot be used: with temporal rules, patterns, `always possible`, rules with `was` or `last step is`, monitors, `ignore`, `max depth`, random runs, or in Studio, which shows the whole graph | `off` |
 | `engine explore` / `engine simulate` | visit every state, or follow `runs N` random runs from `seed N` | `explore` |
 | `ignore x` | leave a variable out of what tells states apart (one that only records); `engine simulate` still tells them apart by it | none |
 | `memory`, `strategy` | accepted, no effect yet (a note says so) | |

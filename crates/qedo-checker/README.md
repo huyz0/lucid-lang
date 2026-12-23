@@ -45,7 +45,7 @@ report), 1 when one fails or could not be checked, 2 for a model error.
    pass. Sweeps in `check` produce one model per combination of constants.
 2. **Explore** (`explore.rs`, `exec.rs`, `eval.rs`): breadth-first search over
    states (vectors of values), so a counterexample to a rule about states or
-   steps is a shortest one, unless the check is cut short.
+   steps is a shortest one, unless the check is cut short or skips orders.
    States are expanded in batches on all workers and merged in state order, so
    numbering and results do not depend on the number of threads. Invariants,
    `possible`, runtime errors and deadlock are decided during the search, as

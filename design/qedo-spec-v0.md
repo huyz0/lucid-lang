@@ -579,7 +579,7 @@ check:
 | liveness in `explore` | LTL with fairness via automaton product and fair-SCC search; lasso counterexamples | TLC, SPIN | v0.2 |
 | `simulate` | many random runs for models too big to explore; invariants and bounded lassos | TLC `-simulate`, Quint `run`, P-Checker | v0.2 |
 | symmetry reduction | canonicalises interchangeable copies (§8.3) | TLC symmetry sets | v0.2 |
-| partial-order reduction (`skip orders on`) | skips orderings of independent steps, for rules about single states; actor-local variables make independence easy to detect | SPIN POR | v0.3 |
+| partial-order reduction (`skip orders on`) | skips orderings of independent steps, for rules about single states (counterexamples may then not be the shortest); actor-local variables make independence easy to detect | SPIN POR | v0.3 |
 | `symbolic` | SMT bounded model checking; `int` really unbounded | Apalache, Alloy (SAT) | v0.4 (native CLI first) |
 | `induct` | inductive invariants and k-induction: a proof for all sizes when it succeeds | Apalache `--inductive` | v0.4 |
 | `conserved` proofs | per-step linear reasoning | Petri-net P-invariants | v0.3 |
