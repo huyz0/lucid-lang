@@ -40,7 +40,7 @@ Next ==
 Spec == Init /\ [][Next]_vars
 
 \* x
-x == (\E e \in Elems(last.events): e.kind = "step" /\ e.actor = "S" /\ e.id = 1 /\ e.name = "Go") => (\E e \in Elems(last.events): e.kind = "send" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"q"} /\ e.msg.type = "Data" /\ e.msg.n = 0)
+x == (\E e \in Elems(last.events): e.kind = "step" /\ e.name = "Go" /\ e.actor = "S" /\ e.id = 1) => (\E e \in Elems(last.events): e.kind = "send" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"q"} /\ e.msg.type = "Data" /\ e.msg.n = 0)
 ===================================================
 
 ---- msg.cfg

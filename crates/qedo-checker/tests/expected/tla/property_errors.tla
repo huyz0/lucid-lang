@@ -29,7 +29,7 @@ Init ==
 \* whether it was marked as progress.
 Record(events, progress) ==
     /\ last' = [events |-> events, ended |-> FALSE]
-    /\ matched' = (IF Quot(4, x' - 2) = 1 THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "Up") THEN {2} ELSE {}) \cup (matched \cap {1})
+    /\ matched' = (IF Quot(4, x' - 2) = 1 THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "Up" /\ e.actor = none) THEN {2} ELSE {}) \cup (matched \cap {1})
 
 Up ==
     /\ x < 2
@@ -73,7 +73,7 @@ temporal == <>(Quot(4, x - 1) = 2)
 pattern == 2 \notin matched
 
 \* step
-step == last.ended \/ ((\E e \in Elems(last.events): e.kind = "step" /\ e.actor = none /\ e.name = "Up") => Quot(4, x - 2) > 0)
+step == last.ended \/ ((\E e \in Elems(last.events): e.kind = "step" /\ e.name = "Up" /\ e.actor = none) => Quot(4, x - 2) > 0)
 
 \* Left out: "always possible": TLA+ cannot say that something stays possible.
 ===============================================================

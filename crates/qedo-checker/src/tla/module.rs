@@ -128,7 +128,7 @@ pub(super) fn write(
     if !fields.is_empty() {
         first.push("type");
     }
-    if memory.events {
+    if w.events {
         first.extend(["kind", "actor", "channel"]);
         w.taken.extend(["id", "msg"].map(String::from));
     }

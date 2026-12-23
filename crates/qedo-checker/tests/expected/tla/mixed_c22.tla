@@ -3,6 +3,9 @@
 \* Written by `qedo export --tla`.
 EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
+\* TLC compares fields in the order in which it finds their names.
+FieldOrder == [kind |-> 0, actor |-> 0, channel |-> 0]
+
 CONSTANT none
 
 Elems(s) == {s[i]: i \in DOMAIN s}
@@ -26,7 +29,7 @@ Init ==
 \* What the rules need to know about the last step: its events, and
 \* whether it was marked as progress.
 Record(events, progress) ==
-    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = "pc" /\ e.id = 1 /\ e.name = "Done" THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = "pc" /\ e.id = 1 /\ e.name = "start") THEN {2} ELSE {}) \cup (IF 2 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = "pc" /\ e.id = 1 /\ e.name = "Done") THEN {3} ELSE {}) \cup (matched \cap {2})
+    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.name = "Done" /\ e.actor = "pc" /\ e.id = 1 THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "start" /\ e.actor = "pc" /\ e.id = 1) THEN {2} ELSE {}) \cup (IF 2 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "Done" /\ e.actor = "pc" /\ e.id = 1) THEN {3} ELSE {}) \cup (matched \cap {2})
 
 pc_start(self) ==
     /\ pc_pc[self] = "start"

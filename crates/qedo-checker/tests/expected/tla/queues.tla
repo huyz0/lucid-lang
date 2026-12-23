@@ -4,7 +4,7 @@
 EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
 \* TLC compares fields in the order in which it finds their names.
-FieldOrder == [type |-> 0]
+FieldOrder == [type |-> 0, kind |-> 0, actor |-> 0, channel |-> 0]
 
 CONSTANT none
 

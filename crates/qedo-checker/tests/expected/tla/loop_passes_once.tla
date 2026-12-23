@@ -336,10 +336,10 @@ Terminating == Ended /\ UNCHANGED vars
 Spec == Init /\ [][Next \/ Terminating]_vars
 
 \* no idle step
-no_idle_step == (\E e \in Elems(last.events): e.kind = "step" /\ e.actor = "Range" /\ e.id = 1 /\ e.name = "a") => n # was_n
+no_idle_step == (\E e \in Elems(last.events): e.kind = "step" /\ e.name = "a" /\ e.actor = "Range" /\ e.id = 1) => n # was_n
 
 \* each takes one
-each_takes_one == (\E e \in Elems(last.events): e.kind = "step" /\ e.actor = "Taken" /\ e.id = 1 /\ e.name = "b") => got # was_got
+each_takes_one == (\E e \in Elems(last.events): e.kind = "step" /\ e.name = "b" /\ e.actor = "Taken" /\ e.id = 1) => got # was_got
 
 \* one more
 one_more == seen - was_seen <= 2

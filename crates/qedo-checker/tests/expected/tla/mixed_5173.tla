@@ -50,7 +50,7 @@ Init ==
 \* whether it was marked as progress.
 Record(events, progress) ==
     /\ last' = [events |-> events]
-    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = "Actor2" /\ e.id = 1 /\ e.name = "s15" THEN {1} ELSE {}) \cup (IF 1 \in matched /\ pc' = "Done" THEN {2} ELSE {}) \cup (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = "Actor2" /\ e.id = 1 /\ e.name = "s15" THEN {} ELSE matched \cap {1})
+    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.name = "s15" /\ e.actor = "Actor2" /\ e.id = 1 THEN {1} ELSE {}) \cup (IF 1 \in matched /\ pc' = "Done" THEN {2} ELSE {}) \cup (IF \E e \in Elems(events): e.kind = "step" /\ e.name = "s15" /\ e.actor = "Actor2" /\ e.id = 1 THEN {} ELSE matched \cap {1})
 
 On_Data ==
     /\ net11 # <<>>
@@ -118,10 +118,10 @@ Spec == Init /\ [][Next \/ Terminating]_vars
 rule_1 == (\E x23 \in {"red", "green"}: v9 = none) => (\E x24 \in Elems(LET ks == Sorted(DOMAIN v7, LAMBDA a, b: Before(a, b)) IN [i \in DOMAIN ks |-> v7[ks[i]]]): <<v8, v8>> \in Closure({<<"red", v8>>, <<v8, "red">>}))
 
 \* rule 2
-rule_2 == (\E e \in Elems(last.events): e.kind = "step" /\ e.actor = "Actor2" /\ e.id = 1 /\ e.name = "s15") => pc = "Done"
+rule_2 == (\E e \in Elems(last.events): e.kind = "step" /\ e.name = "s15" /\ e.actor = "Actor2" /\ e.id = 1) => pc = "Done"
 
 \* rule 3
-rule_3 == (\E e \in Elems(last.events): e.kind = "step" /\ e.actor = "Actor2" /\ e.id = 1 /\ e.name = "s15") => (\E x25 \in {TRUE, FALSE}: pc = "s15")
+rule_3 == (\E e \in Elems(last.events): e.kind = "step" /\ e.name = "s15" /\ e.actor = "Actor2" /\ e.id = 1) => (\E x25 \in {TRUE, FALSE}: pc = "s15")
 
 \* scenario: a run
 \* Possible if TLC finds this violated.

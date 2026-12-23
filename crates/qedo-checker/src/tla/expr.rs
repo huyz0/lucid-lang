@@ -1678,10 +1678,9 @@ impl Writer<'_> {
                 };
                 let s = match present(&ty) {
                     Ty::Union(_) => format!("{}.type = {}", x.atom(), self.sym(*name)),
-                    Ty::OneOf(_) | Ty::Actor { .. } => {
-                        format!("{} = {}", x.at(OPERATOR), self.sym(*name))
-                    }
-                    // Nothing else can be this name.
+                    Ty::OneOf(_) => format!("{} = {}", x.at(OPERATOR), self.sym(*name)),
+                    // Nothing else is this name, not even a copy that is
+                    // written the same.
                     _ => "FALSE".into(),
                 };
                 out.push(bool_x(s, COMPARE));
@@ -1707,6 +1706,9 @@ impl Writer<'_> {
         let mut all = vec![bool_x(format!("{ev}.kind = \"{kind}\""), COMPARE)];
         let actor = |a: u32| quoted(&self.m.actors[a as usize].name);
         let is = |a: u32| bool_x(format!("{ev}.actor = {}", actor(a)), COMPARE);
+        if let EventPat::Step { name, .. } = p {
+            all.push(bool_x(format!("{ev}.name = {}", self.sym(*name)), COMPARE));
+        }
         match who {
             Who::Top => all.push(bool_x(format!("{ev}.actor = none"), COMPARE)),
             Who::AnyCopy(a) => all.push(is(*a)),
@@ -1727,27 +1729,40 @@ impl Writer<'_> {
                         "it is not clear which actor this is",
                     ));
                 };
+                // Qedo looks for the copy whichever actor it was.
+                if x.s.contains("Assert(") {
+                    all.push(bool_x(format!("{ev}.actor # none"), COMPARE));
+                    let there = format!("{} \\in {}", x.at(OPERATOR), self.copies(actor));
+                    all.push(bool_x(there, COMPARE));
+                }
                 all.push(is(actor));
                 all.push(bool_x(format!("{ev}.id = {}", x.at(OPERATOR)), COMPARE));
             }
         }
         match p {
-            EventPat::Step { name, .. } => {
-                all.push(bool_x(format!("{ev}.name = {}", self.sym(*name)), COMPARE));
-            }
             EventPat::Send { pat, .. } | EventPat::Receive { pat, .. } => {
+                let value = match pat {
+                    Pat::Eq(e) => Some(self.expr(e, &mut cx.clone(), None)?.ty),
+                    _ => None,
+                };
                 let chans = self.m.channels.iter();
-                let fit: Vec<&Channel> = chans.filter(|c| self.may_hold(&c.msg_ty, pat)).collect();
+                let may = |c: &&Channel| match &value {
+                    Some(t) => self.may_be(t, &c.msg_ty),
+                    None => self.may_hold(&c.msg_ty, pat),
+                };
+                let fit: Vec<&Channel> = chans.filter(may).collect();
                 if fit.len() < self.m.channels.len() {
                     let names: Vec<String> = fit.iter().map(|c| quoted(&c.name)).collect();
                     let s = format!("{ev}.channel \\in {{{}}}", names.join(", "));
                     all.push(bool_x(s, COMPARE));
                 }
+                // Only `_` does not look at the message.
                 let mut ty = nothing();
-                for c in fit {
-                    // A message whose kind the pattern does not look at may
-                    // be anything.
-                    ty = join(self.m, &ty, &c.msg_ty).unwrap_or_else(nothing);
+                for c in fit.iter().filter(|_| !matches!(pat, Pat::Any)) {
+                    ty = join(self.m, &ty, &c.msg_ty).ok_or(super::Why::new(
+                        Span::default(),
+                        "the messages it may look at are of different kinds, which TLA+ tools cannot compare",
+                    ))?;
                 }
                 let msg = X::tight(format!("{ev}.msg"), ty);
                 all.extend(self.pattern(pat, &msg, cx)?);
@@ -1757,15 +1772,30 @@ impl Writer<'_> {
         Ok(self.all(&all))
     }
 
-    /// Whether a message of type `t` may match `p`, as far as its kind says.
-    fn may_hold(&self, t: &Ty, p: &Pat) -> bool {
+    /// Whether a value of type `a` may equal one of type `b`, or the export
+    /// cannot tell them apart.
+    fn may_be(&self, a: &Ty, b: &Ty) -> bool {
+        // A copy of an `actor A in S` stands for its element of `S`.
+        let key = |t: &Ty| match t {
+            Ty::Actor { actor, .. } => match &self.m.actors[*actor as usize].keys {
+                Some(keys) => one_of(keys.iter().cloned()),
+                None => t.clone(),
+            },
+            t => t.clone(),
+        };
+        types::is_nothing(a)
+            || join(self.m, a, b).is_some()
+            || crate::infer::may_equal(self.m, &key(a), &key(b))
+    }
+
+    /// Whether a message of type `t` may match `p`, which is no value, as far
+    /// as its kind says.
+    pub fn may_hold(&self, t: &Ty, p: &Pat) -> bool {
         match p {
-            Pat::Any | Pat::Bind(_) => true,
-            Pat::Eq(E { k: K::Lit(v), .. }) => {
-                types::of_value(self.m, v).is_some_and(|v| join(self.m, &v, t).is_some())
+            Pat::Variant(..) => {
+                !matches!(present(t), Ty::Actor { .. }) && crate::infer::may_match(t, p)
             }
-            Pat::Eq(_) => true,
-            Pat::Variant(..) => crate::infer::may_match(t, p),
+            _ => true,
         }
     }
 

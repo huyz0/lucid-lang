@@ -4,6 +4,9 @@
 \* With N = 1.
 EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
+\* TLC compares fields in the order in which it finds their names.
+FieldOrder == [kind |-> 0, actor |-> 0, channel |-> 0]
+
 CONSTANT none
 
 Elems(s) == {s[i]: i \in DOMAIN s}
@@ -23,7 +26,7 @@ Init ==
 \* What the rules need to know about the last step: its events, and
 \* whether it was marked as progress.
 Record(events, progress) ==
-    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = "D" /\ e.id = "a" /\ e.name = "Go" THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = "D" /\ e.id = "b" /\ e.name = "Go") THEN {2} ELSE {}) \cup (matched \cap {1})
+    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.name = "Go" /\ e.actor = "D" /\ e.id = "a" THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "Go" /\ e.actor = "D" /\ e.id = "b") THEN {2} ELSE {}) \cup (matched \cap {1})
 
 C_Go(self) ==
     /\ x' = (x + self) % 3
@@ -73,6 +76,9 @@ INVARIANT reach
 \* With N = 2.
 EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
+\* TLC compares fields in the order in which it finds their names.
+FieldOrder == [kind |-> 0, actor |-> 0, channel |-> 0]
+
 CONSTANT none
 
 Elems(s) == {s[i]: i \in DOMAIN s}
@@ -93,8 +99,8 @@ Init ==
 \* What the rules need to know about the last step: its events, and
 \* whether it was marked as progress.
 Record(events, progress) ==
-    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = "D" /\ e.id = "a" /\ e.name = "Go" THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = "D" /\ e.id = "b" /\ e.name = "Go") THEN {2} ELSE {}) \cup (matched \cap {1})
-    /\ matched_2' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = "C" /\ e.id = 1 /\ e.name = "Go" THEN {1} ELSE {}) \cup (IF 1 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = "C" /\ e.id = 2 /\ e.name = "Go") THEN {2} ELSE {}) \cup (matched_2 \cap {1})
+    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.name = "Go" /\ e.actor = "D" /\ e.id = "a" THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "Go" /\ e.actor = "D" /\ e.id = "b") THEN {2} ELSE {}) \cup (matched \cap {1})
+    /\ matched_2' = (IF \E e \in Elems(events): e.kind = "step" /\ e.name = "Go" /\ e.actor = "C" /\ e.id = 1 THEN {1} ELSE {}) \cup (IF 1 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "Go" /\ e.actor = "C" /\ e.id = 2) THEN {2} ELSE {}) \cup (matched_2 \cap {1})
 
 C_Go(self) ==
     /\ x' = (x + self) % 3

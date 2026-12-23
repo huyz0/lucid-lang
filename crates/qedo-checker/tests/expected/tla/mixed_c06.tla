@@ -4,7 +4,7 @@
 EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
 \* TLC compares fields in the order in which it finds their names.
-FieldOrder == [type |-> 0]
+FieldOrder == [type |-> 0, kind |-> 0, actor |-> 0, channel |-> 0]
 
 CONSTANT none
 
@@ -33,7 +33,7 @@ Init ==
 \* What the rules need to know about the last step: its events, and
 \* whether it was marked as progress.
 Record(events, progress) ==
-    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "P2" THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "receive" /\ e.actor = "R" /\ e.id = 1 /\ e.channel \in {"m"} /\ e.msg.type = "A" /\ e.msg.k = 0) THEN {2} ELSE {})
+    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.name = "P2" /\ e.actor = none THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "receive" /\ e.actor = "R" /\ e.id = 1 /\ e.channel \in {"m"} /\ e.msg.type = "A" /\ e.msg.k = 0) THEN {2} ELSE {})
 
 P1 ==
     /\ \E v \in {"go", "halt", "odd"}:

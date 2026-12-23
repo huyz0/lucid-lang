@@ -98,10 +98,10 @@ Fairness ==
 Spec == Init /\ [][Next \/ Finish]_vars /\ Fairness
 
 \* opened
-opened == last.ended \/ ((\E e \in Elems(last.events): e.kind = "step" /\ e.actor = "Keyed" /\ e.id = "ann" /\ e.name = "Open") => id = 1)
+opened == last.ended \/ ((\E e \in Elems(last.events): e.kind = "step" /\ e.name = "Open" /\ e.actor = "Keyed" /\ e.id = "ann") => id = 1)
 
 \* closed
-closed == last.ended \/ ((\E e \in Elems(last.events): e.kind = "step" /\ e.actor = "Only" /\ e.id = 1 /\ e.name = "Close") => id = 0)
+closed == last.ended \/ ((\E e \in Elems(last.events): e.kind = "step" /\ e.name = "Close" /\ e.actor = "Only" /\ e.id = 1) => id = 0)
 
 \* read
 read == last.ended \/ ((\E e \in Elems(last.events): e.kind = "send" /\ e.actor = "Sender" /\ e.id = 1 /\ e.channel \in {"ns"} /\ e.msg.type = "One" /\ e.msg.n = 0) => msg # was_msg)

@@ -201,10 +201,10 @@ Spec == Init /\ [][Next]_vars
 e_is_on == E_y = 1 => E_pc = "start"
 
 \* e goes on
-e_goes_on == ((\E e \in Elems(last.events): e.kind = "step" /\ e.actor = "E" /\ e.id = 1 /\ e.name = "on_") /\ op = "up") => E_pc = "on_"
+e_goes_on == ((\E e \in Elems(last.events): e.kind = "step" /\ e.name = "on_" /\ e.actor = "E" /\ e.id = 1) /\ op = "up") => E_pc = "on_"
 
 \* f goes on
-f_goes_on == ((\E e \in Elems(last.events): e.kind = "step" /\ e.actor = "F" /\ e.id = 1 /\ e.name = "on_") /\ op = "up") => F_pc = "on_"
+f_goes_on == ((\E e \in Elems(last.events): e.kind = "step" /\ e.name = "on_" /\ e.actor = "F" /\ e.id = 1) /\ op = "up") => F_pc = "on_"
 ================================================================
 
 ---- loop_passes_ways.cfg

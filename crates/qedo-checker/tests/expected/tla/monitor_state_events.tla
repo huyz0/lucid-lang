@@ -3,6 +3,9 @@
 \* Written by `qedo export --tla`.
 EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
+\* TLC compares fields in the order in which it finds their names.
+FieldOrder == [kind |-> 0, actor |-> 0, channel |-> 0]
+
 CONSTANT none
 
 Elems(s) == {s[i]: i \in DOMAIN s}
@@ -26,7 +29,7 @@ Up ==
     /\ x < 2
     /\ Assert((x + 1) \in 0..2, "x would leave its type")
     /\ Len(net) < 2
-    /\ LET test == x + 1 = 2 /\ x = 1 /\ (\E e \in Elems(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "Up"], [kind |-> "send", actor |-> none, id |-> none, channel |-> "net", msg |-> "Ping"]>>): e.kind = "step" /\ e.actor = none /\ e.name = "Up")
+    /\ LET test == x + 1 = 2 /\ x = 1 /\ (\E e \in Elems(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "Up"], [kind |-> "send", actor |-> none, id |-> none, channel |-> "net", msg |-> "Ping"]>>): e.kind = "step" /\ e.name = "Up" /\ e.actor = none)
        IN  /\ x' = x + 1
            /\ net' = Append(net, "Ping")
            /\ seen' = (IF test THEN 1 ELSE seen)

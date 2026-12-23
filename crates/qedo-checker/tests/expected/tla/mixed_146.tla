@@ -4,7 +4,7 @@
 EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
 \* TLC compares fields in the order in which it finds their names.
-FieldOrder == [type |-> 0]
+FieldOrder == [type |-> 0, kind |-> 0, actor |-> 0, channel |-> 0]
 
 CONSTANT none
 
@@ -39,13 +39,13 @@ Init ==
 \* What the rules need to know about the last step: its events, and
 \* whether it was marked as progress.
 Record(events, progress) ==
-    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "Act8" THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "Act8") THEN {2} ELSE {}) \cup (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "Act8" THEN {} ELSE matched \cap {1})
-    /\ matched_2' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "Act8" THEN {1} ELSE {}) \cup (IF 1 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "Act10") THEN {2} ELSE {}) \cup (IF 2 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = "Actor1" /\ e.id = 1 /\ e.name = "Act14") THEN {3} ELSE {}) \cup (matched_2 \cap {1}) \cup (matched_2 \cap {2})
+    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.name = "Act8" /\ e.actor = none THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "Act8" /\ e.actor = none) THEN {2} ELSE {}) \cup (IF \E e \in Elems(events): e.kind = "step" /\ e.name = "Act8" /\ e.actor = none THEN {} ELSE matched \cap {1})
+    /\ matched_2' = (IF \E e \in Elems(events): e.kind = "step" /\ e.name = "Act8" /\ e.actor = none THEN {1} ELSE {}) \cup (IF 1 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "Act10" /\ e.actor = none) THEN {2} ELSE {}) \cup (IF 2 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "Act14" /\ e.actor = "Actor1" /\ e.id = 1) THEN {3} ELSE {}) \cup (matched_2 \cap {1}) \cup (matched_2 \cap {2})
 
 Act8 ==
     /\ (3 >= v5 => v6 # v6)
     /\ LET event == [kind |-> "step", actor |-> none, id |-> none, name |-> "Act8"]
-           test == event.kind = "step" /\ event.actor = none /\ event.name = "Act10"
+           test == event.kind = "step" /\ event.name = "Act10" /\ event.actor = none
        IN  /\ v6' = "red"
            /\ seen' = (IF test THEN Min({seen + 1, 2}) ELSE seen)
            /\ UNCHANGED <<v5, w7, crashed>>
@@ -54,7 +54,7 @@ Act8 ==
 Act10 ==
     /\ IF (IF 1 = v5 /\ v6 # "green" THEN v5 ELSE v5) \in -4..4
        THEN /\ LET event == [kind |-> "step", actor |-> none, id |-> none, name |-> "Act10"]
-                   test == event.kind = "step" /\ event.actor = none /\ event.name = "Act10"
+                   test == event.kind = "step" /\ event.name = "Act10" /\ event.actor = none
                IN  /\ v5' = (IF 1 = v5 /\ v6 # "green" THEN v5 ELSE v5) % 3
                    /\ seen' = (IF test THEN Min({seen + 1, 2}) ELSE seen)
                    /\ UNCHANGED <<v6, w7, crashed>>
@@ -66,7 +66,7 @@ Act12 ==
          /\ v5 # -1
          /\ IF (v5 + 1) \in -4..4
             THEN /\ LET event == [kind |-> "step", actor |-> none, id |-> none, name |-> "Act12"]
-                        test == event.kind = "step" /\ event.actor = none /\ event.name = "Act10"
+                        test == event.kind = "step" /\ event.name = "Act10" /\ event.actor = none
                     IN  /\ v5' = v5 + 1
                         /\ v6' = "red"
                         /\ seen' = (IF test THEN Min({seen + 1, 2}) ELSE seen)
@@ -78,7 +78,7 @@ Act14(self) ==
     /\ ~crashed[self]
     /\ ~(2 = self)
     /\ LET event == [kind |-> "step", actor |-> "Actor1", id |-> self, name |-> "Act14"]
-           test == event.kind = "step" /\ event.actor = none /\ event.name = "Act10"
+           test == event.kind = "step" /\ event.name = "Act10" /\ event.actor = none
        IN  /\ w7' = [w7 EXCEPT ![self] = {x15 \in {"red", "green"}: 0 <= v5}]
            /\ seen' = (IF test THEN Min({seen + 1, 2}) ELSE seen)
            /\ UNCHANGED <<v5, v6, crashed>>

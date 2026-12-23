@@ -133,7 +133,7 @@ Next ==
 Spec == Init /\ [][Next]_vars
 
 \* rule 1
-rule_1 == (\E e \in Elems(last.events): e.kind = "step" /\ e.actor = none /\ e.name = "Act12") => (pc["green"] = "start" \/ pc["red"] = "start")
+rule_1 == (\E e \in Elems(last.events): e.kind = "step" /\ e.name = "Act12" /\ e.actor = none) => (pc["green"] = "start" \/ pc["red"] = "start")
 
 \* rule 2
 rule_2 == pc["red"] = "s24" \/ w8["red"] \/ (pc["green"] = "Done" /\ v5)

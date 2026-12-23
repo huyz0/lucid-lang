@@ -163,10 +163,10 @@ copy == (~W_ok) ~> W_ok
 every_copy == (\A s \in Server: ~up[s]) = TRUE ~> (\E s \in Server: up[s]) = TRUE
 
 \* step before
-step_before == ((\E e \in Elems(<<>>): e.kind = "step" /\ e.actor = none /\ e.name = "A") /\ vars = vars) ~> x = 5
+step_before == ((\E e \in Elems(<<>>): e.kind = "step" /\ e.name = "A" /\ e.actor = none) /\ vars = vars) ~> x = 5
 
 \* through a definition
-through_a_definition == ((\E e \in Elems(<<>>): e.kind = "step" /\ e.actor = none /\ e.name = "A") /\ vars = vars) ~> x = 5
+through_a_definition == ((\E e \in Elems(<<>>): e.kind = "step" /\ e.name = "A" /\ e.actor = none) /\ vars = vars) ~> x = 5
 
 \* key
 key == ((\E s \in Server: s.up) = TRUE /\ vars = vars) ~> (\A s \in Server: ~up[s]) = TRUE

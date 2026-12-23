@@ -34,8 +34,8 @@ Record(events, progress) ==
 Pay ==
     /\ ~paid /\ ~cancelled
     /\ LET event == [kind |-> "step", actor |-> none, id |-> none, name |-> "Pay"]
-           test == event.kind = "step" /\ event.actor = none /\ event.name = "Pay"
-           test_1 == event.kind = "step" /\ event.actor = none /\ event.name = "Ship"
+           test == event.kind = "step" /\ event.name = "Pay" /\ event.actor = none
+           test_1 == event.kind = "step" /\ event.name = "Ship" /\ event.actor = none
        IN  /\ paid' = TRUE
            /\ due__monitor_' = (IF test_1 THEN FALSE ELSE IF test THEN TRUE ELSE due__monitor_)
            /\ UNCHANGED <<cancelled, shipped>>
@@ -44,8 +44,8 @@ Pay ==
 Cancel ==
     /\ ~paid /\ ~cancelled
     /\ LET event == [kind |-> "step", actor |-> none, id |-> none, name |-> "Cancel"]
-           test == event.kind = "step" /\ event.actor = none /\ event.name = "Pay"
-           test_1 == event.kind = "step" /\ event.actor = none /\ event.name = "Ship"
+           test == event.kind = "step" /\ event.name = "Pay" /\ event.actor = none
+           test_1 == event.kind = "step" /\ event.name = "Ship" /\ event.actor = none
        IN  /\ cancelled' = TRUE
            /\ due__monitor_' = (IF test_1 THEN FALSE ELSE IF test THEN TRUE ELSE due__monitor_)
            /\ UNCHANGED <<paid, shipped>>
@@ -54,8 +54,8 @@ Cancel ==
 Ship ==
     /\ paid /\ ~shipped
     /\ LET event == [kind |-> "step", actor |-> none, id |-> none, name |-> "Ship"]
-           test == event.kind = "step" /\ event.actor = none /\ event.name = "Pay"
-           test_1 == event.kind = "step" /\ event.actor = none /\ event.name = "Ship"
+           test == event.kind = "step" /\ event.name = "Pay" /\ event.actor = none
+           test_1 == event.kind = "step" /\ event.name = "Ship" /\ event.actor = none
        IN  /\ shipped' = TRUE
            /\ due__monitor_' = (IF test_1 THEN FALSE ELSE IF test THEN TRUE ELSE due__monitor_)
            /\ UNCHANGED <<paid, cancelled>>

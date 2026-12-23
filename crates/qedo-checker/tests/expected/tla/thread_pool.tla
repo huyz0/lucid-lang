@@ -3,6 +3,9 @@
 \* Written by `qedo export --tla`.
 EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
+\* TLC compares fields in the order in which it finds their names.
+FieldOrder == [kind |-> 0, actor |-> 0, channel |-> 0]
+
 CONSTANT none
 
 Min(S) == CHOOSE m \in S: \A n \in S: m <= n
@@ -29,7 +32,7 @@ Init ==
 \* What the rules need to know about the last step: its events, and
 \* whether it was marked as progress.
 Record(events, progress) ==
-    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = "Dispatcher" /\ e.id = 1 /\ e.name = "Dispatch" THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = "Dispatcher" /\ e.id = 1 /\ e.name = "Dispatch") THEN {2} ELSE {})
+    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.name = "Dispatch" /\ e.actor = "Dispatcher" /\ e.id = 1 THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "Dispatch" /\ e.actor = "Dispatcher" /\ e.id = 1) THEN {2} ELSE {})
 
 Worker_start(self) ==
     /\ alive[self]

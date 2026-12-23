@@ -4,7 +4,7 @@
 EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
 \* TLC compares fields in the order in which it finds their names.
-FieldOrder == [type |-> 0]
+FieldOrder == [type |-> 0, kind |-> 0, actor |-> 0, channel |-> 0]
 
 CONSTANT none
 
@@ -67,8 +67,8 @@ Two(self) ==
                                                            /\ LET new_h_2 == IF x # x THEN IF new_k_4 = 2 THEN <<>> ELSE IF test_2 THEN new_h_1 ELSE IF test_1 THEN new_h ELSE IF test THEN Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n) ELSE h ELSE IF test_2 THEN new_h_1 ELSE IF test_1 THEN new_h ELSE IF test THEN Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n) ELSE h
                                                                   new_h_3 == IF x # x THEN IF new_k_4 = 2 THEN <<>> ELSE IF test_2 THEN new_h_1 ELSE IF test_1 THEN new_h ELSE IF test THEN Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n) ELSE h ELSE IF test_2 THEN new_h_1 ELSE IF test_1 THEN new_h ELSE IF test THEN Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n) ELSE h
                                                               IN  /\ (test_2 => Assert(Len(new_h_1) <= 2 /\ new_h_1 \in Seq(0..1), "h would leave its type"))
-                                                                  /\ LET test_6 == event.kind = "step" /\ event.actor = "W" /\ event.id = 1 /\ event.name = "Two"
-                                                                         test_7 == event.kind = "step" /\ event.actor = "W" /\ event.name = "Two"
+                                                                  /\ LET test_6 == event.kind = "step" /\ event.name = "Two" /\ event.actor = "W" /\ event.id = 1
+                                                                         test_7 == event.kind = "step" /\ event.name = "Two" /\ event.actor = "W"
                                                                      IN  /\ s' = [s EXCEPT ![self] = 1]
                                                                          /\ c' = Append(Append(c, [type |-> "A", n |-> 1]), [type |-> "A", n |-> 0])
                                                                          /\ d' = [q \in W |-> IF Len(d[q]) < 1 THEN Append(d[q], [type |-> "B"]) ELSE d[q]]

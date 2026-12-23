@@ -41,8 +41,8 @@ Init ==
 Record(events, progress) ==
     /\ last' = [events |-> events]
     /\ was_x_2' = x
-    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = "A" /\ e.id = 1 /\ e.name = "Go" THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "Send") THEN {2} ELSE {}) \cup (IF 2 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = "A" /\ e.id = 1 /\ e.name = "Go") THEN {3} ELSE {}) \cup (matched \cap {1}) \cup (matched \cap {2})
-    /\ matched_2' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = "A" /\ e.id = 2 /\ e.name = "Go" THEN {1} ELSE {}) \cup (IF 1 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "Send") THEN {2} ELSE {}) \cup (IF 2 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = "A" /\ e.id = 2 /\ e.name = "Go") THEN {3} ELSE {}) \cup (matched_2 \cap {1}) \cup (matched_2 \cap {2})
+    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.name = "Go" /\ e.actor = "A" /\ e.id = 1 THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "Send" /\ e.actor = none) THEN {2} ELSE {}) \cup (IF 2 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "Go" /\ e.actor = "A" /\ e.id = 1) THEN {3} ELSE {}) \cup (matched \cap {1}) \cup (matched \cap {2})
+    /\ matched_2' = (IF \E e \in Elems(events): e.kind = "step" /\ e.name = "Go" /\ e.actor = "A" /\ e.id = 2 THEN {1} ELSE {}) \cup (IF 1 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "Send" /\ e.actor = none) THEN {2} ELSE {}) \cup (IF 2 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "Go" /\ e.actor = "A" /\ e.id = 2) THEN {3} ELSE {}) \cup (matched_2 \cap {1}) \cup (matched_2 \cap {2})
 
 Send ==
     /\ Assert((x + 1) % 3 < 3, "gr??er als \"2\"")
@@ -66,7 +66,7 @@ Next ==
 Spec == Init /\ [][Next]_vars
 
 \* x moves
-x_moves == x # was_x_2 \/ ~(\E e \in Elems(last.events): e.kind = "step" /\ e.actor = none /\ e.name = "Send") \/ x = 0
+x_moves == x # was_x_2 \/ ~(\E e \in Elems(last.events): e.kind = "step" /\ e.name = "Send" /\ e.actor = none) \/ x = 0
 
 \* types
 \* Possible if TLC finds this violated.

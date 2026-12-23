@@ -3,6 +3,9 @@
 \* Written by `qedo export --tla`.
 EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
+\* TLC compares fields in the order in which it finds their names.
+FieldOrder == [kind |-> 0, actor |-> 0, channel |-> 0]
+
 CONSTANT none
 
 Elems(s) == {s[i]: i \in DOMAIN s}
@@ -25,8 +28,8 @@ Init ==
 \* What the rules need to know about the last step: its events, and
 \* whether it was marked as progress.
 Record(events, progress) ==
-    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "A" THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "A") THEN {2} ELSE {}) \cup (IF 2 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "A") THEN {3} ELSE {}) \cup (IF 3 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "A") THEN {4} ELSE {}) \cup (matched \cap {1}) \cup (matched \cap {2}) \cup (matched \cap {3})
-    /\ matched_2' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "A" THEN {1} ELSE {}) \cup (IF 1 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "A") THEN {2} ELSE {}) \cup (IF 2 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = none /\ e.name = "A") THEN {3} ELSE {}) \cup (matched_2 \cap {1}) \cup (matched_2 \cap {2})
+    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.name = "A" /\ e.actor = none THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "A" /\ e.actor = none) THEN {2} ELSE {}) \cup (IF 2 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "A" /\ e.actor = none) THEN {3} ELSE {}) \cup (IF 3 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "A" /\ e.actor = none) THEN {4} ELSE {}) \cup (matched \cap {1}) \cup (matched \cap {2}) \cup (matched \cap {3})
+    /\ matched_2' = (IF \E e \in Elems(events): e.kind = "step" /\ e.name = "A" /\ e.actor = none THEN {1} ELSE {}) \cup (IF 1 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "A" /\ e.actor = none) THEN {2} ELSE {}) \cup (IF 2 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "A" /\ e.actor = none) THEN {3} ELSE {}) \cup (matched_2 \cap {1}) \cup (matched_2 \cap {2})
 
 A ==
     /\ IF (x + 1) \in 0..3

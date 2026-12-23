@@ -383,10 +383,10 @@ Terminating == Ended /\ UNCHANGED vars
 Spec == Init /\ [][Next \/ Terminating]_vars
 
 \* choice
-choice == (\E e \in Elems(last.events): e.kind = "step" /\ e.actor = "F" /\ e.id = 1 /\ e.name = "on_") => F_w = was_F_w
+choice == (\E e \in Elems(last.events): e.kind = "step" /\ e.name = "on_" /\ e.actor = "F" /\ e.id = 1) => F_w = was_F_w
 
 \* message
-message == (\E e \in Elems(last.events): e.kind = "step" /\ e.actor = "G" /\ e.id = 1 /\ e.name = "on_") => G_w = was_G_w
+message == (\E e \in Elems(last.events): e.kind = "step" /\ e.name = "on_" /\ e.actor = "G" /\ e.id = 1) => G_w = was_G_w
 
 \* the start has a name
 the_start_has_a_name == n = 0

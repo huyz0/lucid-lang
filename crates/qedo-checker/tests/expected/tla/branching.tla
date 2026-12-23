@@ -85,11 +85,11 @@ sum == [][x' + y' = x + y]_vars
 bad_sum == [][x' + (2 * y') = x + (2 * y)]_vars
 
 \* moves recorded
-moves_recorded == last.ended \/ ((\E e \in Elems(last.events): e.kind = "step" /\ e.actor = none /\ e.name = "Move") => x > 0)
+moves_recorded == last.ended \/ ((\E e \in Elems(last.events): e.kind = "step" /\ e.name = "Move" /\ e.actor = none) => x > 0)
 
 \* spins happen
 \* Possible if TLC finds this violated.
-spins_happen == TypeOK => (last.ended \/ ~(\E e \in Elems(last.events): e.kind = "step" /\ e.actor = none /\ e.name = "Spin"))
+spins_happen == TypeOK => (last.ended \/ ~(\E e \in Elems(last.events): e.kind = "step" /\ e.name = "Spin" /\ e.actor = none))
 
 \* progress: no cycle without a progress step
 progress_no_cycle_without_a_progress_step == [](<>last.progress)

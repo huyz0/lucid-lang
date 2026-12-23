@@ -59,7 +59,7 @@ Fairness ==
 Spec == Init /\ [][Next \/ Finish]_vars /\ Fairness
 
 \* a
-a == last.ended \/ (was_x + 1 < g(1) \/ (\E e \in Elems(last.events): e.kind = "step" /\ e.actor = none /\ e.name = "J") \/ x = 0)
+a == last.ended \/ (was_x + 1 < g(1) \/ (\E e \in Elems(last.events): e.kind = "step" /\ e.name = "J" /\ e.actor = none) \/ x = 0)
 
 \* b
 b == last.ended \/ was_x <= 3

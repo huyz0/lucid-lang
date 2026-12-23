@@ -48,10 +48,10 @@ Junk ==
     /\ BagCardinality(up) < 2
     /\ LET event == [kind |-> "step", actor |-> none, id |-> none, name |-> "Junk"]
            event_1 == [kind |-> "send", actor |-> none, id |-> none, channel |-> "up", msg |-> [type |-> "Noise"]]
-           test == event.kind = "step" /\ event.actor = "Client" /\ event.name = "wait"
+           test == event.kind = "step" /\ event.name = "wait" /\ event.actor = "Client"
        IN  /\ (test => Assert(event.id \notin open, "still open"))
            /\ LET test_1 == event_1.kind = "send" /\ event_1.actor = "Client" /\ event_1.id = "ben" /\ event_1.msg.type = "Req" /\ event_1.msg.n = 1
-                  test_2 == event.kind = "step" /\ event.actor = none /\ event.name = "Junk"
+                  test_2 == event.kind = "step" /\ event.name = "Junk" /\ event.actor = none
               IN  /\ up' = up (+) SetToBag({[type |-> "Noise"]})
                   /\ open' = (IF got["ana"] = 2 /\ got["ana"] = 1 THEN {} ELSE open)
                   /\ cnt' = (IF test_2 THEN 0 ELSE IF test_1 THEN Min({cnt + 1, 3}) ELSE cnt)
@@ -65,10 +65,10 @@ Client_start(self) ==
          /\ BagCardinality(up) < 2
          /\ LET event == [kind |-> "step", actor |-> "Client", id |-> self, name |-> "start"]
                 event_1 == [kind |-> "send", actor |-> "Client", id |-> self, channel |-> "up", msg |-> [type |-> "Req", from |-> self, n |-> k]]
-                test == event.kind = "step" /\ event.actor = "Client" /\ event.name = "wait"
+                test == event.kind = "step" /\ event.name = "wait" /\ event.actor = "Client"
             IN  /\ (test => Assert(event.id \notin open, "still open"))
                 /\ LET test_1 == event_1.kind = "send" /\ event_1.actor = "Client" /\ event_1.id = "ben" /\ event_1.msg.type = "Req" /\ event_1.msg.n = 1
-                       test_2 == event.kind = "step" /\ event.actor = none /\ event.name = "Junk"
+                       test_2 == event.kind = "step" /\ event.name = "Junk" /\ event.actor = none
                    IN  /\ pc' = [pc EXCEPT ![self] = "wait"]
                        /\ up' = up (+) SetToBag({[type |-> "Req", from |-> self, n |-> k]})
                        /\ open' = (IF got["ana"] = 2 /\ got["ana"] = 1 THEN {} ELSE open)
@@ -85,10 +85,10 @@ Client_wait(self) ==
                   event_1 == [kind |-> "receive", actor |-> "Client", id |-> self, channel |-> "down", msg |-> msg]
                   test == event_1.kind = "receive" /\ event_1.actor = "Server" /\ event_1.id = 1 /\ event_1.msg.type = "Req"
                   test_1 == event_1.kind = "receive" /\ event_1.actor = "Client" /\ event_1.msg.type = "Rep"
-                  test_2 == event.kind = "step" /\ event.actor = "Client" /\ event.name = "wait"
+                  test_2 == event.kind = "step" /\ event.name = "wait" /\ event.actor = "Client"
               IN  /\ (test_2 => Assert(event.id \notin (IF test_1 THEN (IF test THEN open \cup {event_1.msg.from} ELSE open) \ {event_1.id} ELSE IF test THEN open \cup {event_1.msg.from} ELSE open), "still open"))
                   /\ LET test_3 == [got EXCEPT ![self] = Min({(got[self] + msg.n) + 1, 2})]["ana"] = 2 /\ got["ana"] = 1
-                         test_4 == event.kind = "step" /\ event.actor = none /\ event.name = "Junk"
+                         test_4 == event.kind = "step" /\ event.name = "Junk" /\ event.actor = none
                      IN  /\ got' = [got EXCEPT ![self] = Min({(got[self] + msg.n) + 1, 2})]
                          /\ pc' = [pc EXCEPT ![self] = "start"]
                          /\ down' = [down EXCEPT ![self] = Tail(down[self])]

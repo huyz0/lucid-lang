@@ -4,7 +4,7 @@
 EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
 \* TLC compares fields in the order in which it finds their names.
-FieldOrder == [type |-> 0]
+FieldOrder == [type |-> 0, kind |-> 0, actor |-> 0, channel |-> 0]
 
 CONSTANT none
 
@@ -27,8 +27,8 @@ Init ==
 \* What the rules need to know about the last step: its events, and
 \* whether it was marked as progress.
 Record(events, progress) ==
-    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = "W" /\ e.id = 1 /\ e.name = "Snd" THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = "W" /\ e.id = 2 /\ e.name = "Snd") THEN {2} ELSE {})
-    /\ matched_2' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = "W" /\ e.id = 1 /\ e.name = "Snd" THEN {1} ELSE {}) \cup (IF 1 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = "W" /\ e.id = 2 /\ e.name = "Snd") THEN {2} ELSE {}) \cup (matched_2 \cap {1})
+    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.name = "Snd" /\ e.actor = "W" /\ e.id = 1 THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "Snd" /\ e.actor = "W" /\ e.id = 2) THEN {2} ELSE {})
+    /\ matched_2' = (IF \E e \in Elems(events): e.kind = "step" /\ e.name = "Snd" /\ e.actor = "W" /\ e.id = 1 THEN {1} ELSE {}) \cup (IF 1 \in matched_2 /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "Snd" /\ e.actor = "W" /\ e.id = 2) THEN {2} ELSE {}) \cup (matched_2 \cap {1})
 
 Snd(self) ==
     /\ k[self] < 2

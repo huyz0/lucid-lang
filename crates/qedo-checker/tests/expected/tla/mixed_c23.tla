@@ -126,7 +126,7 @@ l1 ==
     /\ (n1[2] = FALSE ~> v1 # 1)
 
 \* l2
-l2 == [](<>((\E e \in Elems(last.events): e.kind = "step" /\ e.actor = none /\ e.name = "H") => v1 = v1))
+l2 == [](<>((\E e \in Elems(last.events): e.kind = "step" /\ e.name = "H" /\ e.actor = none) => v1 = v1))
 =========================================================
 
 ---- mixed_c23.cfg

@@ -38,7 +38,7 @@ Record(events, progress) ==
 Reset ==
     /\ lock = 0 /\ got = 2
     /\ LET event == [kind |-> "step", actor |-> none, id |-> none, name |-> "Reset"]
-       IN  /\ IF event.kind = "step" /\ event.actor = "Server" /\ event.id = 1 /\ event.name = "Poll"
+       IN  /\ IF event.kind = "step" /\ event.name = "Poll" /\ event.actor = "Server" /\ event.id = 1
               THEN /\ IF lock = 2
                       THEN /\ got' = 0
                            /\ seen' = 1
@@ -55,7 +55,7 @@ Client_start(self) ==
     /\ pc[self] = "start"
     /\ lock = 0
     /\ LET event == [kind |-> "step", actor |-> "Client", id |-> self, name |-> "start"]
-       IN  /\ IF event.kind = "step" /\ event.actor = "Server" /\ event.id = 1 /\ event.name = "Poll"
+       IN  /\ IF event.kind = "step" /\ event.name = "Poll" /\ event.actor = "Server" /\ event.id = 1
               THEN /\ IF self = 2
                       THEN /\ lock' = self
                            /\ pc' = [pc EXCEPT ![self] = "inside"]
@@ -74,7 +74,7 @@ Client_start(self) ==
 Client_inside(self) ==
     /\ pc[self] = "inside"
     /\ LET event == [kind |-> "step", actor |-> "Client", id |-> self, name |-> "inside"]
-       IN  /\ IF event.kind = "step" /\ event.actor = "Server" /\ event.id = 1 /\ event.name = "Poll"
+       IN  /\ IF event.kind = "step" /\ event.name = "Poll" /\ event.actor = "Server" /\ event.id = 1
               THEN /\ IF 0 = 2
                       THEN /\ lock' = 0
                            /\ pc' = [pc EXCEPT ![self] = "Done"]
@@ -97,7 +97,7 @@ Client_process(self) ==
 Try(self) ==
     /\ tries[self] < got
     /\ LET event == [kind |-> "step", actor |-> "Client", id |-> self, name |-> "Try"]
-       IN  /\ IF event.kind = "step" /\ event.actor = "Server" /\ event.id = 1 /\ event.name = "Poll"
+       IN  /\ IF event.kind = "step" /\ event.name = "Poll" /\ event.actor = "Server" /\ event.id = 1
               THEN /\ IF lock = 2
                       THEN /\ tries' = [tries EXCEPT ![self] = tries[self] + 1]
                            /\ seen' = 1
@@ -114,7 +114,7 @@ Poll ==
     /\ lock # 0
     /\ Len(wire) < 1
     /\ LET event == [kind |-> "step", actor |-> "Server", id |-> 1, name |-> "Poll"]
-       IN  /\ IF event.kind = "step" /\ event.actor = "Server" /\ event.id = 1 /\ event.name = "Poll"
+       IN  /\ IF event.kind = "step" /\ event.name = "Poll" /\ event.actor = "Server" /\ event.id = 1
               THEN /\ IF lock = 2
                       THEN /\ wire' = Append(wire, 2)
                            /\ seen' = 1

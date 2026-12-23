@@ -1881,13 +1881,11 @@ impl<'m> Writer<'m> {
                 self.receive(&mut path, &mut items, &c, &Pat::Any)?;
                 path.did.clear();
                 let msg = path.cx.bound.last().cloned().unwrap_or_default();
-                // Only a message is ignored by its name, not a copy of an actor.
-                let copy = matches!(super::types::present(&ch.msg_ty), Ty::Actor { .. });
                 let x = X::tight(msg, ch.msg_ty.clone());
                 let mut any = vec![];
                 for n in names {
                     let pat = Pat::Variant(*n, vec![]);
-                    if !copy && crate::infer::may_match(&ch.msg_ty, &pat) {
+                    if self.may_hold(&ch.msg_ty, &pat) {
                         let is = self.pattern(&pat, &x, &mut path.cx)?;
                         any.push(self.all(&is));
                     }

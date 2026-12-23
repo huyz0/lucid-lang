@@ -4,7 +4,7 @@
 EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
 \* TLC compares fields in the order in which it finds their names.
-FieldOrder == [type |-> 0]
+FieldOrder == [type |-> 0, kind |-> 0, actor |-> 0, channel |-> 0]
 
 CONSTANT none
 
@@ -59,7 +59,7 @@ Init ==
 Record(events, progress) ==
     /\ last' = [ended |-> FALSE]
     /\ was_Box_held' = Box_held
-    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.actor = "Box.Worker" /\ e.id = 1 /\ e.name = "rest" THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.actor = "Box.Worker" /\ e.id = 1 /\ e.name = "rest") THEN {2} ELSE {}) \cup (matched \cap {1})
+    /\ matched' = (IF \E e \in Elems(events): e.kind = "step" /\ e.name = "rest" /\ e.actor = "Box.Worker" /\ e.id = 1 THEN {1} ELSE {}) \cup (IF 1 \in matched /\ (\E e \in Elems(events): e.kind = "step" /\ e.name = "rest" /\ e.actor = "Box.Worker" /\ e.id = 1) THEN {2} ELSE {}) \cup (matched \cap {1})
 
 Both ==
     /\ Box_full /\ Small_there(Small_n)

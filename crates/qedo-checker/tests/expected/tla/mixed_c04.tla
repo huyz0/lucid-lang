@@ -4,6 +4,9 @@
 \* With N = 0.
 EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
+\* TLC compares fields in the order in which it finds their names.
+FieldOrder == [kind |-> 0, actor |-> 0, channel |-> 0]
+
 CONSTANT none
 
 RECURSIVE SumOver(_, _)
@@ -105,6 +108,9 @@ INVARIANT j
 \* Written by `qedo export --tla`.
 \* With N = 1.
 EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
+
+\* TLC compares fields in the order in which it finds their names.
+FieldOrder == [kind |-> 0, actor |-> 0, channel |-> 0]
 
 CONSTANT none
 
