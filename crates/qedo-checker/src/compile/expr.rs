@@ -942,7 +942,12 @@ impl Compiler<'_> {
                     let held = read_back(&lv);
                     let ty = self.ty_of(cx, &held).map(infer::present);
                     if ty.clone().and_then(copies_of).is_some() {
-                        return self.copy_var(cx, held, field, None, e.span);
+                        return Some(LVal {
+                            root: Root::ActorVar(held, sym),
+                            path: vec![],
+                            open: false,
+                            span: e.span,
+                        });
                     }
                     lv.open |= match ty {
                         Some(Ty::OneOf(_)) | None => self.may_reach_copy(cx, &lv, sym),

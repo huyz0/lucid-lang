@@ -66,6 +66,10 @@ fn places_in_local_names() {
         &format!("{pre}let k = first([l, l])\n    k[3].v = 1\n"),
         "position 3 is outside a list of length 1",
     );
+    expect_error(
+        &format!("{pre}let c = P[1]\n    c.w = 1\n"),
+        "`P` has no variable `w`",
+    );
     let next = pre.replace(" = 0\n", " = 0\n    var n: P or none = none\n");
     expect_error(
         &format!("{next}let z = P[1]\n    z.n.v = 1\n"),
@@ -78,7 +82,7 @@ fn places_that_break_off_before_a_copy() {
     let pre = "type M = D(p: P or none) | E\nactor P count 2:\n    var v: 0..1 = 0\n    \
                var l: list of P max 1 = []\nvar u: M = E\nvar q: list of M max 1 = []\n\
                var w: M = D(p: P[1])\nvar t: (P, 0..1) = (P[1], 0)\n\
-               const Mixed = {P[1], 0}\nvar k: Mixed = 0\n\
+               const Mixed = {P[1], 0}\nvar k: Mixed = 0\nvar o: P = P[1]\n\
                const Pairs = {(0, 1), 1}\nvar c: Pairs = (0, 1)\n\
                action A:\n    ";
     let empty = "position 0 is outside a list of length 0";
@@ -93,6 +97,7 @@ fn places_that_break_off_before_a_copy() {
             "`w` has no field that can be changed on its own",
         ),
         ("k.v = 1", "0 has no field `v`"),
+        ("o.w = 1", "`P` has no variable `w`"),
         ("c[5] = 1", "position 5 is outside a tuple of length 2"),
         (
             "let i = 5\n    t[i].v = 1",
@@ -121,6 +126,19 @@ fn rules_read_only_the_variables_of_a_copy() {
 }
 
 #[test]
+fn a_monitor_changes_no_copy_that_it_holds() {
+    let pre = "actor P count 2:\n    var v: 0..1 = 0\n    var y: P or none = none\n\
+               action A:\n    P[1].v = 1\nmonitor \"m\":\n    var k: P = P[1]\n    \
+               var l: list of P max 1 = [P[1]]\n    on A:\n        ";
+    let want = "a monitor may read the model's variables but not change them";
+    for body in ["k.v = 1", "l[0].v = 1"] {
+        expect_error(&format!("{pre}{body}\n"), want);
+    }
+    expect_error(&format!("{pre}k.w = 1\n"), "`P` has no variable `w`");
+    no_runtime_error(&format!("{pre}k = P[2]\n        l[0] = P[2]\n"));
+}
+
+#[test]
 fn copies_that_depend_on_a_constant() {
     // `j.y` is never read or changed while `j` is a copy of `P`.
     for (copies, sweep) in [
@@ -140,6 +158,19 @@ fn copies_that_depend_on_a_constant() {
         let out: String = reports.iter().map(qedo_checker::render).collect();
         assert!(!out.contains("✗"), "{out}");
     }
+}
+
+#[test]
+fn a_monitor_that_may_hold_a_copy_or_a_record() {
+    let src = "const N = 1\ntype R = { x: 0..1 }\n\
+               const Q = {P[1]} if N == 1 else {R { x: 0 }, R { x: 1 }, 0, 1}\n\
+               var z: 0..1 = 0\nactor P count 2:\n    var x: 0..1 = 0\n\
+               action A:\n    z = 1 - z\nmonitor \"m\":\n    var k: Q = any\n    on A:\n        \
+               if N == 2 and k in {R { x: 0 }}:\n            k.x = 1\n\
+               check:\n    deadlock off\n    N in 1..2\n";
+    let reports = qedo_checker::check(src).unwrap_or_else(|d| panic!("{}", d[0].render(src)));
+    let out: String = reports.iter().map(qedo_checker::render).collect();
+    assert!(!out.contains("✗"), "{out}");
 }
 
 #[test]

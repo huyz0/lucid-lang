@@ -1157,18 +1157,20 @@ impl Run<'_> {
             Start::Slot(slot, name) => Some((slot, name)),
             Start::Value(_) => None,
         };
+        let mut through = matches!(target.root, Root::ActorVar(..)) && found.is_some();
         if path.iter().any(|p| matches!(p, PathStep::Field(_))) {
             let en = env(self, st!(w));
             if let Some((slot, n)) = self.through_copies(&en, start, path, keys, span)? {
-                if self.monitor {
-                    return Err(EvalError::new(
-                        span,
-                        "a monitor may read the model's variables but not change them",
-                    ));
-                }
+                through = true;
                 found = Some((slot, &self.m.slots[slot].name));
                 (path, keys) = (&path[n..], &keys[n..]);
             }
+        }
+        if self.monitor && through {
+            return Err(EvalError::new(
+                span,
+                "a monitor may read the model's variables but not change them",
+            ));
         }
         let Some((slot, name)) = found else {
             return Err(EvalError::new(span, "only variables can be assigned"));

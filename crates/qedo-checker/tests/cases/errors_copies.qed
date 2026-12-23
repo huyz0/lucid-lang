@@ -1,13 +1,10 @@
-# A variable that holds a copy has the variables of that copy, which a monitor
-# may only read.
+# Variables of a copy that it lacks, or that a monitor may only read.
 actor P count 2:
     var x: 0..1 = 0
-var h: P or none = P[1]
 action A:
-    h.y = 1
     P[1].y = 1
 monitor "m":
-    var k: P = P[1]
     on A:
+        let k = P[1]
         k.x = 1
         P[1].x = 1
