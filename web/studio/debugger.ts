@@ -1,0 +1,735 @@
+// Stepping through runs with the debugger of the `qedo` command, which runs in
+// the worker beside the checker. They talk in the Debug Adapter Protocol.
+import * as v from "valibot";
+import type { Breakpoint } from "./breakpoints.ts";
+import { required } from "./guards.ts";
+import { keys } from "./shortcuts.ts";
+import type * as T from "./types.ts";
+
+/** A request to the debugger in the worker. */
+export interface DebugRequest {
+  debug: number;
+  command: string;
+  arguments: Record<string, unknown>;
+  /** The model to debug, for the request that begins. */
+  source?: string;
+}
+/** Its messages, or why it broke down. */
+export type DebugAnswer =
+  { debug: number; messages: unknown } | { debug: number; crash: string };
+
+/** What to begin with: the run of a result, or a walk by hand. */
+export type Begin =
+  | { model: number; result: number }
+  | { model: number; walk: true; start: number };
+
+const text = v.string(),
+  number = v.number();
+const message = v.variant("type", [
+  v.object({
+    type: v.literal("response"),
+    success: v.boolean(),
+    message: v.exactOptional(text),
+    body: v.unknown(),
+  }),
+  v.object({
+    type: v.literal("event"),
+    event: text,
+    body: v.object({
+      output: v.exactOptional(text),
+      reason: v.exactOptional(text),
+      text: v.exactOptional(text),
+    }),
+  }),
+]);
+const answers = {
+  breakpoints: v.object({
+    breakpoints: v.array(
+      v.object({ verified: v.boolean(), line: v.exactOptional(number) }),
+    ),
+  }),
+  frames: v.object({
+    totalFrames: number,
+    stackFrames: v.array(v.object({ id: number, name: text, line: number })),
+  }),
+  steps: v.object({
+    steps: v.array(
+      v.object({
+        id: number,
+        text,
+        changes: v.array(text),
+        error: v.nullable(text),
+      }),
+    ),
+  }),
+  scopes: v.object({
+    scopes: v.array(v.object({ name: text, variablesReference: number })),
+  }),
+  variables: v.object({
+    variables: v.array(
+      v.object({ name: text, value: text, variablesReference: number }),
+    ),
+  }),
+  value: v.object({ result: text, variablesReference: number }),
+  starts: v.object({
+    models: v.array(v.object({ constants: text, starts: number })),
+  }),
+};
+type Frame = v.InferOutput<typeof answers.frames>["stackFrames"][number];
+
+/** How long the debugger may think, as long as a check. */
+const LIMIT = 15000;
+/** How many steps of a run and possible next steps are listed. */
+const MOST = 200;
+
+interface Options {
+  $: (id: string) => HTMLElement;
+  icon: T.Icon;
+  source: () => string;
+  /** Sends to the worker of the last check, or to a new one. */
+  send: (request: DebugRequest) => void;
+  /** The debugger cannot go on, and its worker is of no more use. */
+  broken: (why: string) => void;
+  /** Shows the tab of the debugger. */
+  show: () => void;
+  breakpoints: () => Breakpoint[];
+  place: (items: Breakpoint[]) => void;
+  /** Marks the line of a step in the editor. */
+  mark: (line: number | null) => void;
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  text = "",
+  className = "",
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  // Names and values come from the model, so they are only ever text.
+  node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+export function createDebugger(options: Options) {
+  const { $, icon } = options;
+  const panel = $("debugger");
+  const waiting = new Map<
+    number,
+    { resolve: (body: unknown) => void; reject: (why: Error) => void }
+  >();
+  const timers = new Map<number, number>();
+  let last = 0,
+    // Grows with each session and each picture, so that late answers are dropped.
+    turn = 0,
+    session = 0,
+    queue = Promise.resolve(),
+    running = false,
+    said: string[] = [],
+    stopped: { reason?: string; text?: string } | null = null;
+  // A check is running, or it is over, or the debugger broke down after it.
+  let state: "checking" | "ready" | "broken" = "checking";
+  let choice: { models: T.Model[]; index: number } | null = null;
+  let about = "",
+    notice = "",
+    trouble = false,
+    frames: Frame[] = [],
+    total = 0,
+    frame = 0;
+  const watched: string[] = [];
+  let typed = "";
+  // What the person opened, by its path, so that it stays open at each step.
+  const opened = new Map<string, boolean>();
+
+  function ask(
+    command: string,
+    args: Record<string, unknown> = {},
+    source?: string,
+  ): Promise<unknown> {
+    const debug = ++last;
+    return new Promise((resolve, reject) => {
+      waiting.set(debug, { resolve, reject });
+      timers.set(
+        debug,
+        window.setTimeout(() => {
+          fail(
+            "The debugger took longer than 15 seconds. Reduce the model bounds, then validate again.",
+          );
+        }, LIMIT),
+      );
+      options.send({
+        debug,
+        command,
+        arguments: args,
+        ...(source == null ? {} : { source }),
+      });
+    });
+  }
+
+  /** Takes what the worker says. */
+  function receive(data: DebugAnswer) {
+    const asked = waiting.get(data.debug);
+    clearTimeout(timers.get(data.debug));
+    timers.delete(data.debug);
+    waiting.delete(data.debug);
+    // Asked by a session that is over.
+    if (!asked) return;
+    if ("crash" in data) {
+      fail("The debugger stopped unexpectedly. Validate the model again.");
+      return;
+    }
+    let answer = () => {
+      asked.reject(Error("The debugger gave no answer."));
+    };
+    for (const m of v.parse(v.array(message), data.messages)) {
+      if (m.type === "response")
+        answer = () => {
+          if (m.success) asked.resolve(m.body);
+          else asked.reject(Error(m.message ?? "The debugger refused this."));
+        };
+      else if (m.event === "output") said.push(m.body.output ?? "");
+      else if (m.event === "stopped") stopped = m.body;
+    }
+    answer();
+  }
+
+  function fail(reason: string) {
+    state = "broken";
+    options.broken(reason);
+    end(reason, true);
+  }
+
+  /** Does one thing after the other. */
+  function then(job: () => Promise<void>) {
+    const mine = session;
+    queue = queue.then(async () => {
+      if (!running || mine !== session) return;
+      try {
+        await job();
+      } catch (error) {
+        if (mine === session) end(why(error), true);
+      }
+    });
+  }
+
+  const why = (error: unknown) =>
+    error instanceof Error ? error.message : String(error);
+
+  /** Forgets the session and everything that it was asked. */
+  function forget() {
+    turn++;
+    session++;
+    for (const timer of timers.values()) clearTimeout(timer);
+    timers.clear();
+    waiting.clear();
+    queue = Promise.resolve();
+    said = [];
+    stopped = null;
+    if (running) options.mark(null);
+    running = false;
+    $("preview").classList.remove("stepping");
+    frames = [];
+    total = frame = 0;
+  }
+
+  /** Ends the session. The text says why, if the person should know. */
+  function end(reason = "", bad = false) {
+    forget();
+    notice = reason;
+    trouble = bad;
+    render();
+  }
+
+  /** Takes the results of a check, or null while it runs. */
+  function sync(models: T.Model[] | null, index = 0) {
+    choice = models?.length ? { models, index } : null;
+    // A debugger that broke down is not tried again on the same model.
+    if (state === "broken" && models) return;
+    state = models ? "ready" : "checking";
+    end();
+  }
+
+  async function open(args: Record<string, unknown>) {
+    await ask("initialize", {}, options.source());
+    return ask("launch", { program: "model.qed", ...args });
+  }
+
+  async function sendBreakpoints() {
+    const asked = options.breakpoints();
+    if (!asked.length) {
+      await ask("setBreakpoints", {
+        source: { path: "model.qed" },
+        breakpoints: [],
+      });
+      return;
+    }
+    const mine = turn;
+    const body = await ask("setBreakpoints", {
+      source: { path: "model.qed" },
+      breakpoints: asked.map(({ line }) => ({ line })),
+    });
+    if (mine !== turn) return;
+    const found = v.parse(answers.breakpoints, body).breakpoints;
+    options.place(
+      asked.map(({ line }, i) => ({
+        line: found[i]?.line ?? line,
+        refused: !found[i]?.verified,
+      })),
+    );
+  }
+
+  async function begin(how: Begin) {
+    forget();
+    notice = "";
+    trouble = false;
+    const mine = turn;
+    options.show();
+    panel.replaceChildren(el("small", "Starting…", "debugNote"));
+    try {
+      await open({ ...how });
+      await sendBreakpoints();
+      await ask("configurationDone");
+      if (mine !== turn) return;
+      if (!stopped) {
+        end(said.join("").trim() || "There is nothing to step through.", true);
+        return;
+      }
+      running = true;
+      $("preview").classList.add("stepping");
+      about = said.join("").trim();
+      const problem = stopped.text;
+      if (problem) {
+        about = about.replace(problem, "").trim();
+        notice = problem;
+        trouble = true;
+      }
+      said = [];
+      stopped = null;
+      then(refresh);
+      await queue;
+      panel.querySelector<HTMLElement>("[data-command=next]")?.focus();
+    } catch (error) {
+      if (mine === turn) end(why(error), true);
+    }
+  }
+
+  /** Moves the run, one request after the other. */
+  function move(command: string, args: Record<string, unknown> = {}) {
+    then(async () => {
+      turn++;
+      const mine = turn;
+      try {
+        await ask(command, args);
+      } catch (error) {
+        said.push(why(error));
+      }
+      if (mine !== turn) return;
+      notice = stopped?.text ?? said.join("").trim();
+      trouble = stopped?.reason === "exception";
+      said = [];
+      stopped = null;
+      await refresh();
+    });
+  }
+
+  /** Asks where the run is, and shows it. */
+  async function refresh() {
+    const mine = turn;
+    const trace = v.parse(
+      answers.frames,
+      await ask("stackTrace", { levels: MOST }),
+    );
+    if (mine !== turn) return;
+    frames = trace.stackFrames;
+    total = trace.totalFrames;
+    frame = 0;
+    await draw();
+  }
+
+  async function draw() {
+    const mine = ++turn;
+    const focus = document.activeElement?.closest<HTMLElement>("[data-focus]");
+    const kept =
+      focus && panel.contains(focus) ? focus.dataset.focus : undefined;
+    const shown = frames[frame];
+    if (!shown) return;
+    const page = document.createDocumentFragment();
+    page.append(toolbar());
+    const heading = el("div", "", "debugHead");
+    heading.append(el("small", about));
+    heading.append(el("b", shown.name));
+    if (notice) {
+      const note = el("p", notice, trouble ? "bad" : "debugNote");
+      note.setAttribute("role", "status");
+      heading.append(note);
+    }
+    page.append(heading);
+    if (frame) page.append(goBack(shown));
+    else page.append(await possible());
+    page.append(await values(shown), await watches(shown), history());
+    if (mine !== turn) return;
+    const top = panel.scrollTop;
+    panel.replaceChildren(page);
+    panel.scrollTop = top;
+    if (kept)
+      [...panel.querySelectorAll<HTMLElement>("[data-focus]")]
+        .find((node) => node.dataset.focus === kept)
+        ?.focus({ preventScroll: true });
+    options.mark(shown.line || null);
+  }
+
+  function button(
+    name: string,
+    title: string,
+    run: () => void,
+    label = "",
+  ): HTMLButtonElement {
+    const node = el("button");
+    node.type = "button";
+    node.innerHTML = icon(name);
+    if (label) node.append(label);
+    node.title = title;
+    node.setAttribute("aria-label", title);
+    node.onclick = run;
+    return node;
+  }
+
+  function toolbar() {
+    const bar = el("div", "", "debugTools");
+    bar.setAttribute("role", "toolbar");
+    bar.setAttribute("aria-label", "Debugger");
+    const tools: [string, string, string, Record<string, unknown>?][] = [
+      ["SkipBack", "Back to the breakpoint before", "reverseContinue"],
+      ["StepBack", keys("Step back (Alt F10)"), "stepBack"],
+      ["StepForward", "Step (F10)", "next"],
+      ["SkipForward", "Continue to the next breakpoint", "continue"],
+      ["RotateCcw", "Back to the start", "restartFrame", { frameId: 1 }],
+    ];
+    for (const [name, title, command, args] of tools) {
+      const node = button(name, title, () => {
+        move(command, args);
+      });
+      node.dataset.command = node.dataset.focus = command;
+      bar.append(node);
+    }
+    const stop = button("X", "Stop debugging", () => {
+      void ask("disconnect").catch(() => undefined);
+      end();
+      panel.querySelector("button")?.focus();
+    });
+    stop.dataset.command = "stop";
+    bar.append(stop);
+    return bar;
+  }
+
+  const section = (title: string, ...parts: (Node | string)[]) => {
+    const node = el("section");
+    node.append(el("h3", title), ...parts);
+    return node;
+  };
+
+  /** The run is ahead of the step that is shown. */
+  function goBack(shown: Frame) {
+    const back = button(
+      "RotateCcw",
+      "Go back to this step",
+      () => {
+        move("restartFrame", { frameId: shown.id });
+      },
+      "Go back to here",
+    );
+    return section("An earlier step", back);
+  }
+
+  async function possible() {
+    const { steps } = v.parse(answers.steps, await ask("qedo/steps"));
+    const list = el("div", "", "debugList");
+    for (const step of steps.slice(0, MOST)) {
+      const node = el("button");
+      node.type = "button";
+      node.dataset.focus = "step " + step.id;
+      node.append(
+        el("span", step.text),
+        el(
+          "small",
+          step.error ?? step.changes.join(", "),
+          step.error == null ? "" : "bad",
+        ),
+      );
+      node.onclick = () => {
+        move("qedo/take", { step: step.id });
+      };
+      list.append(node);
+    }
+    if (steps.length > MOST)
+      list.append(el("small", `and ${steps.length - MOST} more`));
+    if (!steps.length) list.append(el("small", "No step is possible here."));
+    return section("What can happen next", list);
+  }
+
+  /** A value, and its parts once it is opened. */
+  async function branch(
+    path: string,
+    name: string,
+    value: string,
+    reference: number,
+    open: boolean,
+  ): Promise<HTMLElement> {
+    const label = (node: HTMLElement) => {
+      node.append(el("span", name));
+      if (value) node.append(el("code", value));
+      return node;
+    };
+    if (!reference) return label(el("p"));
+    const node = el("details");
+    const summary = label(el("summary"));
+    summary.dataset.focus = "value " + path;
+    node.append(summary);
+    const fill = async () => {
+      const body = await ask("variables", { variablesReference: reference });
+      const { variables } = v.parse(answers.variables, body);
+      const parts = await Promise.all(
+        variables.map((part) => {
+          const key = path + "\n" + part.name;
+          return branch(
+            key,
+            part.name,
+            part.value,
+            part.variablesReference,
+            opened.get(key) ?? false,
+          );
+        }),
+      );
+      if (!parts.length) parts.push(el("small", "Empty"));
+      node.append(...parts);
+    };
+    let filled = opened.get(path) ?? open;
+    node.open = filled;
+    if (filled) await fill();
+    node.ontoggle = () => {
+      opened.set(path, node.open);
+      if (!node.open || filled) return;
+      filled = true;
+      fill().catch((error: unknown) => {
+        node.append(el("small", why(error), "bad"));
+      });
+    };
+    return node;
+  }
+
+  async function values(shown: Frame) {
+    const body = await ask("scopes", { frameId: shown.id });
+    const { scopes } = v.parse(answers.scopes, body);
+    const all = scopes.map(({ name, variablesReference }) =>
+      branch(name, name, "", variablesReference, true),
+    );
+    const node = section("Values", ...(await Promise.all(all)));
+    node.classList.add("debugValues");
+    return node;
+  }
+
+  async function watches(shown: Frame) {
+    const node = section("Watch");
+    node.classList.add("debugValues", "debugWatch");
+    const rows = watched.map(async (expression) => {
+      const row = el("div");
+      try {
+        const body = await ask("evaluate", { expression, frameId: shown.id });
+        const { result, variablesReference } = v.parse(answers.value, body);
+        const path = "Watch\n" + expression;
+        row.append(
+          await branch(path, expression, result, variablesReference, false),
+        );
+      } catch (error) {
+        const wrong = el("p");
+        wrong.append(el("span", expression), el("code", why(error), "bad"));
+        row.append(wrong);
+      }
+      row.append(
+        button("X", "Stop watching " + expression, () => {
+          watched.splice(watched.indexOf(expression), 1);
+          redraw();
+        }),
+      );
+      return row;
+    });
+    node.append(...(await Promise.all(rows)));
+    const form = el("form");
+    const input = el("input");
+    input.placeholder = "An expression, such as x + 1";
+    input.setAttribute("aria-label", "Expression to watch");
+    input.dataset.focus = "watch";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.value = typed;
+    input.oninput = () => {
+      typed = input.value;
+    };
+    form.append(input);
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      const expression = input.value.trim();
+      if (!expression) return;
+      typed = "";
+      if (!watched.includes(expression)) watched.push(expression);
+      redraw();
+    };
+    node.append(form);
+    return node;
+  }
+
+  /** The run so far, the last step on top. */
+  function history() {
+    const list = el("div", "", "debugList");
+    frames.forEach((each, i) => {
+      const node = el("button");
+      node.type = "button";
+      node.dataset.focus = "frame " + each.id;
+      if (i === frame) node.setAttribute("aria-current", "step");
+      node.append(el("span", each.name));
+      if (each.line) node.append(el("small", "Line " + each.line));
+      node.onclick = () => {
+        frame = i;
+        redraw();
+      };
+      list.append(node);
+    });
+    if (total > frames.length)
+      list.append(el("small", `${total - frames.length} steps before these`));
+    return section("The run so far", list);
+  }
+
+  function redraw() {
+    then(draw);
+  }
+
+  /** What can be debugged, while nothing is. */
+  function render() {
+    if (running) return;
+    const page = document.createDocumentFragment();
+    if (notice) {
+      const note = el("p", notice, trouble ? "bad" : "debugNote");
+      note.setAttribute("role", "status");
+      page.append(note);
+    }
+    const list = el("div", "", "debugList");
+    if (state === "checking")
+      page.append(el("small", "Checking…", "debugNote"));
+    if (choice && state === "ready") {
+      const { models, index } = choice;
+      models[index]?.check.results.forEach((result, i) => {
+        if (!hasRun(result)) return;
+        const breaks = result.verdict === "fails";
+        const node = button(
+          breaks ? "CircleX" : "CircleCheck",
+          "Step through this run",
+          () => {
+            void begin({ model: index, result: i });
+          },
+        );
+        const name =
+          result.name + (result.binding ? " · " + result.binding : "");
+        node.setAttribute("aria-label", "Step through " + name);
+        node.firstElementChild?.classList.add(breaks ? "bad" : "ok");
+        node.append(
+          el("span", name),
+          el("small", breaks ? "breaks the rule" : "shows the rule"),
+        );
+        list.append(node);
+      });
+    }
+    if (list.children.length)
+      page.append(section("Step through a run of the check", list));
+    const own = section("Choose every step");
+    own.classList.add("debugOwn");
+    if (state === "ready") page.append(own);
+    panel.replaceChildren(page);
+    if (state === "ready" && $("preview").classList.contains("debugging"))
+      void offer(own);
+  }
+
+  /** The ways to begin a walk. Only the model knows them. */
+  async function offer(own: HTMLElement) {
+    const mine = turn;
+    own.append(el("small", "Loading…"));
+    const title = required(own.firstElementChild, "title");
+    try {
+      await ask("initialize", {}, options.source());
+      const body = await ask("qedo/starts", { program: "model.qed" });
+      if (mine !== turn || !own.isConnected) return;
+      const { models } = v.parse(answers.starts, body);
+      const combination = el("select");
+      combination.setAttribute("aria-label", "Constants");
+      models.forEach(({ constants }, i) => {
+        combination.append(new Option(constants, String(i)));
+      });
+      combination.value = String(choice?.index ?? 0);
+      const start = el("input");
+      start.type = "number";
+      start.min = "0";
+      const from = el("label", "Initial state ");
+      from.append(start);
+      const go = button("Play", "Choose every step", () => {
+        if (!start.reportValidity()) return;
+        const model = Number(combination.value);
+        void begin({ model, walk: true, start: Number(start.value) });
+      });
+      go.append("Start");
+      const limit = () => {
+        const count = models[Number(combination.value)]?.starts ?? 0;
+        start.max = String(Math.max(0, count - 1));
+        start.value = "0";
+        from.hidden = count < 2;
+        go.disabled = count === 0;
+      };
+      combination.onchange = limit;
+      limit();
+      own.replaceChildren(
+        title,
+        el("small", "Take one possible step after the other, without a check."),
+        // The constants are chosen above, where the results are.
+        ...(!choice && models.length > 1 ? [combination] : []),
+        from,
+        go,
+      );
+    } catch {
+      if (mine === turn && own.isConnected)
+        own.replaceChildren(
+          title,
+          el("small", "The model has mistakes. Correct them first."),
+        );
+    }
+  }
+
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (!running || e.key !== "F10" || e.ctrlKey || e.metaKey || e.shiftKey)
+        return;
+      if (document.querySelector("dialog[open]")) return;
+      e.preventDefault();
+      move(e.altKey ? "stepBack" : "next");
+    },
+    true,
+  );
+
+  return {
+    receive,
+    begin,
+    sync,
+    end,
+    /** The tab was opened. */
+    shown: render,
+    get running() {
+      return running;
+    },
+    /** The person changed the breakpoints. */
+    breakpointsChanged() {
+      then(sendBreakpoints);
+    },
+  };
+}
+
+/** Whether a check has a run to step through. */
+export function hasRun(result: T.Model["check"]["results"][number]) {
+  return !!result.trace?.steps.length && result.verdict !== "unknown";
+}

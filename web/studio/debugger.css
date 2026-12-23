@@ -1,0 +1,172 @@
+#preview:not(.debugging) #debugger,
+.debugging #builder,
+.debugging #canvas,
+.debugging #controls {
+  display: none;
+}
+#debugger {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 0 16px 16px;
+  font-size: 12.5px;
+}
+#debugger section {
+  display: block;
+  margin-top: 16px;
+}
+#debugger h3 {
+  margin: 0 0 6px;
+  font-size: 10.5px;
+  font-weight: 670;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+#debugger p {
+  margin: 0;
+}
+#debugger > .bad,
+.debugNote {
+  display: block;
+  padding-top: 14px;
+}
+.debugTools {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: 4px;
+  padding: 8px 0;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.debugTools button {
+  width: 32px;
+  height: 32px;
+  justify-content: center;
+}
+.debugTools button:last-child {
+  margin-left: auto;
+}
+.debugHead {
+  display: grid;
+  gap: 5px;
+  padding-top: 12px;
+  overflow-wrap: anywhere;
+}
+.debugHead small {
+  white-space: pre-line;
+}
+.debugHead p {
+  padding: 0;
+  white-space: pre-line;
+}
+.debugList {
+  display: grid;
+  gap: 2px;
+}
+.debugList button {
+  display: flex;
+  justify-content: start;
+  gap: 8px;
+  min-height: 30px;
+  height: auto;
+  padding: 5px 8px;
+  text-align: left;
+}
+.debugList button span {
+  overflow-wrap: anywhere;
+}
+.debugList button small {
+  margin-left: auto;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.debugList [aria-current] {
+  background: var(--active);
+}
+.debugList .ok {
+  color: var(--go);
+}
+.debugOwn {
+  max-width: 420px;
+}
+.debugOwn label,
+.debugOwn select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.debugOwn input {
+  width: 80px;
+}
+.debugOwn button {
+  margin-top: 10px;
+  border: 1px solid var(--line);
+}
+.debugValues summary,
+.debugValues p {
+  display: list-item;
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+}
+.debugValues summary {
+  cursor: pointer;
+}
+.debugValues p {
+  list-style: none;
+  padding-left: 14px;
+}
+.debugValues details details,
+.debugValues details p {
+  margin-left: 14px;
+}
+.debugValues code {
+  margin-left: 10px;
+  color: var(--value-text);
+}
+.debugValues code.bad {
+  color: var(--error);
+}
+.debugWatch > div {
+  display: flex;
+  align-items: start;
+}
+.debugWatch > div > :first-child {
+  flex: 1;
+}
+.debugWatch input {
+  width: 100%;
+  margin-top: 6px;
+}
+#source .cm-breakpoints {
+  width: 14px;
+  cursor: pointer;
+}
+.cm-breakpoints .cm-gutterElement {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.breakpoint,
+.cm-breakpoints .cm-gutterElement:empty:hover::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--stop);
+}
+.cm-breakpoints .cm-gutterElement:empty:hover::before {
+  opacity: 0.45;
+}
+.breakpoint.refused {
+  background: none;
+  border: 1.5px solid var(--faint);
+}
+.cm-editor .cm-line.cm-stepLine {
+  background: color-mix(in srgb, var(--gold) 20%, transparent);
+  box-shadow: inset 2px 0 var(--gold);
+}

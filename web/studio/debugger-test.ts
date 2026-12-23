@@ -1,0 +1,274 @@
+import type { Page } from "playwright-core";
+import assert from "node:assert/strict";
+
+/** A walk after a check that ran out of time, with the files of the model. */
+export async function testWalkWithFiles(page: Page) {
+  const panel = page.locator("#debugger");
+  await page.focus("#editor .cm-content");
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.insertText(
+    "var a: 0..5000 = 0\naction A:\n    when a < 5000 and (all i, j in 0..1000: i + j >= 0)\n    a += 1\n",
+  );
+  await page.click("#debugTab");
+  await panel.getByText("Checking…").waitFor();
+  await page.clock.fastForward(1000);
+  await page.waitForTimeout(300);
+  await page.clock.fastForward(15000);
+  await page.getByText("Check exceeded 15 seconds.").waitFor();
+  await panel.getByRole("button", { name: "Choose every step" }).click();
+  await panel.locator(".debugHead").getByText("0. initial state").waitFor();
+  assert.match(await panel.innerText(), /Lib\.Inner\.n/);
+  await page.click("#buildTab");
+}
+
+/** The debugger: runs of a check, walks, breakpoints and values. */
+export async function testDebugger(page: Page) {
+  const panel = page.locator("#debugger");
+  const head = panel.locator(".debugHead b");
+  const marked = page.locator("#editor .cm-stepLine");
+  const dots = page.locator("#editor .cm-breakpoints .breakpoint");
+  const section = (title: string) =>
+    panel.locator("section").filter({
+      has: page.locator("h3").getByText(title, { exact: true }),
+    });
+  const press = (command: string) =>
+    panel.locator(`[data-command=${command}]`).click();
+  const at = async (name: string) => {
+    await head.getByText(name, { exact: true }).waitFor();
+  };
+  const edit = async (source: string) => {
+    await page.focus("#editor .cm-content");
+    await page.keyboard.press("Control+a");
+    await page.keyboard.insertText(source);
+  };
+  /** Waits for the check of the text in the editor. */
+  const checked = () =>
+    page.waitForFunction(
+      () => document.querySelector("#badge")?.textContent !== "",
+    );
+  const gutter = (line: number) =>
+    page
+      .locator("#editor .cm-breakpoints .cm-gutterElement")
+      .nth(line - 1)
+      .click({ force: true });
+  const value = (name: string) =>
+    section("Values")
+      .locator("p, summary")
+      .filter({
+        has: page.locator("span").getByText(name, { exact: true }),
+      })
+      .last()
+      .locator("code");
+
+  // Along the run that breaks a rule, and back.
+  await page.locator("#files .file button").getByText("transfer.qed").click();
+  await page.locator(".failedCheck button:has-text('Debug')").click();
+  await at("0. initial state");
+  assert.match(await panel.innerText(), /This run breaks "money is conserved"/);
+  assert.equal(await marked.count(), 0);
+  await press("next");
+  await at("1. Transfer[1] ran step start");
+  assert.match(await marked.innerText(), /a = alice/);
+  assert.equal(await value("alice").innerText(), "50");
+  await page.keyboard.press("F10");
+  await at("2. Transfer[2] ran step start");
+  await page.keyboard.press("Alt+F10");
+  await at("1. Transfer[1] ran step start");
+  await press("continue");
+  await at("6. Transfer[2] ran step write");
+  await panel.locator(".bad").getByText("Broken here:").waitFor();
+  assert.equal(await value("money is conserved").innerText(), "broken here");
+  await press("continue");
+  await panel.getByText("The run ends here.").waitFor();
+
+  // What was opened stays open. A click in the code does not leave the run.
+  await section("Values").locator("summary").getByText("Transfer[1]").click();
+  await value("b").waitFor();
+  await press("stepBack");
+  await at("5. Transfer[2] ran step read_bob");
+  await value("b").waitFor();
+  await page.locator("#editor .cm-line").nth(3).click();
+  await head.waitFor();
+
+  // An earlier step of the run can be looked at, and gone back to.
+  const run = section("The run so far").locator("button");
+  assert.equal(await run.count(), 6);
+  await run.getByText("1. Transfer[1] ran step start").click();
+  await at("1. Transfer[1] ran step start");
+  assert.equal(await run.count(), 6);
+  assert.match(await marked.innerText(), /a = alice/);
+  await panel.getByRole("button", { name: "Go back to this step" }).click();
+  await panel.getByText("What can happen next").waitFor();
+  assert.equal(await run.count(), 2);
+
+  // Expressions, right and wrong, at each step.
+  const watch = panel.getByLabel("Expression to watch");
+  const watched = section("Watch").locator("code");
+  for (const expression of ["alice + a", "nothing", "(alice, bob)"]) {
+    await watch.fill(expression);
+    await watch.press("Enter");
+    await section("Watch").locator("span").getByText(expression).waitFor();
+  }
+  assert.equal(await watched.nth(0).innerText(), "100");
+  assert.match(await watched.nth(1).innerText(), /not defined/);
+  await section("Watch").locator("summary").click();
+  await section("Watch").locator("summary + p code").waitFor();
+  await panel.getByRole("button", { name: "Stop watching nothing" }).click();
+  await panel.getByText("not defined").waitFor({ state: "detached" });
+  // Text that is not entered yet is still there after a step.
+  await watch.fill("bob");
+  await page.keyboard.press("F10");
+  await at("2. Transfer[2] ran step start");
+  assert.equal(await watch.inputValue(), "bob");
+  await watch.fill("");
+
+  // Another way from here: the steps after it are forgotten.
+  const next = section("What can happen next").locator("button");
+  await next.getByText("Transfer[1] ran step read_bob").click();
+  await at("3. Transfer[1] ran step read_bob");
+  await press("restartFrame");
+  await at("0. initial state");
+  await press("stepBack");
+  await panel.getByText("This is where the run starts.").waitFor();
+
+  // Breakpoints: the last step has lines 16 and 17.
+  await gutter(17);
+  assert.equal(await dots.count(), 1);
+  await press("continue");
+  await at("4. Transfer[1] ran step write");
+  await gutter(17);
+  assert.equal(await dots.count(), 0);
+  await gutter(4);
+  // It moves to the next line that has a step.
+  await page.waitForFunction(() => {
+    const dot = document.querySelector(".cm-breakpoints .breakpoint");
+    const line = [...document.querySelectorAll(".cm-line")].find((l) =>
+      l.textContent.includes("a = alice"),
+    );
+    if (!dot || !line) return false;
+    const [a, b] = [dot, line].map((e) => e.getBoundingClientRect().top);
+    return Math.abs((a ?? 0) - (b ?? 0)) < 16;
+  });
+  await press("stop");
+  await section("Choose every step").waitFor();
+  assert.equal(await marked.count(), 0);
+
+  // Breakpoints follow their line, are kept for each draft, and F9 sets them.
+  await page.locator("#files .file button").getByText("bank.qed").click();
+  assert.equal(await dots.count(), 0);
+  await page.locator("#files .file button").getByText("transfer.qed").click();
+  assert.equal(await dots.count(), 1);
+  await page.focus("#editor .cm-content");
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.press("F9");
+  assert.equal(await dots.count(), 2);
+  await page.keyboard.press("F9");
+  assert.equal(await dots.count(), 1);
+  await page.keyboard.insertText("# one\n# two\n");
+  assert.equal(await dots.count(), 1);
+  await checked();
+  await page.click("#debugTab");
+  await panel
+    .getByRole("button", { name: "Step through money is conserved" })
+    .click();
+  await at("0. initial state");
+  await press("continue");
+  await at("1. Transfer[1] ran step start");
+  // An edit ends the session.
+  await page.focus("#editor .cm-content");
+  await page.keyboard.insertText("#");
+  await head.waitFor({ state: "detached" });
+  assert.equal(await marked.count(), 0);
+  await checked();
+
+  // Constants with several values, several starts, and two rules of one name.
+  await edit(
+    'const N = 1\nvar x: 0..5 = any\nassume x <= 1\naction Up:\n    when x < N\n    x += 1\ndone when x >= N\nexpect "same": always x < 2\nexpect "same": always x < 3\nexpect "<img src=x>": possible x == 9\ncheck:\n    N in 1..4\n',
+  );
+  assert.equal(await dots.count(), 0);
+  await checked();
+  await page.selectOption("#model", { index: 3 });
+  const runs = section("Step through a run of the check").locator("button");
+  await runs.first().waitFor();
+  // A rule that nothing reaches has no run.
+  assert.deepEqual(await runs.locator("span").allInnerTexts(), [
+    "same",
+    "same",
+  ]);
+  await runs.nth(1).click();
+  await at("0. initial state");
+  await panel.getByText("with N = 4").waitFor();
+  await press("continue");
+  await panel.getByText("Broken here:").waitFor();
+  assert.equal(await panel.locator("img").count(), 0);
+  assert.equal(await value("x").innerText(), "2");
+  await press("continue");
+  await panel.locator("[data-command=continue]").waitFor();
+  await press("stop");
+  const own = section("Choose every step");
+  assert.equal(await own.locator("select").count(), 0);
+  const start = own.getByLabel("Initial state");
+  await start.fill("7");
+  await own.getByRole("button").click();
+  assert.equal(await head.count(), 0, "there is no state 7");
+  await start.fill("1");
+  await own.getByRole("button").click();
+  await at("0. initial state");
+  assert.equal(await value("x").innerText(), "1");
+
+  // Mistakes in the model.
+  await edit("var x: 0..1 = y\n");
+  await panel.getByText("The model has mistakes.").waitFor();
+  await edit("var x: 0..1 = 0\naction Up:\n    x += 1\ndone when false\n");
+  await runs.first().click();
+  await at("0. initial state");
+  await press("next");
+  await at("1. Up");
+  await press("next");
+  await panel.locator(".bad").getByText("goes wrong").first().waitFor();
+
+  // The graph of a large model still answers afterwards.
+  await page
+    .locator("#files .file button")
+    .getByText("parking-garage.qed")
+    .click();
+  await checked();
+  await own.getByRole("button").click();
+  await at("0. initial state");
+  await page.click("#graph");
+  await page.locator("#canvas .cluster, #canvas .node").first().click();
+  await page.waitForSelector("#controls small");
+
+  // A check that runs out of time leaves its constants and starts to walk.
+  await page.clock.install();
+  await edit(
+    "const N = 1\nvar x: 0..9 = any\nassume x < N\nvar a: 0..5000 = 0\naction A:\n    when a < 5000 and (all i, j in 0..1000: i + j >= 0)\n    a += 1\ncheck:\n    N in 1..3\n",
+  );
+  await page.click("#debugTab");
+  await panel.getByText("Checking…").waitFor();
+  await page.clock.fastForward(1000);
+  await page.waitForTimeout(300);
+  await page.clock.fastForward(15000);
+  await page.getByText("Check exceeded 15 seconds.").waitFor();
+  await own.locator("select").selectOption("N = 3");
+  await start.fill("2");
+  await own.getByRole("button").click();
+  await panel.getByText("with N = 3 is yours").waitFor();
+  assert.equal(await value("x").innerText(), "2");
+
+  // So does a question that takes too long. The next check works again.
+  await edit("var x: 0..1 = 0\naction Up:\n    x = 1\n");
+  await page.clock.fastForward(1000);
+  await own.getByRole("button").click();
+  await at("0. initial state");
+  await watch.fill("all i, j in 0..9000: i + j >= x");
+  await watch.press("Enter");
+  await page.waitForTimeout(300);
+  await page.clock.fastForward(15000);
+  await panel.getByText("The debugger took longer than 15 seconds.").waitFor();
+  assert.equal(await own.count(), 0);
+  assert.equal(await marked.count(), 0);
+  await page.click("#validate");
+  await own.getByRole("button").waitFor();
+  await page.reload();
+}

@@ -68,6 +68,7 @@ If you used the repository before this release, these names, results and rules c
 - `qedo lsp` gives editors an outline of a model.
 - `qedo dap` steps through a run of a model in any editor that speaks the Debug Adapter Protocol: forwards, back, to breakpoints, or another way at any state.
 - `qedo check --json` says which actions, handlers and process steps happen, under `coverage`.
+- Studio steps through runs too. **Debug** beside a rule follows its run, forwards and back, with breakpoints, every value and the steps that could happen instead. It is the debugger of `qedo dap`, as part of the page.
 - Studio opens models from public GitHub repositories, and links can point to one. For models with annotations it shows which method in the repository implements each action.
 - `qedo bindings --resolve` skips files that do not mention the type, so a broken one no longer stops it.
 - Studio opens the example named in its address, such as `#example=transfer`, or the model that the address carries.

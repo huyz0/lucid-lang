@@ -24,6 +24,10 @@ export interface StudioEditor {
   highlight(span: SourceSpan | null, reveal?: boolean): void;
   revealLine(line: number, column?: number): void;
   jump(line: number): void;
+  readonly breakpoints: Breakpoint[];
+  placeBreakpoints(items: Breakpoint[]): void;
+  /** Marks the line of a step of the debugger, or none. */
+  markStep(line: number | null): void;
 }
 import { suggestions } from "./autocomplete.ts";
 import { editorRename } from "./editor-rename.ts";
@@ -36,6 +40,13 @@ import {
 } from "./problem-ui.ts";
 import { linkPointRename } from "./point-references.ts";
 import { openFixes } from "./quick-fixes.ts";
+import {
+  breakpoints,
+  breakpointsOf,
+  markStep,
+  placeBreakpoints,
+  type Breakpoint,
+} from "./breakpoints.ts";
 import { diagnostics, setProblems, offset, problems } from "./diagnostics.ts";
 import { folding } from "./folding.ts";
 import {
@@ -139,6 +150,7 @@ export function createEditor(
   validate: () => void,
   review: (editor: StudioEditor, hits: Issue[], scope: string) => void,
   notify: StudioEditor["notify"],
+  breakpointsChanged: () => void,
 ): StudioEditor {
   function follow(pos: number, clicked = false, fallback?: SourceSpan) {
     followOutline(pos, clicked);
@@ -216,6 +228,7 @@ export function createEditor(
         quickFix(hits, anchor, true);
       },
     ),
+    breakpoints(breakpointsChanged),
     lens.of([]),
     lineNumbers({
       domEventHandlers: {
@@ -295,6 +308,15 @@ export function createEditor(
     },
     focus: () => {
       view.focus();
+    },
+    get breakpoints() {
+      return breakpointsOf(view.state);
+    },
+    placeBreakpoints(items) {
+      placeBreakpoints(view, items);
+    },
+    markStep(line) {
+      markStep(view, line);
     },
     placeMarkers: () => {
       placeMarkers(view);

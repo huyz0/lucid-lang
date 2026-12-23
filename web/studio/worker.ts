@@ -2,6 +2,7 @@ import { readState, readCheck } from "./checker-data.ts";
 import { atIndex, required } from "./guards.ts";
 import type * as T from "./types.ts";
 import type { TreeRequest } from "./hierarchy.ts";
+import type { DebugAnswer, DebugRequest } from "./debugger.ts";
 export interface ProjectionQuery {
   query: number;
   tree: TreeRequest | null;
@@ -21,6 +22,7 @@ type WorkerInput =
   | WebAssembly.Module
   | string
   | ProjectionQuery
+  | (DebugRequest & { files?: Files })
   | { source: string; files: Files }
   | { id: number; source: string };
 /** What each file that `use` or `refines` names holds, or why it cannot be read. */
@@ -47,7 +49,7 @@ import { hierarchy } from "./hierarchy.ts";
 let levels: Uint32Array[];
 import { initSync, Explorer, expressions } from "./pkg/qedo_wasm_viz.js";
 
-let session: Explorer,
+let session: Explorer | undefined,
   activeIndex: number | undefined,
   activeKey: string,
   boundaries: Uint32Array;
@@ -68,17 +70,45 @@ function valueCuts(range: Interval, expanded: boolean) {
   if (end < total) cuts.push(total);
   return cuts;
 }
-function valueLabel(index: number, start: number, end: number) {
+function valueLabel(
+  session: Explorer,
+  index: number,
+  start: number,
+  end: number,
+) {
   const first = session.group_label(index, start) ?? "",
     last = session.group_label(index, end - 1) ?? "";
   return first === last ? first : first + " … " + last;
 }
-function check(source: string, files: Files = {}) {
+/** A new session with the files that a model names. */
+function begin(files: Files = {}) {
   session = new Explorer();
   activeIndex = undefined;
   for (const [name, file] of Object.entries(files))
     if ("text" in file) session.provide(name, file.text);
     else session.unavailable(name, file.error);
+  return session;
+}
+function debug(data: DebugRequest & { files?: Files }) {
+  let answer: DebugAnswer;
+  try {
+    // The session of the check knows its results. A new worker has none.
+    session ??= begin(data.files);
+    if (data.source != null) session.debug(data.source);
+    const request = JSON.stringify({
+      seq: data.debug,
+      command: data.command,
+      arguments: data.arguments,
+    });
+    const messages: unknown = JSON.parse(session.request(request));
+    answer = { debug: data.debug, messages };
+  } catch (error) {
+    answer = { debug: data.debug, crash: String(error) };
+  }
+  postMessage(answer);
+}
+function check(source: string, files: Files = {}) {
+  const session = begin(files);
   const response = readCheck(session.check(source));
   response.models.forEach((model: T.Model, i: number) => {
     const initial = session.initial(i);
@@ -98,9 +128,12 @@ onmessage = ({ data }: MessageEvent<WorkerInput>) => {
   }
   if (typeof data === "string") {
     check(data);
+  } else if ("debug" in data) {
+    debug(data);
   } else if ("files" in data) {
     check(data.source, data.files);
   } else if ("query" in data) {
+    const active = required(session, "session");
     const {
       query,
       index,
@@ -114,11 +147,11 @@ onmessage = ({ data }: MessageEvent<WorkerInput>) => {
       expanded,
     } = data;
     if (activeIndex !== index || activeKey !== group) {
-      boundaries = session.group(index, group);
+      boundaries = active.group(index, group);
       levels = [boundaries];
       if (data.tree)
         for (let i = 1; i < data.tree.depth; i++)
-          levels.push(session.level_bounds(index, i));
+          levels.push(active.level_bounds(index, i));
       activeIndex = index;
       activeKey = group;
     }
@@ -126,13 +159,13 @@ onmessage = ({ data }: MessageEvent<WorkerInput>) => {
     let cuts = data.cuts;
     let plan: ReturnType<typeof hierarchy> | undefined;
     if (cuts && data.tree) {
-      plan = hierarchy(session, index, levels, {
+      plan = hierarchy(active, index, levels, {
         ...data.tree,
         ...(data.reveal == null ? {} : { reveal: data.reveal }),
       });
       cuts = plan.cuts;
     } else if (data.reveal != null && group && boundaries.length) {
-      const pos = session.rank(index, data.reveal);
+      const pos = active.rank(index, data.reveal);
       let focus: Interval = [
         0,
         required(boundaries.at(-1), "boundaries.at(-1)"),
@@ -151,7 +184,7 @@ onmessage = ({ data }: MessageEvent<WorkerInput>) => {
     }
 
     if (cuts) {
-      const raw = session.project(index, new Uint32Array(cuts), unit, kind);
+      const raw = active.project(index, new Uint32Array(cuts), unit, kind);
       const states = [],
         edges = [],
         init = [],
@@ -173,9 +206,9 @@ onmessage = ({ data }: MessageEvent<WorkerInput>) => {
           label = node.title || node.path.at(-1);
         } else if (group && boundaries.length) {
           if (count === 1)
-            label = session.group_label(index, session.rank(index, id));
+            label = active.group_label(index, active.rank(index, id));
           else {
-            label = valueLabel(index, start, end);
+            label = valueLabel(active, index, start, end);
             if (boundaries.indexOf(start) < 0 || boundaries.indexOf(end) < 0) {
               label += " · " + (start + 1) + "–" + end;
             }
@@ -185,10 +218,7 @@ onmessage = ({ data }: MessageEvent<WorkerInput>) => {
           count === 1 && !node?.bundle
             ? {
                 ...readState(
-                  required(
-                    session.state(index, id),
-                    "session.state(index, id)",
-                  ),
+                  required(active.state(index, id), "session.state(index, id)"),
                 ),
                 id,
                 count,
@@ -225,25 +255,25 @@ onmessage = ({ data }: MessageEvent<WorkerInput>) => {
         edges,
         init,
         focus: response.path?.history.length
-          ? valueLabel(index, ...response.path.range)
+          ? valueLabel(active, index, ...response.path.range)
           : group && expanded
-            ? valueLabel(index, range[0], range[1])
+            ? valueLabel(active, index, range[0], range[1])
             : null,
       };
     }
     if (selected >= 0) {
-      const page = session.outgoing(index, selected, offset, unit);
+      const page = active.outgoing(index, selected, offset, unit);
       const outgoing = [];
       for (let i = 1; i < page.length; i += 2)
         outgoing.push({ to: atIndex(page, i), unit: atIndex(page, i + 1) });
       response.detail = {
-        rank: session.rank(index, selected),
+        rank: active.rank(index, selected),
         total: atIndex(page, 0),
         outgoing,
         state: inspect
           ? readState(
               required(
-                session.state(index, selected),
+                active.state(index, selected),
                 "session.state(index, selected)",
               ),
             )

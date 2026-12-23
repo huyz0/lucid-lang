@@ -17,6 +17,19 @@ Studio checks the model shortly after each edit. **Validation** lists every rule
 
 A check stops after 15 seconds. For a larger model use [`qedo check`](../../skills/qedo/references/checking.md) on the command line.
 
+## Debug a run
+
+**Debug** beside a rule steps through its run with the values of every step. The **Debugger** tab also lists the runs of the last check, and lets you choose every step yourself.
+
+- Press `F10` to take a step and `Alt F10` to go back. Under **What can happen next**, choose another step to see where that leads. The run goes on from there.
+- Click beside a line number, or press `F9`, to set a breakpoint on an action, a message handler or a line of a process. **Continue** runs to the next breakpoint, the next broken rule or the end of the run.
+- **Values** shows variables, actors and channels, and what the step changed. **Watch** an expression such as `x + 1` to see its value at each step.
+- Click a step in **The run so far** to look at it, or to go back to it.
+
+An edit ends the run, because the model is checked again. Breakpoints stay until you close the page.
+
+This is the debugger that [`qedo dap`](https://huyz0.github.io/qedo/docs/debug) runs in other editors. Here it is part of the page.
+
 ## Edit the picture or the code
 
 **Builder** draws the model and lets you change it there. The picture and the code are two views of one document: an edit in one shows in the other, and undo works across both. Click something in the picture to find its code, or a line of code to find its picture.

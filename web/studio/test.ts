@@ -1,3 +1,4 @@
+import { testDebugger } from "./debugger-test.ts";
 import { testRepositories } from "./github-test.ts";
 import { testLinks } from "./links-test.ts";
 import { testLocalFiles } from "./local-files-test.ts";
@@ -116,6 +117,7 @@ try {
   assert.equal(await page.locator("#lessonGraph path[data-from]").count(), 34);
   await page.reload();
   await testLinks(page);
+  await testDebugger(page);
   await testRepositories(page);
   await testLocalFiles(page);
   await testHierarchy(page);

@@ -10,6 +10,8 @@ When a rule fails, `qedo check` prints the run that breaks it. A debugger lets y
 
 ## Set it up
 
+In [Studio](https://huyz0.github.io/qedo/studio/) there is nothing to install: choose **Debug** beside a rule. The [Studio guide](generated/studio-guide.md#debug-a-run) explains it. The rest of this page is about other editors.
+
 For VS Code, install [the extension](vscode.md). It has everything that you need.
 
 For another editor, install the `qedo` command. It needs [Rust](https://rustup.rs):

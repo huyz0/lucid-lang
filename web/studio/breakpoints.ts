@@ -1,0 +1,174 @@
+import {
+  MapMode,
+  RangeSet,
+  StateEffect,
+  StateField,
+  type EditorState,
+  type Extension,
+  type Range,
+} from "@codemirror/state";
+import {
+  Decoration,
+  EditorView,
+  GutterMarker,
+  gutter,
+  keymap,
+} from "@codemirror/view";
+
+/** A line that the debugger stops at. */
+export interface Breakpoint {
+  line: number;
+  /** The debugger found no step at this line or after it. */
+  refused: boolean;
+}
+interface Placed {
+  /** The start of the line. */
+  at: number;
+  refused: boolean;
+}
+
+const replace = StateEffect.define<Breakpoint[]>();
+const toggle = StateEffect.define<number>();
+const placed = StateField.define<Placed[]>({
+  create: () => [],
+  update(items, tr) {
+    if (tr.docChanged) {
+      // A breakpoint goes with its line, and is gone when the line is.
+      const lines = new Map<number, Placed>();
+      for (const { at } of items) {
+        const moved = tr.changes.mapPos(at, 1, MapMode.TrackDel);
+        if (moved == null) continue;
+        const start = tr.state.doc.lineAt(moved).from;
+        // The debugger has not seen the new text yet.
+        lines.set(start, { at: start, refused: false });
+      }
+      items = [...lines.values()];
+    }
+    for (const effect of tr.effects) {
+      const { doc } = tr.state;
+      if (effect.is(toggle)) {
+        const at = doc.lineAt(effect.value).from;
+        const others = items.filter((item) => item.at !== at);
+        items =
+          others.length < items.length
+            ? others
+            : [...others, { at, refused: false }];
+      } else if (effect.is(replace)) {
+        const lines = new Map<number, Placed>();
+        for (const { line, refused } of effect.value) {
+          if (line < 1 || line > doc.lines) continue;
+          const at = doc.line(line).from;
+          lines.set(at, { at, refused });
+        }
+        items = [...lines.values()];
+      } else continue;
+      items.sort((a, b) => a.at - b.at);
+    }
+    return items;
+  },
+});
+
+class Dot extends GutterMarker {
+  readonly refused: boolean;
+  constructor(refused: boolean) {
+    super();
+    this.refused = refused;
+  }
+  override eq(other: Dot) {
+    return other.refused === this.refused;
+  }
+  override toDOM() {
+    const dot = document.createElement("span");
+    dot.className = this.refused ? "breakpoint refused" : "breakpoint";
+    dot.title = this.refused
+      ? "No step of the model is here"
+      : "Breakpoint. Click to remove";
+    return dot;
+  }
+}
+const dots = [new Dot(false), new Dot(true)] as const;
+
+const follow = StateEffect.define<number | null>();
+const current = StateField.define({
+  create: () => Decoration.none,
+  update(value, tr) {
+    if (tr.docChanged) return Decoration.none;
+    for (const effect of tr.effects)
+      if (effect.is(follow))
+        value =
+          effect.value == null
+            ? Decoration.none
+            : Decoration.set(
+                Decoration.line({ class: "cm-stepLine" }).range(
+                  tr.state.doc.line(effect.value).from,
+                ),
+              );
+    return value;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+export function breakpointsOf(state: EditorState): Breakpoint[] {
+  return state.field(placed).map(({ at, refused }) => ({
+    line: state.doc.lineAt(at).number,
+    refused,
+  }));
+}
+
+/** Puts the breakpoints where the debugger says that they are. */
+export function placeBreakpoints(view: EditorView, items: Breakpoint[]) {
+  view.dispatch({ effects: replace.of(items) });
+}
+
+/** Marks the line of a step, or none. */
+export function markStep(view: EditorView, line: number | null) {
+  const { doc } = view.state;
+  if (line == null || line < 1 || line > doc.lines) {
+    view.dispatch({ effects: follow.of(null) });
+    return;
+  }
+  const { from } = doc.line(line);
+  view.dispatch({
+    effects: [
+      follow.of(line),
+      EditorView.scrollIntoView(from, { y: "nearest", yMargin: 60 }),
+    ],
+  });
+}
+
+/** `changed` runs when the person sets or removes a breakpoint. */
+export function breakpoints(changed: () => void): Extension {
+  const flip = (view: EditorView, at: number) => {
+    view.dispatch({ effects: toggle.of(at) });
+    changed();
+    return true;
+  };
+  return [
+    placed,
+    current,
+    gutter({
+      class: "cm-breakpoints",
+      renderEmptyElements: true,
+      markers: (view) => {
+        const marks: Range<GutterMarker>[] = view.state
+          .field(placed)
+          .map(({ at, refused }) => dots[refused ? 1 : 0].range(at));
+        return RangeSet.of(marks);
+      },
+      domEventHandlers: {
+        mousedown(view, block, event) {
+          if (!(event instanceof MouseEvent) || event.button !== 0)
+            return false;
+          event.preventDefault();
+          return flip(view, block.from);
+        },
+      },
+    }),
+    keymap.of([
+      {
+        key: "F9",
+        run: (view) => flip(view, view.state.selection.main.head),
+      },
+    ]),
+  ];
+}

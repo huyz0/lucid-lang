@@ -86,6 +86,12 @@ import {
 } from "./github.ts";
 import { installRepos } from "./repo-dialog.ts";
 import { installBindings } from "./bindings.ts";
+import {
+  createDebugger,
+  hasRun,
+  type DebugAnswer,
+  type DebugRequest,
+} from "./debugger.ts";
 import type { Files } from "./worker.ts";
 import bytes from "./pkg/qedo_wasm_viz_bg.wasm?binary";
 const checkerModule = new WebAssembly.Module(bytes);
@@ -178,6 +184,9 @@ import {
   FolderGit2,
   ExternalLink,
   Link,
+  Bug,
+  SkipBack,
+  SkipForward,
 } from "lucide";
 const icons = {
   Lightbulb,
@@ -234,6 +243,9 @@ const icons = {
   FolderGit2,
   ExternalLink,
   Link,
+  Bug,
+  SkipBack,
+  SkipForward,
 };
 export function $<K extends keyof Controls>(id: K): Controls[K];
 export function $(id: string): HTMLElement;
@@ -305,6 +317,8 @@ $("help").onclick = () => {
       ["Rename symbol", renameKeys],
       ["Next / previous problem", "F8 / Shift F8"],
       ["Quick fixes", "Alt Enter / Ctrl ."],
+      ["Set or remove a breakpoint", "F9"],
+      ["Step / step back in the debugger", "F10 / Alt F10"],
       ["Undo", "Ctrl Z"],
       ["Fold or unfold block", mac ? "⌘ ⌥ [ / ]" : "Ctrl Shift [ / ]"],
       ["Fold or unfold all", mac ? "⌃ ⌥ [ / ]" : "Ctrl Alt [ / ]"],
@@ -385,6 +399,8 @@ const builder = createBuilder({
   },
 });
 function building(on: boolean) {
+  $("preview").classList.remove("debugging");
+  $("debugTab").classList.remove("active");
   $("preview").classList.toggle("building", on);
   $("buildTab").classList.toggle("active", on);
   if (on) {
@@ -397,6 +413,18 @@ function building(on: boolean) {
 $("buildTab").onclick = () => {
   building(true);
 };
+/** Shows the tab of the debugger. */
+function debugging() {
+  building(false);
+  stop();
+  $("preview").classList.add("debugging");
+  for (const id of ["graph", "inspect"]) $(id).classList.remove("active");
+  $("debugTab").classList.add("active");
+}
+$("debugTab").onclick = () => {
+  debugging();
+  debug.shown();
+};
 const editor = createEditor(
   $("editor"),
   (text) => {
@@ -406,7 +434,11 @@ const editor = createEditor(
     delay = setTimeout(validate, 550);
   },
   $("cursor"),
-  builder.follow,
+  (pos, clicked, fallback) => {
+    // A click in the code does not leave a run that is being stepped through.
+    const stepping = $("preview").matches(".debugging.stepping");
+    if (!stepping) builder.follow(pos, clicked, fallback);
+  },
   followOutline,
   icon,
   validate,
@@ -414,6 +446,9 @@ const editor = createEditor(
     reviewFixes(api, hits, scope, modal, dialog);
   },
   toast,
+  () => {
+    debug.breakpointsChanged();
+  },
 );
 $("fixAll").onclick = () => {
   editor.fixAll();
@@ -1038,7 +1073,43 @@ const sourceBindings = installBindings({
     editor.revealLine(line);
   },
 });
+// What the last check read, for a worker that has to start again.
+let checkedFiles: Files = {};
+const debug = createDebugger({
+  $,
+  icon,
+  source: () => current.source,
+  send(request: DebugRequest) {
+    if (worker) {
+      worker.postMessage(request);
+      return;
+    }
+    // The check ran out of time, so its worker is gone.
+    listen(createWorker()).postMessage({ ...request, files: checkedFiles });
+  },
+  broken(why) {
+    worker?.terminate();
+    worker = null;
+    large = null;
+    model = null;
+    models = [];
+    $("model").hidden = true;
+    $("controls").replaceChildren();
+    $("results").replaceChildren();
+    errors([{ message: why }]);
+  },
+  show: debugging,
+  breakpoints: () => editor.breakpoints,
+  place: (items) => {
+    editor.placeBreakpoints(items);
+  },
+  mark: (line) => {
+    editor.markStep(line);
+  },
+});
 function invalidate() {
+  debug.sync(null);
+  checkedFiles = {};
   large = null;
   $("linkedSource").hidden = true;
   $("linkedSource").replaceChildren();
@@ -1060,7 +1131,11 @@ function invalidate() {
 }
 function finish(label: string, kind: string) {
   clearTimeout(timeout);
-  if (!models.some((m) => m.check.explorer)) worker?.terminate();
+  // The worker of a check answers for its graph and its debugger.
+  if (!models.length) {
+    worker?.terminate();
+    worker = null;
+  }
   $("duration").textContent = Math.round(performance.now() - started) + " ms";
   $("badge").className = $("status").className = kind;
   $("badge").textContent = label;
@@ -1079,6 +1154,7 @@ function errors(items: T.Diagnostic[]) {
     "<small>Resolve diagnostics to view the graph.</small>";
   setIssues(items);
   addDiagnostics($("results"), items);
+  debug.sync([]);
 }
 function addDiagnostics(container: HTMLElement, items: T.Diagnostic[]) {
   const issues = new Map(editor.issues.map((issue) => [issue.source, issue]));
@@ -1152,15 +1228,44 @@ function validate({ layout }: { layout?: Resume } = {}) {
     errors([{ message: "Enter a Qedo specification." }]);
     return;
   }
-  worker = createWorker();
-  worker.onerror = () => {
+  const active = listen(createWorker(), layout);
+  const run = (message: string | { source: string; files: Files }) => {
+    timeout = window.setTimeout(() => {
+      errors([
+        { message: "Check exceeded 15 seconds. Reduce the model bounds." },
+      ]);
+    }, 15000);
+    active.postMessage(message);
+  };
+  const { source, origin } = current;
+  if (origin) void sourceBindings.check(origin, source);
+  if (!origin || !missing(source, [], []).length) {
+    run(source);
+    return;
+  }
+  void modelFiles(origin, source).then((files) => {
+    if (worker !== active) return;
+    checkedFiles = files;
+    run({ source, files });
+  });
+}
+/** Takes the answers of a worker, as long as it is the latest. */
+function listen(active: Worker, layout?: Resume) {
+  worker = active;
+  active.onerror = () => {
+    if (worker !== active) return;
     errors([{ message: "Checker stopped unexpectedly. Try a smaller model." }]);
   };
-  const active = worker;
-  worker.onmessage = ({
+  active.onmessage = ({
     data,
-  }: MessageEvent<T.CheckResult | import("./worker.ts").Projection>) => {
+  }: MessageEvent<
+    T.CheckResult | import("./worker.ts").Projection | DebugAnswer
+  >) => {
     if (worker !== active) return;
+    if ("debug" in data) {
+      debug.receive(data);
+      return;
+    }
     if ("query" in data) return large?.receive(data);
     if (data.errors?.length) {
       errors(data.errors);
@@ -1210,23 +1315,7 @@ function validate({ layout }: { layout?: Resume } = {}) {
       layout,
     );
   };
-  const run = (message: string | { source: string; files: Files }) => {
-    timeout = window.setTimeout(() => {
-      errors([
-        { message: "Check exceeded 15 seconds. Reduce the model bounds." },
-      ]);
-    }, 15000);
-    active.postMessage(message);
-  };
-  const { source, origin } = current;
-  if (origin) void sourceBindings.check(origin, source);
-  if (!origin || !missing(source, [], []).length) {
-    run(source);
-    return;
-  }
-  void modelFiles(origin, source).then((files) => {
-    if (worker === active) run({ source, files });
-  });
+  return active;
 }
 /** Reads the files that `use` and `refines` name from the repository. */
 async function modelFiles(origin: Origin, source: string): Promise<Files> {
@@ -1406,6 +1495,18 @@ function showModel(m: T.Model, resume?: Resume) {
         name;
       details.onclick = inspectResult;
       group.append(row, details);
+      if (hasRun(result)) {
+        const step = document.createElement("button");
+        step.innerHTML = icon("Bug") + "Debug";
+        step.title = "Step through the run that breaks " + name;
+        step.onclick = () => {
+          void debug.begin({
+            model: models.indexOf(m),
+            result: c.results.indexOf(result),
+          });
+        };
+        group.append(step);
+      }
       $("results").append(group);
     } else {
       row.onclick = () => {
@@ -1447,6 +1548,7 @@ function showModel(m: T.Model, resume?: Resume) {
     $("results").prepend(...buttons);
     atIndex(buttons, 0).click();
   } else reset(null, resume ?? {});
+  debug.sync(models, models.indexOf(m));
 }
 function reset(run: T.Trace | null = null, resume?: Partial<Resume>) {
   if (!model) return;
@@ -1488,7 +1590,7 @@ function move(dir: number) {
   render();
 }
 function render(modelSnapshot = model) {
-  const visible = !$("preview").classList.contains("building");
+  const visible = !$("preview").matches(".building, .debugging");
   $("graph").classList.toggle("active", visible && !inspecting);
   $("inspect").classList.toggle("active", visible && inspecting);
   const model = modelSnapshot;
