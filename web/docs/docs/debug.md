@@ -39,7 +39,7 @@ Starting the debugger checks the model. It prints the results and stops at the f
 | Continue and reverse continue | Goes to the next breakpoint, the next broken rule, or the end of the run.                     |
 | Restart frame                 | Goes back to a step in the call stack. The stack is the run so far.                           |
 
-A breakpoint on a line of an action, a message handler or a process stops the run after a step that has that line.
+A breakpoint on a line of an action, a message handler or a process stops the run after a step that has that line. What a model takes from another file with `use` has the line of the `use`.
 
 You see the variables, actors, channels and rules at each step, and what the step changed. Hover over a name, or type an expression, to see its value. Write `Worker[1].x` for the variable `x` of an actor. The actor that took the step needs no name: write `x`.
 

@@ -76,7 +76,7 @@ impl Session {
     ) -> Session {
         let lines = LineIndex::new(&program.source);
         Session {
-            declared: declared(&m, &program.source, &lines),
+            declared: declared(&m, &program, &lines),
             places: places(&m),
             lines,
             program,
@@ -536,9 +536,11 @@ impl Session {
 
 /// The line that brings each step that the checker adds: of the channel that
 /// loses messages, or of the actor that crashes.
-fn declared(m: &Model, source: &str, lines: &LineIndex) -> Vec<Option<usize>> {
-    let ast = qedo_core::parse(source).model;
-    let line = |span: Span| lines.line_col(source, span.start).0;
+fn declared(m: &Model, program: &Program, lines: &LineIndex) -> Vec<Option<usize>> {
+    let source = &program.source;
+    let ast = qedo_core::refine::parse(source, Some(&crate::loader(&program.path))).model;
+    // What a module declares has the line that names the module.
+    let line = |span: Span| lines.line_col(source, ast.locate(span).0.start).0;
     let find = |wanted: &dyn Fn(&ItemKind) -> Option<Span>| {
         ast.items
             .iter()

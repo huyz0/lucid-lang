@@ -536,6 +536,35 @@ fn a_model_that_refines_another_has_the_same_names() {
 }
 
 #[test]
+fn steps_of_a_module_have_the_line_that_names_it() {
+    let net = Model::new(
+        "net",
+        "type M = Ping | Pong\nchannel c: M max 1 (lossy)\nvar got: 0..9 = 0\naction Send:\n    \
+         when got == 0\n    send Ping on c\n    got = 1\n",
+    );
+    let file = net.0.file_name().unwrap().to_str().unwrap();
+    let source = format!("var x: 0..9 = 7\nuse \"{file}\" as Net\naction Own:\n    x = 1\n");
+    let model = Model::new("around", &source);
+    let mut e = Editor::debug(json!({"program": model.path(), "walk": true}));
+    let steps = e.ask("qedo/steps", json!({})).unwrap();
+    let texts = steps["steps"].as_array().unwrap().iter();
+    let texts: Vec<_> = texts.map(|s| s["text"].as_str().unwrap()).collect();
+    assert_eq!(texts, ["Own", "Net.Send, sent Net.Ping"]);
+    let sent = e.go_with("qedo/take", json!({"step": 1}));
+    assert_eq!((sent.1, sent.2.as_str()), (2, "1. Net.Send, sent Net.Ping"));
+    let sum = e
+        .ask("evaluate", json!({"expression": "Net.got + x"}))
+        .unwrap();
+    assert_eq!(sum["result"], "8");
+    let lost = e.ask("qedo/steps", json!({})).unwrap();
+    let lost = lost["steps"].as_array().unwrap().iter();
+    let mut lost = lost.filter(|s| s["text"].as_str().unwrap().contains("lose"));
+    let id = lost.next_back().unwrap()["id"].clone();
+    assert_eq!(e.go_with("qedo/take", json!({"step": id})).1, 2);
+    e.close();
+}
+
+#[test]
 fn time_and_new_actors_have_lines_too() {
     let source = "actor Boss:\n    timer wait: 0..1\n    action Hire:\n        \
         start wait for 1\n        spawn Worker()\nactor Worker pool 1:\n    process:\n        stop\n";
