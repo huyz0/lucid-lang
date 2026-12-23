@@ -640,6 +640,7 @@ impl Model {
     /// with the value it has. It is at the empty place where the name of the
     /// file ends then.
     pub fn settles(&self, span: Span) -> bool {
-        span.is_empty() && self.refined.iter().any(|at| at.end == span.end)
+        let ends = |at: &Span| (at.end, at.end) == (span.start, span.end);
+        self.refined.iter().any(ends)
     }
 }
