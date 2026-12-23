@@ -105,10 +105,27 @@ fn places_that_break_off_before_a_copy() {
 }
 
 #[test]
+fn rules_read_only_the_variables_of_a_copy() {
+    let src = "actor P count 2:\n    var a: 0..1 = 0\n    def mine = a > 0\n\
+               var o: P or none = P[1]\n\
+               expect \"held\": always (o == none or not o.mine)\n\
+               expect \"each\": always (all p in P: not p.mine)\n\
+               check:\n    deadlock off\n";
+    let report = qedo_checker::check(src).unwrap().remove(0);
+    let out = qedo_checker::render(&report);
+    assert_eq!(
+        out.matches("`P` has no variable `mine`").count(),
+        2,
+        "{out}"
+    );
+}
+
+#[test]
 fn copies_that_depend_on_a_constant() {
     // `j.y` is never read or changed while `j` is a copy of `P`.
     for (copies, sweep) in [
         ("{P[1]}", ""),
+        ("P", ""),
         ("{P[1]}", "    N in 1..2\n"),
         ("P", "    N in 1..2\n"),
     ] {

@@ -100,6 +100,7 @@ type R = {{ q: S, l: list of 0..1 max 1 }}
 type S = {{ n: 0..2 }}
 type T = {{ p: P, s: S }}
 const Two = {{P[1], P[2]}}
+const Mixed = {{S {{ n: 0 }}, S {{ n: 1 }}, 1, P[1]}}
 const Records = {{T {{ p: P[1], s: S {{ n: 0 }} }}, 1}}
 var {declare}
 actor P count 2:
@@ -156,6 +157,9 @@ fn a_change_through_a_copy_reads_the_variable_that_holds_it() {
     assert!(!steered(sets, "j[0].s.n = 1"));
     assert!(steered(sets, "j[0].p.x = 1"));
     assert!(steered(sets, "j[1].x = 1"));
+    let direct = "j: Mixed = S { n: 0 }";
+    assert!(!steered(direct, "j.n = 1"));
+    assert!(steered(direct, "j.x = 1"));
     let parts = "j: (P, 0..1) = (P[1], 0)";
     assert!(steered(parts, "let i = 0\n    j[i].x = 1"));
 }

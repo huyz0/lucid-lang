@@ -26,7 +26,6 @@ If you used the repository before this release, these names, results and rules c
 - `on M from inbox` for a channel with a queue per copy is an error that asks which queue. It used to read the first copy's.
 - A pool copy goes back to its pool with every one of its initial values, not only the first.
 - Leaving the `int` range is no longer reported as a deadlock.
-- Reading a definition of an actor through a variable that holds one of its copies, or through the name of a quantifier, as in `all p in P: p.mine`, is an error in the model. It used to count as a broken rule or a failing step, and still does in other cases, such as a copy from a `let`, a parameter or a definition.
 - `values(m)` is `[]` for an empty map that was written `{}`. It used to be an error.
 - Studio no longer marks a property as holding when the check stopped early. It says that no failure was found so far.
 - Symmetry reduction no longer treats copies as one when a step sends to the queue of a numbered copy, like `inbox[1]`.

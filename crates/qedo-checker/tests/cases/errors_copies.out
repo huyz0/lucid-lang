@@ -1,9 +1,4 @@
 error: `P` has no variable `y`
- --> 7:7
-  |
-7 |     h.y = 1
-  |       ^
-error: `P` has no variable `y`
  --> 8:10
   |
 8 |     P[1].y = 1

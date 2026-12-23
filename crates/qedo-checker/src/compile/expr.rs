@@ -55,12 +55,11 @@ impl Compiler<'_> {
             }
             ExprKind::Name(n) => return self.name(cx, n, e),
             ExprKind::Field { base, field } => {
-                let known = self.static_actor(cx, base);
-                let base = self.expr(cx, base);
-                let actor = known.or_else(|| self.sure_copy(self.ty_of(cx, &base)?));
+                let actor = self.static_actor(cx, base);
                 if let Some(msg) = actor.and_then(|a| self.no_such_field(a, &field.name)) {
                     return self.bad(e, msg);
                 }
+                let base = self.expr(cx, base);
                 K::Field(b(base), self.syms.intern(&field.name))
             }
             ExprKind::Index { base, index } => {
@@ -773,22 +772,6 @@ impl Compiler<'_> {
         }
     }
 
-    /// The actor whose copies a type holds for all values of the constants. A
-    /// constant set may hold others for another value, unless it is the actor
-    /// itself in a model that sweeps nothing.
-    fn sure_copy(&self, t: Ty) -> Option<u32> {
-        let t = infer::present(t);
-        let actor = copies_of(t.clone())?;
-        let sure = match &t {
-            Ty::OneOf(s) => {
-                let all = self.m.actors[actor as usize].copies as usize;
-                self.overrides.is_empty() && s.len() == all
-            }
-            _ => true,
-        };
-        sure.then_some(actor)
-    }
-
     /// The variable `field` of `copy`, which is one of actor `actor`.
     fn copy_var(
         &mut self,
@@ -959,13 +942,11 @@ impl Compiler<'_> {
                     let held = read_back(&lv);
                     let ty = self.ty_of(cx, &held).map(infer::present);
                     if ty.clone().and_then(copies_of).is_some() {
-                        let actor = ty.and_then(|t| self.sure_copy(t));
-                        return self.copy_var(cx, held, field, actor, e.span);
+                        return self.copy_var(cx, held, field, None, e.span);
                     }
                     lv.open |= match ty {
-                        Some(Ty::OneOf(s)) => s.iter().any(|v| matches!(v, Value::Actor(..))),
+                        Some(Ty::OneOf(_)) | None => self.may_reach_copy(cx, &lv, sym),
                         Some(_) => false,
-                        None => self.may_reach_copy(cx, &lv, sym),
                     };
                     lv.path.push(PathStep::Field(sym));
                     lv.span = e.span;
