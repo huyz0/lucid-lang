@@ -83,7 +83,9 @@ export default function Home() {
     <Layout description="Qedo is a modeling language that checks every way a system can run and shows the shortest run that breaks a rule.">
       <main className={styles.main}>
         <section className={styles.hero}>
-          <h1>Find the bug that only happens sometimes</h1>
+          <h1>
+            Find the bug that <em>only happens sometimes</em>
+          </h1>
           <p>
             Describe how your system behaves. Qedo tries every order in which things can happen and
             shows you the shortest run that breaks a rule.
