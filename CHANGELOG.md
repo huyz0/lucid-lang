@@ -68,7 +68,7 @@ If you used the repository before this release, these names, results and rules c
 - `qedo bindings --resolve` skips files that do not mention the type, so a broken one no longer stops it.
 - Studio opens the example named in its address, such as `#example=transfer`, or the model that the address carries.
 - `qedo prove --lower` proves methods that already exist in Go, Java, Kotlin, Rust and TypeScript, from what their compiler makes of them.
-- `qedo induct` proves rules for any number of actors, with messages between them.
+- `qedo induct` proves rules for any number of actors, with messages between them, timers, crashes and restarts.
 - Rules can look into a channel: `always len(net) <= 2`, `never Release in inbox[s]`.
 - `use "lock.qed" as Lock with N = 3` puts the declarations of another file into a model, and `actor Client is Lock.Owner` takes the place of an actor in it.
 - `use "library/quorums" as Q` gives a model ready definitions. `qedo library` lists the parts: quorums, clocks and graphs.

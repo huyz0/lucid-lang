@@ -107,7 +107,11 @@ impl Val {
     pub fn too_long(&self) -> bool {
         match self {
             Val::Term(_, term) => term.len() > LONGEST_VALUE,
-            Val::Set(set) => set.cond.len() > LONGEST_VALUE,
+            Val::Set(set) => {
+                let items = set.items.iter().flatten();
+                let len: usize = items.map(|(item, cond)| item.len() + cond.len()).sum();
+                set.cond.len().max(len) > LONGEST_VALUE
+            }
             _ => self.parts() > MOST_PARTS,
         }
     }

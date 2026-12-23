@@ -16,8 +16,21 @@ pub fn int(n: i64) -> String {
     }
 }
 
-fn is_literal(term: &str) -> bool {
-    matches!(term, "true" | "false") || number(term).is_some()
+/// Whether a term is a value that has no other spelling: a number, `true`, a
+/// variant, or an optional value, tuple or record made of those.
+pub fn is_literal(term: &str) -> bool {
+    if matches!(term, "true" | "false") || number(term).is_some() {
+        return true;
+    }
+    if !term.starts_with('(') {
+        return term.starts_with("C_");
+    }
+    let made = ["(as none ", "(some ", "(tup", "(C_"];
+    if !made.iter().any(|m| term.starts_with(m)) {
+        return false;
+    }
+    let all = parts(term);
+    all[0] == "as" || all[1..].iter().all(|part| is_literal(part))
 }
 
 pub fn not(a: &str) -> String {
@@ -277,6 +290,21 @@ pub fn store(array: &str, index: &str, value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn different_values_are_not_equal() {
+        for (a, b, value) in [
+            ("(tup2 0 (- 1))", "(tup2 0 1)", "false"),
+            ("(some (C_R 1 C_X))", "(some (C_R 1 C_Y))", "false"),
+            ("(some 1)", "(as none (Opt Int))", "false"),
+            ("(tup2 0 x)", "(tup2 1 0)", "(= (tup2 0 x) (tup2 1 0))"),
+            ("(f 1)", "(some 1)", "(= (f 1) (some 1))"),
+        ] {
+            assert_eq!(eq(a, b), value);
+        }
+        let array = "(store (store a (tup2 0 1) u) (tup2 0 2) v)";
+        assert_eq!(select(array, "(tup2 0 1)"), "u");
+    }
 
     #[test]
     fn terms_with_values_are_worked_out() {
