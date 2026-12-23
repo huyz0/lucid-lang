@@ -3,4 +3,4 @@ error: unknown check setting `colour`
   |
 7 |     colour blind
   |     ^^^^^^^^^^^^
-  = help: settings are: max depth, max states, deadlock on/off, explore only where, ignore, symmetry, engine, runs, seed, strategy, memory, int in a..b
+  = help: settings are: max depth, max states, deadlock on/off, explore only where, ignore, symmetry, skip orders on/off, engine, runs, seed, strategy, memory, int in a..b

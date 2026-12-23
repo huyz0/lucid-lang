@@ -39,36 +39,46 @@ error: `enabled` takes a message in parentheses, like `enabled (A sends M)`
    |
 24 | expect "no parentheses here": always (x == 1 and enabled P sends 1)
    |                                                  ^^^^^^^^^^^^^^^^^
-error: expected an event: an action like `Go`, a step like `A[1].Send`, or a message like `(A sends M)`
-  --> 25:36
+error: `enabled` takes a message in parentheses, like `enabled (A sends M)`
+  --> 25:59
    |
-25 | expect "two steps": always enabled (Go then Go)
+25 | expect "no parentheses, for some": always some i in 0..1: enabled P sends i
+   |                                                           ^^^^^^^^^^^^^^^^^
+error: event patterns (`sends`, `receives`, `then`) are only allowed in `never (…)`, `scenario`, `last step is` and monitors
+  --> 26:46
+   |
+26 | expect "no question": always some i in 0..1: P sends i
+   |                                              ^^^^^^^^^
+error: expected an event: an action like `Go`, a step like `A[1].Send`, or a message like `(A sends M)`
+  --> 27:36
+   |
+27 | expect "two steps": always enabled (Go then Go)
    |                                    ^^^^^^^^^^^^
 error: `Go` is not an action or a process step
-  --> 26:45
+  --> 28:45
    |
-26 | expect "another actor": always enabled P[1].Go
+28 | expect "another actor": always enabled P[1].Go
    |                                             ^^
 error: `k` is not defined
-  --> 27:51
+  --> 29:51
    |
-27 | expect "out of scope": always enabled (P[1] sends k)
+29 | expect "out of scope": always enabled (P[1] sends k)
    |                                                   ^
    = help: declare it with `var`, `const`, `def` or `type`
 error: `t` is not defined
-  --> 28:69
+  --> 30:69
    |
-28 | expect "the result": always (fold t from 0 for i in 1..2: t + i) == t
+30 | expect "the result": always (fold t from 0 for i in 1..2: t + i) == t
    |                                                                     ^
    = help: declare it with `var`, `const`, `def` or `type`
 error: these can never be equal: the left side is int, the right side is none
-  --> 29:27
+  --> 31:27
    |
-29 | expect "the name": always (choose y in 0..1: y == x) == y
+31 | expect "the name": always (choose y in 0..1: y == x) == y
    |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 error: `y` is not defined
-  --> 29:57
+  --> 31:57
    |
-29 | expect "the name": always (choose y in 0..1: y == x) == y
+31 | expect "the name": always (choose y in 0..1: y == x) == y
    |                                                         ^
    = help: declare it with `var`, `const`, `def` or `type`

@@ -804,7 +804,7 @@ impl Compiler<'_> {
             } => {
                 let who = self.who(cx, subject);
                 let was = cx.pattern;
-                cx.pattern = !cx.asks;
+                cx.pattern = true;
                 let pat = self.pattern(cx, message);
                 cx.pattern = was;
                 match direction {

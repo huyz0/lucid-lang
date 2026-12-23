@@ -105,7 +105,13 @@ fn context(parents: &[T], line: &[T]) -> (&'static str, &'static [&'static str])
             Some(T::View) => ("view", &["show", "group", "state when"]),
             Some(T::Check) => (
                 "check",
-                &["max depth", "max states", "symmetry", "explore only where"],
+                &[
+                    "max depth",
+                    "max states",
+                    "symmetry",
+                    "skip orders",
+                    "explore only where",
+                ],
             ),
             Some(T::Match) => ("case", &["case"]),
             _ if parents.contains(&T::Process) => (

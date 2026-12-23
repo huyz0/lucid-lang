@@ -29,6 +29,7 @@ Options of `qedo check`:
 | `--max-states N`, `--max-depth N` | override the model's `max states` and `max depth` |
 | `--simulate [--runs N] [--seed N]` | random runs instead of every state (`engine simulate`) |
 | `--no-symmetry` | turn symmetry reduction off (`symmetry off`) |
+| `--skip-orders` | skip orders of steps that cannot matter (`skip orders on`) |
 | `--disk DIR` | keep explored states and steps in files in `DIR` instead of memory, and write a checkpoint to `DIR/checkpoint.bin` every 10 minutes (`--checkpoint-every T`) and when `--time-limit` stops the search (Unix only) |
 | `--disk DIR --resume` | continue from the checkpoint in `DIR`; refused if the model, its settings or the files changed |
 
@@ -44,7 +45,7 @@ report), 1 when one fails or could not be checked, 2 for a model error.
    pass. Sweeps in `check` produce one model per combination of constants.
 2. **Explore** (`explore.rs`, `exec.rs`, `eval.rs`): breadth-first search over
    states (vectors of values), so a counterexample to a rule about states or
-   steps is a shortest one, unless the check is cut short.
+   steps is a shortest one, unless the check is cut short or skips orders.
    States are expanded in batches on all workers and merged in state order, so
    numbering and results do not depend on the number of threads. Invariants,
    `possible`, runtime errors and deadlock are decided during the search, as
@@ -87,6 +88,12 @@ report), 1 when one fails or could not be checked, 2 for a model error.
      at once, one shard each, under provisional numbers; the merge then
      numbers them in order (as one thread would) and the threads rewrite
      their entries. Only the bookkeeping of edges stays serial.
+   - **Skipping orders** (`reduce.rs`, with `skip orders on`): partial-order
+     reduction with stubborn sets. What each step may touch is worked out from
+     the compiled model. In a state, only the steps of a few units are
+     followed if no other unit can get in their way, no rule looks at what
+     they change, and one of them leads to a state not expanded yet. Off when
+     a rule follows steps or a monitor watches them (the report says why).
    - **Symmetry** (`symmetry.rs`): copies of an actor that nothing tells apart
      (no `A[i]`, `.id`, ordering on copies, asymmetric initial state) are
      interchangeable; each state is stored in a canonical arrangement. Not used
@@ -106,10 +113,11 @@ report), 1 when one fails or could not be checked, 2 for a model error.
 
 ## Not implemented yet
 
-`sync` channels, `defer`, symmetry for liveness
-and for sets of named values, rotational symmetry, partial-order reduction,
-simulation strategies other than `random`, and approximate memory. The checker
-says so when a model asks for them instead of ignoring the request.
+`sync` channels, `defer`, symmetry for liveness and for sets of
+named values, rotational symmetry, skipping orders of steps for rules that
+follow steps, simulation strategies other than `random`, and approximate
+memory. The checker says so when a model asks for them instead of ignoring the
+request.
 
 ## Tests
 
@@ -120,6 +128,7 @@ says so when a model asks for them instead of ignoring the request.
 | `tests/compile_errors.rs` | Model errors, one snippet each. |
 | `tests/conform.rs` | Trace checking and test generation with the models in `tests/conform/`; generated tests of every example and classic are checked as logs and must conform. |
 | `tests/symmetry.rs` | Symmetry reduction keeps one state per class, keeps verdicts, replays real traces, and stays off where copies are told apart. |
+| `tests/reduce.rs` | Skipping orders of steps keeps every verdict, in chosen and in random models, and looks at the expected number of states. |
 | `tests/visit.rs` | The expression walker behind `ignore` warnings. |
 | `tests/cli.rs` | Exit codes and output of the `qedo` command. |
 | `tests/json.rs` | Qedo View JSON of the examples, the classics and some feature cases, saved as the renderer's fixtures in `web/qedo-react/test/fixtures` (`UPDATE_GOLDEN=1` rewrites them). |

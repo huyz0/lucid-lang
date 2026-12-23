@@ -1,6 +1,6 @@
 usage: qedo check [--json] [--workers N] [--time-limit T] [--progress]
                    [--max-states N] [--max-depth N] [--no-symmetry]
-                   [--disk DIR [--resume] [--checkpoint-every T]]
+                   [--skip-orders] [--disk DIR [--resume] [--checkpoint-every T]]
                    [--simulate [--runs N] [--seed N]] <model>...
                    [--all | --model PATTERN ...] [--exclude-model PATTERN ...]
        qedo models <source>... [--json] [--model PATTERN ...] [--exclude-model PATTERN ...]
