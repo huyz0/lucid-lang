@@ -4,6 +4,7 @@
 //! finished graph.
 
 use crate::checkpoint::{In, Out};
+use crate::column::{Column, Plain};
 use crate::eval::{self, as_bool, eval, Env, EvalError};
 use crate::exec::Step;
 use crate::fxhash::FxHashMap;
@@ -25,12 +26,22 @@ pub const STUTTER: u32 = u32::MAX;
 pub(crate) const STAY_EVENTS: u32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
 pub struct Edge {
     pub to: u32,
     pub unit: u32,
     /// Index into [`Graph::events`].
     pub ev: u32,
 }
+
+// SAFETY: three numbers in a fixed order.
+unsafe impl Plain for Edge {}
+
+/// The files of a graph on disk, besides those of its states: how each state
+/// was found, the steps, and where the steps of each state start.
+const FOUND: &str = "found.bin";
+const STEPS: &str = "steps.bin";
+const FIRST_STEPS: &str = "first_steps.bin";
 
 /// The reachable state graph.
 pub struct Graph {
@@ -40,7 +51,7 @@ pub struct Graph {
     /// depth (see [`Graph::depth`]).
     depths: Vec<(u32, u32)>,
     /// How each state was first reached: previous state, unit, events.
-    pub parent: Vec<(u32, u32, u32)>,
+    parent: Column<[u32; 3]>,
     /// The number of different steps between states, without stutter steps.
     pub steps: usize,
     /// Whether every step is stored. A large graph whose rules look only at
@@ -48,8 +59,8 @@ pub struct Graph {
     /// `expanded` and `cut` are empty.
     pub complete: bool,
     /// `edges[edge_start[i]..edge_start[i + 1]]` leave state `i`.
-    pub edge_start: Vec<u32>,
-    pub edges: Vec<Edge>,
+    pub edge_start: Column<u32>,
+    pub edges: Column<Edge>,
     /// The events of each kind of step, and whether it was a progress step.
     pub events: Vec<(Vec<Event>, bool)>,
     /// Kinds of step by hash.
@@ -60,6 +71,9 @@ pub struct Graph {
     /// Steps of fair units that are possible but have no edge, because they
     /// leave the `int` range or hit an error: state and unit, in order.
     pub cut: Vec<(u32, u32)>,
+    /// The claim on its directory, if it is on disk (see `disk::claim`).
+    #[cfg(unix)]
+    claim: Option<std::fs::File>,
 }
 
 impl Graph {
@@ -72,9 +86,9 @@ impl Graph {
     pub fn memory(&self) -> usize {
         self.states.memory()
             + self.depths.capacity() * 8
-            + self.parent.capacity() * 12
-            + self.edge_start.capacity() * 4
-            + self.edges.capacity() * std::mem::size_of::<Edge>()
+            + self.parent.memory()
+            + self.edge_start.memory()
+            + self.edges.memory()
             + self.expanded.capacity()
             + self.cut.capacity() * 8
     }
@@ -95,10 +109,35 @@ impl Graph {
     /// Forgets the steps, and stores none from now on.
     fn drop_steps(&mut self) {
         self.complete = false;
-        self.edge_start = Vec::new();
-        self.edges = Vec::new();
+        self.edge_start = Column::default();
+        self.edges = Column::default();
         self.expanded = Vec::new();
         self.cut = Vec::new();
+    }
+
+    /// Keeps the graph in files in `dir`, with the steps if `steps`.
+    #[cfg(unix)]
+    fn store_in(&mut self, dir: &std::path::Path, steps: bool) -> std::io::Result<()> {
+        self.states.store_in(dir)?;
+        self.parent.store_in(&dir.join(FOUND))?;
+        if steps {
+            self.edges.store_in(&dir.join(STEPS))?;
+            self.edge_start.store_in(&dir.join(FIRST_STEPS))?;
+        }
+        Ok(())
+    }
+
+    /// Moves lists that have grown enough to disk, if they live there.
+    #[cfg(unix)]
+    fn settle(&mut self) {
+        self.states.settle();
+        for r in [
+            self.parent.settle(),
+            self.edges.settle(),
+            self.edge_start.settle(),
+        ] {
+            self.states.disk_result(r);
+        }
     }
 
     /// The fair units with a step of state `s` that has no edge.
@@ -115,7 +154,7 @@ impl Graph {
         let i = s as usize;
         // A state still being expanded has no end yet, so no edges to show.
         match self.edge_start.get(i + 1) {
-            Some(&end) => &self.edges[self.edge_start[i] as usize..end as usize],
+            Some(end) => self.edges.slice(self.edge_start[i] as usize..end as usize),
             None => &[],
         }
     }
@@ -150,7 +189,7 @@ impl Graph {
     /// The step by which state `s` was first reached (none for an initial
     /// state): previous state, unit, events.
     pub fn edge_to(&self, s: u32) -> Option<(u32, u32, u32)> {
-        let (p, u, ev) = self.parent[s as usize];
+        let [p, u, ev] = self.parent[s as usize];
         (p != u32::MAX).then_some((p, u, ev))
     }
 
@@ -159,7 +198,7 @@ impl Graph {
         let mut out = Vec::new();
         let mut cur = s;
         loop {
-            let (p, u, ev) = self.parent[cur as usize];
+            let [p, u, ev] = self.parent[cur as usize];
             if p == u32::MAX {
                 out.push((cur, None));
                 break;
@@ -680,7 +719,7 @@ struct Bufs {
     // during the ordered fallback.
     cursor: usize,
     prepared: bool,
-    parents: Vec<(u32, u32, u32)>,
+    parents: Vec<[u32; 3]>,
     fired: Vec<u64>,
     conds: Vec<Result<bool, EvalError>>,
 }
@@ -738,7 +777,7 @@ impl Bufs {
                     let &(to, fresh) = ids.next().expect("unresolved edge has a target");
                     edge.to = to;
                     if fresh {
-                        self.parents.push(((from + j) as u32, edge.unit, edge.ev));
+                        self.parents.push([(from + j) as u32, edge.unit, edge.ev]);
                     }
                 }
                 self.fired[edge.unit as usize] += 1;
@@ -1198,16 +1237,18 @@ impl<'m> Builder<'m> {
             g: Graph {
                 states: StateStore::new(layout),
                 depths: Vec::new(),
-                parent: Vec::new(),
+                parent: Column::default(),
                 steps: 0,
                 complete: true,
-                edge_start: Vec::new(),
-                edges: Vec::new(),
+                edge_start: Column::default(),
+                edges: Column::default(),
                 events: Vec::new(),
                 event_index: FxHashMap::default(),
                 init: Vec::new(),
                 expanded: Vec::new(),
                 cut: Vec::new(),
+                #[cfg(unix)]
+                claim: None,
             },
             watches,
             results: m
@@ -1240,7 +1281,7 @@ impl<'m> Builder<'m> {
                 continue;
             }
             b.g.push_depth(id, 0);
-            b.g.parent.push((u32::MAX, 0, empty));
+            b.g.parent.push([u32::MAX, 0, empty]);
             b.g.init.push(id);
             // Watches that look at steps see an initial state as a step from
             // itself; the others see it when it is expanded.
@@ -1349,10 +1390,15 @@ impl<'m> Builder<'m> {
                     e.to = to;
                     if is_new {
                         self.g.push_depth(to, d + 1);
-                        self.g.parent.push((i, e.unit, e.ev));
+                        self.g.parent.push([i, e.unit, e.ev]);
                     }
                 }
-                if !self.g.edges[first_edge..].contains(&e) {
+                if !self
+                    .g
+                    .edges
+                    .slice(first_edge..self.g.edges.len())
+                    .contains(&e)
+                {
                     self.g.edges.push(e);
                     steps += 1;
                     if !b.step_hits.is_empty() {
@@ -1475,17 +1521,11 @@ impl<'m> Builder<'m> {
             g.depths.len() * 2,
             g.depths.iter().flat_map(|&(s, d)| [s, d]),
         )?;
-        let triples = |v: &[(u32, u32, u32)]| -> Vec<u32> {
-            v.iter().flat_map(|&(a, b, c)| [a, b, c]).collect()
-        };
-        o.u32s(&triples(&g.parent))?;
+        g.parent.save(o)?;
         o.len(g.steps)?;
         o.bool(g.complete)?;
-        o.u32s(&g.edge_start)?;
-        o.u32s_from(
-            g.edges.len() * 3,
-            g.edges.iter().flat_map(|e| [e.to, e.unit, e.ev]),
-        )?;
+        g.edge_start.save(o)?;
+        g.edges.save(o)?;
         o.len(g.events.len())?;
         for (evs, progress) in &g.events {
             o.len(evs.len())?;
@@ -1556,7 +1596,7 @@ impl<'m> Builder<'m> {
     }
 
     /// Reads a checkpoint written by [`Builder::save`] for `model`, with
-    /// the state file opened by `spill` (see [`StateStore::load`]). Returns
+    /// the files of its lists in `dir`. Returns
     /// the builder and how many states were expanded.
     #[cfg_attr(not(unix), allow(dead_code))]
     fn load<R: std::io::Read>(
@@ -1564,7 +1604,7 @@ impl<'m> Builder<'m> {
         init: Vec<Vec<Value>>,
         i: &mut In<R>,
         model: u64,
-        spill: impl FnOnce(u64) -> std::io::Result<crate::store::Spill>,
+        dir: &std::path::Path,
     ) -> std::io::Result<(Builder<'m>, usize)> {
         use crate::checkpoint::bad;
         if i.u64()? != u64::from_le_bytes(*crate::checkpoint::MAGIC) {
@@ -1579,7 +1619,7 @@ impl<'m> Builder<'m> {
         let mut b = Builder::new(m, init);
         let layout = b.g.states.layout().clone();
         let mut g = Graph {
-            states: StateStore::load(layout, i, spill)?,
+            states: StateStore::load(layout, i, dir)?,
             depths: i
                 .u32s()?
                 .as_chunks()
@@ -1587,20 +1627,18 @@ impl<'m> Builder<'m> {
                 .iter()
                 .map(|&[s, d]| (s, d))
                 .collect(),
-            parent: i.triples()?,
+            parent: Column::load(i, &dir.join(FOUND))?,
             steps: i.len(u64::MAX)?,
             complete: i.bool()?,
-            edge_start: i.u32s()?,
-            edges: i
-                .triples()?
-                .into_iter()
-                .map(|(to, unit, ev)| Edge { to, unit, ev })
-                .collect(),
+            edge_start: Column::load(i, &dir.join(FIRST_STEPS))?,
+            edges: Column::load(i, &dir.join(STEPS))?,
             events: Vec::new(),
             event_index: FxHashMap::default(),
             init: Vec::new(),
             expanded: Vec::new(),
             cut: Vec::new(),
+            #[cfg(unix)]
+            claim: None,
         };
         for _ in 0..i.len(u32::MAX as u64)? {
             let n = i.len(u32::MAX as u64)?;
@@ -1713,7 +1751,7 @@ pub fn explore_with(
     #[cfg(unix)]
     let (mut b, mut i, mut disk) = match &opts.disk {
         Some(d) => {
-            let (b, i, c) = Checkpoints::start(m, init, d)?;
+            let (b, i, c) = Checkpoints::start(m, init, d, opts.all_steps)?;
             (b, i, Some(c))
         }
         None => (Builder::new(m, init), 0, None),
@@ -1769,7 +1807,7 @@ pub fn explore_with(
                 // Append parents in run order, then let absorb handle watches,
                 // state conditions, deadlocks and errors as in the serial path.
                 numbered = numbered.as_slice()[bufs.unresolved.len()..].iter();
-                for (id, &(from, _, _)) in (b.g.parent.len() as u32..).zip(&bufs.parents) {
+                for (id, &[from, _, _]) in (b.g.parent.len() as u32..).zip(&bufs.parents) {
                     b.g.push_depth(id, b.g.depth(from) + 1);
                 }
                 b.g.parent.extend_from_slice(&bufs.parents);
@@ -1797,6 +1835,8 @@ pub fn explore_with(
         if b.g.complete && !keep_steps && b.g.states.len() > crate::report::MAX_GRAPH_STATES {
             b.g.drop_steps();
         }
+        #[cfg(unix)]
+        b.g.settle();
         b.progress(opts, i);
         let stop = !stopped && i < b.g.states.len() && opts.stop.as_ref().is_some_and(|s| s());
         #[cfg(unix)]
@@ -1840,10 +1880,9 @@ impl<'o> Checkpoints<'o> {
         m: &'m Model,
         init: Vec<Vec<Value>>,
         d: &'o DiskOptions,
+        all_steps: bool,
     ) -> Result<(Builder<'m>, usize, Checkpoints<'o>), String> {
-        use crate::store::Spill;
         let dir = &d.dir;
-        let states = dir.join("states.bin");
         let checkpoint = dir.join("checkpoint.bin");
         let mut c = Checkpoints {
             d,
@@ -1855,28 +1894,34 @@ impl<'o> Checkpoints<'o> {
             let err =
                 |e: std::io::Error| format!("cannot resume from {}: {e}", checkpoint.display());
             let open = || std::fs::File::open(&checkpoint).map(std::io::BufReader::new);
+            let claim = crate::disk::claim(dir).map_err(err)?;
             crate::checkpoint::verify(open().map_err(err)?).map_err(err)?;
-            let (b, done) =
-                Builder::load(m, init, &mut In(open().map_err(err)?), d.model, |keep| {
-                    Spill::open(&states, keep)
-                })
-                .map_err(err)?;
+            let (mut b, done) =
+                Builder::load(m, init, &mut In(open().map_err(err)?), d.model, dir).map_err(err)?;
             c.notes.push(format!(
                 "resumed from a checkpoint with {} states, {} of them explored",
                 crate::report::group(b.g.states.len()),
                 crate::report::group(done)
             ));
+            b.g.claim = Some(claim);
             return Ok((b, done, c));
         }
         let err = |e: std::io::Error| format!("cannot keep states in {}: {e}", dir.display());
         std::fs::create_dir_all(dir).map_err(err)?;
-        // An older checkpoint no longer matches the state file.
-        match std::fs::remove_file(&checkpoint) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(err(e)),
-            _ => {}
+        let claim = crate::disk::claim(dir).map_err(err)?;
+        // An older checkpoint no longer matches the other files, some of
+        // which this run may not write.
+        let old = [crate::store::VIEWS, STEPS, FIRST_STEPS].map(|name| dir.join(name));
+        for path in old.iter().chain([&checkpoint]) {
+            match std::fs::remove_file(path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(err(e)),
+                _ => {}
+            }
         }
         let mut b = Builder::new(m, init);
-        b.g.states.spill_to(Spill::open(&states, 0).map_err(err)?);
+        let steps = b.keep_steps || all_steps;
+        b.g.store_in(dir, steps).map_err(err)?;
+        b.g.claim = Some(claim);
         Ok((b, 0, c))
     }
 
@@ -2026,7 +2071,7 @@ pub fn simulate(
                         out.resize(b.g.states.len(), None);
                         // Simulation visits states out of order. Stage each
                         // edge list until the final pass in state order.
-                        out[id as usize] = Some(std::mem::take(&mut b.g.edges));
+                        out[id as usize] = Some(std::mem::take(&mut b.g.edges).into_vec());
                     }
                 }
             }
@@ -2058,7 +2103,7 @@ pub fn simulate(
     for edges in out {
         b.g.edge_start.push(b.g.edges.len() as u32);
         b.g.expanded.push(edges.is_some());
-        b.g.edges.extend(edges.unwrap_or_default());
+        b.g.edges.extend_from_slice(&edges.unwrap_or_default());
     }
     b.g.edge_start.push(b.g.edges.len() as u32);
     b.g.cut.sort_unstable();
@@ -2743,9 +2788,9 @@ mod engine_tests {
             g.memory(),
             g.states.memory()
                 + g.depths.capacity() * 8
-                + g.parent.capacity() * 12
-                + g.edge_start.capacity() * 4
-                + g.edges.capacity() * std::mem::size_of::<Edge>()
+                + g.parent.memory()
+                + g.edge_start.memory()
+                + g.edges.memory()
                 + g.expanded.capacity()
                 + g.cut.capacity() * 8
         );
@@ -2784,9 +2829,9 @@ mod engine_tests {
             "expect \"a\": always x >= was x\nexpect \"b\": possible x == 9\n",
         );
         assert!(!g.complete);
-        assert_eq!((g.edges.len(), g.edge_start.capacity()), (0, 0));
+        assert_eq!((g.edges.len(), g.edge_start.memory()), (0, 0));
         assert!(
-            g.edges.capacity() < 100,
+            g.edges.memory() < 1000,
             "only room for the steps of a state"
         );
         assert_eq!((g.expanded.capacity(), g.cut.capacity()), (0, 0));
@@ -2858,6 +2903,71 @@ mod engine_tests {
                 None => assert_eq!(want, "Holds"),
             }
         }
+    }
+
+    /// A graph kept on disk, stopped and resumed, is the graph in memory. In
+    /// unit tests, lists move to disk after a few entries.
+    #[cfg(unix)]
+    #[test]
+    fn graphs_on_disk_are_the_same() {
+        let dir = crate::disk::tests::temp_dir("graph");
+        let all = "expect \"back\": always possible x == 200\n";
+        for (rules, workers) in [("", 1), ("", 3), (all, 1), (all, 3)] {
+            let m = model(&format!("{COUNTER}{rules}"));
+            let disk = |resume| DiskOptions {
+                dir: dir.clone(),
+                resume,
+                every: std::time::Duration::from_secs(3600),
+                model: 0,
+            };
+            let run = |resume, stop: bool| {
+                let opts = Options {
+                    workers,
+                    stop: Some(Arc::new(move || stop)),
+                    disk: Some(disk(resume)),
+                    ..Options::default()
+                };
+                let init = initial_states(&m).unwrap();
+                explore_with(&m, init, &opts).unwrap().0
+            };
+            for name in [STEPS, FIRST_STEPS] {
+                std::fs::write(dir.join(name), "from an older run").unwrap();
+            }
+            let on_disk = run(false, false);
+            assert_eq!(on_disk.notes.len(), 0, "{:?}", on_disk.notes);
+            let init = initial_states(&m).unwrap();
+            let want = explore_with(&m, init, &Options::default()).unwrap().0;
+            assert_eq!(want.graph.complete, rules == all);
+            assert!(on_disk.graph.parent.memory() < want.graph.parent.memory());
+            for name in [STEPS, FIRST_STEPS] {
+                assert_eq!(dir.join(name).exists(), rules == all);
+            }
+            let same = |ex: Exploration| {
+                let (a, b) = (&ex.graph, &want.graph);
+                assert_eq!(a.states.len(), b.states.len());
+                for s in 0..a.states.len() as u32 {
+                    assert_eq!(a.states.bytes(s), b.states.bytes(s));
+                }
+                assert_eq!((&a.parent, &a.edges), (&b.parent, &b.edges));
+                assert_eq!((&a.edge_start, &a.depths), (&b.edge_start, &b.depths));
+                assert_eq!((a.steps, a.complete), (b.steps, b.complete));
+                assert_eq!(ex.fired, want.fired);
+            };
+            // No other run may write the files that this one still uses.
+            let init = initial_states(&m).unwrap();
+            for resume in [false, true] {
+                let opts = Options {
+                    disk: Some(disk(resume)),
+                    ..Options::default()
+                };
+                let e = explore_with(&m, init.clone(), &opts).err().unwrap();
+                assert!(e.contains("another run is using"), "{e}");
+            }
+            same(on_disk);
+            run(false, true);
+            same(run(true, false));
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -20,6 +20,7 @@
 
 pub mod checkpoint;
 pub mod cli;
+pub mod column;
 pub mod compile;
 pub mod conform;
 #[cfg(unix)]

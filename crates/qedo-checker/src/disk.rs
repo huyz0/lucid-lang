@@ -4,8 +4,8 @@
 //! into memory read-only, so its bytes are read exactly as before but the
 //! operating system keeps in memory only the pages in use: the frontier
 //! being expanded and the recently added states that successors are
-//! compared with. Only the hash table, the place of each state and the graph
-//! stay in memory.
+//! compared with. The lists with an entry per state or step have files of
+//! their own (see [`crate::column`]). Only the hash table stays in memory.
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -19,6 +19,7 @@ mod sys {
     use std::ffi::c_void;
     pub const PROT_READ: i32 = 1;
     pub const MAP_SHARED: i32 = 1;
+    pub const MADV_DONTNEED: i32 = 4;
     extern "C" {
         pub fn mmap(
             addr: *mut c_void,
@@ -29,6 +30,7 @@ mod sys {
             offset: i64,
         ) -> *mut c_void;
         pub fn munmap(addr: *mut c_void, len: usize) -> i32;
+        pub fn madvise(addr: *mut c_void, len: usize, advice: i32) -> i32;
     }
 }
 
@@ -44,14 +46,20 @@ unsafe impl Send for Mapped {}
 unsafe impl Sync for Mapped {}
 
 impl Mapped {
+    /// A mapping of nothing.
+    pub fn empty() -> Mapped {
+        Mapped {
+            // Aligned for every type that a column can hold.
+            ptr: std::ptr::NonNull::<u64>::dangling().as_ptr().cast(),
+            len: 0,
+        }
+    }
+
     /// Maps `len` bytes of `file` from `offset` (a multiple of `ALIGN`).
-    fn new(file: &File, offset: u64, len: usize) -> std::io::Result<Mapped> {
+    pub fn new(file: &File, offset: u64, len: usize) -> std::io::Result<Mapped> {
         use std::os::fd::AsRawFd;
         if len == 0 {
-            return Ok(Mapped {
-                ptr: std::ptr::NonNull::dangling().as_ptr(),
-                len: 0,
-            });
+            return Ok(Mapped::empty());
         }
         // SAFETY: a fresh shared read-only mapping of a file we keep open;
         // the kernel checks the arguments.
@@ -82,6 +90,21 @@ impl Mapped {
     }
 }
 
+impl Mapped {
+    /// Gives back the memory of the pages read so far. They are read again
+    /// from the file (or the system's cache of it) when they are needed.
+    pub fn release(&self) {
+        if self.len > 0 {
+            // SAFETY: the region is a shared read-only mapping of a file, so
+            // dropping its pages does not change what it holds. Failing only
+            // keeps the memory in use.
+            unsafe {
+                sys::madvise(self.ptr as *mut _, self.len, sys::MADV_DONTNEED);
+            }
+        }
+    }
+}
+
 impl Drop for Mapped {
     fn drop(&mut self) {
         if self.len > 0 {
@@ -90,6 +113,36 @@ impl Drop for Mapped {
                 sys::munmap(self.ptr as *mut _, self.len);
             }
         }
+    }
+}
+
+/// Opens (or creates) `path` to read and write, keeping its first `keep`
+/// bytes.
+pub fn open(path: &Path, keep: u64) -> std::io::Result<File> {
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)?;
+    file.set_len(keep)?;
+    Ok(file)
+}
+
+/// Claims the files in `dir` for as long as the result lives, so that no
+/// other run overwrites files that are mapped. Where files cannot be locked,
+/// it claims nothing.
+pub fn claim(dir: &Path) -> std::io::Result<File> {
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join("lock"))?;
+    match file.try_lock() {
+        Err(std::fs::TryLockError::WouldBlock) => {
+            Err(std::io::Error::other("another run is using this directory"))
+        }
+        _ => Ok(file),
     }
 }
 
@@ -104,15 +157,8 @@ impl Spill {
     /// Opens (or creates) `path`, keeping its first `keep` bytes: segments
     /// written before, for a resumed run (0 for a new one).
     pub fn open(path: &Path, keep: u64) -> std::io::Result<Spill> {
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path)?;
-        file.set_len(keep)?;
         Ok(Spill {
-            file,
+            file: open(path, keep)?,
             end: keep.next_multiple_of(ALIGN),
         })
     }
