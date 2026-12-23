@@ -141,7 +141,7 @@ impl Tree {
             E::Unary { .. } => "unary",
             E::Cond { .. } => "conditional",
             E::Call { .. } => "call",
-            E::Quantifier { .. } => "quantifier",
+            E::Quantifier { .. } | E::Fold { .. } => "quantifier",
             E::Index { .. } => "index",
             E::Field { .. } => "field",
             E::Comprehension { .. } => "comprehension",
@@ -201,6 +201,20 @@ impl Tree {
                 for (_, v) in fields {
                     self.add("Field", v)
                 }
+            }
+            E::Fold {
+                first,
+                domain,
+                filter,
+                body,
+                ..
+            } => {
+                self.add("Start", first);
+                self.add("Domain", domain);
+                if let Some(f) = filter {
+                    self.add("Filter", f)
+                }
+                self.add("Body", body);
             }
             E::Quantifier {
                 domain,

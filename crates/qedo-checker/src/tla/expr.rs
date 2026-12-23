@@ -732,6 +732,7 @@ impl Writer<'_> {
                 let elems = self.helper(Helper::Elems);
                 bool_x(format!("\\E {ev} \\in {elems}({events}): {}", test.s), OPEN)
             }
+            K::Fold { .. } => return fail("`fold` is not supported yet"),
             K::Enabled(_) => return fail("`enabled` is not supported yet"),
         })
     }
@@ -1316,6 +1317,10 @@ impl Writer<'_> {
                 let ty = Ty::Map(Box::new(kt), Box::new(v.ty));
                 Ok(X::tight(format!("[{name} \\in {set} |-> {}]", v.s), ty))
             }
+            QuantKind::Choose => Err(super::Why::new(
+                body.span,
+                "`choose` is not supported yet",
+            )),
             QuantKind::ForEach => Err(super::Why::new(
                 domain.span,
                 "`for each` only starts a property",

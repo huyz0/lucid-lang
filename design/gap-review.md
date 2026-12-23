@@ -27,7 +27,7 @@
 |---|---|---|---|
 | Tuples | TLA+, Quint, Alloy | ❌ | **Added**: `(a, b)`, type `(T, U)`. |
 | Set algebra: union, intersection, difference, powerset | TLA+, Quint, Alloy | ◐ (`with`/`without` only) | **Added**: `\|`, `&`, `-`, `powerset(S)`, `subset of`. |
-| map / filter over collections | Quint (`map`, `filter`, `fold`), TLA+ | ❌ | **Added** as Python-style comprehensions: `{f(x) for x in S if P}`, `[… for …]`. `fold` not added: `sum`, `count`, `min`, `max`, `all`, `some` cover the common cases. |
+| map / filter over collections | Quint (`map`, `filter`, `fold`), TLA+ | ❌ | **Added** as Python-style comprehensions: `{f(x) for x in S if P}`, `[… for …]`. `fold` was added later: `fold t from 0 for x in S: t + x`. |
 | Transitive closure / graph reachability | Alloy `^`, TLA+ by recursion | ❌ | **Added**: `closure(R)`, `reachable(R, a, b)` for relations `set of (T, T)`. |
 | `ENABLED` / `enabled` | TLA+, Quint | ❌ | **Added**: `enabled A` predicate, usable in properties. |
 | Strings | Quint (`str`), TLA+ | ❌ | **Rejected**: names are enums or `const Names = {…}`. Strings add little to finite models and bloat state. |

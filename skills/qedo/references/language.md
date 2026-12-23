@@ -70,6 +70,10 @@ type Msg = Request(from: Client)
 
 Quantifiers, which must be parenthesised inside a larger expression: `all x in S: P`, `some x in S: P`, `count x in S: P`, `sum x in S: e`. Several names take every combination: `all a, b in S: …`. A filter goes after `where`: `all a, b in S where a != b: …`. `for each` does the same for a whole property (properties.md).
 
+`choose x in S: P` is the first value that fits, in the order of the values, and an error if none does: `choose n in Nodes: n not in taken`. It always gives the same answer; `pick` tries them all.
+
+`fold t from e for x in S: b` goes through S in order and gives `t` the value of `b` each time: `fold t from 1 for i in 1..n: t * i` is a factorial. It takes several names and `where` too. Both need parentheses inside a larger expression.
+
 Comprehensions look like Python: `{f(x) for x in S if P}`, `[x * 2 for x in l]`, `{k: 0 for k in Names}`. With several names they also take every combination, so `for a, b in S` does not take a pair apart as in Python.
 
 ## Built-ins
@@ -162,6 +166,14 @@ Lock.held = me
 - `actor A is Lock.Owner` takes the place of the module's actor and keeps its variables, steps and handlers. It has as many copies unless it says otherwise.
 - Always write `as`. Patterns work too: `use "patterns/lock" as Lock`.
 
+`use "library/quorums" as Q with Nodes = Server` gives you definitions that many models need. `qedo library` lists the parts, and `qedo library graphs` prints one:
+
+| Part | Constants | Definitions |
+| --- | --- | --- |
+| `library/quorums` | `Nodes` | `is_majority(group)`, `majorities`, `all_meet(groups)` |
+| `library/clocks` | `Procs`, `Max` | `after(mine, received)` for one number; `zero`, `tick(c, p)`, `merge(a, b)`, `at_most(a, b)`, `before(a, b)`, `concurrent(a, b)` for the type `Clock`, with a number for each process |
+| `library/graphs` | `Nodes` | `targets(edges, n)`, `sources(edges, n)`, `both_ways(edges)`, `within(edges, n, steps)`, `all_from(edges, n)`, `distance(edges, a, b)`, `has_cycle(edges)`, `connected(edges)`, `is_tree(edges, root)` |
+
 ## Reserved words
 
 These words cannot be names, except for fields (`Request(from: c)` is fine):
@@ -178,7 +190,7 @@ Words such as `count`, `max`, `next`, `start`, `timer` and `group` have a meanin
 
 ## Not supported yet
 
-The specification describes more than the checker can run. The checker gives an error for `enabled`, `sync` channels, `defer`, `urgent`, `state` blocks and `pause when`. It accepts `weighted`, `memory` and `strategy`, but they do not change a check.
+The specification describes more than the checker can run. The checker gives an error for `sync` channels, `defer`, `urgent`, `state` blocks and `pause when`. It accepts `weighted`, `memory` and `strategy`, but they do not change a check.
 
 ## Example
 

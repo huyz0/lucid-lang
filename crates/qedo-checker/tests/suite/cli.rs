@@ -21,6 +21,7 @@ const USAGE: &str = include_str!("../../src/bin/qedo/usage.txt");
 fn lsp_rejects_extra_arguments_before_starting_stdio() {
     for args in [
         &["lsp", "unexpected.qed"][..],
+        &["dap", "unexpected.qed"],
         &["mcp", "unexpected.qed"],
         &["mcp", "unexpected.qed", "--version"],
     ] {
@@ -55,6 +56,7 @@ fn usage_lists_all_commands() {
             "induct",
             "export",
             "patterns",
+            "library",
             "extract",
             "instrument",
             "instrument",
@@ -63,6 +65,7 @@ fn usage_lists_all_commands() {
             "bind",
             "locations",
             "lsp",
+            "dap",
             "mcp",
             "bindings",
             "service",

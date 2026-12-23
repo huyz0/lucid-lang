@@ -35,6 +35,11 @@ pub fn ty_of(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>) -> Option<Ty
             kind: QuantKind::Map,
             ..
         } => None,
+        K::Quant {
+            kind: QuantKind::Choose,
+            domain,
+            ..
+        } => element_ty(ty(domain)?),
         K::Not(_)
         | K::Quant { .. }
         | K::IsAt(..)

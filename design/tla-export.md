@@ -82,7 +82,8 @@ configuration to be sure.
 ## What is left out
 
 TLA+ has no way to say `always possible`, `next` or `until`. The command names
-these rules and leaves them out. A model with a step that has no translation is
+these rules and leaves them out. It does the same with rules that use `enabled`,
+`fold` or `choose`, which have no translation yet. A model with a step that has no translation is
 refused, with the line (and the file, for a part of the model that comes from
 another one). That happens when a loop inside one step goes through a
 collection that changes and may hold more than 32 values (which counts for

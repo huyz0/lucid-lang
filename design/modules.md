@@ -23,7 +23,8 @@ $ qedo check transfer.qed
 ```
 
 The path is relative to the file that has the `use`, and a module can use other
-modules. A path like `patterns/lock` names a [built-in model](patterns.md).
+modules. A path like `patterns/lock` names a [built-in model](patterns.md), and one like `library/quorums`
+a part of the [library](library.md).
 There is no difference between a module and a model, so check each module alone
 first.
 
@@ -105,5 +106,6 @@ calls `min` and your model declares its own `min`, Qedo asks for another name.
 ## How it works
 
 `qedo_core::modules` replaces each `use` by the declarations before anything
-else sees the model. The checker and `qedo induct` need no special case. The tests check that each model in this repository
-has the same states, steps and results when another file uses it.
+else sees the model. The checker and `qedo induct` need no special case. The
+tests check that each model in this repository has the same states, steps and
+results when another file uses it.

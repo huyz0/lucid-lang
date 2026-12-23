@@ -7,6 +7,7 @@
 | `qedo check a.qed [b.qed …]` | checks each model, prints results | 0 all hold, 1 a property fails, 2 model error, 3 nothing failed but `max states` or the time limit stopped the check, or a `possible` goal was not found in the part that was explored |
 | `qedo check --json a.qed` | the same as Qedo View JSON (one file) | same |
 | `qedo patterns [name]` | lists the built-in models for `refines`, or prints one | 0, 2 unknown name |
+| `qedo library [name]` | lists the built-in modules for `use`, or prints one | 0, 2 unknown name |
 | `qedo induct a.qed` | proves rules for every value of the swept constants (needs `z3`) | 0 all proved, 1 an initial state breaks a rule, 2 not proved |
 | `qedo export --tla a.qed [--out DIR]` | writes the model for TLA+'s checker, TLC | 0, 2 the model has a mistake or a step without a translation |
 | `qedo verify …`, `qedo tests …` | check real code against the model | see conformance.md |
@@ -105,7 +106,7 @@ check:
 | `explore only where P` | keep states where P is false but do not expand them (TLC `CONSTRAINT`) | off |
 | `deadlock off` / `deadlock on` | the automatic deadlock check | on |
 | `symmetry auto` / `symmetry off` | check states that differ only in which copy is which once; not used with liveness or event-pattern properties | `auto` |
-| `skip orders on` / `skip orders off` | when steps have nothing to do with each other, follow them in one order only (partial-order reduction). Verdicts stay the same, but fewer states are counted and a counterexample may not be the shortest. Helps when copies take several steps on their own variables or pass messages down a line; saves little when every step touches shared state. A note says when it cannot be used: with temporal rules, patterns, `always possible`, rules with `was` or `last step is`, monitors, `ignore`, `max depth`, random runs, or in Studio, which shows the whole graph | `off` |
+| `skip orders on` / `skip orders off` | when steps have nothing to do with each other, follow them in one order only (partial-order reduction). Verdicts stay the same, but fewer states are counted and a counterexample may not be the shortest. Helps when copies take several steps on their own variables or pass messages down a line; saves little when every step touches shared state. A note says when it cannot be used: with temporal rules, patterns, `always possible`, rules with `was`, `last step is` or `enabled`, monitors, `ignore`, `max depth`, random runs, or in Studio, which shows the whole graph | `off` |
 | `engine explore` / `engine simulate` | visit every state, or follow `runs N` random runs from `seed N` | `explore` |
 | `ignore x` | leave a variable out of what tells states apart (one that only records); `engine simulate` still tells them apart by it | none |
 | `memory`, `strategy` | accepted, no effect yet (a note says so) | |
@@ -144,11 +145,11 @@ The checker stores every reachable state. The product of all variable ranges is 
 | `no initial state satisfies the assume conditions` | the `assume`s contradict each other or the initial values |
 | `this expression is too long` | a line may chain at most 1000 operators; split it with `def` |
 | `unknown check setting` | see the table above |
-| `` `enabled` / `sync` / `defer` … not supported by the checker yet `` | rewrite without them (an explicit guard condition, a buffered channel) |
+| `` `sync` / `defer` … not supported by the checker yet `` | rewrite without them (an explicit guard condition, a buffered channel) |
 
 ## JSON and pictures
 
-`qedo check --json model.qed` prints `{"version", "models": [{"name", "sweep", "globals", "actors", "channels", "properties", "check": {"states", "all_hold", "incomplete", "results": [{"name", "verdict", "reason", "trace"}], "graph"}}]}`; the state graph is included for models with at most 64 states, unless orders of steps were skipped (then `"skipped_orders": true`). Read it with a script when you need exact values.
+`qedo check --json model.qed` prints `{"version", "models": [{"name", "sweep", "globals", "actors", "channels", "properties", "check": {"states", "all_hold", "incomplete", "coverage": [{"name", "line", "lines", "happened"}], "results": [{"name", "verdict", "reason", "trace"}], "graph"}}]}`; the state graph is included for models with at most 64 states, unless orders of steps were skipped (then `"skipped_orders": true`). Read it with a script when you need exact values.
 
 In the qedo repo, `web/qedo-render` turns a model into SVG or PNG (model diagram, state, timeline, sequence diagram, state graph):
 

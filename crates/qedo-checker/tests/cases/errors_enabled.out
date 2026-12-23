@@ -1,0 +1,89 @@
+error: `enabled` is only allowed in properties and definitions
+ --> 5:11
+  |
+5 | const D = enabled Go
+  |           ^^^^^^^^^^
+error: constants, types and sizes cannot use the definition `ready`
+ --> 8:15
+  |
+8 | const Ready = ready
+  |               ^^^^^
+  = help: write the value out here
+error: `enabled` is only allowed in properties and definitions
+  --> 15:10
+   |
+15 |     when enabled P.Go2
+   |          ^^^^^^^^^^^^^
+error: `enabled` is only allowed in properties, not in a step
+  --> 18:10
+   |
+18 |     when not ready
+   |          ^^^^^^^^^
+error: expected an event: an action like `Go`, a step like `A[1].Send`, or a message like `(A sends M)`
+  --> 21:38
+   |
+21 | expect "a condition": always enabled [x == 1]
+   |                                      ^^^^^^^^
+error: `Stop` is not an event; expected an action like `Go`, a step like `A[1].Send`, or a message like `(A sends M)`
+  --> 22:40
+   |
+22 | expect "not an action": always enabled Stop
+   |                                        ^^^^
+error: `enabled` takes a message in parentheses, like `enabled (A sends M)`
+  --> 23:33
+   |
+23 | expect "no parentheses": always enabled P sends 1
+   |                                 ^^^^^^^^^^^^^^^^^
+error: `enabled` takes a message in parentheses, like `enabled (A sends M)`
+  --> 24:50
+   |
+24 | expect "no parentheses here": always (x == 1 and enabled P sends 1)
+   |                                                  ^^^^^^^^^^^^^^^^^
+error: `enabled` takes a message in parentheses, like `enabled (A sends M)`
+  --> 25:59
+   |
+25 | expect "no parentheses, for some": always some i in 0..1: enabled P sends i
+   |                                                           ^^^^^^^^^^^^^^^^^
+error: event patterns (`sends`, `receives`, `then`) are only allowed in `never (…)`, `scenario`, `last step is` and monitors
+  --> 26:46
+   |
+26 | expect "no question": always some i in 0..1: P sends i
+   |                                              ^^^^^^^^^
+error: an event pattern must be used as `never (pattern)` or in a `scenario`
+  --> 27:34
+   |
+27 | expect "a message alone": always P sends 1
+   |                                  ^^^^^^^^^
+error: expected an event: an action like `Go`, a step like `A[1].Send`, or a message like `(A sends M)`
+  --> 28:36
+   |
+28 | expect "two steps": always enabled (Go then Go)
+   |                                    ^^^^^^^^^^^^
+error: `Go` is not an action or a process step
+  --> 29:45
+   |
+29 | expect "another actor": always enabled P[1].Go
+   |                                             ^^
+error: `k` is not defined
+  --> 30:51
+   |
+30 | expect "out of scope": always enabled (P[1] sends k)
+   |                                                   ^
+   = help: declare it with `var`, `const`, `def` or `type`
+error: `t` is not defined
+  --> 31:69
+   |
+31 | expect "the result": always (fold t from 0 for i in 1..2: t + i) == t
+   |                                                                     ^
+   = help: declare it with `var`, `const`, `def` or `type`
+error: these can never be equal: the left side is int, the right side is none
+  --> 32:27
+   |
+32 | expect "the name": always (choose y in 0..1: y == x) == y
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: `y` is not defined
+  --> 32:57
+   |
+32 | expect "the name": always (choose y in 0..1: y == x) == y
+   |                                                         ^
+   = help: declare it with `var`, `const`, `def` or `type`

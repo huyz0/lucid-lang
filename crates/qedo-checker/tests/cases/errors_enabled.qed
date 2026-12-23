@@ -1,0 +1,32 @@
+# Where `enabled`, `fold` and `choose` do not fit.
+model "Errors"
+
+const C = 1
+const D = enabled Go
+var x: 0..1 = 0
+def ready = enabled Go
+const Ready = ready
+
+actor P count 2:
+    action Go2:
+        x = 1
+
+action Go:
+    when enabled P.Go2
+    x = 1
+action Skip:
+    when not ready
+    x = 0
+
+expect "a condition": always enabled [x == 1]
+expect "not an action": always enabled Stop
+expect "no parentheses": always enabled P sends 1
+expect "no parentheses here": always (x == 1 and enabled P sends 1)
+expect "no parentheses, for some": always some i in 0..1: enabled P sends i
+expect "no question": always some i in 0..1: P sends i
+expect "a message alone": always P sends 1
+expect "two steps": always enabled (Go then Go)
+expect "another actor": always enabled P[1].Go
+expect "out of scope": always enabled (P[1] sends k)
+expect "the result": always (fold t from 0 for i in 1..2: t + i) == t
+expect "the name": always (choose y in 0..1: y == x) == y

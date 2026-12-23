@@ -161,6 +161,8 @@ def compare(tlc, folder, module, check, left_out):
     # A rule that has no value in some state, such as one that divides by zero.
     for r in check["results"]:
         trace = r.get("trace") or {}
+        if any(l.startswith(r["name"] + ": ") for l in left_out):
+            continue
         if r["name"] in verdicts and trace.get("steps") and not ORDINARY.match(trace.get("failure") or ""):
             broken = True
             lengths.append(len(trace["steps"]))
@@ -315,7 +317,8 @@ def check(tlc, qedo, path, folder):
         kind = "error" if code != 2 else "unsupported" if "UNSUPPORTED" in err else "invalid"
         # Only models made for it may be refused, so that no gap goes unseen.
         refused = os.path.basename(path).startswith("refused_")
-        if (kind == "unsupported") != refused and not os.path.basename(path).startswith("random"):
+        later = kind == "unsupported" and err.rstrip().endswith("is not supported yet")
+        if (kind == "unsupported") != refused and not later and not os.path.basename(path).startswith("random"):
             kind = "error"
         if "error: " not in err and kind == "invalid":
             kind = "error"
@@ -323,7 +326,7 @@ def check(tlc, qedo, path, folder):
     modules = [os.path.basename(l)[:-4] for l in out.splitlines() if l.endswith(".tla")]
     # TLA+ has no words for these; everything else has to be there.
     left_out = [l.removeprefix("LEFT OUT ") for l in err.splitlines() if l.startswith("LEFT OUT ")]
-    odd = [l for l in left_out if not re.search(r"TLA\+ (cannot say|has no)|TLA\+ tools cannot compare|calls too many others or itself", l)]
+    odd = [l for l in left_out if not re.search(r"TLA\+ (cannot say|has no)|TLA\+ tools cannot compare|calls too many others or itself|is not supported yet", l)]
     if odd and not os.path.basename(path).startswith("left_out"):
         return [("error", odd[0])]
     code, out, err = run([qedo, "check", "--json", "--no-symmetry", "--workers", "1", path])

@@ -3,7 +3,7 @@
 
 use qedo_checker::explore::Options;
 use qedo_checker::{check_with, Verdict};
-use qedo_core::patterns;
+use qedo_core::{library, patterns};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -142,4 +142,13 @@ fn the_command_lists_and_prints() {
     assert_eq!(code, Some(2));
     assert!(out.contains("there is no pattern `locks`"), "{out}");
     assert_eq!(qedo(&["patterns", "lock", "once"]).0, Some(2));
+    let (code, out) = qedo(&["library"]);
+    assert_eq!((code, out.lines().count()), (Some(0), library::ALL.len()));
+    let quorums = "\nlibrary/quorums: Groups of nodes, and which of them are a majority.\n";
+    assert!(out.contains(quorums), "{out}");
+    let (code, out) = qedo(&["library", "library/clocks"]);
+    assert!(code == Some(0) && library::ALL.contains(&("clocks", &out)));
+    let (code, out) = qedo(&["library", "clock"]);
+    assert_eq!(code, Some(2));
+    assert!(out.contains("there is no library `clock`"), "{out}");
 }

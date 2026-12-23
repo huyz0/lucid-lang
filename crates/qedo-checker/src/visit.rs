@@ -2,12 +2,13 @@
 //! know what a model reads or names (`ignore`, symmetry).
 
 use crate::ir::*;
+use qedo_core::ast::AssignOp;
 
 /// Every subexpression of `e`, `e` first.
 pub fn walk(e: &E, f: &mut dyn FnMut(&E)) {
     f(e);
     match &e.k {
-        K::Lit(_) | K::Global(_) | K::Own { .. } | K::Local(_) | K::Me | K::Enabled(_) => {}
+        K::Lit(_) | K::Global(_) | K::Own { .. } | K::Local(_) | K::Me => {}
         K::Field(a, _)
         | K::Neg(a)
         | K::Not(a)
@@ -62,7 +63,21 @@ pub fn walk(e: &E, f: &mut dyn FnMut(&E)) {
             }
             walk(body, f);
         }
-        K::LastStep(p) => event_pat(p, &mut |x| walk(x, f)),
+        K::Fold {
+            first,
+            domain,
+            filter,
+            body,
+            ..
+        } => {
+            walk(first, f);
+            walk(domain, f);
+            if let Some(x) = filter {
+                walk(x, f);
+            }
+            walk(body, f);
+        }
+        K::LastStep(p) | K::Enabled(p) => event_pat(p, &mut |x| walk(x, f)),
     }
 }
 
@@ -228,6 +243,28 @@ pub fn model(m: &Model, f: &mut dyn FnMut(&E, Option<Slot>)) {
             check(&inst.check, &mut |e| f(e, None));
         }
     }
+}
+
+/// Whether a step reads global slot `s`, so that its value may decide
+/// whether the step can happen, and something asks that.
+pub fn asked(m: &Model, s: Slot) -> bool {
+    let (mut read, mut asked) = (false, false);
+    model(m, &mut |e, _| {
+        walk(e, &mut |x| {
+            read |= matches!(x.k, K::Global(g) if g == s);
+            asked |= matches!(x.k, K::Enabled(_));
+        });
+    });
+    // `x += 1` and `x[i] = 1` read `x` without an expression for it.
+    let mut code = m.programs.iter().flat_map(|p| &p.code);
+    let changes = |i: &I| match i {
+        I::Assign { target, op, .. } => {
+            let part = *op != AssignOp::Set || !target.path.is_empty();
+            part && target_slot(target) == Some(s)
+        }
+        _ => false,
+    };
+    asked && (read || code.any(|ins| changes(&ins.i)))
 }
 
 /// Whether anything in the model reads global slot `s` other than to

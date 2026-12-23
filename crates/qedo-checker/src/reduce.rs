@@ -353,6 +353,13 @@ fn possible(m: &Model) -> Result<(), &'static str> {
     if !s.ignored().is_empty() {
         return Err("`ignore` leaves variables out of the states");
     }
+    let mut asks = false;
+    visit::model(m, &mut |e, _| {
+        visit::walk(e, &mut |x| asks |= matches!(x.k, K::Enabled(_)));
+    });
+    if asks {
+        return Err("`enabled` may depend on every variable");
+    }
     let mut looks_back = false;
     for inst in m.properties.iter().flat_map(|p| &p.instances) {
         match &inst.check {

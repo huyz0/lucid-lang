@@ -94,6 +94,15 @@ pub enum K {
         filter: Option<Box<E>>,
         body: Box<E>,
     },
+    /// `fold t from e for x in S: e`; `result` holds the result so far.
+    Fold {
+        result: Local,
+        first: Box<E>,
+        binds: Vec<Local>,
+        domain: Box<E>,
+        filter: Option<Box<E>>,
+        body: Box<E>,
+    },
     /// `x is at label`
     IsAt(Box<E>, Sym),
     /// `x is done`
@@ -104,8 +113,8 @@ pub enum K {
     Was(Box<E>),
     /// `last step is E`
     LastStep(Box<EventPat>),
-    /// `enabled A`: some unit in the list can take a step.
-    Enabled(Vec<u32>),
+    /// `enabled A`: some step from this state fits the pattern.
+    Enabled(Box<EventPat>),
 }
 
 impl E {
@@ -250,25 +259,43 @@ pub enum I {
 /// Where a process step starting at `at` can go: the steps after its `then`s,
 /// and whether it can finish the process.
 pub fn step_exits(code: &[Ins], at: usize) -> (Vec<usize>, bool) {
+    let mut next = Vec::new();
+    let mut done = false;
+    walk_step(code, at, &mut |pc, ends| match (&code[pc].i, ends) {
+        (I::Then { next: to, .. } | I::Again { head: to, .. }, true) => next.push(*to),
+        (I::Stop | I::End, _) => done = true,
+        _ => {}
+    });
+    next.sort_unstable();
+    next.dedup();
+    (next, done)
+}
+
+/// The positions that a process step starting at `at` can reach.
+pub(crate) fn step_code(code: &[Ins], at: usize) -> Vec<usize> {
+    let mut out = Vec::new();
+    walk_step(code, at, &mut |pc, _| out.push(pc));
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// Calls `f` with each position that a process step starting at `at` can
+/// reach, and whether the step ends there. A position may come up again.
+fn walk_step(code: &[Ins], at: usize, f: &mut dyn FnMut(usize, bool)) {
     let mut seen = std::collections::HashSet::new();
     // With each place, whether something has run, and where the step started
     // or the loop that it went back to since.
     let mut todo = vec![(at, false, at)];
-    let mut next = Vec::new();
-    let mut done = false;
     while let Some((pc, ran, from)) = todo.pop() {
         if pc >= code.len() || !seen.insert((pc, ran, from)) {
             continue;
         }
         let ran = ran || code[pc].acts;
+        let start = todo.len();
         match &code[pc].i {
-            I::Then { next: n, .. } => next.push(*n),
-            I::Again { head, .. } => match ran || from <= *head {
-                true => next.push(*head),
-                false => todo.push((*head, ran, *head)),
-            },
-            I::Stop | I::End => done = true,
-            I::Fail(_) => {}
+            I::Again { head, .. } if !ran && from > *head => todo.push((*head, ran, *head)),
+            I::Then { .. } | I::Again { .. } | I::Stop | I::End | I::Fail(_) => {}
             I::Jump(t) => todo.push((*t, ran, from)),
             I::JumpIfNot(_, t) | I::Match { otherwise: t, .. } | I::ForNext { exit: t, .. } => {
                 todo.push((*t, ran, from));
@@ -276,10 +303,8 @@ pub fn step_exits(code: &[Ins], at: usize) -> (Vec<usize>, bool) {
             }
             _ => todo.push((pc + 1, ran, from)),
         }
+        f(pc, todo.len() == start);
     }
-    next.sort_unstable();
-    next.dedup();
-    (next, done)
 }
 
 #[derive(Clone, Debug, Default)]
@@ -436,6 +461,8 @@ pub enum Event {
     Step {
         who: Option<(u32, u32)>,
         name: Sym,
+        /// Where a process step starts in its program. Labels can repeat.
+        at: u32,
     },
     Send {
         who: Option<(u32, u32)>,

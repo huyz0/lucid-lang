@@ -1,0 +1,46 @@
+# The search stops at a bound for `int`, but the model can go on.
+model "Enabled past the bound"
+
+type Point = { x: int }
+channel points: Point max 1
+channel wire: int max 1
+var x: int = 0
+var p: Point = Point { x: 0 }
+var small: 0..1 = 0
+var sent: bool = false
+
+action Up:
+    x += 1
+action Move:
+    p = Point { x: x + 1 }
+action Small:
+    small += x
+
+actor Pointer:
+    action point:
+        send Point { x: x + 1 } on points
+    on _ from points:
+        small = small
+
+actor Sender:
+    process:
+        loop:
+            when not sent
+            sent = true
+            send x + 1 on wire
+            then more
+            x += 1
+
+actor Reader:
+    on _ from wire:
+        sent = false
+
+expect "up": always enabled Up
+expect "a field": always enabled Move
+expect "a message": always (Sender is at start and not sent implies enabled (Sender sends _))
+expect "a message with a field": always (enabled Pointer.point implies enabled (Pointer sends Point { x: x + 1 }))
+expect "a process": always (Sender is at more implies enabled Sender.more)
+expect "an error is not a step": always (enabled Small == (small + x in 0..1))
+
+check:
+    int in -1..2
