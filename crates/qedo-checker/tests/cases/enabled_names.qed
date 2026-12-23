@@ -1,0 +1,34 @@
+# A name in `enabled (A sends …)` is the nearest one, as in any expression.
+model "Names in a message"
+
+const Names = {ana, ben}
+type Ask = Of(who: Names) | Stop | cat
+channel c: Names max 1
+channel asks: Ask max 1
+var log: list of 0..1 max 2 = []
+
+actor S:
+    var got: 0..1 = 0
+    action Go:
+        send ben on c
+    action Tell:
+        send Of(ben) on asks
+    action Log:
+        log = append(log, 1)
+    on _ from c:
+        got = 1
+    on _ from asks:
+        got = 0
+
+def via(ana: Names) = enabled (S sends ana)
+
+expect "a parameter": always (via(ben) == enabled S.Go and not via(ana))
+expect "a name": always all ana in {ben}: enabled S.Tell == enabled (S sends Of(ana))
+expect "a value": always not enabled (S sends ana) and not enabled (S sends Of(ana))
+expect "a variant": always (not enabled (S sends Stop) and enabled S.Tell == enabled (S sends Of))
+expect "another name": always not enabled (S sends cat)
+expect "a full log": always enabled S.Log
+
+check:
+    ignore log
+    deadlock off

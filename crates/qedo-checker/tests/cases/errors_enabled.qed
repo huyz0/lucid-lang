@@ -5,6 +5,7 @@ const C = 1
 const D = enabled Go
 var x: 0..1 = 0
 def ready = enabled Go
+const Ready = ready
 
 actor P count 2:
     action Go2:

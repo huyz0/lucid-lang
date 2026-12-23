@@ -1,5 +1,6 @@
 use "folds.qed" as F with N = 3
 var t: 0..3 = 0
+expect "a variable of a module": always enabled (F.P[1] sends F.x) or enabled (F.P[1] sends F.least) or enabled (F.P[1] sends F.N)
 ===== folds.qed
 const N = 2
 var x: 0..3 = 0
@@ -13,6 +14,7 @@ def can(p: P) = enabled p.Go or enabled P[1].Go or enabled (P[N] sends x) and x 
 def sent(n: 0..9) = enabled (P[N] sends n) or enabled (P[1] sends _) or enabled (P[1] sends N)
 =====>
 var t: 0..3 = 0
+expect "a variable of a module": (always (or (or (enabled (sends ([] F.P 1) F.x)) (enabled (sends ([] F.P 1) F.least))) (enabled (sends ([] F.P 1) F.N))))
 var F.x: 0..3 = 0
 var F.t: 0..3 = 0
 actor F.P count 2:

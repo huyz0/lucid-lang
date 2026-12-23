@@ -122,6 +122,8 @@ fn quantifiers() {
         "(sum [a in Accounts] (. a money))",
     );
     check("f(all x in S: P)", "(call f (all [x in S] P))");
+    // `fold` can also be a name.
+    check("fold + 1", "(+ fold 1)");
 }
 
 #[test]

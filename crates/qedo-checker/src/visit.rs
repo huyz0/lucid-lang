@@ -238,6 +238,19 @@ pub fn model(m: &Model, f: &mut dyn FnMut(&E, Option<Slot>)) {
     }
 }
 
+/// Whether a step reads global slot `s`, so that its value may decide
+/// whether the step can happen, and something asks that.
+pub fn asked(m: &Model, s: Slot) -> bool {
+    let (mut read, mut asked) = (false, false);
+    model(m, &mut |e, _| {
+        walk(e, &mut |x| {
+            read |= matches!(x.k, K::Global(g) if g == s);
+            asked |= matches!(x.k, K::Enabled(_));
+        });
+    });
+    read && asked
+}
+
 /// Whether anything in the model reads global slot `s` other than to
 /// compute a new value of `s` itself.
 pub fn steers(m: &Model, s: Slot) -> bool {

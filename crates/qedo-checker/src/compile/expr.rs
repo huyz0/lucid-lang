@@ -484,6 +484,7 @@ impl Compiler<'_> {
     pub fn pattern(&mut self, cx: &mut Cx, e: &ast::Expr) -> Pat {
         match &e.kind {
             ExprKind::Name(n) if n.name == "_" => Pat::Any,
+            ExprKind::Name(n) if cx.asks && self.hides(cx, &n.name) => Pat::Eq(self.expr(cx, e)),
             ExprKind::Name(n) => match self.globals.get(&n.name).cloned() {
                 Some(G::EnumConst(s)) | Some(G::Variant(s, _)) => Pat::Variant(s, vec![]),
                 Some(G::Const(_)) => Pat::Eq(self.expr(cx, e)),
@@ -900,9 +901,9 @@ impl Compiler<'_> {
         self.actor_named(cx, &name.name)
     }
 
-    /// The actor that `name` means here, unless it is a local name or a
-    /// variable or definition of the actor or monitor around.
-    fn actor_named(&self, cx: &Cx, name: &str) -> Option<u32> {
+    /// Whether something here has `name`, so that it is not the global one: a
+    /// local name, or a variable or definition of the actor or monitor.
+    fn hides(&self, cx: &Cx, name: &str) -> bool {
         let own = cx.actor.is_some_and(|a| {
             let scope = &self.actor_scopes[a as usize];
             scope.vars.contains_key(name) || scope.defs.contains_key(name)
@@ -913,7 +914,13 @@ impl Compiler<'_> {
                 .is_some_and(|v| v.contains_key(name))
         };
         let me = name == "me" && cx.actor.is_some();
-        if me || own || cx.monitor.is_some_and(watched) || cx.lookup(name).is_some() {
+        me || own || cx.monitor.is_some_and(watched) || cx.lookup(name).is_some()
+    }
+
+    /// The actor that `name` means here, unless it is a local name or a
+    /// variable or definition of the actor or monitor around.
+    fn actor_named(&self, cx: &Cx, name: &str) -> Option<u32> {
+        if self.hides(cx, name) {
             return None;
         }
         match self.globals.get(name) {

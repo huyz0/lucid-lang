@@ -13,6 +13,7 @@ use crate::ty::{Misfit, Ty};
 use crate::value::Value;
 use qedo_core::ast::AssignOp;
 use qedo_core::Span;
+use std::cell::Cell;
 use std::sync::Arc;
 
 /// One result of trying a unit in a state.
@@ -292,6 +293,15 @@ pub(crate) fn can_step(env: &Env, pat: &EventPat, frame: &mut Vec<Value>) -> R<b
     let mut out = Vec::new();
     // The search stops at a bound for `int`, but the model does not have it.
     let int_bound = (i64::MIN, i64::MAX);
+    let env = &Env {
+        state: env.state,
+        me: env.me,
+        events: env.events,
+        progress: env.progress,
+        int_bound,
+        depth: Cell::new(env.depth.get()),
+        ..Env::new(env.m, env.prev)
+    };
     for (u, unit) in env.m.units.iter().enumerate() {
         // Most units have one action, which says enough to pass them over.
         if let (EventPat::Step { name, .. }, UnitKind::Program { event, .. }) = (pat, &unit.kind) {

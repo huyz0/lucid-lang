@@ -1278,7 +1278,7 @@ impl<'n> Names<'n> {
 
     /// A pattern binds every name in it that is not a value.
     fn pattern(&mut self, e: &mut Expr) {
-        self.expect_dotted(e, true);
+        self.expect_dotted(e, !self.asks);
         match &mut e.kind {
             ExprKind::Name(n) if self.asks && n.name != "_" => self.name(n),
             ExprKind::Name(n) => {

@@ -1,0 +1,10 @@
+Checking "Names in a message"
+  ✓ "a parameter" holds
+  ✓ "a name" holds
+  ✓ "a value" holds
+  ✓ "a variant" holds
+  ✓ "another name" holds
+  ✓ "a full log" holds
+  ✓ no runtime errors
+All 7 properties hold in all 8 reachable states.
+Note: `ignore log`: a rule uses `enabled`, and whether a step can happen may depend on `log`, so treating states that differ only in it as the same can hide or invent failures.

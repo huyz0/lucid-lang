@@ -3,66 +3,72 @@ error: `enabled` is only allowed in properties and definitions
   |
 5 | const D = enabled Go
   |           ^^^^^^^^^^
+error: constants, types and sizes cannot use the definition `ready`
+ --> 8:15
+  |
+8 | const Ready = ready
+  |               ^^^^^
+  = help: write the value out here
 error: `enabled` is only allowed in properties and definitions
-  --> 14:10
+  --> 15:10
    |
-14 |     when enabled P.Go2
+15 |     when enabled P.Go2
    |          ^^^^^^^^^^^^^
 error: `enabled` is only allowed in properties, not in a step
-  --> 17:10
+  --> 18:10
    |
-17 |     when not ready
+18 |     when not ready
    |          ^^^^^^^^^
 error: expected an event: an action like `Go`, a step like `A[1].Send`, or a message like `(A sends M)`
-  --> 20:38
+  --> 21:38
    |
-20 | expect "a condition": always enabled [x == 1]
+21 | expect "a condition": always enabled [x == 1]
    |                                      ^^^^^^^^
 error: `Stop` is not an event; expected an action like `Go`, a step like `A[1].Send`, or a message like `(A sends M)`
-  --> 21:40
+  --> 22:40
    |
-21 | expect "not an action": always enabled Stop
+22 | expect "not an action": always enabled Stop
    |                                        ^^^^
 error: `enabled` takes a message in parentheses, like `enabled (A sends M)`
-  --> 22:33
+  --> 23:33
    |
-22 | expect "no parentheses": always enabled P sends 1
+23 | expect "no parentheses": always enabled P sends 1
    |                                 ^^^^^^^^^^^^^^^^^
 error: `enabled` takes a message in parentheses, like `enabled (A sends M)`
-  --> 23:50
+  --> 24:50
    |
-23 | expect "no parentheses here": always (x == 1 and enabled P sends 1)
+24 | expect "no parentheses here": always (x == 1 and enabled P sends 1)
    |                                                  ^^^^^^^^^^^^^^^^^
 error: expected an event: an action like `Go`, a step like `A[1].Send`, or a message like `(A sends M)`
-  --> 24:36
+  --> 25:36
    |
-24 | expect "two steps": always enabled (Go then Go)
+25 | expect "two steps": always enabled (Go then Go)
    |                                    ^^^^^^^^^^^^
 error: `Go` is not an action or a process step
-  --> 25:45
+  --> 26:45
    |
-25 | expect "another actor": always enabled P[1].Go
+26 | expect "another actor": always enabled P[1].Go
    |                                             ^^
 error: `k` is not defined
-  --> 26:51
+  --> 27:51
    |
-26 | expect "out of scope": always enabled (P[1] sends k)
+27 | expect "out of scope": always enabled (P[1] sends k)
    |                                                   ^
    = help: declare it with `var`, `const`, `def` or `type`
 error: `t` is not defined
-  --> 27:69
+  --> 28:69
    |
-27 | expect "the result": always (fold t from 0 for i in 1..2: t + i) == t
+28 | expect "the result": always (fold t from 0 for i in 1..2: t + i) == t
    |                                                                     ^
    = help: declare it with `var`, `const`, `def` or `type`
 error: these can never be equal: the left side is int, the right side is none
-  --> 28:27
+  --> 29:27
    |
-28 | expect "the name": always (choose y in 0..1: y == x) == y
+29 | expect "the name": always (choose y in 0..1: y == x) == y
    |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 error: `y` is not defined
-  --> 28:57
+  --> 29:57
    |
-28 | expect "the name": always (choose y in 0..1: y == x) == y
+29 | expect "the name": always (choose y in 0..1: y == x) == y
    |                                                         ^
    = help: declare it with `var`, `const`, `def` or `type`
