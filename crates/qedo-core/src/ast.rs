@@ -97,9 +97,13 @@ pub enum ItemKind {
         alias: Option<Ident>,
         with: Vec<(Ident, Expr)>,
     },
-    /// `refines "bank.qed" where money means alice + bob`
+    /// `refines "bank.qed" (progress) where money means alice + bob`
     Refines {
         path: StrLit,
+        /// Whether what the simpler model does must happen here too.
+        progress: bool,
+        /// `money`, `Client.money`, `Client is at pay` or `Client is done`,
+        /// and what it means.
         means: Vec<(Ident, Expr)>,
     },
 }

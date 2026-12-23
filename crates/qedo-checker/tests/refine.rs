@@ -1,7 +1,7 @@
 //! `refines`: a detailed model against a simpler one.
 
 use qedo_checker::explore::Options;
-use qedo_checker::{check_with, Verdict};
+use qedo_checker::{check_with, Report, Verdict};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -10,17 +10,29 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// Whether the detailed model starts like the simpler one, and whether its
-/// steps are steps of that model, or the first error.
-fn refines(simple: &str, detailed: &str) -> Result<[bool; 2], String> {
+fn reports(simple: &str, detailed: &str) -> Result<Vec<Report>, String> {
     let simple = simple.to_owned();
     let opts = Options {
         load: Some(Arc::new(move |_| Ok(simple.clone()))),
         max_states: Some(3000),
         ..Options::default()
     };
+    check_with(detailed, &opts).map_err(|errors| errors[0].message.clone())
+}
+
+/// The rules that fail for a detailed model that says itself how it refines.
+fn failures(simple: &str, detailed: &str) -> Vec<String> {
+    let reports = reports(simple, detailed).unwrap_or_else(|e| panic!("{e}\n{detailed}"));
+    let results = reports.iter().flat_map(|r| &r.results);
+    let failed = results.filter(|r| matches!(r.verdict, Verdict::Fails(_)));
+    failed.map(|r| r.name.clone()).collect()
+}
+
+/// Whether the detailed model starts like the simpler one, and whether its
+/// steps are steps of that model, or the first error.
+fn refines(simple: &str, detailed: &str) -> Result<[bool; 2], String> {
     let detailed = format!("{detailed}\nrefines \"simple.qed\"\n");
-    let reports = check_with(&detailed, &opts).map_err(|errors| errors[0].message.clone())?;
+    let reports = reports(simple, &detailed)?;
     // A model without a valid initial state has no results.
     if reports.iter().any(|r| r.results.is_empty()) {
         return Err("no initial state".into());
@@ -52,6 +64,35 @@ fn models(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// A fair run of a model has the progress that the model asks for.
+#[test]
+fn every_model_has_its_own_progress() {
+    let mut files = vec![];
+    for dir in ["examples", "crates"] {
+        models(&root().join(dir), &mut files);
+    }
+    let mut rules = 0;
+    for file in files {
+        // A search that ignores a variable that matters misses steps.
+        if file.ends_with("cases/ignore.qed") {
+            continue;
+        }
+        let source = std::fs::read_to_string(&file).unwrap();
+        let detailed = format!("{source}\nrefines \"simple.qed\" (progress)\n");
+        let Ok(reports) = reports(&source, &detailed) else {
+            continue;
+        };
+        for result in reports.iter().flat_map(|r| &r.results) {
+            if result.name.ends_with(" happens as in simple.qed") {
+                let fails = matches!(result.verdict, Verdict::Fails(_));
+                assert!(!fails, "{}: {}", file.display(), result.name);
+                rules += 1;
+            }
+        }
+    }
+    assert!(rules >= 250, "only {rules} rules");
+}
+
 /// The translation of each action explains at least the steps it takes.
 #[test]
 fn every_model_refines_itself() {
@@ -67,11 +108,11 @@ fn every_model_refines_itself() {
                 assert_eq!(holds, [true, true], "{}", file.display());
                 checked += 1;
             }
-            // Models with channels, processes or errors.
+            // Models with channels or errors.
             Err(_) => continue,
         }
     }
-    assert!(checked >= 40, "only {checked} models");
+    assert!(checked >= 85, "only {checked} models");
 }
 
 /// A change to a model that adds steps or initial states is found.
@@ -132,6 +173,258 @@ action Reset:
         let detailed = simple.replacen(old, new, 1);
         assert_eq!(refines(simple, &detailed), Ok(holds), "{old} -> {new}");
     }
+}
+
+/// The same, for variables and processes of actors.
+#[test]
+fn changes_to_an_actor_are_found() {
+    let simple = "
+var free: int 0..2 = 2
+actor Client count 2:
+    var tries: 0..2 = 0
+    var has: bool = false
+    def low = tries < 2
+    process:
+        loop:
+            when low
+            tries += 1
+            then ask
+            if free > 0:
+                free -= 1
+                has = true
+                then using
+                pick back from {true, false}
+                if back:
+                    has = false
+                    free += 1
+                else:
+                    stop
+            else:
+                then wait
+                when free > 0
+actor Boss:
+    var seen: bool = false
+    action look:
+        when some c in Client: c.has and c is at using
+        seen = true
+    action reset:
+        when all c in Client: c is done
+        pick c from Client
+        c.tries = 0
+        seen = false
+check:
+    deadlock off
+"
+    .replace("int 0..2", "0..2");
+    assert_eq!(refines(&simple, &simple), Ok([true, true]));
+    let cases = [
+        ("tries: 0..2 = 0", "tries: 0..2 = 1", [false, true]),
+        ("def low = tries < 2", "def low = tries < 1", [true, true]),
+        ("tries += 1", "tries = 2", [true, false]),
+        (
+            "            when low\n",
+            "            when true\n",
+            [true, true],
+        ),
+        ("has = true", "has = false", [true, false]),
+        ("if free > 0:", "if free > 1:", [true, false]),
+        ("{true, false}", "{false}", [true, true]),
+        ("                    free += 1\n", "", [true, false]),
+        (
+            "                    stop\n",
+            "                    has = true\n",
+            [true, false],
+        ),
+        ("c.has and c is at using", "c.has", [true, false]),
+        ("c.has and c is at using", "c.tries == 1", [true, false]),
+        (
+            "all c in Client: c is done",
+            "some c in Client: c is done",
+            [true, false],
+        ),
+        ("c.tries = 0", "c.tries = 1", [true, false]),
+    ];
+    for (old, new, holds) in cases {
+        assert!(simple.contains(old), "{old}");
+        let detailed = simple.replacen(old, new, 1);
+        assert_eq!(refines(&simple, &detailed), Ok(holds), "{old} -> {new}");
+    }
+}
+
+/// The simpler model has one step where the detailed one has several.
+#[test]
+fn a_process_can_follow_a_simpler_one() {
+    let simple = "
+actor Client count 2:
+    var paid: bool = false
+    process:
+        then pay
+        paid = true
+actor Bank:
+    action close (unfair):
+        when all c in Client: c is done
+expect \"paid\": for each c in Client: eventually c.paid
+expect \"pays\": for each c in Client: c is at pay leads to c is done
+";
+    let detailed = |rest: &str| {
+        format!(
+            "
+var ledger: map 1..2 to 0..2 = map i in 1..2: 0
+actor Client count 2:
+    process:
+        then ask
+        ledger[me.id] = 1
+        then post
+        ledger[me.id] = 2
+        then rest
+        when true
+refines \"simple.qed\"{rest} where:
+    Client.paid means map c in Client: ledger[c.id] == 2
+    Client is at start means map c in Client: c is at start
+    Client is at pay means map c in Client: c is at ask or c is at post
+    Client is done means map c in Client: ledger[c.id] == 2
+"
+        )
+    };
+    let step = "each step is a step of simple.qed";
+    assert_eq!(failures(simple, &detailed("")), [""; 0]);
+    assert_eq!(failures(simple, &detailed(" (progress)")), [""; 0]);
+    let all = reports(simple, &detailed(" (progress)")).unwrap();
+    let names: Vec<_> = all[0].results.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "starts like simple.qed",
+            step,
+            "Client happens as in simple.qed",
+            "paid (simple.qed)",
+            "pays (simple.qed)",
+            "no runtime errors",
+            "no deadlock",
+        ]
+    );
+
+    let early = detailed("").replace(
+        "ledger[c.id] == 2\n    Client is at start",
+        "ledger[c.id] > 0\n    Client is at start",
+    );
+    assert_eq!(failures(simple, &early), [step]);
+
+    // A client that may stop does what is allowed, but not all that it must.
+    let lazy = |rest: &str| detailed(rest).replace("process:", "process (unfair):");
+    assert_eq!(failures(simple, &lazy("")), [""; 0]);
+    assert_eq!(
+        failures(simple, &lazy(" (progress)")),
+        [
+            "Client happens as in simple.qed",
+            "paid (simple.qed)",
+            "pays (simple.qed)",
+        ]
+    );
+}
+
+#[test]
+fn progress_follows_the_fairness_of_the_simpler_model() {
+    let model = |fair: &str| {
+        format!(
+            "var lit: bool = false\nvar n: 0..1 = 0\naction Flip:\n    lit = not lit\naction Count{fair}:\n    when lit\n    n = 1\n"
+        )
+    };
+    let wrong = "Count happens as in simple.qed";
+    let cases = [
+        (" (strongly fair)", " (strongly fair)", vec![]),
+        (" (strongly fair)", "", vec![wrong]),
+        ("", " (strongly fair)", vec![]),
+        ("", "", vec![]),
+        ("", " (unfair)", vec![]),
+        (" (unfair)", " (unfair)", vec![]),
+    ];
+    for (simple, detailed, fails) in cases {
+        let detailed = model(detailed) + "refines \"simple.qed\" (progress)\n";
+        assert_eq!(
+            failures(&model(simple), &detailed),
+            fails,
+            "{simple} {detailed}"
+        );
+    }
+    // An action that can happen all the time has to.
+    let detailed = model("").replace("    lit = not lit\n", "    when not lit\n    lit = true\n");
+    let detailed = detailed.replace("Count:", "Count (unfair):");
+    let simple = model("").replace("    lit = not lit\n", "    when not lit\n    lit = true\n");
+    let detailed = detailed + "refines \"simple.qed\" (progress)\n";
+    assert_eq!(failures(&simple, &detailed), [wrong]);
+}
+
+/// The clients of the simpler model are not actors in the detailed one.
+#[test]
+fn copies_can_be_values_or_copies_of_another_actor() {
+    let simple = "
+actor Client count 2:
+    var paid: bool = false
+    action pay:
+        when not paid and me.id > 0
+        paid = true
+actor Bank:
+    var last: 0..2 = 0
+    action see(c: Client):
+        when c.paid and Client[c.id].paid
+        last = c.id
+";
+    let values = "
+var ledger: map 1..2 to bool = map i in 1..2: false
+var last: 0..2 = 0
+action Pay(i: 1..2):
+    ledger[i] = true
+action See(i: 1..2):
+    when ledger[i]
+    last = i
+refines \"simple.qed\" where Client.paid means ledger, Bank.last means last
+";
+    let actors = "
+actor Person count 2:
+    var gave: bool = false
+    action pay:
+        gave = true
+actor Desk:
+    var last: 0..2 = 0
+    action see(p: Person):
+        when p.gave
+        last = p.id
+refines \"simple.qed\" (progress) where:
+    Client means Person
+    Client.paid means map p in Person: p.gave
+    Bank means Desk
+    Bank.last means Desk.last
+";
+    let step = "each step is a step of simple.qed";
+    for detailed in [values, actors] {
+        assert_eq!(failures(simple, detailed), [""; 0]);
+    }
+    // An action promises some value of `i`, not each.
+    let progress = values.replace(".qed\"", ".qed\" (progress)");
+    assert_eq!(
+        failures(simple, &progress),
+        ["Client.pay happens as in simple.qed"]
+    );
+    let wrong = values.replace("    when ledger[i]\n", "");
+    assert_eq!(failures(simple, &wrong), [step]);
+    let wrong = actors.replace("last = p.id", "last = 3 - p.id");
+    assert_eq!(failures(simple, &wrong), [step]);
+    // One actor stands for a copy of several.
+    let one = "
+var paid: bool = false
+actor Client count 1:
+    action pay:
+        paid = true
+";
+    let detailed = "
+actor Client count 2:
+    var paid: bool = false
+    action pay:
+        paid = true
+refines \"simple.qed\" where paid means Client[1].paid
+";
+    assert_eq!(failures(one, detailed), [""; 0]);
 }
 
 #[test]

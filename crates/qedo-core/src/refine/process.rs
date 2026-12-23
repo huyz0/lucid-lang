@@ -1,0 +1,390 @@
+//! The process of an actor in the simpler model. Its steps become one more
+//! variable, which holds the number of the step that a copy is at.
+
+use super::{given, Copies, Env, Part, Path, Res, Simple, MOST_PATHS};
+use crate::ast::*;
+use crate::Span;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A process without its nesting. Positions are indexes into the code.
+#[derive(Clone)]
+pub(super) struct Process {
+    code: Vec<Op>,
+    pub entry: usize,
+    /// The positions where steps start, with their names.
+    steps: BTreeMap<usize, Vec<String>>,
+}
+
+#[derive(Clone)]
+enum Op {
+    Enter,
+    Leave,
+    Do(Stmt),
+    Test(Expr, usize),
+    Case(Expr, Expr, usize),
+    Jump(usize),
+    Then(usize),
+    /// The end of the process.
+    Stop,
+}
+
+#[derive(Default)]
+struct Flat {
+    code: Vec<Op>,
+    /// The index of each `then`, with its statement and label.
+    thens: Vec<(usize, Span, Option<String>)>,
+    /// Nothing has run yet in the current step.
+    fresh: bool,
+}
+
+/// The names that a process gives its steps.
+pub(super) fn labels(body: &[Stmt], out: &mut BTreeSet<String>) {
+    for s in body {
+        match &s.kind {
+            StmtKind::Then { label, .. } => out.extend(label.iter().map(|l| l.name.clone())),
+            StmtKind::If {
+                branches,
+                otherwise,
+            } => {
+                branches.iter().for_each(|(_, b)| labels(b, out));
+                labels(otherwise.as_deref().unwrap_or_default(), out);
+            }
+            StmtKind::Match { cases, .. } => cases.iter().for_each(|c| labels(&c.body, out)),
+            StmtKind::For { body, .. } | StmtKind::Loop(body) => labels(body, out),
+            _ => {}
+        }
+    }
+}
+
+/// Where a step starts: after plain jumps.
+fn canon(code: &[Op], mut at: usize) -> Option<usize> {
+    for _ in 0..=code.len() {
+        match code[at] {
+            Op::Jump(to) => at = to,
+            Op::Enter | Op::Leave => at += 1,
+            _ => return Some(at),
+        }
+    }
+    None
+}
+
+impl Flat {
+    fn block(&mut self, body: &[Stmt]) {
+        self.code.push(Op::Enter);
+        body.iter().for_each(|s| self.statement(s));
+        self.code.push(Op::Leave);
+    }
+
+    /// A place for a jump forward.
+    fn hole(&mut self) -> usize {
+        self.code.push(Op::Jump(0));
+        self.code.len() - 1
+    }
+
+    fn fill(&mut self, holes: Vec<usize>) {
+        for hole in holes {
+            self.code[hole] = Op::Jump(self.code.len());
+        }
+    }
+
+    fn statement(&mut self, s: &Stmt) {
+        let before = std::mem::replace(&mut self.fresh, false);
+        match &s.kind {
+            StmtKind::If {
+                branches,
+                otherwise,
+            } => {
+                let mut ends = vec![];
+                let mut fresh = before || otherwise.is_some();
+                for (cond, body) in branches {
+                    let test = self.hole();
+                    self.fresh = false;
+                    self.block(body);
+                    fresh &= self.fresh;
+                    ends.push(self.hole());
+                    self.code[test] = Op::Test(cond.clone(), self.code.len());
+                }
+                if let Some(body) = otherwise {
+                    self.fresh = false;
+                    self.block(body);
+                    fresh &= self.fresh;
+                }
+                self.fresh = fresh;
+                self.fill(ends);
+            }
+            StmtKind::Match { scrutinee, cases } => {
+                let mut ends = vec![];
+                for case in cases {
+                    self.code.push(Op::Enter);
+                    let test = self.hole();
+                    self.block(&case.body);
+                    self.code.push(Op::Leave);
+                    ends.push(self.hole());
+                    let (value, pattern) = (scrutinee.clone(), case.pattern.clone());
+                    self.code[test] = Op::Case(value, pattern, self.code.len());
+                }
+                self.fill(ends);
+            }
+            StmtKind::Loop(body) => {
+                let head = self.code.len();
+                self.block(body);
+                // Each pass ends a step, unless the body already does.
+                if !self.fresh {
+                    self.then(s.span, None);
+                }
+                self.code.push(Op::Jump(head));
+            }
+            StmtKind::Then { label, .. } => {
+                self.then(s.span, label.as_ref().map(|l| l.name.clone()));
+            }
+            StmtKind::Stop => self.code.push(Op::Stop),
+            _ => self.code.push(Op::Do(s.clone())),
+        }
+    }
+
+    fn then(&mut self, span: Span, label: Option<String>) {
+        self.thens.push((self.code.len(), span, label));
+        self.code.push(Op::Then(0));
+        self.fresh = true;
+    }
+}
+
+impl Simple<'_> {
+    pub(super) fn flat(&self, body: &[Stmt]) -> Res<Process> {
+        let mut flat = Flat::default();
+        flat.block(body);
+        flat.code.push(Op::Stop);
+        let Flat {
+            mut code, thens, ..
+        } = flat;
+        let forever = |span| self.stop(span, "this process loops forever without a `then`");
+        let Some(entry) = canon(&code, 0) else {
+            return forever(body[0].span);
+        };
+        let mut steps = BTreeMap::from([(entry, vec!["start".to_owned()])]);
+        for (at, span, label) in thens {
+            let Some(next) = canon(&code, at + 1) else {
+                return forever(span);
+            };
+            code[at] = Op::Then(next);
+            steps.entry(next).or_default().extend(label);
+        }
+        Ok(Process { code, entry, steps })
+    }
+
+    /// The number of a position, or of the end.
+    pub(super) fn position_number(&self, at: Option<usize>) -> Expr {
+        self.mk(ExprKind::Int(at.map_or(-1, |at| at as i64)))
+    }
+
+    /// The step that a copy is at, said about the detailed model. Adds what
+    /// can have a meaning, such as `Client is at pay`, to `known`.
+    pub(super) fn position(
+        &mut self,
+        name: &str,
+        copies: &Copies,
+        process: &Process,
+        real: Option<&str>,
+        means: &[(Ident, Expr)],
+        known: &mut BTreeSet<String>,
+    ) -> Res<Expr> {
+        let end = format!("{name} is done");
+        known.insert(end.clone());
+        let mut tests = vec![];
+        for (&at, names) in &process.steps {
+            let what = |step: &String| format!("{name} is at {step}");
+            known.extend(names.iter().map(what));
+            // A name of two steps does not tell them apart.
+            let alone = |step: &&String| {
+                let same = |names: &&Vec<String>| names.contains(step);
+                process.steps.values().filter(same).count() == 1
+            };
+            let own = |step: &&String| real.is_some_and(|r| self.real[r].steps.contains(*step));
+            let mut alone = names.iter().filter(alone);
+            let meant = alone.clone().find_map(|step| given(means, &what(step)));
+            let test = match (meant, alone.clone().find(own), alone.next()) {
+                (Some(meaning), ..) => Ok(meaning),
+                (None, Some(step), _) => Err(Some(step.clone())),
+                (None, None, Some(step)) => {
+                    let what = what(step);
+                    let when = format!("when `{what}` in {}", self.file.value);
+                    return self.silent(&when, &what);
+                }
+                (None, None, None) => {
+                    let message = format!(
+                        "each step of `{name}` in {} needs a name of its own",
+                        self.file.value
+                    );
+                    let error = crate::Diagnostic::error(self.file.span, message);
+                    return Err(error.with_help("write `then` with a name"));
+                }
+            };
+            tests.push((Some(at), test));
+        }
+        match (given(means, &end), real) {
+            (Some(meaning), _) => tests.push((None, Ok(meaning))),
+            (None, Some(real)) if !self.real[real].steps.is_empty() => {
+                tests.push((None, Err(None)));
+            }
+            _ => {}
+        }
+        let many = copies.set.is_some();
+        Ok(self.each_copy(copies, |s, copy| {
+            // Somewhere that the simpler model never is.
+            let nowhere = s.mk(ExprKind::Int(-2));
+            tests.iter().rev().fold(nowhere, |rest, (at, test)| {
+                let subject = Box::new(copy.clone());
+                let test = match test {
+                    Ok(meaning) if many => s.index(meaning.clone(), copy.clone()),
+                    Ok(meaning) => meaning.clone(),
+                    Err(Some(step)) => {
+                        let step = s.ident(step);
+                        s.mk(ExprKind::IsAt { subject, step })
+                    }
+                    Err(None) => s.mk(ExprKind::IsDone(subject)),
+                };
+                s.cond(test, s.position_number(*at), rest)
+            })
+        }))
+    }
+
+    /// `copy is at step`, or `copy is done`.
+    pub(super) fn is_at(&mut self, copy: &Expr, step: Option<&Ident>, env: &Env) -> Res<Expr> {
+        let ty = self.ty_of(copy, env).map(|ty| self.present(&ty).kind);
+        let actor = match ty {
+            Some(TypeKind::Named(n)) => self.actors.get_key_value(&n.name),
+            _ => None,
+        };
+        let Some((name, copies)) = actor else {
+            return self.unsupported(copy.span, "the step of this");
+        };
+        let Some(process) = &copies.process else {
+            return self.unsupported(copy.span, "the step of an actor without a process");
+        };
+        let places: Vec<_> = match step {
+            None => vec![None],
+            Some(step) => {
+                let named = |(_, names): &(&usize, &Vec<String>)| names.contains(&step.name);
+                let steps = process.steps.iter().filter(named);
+                steps.map(|(at, _)| Some(*at)).collect()
+            }
+        };
+        let many = copies.set.is_some();
+        let Some(all) = env.vars.get(&format!("{name}@")).cloned() else {
+            return self.unsupported(copy.span, "the step of an actor here");
+        };
+        let at = match many {
+            true => {
+                let copy = self.expr(copy, env)?;
+                self.index(all, copy)
+            }
+            false => all,
+        };
+        let any = places.into_iter().map(|place| {
+            let place = self.position_number(place);
+            self.eq(at.clone(), place)
+        });
+        let any = any.reduce(|a, b| self.binary(BinaryOp::Or, a, b));
+        match (any, step) {
+            (Some(any), _) => Ok(any),
+            (None, step) => {
+                let step = step.map_or("", |s| &s.name);
+                self.stop(copy.span, &format!("no step is named `{step}`"))
+            }
+        }
+    }
+
+    /// The conditions for a step of a process, one for each way through one.
+    pub(super) fn process(&mut self, actor: &str, path: &Path, step: bool) -> Res<Vec<Expr>> {
+        let copies = self.actors[actor].clone();
+        let process = copies.process.as_ref().expect("an actor with a process");
+        let me = path.env.me.as_ref().expect("a copy").copy.clone();
+        let key = format!("{actor}@");
+        let all = path.env.vars[&key].clone();
+        let mut conditions = vec![];
+        for &at in process.steps.keys() {
+            let mut path = path.clone();
+            let here = match copies.set {
+                Some(_) => self.index(all.clone(), me.clone()),
+                None => all.clone(),
+            };
+            let here = self.eq(here, self.position_number(Some(at)));
+            path.parts.push(Part::Holds(here));
+            let mut ends = vec![];
+            self.run(&process.code, at, path, vec![], &mut ends)?;
+            for (mut path, next) in ends {
+                let next = self.position_number(next);
+                let next = match &copies.set {
+                    Some(set) => self.replaced(all.clone(), set.clone(), me.clone(), next),
+                    None => next,
+                };
+                path.env.vars.insert(key.clone(), next);
+                conditions.push(self.explains(path, step));
+            }
+            if conditions.len() > MOST_PATHS {
+                return self.stop(
+                    self.file.span,
+                    &format!("the process of `{actor}` has too many paths"),
+                );
+            }
+        }
+        Ok(conditions)
+    }
+
+    /// Follows the code from `at` to the end of the step.
+    fn run(
+        &mut self,
+        code: &[Op],
+        mut at: usize,
+        mut path: Path,
+        mut scopes: Vec<usize>,
+        out: &mut Vec<(Path, Option<usize>)>,
+    ) -> Res<()> {
+        loop {
+            match &code[at] {
+                Op::Enter => scopes.push(path.env.locals.len()),
+                Op::Leave => {
+                    // A step may start inside a block. It has no names yet.
+                    let outside = scopes.pop().unwrap_or(0);
+                    path.env.locals.truncate(outside);
+                }
+                Op::Do(s) => match self.statement(s, path)?.pop() {
+                    Some(next) => path = next,
+                    None => return Ok(()),
+                },
+                Op::Test(cond, otherwise) => {
+                    let cond = self.expr(cond, &path.env)?;
+                    let mut no = path.clone();
+                    path.parts.push(Part::Holds(cond.clone()));
+                    no.parts.push(Part::Holds(self.unary(UnaryOp::Not, cond)));
+                    self.run(code, *otherwise, no, scopes.clone(), out)?;
+                }
+                Op::Case(value, pattern, otherwise) => {
+                    let ty = self.ty_of(value, &path.env);
+                    let value = self.expr(value, &path.env)?;
+                    let mut no = path.clone();
+                    let before = path.parts.len();
+                    self.pattern(pattern, value, ty, &mut path)?;
+                    let matches = path.parts[before..].to_vec();
+                    let matches = self.holds(matches, self.mk(ExprKind::Bool(true)));
+                    no.parts
+                        .push(Part::Holds(self.unary(UnaryOp::Not, matches)));
+                    self.run(code, *otherwise, no, scopes.clone(), out)?;
+                }
+                Op::Jump(to) => {
+                    at = *to;
+                    continue;
+                }
+                Op::Then(next) => {
+                    out.push((path, Some(*next)));
+                    return Ok(());
+                }
+                Op::Stop => {
+                    out.push((path, None));
+                    return Ok(());
+                }
+            }
+            at += 1;
+        }
+    }
+}

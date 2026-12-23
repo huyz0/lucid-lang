@@ -12,8 +12,12 @@
 //!     money -= n                    alice + bob == was (alice + bob) - n
 //! ```
 
+mod process;
+mod progress;
+
 use crate::ast::*;
 use crate::{Diagnostic, LineIndex, Span};
+use process::Process;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Reads another model file, given its path as the model writes it.
@@ -47,7 +51,12 @@ pub fn expand(model: &mut Model, load: Option<Load>) -> Vec<Diagnostic> {
     let mut errors = vec![];
     let mut added = vec![];
     for item in &model.items {
-        let ItemKind::Refines { path, means } = &item.kind else {
+        let ItemKind::Refines {
+            path,
+            progress,
+            means,
+        } = &item.kind
+        else {
             continue;
         };
         let source = match (path.value.strip_prefix("patterns/"), load) {
@@ -58,7 +67,7 @@ pub fn expand(model: &mut Model, load: Option<Load>) -> Vec<Diagnostic> {
             (None, None) => continue,
         };
         let properties = match source {
-            Ok(source) => refines(model, path, means, &source),
+            Ok(source) => refines(model, path, *progress, means, &source),
             Err((message, help)) => {
                 let error = Diagnostic::error(path.span, message);
                 Err(match help {
@@ -106,6 +115,7 @@ type Res<T> = Result<T, Diagnostic>;
 fn refines(
     detailed: &Model,
     path: &StrLit,
+    progress: bool,
     means: &[(Ident, Expr)],
     source: &str,
 ) -> Res<Vec<(String, Expr)>> {
@@ -116,6 +126,8 @@ fn refines(
         source,
         declared: declared(detailed),
         same: types(detailed),
+        real: actors(detailed),
+        actors: BTreeMap::new(),
         given: BTreeMap::new(),
         consts: BTreeMap::new(),
         types: BTreeMap::new(),
@@ -137,8 +149,44 @@ fn refines(
         (format!("starts like {path}"), start),
         (format!("each step is a step of {path}"), always),
     ];
-    all.extend(simple.rules(&parsed.model));
+    if progress {
+        all.extend(simple.progress(&parsed.model)?);
+    }
+    all.extend(simple.rules(&parsed.model, progress));
     Ok(all)
+}
+
+/// What the detailed model declares in an actor.
+struct Real {
+    single: bool,
+    vars: BTreeSet<String>,
+    steps: BTreeSet<String>,
+}
+
+fn actors(model: &Model) -> BTreeMap<String, Real> {
+    let mut all = BTreeMap::new();
+    for item in &model.items {
+        let ItemKind::Actor(a) = &item.kind else {
+            continue;
+        };
+        let mut real = Real {
+            single: a.multiplicity == Multiplicity::Single,
+            vars: BTreeSet::new(),
+            steps: BTreeSet::new(),
+        };
+        for item in &a.items {
+            match item {
+                ActorItem::Var(v) => drop(real.vars.insert(v.name.name.clone())),
+                ActorItem::Process { body, .. } => {
+                    real.steps.insert("start".into());
+                    process::labels(body, &mut real.steps);
+                }
+                _ => {}
+            }
+        }
+        all.insert(a.name.name.clone(), real);
+    }
+    all
 }
 
 /// Every name that expressions of a model can use.
@@ -202,27 +250,70 @@ struct Simple<'a> {
     declared: BTreeSet<String>,
     /// The records and unions of the detailed model.
     same: BTreeMap<String, String>,
+    /// The actors of the detailed model.
+    real: BTreeMap<String, Real>,
     /// The names of the simpler model.
     names: BTreeSet<String>,
+    actors: BTreeMap<String, Copies>,
     /// Constants with a meaning in the detailed model.
     given: BTreeMap<String, Expr>,
     consts: BTreeMap<String, Expr>,
     types: BTreeMap<String, TypeDef>,
     defs: BTreeMap<String, DefDecl>,
-    /// Each variable with its meaning in the detailed model.
-    vars: Vec<(VarDecl, Expr)>,
+    vars: Vec<Var>,
     fresh: usize,
     depth: usize,
+}
+
+/// A variable of the simpler model. An actor with several copies has a map
+/// from them.
+#[derive(Clone)]
+struct Var {
+    /// `x`, `Client.x`, or `Client@` for the step that its process is at.
+    key: String,
+    /// The type of one copy's variable.
+    ty: TypeExpr,
+    init: Option<Init>,
+    actor: Option<String>,
+    /// What it is in the detailed model.
+    meaning: Expr,
+}
+
+/// An actor of the simpler model, seen from the detailed one.
+#[derive(Clone)]
+struct Copies {
+    /// All of them, or nothing if there is just one.
+    set: Option<Expr>,
+    /// The one.
+    one: Expr,
+    /// Whether they are copies of an actor. If not, they are their own ids.
+    real: bool,
+    defs: BTreeMap<String, DefDecl>,
+    process: Option<Process>,
+}
+
+/// The copy that takes a step.
+#[derive(Clone)]
+struct Me {
+    actor: String,
+    copy: Expr,
+    id: Expr,
+}
+
+#[derive(Clone)]
+struct Local {
+    name: String,
+    value: Expr,
+    /// Its type in the simpler model, where that is plain to see.
+    ty: Option<TypeExpr>,
 }
 
 /// What the names of the simpler model stand for at some point of a step.
 #[derive(Clone, Default)]
 struct Env {
     vars: BTreeMap<String, Expr>,
-    locals: Vec<(String, Expr)>,
-    /// The copy that takes the step, if the detailed model has that actor,
-    /// and its id.
-    me: Option<(Option<Expr>, Expr)>,
+    locals: Vec<Local>,
+    me: Option<Me>,
 }
 
 #[derive(Clone)]
@@ -237,6 +328,25 @@ enum Part {
 struct Path {
     parts: Vec<Part>,
     env: Env,
+}
+
+impl Env {
+    fn local(&mut self, name: &str, value: Expr, ty: Option<TypeExpr>) {
+        let name = name.to_owned();
+        self.locals.push(Local { name, value, ty });
+    }
+}
+
+impl From<Env> for Path {
+    fn from(env: Env) -> Path {
+        Path { env, parts: vec![] }
+    }
+}
+
+/// The meaning that `refines` gives a name.
+fn given(means: &[(Ident, Expr)], name: &str) -> Option<Expr> {
+    let found = means.iter().find(|(n, _)| n.name == name);
+    found.map(|(_, meaning)| meaning.clone())
 }
 
 impl Simple<'_> {
@@ -332,12 +442,12 @@ impl Simple<'_> {
                 return Err(Diagnostic::error(self.file.span, message));
             }
         }
+        let mut steps = BTreeSet::new();
         for item in &model.items {
             match &item.kind {
                 ItemKind::Const { name, value } => {
-                    let meaning = means.iter().find(|(n, _)| n.name == name.name);
-                    if let Some((_, meaning)) = meaning {
-                        self.given.insert(name.name.clone(), meaning.clone());
+                    if let Some(meaning) = given(means, &name.name) {
+                        self.given.insert(name.name.clone(), meaning);
                     }
                     self.consts.insert(name.name.clone(), value.clone());
                 }
@@ -347,34 +457,32 @@ impl Simple<'_> {
                 ItemKind::Def(d) => {
                     self.defs.insert(d.name.name.clone(), d.clone());
                 }
-                ItemKind::Var(v) => {
-                    let name = v.name.name.as_str();
-                    let meaning = means.iter().find(|(n, _)| n.name == name);
-                    let meaning = match meaning {
-                        Some((_, e)) => e.clone(),
-                        None if self.declared.contains(name) => self.name(name),
-                        None => {
-                            let message = format!(
-                                "`refines` does not say what the variable `{name}` of {} means",
-                                self.file.value
-                            );
-                            let help = format!("add `{name} means` and an expression");
-                            return Err(Diagnostic::error(self.file.span, message).with_help(help));
-                        }
-                    };
-                    self.vars.push((v.clone(), meaning));
-                }
                 ItemKind::Channel(_) => return self.unsupported(item.span, "a channel"),
                 ItemKind::Use { .. } => return self.unsupported(item.span, "`use`"),
                 ItemKind::Refines { .. } => return self.unsupported(item.span, "`refines`"),
                 _ => {}
             }
         }
+        for item in &model.items {
+            match &item.kind {
+                ItemKind::Var(v) => {
+                    let name = v.name.name.as_str();
+                    let own = || self.declared.contains(name).then(|| self.name(name));
+                    let meaning = given(means, name).or_else(own);
+                    self.var(name.into(), v.ty.clone(), v.init.clone(), None, meaning)?;
+                }
+                ItemKind::Actor(a) => self.actor(a, means, &mut steps)?,
+                _ => {}
+            }
+        }
         for (name, _) in means {
-            let known = self.vars.iter().any(|(v, _)| v.name.name == name.name);
-            if !known && !self.given.contains_key(&name.name) {
+            let known = self.vars.iter().any(|v| v.key == name.name)
+                || self.given.contains_key(&name.name)
+                || self.actors.contains_key(&name.name)
+                || steps.contains(&name.name);
+            if !known {
                 let message = format!(
-                    "{} has no variable or constant `{}`",
+                    "{} has no variable, constant, actor or step `{}`",
                     self.file.value, name.name
                 );
                 return Err(Diagnostic::error(name.span, message));
@@ -383,25 +491,165 @@ impl Simple<'_> {
         Ok(())
     }
 
+    fn var(
+        &mut self,
+        key: String,
+        ty: TypeExpr,
+        init: Option<Init>,
+        actor: Option<String>,
+        meaning: Option<Expr>,
+    ) -> Res<()> {
+        let Some(meaning) = meaning else {
+            let what = format!("what the variable `{key}` of {} means", self.file.value);
+            return self.silent(&what, &key);
+        };
+        self.vars.push(Var {
+            key,
+            ty,
+            init,
+            actor,
+            meaning,
+        });
+        Ok(())
+    }
+
+    /// Reports that `name` needs a meaning.
+    fn silent<T>(&self, what: &str, name: &str) -> Res<T> {
+        let error = Diagnostic::error(self.file.span, format!("`refines` does not say {what}"));
+        Err(error.with_help(format!("add `{name} means` and an expression")))
+    }
+
+    fn actor(
+        &mut self,
+        a: &ActorDecl,
+        means: &[(Ident, Expr)],
+        steps: &mut BTreeSet<String>,
+    ) -> Res<()> {
+        let name = a.name.name.as_str();
+        let single = a.multiplicity == Multiplicity::Single;
+        let own = self.real.contains_key(name).then(|| self.name(name));
+        let meaning = given(means, name).or(own);
+        // The actor of the detailed model that has the copies.
+        let real = meaning.as_ref().and_then(|e| match &e.kind {
+            ExprKind::Name(n) => self.real.get_key_value(&n.name),
+            ExprKind::Index { base, .. } => match &base.kind {
+                ExprKind::Name(n) => self.real.get_key_value(&n.name).filter(|_| single),
+                _ => None,
+            },
+            _ => None,
+        });
+        let one_of_many = matches!(
+            meaning.as_ref().map(|e| &e.kind),
+            Some(ExprKind::Index { .. })
+        );
+        if let Some((real, _)) = real.filter(|(_, r)| r.single != single && !one_of_many) {
+            let (this, that) = match single {
+                true => ("several copies", "one"),
+                false => ("one copy", "several"),
+            };
+            let message = format!(
+                "`{real}` has {this}, but `{name}` of {} has {that}",
+                self.file.value
+            );
+            return Err(Diagnostic::error(self.file.span, message));
+        }
+        let real = real.map(|(name, _)| name.clone());
+        let ids = match &a.multiplicity {
+            Multiplicity::Single => None,
+            Multiplicity::Count(n) => {
+                let n = self.expr(n, &Env::default())?;
+                Some(self.binary(BinaryOp::Range, self.mk(ExprKind::Int(1)), n))
+            }
+            Multiplicity::In(e) => Some(self.expr(e, &Env::default())?),
+            Multiplicity::Pool(_) => return self.unsupported(a.span, "a pool"),
+        };
+        let one = meaning.clone().unwrap_or_else(|| self.mk(ExprKind::Int(1)));
+        let mut copies = Copies {
+            set: ids.map(|ids| meaning.unwrap_or(ids)),
+            one,
+            real: real.is_some(),
+            defs: BTreeMap::new(),
+            process: None,
+        };
+        for item in &a.items {
+            match item {
+                ActorItem::Def(d) => {
+                    copies.defs.insert(d.name.name.clone(), d.clone());
+                }
+                ActorItem::Process { body, .. } => copies.process = Some(self.flat(body)?),
+                ActorItem::Var(_) | ActorItem::Action(_) => {}
+                ActorItem::Handler(h) => return self.unsupported(h.span, "a message handler"),
+                ActorItem::Timer { span, .. } => return self.unsupported(*span, "a timer"),
+                ActorItem::Ignore { span, .. } | ActorItem::Defer { span, .. } => {
+                    return self.unsupported(*span, "messages")
+                }
+            }
+        }
+        let has_state = |i: &ActorItem| matches!(i, ActorItem::Var(_) | ActorItem::Process { .. });
+        let crashes = a.modifiers.iter().any(|m| m.text() == "may crash");
+        if crashes && a.items.iter().any(has_state) {
+            return self.unsupported(a.span, "a variable or process of an actor that can crash");
+        }
+        self.actors.insert(name.into(), copies.clone());
+        for item in &a.items {
+            let ActorItem::Var(v) = item else { continue };
+            let key = format!("{name}.{}", v.name.name);
+            let has = real.as_ref().map(|real| &self.real[real].vars);
+            let has = has.is_some_and(|vars| vars.contains(&v.name.name));
+            let own = |s: &mut Self| {
+                let field = |s: &mut Self, copy| s.field(copy, &v.name.name);
+                has.then(|| s.each_copy(&copies, field))
+            };
+            let meaning = given(means, &key).or_else(|| own(self));
+            self.var(
+                key,
+                v.ty.clone(),
+                v.init.clone(),
+                Some(name.into()),
+                meaning,
+            )?;
+        }
+        if let Some(process) = &copies.process {
+            let meaning = self.position(name, &copies, process, real.as_deref(), means, steps)?;
+            let int = TypeExpr {
+                kind: TypeKind::Named(self.ident("int")),
+                span: self.file.span,
+            };
+            let entry = Init::Value(self.position_number(Some(process.entry)));
+            let key = format!("{name}@");
+            self.var(key, int, Some(entry), Some(name.into()), Some(meaning))?;
+        }
+        Ok(())
+    }
+
+    /// `of` a copy: for the one, or a map from all of them.
+    fn each_copy(&mut self, copies: &Copies, mut of: impl FnMut(&mut Self, Expr) -> Expr) -> Expr {
+        let Some(set) = &copies.set else {
+            return of(self, copies.one.clone());
+        };
+        let c = self.new_name("c");
+        let value = of(self, self.name(&c.name));
+        self.over(QuantKind::Map, c, set.clone(), value)
+    }
+
     /// The initial states of the simpler model.
     fn start(&mut self, model: &Model) -> Res<Expr> {
         let now = self.state(|_, meaning| meaning);
         let mut parts = vec![];
-        for (var, meaning) in self.vars.clone() {
-            parts.push(match &var.init {
-                Some(Init::Value(e)) => {
-                    let value = self.expr(e, &now)?;
-                    self.eq(meaning, value)
-                }
-                Some(Init::AnyOf(e)) => {
-                    let set = self.expr(e, &now)?;
-                    self.binary(BinaryOp::In, meaning, set)
-                }
-                Some(Init::Any(_)) | None => match self.fits(&var.ty, meaning)? {
-                    Some(fits) => fits,
-                    None => continue,
-                },
-            });
+        for var in self.vars.clone() {
+            let Some(actor) = &var.actor else {
+                parts.extend(self.starts(&var, var.meaning.clone(), &now)?);
+                continue;
+            };
+            let (copy, env) = self.copy(actor, &now);
+            let Some((name, set)) = copy else {
+                parts.extend(self.starts(&var, var.meaning.clone(), &env)?);
+                continue;
+            };
+            let value = self.index(var.meaning.clone(), self.name(&name.name));
+            if let Some(starts) = self.starts(&var, value, &env)? {
+                parts.push(self.over(QuantKind::All, name, set, starts));
+            }
         }
         for item in &model.items {
             if let ItemKind::Assume(e) = &item.kind {
@@ -411,15 +659,31 @@ impl Simple<'_> {
         Ok(self.all_of(parts))
     }
 
+    /// The condition for `value` to be an initial value of `var`.
+    fn starts(&mut self, var: &Var, value: Expr, env: &Env) -> Res<Option<Expr>> {
+        Ok(Some(match &var.init {
+            Some(Init::Value(e)) => {
+                let first = self.expr(e, env)?;
+                self.eq(value, first)
+            }
+            Some(Init::AnyOf(e)) => {
+                let set = self.expr(e, env)?;
+                self.binary(BinaryOp::In, value, set)
+            }
+            Some(Init::Any(_)) | None => return self.fits(&var.ty, value),
+        }))
+    }
+
     /// The rules of the simpler model about every state and step. They follow
-    /// from the other two, and help a proof by induction.
-    fn rules(&mut self, model: &Model) -> Vec<(String, Expr)> {
+    /// from the other two, and help a proof by induction. With `progress`,
+    /// also those about what happens later.
+    fn rules(&mut self, model: &Model, progress: bool) -> Vec<(String, Expr)> {
         let env = self.state(|_, meaning| meaning);
         let mut all = vec![];
         for item in &model.items {
             if let ItemKind::Expect { name, formula } = &item.kind {
                 // One that cannot be said here is left out.
-                if let Ok(formula) = self.rule(formula, &env) {
+                if let Ok(formula) = self.rule(formula, &env, progress) {
                     all.push((format!("{} ({})", name.value, self.file.value), formula));
                 }
             }
@@ -427,8 +691,9 @@ impl Simple<'_> {
         all
     }
 
-    fn rule(&mut self, e: &Expr, env: &Env) -> Res<Expr> {
+    fn rule(&mut self, e: &Expr, env: &Env, progress: bool) -> Res<Expr> {
         match &e.kind {
+            _ if progress && progress::temporal(e) => self.formula(e, env),
             ExprKind::Unary { op, operand } if matches!(op, UnaryOp::Always | UnaryOp::Never) => {
                 let operand = self.expr(operand, env)?;
                 Ok(self.unary(*op, operand))
@@ -440,11 +705,12 @@ impl Simple<'_> {
                 filter,
                 body,
             } => {
+                let item = self.element(domain, env);
                 let domain = self.boxed(domain, env)?;
-                let (names, inner) = self.bind(names, env);
+                let (names, inner) = self.bind(names, item, env);
                 let filter = filter.as_ref().map(|e| self.boxed(e, &inner));
                 let filter = filter.transpose()?;
-                let body = self.rule(body, &inner)?;
+                let body = self.rule(body, &inner, progress)?;
                 Ok(self.mk(ExprKind::Quantifier {
                     kind: QuantKind::ForEach,
                     names,
@@ -459,7 +725,7 @@ impl Simple<'_> {
 
     fn state(&self, term: impl Fn(&Self, Expr) -> Expr) -> Env {
         let vars = self.vars.iter();
-        let vars = vars.map(|(v, m)| (v.name.name.clone(), term(self, m.clone())));
+        let vars = vars.map(|v| (v.key.clone(), term(self, v.meaning.clone())));
         Env {
             vars: vars.collect(),
             ..Env::default()
@@ -472,32 +738,14 @@ impl Simple<'_> {
         let mut any = vec![self.becomes(&before)];
         for item in &model.items {
             match &item.kind {
-                ItemKind::Action(a) => {
-                    let path = Path {
-                        env: before.clone(),
-                        parts: vec![],
-                    };
-                    any.extend(self.action(a, path)?);
-                }
+                ItemKind::Action(a) => any.extend(self.action(a, before.clone().into(), true)?),
                 ItemKind::Actor(a) => {
-                    let path = self.copy(a, &before)?;
+                    let (copy, env) = self.copy(&a.name.name, &before);
+                    let mut path = Path::from(env);
+                    path.parts
+                        .extend(copy.map(|(name, set)| Part::Some(name, set)));
                     for item in &a.items {
-                        if let ActorItem::Def(d) = item {
-                            self.defs.insert(d.name.name.clone(), d.clone());
-                        }
-                    }
-                    for item in &a.items {
-                        match item {
-                            ActorItem::Action(a) => any.extend(self.action(a, path.clone())?),
-                            ActorItem::Def(_) => {}
-                            ActorItem::Var(v) => {
-                                return self.unsupported(
-                                    v.span,
-                                    "a variable of an actor. Use a map from the copies",
-                                )
-                            }
-                            _ => return self.unsupported(a.span, "an actor with a process"),
-                        }
+                        any.extend(self.unit(&a.name.name, item, &path, true)?);
                     }
                 }
                 _ => {}
@@ -507,62 +755,58 @@ impl Simple<'_> {
         Ok(any.into_iter().reduce(either).expect("one part"))
     }
 
-    /// The variables have these values after the step.
-    fn becomes(&self, env: &Env) -> Expr {
-        let vars = self.vars.iter();
-        let same = |(v, m): &(VarDecl, Expr)| self.eq(m.clone(), env.vars[&v.name.name].clone());
-        self.all_of(vars.map(same).collect())
+    /// The conditions for a step of an action or process of an actor.
+    fn unit(&mut self, actor: &str, item: &ActorItem, path: &Path, step: bool) -> Res<Vec<Expr>> {
+        match item {
+            ActorItem::Action(a) => self.action(a, path.clone(), step),
+            ActorItem::Process { .. } => self.process(actor, path, step),
+            _ => Ok(vec![]),
+        }
     }
 
-    /// The start of a step of any copy of an actor.
-    fn copy(&mut self, a: &ActorDecl, before: &Env) -> Res<Path> {
-        let name = a.name.name.as_str();
-        let exists = self.declared.contains(name);
-        let ids = match &a.multiplicity {
-            Multiplicity::Single => None,
-            Multiplicity::Count(n) => {
-                let n = self.expr(n, &Env::default())?;
-                Some(self.binary(BinaryOp::Range, self.mk(ExprKind::Int(1)), n))
-            }
-            Multiplicity::In(e) => Some(self.expr(e, &Env::default())?),
-            Multiplicity::Pool(_) => return self.unsupported(a.span, "a pool"),
+    /// The variables have these values after the step.
+    fn becomes(&self, env: &Env) -> Expr {
+        let same = |v: &Var| self.eq(v.meaning.clone(), env.vars[&v.key].clone());
+        self.all_of(self.vars.iter().map(same).collect())
+    }
+
+    /// Any copy of an actor: its name and the set that it is from, unless
+    /// there is just one, and what it sees.
+    fn copy(&mut self, actor: &str, env: &Env) -> (Option<(Ident, Expr)>, Env) {
+        let copies = self.actors[actor].clone();
+        let mut env = env.clone();
+        let name = copies.set.map(|set| (self.new_name("me"), set));
+        let copy = match &name {
+            Some((name, _)) => self.name(&name.name),
+            None => copies.one,
         };
-        let mut path = Path {
-            env: before.clone(),
-            parts: vec![],
+        let id = match (&name, copies.real) {
+            (None, _) => self.mk(ExprKind::Int(1)),
+            (Some(_), true) => self.field(copy.clone(), "id"),
+            (Some(_), false) => copy.clone(),
         };
-        let me = match ids {
-            None => (exists.then(|| self.name(name)), self.mk(ExprKind::Int(1))),
-            Some(ids) => {
-                let copy = self.new_name("me");
-                let term = self.name(&copy.name);
-                if exists {
-                    path.parts.push(Part::Some(copy, self.name(name)));
-                    let id = self.field(term.clone(), "id");
-                    (Some(term), id)
-                } else {
-                    path.parts.push(Part::Some(copy, ids));
-                    (None, term)
-                }
-            }
-        };
-        path.env.me = Some(me);
-        Ok(path)
+        let actor = actor.to_owned();
+        env.me = Some(Me { actor, copy, id });
+        (name, env)
     }
 
     /// The conditions under which an action explains a step, one for each
-    /// path through it.
-    fn action(&mut self, a: &ActionDecl, mut path: Path) -> Res<Vec<Expr>> {
+    /// path through it. Without `step`, those under which it can happen.
+    fn action(&mut self, a: &ActionDecl, mut path: Path, step: bool) -> Res<Vec<Expr>> {
         for p in &a.params {
             let domain = self.values(&p.ty)?;
-            self.choose(&mut path, &p.name.name, domain);
+            self.choose(&mut path, &p.name.name, domain, Some(p.ty.clone()));
         }
         let paths = self.block(&a.body, vec![path])?;
-        let condition = |path: Path| {
-            let last = self.becomes(&path.env);
-            self.holds(path.parts, last)
+        Ok(paths.into_iter().map(|p| self.explains(p, step)).collect())
+    }
+
+    fn explains(&self, path: Path, step: bool) -> Expr {
+        let last = match step {
+            true => self.becomes(&path.env),
+            false => self.mk(ExprKind::Bool(true)),
         };
-        Ok(paths.into_iter().map(condition).collect())
+        self.holds(path.parts, last)
     }
 
     /// The parts of a path hold, and then `last` does.
@@ -573,9 +817,9 @@ impl Simple<'_> {
         })
     }
 
-    fn choose(&mut self, path: &mut Path, name: &str, domain: Expr) {
+    fn choose(&mut self, path: &mut Path, name: &str, domain: Expr, ty: Option<TypeExpr>) {
         let new = self.new_name(name);
-        path.env.locals.push((name.into(), self.name(&new.name)));
+        path.env.local(name, self.name(&new.name), ty);
         path.parts.push(Part::Some(new, domain));
     }
 
@@ -613,20 +857,22 @@ impl Simple<'_> {
             }
             StmtKind::Fail(_) => return Ok(vec![]),
             StmtKind::Let { names, value } => {
+                let ty = self.ty_of(value, &path.env);
                 let value = self.expr(value, &path.env)?;
                 match names.as_slice() {
-                    [name] => path.env.locals.push((name.name.clone(), value)),
+                    [name] => path.env.local(&name.name, value, ty),
                     names => {
                         for (name, i) in names.iter().zip(0..) {
                             let part = self.index(value.clone(), self.mk(ExprKind::Int(i)));
-                            path.env.locals.push((name.name.clone(), part));
+                            path.env.local(&name.name, part, None);
                         }
                     }
                 }
             }
             StmtKind::Pick { name, domain, .. } => {
+                let ty = self.element(domain, &path.env);
                 let domain = self.expr(domain, &path.env)?;
-                self.choose(&mut path, &name.name, domain);
+                self.choose(&mut path, &name.name, domain, ty);
             }
             StmtKind::If {
                 branches,
@@ -651,7 +897,8 @@ impl Simple<'_> {
                 for case in cases {
                     let mut yes = path.clone();
                     let before = yes.parts.len();
-                    self.pattern(&case.pattern, value.clone(), &mut yes)?;
+                    let ty = self.ty_of(scrutinee, &path.env);
+                    self.pattern(&case.pattern, value.clone(), ty, &mut yes)?;
                     let parts = yes.parts[before..].to_vec();
                     out.extend(self.scope(&case.body, yes, outside)?);
                     let matches = self.holds(parts, self.mk(ExprKind::Bool(true)));
@@ -670,10 +917,16 @@ impl Simple<'_> {
         Ok(vec![path])
     }
 
-    fn pattern(&mut self, pattern: &Expr, value: Expr, path: &mut Path) -> Res<()> {
+    fn pattern(
+        &mut self,
+        pattern: &Expr,
+        value: Expr,
+        ty: Option<TypeExpr>,
+        path: &mut Path,
+    ) -> Res<()> {
         let (name, args) = match &pattern.kind {
             ExprKind::Name(n) if !self.names.contains(&n.name) => {
-                path.env.locals.push((n.name.clone(), value));
+                path.env.local(&n.name, value, ty);
                 return Ok(());
             }
             ExprKind::Call { callee, args } => match &callee.kind {
@@ -712,10 +965,11 @@ impl Simple<'_> {
                 Some(n) => variant.fields.iter().position(|f| f.name.name == n.name),
                 None => Some(i),
             };
-            let Some(field) = at.and_then(|at| fields.get(at)) else {
+            let fields = fields.iter().zip(&variant.fields);
+            let Some((field, f)) = at.and_then(|at| fields.clone().nth(at)) else {
                 return self.unsupported(pattern.span, "this pattern");
             };
-            self.pattern(&arg.value, field.clone(), path)?;
+            self.pattern(&arg.value, field.clone(), Some(f.ty.clone()), path)?;
         }
         Ok(())
     }
@@ -724,22 +978,196 @@ impl Simple<'_> {
         // From the variable to the part that changes.
         let mut places = vec![];
         let mut root = target;
-        while let ExprKind::Index { base, .. } | ExprKind::Field { base, .. } = &root.kind {
+        let (var, copy) = loop {
+            if let Some((var, copy)) = self.variable(root, &path.env)? {
+                break (var, copy);
+            }
+            let (ExprKind::Index { base, .. } | ExprKind::Field { base, .. }) = &root.kind else {
+                return self.unsupported(target.span, "an assignment to this");
+            };
             places.push(root);
             root = base;
-        }
+        };
         places.reverse();
-        let ExprKind::Name(name) = &root.kind else {
-            return self.unsupported(target.span, "an assignment to this");
+        let old = path.env.vars[&var.key].clone();
+        let new = match copy {
+            None => self.change(old, &var.ty, &places, op, value, path)?,
+            Some((copy, set)) => {
+                path.parts.push(Part::Holds(self.binary(
+                    BinaryOp::In,
+                    copy.clone(),
+                    set.clone(),
+                )));
+                let part = self.index(old.clone(), copy.clone());
+                let new = self.change(part, &var.ty, &places, op, value, path)?;
+                self.replaced(old, set, copy, new)
+            }
         };
-        let var = self.vars.iter().find(|(v, _)| v.name.name == name.name);
-        let Some((var, _)) = var.cloned() else {
-            return self.unsupported(target.span, "an assignment to this");
-        };
-        let old = path.env.vars[&name.name].clone();
-        let new = self.change(old, &var.ty, &places, op, value, path)?;
-        path.env.vars.insert(name.name.clone(), new);
+        path.env.vars.insert(var.key, new);
         Ok(())
+    }
+
+    /// The map `old` from `keys` with `new` for `at`.
+    fn replaced(&mut self, old: Expr, keys: Expr, at: Expr, new: Expr) -> Expr {
+        let k = self.new_name("k");
+        let here = self.eq(self.name(&k.name), at);
+        let other = self.index(old, self.name(&k.name));
+        let each = self.cond(here, new, other);
+        self.over(QuantKind::Map, k, keys, each)
+    }
+
+    /// The variable that an expression names, and for one of an actor with
+    /// several copies, the copy and the set of all of them.
+    #[allow(clippy::type_complexity)]
+    fn variable(&mut self, e: &Expr, env: &Env) -> Res<Option<(Var, Option<(Expr, Expr)>)>> {
+        let (actor, name, copy) = match &e.kind {
+            ExprKind::Name(n) if env.locals.iter().any(|l| l.name == n.name) => return Ok(None),
+            ExprKind::Name(n) => {
+                let me = env.me.as_ref();
+                let own = me.map(|me| (format!("{}.{}", me.actor, n.name), me));
+                match own.filter(|(key, _)| env.vars.contains_key(key)) {
+                    Some((_, me)) => (Some(me.actor.clone()), n, Some(me.copy.clone())),
+                    None => (None, n, None),
+                }
+            }
+            ExprKind::Field { base, field } => match self.actor_of(base, &field.name, env) {
+                Some(actor) => {
+                    let copy = self.expr(base, env)?;
+                    (Some(actor), field, Some(copy))
+                }
+                None => return Ok(None),
+            },
+            _ => return Ok(None),
+        };
+        let key = match &actor {
+            Some(actor) => format!("{actor}.{}", name.name),
+            None => name.name.clone(),
+        };
+        let Some(var) = self.vars.iter().find(|v| v.key == key).cloned() else {
+            return Ok(None);
+        };
+        let set = actor.and_then(|actor| self.actors[&actor].set.clone());
+        Ok(Some((var, copy.zip(set))))
+    }
+
+    /// The actor whose copy `e` is, if it can have a variable `field`.
+    fn actor_of(&self, e: &Expr, field: &str, env: &Env) -> Option<String> {
+        if let Some(ty) = self.ty_of(e, env) {
+            return match self.present(&ty).kind {
+                TypeKind::Named(n) if self.actors.contains_key(&n.name) => Some(n.name),
+                _ => None,
+            };
+        }
+        // The type is not plain to see, but only one actor has this variable.
+        let record = |t: &TypeDef| match t {
+            TypeDef::Record(fs) => fs.iter().any(|f| f.name.name == field),
+            _ => false,
+        };
+        if self.types.values().any(record) {
+            return None;
+        }
+        let has = |v: &&Var| v.key.split_once('.').is_some_and(|(_, name)| name == field);
+        let mut owners = self.vars.iter().filter(has).filter_map(|v| v.actor.clone());
+        owners.next().filter(|_| owners.next().is_none())
+    }
+
+    /// A type without aliases and without `or none`.
+    fn present(&self, ty: &TypeExpr) -> TypeExpr {
+        let (ty, _) = self.resolve(ty);
+        match ty.kind {
+            TypeKind::Optional(t) => self.present(&t),
+            _ => ty,
+        }
+    }
+
+    fn a(&self, kind: TypeKind) -> TypeExpr {
+        let span = self.file.span;
+        TypeExpr { kind, span }
+    }
+
+    /// The type of an expression of the simpler model, if it is plain to see.
+    fn ty_of(&self, e: &Expr, env: &Env) -> Option<TypeExpr> {
+        let var = |key: &str| {
+            self.vars
+                .iter()
+                .find(|v| v.key == key)
+                .map(|v| v.ty.clone())
+        };
+        match &e.kind {
+            ExprKind::Name(n) => {
+                if let Some(local) = env.locals.iter().rev().find(|l| l.name == n.name) {
+                    return local.ty.clone();
+                }
+                if let Some(me) = &env.me {
+                    if n.name == "me" {
+                        return Some(self.a(TypeKind::Named(self.ident(&me.actor))));
+                    }
+                    if let Some(ty) = var(&format!("{}.{}", me.actor, n.name)) {
+                        return Some(ty);
+                    }
+                }
+                if let Some(copies) = self.actors.get(&n.name) {
+                    let one = self.a(TypeKind::Named(n.clone()));
+                    return Some(match copies.set {
+                        Some(_) => self.a(TypeKind::Set(Box::new(one))),
+                        None => one,
+                    });
+                }
+                var(&n.name)
+            }
+            ExprKind::Index { base, .. } => {
+                if let ExprKind::Name(n) = &base.kind {
+                    let local = env.locals.iter().any(|l| l.name == n.name);
+                    if !local && self.actors.contains_key(&n.name) {
+                        return Some(self.a(TypeKind::Named(n.clone())));
+                    }
+                }
+                match self.present(&self.ty_of(base, env)?).kind {
+                    TypeKind::Map { value, .. } => Some(*value),
+                    TypeKind::List { elem, .. } => Some(*elem),
+                    _ => None,
+                }
+            }
+            ExprKind::Field { base, field } => {
+                let ty = self.present(&self.ty_of(base, env)?);
+                let TypeKind::Named(n) = &ty.kind else {
+                    return None;
+                };
+                match self.types.get(&n.name) {
+                    Some(TypeDef::Record(fs)) => {
+                        let f = fs.iter().find(|f| f.name.name == field.name);
+                        f.map(|f| f.ty.clone())
+                    }
+                    _ => var(&format!("{}.{}", n.name, field.name)),
+                }
+            }
+            ExprKind::Unary {
+                op: UnaryOp::Was,
+                operand: e,
+            }
+            | ExprKind::Cond { then: e, .. }
+            | ExprKind::Binary {
+                op: BinaryOp::Sub | BinaryOp::Union | BinaryOp::Intersect,
+                lhs: e,
+                ..
+            } => self.ty_of(e, env),
+            ExprKind::Quantifier {
+                kind: QuantKind::Choose,
+                domain,
+                ..
+            } => self.element(domain, env),
+            _ => None,
+        }
+    }
+
+    /// The type of what a collection holds.
+    fn element(&self, collection: &Expr, env: &Env) -> Option<TypeExpr> {
+        match self.present(&self.ty_of(collection, env)?).kind {
+            TypeKind::Set(t) => Some(*t),
+            TypeKind::List { elem, .. } => Some(*elem),
+            TypeKind::Map { key, .. } => Some(*key),
+            _ => None,
+        }
     }
 
     /// A value after a change to one part of it.
@@ -776,11 +1204,7 @@ impl Simple<'_> {
                 )));
                 let part = self.index(old.clone(), at.clone());
                 let new = self.change(part, of, rest, op, value, path)?;
-                let k = self.new_name("k");
-                let here = self.eq(self.name(&k.name), at);
-                let other = self.index(old, self.name(&k.name));
-                let each = self.cond(here, new, other);
-                Ok(self.over(QuantKind::Map, k, keys, each))
+                Ok(self.replaced(old, keys, at, new))
             }
             (ExprKind::Index { index, .. }, TypeKind::Tuple(types), _) => {
                 let ExprKind::Int(at) = index.kind else {
@@ -918,6 +1342,9 @@ impl Simple<'_> {
         if let Some(meaning) = self.given.get(&name.name) {
             return Ok(meaning.clone());
         }
+        if let Some(copies) = self.actors.get(&name.name) {
+            return Ok(copies.set.clone().unwrap_or(copies.one.clone()));
+        }
         if self.declared.contains(&name.name) {
             return Ok(self.name(&name.name));
         }
@@ -937,12 +1364,12 @@ impl Simple<'_> {
     }
 
     /// New names for the names that a quantifier or a comprehension binds.
-    fn bind(&mut self, names: &[Ident], env: &Env) -> (Vec<Ident>, Env) {
+    fn bind(&mut self, names: &[Ident], ty: Option<TypeExpr>, env: &Env) -> (Vec<Ident>, Env) {
         let mut inner = env.clone();
         let mut new = vec![];
         for n in names {
             let name = self.new_name(&n.name);
-            inner.locals.push((n.name.clone(), self.name(&name.name)));
+            inner.local(&n.name, self.name(&name.name), ty.clone());
             new.push(name);
         }
         (new, inner)
@@ -957,16 +1384,23 @@ impl Simple<'_> {
             ExprKind::EmptyBraces => ExprKind::EmptyBraces,
             ExprKind::Name(n) => return self.meaning(n, env),
             ExprKind::Field { base, field } => {
-                if matches!(&base.kind, ExprKind::Name(n) if n.name == "me") {
-                    if let (Some((_, id)), "id") = (&env.me, field.name.as_str()) {
-                        return Ok(id.clone());
+                if field.name == "id" {
+                    if let Some(id) = self.id(base, env)? {
+                        return Ok(id);
                     }
+                } else if let Some((var, copy)) = self.variable(e, env)? {
+                    return self.read(&var, copy.map(|c| c.0), e.span, env);
                 }
                 ExprKind::Field {
                     base: self.boxed(base, env)?,
                     field: self.ident(&field.name),
                 }
             }
+            ExprKind::Index { base, index } if self.numbered(base, env) => {
+                return self.expr(index, env);
+            }
+            ExprKind::IsAt { subject, step } => return self.is_at(subject, Some(step), env),
+            ExprKind::IsDone(subject) => return self.is_at(subject, None, env),
             ExprKind::Index { base, index } => ExprKind::Index {
                 base: self.boxed(base, env)?,
                 index: self.boxed(index, env)?,
@@ -1032,8 +1466,9 @@ impl Simple<'_> {
                 domain,
                 filter,
             } => {
+                let item = self.element(domain, env);
                 let domain = self.boxed(domain, env)?;
-                let (names, inner) = self.bind(names, env);
+                let (names, inner) = self.bind(names, item, env);
                 let mut inside = |e: &Option<Box<Expr>>| {
                     let e = e.as_ref().map(|e| self.boxed(e, &inner));
                     e.transpose()
@@ -1055,8 +1490,9 @@ impl Simple<'_> {
                 filter,
                 body,
             } if *kind != QuantKind::ForEach => {
+                let item = self.element(domain, env);
                 let domain = self.boxed(domain, env)?;
-                let (names, inner) = self.bind(names, env);
+                let (names, inner) = self.bind(names, item, env);
                 let filter = filter.as_ref().map(|e| self.boxed(e, &inner));
                 ExprKind::Quantifier {
                     kind: *kind,
@@ -1075,9 +1511,10 @@ impl Simple<'_> {
                 body,
             } => {
                 let first = self.boxed(first, env)?;
+                let item = self.element(domain, env);
                 let domain = self.boxed(domain, env)?;
-                let (mut result, inner) = self.bind(std::slice::from_ref(result), env);
-                let (names, inner) = self.bind(names, &inner);
+                let (mut result, inner) = self.bind(std::slice::from_ref(result), None, env);
+                let (names, inner) = self.bind(names, item, &inner);
                 let filter = filter.as_ref().map(|e| self.boxed(e, &inner));
                 ExprKind::Fold {
                     result: result.remove(0),
@@ -1096,24 +1533,72 @@ impl Simple<'_> {
     /// What a name of the simpler model stands for.
     fn meaning(&mut self, n: &Ident, env: &Env) -> Res<Expr> {
         let name = n.name.as_str();
-        if let Some((_, value)) = env.locals.iter().rev().find(|(l, _)| l == name) {
-            return Ok(value.clone());
+        if let Some(local) = env.locals.iter().rev().find(|l| l.name == name) {
+            return Ok(local.value.clone());
         }
-        if let Some(value) = env.vars.get(name) {
-            return Ok(value.clone());
+        if let ("me", Some(me)) = (name, &env.me) {
+            return Ok(me.copy.clone());
         }
-        if let ("me", Some((me, _))) = (name, &env.me) {
-            return match me {
-                Some(me) => Ok(me.clone()),
-                None => self.unsupported(n.span, "`me` for an actor that this model lacks"),
-            };
+        // A definition of the actor comes before a variable of the model.
+        let own = env.me.as_ref().map(|me| format!("{}.{name}", me.actor));
+        if own.is_none_or(|key| !env.vars.contains_key(&key)) {
+            if let Some(d) = self.def(name, env) {
+                return self.inline(&d, vec![], n.span, env);
+            }
         }
-        match self.defs.get(name).cloned() {
-            Some(d) => self.inline(&d, vec![], n.span, env),
-            None if name == "bool" => Ok(self.name(name)),
-            None if self.names.contains(name) => self.known(n, n.span),
-            None => self.undeclared(n),
+        let e = Expr::new(ExprKind::Name(n.clone()), n.span);
+        if let Some((var, copy)) = self.variable(&e, env)? {
+            return self.read(&var, copy.map(|c| c.0), n.span, env);
         }
+        match self.names.contains(name) {
+            _ if name == "bool" => Ok(self.name(name)),
+            true => self.known(n, n.span),
+            false => self.undeclared(n),
+        }
+    }
+
+    /// The definition that a name means here.
+    fn def(&self, name: &str, env: &Env) -> Option<DefDecl> {
+        let actor = env.me.as_ref().map(|me| &self.actors[&me.actor]);
+        let own = actor.and_then(|a| a.defs.get(name));
+        own.or_else(|| self.defs.get(name)).cloned()
+    }
+
+    fn read(&self, var: &Var, copy: Option<Expr>, span: Span, env: &Env) -> Res<Expr> {
+        // A constant or a size cannot use one.
+        let Some(value) = env.vars.get(&var.key).cloned() else {
+            return self.unsupported(span, "a variable here");
+        };
+        Ok(match copy {
+            Some(copy) => self.index(value, copy),
+            None => value,
+        })
+    }
+
+    /// The id of a copy, unless `.id` finds it.
+    fn id(&mut self, copy: &Expr, env: &Env) -> Res<Option<Expr>> {
+        if let (ExprKind::Name(n), Some(me)) = (&copy.kind, &env.me) {
+            if n.name == "me" {
+                return Ok(Some(me.id.clone()));
+            }
+        }
+        let actor = self.ty_of(copy, env).map(|ty| self.present(&ty).kind);
+        let Some(TypeKind::Named(n)) = actor else {
+            return Ok(None);
+        };
+        match self.actors.get(&n.name) {
+            Some(copies) if !copies.real => self.expr(copy, env).map(Some),
+            _ => Ok(None),
+        }
+    }
+
+    /// Whether `base[i]` is a copy that is its own id.
+    fn numbered(&self, base: &Expr, env: &Env) -> bool {
+        let ExprKind::Name(n) = &base.kind else {
+            return false;
+        };
+        let local = env.locals.iter().any(|l| l.name == n.name);
+        !local && self.actors.get(&n.name).is_some_and(|a| !a.real)
     }
 
     fn undeclared(&self, n: &Ident) -> Res<Expr> {
@@ -1130,7 +1615,7 @@ impl Simple<'_> {
             let value = self.expr(&a.value, env)?;
             new.push(Arg { name, value });
         }
-        if let Some(d) = self.defs.get(&f.name).cloned() {
+        if let Some(d) = self.def(&f.name, env) {
             return self.inline(&d, new, e.span, env);
         }
         // A function of the language stays as it is.
@@ -1155,13 +1640,24 @@ impl Simple<'_> {
         }
         let mut inner = env.clone();
         inner.locals.clear();
+        // A definition of the model does not see the copy that uses it.
+        let actor = env.me.as_ref().map(|me| &self.actors[&me.actor].defs);
+        if actor.is_some_and(|defs| !defs.contains_key(&d.name.name)) {
+            inner.me = None;
+        }
         if args.len() != d.params.len() {
             let what = format!("the wrong number of values for `{}`", d.name.name);
             return self.stop(span, &what);
         }
         for (arg, p) in args.into_iter().zip(&d.params) {
             let name = arg.name.map_or(p.name.name.clone(), |n| n.name);
-            inner.locals.push((name, arg.value));
+            let ty = d.params.iter().find(|p| p.name.name == name);
+            let ty = ty.map(|p| p.ty.clone());
+            inner.locals.push(Local {
+                name,
+                value: arg.value,
+                ty,
+            });
         }
         self.depth += 1;
         let body = self.expr(&d.body, &inner);
