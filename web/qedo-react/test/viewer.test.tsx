@@ -30,6 +30,22 @@ describe("QedoViewer", () => {
     expect(stepText()).toBe("3. Transfer[1] ran step read_bob");
   });
 
+  it("goes to the step that its owner asks for", () => {
+    const doc = fixture("transfer");
+    const { rerender } = render(<QedoViewer doc={doc} step={2} />);
+    expect(stepText()).toMatch(/^2\./);
+    fireEvent.click(screen.getByLabelText("Next step"));
+    expect(stepText()).toMatch(/^3\./);
+    rerender(<QedoViewer doc={doc} step={5} />);
+    expect(stepText()).toMatch(/^5\./);
+    fireEvent.click(tab("Timeline"));
+    // The same step of another run.
+    fireEvent.click(screen.getByLabelText("First step"));
+    rerender(<QedoViewer doc={{ ...doc }} step={5} />);
+    expect(stepText()).toMatch(/^5\./);
+    expect(tab("Timeline").getAttribute("aria-selected")).toBe("true");
+  });
+
   it("follows the arrow keys", () => {
     const { container } = render(<QedoViewer doc={fixture("transfer")} />);
     const root = container.firstElementChild!;

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { hintFor, shows } from "../src/hints";
 import { stepName, traced } from "../src/rows";
 import { measure, wrap } from "../src/text";
+import { colourOf } from "../src/theme";
 import type { Model, Result, Trace, Unit, ViewHint } from "../src/types";
 import { rangeOf, show } from "../src/values";
 import { verdictStyle } from "../src/verdict";
@@ -53,7 +54,7 @@ describe("hints", () => {
   it("finds a hint by name, by actor, and skips show lines", () => {
     const m = model([
       view(["x"], ["number"], {}, "x + 1"),
-      view(["Phil"], ["chips"], { a: "#111" }),
+      view(["Phil"], ["chips", "colours"], { a: "#111" }),
       view(["Phil [1] . state"], ["bars"]),
       view(["y", "Phil.hungry"], ["oddity"]),
       view(["z"], []),
@@ -62,7 +63,8 @@ describe("hints", () => {
     expect(hintFor(m, "Phil")).toEqual({ widget: "chip", colours: { a: "#111" } });
     expect(hintFor(m, "Phil.left")).toEqual({ widget: "chip", colours: { a: "#111" } });
     expect(hintFor(m, "Phil[1].state")).toEqual({ widget: "bar", colours: {} });
-    expect(hintFor(m, "Phil.hungry")).toEqual({ widget: "oddity", colours: {} });
+    // The colours of the actor stay when a rule for the variable gives a shape.
+    expect(hintFor(m, "Phil.hungry")).toEqual({ widget: "oddity", colours: { a: "#111" } });
     expect(hintFor(m, "z")).toEqual({ widget: "", colours: {} });
     expect(hintFor(m, "nobody")).toBeNull();
     expect(hintFor(m, "Nobody.x")).toBeNull();
@@ -77,6 +79,72 @@ describe("hints", () => {
     const later = model([view(["A"], ["chip"]), view(["A.v"], ["bar"])]);
     expect(hintFor(later, "A.v")?.widget).toBe("bar");
     expect(shows(m)).toEqual([{ name: "x", expr: "x + 1" }]);
+  });
+
+  it("keeps the last colours and the last shape of a name", () => {
+    const m = model([
+      view(["x"], ["chip", "colours"], { a: "red" }),
+      view(["x"], ["bar"]),
+      view(["x"], ["state", "colours"], { a: "#0f0", b: "nonsense" }),
+    ]);
+    expect(hintFor(m, "x")).toEqual({ widget: "bar", colours: { a: "#0f0" } });
+    const options = model([view(["x"], ["bar"], { a: "#0f0" })]);
+    expect(hintFor(options, "x")).toEqual({ widget: "bar", colours: {} });
+  });
+
+  it("uses the colours of types, unless the name has its own", () => {
+    const typed = (options: Record<string, string>, ...types: string[]) => ({ ...view(["T"], ["colours"], options), types });
+    const m = model([
+      view(["y"], ["state", "colours"], { a: "blue" }),
+      view(["P"], ["colours"], { a: "slate" }),
+      typed({ a: "green", c: "red" }, "{a, b, c}"),
+      typed({ a: "red", b: "blue", 1: "red" }, "{x}", "{a, b, c}"),
+      typed({ x: "green" }, "{x}"),
+    ]);
+    const own = { a: "#cf222e", b: "#0969da", x: "#1a7f37" };
+    expect(hintFor(m, "anything")).toEqual({ widget: "", colours: own });
+    // Value by value: the variable or actor names a colour for `a` only.
+    expect(hintFor(m, "y")).toEqual({ widget: "", colours: { ...own, a: "#0969da" } });
+    expect(hintFor(m, "P.x")).toEqual({ widget: "", colours: { ...own, a: "#656d76" } });
+    // A type gives colours, never a shape.
+    const chips = model([{ ...typed({ a: "red" }, "{a}"), widget: ["chip", "colours"] }]);
+    expect(hintFor(chips, "z")).toEqual({ widget: "", colours: { a: "#cf222e" } });
+  });
+
+  it("takes chips from a colour rule only where no other rule gives a shape", () => {
+    const grid = view(["x"], ["grid"]);
+    const chips = view(["x"], ["chip", "colours"], { 1: "red" });
+    const want = { widget: "grid", colours: { 1: "#cf222e" } };
+    expect(hintFor(model([grid, chips]), "x")).toEqual(want);
+    expect(hintFor(model([chips, grid]), "x")).toEqual(want);
+    expect(hintFor(model([chips]), "x")?.widget).toBe("chip");
+    // The shape of an actor does not replace that of its variable.
+    const ring = view(["P"], ["ring"]);
+    expect(hintFor(model([ring, view(["P.x"], ["chip", "colours"], { 1: "red" })]), "P.x")).toEqual({ ...want, widget: "chip" });
+    expect(hintFor(model([ring, view(["P.x"], ["state", "colours"], { 1: "red" })]), "P.x")).toEqual({ ...want, widget: "ring" });
+  });
+
+  it("has no colours for names that every object has", () => {
+    expect(hintFor(model([view(["x"], ["bar"])]), "x")!.colours.constructor).toBeUndefined();
+  });
+
+  it("reads the direction of arrows", () => {
+    const words = (...w: string[]) => hintFor(model([view(["x"], w)]), "x");
+    expect(words("edges")).toEqual({ widget: "edges", colours: {} });
+    expect(words("edges", "from", "key", "to", "value")).toEqual({ widget: "edges", colours: {} });
+    expect(words("edges", "from", "value", "to", "key")).toEqual({ widget: "edges", colours: {}, reverse: true });
+    expect(words("bar", "from", "value")).toEqual({ widget: "bar", colours: {} });
+    const last = model([view(["x"], ["edges", "from", "value", "to", "key"]), view(["x"], ["bar"])]);
+    expect(hintFor(last, "x")).toEqual({ widget: "bar", colours: {} });
+  });
+
+  it("knows colour names and hex colours only", () => {
+    expect(colourOf("amber")).toBe("#e0a30c");
+    expect(colourOf("#Ab1")).toBe("#Ab1");
+    expect(colourOf("#a1b2c3")).toBe("#a1b2c3");
+    for (const bad of ["", "#ab", "#abcd", "x#abc", "#abcx", "toString", "purple"]) {
+      expect(colourOf(bad)).toBeNull();
+    }
   });
 });
 

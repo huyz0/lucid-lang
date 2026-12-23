@@ -1,0 +1,64 @@
+{
+  "name": "Qedo",
+  "scopeName": "source.qedo",
+  "patterns": [
+    {
+      "name": "comment.line.number-sign.qedo",
+      "match": "#.*$"
+    },
+    {
+      "name": "string.quoted.double.qedo",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        {
+          "name": "constant.character.escape.qedo",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "storage.type.annotation.qedo",
+      "match": "@[A-Za-z_]\\w*"
+    },
+    {
+      "match": "\\b(action|actor|def|type|monitor|channel|model)\\s+([A-Za-z_]\\w*)",
+      "captures": {
+        "1": {
+          "name": "keyword.declaration.qedo"
+        },
+        "2": {
+          "name": "entity.name.type.qedo"
+        }
+      }
+    },
+    {
+      "name": "keyword.declaration.qedo",
+      "match": "\\b(?:model|const|type|var|def|action|actor|channel|monitor|expect|scenario|view|check|use|assume|process)\\b"
+    },
+    {
+      "name": "keyword.control.qedo",
+      "match": "\\b(?:then|when|let|pick|from|if|elif|else|match|case|for|loop|stop|fail|assert|send|broadcast|on|receive|spawn|of|set|list|map|as|with|where|fold|choose)\\b"
+    },
+    {
+      "name": "keyword.operator.word.qedo",
+      "match": "\\b(?:in|and|or|not|implies|mod|any|is|was|all|some|enabled|conserved|always|eventually|never|possible|until)\\b"
+    },
+    {
+      "name": "constant.language.qedo",
+      "match": "\\b(?:false|none|true)\\b"
+    },
+    {
+      "name": "constant.numeric.qedo",
+      "match": "\\b\\d+\\b"
+    },
+    {
+      "name": "entity.name.type.qedo",
+      "match": "\\b[A-Z]\\w*"
+    },
+    {
+      "name": "keyword.operator.qedo",
+      "match": "[=!<>]=|[-+]=|\\.\\.|[-+*/<>=|&]"
+    }
+  ]
+}

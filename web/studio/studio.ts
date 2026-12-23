@@ -1532,11 +1532,11 @@ function render(modelSnapshot = model) {
       (s) => JSON.stringify(s) === JSON.stringify(state),
     );
   if (inspecting || (!graph && !large)) {
-    const row = (a: string, b: string, key = a) =>
+    const row = (a: string, b: string, colour = styles.field(a, b)) =>
       "<p><span>" +
       esc(a) +
       '</span><code style="color:' +
-      (styles.field(key, b) || "inherit") +
+      (colour || "inherit") +
       '">' +
       esc(b) +
       "</code></p>";
@@ -1572,6 +1572,9 @@ function render(modelSnapshot = model) {
               ),
             )
             .join("") +
+          Object.entries(state.shown ?? {})
+            .map(([k, v]) => row(k, value(v), styles.shown(k, value(v))))
+            .join("") +
           (state.actors ?? [])
             .map(
               (a) =>
@@ -1580,7 +1583,9 @@ function render(modelSnapshot = model) {
                   a.crashed ? "crashed" : a.done ? "done" : (a.at ?? "active"),
                 ) +
                 Object.entries(a.vars)
-                  .map(([k, v]) => row(k, value(v), a.copy + "." + k))
+                  .map(([k, v]) =>
+                    row(k, value(v), styles.field(a.copy + "." + k, value(v))),
+                  )
                   .join(""),
             )
             .join("") +

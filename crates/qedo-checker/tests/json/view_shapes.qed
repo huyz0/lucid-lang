@@ -1,0 +1,37 @@
+# Every shape and colour a `view` block can ask a drawing for.
+model "Forks on a round table"
+
+type Mood = calm | hungry
+type Mark = empty | cross | nought
+
+const N = 4
+
+var holder: map 1..N to Phil or none = map f in 1..N: none
+var board: map 1..2 to map 1..3 to Mark = map r in 1..2: map c in 1..3: empty
+
+actor Phil count N:
+    var mood: Mood = calm
+    var meals: 0..2 = 0
+
+    action Grab:
+        when mood == calm
+        holder[me.id] = me
+        meals += 1
+        mood = hungry
+        board[1][2] = cross
+
+expect "nobody grabs": never holder[2] != none and holder[3] != none
+
+view:
+    Mood, Mark as colours {calm: "mint", hungry: "amber", cross: "orange"}
+    board as state colours {empty: "#fff"}
+    Phil as ring
+    Phil.meals as bar
+    holder as edges from key to value
+    board as grid
+    show taken = count f in 1..N: holder[f] != none
+    show free = {f for f in 1..N if holder[f] == none}
+    show mood = Phil[1].mood
+    show first = 1 / (count f in 1..N: holder[f] != none)
+    state when holder[2] != none as colour "blue"
+    state when holder[3] != none as colour "nonsense"

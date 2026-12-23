@@ -1,0 +1,318 @@
+{
+  "name": "qedo",
+  "displayName": "Qedo",
+  "description": "Check Qedo models, step through the runs that break them, and see them as diagrams",
+  "version": "0.0.1",
+  "publisher": "qedo",
+  "private": true,
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/huyz0/qedo.git",
+    "directory": "web/vscode"
+  },
+  "homepage": "https://huyz0.github.io/qedo/",
+  "icon": "media/icon.png",
+  "categories": [
+    "Programming Languages",
+    "Debuggers",
+    "Testing",
+    "Visualization"
+  ],
+  "keywords": [
+    "formal verification",
+    "model checking",
+    "specification"
+  ],
+  "engines": {
+    "vscode": "^1.101.0"
+  },
+  "type": "module",
+  "main": "./dist/extension.cjs",
+  "activationEvents": [
+    "workspaceContains:**/*.qed",
+    "onDebug"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "The setting for the path of the `qedo` command is not used.",
+      "restrictedConfigurations": [
+        "qedo.path"
+      ]
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "The checker reads files on this computer."
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "qedo",
+        "aliases": [
+          "Qedo"
+        ],
+        "extensions": [
+          ".qed"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "qedo",
+        "scopeName": "source.qedo",
+        "path": "./syntaxes/qedo.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "qedo",
+        "path": "./snippets/qedo.json"
+      }
+    ],
+    "configuration": {
+      "title": "Qedo",
+      "properties": {
+        "qedo.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "The absolute path of a `qedo` command to use instead of the one in this extension."
+        },
+        "qedo.timeLimit": {
+          "type": "integer",
+          "default": 60,
+          "minimum": 1,
+          "description": "How many seconds a check may take. A check that runs out of time is not proof."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "qedo.newModel",
+        "title": "New Example Model",
+        "category": "Qedo"
+      },
+      {
+        "command": "qedo.check",
+        "title": "Check the Model",
+        "category": "Qedo"
+      },
+      {
+        "command": "qedo.debug",
+        "title": "Check and Step Through",
+        "category": "Qedo",
+        "icon": "$(debug-alt)",
+        "enablement": "!inDebugMode"
+      },
+      {
+        "command": "qedo.walk",
+        "title": "Choose Every Step",
+        "category": "Qedo",
+        "icon": "$(debug-step-into)",
+        "enablement": "!inDebugMode"
+      },
+      {
+        "command": "qedo.show",
+        "title": "Show Diagrams",
+        "category": "Qedo",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "qedo.chooseStep",
+        "title": "Choose the Next Step",
+        "category": "Qedo",
+        "icon": "$(list-selection)",
+        "enablement": "debugType == qedo && debugState == stopped"
+      }
+    ],
+    "menus": {
+      "editor/title/run": [
+        {
+          "command": "qedo.debug",
+          "when": "resourceLangId == qedo",
+          "group": "1_run@1"
+        },
+        {
+          "command": "qedo.walk",
+          "when": "resourceLangId == qedo",
+          "group": "1_run@2"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "qedo.show",
+          "when": "resourceLangId == qedo",
+          "group": "navigation"
+        }
+      ],
+      "debug/toolBar": [
+        {
+          "command": "qedo.chooseStep",
+          "when": "debugType == qedo",
+          "group": "navigation@1"
+        },
+        {
+          "command": "qedo.show",
+          "when": "debugType == qedo",
+          "group": "navigation@2"
+        }
+      ]
+    },
+    "breakpoints": [
+      {
+        "language": "qedo"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "qedo",
+        "label": "Qedo",
+        "languages": [
+          "qedo"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "required": [
+              "program"
+            ],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "The .qed file.",
+                "default": "${file}"
+              },
+              "property": {
+                "type": "string",
+                "description": "The rule whose run to follow. Without it, the first rule that fails."
+              },
+              "constants": {
+                "type": "object",
+                "description": "Values for constants that the model checks several of, such as {\"N\": 3}.",
+                "default": {}
+              },
+              "walk": {
+                "type": "boolean",
+                "description": "Skip the check and choose every step.",
+                "default": false
+              },
+              "start": {
+                "type": "integer",
+                "description": "Which initial state your own walk begins in, counted from 0.",
+                "default": 0,
+                "minimum": 0
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Stop at the first state.",
+                "default": true
+              },
+              "timeLimit": {
+                "type": "integer",
+                "description": "How many seconds the check may take. Without it, the setting qedo.timeLimit.",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "qedo",
+            "request": "launch",
+            "name": "Check and step through",
+            "program": "${file}"
+          }
+        ]
+      }
+    ],
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "qedo.mcp",
+        "label": "Qedo"
+      }
+    ],
+    "walkthroughs": [
+      {
+        "id": "start",
+        "title": "Check your first model",
+        "description": "Find a bug in a design before you write the code.",
+        "steps": [
+          {
+            "id": "new",
+            "title": "Make a model",
+            "description": "Start from an example. It has a bug: two transfers of money overwrite each other's work.\n[New Example Model](command:qedo.newModel)",
+            "media": {
+              "markdown": "media/new.md"
+            },
+            "completionEvents": [
+              "onCommand:qedo.newModel"
+            ]
+          },
+          {
+            "id": "check",
+            "title": "Check it",
+            "description": "Click the run button beside a rule that begins with `expect`. The checker tries every order of steps.\n[Check the Model](command:qedo.check)",
+            "media": {
+              "markdown": "media/check.md"
+            },
+            "completionEvents": [
+              "onCommand:qedo.check"
+            ]
+          },
+          {
+            "id": "debug",
+            "title": "Step through the failure",
+            "description": "Walk along the run that breaks the rule, forwards and back, and look at every value.\n[Check and Step Through](command:qedo.debug)",
+            "media": {
+              "markdown": "media/debug.md"
+            },
+            "completionEvents": [
+              "onCommand:qedo.debug"
+            ]
+          },
+          {
+            "id": "show",
+            "title": "See it",
+            "description": "Draw the model, the run and its states.\n[Show Diagrams](command:qedo.show)",
+            "media": {
+              "markdown": "media/show.md"
+            },
+            "completionEvents": [
+              "onCommand:qedo.show"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node build.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "prettier --check . && eslint . --max-warnings 0",
+    "test": "node test/run.ts",
+    "package": "node build.ts && node package.ts"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^12.0.0"
+  },
+  "devDependencies": {
+    "@dagrejs/dagre": "^3.1.5",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/vscode": "~1.101.0",
+    "@vscode/test-electron": "^4.0.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "mocha": "^11.7.4",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0"
+  }
+}

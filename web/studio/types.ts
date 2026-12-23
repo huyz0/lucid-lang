@@ -76,6 +76,7 @@ export interface Value {
   entries?: [Value, Value][];
 }
 export interface State {
+  shown?: Record<string, Value>;
   globals: Record<string, Value>;
   actors: {
     copy: string;
