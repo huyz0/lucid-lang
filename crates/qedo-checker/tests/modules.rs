@@ -455,6 +455,38 @@ fn notes_and_errors_of_a_module_name_its_file() {
 }
 
 #[test]
+fn only_a_module_declares_its_values() {
+    let files: Files = &[(
+        "m.qed",
+        "const Names = {ana, ben}\nvar who: Names = ana\naction Go:\n    who = ben\n",
+    )];
+    let src = "
+use \"m.qed\" as A with Names = {B.ben}
+use \"m.qed\" as B
+use \"m.qed\" as C with Names = {ana, ben}
+const Vip = {B.ana}
+const Seats = {guest, other}
+var seat: Seats = guest
+expect \"vip\": always B.who in Vip
+check:
+    deadlock off
+";
+    let without = src.replace("use \"m.qed\" as A with Names = {B.ben}\n", "");
+    let without = without.replace("use \"m.qed\" as C with Names = {ana, ben}\n", "");
+    let report = check(&without, files);
+    assert_eq!(report.states, 2);
+    assert!(matches!(
+        report.result("vip").unwrap().verdict,
+        Verdict::Fails(_)
+    ));
+
+    let any: Files = &[("m.qed", "const Names = {ana, ben}\nvar who: Names = any\n")];
+    assert_eq!(check(src, any).states, 2 * 2);
+    let got = errors(&src.replace("{B.ben}", "{B.bob}"), any);
+    assert_eq!(got, [(32, "`B.bob` is not defined".into())]);
+}
+
+#[test]
 fn a_view_colours_the_values_of_a_module() {
     let files: Files = &[("m.qed", "type P = low | high\nvar p: P = low\n")];
     let src =

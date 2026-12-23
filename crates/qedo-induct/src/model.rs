@@ -5,6 +5,7 @@ use qedo_core::ast::{
     self, ActionDecl, ActorItem, CheckItem, DefDecl, Expr, ExprKind, Handler, ItemKind,
     Multiplicity, Stmt, TypeDef, VarDecl,
 };
+use qedo_core::modules::can_list;
 use qedo_core::{LineIndex, Span};
 use std::collections::BTreeMap;
 
@@ -149,7 +150,7 @@ impl<'a> Model<'a> {
         }
         // `const Names = {ana, ben}` declares the names it lists.
         for item in &ast.items {
-            let ItemKind::Const { value, .. } = &item.kind else {
+            let ItemKind::Const { name, value } = &item.kind else {
                 continue;
             };
             let ExprKind::Set(items) = &value.kind else {
@@ -158,7 +159,10 @@ impl<'a> Model<'a> {
             let new: Vec<&str> = items
                 .iter()
                 .filter_map(|e| match &e.kind {
-                    ExprKind::Name(n) if !m.names.contains_key(n.name.as_str()) => {
+                    ExprKind::Name(n)
+                        if can_list(&name.name, &n.name)
+                            && !m.names.contains_key(n.name.as_str()) =>
+                    {
                         Some(n.name.as_str())
                     }
                     _ => None,

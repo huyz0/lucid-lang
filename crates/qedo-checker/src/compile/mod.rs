@@ -15,6 +15,7 @@ use crate::ir::*;
 use crate::ty::Ty;
 use crate::value::{Names, Sym, Value};
 use qedo_core::ast::{self, ExprKind, ItemKind, Multiplicity, TypeDef, TypeKind};
+use qedo_core::modules::can_list;
 use qedo_core::{Diagnostic, LineIndex, Span};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -572,12 +573,12 @@ impl<'a> Compiler<'a> {
             })
             .collect();
         for item in &ast.items {
-            if let ItemKind::Const { value, .. } = &item.kind {
+            if let ItemKind::Const { name, value } = &item.kind {
                 if let ExprKind::Set(elems) = &value.kind {
                     let fresh: Vec<&ast::Ident> = elems
                         .iter()
                         .filter_map(|e| match &e.kind {
-                            ExprKind::Name(n) => Some(n),
+                            ExprKind::Name(n) if can_list(&name.name, &n.name) => Some(n),
                             _ => None,
                         })
                         .collect();

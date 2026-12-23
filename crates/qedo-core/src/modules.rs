@@ -208,18 +208,21 @@ fn value_sources(items: &mut [Item]) -> BTreeMap<String, String> {
     all
 }
 
-/// The names in `const Names = {ana, ben}`, apart from those of modules in it.
-fn listed<'e>(name: &Ident, e: &'e Expr) -> impl Iterator<Item = &'e Ident> {
-    fn module(n: &Ident) -> Option<&str> {
-        n.name.rsplit_once('.').map(|(module, _)| module)
-    }
-    let own = module(name).map(str::to_owned);
+/// Whether `const Names = {ana, ben}`, called `constant`, can declare the
+/// `value` that it lists. Only the module itself declares `Lock.ana`.
+pub fn can_list(constant: &str, value: &str) -> bool {
+    let module = |name: &str| name.rsplit_once('.').map(|(module, _)| module.to_owned());
+    !value.contains('.') || module(constant) == module(value)
+}
+
+/// The names that `const Names = {ana, ben}` can declare.
+fn listed<'e>(name: &'e Ident, e: &'e Expr) -> impl Iterator<Item = &'e Ident> {
     let items = match &e.kind {
         ExprKind::Set(items) => items.as_slice(),
         _ => &[],
     };
-    items.iter().filter_map(move |e| match &e.kind {
-        ExprKind::Name(n) if module(n) == own.as_deref() => Some(n),
+    items.iter().filter_map(|e| match &e.kind {
+        ExprKind::Name(n) if can_list(&name.name, &n.name) => Some(n),
         _ => None,
     })
 }

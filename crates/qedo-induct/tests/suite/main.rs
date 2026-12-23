@@ -692,6 +692,12 @@ check:
     let found = examples(&format!("{around}{hit}"), own);
     assert!(found[0].contains("hit = true"), "{found:?}");
 
+    // Only the module declares its values.
+    let names = "const Names = {ana, ben}\nvar who: Names = ana\naction Go:\n    who = ben\n";
+    let vip = "const Vip = {M.ana}\nuse \"m.qed\" as M\nexpect \"vip\": always M.who in Vip\n";
+    let found = examples(vip, names);
+    assert!(found[0].contains("M.who = M.ben"), "{found:?}");
+
     let refused = read(
         &rule("always true"),
         "var x: 0..1 = 0\nconst N = 1\nchannel c: 0..1 max 1\n",
