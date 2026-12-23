@@ -445,8 +445,8 @@ mod tests {
             (Ty::Bool, Ty::Bool, Some(Ty::Bool)),
             (Ty::Bool, Ty::Int, None),
             (
-                one_of(&[one.clone()]),
-                one_of(&[two.clone()]),
+                one_of(std::slice::from_ref(&one)),
+                one_of(std::slice::from_ref(&two)),
                 Some(one_of(&[one, two])),
             ),
             (first.clone(), copy(0), Some(copy(0))),
@@ -474,6 +474,9 @@ mod tests {
         assert!(may_equal(&m, &empty, &Ty::Int));
         assert!(may_equal(&m, &Ty::Bool, &empty));
         assert!(!may_equal(&m, &Ty::Bool, &Ty::Int));
+        let one = Ty::OneOf(Arc::new([Value::Int(1)].into()));
+        assert!(may_equal(&m, &one, &Ty::Int));
+        assert!(!may_equal(&m, &one, &Ty::Bool));
     }
 
     #[test]
