@@ -455,6 +455,8 @@ $("fixAll").onclick = () => {
 };
 function open(file: Draft) {
   editingPoints = false;
+  // The mark of a step does not stay in the draft.
+  debug.end();
   current.state = editor.state;
   activate(file);
 }
@@ -1098,6 +1100,14 @@ const debug = createDebugger({
     $("results").replaceChildren();
     errors([{ message: why }]);
   },
+  interrupt() {
+    if (models.length) {
+      validate();
+      return;
+    }
+    worker?.terminate();
+    worker = null;
+  },
   show: debugging,
   breakpoints: () => editor.breakpoints,
   place: (items) => {
@@ -1475,6 +1485,19 @@ function showModel(m: T.Model, resume?: Resume) {
           "<p>" + esc(reason || "Checker verdict — " + verdict) + "</p>",
         );
     };
+    const stepButton = () => {
+      const step = document.createElement("button");
+      step.innerHTML = icon("Bug") + "Debug";
+      step.title =
+        `Step through the run that ${bad ? "breaks" : "shows"} ` + name;
+      step.onclick = () => {
+        void debug.begin({
+          model: models.indexOf(m),
+          result: c.results.indexOf(result),
+        });
+      };
+      return step;
+    };
     if ((bad || unknown) && prop?.line)
       issues.push({
         ...prop,
@@ -1483,7 +1506,7 @@ function showModel(m: T.Model, resume?: Resume) {
       });
     if (bad && prop?.line) {
       const group = document.createElement("div");
-      group.className = "failedCheck";
+      group.className = "checkRow";
       row.onclick = () => {
         editor.revealLine(prop.line);
       };
@@ -1495,25 +1518,19 @@ function showModel(m: T.Model, resume?: Resume) {
         name;
       details.onclick = inspectResult;
       group.append(row, details);
-      if (hasRun(result)) {
-        const step = document.createElement("button");
-        step.innerHTML = icon("Bug") + "Debug";
-        step.title = "Step through the run that breaks " + name;
-        step.onclick = () => {
-          void debug.begin({
-            model: models.indexOf(m),
-            result: c.results.indexOf(result),
-          });
-        };
-        group.append(step);
-      }
+      if (hasRun(result)) group.append(stepButton());
       $("results").append(group);
     } else {
       row.onclick = () => {
         if (prop) editor.jump(prop.line);
         inspectResult();
       };
-      $("results").append(row);
+      if (hasRun(result)) {
+        const group = document.createElement("div");
+        group.className = "checkRow";
+        group.append(row, stepButton());
+        $("results").append(group);
+      } else $("results").append(row);
     }
   }
   setIssues(issues);

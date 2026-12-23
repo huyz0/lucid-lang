@@ -12,6 +12,14 @@
   padding: 0 16px 16px;
   font-size: 12.5px;
 }
+/* Only for screen readers. */
+#debugStatus {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 #debugger section {
   display: block;
   margin-top: 16px;

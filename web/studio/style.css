@@ -707,12 +707,12 @@ b {
   text-align: left;
   font-weight: 440;
 }
-#results .failedCheck {
+#results .checkRow {
   display: flex;
   align-items: center;
   gap: 4px;
 }
-#results .failedCheck > button:not(:first-child) {
+#results .checkRow > button:not(:first-child) {
   width: auto;
   flex-shrink: 0;
   background: var(--raised);
@@ -721,7 +721,7 @@ b {
   padding: 4px 8px;
   font-size: 12px;
 }
-#results .failedCheck > button:not(:first-child):hover {
+#results .checkRow > button:not(:first-child):hover {
   background: var(--hover);
 }
 #results button span {

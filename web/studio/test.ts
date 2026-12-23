@@ -191,7 +191,7 @@ try {
     await page.innerText("#editor .cm-linkedLine"),
     /cars and people/,
   );
-  await page.click(".failedCheck button:has-text('Replay')");
+  await page.click(".checkRow button:has-text('Replay')");
   await page.click("#next");
   assert.match(await page.innerText("#controls"), /Trace 1/);
   await page.reload();

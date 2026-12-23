@@ -60,9 +60,23 @@ export async function testDebugger(page: Page) {
       .last()
       .locator("code");
 
+  const own = section("Choose every step");
+  // Rules that every model has can be stepped through, and rules that hold.
+  const rule = (name: string) =>
+    page.locator("#results .checkRow").filter({ hasText: name });
+  await edit(
+    'var x: 0..1 = 0\naction Up:\n    when x < 1\n    x += 1\nexpect "one": possible x == 1\n',
+  );
+  await rule("one").getByText("Debug").click();
+  await panel.getByText('This run shows "one".').waitFor();
+  await rule("no deadlock").getByText("Debug").click();
+  await panel.getByText('This run breaks "no deadlock".').waitFor();
+  const told = page.locator("#debugStatus");
+  assert.match(await told.innerText(), /^0\. initial state/);
+
   // Along the run that breaks a rule, and back.
   await page.locator("#files .file button").getByText("transfer.qed").click();
-  await page.locator(".failedCheck button:has-text('Debug')").click();
+  await rule("money is conserved").getByText("Debug").click();
   await at("0. initial state");
   assert.match(await panel.innerText(), /This run breaks "money is conserved"/);
   assert.equal(await marked.count(), 0);
@@ -70,6 +84,7 @@ export async function testDebugger(page: Page) {
   await at("1. Transfer[1] ran step start");
   assert.match(await marked.innerText(), /a = alice/);
   assert.equal(await value("alice").innerText(), "50");
+  assert.match(await told.innerText(), /^1\. Transfer\[1\] ran step start/);
   await page.keyboard.press("F10");
   await at("2. Transfer[2] ran step start");
   await page.keyboard.press("Alt+F10");
@@ -153,6 +168,19 @@ export async function testDebugger(page: Page) {
   await section("Choose every step").waitFor();
   assert.equal(await marked.count(), 0);
 
+  // The line of a step is never folded, and its mark does not stay behind.
+  await own.getByRole("button").click();
+  await at("0. initial state");
+  await page.focus("#editor .cm-content");
+  await page.keyboard.press("Control+Alt+[");
+  await page.locator("#editor .cm-foldPlaceholder").first().waitFor();
+  await press("next");
+  await at("1. Transfer[1] ran step start");
+  assert.match(await marked.innerText(), /a = alice/);
+  await page.locator("#files .file button").getByText("bank.qed").click();
+  await page.locator("#files .file button").getByText("transfer.qed").click();
+  assert.equal(await marked.count(), 0);
+
   // Breakpoints follow their line, are kept for each draft, and F9 sets them.
   await page.locator("#files .file button").getByText("bank.qed").click();
   assert.equal(await dots.count(), 0);
@@ -205,7 +233,6 @@ export async function testDebugger(page: Page) {
   await press("continue");
   await panel.locator("[data-command=continue]").waitFor();
   await press("stop");
-  const own = section("Choose every step");
   assert.equal(await own.locator("select").count(), 0);
   const start = own.getByLabel("Initial state");
   await start.fill("7");
@@ -265,10 +292,35 @@ export async function testDebugger(page: Page) {
   await watch.press("Enter");
   await page.waitForTimeout(300);
   await page.clock.fastForward(15000);
-  await panel.getByText("The debugger took longer than 15 seconds.").waitFor();
+  const slow = "all i, j in 0..9000: i + j >= x";
+  await panel.getByText(`"${slow}" took longer than 15 seconds`).waitFor();
   assert.equal(await own.count(), 0);
   assert.equal(await marked.count(), 0);
-  await page.click("#validate");
+  // The expression is not watched any more, but can be corrected.
+  const walk = async () => {
+    await page.click("#validate");
+    await page.click("#debugTab");
+    await own.getByRole("button").click();
+    await at("0. initial state");
+  };
+  await walk();
+  assert.equal(await watched.count(), 2, "those from before");
+  assert.equal(await watch.inputValue(), slow);
+
+  // Nor one that breaks the checker.
+  await watch.fill("x" + " + x".repeat(1000));
+  await watch.press("Enter");
+  await panel.getByText("stopped unexpectedly").waitFor();
+  await walk();
+  assert.equal(await watched.count(), 2, "those from before");
+
+  // Stop does not wait for an answer.
+  await watch.fill(slow);
+  await watch.press("Enter");
+  await press("stop");
   await own.getByRole("button").waitFor();
+  await page.clock.fastForward(16000);
+  assert.equal(await panel.getByText("15 seconds").count(), 0);
+  assert.equal(await page.locator("#badge").innerText(), "All passed");
   await page.reload();
 }

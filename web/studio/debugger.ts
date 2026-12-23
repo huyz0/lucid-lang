@@ -82,12 +82,22 @@ const LIMIT = 15000;
 /** How many steps of a run and possible next steps are listed. */
 const MOST = 200;
 
+interface Question {
+  session: number;
+  /** The watched expression that it is about. */
+  watch: string | undefined;
+  resolve: (body: unknown) => void;
+  reject: (why: Error) => void;
+}
+
 interface Options {
   $: (id: string) => HTMLElement;
   icon: T.Icon;
   source: () => string;
   /** Sends to the worker of the last check, or to a new one. */
   send: (request: DebugRequest) => void;
+  /** Gives up what the worker still does. The results stay or come back. */
+  interrupt: () => void;
   /** The debugger cannot go on, and its worker is of no more use. */
   broken: (why: string) => void;
   /** Shows the tab of the debugger. */
@@ -113,10 +123,9 @@ function el<K extends keyof HTMLElementTagNameMap>(
 export function createDebugger(options: Options) {
   const { $, icon } = options;
   const panel = $("debugger");
-  const waiting = new Map<
-    number,
-    { resolve: (body: unknown) => void; reject: (why: Error) => void }
-  >();
+  // What the worker has not answered, oldest first. It does one after the
+  // other, also for a session that is over.
+  const waiting = new Map<number, Question>();
   const timers = new Map<number, number>();
   let last = 0,
     // Grows with each session and each picture, so that late answers are dropped.
@@ -143,16 +152,17 @@ export function createDebugger(options: Options) {
   function ask(
     command: string,
     args: Record<string, unknown> = {},
-    source?: string,
+    { source, watch }: { source?: string; watch?: string | undefined } = {},
   ): Promise<unknown> {
     const debug = ++last;
     return new Promise((resolve, reject) => {
-      waiting.set(debug, { resolve, reject });
+      waiting.set(debug, { session, watch, resolve, reject });
       timers.set(
         debug,
         window.setTimeout(() => {
           fail(
-            "The debugger took longer than 15 seconds. Reduce the model bounds, then validate again.",
+            "took longer than 15 seconds",
+            "Reduce the model bounds, then validate again.",
           );
         }, LIMIT),
       );
@@ -168,15 +178,16 @@ export function createDebugger(options: Options) {
   /** Takes what the worker says. */
   function receive(data: DebugAnswer) {
     const asked = waiting.get(data.debug);
+    // Asked before the worker was replaced.
+    if (!asked) return;
+    if ("crash" in data) {
+      fail("stopped unexpectedly");
+      return;
+    }
     clearTimeout(timers.get(data.debug));
     timers.delete(data.debug);
     waiting.delete(data.debug);
-    // Asked by a session that is over.
-    if (!asked) return;
-    if ("crash" in data) {
-      fail("The debugger stopped unexpectedly. Validate the model again.");
-      return;
-    }
+    if (asked.session !== session) return;
     let answer = () => {
       asked.reject(Error("The debugger gave no answer."));
     };
@@ -192,10 +203,33 @@ export function createDebugger(options: Options) {
     answer();
   }
 
-  function fail(reason: string) {
+  /** The oldest question is the one that the worker did not get over. */
+  function fail(what: string, advice = "Validate again.") {
+    const [stuck] = waiting.values();
+    const watch = stuck?.watch;
+    let reason = `The debugger ${what}. ${advice}`;
+    if (watch != null) {
+      // Otherwise each later session would break down in the same way.
+      unwatch(watch);
+      typed = watch;
+      reason = `The watched expression "${watch}" ${what}, so it is no longer watched. Validate again.`;
+    }
+    abandon();
     state = "broken";
     options.broken(reason);
     end(reason, true);
+  }
+
+  function unwatch(expression: string) {
+    const at = watched.indexOf(expression);
+    if (at >= 0) watched.splice(at, 1);
+  }
+
+  /** The worker is gone, and so are its answers. */
+  function abandon() {
+    for (const timer of timers.values()) clearTimeout(timer);
+    timers.clear();
+    waiting.clear();
   }
 
   /** Does one thing after the other. */
@@ -218,9 +252,6 @@ export function createDebugger(options: Options) {
   function forget() {
     turn++;
     session++;
-    for (const timer of timers.values()) clearTimeout(timer);
-    timers.clear();
-    waiting.clear();
     queue = Promise.resolve();
     said = [];
     stopped = null;
@@ -241,6 +272,8 @@ export function createDebugger(options: Options) {
 
   /** Takes the results of a check, or null while it runs. */
   function sync(models: T.Model[] | null, index = 0) {
+    // Its worker has been replaced, or it ended without results.
+    if (!models?.length) abandon();
     choice = models?.length ? { models, index } : null;
     // A debugger that broke down is not tried again on the same model.
     if (state === "broken" && models) return;
@@ -249,7 +282,7 @@ export function createDebugger(options: Options) {
   }
 
   async function open(args: Record<string, unknown>) {
-    await ask("initialize", {}, options.source());
+    await ask("initialize", {}, { source: options.source() });
     return ask("launch", { program: "model.qed", ...args });
   }
 
@@ -358,9 +391,7 @@ export function createDebugger(options: Options) {
     heading.append(el("small", about));
     heading.append(el("b", shown.name));
     if (notice) {
-      const note = el("p", notice, trouble ? "bad" : "debugNote");
-      note.setAttribute("role", "status");
-      heading.append(note);
+      heading.append(el("p", notice, trouble ? "bad" : "debugNote"));
     }
     page.append(heading);
     if (frame) page.append(goBack(shown));
@@ -375,6 +406,7 @@ export function createDebugger(options: Options) {
         .find((node) => node.dataset.focus === kept)
         ?.focus({ preventScroll: true });
     options.mark(shown.line || null);
+    $("debugStatus").textContent = [shown.name, notice].join(". ");
   }
 
   function button(
@@ -412,8 +444,10 @@ export function createDebugger(options: Options) {
       bar.append(node);
     }
     const stop = button("X", "Stop debugging", () => {
-      void ask("disconnect").catch(() => undefined);
+      const busy = waiting.size > 0;
+      if (busy) abandon();
       end();
+      if (busy) options.interrupt();
       panel.querySelector("button")?.focus();
     });
     stop.dataset.command = "stop";
@@ -485,7 +519,12 @@ export function createDebugger(options: Options) {
     summary.dataset.focus = "value " + path;
     node.append(summary);
     const fill = async () => {
-      const body = await ask("variables", { variablesReference: reference });
+      const [root, watch] = path.split("\n");
+      const body = await ask(
+        "variables",
+        { variablesReference: reference },
+        { watch: root === "Watch" ? watch : undefined },
+      );
       const { variables } = v.parse(answers.variables, body);
       const parts = await Promise.all(
         variables.map((part) => {
@@ -533,7 +572,11 @@ export function createDebugger(options: Options) {
     const rows = watched.map(async (expression) => {
       const row = el("div");
       try {
-        const body = await ask("evaluate", { expression, frameId: shown.id });
+        const body = await ask(
+          "evaluate",
+          { expression, frameId: shown.id },
+          { watch: expression },
+        );
         const { result, variablesReference } = v.parse(answers.value, body);
         const path = "Watch\n" + expression;
         row.append(
@@ -546,7 +589,7 @@ export function createDebugger(options: Options) {
       }
       row.append(
         button("X", "Stop watching " + expression, () => {
-          watched.splice(watched.indexOf(expression), 1);
+          unwatch(expression);
           redraw();
         }),
       );
@@ -605,11 +648,10 @@ export function createDebugger(options: Options) {
   /** What can be debugged, while nothing is. */
   function render() {
     if (running) return;
+    $("debugStatus").textContent = notice;
     const page = document.createDocumentFragment();
     if (notice) {
-      const note = el("p", notice, trouble ? "bad" : "debugNote");
-      note.setAttribute("role", "status");
-      page.append(note);
+      page.append(el("p", notice, trouble ? "bad" : "debugNote"));
     }
     const list = el("div", "", "debugList");
     if (state === "checking")
@@ -653,7 +695,7 @@ export function createDebugger(options: Options) {
     own.append(el("small", "Loading…"));
     const title = required(own.firstElementChild, "title");
     try {
-      await ask("initialize", {}, options.source());
+      await ask("initialize", {}, { source: options.source() });
       const body = await ask("qedo/starts", { program: "model.qed" });
       if (mine !== turn || !own.isConnected) return;
       const { models } = v.parse(answers.starts, body);

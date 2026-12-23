@@ -14,6 +14,7 @@ import {
   gutter,
   keymap,
 } from "@codemirror/view";
+import { foldedRanges, unfoldEffect } from "@codemirror/language";
 
 /** A line that the debugger stops at. */
 export interface Breakpoint {
@@ -128,12 +129,14 @@ export function markStep(view: EditorView, line: number | null) {
     return;
   }
   const { from } = doc.line(line);
-  view.dispatch({
-    effects: [
-      follow.of(line),
-      EditorView.scrollIntoView(from, { y: "nearest", yMargin: 60 }),
-    ],
+  const effects: StateEffect<unknown>[] = [
+    follow.of(line),
+    EditorView.scrollIntoView(from, { y: "nearest", yMargin: 60 }),
+  ];
+  foldedRanges(view.state).between(from, from, (a, b) => {
+    if (a < from) effects.push(unfoldEffect.of({ from: a, to: b }));
   });
+  view.dispatch({ effects });
 }
 
 /** `changed` runs when the person sets or removes a breakpoint. */
