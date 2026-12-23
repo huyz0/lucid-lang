@@ -4,4 +4,4 @@ Checking "Ignore"
   ✓ no runtime errors
   ✓ no deadlock
 4 reachable states, 6 steps, longest shortest path 3.
-Note: `ignore turns`: something other than `turns` itself reads `turns`, so states that differ only in it may behave differently; treating them as the same can hide or invent failures.
+Note: `ignore turns`: something other than `turns` itself reads `turns`, so states that differ only in it may behave differently; treating them as the same, as every check but `engine simulate` does, can hide or invent failures.

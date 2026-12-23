@@ -1277,8 +1277,8 @@ fn matches(cx: &mut Cx, env: &Env, pattern: &Expr, value: &Val) -> R<(String, Lo
     let (at, v) = (*at, *v);
     let mut cond = named(cx, value, &name.name);
     let term = match inside(value).1 {
-        Val::Term(Ty::Union(of), term) if of == at => term,
-        // No value of this type has the shape.
+        // Of another type, the condition is already false.
+        Val::Term(Ty::Union(_), term) => term,
         _ => return cx.stop(span, "this pattern"),
     };
     // The names and conditions of a part count for the parts after it.

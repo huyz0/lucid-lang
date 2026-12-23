@@ -6,6 +6,7 @@ type Color = red | green | blue
 var last: 0..3 = 0
 var sum: 0..9 = 0
 var items: 0..9 = 0
+var listed: 0..9 = 0
 var color: Color = red
 var pair: (0..1, bool) = (0, true)
 var maybe: 0..3 or none = none
@@ -21,6 +22,8 @@ action Go:
         sum += i
     for i in order:
         items = i + 2 * items if items < 4 else 9
+    for i in [2, 1, 2]:
+        listed = i + 2 * listed if listed < 4 else 9
     for c in {blue, green}:
         color = c
     for p in {(1, false), (0, true), (1, true), (0, false)}:
@@ -32,10 +35,11 @@ check:
     deadlock off
 
 expect "order": always (not ready or order == [2, 1, 2])
-expect "no sum yet": always (not ready or (sum == 0 and items == 0))
+expect "no sum yet": always (not ready or (sum == 0 and items == 0 and listed == 0))
 expect "last": always (ready or last == 1)
 expect "each once": always (ready or sum == 2)
 expect "in the order of the list": always (ready or items == 9)
+expect "in the order as written": always (ready or listed == 9)
 expect "color": always (ready or color == blue)
 expect "pair": always (ready or pair == (1, true))
 expect "maybe": always (ready or maybe == none)

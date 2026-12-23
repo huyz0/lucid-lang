@@ -767,8 +767,10 @@ fn an_actor_ignores_only_what_it_lists() {
 #[test]
 fn an_actor_ignores_messages_among_other_values() {
     // `none` and messages with fields are not names that `ignore` lists.
-    let src = "type Sig = Ping | Pong\nchannel net: Sig or none max 1\n\
-         actor A:\n    ignore Pong\n    on Ping from net:\n        stop\n\
+    let src = "type Sig = Ping | Pong\ntype Other = Stray | Known(n: 0..1)\ntype Far = Near(n: 0..1) | Lost\n\
+         channel net: Sig or none max 1\nchannel far: Far max 1\n\
+         actor A:\n    ignore Pong, Stray\n    on Ping from net:\n        stop\n\
+         \x20   on Near from far:\n        stop\n\
          expect \"rule\": always (was net != [{kept}] or net == [{kept}])\n";
     let src = src.replace("        stop\n", "        assert true\n");
     let of = |kept| names(&src.replace("{kept}", kept), |v| *v == Verdict::Proved);
@@ -803,11 +805,12 @@ fn an_actor_hides_names_of_channels() {
 fn long_queues_and_lists_in_messages_are_shown() {
     let src = "type Msg = Many(l: list of 0..3 max 2, s: set of 0..1) | One(n: 0..3) | Zero\n\
          type Box = { l: list of 0..3 max 1, b: bool }\n\
+         type May = { s: set of 0..1 or none }\nvar may: May = May { s: {0} }\n\
          channel net: Msg max 20\nvar m: Msg or none = Many(l: [3, 1], s: {1})\n\
          var none_yet: Msg or none = none\nvar b: Box = Box { l: [2], b: true }\n\
          var l: list of 0..1 max 18 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]\n\
          expect \"rule\": always false\n";
-    let want = "state: m = Many(l: [3, 1], s: {1}), none_yet = none, b = { l: [2], b: true }, \
+    let want = "state: may = { s: {0} }, m = Many(l: [3, 1], s: {1}), none_yet = none, b = { l: [2], b: true }, \
          l = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, …], net = []";
     assert_eq!(example(src, "rule"), want);
     let fields = src
@@ -821,7 +824,7 @@ fn long_queues_and_lists_in_messages_are_shown() {
 fn values_in_an_order_that_is_not_known() {
     let of = |domain: &str| {
         let src = format!(
-            "const N = 2\nvar x: 0..3 = 0\nvar y: 0..3 = 1\nvar p: (0..3, 0..3) = (0, 1)\n\
+            "const N = 2\nvar x: 0..3 = 0\nvar y: 0..3 = 1\nvar p: (0..3, 0..3) = (0, 1)\nvar o: 0..1 or none = 0\n\
              var l: list of 0..3 max 20 = []\n\
              action A:\n    for {domain}:\n        x = 1\n\
              expect \"rule\": always x <= 3\ncheck:\n    N in 1..2\n    deadlock off\n"
@@ -834,15 +837,17 @@ fn values_in_an_order_that_is_not_known() {
         }
     };
     let order = "induction does not support `for` over values in an order that \
-                 depends on the state yet (line 7)";
+                 depends on the state yet (line 8)";
     assert_eq!(of("i in {x, y}"), order);
     assert_eq!(of("i in {x}"), "");
     assert_eq!(of("i in {1, N}"), order);
-    let any = "induction does not support `for` over a set of any size yet (line 7)";
+    assert_eq!(of("i in {o, none}"), order);
+    assert_eq!(of("i in {p, (0, 0)}"), order);
+    let any = "induction does not support `for` over a set of any size yet (line 8)";
     assert_eq!(of("i in 1..N"), any);
-    let long = "induction does not support `for` over a list of any size yet (line 7)";
+    let long = "induction does not support `for` over a list of any size yet (line 8)";
     assert_eq!(of("i in l"), long);
-    let names = "induction does not support these names for the parts of a value yet (line 7)";
+    let names = "induction does not support these names for the parts of a value yet (line 8)";
     assert_eq!(of("a, b, c in [p]"), names);
     assert_eq!(of("a, b in [p]"), "");
 }
@@ -923,4 +928,14 @@ fn rules_can_share_a_name() {
     let want = "for every: \nr: not proved\nr: proved\n\
          no step fails: not proved\nno step fails: proved\n";
     assert_eq!(verdicts(&report(src)), want);
+}
+
+#[test]
+fn a_constant_in_a_pattern_is_its_value() {
+    let src = "const K = 1\nconst N = 2\nchannel net: 0..3 max 1\nvar x: 0..3 = 0\n\
+         actor A:\n    on K from net:\n        x = 1\n    on N from net:\n        x = 2\n\
+         expect \"rule\": always (was net != [0] or net == [0] or N == 0)\n\
+         check:\n    N in 1..3\n    deadlock off\n";
+    let proved = names(src, |v| *v == Verdict::Proved);
+    assert_eq!(proved, ["rule", "no step fails"]);
 }

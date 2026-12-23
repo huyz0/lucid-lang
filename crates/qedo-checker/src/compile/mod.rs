@@ -1913,7 +1913,7 @@ impl<'a> Compiler<'a> {
             if crate::visit::steers(&self.m, slot) {
                 let name = &self.m.slots[slot as usize].name;
                 self.m.note(self.ignore_spans[&slot], format!(
-                    "`ignore {name}`: something other than `{name}` itself reads `{name}`, so states that differ only in it may behave differently; treating them as the same can hide or invent failures."
+                    "`ignore {name}`: something other than `{name}` itself reads `{name}`, so states that differ only in it may behave differently; treating them as the same, as every check but `engine simulate` does, can hide or invent failures."
                 ));
             }
         }

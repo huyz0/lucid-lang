@@ -100,7 +100,7 @@ check:
 | `deadlock off` / `deadlock on` | the automatic deadlock check | on |
 | `symmetry auto` / `symmetry off` | check states that differ only in which copy is which once; not used with liveness or event-pattern properties | `auto` |
 | `engine explore` / `engine simulate` | visit every state, or follow `runs N` random runs from `seed N` | `explore` |
-| `ignore x` | leave a variable out of what tells states apart (one that only records) | none |
+| `ignore x` | leave a variable out of what tells states apart (one that only records); `engine simulate` still tells them apart by it | none |
 | `memory`, `strategy` | accepted, no effect yet (a note says so) | |
 
 `qedo verify` and `qedo tests` use the first combination of a sweep.

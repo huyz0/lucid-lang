@@ -14,7 +14,7 @@ facts_lists_and_maps: 110 questions, 2af63be104042040
 facts_sets: 88 questions, 8b5e32126a6eb7ee
 facts_values: 116 questions, 7f34ebdf2153899b
 flow: 27 questions, 4dfa6a7d96187fcd
-for_in_order: 69 questions, fbcb720b7efb1063
+for_in_order: 82 questions, e20312892730e57a
 lock: 23 questions, cc4e0a9ca0f53238
 lock_alone: 17 questions, 5ddffb6e0619c564
 monitor: 6 questions, 2174a1e1d4243196

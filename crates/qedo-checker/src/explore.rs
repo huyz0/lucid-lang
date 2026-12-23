@@ -36,9 +36,17 @@ pub struct Edge {
 pub struct Graph {
     /// Every reachable state, encoded; [`Graph::state`] decodes one.
     pub states: StateStore,
-    pub depth: Vec<u32>,
+    /// Runs of states with the same depth: the first state of each and its
+    /// depth (see [`Graph::depth`]).
+    depths: Vec<(u32, u32)>,
     /// How each state was first reached: previous state, unit, events.
     pub parent: Vec<(u32, u32, u32)>,
+    /// The number of different steps between states, without stutter steps.
+    pub steps: usize,
+    /// Whether every step is stored. A large graph whose rules look only at
+    /// single states and steps does without: then `edge_start`, `edges`,
+    /// `expanded` and `cut` are empty.
+    pub complete: bool,
     /// `edges[edge_start[i]..edge_start[i + 1]]` leave state `i`.
     pub edge_start: Vec<u32>,
     pub edges: Vec<Edge>,
@@ -63,12 +71,34 @@ impl Graph {
     /// Memory held by the graph, in bytes (for statistics).
     pub fn memory(&self) -> usize {
         self.states.memory()
-            + self.depth.capacity() * 4
+            + self.depths.capacity() * 8
             + self.parent.capacity() * 12
             + self.edge_start.capacity() * 4
             + self.edges.capacity() * std::mem::size_of::<Edge>()
             + self.expanded.capacity()
             + self.cut.capacity() * 8
+    }
+
+    /// The length of the path that first found state `s`: a shortest one, but
+    /// not in a simulation.
+    pub fn depth(&self, s: u32) -> u32 {
+        self.depths[self.depths.partition_point(|&(first, _)| first <= s) - 1].1
+    }
+
+    /// Records the depth of state `s`, the next one.
+    fn push_depth(&mut self, s: u32, depth: u32) {
+        if self.depths.last().is_none_or(|&(_, last)| last != depth) {
+            self.depths.push((s, depth));
+        }
+    }
+
+    /// Forgets the steps, and stores none from now on.
+    fn drop_steps(&mut self) {
+        self.complete = false;
+        self.edge_start = Vec::new();
+        self.edges = Vec::new();
+        self.expanded = Vec::new();
+        self.cut = Vec::new();
     }
 
     /// The fair units with a step of state `s` that has no edge.
@@ -81,6 +111,7 @@ impl Graph {
     }
 
     pub fn out(&self, s: u32) -> &[Edge] {
+        assert!(self.complete, "the steps were not stored");
         let i = s as usize;
         // A state still being expanded has no end yet, so no edges to show.
         match self.edge_start.get(i + 1) {
@@ -503,6 +534,8 @@ pub struct Options {
     /// Keep explored states on disk and write checkpoints (Unix only;
     /// elsewhere states stay in memory and no checkpoint is written).
     pub disk: Option<DiskOptions>,
+    /// Store every step, even in a large graph whose rules do not need them.
+    pub all_steps: bool,
     /// Reads the file that `refines` names. Without it, `refines` is not
     /// checked.
     pub load: Option<LoadFn>,
@@ -571,7 +604,7 @@ pub struct Progress {
     pub states: usize,
     /// States found but not yet expanded.
     pub queue: usize,
-    /// Steps between states found so far.
+    /// Different steps between states found so far.
     pub edges: usize,
     /// Depth of the state being expanded.
     pub depth: u32,
@@ -908,7 +941,7 @@ fn expand_run(
             }
             previous = Some(bytes);
             let parent = crate::store::SlotBytes::new(&s, cx.layout, bytes, ends);
-            emit(expand_state(m, &s, &parent, g.depth[i], cx, b, outs));
+            emit(expand_state(m, &s, &parent, g.depth(i as u32), cx, b, outs));
         }
     });
     crate::exec::pool::give(s);
@@ -1093,10 +1126,33 @@ fn settle(
 }
 
 /// Explores the model and decides the properties that need only reachability.
-/// Returns the exploration and one result slot per property (filled for the
-/// properties decided here).
+/// Returns the exploration, with every step stored, and one result slot per
+/// property (filled for the properties decided here).
 pub fn explore(m: &Model, init: Vec<Vec<Value>>) -> (Exploration, Vec<Vec<Early>>) {
-    explore_with(m, init, &Options::default()).expect("nothing on disk")
+    let opts = Options {
+        all_steps: true,
+        ..Options::default()
+    };
+    explore_with(m, init, &opts).expect("nothing on disk")
+}
+
+/// Whether a check that runs after the search follows the steps between
+/// states. The others were decided on the way, or look only at the states.
+fn needs_steps(m: &Model, init: &[Vec<Value>]) -> bool {
+    m.properties
+        .iter()
+        .flat_map(|p| &p.instances)
+        .any(|i| match &i.check {
+            Check::Invariant(_) | Check::Start(_) | Check::Possible(_) => false,
+            // If every run starts with the same value, it is enough to
+            // compare each state with that (see `conserved_from_start`).
+            Check::Conserved(e) => {
+                let value = |s: &Vec<Value>| state_value(m, e, i.frame, s).ok();
+                let first = init.first().and_then(value);
+                first.is_none() || init.iter().any(|s| value(s) != first)
+            }
+            Check::AlwaysPossible(_) | Check::Never(_) | Check::Witness(_) | Check::Ltl(_) => true,
+        })
 }
 
 /// The exploration being built: the graph so far and what was found.
@@ -1104,6 +1160,8 @@ struct Builder<'m> {
     m: &'m Model,
     batch: crate::store::BatchScratch,
     g: Graph,
+    /// Whether to store every step, however large the graph gets.
+    keep_steps: bool,
     watches: Vec<Watch>,
     results: Vec<Vec<Early>>,
     conds: StateConds,
@@ -1139,14 +1197,17 @@ impl<'m> Builder<'m> {
                 });
             }
         }
-        let layout = crate::store::Layout::new(m.slots.len(), &m.settings.ignore);
+        let layout = crate::store::Layout::new(m.slots.len(), m.settings.ignored());
         let mut b = Builder {
             m,
+            keep_steps: needs_steps(m, &init),
             batch: Default::default(),
             g: Graph {
                 states: StateStore::new(layout),
-                depth: Vec::new(),
+                depths: Vec::new(),
                 parent: Vec::new(),
+                steps: 0,
+                complete: true,
                 edge_start: Vec::new(),
                 edges: Vec::new(),
                 events: Vec::new(),
@@ -1185,7 +1246,7 @@ impl<'m> Builder<'m> {
             if !new {
                 continue;
             }
-            b.g.depth.push(0);
+            b.g.push_depth(id, 0);
             b.g.parent.push((u32::MAX, 0, empty));
             b.g.init.push(id);
             // Watches that look at steps see an initial state as a step from
@@ -1223,10 +1284,11 @@ impl<'m> Builder<'m> {
 
     /// Takes in what a worker found about state `i`: records its state
     /// conditions and watch hits, and, if it is to be expanded, adds its
-    /// successors and appends its steps to the graph's edge buffer, with a
-    /// stutter step if it has none. Returns whether it was expanded.
-    /// `numbered` holds numbers only for successors the workers couldn't
-    /// resolve, in encounter order. It is empty during serial insertion.
+    /// successors and (unless the graph stores no steps) appends its steps
+    /// to the graph's edge buffer, with a stutter step if it has none.
+    /// Returns whether it was expanded. `numbered` holds numbers only for
+    /// successors the workers couldn't resolve, in encounter order. It is
+    /// empty during serial insertion.
     fn absorb(
         &mut self,
         i: u32,
@@ -1252,7 +1314,7 @@ impl<'m> Builder<'m> {
                 hit,
             );
         }
-        let d = self.g.depth[i as usize];
+        let d = self.g.depth(i);
         self.max_depth = self.max_depth.max(d);
         match x.expand {
             Expand::Depth => self.limits.depth = true,
@@ -1266,8 +1328,12 @@ impl<'m> Builder<'m> {
             self.limits.max_states = true;
             return false;
         }
+        let mut steps = 0;
         if b.prepared {
-            self.g.edges.extend_from_slice(&b.succs[x.succs]);
+            steps = x.succs.len();
+            if self.g.complete {
+                self.g.edges.extend_from_slice(&b.succs[x.succs]);
+            }
         } else {
             for k in x.succs {
                 let mut e = b.succs[k];
@@ -1289,12 +1355,13 @@ impl<'m> Builder<'m> {
                     });
                     e.to = to;
                     if is_new {
-                        self.g.depth.push(d + 1);
+                        self.g.push_depth(to, d + 1);
                         self.g.parent.push((i, e.unit, e.ev));
                     }
                 }
                 if !self.g.edges[first_edge..].contains(&e) {
                     self.g.edges.push(e);
+                    steps += 1;
                     if !b.step_hits.is_empty() {
                         if let Ok(p) = b.step_hits.binary_search_by_key(&k, |p| p.0) {
                             for (w, hit) in std::mem::take(&mut b.step_hits[p].1) {
@@ -1312,7 +1379,10 @@ impl<'m> Builder<'m> {
                 }
             }
         }
-        self.g.cut.extend(x.cut.iter().map(|&u| (i, u)));
+        self.g.steps += steps;
+        if self.g.complete {
+            self.g.cut.extend(x.cut.iter().map(|&u| (i, u)));
+        }
         let any_error = x.error.is_some();
         if let Some((u, e)) = x.error {
             if self.runtime_error.is_none() {
@@ -1322,7 +1392,7 @@ impl<'m> Builder<'m> {
         if x.int_bound {
             self.limits.int_bound = true;
         }
-        if self.g.edges.len() == first_edge {
+        if steps == 0 {
             // Nothing can happen: the run stays here forever.
             self.g.edges.push(Edge {
                 to: i,
@@ -1335,6 +1405,10 @@ impl<'m> Builder<'m> {
             if m.settings.deadlock && self.deadlock.is_none() && stuck {
                 self.deadlock = Some(i);
             }
+        }
+        if !self.g.complete {
+            // They were needed only to tell repeated steps apart.
+            self.g.edges.clear();
         }
         true
     }
@@ -1381,7 +1455,7 @@ impl<'m> Builder<'m> {
             p(&Progress {
                 states: self.g.states.len(),
                 queue: self.g.states.len() - done,
-                edges: self.g.edges.len(),
+                edges: self.g.steps,
                 depth: self.max_depth,
                 memory: self.g.memory(),
             });
@@ -1404,11 +1478,16 @@ impl<'m> Builder<'m> {
         o.u64(model)?;
         o.len(done)?;
         g.states.save(o)?;
-        o.u32s(&g.depth)?;
+        o.u32s_from(
+            g.depths.len() * 2,
+            g.depths.iter().flat_map(|&(s, d)| [s, d]),
+        )?;
         let triples = |v: &[(u32, u32, u32)]| -> Vec<u32> {
             v.iter().flat_map(|&(a, b, c)| [a, b, c]).collect()
         };
         o.u32s(&triples(&g.parent))?;
+        o.len(g.steps)?;
+        o.bool(g.complete)?;
         o.u32s(&g.edge_start)?;
         o.u32s_from(
             g.edges.len() * 3,
@@ -1508,8 +1587,16 @@ impl<'m> Builder<'m> {
         let layout = b.g.states.layout().clone();
         let mut g = Graph {
             states: StateStore::load(layout, i, spill)?,
-            depth: i.u32s()?,
+            depths: i
+                .u32s()?
+                .as_chunks()
+                .0
+                .iter()
+                .map(|&[s, d]| (s, d))
+                .collect(),
             parent: i.triples()?,
+            steps: i.len(u64::MAX)?,
+            complete: i.bool()?,
             edge_start: i.u32s()?,
             edges: i
                 .triples()?
@@ -1640,6 +1727,7 @@ pub fn explore_with(
     };
     #[cfg(not(unix))]
     let (mut b, mut i) = (Builder::new(m, init), 0usize);
+    let keep_steps = b.keep_steps || opts.all_steps;
     let mut stopped = false;
     // Reuse each run's allocations across batches and worker threads.
     let mut pool = crate::workers::Workers::new(workers);
@@ -1688,8 +1776,8 @@ pub fn explore_with(
                 // Append parents in run order, then let absorb handle watches,
                 // state conditions, deadlocks and errors as in the serial path.
                 numbered = numbered.as_slice()[bufs.unresolved.len()..].iter();
-                for &(from, _, _) in &bufs.parents {
-                    b.g.depth.push(b.g.depth[from as usize] + 1);
+                for (id, &(from, _, _)) in (b.g.parent.len() as u32..).zip(&bufs.parents) {
+                    b.g.push_depth(id, b.g.depth(from) + 1);
                 }
                 b.g.parent.extend_from_slice(&bufs.parents);
                 for (count, &n) in b.fired.iter_mut().zip(&bufs.fired) {
@@ -1701,13 +1789,20 @@ pub fn explore_with(
                 }
             }
             for x in xs.drain(..) {
-                b.g.edge_start.push(b.g.edges.len() as u32);
+                let first_edge = b.g.edges.len() as u32;
                 let expanded = b.absorb(i as u32, x, bufs, &mut numbered);
-                b.g.expanded.push(expanded);
+                if b.g.complete {
+                    b.g.edge_start.push(first_edge);
+                    b.g.expanded.push(expanded);
+                }
                 i += 1;
             }
 
             bufs.clear();
+        }
+        // Small graphs keep their steps for the report.
+        if b.g.complete && !keep_steps && b.g.states.len() > crate::report::MAX_GRAPH_STATES {
+            b.g.drop_steps();
         }
         b.progress(opts, i);
         let stop = !stopped && i < b.g.states.len() && opts.stop.as_ref().is_some_and(|s| s());
@@ -1723,7 +1818,9 @@ pub fn explore_with(
             b.limits.time = true;
         }
     }
-    b.g.edge_start.push(b.g.edges.len() as u32);
+    if b.g.complete {
+        b.g.edge_start.push(b.g.edges.len() as u32);
+    }
     #[cfg_attr(not(unix), allow(unused_mut))]
     let (mut ex, early) = b.finish(workers);
     #[cfg(unix)]
@@ -1923,7 +2020,7 @@ pub fn simulate(
                 // The first state is initial; every later one was added as a
                 // successor when the state before it was expanded.
                 let (id, new) = b.g.states.insert(&step.bytes, step.view, step.hash);
-                debug_assert!(!new, "a run only visits states already found");
+                assert!(!new, "a run only visits states already found");
                 out.resize(b.g.states.len(), None);
                 if out[id as usize].is_none() {
                     let (mut x, mut bufs) = (step.x, step.bufs);
@@ -2046,15 +2143,58 @@ pub fn always_possible(ex: &Exploration, key: (usize, usize)) -> Verdict {
     }
 }
 
+/// The value of an expression in a state.
+fn state_value(m: &Model, e: &E, frame: usize, s: &[Value]) -> Result<Value, EvalError> {
+    eval(&Env::new(m, s), e, &mut vec![Value::None; frame])
+}
+
+/// Why `conserved` fails at a step that changes the value.
+fn changed(m: &Model, from: &Value, to: &Value) -> String {
+    format!(
+        "this step changes the value from {} to {}",
+        m.show(from),
+        m.show(to)
+    )
+}
+
+/// [`conserved`] for a graph without its steps, where the value is the same
+/// in all initial states. A state with another value was then first reached
+/// by a step that changes it. The first such state (or one where the value
+/// cannot be worked out) also comes from the first such step, since states
+/// are numbered in the order of the steps that found them.
+fn conserved_from_start(
+    m: &Model,
+    ex: &Exploration,
+    e: &E,
+    frame: usize,
+    workers: usize,
+) -> Verdict {
+    let g = &ex.graph;
+    let value = |s: u32| state_value(m, e, frame, &g.state(s));
+    let start = value(0).expect("it was worked out before the search");
+    let same = par_map(workers, g.states.len(), 256, |s| {
+        value(s as u32).is_ok_and(|v| v == start)
+    });
+    let Some(s) = same.iter().position(|same| !same) else {
+        return Verdict::Holds;
+    };
+    let s = s as u32;
+    let mut t = Trace::from_path(g, &g.path_to(s));
+    t.failure = Some(match value(s) {
+        Ok(v) => changed(m, &start, &v),
+        Err(err) => err.message,
+    });
+    Verdict::Fails(t)
+}
+
 /// `conserved e`: no step changes the value.
 /// `workers` threads evaluate the expression.
 pub fn conserved(m: &Model, ex: &Exploration, e: &E, frame: usize, workers: usize) -> Verdict {
     let g = &ex.graph;
-    let value = |s: &[Value]| -> Result<Value, EvalError> {
-        let env = Env::new(m, s);
-        let mut f = vec![Value::None; frame];
-        eval(&env, e, &mut f)
-    };
+    if !g.complete {
+        return conserved_from_start(m, ex, e, frame, workers);
+    }
+    let value = |s: &[Value]| state_value(m, e, frame, s);
     // Values of states that some step leaves or enters (others are never
     // looked at, so their errors do not count).
     let n = g.states.len();
@@ -2090,11 +2230,7 @@ pub fn conserved(m: &Model, ex: &Exploration, e: &E, frame: usize, workers: usiz
                 let mut path = g.path_to(s as u32);
                 path.push((edge.to, Some((edge.unit, edge.ev))));
                 let mut t = Trace::from_path(g, &path);
-                t.failure = Some(format!(
-                    "this step changes the value from {} to {}",
-                    m.show(val(s)),
-                    m.show(val(edge.to as usize))
-                ));
+                t.failure = Some(changed(m, val(s), val(edge.to as usize)));
                 return Verdict::Fails(t);
             }
         }
@@ -2579,7 +2715,7 @@ mod engine_tests {
             let a = &serial.graph;
             let b = &parallel.graph;
             assert_eq!(a.events, b.events);
-            assert_eq!(a.depth, b.depth);
+            assert_eq!(a.depths, b.depths);
             assert_eq!(a.states.len(), b.states.len());
             assert_eq!(a.parent, b.parent);
             assert_eq!(a.expanded, b.expanded);
@@ -2613,13 +2749,122 @@ mod engine_tests {
         assert_eq!(
             g.memory(),
             g.states.memory()
-                + g.depth.capacity() * 4
+                + g.depths.capacity() * 8
                 + g.parent.capacity() * 12
                 + g.edge_start.capacity() * 4
                 + g.edges.capacity() * std::mem::size_of::<Edge>()
                 + g.expanded.capacity()
                 + g.cut.capacity() * 8
         );
+    }
+
+    /// Explores with and without storing every step.
+    fn both(m: &Model) -> [Exploration; 2] {
+        [true, false].map(|all_steps| {
+            let opts = Options {
+                all_steps,
+                ..Options::default()
+            };
+            explore_with(m, initial_states(m).unwrap(), &opts)
+                .unwrap()
+                .0
+        })
+    }
+
+    #[test]
+    fn steps_are_stored_only_for_rules_that_follow_them() {
+        let with = |n: u32, rules: &str| {
+            let m = model(&format!(
+                "var x: 0..{n} = 0\naction Up:\n    when x < {n}\n    x += 1\n{rules}"
+            ));
+            let [all, some] = both(&m);
+            assert!(all.graph.complete);
+            assert_eq!(all.graph.edges.len(), n as usize + 1);
+            assert_eq!(
+                (all.graph.steps, some.graph.steps),
+                (n as usize, n as usize)
+            );
+            some.graph
+        };
+        let g = with(
+            200,
+            "expect \"a\": always x >= was x\nexpect \"b\": possible x == 9\n",
+        );
+        assert!(!g.complete);
+        assert_eq!((g.edges.len(), g.edge_start.capacity()), (0, 0));
+        assert!(
+            g.edges.capacity() < 100,
+            "only room for the steps of a state"
+        );
+        assert_eq!((g.expanded.capacity(), g.cut.capacity()), (0, 0));
+        assert_eq!((g.depth(0), g.depth(200)), (0, 200));
+        assert!(!with(200, "expect \"c\": conserved x - x\n").complete);
+        for rule in [
+            "always possible x == 9",
+            "eventually x == 9",
+            "never (Up then Up)",
+            "conserved x / x",
+        ] {
+            assert!(
+                with(200, &format!("expect \"r\": {rule}\n")).complete,
+                "{rule}"
+            );
+        }
+        // Up to 64 states, the steps are kept for the report.
+        assert!(with(63, "").complete);
+        assert!(!with(64, "").complete);
+        // Runs that start with different values need the steps.
+        let m = model("var x: 0..99 = any\naction Same:\n    x = x\nexpect \"c\": conserved x\n");
+        assert!(both(&m)[1].graph.complete);
+    }
+
+    #[test]
+    #[should_panic(expected = "the steps were not stored")]
+    fn asking_for_steps_that_were_not_stored_panics() {
+        let m = model("var x: 0..99 = 0\naction Up:\n    when x < 99\n    x += 1\n");
+        both(&m)[1].graph.out(0);
+    }
+
+    #[test]
+    fn depths_are_the_same_as_shortest_paths() {
+        let m = model(COUNTER);
+        for ex in both(&m) {
+            for s in 0..ex.graph.states.len() as u32 {
+                assert_eq!(ex.graph.depth(s) as usize, ex.graph.path_to(s).len() - 1);
+            }
+        }
+    }
+
+    /// `conserved` gives the same verdict and trace without the steps.
+    #[test]
+    fn conserved_does_not_need_the_steps() {
+        let base = "var x: 0..99 = 0\nvar y: 0..99 = 0\naction X:\n    when x < 99\n    \
+                    x += 1\naction Y:\n    when y < 99\n    y += 1\n";
+        for (rule, shown) in [
+            ("x - x", None),
+            ("1 if x + y > 150 else 0", Some("from 0 to 1")),
+            ("5 if x == 70 and y == 3 else 2", Some("from 2 to 5")),
+            ("1 / (0 if y == 60 else 1)", Some("zero")),
+        ] {
+            let m = model(&format!("{base}expect \"c\": conserved {rule}\n"));
+            let Check::Conserved(e) = &m.properties[0].instances[0].check else {
+                panic!("not a conserved rule");
+            };
+            let frame = m.properties[0].instances[0].frame;
+            let [all, some] = both(&m);
+            assert!(!some.graph.complete);
+            let want = format!("{:?}", conserved(&m, &all, e, frame, 1));
+            for workers in [1, 3] {
+                assert_eq!(
+                    format!("{:?}", conserved(&m, &some, e, frame, workers)),
+                    want
+                );
+            }
+            match shown {
+                Some(text) => assert!(want.contains(text), "{want}"),
+                None => assert_eq!(want, "Holds"),
+            }
+        }
     }
 
     #[test]
@@ -2637,7 +2882,7 @@ mod engine_tests {
         let last = seen.last().expect("some progress");
         assert_eq!(last.states, ex.graph.states.len());
         assert_eq!(last.queue, 0);
-        assert_eq!(last.edges, ex.graph.edges.len());
+        assert_eq!(last.edges, ex.graph.steps);
         assert!(last.memory > 0);
         assert_eq!(last.depth, ex.max_depth);
     }
