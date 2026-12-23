@@ -513,6 +513,16 @@ fn walk_through_a_model() {
     assert!(text.ends_with("the model checks N = 1; N = 2"), "{text}");
     let none = json!({"source": several, "constants": {"M": 1}});
     c.call("explore", none).unwrap_err();
+    let ruled = "const N = 1\nvar x: 0..1 = 0\nassume N > 1\naction Go:\n    x = 1 - x\n\
+        expect \"one\": possible x == 1\ncheck:\n    N in 1..3\n";
+    let text = c
+        .call("explore", json!({"source": ruled, "start": 0.0}))
+        .unwrap();
+    assert!(text.starts_with("This run uses N = 2.\n"), "{text}");
+    assert!(text.contains("\nOnly `check` can judge: \"one\"\n"));
+    let first = json!({"source": ruled, "constants": {"N": 1}});
+    let text = c.call("explore", first).unwrap_err();
+    assert!(text.starts_with("no initial state"), "{text}");
     for (most, last) in [(100, "; N = 100"), (101, "; N = 100; …")] {
         let many = several.replace("1..2", &format!("1..{most}"));
         let none = json!({"source": many, "constants": {"N": 0}});

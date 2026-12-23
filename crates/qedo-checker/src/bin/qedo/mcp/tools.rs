@@ -22,7 +22,8 @@ use std::{
 /// One call of a tool.
 pub(super) struct Job {
     pub(super) arguments: Map<String, Value>,
-    /// Set when the client no longer wants the answer.
+    /// Set when the client no longer wants the answer. A tool looks at it
+    /// between two states, so one state with very many steps takes its time.
     pub(super) stop: Arc<AtomicBool>,
     /// Names the call in progress messages, if the client wants them.
     pub(super) token: Option<Value>,
@@ -99,7 +100,7 @@ pub(super) fn list() -> Value {
                 "start": {"type": "integer", "minimum": 0, "description": "Which initial state, if there are several. 0 if left out."},
                 "constants": {
                     "type": "object",
-                    "description": "Values of the constants that the model checks several of, such as {\"N\": 3}. The first of each if left out.",
+                    "description": "Values of the constants that the model checks several of, such as {\"N\": 3}. The first that the model can start with if left out.",
                 },
                 "show": {
                     "type": "array",
@@ -185,7 +186,10 @@ impl Job {
 
     fn number(&self, name: &str, least: u64) -> Result<Option<u64>, String> {
         self.get(name, &format!("a whole number from {least}"), |v| {
-            v.as_u64().filter(|n| *n >= least)
+            // Some clients write 60 as 60.0.
+            let text = v.to_string();
+            let n = text.strip_suffix(".0").unwrap_or(&text).parse().ok();
+            n.filter(|n| *n >= least)
         })
     }
 
@@ -428,8 +432,17 @@ fn explore(job: &Job) -> Outcome {
             )
         })?;
     }
-    let m = pick(job, models)?;
-    let starts = explore::initial_states(&m).map_err(|e| e.0.message)?;
+    // `assume` may rule out some of the constants.
+    let mut chosen = None;
+    for m in pick(job, models)? {
+        let starts = explore::initial_states(&m).map_err(|e| e.0.message)?;
+        let possible = !starts.is_empty();
+        chosen = Some((m, starts));
+        if possible {
+            break;
+        }
+    }
+    let (m, starts) = chosen.expect("some model fits");
     let count = starts.len();
     let Some(state) = starts.into_iter().nth(index) else {
         return Err(match count {
@@ -534,8 +547,8 @@ fn explore(job: &Job) -> Outcome {
 /// How many possible steps are listed.
 const CHOICES: usize = 100;
 
-/// The model for the constants that the agent chose.
-fn pick(job: &Job, models: Vec<Model>) -> Result<Model, String> {
+/// The models for the constants that the agent chose, at least one.
+fn pick(job: &Job, models: Vec<Model>) -> Result<Vec<Model>, String> {
     let chosen = job.get("constants", "an object", |v| v.as_object().cloned())?;
     let chosen = chosen.unwrap_or_default();
     let text = |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_string);
@@ -549,11 +562,17 @@ fn pick(job: &Job, models: Vec<Model>) -> Result<Model, String> {
     if models.len() > CHOICES {
         all.push("…".into());
     }
-    let found = models.into_iter().find(fits);
-    found.ok_or_else(|| match all[0].as_str() {
-        "" => "the model checks only one value of each constant, so leave out `constants`".into(),
-        _ => format!("no such `constants`; the model checks {}", all.join("; ")),
-    })
+    let found: Vec<_> = models.into_iter().filter(fits).collect();
+    match (found.is_empty(), all[0].as_str()) {
+        (false, _) => Ok(found),
+        (true, "") => {
+            Err("the model checks only one value of each constant, so leave out `constants`".into())
+        }
+        _ => Err(format!(
+            "no such `constants`; the model checks {}",
+            all.join("; ")
+        )),
+    }
 }
 
 /// What to say if a setting may keep a check from going past a state.

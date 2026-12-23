@@ -149,13 +149,13 @@ fn value(m: &Model, e: &E, frame: usize, state: &[Value]) -> Result<Value, EvalE
 
 /// The rules that [`broken`] does not look at, because one step does not
 /// show whether they are broken: rules about whole runs, and about what can
-/// still happen.
+/// happen in some run.
 pub fn unjudged(m: &Model) -> Vec<&str> {
     let needs_check = |p: &&Property| {
         p.instances.iter().any(|inst| {
-            matches!(
+            !matches!(
                 inst.check,
-                Check::Ltl(_) | Check::Never(_) | Check::AlwaysPossible(_)
+                Check::Invariant(_) | Check::Start(_) | Check::Conserved(_)
             )
         })
     };
@@ -237,8 +237,8 @@ mod tests {
              expect \"back\": always possible x == 0\n\
              expect \"no jump\": never Up then Up\n",
         );
-        assert_eq!(unjudged(&m)[..3], ["later", "back", "no jump"]);
-        assert_eq!(unjudged(&m).len(), 4, "with the rule about progress");
+        assert_eq!(unjudged(&m)[..4], ["reached", "later", "back", "no jump"]);
+        assert_eq!(unjudged(&m).len(), 5, "with the rule about progress");
         assert!(broken(&m, &[]).is_empty());
         let mut run = vec![begin(&m)];
         assert_eq!(broken(&m, &run), ["\"starts at one\""]);

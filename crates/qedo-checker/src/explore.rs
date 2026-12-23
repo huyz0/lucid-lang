@@ -501,8 +501,8 @@ pub struct Options {
     pub workers: usize,
     /// Called after each batch of states with the numbers so far.
     pub progress: Option<ProgressFn>,
-    /// Asked before each state, and with `disk` after each batch; `true` stops
-    /// the exploration (a time limit). Once `true`, it must stay so.
+    /// Asked often: before each state, or with `disk` after each batch. `true`
+    /// stops the exploration (a time limit), and it must stay so.
     pub stop: Option<StopFn>,
     /// Settings that replace the model's own (from the command line).
     pub engine: Option<Engine>,
