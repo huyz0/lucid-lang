@@ -521,14 +521,22 @@ impl Simple<'_> {
         self.cond(yes, e, self.mk(ExprKind::None))
     }
 
-    /// Whether the simpler model compares two fixed values that cannot be
-    /// equal, such as `Limit == unlimited` for `const Limit = 3`. It may, and
-    /// any other comparison like that is a mistake in a meaning.
+    /// Whether the simpler model itself compares a constant with something of
+    /// another kind, such as `Limit == unlimited` for `const Limit = 3`. It may,
+    /// and any other comparison like that is a mistake in a meaning.
     fn odd(&self, op: BinaryOp, lhs: &Expr, rhs: &Expr, env: &Env) -> bool {
         let locals = env.locals.iter().map(|l| l.name.as_str());
         let hidden: Vec<_> = locals.chain(["me"]).collect();
-        let kinds = [lhs, rhs].map(|e| self.own.fixed(e, &hidden));
+        let fixed = [lhs, rhs].map(|e| self.own.fixed(e, &hidden));
+        if fixed == [None, None] {
+            return false;
+        }
+        let kinds = [(lhs, &fixed[0]), (rhs, &fixed[1])].map(|(e, kind)| match kind {
+            Some(kind) => Some(kind.clone()),
+            None => self.own.typed(&self.ty_of(e, env)?),
+        });
         match (op, kinds) {
+            (_, [Some(Kind::Bool), _] | [_, Some(Kind::Bool)]) => false,
             (BinaryOp::Eq | BinaryOp::Ne, [Some(a), Some(b)]) => a != b,
             (BinaryOp::In | BinaryOp::NotIn, [Some(a), Some(b)]) => Some(a) != b.inside(),
             _ => false,
@@ -862,7 +870,7 @@ impl Simple<'_> {
             ids: ids_are,
             id: match &a.multiplicity {
                 Multiplicity::In(e) => self.element(e, &Env::default()),
-                _ => Some(self.scalar()),
+                _ => Some(self.a(TypeKind::Named(self.ident("int")))),
             },
             defs: BTreeMap::new(),
             process: None,
@@ -1613,7 +1621,7 @@ impl Simple<'_> {
 
     /// A number, a truth value or a name: nothing with fields.
     fn scalar(&self) -> TypeExpr {
-        self.a(TypeKind::Named(self.ident("int")))
+        self.a(TypeKind::Named(self.ident("a value")))
     }
 
     fn set(&self, one: TypeExpr) -> TypeExpr {
@@ -2062,7 +2070,13 @@ impl Simple<'_> {
                 if matches!(op, BinaryOp::In | BinaryOp::NotIn) {
                     (lhs, rhs) = self.member(lhs, rhs);
                 }
-                return Ok(self.binary(*op, lhs, rhs));
+                let mut whole = self.binary(*op, lhs, rhs);
+                if odd {
+                    // The checker looks at the kinds of values in comparisons
+                    // that are where `refines` is.
+                    whole.span.end = whole.span.start;
+                }
+                return Ok(whole);
             }
             ExprKind::Cond {
                 then,

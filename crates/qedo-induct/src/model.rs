@@ -56,6 +56,8 @@ pub struct Model<'a> {
     pub assumes: Vec<&'a Expr>,
     pub done: Vec<&'a Expr>,
     pub rules: Vec<(&'a str, &'a Expr)>,
+    /// Where each `refines` is, for the rules that it stands for.
+    pub refined: Vec<Span>,
     /// Swept constants, in the order of the declarations.
     pub swept: Vec<&'a str>,
     pub deadlock: bool,
@@ -76,6 +78,7 @@ impl<'a> Model<'a> {
             assumes: vec![],
             done: vec![],
             rules: vec![],
+            refined: vec![],
             swept: vec![],
             deadlock: true,
         };
@@ -140,7 +143,12 @@ impl<'a> Model<'a> {
                 ItemKind::Refines { .. } => return stop("`refines` without its file"),
                 ItemKind::Assume(e) => m.assumes.push(e),
                 ItemKind::DoneWhen(e) => m.done.push(e),
-                ItemKind::Expect { name, formula } => m.rules.push((&name.value, formula)),
+                ItemKind::Expect { name, formula } => {
+                    m.rules.push((&name.value, formula));
+                    if formula.span == name.span {
+                        m.refined.push(name.span);
+                    }
+                }
                 ItemKind::Model(_)
                 | ItemKind::Monitor(_)
                 | ItemKind::Scenario { .. }

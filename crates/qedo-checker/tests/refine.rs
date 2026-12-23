@@ -787,115 +787,122 @@ refines \"simple.qed\"{meaning}
             Err(e) => e,
         }
     };
-    let never = |a: &str, b: &str| {
-        format!("these can never be equal: the left side is {a}, the right side is {b}")
-    };
     let boss = "const Boss = 1";
-    let cases = [
+    let set = "const Set = {1}";
+    let differ = [
+        (boss, "me.id != Boss", "", " where Boss means Client[1]"),
+        (boss, "Boss != me.id", "", " where Boss means Client[1]"),
+        (boss, "me.id != Boss", "const Boss = Client[1]", ""),
+        (boss, "me.id != Boss", "def Boss = Client[1]", ""),
+        (boss, "me.id != Boss", "const Boss = quick", ""),
+        (boss, "[me.id] != [Boss]", "const Boss = quick", ""),
+        (boss, "not (Boss in {me.id, 7})", "const Boss = quick", ""),
+        (boss, "not (Boss in [me.id, 7])", "const Boss = quick", ""),
+        (set, "me.id not in Set", "const Set = {Client[1]}", ""),
+        (set, "me.id not in Set", "", " where Set means {Client[1]}"),
+        (set, "me.id not in Set", "", " where Set means Client"),
         (
-            boss,
-            "me.id != Boss",
-            "",
-            " where Boss means Client[1]",
-            never("int", "Client"),
-        ),
-        (
-            boss,
-            "Boss != me.id",
-            "",
-            " where Boss means Client[1]",
-            never("Client", "int"),
-        ),
-        (
-            boss,
-            "me.id != Boss",
-            "const Boss = Client[1]",
-            "",
-            never("int", "Client[1]"),
-        ),
-        (
-            boss,
-            "me.id != Boss",
-            "def Boss = Client[1]",
-            "",
-            never("int", "Client"),
-        ),
-        (
-            "const Set = {1}",
-            "me.id not in Set",
-            "const Set = {Client[1]}",
-            "",
-            never("int", "Client[1]"),
-        ),
-        (
-            "const Set = {1}",
+            set,
             "me.id not in Set",
             "",
-            " where Set means {Client[1]}",
-            never("int", "Client"),
+            " where Set means {Client[1]: 0}",
         ),
+        (set, "{me.id} != Set", "", " where Set means Client"),
         (
-            "const Set = {1}",
-            "me.id not in Set",
+            set,
+            "not (Set subset of {me.id})",
             "",
             " where Set means Client",
-            never("int", "{Client[1], Client[2]}"),
         ),
-        (
-            "const Map = {1: 0}",
-            "me.id not in Map",
-            "",
-            " where Map means {Client[1]: 0}",
-            never("int", "Client"),
-        ),
+        (set, "{me.id} & Set == {}", "", " where Set means Client"),
+        (set, "len(Set - {me.id}) > 0", "", " where Set means Client"),
+        (set, "len(Set | {me.id}) > 1", "", " where Set means Client"),
+    ];
+    for (constant, when, detailed, meaning) in differ {
+        let found = first(constant, when, detailed, meaning);
+        let step = "each step is a step of simple.qed";
+        assert_eq!(found, step, "{constant}, {when}, {detailed}{meaning}");
+    }
+    let limit = "const Limit = unlimited";
+    let fine = [
         // `none` and other names may well be chosen.
+        (boss, "me.owner == Boss", "const Boss = none", ""),
         (
-            boss,
-            "me.owner == Boss",
-            "const Boss = none",
-            "",
-            String::new(),
-        ),
-        (
-            "const Mode = fast",
-            "Mode != slow",
+            "const Mode = slow",
+            "Mode != unlimited",
             "const Mode = quick",
             "",
-            String::new(),
         ),
         (
-            "const Mode = fast",
-            "Mode != slow",
+            "const Mode = slow",
+            "Mode != unlimited",
             "def Mode = quick",
             "",
-            String::new(),
         ),
         // The simpler model itself may compare what is never equal.
-        (
-            "const Limit = 3",
-            "Limit != unlimited",
-            "",
-            "",
-            String::new(),
-        ),
-        (
-            "const Limit = 3",
-            "Limit not in {unlimited}",
-            "",
-            "",
-            String::new(),
-        ),
+        ("const Limit = 3", "Limit != unlimited", "", ""),
+        ("const Limit = 3", "Limit not in {unlimited}", "", ""),
+        (limit, "x != Limit", "", ""),
+        (limit, "me.id != Limit", "", ""),
+        (limit, "me.owner != Limit", "", ""),
+        (limit, "Limit not in 1..me.id", "", ""),
         // The kind does not matter without a comparison.
         (
             "const All = {1, 2}",
             "(count a in All: true) == 2",
             "",
             " where All means Client",
-            String::new(),
         ),
     ];
-    for (constant, when, detailed, meaning, expected) in cases {
+    for (constant, when, detailed, meaning) in fine {
         let found = first(constant, when, detailed, meaning);
-        assert_eq!(found, expected, "{constant}, {when}, {detailed}{meaning}");
+        assert_eq!(found, "", "{constant}, {when}, {detailed}{meaning}");
+    }
+}
+
+/// A copy equals its member of `S` in `actor A in S`, but a set of such copies
+/// is not looked through for one.
+#[test]
+fn constants_that_mean_copies_with_a_key() {
+    let simple = |when: &str| {
+        format!(
+            "const Names = {{ana, ben}}
+const Boss = ana
+const Set = {{ana}}
+var last: Names = ben
+actor Client in Names:
+    action Go:
+        when {when}
+        last = me.id
+"
+        )
+    };
+    let holds = "each step is a step of simple.qed";
+    let cases = [
+        ("me.id == Boss", "me.id == ana", ""),
+        ("me.id == Boss", "true", holds),
+        ("Boss in {me.id}", "me.id == ana", ""),
+        ("Boss in [me.id]", "me.id == ana", ""),
+        ("me.id in [Boss]", "me.id == ana", ""),
+        ("me.id not in Set", "true", holds),
+        ("me.id not in Set", "me.id == ana", holds),
+        ("{me.id} != Set", "me.id == ana", holds),
+    ];
+    for (when, really, expected) in cases {
+        let simple = simple(when);
+        let detailed = "const Names = {ana, ben}
+var last: Names = ben
+actor Client in Names:
+    action Go:
+        when REALLY
+        last = me.id
+refines \"simple.qed\" where Boss means Client[ana], Set means {Client[ana]}
+"
+        .replace("REALLY", really);
+        assert_eq!(
+            failures(&simple, &detailed).join(", "),
+            expected,
+            "{when}, {really}"
+        );
     }
 }

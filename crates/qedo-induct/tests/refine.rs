@@ -1,0 +1,106 @@
+//! A rule that `refines` stands for is not covered if it compares different
+//! kinds of values. No solver runs.
+
+use qedo_induct::{prove, Answer, Limits, Verdict};
+
+/// Why the steps are not covered, for a simpler model with this condition and
+/// this meaning of `Boss`, which is `own` there.
+fn skipped(own: &str, when: &str, boss: &str) -> Option<String> {
+    let head = "const Names = {ana, ben}
+type Pair = { a: 0..3, b: bool }
+var x: 0..3 = 0
+var s: set of 0..3 = {}
+var m: map Names to 0..3 = map n in Names: 0
+var l: list of 0..3 max 2 = []
+var o: 0..3 or none = none
+var p: Pair = Pair { a: 0, b: true }
+actor Client count 2
+actor Server count 2
+actor Named in Names
+actor Helper in Client
+action Go:
+";
+    let simple = format!("const Boss = {own}\n{head}    when {when}\n    x = 1\n");
+    let detailed = format!("{head}    x = 1\nrefines \"simple.qed\" where Boss means {boss}\n");
+    let load = |_: &str| Ok(simple.clone());
+    let parsed = qedo_core::refine::parse(&detailed, Some(&load));
+    assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+    let mut ask = |scripts: &[String]| Ok(vec![Answer::Sat(String::new()); scripts.len()]);
+    let report = prove(&detailed, &parsed.model, Limits { size: 1 }, &mut ask);
+    let report = report.unwrap().unwrap();
+    let mut rules = report.rules.into_iter();
+    let step = rules.find(|r| r.name.starts_with("each step")).unwrap();
+    match step.verdict {
+        Verdict::Skipped(why) => Some(why),
+        _ => None,
+    }
+}
+
+#[test]
+fn values_of_the_same_kind_are_compared() {
+    for (own, when, boss) in [
+        ("1", "x != Boss", "2"),
+        ("1", "x != Boss", "none"),
+        ("1", "o != Boss", "2"),
+        ("1", "Boss not in s", "2"),
+        ("1", "Boss not in {1, 2}", "3"),
+        ("{1}", "not (Boss subset of s)", "{}"),
+        ("{1}", "s != Boss", "{1}"),
+        ("{1}", "s & Boss == {}", "{1}"),
+        ("{1}", "len(s | Boss) > 0", "{1}"),
+        ("{1}", "len(s - Boss) > 0", "{1}"),
+        ("[1]", "l != Boss", "[1]"),
+        ("{ana: 1, ben: 1}", "m != Boss", "(map n in Names: 1)"),
+        (
+            "Pair { a: 1, b: true }",
+            "p != Boss",
+            "Pair { a: 1, b: false }",
+        ),
+        ("(1, ana)", "(x, ana) != Boss", "(1, ben)"),
+        ("ana", "ana != Boss", "ben"),
+        ("Client[1]", "Client[1] != Boss", "Client[2]"),
+        ("Client[1]", "Client[1] not in {Boss}", "Client[2]"),
+        // A copy of `actor A in S` equals its member of `S`.
+        ("ana", "ana != Boss", "Named[ana]"),
+        ("ana", "Boss != ana", "Named[ana]"),
+        ("ana", "Boss not in Names", "Named[ana]"),
+        ("Client[1]", "Client[1] != Boss", "Helper[Client[1]]"),
+    ] {
+        assert_eq!(skipped(own, when, boss), None, "{own}, {when}, {boss}");
+    }
+}
+
+#[test]
+fn other_values_are_not() {
+    for (own, when, boss) in [
+        ("1", "x != Boss", "Client[1]"),
+        ("1", "Boss != x", "Client[1]"),
+        ("1", "x != Boss", "ana"),
+        ("1", "o != Boss", "Client[1]"),
+        ("1", "Boss not in s", "Client[1]"),
+        ("1", "not (Boss in {1, 2})", "Client[1]"),
+        ("{1}", "not (Boss subset of s)", "Client"),
+        ("{1}", "s != Boss", "Client"),
+        ("{1}", "s & Boss == {}", "Client"),
+        ("{1}", "len(s | Boss) > 0", "Client"),
+        ("{1}", "len(s - Boss) > 0", "Client"),
+        ("[1]", "l != Boss", "[Client[1]]"),
+        (
+            "{ana: 1, ben: 1}",
+            "m != Boss",
+            "(map n in Names: Client[1])",
+        ),
+        ("(1, ana)", "(x, ana) != Boss", "(Client[1], ben)"),
+        ("(1, ana)", "(x, ana) != Boss", "(1, ben, 1)"),
+        ("Client[1]", "Client[1] != Boss", "Server[1]"),
+        ("Client[1]", "Client[1] not in {Boss}", "Server[1]"),
+        ("Server[1]", "Server[1] != Boss", "Helper[Client[1]]"),
+        ("Server[1]", "Boss != Server[1]", "Helper[Client[1]]"),
+        // Only a copy is looked up by its member of `S`.
+        ("ana", "ana not in {Boss}", "Named[ana]"),
+    ] {
+        let why = skipped(own, when, boss).unwrap_or_default();
+        let kinds = why.contains("different kinds of values");
+        assert!(kinds, "{own}, {when}, {boss}: {why}");
+    }
+}

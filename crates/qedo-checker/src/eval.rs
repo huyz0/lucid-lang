@@ -228,6 +228,91 @@ pub fn values_eq(env: &Env, a: &Value, b: &Value) -> bool {
     }
 }
 
+/// Fails if two values that a rule made by `refines` compares are of different
+/// kinds, such as a number and a copy of an actor. The simpler model means
+/// something else then: its constant may stand for another kind of value.
+fn alike(env: &Env, op: BinaryOp, a: &Value, b: &Value, span: Span) -> R<()> {
+    let key = |v: &Value| match v {
+        Value::Actor(actor, copy) => env.key(*actor, *copy),
+        _ => None,
+    };
+    let same = |a: &Value, b: &Value| {
+        let keyed = |a: &Value, b: &Value| key(a).is_some_and(|k| same_kind(&k, b));
+        same_kind(a, b) || keyed(a, b) || keyed(b, a)
+    };
+    if a == b {
+        return Ok(());
+    }
+    let differ = match (op, b) {
+        (BinaryOp::Eq | BinaryOp::Ne, _) => (!same(a, b)).then_some((a, b)),
+        (BinaryOp::In | BinaryOp::NotIn, Value::List(items)) => {
+            items.iter().find(|i| !same(a, i)).map(|i| (a, i))
+        }
+        // The key of a copy is looked up in a set, but not a copy with that key.
+        (BinaryOp::In | BinaryOp::NotIn, Value::Set(items)) => {
+            let k = key(a);
+            let other =
+                |i: &&Value| !same_kind(a, i) && !k.as_ref().is_some_and(|k| same_kind(k, i));
+            items.iter().find(other).map(|i| (a, i))
+        }
+        (BinaryOp::In | BinaryOp::NotIn, Value::Map(items)) => {
+            items.keys().find(|i| !same_kind(a, i)).map(|i| (a, i))
+        }
+        (
+            BinaryOp::Subset | BinaryOp::Union | BinaryOp::Intersect | BinaryOp::Sub,
+            Value::Set(_),
+        ) => (!same_kind(a, b)).then_some((a, b)),
+        _ => None,
+    };
+    match differ {
+        Some((a, b)) => err(
+            span,
+            format!(
+                "the simpler model compares {} with {} here, which are different kinds of values",
+                env.show(a),
+                env.show(b)
+            ),
+        ),
+        None => Ok(()),
+    }
+}
+
+/// Whether two values are of the same kind, such as two numbers or two copies
+/// of an actor. `none` is of every kind.
+fn same_kind(a: &Value, b: &Value) -> bool {
+    use Value::*;
+    match (a, b) {
+        (None, _) | (_, None) => true,
+        (Sym(_) | Variant(..), Sym(_)) | (Sym(_), Variant(..)) => true,
+        (Variant(x, xs), Variant(y, ys)) => x != y || parts(xs, ys),
+        (Actor(x, _), Actor(y, _)) => x == y,
+        (Tuple(x), Tuple(y)) => parts(x, y),
+        (Record(x), Record(y)) => {
+            let mut both = x.iter().zip(y.iter());
+            x.len() == y.len() && both.all(|((f, x), (g, y))| f == g && same_kind(x, y))
+        }
+        (List(x), List(y)) => all_same(x.iter(), y.iter()),
+        (Set(x), Set(y)) => all_same(x.iter(), y.iter()),
+        (Map(x), Map(y)) => all_same(x.keys(), y.keys()) && all_same(x.values(), y.values()),
+        // `{}` is both the empty set and the empty map.
+        (Set(x), Map(y)) | (Map(y), Set(x)) => x.is_empty() || y.is_empty(),
+        _ => std::mem::discriminant(a) == std::mem::discriminant(b),
+    }
+}
+
+/// Whether each value of `a` is of the same kind as each of `b`.
+fn all_same<'v>(
+    mut a: impl Iterator<Item = &'v Value>,
+    b: impl Iterator<Item = &'v Value> + Clone,
+) -> bool {
+    a.all(|a| b.clone().all(|b| same_kind(a, b)))
+}
+
+/// Whether two tuples are as long and each two parts are of the same kind.
+fn parts(a: &[Value], b: &[Value]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_kind(a, b))
+}
+
 fn contains(env: &Env, coll: &Value, x: &Value, span: Span) -> R<bool> {
     match coll {
         Value::Set(s) => Ok(s.contains(x)
@@ -1028,6 +1113,9 @@ fn binary<'x>(
     }
     let a = eval_ref(env, l, frame)?;
     let b = eval_ref(env, r, frame)?;
+    if env.m.refined.contains(&span) {
+        alike(env, op, &a, &b, span)?;
+    }
     match op {
         BinaryOp::Eq => return Ok(Value::Bool(values_eq(env, &a, &b))),
         BinaryOp::Ne => return Ok(Value::Bool(!values_eq(env, &a, &b))),
@@ -1364,5 +1452,75 @@ pub fn match_event(env: &Env, pat: &EventPat, ev: &Event, frame: &mut Vec<Value>
             as_bool(env, &v, c.span)
         }
         _ => Ok(false),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Values are in groups of the same kind, and `none` is in each.
+    #[test]
+    fn kinds_of_values() {
+        let int = Value::Int;
+        let copy = |actor, copy| Value::Actor(actor, copy);
+        let record = |field, v| Value::Record(Arc::new(vec![(field, v)]));
+        let map = |k, v| Value::Map(Arc::new([(k, v)].into_iter().collect()));
+        let variant = |name, v| Value::Variant(name, Arc::new(vec![v]));
+        let groups = [
+            vec![Value::Bool(true), Value::Bool(false)],
+            vec![int(1), int(2)],
+            vec![
+                Value::Sym(1),
+                Value::Sym(2),
+                variant(3, int(1)),
+                variant(3, int(2)),
+            ],
+            vec![copy(0, 0), copy(0, 1)],
+            vec![copy(1, 0)],
+            vec![
+                Value::tuple(vec![int(1), int(2)]),
+                Value::tuple(vec![int(3), int(4)]),
+            ],
+            vec![Value::tuple(vec![int(1), copy(0, 0)])],
+            vec![Value::tuple(vec![int(1)])],
+            vec![record(1, int(1)), record(1, int(2))],
+            vec![record(1, copy(0, 0))],
+            vec![record(2, int(1))],
+            vec![Value::Record(Arc::new(vec![(1, int(1)), (2, int(1))]))],
+            vec![Value::set([int(1), int(2)]), Value::set([int(3)])],
+            vec![Value::set([copy(0, 0)])],
+            vec![Value::list(vec![int(1), int(2)]), Value::list(vec![int(3)])],
+            vec![Value::list(vec![copy(0, 0)])],
+            vec![map(int(1), int(1)), map(int(2), int(2))],
+            vec![map(int(1), copy(0, 0))],
+            vec![map(copy(0, 0), int(1))],
+        ];
+        let all = || {
+            groups
+                .iter()
+                .enumerate()
+                .flat_map(|(i, g)| g.iter().map(move |v| (i, v)))
+        };
+        for (i, a) in all() {
+            assert!(same_kind(a, &Value::None) && same_kind(&Value::None, a));
+            for (j, b) in all() {
+                assert_eq!(same_kind(a, b), i == j, "{a:?} {b:?}");
+            }
+        }
+        assert!(!same_kind(&variant(3, int(1)), &variant(3, copy(0, 0))));
+        assert!(same_kind(&variant(3, int(1)), &variant(4, copy(0, 0))));
+        let maybe = Value::tuple(vec![int(3), Value::None]);
+        assert!(same_kind(&maybe, &Value::tuple(vec![int(1), copy(0, 0)])));
+        assert!(!same_kind(&maybe, &Value::tuple(vec![copy(0, 0), int(1)])));
+        // `{}` may be a set or a map with anything in it.
+        let none = Value::empty_set();
+        for v in [Value::set([int(1)]), map(int(1), int(1))] {
+            assert!(same_kind(&none, &v) && same_kind(&v, &none));
+        }
+        assert!(same_kind(
+            &Value::Map(Arc::new([].into_iter().collect())),
+            &Value::set([int(1)])
+        ));
     }
 }

@@ -1884,6 +1884,9 @@ impl<'a> Cx<'a> {
         }
         let a = self.eval(env, lhs)?;
         let b = self.eval(env, rhs)?;
+        if self.m.refined.contains(&span) {
+            self.same_kinds(op, &a, &b, span)?;
+        }
         let sets = |v: &Val| matches!(v, Val::Set(_) | Val::Empty | Val::Term(Ty::Set(_), _));
         Ok(match op {
             B::Eq => Val::bool(self.equal(&a, &b, span)?),
@@ -1923,6 +1926,41 @@ impl<'a> Cx<'a> {
                 Val::int(self.arithmetic(op, &a, &b, span)?)
             }
         })
+    }
+
+    /// Stops at a comparison of different kinds of values in a rule that
+    /// `refines` stands for, which fails in the checker too.
+    fn same_kinds(&mut self, op: B, a: &Val, b: &Val, span: Span) -> R<()> {
+        // A map to `{}` has no type yet.
+        let mut kinds = [a, b].map(|v| self.type_of_all(&[v], span).unwrap_or_default());
+        let member = matches!(op, B::In | B::NotIn);
+        if member {
+            kinds[1] = match kinds[1].take() {
+                Some(Ty::Set(one) | Ty::List(one, _) | Ty::Map(one, _)) => Some(*one),
+                _ => None,
+            };
+        } else if !matches!(
+            op,
+            B::Eq | B::Ne | B::Subset | B::Union | B::Intersect | B::Sub
+        ) {
+            return Ok(());
+        }
+        let [Some(a), Some(b)] = kinds else {
+            return Ok(());
+        };
+        // A copy of `actor A in S` equals its member of `S`.
+        let mut same = same_kind(&a, &b);
+        for (x, y) in [(&a, &b), (&b, &a)] {
+            let Ty::Actor(at) = x else { continue };
+            let keyed = matches!(self.m.actors[*at].copies, Multiplicity::In(_));
+            if keyed && !(member && std::ptr::eq(x, &b)) {
+                same |= same_kind(&self.copies(*at)?.elem, y);
+            }
+        }
+        if same {
+            return Ok(());
+        }
+        self.stop(span, "a comparison of different kinds of values")
     }
 
     pub fn contains(&mut self, set: &Set, v: &Val, span: Span) -> R<String> {
@@ -2060,6 +2098,23 @@ fn some(term: &str) -> String {
 
 fn is_list(v: &Val) -> bool {
     matches!(v, Val::List(_) | Val::Term(Ty::List(..), _))
+}
+
+/// Whether the values of two types are of the same kind, such as numbers or
+/// copies of one actor.
+fn same_kind(a: &Ty, b: &Ty) -> bool {
+    let nothing = |t: &Ty| matches!(t, Ty::OneOf { items, .. } if items.is_empty());
+    let names = |t: &Ty| matches!(t, Ty::OneOf { names: true, .. });
+    match (a, b) {
+        _ if nothing(a) || nothing(b) => true,
+        (Ty::Opt(a), b) | (b, Ty::Opt(a)) => same_kind(a, b),
+        (Ty::Tuple(xs), Ty::Tuple(ys)) => {
+            xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| same_kind(x, y))
+        }
+        (Ty::Set(x), Ty::Set(y)) | (Ty::List(x, _), Ty::List(y, _)) => same_kind(x, y),
+        (Ty::Map(k, x), Ty::Map(l, y)) => same_kind(k, l) && same_kind(x, y),
+        _ => a == b || a.is_int() && b.is_int() || names(a) && names(b),
+    }
 }
 
 /// The number of parts of a tuple.

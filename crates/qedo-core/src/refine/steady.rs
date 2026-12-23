@@ -191,6 +191,11 @@ impl Detailed {
         self.kind_of(e, &bound, &mut Kinds::new())
     }
 
+    /// The kind of the values of a type.
+    pub fn typed(&self, t: &TypeExpr) -> Option<Kind> {
+        self.kind_of_type(t, &mut Kinds::new())
+    }
+
     /// `seen` has those of the names that were looked at before.
     fn kind_of(
         &self,
