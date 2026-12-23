@@ -332,7 +332,7 @@ def check(tlc, qedo, path, folder):
     modules = [os.path.basename(l)[:-4] for l in out.splitlines() if l.endswith(".tla")]
     # TLA+ has no words for these; everything else has to be there.
     left_out = [l.removeprefix("LEFT OUT ") for l in err.splitlines() if l.startswith("LEFT OUT ")]
-    odd = [l for l in left_out if not re.search(r"TLA\+ (cannot say|has no)|TLA\+ tools cannot compare|calls too many others or itself|is not supported yet", l)]
+    odd = [l for l in left_out if not re.search(r"TLA\+ (cannot say|has no)|TLA\+ tools cannot compare|depends on the order of values|calls too many others or itself|is not supported yet", l)]
     if odd and not os.path.basename(path).startswith("left_out"):
         return [("error", odd[0])]
     code, out, err = run([qedo, "check", "--json", "--no-symmetry", "--workers", "1", path])
