@@ -25,6 +25,7 @@ pub(super) const FUEL: usize = 20_000;
 /// How often TLC may compute one value again.
 const COSTLY: usize = 64;
 const NO_VARIABLE: &str = "the actor has no such variable";
+const WATCHES: &str = "a monitor may only change its own variables";
 
 /// One line of an action; those after a `Let` or a `Some` are inside it.
 #[derive(Clone, Debug)]
@@ -624,6 +625,7 @@ impl<'m> Writer<'m> {
                 let me = me.filter(|_| !single(self, *actor));
                 (self.actor_var(*actor, *var), me)
             }
+            Root::ActorVar(..) if path.watching => return Err(Why::new(span, WATCHES)),
             Root::ActorVar(e, f) => {
                 let x = self.expr(e, &mut path.cx, None)?;
                 let x = self.with_copies(x);
@@ -723,7 +725,7 @@ impl<'m> Writer<'m> {
             cur = self.with_copies(cur);
             if let Some(start) = self.through_copy(&cur, step, sink, span)? {
                 if path.watching {
-                    return Err(Why::new(span, "a monitor may not change the model"));
+                    return Err(Why::new(span, WATCHES));
                 }
                 return self.assign_at((path, sink), start, &steps[n + 1..], op, value, span);
             }

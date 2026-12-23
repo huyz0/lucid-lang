@@ -93,6 +93,20 @@ fn kept(m: &Model, a: &Ty, b: &Ty) -> Option<Ty> {
     (!confuses(m, a, b, false)).then(|| join(m, a, b))?
 }
 
+/// Whether `t` has a place for values of kinds that TLC cannot compare, or
+/// that are written the same.
+pub(super) fn mixes(m: &Model, t: &Ty) -> bool {
+    match t {
+        Ty::OneOf(_) => plain(m, t).is_none(),
+        Ty::Optional(t) | Ty::Set(t) | Ty::List(t, _) => mixes(m, t),
+        Ty::Map(k, t) => mixes(m, k) || mixes(m, t),
+        Ty::Tuple(ts) => ts.iter().any(|t| mixes(m, t)),
+        Ty::Record(fs) => fs.iter().any(|f| mixes(m, &f.1)),
+        Ty::Union(vs) => vs.iter().flat_map(|v| &v.1).any(|f| mixes(m, &f.1)),
+        _ => false,
+    }
+}
+
 /// How many types `t` is made of.
 pub(super) fn parts(t: &Ty) -> usize {
     let all = |ts: &mut dyn Iterator<Item = &Ty>| ts.map(parts).sum::<usize>();
@@ -658,6 +672,31 @@ action Stay:
             ("w", "here", false),
         ];
         Types::new().check(&pairs, goes);
+    }
+
+    #[test]
+    fn finds_a_type_that_mixes_values() {
+        let types = Types::new();
+        let one = |v: Vec<Value>| one_of(v.into_iter());
+        let bad = one(vec![Value::Int(0), Value::Bool(true)]);
+        let good = one(vec![Value::Int(0), Value::Int(1)]);
+        let holds = |t: Ty| {
+            let b = |t: &Ty| Box::new(t.clone());
+            let field = |t: &Ty| (0, t.clone());
+            [
+                t.clone(),
+                Ty::Optional(b(&t)),
+                Ty::Set(b(&t)),
+                Ty::List(b(&t), 1),
+                Ty::Map(b(&t), b(&Ty::Bool)),
+                Ty::Map(b(&Ty::Bool), b(&t)),
+                Ty::Tuple(vec![Ty::Bool, t.clone()].into()),
+                Ty::Record(Arc::new(vec![field(&Ty::Bool), field(&t)])),
+                Ty::Union(Arc::new(vec![(0, vec![]), (1, vec![field(&t)])])),
+            ]
+        };
+        assert!(holds(bad).iter().all(|t| mixes(&types.0, t)));
+        assert!(!holds(good).iter().any(|t| mixes(&types.0, t)));
     }
 
     #[test]

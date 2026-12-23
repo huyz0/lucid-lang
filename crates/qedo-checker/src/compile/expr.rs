@@ -781,7 +781,7 @@ impl Compiler<'_> {
         actor: Option<u32>,
         span: Span,
     ) -> Option<LVal> {
-        if cx.monitor.is_some() {
+        if cx.monitor.is_some() && actor.is_some() {
             self.error(
                 span,
                 "a monitor may read the model's variables but not change them",

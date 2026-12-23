@@ -131,10 +131,14 @@ fn a_monitor_changes_no_copy_that_it_holds() {
                action A:\n    P[1].v = 1\nmonitor \"m\":\n    var k: P = P[1]\n    \
                var l: list of P max 1 = [P[1]]\n    on A:\n        ";
     let want = "a monitor may read the model's variables but not change them";
-    for body in ["k.v = 1", "l[0].v = 1"] {
+    for body in ["k.v = 1", "l[0].v = 1", "let c = k\n        c.v = 1"] {
         expect_error(&format!("{pre}{body}\n"), want);
     }
     expect_error(&format!("{pre}k.w = 1\n"), "`P` has no variable `w`");
+    expect_error(
+        &format!("type R = {{ n: 0..1 }}\n{pre}let r = R {{ n: 0 }}\n        r.n = 1\n"),
+        "only variables can be assigned",
+    );
     no_runtime_error(&format!("{pre}k = P[2]\n        l[0] = P[2]\n"));
 }
 

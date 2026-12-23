@@ -5,6 +5,4 @@ action A:
     P[1].y = 1
 monitor "m":
     on A:
-        let k = P[1]
-        k.x = 1
         P[1].x = 1
