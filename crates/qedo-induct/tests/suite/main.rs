@@ -2162,3 +2162,22 @@ fn examples_with_large_counts() {
     let text = example(process, "not d");
     assert!(text.contains("P[…] is at (not shown)"), "{text}");
 }
+
+#[test]
+fn examples_show_no_copies_of_a_computed_set_that_are_not_there() {
+    let src = "type R = {a: 0..3, b: 0..3}\nconst Rank = {1: 2, 2: 1, 3: 1}\n\
+               const Pairs = {R {a: 1, b: 2}, R {a: 2, b: 3}}\nchannel box per P: 0..1 max 1\n\
+               var sent: bool = false\nactor P in {x for x in 1..3 if Rank[x] < 2}\n\
+               actor Q in {x for x in 1..3 if (some r in Pairs: r.a == x and r.b > 2)}:\n\
+               \x20   var n: 0..1 = 0\nvar m: map Q to 0..2 = map x in Q: 0\nvar has: set of P = {}\n\
+               action Say:\n    broadcast 1 on box\n    has = P\n    sent = true\n\
+               expect \"rule\": always not sent and m[Q[2]] == 0 and Q[2].n == 0 and has == {}\n";
+    let Verdict::NotInductive(text) = report(src).unwrap().rules.remove(0).verdict else {
+        panic!()
+    };
+    assert_eq!(
+        text,
+        "before: sent = false, m[Q[2]] = 0, has = {}, Q[2].n = 0, box[P[2]] = [], box[P[3]] = []\n\
+         step:   Say\nafter:  sent = true, has = {P[2], P[3]}, box[P[2]] = [1], box[P[3]] = [1]"
+    );
+}

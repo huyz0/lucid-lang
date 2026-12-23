@@ -92,10 +92,16 @@ fn example(proof: &Proof, q: &Question) -> Example {
 }
 
 /// The members of a set, if they are known.
-fn members(set: R<Set>) -> Option<Vec<(String, String)>> {
-    let mut items = set.ok()?.items?;
-    items.retain(|(_, held)| held != "false");
-    Some(items)
+fn members(cx: &Cx, set: R<Set>) -> Option<Vec<String>> {
+    let mut found = vec![];
+    for (item, held) in set.ok()?.items? {
+        match cx.fold(&held).as_str() {
+            "true" => found.push(item),
+            "false" => {}
+            _ => return None,
+        }
+    }
+    Some(found)
 }
 
 /// A variable of the model, or of each copy of an actor.
@@ -107,7 +113,8 @@ fn variable(cx: &mut Cx, slot: &Slot, term: &str, terms: &mut Terms, out: &mut V
         return;
     };
     let var = slot.key.rsplit('.').next().unwrap_or_default();
-    let Some(copies) = members(cx.copies(a)) else {
+    let copies = cx.copies(a);
+    let Some(copies) = members(cx, copies) else {
         let name = cx.m.actors[a].name;
         out.push(Line::LeftOut(match &slot.holds {
             Holds::Value(_) => format!("{name}[…].{var} = {NOT_SHOWN}"),
@@ -117,7 +124,7 @@ fn variable(cx: &mut Cx, slot: &Slot, term: &str, terms: &mut Terms, out: &mut V
         }));
         return;
     };
-    for (id, _) in copies {
+    for id in copies {
         let copy = show(cx, &Ty::Actor(a), &id);
         let term = smt::select(term, &id);
         match &slot.holds {
@@ -138,8 +145,9 @@ fn variable(cx: &mut Cx, slot: &Slot, term: &str, terms: &mut Terms, out: &mut V
 /// A line for a value, or one for each key of a map.
 fn value(cx: &mut Cx, label: String, ty: &Ty, term: &str, terms: &mut Terms, out: &mut Vec<Line>) {
     if let Ty::Map(k, v) = ty {
-        if let Some(keys) = members(cx.all(k)) {
-            for (key, _) in keys {
+        let keys = cx.all(k);
+        if let Some(keys) = members(cx, keys) {
+            for key in keys {
                 let label = format!("{label}[{}]", show(cx, k, &key));
                 value(cx, label, v, &smt::select(term, &key), terms, out);
             }
@@ -153,8 +161,9 @@ fn value(cx: &mut Cx, label: String, ty: &Ty, term: &str, terms: &mut Terms, out
 fn shape(cx: &mut Cx, ty: &Ty, term: &str, terms: &mut Terms) -> Shape {
     match ty {
         Ty::Set(t) => {
-            if let Some(items) = members(cx.all(t)) {
-                let member = |(item, _): (String, String)| {
+            let items = cx.all(t);
+            if let Some(items) = members(cx, items) {
+                let member = |item: String| {
                     terms.push((smt::select(term, &item), "Bool".into()));
                     show(cx, t, &item)
                 };
@@ -162,8 +171,9 @@ fn shape(cx: &mut Cx, ty: &Ty, term: &str, terms: &mut Terms) -> Shape {
             }
         }
         Ty::Map(k, v) => {
-            if let Some(keys) = members(cx.all(k)) {
-                let entry = |(key, _): (String, String)| {
+            let keys = cx.all(k);
+            if let Some(keys) = members(cx, keys) {
+                let entry = |key: String| {
                     let value = shape(cx, v, &smt::select(term, &key), terms);
                     (show(cx, k, &key), value)
                 };
@@ -367,15 +377,34 @@ fn entries(text: &str) -> Option<(BTreeMap<&str, &str>, &str)> {
     }
 }
 
-/// Whether a number is one of the values of a type.
-fn may_be(ty: &Ty, text: &str) -> bool {
+/// Whether a value is one of a type, if that is known.
+fn is_of(cx: &mut Cx, ty: &Ty, text: &str) -> Option<bool> {
+    let parts = smt::parts(text);
+    let mut all = |types: &[Ty], values: &[&str]| {
+        let mut pairs = types.iter().zip(values);
+        pairs.try_fold(true, |all, (t, v)| Some(is_of(cx, t, v)? && all))
+    };
     match ty {
-        Ty::Range(lo, hi) => match [lo, text, hi].map(smt::number) {
-            [Some(lo), Some(n), Some(hi)] => lo <= n && n <= hi,
-            _ => true,
+        Ty::Opt(t) => match parts.as_slice() {
+            ["some", inner] => is_of(cx, t, inner),
+            _ => Some(true),
         },
-        Ty::OneOf { items, .. } => items.iter().any(|item| item == text),
-        _ => true,
+        Ty::Tuple(ts) => all(ts, &parts[1..]),
+        Ty::Record(at) | Ty::Union(at) => {
+            let names = cx.names(*at);
+            let name = |n: &Option<String>| {
+                n.as_ref()
+                    .is_none_or(|n| parts[0].strip_prefix("C_") == Some(n))
+            };
+            let types = cx.field_types(*at, names.iter().position(name)?).ok()?;
+            let mut pairs = types.iter().zip(&parts[1..]);
+            pairs.try_fold(true, |all, (t, v)| Some(is_of(cx, t, v)? && all))
+        }
+        Ty::Set(_) | Ty::Map(..) | Ty::List(..) => Some(true),
+        _ => {
+            let fits = cx.fits(ty, text).ok()?;
+            cx.fold(&fits).parse().ok()
+        }
     }
 }
 
@@ -386,16 +415,24 @@ fn show_array(cx: &mut Cx, ty: &Ty, text: &str) -> Option<String> {
             let (found, "false") = entries(text)? else {
                 return None;
             };
-            let known = found.into_iter().filter(|(_, held)| *held == "true");
-            let known: Vec<_> = known.map(|(item, _)| show(cx, t, item)).collect();
+            let mut known = vec![];
+            for (item, held) in found {
+                if held == "true" && is_of(cx, t, item)? {
+                    known.push(show(cx, t, item));
+                }
+            }
             format!("{{{}}}", known.join(", "))
         }
         Ty::Map(k, v) => {
             let (found, all) = entries(text)?;
-            let entry = |(key, value)| format!("{}: {}", show(cx, k, key), show(cx, v, value));
-            let mut known: Vec<_> = found.into_iter().map(entry).collect();
+            let mut known = vec![];
+            for (key, value) in found {
+                if is_of(cx, k, key)? {
+                    known.push(format!("{}: {}", show(cx, k, key), show(cx, v, value)));
+                }
+            }
             // Outside of its type, it is for keys that do not exist.
-            if may_be(v, all) {
+            if is_of(cx, v, all)? {
                 known.push(format!("others: {}", show(cx, v, all)));
             }
             format!("{{{}}}", known.join(", "))
@@ -570,17 +607,45 @@ mod tests {
     }
 
     #[test]
-    fn numbers_outside_of_a_type() {
-        let range = Ty::Range("1".into(), "3".into());
-        let found = ["0", "1", "3", "4"].map(|n| may_be(&range, n));
-        assert_eq!(found, [false, true, true, false]);
+    fn values_outside_of_a_type() {
+        let src = "type R = {a: 1..2, b: P}\ntype U = X(n: 1..2) | Y\nconst N = 3\n\
+                   actor P in {x for x in 1..100 if x != 2}\n";
+        let ast = qedo_core::parse(src).model;
+        let model = crate::model::Model::new(src, &ast).expect("a model");
+        let mut cx = Cx::new(&model, BTreeMap::new());
+        let range = || Ty::Range("1".into(), "3".into());
         let names = Ty::OneOf {
             names: true,
             items: vec!["2".into()],
         };
-        assert_eq!(["1", "2"].map(|n| may_be(&names, n)), [false, true]);
-        assert!(may_be(&Ty::Int, "9"));
-        assert!(may_be(&Ty::Range("1".into(), "c_N".into()), "9"));
+        let at = |name: &str| model.types.iter().position(|t| t.0 == name).unwrap();
+        let pair = Ty::Tuple(vec![range(), Ty::Actor(0)]);
+        for (ty, inside, outside) in [
+            (&range(), "3", "4"),
+            (&names, "2", "1"),
+            (&Ty::Actor(0), "3", "2"),
+            (&Ty::Actor(0), "100", "101"),
+            (&Ty::Opt(Box::new(range())), "(some 1)", "(some 0)"),
+            (&pair, "(tup2 1 3)", "(tup2 1 2)"),
+            (&pair, "(tup2 3 1)", "(tup2 4 1)"),
+            (&Ty::Record(at("R")), "(C_R 1 1)", "(C_R 3 1)"),
+            (&Ty::Union(at("U")), "(C_X 2)", "(C_X 3)"),
+        ] {
+            assert_eq!(is_of(&mut cx, ty, inside), Some(true), "{inside}");
+            assert_eq!(is_of(&mut cx, ty, outside), Some(false), "{outside}");
+        }
+        for (ty, text) in [
+            (&Ty::Int, "9"),
+            (&Ty::Bool, "true"),
+            (&Ty::Opt(Box::new(range())), "(as none (Opt Int))"),
+            (&Ty::Union(at("U")), "C_Y"),
+        ] {
+            assert_eq!(is_of(&mut cx, ty, text), Some(true), "{text}");
+        }
+        assert_eq!(
+            is_of(&mut cx, &Ty::Range("1".into(), "c_N".into()), "9"),
+            None
+        );
     }
 
     #[test]

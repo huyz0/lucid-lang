@@ -219,7 +219,8 @@ impl Compiler<'_> {
                 body,
             } => {
                 let d = self.expr(cx, domain);
-                let runs = fresh_before || self.never_empty(&d);
+                let runs = self.never_empty(&d);
+                let before = cx.effect;
                 if ends_step(body) {
                     cx.expire_step_locals();
                 }
@@ -251,7 +252,8 @@ impl Compiler<'_> {
                 }
                 cx.pop();
                 // Without items, the body does not end the step.
-                cx.fresh &= runs;
+                cx.fresh &= fresh_before || runs;
+                cx.effect |= before && !runs;
             }
             StmtKind::Loop(body) => {
                 if cx.proc.is_none() {

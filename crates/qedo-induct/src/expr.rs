@@ -523,6 +523,28 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// Works out a term again, after a value has taken the place of a name.
+    pub fn fold(&self, term: &str) -> String {
+        smt::fold(term, &|selector| {
+            if let Some(at) = selector.strip_prefix("at") {
+                return at.split_once("of")?.0.parse().ok();
+            }
+            let (of, name) = selector.strip_prefix("f!")?.split_once('!')?;
+            let position = |at: usize, variant: usize| {
+                let fields = self.m.fields(at, variant);
+                fields.iter().position(|f| f.name.name == name)
+            };
+            self.m
+                .types
+                .iter()
+                .enumerate()
+                .find_map(|(at, t)| match t.1 {
+                    TypeDef::Union(vs) => position(at, vs.iter().position(|v| v.name.name == of)?),
+                    _ => (t.0 == of).then(|| position(at, 0))?,
+                })
+        })
+    }
+
     /// The selector of a field of a record or variant.
     pub fn selector(&self, at: usize, variant: usize, field: usize) -> String {
         let (name, def) = self.m.types[at];
