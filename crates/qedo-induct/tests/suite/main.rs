@@ -252,7 +252,21 @@ fn what_can_fail_in_a_step() {
 #[test]
 fn models_out_of_reach() {
     let cases = [
-        ("channel net: int max 1", "channels"),
+        ("channel net: int max 1 (sync)", "`sync` channels"),
+        (
+            "channel net per n: int max 1",
+            "a channel per something else than an actor",
+        ),
+        (
+            "channel net: int max 1\nactor A:\n    defer Ping\n    on 1 from net:\n        n = 1",
+            "`defer`",
+        ),
+        ("actor A:\n    on 1 from n:\n        n = 1", "this channel"),
+        (
+            "const M = 2\nchannel net: int max M\naction A:\n    n = count i in net: i > 0\n\
+             check:\n    M in 1..2",
+            "a count or sum over a list of any size",
+        ),
         ("actor A pool 2:\n    process:\n        then x", "pools"),
         (
             "actor A:\n    timer t: 0..5\n    process:\n        start t for 3\n        then x",
@@ -610,6 +624,839 @@ actor A:
     assert_eq!(steps[4..], ["A.named", "A.second"]);
 }
 
+const PROVED: [Verdict; 2] = [Verdict::Proved, Verdict::Proved];
+
+/// A model with three nodes and one action, for the rule `always {rule}`.
+fn messages(options: &str, action: &str, rule: &str) -> Vec<Verdict> {
+    let src = format!(
+        "type Msg = Data(n: 0..3) | Noise\nconst N = 3\nvar k: 0..5 = any\n\
+         channel net: Msg max 2 {options}\nchannel box per Node: Msg max 1 {options}\n\
+         actor Node count N:\n    var got: 0..3 = 0\n    {action}\n\
+         expect \"rule\": always {rule}\ncheck:\n    deadlock off\n"
+    );
+    let every = src.replace("off\n", "off\n    N in 1..3\n");
+    let of = |src: &str| {
+        let report = report(src).unwrap();
+        report.rules.into_iter().map(|o| o.verdict)
+    };
+    // The same for three nodes as for any number.
+    let verdicts: Vec<_> = of(&src).collect();
+    for (one, all) in verdicts.iter().zip(of(&every)) {
+        let kind = std::mem::discriminant;
+        assert_eq!(kind(one), kind(&all), "{action}: {rule}: {one:?} {all:?}");
+    }
+    verdicts
+}
+
+#[test]
+fn what_a_broadcast_does() {
+    let all = "action Call(n: 0..2):\n        broadcast Data(n: n) on box";
+    let filled = "((all p in Node: box[p] == was box[p]) or (all p in Node: len(box[p]) == 1))";
+    assert_eq!(messages("", all, filled), PROVED);
+    let same = "(all p in Node: all q in Node: box[p] == box[q])";
+    assert_eq!(messages("", all, same), PROVED);
+    let empty = "(all p in Node: was box[p] == [] or box[p] == was box[p])";
+    assert_eq!(messages("(drop when full)", all, empty), PROVED);
+    assert_eq!(
+        messages(
+            "(drop when full)",
+            all,
+            "(all p in Node: Data(n: 3) not in box[p])"
+        ),
+        PROVED
+    );
+    // One full queue blocks the step, unless the channel drops.
+    let all_or_none =
+        "((all p in Node: was box[p] == []) or (all p in Node: box[p] == was box[p]))";
+    assert_eq!(messages("", all, all_or_none), PROVED);
+    let some = messages("(drop when full)", all, all_or_none);
+    assert!(matches!(some[0], Verdict::NotInductive(_)), "{some:?}");
+}
+
+#[test]
+fn what_can_fail_with_messages() {
+    let fails = |action: &str| match messages("", action, "k == k").remove(1) {
+        Verdict::Proved => String::new(),
+        Verdict::NotInductive(text) => {
+            let (_, why) = text.split_once("fails:  ").unwrap();
+            why.to_owned()
+        }
+        other => panic!("{other:?}"),
+    };
+    let type_error = "line 9: `n` gets a value outside its type";
+    let cases = [
+        ("action A:\n        send Data(n: k) on net", type_error),
+        ("action A:\n        broadcast Data(n: k) on box", type_error),
+        (
+            "action A:\n        when k < 4\n        send Data(n: k) on net",
+            "",
+        ),
+        (
+            "action A:\n        when me.id == 1\n        send Noise on box[Node[k]]",
+            "line 10: `Node` has no such copy",
+        ),
+        ("on Data(n: x) from net:\n        got = x", ""),
+        (
+            "on Data(n: x) from net:\n        got = x + 1",
+            "line 9: `got` leaves its type",
+        ),
+        (
+            "on Data(n: 1) from box[me]:\n        got = 1 / got",
+            "line 9: division by zero",
+        ),
+    ];
+    for (action, why) in cases {
+        assert_eq!(fails(action), why, "{action}");
+    }
+}
+
+#[test]
+fn the_steps_of_a_channel_have_names() {
+    let step = |options: &str, action: &str, rule: &str| {
+        let verdicts = messages(options, action, rule);
+        let Verdict::NotInductive(text) = &verdicts[0] else {
+            panic!("{verdicts:?}");
+        };
+        let step = text.lines().find_map(|l| l.strip_prefix("step:   "));
+        step.unwrap().to_owned()
+    };
+    let shrinks = "len(box[Node[1]]) >= len(was box[Node[1]])";
+    let quiet = "action A:\n        got = 0";
+    let lost = step(
+        "(lossy)",
+        quiet,
+        &format!("({shrinks} or was box[Node[1]] != [Noise])"),
+    );
+    assert_eq!(
+        lost,
+        "lose a message from box with queue = Node[1], message = Noise"
+    );
+    let grows = "(len(net) <= len(was net) or net[0] != Noise)";
+    let twice = step("(duplicate)", quiet, grows);
+    assert_eq!(twice, "duplicate a message in net with message = Noise");
+    let ignores = "ignore Noise\n    on Data(n: x) from box[me]:\n        got = x";
+    let ignored = step(
+        "",
+        ignores,
+        &format!("({shrinks} or was box[Node[1]] != [Noise])"),
+    );
+    assert_eq!(ignored, "Node[1].ignores a message");
+    let taken = step(
+        "",
+        ignores,
+        &format!("({shrinks} or was box[Node[1]] == [Noise])"),
+    );
+    assert_eq!(taken, "Node[1].on Data");
+}
+
+#[test]
+fn an_actor_ignores_only_what_it_lists() {
+    let kept = "(Data(n: 2) not in was net or Data(n: 2) in net)";
+    let other = "ignore Noise\n    on Data(n: 1) from net:\n        got = 1";
+    assert_eq!(messages("", other, kept)[0], Verdict::Proved);
+    let data = other.replace("ignore Noise", "ignore Data");
+    assert!(matches!(
+        messages("", &data, kept)[0],
+        Verdict::NotInductive(_)
+    ));
+    // Names of something else match no message.
+    let unknown = other.replace("ignore Noise", "ignore k, Node");
+    assert_eq!(messages("", &unknown, kept)[0], Verdict::Proved);
+}
+
+#[test]
+fn an_actor_ignores_messages_among_other_values() {
+    // `none` and messages with fields are not names that `ignore` lists.
+    let src = "type Sig = Ping | Pong\ntype Other = Stray | Known(n: 0..1)\ntype Far = Near(n: 0..1) | Lost\n\
+         channel net: Sig or none max 1\nchannel far: Far max 1\n\
+         actor A:\n    ignore Pong, Stray\n    on Ping from net:\n        stop\n\
+         \x20   on Near from far:\n        stop\n\
+         expect \"rule\": always (was net != [{kept}] or net == [{kept}])\n";
+    let src = src.replace("        stop\n", "        assert true\n");
+    let of = |kept| names(&src.replace("{kept}", kept), |v| *v == Verdict::Proved);
+    assert_eq!(of("none"), ["rule", "no step fails"]);
+    assert_eq!(of("Pong"), ["no step fails"]);
+    assert_eq!(of("Ping"), ["no step fails"]);
+}
+
+#[test]
+fn a_crashed_actor_takes_no_message() {
+    let src = "channel net: 0..1 max 1\nvar x: 0..1 = 0\n\
+         actor A (may crash):\n    on _ from net:\n        x = 1\n\
+         expect \"rule\": always x == 0\n";
+    let text = example(src, "rule");
+    assert!(text.contains("A crashed = false"), "{text}");
+}
+
+#[test]
+fn an_actor_hides_names_of_channels() {
+    let src = "channel net: 0..1 max 1\nchannel box per A: 0..1 max 1\n\
+         actor A count 2:\n    var net: list of 0..3 max 2 = [3]\n\
+         \x20   var got: 0..3 = 0\n\
+         \x20   def box = map i in 1..2: 3\n\
+         \x20   action T:\n        when len(net) == 1 and net[0] == 3\n        got = box[1]\n\
+         expect \"rule\": always (all a in A: a.got in {0, 3})\n\
+         check:\n    deadlock off\n";
+    let proved = names(src, |v| *v == Verdict::Proved);
+    assert_eq!(proved, ["rule", "no step fails"]);
+}
+
+#[test]
+fn long_queues_and_lists_in_messages_are_shown() {
+    let src = "type Msg = Many(l: list of 0..3 max 2, s: set of 0..1) | One(n: 0..3) | Zero\n\
+         type Box = { l: list of 0..3 max 1, b: bool }\n\
+         type May = { s: set of 0..1 or none }\nvar may: May = May { s: {0} }\n\
+         channel net: Msg max 20\nvar m: Msg or none = Many(l: [3, 1], s: {1})\n\
+         var none_yet: Msg or none = none\nvar b: Box = Box { l: [2], b: true }\n\
+         var l: list of 0..1 max 18 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]\n\
+         expect \"rule\": always false\n";
+    let want = "state: may = { s: {0} }, m = Many(l: [3, 1], s: {1}), none_yet = none, b = { l: [2], b: true }, \
+         l = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], net = []";
+    assert_eq!(example(src, "rule"), want);
+    let fields = src
+        .replace("= Many(l: [3, 1], s: {1})", "= One(n: 2)")
+        .replace(": Msg or none = none", ": Msg = Zero");
+    let text = example(&fields, "rule");
+    assert!(text.contains("m = One(n: 2), none_yet = Zero"), "{text}");
+}
+
+#[test]
+fn values_in_an_order_that_is_not_known() {
+    let of = |domain: &str| {
+        let src = format!(
+            "const N = 2\nvar x: 0..3 = 0\nvar y: 0..3 = 1\nvar p: (0..3, 0..3) = (0, 1)\nvar o: 0..1 or none = 0\n\
+             var l: list of 0..3 max 20 = []\n\
+             action A:\n    for {domain}:\n        x = 1\n\
+             expect \"rule\": always x <= 3\ncheck:\n    N in 1..2\n    deadlock off\n"
+        );
+        let report = report(&src).unwrap();
+        match report.rules.into_iter().next().unwrap().verdict {
+            Verdict::Proved => String::new(),
+            Verdict::Skipped(why) => why,
+            other => panic!("{other:?}"),
+        }
+    };
+    let order = "induction does not support `for` over values in an order that \
+                 depends on the state yet (line 8)";
+    assert_eq!(of("i in {x, y}"), order);
+    assert_eq!(of("i in {x}"), "");
+    assert_eq!(of("i in {1, N}"), order);
+    assert_eq!(of("i in {o, none}"), order);
+    assert_eq!(of("i in {p, (0, 0)}"), order);
+    let any = "induction does not support `for` over a set of any size yet (line 8)";
+    assert_eq!(of("i in 1..N"), any);
+    let long = "induction does not support `for` over a list of any size yet (line 8)";
+    assert_eq!(of("i in l"), long);
+    let names = "induction does not support these names for the parts of a value yet (line 8)";
+    assert_eq!(of("a, b, c in [p]"), names);
+    assert_eq!(of("a, b in [p]"), "");
+}
+
+#[test]
+fn an_actor_ignores_messages_of_each_channel_it_reads() {
+    let src = "type Sig = Ping | Pong\nchannel a: Sig max 1\nchannel b: Sig max 1\n\
+         actor A:\n    ignore Pong\n    on Ping from a:\n        assert true\n\
+         \x20   on Ping from b:\n        assert true\n\
+         expect \"a keeps\": always (was a != [Pong] or a == [Pong])\n\
+         expect \"b keeps\": always (was b != [Pong] or b == [Pong])\n";
+    let lost = names(src, |v| matches!(v, Verdict::NotInductive(_)));
+    assert_eq!(lost[..2], ["a keeps", "b keeps"]);
+}
+
+#[test]
+fn only_a_variable_that_can_be_none_takes_none() {
+    let of = |to: &str| {
+        let src = format!(
+            "var x: 0..1 = 0\nvar y: 0..1 or none = none\nvar z: 0..1 or none = none\n\
+             action A:\n    {to} = z\ncheck:\n    deadlock off\n\
+             expect \"rule\": always x == x\n"
+        );
+        report(&src).unwrap().rules.remove(1).verdict
+    };
+    assert_eq!(of("y"), Verdict::Proved);
+    let Verdict::NotInductive(text) = of("x") else {
+        panic!()
+    };
+    assert!(
+        text.ends_with("fails:  line 5: the value is `none`"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_size_of_a_set_can_grow() {
+    let src = "channel net: 0..3 max 2\naction Tell(n: 0..3):\n    send n on net\n\
+         expect \"rule\": always len({m for m in net}) <= 1\n";
+    let proved = names(src, |v| *v == Verdict::Proved);
+    assert_eq!(proved, ["no step fails"]);
+}
+
+#[test]
+fn an_assumption_can_read_an_actor() {
+    let src = "actor A count 2:\n    var k: 0..1 = any\n    process:\n        k = 1\n\
+         assume all p in A: p.k == 0 {also}\n\
+         expect \"rule\": all p in A: p.k == 0 {also}\n";
+    for also in ["", "and p is at start", "and not (p is done)"] {
+        let proved = names(&src.replace("{also}", also), |v| *v == Verdict::Proved);
+        assert!(proved.contains(&"rule".to_owned()), "{also}: {proved:?}");
+    }
+    let never = report(&src.replace("{also}", "and p is done")).unwrap_err();
+    assert_eq!(never.0, "the model has no initial state at a small size");
+}
+
+#[test]
+fn a_count_that_depends_on_a_choice() {
+    let src = "const N = 2\nactor A count N:\n    var v: 0..3 = 0\n\
+         \x20   action Go(n: 0..3):\n        when (count p in A: p.v == n) == n\n        v = 0\n\
+         check:\n    N in 1..3\n";
+    let report = report(src).unwrap();
+    let Verdict::Skipped(why) = &report.rules[1].verdict else {
+        panic!("{report:?}");
+    };
+    assert!(
+        why.contains("a count or sum of any size that depends on the choice of a step"),
+        "{why}"
+    );
+}
+
+#[test]
+fn rules_can_share_a_name() {
+    let src = "var x: 0..3 = 0\naction Up:\n    when x < 3\n    x += 1\n\
+         check:\n    deadlock off\n\
+         expect \"r\": always x < 2\nexpect \"r\": always x < 4\n\
+         expect \"no step fails\": always x < 3\n";
+    let want = "for every: \nr: not proved\nr: proved\n\
+         no step fails: not proved\nno step fails: proved\n";
+    assert_eq!(verdicts(&report(src)), want);
+}
+
+#[test]
+fn a_constant_in_a_pattern_is_its_value() {
+    let src = "const K = 1\nconst N = 2\nchannel net: 0..3 max 1\nvar x: 0..3 = 0\n\
+         actor A:\n    on K from net:\n        x = 1\n    on N from net:\n        x = 2\n\
+         expect \"rule\": always (was net != [0] or net == [0] or N == 0)\n\
+         check:\n    N in 1..3\n    deadlock off\n";
+    let proved = names(src, |v| *v == Verdict::Proved);
+    assert_eq!(proved, ["rule", "no step fails"]);
+}
+
+#[test]
+fn values_that_only_look_the_same() {
+    // Numbers, names and copies are all numbers for the solver.
+    let head =
+        "type Name = ann | bob\ntype Two = 1..2\nactor A in Name:\n    var u: bool = false\n\
+         actor B in Name:\n    var u: bool = false\n\
+         actor C count 2:\n    var u: bool = false\n\
+         actor D in Two:\n    var u: bool = false\n";
+    let assign = |to: &str, from: &str| {
+        let src = format!(
+            "{head}var x: {to} = any\nvar y: {from} = any\n\
+             action T:\n    x = y\nexpect \"rule\": always true\ncheck:\n    deadlock off\n"
+        );
+        match report(&src).unwrap().rules.remove(1).verdict {
+            Verdict::Proved => true,
+            Verdict::Skipped(_) => false,
+            other => panic!("{to}, {from}: {other:?}"),
+        }
+    };
+    let all = ["0..2", "Name", "A", "B", "C", "D"];
+    // A copy is stored as its key.
+    let stored = [("Name", "A"), ("Name", "B"), ("0..2", "D")];
+    for to in all {
+        for from in all {
+            let want = to == from || stored.contains(&(to, from));
+            for shape in [
+                "{}",
+                "{} or none",
+                "set of {}",
+                "({}, bool)",
+                "map bool to {}",
+                "map bool to (map bool to {})",
+            ] {
+                let (to, from) = (shape.replace("{}", to), shape.replace("{}", from));
+                assert_eq!(assign(&to, &from), want, "{to} = {from}");
+            }
+        }
+    }
+    assert!(!assign(
+        "map bool to (map 0..1 to bool)",
+        "map bool to (map 0..2 to bool)"
+    ));
+}
+
+#[test]
+fn a_copy_inside_of_a_value_is_not_its_name() {
+    let compare = |a: &str, op: &str, b: &str| {
+        let src = format!(
+            "type Name = ann | bob\nactor A in Name:\n    var u: bool = false\n\
+             actor B in Name:\n    var u: bool = false\n\
+             var x: {a} = any\nvar y: {b} = any\naction T:\n    skip\n\
+             expect \"rule\": always (x {op} y) == (x {op} y)\n"
+        )
+        .replace("    skip\n", "    assert true\n");
+        match report(&src).unwrap().rules.remove(0).verdict {
+            Verdict::Proved => true,
+            Verdict::Skipped(_) => false,
+            other => panic!("{a}, {b}: {other:?}"),
+        }
+    };
+    assert!(compare("A", "==", "Name"));
+    assert!(compare("Name", "==", "A"));
+    assert!(compare("A or none", "==", "Name or none"));
+    assert!(compare("A", "in", "set of Name"));
+    assert!(!compare("A", "==", "B"));
+    assert!(!compare("A", "in", "map Name to bool"));
+    assert!(!compare("(A, bool)", "in", "set of (Name, bool)"));
+    for shape in [
+        "({}, bool)",
+        "set of {}",
+        "list of {} max 2",
+        "map bool to {}",
+        "map {} to bool",
+        "(bool, {}) or none",
+    ] {
+        let (a, name) = (shape.replace("{}", "A"), shape.replace("{}", "Name"));
+        assert!(compare(&a, "==", &a), "{a}");
+        assert!(!compare(&a, "==", &name), "{a}");
+        assert!(!compare(&name, "!=", &a), "{a}");
+    }
+    assert!(!compare("set of A", "subset of", "set of Name"));
+}
+
+#[test]
+fn an_ending_that_hits_an_error_is_none() {
+    let of = |done: &str| {
+        let src = format!(
+            "var o: 0..2 or none = none\nvar l: list of 0..2 max 1 = []\nvar k: 0..1 = 0\n\
+             action T:\n    when k == 0\n    k = 1\n\
+             done when {done}\nexpect \"rule\": always o == none\n"
+        );
+        let last = report(&src).unwrap().rules.pop().unwrap();
+        assert_eq!(last.name, "a step is always possible");
+        last.verdict == Verdict::Proved
+    };
+    assert!(of("k == 1"));
+    assert!(!of("o < 5 or o >= 5"));
+    assert!(!of("l[0] in 0..2"));
+    assert!(of("l[0] in 0..2\ndone when k == 1"));
+}
+
+#[test]
+fn a_restart_can_use_the_copy() {
+    let src = "var y: bool = false\nactor W count 2 (may crash, restart resetting v):\n\
+         \x20   var v: W = me\naction T:\n    y = not y\n\
+         expect \"own\": always (all p in W: p.v == p)\n";
+    let proved = names(src, |v| *v == Verdict::Proved);
+    assert_eq!(
+        proved,
+        ["own", "no step fails", "a step is always possible"]
+    );
+}
+
+#[test]
+fn values_outside_their_type() {
+    let of = |src: &str| {
+        let src = format!("{src}expect \"rule\": always true\ncheck:\n    deadlock off\n");
+        match report(&src).unwrap().rules.remove(1).verdict {
+            Verdict::Proved => String::new(),
+            Verdict::NotInductive(text) => text.lines().last().unwrap().to_owned(),
+            other => panic!("{src}{other:?}"),
+        }
+    };
+    let start = "line 1: an initial value is outside its type";
+    assert_eq!(of("var x: 0..2 = any of 1..3\n"), start);
+    assert_eq!(of("var x: 0..3 = any of 1..3\n"), "");
+    assert_eq!(of("var x: 0..3 or none = any of {1, none}\n"), "");
+    let record = |field: &str| {
+        of(&format!(
+            "type P = {{ a: 0..2, b: 0..2 or none }}\nvar x: 0..3 = 3\nvar o: 0..2 or none = none\n\
+             var y: 0..2 = 0\naction T:\n    let p = P {{ {field} }}\n    y = 0\n"
+        ))
+    };
+    assert_eq!(record("a: 1, b: none"), "");
+    let outside = "fails:  line 6: `a` gets a value outside its type";
+    assert_eq!(record("a: x, b: none"), outside);
+    assert_eq!(record("a: o, b: 1"), "fails:  line 6: the value is `none`");
+    assert_eq!(record("a: 1, b: o"), "");
+}
+
+/// The verdict of a rule that only looks at the initial state.
+fn at_start(head: &str, rule: &str) -> Verdict {
+    let src = format!("{head}action T:\n    assert true\nexpect \"rule\": {rule}\n");
+    report(&src).unwrap().rules.remove(0).verdict
+}
+
+#[test]
+fn copies_with_numbers_are_not_numbers() {
+    let head = "const Two = {1, 2}\nactor A in Two:\n    var u: 0..1 = 0\n\
+                actor B in Two:\n    var u: 0..1 = 0\nactor C count 2:\n    var u: 0..1 = 0\n\
+                var l: list of 0..3 max 3 = [1, 2, 3]\n";
+    for rule in [
+        "A[1] + 1 == 2",
+        "-A[1] == 0 - 1",
+        "abs(A[1]) == 1",
+        "A[1] < 2",
+        "A[1] < A[2]",
+        "(A[1], 1) < (A[2], 2)",
+        "l[A[1]] == 2",
+        "len({i for i in 1..A[1]}) == 1",
+        "A[B[1]].u == 0",
+        "A[C[1]].u == 0",
+        "C[A[1]].u == 0",
+    ] {
+        let verdict = at_start(head, rule);
+        assert!(
+            matches!(verdict, Verdict::Skipped(_)),
+            "{rule}: {verdict:?}"
+        );
+    }
+    for rule in [
+        "A[1].id + 1 == 2",
+        "A[1] == 1",
+        "A[A[1]].u == 0",
+        "l[1] == 2",
+    ] {
+        assert_eq!(at_start(head, rule), Verdict::Proved, "{rule}");
+    }
+    let assigns = |to: &str| {
+        let src = format!("{head}action T:\n    {to} = 1\nexpect \"rule\": always true\n");
+        report(&src).unwrap().rules.remove(1).verdict
+    };
+    assert!(matches!(assigns("l[A[1]]"), Verdict::Skipped(_)));
+    assert!(matches!(assigns("A[B[1]].u"), Verdict::Skipped(_)));
+    assert!(matches!(assigns("l[1]"), Verdict::NotInductive(_)));
+    assert_eq!(assigns("A[A[1]].u"), Verdict::Proved);
+}
+
+#[test]
+fn records_of_different_types() {
+    let head =
+        "type One = { a: 0..2 }\ntype Other = { b: 0..2 }\ntype Both = { a: 0..2, b: 0..2 }\n\
+                var x: One = One { a: 0 }\nvar y: Other = Other { b: 0 }\n\
+                var z: Both = Both { a: 0, b: 0 }\n";
+    for rule in [
+        "x != y",
+        "z != x",
+        "x != z",
+        "(x, 1) != (y, 1)",
+        "[x] != [y]",
+    ] {
+        let verdict = at_start(head, rule);
+        assert!(
+            matches!(verdict, Verdict::Skipped(_)),
+            "{rule}: {verdict:?}"
+        );
+    }
+    assert_eq!(at_start(head, "x == One { a: 0 }"), Verdict::Proved);
+}
+
+#[test]
+fn keys_of_a_map() {
+    let of = |from: &str, value: &str| {
+        let src = format!(
+            "type Name = ann | bob\nactor A in Name:\n    var u: bool = false\n\
+             var small: map 0..1 to bool = map i in 0..1: false\n\
+             var large: map 0..2 to bool = map i in 0..2: false\n\
+             var names: map Name to bool = map n in Name: false\n\
+             var copies: map A to bool = map a in A: false\n\
+             action T:\n    {from} = {value}\nexpect \"rule\": always true\n"
+        );
+        report(&src).unwrap().rules.remove(1).verdict
+    };
+    for (to, value) in [
+        ("copies", "names"),
+        ("copies", "map n in Name: true"),
+        ("copies", "{ann: true, bob: true}"),
+        ("copies", "map i in 0..1: true"),
+    ] {
+        let verdict = of(to, value);
+        assert!(
+            matches!(verdict, Verdict::Skipped(_)),
+            "{value}: {verdict:?}"
+        );
+    }
+    for (to, value) in [
+        ("copies", "map a in A: true"),
+        ("names", "copies"),
+        ("names", "map a in A: true"),
+        ("names", "{ann: true, bob: true}"),
+    ] {
+        assert_eq!(of(to, value), Verdict::Proved, "{to} = {value}");
+    }
+    for (to, value) in [("small", "large"), ("large", "small")] {
+        let Verdict::NotInductive(text) = of(to, value) else {
+            panic!("{to} = {value}");
+        };
+        assert!(
+            text.contains("the map needs a value for each key"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn values_that_no_variable_can_have() {
+    let head = "type M = F(n: 0..2) | G\ntype Color = red | green\n\
+                actor P count 2:\n    var col: Color = red\n\
+                channel net: M max 2\nvar b: bool = true\nvar s: set of 0..2 = {}\n";
+    for (rule, want) in [
+        ("(first(net) if net != [] else none) != G", true),
+        ("{1, none} != s", true),
+        (
+            "(all q in P: red in ({p: {p.col} for p in P}[q] if b else {red}))",
+            true,
+        ),
+        ("(some t in {{p.col} for p in P}: red in t)", true),
+        ("(all t in {{p.col} for p in P}: green in t)", false),
+    ] {
+        let verdict = at_start(head, rule);
+        assert_eq!(verdict == Verdict::Proved, want, "{rule}: {verdict:?}");
+        assert!(
+            !matches!(verdict, Verdict::Unknown(_)),
+            "{rule}: {verdict:?}"
+        );
+    }
+    let verdict = at_start(head, "len({1: 5} if b else {none: 6}) == 1");
+    assert!(matches!(verdict, Verdict::Skipped(_)), "{verdict:?}");
+}
+
+#[test]
+fn an_example_shows_an_optional_list() {
+    let head = "type P = { o: (list of 0..2 max 2) or none, n: 0..1 }\n\
+                var p: P = P { o: [2], n: 0 }\n";
+    let Verdict::Broken(text) = at_start(head, "p.n == 1") else {
+        panic!()
+    };
+    assert!(text.contains("{ o: [2], n: 0 }"), "{text}");
+}
+
+#[test]
+fn lists_and_maps_are_not_sets() {
+    let head = "channel net: 0..2 max 2\nvar l: list of 0..2 max 3 = [1]\n\
+                var s: set of 0..2 = {1}\nvar m: map 0..1 to 0..2 = {0: 1, 1: 2}\n";
+    for rule in [
+        "0 not in (net | {1})",
+        "0 not in ({1} | l)",
+        "1 in l & {1}",
+        "1 not in {1} - l",
+        "1 not in m - {1}",
+        "l subset of {1}",
+        "{1} subset of l",
+        "1 in with(net, 1)",
+        "1 not in without(l, 1)",
+        "len(keys(l)) == 1",
+        "first(m) == 0",
+        "last(m) == 1",
+    ] {
+        let verdict = at_start(head, rule);
+        assert!(
+            matches!(verdict, Verdict::Skipped(_)),
+            "{rule}: {verdict:?}"
+        );
+    }
+    for rule in [
+        "0 not in (s | {1})",
+        "1 in s & {1}",
+        "1 not in {1} - s",
+        "s subset of {1}",
+        "1 in with(s, 1)",
+        "1 not in without(s, 1)",
+        "0 in keys(m)",
+        "min(m) == 0 and max(m) == 1",
+        "first(s) == 1 and last(l) == 1",
+    ] {
+        assert_eq!(at_start(head, rule), Verdict::Proved, "{rule}");
+    }
+}
+
+#[test]
+fn a_field_has_the_type_of_its_declaration() {
+    let head = "const Names = {ann, bob}\ntype R = { n: Names }\n\
+                actor A in Names:\n    var u: bool = false\n";
+    assert_eq!(
+        at_start(head, "{R { n: A[ann] }.n} == {ann}"),
+        Verdict::Proved
+    );
+    let verdict = at_start(head, "{R { n: A[ann] }.n} != {A[ann]}");
+    assert!(matches!(verdict, Verdict::Skipped(_)), "{verdict:?}");
+}
+
+#[test]
+fn types_from_constants() {
+    let head = "actor P count 2:\n    var u: 0..1 = 0\nconst All = P\nconst One = {P[1]}\n\
+                const Pairs = {(0, 1), (1, 0)}\nconst Maybe = {none, 1}\nconst Yes = {true}\n\
+                const Low = {0, 1}\nconst Few = 0..1\ntype Twice = 0..1 or none\n";
+    let of = |ty: &str, rule: &str| {
+        let src =
+            format!("{head}var x: {ty} = any\naction T:\n    x = x\nexpect \"rule\": {rule}\n");
+        report(&src).map(|mut r| r.rules.remove(0).verdict)
+    };
+    assert_eq!(of("All", "x in P").unwrap(), Verdict::Proved);
+    assert_eq!(of("All", "x.u == 0").unwrap(), Verdict::Proved);
+    assert!(matches!(of("All", "x < 3").unwrap(), Verdict::Skipped(_)));
+    for ty in ["One", "Pairs", "Maybe", "Yes"] {
+        let why = of(ty, "x == x").unwrap_err().0;
+        assert_eq!(
+            why,
+            "induction does not support a type from this constant yet"
+        );
+    }
+    for ty in ["Low", "Few"] {
+        assert_eq!(of(ty, "x + 1 <= 2").unwrap(), Verdict::Proved);
+    }
+    let twice = of("Twice or none", "x == none or x in 0..1");
+    assert_eq!(twice.unwrap(), Verdict::Proved);
+    let src = "const Pairs = {(0, 1), (1, 0)}\nactor P in Pairs:\n    var u: bool = false\n\
+               action T:\n    assert true\nexpect \"rule\": true\n";
+    let why = report(src).unwrap_err().0;
+    assert_eq!(why, "induction does not support copies with these keys yet");
+}
+
+#[test]
+fn maps_with_keys_of_different_types() {
+    let head = "var m: map (0..1 or none) to 0..1 = {0: 1, 1: 0, none: 0}\n";
+    let verdict = at_start(head, "{0: 1, 1: 0} != m");
+    assert!(matches!(verdict, Verdict::Skipped(_)), "{verdict:?}");
+    assert_eq!(
+        at_start(head, "m == {0: 1, 1: 0, none: 0}"),
+        Verdict::Proved
+    );
+}
+
+/// An error for one item does not count if another item decides.
+#[test]
+fn errors_after_the_item_that_decides() {
+    let of = |cond: &str, at: usize| {
+        let src = format!(
+            "var l: list of 0..2 max 2 = [0]\nvar x: 0..1 = 0\naction T:\n    when {cond}\n    x = 1\n\
+             expect \"start\": {cond}\nexpect \"never\": never x == 1\n"
+        );
+        report(&src).unwrap().rules.remove(at).verdict
+    };
+    for cond in [
+        "(some i in 0..1: l[i] == 0)",
+        "(not (all i in 0..1: l[i] != 0))",
+        "(some i in 0..1: some j in 0..1: l[i] == j)",
+        "(some i, j in 0..1: l[i] == j)",
+        "(some i in 0..100: l[i] == 0)",
+    ] {
+        // Neither proved nor broken, because the proof looks at every item.
+        let start = of(cond, 0);
+        assert!(matches!(start, Verdict::Unknown(_)), "{cond}: {start:?}");
+        let never = of(cond, 1);
+        assert!(!matches!(never, Verdict::Proved), "{cond}: {never:?}");
+        // The step that it finds possible must not hit an error.
+        assert!(!matches!(of(cond, 2), Verdict::Proved), "{cond}");
+        assert!(!matches!(of(cond, 3), Verdict::Proved), "{cond}");
+    }
+    let sure = "(some i in 0..0: l[i] == 0)";
+    assert_eq!(of(sure, 0), Verdict::Proved);
+    // Every item is looked at.
+    assert!(matches!(
+        of("(all i in 0..1: l[i] == 0)", 0),
+        Verdict::Broken(_)
+    ));
+}
+
+#[test]
+fn a_copy_of_a_copy_is_not_the_inner_name() {
+    let head =
+        "const Names = {ana, ben}\nconst Two = {1, 2}\nactor P in Names:\n    var u: 0..1 = 0\n\
+                actor W in P:\n    var v: 0..1 = 0\nactor I in Two:\n    var u: 0..1 = 0\n\
+                actor J in I:\n    var v: 0..1 = 0\nvar m: map Names to 0..2 = {ana: 1, ben: 2}\n";
+    for rule in [
+        "some w in W: w == ana",
+        "some w in W: w in Names",
+        "some j in J: j == 1",
+        "some j in J: j in {1, 5}",
+        "some w in W: m[w] == 1",
+        "all w in W: w not in Names",
+    ] {
+        let verdict = at_start(head, rule);
+        assert!(
+            matches!(verdict, Verdict::Skipped(_)),
+            "{rule}: {verdict:?}"
+        );
+    }
+    for rule in [
+        "some p in P: p == ana",
+        "some p in P: m[p] == 1",
+        "some i in I: i in {1, 5}",
+    ] {
+        assert_eq!(at_start(head, rule), Verdict::Proved, "{rule}");
+    }
+}
+
+#[test]
+fn ids_are_not_copies() {
+    let of = |rule: &str| {
+        let src = format!(
+            "const N = 2\nactor P count N:\n    var u: 0..1 = 0\naction T:\n    assert true\n\
+             expect \"rule\": {rule}\ncheck:\n    N in 1..3\n"
+        );
+        report(&src).unwrap().rules.remove(0).verdict
+    };
+    for rule in [
+        "{p.id for p in P} == P",
+        "P[1] in {p.id for p in P}",
+        "{P[i] for i in 1..N} == 1..N",
+        "1 in {P[i] for i in 1..N}",
+    ] {
+        assert_ne!(of(rule), Verdict::Proved, "{rule}");
+    }
+    assert_eq!(of("{p.id for p in P} == 1..N"), Verdict::Proved);
+    assert_eq!(of("{p for p in P if p.u == 0} == P"), Verdict::Proved);
+}
+
+#[test]
+fn was_in_a_step_is_the_state_before_it() {
+    let src =
+        "var x: 0..5 = 0\nvar y: 0..5 = 0\naction T:\n    when x < 5\n    x = x + 1\n    x = x\n\
+               \x20   y = was x\n    assert was x == x - 1\n\
+               expect \"equal\": always x == y\nexpect \"less\": always (x == 0 or y == x - 1)\n";
+    let proved = names(src, |v| *v == Verdict::Proved);
+    assert_eq!(proved, ["less", "no step fails"]);
+}
+
+#[test]
+fn assignments_through_a_variable() {
+    let of = |to: &str| {
+        let src = format!(
+            "type R = {{ h: P, n: 0..2 }}\nvar h: P = P[1]\nvar r: R = R {{ h: P[1], n: 0 }}\n\
+             var ps: map 0..1 to P = map i in 0..1: P[1]\nactor P count 2:\n    var own: 0..2 = 0\n\
+             \x20   var other: P = P[2]\naction T:\n    pick q from P\n    let k = P[1]\n    {to} = 1\n\
+             expect \"rule\": always true\n"
+        );
+        report(&src).unwrap().rules.remove(1).verdict
+    };
+    for to in ["h.own", "r.h.own", "ps[0].own", "q.other.own"] {
+        let verdict = of(to);
+        assert!(matches!(verdict, Verdict::Skipped(_)), "{to}: {verdict:?}");
+    }
+    for to in ["q.own", "k.own", "P[2].own", "r.n"] {
+        assert_eq!(of(to), Verdict::Proved, "{to}");
+    }
+}
+
+#[test]
+fn wide_tuples() {
+    let of = |n: usize| {
+        let (ty, value) = (vec!["bool"; n].join(", "), vec!["true"; n].join(", "));
+        let src = format!(
+            "var t: ({ty}) = ({value})\naction T:\n    t = t\nexpect \"rule\": t == ({value})\n"
+        );
+        report(&src).map(|mut r| r.rules.remove(0).verdict)
+    };
+    assert_eq!(of(8).unwrap(), Verdict::Proved);
+    let why = "induction does not support a tuple with more than 8 parts yet";
+    assert_eq!(of(9).unwrap_err().0, why);
+    let rule = format!("({}) == ({})", ["1"; 9].join(", "), ["1"; 9].join(", "));
+    assert!(matches!(
+        at_start("var x: 0..1 = 0\n", &rule),
+        Verdict::Skipped(_)
+    ));
+}
+
 /// Parts of a module have names with dots, and lines of another file.
 #[test]
 fn modules() {
@@ -698,15 +1545,639 @@ check:
     let found = examples(vip, names);
     assert!(found[0].contains("M.who = M.ben"), "{found:?}");
 
+    // Channels of a module, one of them for each copy.
+    let queues = "type Msg = Hi(n: 0..2) | Bye\nchannel net: Msg max 2\nchannel box per P: Msg max 1\n\
+                  actor P count 2:\n    var got: 0..2 = 0\n    on Hi(n) from net:\n        got = n\n\
+                  \x20   action Tell:\n        send Bye on box[me]\n";
+    let sends = "use \"m.qed\" as M\naction Go:\n    send M.Hi(n: 1) on M.net\n\
+                 expect \"box\": always (all p in M.P: M.box[p] == [])\n\
+                 expect \"net\": never M.Bye in M.net\n";
+    let rules = read(sends, queues).unwrap().rules;
+    assert_eq!(rules[1].verdict, Verdict::Proved);
+    let Verdict::NotInductive(found) = &rules[0].verdict else {
+        panic!("{rules:?}");
+    };
+    assert!(found.contains("M.box[M.P[1]] = [M.Bye]"), "{found}");
+
     let refused = read(
         &rule("always true"),
-        "var x: 0..1 = 0\nconst N = 1\nchannel c: 0..1 max 1\n",
+        "var x: 0..1 = 0\nconst N = 1\nactor A:\n    timer t: 0..1\n",
     );
-    let why = "induction does not support channels yet (m.qed, line 3)";
+    let why = "induction does not support timers yet (m.qed, line 4)";
     assert_eq!(refused.unwrap_err(), (why.to_owned(), 2));
     let kept = report("use \"m.qed\" as M\n").unwrap_err();
     assert_eq!(
         kept.0,
         "induction does not support `use` without its file yet"
+    );
+}
+
+#[test]
+fn every_list_of_variables_to_reset_counts() {
+    let src = "actor A (may crash, restart resetting x, restart resetting y):\n    var x: 0..1 = 0\n\
+               \x20   var y: 0..1 = 0\n    var z: 0..1 = 0\n    action Up:\n        x = 1\n        y = 1\n\
+               \x20       z = 1\n\
+               expect \"x\": always (was A.x == 1 implies A.x == 1)\n\
+               expect \"y\": always (was A.y == 1 implies A.y == 1)\n\
+               expect \"z\": always (was A.z == 1 implies A.z == 1)\n";
+    let proved = names(src, |v| *v == Verdict::Proved);
+    assert_eq!(&proved[..1], ["z"]);
+}
+
+#[test]
+fn maps_with_some_of_the_keys() {
+    let head =
+        "type C = red | green\nvar c: C = red\nvar b: bool = false\nvar s: set of 0..2 = {1}\n";
+    for rule in [
+        "({1: 1, 3: 2} if c == red else none) != none or c == green",
+        "({c: 1} if c == red else none) != none",
+        "(((map k in s: 1), 1) if b else ((map k in s: 1), 2))[1] >= 1",
+        "[{1: 1, 3: 2}] == [{1: 1, 3: 2}] or ([{1: 1, 3: 2}] if b else []) == []",
+    ] {
+        let verdict = at_start(head, rule);
+        assert!(
+            matches!(verdict, Verdict::Skipped(_) | Verdict::Proved),
+            "{rule}: {verdict:?}"
+        );
+    }
+    let partial = at_start(head, "({c: 1} if c == red else none) != none");
+    assert!(matches!(partial, Verdict::Skipped(_)));
+    for rule in [
+        "({1: 1, 2: 2} if c == red else none) != none",
+        "((map k in C: 1) if c == red else none) != none",
+        "({red: (map i in 0..1: 1)} if b else {1: (map i in 0..1: 1)}) != {}",
+    ] {
+        let verdict = at_start(head, rule);
+        assert!(
+            !matches!(verdict, Verdict::Broken(_)),
+            "{rule}: {verdict:?}"
+        );
+    }
+    assert_eq!(
+        at_start(head, "((map k in C: 1) if c == red else none) != none"),
+        Verdict::Proved
+    );
+}
+
+#[test]
+fn counts_in_an_assumption() {
+    let src = "const N = 3\nvar x: 0..1 = 0\nassume len({i for i in 1..N if i mod 2 == 0}) >= 1\n\
+               action T:\n    x = 1 - x\nexpect \"rule\": always x <= 1\ncheck:\n    N in 2..4\n";
+    let proved = names(src, |v| *v == Verdict::Proved);
+    assert_eq!(
+        proved,
+        ["rule", "no step fails", "a step is always possible"]
+    );
+}
+
+/// `var x: 1..N` is an error for N = 0, but the constant `1..N` can be empty.
+#[test]
+fn a_constant_range_can_be_empty() {
+    let of = |ty: &str| {
+        let src = format!(
+            "const N = 1\nconst S = 1..N\nvar free: set of {ty} = {{}}\nchannel net: {ty} max 1\n\
+             action Take(i: S):\n    when i in free\n    free = free - {{i}}\n\
+             action Give(i: S):\n    when i not in free\n    free = free | {{i}}\n\
+             expect \"some place\": always (some i in S: i in free or i not in free)\n\
+             check:\n    N in 0..2\n"
+        );
+        let rules = report(&src).unwrap().rules;
+        [rules[0].verdict.clone(), rules[2].verdict.clone()]
+    };
+    let [place, deadlock] = of("S");
+    assert!(
+        matches!(&place, Verdict::Broken(e) if e.contains("N = 0")),
+        "{place:?}"
+    );
+    assert!(
+        matches!(&deadlock, Verdict::NotInductive(e) if e.contains("N = 0")),
+        "{deadlock:?}"
+    );
+    assert_eq!(of("1..N"), [Verdict::Proved, Verdict::Proved]);
+}
+
+/// A size where a type has an error is left out, also next to a constant with
+/// the same range.
+#[test]
+fn a_range_that_a_type_spells_out_has_a_value() {
+    let of = |ty: &str| {
+        let src = format!(
+            "const N = 2\nconst S = 1..N\nvar free: set of S = {{}}\nvar other: {ty}\n\
+             action Take(i: S):\n    free = free | {{i}}\n\
+             expect \"some place\": always (some i in S: i in free or i not in free)\n\
+             check:\n    N in 1..3\n"
+        );
+        report(&src).unwrap().rules.remove(0).verdict
+    };
+    for ty in [
+        "1..N or none = none",
+        "(1..N, bool) = any",
+        "set of 1..N = {}",
+        "map 1..N to bool = any",
+        "map bool to 1..N = any",
+        "list of 1..N max 1 = []",
+        "Alias = any\ntype Alias = 1..N",
+    ] {
+        assert_eq!(of(ty), Verdict::Proved, "{ty}");
+    }
+    for ty in ["bool = any", "set of S = {}", "list of 0..1 max N = []"] {
+        assert!(matches!(of(ty), Verdict::Broken(_)), "{ty}");
+    }
+}
+
+/// `3..N` has no members at N = 1, not N - 2 of them.
+#[test]
+fn two_counts_over_an_empty_range() {
+    let src = "const N = 4\nconst Extra = 3..N\nvar up: map Extra to bool = map i in Extra: false\n\
+               action Up(i: Extra):\n    up[i] = true\n\
+               def ups = count i in Extra: up[i]\ndef downs = count i in Extra: not up[i]\n\
+               expect \"split\": always ups + downs == N - 2\ncheck:\n    N in 1..4\n    deadlock off\n";
+    let split = report(src).unwrap().rules.remove(0).verdict;
+    assert!(matches!(&split, Verdict::Broken(_)), "{split:?}");
+}
+
+/// The checker reports a size where some type has an error, also when nothing
+/// uses the type.
+#[test]
+fn sizes_that_are_an_error_do_not_count() {
+    let of = |part: &str| {
+        let src = format!(
+            "const N = 1\nconst S = 1..N\nvar k: 0..1 = 0\n{part}\naction T:\n    k = 1 - k\n\
+             expect \"rule\": always N >= 1\ncheck:\n    N in 1..2\n"
+        );
+        report(&src).unwrap().rules.remove(0).verdict
+    };
+    for part in [
+        "type Named = 1..N",
+        "type Named = { a: 1..N }",
+        "type Named = Ia(n: 1..N) | Ib",
+        "type Named = list of 0..1 max N - 1",
+        "action W(i: 1..N):\n    k = 0",
+        "actor A:\n    action W(i: (1..N, bool)):\n        k = 0",
+        "actor A:\n    var z: 1..N = any",
+        "channel c: 1..N max 1",
+        "channel c: 0..1 max N - 1",
+    ] {
+        assert_eq!(of(part), Verdict::Proved, "{part}");
+    }
+    for part in [
+        "type Named = S",
+        "action W(i: S):\n    k = 0",
+        "channel c: S max 1",
+    ] {
+        assert!(matches!(of(part), Verdict::Broken(_)), "{part}");
+    }
+}
+
+#[test]
+fn many_messages_in_one_step() {
+    let of = |n: usize| {
+        let src = format!(
+            "channel net: 0..20 max 12 (drop when full)\naction Fill:\n    for i in 1..{n}:\n\
+             \x20       send i on net\nexpect \"rule\": always len(net) <= 12\n"
+        );
+        report(&src).unwrap().rules.remove(0).verdict
+    };
+    assert_eq!(of(3), Verdict::Proved);
+    let why = "induction does not support a step that changes one queue or variable this many times yet (line 4)";
+    assert_eq!(of(12), Verdict::Skipped(why.into()));
+}
+
+/// Each of these took gigabytes.
+#[test]
+fn long_expressions() {
+    let messages = |n: usize| {
+        format!(
+            "type M = Data(n: 0..3) | Ack(k: 0..1)\nchannel net: M max 16\naction Go:\n\
+             \x20   for n in 1..{n}:\n        send Data(n: 1) on net\n\
+             expect \"rule\": always (all a, b in net: a == b)\ncheck:\n    deadlock off\n"
+        )
+    };
+    let short = report(&messages(2)).unwrap().rules.remove(0).verdict;
+    assert!(!matches!(short, Verdict::Skipped(_)), "{short:?}");
+    let mut lets = String::from("    let a0 = l\n");
+    for i in 1..=16 {
+        lets += &format!("    let a{i} = append(a{}, 1)\n", i - 1);
+    }
+    let nested = format!("{}l{}", "append(".repeat(16), ", 1)".repeat(16));
+    let list = |body: &str| {
+        format!(
+            "var l: list of 0..3 max 20 = []\naction Go:\n{body}\nexpect \"rule\": always len(l) <= 20\n"
+        )
+    };
+    let mut pairs = String::from("var x: 0..1 = 0\ndef a0 = (x, x)\n");
+    for i in 1..=18 {
+        pairs += &format!("def a{i} = (a{0}, a{0})\n", i - 1);
+    }
+    pairs += "action Go:\n    x = 1\nexpect \"rule\": always a18 == a18\n";
+    for src in [
+        pairs,
+        messages(10),
+        list(&format!("{lets}    l = a16")),
+        list(&format!("    l = {nested}")),
+    ] {
+        let verdict = report(&src).unwrap().rules.remove(0).verdict;
+        assert!(matches!(verdict, Verdict::Skipped(_)), "{verdict:?}");
+    }
+    let sends =
+        |n| format!("action Go{n}:\n    for n in 1..3:\n        send Data(n: {n}) on net\n");
+    let src = format!(
+        "type M = Data(n: 0..3) | Ack(k: 0..1)\nchannel net: M max 16\n{}{}expect \"rule\": always (all a, b, c in net: a == b or b == c)\n",
+        sends(1),
+        sends(2)
+    );
+    let long = "induction does not support an expression that gets this long yet (line 9)";
+    let rule = report(&src).unwrap().rules.remove(0).verdict;
+    assert_eq!(rule, Verdict::Skipped(long.into()));
+}
+
+#[test]
+fn lists_of_a_type_whose_first_variant_has_no_fields() {
+    let head = "type Msg = Ping | Data(n: 0..3)\ntype Pack = Batch(l: list of Msg max 2) | Off\n\
+                channel net: Pack max 2\nvar log: list of Msg max 2 = []\naction Go:\n    log = [Ping]\n\
+                action Put:\n    send Batch(l: [Data(n: 1)]) on net\n\
+                expect \"log\": always (log == [] or log == [Ping])\n\
+                expect \"net\": always (all p in net: p == Batch(l: [Data(n: 1)]))\n";
+    let proved = names(head, |v| *v == Verdict::Proved);
+    assert_eq!(proved[..2], ["log", "net"]);
+}
+
+/// The checker looks at `conserved` at each step only.
+#[test]
+fn a_conserved_value_with_an_error_at_the_start() {
+    let of = |rule: &str| {
+        let src = format!(
+            "var x: 0..2 = 0\nvar go: bool = false\naction A:\n    when go\n    x = 1\n\
+             expect \"go\": never go\nexpect \"rule\": {rule}\ncheck:\n    deadlock off\n"
+        );
+        report(&src).unwrap().rules.remove(1).verdict
+    };
+    assert_eq!(of("conserved 2 / x"), Verdict::Proved);
+    assert_eq!(of("for each i in 1..2: conserved i / x"), Verdict::Proved);
+    assert!(matches!(of("always 2 / x == 2"), Verdict::Broken(_)));
+    assert!(matches!(
+        of("for each i in 1..2: always i / x == i"),
+        Verdict::Broken(_)
+    ));
+}
+
+#[test]
+fn an_assumption_with_an_error() {
+    let src = "const N = 1\nvar x: 0..1 = 0\nassume 4 / N > 1\naction T:\n    x = 1 - x\n\
+               expect \"rule\": always N >= 1\ncheck:\n    N in 1..2\n";
+    let rule = report(src).unwrap().rules.remove(0).verdict;
+    assert_eq!(rule, Verdict::Proved);
+}
+
+#[test]
+fn examples_show_only_copies_that_there_are() {
+    let src = "const S = {y for y in 0..3 if y != 1}\nchannel box per P: 0..1 max 1\nactor P in S:\n\
+               \x20   var n: 0..1 = 0\n    var m: map S to 0..1 = map s in S: 0\n    var k: set of S = {}\n\
+               \x20   action Go:\n        n = 1\nexpect \"rule\": always (all p in P: p.n == 0)\n";
+    let Verdict::NotInductive(text) = report(src).unwrap().rules.remove(0).verdict else {
+        panic!()
+    };
+    for shown in ["P[0].n", "P[2].n", "box[P[2]]", "P[3].m[2]"] {
+        assert!(text.contains(shown), "{shown}: {text}");
+    }
+    for hidden in ["P[1]", "m[1]"] {
+        assert!(!text.contains(hidden), "{hidden}: {text}");
+    }
+}
+
+/// What a skipped rule relies on says nothing about the others.
+#[test]
+fn a_rule_after_one_that_is_not_covered() {
+    let src =
+        "var x: 0..2 = 0\nvar bad: bool = false\naction A:\n    when x == 0\n    bad = true\n\
+               expect \"skipped\": always (2 / x == 1 and last step is A)\n\
+               expect \"x is one\": always x == 1\nexpect \"never bad\": never bad\n\
+               check:\n    deadlock off\n";
+    let rules = report(src).unwrap().rules;
+    assert!(matches!(rules[0].verdict, Verdict::Skipped(_)));
+    assert!(matches!(rules[1].verdict, Verdict::Broken(_)));
+    assert!(matches!(rules[2].verdict, Verdict::NotInductive(_)));
+}
+
+/// The checker looks at the assumptions in order, and stops at a false one.
+#[test]
+fn assumptions_that_can_have_an_error() {
+    let of = |first: &str, second: &str| {
+        let src = format!(
+            "const N = 1\nvar x: 0..1 = 0\nassume {first}\nassume {second}\naction T:\n    x = 1 - x\n\
+             expect \"rule\": always N >= 1\ncheck:\n    N in 0..2\n"
+        );
+        let mut rules = report(&src).unwrap().rules;
+        assert_eq!(rules[0].verdict, Verdict::Proved);
+        assert_eq!(rules[1].name, "no step fails");
+        rules.remove(1).verdict
+    };
+    assert_eq!(of("N >= 1", "4 / N > 1"), Verdict::Proved);
+    for (first, second, why) in [
+        ("4 / N > 1", "N >= 1", "line 3: division by zero"),
+        ("4 / N > 1", "true", "line 3: division by zero"),
+        ("true", "4 mod N == 0 and N >= 0", "line 4: "),
+    ] {
+        let Verdict::NotInductive(text) = of(first, second) else {
+            panic!("{first}, {second}")
+        };
+        assert!(text.contains("N = 0") && text.contains(why), "{text}");
+    }
+}
+
+#[test]
+fn types_that_are_not_covered() {
+    let of = |head: &str, ty: &str| {
+        let src = format!(
+            "{head}\nactor P count 2:\n    var n: 0..1 = 0\n    action A:\n        n = 1\n\
+             var x: {ty} = any\nexpect \"rule\": always (some p in P: p.n >= 0)\n"
+        );
+        report(&src).map(|r| r.rules.into_iter().next().unwrap().verdict)
+    };
+    assert_eq!(of("const S = P", "S").unwrap(), Verdict::Proved);
+    let constant = "induction does not support a type from this constant yet";
+    for set in ["{p for p in P if p != P[1]}", "{P[2]}", "{}"] {
+        let result = of(&format!("const S = {set}"), "S");
+        assert_eq!(result.unwrap_err(), (constant.into(), 6), "{set}");
+    }
+    // Of any size, only the range tells it from all copies.
+    let src = "const N = 2\nconst S = {p for p in P if p != P[1]}\nactor P count N:\n\
+               \x20   var n: 0..1 = 0\n    action A:\n        n = 1\nvar x: S = any\n\
+               expect \"rule\": always x != P[1]\ncheck:\n    N in 2..3\n";
+    assert_eq!(report(src).unwrap_err(), (constant.into(), 7));
+    let bools = |n: usize| format!("({})", vec!["bool"; n].join(", "));
+    assert_eq!(of("", &bools(8)).unwrap(), Verdict::Proved);
+    let wide = "induction does not support a tuple with more than 8 parts yet";
+    assert_eq!(of("", &bools(9)).unwrap_err(), (wide.into(), 6));
+}
+
+/// The solver shortens nested values unless it is told not to.
+#[test]
+fn examples_with_nested_values() {
+    let after = |head: &str, message: &str| {
+        let src = format!(
+            "{head}\nchannel net: Msg max 1\naction Go:\n    send {message} on net\n\
+             expect \"rule\": always net == []\n"
+        );
+        let Verdict::NotInductive(text) = report(&src).unwrap().rules.remove(0).verdict else {
+            panic!()
+        };
+        text.lines().last().unwrap().to_owned()
+    };
+    let entry = "type Entry = {term: 0..2, op: (0..2, 0..2) or none}\n\
+                 type Msg = Append(prev: Entry or none, entry: Entry) | Vote";
+    let one = "Entry {term: 2, op: (1, 2)}";
+    assert_eq!(
+        after(entry, &format!("Append(prev: {one}, entry: {one})")),
+        "after:  net = [Append(prev: { term: 2, op: (1, 2) }, entry: { term: 2, op: (1, 2) })]"
+    );
+    assert_eq!(
+        after(
+            "type Msg = T(t: (0..1, set of 0..1)) | Off",
+            "T(t: (1, {0, 1}))"
+        ),
+        "after:  net = [T(t: (1, {0, 1}))]"
+    );
+    // The solver has the names of variants with `C_` in front.
+    assert_eq!(
+        after("type Msg = C_a(n: 0..2) | C_b", "C_a(n: 2)"),
+        "after:  net = [C_a(n: 2)]"
+    );
+}
+
+#[test]
+fn examples_with_long_lists() {
+    let example = |head: &str, line: &str, rule: &str| {
+        let src = format!("{head}\naction Go:\n    {line}\nexpect \"rule\": always {rule}\n");
+        let verdict = report(&src).unwrap().rules.remove(0).verdict;
+        let Verdict::NotInductive(text) = verdict else {
+            panic!("{verdict:?}")
+        };
+        text
+    };
+    let zeros = |n: usize| vec!["0"; n].join(", ");
+    let grows = |n: usize| {
+        let rule = format!("len(l) <= {n}");
+        example("channel l: 0..0 max 80", "send 0 on l", &rule)
+    };
+    let step = |before: String, after: String| {
+        format!("before: l = {before}\nstep:   Go\nafter:  {after}")
+    };
+    for n in [15, 16] {
+        let after = format!("l = [{}, 0]", zeros(n));
+        assert_eq!(grows(n), step(format!("[{}]", zeros(n)), after));
+    }
+    let after = format!("l = [{}, …, 0] with 18 items", zeros(16));
+    assert_eq!(grows(17), step(format!("[{}]", zeros(17)), after));
+    let before = format!("[{}, …, 0] with 64 items", zeros(16));
+    let after = format!("l = [{}, …] with 65 items", zeros(16));
+    assert_eq!(grows(64), step(before, after));
+    // A change where nothing is shown.
+    let hidden = |at: usize| {
+        let rule = format!("(len(l) != 70 or ((all i in l: i == 0) and l[{at}] == 0))");
+        let head = "var l: list of 0..9 max 80 = []";
+        example(head, &format!("l[{at}] = 3"), &rule)
+    };
+    let shown = format!("[{}, …] with 70 items", zeros(16));
+    assert_eq!(hidden(20), step(shown.clone(), format!("l = {shown}")));
+    let unseen = "nothing that is shown here changes";
+    assert_eq!(hidden(66), step(shown, unseen.into()));
+}
+
+#[test]
+fn examples_with_sets_and_maps_inside() {
+    let after = |head: &str, value: &str| {
+        let src = format!(
+            "{head}\nvar x: T or none = none\naction Go:\n    x = {value}\n\
+             expect \"rule\": always x == none\n"
+        );
+        let Verdict::NotInductive(text) = report(&src).unwrap().rules.remove(0).verdict else {
+            panic!()
+        };
+        text.lines().last().unwrap().replace("after:  x = ", "")
+    };
+    let name = "type Name = ann | bob\ntype M = Req(n: 0..2, who: Name) | Off";
+    let of = |ty: &str, value: &str| after(&format!("{name}\ntype T = {ty}"), value);
+    assert_eq!(
+        of("map Name to 0..3", "{ann: 1, bob: 2}"),
+        "{ann: 1, bob: 2}"
+    );
+    assert_eq!(
+        of(
+            "(0..1, map Name to set of 0..1)",
+            "(1, {ann: {}, bob: {1}})"
+        ),
+        "(1, {ann: {}, bob: {1}})"
+    );
+    assert_eq!(
+        of("set of M", "{Off, Req(n: 2, who: bob)}"),
+        "{Req(n: 2, who: bob), Off}"
+    );
+    assert_eq!(of("set of M", "{}"), "{}");
+    assert_eq!(of("set of 0..99", "{7, 70}"), "{7, 70}");
+    assert_eq!(of("set of 0..99", "0..70"), "(not shown)");
+    let large = |ty: &str, value: &str| {
+        let value = format!("(map i in 0..99: {value})");
+        of(&format!("map 0..99 to {ty}"), &value)
+    };
+    assert_eq!(large("0..2", "1 if i == 7 else 0"), "{7: 1, others: 0}");
+    let list = "list of 0..3 max 20";
+    assert_eq!(
+        large(list, "([1, 2] if i == 7 else [])"),
+        "{7: [1, 2], others: []}"
+    );
+    assert_eq!(large(list, "[2, 2, 1]"), "{others: [2, 2, 1]}");
+}
+
+/// The solver answers with a formula, or not at all, unless a constant stands
+/// for a term that goes through values.
+#[test]
+fn examples_with_values_from_a_search() {
+    let last = |src: &str| {
+        let Verdict::NotInductive(text) = report(src).unwrap().rules.remove(0).verdict else {
+            panic!()
+        };
+        text.split_once("after:  ").unwrap().1.to_owned()
+    };
+    let list =
+        "var w: 0..3 = 1\nvar b: bool = false\nvar l: list of 0..3 max 2 = [1]\naction Go:\n";
+    assert_eq!(
+        last(&format!(
+            "{list}    b = w in l\nexpect \"rule\": always not b\n"
+        )),
+        "b = true"
+    );
+    let names = "const Names = {ana, ben}\nvar s: set of P = {}\nvar w: P = P[ana]\n\
+                 var l: list of P max 2 = [P[ana]]\nactor P in Names:\n    action Go:\n\
+                 \x20       s = {w for y in l}\nexpect \"rule\": always s == {}\n";
+    let shown = last(names);
+    assert!(
+        ["s = {P[ana]}", "s = {P[ben]}"].contains(&&*shown),
+        "{shown}"
+    );
+    // What is not shown may have changed.
+    let map = "var m: map 0..99 to 0..2 = map i in 0..99: 0\nvar h: 0..1 = 0\naction Go:\n\
+               \x20   m = map i in 0..99: 2 - m[i]\n    h = 1 - h\n\
+               expect \"rule\": always m[3] != 2\n";
+    let shown = last(map);
+    assert!(shown.starts_with("m = (not shown), h = "), "{shown}");
+}
+
+#[test]
+fn loops_that_end_with_a_match() {
+    let of = |cases: &str| {
+        let src = format!(
+            "type M = A | B\nchannel net: M max 2\nvar x: 0..3 = 0\naction Send:\n    pick m from M\n\
+             \x20   send m on net\nactor P:\n    process:\n        loop:\n            receive m from net\n\
+             \x20           match m:\n{cases}expect \"rule\": always x <= 2\ncheck:\n    deadlock off\n"
+        );
+        report(&src).map(|r| r.rules.into_iter().next().unwrap().verdict)
+    };
+    let case = |name: &str, body: &str| format!("                case {name}:\n{body}");
+    let ends = "                    x = 2\n                    then foo\n";
+    let goes_on = "                    x = 1\n";
+    let why = "induction does not support a `match` in a loop where each case ends a step yet";
+    for (cases, covered) in [
+        (case("A", goes_on) + &case("B", ends), true),
+        (case("A", ends) + &case("B", goes_on), true),
+        (case("A", ends) + &case("_", ends), true),
+        (case("A", ends) + &case("B", ends), false),
+    ] {
+        match covered {
+            true => assert_eq!(of(&cases).unwrap(), Verdict::Proved, "{cases}"),
+            false => assert_eq!(of(&cases).unwrap_err(), (why.into(), 11)),
+        }
+    }
+    let once = "type M = A | B\nvar m: M = any\nvar x: 0..3 = 0\nactor P:\n    process:\n        match m:\n\
+                \x20           case A:\n                then a\n            case B:\n                then b\n\
+                \x20       x = 1\nexpect \"rule\": always x <= 1\n";
+    assert_eq!(names(once, |v| *v == Verdict::Proved)[0], "rule");
+}
+
+#[test]
+fn examples_with_values_that_depend_on_a_search() {
+    let src = "type T = A | B\ntype R = {b: T or none, n: 0..3, l: list of T max 2}\n\
+               var seen: list of T max 4 = []\nvar o: T or none = none\n\
+               var r: R = R {b: none, n: 0, l: []}\nvar x: 0..3 = 0\nvar z: bool = false\n\
+               action Look:\n    when len(seen) == 1 and seen[0] == B and not z\n    z = true\n\
+               \x20   x = 2 if B in seen else 1\n    o = A if B in seen else none\n\
+               \x20   r = R {b: o, n: x, l: ([A] if B in seen else [])}\nexpect \"rule\": always not z\n";
+    let Verdict::NotInductive(text) = report(src).unwrap().rules.remove(0).verdict else {
+        panic!()
+    };
+    let after = text.split_once("after:  ").unwrap().1;
+    for shown in ["o = A", "r = { b: A, n: 2, l: [A] }", "x = 2", "z = true"] {
+        assert!(after.contains(shown), "{after}");
+    }
+}
+
+/// The solver only knows some facts about a count of a large set, so an
+/// example leaves its value out.
+#[test]
+fn examples_with_large_counts() {
+    let last = |src: &str| {
+        let Verdict::NotInductive(text) = report(src).unwrap().rules.remove(0).verdict else {
+            panic!()
+        };
+        text.split_once("after:  ").unwrap().1.to_owned()
+    };
+    let head = "var votes: set of 1..100 = {}\nvar won: bool = false\nvar closed: bool = false\n\
+                action Close:\n    closed = true\n    won = ";
+    for won in [
+        "len(votes) > 50",
+        "some v in votes: v > 3 and len(votes) > 50",
+    ] {
+        let src = format!("{head}{won}\nexpect \"rule\": always not closed\n");
+        assert_eq!(last(&src), "won = (not shown), closed = true");
+    }
+    let example = |head: &str, rule: &str| {
+        let src = format!(
+            "var d: bool = false\naction D:\n    d = true\n{head}:\n    var n: 0..2 = 0\n\
+             \x20   action Go:\n        n = 1\nexpect \"rule\": always {rule}\n"
+        );
+        let verdict = report(&src).unwrap().rules.remove(0).verdict;
+        let Verdict::NotInductive(text) = verdict else {
+            panic!("{verdict:?}")
+        };
+        text
+    };
+    let text = example("actor P count 70", "(all p in P: p.n != 1)");
+    assert!(text.contains("P[…].n = (not shown)"), "{text}");
+    assert!(
+        text.ends_with("nothing that is shown here changes"),
+        "{text}"
+    );
+    for (head, shown) in [
+        ("actor P count 70 (may crash)", "P[…] crashed = (not shown)"),
+        (
+            "channel box per P: 0..1 max 1\nactor P count 70",
+            "box[…] = (not shown)",
+        ),
+    ] {
+        let text = example(head, "not d");
+        assert!(text.contains(shown), "{text}");
+        assert!(text.ends_with("after:  d = true"), "{text}");
+    }
+    let process = "actor P count 70:\n    process:\n        then a\nactor Q";
+    let text = example(process, "not d");
+    assert!(text.contains("P[…] is at (not shown)"), "{text}");
+}
+
+#[test]
+fn examples_show_no_copies_of_a_computed_set_that_are_not_there() {
+    let src = "type R = {a: 0..3, b: 0..3}\nconst Rank = {1: 2, 2: 1, 3: 1}\n\
+               const Pairs = {R {a: 1, b: 2}, R {a: 2, b: 3}}\nchannel box per P: 0..1 max 1\n\
+               var sent: bool = false\nactor P in {x for x in 1..3 if Rank[x] < 2}\n\
+               actor Q in {x for x in 1..3 if (some r in Pairs: r.a == x and r.b > 2)}:\n\
+               \x20   var n: 0..1 = 0\nvar m: map Q to 0..2 = map x in Q: 0\nvar has: set of P = {}\n\
+               action Say:\n    broadcast 1 on box\n    has = P\n    sent = true\n\
+               expect \"rule\": always not sent and m[Q[2]] == 0 and Q[2].n == 0 and has == {}\n";
+    let Verdict::NotInductive(text) = report(src).unwrap().rules.remove(0).verdict else {
+        panic!()
+    };
+    assert_eq!(
+        text,
+        "before: sent = false, m[Q[2]] = 0, has = {}, Q[2].n = 0, box[P[2]] = [], box[P[3]] = []\n\
+         step:   Say\nafter:  sent = true, has = {P[2], P[3]}, box[P[2]] = [1], box[P[3]] = [1]"
     );
 }

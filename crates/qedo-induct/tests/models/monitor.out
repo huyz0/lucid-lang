@@ -1,0 +1,4 @@
+for every: 
+bounded: proved
+small: skipped: a proof by induction does not cover monitors
+no step fails: skipped: a proof by induction does not cover monitors, which can fail

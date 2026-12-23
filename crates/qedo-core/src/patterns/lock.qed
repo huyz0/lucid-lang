@@ -13,6 +13,9 @@ action Release(o: Owners):
     when held[o]
     held[o] = false
 
+# Without anyone to take a step, nothing is left to do.
+done when N < 1
+
 expect "one at a time": for each o, p in Owners where o != p:
     never (held[o] and held[p])
 

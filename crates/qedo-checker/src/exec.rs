@@ -406,7 +406,7 @@ fn unit_steps(m: &Model, state: &[Value], u: usize, int_bound: (i64, i64), out: 
             let Value::List(q) = &state[slot] else {
                 return;
             };
-            for p in distinct_positions(q) {
+            for p in fault_positions(q, ch.delivery) {
                 let mut l = q.as_ref().clone();
                 l.remove(p);
                 out.push(one_change(slot, Value::list(l)));
@@ -421,7 +421,7 @@ fn unit_steps(m: &Model, state: &[Value], u: usize, int_bound: (i64, i64), out: 
             if q.len() >= ch.capacity {
                 return;
             }
-            for p in distinct_positions(q) {
+            for p in fault_positions(q, ch.delivery) {
                 let mut l = q.as_ref().clone();
                 l.insert(p, q[p].clone());
                 if ch.delivery == Delivery::Reorder {
@@ -527,7 +527,11 @@ fn initial_values(m: &Model, a: u32, c: u32, var: u32) -> R<Vec<Value>> {
         }
         Init::AnyOf(e) => {
             let x = eval(&env, e, &mut frame)?;
-            elements(&env, &x, e.span)
+            let all = elements(&env, &x, e.span)?;
+            Ok(all
+                .into_iter()
+                .map(|x| v.ty.coerce(x, &key_fn(m)))
+                .collect())
         }
     }
 }
@@ -543,6 +547,24 @@ fn delivery_positions(q: &[Value], delivery: Delivery) -> impl Iterator<Item = u
         Delivery::Fifo => &q[..q.len().min(1)],
         Delivery::Reorder => q,
     })
+}
+
+/// Positions where losing or repeating the message gives different results.
+fn fault_positions(q: &[Value], delivery: Delivery) -> Vec<usize> {
+    match delivery {
+        // Only equal neighbours are the same: `[A, B, A]` can lose either `A`.
+        Delivery::Fifo => (0..q.len())
+            .filter(|&i| i == 0 || q[i] != q[i - 1])
+            .collect(),
+        Delivery::Reorder => distinct_positions(q).collect(),
+    }
+}
+
+#[test]
+fn faults_visit_each_message_that_makes_a_difference() {
+    let q = [3, 3, 1, 3].map(Value::Int);
+    assert_eq!(fault_positions(&q, Delivery::Fifo), [0, 2, 3]);
+    assert_eq!(fault_positions(&q, Delivery::Reorder), [0, 2]);
 }
 
 #[test]

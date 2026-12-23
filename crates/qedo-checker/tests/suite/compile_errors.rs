@@ -84,6 +84,46 @@ fn names_and_kinds() {
         "`net` is a channel; use it with `send … on` or `from`",
     );
     t.rejects(
+        "def waiting = len(net)\naction A:\n    x = waiting",
+        "only a rule or monitor can look into a channel; a step takes messages with `on` or `receive`",
+    );
+    t.rejects(
+        "def waiting = len(net)\nvar z: 0..1 = waiting",
+        "only a rule or monitor can look into a channel; a step takes messages with `on` or `receive`",
+    );
+    t.accepts("def waiting = len(net)\nexpect \"w\": always waiting < 9");
+    t.accepts("expect \"w\": always (net == [] or net[0] == first(net))");
+    let mix = "channel mix: 0..3 max 2 (reorder)\nchannel own per P: 0..3 max 2\nactor P count 2:\n    var q: bool = false\n";
+    t.rejects(
+        &format!("{mix}expect \"w\": always own == []"),
+        "`own` has one queue per actor copy; say which, like `own[p]`",
+    );
+    for order in [
+        "mix == []",
+        "mix[0] == 1",
+        "first(mix) == 1",
+        "[m for m in mix] == []",
+        "(choose m in mix: true) == 1",
+        "(map m in mix: 1) == {}",
+        "{0: m for m in mix} == {}",
+        "(fold t from 0 for m in mix: t + m) == 1",
+    ] {
+        t.rejects(
+            &format!("{mix}expect \"w\": always {order}"),
+            "the messages in `mix` have no order, because the channel is `reorder`; use it with `in`, `len`, `all`, `some` or `count`",
+        );
+    }
+    for set in [
+        "1 in mix",
+        "1 not in was mix",
+        "len(mix) == 0",
+        "(all m in mix: m == 1)",
+        "(sum m in was mix: m) == 0",
+        "{m for m in mix} == {}",
+    ] {
+        t.accepts(&format!("{mix}expect \"w\": always {set}"));
+    }
+    t.rejects(
         "action A:\n    x = Colour { x: 1 }",
         "`Colour` is not a record type",
     );
@@ -240,6 +280,10 @@ fn declarations() {
     t.rejects(
         "var y: list of bool max -1 = []",
         "a list's maximum length cannot be negative",
+    );
+    t.rejects(
+        "channel other: bool max -1",
+        "a channel's maximum length cannot be negative",
     );
     t.rejects(
         "var y: list of bool max true = []",
@@ -718,4 +762,167 @@ fn constants_do_not_call_definitions() {
     // Properties and initial values come after the definitions.
     t.accepts("var y: 0..9 = double(1)");
     t.accepts("expect \"e\": for each n in 0..double(1): never x == n + 5");
+}
+
+/// The value was `none` when the body ran a second time.
+#[test]
+fn names_from_before_a_loop() {
+    let error = |body: &str| {
+        let src = format!(
+            "var x: 0..3 = 0\nvar b: bool = false\nactor P:\n    process:\n        let v = 1\n{body}"
+        );
+        first_error(&src)
+    };
+    let gone = "`v` was set in an earlier step; a `let` or `pick` lasts only until the next `then`";
+    let fine = "(the model compiled)";
+    let ends = [
+        "then",
+        "if b:\n                then",
+        "if b:\n                x = 1\n            else:\n                then",
+        "match b:\n                case true:\n                    then\n                case _:\n                    x = 1",
+        "for j in 1..2:\n                then",
+        "for j in 1..2:\n                loop:\n                    then",
+    ];
+    for end in ends {
+        let head = "        for i in 1..2:\n            x = v\n            ";
+        assert_eq!(error(&format!("{head}{end}\n")), gone, "{end}");
+    }
+    let loops = "        loop:\n            x = v\n            then\n";
+    assert_eq!(error(loops), gone);
+    let once = "        for i in 1..2:\n            if b:\n                x = v\n";
+    assert_eq!(error(&format!("{once}        x = v\n")), fine);
+}
+
+#[test]
+fn one_mistake_gives_one_error() {
+    let src = "channel mix: 0..1 max 2 reorder\nvar x: 0..1 = 0\naction T:\n    x = 1 - x\n\
+               expect \"r\": always mix == []\n";
+    let errors = qedo_checker::check(src).err().unwrap();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+}
+
+/// The copies of an actor can be the keys of another.
+#[test]
+fn copies_of_copies_can_be_equal() {
+    let error = |rule: &str| {
+        let src = format!(
+            "actor P count 2:\n    var v: 0..1 = 0\nactor W in P:\n    var v: 0..1 = 0\n\
+             actor Q count 2:\n    var v: 0..1 = 0\naction T:\n    assert true\n\
+             expect \"r\": always (all w in W: {rule})\n"
+        );
+        first_error(&src)
+    };
+    for rule in ["w in {P[1], P[2]}", "w == P[1] or w != P[1]", "w.v == 0"] {
+        assert_eq!(error(rule), "(the model compiled)", "{rule}");
+    }
+    let never = "(all p in P: p != Q[1])";
+    assert!(
+        error(never).starts_with("these can never be equal"),
+        "{}",
+        error(never)
+    );
+}
+
+/// A `then` in one branch does not end the names of another.
+#[test]
+fn names_in_the_other_branches() {
+    let of = |body: &str| {
+        format!(
+            "var x: 0..3 = 0\nactor P:\n    process:\n        pick k from 0..1\n{body}\
+             expect \"in range\": always x <= 2\ncheck:\n    deadlock off\n"
+        )
+    };
+    let branches = "        if k == 1:\n            x = 1\n            then b\n            x = 2\n\
+                    \x20       elif k == 0:\n            x = k\n            then c\n\
+                    \x20       else:\n            x = k\n";
+    let cases =
+        "        match k:\n            case 1:\n                x = 1\n                then b\n\
+                 \x20               x = 2\n            case _:\n                x = k\n";
+    for body in [branches, cases] {
+        assert_eq!(first_error(&of(body)), "(the model compiled)", "{body}");
+        let after = format!("{body}        x = k\n");
+        assert!(first_error(&of(&after)).contains("in an earlier step"));
+    }
+}
+
+/// A `when` comes first in its step after branches that all end theirs.
+#[test]
+fn conditions_after_branches() {
+    let of = |body: &str| {
+        let body = body.replace('\n', "\n        ");
+        let src = format!(
+            "type O = C(n: 0..1) | D\nchannel none_at_all: O max 0\nvar o: O = D\nvar x: 0..3 = 0\nactor P:\n\
+             \x20   process:\n        x = 1\n        {body}\n        when x == 1\n        x = 2\n"
+        );
+        first_error(&src)
+    };
+    let late = "`when` must come before any change in a step";
+    let then = "(the model compiled)";
+    for (body, result) in [
+        ("if x == 1:\n    then a\nelse:\n    then b", then),
+        ("if x == 1:\n    then a", late),
+        ("if x == 1:\n    x = 3\n    stop\nelse:\n    then b", then),
+        (
+            "if x == 1:\n    x = 3\n    fail \"no\"\nelse:\n    then b",
+            then,
+        ),
+        ("if x == 1:\n    x = 3\n    stop", late),
+        ("for i in {y for y in 0..1 if y != x}:\n    stop", late),
+        ("for i in 1..0:\n    then a", late),
+        ("for i in 1..1:\n    then a", then),
+        ("for i in [x, 1]:\n    then a", then),
+        ("for i in {x}:\n    then a", then),
+        ("for i in range(0, 1):\n    then a", then),
+        ("for i in range(1, 0):\n    then a", late),
+        (
+            "for j in 1..1:\n    for i in {y for y in 1..2 if j != 5}:\n        then a",
+            late,
+        ),
+        ("for i in {}:\n    then a", late),
+        ("for i in {y + x for y in 1..2}:\n    then a", then),
+        ("for i in {y + x for y in 1..0}:\n    then a", late),
+        ("for i in {y for y in 1..2 if y > 1}:\n    then a", then),
+        ("for i in {y for y in 1..2 if y > 2}:\n    then a", late),
+        (
+            "for i in 1..(fold t from 0 for y in 1..2: t + y):\n    then a",
+            then,
+        ),
+        (
+            "for i in {y for y in 1..2 if (some z in 1..2: z > y)}:\n    then a",
+            then,
+        ),
+        ("for j in 1..1:\n    for i in 1..j:\n        then a", late),
+        (
+            "for i in {x} | {y for y in 1..2 if y > x}:\n    then a",
+            then,
+        ),
+        (
+            "for i in {y for y in 1..2 if y > x} | {x}:\n    then a",
+            then,
+        ),
+        (
+            "for i in {y for y in 1..2 if y > x} | 1..0:\n    then a",
+            late,
+        ),
+        ("for i in {1} & {x}:\n    then a", late),
+        ("for i in ({1} if x == 1 else {x}):\n    then a", then),
+        ("for i in ({1} if x == 1 else 1..0):\n    then a", late),
+        ("for i in (1..0 if x == 1 else {1}):\n    then a", late),
+        ("then b\nfor i in 1..0:\n    x = 3\n    then a", then),
+        ("if x == 1:\n    then a\nelse:\n    x = 3", late),
+        (
+            "match o:\n    case C(n: _):\n        then a\n    case D:\n        then b",
+            then,
+        ),
+        (
+            "match o:\n    case C(n: 1):\n        then a\n    case D:\n        then b",
+            late,
+        ),
+        (
+            "match o:\n    case C(n: _):\n        x = 3\n    case D:\n        then b",
+            late,
+        ),
+    ] {
+        assert_eq!(of(body), result, "{body}");
+    }
 }

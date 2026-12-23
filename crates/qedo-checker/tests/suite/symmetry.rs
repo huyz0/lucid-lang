@@ -298,6 +298,8 @@ actor Client count 3:
         "expect \"x\": always (holder == none or max(holder, holder) == holder)\n",
         "expect \"x\": always len([c for c in inside]) <= 3\n",
         "expect \"x\": always (order[0] < order[0] or true)\n",
+        "expect \"x\": always {0: c for c in Client}[0].v <= 3\n",
+        "expect \"x\": always {c.v: c for c in Client}[0].v <= 3\n",
         "expect \"x\": always ((holder if n > 1 else none) < holder or true)\n",
     ];
     for extra in cases {
@@ -316,6 +318,8 @@ actor Client count 3:
     let fine = [
         "expect \"x\": always (all c in Client: c.v < 3 or c.v == 3)\n",
         "expect \"x\": always (all i in 1..3: i < 4)\n",
+        "expect \"x\": always {c: c.v for c in Client} != votes or n == 0\n",
+        "expect \"x\": always {i mod 2: i for i in 1..3}[1] == 3\n",
         "expect \"x\": always max(n, 1) >= 1\n",
         "expect \"x\": always (holder == none or holder in Client)\n",
         "expect \"x\": always (all i in 1..3: all j in 1..3: i < j or i >= j)\n",
@@ -403,4 +407,27 @@ actor Client count 3:
         .iter()
         .any(|o| matches!(o, qedo_checker::exec::Outcome::Error(_))));
     traces_replay(src, 2);
+}
+
+/// A copy taken out of a message is as good a name for a queue as `me`.
+#[test]
+fn queues_of_copies_from_messages() {
+    let src = |act: &str| {
+        format!(
+            "type Note = Num(n: 0..3) | Tell(who: Client)\nchannel net: Note max 1\n\
+             channel box per Client: Note max 1\nvar got: Note or none = none\n\
+             var last: Note = Num(n: 0)\nactor Client count 3:\n    action Ask:\n\
+             \x20       when got == none\n        got = Tell(who: me)\n        last = Tell(who: me)\n\
+             action Answer:\n    match {act}\n        case _:\n            got = none\n\
+             expect \"x\": always len(net) == 0\n"
+        )
+    };
+    for act in [
+        "last:\n        case Tell(who: c):\n            send Num(n: 1) on box[c]",
+        "got:\n        case Tell(who: c):\n            send Num(n: 1) on box[c]",
+    ] {
+        assert!(symmetry_of(&model(&src(act))).is_some(), "{act}");
+    }
+    let act = "last:\n        case Num(n: i):\n            send Num(n: 1) on box[i + 1]";
+    assert!(symmetry_of(&model(&src(act))).is_none());
 }

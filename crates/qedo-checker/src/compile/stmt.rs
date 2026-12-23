@@ -1,8 +1,9 @@
 //! Statements and processes, compiled to step programs.
 
 use super::{BindKind, Compiler, Cx, ProcBuild, G};
-use crate::infer;
 use crate::ir::*;
+use crate::value::Value;
+use crate::{eval, explore, infer, visit};
 use qedo_core::ast::{self, ExprKind, StmtKind};
 use qedo_core::Span;
 use std::collections::HashMap;
@@ -45,6 +46,44 @@ impl Compiler<'_> {
         cx.expire_step_locals();
         cx.effect = false;
         cx.fresh = true;
+    }
+
+    /// Whether an expression surely has something to go through, in any state.
+    fn never_empty(&mut self, e: &E) -> bool {
+        match &e.k {
+            K::List(items) | K::Set(items) => return !items.is_empty(),
+            K::Comprehension {
+                domain,
+                filter: None,
+                ..
+            } => return self.never_empty(domain),
+            K::Binary(ast::BinaryOp::Add | ast::BinaryOp::Union, a, b) => {
+                return self.never_empty(a) || self.never_empty(b)
+            }
+            K::Cond(_, a, b) => return self.never_empty(a) && self.never_empty(b),
+            _ => {}
+        }
+        // The names from outside of the expression have no value here.
+        let (mut used, mut bound) = (vec![], vec![]);
+        visit::walk(e, &mut |e| match &e.k {
+            K::Local(l) => used.push(*l),
+            K::Comprehension { binds, .. } | K::Quant { binds, .. } => bound.extend(binds),
+            K::Fold { result, binds, .. } => {
+                bound.push(*result);
+                bound.extend(binds);
+            }
+            _ => {}
+        });
+        if used.iter().any(|l| !bound.contains(l)) || !explore::state_free(&self.m.defs, e) {
+            return false;
+        }
+        self.synced();
+        match eval::eval_const(&self.m, e, &mut vec![]) {
+            Ok(Value::Set(s)) => !s.is_empty(),
+            Ok(Value::List(l)) => !l.is_empty(),
+            Ok(Value::Map(m)) => !m.is_empty(),
+            _ => false,
+        }
     }
 
     fn stmt(&mut self, cx: &mut Cx, s: &ast::Stmt, code: &mut Vec<Ins>) {
@@ -102,9 +141,13 @@ impl Compiler<'_> {
             } => {
                 let mut ends = Vec::new();
                 let before = cx.effect;
-                let mut after = before;
+                // Without `else`, there is a way around the branches.
+                let mut after = before && otherwise.is_none();
                 let mut all_fresh = fresh_before || otherwise.is_some();
+                // A `then` in one branch does not end the names of another.
+                let names = cx.scopes.clone();
                 for (cond, body) in branches {
+                    cx.scopes.clone_from(&names);
                     let c = self.expr(cx, cond);
                     let jump = Self::emit(code, I::JumpIfNot(c, 0), cond.span);
                     cx.effect = before;
@@ -119,11 +162,15 @@ impl Compiler<'_> {
                     }
                 }
                 if let Some(body) = otherwise {
+                    cx.scopes.clone_from(&names);
                     cx.effect = before;
                     cx.fresh = false;
                     self.block(cx, body, code);
                     all_fresh &= cx.fresh;
                     after |= cx.effect;
+                }
+                if ends_step(std::slice::from_ref(s)) {
+                    cx.expire_step_locals();
                 }
                 cx.effect = after;
                 cx.fresh = all_fresh;
@@ -137,8 +184,11 @@ impl Compiler<'_> {
                 let ty = self.ty_of(cx, &v);
                 let mut ends = Vec::new();
                 let before = cx.effect;
-                let mut after = before;
+                let mut after = false;
+                let (mut all_fresh, mut pats) = (true, vec![]);
+                let names = cx.scopes.clone();
                 for case in cases {
+                    cx.scopes.clone_from(&names);
                     cx.push();
                     let pat = self.pattern(cx, &case.pattern);
                     if let Some(t) = &ty {
@@ -152,6 +202,7 @@ impl Compiler<'_> {
                             );
                         }
                     }
+                    pats.push(pat.clone());
                     let test = Self::emit(
                         code,
                         I::Match {
@@ -162,7 +213,9 @@ impl Compiler<'_> {
                         case.pattern.span,
                     );
                     cx.effect = before;
+                    cx.fresh = false;
                     self.block(cx, &case.body, code);
+                    all_fresh &= cx.fresh;
                     after |= cx.effect;
                     cx.pop();
                     ends.push(Self::emit(code, I::Jump(0), span));
@@ -171,7 +224,12 @@ impl Compiler<'_> {
                         *otherwise = here;
                     }
                 }
-                cx.effect = after;
+                if ends_step(std::slice::from_ref(s)) {
+                    cx.expire_step_locals();
+                }
+                let always = infer::always_match(ty.as_ref(), &pats);
+                cx.effect = after || (before && !always);
+                cx.fresh = all_fresh && (fresh_before || always);
                 let end = code.len();
                 for j in ends {
                     code[j].i = I::Jump(end);
@@ -183,6 +241,11 @@ impl Compiler<'_> {
                 body,
             } => {
                 let d = self.expr(cx, domain);
+                let runs = self.never_empty(&d);
+                let before = cx.effect;
+                if ends_step(body) {
+                    cx.expire_step_locals();
+                }
                 cx.push();
                 let iter = cx.local("<loop>", BindKind::Scoped);
                 let vars: Vec<Local> = names
@@ -210,6 +273,9 @@ impl Compiler<'_> {
                     *e = exit;
                 }
                 cx.pop();
+                // Without items, the body does not end the step.
+                cx.fresh &= fresh_before || runs;
+                cx.effect |= before && !runs;
             }
             StmtKind::Loop(body) => {
                 if cx.proc.is_none() {
@@ -219,6 +285,8 @@ impl Compiler<'_> {
                     );
                     return;
                 }
+                // A later pass does not have the names from before the loop.
+                cx.expire_step_locals();
                 let head = code.len();
                 self.block(cx, body, code);
                 // Each pass through a loop ends a step, as if the body ended
@@ -248,9 +316,11 @@ impl Compiler<'_> {
             }
             StmtKind::Stop => {
                 Self::emit(code, I::Stop, span);
+                cx.effect = false;
             }
             StmtKind::Fail(msg) => {
                 Self::emit(code, I::Fail(msg.value.clone()), span);
+                cx.effect = false;
             }
             StmtKind::Assert { cond, message } => {
                 let c = self.expr(cx, cond);
@@ -468,6 +538,7 @@ impl Compiler<'_> {
             })
             .collect();
         positions.push(entry);
+        let named = labels.clone();
         for p in positions {
             if let std::collections::hash_map::Entry::Vacant(e) = label_at.entry(p) {
                 let name = if matches!(code[p].i, I::End) {
@@ -477,7 +548,10 @@ impl Compiler<'_> {
                 };
                 let sym = self.syms.intern(&name);
                 e.insert(sym);
-                labels.entry(sym).or_default().push(p);
+                // `is at end` is about a label `end` of the model.
+                if !named.contains_key(&sym) {
+                    labels.entry(sym).or_default().push(p);
+                }
             }
         }
         let prog = self.m.programs.len() as u32;
@@ -506,4 +580,21 @@ impl Compiler<'_> {
             }
         }
     }
+}
+
+/// Whether a body can end the step it starts in.
+pub(super) fn ends_step(body: &[ast::Stmt]) -> bool {
+    body.iter().any(|s| match &s.kind {
+        StmtKind::Then { .. } | StmtKind::Loop(_) => true,
+        StmtKind::If {
+            branches,
+            otherwise,
+        } => {
+            let mut bodies = branches.iter().map(|(_, b)| b).chain(otherwise);
+            bodies.any(|b| ends_step(b))
+        }
+        StmtKind::Match { cases, .. } => cases.iter().any(|c| ends_step(&c.body)),
+        StmtKind::For { body, .. } => ends_step(body),
+        _ => false,
+    })
 }

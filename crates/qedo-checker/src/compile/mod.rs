@@ -903,7 +903,35 @@ impl<'a> Compiler<'a> {
         self.compile_defs();
         self.defs_ready = true;
         self.compile_units();
+        self.steps_read_no_queue();
         self.compile_rest();
+    }
+
+    /// Reports steps and initial values that look into a channel through a
+    /// definition.
+    fn steps_read_no_queue(&mut self) {
+        let mut found = vec![];
+        for ins in self.m.programs.iter().flat_map(|p| &p.code) {
+            crate::visit::instruction(&ins.i, &mut |e, _| {
+                if crate::explore::reads_queue(&self.m.defs, e) {
+                    found.push(e.span);
+                }
+            });
+        }
+        for slot in &self.m.slots {
+            if let SlotInit::Var(Init::Value(e) | Init::AnyOf(e), _) = &slot.init {
+                // Each copy of an actor has the same initial value.
+                if crate::explore::reads_queue(&self.m.defs, e) && !found.contains(&e.span) {
+                    found.push(e.span);
+                }
+            }
+        }
+        for span in found {
+            self.error(
+                span,
+                "only a rule or monitor can look into a channel; a step takes messages with `on` or `receive`",
+            );
+        }
     }
 
     fn settings(&mut self) {
@@ -1315,7 +1343,12 @@ impl<'a> Compiler<'a> {
                 continue;
             };
             let msg_ty = self.ty(&c.message).unwrap_or(Ty::Bool);
-            let capacity = self.const_int(&c.capacity).unwrap_or(1).max(0) as usize;
+            let capacity = self.const_int(&c.capacity).unwrap_or(1);
+            if capacity < 0 {
+                let span = c.capacity.span;
+                self.error(span, "a channel's maximum length cannot be negative");
+            }
+            let capacity = capacity.max(0) as usize;
             let per = match &c.per {
                 None => None,
                 Some(p) => match self.globals.get(&p.name) {

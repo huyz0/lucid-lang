@@ -772,7 +772,7 @@ fn solvers_end_with_their_call() {
     c.write(&prove(70));
     solver.wait(|n| n > 0);
     let asked = fs::read_to_string(solver.0.join("z3.args")).unwrap();
-    assert!(asked.contains(" -t:3600000\n"), "{asked}");
+    assert!(asked.contains(" -t:3600000 "), "{asked}");
     // The id is taken until the call ends.
     c.write(&prove(70));
     let refused = c.read();

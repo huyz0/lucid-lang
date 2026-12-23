@@ -76,11 +76,6 @@ error: `t` is not defined
 31 | expect "the result": always (fold t from 0 for i in 1..2: t + i) == t
    |                                                                     ^
    = help: declare it with `var`, `const`, `def` or `type`
-error: these can never be equal: the left side is int, the right side is none
-  --> 32:27
-   |
-32 | expect "the name": always (choose y in 0..1: y == x) == y
-   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 error: `y` is not defined
   --> 32:57
    |

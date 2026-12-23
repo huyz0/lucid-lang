@@ -217,10 +217,12 @@ pub fn values_eq(env: &Env, a: &Value, b: &Value) -> bool {
     if a == b {
         return true;
     }
+    let key_is = |v: &Value, other: &Value| match v {
+        Value::Actor(a, c) => env.key(*a, *c).as_ref() == Some(other),
+        _ => false,
+    };
     match (a, b) {
-        (Value::Actor(x, c), other) | (other, Value::Actor(x, c)) => {
-            env.key(*x, *c).as_ref() == Some(other)
-        }
+        (Value::Actor(..), _) | (_, Value::Actor(..)) => key_is(a, b) || key_is(b, a),
         (Value::Set(x), Value::Map(y)) | (Value::Map(y), Value::Set(x)) => {
             x.is_empty() && y.is_empty()
         }
@@ -626,6 +628,20 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             let i = eval(env, i, frame)?;
             actor_index(env, *a, &i, span)
         }
+        K::Queue(c, copy) => {
+            let ch = &env.m.channels[*c as usize];
+            let copy = match (copy, ch.per) {
+                (Some(i), Some(a)) => {
+                    let i = eval(env, i, frame)?;
+                    match actor_index(env, a, &i, span)? {
+                        Value::Actor(_, c) => c,
+                        _ => unreachable!("actor_index returns a copy"),
+                    }
+                }
+                _ => 0,
+            };
+            read(env, (ch.base + copy) as usize, span)
+        }
         K::Neg(x) => {
             let v = eval(env, x, frame)?;
             let i = as_int(env, &v, span)?;
@@ -816,30 +832,39 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             let mut count = 0i64;
             let mut sum = 0i64;
             let mut map = BTreeMap::new();
+            // An error counts only if no other item decides, so that the
+            // result does not depend on the order of the items.
+            let mut error = None;
             while items.advance(frame) {
                 let key = if *kind == QuantKind::Map {
                     binds.first().map_or(Value::None, |l| get_local(frame, *l))
                 } else {
                     Value::None
                 };
+                let mut holds = |e: &E| {
+                    let v = eval(env, e, frame)?;
+                    as_bool(env, &v, e.span)
+                };
+                if let QuantKind::All | QuantKind::Some = kind {
+                    let all = *kind == QuantKind::All;
+                    let decides = match filter.as_deref().map_or(Ok(true), &mut holds) {
+                        Ok(true) => holds(body).map(|h| h != all),
+                        other => other,
+                    };
+                    match decides {
+                        Ok(true) => return Ok(Value::Bool(!all)),
+                        Ok(false) => {}
+                        Err(e) => error = error.or(Some(e)),
+                    }
+                    continue;
+                }
                 if let Some(f) = filter {
-                    let fv = eval(env, f, frame)?;
-                    if !as_bool(env, &fv, f.span)? {
+                    if !holds(f)? {
                         continue;
                     }
                 }
                 let v = eval(env, body, frame)?;
                 match kind {
-                    QuantKind::All => {
-                        if !as_bool(env, &v, body.span)? {
-                            return Ok(Value::Bool(false));
-                        }
-                    }
-                    QuantKind::Some => {
-                        if as_bool(env, &v, body.span)? {
-                            return Ok(Value::Bool(true));
-                        }
-                    }
                     QuantKind::Count => {
                         if as_bool(env, &v, body.span)? {
                             count += 1;
@@ -855,6 +880,7 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
                     QuantKind::Map => {
                         map.insert(key, v);
                     }
+                    QuantKind::All | QuantKind::Some => unreachable!("handled above"),
                     QuantKind::Choose => {
                         if as_bool(env, &v, body.span)? {
                             return Ok(binds.first().map_or(Value::None, |l| get_local(frame, *l)));
@@ -862,6 +888,9 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
                     }
                     QuantKind::ForEach => unreachable!("for each is expanded when compiling"),
                 }
+            }
+            if let Some(error) = error {
+                return Err(error);
             }
             Ok(match kind {
                 QuantKind::Choose => return err(span, "`choose` found no value that fits"),
