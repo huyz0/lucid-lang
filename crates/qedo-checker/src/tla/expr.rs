@@ -96,6 +96,16 @@ pub(super) struct Cx {
     pub checked: bool,
 }
 
+/// Whether `e`, written `text`, has a value for sure.
+fn sure(e: &E, text: &str) -> bool {
+    match &e.k {
+        K::Lit(_) | K::Global(_) | K::Own { .. } | K::Local(_) | K::Me => true,
+        K::Set(xs) | K::List(xs) | K::Tuple(xs) => xs.iter().all(|x| sure(x, text)),
+        K::ActorIndex(_, i) => sure(i, text) && !text.contains("Assert("),
+        _ => false,
+    }
+}
+
 impl Cx {
     pub fn new(view: View, me: Option<(u32, String)>, names: &[String]) -> Cx {
         let bound = me.iter().map(|m| m.1.clone()).collect();
@@ -392,6 +402,12 @@ impl Writer<'_> {
         self.joined_in(a, b, true, span)
     }
 
+    /// The type of a value that is one of `a` or one of `b`. A copy and its
+    /// key would look the same from here on.
+    pub fn kept(&self, a: &Ty, b: &Ty, span: Span) -> R<Ty> {
+        self.joined_in(a, b, false, span)
+    }
+
     /// Stops at what is no number: TLA+ would count with the number of a copy.
     fn number(&self, x: &X, span: Span) -> R<()> {
         let ty = types::plain(self.m, &x.ty);
@@ -541,7 +557,7 @@ impl Writer<'_> {
                 cx.checked = checked;
                 let y = self.expr(b, cx, want)?;
                 let (x, y) = (self.as_map(&x, &y.ty), self.as_map(&y, &x.ty));
-                let ty = self.joined(&x.ty, &y.ty, span)?;
+                let ty = self.kept(&x.ty, &y.ty, span)?;
                 X::new(format!("IF {} THEN {} ELSE {}", c.s, x.s, y.s), OPEN, ty)
             }
             K::Call(id, args) => self.call(*id, args, cx, span)?,
@@ -591,7 +607,7 @@ impl Writer<'_> {
                 for x in xs {
                     cx.checked = checked;
                     let x = self.expr(x, cx, want)?;
-                    ty = self.joined_in(&ty, &x.ty, matches!(e.k, K::List(_)), span)?;
+                    ty = self.kept(&ty, &x.ty, span)?;
                     out.push(x);
                 }
                 let (n, ty) = (xs.len(), Box::new(ty));
@@ -615,8 +631,8 @@ impl Writer<'_> {
                     let k = self.expr(k, cx, None)?;
                     cx.checked = checked;
                     let v = self.expr(v, cx, want)?;
-                    kt = self.joined_in(&kt, &k.ty, false, span)?;
-                    vt = self.joined(&vt, &v.ty, span)?;
+                    kt = self.kept(&kt, &k.ty, span)?;
+                    vt = self.kept(&vt, &v.ty, span)?;
                     out.push((k, v));
                 }
                 let ty = Ty::Map(Box::new(kt), Box::new(vt));
@@ -787,7 +803,7 @@ impl Writer<'_> {
                 }
                 let (_, first, mut ty) = found.first().cloned().ok_or_else(missing)?;
                 for (_, _, t) in &found {
-                    ty = self.joined(&ty, t, span)?;
+                    ty = self.kept(&ty, t, span)?;
                 }
                 if found.iter().any(|(_, n, _)| *n != first) {
                     return Err(super::Why::new(
@@ -841,7 +857,7 @@ impl Writer<'_> {
                     Some(t) => t,
                     None => ts
                         .iter()
-                        .try_fold(nothing(), |a, b| self.joined(&a, b, span))?,
+                        .try_fold(nothing(), |a, b| self.kept(&a, b, span))?,
                 };
                 (place(i), ty)
             }
@@ -1568,7 +1584,7 @@ impl Writer<'_> {
                 let Some(Ty::List(t, n)) = kind else {
                     return Err(unclear());
                 };
-                let ty = self.joined(t, &xs[1].ty, span)?;
+                let ty = self.kept(t, &xs[1].ty, span)?;
                 X::tight(
                     format!("Append({}, {})", x.s, xs[1].s),
                     Ty::List(Box::new(ty), n.saturating_add(1)),
@@ -1730,7 +1746,7 @@ impl Writer<'_> {
                     ));
                 };
                 // Qedo looks for the copy whichever actor it was.
-                if x.s.contains("Assert(") {
+                if !sure(e, &x.s) {
                     all.push(bool_x(format!("{ev}.actor # none"), COMPARE));
                     let there = format!("{} \\in {}", x.at(OPERATOR), self.copies(actor));
                     all.push(bool_x(there, COMPARE));
@@ -1742,7 +1758,15 @@ impl Writer<'_> {
         match p {
             EventPat::Send { pat, .. } | EventPat::Receive { pat, .. } => {
                 let value = match pat {
-                    Pat::Eq(e) => Some(self.expr(e, &mut cx.clone(), None)?.ty),
+                    Pat::Eq(e) => {
+                        let x = self.expr(e, &mut cx.clone(), None)?;
+                        // Qedo looks for the value whatever the message.
+                        if !sure(e, &x.s) {
+                            let s = format!("{0} = {0}", x.at(OPERATOR));
+                            all.push(bool_x(s, COMPARE));
+                        }
+                        Some(x.ty)
+                    }
                     _ => None,
                 };
                 let chans = self.m.channels.iter();
@@ -1759,10 +1783,7 @@ impl Writer<'_> {
                 // Only `_` does not look at the message.
                 let mut ty = nothing();
                 for c in fit.iter().filter(|_| !matches!(pat, Pat::Any)) {
-                    ty = join(self.m, &ty, &c.msg_ty).ok_or(super::Why::new(
-                        Span::default(),
-                        "the messages it may look at are of different kinds, which TLA+ tools cannot compare",
-                    ))?;
+                    ty = self.kept(&ty, &c.msg_ty, Span::default())?;
                 }
                 let msg = X::tight(format!("{ev}.msg"), ty);
                 all.extend(self.pattern(pat, &msg, cx)?);
@@ -1783,9 +1804,14 @@ impl Writer<'_> {
             },
             t => t.clone(),
         };
-        types::is_nothing(a)
-            || join(self.m, a, b).is_some()
-            || crate::infer::may_equal(self.m, &key(a), &key(b))
+        let actor = |t: &Ty| match present(t) {
+            Ty::Actor { actor, .. } => Some(*actor),
+            _ => None,
+        };
+        match (actor(a), actor(b)) {
+            (Some(x), Some(y)) if x != y => false,
+            _ => join(self.m, a, b).is_some() || crate::infer::may_equal(self.m, &key(a), &key(b)),
+        }
     }
 
     /// Whether a message of type `t` may match `p`, which is no value, as far

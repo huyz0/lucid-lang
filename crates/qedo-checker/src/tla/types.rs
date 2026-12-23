@@ -29,7 +29,7 @@ pub(super) fn is_nothing(t: &Ty) -> bool {
 pub(super) fn of_value(m: &Model, v: &Value) -> Option<Ty> {
     let all = |vs: Vec<&Value>| {
         vs.into_iter()
-            .try_fold(nothing(), |t, v| join(m, &t, &of_value(m, v)?))
+            .try_fold(nothing(), |t, v| kept(m, &t, &of_value(m, v)?))
     };
     Some(match v {
         Value::Bool(_) | Value::Int(_) => one_of([v.clone()]),
@@ -79,7 +79,13 @@ pub(super) fn plain(m: &Model, t: &Ty) -> Option<Ty> {
         return Some(t.clone());
     }
     s.iter()
-        .try_fold(nothing(), |t, v| join(m, &t, &of_value(m, v)?))
+        .try_fold(nothing(), |t, v| kept(m, &t, &of_value(m, v)?))
+}
+
+/// The type of a value that is one of `a` or one of `b`, if those are not
+/// written the same.
+fn kept(m: &Model, a: &Ty, b: &Ty) -> Option<Ty> {
+    (!confuses(m, a, b, false)).then(|| join(m, a, b))?
 }
 
 /// How many types `t` is made of.

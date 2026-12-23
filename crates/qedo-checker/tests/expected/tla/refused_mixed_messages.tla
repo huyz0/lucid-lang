@@ -1,1 +1,1 @@
-line 1: the messages it may look at are of different kinds, which TLA+ tools cannot compare
+line 1: this mixes copies of an actor with other values that are written the same in TLA+

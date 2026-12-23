@@ -1,0 +1,17 @@
+# There is no copy 0 to compare with, whatever the message.
+channel nums: 0..2 max 1
+channel refs: P max 1
+var g: 0..2 = 0
+actor P count 2:
+    action Up:
+        when g == 0
+        g = 1
+        send 1 on nums
+actor S:
+    on x from nums:
+        g = 0
+    on x from refs:
+        when true
+expect "x": always (last step is S receives P[g] implies g == 0)
+check:
+    deadlock off

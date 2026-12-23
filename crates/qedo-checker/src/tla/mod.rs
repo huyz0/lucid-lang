@@ -928,7 +928,7 @@ impl<'m> Writer<'m> {
                     let a = self.widen(&self.as_map(a, p).ty);
                     // The `{}` that it was called with first is a map then.
                     let p = self.as_map(&X::tight("{}", p.clone()), &a).ty;
-                    params.push(self.joined_in(&p, &a, false, span)?);
+                    params.push(self.kept(&p, &a, span)?);
                 }
                 self.operators[k].params = params;
                 k
@@ -987,7 +987,7 @@ impl<'m> Writer<'m> {
             true => {
                 // The `{}` of the last round may be a map after all.
                 let old = self.as_map(&X::tight("{}", o.ty.clone()), &body.ty).ty;
-                self.joined(&old, &self.widen(&body.ty), def.body.span)?
+                self.kept(&old, &self.widen(&body.ty), def.body.span)?
             }
             false => body.ty,
         };
