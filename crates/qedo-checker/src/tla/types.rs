@@ -25,6 +25,11 @@ pub(super) fn is_nothing(t: &Ty) -> bool {
     matches!(t, Ty::OneOf(s) if s.is_empty())
 }
 
+/// Whether every value of `ty`, except `none`, is a tuple of `n` values.
+pub(super) fn is_tuple(m: &Model, ty: &Ty, n: usize) -> bool {
+    matches!(plain(m, ty).as_ref().map(present), Some(Ty::Tuple(ts)) if ts.len() == n)
+}
+
 /// The type of one value.
 pub(super) fn of_value(m: &Model, v: &Value) -> Option<Ty> {
     let all = |vs: Vec<&Value>| {

@@ -719,12 +719,23 @@ impl Writer<'_> {
                     return fail("it is not clear which actor this is");
                 };
                 let done = self.done(actor, &who.s, cx);
-                match self.m.actors[actor as usize].single {
+                let actor = &self.m.actors[actor as usize];
+                // Without a process nothing looks up the copy.
+                let never = actor.alive.is_none() && actor.pc.is_none();
+                match actor.single || never {
+                    true if never && who.s.contains("Assert") => {
+                        let looks = format!("{} \\in {{}}", who.at(OPERATOR));
+                        self.if_there(&who, bool_x(looks, COMPARE))
+                    }
                     true => self.if_there(&who, done),
                     false => done,
                 }
             }
-            K::Expired(t) => bool_x(format!("{} = 0", self.text(t, OPERATOR, cx)?), COMPARE),
+            K::Expired(t) => {
+                let t = self.expr(t, cx, None)?;
+                self.number(&t, span)?;
+                bool_x(format!("{} = 0", t.at(OPERATOR)), COMPARE)
+            }
             K::Was(x) => {
                 let before = cx.view.before();
                 let view = std::mem::replace(&mut cx.view, before);
@@ -1552,7 +1563,10 @@ impl Writer<'_> {
                     X::tight(format!("Cardinality(DOMAIN {})", x.atom()), count(kind, 1))
                 }
                 Some(Ty::List(..)) => X::tight(format!("Len({})", x.s), count(kind, 1)),
-                Some(Ty::Tuple(ts)) => self.value(&Value::Int(ts.len() as i64)),
+                Some(Ty::Tuple(ts)) => {
+                    let n = ts.len() as i64;
+                    X::tight(format!("Len({})", x.s), Ty::Range(n, n))
+                }
                 _ => return Err(unclear()),
             },
             Min | Max => {
@@ -1609,7 +1623,10 @@ impl Writer<'_> {
                 }
                 _ => return Err(unclear()),
             },
-            Rest => X::tight(format!("Tail({})", x.s), x.ty.clone()),
+            Rest => match kind {
+                Some(Ty::List(..)) => X::tight(format!("Tail({})", x.s), x.ty.clone()),
+                _ => return Err(unclear()),
+            },
             Append => {
                 let Some(Ty::List(t, n)) = kind else {
                     return Err(unclear());
@@ -1640,7 +1657,9 @@ impl Writer<'_> {
                 Some(Ty::Map(k, _)) => {
                     X::new(format!("DOMAIN {}", x.atom()), OPERATOR, Ty::Set(k.clone()))
                 }
-                _ => x.clone(),
+                // `{}` is also the empty map.
+                Some(Ty::Set(t)) if types::is_nothing(t) => x.clone(),
+                _ => return Err(unclear()),
             },
             Values => {
                 let (k, v) = match kind {
@@ -1688,12 +1707,22 @@ impl Writer<'_> {
                 };
                 X::tight(s, Ty::List(Box::new(range(ty)), most))
             }
-            Powerset => X::new(
-                format!("SUBSET {}", x.atom()),
-                OPERATOR,
-                Ty::Set(Box::new(x.ty.clone())),
-            ),
+            Powerset => match kind {
+                Some(Ty::Set(_)) => X::new(
+                    format!("SUBSET {}", x.atom()),
+                    OPERATOR,
+                    Ty::Set(Box::new(x.ty.clone())),
+                ),
+                _ => return Err(unclear()),
+            },
             Closure => {
+                let pairs = match kind {
+                    Some(Ty::Set(t)) => types::is_nothing(t) || types::is_tuple(self.m, t, 2),
+                    _ => false,
+                };
+                if !pairs {
+                    return Err(unclear());
+                }
                 let h = self.helper(Helper::Closure);
                 X::tight(format!("{h}({})", x.s), x.ty.clone())
             }

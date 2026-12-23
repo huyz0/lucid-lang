@@ -1,0 +1,24 @@
+# Pairs that may be missing, from a loop and from a list that changes.
+var jobs: list of (0..2, 0..2) max 2 = [(1, 2)]
+var last: (0..2, 0..2) or none = none
+var sum: 0..8 = 0
+action Add:
+    when len(jobs) < 2
+    jobs = append(jobs, (0, 1))
+action Take:
+    when len(jobs) > 0
+    let (x, y) = first(jobs)
+    last = (y, x)
+    jobs = rest(jobs)
+    sum = x + y
+action Total:
+    sum = 0
+    for x, y in jobs:
+        sum += x + y
+action Last:
+    when last != none
+    let (x, y) = last
+    sum = x
+expect "six": never sum == 6
+check:
+    deadlock off

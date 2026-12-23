@@ -108,7 +108,9 @@ number and one of `actor A in S` like its element of `S`, so a model or rule
 that depends on the difference is refused or left out as well. So is one that
 mixes values of different kinds, by comparing a set with a list or keeping `{}`
 in a list of maps, counting with a copy, or putting either where a number
-belongs. Qedo reports most of these as errors when it gets there.
+belongs, or by using something else where only one kind fits, as in `keys(s)`
+of a set, `rest(t)` of a tuple or `let (a, b) = l` for a list. Qedo reports
+most of these as errors when it gets there.
 
 Some differences remain, because TLC works in another way:
 

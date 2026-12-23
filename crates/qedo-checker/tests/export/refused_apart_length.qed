@@ -1,0 +1,8 @@
+# There are three values, not two.
+var row: (0..2, 0..2, 0..2) = (1, 2, 0)
+var a: 0..2 = 0
+action Read:
+    let (x, y) = row
+    a = y
+check:
+    deadlock off

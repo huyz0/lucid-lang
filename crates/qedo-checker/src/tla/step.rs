@@ -1007,6 +1007,14 @@ impl<'m> Writer<'m> {
             path.cx.set(*l, x);
             return Ok(());
         }
+        // A list or a map would be taken apart in the same way.
+        if !super::types::is_tuple(self.m, &x.ty, vars.len()) {
+            let what = format!(
+                "it is not clear that this is a tuple of {} values",
+                vars.len()
+            );
+            return Err(Why::new(span, what));
+        }
         for (i, l) in vars.iter().enumerate() {
             let i = self.value(&Value::Int(i as i64));
             let one = self.element(x.clone(), &i, span)?;
