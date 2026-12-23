@@ -58,6 +58,19 @@ actor Between:
                 then b
             x = 2 if x == 1 else x
 
+actor InBranch:
+    var n: 0..3 = 0
+    var seen_n: 0..3 = 0
+    process:
+        loop:
+            seen_n = n
+            then a
+            if n < 3:
+                n += 1
+                match light:
+                    case green:
+                        then b
+
 action Go:
     light = green
 
@@ -71,3 +84,4 @@ expect "after a step": always Before.x <= 1
 expect "second": always (Before is at second implies Before.x == 1)
 expect "between": always Between.x <= 2
 expect "wrong": always Between.x <= 1
+expect "one behind": always InBranch.seen_n == InBranch.n

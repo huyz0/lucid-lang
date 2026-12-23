@@ -110,7 +110,7 @@ impl Compiler<'_> {
                     let c = self.expr(cx, cond);
                     let jump = Self::emit(code, I::JumpIfNot(c, 0), cond.span);
                     cx.effect = before;
-                    cx.fresh = false;
+                    cx.fresh = fresh_before;
                     self.block(cx, body, code);
                     all_fresh &= cx.fresh;
                     gaps.append(&mut cx.gaps);
@@ -123,14 +123,14 @@ impl Compiler<'_> {
                 }
                 if let Some(body) = otherwise {
                     cx.effect = before;
-                    cx.fresh = false;
+                    cx.fresh = fresh_before;
                     self.block(cx, body, code);
                     all_fresh &= cx.fresh;
                     gaps.append(&mut cx.gaps);
                     after |= cx.effect;
                 }
                 cx.effect = after;
-                cx.ended(fresh_before, all_fresh, gaps);
+                cx.ended(all_fresh, gaps);
                 let end = code.len();
                 for j in ends {
                     code[j].i = I::Jump(end);
@@ -168,7 +168,7 @@ impl Compiler<'_> {
                         case.pattern.span,
                     );
                     cx.effect = before;
-                    cx.fresh = false;
+                    cx.fresh = fresh_before;
                     self.block(cx, &case.body, code);
                     all_fresh &= cx.fresh;
                     gaps.append(&mut cx.gaps);
@@ -182,8 +182,8 @@ impl Compiler<'_> {
                     last = Some(test);
                 }
                 cx.effect = after;
-                gaps.extend(last);
-                cx.ended(fresh_before, all_fresh, gaps);
+                gaps.extend(last.filter(|_| !fresh_before));
+                cx.ended(all_fresh, gaps);
                 let end = code.len();
                 for j in ends {
                     code[j].i = I::Jump(end);
@@ -211,6 +211,7 @@ impl Compiler<'_> {
                     },
                     span,
                 );
+                cx.fresh = fresh_before;
                 let saved = cx.for_locals.len();
                 cx.for_locals.push(iter);
                 cx.for_locals.extend(vars.iter().copied());
@@ -224,9 +225,10 @@ impl Compiler<'_> {
                     }
                 }
                 cx.pop();
-                // A pass without a step may be the only one.
-                let fresh = cx.fresh && (fresh_before || cx.gaps.is_empty());
-                cx.ended(fresh_before, fresh, vec![init]);
+                // After a gap in the body, the next pass of the `for` starts.
+                let fresh = cx.fresh && cx.gaps.is_empty();
+                let gaps = if fresh_before { vec![] } else { vec![init] };
+                cx.ended(fresh, gaps);
             }
             StmtKind::Loop(body) => {
                 if cx.proc.is_none() {

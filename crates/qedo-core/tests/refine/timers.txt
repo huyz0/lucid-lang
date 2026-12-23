@@ -1,0 +1,13 @@
+const N = 0
+var x: 0..9 = 0
+=====
+var x: 0..9 = 0
+actor C:
+    timer t: 0..3
+refines "simple.qed" where N means 3 if C.t != none else 0
+=====
+error: `N` cannot change in simple.qed, but its meaning uses `t`, which can
+ --> 4:9
+  |
+4 | refines "simple.qed" where N means 3 if C.t != none else 0
+  |         ^^^^^^^^^^^^

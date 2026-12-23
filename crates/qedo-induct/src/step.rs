@@ -70,10 +70,9 @@ struct Labels<'a> {
 
 impl Labels<'_> {
     /// After an `if` or `match`: whether each branch leaves a new step.
-    fn ended(&mut self, before: bool, fresh: bool, gaps: Vec<usize>) {
+    fn ended(&mut self, fresh: bool, gaps: Vec<usize>) {
         self.fresh = fresh;
-        // Without a step in a branch, it is still the one from before.
-        self.gaps = if fresh && !before { gaps } else { vec![] };
+        self.gaps = if fresh { gaps } else { vec![] };
     }
 }
 
@@ -155,7 +154,7 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
             for (cond, body) in branches {
                 let test = code.len();
                 code.push(Op::Test(cond, 0));
-                at.fresh = false;
+                at.fresh = fresh_before;
                 block(cx, body, code, at)?;
                 fresh &= at.fresh;
                 gaps.append(&mut at.gaps);
@@ -164,12 +163,12 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
                 code[test] = Op::Test(cond, code.len());
             }
             if let Some(body) = otherwise {
-                at.fresh = false;
+                at.fresh = fresh_before;
                 block(cx, body, code, at)?;
                 fresh &= at.fresh;
                 gaps.append(&mut at.gaps);
             }
-            at.ended(fresh_before, fresh, gaps);
+            at.ended(fresh, gaps);
             for end in ends {
                 code[end] = Op::Jump(code.len());
             }
@@ -181,7 +180,7 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
                 code.push(Op::Enter);
                 let test = code.len();
                 code.push(Op::Jump(0));
-                at.fresh = false;
+                at.fresh = fresh_before;
                 block(cx, &case.body, code, at)?;
                 fresh &= at.fresh;
                 gaps.append(&mut at.gaps);
@@ -191,8 +190,10 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
                 code[test] = Op::Case(scrutinee, &case.pattern, code.len());
                 last = test;
             }
-            gaps.push(last);
-            at.ended(fresh_before, fresh, gaps);
+            if !fresh_before {
+                gaps.push(last);
+            }
+            at.ended(fresh, gaps);
             for end in ends {
                 code[end] = Op::Jump(code.len());
             }

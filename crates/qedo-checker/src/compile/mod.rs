@@ -343,10 +343,9 @@ impl Cx {
     }
 
     /// After a statement with branches: whether each leaves a new step.
-    pub fn ended(&mut self, before: bool, fresh: bool, gaps: Vec<usize>) {
+    pub fn ended(&mut self, fresh: bool, gaps: Vec<usize>) {
         self.fresh = fresh;
-        // Without a step in a branch, it is still the one from before.
-        self.gaps = if fresh && !before { gaps } else { vec![] };
+        self.gaps = if fresh { gaps } else { vec![] };
     }
 
     pub fn local(&mut self, name: &str, kind: BindKind) -> Local {

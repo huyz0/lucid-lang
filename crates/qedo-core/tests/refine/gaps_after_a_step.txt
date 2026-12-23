@@ -1,0 +1,35 @@
+var v: 0..2 = 0
+actor P:
+    process:
+        loop:
+            when v == 0
+            then a
+            if v < 3:
+                match v:
+                    case 1:
+                        then b
+            elif v == 1:
+                then c
+            else:
+                match v:
+                    case 1:
+                        then d
+=====
+var v: 0..2 = 0
+actor P:
+    process:
+        then a
+        then b
+        then c
+        then d
+refines "simple.qed"
+=====
+var v: 0..2 = 0
+actor P:
+  process:
+    then a
+    then b
+    then c
+    then d
+expect "starts like simple.qed": (and (== v 0) (== (if (is-at P start) 2 (if (is-at P a) 4 (if (is-done P) -1 -2))) 2))
+expect "each step is a step of simple.qed": (always (or (or (or (or (or (or (and (== v (was v)) (== (if (is-at P start) 2 (if (is-at P a) 4 (if (is-done P) -1 -2))) (was (if (is-at P start) 2 (if (is-at P a) 4 (if (is-done P) -1 -2)))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 4 (if (is-done P) -1 -2)))) 2) (and (== (was v) 0) (and (== v (was v)) (== (if (is-at P start) 2 (if (is-at P a) 4 (if (is-done P) -1 -2))) 4))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 4 (if (is-done P) -1 -2)))) 4) (and (not (< (was v) 3)) (and (not (== (was v) 1)) (and (not (and (== (was v) 1) true)) (and (== (was v) 0) (and (== v (was v)) (== (if (is-at P start) 2 (if (is-at P a) 4 (if (is-done P) -1 -2))) 4)))))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 4 (if (is-done P) -1 -2)))) 4) (and (not (< (was v) 3)) (and (not (== (was v) 1)) (and (== (was v) 1) (and (== v (was v)) (== (if (is-at P start) 2 (if (is-at P a) 4 (if (is-done P) -1 -2))) 2))))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 4 (if (is-done P) -1 -2)))) 4) (and (not (< (was v) 3)) (and (== (was v) 1) (and (== v (was v)) (== (if (is-at P start) 2 (if (is-at P a) 4 (if (is-done P) -1 -2))) 2)))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 4 (if (is-done P) -1 -2)))) 4) (and (< (was v) 3) (and (not (and (== (was v) 1) true)) (and (== (was v) 0) (and (== v (was v)) (== (if (is-at P start) 2 (if (is-at P a) 4 (if (is-done P) -1 -2))) 4))))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 4 (if (is-done P) -1 -2)))) 4) (and (< (was v) 3) (and (== (was v) 1) (and (== v (was v)) (== (if (is-at P start) 2 (if (is-at P a) 4 (if (is-done P) -1 -2))) 2)))))))

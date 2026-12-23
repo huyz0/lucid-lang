@@ -21,13 +21,16 @@ use crate::{Diagnostic, LineIndex, Span};
 use process::Process;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
-use steady::{Detailed, From, Not};
+use steady::{size, Detailed, From, Not};
 
 /// Reads another model file, given its path as the model writes it.
 pub type Load<'l> = &'l dyn Fn(&str) -> Result<String, String>;
 
 /// An action with more paths than this gives a property that is too large.
 const MOST_PATHS: usize = 128;
+
+/// A larger expression takes too long to check.
+const MOST_PARTS: usize = 20_000;
 
 /// A `def` that uses others more deeply than this uses itself.
 const MOST_CALLS: usize = 50;
@@ -249,6 +252,17 @@ fn types(model: &Model) -> BTreeMap<String, String> {
         _ => None,
     });
     types.collect()
+}
+
+/// The names in a type.
+fn type_names(ty: &TypeExpr) -> Vec<&str> {
+    match &ty.kind {
+        TypeKind::Named(n) => vec![&n.name],
+        TypeKind::Range { .. } => vec![],
+        TypeKind::Tuple(ts) => ts.iter().flat_map(type_names).collect(),
+        TypeKind::Set(t) | TypeKind::Optional(t) | TypeKind::List { elem: t, .. } => type_names(t),
+        TypeKind::Map { key, value } => [type_names(key), type_names(value)].concat(),
+    }
 }
 
 /// The simpler model, seen from the detailed one.
@@ -479,6 +493,7 @@ impl Simple<'_> {
             return Err(Diagnostic::error(name.span, message));
         }
         self.differ(model, means)?;
+        self.ends(model)?;
         let mut steps = BTreeSet::new();
         for item in &model.items {
             match &item.kind {
@@ -549,8 +564,9 @@ impl Simple<'_> {
             let before = self.other.len();
             for (name, text) in &types {
                 let mut words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
-                let own = self.same.get(name);
-                if own.is_some_and(|own| own != text || words.any(|w| self.other.contains(w))) {
+                let declared = self.declared.contains(name);
+                let same = self.same.get(name) == Some(text);
+                if declared && (!same || words.any(|w| self.other.contains(w))) {
                     self.other.insert(name.clone());
                 }
             }
@@ -568,6 +584,43 @@ impl Simple<'_> {
         if let Some(name) = model.items.iter().find_map(differs) {
             let message = format!("{} declares `{name}` differently", self.file.value);
             return Err(Diagnostic::error(self.file.span, message));
+        }
+        Ok(())
+    }
+
+    /// Reports a type that contains itself.
+    fn ends(&self, model: &Model) -> Res<()> {
+        let mut inside: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for item in &model.items {
+            if let ItemKind::Type { name, def } = &item.kind {
+                let types: Vec<_> = match def {
+                    TypeDef::Alias(t) => vec![t],
+                    TypeDef::Record(fs) => fs.iter().map(|f| &f.ty).collect(),
+                    TypeDef::Union(vs) => {
+                        let fields = vs.iter().flat_map(|v| &v.fields);
+                        fields.map(|f| &f.ty).collect()
+                    }
+                };
+                let names = types.into_iter().flat_map(type_names).collect();
+                inside.insert(&name.name, names);
+            }
+        }
+        for item in &model.items {
+            let ItemKind::Type { name, .. } = &item.kind else {
+                continue;
+            };
+            let mut seen = BTreeSet::new();
+            let mut todo = vec![name.name.as_str()];
+            while let Some(names) = todo.pop().and_then(|n| inside.get(n)) {
+                if names.contains(&name.name.as_str()) {
+                    return self.stop(name.span, "this type contains itself");
+                }
+                todo.extend(
+                    names
+                        .iter()
+                        .filter(|n| inside.contains_key(*n) && seen.insert(**n)),
+                );
+            }
         }
         Ok(())
     }
@@ -982,6 +1035,7 @@ impl Simple<'_> {
             StmtKind::Let { names, value } => {
                 let ty = self.ty_of(value, &path.env);
                 let value = self.expr(value, &path.env)?;
+                self.small(&value, s.span)?;
                 match names.as_slice() {
                     [name] => path.env.local(&name.name, value, ty),
                     names => {
@@ -1047,7 +1101,15 @@ impl Simple<'_> {
         ty: Option<TypeExpr>,
         path: &mut Path,
     ) -> Res<()> {
+        let bare = |t: &TypeDef, n: &Ident| match t {
+            TypeDef::Union(variants) => variants
+                .iter()
+                .any(|v| v.name.name == n.name && !v.fields.is_empty()),
+            _ => false,
+        };
         let (name, args) = match &pattern.kind {
+            // `case Dot:` fits every `Dot`.
+            ExprKind::Name(n) if self.types.values().any(|t| bare(t, n)) => (n, &vec![]),
             ExprKind::Name(n) if !self.values.contains(&n.name) => {
                 path.env.local(&n.name, value, ty);
                 return Ok(());
@@ -1126,8 +1188,17 @@ impl Simple<'_> {
                 self.replaced(old, set, copy, new)
             }
         };
+        self.small(&new, target.span)?;
         path.env.vars.insert(var.key, new);
         Ok(())
+    }
+
+    /// Values stand in place of names, so they can grow with each use.
+    fn small(&self, value: &Expr, span: Span) -> Res<()> {
+        match size(value, MOST_PARTS) > MOST_PARTS {
+            true => self.unsupported(span, "values that grow this large"),
+            false => Ok(()),
+        }
     }
 
     /// The map `old` from `keys` with `new` for `at`.
@@ -1306,9 +1377,10 @@ impl Simple<'_> {
         for p in &d.params {
             inner.local(&p.name.name, self.name(&p.name.name), Some(p.ty.clone()));
         }
-        self.typed.set(self.typed.get() + 1);
+        let depth = self.typed.get();
+        self.typed.set(depth + 1);
         let ty = self.ty_of(&d.body, &inner);
-        self.typed.set(self.typed.get() - 1);
+        self.typed.set(depth);
         ty
     }
 
@@ -1429,7 +1501,14 @@ impl Simple<'_> {
                 let both = [false, true].map(|b| self.mk(ExprKind::Bool(b)));
                 Ok(self.mk(ExprKind::Set(both.to_vec())))
             }
-            TypeKind::Named(n) if n.name != "int" => self.known(n, ty.span),
+            TypeKind::Named(n) if n.name != "int" => {
+                let known = self.known(n, ty.span)?;
+                let one = self.actors.get(&n.name).is_some_and(|a| a.set.is_none());
+                Ok(match one {
+                    true => self.mk(ExprKind::Set(vec![known])),
+                    false => known,
+                })
+            }
             _ => self.unsupported(ty.span, "a choice from this type"),
         }
     }
@@ -1590,6 +1669,14 @@ impl Simple<'_> {
             }
             ExprKind::Index { base, index } if self.numbered(base, env) => {
                 return self.expr(index, env);
+            }
+            ExprKind::Index { base, index } if self.listed(base, env).is_some() => {
+                let index = self.expr(index, env)?;
+                let set = self.listed(base, env).expect("a set of copies");
+                let c = self.new_name("c");
+                let id = self.field(self.name(&c.name), "id");
+                let same = self.eq(id, index);
+                return Ok(self.over(QuantKind::Choose, c, set, same));
             }
             ExprKind::IsAt { subject, step } => return self.is_at(subject, Some(step), env),
             ExprKind::IsDone(subject) => return self.is_at(subject, None, env),
@@ -1807,6 +1894,19 @@ impl Simple<'_> {
         !local && self.actors.get(&n.name).is_some_and(|a| !a.real)
     }
 
+    /// The copies that `base` means if they are a part of those of an actor.
+    fn listed(&self, base: &Expr, env: &Env) -> Option<Expr> {
+        let ExprKind::Name(n) = &base.kind else {
+            return None;
+        };
+        let local = env.locals.iter().any(|l| l.name == n.name);
+        let copies = self.actors.get(&n.name).filter(|a| !local && a.real)?;
+        let whole =
+            |e: &&Expr| matches!(&e.kind, ExprKind::Name(n) if self.real.contains_key(&n.name));
+        let set = copies.set.as_ref().filter(|e| !whole(e));
+        set.cloned()
+    }
+
     fn undeclared<T>(&self, n: &Ident) -> Res<T> {
         self.stop(n.span, &format!("`{}` is not declared", n.name))
     }
@@ -1868,6 +1968,8 @@ impl Simple<'_> {
         self.depth += 1;
         let body = self.expr(&d.body, &inner);
         self.depth -= 1;
-        body
+        let body = body?;
+        self.small(&body, span)?;
+        Ok(body)
     }
 }

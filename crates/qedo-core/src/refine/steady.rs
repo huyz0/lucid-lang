@@ -19,7 +19,7 @@ pub(super) enum Not {
 #[derive(Default)]
 pub(super) struct Detailed {
     vars: BTreeSet<String>,
-    /// The variables of actors.
+    /// The variables and timers of actors.
     fields: BTreeSet<String>,
     defs: BTreeMap<String, DefDecl>,
     consts: BTreeMap<String, Expr>,
@@ -53,6 +53,7 @@ impl Detailed {
                     all.actors.insert(a.name.name.clone(), single);
                     all.fields.extend(a.items.iter().filter_map(|i| match i {
                         ActorItem::Var(v) => Some(v.name.name.clone()),
+                        ActorItem::Timer { name, .. } => Some(name.name.clone()),
                         _ => None,
                     }));
                 }
@@ -74,10 +75,9 @@ impl Detailed {
                     let name = n.name.clone();
                     return From::Actor { name, one };
                 }
-                let def = self.defs.get(&n.name).map(|d| &d.body);
-                match def.or_else(|| self.consts.get(&n.name)) {
-                    Some(e) if depth < MOST_CALLS => return self.from(e, depth + 1),
-                    _ => None,
+                match self.stands_for(&n.name, depth) {
+                    Some(e) => return self.from(e, depth + 1),
+                    None => None,
                 }
             }
             ExprKind::Index { base, .. } => match self.from(base, depth) {
@@ -107,15 +107,35 @@ impl Detailed {
         })
     }
 
+    /// What a definition or constant stands for.
+    fn stands_for(&self, name: &str, depth: usize) -> Option<&Expr> {
+        let def = self.defs.get(name).map(|d| &d.body);
+        let e = def.or_else(|| self.consts.get(name));
+        e.filter(|_| depth != MOST_CALLS)
+    }
+
+    /// Whether `e` is a part of a constant or definition without copies of
+    /// actors.
+    fn constant(&self, e: &Expr, hidden: &[String]) -> bool {
+        match &e.kind {
+            ExprKind::Name(n) if !hidden.contains(&n.name) => {
+                let value = self.stands_for(&n.name, 0);
+                value.is_some_and(|value| self.actor(value, 0).is_none())
+            }
+            ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => {
+                self.constant(base, hidden)
+            }
+            _ => false,
+        }
+    }
+
     /// An actor that `e` has to do with.
     fn actor(&self, e: &Expr, depth: usize) -> Option<String> {
         if let ExprKind::Name(n) = &e.kind {
             if self.actors.contains_key(&n.name) {
                 return Some(n.name.clone());
             }
-            let def = self.defs.get(&n.name).map(|d| &d.body);
-            let e = def.or_else(|| self.consts.get(&n.name));
-            return self.actor(e.filter(|_| depth < MOST_CALLS)?, depth + 1);
+            return self.actor(self.stands_for(&n.name, depth)?, depth + 1);
         }
         let (outside, _, inside) = parts(e);
         let mut parts = outside.into_iter().chain(inside);
@@ -146,7 +166,9 @@ impl Detailed {
             ExprKind::LastStep(_) => Some("`last step is`".to_owned()),
             ExprKind::Name(n) if !hidden.contains(&n.name) => self.name(&n.name, not, depth),
             _ if not == Not::Steps => None,
-            ExprKind::Field { field, .. } if self.fields.contains(&field.name) => {
+            ExprKind::Field { base, field }
+                if self.fields.contains(&field.name) && !self.constant(base, hidden) =>
+            {
                 Some(format!("`{}`", field.name))
             }
             ExprKind::IsAt { .. } | ExprKind::IsDone(_) | ExprKind::Expired(_) => {
@@ -164,6 +186,18 @@ impl Detailed {
         }
         found
     }
+}
+
+/// The size of an expression, or something above `most`.
+pub(super) fn size(e: &Expr, most: usize) -> usize {
+    let (outside, _, inside) = parts(e);
+    let mut all = 1;
+    for part in outside.into_iter().chain(inside) {
+        if all <= most {
+            all += size(part, most - all);
+        }
+    }
+    all
 }
 
 /// The parts of an expression: those that see the same names as the whole,

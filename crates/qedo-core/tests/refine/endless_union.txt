@@ -1,0 +1,12 @@
+type R = one(r: map 0..1 to S) | none_
+type S = (0..1, list of R max 2)
+var x: 0..9 = 0
+=====
+var x: 0..9 = 0
+refines "simple.qed"
+=====
+error: simple.qed, line 1: this type contains itself
+ --> 2:9
+  |
+2 | refines "simple.qed"
+  |         ^^^^^^^^^^^^

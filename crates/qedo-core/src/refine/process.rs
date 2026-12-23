@@ -105,7 +105,7 @@ impl Flat {
                 let mut fresh = before || otherwise.is_some();
                 for (cond, body) in branches {
                     let test = self.hole();
-                    self.fresh = false;
+                    self.fresh = before;
                     self.block(body);
                     fresh &= self.fresh;
                     gaps.append(&mut self.gaps);
@@ -113,12 +113,12 @@ impl Flat {
                     self.code[test] = Op::Test(cond.clone(), self.code.len());
                 }
                 if let Some(body) = otherwise {
-                    self.fresh = false;
+                    self.fresh = before;
                     self.block(body);
                     fresh &= self.fresh;
                     gaps.append(&mut self.gaps);
                 }
-                self.ended(before, fresh, gaps);
+                self.ended(fresh, gaps);
                 self.fill(ends);
             }
             StmtKind::Match { scrutinee, cases } => {
@@ -127,7 +127,7 @@ impl Flat {
                 for case in cases {
                     self.code.push(Op::Enter);
                     let test = self.hole();
-                    self.fresh = false;
+                    self.fresh = before;
                     self.block(&case.body);
                     fresh &= self.fresh;
                     gaps.append(&mut self.gaps);
@@ -137,8 +137,10 @@ impl Flat {
                     self.code[test] = Op::Case(value, pattern, self.code.len());
                     last = test;
                 }
-                gaps.push(last);
-                self.ended(before, fresh, gaps);
+                if !before {
+                    gaps.push(last);
+                }
+                self.ended(fresh, gaps);
                 self.fill(ends);
             }
             StmtKind::Loop(body) => {
@@ -167,10 +169,9 @@ impl Flat {
     }
 
     /// After an `if` or `match`: whether each branch leaves a new step.
-    fn ended(&mut self, before: bool, fresh: bool, gaps: Vec<usize>) {
+    fn ended(&mut self, fresh: bool, gaps: Vec<usize>) {
         self.fresh = fresh;
-        // Without a step in a branch, it is still the one from before.
-        self.gaps = if fresh && !before { gaps } else { vec![] };
+        self.gaps = if fresh { gaps } else { vec![] };
     }
 
     fn then(&mut self, label: Option<String>) {

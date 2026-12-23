@@ -40,8 +40,8 @@ refines "bank.qed" where:
 The path is relative to the model file. A model can refine several others.
 A path like `patterns/lock` names a [built-in model](patterns.md).
 
-- A constant can have a meaning too. Without one, a constant that both models
-  declare has the value of the detailed model.
+- A constant can have a meaning too. Without one, it has the value of that name
+  in the detailed model, if there is one.
 - A constant, and the copies of an actor, must have a meaning that never
   changes. A meaning describes one state, so it cannot use `was`,
   `last step is` or `enabled`.
@@ -111,8 +111,10 @@ and `leads to`, then appear too, except those with
 ## What it covers
 
 The simpler model can have variables, definitions, assumptions, actions and
-processes, with or without copies. A step can use every statement except `for`,
-and parameters over a range, `bool`, an actor, a set or an enum.
+processes, with or without copies. A step can have parameters over a range,
+`bool`, an actor, a set or an enum. It can use every statement except `for`,
+`stop` in an action, and changes to one item of a list or one field of a value
+that can be `none`.
 
 It cannot have channels, timers, pools, `use` or its own `refines`, and an actor
 that may crash cannot have variables or a process. The command names the line

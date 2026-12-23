@@ -1,21 +1,21 @@
 var x: 0..9 = 0
-action Up (fair):
+action Up:
     when x < 9
     x += 1
-action Weak (weakly fair):
+action Weak:
     x = 1
 action Strong (strongly fair):
     x = 2
 action Not (unfair):
     x = 3
 actor One:
-    action go (fair):
+    action go:
         x = 4
 actor Many count 2:
     action go (strongly fair):
         x = me.id
 actor Walks count 2:
-    process (fair):
+    process:
         x = 5
         then again
         x = 6

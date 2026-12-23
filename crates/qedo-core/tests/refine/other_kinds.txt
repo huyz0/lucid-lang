@@ -1,0 +1,26 @@
+type Small = 0..1
+type R = { n: Small }
+var r: R = any
+var s: Small = any
+=====
+const Small = {0, 1, 2}
+type R = { n: Small }
+var r: R = any
+var s: Small = any
+refines "simple.qed"
+-----
+const Small = {0, 1, 2}
+var s: Small = any
+refines "simple.qed" where r means s
+=====
+error: simple.qed declares `R` differently
+ --> 5:9
+  |
+5 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 3: this model needs the same declaration of `R`
+ --> 3:9
+  |
+3 | refines "simple.qed" where r means s
+  |         ^^^^^^^^^^^^
