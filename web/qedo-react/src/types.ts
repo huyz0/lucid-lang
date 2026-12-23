@@ -120,8 +120,8 @@ export interface Check {
   notes: string[];
   all_hold: boolean;
   fired: { unit: string; count: number }[];
-  /** The actions, handlers and process steps of the model. */
-  coverage: Covered[];
+  /** The actions, handlers and process steps of the model. Older documents have none. */
+  coverage?: Covered[];
   results: Result[];
   /** The whole reachable graph, for small models only. */
   graph: StateGraph | null;

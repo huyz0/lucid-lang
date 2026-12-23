@@ -141,7 +141,7 @@ The checker stores every reachable state. The product of all variable ranges is 
 
 ## JSON and pictures
 
-`qedo check --json model.qed` prints `{"version", "models": [{"name", "sweep", "globals", "actors", "channels", "properties", "check": {"states", "all_hold", "incomplete", "results": [{"name", "verdict", "reason", "trace"}], "graph"}}]}`; the state graph is included for models with at most 64 states. Read it with a script when you need exact values.
+`qedo check --json model.qed` prints `{"version", "models": [{"name", "sweep", "globals", "actors", "channels", "properties", "check": {"states", "all_hold", "incomplete", "coverage": [{"name", "line", "end_line", "happened"}], "results": [{"name", "verdict", "reason", "trace"}], "graph"}}]}`; the state graph is included for models with at most 64 states. Read it with a script when you need exact values.
 
 In the qedo repo, `web/qedo-render` turns a model into SVG or PNG (model diagram, state, timeline, sequence diagram, state graph):
 

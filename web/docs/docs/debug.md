@@ -1,0 +1,56 @@
+---
+slug: /debug
+---
+
+# Step through a run
+
+When a rule fails, `qedo check` prints the run that breaks it. A debugger lets you walk along that run in your editor: one step at a time, forwards and back, with the line of each step and every value.
+
+`qedo dap` is that debugger. It speaks the [Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/), so it works in many editors.
+
+## Set it up
+
+Install the `qedo` command first. It needs [Rust](https://rustup.rs):
+
+```sh
+cargo install --git https://github.com/huyz0/qedo qedo-checker
+```
+
+Then tell your editor to start `qedo dap`. For Neovim with [nvim-dap](https://github.com/mfussenegger/nvim-dap):
+
+```lua
+local dap = require("dap")
+dap.adapters.qedo = { type = "executable", command = "qedo", args = { "dap" } }
+dap.configurations.qedo = {
+  { type = "qedo", request = "launch", name = "Check and step through", program = "${file}" },
+}
+vim.filetype.add({ extension = { qed = "qedo" } })
+```
+
+## What you can do
+
+Starting the debugger checks the model. It prints the results and stops at the first state of a run that breaks a rule. If every rule holds, the run is yours: you choose each step.
+
+| Command                       | What it does                                                                                  |
+| ----------------------------- | --------------------------------------------------------------------------------------------- |
+| Step over                     | Takes the next step of the run. Where the run ends, it takes the first possible step.         |
+| Step back                     | Goes back one step.                                                                           |
+| Step into, with a target      | Lists the steps that are possible here and takes the one you choose. The run goes on from it. |
+| Continue and reverse continue | Goes to the next breakpoint, the next broken rule, or the end of the run.                     |
+| Restart frame                 | Goes back to a step in the call stack. The stack is the run so far.                           |
+
+A breakpoint on an action, a message handler or a step of a process stops the run after that step happens.
+
+You see the variables, actors, channels and rules at each step, and what the step changed. Hover over a name, or type any expression of the language, to see its value.
+
+## Settings
+
+| Setting       | Meaning                                                                                                             |
+| ------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `program`     | The `.qed` file.                                                                                                    |
+| `property`    | The name of a rule. The debugger follows the run that breaks it, or the example of an `expect possible` rule.       |
+| `constants`   | Values for constants that the model checks several of, such as `{"N": 3}`.                                          |
+| `walk`        | `true` skips the check and lets you choose every step.                                                              |
+| `start`       | Which initial state your own walk begins in, counted from 0. It is 0 unless you say otherwise.                      |
+| `stopOnEntry` | `false` runs to the first breakpoint or broken rule at once.                                                        |
+| `timeLimit`   | How many seconds the check may take. It is 60 unless you say otherwise. A check that runs out of time is not proof. |
