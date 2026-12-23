@@ -37,6 +37,7 @@ fn fair(modifiers: &[Modifier]) -> Fair {
         .find_map(|m| match m.text().as_str() {
             "unfair" => Some(Fair::No),
             "strongly fair" => Some(Fair::Strongly),
+            "weakly fair" | "fair" => Some(Fair::Weakly),
             _ => None,
         });
     last.unwrap_or(Fair::Weakly)

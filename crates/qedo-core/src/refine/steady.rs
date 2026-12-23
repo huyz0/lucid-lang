@@ -2,7 +2,7 @@
 //! looks like, so it cannot look at the step before. What the simpler model
 //! takes as fixed, such as a constant, must be fixed in the detailed model too.
 
-use super::{names_inside, MOST_CALLS};
+use super::{names_inside, type_names, MOST_CALLS};
 use crate::ast::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -83,6 +83,11 @@ impl Detailed {
     /// What `e` is as the meaning of an actor.
     pub fn copies(&self, e: &Expr) -> From {
         self.from(e, 0)
+    }
+
+    /// An actor that `e` has to do with.
+    pub fn about(&self, e: &Expr) -> Option<String> {
+        self.actor(e, 0)
     }
 
     fn from(&self, e: &Expr, depth: usize) -> From {
@@ -191,7 +196,10 @@ impl Detailed {
             return Some(format!("`{name}`"));
         }
         let def = self.defs.get(name).filter(|_| depth != MOST_CALLS)?;
-        let param = |p: &Param| (p.name.name.clone(), false);
+        // One whose type has no actor has nothing to do with copies.
+        let has = |n: &str| self.actor_in(n, &mut BTreeSet::new()).is_some();
+        let plain = |p: &Param| !type_names(&p.ty).into_iter().any(has);
+        let param = |p: &Param| (p.name.name.clone(), plain(p));
         let params: Vec<_> = def.params.iter().map(param).collect();
         self.find(&def.body, &params, not, depth + 1)
     }

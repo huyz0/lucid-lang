@@ -1,0 +1,35 @@
+actor Client count 2:
+    var money: 0..3 = 0
+var top: 0..3 = 0
+var y: 0..3 = 0
+actor Bank:
+    def top = Client[1]
+    action Go:
+        y = top.money
+=====
+actor Client count 2:
+    var money: 0..3 = 0
+    var real: 0..3 = 0
+var top: 0..3 = 0
+var y: 0..3 = 0
+action Bad:
+    Client[1].money = 2
+action Go:
+    y = Client[1].money
+actor Bank:
+    var z: 0..1 = 0
+refines "simple.qed" where Client.money means map c in Client: c.real
+=====
+actor Client count 2:
+  var money: 0..3 = 0
+  var real: 0..3 = 0
+var top: 0..3 = 0
+var y: 0..3 = 0
+action Bad:
+  (. ([] Client 1) money) = 2
+action Go:
+  y = (. ([] Client 1) money)
+actor Bank:
+  var z: 0..1 = 0
+expect "starts like simple.qed": (and (and (all [me'1 in Client] (== ([] (map-of [c in Client] (. c real)) me'1) 0)) (== top 0)) (== y 0))
+expect "each step is a step of simple.qed": (always (or (and (and (== (map-of [c in Client] (. c real)) (was (map-of [c in Client] (. c real)))) (== top (was top))) (== y (was y))) (and (in ([] (was (map-of [c in Client] (. c real))) ([] Client 1)) (.. 0 3)) (and (and (== (map-of [c in Client] (. c real)) (was (map-of [c in Client] (. c real)))) (== top (was top))) (== y ([] (was (map-of [c in Client] (. c real))) ([] Client 1)))))))

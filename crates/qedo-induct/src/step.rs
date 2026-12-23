@@ -11,6 +11,9 @@ use qedo_core::Span;
 const DONE: i64 = -1;
 /// More paths than this are too many for one step.
 const MOST_PATHS: usize = 2000;
+/// The most text in the terms of one path. A value that is used twice in each
+/// pass of a `for` doubles its text each time.
+const MOST_TEXT: usize = 1_000_000;
 
 /// One operation of a step. Positions are indexes into the code.
 enum Op<'a> {
@@ -21,7 +24,8 @@ enum Op<'a> {
     Param(&'a str, &'a TypeExpr),
     Test(&'a Expr, usize),
     Case(&'a Expr, &'a Expr, usize),
-    For(&'a [qedo_core::ast::Ident], &'a Expr, Vec<Op<'a>>),
+    /// The code of the body, and where to go on after the last item.
+    For(&'a [qedo_core::ast::Ident], &'a Expr, Vec<Op<'a>>, usize),
     Jump(usize),
     Then(usize),
     Stop,
@@ -41,6 +45,13 @@ pub struct Path {
     pub picks: Vec<Pick>,
     /// Positions the step may change, with their sorts.
     pub touched: Vec<(String, String)>,
+}
+
+impl Path {
+    fn text(&self) -> usize {
+        let terms = self.cond.iter().chain(self.state.values());
+        terms.map(String::len).sum()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -63,8 +74,8 @@ struct Labels<'a> {
     thens: Vec<(usize, Option<&'a str>, Span)>,
     /// Nothing has run yet in the current step.
     fresh: bool,
-    /// With `fresh`: the last case of each `match` where that is not so if no
-    /// case fits.
+    /// With `fresh`: the last case of each `match`, and each `for`, where that
+    /// is not so if no case fits or there is nothing to go through.
     gaps: Vec<usize>,
 }
 
@@ -205,15 +216,21 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
         } => {
             let mut inner = vec![];
             let thens = at.thens.len();
+            at.fresh = fresh_before;
             block(cx, body, &mut inner, at)?;
             if at.thens.len() > thens {
                 return cx.stop(s.span, "`then` inside `for`");
             }
             inner.push(Op::End);
-            // No step ends in the body, and it may not run at all.
-            at.fresh = false;
-            at.gaps.clear();
-            code.push(Op::For(names, domain, inner));
+            let fresh = at.fresh && at.gaps.is_empty();
+            // If there is nothing to go through, nothing ends the step.
+            let gaps = if fresh_before {
+                vec![]
+            } else {
+                vec![code.len()]
+            };
+            at.ended(fresh, gaps);
+            code.push(Op::For(names, domain, inner, code.len() + 1));
         }
         StmtKind::Loop(body) => {
             let head = code.len();
@@ -226,7 +243,7 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
             if !at.fresh || !gaps.is_empty() {
                 for gap in gaps {
                     let end = code.len();
-                    if let Op::Case(_, _, otherwise) = &mut code[gap] {
+                    if let Op::Case(_, _, otherwise) | Op::For(.., otherwise) = &mut code[gap] {
                         *otherwise = end;
                     }
                 }
@@ -292,7 +309,7 @@ impl Op<'_> {
     fn span(&self) -> Option<Span> {
         Some(match self {
             Op::Do(s) => s.span,
-            Op::Test(e, _) | Op::Case(e, ..) | Op::For(_, e, _) => e.span,
+            Op::Test(e, _) | Op::Case(e, ..) | Op::For(_, e, ..) => e.span,
             _ => return None,
         })
     }
@@ -652,6 +669,9 @@ impl<'a> Run<'_, 'a> {
             if self.done.len() > MOST_PATHS {
                 return self.cx.stop(Span::default(), "steps with this many paths");
             }
+            if path.text() > MOST_TEXT {
+                return self.cx.stop(Span::default(), "steps with terms this large");
+            }
             match &code[at] {
                 Op::Enter => scopes.push(locals.len()),
                 Op::Leave => locals.truncate(scopes.pop().unwrap_or(0)),
@@ -700,10 +720,15 @@ impl<'a> Run<'_, 'a> {
                     out.extend(self.run(code, *to, path, locals, scopes)?);
                     return Ok(out);
                 }
-                Op::For(names, domain, body) => {
+                Op::For(names, domain, body, to) => {
                     let set = self.eval(&mut path, &locals, |cx, env| {
                         let value = cx.eval(env, domain)?;
-                        cx.set(value, domain.span)
+                        let list = matches!(value, Val::List(_));
+                        let set = cx.set(value, domain.span)?;
+                        match list {
+                            true => Ok(set),
+                            false => cx.in_order(set, domain.span),
+                        }
                     })?;
                     let Some(items) = set.items else {
                         return self.cx.stop(domain.span, "`for` over a set of any size");
@@ -732,12 +757,16 @@ impl<'a> Run<'_, 'a> {
                             path.cond.push(held.clone());
                             after.extend(self.run(body, 0, path, inner.clone(), vec![])?);
                             next.extend(join(&before, after));
+                            if next.len() > MOST_PATHS {
+                                let what = "steps with this many paths";
+                                return self.cx.stop(domain.span, what);
+                            }
                         }
                         paths = next;
                     }
                     let mut out = vec![];
                     for path in paths {
-                        out.extend(self.run(code, at + 1, path, locals.clone(), scopes.clone())?);
+                        out.extend(self.run(code, *to, path, locals.clone(), scopes.clone())?);
                     }
                     return Ok(out);
                 }

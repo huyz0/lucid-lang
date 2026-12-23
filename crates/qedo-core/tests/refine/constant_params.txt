@@ -1,0 +1,41 @@
+const N = 1
+var x: 0..3 = 1
+action A:
+    x = N
+=====
+type Pay = { money: 0..3, k: 0..1 }
+const P = Pay { money: 1, k: 0 }
+def price(p: Pay) = p.money
+actor Client count 2:
+    var money: 0..3 = 0
+var x: 0..3 = 1
+action A:
+    x = 1
+refines "simple.qed" where N means price(P)
+-----
+type Pay = { money: 0..3, k: 0..1 }
+type Owner = { who: Client }
+const P = Pay { money: 1, k: 0 }
+def price(p: Pay) = p.money
+def held(o: Owner) = o.who.money
+actor Client count 2:
+    var money: 0..3 = 0
+var x: 0..3 = 1
+refines "simple.qed" where N means held(Owner { who: Client[1] })
+=====
+type Pay = { money: 0..3, k: 0..1 }
+const P = (record Pay money: 1 k: 0)
+def price(p: Pay) = (. p money)
+actor Client count 2:
+  var money: 0..3 = 0
+var x: 0..3 = 1
+action A:
+  x = 1
+expect "starts like simple.qed": (== x 1)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (in (call price P) (.. 0 3)) (== x (call price P)))))
+-----
+error: `N` cannot change in simple.qed, but its meaning uses `money`, which can
+ --> 9:9
+  |
+9 | refines "simple.qed" where N means held(Owner { who: Client[1] })
+  |         ^^^^^^^^^^^^

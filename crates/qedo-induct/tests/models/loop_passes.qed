@@ -98,6 +98,35 @@ actor AfterFor:
                     case green:
                         stop
 
+actor StopsInFor:
+    var x: 0..2 = 0
+    process:
+        loop:
+            x = (x + 1) mod 3
+            then left
+            for i in {j for j in 0..1 if light == green}:
+                stop
+
+actor NothingLeft:
+    var x: 0..2 = 0
+    process:
+        loop:
+            x = (x + 1) mod 3
+            for i in {j for j in 0..1 if light == green}:
+                if i == 0:
+                    stop
+                else:
+                    fail "never here"
+
+actor GoesOn:
+    var x: 0..2 = 0
+    process:
+        loop:
+            then left
+            x = (x + 1) mod 3
+            for i in {j for j in 0..1 if light == green}:
+                x = i
+
 action Go:
     light = green
 
@@ -115,3 +144,7 @@ expect "one behind": always InBranch.seen_n == InBranch.n
 expect "ends": always Ends.n <= 1
 expect "after a for": always AfterFor.n in {0, 2}
 expect "wrong after a for": always AfterFor.n == 0
+expect "one step has the end and the start": always (was (StopsInFor is at left) implies StopsInFor.x == was StopsInFor.x)
+expect "an end after a for": always (NothingLeft.x != was NothingLeft.x implies NothingLeft.x == (was NothingLeft.x + 1) mod 3)
+expect "an end after a changing for": always GoesOn.x <= 2
+expect "a change before the end": always (was (GoesOn is at left) implies GoesOn.x == was GoesOn.x)

@@ -1,0 +1,87 @@
+# `for` goes through a set in the order of its values, each once, however the
+# set is written. It goes through a list as it is.
+model "Order of a for"
+
+type Light = red | green
+actor Client count 2
+var light: Light = green
+var client: Client = Client[2]
+var z: 0..2 = 2
+var flag: bool = false
+var numbers: 0..9 = 0
+var twice: 0..9 = 0
+var optional: 0..9 = 0
+var optional_flag: 0..9 = 0
+var optional_name: 0..9 = 0
+var names: 0..9 = 0
+var clients: 0..9 = 0
+var pairs: 0..9 = 0
+var flags: 0..9 = 0
+var some_items: 0..9 = 0
+var listed: 0..9 = 0
+var negative: -3..9 = 0
+var maybe: 0..2 or none = 1
+var last: 0..9 or none = 3
+var alone: int = 0
+
+action Numbers:
+    for i in {2, z, 1}:
+        numbers = i
+action Twice:
+    when twice == 0
+    for i in {z, z}:
+        twice += 1
+action Optional:
+    for i in {none, 2, 1}:
+        optional = 5 if i == none else 2
+action OptionalFlag:
+    for i in {none, true}:
+        optional_flag = 5 if i == none else 2
+action OptionalName:
+    for i in {red, none}:
+        optional_name = 5 if i == none else 2
+action Names:
+    for i in {light, red}:
+        names = 1 if i == red else 2
+action Clients:
+    for c in {client, Client[1]}:
+        clients = c.id
+action Pairs:
+    for a, b in {(green, 1), (red, 3), (green, 0)}:
+        pairs = b
+action Flags:
+    for f in {true, flag}:
+        flags = 1 if f else 2
+action Some:
+    for i in {2 - j for j in 0..2 if j != z}:
+        some_items = i
+action List:
+    for i in [2, 1, 1]:
+        listed = i
+action Negative:
+    for i in {-1, -3, -2}:
+        negative = i
+action Maybe:
+    for i in {none, maybe}:
+        last = i
+action Alone:
+    for i in {z + numbers}:
+        alone = i
+
+expect "fixed": always (maybe == 1 and light == green and client == Client[2] and z == 2 and not flag)
+expect "numbers": always numbers in {0, 2}
+expect "twice": always twice <= 1
+expect "optional": always optional in {0, 5}
+expect "optional flag": always optional_flag in {0, 5}
+expect "optional name": always optional_name in {0, 2}
+expect "names": always names in {0, 2}
+expect "clients": always clients in {0, 2}
+expect "pairs": always pairs in {0, 1}
+expect "flags": always flags in {0, 1}
+expect "some items": always some_items in {0, 2}
+expect "list": always listed in {0, 1}
+expect "negative": always negative in {0, -1}
+expect "maybe": always last in {3, none}
+expect "alone": always alone in {0, 2, 4}
+expect "wrong order": always names in {0, 1}
+expect "wrong count": always twice in {0, 2}

@@ -97,8 +97,9 @@ It does not cover:
 
 - rules about what is possible or what happens later, and event patterns
 - channels, pools and timers
-- `for` in a step over a set of any size, and a count or sum of any size that
-  depends on the name of a quantifier
+- `for` in a step over a set of any size, or over one such as `{x, 1}` where
+  the state says which item comes first and the type of `x` has no bounds
+- a count or sum of any size that depends on the name of a quantifier
 - `explore only where`, `max depth` and the bound of `int`, which it ignores.
   A proof holds without them, so it covers more states than `qedo check`.
 

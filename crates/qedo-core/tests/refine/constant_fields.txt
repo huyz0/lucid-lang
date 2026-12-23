@@ -185,11 +185,15 @@ def all_of(s: set of (S)) = (sum [r in s] (. r n))
 expect "starts like simple.qed": (== x 0)
 expect "each step is a step of simple.qed": (always (== x (was x)))
 -----
-error: `N` cannot change in simple.qed, but its meaning uses `n`, which can
- --> 8:9
-  |
-8 | refines "simple.qed" where N means get(C[1])
-  |         ^^^^^^^^^^^^
+type R = { n: 0..9 }
+actor S count 2:
+  var n: 0..9 = 0
+var x: 0..9 = 0
+const C = (map 1: (record R n: 3))
+def get(r: R) = (. r n)
+def all_of(s: set of (S)) = (sum [r in s] (. r n))
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (== x (was x)))
 -----
 type R = { n: 0..9 }
 actor S count 2:

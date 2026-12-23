@@ -1,0 +1,26 @@
+actor Client count 2:
+    var money: 0..3 = 0
+var y: 0..3 = 0
+actor Bank:
+    var Client: map 1..2 to 0..3 = {1: 1, 2: 2}
+    action Go:
+        y = Client[1]
+actor Shop:
+    def Client = [3, 2]
+    action Buy:
+        y = Client[0]
+=====
+actor Client count 2:
+    var money: 0..3 = 0
+var y: 0..3 = 0
+actor Bank:
+    var Client: map 1..2 to 0..3 = {1: 1, 2: 2}
+refines "simple.qed" where Client means {Client[2], Client[1]}
+=====
+actor Client count 2:
+  var money: 0..3 = 0
+var y: 0..3 = 0
+actor Bank:
+  var Client: map (1..2) to (0..3) = (map 1: 1 2: 2)
+expect "starts like simple.qed": (and (and (all [me'2 in (set ([] Client 2) ([] Client 1))] (== ([] (map-of [c'1 in (set ([] Client 2) ([] Client 1))] (. c'1 money)) me'2) 0)) (== y 0)) (== (. Bank Client) (map 1: 1 2: 2)))
+expect "each step is a step of simple.qed": (always (or (or (and (and (== (map-of [c'1 in (set ([] Client 2) ([] Client 1))] (. c'1 money)) (was (map-of [c'1 in (set ([] Client 2) ([] Client 1))] (. c'1 money)))) (== y (was y))) (== (. Bank Client) (was (. Bank Client)))) (and (in ([] (was (. Bank Client)) 1) (.. 0 3)) (and (and (== (map-of [c'1 in (set ([] Client 2) ([] Client 1))] (. c'1 money)) (was (map-of [c'1 in (set ([] Client 2) ([] Client 1))] (. c'1 money)))) (== y ([] (was (. Bank Client)) 1))) (== (. Bank Client) (was (. Bank Client)))))) (and (in ([] (list 3 2) 0) (.. 0 3)) (and (and (== (map-of [c'1 in (set ([] Client 2) ([] Client 1))] (. c'1 money)) (was (map-of [c'1 in (set ([] Client 2) ([] Client 1))] (. c'1 money)))) (== y ([] (list 3 2) 0))) (== (. Bank Client) (was (. Bank Client)))))))

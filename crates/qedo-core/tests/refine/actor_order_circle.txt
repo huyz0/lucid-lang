@@ -1,0 +1,15 @@
+actor One in Two:
+    var n: 0..3 = 0
+actor Two in One:
+    var n: 0..3 = 0
+=====
+var x: 0..3 = 0
+refines "simple.qed" where:
+    One.n means {1: x}
+    Two.n means {1: x}
+=====
+error: simple.qed, line 1: this model needs the same declaration of `Two`
+ --> 2:9
+  |
+2 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^

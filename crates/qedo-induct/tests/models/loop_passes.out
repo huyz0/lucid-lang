@@ -13,5 +13,9 @@ one behind: not proved
 ends: proved
 after a for: proved
 wrong after a for: not proved
+one step has the end and the start: not proved
+an end after a for: proved
+an end after a changing for: proved
+a change before the end: not proved
 no step fails: proved
 a step is always possible: proved

@@ -1,0 +1,22 @@
+actor Third in Second:
+    var n: 0..3 = 0
+actor Second in Client:
+    var n: 0..3 = 0
+var x: 0..3 = 0
+actor Client count 2:
+    var money: 0..3 = 0
+=====
+actor Server count 3:
+    var m: 0..3 = 0
+var x: 0..3 = 0
+refines "simple.qed" where:
+    Client means Server
+    Client.money means map c in Server: c.m
+    Second.n means map c in Server: c.m
+    Third.n means map c in Server: c.m
+=====
+actor Server count 3:
+  var m: 0..3 = 0
+var x: 0..3 = 0
+expect "starts like simple.qed": (and (and (and (== x 0) (all [me'1 in Server] (== ([] (map-of [c in Server] (. c m)) me'1) 0))) (all [me'2 in Server] (== ([] (map-of [c in Server] (. c m)) me'2) 0))) (all [me'3 in Server] (== ([] (map-of [c in Server] (. c m)) me'3) 0)))
+expect "each step is a step of simple.qed": (always (and (and (and (== x (was x)) (== (map-of [c in Server] (. c m)) (was (map-of [c in Server] (. c m))))) (== (map-of [c in Server] (. c m)) (was (map-of [c in Server] (. c m))))) (== (map-of [c in Server] (. c m)) (was (map-of [c in Server] (. c m))))))

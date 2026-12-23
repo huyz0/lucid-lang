@@ -368,6 +368,40 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// The items of a set in the order that `for` goes through them, each once.
+    pub fn in_order(&mut self, set: Set, span: Span) -> R<Set> {
+        let Some(items) = set.items.as_ref().filter(|items| items.len() > 1) else {
+            return Ok(set);
+        };
+        let mut ranked = BTreeMap::<Vec<i64>, (String, String)>::new();
+        let mut known = true;
+        for (item, held) in items {
+            let Some(rank) = rank(&set.elem, item) else {
+                known = false;
+                break;
+            };
+            let one = ranked.entry(rank).or_insert((item.clone(), "false".into()));
+            one.1 = smt::or([one.1.clone(), held.clone()]);
+        }
+        if !known {
+            // Which item comes first depends on the state.
+            ranked.clear();
+            let all = self.all(&set.elem)?.items.unwrap_or_default();
+            for (item, _) in all {
+                let Some(rank) = rank(&set.elem, &item) else {
+                    ranked.clear();
+                    break;
+                };
+                let held = set.has(&item);
+                ranked.insert(rank, (item, held));
+            }
+            if ranked.is_empty() {
+                return self.stop(span, "`for` over a set with items in an unknown order");
+            }
+        }
+        Ok(self.items(set.elem, ranked.into_values().collect()))
+    }
+
     /// Whether a term is a value of the type.
     pub fn fits(&mut self, ty: &Ty, term: &str) -> R<String> {
         Ok(match ty {
@@ -817,14 +851,6 @@ impl<'a> Cx<'a> {
         for v in values {
             items.push((self.store(v, &elem, span)?, "true".into()));
         }
-        // The type of names lists what the set can hold.
-        let elem = match elem {
-            Ty::OneOf { names, .. } => Ty::OneOf {
-                names,
-                items: items.iter().map(|(i, _)| i.clone()).collect(),
-            },
-            t => t,
-        };
         Ok(self.items(elem, items))
     }
 
@@ -1962,6 +1988,34 @@ impl<'a> Cx<'a> {
         };
         Ok(smt::math(symbol, a, b))
     }
+}
+
+/// The place of a constant among the values of its type, as `qedo check` has
+/// them. None if the term is not a constant.
+fn rank(ty: &Ty, term: &str) -> Option<Vec<i64>> {
+    Some(match ty {
+        Ty::Bool => vec![i64::from(term.parse::<bool>().ok()?)],
+        Ty::Int | Ty::Range(..) | Ty::OneOf { .. } | Ty::Actor(_) => vec![smt::number(term)?],
+        Ty::Opt(t) => match term.strip_prefix("(some ") {
+            Some(inner) => {
+                let inner = rank(t, inner.strip_suffix(')')?)?;
+                [vec![1], inner].concat()
+            }
+            // `none` comes after numbers and truth values, and before others.
+            None if !term.starts_with("(as none") => return None,
+            None if t.is_int() || **t == Ty::Bool => vec![2],
+            None => vec![0],
+        },
+        Ty::Tuple(ts) => {
+            let parts = smt::parts(term);
+            let (_, parts) = parts
+                .split_first()
+                .filter(|(op, _)| op.starts_with("tup"))?;
+            let ranks = ts.iter().zip(parts).map(|(t, part)| rank(t, part));
+            ranks.collect::<Option<Vec<_>>>()?.concat()
+        }
+        _ => return None,
+    })
 }
 
 pub fn is_none(term: &str) -> String {

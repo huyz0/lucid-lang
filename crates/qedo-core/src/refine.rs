@@ -242,6 +242,33 @@ fn declared(model: &Model) -> BTreeSet<String> {
     names
 }
 
+/// The items of a model, with each actor after the one whose copies its own
+/// copies belong to: `actor Helper in Client`.
+fn in_order(model: &Model) -> Vec<&Item> {
+    let names = Detailed::new(model);
+    let actor = |item: &Item| match &item.kind {
+        ItemKind::Actor(a) => Some(a.name.name.clone()),
+        _ => None,
+    };
+    let needs = |item: &Item| match &item.kind {
+        ItemKind::Actor(ActorDecl {
+            multiplicity: Multiplicity::In(e),
+            ..
+        }) => names.about(e),
+        _ => None,
+    };
+    let mut left: Vec<&Item> = model.items.iter().collect();
+    let mut all = vec![];
+    while !left.is_empty() {
+        let later: BTreeSet<_> = left.iter().filter_map(|i| actor(i)).collect();
+        let ready = |i: &&Item| needs(i).is_none_or(|name| !later.contains(&name));
+        // If all of them wait for another, the model is wrong.
+        let next = left.iter().position(ready).unwrap_or(0);
+        all.push(left.remove(next));
+    }
+    all
+}
+
 /// The types of a model as text.
 fn types(model: &Model) -> BTreeMap<String, String> {
     let items = model.items.iter();
@@ -456,6 +483,21 @@ impl Simple<'_> {
         self.binary(BinaryOp::Eq, a, b)
     }
 
+    /// Two values to compare. A value that stands in place of a name may never
+    /// be `none`, and then the checker does not compare it with `none`.
+    fn comparable(&self, a: Expr, b: Expr) -> (Expr, Expr) {
+        let none = |e: &Expr| matches!(e.kind, ExprKind::None);
+        let maybe = |e| {
+            let yes = self.mk(ExprKind::Bool(true));
+            self.cond(yes, e, self.mk(ExprKind::None))
+        };
+        match (none(&a), none(&b)) {
+            (true, false) => (a, maybe(b)),
+            (false, true) => (maybe(a), b),
+            _ => (a, b),
+        }
+    }
+
     fn all_of(&self, parts: Vec<Expr>) -> Expr {
         let both = |a, b| self.binary(BinaryOp::And, a, b);
         let all = parts.into_iter().reduce(both);
@@ -535,7 +577,7 @@ impl Simple<'_> {
                 _ => {}
             }
         }
-        for item in &model.items {
+        for item in in_order(model) {
             match &item.kind {
                 ItemKind::Var(v) => {
                     let name = v.name.name.as_str();
@@ -1135,6 +1177,7 @@ impl Simple<'_> {
             },
             _ => {
                 let wanted = self.expr(pattern, &path.env)?;
+                let (value, wanted) = self.comparable(value, wanted);
                 path.parts.push(Part::Holds(self.eq(value, wanted)));
                 return Ok(());
             }
@@ -1330,6 +1373,10 @@ impl Simple<'_> {
                         return Some(ty);
                     }
                 }
+                // As in `meaning`, a definition comes before the rest.
+                if self.def(&n.name, env).is_some() {
+                    return self.returns(&n.name, env);
+                }
                 if let Some(copies) = self.actors.get(&n.name) {
                     let one = self.a(TypeKind::Named(n.clone()));
                     return Some(match copies.set {
@@ -1412,11 +1459,8 @@ impl Simple<'_> {
             }
             ExprKind::Fold { first, .. } => self.find_type(first, env),
             ExprKind::Index { base, index } => {
-                if let ExprKind::Name(n) = &base.kind {
-                    let local = env.locals.iter().any(|l| l.name == n.name);
-                    if !local && self.actors.contains_key(&n.name) {
-                        return Some(self.a(TypeKind::Named(n.clone())));
-                    }
+                if let Some((n, _)) = self.all_copies(base, env) {
+                    return Some(self.a(TypeKind::Named(n.clone())));
                 }
                 match self.present(&self.find_type(base, env)?).kind {
                     TypeKind::Map { value, .. } => Some(*value),
@@ -1695,10 +1739,8 @@ impl Simple<'_> {
             }
             TypeKind::Optional(_) if matches!(value.kind, ExprKind::None) => None,
             TypeKind::Optional(t) => {
-                // One that is never `none` cannot be compared with it.
-                let none = || self.mk(ExprKind::None);
-                let yes = self.mk(ExprKind::Bool(true));
-                let none = self.eq(self.cond(yes, value.clone(), none()), none());
+                let (one, none) = self.comparable(value.clone(), self.mk(ExprKind::None));
+                let none = self.eq(one, none);
                 let fits = self.fits(t, value, foreign)?;
                 fits.map(|fits| self.binary(BinaryOp::Or, none, fits))
             }
@@ -1888,7 +1930,10 @@ impl Simple<'_> {
             ExprKind::Binary { op, lhs, rhs }
                 if !matches!(op, BinaryOp::Until | BinaryOp::LeadsTo) =>
             {
-                let (lhs, rhs) = (self.expr(lhs, env)?, self.expr(rhs, env)?);
+                let (mut lhs, mut rhs) = (self.expr(lhs, env)?, self.expr(rhs, env)?);
+                if matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
+                    (lhs, rhs) = self.comparable(lhs, rhs);
+                }
                 return Ok(self.binary(*op, lhs, rhs));
             }
             ExprKind::Cond {
@@ -2055,22 +2100,27 @@ impl Simple<'_> {
         }
     }
 
+    /// The actor that `e` names, unless something else here has this name.
+    fn all_copies<'e>(&self, e: &'e Expr, env: &Env) -> Option<(&'e Ident, &Copies)> {
+        let ExprKind::Name(n) = &e.kind else {
+            return None;
+        };
+        let own = |me: &Me| env.vars.contains_key(&format!("{}.{}", me.actor, n.name));
+        let hidden = env.locals.iter().any(|l| l.name == n.name)
+            || env.me.as_ref().is_some_and(own)
+            || self.def(&n.name, env).is_some();
+        let copies = self.actors.get(&n.name).filter(|_| !hidden)?;
+        Some((n, copies))
+    }
+
     /// Whether `base[i]` is a copy that is its own id.
     fn numbered(&self, base: &Expr, env: &Env) -> bool {
-        let ExprKind::Name(n) = &base.kind else {
-            return false;
-        };
-        let local = env.locals.iter().any(|l| l.name == n.name);
-        !local && self.actors.get(&n.name).is_some_and(|a| !a.real)
+        self.all_copies(base, env).is_some_and(|(_, a)| !a.real)
     }
 
     /// The copies that `base` means if they are a part of those of an actor.
     fn listed(&self, base: &Expr, env: &Env) -> Option<Expr> {
-        let ExprKind::Name(n) = &base.kind else {
-            return None;
-        };
-        let local = env.locals.iter().any(|l| l.name == n.name);
-        let copies = self.actors.get(&n.name).filter(|a| !local && a.real)?;
+        let (_, copies) = self.all_copies(base, env).filter(|(_, a)| a.real)?;
         let whole =
             |e: &&Expr| matches!(&e.kind, ExprKind::Name(n) if self.real.contains_key(&n.name));
         let set = copies.set.as_ref().filter(|e| !whole(e));

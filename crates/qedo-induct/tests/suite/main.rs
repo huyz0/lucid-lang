@@ -267,6 +267,24 @@ fn models_out_of_reach() {
             "`for` over a set of any size",
         ),
         (
+            "action A:\n    for i in {n, 1}:\n        n = i",
+            "`for` over a set with items in an unknown order",
+        ),
+        (
+            "type T = { a: 0..2 }\nvar t: T = T { a: 1 }\n\
+             action A:\n    for i in {t, T { a: 0 }}:\n        n = i.a",
+            "`for` over a set with items in an unknown order",
+        ),
+        (
+            "action A:\n    for i in 1..14:\n        n = n * n + n",
+            "steps with terms this large",
+        ),
+        (
+            "action A:\n    for i in 1..30:\n        pick b from 0..1\n        \
+             if b == 0:\n            pick c from 0..1\n            n = c",
+            "steps with this many paths",
+        ),
+        (
             "var s: set of list of int max 2 = {}",
             "a set of lists or maps",
         ),

@@ -1,0 +1,53 @@
+actor Helper in Client:
+    var n: 0..3 = 0
+    action Up:
+        when n < 1
+        n += 1
+actor Client count 2:
+    var money: 0..3 = 0
+=====
+actor Server count 3:
+    var m: 0..3 = 0
+    var n: 0..3 = 0
+    action X:
+        when n < 1
+        n += 1
+refines "simple.qed" where:
+    Client means Server
+    Client.money means map c in Server: c.m
+    Helper.n means map c in Server: c.n
+-----
+actor Client count 2:
+    var money: 0..3 = 0
+actor Server count 3:
+    var m: 0..3 = 0
+    var n: 0..3 = 0
+action X:
+    pick s from Server
+    when s.n < 1
+    s.n += 1
+refines "simple.qed" where:
+    Client means Server
+    Client.money means map c in Server: c.m
+    Helper.n means map c in Server: c.n
+=====
+actor Server count 3:
+  var m: 0..3 = 0
+  var n: 0..3 = 0
+  action X:
+    when (< n 1)
+    n += 1
+expect "starts like simple.qed": (and (all [me'1 in Server] (== ([] (map-of [c in Server] (. c m)) me'1) 0)) (all [me'2 in Server] (== ([] (map-of [c in Server] (. c n)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (== (map-of [c in Server] (. c m)) (was (map-of [c in Server] (. c m)))) (== (map-of [c in Server] (. c n)) (was (map-of [c in Server] (. c n))))) (some [me'3 in Server] (and (< ([] (was (map-of [c in Server] (. c n))) me'3) 1) (and (in me'3 Server) (and (in (+ ([] (was (map-of [c in Server] (. c n))) me'3) 1) (.. 0 3)) (and (== (map-of [c in Server] (. c m)) (was (map-of [c in Server] (. c m)))) (== (map-of [c in Server] (. c n)) (map-of [k'4 in Server] (if (== k'4 me'3) (+ ([] (was (map-of [c in Server] (. c n))) me'3) 1) ([] (was (map-of [c in Server] (. c n))) k'4)))))))))))
+-----
+actor Client count 2:
+  var money: 0..3 = 0
+actor Server count 3:
+  var m: 0..3 = 0
+  var n: 0..3 = 0
+action X:
+  pick s from Server
+  when (< (. s n) 1)
+  (. s n) += 1
+expect "starts like simple.qed": (and (all [me'1 in Server] (== ([] (map-of [c in Server] (. c m)) me'1) 0)) (all [me'2 in Server] (== ([] (map-of [c in Server] (. c n)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (== (map-of [c in Server] (. c m)) (was (map-of [c in Server] (. c m)))) (== (map-of [c in Server] (. c n)) (was (map-of [c in Server] (. c n))))) (some [me'3 in Server] (and (< ([] (was (map-of [c in Server] (. c n))) me'3) 1) (and (in me'3 Server) (and (in (+ ([] (was (map-of [c in Server] (. c n))) me'3) 1) (.. 0 3)) (and (== (map-of [c in Server] (. c m)) (was (map-of [c in Server] (. c m)))) (== (map-of [c in Server] (. c n)) (map-of [k'4 in Server] (if (== k'4 me'3) (+ ([] (was (map-of [c in Server] (. c n))) me'3) 1) ([] (was (map-of [c in Server] (. c n))) k'4)))))))))))
