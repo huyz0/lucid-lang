@@ -40,7 +40,8 @@ const WRITE: u8 = 2;
 const TAKE: u8 = 4;
 /// Puts a message in a queue.
 const APPEND: u8 = 8;
-const CHANGES: u8 = WRITE | TAKE | APPEND;
+/// Both of the first two.
+const UPDATE: u8 = 3;
 
 /// What a step may touch: for each slot, the whole of it (`None`) or the
 /// element with a key, and how.
@@ -161,7 +162,8 @@ impl Plan {
                 })
                 .collect()
         };
-        let both = |h: u8, h2: u8| h & CHANGES != 0 || h2 & CHANGES != 0;
+        let changes = |h: u8| h != READ;
+        let both = |h: u8, h2: u8| changes(h) || changes(h2);
         let near = bits(&|a, v| a.now.meets(&v.ever, |h, h2, _| both(h, h2)));
         let near_ready = bits(&|a, v| {
             a.now.meets(&v.ever, |h, h2, slot| {
@@ -176,22 +178,18 @@ impl Plan {
                 both(h, h2) && !apart
             })
         });
-        let wakes = bits(&|a, v| {
-            a.now.meets(&v.ever, |h, h2, _| {
-                h & (READ | TAKE | APPEND) != 0 && h2 & CHANGES != 0
-            })
-        });
+        let wakes = bits(&|a, v| a.now.meets(&v.ever, |h, h2, _| h != WRITE && changes(h2)));
         let queues = places
             .iter()
             .map(|p| {
                 let mut q = Vec::new();
                 for (&slot, uses) in &p.now.uses {
-                    let how = uses.iter().fold(0, |a, (_, h)| a | h);
+                    let used = |how: u8| uses.iter().any(|(_, h)| h & how != 0);
                     let Some(c) = queue(m, slot) else { continue };
-                    if how & TAKE != 0 {
+                    if used(TAKE) {
                         q.push((slot, if p.one_take { 0 } else { usize::MAX }));
                     }
-                    if how & APPEND != 0 {
+                    if used(APPEND) {
                         // Room for `n` messages: at most `capacity - n` there.
                         let n = p.sends.filter(|n| *n <= c.capacity);
                         q.push((slot, n.unwrap_or(usize::MAX)));
@@ -408,7 +406,7 @@ fn add_places(m: &Model, x: &Unit, places: &mut Vec<Place>) -> Result<At, &'stat
         }
         UnitKind::Lose { chan, instance } | UnitKind::Duplicate { chan, instance } => {
             let slot = m.channels[*chan as usize].base + instance;
-            whole(&mut now, slot, READ | WRITE);
+            whole(&mut now, slot, UPDATE);
             sends = None;
         }
         UnitKind::Crash | UnitKind::Restart { .. } => {
@@ -425,7 +423,7 @@ fn add_places(m: &Model, x: &Unit, places: &mut Vec<Place>) -> Result<At, &'stat
             for a in &m.actors {
                 for c in 0..a.copies {
                     for t in &a.timers {
-                        now.add(a.slot(c, *t), None, READ | WRITE);
+                        now.add(a.slot(c, *t), None, UPDATE);
                     }
                 }
             }
@@ -444,7 +442,7 @@ fn add_places(m: &Model, x: &Unit, places: &mut Vec<Place>) -> Result<At, &'stat
 fn locals(actor: &Actor, c: u32, out: &mut Access) {
     if let Some((base, n)) = actor.frame {
         for l in 0..n {
-            out.add((base + c * n + l) as usize, None, READ | WRITE);
+            out.add((base + c * n + l) as usize, None, UPDATE);
         }
     }
 }
@@ -461,7 +459,7 @@ fn process_places(
     let p = actor.process.as_ref().expect("a process");
     let pc = actor.slot(c, actor.pc.expect("a process has a position"));
     let mut guard = guard;
-    guard.add(pc, None, READ | WRITE);
+    guard.add(pc, None, UPDATE);
     locals(actor, c, &mut guard);
     let prog = &m.programs[p.prog as usize];
     // Every step that can follow the first one.
@@ -544,13 +542,7 @@ fn segment(
         match i {
             I::Assign { target, op, .. } => {
                 let set = matches!(op, qedo_core::ast::AssignOp::Set);
-                writes(
-                    m,
-                    target,
-                    if set { WRITE } else { READ | WRITE },
-                    me,
-                    &mut now,
-                );
+                writes(m, target, if set { WRITE } else { UPDATE }, me, &mut now);
                 todo.push(pc + 1);
             }
             I::StartTimer { target, .. } => {
@@ -585,7 +577,7 @@ fn segment(
             I::Spawn { actor, args } => {
                 let a = &m.actors[*actor as usize];
                 for c in 0..a.copies {
-                    now.add(a.slot(c, a.alive.expect("a pool")), None, READ | WRITE);
+                    now.add(a.slot(c, a.alive.expect("a pool")), None, UPDATE);
                     for (var, _) in args {
                         now.add(a.slot(c, *var), None, WRITE);
                     }
@@ -651,7 +643,7 @@ fn writes(m: &Model, l: &LVal, how: u8, me: Option<(u32, u32)>, out: &mut Access
         Some(PathStep::Index(e)) => fixed(m, e, me).map(|v| key(m, v)),
     };
     // Finding the element reads which ones there are.
-    let how = if l.path.is_empty() { how } else { how | READ };
+    let how = if l.path.is_empty() { how } else { UPDATE };
     match &l.root {
         Root::Global(s) => out.add(*s as usize, key, how),
         Root::Own { actor, var } => {

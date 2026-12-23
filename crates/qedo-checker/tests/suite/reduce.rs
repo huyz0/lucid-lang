@@ -173,7 +173,11 @@ fn other_copies_through_definitions_and_references() {
         7,
         7,
     );
-    states(&two("var who: A = any", "x = 1\nthen\nwho.x = 2", ""), 8, 6);
+    states(
+        &two("", "x = 1\nthen\npick p from A\np.y = me.id", ""),
+        18,
+        13,
+    );
 }
 
 #[test]
@@ -458,6 +462,9 @@ Looked at 26 states and 30 steps, and skipped orders of steps that cannot matter
     )
     .unwrap()[0];
     assert!(!off.skipped_orders);
+    let json = |r: &Report| qedo_checker::json::document("", std::slice::from_ref(r));
+    assert!(json(on).contains(r#""skipped_orders":true"#));
+    assert!(!json(off).contains("skipped_orders"));
     let src = format!("{WORKERS}expect \"r\": never (lock == 2)\n");
     let fails = render(&check(&src, true, false, 1)[0]);
     assert!(!fails.contains("hold in all"), "{fails}");
