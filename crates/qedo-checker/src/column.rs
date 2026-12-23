@@ -42,8 +42,9 @@ const SETTLE: usize = if cfg!(test) { 1 << 6 } else { 1 << 20 };
 /// The part of a column that is on disk.
 #[cfg(unix)]
 struct Stored {
-    /// `None` once writing failed.
-    file: Option<std::fs::File>,
+    file: std::fs::File,
+    /// Writing failed, so entries stay in memory from now on.
+    broken: bool,
     map: crate::disk::Mapped,
     /// The size and hash of each piece written, in bytes and in order.
     pieces: Vec<(u64, u64)>,
@@ -138,7 +139,8 @@ impl<T: Plain> Column<T> {
     #[cfg(unix)]
     pub fn store_in(&mut self, path: &Path) -> io::Result<()> {
         self.stored = Some(Stored {
-            file: Some(crate::disk::open(path, 0)?),
+            file: crate::disk::open(path, 0)?,
+            broken: false,
             map: crate::disk::Mapped::empty(),
             pieces: Vec::new(),
         });
@@ -155,9 +157,10 @@ impl<T: Plain> Column<T> {
         let Some(stored) = &mut self.stored else {
             return Ok(());
         };
-        let Some(file) = &stored.file else {
+        if stored.broken {
             return Ok(());
-        };
+        }
+        let file = &stored.file;
         let bytes = as_bytes(&self.tail);
         let at = stored.map.bytes().len();
         let write = || {
@@ -176,7 +179,7 @@ impl<T: Plain> Column<T> {
                 Ok(())
             }
             Err(e) => {
-                stored.file = None;
+                stored.broken = true;
                 Err(e)
             }
         }
@@ -187,9 +190,7 @@ impl<T: Plain> Column<T> {
     pub fn save<W: io::Write>(&self, o: &mut Out<W>) -> io::Result<()> {
         #[cfg(unix)]
         if let Some(s) = &self.stored {
-            if let Some(file) = &s.file {
-                file.sync_data()?;
-            }
+            s.file.sync_data()?;
             o.bool(true)?;
             o.u64s(
                 &s.pieces
@@ -229,7 +230,8 @@ impl<T: Plain> Column<T> {
                     rest = after;
                 }
                 c.stored = Some(Stored {
-                    file: Some(file),
+                    file,
+                    broken: false,
                     map,
                     pieces,
                 });
@@ -398,7 +400,7 @@ mod tests {
         c.extend_from_slice(&[1; SETTLE]);
         c.settle().unwrap();
         // Opened only for reading, the file refuses the next piece.
-        c.stored.as_mut().unwrap().file = Some(std::fs::File::open(&path).unwrap());
+        c.stored.as_mut().unwrap().file = std::fs::File::open(&path).unwrap();
         c.extend_from_slice(&[2; SETTLE]);
         assert!(c.settle().is_err());
         c.settle().expect("the error is reported once");

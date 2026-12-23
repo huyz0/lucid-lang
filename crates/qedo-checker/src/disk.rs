@@ -5,7 +5,7 @@
 //! operating system keeps in memory only the pages in use: the frontier
 //! being expanded and the recently added states that successors are
 //! compared with. The lists with an entry per state or step have files of
-//! their own (see [`crate::column`]). Only the hash table stays in memory.
+//! their own (see [`crate::column`]). What grows in memory is mostly the hash table.
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -151,6 +151,8 @@ pub struct Spill {
     file: File,
     /// Where the next segment goes (a multiple of `ALIGN`).
     end: u64,
+    /// Writing failed, so no more segments go here.
+    pub broken: bool,
 }
 
 impl Spill {
@@ -160,6 +162,7 @@ impl Spill {
         Ok(Spill {
             file: open(path, keep)?,
             end: keep.next_multiple_of(ALIGN),
+            broken: false,
         })
     }
 
@@ -167,7 +170,11 @@ impl Spill {
     #[cfg(all(test, target_os = "linux"))]
     pub fn full() -> Spill {
         let file = OpenOptions::new().write(true).open("/dev/full").unwrap();
-        Spill { file, end: 0 }
+        Spill {
+            file,
+            end: 0,
+            broken: false,
+        }
     }
 
     /// Appends a segment; returns where it went and its mapping.

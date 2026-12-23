@@ -765,6 +765,9 @@ impl StateStore {
         let (Some(spill), Some(Seg::Mem(v))) = (&mut self.spill, self.segments.last()) else {
             return;
         };
+        if spill.broken {
+            return;
+        }
         match spill.put(v) {
             Ok((at, map)) => {
                 let sum = hash(v);
@@ -777,7 +780,7 @@ impl StateStore {
                 }
             }
             Err(e) => {
-                self.spill = None;
+                spill.broken = true;
                 self.disk_result(Err(e));
             }
         }
@@ -1045,12 +1048,13 @@ impl StateStore {
         match &self.spill {
             Some(spill) => {
                 spill.sync()?;
+                o.bool(true)?;
                 o.u64(spill.end())?;
             }
-            None => o.u64(0)?,
+            None => o.bool(false)?,
         }
         #[cfg(not(unix))]
-        o.u64(0)?;
+        o.bool(false)?;
         o.len(self.segments.len())?;
         for seg in &self.segments {
             match seg {
@@ -1081,13 +1085,15 @@ impl StateStore {
         dir: &Path,
     ) -> std::io::Result<StateStore> {
         let mut st = StateStore::new(layout);
-        let end = i.u64()?;
-        #[cfg(unix)]
-        if end > 0 {
-            st.spill = Some(crate::disk::Spill::open(&dir.join(STATES), end)?);
+        if i.bool()? {
+            let end = i.u64()?;
+            #[cfg(unix)]
+            {
+                st.spill = Some(crate::disk::Spill::open(&dir.join(STATES), end)?);
+            }
+            #[cfg(not(unix))]
+            return Err(bad(&format!("states on disk, up to {end}")));
         }
-        #[cfg(not(unix))]
-        let _ = end;
         let n = i.len(u32::MAX as u64)?;
         for _ in 0..n {
             let seg = match i.u8()? {
@@ -1668,7 +1674,7 @@ mod tests {
         assert!(load(&bad, &layout).is_ok());
         // A full segment loads; one that claims more bytes than room does not.
         let mut o = Out::new(Vec::new());
-        o.u64(0).unwrap();
+        o.bool(false).unwrap();
         o.len(1).unwrap();
         o.u8(0).unwrap();
         o.len(2).unwrap();
@@ -1683,7 +1689,7 @@ mod tests {
         let full = StateStore::load(lay(1), &mut In(&data[..]), NO_FILES.as_ref()).unwrap();
         assert_eq!((full.bytes(0), full.bytes(1)), (&[1][..], &[2][..]));
         let mut o = Out::new(Vec::new());
-        o.u64(0).unwrap();
+        o.bool(false).unwrap();
         o.len(1).unwrap();
         o.u8(0).unwrap();
         o.len(1).unwrap();
@@ -1691,7 +1697,7 @@ mod tests {
         let data = o.finish().unwrap();
         assert!(StateStore::load(lay(1), &mut In(&data[..]), NO_FILES.as_ref()).is_err());
         let mut o = Out::new(Vec::new());
-        o.u64(0).unwrap();
+        o.bool(false).unwrap();
         o.len(1).unwrap();
         o.u8(7).unwrap();
         let data = o.finish().unwrap();
@@ -1731,6 +1737,28 @@ mod tests {
         filled(&mut mem, 800, 1200);
         back.settle();
         same_store(&mem, &back);
+        // Resumed from before anything was written, it still goes to disk.
+        drop((st, back));
+        let mut early = StateStore::new(layout.clone());
+        early.store_in(&d).unwrap();
+        filled(&mut early, 0, 3);
+        let nothing = saved(&early);
+        drop(early);
+        let mut early = StateStore::load(layout.clone(), &mut In(&nothing[..]), &d).unwrap();
+        filled(&mut early, 0, 900);
+        assert!(matches!(early.segments[0], Seg::Disk { .. }));
+        // After a failed write, a checkpoint can still find what is there.
+        let spill = early.spill.as_mut().unwrap();
+        spill.broken = true;
+        let sealed = early.segments.len();
+        filled(&mut early, 900, 4000);
+        assert!(early.segments.len() > sealed + 1);
+        assert!(matches!(early.segments[sealed], Seg::Mem(_)));
+        let broken = saved(&early);
+        let back = StateStore::load(layout.clone(), &mut In(&broken[..]), &d).unwrap();
+        same_store(&early, &back);
+        assert!(!back.spill.as_ref().unwrap().broken, "it tries again");
+        let data = saved(&back);
         // Without ignored variables there are no views to keep.
         assert!(d.join(VIEWS).exists());
         std::fs::remove_file(d.join(VIEWS)).unwrap();
@@ -1755,6 +1783,8 @@ mod tests {
         let mut mem = StateStore::new(lay(2));
         filled(&mut mem, 0, 900);
         same_store(&mem, &st);
+        // (The device that stands for a full disk cannot be flushed.)
+        st.spill = None;
         let data = saved(&st);
         let back = StateStore::load(lay(2), &mut In(&data[..]), NO_FILES.as_ref()).unwrap();
         same_store(&mem, &back);

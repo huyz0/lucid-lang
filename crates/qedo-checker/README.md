@@ -69,8 +69,9 @@ report), 1 when one fails or could not be checked, 2 for a model error.
      time. The files are mapped back read-only. Comparisons and expansion read
      the bytes as before, and the system keeps in memory only what fits.
      The hash table stays in memory (11 to 21 bytes per state), as do the
-     newest entries and what later checks build, such as the search behind a
-     temporal rule. Mapped pages count as memory of the process in tools such
+     newest entries, a byte per state when steps are stored, a bit per state
+     for each condition of `always possible` and temporal rules, and what
+     later checks build, such as the search behind a temporal rule. Mapped pages count as memory of the process in tools such
      as `top`, but the system takes them back when it needs them. If writing
      fails, what is not written yet stays in memory and the report says so.
      A checkpoint is taken between batches: the states and the
