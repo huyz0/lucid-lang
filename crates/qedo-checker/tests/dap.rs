@@ -372,7 +372,7 @@ fn a_run_that_repeats_goes_round() {
     e.said();
     assert_eq!(e.go("continue").2, name);
     assert_eq!(e.go("continue").2, name, "once around");
-    assert!(!e.said().contains("This run"));
+    assert_eq!(e.said(), "", "it does not end");
     e.close();
 }
 

@@ -187,8 +187,7 @@ impl Session {
         lines.any(|(first, last)| breakpoints.iter().any(|b| (first..=last).contains(b)))
     }
 
-    /// Moves to a breakpoint, to trouble or to the end of the run.
-    /// Runs from the start to the first of these.
+    /// Runs from the start to a breakpoint, to trouble or to the end.
     pub(super) fn begin(&mut self, breakpoints: &[usize]) -> Stop {
         match self.arrive(0) {
             Stop::Step => self.go(true, breakpoints),
@@ -196,6 +195,7 @@ impl Session {
         }
     }
 
+    /// Moves to a breakpoint, to trouble or to an end of the run.
     pub(super) fn go(&mut self, forward: bool, breakpoints: &[usize]) -> Stop {
         let last = self.run.len() - 1;
         let left = match self.loop_start {
