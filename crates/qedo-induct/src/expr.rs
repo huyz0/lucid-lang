@@ -28,7 +28,8 @@ pub struct Duty {
     /// inside of `some` and `all`, which stop at the first item that decides.
     pub sure: String,
     pub why: String,
-    pub line: usize,
+    /// `line 3`, or `line 3 of lock.qed`.
+    pub place: String,
 }
 
 /// The number of members of a set, or a sum over it, when the set can have
@@ -159,7 +160,7 @@ impl<'a> Cx<'a> {
                 sure: cond.clone(),
                 cond,
                 why: why.into(),
-                line: self.m.line(span),
+                place: self.m.place(span),
             });
         }
     }
@@ -935,17 +936,6 @@ impl<'a> Cx<'a> {
         for v in values {
             items.push((self.store(v, &elem, span)?, "true".into()));
         }
-        // The type of names lists what the set can hold.
-        let elem = match elem {
-            // Not for members with a variable that only has a meaning here.
-            Ty::OneOf { names, .. } if items.iter().all(|(i, _)| smt::number(i).is_some()) => {
-                Ty::OneOf {
-                    names,
-                    items: items.iter().map(|(i, _)| i.clone()).collect(),
-                }
-            }
-            t => t,
-        };
         Ok(self.items(elem, items))
     }
 

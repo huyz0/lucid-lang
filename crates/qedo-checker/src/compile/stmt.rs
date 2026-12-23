@@ -262,7 +262,7 @@ impl Compiler<'_> {
                 let msg = message
                     .as_ref()
                     .map(|m| m.value.clone())
-                    .unwrap_or_else(|| format!("assertion on line {} failed", self.line_of(span)));
+                    .unwrap_or_else(|| format!("assertion on {} failed", self.line_of(span)));
                 Self::emit(code, I::Assert(c, msg), span);
             }
             StmtKind::Send { message, channel } | StmtKind::Broadcast { message, channel } => {
@@ -479,10 +479,7 @@ impl Compiler<'_> {
                 let name = if matches!(code[p].i, I::End) {
                     "end".to_string()
                 } else {
-                    format!(
-                        "line {}",
-                        self.lines.line_col(self.src, code[p].span.start).0
-                    )
+                    self.line_of(code[p].span)
                 };
                 let sym = self.syms.intern(&name);
                 e.insert(sym);

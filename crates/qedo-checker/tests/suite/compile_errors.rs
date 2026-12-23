@@ -320,7 +320,7 @@ fn declarations() {
     );
     t.rejects(
         "use \"lock.qed\" as Lock",
-        "modules (`use`) are not supported by the checker yet",
+        "cannot read the module lock.qed here",
     );
     t.rejects(
         "done when x == 0\ndone when x == 1",

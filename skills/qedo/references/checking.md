@@ -138,7 +138,7 @@ The checker stores every reachable state. The product of all variable ranges is 
 | `no initial state satisfies the assume conditions` | the `assume`s contradict each other or the initial values |
 | `this expression is too long` | a line may chain at most 1000 operators; split it with `def` |
 | `unknown check setting` | see the table above |
-| `` `enabled` / `sync` / `defer` / modules … not supported by the checker yet `` | rewrite without them (an explicit guard condition, a buffered channel) |
+| `` `enabled` / `sync` / `defer` … not supported by the checker yet `` | rewrite without them (an explicit guard condition, a buffered channel) |
 
 ## JSON and pictures
 

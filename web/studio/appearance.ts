@@ -88,7 +88,7 @@ export function appearance(doc: T.ParsedSpec) {
       const [, target, widget, map] = style;
       if (!target || !widget || map == null) continue;
       const options = Object.fromEntries(
-        [...map.matchAll(/(-?\w+)\s*:\s*"([^"]*)"/g)].map((x) => [
+        [...map.matchAll(/(-?[\w.]+)\s*:\s*"([^"]*)"/g)].map((x) => [
           atIndex(x, 1),
           atIndex(x, 2),
         ]),
@@ -411,7 +411,7 @@ export function panel(
           el.firstElementChild,
           HTMLInputElement,
         ).value.trim();
-        if (/^(?:-?\d+|[a-zA-Z_]\w*)$/.test(key)) write(key, "blue");
+        if (/^(?:-?\d+|[a-zA-Z_][\w.]*)$/.test(key)) write(key, "blue");
         else elementOf(el.firstElementChild, HTMLInputElement).focus();
       };
     }

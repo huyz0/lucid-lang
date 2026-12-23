@@ -1,0 +1,30 @@
+# Two accounts, each with its own lock from lock.qed.
+model "Transfer with two locks"
+
+use "lock.qed" as Alice with Owner = Transfer
+use "lock.qed" as Bob with Owner = Transfer
+
+var alice: 0..60 = 30
+var bob: 0..60 = 30
+
+# Everyone takes the locks in the same order. Otherwise two transfers could
+# each hold one lock and wait forever for the other.
+actor Transfer count 2:
+    var seen: 0..60 = 0
+    process:
+        when Alice.free
+        Alice.held = me
+        then lock_bob
+        when Bob.free
+        Bob.held = me
+        then read
+        seen = alice
+        then write
+        alice = seen - 10
+        bob += 10
+        then unlock
+        Alice.held = none
+        Bob.held = none
+
+expect "no money is lost": always (alice + bob == 60)
+expect "both transfers finish": eventually (all t in Transfer: t is done)

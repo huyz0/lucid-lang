@@ -37,7 +37,8 @@ pub fn attached(
         _ => "this",
     };
     let (actor, step) = key
-        .split_once('.')
+        .rsplit_once('.')
+        .filter(|(owner, _)| m.actors.iter().any(|a| a.name == *owner))
         .map_or((None, key), |(a, s)| (Some(a), s));
     let mut prefix = format!("{{\"qedo\":{{\"step\":{step:?}");
     if let Some(owner) = actor {
@@ -138,7 +139,8 @@ fn statement(
         _ => return Err("expected .java, .kt, .go, .rs or .ts".into()),
     };
     let (owner, name) = key
-        .split_once('.')
+        .rsplit_once('.')
+        .filter(|(owner, _)| m.actors.iter().any(|a| a.name == *owner))
         .map_or((None, key), |(a, n)| (Some(a), n));
     let sep = if lang == "rs" { "\n    " } else { "" };
     let begin = if lang == "rs" { BEGIN } else { "" };

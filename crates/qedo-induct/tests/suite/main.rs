@@ -1457,3 +1457,118 @@ fn wide_tuples() {
         Verdict::Skipped(_)
     ));
 }
+
+/// Parts of a module have names with dots, and lines of another file.
+#[test]
+fn modules() {
+    let module = "const N = 1
+var x: 0..9 = 0
+action Add:
+    x += 1
+actor P count N:
+    var y: 0..9 = 0
+    action Inc:
+        when y < x
+        y += 1
+    process:
+        when x > 2
+        x -= 1
+        then
+        x = 0
+";
+    let read = |src: &str, module: &'static str| {
+        let load = |_: &str| Ok(module.to_owned());
+        let parsed = qedo_core::refine::parse(src, Some(&load));
+        assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+        let mut ask = |scripts: &[String]| z3().ask(scripts);
+        prove(src, &parsed.model, Limits::default(), &mut ask).unwrap()
+    };
+    let examples = |src: &str, module| -> Vec<String> {
+        let rules = read(src, module).unwrap().rules.into_iter();
+        let examples = rules.filter_map(|r| match r.verdict {
+            Verdict::NotInductive(example) => Some(example),
+            _ => None,
+        });
+        examples.collect()
+    };
+    let src = "const Size = 2
+use \"m.qed\" as M with N = Size
+expect \"rule\": RULE
+check:
+    Size in 1..2
+";
+    let rule = |rule: &str| src.replace("RULE", rule);
+
+    let found = examples(&rule("always M.x == was M.x or M.x < 3"), module);
+    assert!(found[0].contains("step:   M.Add\n"), "{}", found[0]);
+    assert!(
+        found[1].contains("fails:  line 4 of m.qed: `M.x` leaves its type"),
+        "{}",
+        found[1]
+    );
+
+    let found = examples(&rule("always (all p in M.P: p.y < 3)"), module);
+    assert!(
+        found[0].contains(".Inc\n    after:  M.P[") || found[0].contains(".Inc\nafter:  M.P["),
+        "{}",
+        found[0]
+    );
+    assert!(found[0].contains("M.P[1].y = "), "{}", found[0]);
+    assert!(
+        found.iter().all(|e| !e.contains("is at line 2,")),
+        "{found:?}"
+    );
+
+    let positions = examples(&rule("never (some p in M.P: p is done)"), module);
+    assert!(
+        positions[0].contains("is at line 14 of m.qed"),
+        "{}",
+        positions[0]
+    );
+
+    // The variable and the definition of an actor, not actors of the model.
+    let own = "actor P count 2:
+    var on_way: map 1..2 to bool = {i: false for i in 1..2}
+    def seen = {i: on_way[i] for i in 1..2}
+    var hit: bool = false
+    action Go:
+        when on_way[1] == seen[2]
+        hit = true
+";
+    let around = "actor on_way count 2\nactor seen count 2\nuse \"m.qed\" as M\n";
+    let hit = "expect \"no hit\": always (all p in M.P: not p.hit)\n";
+    let found = examples(&format!("{around}{hit}"), own);
+    assert!(found[0].contains("hit = true"), "{found:?}");
+
+    // Only the module declares its values.
+    let names = "const Names = {ana, ben}\nvar who: Names = ana\naction Go:\n    who = ben\n";
+    let vip = "const Vip = {M.ana}\nuse \"m.qed\" as M\nexpect \"vip\": always M.who in Vip\n";
+    let found = examples(vip, names);
+    assert!(found[0].contains("M.who = M.ben"), "{found:?}");
+
+    // Channels of a module, one of them for each copy.
+    let queues = "type Msg = Hi(n: 0..2) | Bye\nchannel net: Msg max 2\nchannel box per P: Msg max 1\n\
+                  actor P count 2:\n    var got: 0..2 = 0\n    on Hi(n) from net:\n        got = n\n\
+                  \x20   action Tell:\n        send Bye on box[me]\n";
+    let sends = "use \"m.qed\" as M\naction Go:\n    send M.Hi(n: 1) on M.net\n\
+                 expect \"box\": always (all p in M.P: M.box[p] == [])\n\
+                 expect \"net\": never M.Bye in M.net\n";
+    let rules = read(sends, queues).unwrap().rules;
+    assert_eq!(rules[1].verdict, Verdict::Proved);
+    let Verdict::NotInductive(found) = &rules[0].verdict else {
+        panic!("{rules:?}");
+    };
+    assert!(found.contains("M.box[M.P[1]] = [M.Bye]"), "{found}");
+
+    let refused = read(
+        &rule("always true"),
+        "var x: 0..1 = 0\nconst N = 1\nactor A:\n    timer t: 0..1\n",
+    );
+    let why = "induction does not support timers yet (m.qed, line 4)";
+    assert_eq!(refused.unwrap_err(), (why.to_owned(), 2));
+    let kept = report("use \"m.qed\" as M\n").unwrap_err();
+    assert_eq!(
+        kept.0,
+        "induction does not support `use` without its file yet"
+    );
+}

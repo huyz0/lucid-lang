@@ -25,11 +25,18 @@ const MOST_PATHS: usize = 128;
 /// A `def` that uses others more deeply than this uses itself.
 const MOST_CALLS: usize = 50;
 
-/// [`crate::parse`], and then [`expand`] if the source has no errors.
+/// [`crate::parse`], and then, if the source has no errors, the modules that
+/// it uses and [`expand`].
 pub fn parse(source: &str, load: Option<Load>) -> crate::ParseResult {
     let mut parsed = crate::parse(source);
     if !parsed.has_errors() {
-        parsed.diagnostics.extend(expand(&mut parsed.model, load));
+        let model = &mut parsed.model;
+        let mut errors = crate::modules::expand(model, source.len(), load);
+        if errors.is_empty() {
+            errors = expand(model, load);
+        }
+        let placed = errors.into_iter().map(|e| model.place(e));
+        parsed.diagnostics.extend(placed);
     }
     parsed
 }

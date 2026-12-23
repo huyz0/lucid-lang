@@ -1,0 +1,286 @@
+const Size = 3
+type Job = 1..Size
+var box: 0..3 = 0
+channel wire: Job max 1
+actor Node count Size
+use "a.qed" as A with N = Size + 1, T = Job, held = box, net = wire, User = Node
+-----
+use "plain.qed" as A with T = 1..2, Names = {me_too}
+-----
+use "plain.qed" as A with T = bool
+use "plain.qed" as B with held = A.held, User = A.User, net = A.net, N = A.N, Names = A.Names
+-----
+var Names: 0..1 = 0
+use "a.qed" as A with N = 1 + 1 == 2, N = 3
+-----
+var box: 0..1 = 0
+use "a.qed" as A with held = 3, net = box, User = Missing, nothing = 1, f = 2, x = 1, T = 5
+-----
+var x: 0..3 = 0
+use "a.qed" as A with held = x
+-----
+use "a.qed" as A with Names = {ana, ben}
+-----
+use "sets.qed" as A with Job = Phase, Names = {cat}, x = B.x
+use "sets.qed" as B with x = C.x
+use "sets.qed" as C with x = z
+type Phase = idle | busy
+var z: 0..1 = 0
+const Good = {A.Phase, B.bussy, B.ana}
+-----
+use "sets.qed" as A with x = B.x
+use "sets.qed" as B with x = A.x
+-----
+use "sets.qed" as A with x = B.x
+use "sets.qed" as B with x = C.x
+use "sets.qed" as C with x = z
+var z: 0..1 = 0
+===== a.qed
+model "A"
+const N = 2
+const Names = {ana, ben}
+type T = 0..N
+var held: 0..3 = 0
+var who: map T to User or none = map t in T: none
+var owner: Names = ana
+channel net: T max N
+actor User count N
+def f(x: 0..3) = x + held
+action Set:
+    pick x from 1..N
+    held = x
+    who[x] = User[1]
+    match owner:
+        case ana: owner = ben
+        case other: owner = other
+done when held == 3
+check:
+    N in 1..2
+===== plain.qed
+model "A"
+const N = 2
+const Names = {ana, ben}
+type T = 0..N
+var held: 0..3 = 0
+var who: map T to User or none = map t in T: none
+var owner: Names = any
+channel net: T max N
+actor User count N
+def f(x: 0..3) = x + held
+action Set:
+    pick x from 1..N
+    held = x
+    who[x] = User[1]
+===== sets.qed
+type Job = idle | busy
+const Bad = {busy}
+const Names = {ana, ben}
+const Vip = {ana}
+const Other = {dan}
+var x: 0..1 = 0
+var j: Job = idle
+action Go:
+    when j in Bad
+    x = 1
+=====>
+const Size = 3
+type Job = 1..Size
+var box: 0..3 = 0
+channel wire: Job max 1
+actor Node count Size:
+const A.Names = (set A.ana A.ben)
+var A.who: map (A.T) to (Node or none) = (map-of [A.t in A.T] none)
+var A.owner: A.Names = A.ana
+def A.f(A.x: 0..3) = (+ A.x box)
+action A.Set:
+  pick A.x from (.. 1 A.N)
+  box = A.x
+  ([] A.who A.x) = ([] Node 1)
+  match A.owner:
+    case A.ana:
+      A.owner = A.ben
+    case A.other:
+      A.owner = A.other
+const A.N = (+ Size 1)
+type A.T = Job
+-----
+const A.N = 2
+var A.held: 0..3 = 0
+var A.who: map (A.T) to (A.User or none) = (map-of [A.t in A.T] none)
+var A.owner: A.Names = any
+channel A.net: A.T max A.N
+actor A.User count A.N:
+def A.f(A.x: 0..3) = (+ A.x A.held)
+action A.Set:
+  pick A.x from (.. 1 A.N)
+  A.held = A.x
+  ([] A.who A.x) = ([] A.User 1)
+const A.Names = (set me_too)
+type A.T = 1..2
+-----
+const A.N = 2
+const A.Names = (set A.ana A.ben)
+var A.held: 0..3 = 0
+var A.who: map (A.T) to (A.User or none) = (map-of [A.t in A.T] none)
+var A.owner: A.Names = any
+channel A.net: A.T max A.N
+actor A.User count A.N:
+def A.f(A.x: 0..3) = (+ A.x A.held)
+action A.Set:
+  pick A.x from (.. 1 A.N)
+  A.held = A.x
+  ([] A.who A.x) = ([] A.User 1)
+type A.T = bool
+type B.T = 0..B.N
+var B.who: map (B.T) to (A.User or none) = (map-of [B.t in B.T] none)
+var B.owner: B.Names = any
+def B.f(B.x: 0..3) = (+ B.x A.held)
+action B.Set:
+  pick B.x from (.. 1 B.N)
+  A.held = B.x
+  ([] B.who B.x) = ([] A.User 1)
+const B.N = A.N
+const B.Names = A.Names
+-----
+error: `N` is given twice
+ --> 2:39
+  |
+2 | use "a.qed" as A with N = 1 + 1 == 2, N = 3
+  |                                       ^
+-----
+error: `held` is a variable, so this must be a variable
+ --> 2:30
+  |
+2 | use "a.qed" as A with held = 3, net = box, User = Missing, nothing = 1, f = 2, x = 1, T = 5
+  |                              ^
+error: `net` is a channel, so this must be a channel
+ --> 2:39
+  |
+2 | use "a.qed" as A with held = 3, net = box, User = Missing, nothing = 1, f = 2, x = 1, T = 5
+  |                                       ^^^
+error: `User` is an actor, so this must be an actor
+ --> 2:51
+  |
+2 | use "a.qed" as A with held = 3, net = box, User = Missing, nothing = 1, f = 2, x = 1, T = 5
+  |                                                   ^^^^^^^
+error: a.qed has no constant, type, variable, actor or channel `nothing`
+ --> 2:60
+  |
+2 | use "a.qed" as A with held = 3, net = box, User = Missing, nothing = 1, f = 2, x = 1, T = 5
+  |                                                            ^^^^^^^
+error: a.qed has no constant, type, variable, actor or channel `f`
+ --> 2:73
+  |
+2 | use "a.qed" as A with held = 3, net = box, User = Missing, nothing = 1, f = 2, x = 1, T = 5
+  |                                                                         ^
+error: a.qed has no constant, type, variable, actor or channel `x`
+ --> 2:80
+  |
+2 | use "a.qed" as A with held = 3, net = box, User = Missing, nothing = 1, f = 2, x = 1, T = 5
+  |                                                                                ^
+error: a type is given as the name of a type or a range
+ --> 2:91
+  |
+2 | use "a.qed" as A with held = 3, net = box, User = Missing, nothing = 1, f = 2, x = 1, T = 5
+  |                                                                                           ^
+-----
+var x: 0..3 = 0
+const A.N = 2
+const A.Names = (set A.ana A.ben)
+type A.T = 0..A.N
+var A.who: map (A.T) to (A.User or none) = (map-of [A.t in A.T] none)
+var A.owner: A.Names = A.ana
+channel A.net: A.T max A.N
+actor A.User count A.N:
+def A.f(A.x: 0..3) = (+ A.x x)
+action A.Set:
+  pick A.x from (.. 1 A.N)
+  x = A.x
+  ([] A.who A.x) = ([] A.User 1)
+  match A.owner:
+    case A.ana:
+      A.owner = A.ben
+    case A.other:
+      A.owner = A.other
+-----
+error: a.qed, line 7: `ana` belongs to what `with` replaces, so it is no longer defined
+ --> 1:5
+  |
+1 | use "a.qed" as A with Names = {ana, ben}
+  |     ^^^^^^^
+error: a.qed, line 16: `ana` belongs to what `with` replaces, so it is no longer defined
+ --> 1:5
+  |
+1 | use "a.qed" as A with Names = {ana, ben}
+  |     ^^^^^^^
+error: a.qed, line 16: `ben` belongs to what `with` replaces, so it is no longer defined
+ --> 1:5
+  |
+1 | use "a.qed" as A with Names = {ana, ben}
+  |     ^^^^^^^
+-----
+error: sets.qed, line 2: `busy` belongs to what `with` replaces, so it is no longer defined
+ --> 1:5
+  |
+1 | use "sets.qed" as A with Job = Phase, Names = {cat}, x = B.x
+  |     ^^^^^^^^^^
+error: sets.qed, line 4: `ana` belongs to what `with` replaces, so it is no longer defined
+ --> 1:5
+  |
+1 | use "sets.qed" as A with Job = Phase, Names = {cat}, x = B.x
+  |     ^^^^^^^^^^
+error: sets.qed, line 7: `idle` belongs to what `with` replaces, so it is no longer defined
+ --> 1:5
+  |
+1 | use "sets.qed" as A with Job = Phase, Names = {cat}, x = B.x
+  |     ^^^^^^^^^^
+error: `A.Phase` is not defined
+ --> 6:15
+  |
+6 | const Good = {A.Phase, B.bussy, B.ana}
+  |               ^^^^^^^
+error: `B.bussy` is not defined
+ --> 6:24
+  |
+6 | const Good = {A.Phase, B.bussy, B.ana}
+  |                        ^^^^^^^
+-----
+error: `B.x` is given to itself
+ --> 1:30
+  |
+1 | use "sets.qed" as A with x = B.x
+  |                              ^^^
+error: `A.x` is given to itself
+ --> 2:30
+  |
+2 | use "sets.qed" as B with x = A.x
+  |                              ^^^
+-----
+var z: 0..1 = 0
+type A.Job = A.idle | A.busy
+const A.Bad = (set A.busy)
+const A.Names = (set A.ana A.ben)
+const A.Vip = (set A.ana)
+const A.Other = (set A.dan)
+var A.j: A.Job = A.idle
+action A.Go:
+  when (in A.j A.Bad)
+  z = 1
+type B.Job = B.idle | B.busy
+const B.Bad = (set B.busy)
+const B.Names = (set B.ana B.ben)
+const B.Vip = (set B.ana)
+const B.Other = (set B.dan)
+var B.j: B.Job = B.idle
+action B.Go:
+  when (in B.j B.Bad)
+  z = 1
+type C.Job = C.idle | C.busy
+const C.Bad = (set C.busy)
+const C.Names = (set C.ana C.ben)
+const C.Vip = (set C.ana)
+const C.Other = (set C.dan)
+var C.j: C.Job = C.idle
+action C.Go:
+  when (in C.j C.Bad)
+  z = 1
