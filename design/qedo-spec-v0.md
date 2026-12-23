@@ -5,7 +5,7 @@
 
 **In one line:** describe your system as state plus the steps that change it; Qedo tries every possible order of steps and shows you, step by step, the run where a property breaks.
 
-> **What is built.** This document describes the v1.0 target. The checker in this repository does not have these parts yet: `enabled`, `sync` channels, `defer`, `urgent`, modules (`use`), `state` blocks, approximate memory, the bounded symbolic engine, export to TLA+ and ITF, and the commands `sim`, `test`, `fmt`, `export` and `repl`. A model that uses one of them gets an error or a note, never a silent pass. The [skill](../skills/qedo/SKILL.md) describes the language as it works today.
+> **What is built.** This document describes the v1.0 target. The checker in this repository does not have these parts yet: `enabled`, `sync` channels, `defer`, `urgent`, `state` blocks, approximate memory, the bounded symbolic engine, export to TLA+ and ITF, and the commands `sim`, `test`, `fmt`, `export` and `repl`. A model that uses one of them gets an error or a note, never a silent pass. The [skill](../skills/qedo/SKILL.md) describes the language as it works today.
 
 ---
 
@@ -680,7 +680,7 @@ A runner takes an adapter with three operations: `reset(initial state)`, `run(st
 
 | Feature | Syntax | Inspired by |
 |---|---|---|
-| Modules | `use "lock.qed" as Lock`, `actor Client is Lock.User`, `use … with N = 4` | TLA+ `INSTANCE`, Quint modules |
+| Modules (built, [modules.md](modules.md)) | `use "lock.qed" as Lock`, `actor Client is Lock.User`, `use … with N = 4` | TLA+ `INSTANCE`, Quint modules |
 | Refinement (built, [refinement.md](refinement.md)) | `refines "simple-bank.qed" where money means alice + bob` (every step maps to an abstract step or a no-op) | TLA+ refinement |
 | Patterns (built, [patterns.md](patterns.md)) | `refines "patterns/lock" where Owners means Worker, held means …`; also read-write locks, semaphores, leases, once, retry, saga and permission | PlusCal and P pattern libraries |
 | Hierarchical states | `state Hungry:` blocks with `on enter` / `on exit` inside an actor, as an alternative to `process` for event-driven designs (nesting only, no history states) | Harel statecharts, P state machines |

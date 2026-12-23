@@ -77,11 +77,10 @@ impl Compiler<'_> {
             }
             ExprKind::Index { base, index } => {
                 if let ExprKind::Name(n) = &base.kind {
-                    if cx.lookup(&n.name).is_none() {
-                        if let Some(G::Actor(a)) = self.globals.get(&n.name).cloned() {
-                            let i = self.expr(cx, index);
-                            return E::new(K::ActorIndex(a, b(i)), span);
-                        }
+                    if let Some(a) = self.actor_named(cx, &n.name) {
+                        self.size_actor(a);
+                        let i = self.expr(cx, index);
+                        return E::new(K::ActorIndex(a, b(i)), span);
                     }
                 }
                 let base = self.expr(cx, base);
@@ -307,6 +306,7 @@ impl Compiler<'_> {
                 ),
             ),
             Some(G::Actor(a)) => {
+                self.size_actor(a);
                 let actor = &self.m.actors[a as usize];
                 if actor.single {
                     self.lit(Value::Actor(a, 0), e)
@@ -822,19 +822,17 @@ impl Compiler<'_> {
 
     fn who(&mut self, cx: &mut Cx, e: &ast::Expr) -> Who {
         if let ExprKind::Name(n) = &e.kind {
-            if cx.lookup(&n.name).is_none() {
-                if let Some(G::Actor(a)) = self.globals.get(&n.name).cloned() {
-                    return if self.m.actors[a as usize].single {
-                        Who::Expr(E::new(K::Lit(Value::Actor(a, 0)), e.span))
-                    } else {
-                        Who::AnyCopy(a)
-                    };
-                }
+            if let Some(a) = self.actor_named(cx, &n.name) {
+                return if self.m.actors[a as usize].single {
+                    Who::Expr(E::new(K::Lit(Value::Actor(a, 0)), e.span))
+                } else {
+                    Who::AnyCopy(a)
+                };
             }
         }
         if let ExprKind::Index { base, index } = &e.kind {
             if let (ExprKind::Name(b), ExprKind::Name(i)) = (&base.kind, &index.kind) {
-                if let Some(G::Actor(a)) = self.globals.get(&b.name).cloned() {
+                if let Some(a) = self.actor_named(cx, &b.name) {
                     let unbound =
                         cx.lookup(&i.name).is_none() && !self.globals.contains_key(&i.name);
                     if cx.pattern && unbound {
@@ -863,10 +861,25 @@ impl Compiler<'_> {
         if name.name == "me" {
             return cx.actor;
         }
-        if cx.lookup(&name.name).is_some() {
+        self.actor_named(cx, &name.name)
+    }
+
+    /// The actor that `name` means here, unless it is a local name or a
+    /// variable or definition of the actor or monitor around.
+    fn actor_named(&self, cx: &Cx, name: &str) -> Option<u32> {
+        let own = cx.actor.is_some_and(|a| {
+            let scope = &self.actor_scopes[a as usize];
+            scope.vars.contains_key(name) || scope.defs.contains_key(name)
+        });
+        let watched = |m: usize| {
+            self.monitor_vars
+                .get(m)
+                .is_some_and(|v| v.contains_key(name))
+        };
+        if own || cx.monitor.is_some_and(watched) || cx.lookup(name).is_some() {
             return None;
         }
-        match self.globals.get(&name.name) {
+        match self.globals.get(name) {
             Some(G::Actor(a)) => Some(*a),
             _ => None,
         }
@@ -895,9 +908,7 @@ fn is_place(cx: &Cx, e: &ast::Expr, c: &Compiler) -> bool {
         }
         ExprKind::Index { base, .. } => {
             if let ExprKind::Name(n) = &base.kind {
-                if matches!(c.globals.get(&n.name), Some(G::Actor(_)))
-                    && cx.lookup(&n.name).is_none()
-                {
+                if c.actor_named(cx, &n.name).is_some() {
                     return false;
                 }
             }
@@ -907,4 +918,10 @@ fn is_place(cx: &Cx, e: &ast::Expr, c: &Compiler) -> bool {
         ExprKind::Field { .. } => true,
         _ => false,
     }
+}
+
+#[test]
+fn modules_know_the_functions() {
+    let names: Vec<_> = BUILTINS.iter().map(|entry| entry.0).collect();
+    assert_eq!(names, qedo_core::modules::FUNCTIONS);
 }

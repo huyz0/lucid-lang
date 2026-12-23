@@ -1,0 +1,160 @@
+use "a.qed" as A
+expect "deep": always A.B.x == A.y
+-----
+use "a.qed"
+-----
+use "a.qed" as A
+use "missing.qed" as A
+use "missing.qed" as B
+use "/abs/x.qed" as C
+use "patterns/nothing" as D
+use "./sub/../../up.qed" as E
+var B: 0..1 = 0
+-----
+use "loop.qed" as L
+-----
+use "wrong.qed" as W
+use "wrong_inside.qed" as W2
+-----
+use "refines.qed" as R
+-----
+use "sub/built_in.qed" as Sub
+use "../../up.qed" as Up
+-----
+use "patterns/once" as Once
+-----
+use "follows.qed" as F
+-----
+actor A is B
+===== a.qed
+use "sub/b.qed" as B with x = y
+use "./sub/.././sub/c.qed" as C
+var y: 0..1 = 0
+===== sub/b.qed
+use "../c.qed" as C
+var x: 0..1 = 0
+var z: 0..1 = x + C.up
+===== c.qed
+var up: 0..1 = 0
+===== sub/c.qed
+var down: 0..1 = 0
+===== loop.qed
+use "sub/loop.qed" as M
+===== sub/loop.qed
+use "../loop.qed" as L
+===== wrong.qed
+var x: 0..1 = 0
+var y 0..1
+===== wrong_inside.qed
+use "wrong.qed" as Inner
+===== sub/built_in.qed
+use "patterns/once" as Once
+use "/abs.qed" as Abs
+===== follows.qed
+use "sub/c.qed" as C
+var it: 0..1 = 0
+refines "sub/c.qed" where down means C.down
+===== refines.qed
+use "sub/c.qed" as C
+var flag: bool = false
+refines "sub/c.qed" where down means C.down
+refines "sub/none.qed"
+=====>
+expect "deep": (always (== A.B.x A.y))
+var A.y: 0..1 = 0
+var A.B.z: 0..1 = (+ A.y A.B.C.up)
+var A.B.C.up: 0..1 = 0
+var A.C.down: 0..1 = 0
+-----
+error: this module needs a name
+ --> 1:5
+  |
+1 | use "a.qed"
+  |     ^^^^^^^
+  = help: write `use "a.qed" as` and a name
+-----
+error: `A` is declared more than once
+ --> 2:22
+  |
+2 | use "missing.qed" as A
+  |                      ^
+error: cannot read this file: no file missing.qed
+ --> 3:5
+  |
+3 | use "missing.qed" as B
+  |     ^^^^^^^^^^^^^
+error: cannot read this file: no file /abs/x.qed
+ --> 4:5
+  |
+4 | use "/abs/x.qed" as C
+  |     ^^^^^^^^^^^^
+error: there is no pattern `nothing`; the patterns are lock, read_write_lock, semaphore, lease, once, retry, saga, permission
+ --> 5:5
+  |
+5 | use "patterns/nothing" as D
+  |     ^^^^^^^^^^^^^^^^^^
+error: cannot read this file: no file ../up.qed
+ --> 6:5
+  |
+6 | use "./sub/../../up.qed" as E
+  |     ^^^^^^^^^^^^^^^^^^^^
+error: `B` is declared more than once
+ --> 7:5
+  |
+7 | var B: 0..1 = 0
+  |     ^
+-----
+error: sub/loop.qed, line 1: this module uses itself
+ --> 1:5
+  |
+1 | use "loop.qed" as L
+  |     ^^^^^^^^^^
+-----
+error: wrong.qed, line 2: expected ':' and a type after `y`
+ --> 1:5
+  |
+1 | use "wrong.qed" as W
+  |     ^^^^^^^^^^^
+  = help: for example `var y: 0..10 = 0`
+error: wrong.qed, line 2: expected ':' and a type after `y`
+ --> 2:5
+  |
+2 | use "wrong_inside.qed" as W2
+  |     ^^^^^^^^^^^^^^^^^^
+  = help: for example `var y: 0..10 = 0`
+-----
+error: refines.qed, line 4: cannot read this file: no file sub/none.qed
+ --> 1:5
+  |
+1 | use "refines.qed" as R
+  |     ^^^^^^^^^^^^^
+-----
+error: sub/built_in.qed, line 2: cannot read this file: no file /abs.qed
+ --> 1:5
+  |
+1 | use "sub/built_in.qed" as Sub
+  |     ^^^^^^^^^^^^^^^^^^
+error: cannot read this file: no file ../../up.qed
+ --> 2:5
+  |
+2 | use "../../up.qed" as Up
+  |     ^^^^^^^^^^^^^^
+-----
+const Once.N = 2
+const Once.Requests = (.. 1 Once.N)
+var Once.effects: map (Once.Requests) to (int) = (map-of [Once.r in Once.Requests] 0)
+action Once.Apply(Once.r: Once.Requests):
+  when (== ([] Once.effects Once.r) 0)
+  ([] Once.effects Once.r) = 1
+expect "at most once (Once)": (always (all [Once.r in Once.Requests] (in ([] Once.effects Once.r) (.. 0 1))))
+-----
+var F.it: 0..1 = 0
+var F.C.down: 0..1 = 0
+expect "starts like sub/c.qed (F)": (== F.C.down 0)
+expect "each step is a step of sub/c.qed (F)": (always (== F.C.down (was F.C.down)))
+-----
+error: an actor can only be an actor of a module, like `Lock.User`
+ --> 1:12
+  |
+1 | actor A is B
+  |            ^

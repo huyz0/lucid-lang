@@ -788,7 +788,7 @@ fn questions(proof: &mut Proof, part: Part, known: &[&Rule]) -> R<Vec<Question>>
             ..Question::about(parts)
         }
     };
-    let error = |duty: &crate::expr::Duty| Some(format!("line {}: {}", duty.line, duty.why));
+    let error = |duty: &crate::expr::Duty| Some(format!("{}: {}", duty.place, duty.why));
     let mut out = vec![];
     match part {
         Part::Start(_) => {}

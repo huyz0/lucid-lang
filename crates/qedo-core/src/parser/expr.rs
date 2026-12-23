@@ -446,6 +446,17 @@ impl<'a> Parser<'a> {
                 T::Dot => {
                     self.bump();
                     let field = self.name_like("a field or step name after '.'")?;
+                    // `Lock.Account { owner: ana }`: a record of a module.
+                    if self.at(T::LBrace)
+                        && field.name.starts_with(|c: char| c.is_ascii_uppercase())
+                    {
+                        if let Some(module) = dotted(&e) {
+                            let name = format!("{module}.{}", field.name);
+                            let span = self.since(start);
+                            e = self.record(Ident { name, span }, start)?;
+                            continue;
+                        }
+                    }
                     e = self.mk(
                         ExprKind::Field {
                             base: Box::new(e),
@@ -573,7 +584,9 @@ impl<'a> Parser<'a> {
                 if self.nth(1) == T::LBrace
                     && self.text().starts_with(|c: char| c.is_ascii_uppercase())
                 {
-                    return self.record();
+                    let start = self.start();
+                    let name = self.ident("a record type name")?;
+                    return self.record(name, start);
                 }
                 self.primary_atom()
             }
@@ -711,10 +724,8 @@ impl<'a> Parser<'a> {
         ))
     }
 
-    /// `Account { owner: ana, money: 5 }`
-    fn record(&mut self) -> PResult<Expr> {
-        let start = self.start();
-        let name = self.ident("a record type name")?;
+    /// `Account { owner: ana, money: 5 }`, after the name.
+    fn record(&mut self, name: Ident, start: usize) -> PResult<Expr> {
         self.expect(T::LBrace, "")?;
         let mut fields = Vec::new();
         while !self.at(T::RBrace) {
@@ -766,4 +777,13 @@ fn token_starts_expr(kind: T) -> bool {
             | T::Map
             | T::For
     )
+}
+
+/// `Lock` or `Net.Lock` as one name, for a type of a module.
+pub(super) fn dotted(e: &Expr) -> Option<String> {
+    match &e.kind {
+        ExprKind::Name(n) => Some(n.name.clone()),
+        ExprKind::Field { base, field } => Some(format!("{}.{}", dotted(base)?, field.name)),
+        _ => None,
+    }
 }

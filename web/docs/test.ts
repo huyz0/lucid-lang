@@ -44,6 +44,7 @@ for (const file of readdirSync(join(here, "docs"), { recursive: true, encoding: 
 assert.ok(models > 20, `Only ${models} models found`);
 assert.equal(studioHash('refines "bank.qed" where a means b'), null);
 assert.equal(studioHash('model "M"\nrefines "bank.qed" where a means b'), null);
+assert.equal(studioHash('model "M"\nuse "bank.qed" as Bank'), null);
 assert.ok(studioHash('model "M"\nrefines "patterns/lock" where:'));
 
 const types: Record<string, string> = {

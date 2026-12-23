@@ -75,7 +75,7 @@ interface Controls {
   prev: HTMLButtonElement;
 }
 import { keys, renameKeys, renameKey, mac } from "./shortcuts.ts";
-import { initSync, refined } from "./pkg/qedo_wasm_viz.js";
+import { initSync, missing } from "./pkg/qedo_wasm_viz.js";
 import {
   linkTo,
   pageOf,
@@ -1220,17 +1220,16 @@ function validate({ layout }: { layout?: Resume } = {}) {
   };
   const { source, origin } = current;
   if (origin) void sourceBindings.check(origin, source);
-  const names = origin ? refined(source) : [];
-  if (!origin || !names.length) {
+  if (!origin || !missing(source, [], []).length) {
     run(source);
     return;
   }
-  void refinedFiles(origin, names).then((files) => {
+  void modelFiles(origin, source).then((files) => {
     if (worker === active) run({ source, files });
   });
 }
-/** Reads the models that `refines` names from the repository. */
-async function refinedFiles(origin: Origin, names: string[]): Promise<Files> {
+/** Reads the files that `use` and `refines` name from the repository. */
+async function modelFiles(origin: Origin, source: string): Promise<Files> {
   const read = async (name: string) => {
     const path = resolvePath(origin.path, name);
     if (!path) return { error: "it is outside the repository" };
@@ -1240,11 +1239,15 @@ async function refinedFiles(origin: Origin, names: string[]): Promise<Files> {
       return { error: error instanceof Error ? error.message : String(error) };
     }
   };
-  return Object.fromEntries(
-    await Promise.all(
-      names.map(async (name) => [name, await read(name)] as const),
-    ),
-  );
+  const files: Files = {};
+  // A module can use more modules.
+  for (;;) {
+    const texts = Object.values(files).map((f) => ("text" in f ? f.text : ""));
+    const names = missing(source, Object.keys(files), texts);
+    if (!names.length) return files;
+    const found = await Promise.all(names.map(read));
+    names.forEach((name, i) => (files[name] = atIndex(found, i)));
+  }
 }
 $("validate").onclick = () => {
   validate();
