@@ -129,4 +129,9 @@ fn a_change_through_a_copy_reads_the_variable_that_holds_it() {
     assert!(!steered(record, "j.l[0] = 1"));
     assert!(!steered(record, "j.q.n = 1 - j.q.n"));
     assert!(!steered("j: P = P[1]", "j = P[2]"));
+    // The parts of the tuple have different types, but none is a copy.
+    let parts = "j: (S, 0..1) = (S { n: 0 }, 0)";
+    assert!(!steered(parts, "let i = 0\n    j[i].n = 1"));
+    let parts = "j: (P, 0..1) = (P[1], 0)";
+    assert!(steered(parts, "let i = 0\n    j[i].x = 1"));
 }

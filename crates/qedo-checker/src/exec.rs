@@ -1108,6 +1108,7 @@ impl Run<'_> {
             Start::Value(v) => v,
         };
         for (i, step) in path.iter().enumerate() {
+            let last = i + 1 == path.len();
             let next = match (step, &keys[i], &cur) {
                 (PathStep::Field(f), _, Value::Actor(a, c)) => {
                     let slot = self.copy_slot(*a, *c, *f, span)?;
@@ -1121,12 +1122,9 @@ impl Run<'_> {
             };
             cur = match next {
                 Ok(v) => v,
-                // The assignment itself says what is wrong, except that there
-                // is no copy.
-                Err(e) if cur == Value::None && matches!(step, PathStep::Field(_)) => {
-                    return Err(e)
-                }
-                Err(_) if direct || found.is_some() => break,
+                // The assignment itself says what is wrong with its last step,
+                // except that there is no copy.
+                Err(_) if last && cur != Value::None && (direct || found.is_some()) => break,
                 Err(e) => return Err(e),
             };
         }
@@ -1222,7 +1220,15 @@ impl Run<'_> {
                                 ))
                             }
                         },
-                        _ => ty,
+                        _ => {
+                            return Err(EvalError::new(
+                                span,
+                                format!(
+                                    "`{}` has no field that can be changed on its own",
+                                    shown_name(i)
+                                ),
+                            ))
+                        }
                     };
                 }
                 _ => {}

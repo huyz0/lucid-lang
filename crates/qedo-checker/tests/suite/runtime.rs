@@ -74,6 +74,27 @@ fn places_in_local_names() {
 }
 
 #[test]
+fn places_that_break_off_before_a_copy() {
+    let pre = "type M = D(p: P or none) | E\nactor P count 2:\n    var v: 0..1 = 0\n    \
+               var l: list of P max 1 = []\nvar u: M = E\nvar q: list of M max 1 = []\n\
+               action A:\n    ";
+    let empty = "position 0 is outside a list of length 0";
+    for (body, want) in [
+        ("P[1].l[0].v = 1", empty),
+        ("pick c from P\n    c.l[0].v = 1", empty),
+        ("q[0].p.v = 1", empty),
+        ("u.p.v = 1", "E has no field `p`"),
+        (
+            "u.p = P[1]",
+            "`u` has no field that can be changed on its own",
+        ),
+        ("P[1].l[0] = P[1]", empty),
+    ] {
+        expect_error(&format!("{pre}{body}\n"), want);
+    }
+}
+
+#[test]
 fn collections() {
     expect_error(
         "var l: list of 0..3 max 1 = []\naction A:\n    l = append(append(l, 1), 2)\n",
@@ -318,7 +339,7 @@ fn statements() {
         ("t[1] = 3", "`t[1]` would become 3; its type is bool"),
         ("o.x = 2", "`o.x` would become 2; its type is 0..1"),
         ("o.y = 1", "`o` has no field `y`"),
-        ("x.y = 1", "0 cannot be updated this way"),
+        ("x.y = 1", "`x` has no field that can be changed on its own"),
         (
             "m[Named[ana]] = 1\n    m[Node[1]] = 1",
             "Node[1] is not a key of this map",

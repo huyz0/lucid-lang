@@ -810,6 +810,21 @@ impl Compiler<'_> {
         })
     }
 
+    /// Whether the variable that a target starts with has a place for a copy
+    /// of an actor.
+    fn may_hold_copies(&self, cx: &Cx, lv: &LVal) -> bool {
+        let start = LVal {
+            path: vec![],
+            ..lv.clone()
+        };
+        let ty = self.ty_of(cx, &read_back(&start));
+        let mut actors = std::collections::HashSet::new();
+        ty.is_none_or(|t| {
+            crate::symmetry::actors_of(&t, &mut actors);
+            !actors.is_empty()
+        })
+    }
+
     /// The target of an assignment.
     pub fn lval(&mut self, cx: &mut Cx, e: &ast::Expr) -> Option<LVal> {
         match &e.kind {
@@ -897,7 +912,8 @@ impl Compiler<'_> {
                     }
                     lv.open |= match ty {
                         Some(Ty::OneOf(s)) => s.iter().any(|v| matches!(v, Value::Actor(..))),
-                        ty => ty.is_none(),
+                        Some(_) => false,
+                        None => self.may_hold_copies(cx, &lv),
                     };
                     lv.path.push(PathStep::Field(sym));
                     lv.span = e.span;

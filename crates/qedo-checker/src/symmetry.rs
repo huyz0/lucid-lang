@@ -610,7 +610,7 @@ fn actors_in(v: &Value, out: &mut HashSet<u32>) {
 }
 
 /// The actors whose copies a value of type `t` may hold.
-fn actors_of(t: &Ty, out: &mut HashSet<u32>) {
+pub(crate) fn actors_of(t: &Ty, out: &mut HashSet<u32>) {
     match t {
         Ty::Actor { actor, .. } => {
             out.insert(*actor);
