@@ -164,7 +164,7 @@ fn a_result_is_followed_by_its_place() {
     let odd = refused(json!({"result": "small"}));
     assert_eq!(odd, "`result` must be a whole number from 0, not \"small\"");
     let gone = refused(json!({"model": 3, "walk": true}));
-    assert_eq!(gone, "the model has no initial state for these constants\n");
+    assert_eq!(gone, "the model does not check these constants\n");
     let huge = refused(json!({"model": u64::MAX, "result": 0}));
     assert_eq!(huge, missing);
 }
@@ -301,6 +301,26 @@ fn a_late_question_never_gets_another_value() {
     let before = scope(&mut c);
     c.known(json!({"walk": true, "model": 2})).unwrap();
     assert!(scope(&mut c).as_u64() > before.as_u64());
+}
+
+#[test]
+fn results_are_never_taken_for_another_launch() {
+    let mut c = Client::new(SWEPT, None);
+    let launch = json!({"program": "model.qed", "model": 2});
+    c.ask("launch", launch.clone()).unwrap();
+    let reports = c.reports();
+    let why = c.ask("launch", launch.clone()).unwrap_err();
+    assert_eq!(why, "wait until the check that is running is over");
+    c.debugger.checked(Err("the first".into()));
+    let _ = c.answer();
+    // The answer of the first launch was there before the breakpoints.
+    let _ = c.debugger.work();
+    c.ask("launch", launch).unwrap();
+    c.ask("configurationDone", json!({})).unwrap();
+    assert_eq!(c.said(), "");
+    c.debugger.known(reports);
+    let _ = c.answer();
+    assert!(c.said().starts_with("This run breaks"));
 }
 
 #[test]

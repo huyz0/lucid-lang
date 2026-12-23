@@ -720,7 +720,7 @@ fn what_to_debug() {
     let (said, _) = refused(json!({"program": path, "constants": {"N": 9}}));
     assert!(said.ends_with("the model does not check these constants\n"));
     let (said, _) = refused(json!({"program": path, "walk": true, "constants": {"N": 9}}));
-    assert_eq!(said, "the model has no initial state for these constants\n");
+    assert_eq!(said, "the model does not check these constants\n");
     let (said, _) = refused(json!({"program": path, "walk": true, "start": 1}));
     assert_eq!(said, "`start` is 1, but the initial states are 0 to 0\n");
     // Running without the debugger only checks.

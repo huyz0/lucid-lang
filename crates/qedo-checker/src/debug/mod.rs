@@ -77,6 +77,8 @@ pub struct Debugger {
     first_line: u64,
     shows_progress: bool,
     launch: Option<Launch>,
+    /// A check runs whose answer has not come.
+    checking: bool,
     /// The file of the model, and the first and last line of everything that
     /// its steps do.
     program: Option<PathBuf>,
@@ -102,6 +104,7 @@ impl Debugger {
             first_line: 1,
             shows_progress: false,
             launch: None,
+            checking: false,
             program: None,
             places: vec![],
             configured: false,
@@ -143,6 +146,7 @@ impl Debugger {
     }
 
     fn found(&mut self, result: Result<Vec<Report>, String>) {
+        self.checking = false;
         self.report_progress("progressEnd", "");
         self.checked = Some(result);
         self.begin();
@@ -242,10 +246,15 @@ impl Debugger {
                 }));
             }
             "launch" => {
+                // Its results would be taken for those of this launch.
+                if self.checking {
+                    return Err("wait until the check that is running is over".into());
+                }
                 let (launch, models) = self.launching(arguments)?;
                 self.program = self.host.real(&launch.program.path);
                 self.places = places(&launch.program.source, &models);
                 self.launch = Some(launch);
+                self.checked = None;
                 return Ok(json!({}));
             }
             // For an editor that offers the ways to begin a walk.
@@ -383,6 +392,7 @@ impl Debugger {
             self.checked = Some(Ok(vec![]));
             return self.begin();
         }
+        self.checking = true;
         self.work = Some(Check {
             source: launch.program.source.clone(),
             load: launch.program.load.clone(),
@@ -521,23 +531,24 @@ impl Debugger {
     ) -> Result<Session, String> {
         let models = compile(&program.source, program.load.as_ref())
             .map_err(|d| mistakes(&program.source, &d))?;
-        let mut count = 0;
+        let mut count = None;
         for (index, m) in models.into_iter().enumerate() {
             if !asked(model, index) || !fits(&m, chosen) {
                 continue;
             }
             let starts = initial_states(&m).map_err(|e| e.0.message)?;
-            count = starts.len();
+            let all = starts.len();
+            count = Some(all);
             if let Some(state) = starts.into_iter().nth(start) {
                 let with = match constants(&m).as_str() {
                     "" => String::new(),
                     values => format!(" with {values}"),
                 };
                 self.say(&format!("This run{with} is yours: each step takes the first possible one, or choose another."));
-                if count > 1 {
+                if all > 1 {
                     self.say(&format!(
                         "It begins in initial state {start} of 0..{}.",
-                        count - 1
+                        all - 1
                     ));
                 }
                 let run = vec![walk::start(state)];
@@ -545,8 +556,9 @@ impl Debugger {
             }
         }
         Err(match count {
-            0 => "the model has no initial state for these constants".into(),
-            _ => format!(
+            None => "the model does not check these constants".into(),
+            Some(0) => "the model has no initial state for these constants".into(),
+            Some(count) => format!(
                 "`start` is {start}, but the initial states are 0 to {}",
                 count - 1
             ),

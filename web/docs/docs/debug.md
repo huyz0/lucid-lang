@@ -52,6 +52,8 @@ You see the variables, actors, channels and rules at each step, and what the ste
 | `program`     | The `.qed` file.                                                                                                    |
 | `property`    | The name of a rule. The debugger follows the run that breaks it, or the example of an `expect possible` rule.       |
 | `constants`   | Values for constants that the model checks several of, such as `{"N": 3}`.                                          |
+| `model`       | Which combination of constants, counted from 0 in the results of `qedo check --json`.                               |
+| `result`      | Which result of that combination, counted from 0. It tells apart two rules with one name.                           |
 | `walk`        | `true` skips the check and lets you choose every step.                                                              |
 | `start`       | Which initial state your own walk begins in, counted from 0. It is 0 unless you say otherwise.                      |
 | `stopOnEntry` | `false` runs to the first breakpoint or broken rule at once.                                                        |
