@@ -4,7 +4,7 @@ Everything a model can contain except properties ([properties.md](properties.md)
 
 ## Files
 
-One model per `.qed` file. 4-space indentation (tabs rejected), `#` comments. Top-level items in any order, and they may refer to each other: `model "Name"`, `const`, `type`, `var`, `def`, `action`, `actor`, `channel`, `monitor`, `expect`, `scenario`, `done when`, `assume`, `refines`, `view`, `check`.
+One model per `.qed` file. 4-space indentation (tabs rejected), `#` comments. Top-level items in any order, and they may refer to each other: `model "Name"`, `const`, `type`, `var`, `def`, `action`, `actor`, `channel`, `monitor`, `expect`, `scenario`, `done when`, `assume`, `use`, `refines`, `view`, `check`.
 
 | Item | Read about it in |
 | --- | --- |
@@ -146,6 +146,22 @@ process:                 # options: (unfair), (strongly fair)
 
 `def total = a + b`, `def free(f: 1..N) = holder[f] == none`. Pure expressions. A `def` inside an actor may read the copy's variables and `me`, and is used only inside that actor.
 
+## Modules
+
+```
+use "lock.qed" as Lock with N = 3, Owner = Client   # path relative to this file
+use "lock.qed" as Other
+actor Server count 2 is Other.Owner                 # gets its variables and steps
+
+when Lock.free                                      # every name of a module has a prefix
+Lock.held = me
+```
+
+- A module is an ordinary model file. All it declares joins the model as `Lock.name`, including its actions and actors, which take steps. Its `expect` rules are checked too, as `name (Lock)`. Its `possible` rules, scenarios, `done when`, `check` and `view` are left out.
+- `with` gives a constant a value, a type another type or a range, and a variable, channel or actor one of this model. An actor given this way replaces the module's actor and its steps.
+- `actor A is Lock.Owner` takes the place of the module's actor and keeps its variables, steps and handlers. It has as many copies unless it says otherwise.
+- Always write `as`. Patterns work too: `use "patterns/lock" as Lock`.
+
 ## Reserved words
 
 These words cannot be names, except for fields (`Request(from: c)` is fine):
@@ -162,7 +178,7 @@ Words such as `count`, `max`, `next`, `start`, `timer` and `group` have a meanin
 
 ## Not supported yet
 
-The specification describes more than the checker can run. The checker gives an error for `enabled`, `use`, `sync` channels, `defer`, `urgent`, `state` blocks and `pause when`. It accepts `weighted`, `memory` and `strategy`, but they do not change a check.
+The specification describes more than the checker can run. The checker gives an error for `enabled`, `sync` channels, `defer`, `urgent`, `state` blocks and `pause when`. It accepts `weighted`, `memory` and `strategy`, but they do not change a check.
 
 ## Example
 

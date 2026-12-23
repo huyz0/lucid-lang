@@ -13,7 +13,13 @@ use std::path::Path;
 
 /// The module and configurations of every check of the model.
 fn text(src: &str, name: &str) -> String {
-    let parsed = qedo_core::parse(src);
+    text_in(src, name, Path::new("."))
+}
+
+/// The same for a model that may use other files of a folder.
+fn text_in(src: &str, name: &str, dir: &Path) -> String {
+    let load = |file: &str| std::fs::read_to_string(dir.join(file)).map_err(|e| e.to_string());
+    let parsed = qedo_core::refine::parse(src, Some(&load));
     let models = match qedo_checker::compile::compile(src, &parsed.model) {
         Ok(models) if !parsed.has_errors() => models,
         _ => return String::new(),
@@ -46,7 +52,11 @@ fn golden(dir: &str) {
     let mut failures = String::new();
     for path in qedo_files(&root.join(dir)) {
         let name = path.file_stem().unwrap().to_str().unwrap();
-        let got = text(&std::fs::read_to_string(&path).unwrap(), name);
+        let got = text_in(
+            &std::fs::read_to_string(&path).unwrap(),
+            name,
+            &root.join(dir),
+        );
         let file = saved.join(format!("{name}.tla"));
         if std::env::var_os("UPDATE_GOLDEN").is_some() {
             match got.is_empty() {
@@ -207,6 +217,32 @@ action A:
         "UNSUPPORTED 3 cups.qed:4: a loop inside one step may go through at most 32 elements, and there could be more here\n"
     );
     assert!(files.is_empty());
+}
+
+#[test]
+fn says_where_in_a_module_it_fails() {
+    let src = "use \"other.qed\" as Other\n";
+    let dir = std::env::temp_dir().join(format!("qedo-export-{}-module", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("model.qed"), src).unwrap();
+    let other = "var x: 0..1 = 0
+var row: list of 0..1 max 40 = []
+action A:
+    for r in row:
+        x = r
+";
+    std::fs::write(dir.join("other.qed"), other).unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_qedo"))
+        .args(["export", "--tla", "model.qed", "--out", "out"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "UNSUPPORTED model.qed:1: other.qed, line 4: a loop inside one step may go through at most 32 elements, and there could be more here\n"
+    );
 }
 
 #[test]

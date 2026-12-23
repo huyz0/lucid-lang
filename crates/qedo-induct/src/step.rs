@@ -71,9 +71,9 @@ pub struct Check {
 #[derive(Default)]
 struct Labels<'a> {
     /// Index of each `then`, and its label.
-    thens: Vec<(usize, Option<&'a str>, usize)>,
+    thens: Vec<(usize, Option<&'a str>, Span)>,
     /// The end of each `loop:` that seems to end a step in every pass.
-    ends: Vec<(usize, usize)>,
+    ends: Vec<(usize, Span)>,
     /// Nothing has run yet in the current step.
     fresh: bool,
 }
@@ -144,7 +144,6 @@ fn block<'a>(cx: &Cx, body: &'a [Stmt], code: &mut Vec<Op<'a>>, at: &mut Labels<
 
 fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'a>) -> R<()> {
     let fresh_before = std::mem::replace(&mut at.fresh, false);
-    let line = cx.m.line(s.span);
     let (start, thens) = (code.len(), at.thens.len());
     match &s.kind {
         StmtKind::If {
@@ -211,18 +210,18 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
             block(cx, body, code, at)?;
             // Each pass ends a step, unless the body already does.
             if !at.fresh {
-                at.thens.push((code.len(), None, line));
+                at.thens.push((code.len(), None, s.span));
                 code.push(Op::Then(0));
                 at.fresh = true;
                 code.push(Op::Jump(head));
             } else {
-                at.ends.push((code.len(), line));
+                at.ends.push((code.len(), s.span));
                 code.push(Op::Again(head));
             }
         }
         StmtKind::Then { label, .. } => {
             let label = label.as_ref().map(|l| l.name.as_str());
-            at.thens.push((code.len(), label, line));
+            at.thens.push((code.len(), label, s.span));
             code.push(Op::Then(0));
             at.fresh = true;
         }
@@ -251,8 +250,8 @@ fn process<'a>(cx: &Cx, body: &'a [Stmt], labels: &mut Vec<(String, usize)>) -> 
     let entry = canon(&code, 0).ok_or_else(|| forever(1))?;
     let mut steps = vec![(entry, "start".to_owned())];
     labels.push(("start".into(), entry));
-    for (i, label, line) in at.thens {
-        let next = canon(&code, i + 1).ok_or_else(|| forever(line))?;
+    for (i, label, span) in at.thens {
+        let next = canon(&code, i + 1).ok_or_else(|| forever(cx.m.line(span)))?;
         code[i] = Op::Then(next);
         if let Some(label) = label {
             labels.push((label.into(), next));
@@ -260,7 +259,7 @@ fn process<'a>(cx: &Cx, body: &'a [Stmt], labels: &mut Vec<(String, usize)>) -> 
         let name = match (label, &code[next]) {
             (Some(label), _) => label.to_owned(),
             (None, Op::End) => "end".into(),
-            (None, op) => format!("line {}", op.line(cx).unwrap_or(line)),
+            (None, op) => cx.m.place(op.span().unwrap_or(span)),
         };
         match steps.iter_mut().find(|(p, _)| *p == next) {
             Some((_, old)) if label.is_some() => *old = name,
@@ -268,23 +267,22 @@ fn process<'a>(cx: &Cx, body: &'a [Stmt], labels: &mut Vec<(String, usize)>) -> 
             None => steps.push((next, name)),
         }
     }
-    for (end, line) in at.ends {
+    for (end, span) in at.ends {
         // A `then` leads there, too, so this position is one of `steps`.
         if let Op::Again(head) = code[end] {
-            code[end] = Op::Again(canon(&code, head).ok_or_else(|| forever(line))?);
+            code[end] = Op::Again(canon(&code, head).ok_or_else(|| forever(cx.m.line(span)))?);
         }
     }
     Ok(Process { code, entry, steps })
 }
 
 impl Op<'_> {
-    fn line(&self, cx: &Cx) -> Option<usize> {
-        let span = match self {
+    fn span(&self) -> Option<Span> {
+        Some(match self {
             Op::Do(s) => s.span,
             Op::Test(e, ..) | Op::Case(e, ..) | Op::For(_, e, _) => e.span,
             _ => return None,
-        };
-        Some(cx.m.line(span))
+        })
     }
 }
 
@@ -1033,7 +1031,9 @@ fn assign(
         }
     };
     let fits = cx.fits(&ty, &value)?;
-    let shown = key.split('.').next_back().unwrap_or(&key).to_owned();
+    let global = cx.m.vars.iter().any(|v| v.name.name == key);
+    let own = key.rsplit('.').next().filter(|_| !global);
+    let shown = own.unwrap_or(&key).to_owned();
     cx.must(fits, format!("`{shown}` leaves its type"), span);
     let mut new = value;
     for (place, old) in around.into_iter().rev() {

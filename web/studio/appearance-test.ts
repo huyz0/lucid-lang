@@ -89,6 +89,15 @@ action SwitchToUnavailable:
   assert.match(await source(), /red: "green"} # retained[\s\S]*show current/);
   await page.click('[title="Undo appearance edit"]');
   assert.equal(await color("light · red").inputValue(), "#126789");
+  // A value of a module keeps the module's name.
+  await edit(
+    styled
+      .replace("type Color", 'use "patterns/lock" as Lock\ntype Color')
+      .replace('{red: "mint"}', '{Lock.red: "mint"}'),
+  );
+  await color("light · Lock.red").selectOption("green");
+  assert.match(await source(), /light as state colours {Lock.red: "green"}/);
+  await edit(styled);
   await page.click("#statesMode");
   await page
     .locator("#editor .cm-line")

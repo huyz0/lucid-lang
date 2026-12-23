@@ -67,6 +67,7 @@ export const groups: { label: string; pages: Page[] }[] = [
   {
     label: "Going further",
     pages: [
+      { from: "design/modules.md", to: "modules", label: "Modules" },
       { from: "design/induction.md", to: "induction", label: "Proofs for every size" },
       { from: "design/refinement.md", to: "refinement", label: "Refinement" },
       { from: "design/patterns.md", to: "patterns", label: "Patterns" },

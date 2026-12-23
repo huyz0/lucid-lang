@@ -1,9 +1,9 @@
 # Each pass of a `loop:` ends a step, whichever case of a `match` it takes.
 # It ends no second one where a case has just done so.
 type Op = up | down
-type M = Got(n: 0..1) | Lost
+type Msg = Got(n: 0..1) | Lost
 var op: Op = up
-var msg: M = Got(n: 0)
+var msg: Msg = Got(n: 0)
 actor All:
     process:
         loop:

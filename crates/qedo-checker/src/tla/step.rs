@@ -1226,7 +1226,8 @@ impl<'m> Writer<'m> {
         }
         out.cx.view.changes = Rc::new(changes);
         out.counted = p.counted.intersection(&q.counted).copied().collect();
-        out.ran = p.ran || q.ran;
+        // The other side has the same, or it does not matter.
+        out.ran = p.ran;
         out.sent = p.sent.union(&q.sent).copied().collect();
         Ok(Some(out))
     }

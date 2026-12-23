@@ -365,3 +365,13 @@ expect \"foreign\": always {n} subset of {4}";
     let spec = Spec::read(&model(items, "out = 1"), "go").unwrap();
     assert_eq!(spec.skipped, ["eventual", "foreign"]);
 }
+
+#[test]
+fn rules_from_other_files_are_not_forgotten() {
+    let refines = model("refines \"bank.qed\"", "out = 1");
+    let spec = Spec::read(&refines, "go").unwrap();
+    assert_eq!(spec.skipped, ["refines bank.qed"]);
+    let uses = model("use \"floor.qed\" as Floor", "out = 1");
+    let error = Spec::read(&uses, "go").err().unwrap();
+    assert_eq!(error, "cannot prove a model that uses floor.qed yet");
+}

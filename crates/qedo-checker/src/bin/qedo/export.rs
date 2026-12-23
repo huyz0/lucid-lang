@@ -84,6 +84,8 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
         let e = match tla::export(m, &name) {
             Ok(e) => e,
             Err(why) => {
+                let why = qedo_core::Diagnostic::error(why.span, why.message);
+                let why = parsed.model.place(why);
                 let (line, _) = qedo_core::LineIndex::new(&src).line_col(&src, why.span.start);
                 eprintln!("UNSUPPORTED {path}:{line}: {}", why.message);
                 return err;
