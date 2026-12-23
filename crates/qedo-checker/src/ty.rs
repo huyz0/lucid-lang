@@ -156,7 +156,11 @@ impl Ty {
             Ty::Bool => 2,
             Ty::Int => return Err("is unbounded".into()),
             Ty::Range(lo, hi) if hi < lo => 0,
-            Ty::Range(lo, hi) => few(hi.saturating_sub(*lo).saturating_add(1) as usize)?,
+            Ty::Range(lo, hi) => {
+                // On a computer with 32 bits, a `usize` holds less than this.
+                let more = usize::try_from(hi.saturating_sub(*lo)).unwrap_or(usize::MAX);
+                few(more.saturating_add(1))?
+            }
             Ty::OneOf(s) => s.len(),
             Ty::Union(variants) => {
                 let mut sum = 0;
