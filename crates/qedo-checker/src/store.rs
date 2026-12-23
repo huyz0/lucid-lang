@@ -690,8 +690,11 @@ impl Seg {
 pub struct StateStore {
     layout: Layout,
     segments: Vec<Seg>,
-    /// Per state: its segment, and where it starts and ends there.
-    spans: Vec<(u32, u32, u32)>,
+    /// Per segment: its first state.
+    firsts: Vec<u32>,
+    /// Per state: where it starts in its segment. It ends where the next
+    /// state starts, or with the segment.
+    starts: Vec<u32>,
     /// Per state, when some slots are ignored: the length of its view.
     views: Vec<u32>,
     tables: Vec<Table>,
@@ -708,7 +711,8 @@ impl StateStore {
         StateStore {
             layout,
             segments: vec![],
-            spans: vec![],
+            firsts: vec![],
+            starts: vec![],
             views: vec![],
             tables: (0..SHARDS).map(|_| Table::new(256)).collect(),
             #[cfg(unix)]
@@ -752,18 +756,26 @@ impl StateStore {
     }
 
     pub fn len(&self) -> usize {
-        self.spans.len()
+        self.starts.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.spans.is_empty()
+        self.starts.is_empty()
     }
 
     /// The encoding of state `i`.
     #[inline]
     pub fn bytes(&self, i: u32) -> &[u8] {
-        let (seg, start, end) = self.spans[i as usize];
-        &self.segments[seg as usize].bytes()[start as usize..end as usize]
+        let seg = self.firsts.partition_point(|&first| first <= i) - 1;
+        let bytes = self.segments[seg].bytes();
+        let start = self.starts[i as usize] as usize;
+        if self.firsts.get(seg + 1) == Some(&(i + 1)) {
+            return &bytes[start..];
+        }
+        match self.starts.get(i as usize + 1) {
+            Some(&end) => &bytes[start..end as usize],
+            None => &bytes[start..],
+        }
     }
 
     /// State `i`, decoded.
@@ -821,7 +833,7 @@ impl StateStore {
 
     /// Adds the encoding of a state to the end, without indexing it.
     fn push(&mut self, bytes: &[u8], view: usize) -> u32 {
-        let id = self.spans.len() as u32;
+        let id = self.starts.len() as u32;
         let fits = matches!(self.segments.last(),
             Some(Seg::Mem(s)) if s.capacity() - s.len() >= bytes.len());
         if !fits {
@@ -829,15 +841,13 @@ impl StateStore {
             self.seal();
             let v = Vec::with_capacity(self.segment_size(bytes.len()));
             self.segments.push(Seg::Mem(v));
+            self.firsts.push(id);
         }
-        let seg = self.segments.len() - 1;
         let Some(Seg::Mem(buf)) = self.segments.last_mut() else {
             unreachable!("the last segment is in memory");
         };
-        let start = buf.len();
+        self.starts.push(buf.len() as u32);
         buf.extend_from_slice(bytes);
-        self.spans
-            .push((seg as u32, start as u32, (start + bytes.len()) as u32));
         if !self.layout.whole() {
             self.views.push(view as u32);
         }
@@ -866,7 +876,7 @@ impl StateStore {
         workers: &mut crate::workers::Workers,
         scratch: &mut BatchScratch,
     ) -> Vec<(u32, bool)> {
-        let base = self.spans.len();
+        let base = self.starts.len();
         assert!(
             base + cands.len() < u32::MAX as usize,
             "too many states to number"
@@ -1026,8 +1036,8 @@ impl StateStore {
                 }
             }
         }
-        let spans = self.spans.iter().flat_map(|&(a, b, c)| [a, b, c]);
-        o.u32s_from(self.spans.len() * 3, spans)?;
+        o.u32s(&self.firsts)?;
+        o.u32s(&self.starts)?;
         o.u32s(&self.views)
     }
 
@@ -1076,25 +1086,37 @@ impl StateStore {
             };
             st.segments.push(seg);
         }
-        st.spans = i.triples()?;
+        st.firsts = i.u32s()?;
+        st.starts = i.u32s()?;
         st.views = i.u32s()?;
-        let views = if st.layout.whole() { 0 } else { st.spans.len() };
+        let n = st.starts.len();
+        let views = if st.layout.whole() { 0 } else { n };
         if st.views.len() != views {
             return Err(bad("views"));
         }
-        for (k, &(seg, a, b)) in st.spans.iter().enumerate() {
-            let fits = st
-                .segments
-                .get(seg as usize)
-                .is_some_and(|s| a <= b && b as usize <= s.bytes().len());
-            if !(fits && st.views.get(k).is_none_or(|&v| v <= b - a)) {
-                return Err(bad("state"));
+        // Every segment holds at least one state, and the states of a
+        // segment follow each other to its end.
+        if st.firsts.len() != st.segments.len() || st.segments.is_empty() != st.starts.is_empty() {
+            return Err(bad("segments"));
+        }
+        for (k, seg) in st.segments.iter().enumerate() {
+            let from = st.firsts[k] as usize;
+            let to = st.firsts.get(k + 1).map_or(n, |&next| next as usize);
+            if (k == 0 && from != 0) || from >= to || to > n {
+                return Err(bad("segments"));
+            }
+            let ends = st.starts[from + 1..to].iter().copied();
+            let ends = ends.chain([seg.bytes().len() as u32]);
+            for (id, end) in (from..to).zip(ends) {
+                let start = st.starts[id];
+                let fits = start <= end && st.views.get(id).is_none_or(|&v| v <= end - start);
+                if !fits {
+                    return Err(bad("state"));
+                }
             }
         }
         // Rebuild the table, in order, so lookups find the same numbers.
-        let hashes: Vec<u64> = (0..st.spans.len() as u32)
-            .map(|k| hash(st.view(k)))
-            .collect();
+        let hashes: Vec<u64> = (0..n as u32).map(|k| hash(st.view(k))).collect();
         for (k, &h) in hashes.iter().enumerate() {
             let t = &mut st.tables[shard(h)];
             let pos = t.find(h, |_| false).expect_err("nothing is the same");
@@ -1106,7 +1128,8 @@ impl StateStore {
     /// Memory held, in bytes (for statistics).
     pub fn memory(&self) -> usize {
         self.segments.iter().map(Seg::memory).sum::<usize>()
-            + self.spans.capacity() * 12
+            + self.firsts.capacity() * 4
+            + self.starts.capacity() * 4
             + self.views.capacity() * 4
             + self.tables.iter().map(Table::bytes).sum::<usize>()
     }
@@ -1569,16 +1592,25 @@ mod tests {
         assert!(load(&whole, &layout).is_err());
         let mut bad = StateStore::new(layout.clone());
         filled(&mut bad, 0, 3);
-        bad.spans[1].0 = 9;
+        bad.starts[1] = 5;
         assert!(load(&bad, &layout).is_err());
-        let mut bad = StateStore::new(layout.clone());
-        filled(&mut bad, 0, 3);
-        bad.spans[1] = (0, 5, 4);
+        bad.starts[1] = 60_000;
         assert!(load(&bad, &layout).is_err());
-        let mut bad = StateStore::new(layout.clone());
-        filled(&mut bad, 0, 3);
-        bad.spans[2].2 = 60_000;
-        assert!(load(&bad, &layout).is_err());
+        bad.starts[1] = 2;
+        assert!(load(&bad, &layout).is_ok());
+        // Segments that do not divide the states between them.
+        let mut two = StateStore::new(layout.clone());
+        filled(&mut two, 0, 700);
+        assert!(two.firsts.len() > 2 && load(&two, &layout).is_ok());
+        let firsts = two.firsts.clone();
+        for (k, first) in [(0, 1), (1, 0), (2, firsts[1]), (2, 701)] {
+            two.firsts = firsts.clone();
+            two.firsts[k] = first;
+            assert!(load(&two, &layout).is_err(), "{k} {first}");
+        }
+        two.firsts = firsts;
+        two.firsts.push(699);
+        assert!(load(&two, &layout).is_err());
         let mut bad = StateStore::new(layout.clone());
         filled(&mut bad, 0, 3);
         bad.views[0] = 99;
@@ -1598,11 +1630,12 @@ mod tests {
         o.u8(0).unwrap();
         o.len(2).unwrap();
         o.bytes(&[1, 2]).unwrap();
-        o.u32s(&[]).unwrap();
-        o.u32s(&[]).unwrap();
+        for list in [&[0][..], &[0, 1], &[]] {
+            o.u32s(list).unwrap();
+        }
         let data = o.finish().unwrap();
         let full = StateStore::load(lay(1), &mut In(&data[..]), |_| unreachable!()).unwrap();
-        assert_eq!(full.segments[0].bytes(), &[1, 2]);
+        assert_eq!((full.bytes(0), full.bytes(1)), (&[1][..], &[2][..]));
         let mut o = Out::new(Vec::new());
         o.u64(0).unwrap();
         o.len(1).unwrap();
@@ -1819,7 +1852,8 @@ mod tests {
         assert_eq!(
             st.memory(),
             segments
-                + st.spans.capacity() * 12
+                + st.firsts.capacity() * 4
+                + st.starts.capacity() * 4
                 + st.views.capacity() * 4
                 + st.tables.iter().map(Table::bytes).sum::<usize>()
         );

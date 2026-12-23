@@ -4,7 +4,7 @@
 //! into memory read-only, so its bytes are read exactly as before but the
 //! operating system keeps in memory only the pages in use: the frontier
 //! being expanded and the recently added states that successors are
-//! compared with. Only the hash table, the per-state spans and the graph
+//! compared with. Only the hash table, the place of each state and the graph
 //! stay in memory.
 
 use std::fs::{File, OpenOptions};
