@@ -66,7 +66,8 @@ struct Server {
     first_line: u64,
     shows_progress: bool,
     launch: Option<Launch>,
-    /// The file of the model, and the first and last line of every step in it.
+    /// The file of the model, and the first and last line of everything that
+    /// its steps do.
     program: Option<PathBuf>,
     places: Vec<(usize, usize)>,
     /// The editor has sent its breakpoints.
@@ -351,8 +352,9 @@ impl Server {
         let snap = |line: u64| {
             let line = (line + 1 - self.first_line) as usize;
             let steps = self.places.iter().filter(|_| here);
-            let inside = steps.filter(|(first, last)| (*first..=*last).contains(&line));
-            inside.map(|(first, _)| *first).max()
+            // Lines without a step, such as `else:`, stand for the next one.
+            let after = steps.filter(|(_, last)| *last >= line);
+            after.map(|(first, _)| line.max(*first)).min()
         };
         let found: Vec<_> = asked
             .iter()
@@ -421,7 +423,7 @@ impl Server {
                 let session = self.session.insert(session);
                 let stop = match stop_on_entry {
                     true => session.jump(0),
-                    false => session.go(true, &self.breakpoints),
+                    false => session.begin(&self.breakpoints),
                 };
                 self.stopped(stop, "entry");
             }
@@ -446,7 +448,11 @@ impl Server {
             self.say(&render(report));
         }
         if launch.only_check {
-            let code = i32::from(reports.iter().any(Report::breaks));
+            let code = match () {
+                () if reports.iter().any(Report::breaks) => 1,
+                () if reports.iter().any(Report::cut_short) => 3,
+                () => 0,
+            };
             self.event("exited", json!({"exitCode": code}));
             return Ok(None);
         }
@@ -475,6 +481,11 @@ impl Server {
             }
         }
         if !known {
+            let fitting = |r: &&Report| fits(&r.model, &launch.constants);
+            let error = reports.iter().filter(fitting).find_map(|r| r.error.clone());
+            if let Some(why) = error {
+                return Err(why);
+            }
             return Err(match &launch.property {
                 Some(name) => format!("the model has no rule \"{name}\" for these constants"),
                 None => "the model does not check these constants".into(),
@@ -593,12 +604,12 @@ fn full(path: &str) -> Option<PathBuf> {
     std::fs::canonicalize(path).ok()
 }
 
-/// The first and last line of every step in the model.
+/// The first and last line of everything that the steps of the model do.
 fn places(launch: &Launch) -> Vec<(usize, usize)> {
     let lines = qedo_core::LineIndex::new(&launch.source);
     let models = compile(&launch.program, &launch.source).unwrap_or_default();
     let places = models.first().map(qedo_checker::places::places);
     let places = places.unwrap_or_default();
-    let ranges = places.iter().map(|p| p.lines(&launch.source, &lines));
+    let ranges = places.iter().flat_map(|p| p.lines(&launch.source, &lines));
     ranges.collect()
 }

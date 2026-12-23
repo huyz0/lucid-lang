@@ -88,13 +88,17 @@ impl Session {
         }
     }
 
+    /// The step of the model that step `i` of the run takes.
+    fn place(&self, i: usize) -> Option<&Place> {
+        let key = key(&self.m, &self.run[i - 1].state, self.run[i].unit?)?;
+        find(&self.places, key)
+    }
+
     /// The line where step `i` of the run is written.
     fn line(&self, i: usize) -> Option<usize> {
         let unit = self.run[i].unit?;
-        let place = key(&self.m, &self.run[i - 1].state, unit);
-        let place = place.and_then(|key| find(&self.places, key));
-        match place {
-            Some(place) => Some(place.lines(&self.program.source, &self.lines).0),
+        match self.place(i) {
+            Some(place) => Some(place.line(&self.program.source, &self.lines)),
             None => self.declared[unit as usize],
         }
     }
@@ -169,7 +173,26 @@ impl Session {
         self.arrive(at)
     }
 
+    /// Whether the step that led here has one of these lines.
+    fn breaks(&self, breakpoints: &[usize]) -> bool {
+        let place = match self.at {
+            0 => None,
+            at => self.place(at),
+        };
+        let lines = place.map(|p| p.lines(&self.program.source, &self.lines));
+        let mut lines = lines.unwrap_or_default().into_iter();
+        lines.any(|(first, last)| breakpoints.iter().any(|b| (first..=last).contains(b)))
+    }
+
     /// Moves to a breakpoint, to trouble or to the end of the run.
+    /// Runs from the start to the first of these.
+    pub(super) fn begin(&mut self, breakpoints: &[usize]) -> Stop {
+        match self.arrive(0) {
+            Stop::Step => self.go(true, breakpoints),
+            trouble => trouble,
+        }
+    }
+
     pub(super) fn go(&mut self, forward: bool, breakpoints: &[usize]) -> Stop {
         let last = self.run.len() - 1;
         let left = match self.loop_start {
@@ -191,7 +214,7 @@ impl Session {
             if stop != Stop::Step {
                 return stop;
             }
-            if self.line(self.at).is_some_and(|l| breakpoints.contains(&l)) {
+            if self.breaks(breakpoints) {
                 return Stop::Breakpoint;
             }
         }
@@ -450,8 +473,23 @@ impl Session {
         }
     }
 
-    /// The value of an expression in the state of a frame.
+    /// The variable `name` of the actor that took step `i`.
+    fn own(&self, name: &str, i: usize) -> Option<Value> {
+        let (a, c) = self.m.units[self.run[i].unit? as usize].owner?;
+        let actor = &self.m.actors[a as usize];
+        let mut vars = actor.vars.iter();
+        let n = vars.position(|var| self.m.syms.name(var.name) == name)?;
+        Some(self.run[i].state[actor.slot(c, n as u32)].clone())
+    }
+
+    /// The value of an expression in the state of a frame. An actor's own
+    /// variables need no prefix in the frames of its steps.
     pub(super) fn evaluate(&mut self, expression: &str, i: usize) -> Result<Json, String> {
+        if let Some(own) = self.own(expression.trim(), i) {
+            let mut out = self.value(&own);
+            out["result"] = out["value"].take();
+            return Ok(out);
+        }
         let list = [expression.trim().to_string()];
         let (added, models) = Expressions::add(&self.program.path, &self.program.source, &list)?;
         let m = &models[self.index];

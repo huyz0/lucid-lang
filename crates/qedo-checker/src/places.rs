@@ -18,16 +18,37 @@ pub struct Place {
     pub key: Key,
     /// `Transfer`, `Server.on Request` or `Worker.critical`.
     pub name: String,
-    pub span: Span,
+    /// Where it starts.
+    pub start: Span,
+    /// Everything that it may do. An empty one stands for its line.
+    pub parts: Vec<Span>,
 }
 
 impl Place {
-    /// The first and last line, from 1.
-    pub fn lines(&self, src: &str, lines: &LineIndex) -> (usize, usize) {
-        let text = src[self.span.range()].trim_end();
+    /// The line where it starts, from 1.
+    pub fn line(&self, src: &str, lines: &LineIndex) -> usize {
+        lines.line_col(src, self.start.start).0
+    }
+
+    /// The first and last line of each part, in order. Steps can share lines:
+    /// what follows an `if` is a part of every step that gets there.
+    pub fn lines(&self, src: &str, lines: &LineIndex) -> Vec<(usize, usize)> {
         let line = |offset: usize| lines.line_col(src, offset as u32).0;
-        let start = self.span.start as usize;
-        (line(start), line(start + text.len()))
+        let ends = |part: &Span| {
+            let start = part.start as usize;
+            let text = src[part.range()].trim_end();
+            (line(start), line(start + text.len()))
+        };
+        let mut all: Vec<_> = self.parts.iter().map(ends).collect();
+        all.sort_unstable();
+        let mut out: Vec<(usize, usize)> = Vec::new();
+        for (first, last) in all {
+            match out.last_mut() {
+                Some(before) if first <= before.1 + 1 => before.1 = before.1.max(last),
+                _ => out.push((first, last)),
+            }
+        }
+        out
     }
 }
 
@@ -53,7 +74,8 @@ pub fn places(m: &Model) -> Vec<Place> {
                         (Some(a), Some(rest)) => format!("{}{rest}", m.actors[a as usize].name),
                         _ => unit.name.clone(),
                     },
-                    span: end.span,
+                    start: end.span,
+                    parts: vec![end.span],
                 });
             }
             UnitKind::Process => {
@@ -72,7 +94,8 @@ pub fn places(m: &Model) -> Vec<Place> {
                     out.push(Place {
                         key: Key::Step(a, at),
                         name: format!("{}.{label}", actor.name),
-                        span: step_span(code, at),
+                        start: start(code, at),
+                        parts: parts(code, at),
                     });
                 }
             }
@@ -104,15 +127,35 @@ pub fn key(m: &Model, state: &[Value], unit: u32) -> Option<Key> {
     }
 }
 
-/// From the start of a process step to the last thing it may do.
-fn step_span(code: &[Ins], at: usize) -> Span {
-    let mut span = code[at].span;
+/// The first thing that a process step does.
+fn start(code: &[Ins], at: usize) -> Span {
+    let mut pc = at;
+    // A loop has a `then`, so jumps alone do not go round.
+    while let I::Jump(to) = code[pc].i {
+        pc = to;
+    }
+    match code[pc].i {
+        I::End => code[at].span,
+        _ => code[pc].span,
+    }
+}
+
+/// Everything that a process step may do.
+fn parts(code: &[Ins], at: usize) -> Vec<Span> {
+    let first = start(code, at);
+    let mut out = vec![Span::new(first.start as usize, first.start as usize)];
     for pc in crate::json::step_code(code, at) {
-        if !matches!(code[pc].i, I::End) {
-            span.end = span.end.max(code[pc].span.end);
+        let span = code[pc].span;
+        match code[pc].i {
+            I::Jump(_) | I::End => {}
+            // These have the span of the whole loop.
+            I::Then { .. } | I::ForInit(..) | I::ForNext { .. } => {
+                out.push(Span::new(span.start as usize, span.start as usize));
+            }
+            _ => out.push(span),
         }
     }
-    span
+    out
 }
 
 /// A step, and whether any run that was looked at takes it.
@@ -123,25 +166,28 @@ pub struct Covered {
 }
 
 /// Which steps happened, given how often each unit took one and the kinds of
-/// events that were seen. Two steps with one label count as one.
+/// events that were seen.
 pub(crate) fn coverage(m: &Model, fired: &[u64], events: &[(Vec<Event>, bool)]) -> Vec<Covered> {
-    let covered = |place: Place| {
+    let mut out: Vec<Covered> = Vec::new();
+    for place in places(m) {
         let happened = match place.key {
             Key::Program(p) => m.units.iter().zip(fired).any(|(unit, &n)| {
                 n > 0 && matches!(unit.kind, UnitKind::Program { prog, .. } if prog == p)
             }),
-            Key::Step(a, at) => {
-                let process = m.actors[a as usize].process.as_ref();
-                let label = process.map(|p| p.label_at[&at]);
-                events.iter().flat_map(|(all, _)| all).any(|event| {
-                    matches!(event, Event::Step { who: Some((actor, _)), name }
-                        if *actor == a && Some(*name) == label)
-                })
-            }
+            Key::Step(a, wanted) => events.iter().flat_map(|(all, _)| all).any(|event| {
+                matches!(event, Event::Step { who: Some((actor, _)), at, .. }
+                    if (*actor, *at as usize) == (a, wanted))
+            }),
         };
-        Covered { place, happened }
-    };
-    places(m).into_iter().map(covered).collect()
+        // A step before a `for` and one at the end of its body start at the
+        // same line.
+        let same = |c: &&mut Covered| c.place.name == place.name && c.place.start == place.start;
+        match out.iter_mut().find(same) {
+            Some(known) => known.happened |= happened,
+            None => out.push(Covered { place, happened }),
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -178,19 +224,59 @@ actor W count 2:
     fn steps_are_found_where_they_are_written() {
         let report = crate::check(SRC).unwrap().remove(0);
         let text = |c: &Covered| {
-            let (first, last) = c.place.lines(SRC, &LineIndex::new(SRC));
-            (c.place.name.clone(), first, last, c.happened)
+            let index = LineIndex::new(SRC);
+            let lines = c.place.lines(SRC, &index);
+            let line = c.place.line(SRC, &index);
+            format!("{} {line} {lines:?} {}", c.place.name, c.happened)
         };
         let all: Vec<_> = report.coverage.iter().map(text).collect();
         let expected = [
-            ("Up", 5, 7, true),
-            ("Never", 9, 11, false),
-            ("W.start", 16, 19, true),
-            ("W.rest", 20, 21, false),
-            ("W.on Ping", 22, 23, false),
+            "Up 5 [(5, 7)] true",
+            "Never 9 [(9, 11)] false",
+            "W.start 16 [(16, 19)] true",
+            "W.rest 20 [(15, 15), (20, 21)] false",
+            "W.on Ping 22 [(22, 23)] false",
         ];
-        let expected =
-            expected.map(|(name, first, last, yes)| (name.to_string(), first, last, yes));
+        assert_eq!(all, expected);
+    }
+
+    #[test]
+    fn steps_with_one_label_or_line_are_told_apart() {
+        let src = "\
+var x: 0..9 = 0
+actor W:
+    process:
+        if x == 1:
+            x = 2
+            then again
+            x = 3
+        else:
+            x = 4
+        then work
+        x = 5
+        then again
+        when x == 9
+        x = 6
+        then work
+        for i in 1..2:
+            x = 7
+            then work
+";
+        let report = crate::check(src).unwrap().remove(0);
+        let index = LineIndex::new(src);
+        let text = |c: &Covered| {
+            let lines = c.place.lines(src, &index);
+            let line = c.place.line(src, &index);
+            format!("{} {line} {lines:?} {}", c.place.name, c.happened)
+        };
+        let all: Vec<_> = report.coverage.iter().map(text).collect();
+        let expected = [
+            "W.start 4 [(4, 6), (9, 10)] true",
+            "W.again 7 [(7, 7), (10, 10)] false",
+            "W.work 11 [(11, 12)] true",
+            "W.again 13 [(13, 15)] false",
+            "W.work 16 [(16, 18)] false",
+        ];
         assert_eq!(all, expected);
     }
 

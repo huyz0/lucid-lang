@@ -317,6 +317,7 @@ pub(crate) fn steps(m: &Model, state: &[Value], u: usize, out: &mut Vec<Step>) {
                 step: event.map(|name| Event::Step {
                     who: unit.owner,
                     name,
+                    at: 0,
                 }),
                 progress: *progress,
                 process: false,
@@ -538,6 +539,7 @@ fn process_step(m: &Model, state: &[Value], unit: &Unit, out: &mut Vec<Step>) {
         step: Some(Event::Step {
             who: Some((a, c)),
             name,
+            at: pc as u32,
         }),
         progress: p.progress.contains(&pc),
         process: true,

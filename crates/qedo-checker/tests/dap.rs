@@ -208,6 +208,8 @@ fn step_through_a_failure() {
     assert!(said.ends_with("This run breaks \"money is conserved\".\n"));
     let start = e.frames();
     assert_eq!(start.len(), 1);
+    let scopes = e.ask("scopes", json!({"frameId": 1})).unwrap()["scopes"].take();
+    assert_eq!(scopes[0]["name"], "Variables", "nothing changed yet");
     assert_eq!(start[0]["name"], "0. initial state");
     assert_eq!(start[0]["presentationHint"], "label");
     assert_eq!(start[0]["source"], Value::Null);
@@ -231,6 +233,10 @@ fn step_through_a_failure() {
     let copies = e.scope("Actors");
     assert_eq!(copies[0].0, "Transfer[1] = at read_bob");
     assert_eq!(copies[1].0, "Transfer[2] = at start");
+    // The actor that took the step needs no name.
+    let own = |e: &mut Editor, name: &str| e.ask("evaluate", json!({"expression": name}));
+    assert_eq!(own(&mut e, "a").unwrap()["result"], "50");
+    assert!(own(&mut e, "c").is_err());
     let parts: Vec<_> = e.list(&copies[0].1).into_iter().map(|v| v.0).collect();
     assert_eq!(parts, ["a = 50", "b = 0"]);
 
@@ -285,7 +291,10 @@ fn breakpoints_stop_at_the_step_around_a_line() {
     assert_eq!(e.ask("next", json!({})), Err("nothing runs yet".into()));
     let launch = json!({"program": path, "stopOnEntry": false});
     e.ask("launch", launch).unwrap();
-    assert_eq!(set(&mut e, &path, &[16, 4]), [Some(15), None]);
+    assert_eq!(set(&mut e, &path, &[16, 30]), [Some(16), None]);
+    // The next line with a step stands for one without.
+    assert_eq!(set(&mut e, &path, &[4, 16]), [Some(11), Some(16)]);
+    assert_eq!(set(&mut e, &path, &[16]), [Some(16)]);
     assert_eq!(set(&mut e, &example("bank.qed"), &[16]), [None]);
     e.ask("configurationDone", json!({})).unwrap();
     assert_eq!(e.wait("stopped")["reason"], "breakpoint");
@@ -302,7 +311,7 @@ fn breakpoints_stop_at_the_step_around_a_line() {
         "the last step breaks a rule"
     );
     // Breakpoints can change while the run stands still.
-    assert_eq!(set(&mut e, &path, &[12]), [Some(11)]);
+    assert_eq!(set(&mut e, &path, &[12]), [Some(12)]);
     assert_eq!(e.go("reverseContinue").0, "breakpoint");
     e.close();
 }
@@ -311,8 +320,8 @@ fn breakpoints_stop_at_the_step_around_a_line() {
 fn a_run_that_repeats_goes_round() {
     let model = Model::new(
         "round",
-        "var x: 0..2 = 0\naction Up:\n    when x < 2\n    x += 1\naction Down:\n    \
-         when x == 2\n    x = 1\nexpect \"back\": eventually always x == 0\n",
+        "var x: 0..3 = 0\naction Up:\n    when x < 3\n    x += 1\naction Down:\n    \
+         when x == 3\n    x = 1\nexpect \"back\": eventually always x == 0\n",
     );
     let mut e = Editor::debug(json!({"program": model.path(), "property": "back"}));
     while !e.go("next").2.contains("repeats forever") {}
@@ -322,8 +331,10 @@ fn a_run_that_repeats_goes_round() {
     let start: usize = start.split_once(';').unwrap().0.parse().unwrap();
     let (_, _, again) = e.go("next");
     assert!(again.starts_with(&format!("{}. ", start + 1)), "{again}");
+    e.said();
     assert_eq!(e.go("continue").2, name);
     assert_eq!(e.go("continue").2, name, "once around");
+    assert_eq!(e.said(), "");
     e.close();
 }
 
@@ -331,6 +342,7 @@ fn a_run_that_repeats_goes_round() {
 const RICH: &str = "\
 type Msg = Data(n: 0..2) | Stop
 type Point = { left: 0..2, right: bool }
+channel spare: Msg max 1
 channel net: Msg max 2 (lossy)
 var pair: (0..2, bool) = (1, true)
 var seen: set of 0..2 = {2}
@@ -342,6 +354,9 @@ var free: bool or none = none
 
 action Push:
     send Data(1) on net
+
+actor Idle:
+    var on_time: bool = true
 
 actor Node count 2 (may crash):
     timer wait: 0..1
@@ -409,7 +424,7 @@ fn walk_by_hand_and_open_every_value() {
     let at = |line, name: &str| ("step".to_string(), line, name.to_string());
     let push = at(line("action Push"), "1. Push, sent Data(n: 1)");
     assert_eq!(e.go("next"), push);
-    assert_eq!(e.texts("Channels"), ["net = [Data(n: 1)]"]);
+    assert_eq!(e.texts("Channels"), ["spare = []", "net = [Data(n: 1)]"]);
     let take = |e: &mut Editor, text: &str| {
         let steps = e.ask("qedo/steps", json!({})).unwrap()["steps"].take();
         let steps = steps.as_array().unwrap().iter();
@@ -421,7 +436,10 @@ fn walk_by_hand_and_open_every_value() {
     assert_eq!(lost, line("channel net"));
     let (_, crashed, _) = take(&mut e, "Node[1] crashes");
     assert_eq!(crashed, line("actor Node"));
-    assert_eq!(e.texts("Actors"), ["Node[1] = crashed", "Node[2] = "]);
+    assert_eq!(
+        e.texts("Actors"),
+        ["Idle = ", "Node[1] = crashed", "Node[2] = "]
+    );
     // Another way from an earlier state: the steps after it are forgotten.
     e.go("stepBack");
     e.go("stepBack");
@@ -444,7 +462,9 @@ fn walk_by_hand_and_open_every_value() {
     let view = e.ask("qedo/view", json!({})).unwrap();
     assert_eq!(view["at"], 2);
     let document: Value = serde_json::from_str(view["document"].as_str().unwrap()).unwrap();
-    let run = &document["models"][0]["check"]["results"][0]["trace"]["steps"];
+    let check = &document["models"][0]["check"];
+    assert_eq!((&check["states"], &check["steps"]), (&json!(3), &json!(2)));
+    let run = &check["results"][0]["trace"]["steps"];
     assert_eq!(run.as_array().unwrap().len(), 3);
     let missing = e.go_with("qedo/take", json!({"step": 99}));
     assert_eq!(missing.2, received.2);
@@ -463,6 +483,16 @@ fn time_and_new_actors_have_lines_too() {
     assert_eq!(e.texts("Actors"), ["Boss = ", "Worker[1] = at start"]);
     let tick = e.go_with("qedo/take", json!({"step": 1}));
     assert_eq!((tick.1, tick.2.as_str()), (2, "2. time passes"));
+    e.close();
+    let model = Model::new(
+        "ends",
+        "var x: 0..1 = 0\naction Up:\n    when x == 0\n    x = 1\n",
+    );
+    let mut e = Editor::debug(json!({"program": model.path(), "walk": true}));
+    e.go("next");
+    e.said();
+    assert_eq!(e.go("next").2, "1. Up");
+    assert_eq!(e.said(), "No step is possible here.\n");
     e.close();
 }
 
@@ -496,6 +526,16 @@ fn a_step_that_goes_wrong_is_trouble() {
         "a rule about the start"
     );
     assert!(e.said().contains("initial state 1 of 0..1."));
+    e.close();
+    let bad = Model::new(
+        "bad start",
+        "var x: 0..5 = 5\naction Up:\n    when x < 5\n    x += 1\nexpect \"less\": always x < 5\n",
+    );
+    let mut e = Editor::new(json!({}));
+    let launch = json!({"program": bad.path(), "stopOnEntry": false});
+    e.ask("launch", launch).unwrap();
+    e.ask("configurationDone", json!({})).unwrap();
+    assert_eq!(e.wait("stopped")["reason"], "exception");
     e.close();
 }
 
@@ -563,6 +603,14 @@ fn what_to_debug() {
     assert_eq!(code, 1);
     let fine = example("lock.qed");
     assert_eq!(refused(json!({"program": fine, "noDebug": true})).1, 0);
+
+    let (_, code) = refused(json!({"program": fine, "noDebug": true, "timeLimit": 0}));
+    assert_eq!(code, 3, "not finished");
+    let odd = Model::new("odd start", "var x: 0..1 = 7\naction Up:\n    x = 1\n");
+    let (said, code) = refused(json!({"program": odd.path()}));
+    assert!(said.contains("`x` is 7"), "{said}");
+    assert!(!said.contains("constants"), "{said}");
+    assert_eq!(code, 2);
 
     let mut e = Editor::new(json!({}));
     let missing = e.ask("launch", json!({})).unwrap_err();

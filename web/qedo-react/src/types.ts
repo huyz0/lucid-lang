@@ -130,8 +130,10 @@ export interface Check {
 /** A step as the model writes it, and whether a run that was checked takes it. */
 export interface Covered {
   name: string;
+  /** Where it starts. */
   line: number;
-  end_line: number;
+  /** The first and last line of each part. Steps can share lines. */
+  lines: [number, number][];
   happened: boolean;
 }
 

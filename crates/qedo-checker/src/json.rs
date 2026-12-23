@@ -701,11 +701,20 @@ fn check(w: &mut W, src: &str, lines: &LineIndex, m: &Model, roles: &[Role], r: 
         w.open('{');
         w.key("name");
         w.str(&c.place.name);
-        let (first, last) = c.place.lines(src, lines);
         w.key("line");
-        w.num(first);
-        w.key("end_line");
-        w.num(last);
+        w.num(c.place.line(src, lines));
+        w.key("lines");
+        w.open('[');
+        for (first, last) in c.place.lines(src, lines) {
+            w.item();
+            w.open('[');
+            for line in [first, last] {
+                w.item();
+                w.num(line);
+            }
+            w.close(']');
+        }
+        w.close(']');
         w.key("happened");
         w.bool(c.happened);
         w.close('}');
@@ -826,7 +835,7 @@ fn who(w: &mut W, m: &Model, who: &Option<(u32, u32)>) {
 fn event(w: &mut W, m: &Model, ev: &Event) {
     w.open('{');
     match ev {
-        Event::Step { who: x, name } => {
+        Event::Step { who: x, name, .. } => {
             w.key("kind");
             w.str("step");
             who(w, m, x);

@@ -446,7 +446,7 @@ pub fn describe_step(m: &Model, unit: Option<u32>, events: &[Event]) -> String {
     let mut named = false;
     for ev in events {
         match ev {
-            Event::Step { who, name } => {
+            Event::Step { who, name, .. } => {
                 if matches!(unit.kind, UnitKind::Process) {
                     let who = who
                         .map(|(a, c)| m.actor_copy_name(a, c))
