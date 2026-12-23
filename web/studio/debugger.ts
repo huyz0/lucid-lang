@@ -126,13 +126,17 @@ export function createDebugger(options: Options) {
   // What the worker has not answered, oldest first. It does one after the
   // other, also for a session that is over.
   const waiting = new Map<number, Question>();
-  const timers = new Map<number, number>();
   let last = 0,
+    timer = 0,
     // Grows with each session and each picture, so that late answers are dropped.
     turn = 0,
     session = 0,
     queue = Promise.resolve(),
+    // Between the two, a session begins and nothing else may be asked.
+    starting = false,
     running = false,
+    // The breakpoints are not those that the debugger knows.
+    changed = false,
     said: string[] = [],
     stopped: { reason?: string; text?: string } | null = null;
   // A check is running, or it is over, or the debugger broke down after it.
@@ -157,15 +161,7 @@ export function createDebugger(options: Options) {
     const debug = ++last;
     return new Promise((resolve, reject) => {
       waiting.set(debug, { session, watch, resolve, reject });
-      timers.set(
-        debug,
-        window.setTimeout(() => {
-          fail(
-            "took longer than 15 seconds",
-            "Reduce the model bounds, then validate again.",
-          );
-        }, LIMIT),
-      );
+      if (waiting.size === 1) limit();
       options.send({
         debug,
         command,
@@ -173,6 +169,18 @@ export function createDebugger(options: Options) {
         ...(source == null ? {} : { source }),
       });
     });
+  }
+
+  /** Limits the time of the oldest question. The others only wait. */
+  function limit() {
+    clearTimeout(timer);
+    if (!waiting.size) return;
+    timer = window.setTimeout(() => {
+      fail(
+        "took longer than 15 seconds",
+        "Reduce the model bounds, then validate again.",
+      );
+    }, LIMIT);
   }
 
   /** Takes what the worker says. */
@@ -184,9 +192,8 @@ export function createDebugger(options: Options) {
       fail("stopped unexpectedly");
       return;
     }
-    clearTimeout(timers.get(data.debug));
-    timers.delete(data.debug);
     waiting.delete(data.debug);
+    limit();
     if (asked.session !== session) return;
     let answer = () => {
       asked.reject(Error("The debugger gave no answer."));
@@ -203,18 +210,12 @@ export function createDebugger(options: Options) {
     answer();
   }
 
-  /** The oldest question is the one that the worker did not get over. */
   function fail(what: string, advice = "Validate again.") {
-    const [stuck] = waiting.values();
-    const watch = stuck?.watch;
-    let reason = `The debugger ${what}. ${advice}`;
-    if (watch != null) {
-      // Otherwise each later session would break down in the same way.
-      unwatch(watch);
-      typed = watch;
-      reason = `The watched expression "${watch}" ${what}, so it is no longer watched. Validate again.`;
-    }
-    abandon();
+    const watch = giveUp();
+    const reason =
+      watch == null
+        ? `The debugger ${what}. ${advice}`
+        : `The watched expression "${watch}" ${what}, so it is no longer watched. Validate again.`;
     state = "broken";
     options.broken(reason);
     end(reason, true);
@@ -227,9 +228,24 @@ export function createDebugger(options: Options) {
 
   /** The worker is gone, and so are its answers. */
   function abandon() {
-    for (const timer of timers.values()) clearTimeout(timer);
-    timers.clear();
+    clearTimeout(timer);
     waiting.clear();
+  }
+
+  /**
+   * Leaves the question that the worker does not get over, the oldest one. If
+   * it is about a watched expression, returns that and leaves it to be
+   * corrected. Otherwise each later session would hang in the same way.
+   */
+  function giveUp() {
+    const [stuck] = waiting.values();
+    abandon();
+    const watch = stuck?.watch;
+    if (watch != null) {
+      unwatch(watch);
+      typed = watch;
+    }
+    return watch;
   }
 
   /** Does one thing after the other. */
@@ -256,7 +272,7 @@ export function createDebugger(options: Options) {
     said = [];
     stopped = null;
     if (running) options.mark(null);
-    running = false;
+    starting = running = false;
     $("preview").classList.remove("stepping");
     frames = [];
     total = frame = 0;
@@ -286,7 +302,10 @@ export function createDebugger(options: Options) {
     return ask("launch", { program: "model.qed", ...args });
   }
 
-  async function sendBreakpoints() {
+  const outdated = () => changed;
+
+  async function sendBreakpoints(): Promise<void> {
+    changed = false;
     const asked = options.breakpoints();
     if (!asked.length) {
       await ask("setBreakpoints", {
@@ -301,6 +320,8 @@ export function createDebugger(options: Options) {
       breakpoints: asked.map(({ line }) => ({ line })),
     });
     if (mine !== turn) return;
+    // Another click came first, and these places would undo it.
+    if (outdated()) return sendBreakpoints();
     const found = v.parse(answers.breakpoints, body).breakpoints;
     options.place(
       asked.map(({ line }, i) => ({
@@ -314,6 +335,7 @@ export function createDebugger(options: Options) {
     forget();
     notice = "";
     trouble = false;
+    starting = true;
     const mine = turn;
     options.show();
     panel.replaceChildren(el("small", "Starting…", "debugNote"));
@@ -321,11 +343,13 @@ export function createDebugger(options: Options) {
       await open({ ...how });
       await sendBreakpoints();
       await ask("configurationDone");
+      while (outdated()) await sendBreakpoints();
       if (mine !== turn) return;
       if (!stopped) {
         end(said.join("").trim() || "There is nothing to step through.", true);
         return;
       }
+      starting = false;
       running = true;
       $("preview").classList.add("stepping");
       about = said.join("").trim();
@@ -380,9 +404,6 @@ export function createDebugger(options: Options) {
 
   async function draw() {
     const mine = ++turn;
-    const focus = document.activeElement?.closest<HTMLElement>("[data-focus]");
-    const kept =
-      focus && panel.contains(focus) ? focus.dataset.focus : undefined;
     const shown = frames[frame];
     if (!shown) return;
     const page = document.createDocumentFragment();
@@ -399,12 +420,17 @@ export function createDebugger(options: Options) {
     page.append(await values(shown), await watches(shown), history());
     if (mine !== turn) return;
     const top = panel.scrollTop;
+    const active = document.activeElement;
+    const inside = panel.contains(active);
+    const kept = active?.closest<HTMLElement>("[data-focus]")?.dataset.focus;
     panel.replaceChildren(page);
     panel.scrollTop = top;
-    if (kept)
-      [...panel.querySelectorAll<HTMLElement>("[data-focus]")]
-        .find((node) => node.dataset.focus === kept)
-        ?.focus({ preventScroll: true });
+    if (inside) {
+      const nodes = [...panel.querySelectorAll<HTMLElement>("[data-focus]")];
+      const same = nodes.find((node) => node.dataset.focus === kept);
+      const next = panel.querySelector<HTMLElement>("[data-command=next]");
+      (same ?? next)?.focus({ preventScroll: true });
+    }
     options.mark(shown.line || null);
     $("debugStatus").textContent = [shown.name, notice].join(". ");
   }
@@ -445,9 +471,11 @@ export function createDebugger(options: Options) {
     }
     const stop = button("X", "Stop debugging", () => {
       const busy = waiting.size > 0;
-      if (busy) abandon();
+      if (busy) {
+        giveUp();
+        options.interrupt();
+      }
       end();
-      if (busy) options.interrupt();
       panel.querySelector("button")?.focus();
     });
     stop.dataset.command = "stop";
@@ -647,7 +675,7 @@ export function createDebugger(options: Options) {
 
   /** What can be debugged, while nothing is. */
   function render() {
-    if (running) return;
+    if (starting || running) return;
     $("debugStatus").textContent = notice;
     const page = document.createDocumentFragment();
     if (notice) {
@@ -766,6 +794,7 @@ export function createDebugger(options: Options) {
     },
     /** The person changed the breakpoints. */
     breakpointsChanged() {
+      changed = true;
       then(sendBreakpoints);
     },
   };

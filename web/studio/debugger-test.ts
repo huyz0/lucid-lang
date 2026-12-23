@@ -314,6 +314,31 @@ export async function testDebugger(page: Page) {
   await walk();
   assert.equal(await watched.count(), 2, "those from before");
 
+  // Another tab in between does not disturb the start.
+  await press("stop");
+  await own.getByRole("button").waitFor();
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>(".debugOwn button")?.click();
+    document.getElementById("debugTab")?.click();
+  });
+  await at("0. initial state");
+
+  // The focus stays in the debugger when its button goes away.
+  await next.first().focus();
+  await page.keyboard.press("Enter");
+  await at("1. Up");
+  await next.first().waitFor();
+  await run.last().click();
+  await panel.getByRole("button", { name: "Go back to this step" }).focus();
+  await page.keyboard.press("Enter");
+  await panel.getByText("What can happen next").waitFor();
+  assert.equal(
+    await page.evaluate(() =>
+      document.activeElement?.getAttribute("data-command"),
+    ),
+    "next",
+  );
+
   // Stop does not wait for an answer.
   await watch.fill(slow);
   await watch.press("Enter");
@@ -322,5 +347,36 @@ export async function testDebugger(page: Page) {
   await page.clock.fastForward(16000);
   assert.equal(await panel.getByText("15 seconds").count(), 0);
   assert.equal(await page.locator("#badge").innerText(), "All passed");
+
+  // It comes back to the constants that were chosen.
+  await edit(
+    "const N = 1\nvar x: 0..5 = 0\naction Up:\n    x = N\ncheck:\n    N in 1..4\n",
+  );
+  await page.clock.fastForward(1000);
+  await checked();
+  await page.selectOption("#model", { index: 2 });
+  await own.getByRole("button").click();
+  await panel.getByText("with N = 3 is yours").waitFor();
+  await watch.fill(slow);
+  await watch.press("Enter");
+  await press("stop");
+  await checked();
+  assert.equal(await page.locator("#model").inputValue(), "2");
+
+  // Without the results of a check, another worker takes over at once.
+  await edit(
+    "var x: 0..5000 = 0\naction A:\n    when x < 5000 and (all i, j in 0..1000: i + j >= 0)\n    x += 1\n",
+  );
+  await page.clock.fastForward(1000);
+  await page.waitForTimeout(300);
+  await page.clock.fastForward(15000);
+  await page.getByText("Check exceeded 15 seconds.").waitFor();
+  await own.getByRole("button").click();
+  await at("0. initial state");
+  await watch.fill(slow);
+  await watch.press("Enter");
+  await press("stop");
+  await own.getByRole("button").click();
+  await panel.getByText("Starting…").waitFor();
   await page.reload();
 }

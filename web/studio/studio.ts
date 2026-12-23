@@ -1101,8 +1101,8 @@ const debug = createDebugger({
     errors([{ message: why }]);
   },
   interrupt() {
-    if (models.length) {
-      validate();
+    if (model) {
+      validate({ layout: shownGraph(model) });
       return;
     }
     worker?.terminate();
@@ -1192,6 +1192,17 @@ function addDiagnostics(container: HTMLElement, items: T.Diagnostic[]) {
   }
 }
 let started: number;
+/** What the graph shows, for a check that comes back to it. */
+function shownGraph(model: T.Model): Resume {
+  return {
+    grouping,
+    zoom,
+    showLabels,
+    selected,
+    index: models.indexOf(model),
+    ...(large ? { explorer: large.snapshot() } : {}),
+  };
+}
 function saveLayout(
   remove = false,
   origin?: DOMMatrix,
@@ -1211,15 +1222,7 @@ function saveLayout(
     toast("Layout already saved in view");
     return;
   }
-  const resume = {
-    grouping,
-    zoom,
-    showLabels,
-    selected,
-    index: models.indexOf(model),
-    ...(large ? { explorer: large.snapshot() } : {}),
-    ...(origin ? { origin } : {}),
-  };
+  const resume = { ...shownGraph(model), ...(origin ? { origin } : {}) };
   current.layoutGroup = grouping;
   editor.apply(source);
   validate({ layout: resume });
