@@ -8,9 +8,13 @@ actor C count N:
 actor D in S:
     action Go:
         x = 0
+actor E in {10 * i for i in 1..N}:
+    action Go:
+        x = 0
 expect "bound": always x < 2
 expect "reach": possible x == 2
 expect "names: of a set": never (D[a].Go then D[b].Go)
 scenario "both": C[1].Go then C[2].Go
+scenario "keys": E[10].Go then E[20].Go
 check:
     N in 1..2

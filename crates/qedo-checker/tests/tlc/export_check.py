@@ -153,6 +153,9 @@ def compare(tlc, folder, module, check, left_out):
     cut = set(check["incomplete"]) - {"int"}
     if check["error"]:
         return "skip", "no initial state" if "initial" in check["error"] else check["error"]
+    if check["states"] == 0:
+        # TLC still reports a rule that is false whatever the state.
+        return "skip", "no initial state"
     verdicts = {r["name"]: r["verdict"] for r in check["results"]}
     broken = verdicts.pop("no runtime errors") == "fails"
     # The states until something goes wrong.

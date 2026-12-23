@@ -610,7 +610,11 @@ fn rule(
                 lasting = true;
                 let steps: Vec<String> =
                     shape.units.iter().filter_map(|u| progress(w, u)).collect();
-                text += "ProgressStep ==\n";
+                text += match steps[..] {
+                    // No run gets to one.
+                    [] => "ProgressStep == FALSE\n",
+                    _ => "ProgressStep ==\n",
+                };
                 for s in steps {
                     text += &format!("    \\/ {s}\n");
                 }

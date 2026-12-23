@@ -117,6 +117,9 @@ Some differences remain, because TLC works in another way:
 - TLC computes a value only when it needs it. Qedo reports that `let z = 3 / y`
   divides by zero even if nothing uses `z`, or if a later `when` stops the
   step. The same goes for a value that the step replaces later on. TLC says nothing there.
+- In `some i in S: 1 / i == 1`, Qedo ignores a value that goes wrong if another
+  one decides the result, and so does `all`. TLC stops at the first that goes
+  wrong.
 - A record or message that is built but neither stored nor sent, as in
   `when m != Data(n: x + 1)`, may hold an `int` outside of `int in`. TLC goes
   on where Qedo ends the search.
