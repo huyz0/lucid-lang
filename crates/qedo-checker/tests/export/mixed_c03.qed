@@ -1,0 +1,17 @@
+type Msg = Data(v: list of 0..1 max 2) | Log(v: map 0..1 to bool) | N
+var m: Msg = N
+var s: set of Msg = {}
+action A:
+    m = Data(v: [1, 0])
+    s = s | {m}
+action B:
+    m = Log(v: {0: true, 1: false})
+    s = with(s, m)
+action C:
+    match m:
+        case Data(v: [1, 0]):
+            m = N
+        case Log(v: x):
+            m = N if x[0] else Data(v: [])
+expect "a": possible len(s) == 2
+expect "b": never m == Data(v: [])

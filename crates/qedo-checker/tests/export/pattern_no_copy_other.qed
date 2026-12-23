@@ -1,0 +1,15 @@
+# The other actor sends the message, and there is no second copy.
+type M = Hi | Ho
+channel c: M max 1
+var g: 0..1 = 0
+actor P count 1:
+    on _ from c:
+        when true
+actor S:
+    action Up:
+        when g == 0
+        g = 1
+        send Hi on c
+expect "x": always (last step is P[2] sends Hi implies g == 0)
+check:
+    deadlock off

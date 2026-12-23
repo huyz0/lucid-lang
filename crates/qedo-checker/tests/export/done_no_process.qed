@@ -1,0 +1,8 @@
+# Without a process no copy is ever done, but there has to be one.
+actor A count 2:
+    var friend: A or none = me
+    action Go:
+        friend = none
+expect "someone": always not (A[1].friend is done)
+check:
+    deadlock off

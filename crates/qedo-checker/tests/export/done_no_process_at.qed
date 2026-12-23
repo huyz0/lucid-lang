@@ -1,0 +1,14 @@
+actor A count 2:
+    var up: bool = false
+    action Go:
+        up = true
+var i: 1..3 = 1
+action Next:
+    when i < 3 and not (A[i] is done)
+    i += 1
+action After:
+    when i == 3 and not (A[i] is done)
+    i = 1
+expect "me": always (all a in A: not (a is done))
+check:
+    deadlock off

@@ -1,0 +1,11 @@
+# Each step leaves the range of `int` half-way, or at its end.
+var row: list of int max 2 = [0]
+actor Worker:
+    process:
+        loop:
+            row = row + [9]
+            row = [1]
+            then more
+            row = [row[0] + 1]
+check:
+    int in 0..3

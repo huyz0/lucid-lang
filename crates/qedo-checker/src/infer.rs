@@ -132,8 +132,12 @@ fn known(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>, wide: Option<Wid
             }
             _ => None,
         },
-        K::Index(b, _) => match ty(b)? {
+        K::Index(b, i) => match present(ty(b)?) {
             Ty::Map(_, v) | Ty::List(v, _) => Some(*v),
+            Ty::Tuple(ts) => match i.k {
+                K::Lit(Value::Int(i)) => ts.get(usize::try_from(i).ok()?).cloned(),
+                _ => ts.iter().all(|t| *t == ts[0]).then(|| ts[0].clone()),
+            },
             _ => None,
         },
         K::Was(x) => ty(x),
@@ -210,7 +214,7 @@ fn of_actor(v: &Value, t: &Ty) -> bool {
 }
 
 /// The type of the values of `t` other than `none`.
-fn present(t: Ty) -> Ty {
+pub fn present(t: Ty) -> Ty {
     match t {
         Ty::Optional(t) => present(*t),
         t => t,

@@ -1,0 +1,9 @@
+# There is no copy 0.
+var n: 0..2 = 1
+actor P count 2:
+    var x: 0..1 = 0
+    action C:
+        when P[n] == me
+        x = 1
+action A:
+    n = (n + 1) mod 3

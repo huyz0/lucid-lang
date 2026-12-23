@@ -72,6 +72,7 @@ export const groups: { label: string; pages: Page[] }[] = [
       { from: "design/induction.md", to: "induction", label: "Proofs for every size" },
       { from: "design/refinement.md", to: "refinement", label: "Refinement" },
       { from: "design/patterns.md", to: "patterns", label: "Patterns" },
+      { from: "design/tla-export.md", to: "tla-export", label: "Export to TLA+" },
     ],
   },
   {

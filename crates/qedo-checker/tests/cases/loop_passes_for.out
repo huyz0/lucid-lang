@@ -1,0 +1,6 @@
+Checking model
+  ✓ "s" holds; it is reached in 1 step:
+    0. initial state: s = {0}, l = [], Changing is at start, Empty_list is at start, Range_ is at start, Names is at start, Items is at start, Written is at start, In_order is at start, No_range is at start, Later is at start, Last.n = 0, Last is at start
+    1. Empty: s = {}
+  ✓ no runtime errors
+All 2 properties hold in all 1,728 reachable states.

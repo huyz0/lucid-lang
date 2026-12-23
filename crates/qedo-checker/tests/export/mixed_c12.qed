@@ -1,0 +1,50 @@
+type Co = red | green
+type Rec = { p: list of 0..2 max 2, q: ((bool, 0..1), bool), x: set of (bool, bool) }
+type Uni = Aa(u: 0..2, v: map 0..1 to bool or none) | Bb(u: bool) | Cc
+var v0: Uni = Aa(u: 1, v: {0: none, 1: none})
+var v1: list of Rec max 2 = [Rec { p: [], q: ((true, 1), false), x: {(false, true)} }]
+channel net: Uni max 1 (reorder)
+actor P count 2:
+    var n1: Co = red
+    var n2: (set of (P, Co), bool) = ({(P[2], green), (P[2], red)}, true)
+    action G:
+        n1 = n1
+        if n2[1]:
+            let h1 = v1[0].q
+            me.n2[1] = me.n2[1]
+        else:
+            for i2, j3 in me.n2[0]:
+                let h4 = n2
+        if (all w5 in me.n2[0]: (w5 == (P[1], w5[1]))):
+            for i6 in v1:
+                n2[0] = me.n2[0]
+            let h7 = n1
+        n2[0] = n2[0]
+    on Aa(u: uu, v: vv) from net:
+        me.n2[0] = {(me, n1), (P[1], me.n1)}
+        let h8 = me.n2[1]
+        match v0:
+            case Aa(u: g9, v: g10):
+                if (len(n2[0]) == 1):
+                    let h11 = g10[0]
+                    let h12 = me.n2
+            case Bb(u: _):
+                me.n1 = me.n1
+            case Cc:
+                n2 = me.n2
+            case _:
+                v1[0].q[1] = (false if n2[1] else true)
+        v1[1].q[1] = n2[1]
+action H:
+    let h13 = v1
+    v1 = v1
+    let h14 = v0
+    if len(v1) < 2: v1 = append(v1, Rec { p: [2, 1], q: ((false, 1), false), x: {(true, true), (false, true)} })
+    send Cc on net
+expect "r0": always (((v0 == Bb(u: true)) or (v1 == v1)) or ((v0 == v0) or (v0 != v0)))
+expect "r1": possible (v1[0] in v1)
+expect "r2": always ((Rec { p: [], q: ((true, v1[0].q[0][1]), false), x: {(false, false)} } in v1) or ((count w15, w16 in Co where w15 != w16: (w16 == w15)) > 1))
+expect "st": always (v0 == was v0 or (all w17 in v1: (w17.x == {(false, w17.q[1]), (w17.q[1], w17.q[1])})))
+check:
+    max states 4000
+    deadlock off

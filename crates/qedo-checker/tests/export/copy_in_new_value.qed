@@ -1,0 +1,54 @@
+# A copy in a field for names is the name, and so is one that goes straight to
+# a place for names.
+type Kind = a | b
+type Rec = { by: Kind, n: 0..1 }
+type Msg = Hi(from: Kind) | No
+var hits: 0..3 = 0
+var queue: list of Kind max 2 = []
+var leader: Kind or none = none
+var group: set of Kind = {}
+var pair: (Kind, 0..1) = (b, 0)
+var m: Msg = No
+def mk(k: Kind) = Rec { by: k, n: 1 }
+actor P in Kind:
+    var step: 0..5 = 0
+    action Message:
+        when step == 0
+        step = 1
+        let r = Hi(from: me)
+        m = r
+        match r:
+            case Hi(from: a):
+                hits += 1
+            case _:
+                hits = hits
+    action Record:
+        when step == 1
+        step = 2
+        match mk(me).by:
+            case b:
+                hits += 1
+            case _:
+                hits = hits
+    action Queue:
+        when step == 2 and len(queue) < 2
+        step = 3
+        queue = append(queue, me)
+        leader = me if leader == none else leader
+    action Set:
+        when step == 3
+        step = 4
+        group = group | {me}
+        pair = (me, 1) if m == Hi(from: me) else pair
+    action Leave:
+        when step == 4 and first(queue) == me
+        step = 5
+        queue = rest(queue) + ([me] if len(queue) == 1 else [])
+        group = with(group, me)
+expect "one": always hits < 2
+expect "none": always hits == 0
+expect "order": always (len(queue) == 2 implies leader == first(queue))
+expect "both": possible (a in group and b in group)
+expect "pair": always pair == (b, 0)
+check:
+    deadlock off

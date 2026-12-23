@@ -1,0 +1,34 @@
+# TLC cannot check a rule that is just a variable, or that has one as a part.
+var b: bool = true
+var x: 0..4 = 2
+var m: map 0..1 to bool = {0: true, 1: false}
+def lit_ = b
+def same = b and m[0]
+def sees(i: 0..1) = m[i]
+actor Lamp:
+    var lit: bool = true
+    action turn:
+        lit = not lit
+action T:
+    b = not b
+action U:
+    x = (x + 1) mod 5
+    m[1] = not m[1]
+expect "variable": b
+expect "both": b and m[0]
+expect "either": b or m[1]
+expect "definition": lit_
+expect "definition of two": same
+expect "call": sees(0)
+expect "not in a call": not sees(1)
+expect "field": Lamp.lit
+expect "fails": m[1]
+expect "not": not m[1]
+expect "each": for each i in 0..1: (b and (m[i] or i == 1))
+expect "product": b and x * x == 4
+expect "later": b and eventually not b
+expect "later of two": (b and m[0]) and (eventually not b and Lamp.lit)
+expect "later with a product": b and x * x == 4 and eventually not b
+expect "later or": m[1] or eventually not b
+expect "no variable": 1 in {1, 2}
+expect "no variable, later": 1 in {1, 2} and eventually not b

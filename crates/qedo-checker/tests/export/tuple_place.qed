@@ -1,0 +1,6 @@
+# The place in the tuple is only known during the step.
+var p: (0..1, 0..1) = (0, 0)
+var i: 0..2 = 0
+action A:
+    p[i] = 1
+    i = (i + 1) mod 3

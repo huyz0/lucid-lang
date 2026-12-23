@@ -1,0 +1,10 @@
+error: `P` has no variable `y`
+ --> 5:10
+  |
+5 |     P[1].y = 1
+  |          ^
+error: a monitor may read the model's variables but not change them
+ --> 8:9
+  |
+8 |         P[1].x = 1
+  |         ^^^^^^

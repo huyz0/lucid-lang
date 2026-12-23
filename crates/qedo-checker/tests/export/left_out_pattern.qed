@@ -1,0 +1,14 @@
+# The name `w` in the message hides the copy, which has no value then.
+type P = A(n: 0..1) | B(who: W)
+channel c: P max 1
+actor W count 2:
+    var k: 0..2 = 0
+    action Snd:
+        when k < 2
+        send B(who: me) on c
+        k += 1
+    on B(who: w) from c:
+        k = 0
+expect "b": for each w in W: never (w sends B(who: w) then, without w receives _, [w.k == 2])
+expect "c": never (W[1].Snd then immediately W[2].Snd)
+scenario "d": W[1].Snd then W[2].Snd

@@ -1,0 +1,36 @@
+type C = red | green
+type F = { a: list of 0..2 max 2, b: map C to 0..2 }
+const Prs = {(red, green), (green, green)}
+var fs: map C to F = map c in C: F { a: [], b: map d in C: 0 }
+var x: 0..2 = 0
+var g: C or none = none
+def pick_(x: 0..2, c: C) = (count y in fs[c].a: y == x) + (sum d in C where d != c: fs[c].b[d])
+action A(x_: C, y: C):
+    let x1 = pick_(x, x_)
+    if x1 > 0:
+        let v = x1 mod 3
+        fs[x_].b[y] = v
+        if v == 2:
+            let v2 = fs[y].b[x_]
+            fs[y].a = [v2]
+        else:
+            let v2 = fs[x_].b[y]
+            fs[x_].a = fs[y].a
+            x = v2
+    elif len(fs[y].a) < 2:
+        let v = len(fs[y].a)
+        fs[y].a = [v] + fs[y].a
+        fs[x_].b[y] = pick_(v, y) mod 3
+        x = min(pick_(0, y), 2)
+    else:
+        for x2, y2 in Prs:
+            if g != none:
+                fs[g].b[x2] = fs[y2].b[g]
+            g = y2 if g == x2 else x2
+expect "a": possible fs[red].a == [1, 0] and fs[green].b[red] == 1
+expect "b": always (all c in C: pick_(0, c) >= pick_(0, c) - x)
+expect "c": always (all c in C: (count c in C: fs[c].b[c] == 2) <= 2)
+expect "d": possible (some c, d in C where c != d: fs[c] == fs[d] and fs[c].a != [])
+expect "e": always (fs[red].a == was fs[red].a or (all x in fs[red].a: x in {0, 1, 2}))
+check:
+    max states 100000

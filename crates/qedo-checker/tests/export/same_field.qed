@@ -1,0 +1,23 @@
+# TLC compares fields in the order in which it finds their names, so these
+# would come before the one that tells the messages apart.
+type Name = ann | bob
+type Box = { key: 0..1 }
+type Msg = Take(owner: 0..1, key: 0..1) | Give(owner: Name, key: Name) | Read(size: 0..2, key: 0..1) | Write(size: 0..2, key: Name)
+var owner: Name = ann
+var box: Box = Box { key: 0 }
+var m: Msg = Take(owner: 0, key: 0)
+var total: 0..2 = 0
+channel net: Msg max 1 (reorder)
+action Hand:
+    when total == 0
+    owner = bob
+    m = Give(owner: owner, key: ann)
+action Send:
+    pick x from {Read(size: 1, key: 0), Write(size: 2, key: bob)}
+    send x on net
+actor Reader:
+    on x from net:
+        m = x
+        total = m.size
+expect "owner": always m != Take(owner: 1, key: 0)
+expect "size": always total <= 2 and m != Read(size: 0, key: 1)

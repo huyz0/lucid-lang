@@ -26,7 +26,7 @@ actor Helper pool 1:
 var l: list of 0..2 max 2 = [1, 2]
 var m: map Names to bool = {ana: true, ben: false}
 
-expect "membership": always (1 in l and ana in m and not (bob_absent() in l) and len(m) == 2 and {} == keys({}))
+expect "membership": always (1 in l and ana in m and not (bob_absent() in l) and len(m) == 2 and {} == keys({}) and [] == values({}))
 def bob_absent = 0
 expect "keyed actors": always (Person[ana] in {Person[ana]} and Listener.heard[Person[ana]] == Listener.heard[ana])
 expect "maps go through their keys": always ((all k in m: k in {ana, ben}) and (count k in m: m[k]) == 1)

@@ -103,7 +103,7 @@ Comprehensions look like Python: `{f(x) for x in S if P}`, `[x * 2 for x in l]`,
 | `if c:` / `elif c:` / `else:` | branching |
 | `match e:` then `case red:`, `case Data(n: k):`, `case _:` | match on enum or union; a plain name in a pattern binds |
 | `for x in S:` | loop over a finite set or list; `for a, b in S:` takes each pair in S apart |
-| `loop:` | repeat forever (processes only); each pass ends a step |
+| `loop:` | repeat forever (processes only); each pass ends a step, as if the body ended with `then` where it does not |
 | `then`, `then label`, `then label (progress)` | end the step (processes only) |
 | `stop` | end the process |
 | `fail "msg"` | reaching this is a violation |

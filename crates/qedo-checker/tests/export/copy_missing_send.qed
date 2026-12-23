@@ -1,0 +1,11 @@
+# There is no copy 0.
+var n: 0..2 = 1
+type M = Ping | Pong
+channel c per P: M max 1 (drop when full)
+actor P count 2:
+    on Ping from c[me]:
+        n = 1
+action A:
+    n = (n + 1) mod 3
+action B:
+    send Ping on c[P[n]]

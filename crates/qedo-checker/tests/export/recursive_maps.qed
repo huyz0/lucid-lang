@@ -1,0 +1,22 @@
+# The lists in `push` grow with each call; in `level` the first `{}` is a map.
+const K = {a, b}
+var m: map K to (list of 0..2 max 2) = {k: [] for k in K}
+var n: 0..2 = 0
+def push(q: map K to (list of 0..2 max 2), k: 0..2) = q if k == 0 else push({x: append(q[x], k) for x in K}, k - 1)
+def level(k: 0..2) = {} if k == 0 or len(level(k - 1)) == 9 else {x: k for x in reached(k)}
+def reached(k: 0..2) = {0} if k == 0 else {y for y in 0..2 if y in level(k - 1)} | {k}
+def cost(k: 0..2) = {x: 1 for x in K} if k == 1 else {}
+def mark(q: map 0..2 to int, k: 0..2) = len(q) if k == 0 else mark({x: 1 for x in keys(q) | {k}}, k - 1)
+def squares(q: map 0..2 to int, k: 0..2) = q if k == 0 else squares({x: (k * k if x == k else q[x]) for x in keys(q) | {k}}, k - 1)
+def twice(k: 0..2) = squares({}, k) == squares({}, k) and squares({0: 0}, k)[0] == 0
+action A:
+    n = (n + 1) mod 3
+    m = push({k: [] for k in K}, n)
+expect "r": always 2 in reached(2)
+expect "l": always len(level(n)) in 0..3
+expect "c": always (sum v in values(cost(n)): v) == (2 if n == 1 else 0)
+expect "p": possible m[a] == [2, 1]
+expect "mark": always mark({0: 1}, n) == n + 1
+expect "mark one": always mark({0: 1}, 1) == 2 and mark({1: 0, 2: 0}, 1) == 2
+expect "squares": always (sum v in values(squares({}, n)): v) == [0, 1, 5][n]
+expect "twice": always twice(n)

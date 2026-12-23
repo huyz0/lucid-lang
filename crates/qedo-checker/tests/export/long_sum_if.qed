@@ -1,0 +1,9 @@
+# A long chain of values on one side of a condition.
+var a: 0..3 = 1
+var c: bool = true
+var x: 0..3 = 0
+action A:
+    if c:
+        for i in 0..23:
+            x = (x + a + i + 1) mod 4 if (x + a > 2 and x != 3) or (x == 0 and a == 1) else (x + a + 2) mod 4
+    a = (a + 1) mod 4

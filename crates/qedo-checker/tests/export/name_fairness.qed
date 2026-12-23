@@ -1,0 +1,5 @@
+# The action is called like a part of the module.
+var x: 0..1 = 0
+action Fairness:
+    x = 1 - x
+expect "l": always eventually x == 1

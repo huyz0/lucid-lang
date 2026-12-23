@@ -1,0 +1,4 @@
+# TLC wants at least one variable.
+expect "a": always 1 == 1
+check:
+    deadlock off

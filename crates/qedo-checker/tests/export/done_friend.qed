@@ -1,0 +1,13 @@
+# A copy with a process, which may not be there and may be done.
+actor A count 2:
+    var friend: A or none = none
+    process:
+        when friend == none
+        friend = me
+        then
+        friend = A[1]
+expect "reached": possible A[2].friend != none and A[2].friend is done
+expect "late": always (A[1].friend == none or not (A[1].friend is done))
+expect "none": always not (A[1].friend is done)
+check:
+    deadlock off

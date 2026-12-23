@@ -308,6 +308,14 @@ pub fn field(env: &Env, v: &Value, f: Sym, span: Span) -> R<Value> {
     }
 }
 
+/// What error messages call a list or a tuple.
+pub fn sequence(v: &Value) -> &'static str {
+    match v {
+        Value::Tuple(_) => "tuple",
+        _ => "list",
+    }
+}
+
 /// `x[i]` on a map (by key), a list or a tuple (by position from 0).
 pub fn index(env: &Env, v: &Value, i: &Value, span: Span) -> R<Value> {
     match v {
@@ -325,9 +333,10 @@ pub fn index(env: &Env, v: &Value, i: &Value, span: Span) -> R<Value> {
         Value::List(l) | Value::Tuple(l) => {
             let n = as_int(env, i, span)?;
             if n < 0 || n as usize >= l.len() {
+                let kind = sequence(v);
                 return err(
                     span,
-                    format!("position {n} is outside a list of length {}", l.len()),
+                    format!("position {n} is outside a {kind} of length {}", l.len()),
                 );
             }
             Ok(l[n as usize].clone())
@@ -1252,6 +1261,7 @@ fn builtin(env: &Env, b: Builtin, mut args: Vec<Value>, span: Span) -> R<Value> 
         Values => match &a0 {
             // A list in key order, so `sum v in values(m): v` counts repeats.
             Value::Map(m) => Ok(Value::list(m.values().cloned().collect())),
+            Value::Set(s) if s.is_empty() => Ok(Value::list(vec![])),
             v => err(span, format!("`values` needs a map, got {}", env.show(v))),
         },
         Range => {

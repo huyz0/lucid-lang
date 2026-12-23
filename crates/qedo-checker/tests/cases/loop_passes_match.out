@@ -1,0 +1,6 @@
+Checking model
+  ✓ "first" holds; it is reached in 1 step:
+    0. initial state: op = up, msg = Got(n: 0), All is at b, Rest is at b, Some_ is at start, First.skip_ = false, First is at start, Fields is at b, OneField is at start, Later is at b
+    1. First ran step start: First.skip_ = true
+  ✓ no runtime errors
+All 2 properties hold in all 4 reachable states.

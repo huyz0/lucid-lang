@@ -1,0 +1,11 @@
+# Few rounds are left of the inner loop, so few ways lead through it.
+var out: 0..3 = 0
+var nb: map 0..2 to set of 0..2 = {0: {1}, 1: {0, 2}, 2: {}}
+actor A:
+    process:
+        for i in 0..2:
+            for y in nb[i]:
+                if y > i:
+                    out = y
+                    then two
+expect "a": eventually A is done

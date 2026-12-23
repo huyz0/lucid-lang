@@ -1,0 +1,19 @@
+var x: 0..3 = 0
+actor pc count 2:
+    var alive: 0..1 = 0
+    var v: 0..1 = 0
+    process:
+        then Done
+        v = 1
+        then start
+        alive = 1
+        then Done
+        v = 0
+        then self
+        x = 1
+expect "a": possible pc[1] is at Done
+expect "b": possible (pc[1] is done and pc[2] is at start)
+expect "c": always (pc[1] is at start implies pc[1].v <= 1)
+expect "d": possible pc[1].alive == 1
+scenario "s": pc[1].Done then immediately pc[1].start then pc[1].Done
+expect "e": eventually pc[1] is done

@@ -1,0 +1,16 @@
+# The channel to send on is chosen by a list that may be empty.
+type M = Ping | D(n: 0..1)
+channel c per P: M max 1
+var l: list of P max 1 = []
+actor P count 2:
+    var x: 0..1 = 0
+    on D(n: k) from c[me]:
+        x = k
+action actA:
+    if len(l) > 0:
+        send D(n: 1) on c[l[0]]
+        l = []
+action B:
+    when l == []
+    pick p from P
+    l = [p]

@@ -1,0 +1,63 @@
+# Each pass of a `loop:` ends a step, whichever case of a `match` it takes.
+# It ends no second one if each case has just done so.
+type Op = up | down
+type Msg = Got(n: 0..1) | Lost
+var op: Op = up
+var msg: Msg = Got(n: 0)
+actor All:
+    process:
+        loop:
+            match op:
+                case up:
+                    then a
+                case down:
+                    then b
+actor Rest:
+    process:
+        loop:
+            match op:
+                case down:
+                    then a
+                case _:
+                    then b
+actor Some_:
+    process:
+        loop:
+            match op:
+                case down:
+                    then a
+actor First:
+    process:
+        loop:
+            match op:
+                case up:
+                    skip_ = not skip_
+                case down:
+                    then b
+    var skip_: bool = false
+actor Fields:
+    process:
+        loop:
+            match msg:
+                case Got(n: _):
+                    then a
+                case Lost:
+                    then b
+actor OneField:
+    process:
+        loop:
+            match msg:
+                case Got(n: 1):
+                    then a
+                case Lost:
+                    then b
+actor Later:
+    process:
+        loop:
+            then a
+            match op:
+                case down:
+                    then b
+expect "first": possible First.skip_
+check:
+    deadlock off

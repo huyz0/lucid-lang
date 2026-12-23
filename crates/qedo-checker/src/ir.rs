@@ -8,7 +8,7 @@ use crate::ty::Ty;
 use crate::value::{Sym, Value};
 use qedo_core::ast::{AssignOp, BinaryOp, QuantKind};
 use qedo_core::Span;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub type Slot = u32;
 pub type Local = u32;
@@ -141,6 +141,9 @@ pub enum Pat {
 pub struct LVal {
     pub root: Root,
     pub path: Vec<PathStep>,
+    /// Only the running step shows whether the path goes through a copy of an
+    /// actor. If so, this changes a variable of that copy, not the root.
+    pub open: bool,
     pub span: Span,
 }
 
@@ -238,6 +241,8 @@ pub struct Program {
     pub code: Vec<Ins>,
     /// Number of locals.
     pub frame: usize,
+    /// The names of the locals, as written in the model.
+    pub names: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -245,6 +250,8 @@ pub struct Def {
     pub name: String,
     pub params: usize,
     pub frame: usize,
+    /// The names of the locals, as written in the model.
+    pub names: Vec<String>,
     pub body: E,
 }
 
@@ -484,6 +491,8 @@ pub struct Instance {
     pub check: Check,
     /// Locals used by the expressions.
     pub frame: usize,
+    /// The names of the locals, as written in the model.
+    pub names: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -621,6 +630,8 @@ pub struct Model {
     pub sweep: Vec<(String, Value)>,
     /// Variant name to field names, for printing.
     pub variant_fields: HashMap<Sym, Vec<Sym>>,
+    /// Variants without fields of types that also have variants with fields.
+    pub constants: HashSet<Sym>,
     /// Interchangeable actor copies, when the check uses symmetry reduction
     /// (set by [`crate::report::run_with`]).
     pub symmetry: Option<std::sync::Arc<crate::symmetry::Symmetry>>,

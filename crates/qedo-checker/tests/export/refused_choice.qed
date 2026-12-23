@@ -1,0 +1,10 @@
+# TLA+ has no place for a choice in what watches a step.
+var x: 0..2 = 0
+monitor "guess":
+    var seen: 0..2 = 0
+    on Up:
+        pick i from 0..1
+        seen = i
+action Up:
+    x = (x + 1) mod 3
+expect "x": possible x == 2

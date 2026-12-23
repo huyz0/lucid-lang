@@ -1,0 +1,10 @@
+# A copy in a pair is not its name, so this is never linked.
+const Names = {ana, ben}
+var links: set of (Names, Names) = {(ana, ben)}
+actor P in Names:
+    var linked: bool = false
+    action Go:
+        linked = reachable(links, me, ben)
+check:
+    deadlock off
+expect "never": always (all p in P: not p.linked)

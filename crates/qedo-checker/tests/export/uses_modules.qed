@@ -1,0 +1,14 @@
+# The names of a module have a dot, which TLA+ does not take.
+use "module_box.qed" as Box
+use "module_small.qed" as Small
+var held: 0..1 = 0
+var kinds: set of Box.Kind = {}
+def full = held == 1
+action Both:
+    when Box.full and Small.there(Small.n)
+    held = 1
+    kinds = kinds | {Box.big}
+expect "both": possible full
+expect "kinds": always (all k in Box.Kind: Box.m[k] <= 1)
+expect "was": always (Box.held >= was Box.held or Box.held == 0)
+expect "half": eventually (all o in Small.Owner: not o is at half)

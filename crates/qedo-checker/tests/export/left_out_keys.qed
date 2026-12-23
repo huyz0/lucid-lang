@@ -1,0 +1,16 @@
+# TLA+ writes a copy of the actor like its key.
+const N = {ana, ben}
+var s: set of A = {}
+var p: (A or none, 0..1) = (none, 0)
+var c: 0..9 = 0
+actor A in N:
+    action G:
+        s = {me}
+        p = (me, 1)
+expect "a": never s == {ana}
+expect "b": never p == (ana, 1)
+expect "c": always (all a in s: a == a.id)
+expect "d": possible ana in s
+expect "e": possible (some a in A: a in {ana})
+check:
+    deadlock off

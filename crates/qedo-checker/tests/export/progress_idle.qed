@@ -1,0 +1,12 @@
+# The step marked as progress shows in the place of the process, whatever
+# the other steps do.
+var x: 0..1 = 0
+actor W:
+    process:
+        loop:
+            then work (progress)
+            x = 1
+            then rest
+            x = 0
+action Idle:
+    x = 0

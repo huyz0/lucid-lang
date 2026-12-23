@@ -1,0 +1,16 @@
+const Pos = {(0, 0), (0, 1), (1, 0)}
+const W = {(0, 0): 2, (0, 1): 1, (1, 0): 0}
+const Neg = -2..1
+actor Cell in Pos:
+    var v: 0..2 = W[me.id]
+    var seen: set of Cell = {}
+    action Mv:
+        when v > 0
+        pick o from {c for c in Cell if abs(c.id[0] - me.id[0]) + abs(c.id[1] - me.id[1]) == 1}
+        when o.v < 2
+        v -= 1
+        o.v += 1
+        seen = seen | {o}
+expect "a": always (sum c in Cell: c.v) == 3
+expect "b": possible Cell[(1, 0)].v == 2
+expect "d": always (all c in Cell: Cell[c.id] == c)

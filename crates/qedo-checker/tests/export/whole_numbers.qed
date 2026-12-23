@@ -1,0 +1,33 @@
+# `int` inside every kind of value: exploring stops where one leaves its bound.
+model "Whole numbers"
+
+type Pair = { left: int, right: bool }
+type Msg = Add(n: int) | Stop
+
+var total: int = 0
+var log: list of int max 2 = []
+var by_flag: map bool to int = {true: 0, false: 0}
+var pair: Pair = Pair { left: 0, right: true }
+var both: (int, bool) = (0, false)
+var last_one: int or none = none
+var msg: Msg = Stop
+
+action Grow:
+    total += 1
+    by_flag[total > 0] += 1
+    pair.left -= 1
+    both = (both[0] + 1, not both[1])
+
+action Note:
+    when len(log) < 2
+    log = append(log, total * 2)
+    last_one = total * -2
+    msg = Add(n: total)
+
+expect "total is counted": always total == by_flag[true] + by_flag[false]
+expect "sides mirror": always pair.left == -both[0]
+expect "logs are even": always (all n in log: n mod 2 == 0)
+expect "half": always ((-3) / 2 == -1 and -3 mod 2 == 1)
+
+check:
+    int in -3..3

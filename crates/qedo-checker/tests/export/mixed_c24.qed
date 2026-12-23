@@ -1,0 +1,26 @@
+type Co = red | green
+type Rec = { p: map 1..2 to Co, q: list of (Co, P) max 2 }
+type Uni = Aa(u: 0..1, v: map 1..2 to set of P) | Bb(u: 0..2) | Cc
+var v0: bool = false
+var v1: bool = false
+actor P count 2:
+    var n1: Co = green
+    var n2: Rec = Rec { p: {1: red, 2: red}, q: [] }
+    action G:
+        for i1 in n2.p:
+            me.n2.p[i1] = me.n1
+        me.n2.p = me.n2.p
+action H:
+    v0 = v1
+    if (all w2 in {1, 1}: v1):
+        v1 = v1
+        v1 = v0
+    v1 = v1
+    v0 = v1
+expect "r0": possible v0
+expect "r1": never (some w3 in {}: v0)
+expect "r2": always v0
+expect "st": always (v0 == was v0 or v1)
+check:
+    max states 4000
+    deadlock off

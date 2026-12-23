@@ -1,0 +1,54 @@
+type Co = red | green
+type Rec = { p: map 0..1 to 0..2, q: list of (0..1, 0..1) max 2, x: (bool, Co) or none }
+type Uni = Aa(u: -1..1, v: (list of 0..2 max 2, 0..2)) | Bb(u: 0..2) | Cc
+var v0: 0..2 = 1
+var v1: 0..1 = 0
+var v2: 0..2 or none = 1
+channel net: Uni max 1 (lossy)
+actor P count 2:
+    var n1: bool = false
+    var n2: P or none = P[2]
+    action G:
+        me.n2 = me.n2
+        me.n2 = me.n2
+        n2 = n2
+        v0 = v0
+    process (strongly fair):
+        loop:
+            receive mm from net
+            v1 = v1
+            me.n1 = n1
+            match mm:
+                case Aa(u: g1, v: g2):
+                    me.n2 = me.n2
+                case Bb(u: g3):
+                    match mm:
+                        case Aa(u: g4, v: g5):
+                            me.n1 = (v1 == 0)
+                        case Bb(u: 2):
+                            let h6 = n1
+                        case Cc:
+                            me.n1 = (n2 != none)
+                        case _:
+                            let h7 = g3
+                case Cc:
+                    me.n1 = me.n1
+                case _:
+                    me.n2.n1 = me.n1
+            me.n2 = me.n2
+            then two
+            me.n2 = me
+            me.n2 = (none if (v2 != none) else n2)
+            me.n2 = P[2]
+action H:
+    let h8 = v0
+    v2 = v2
+    v1 = v1
+    v1 = (v1 if (h8 == v0) else v1)
+    send Aa(u: 1, v: ([v0, v0], v0)) on net
+expect "l0": for each z in P: z.n1 == false leads to ((v2 != none) implies (v2 != none))
+expect "l1": for each z in P: z.n1 == false leads to (v1 != 1)
+expect "l2": always eventually (last step is H implies (v1 == v1))
+check:
+    max states 600
+    deadlock off

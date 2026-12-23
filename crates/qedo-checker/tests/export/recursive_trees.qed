@@ -1,0 +1,38 @@
+# These end where a collection is empty, not with an `if`.
+const N = {a, b, c}
+var kids: map N to set of N = {a: {b, c}, b: {c}, c: {}}
+var done: set of N = {}
+var total: 0..9 = 0
+def size(x: N) = 1 + (sum y in kids[x]: size(y))
+def leaf(x: N) = not (some y in kids[x]: leaf(y) or y == x)
+def ready(x: N) = all y in kids[x]: y in done and ready(y)
+def wins(x: N) = (count y in kids[x]: not wins(y)) > 0
+def depth(x: N) = max({0} | {depth(y) + 1 for y in kids[x]})
+def lowest(x: N) = min([3] + [lowest(y) - 1 for y in kids[x]])
+def below(x: N) = {x} | {z for z in N if (some y in kids[x]: z in below(y))}
+def order(x: N) = [x] + [y for y in N if (some z in kids[x]: y in order(z))]
+def pairs(x: N) = (x, len([pairs(y) for y in kids[x]]))
+def label(x: N) = {y: (label(y)[y] + 1 if y in kids[x] else 0) for y in N}
+def halves(k: 0..5) = [k] if k < 2 else halves(k / 2) + halves(k - k / 2)
+def ends(k: 0..3) = {0} if k == 0 else (ends(k - 1) - ends(k - 1)) | {k}
+def mex(k: 0..3) = first({j for j in 0..3 if j not in {mex(k - i) for i in 1..2 if i <= k}})
+action Finish(x: N):
+    when x not in done and ready(x)
+    done = with(done, x)
+    total = size(x)
+action Cut:
+    kids[b] = {}
+done when done == N
+expect "small": always total <= 4
+expect "all": eventually done == N
+expect "leaf": always leaf(c)
+expect "wins": always wins(a) and not wins(c)
+expect "depth": always depth(a) == (2 if c in kids[b] else 1)
+expect "lowest": always lowest(a) == 3 - depth(a)
+expect "below": always below(a) == N
+expect "order": always len(order(b)) == size(b)
+expect "pairs": always pairs(a) == (a, 2)
+expect "label": always label(a)[b] == 1
+expect "halves": always len(halves(5)) == 5
+expect "ends": always ends(3) == {3}
+expect "mex": always mex(3) == 0

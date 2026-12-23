@@ -1,0 +1,12 @@
+# The variables of a single actor say nothing about its copy, but a wrong
+# number is still a mistake.
+actor One:
+    var y: 0..1 = 0
+var k: 0..2 = 1
+var z: 0..1 = 0
+action Pick:
+    pick v from 1..2
+    k = v
+action Read:
+    z = One[k].y
+expect "x": always One.y < 1

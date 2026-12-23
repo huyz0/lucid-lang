@@ -405,6 +405,77 @@ expect \"r\": never (y == 2)
 }
 
 #[test]
+fn passes_of_a_loop() {
+    let watch = "actor B:
+    process:
+        when g == 1
+        h = 1
+expect \"r\": possible (h == 1)
+";
+    // `up` never changes, so the step that starts at `on_` goes on with the
+    // next pass, which writes `g`.
+    let on = "type Op = up | down
+var op: Op = up
+var g: 0..3 = 0
+var h: 0..1 = 0
+actor A:
+    var x: 0..3 = 0
+    process:
+        loop:
+            g = (g + 1) mod 3
+            then on_
+            match op:
+                case down:
+                    then again_
+";
+    states(&format!("{on}{watch}"), 7, 7);
+    // The pass ends in a step of its own.
+    let ends = "actor A count 2:
+    var x: 0..3 = 0
+    process:
+        loop:
+            if x < 2:
+                x += 1
+                then a
+            x = (x + 1) mod 3
+";
+    states(ends, 9, 9);
+}
+
+#[test]
+fn changes_through_a_name_that_holds_a_copy() {
+    let watch = "actor B:
+    process:
+        when P[1].x == 0
+        h = 1
+expect \"r\": possible (h == 1)
+";
+    // Nothing says what `z` and `q` are, so the change may be to any copy.
+    let next = "var l: list of P max 1 = [P[2]]
+var h: 0..1 = 0
+actor P count 2:
+    var x: 0..1 = 0
+    var next: P = P[1]
+actor A:
+    process:
+        let z = first(l)
+        z.next.x = 1
+";
+    states(&format!("{next}{watch}"), 4, 4);
+    let field = "type R = { p: P, n: 0..1 }
+var l: list of R max 1 = [R { p: P[1], n: 0 }]
+var h: 0..1 = 0
+actor P count 2:
+    var x: 0..1 = 0
+actor A:
+    process:
+        let q = first(l)
+        q.p.x = 1
+";
+    states(&format!("{field}{watch}"), 4, 4);
+}
+
+#[test]
 fn long_processes() {
     // More places than fit in one word of a set.
     let wait = "        then\n        x = 1\n".repeat(70);
@@ -703,6 +774,7 @@ actor A count 2{faults}:
             }
             out += &self.body("        ", 1, true);
         }
+        let end = out.len();
         for name in ["Do", "Go"].iter().take(self.below(3)) {
             out += &format!("    action {name}:\n        when {}\n", self.condition());
             out += &self.body("        ", 1, false);
@@ -735,6 +807,18 @@ actor A count 2{faults}:
             if process || !rule.contains(" is ") {
                 out += &format!("expect \"{i}\": {how} ({rule})\n");
             }
+        }
+        if process && self.below(3) == 0 {
+            let start = out.find("process:\n").expect("a process") + "process:\n".len();
+            let body = out[start..end].replace("        ", "            ");
+            // Where the condition is false, the next pass may go on in the
+            // same step.
+            let maybe = format!(
+                "            then b\n            if {}:\n                then c\n",
+                self.condition()
+            );
+            let maybe = self.one(&["", &maybe]).to_string();
+            out.replace_range(start..end, &format!("        loop:\n{body}{maybe}"));
         }
         out
     }

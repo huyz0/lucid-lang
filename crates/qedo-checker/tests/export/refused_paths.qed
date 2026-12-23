@@ -1,0 +1,14 @@
+# Fourteen choices with a different message each: too many ways to go.
+type Msg = Item(n: 0..20)
+channel net: Msg max 20
+var on_: map 0..13 to bool = any
+action A:
+    for k in 0..13:
+        if on_[k]:
+            send Item(n: k) on net
+monitor "seen":
+    var n: 0..1 = 0
+    on A:
+        n = 1
+    assert n < 2
+expect "last": always (last step is A implies true)
