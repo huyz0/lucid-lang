@@ -131,7 +131,13 @@ export async function testDebugger(page: Page) {
   await panel.getByRole("button", { name: "Stop watching nothing" }).click();
   await panel.getByText("not defined").waitFor({ state: "detached" });
   // Text that is not entered yet is still there after a step.
-  await watch.fill("bob");
+  await watch.fill("all i, j in 0..700: i + j >= 0");
+  await watch.press("Enter");
+  await watch.pressSequentially("bob", { delay: 60 });
+  await section("Watch").getByText("true").waitFor();
+  assert.equal(await watch.inputValue(), "bob");
+  await panel.getByRole("button", { name: "Stop watching all i" }).click();
+  await section("Watch").getByText("true").waitFor({ state: "detached" });
   await page.keyboard.press("F10");
   await at("2. Transfer[2] ran step start");
   assert.equal(await watch.inputValue(), "bob");
@@ -182,6 +188,19 @@ export async function testDebugger(page: Page) {
   assert.equal(await marked.count(), 0);
 
   // A breakpoint goes when its whole line is deleted.
+  const placed = async () => {
+    const lines = await page.locator("#editor .cm-line").all();
+    const tops = await dots.evaluateAll((all) =>
+      all.map((dot) => dot.getBoundingClientRect().top),
+    );
+    const found = [];
+    for (const [i, line] of lines.entries()) {
+      const box = await line.boundingBox();
+      if (box && tops.some((top) => top > box.y && top < box.y + box.height))
+        found.push(i + 1);
+    }
+    return found;
+  };
   await gutter(14);
   assert.equal(await dots.count(), 2);
   await page.locator("#editor .cm-line").nth(13).click({ clickCount: 3 });
@@ -195,6 +214,16 @@ export async function testDebugger(page: Page) {
   assert.equal(await dots.count(), 0);
   await page.keyboard.press("Control+z");
   assert.equal(await dots.count(), 2);
+  // Undo of two quick edits brings back only what they deleted.
+  const [kept] = await placed();
+  await gutter(15);
+  await page.locator("#editor .cm-line").nth(13).click();
+  await page.keyboard.press("Control+Shift+k");
+  await page.keyboard.press("Control+Shift+k");
+  assert.deepEqual(await placed(), [kept]);
+  await page.keyboard.press("Control+z");
+  assert.deepEqual(await placed(), [kept, 14, 15]);
+  await gutter(15);
   // A rename in the picture changes many lines, and leaves the others.
   await page.click("#buildTab");
   await page.locator("#builder").getByText("alice").first().dblclick();

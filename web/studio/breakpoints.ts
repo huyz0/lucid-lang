@@ -32,11 +32,14 @@ interface Placed {
 
 const replace = StateEffect.define<Breakpoint[]>();
 const toggle = StateEffect.define<number>();
-/** Puts back the breakpoints at lines that an edit had deleted. */
-const restore = StateEffect.define<number[]>();
+/** Puts back the breakpoints of lines that an edit had deleted. */
+const restore = StateEffect.define<number[]>({
+  map: (places, changes) => places.map((at) => changes.mapPos(at, 1)),
+});
 
 /** A breakpoint goes with its line, and is gone when the line is. */
-function carried(items: Placed[], tr: Transaction): Placed[] {
+function carried(items: Placed[], tr: Transaction) {
+  const lost: number[] = [];
   const lines = new Map<number, Placed>();
   const old = tr.startState.doc;
   const cuts: [number, number][] = [];
@@ -45,21 +48,20 @@ function carried(items: Placed[], tr: Transaction): Placed[] {
   });
   for (const { at } of items) {
     const next = Math.min(old.lineAt(at).to + 1, old.length);
-    if (cuts.some(([from, to]) => from <= at && at < to && to >= next))
-      continue;
-    const moved = tr.changes.mapPos(at, 1, MapMode.TrackDel);
-    if (moved == null) continue;
-    const start = tr.state.doc.lineAt(moved).from;
+    const cut = cuts.some(([from, to]) => from <= at && at < to && to >= next);
+    const moved = cut ? null : tr.changes.mapPos(at, 1, MapMode.TrackDel);
+    const start = moved == null ? null : tr.newDoc.lineAt(moved).from;
+    if (start == null || lines.has(start)) lost.push(at);
     // The debugger has not seen the new text yet.
-    lines.set(start, { at: start, refused: false });
+    else lines.set(start, { at: start, refused: false });
   }
-  return [...lines.values()];
+  return { kept: [...lines.values()], lost };
 }
 
 const placed = StateField.define<Placed[]>({
   create: () => [],
   update(items, tr) {
-    if (tr.docChanged) items = carried(items, tr);
+    if (tr.docChanged) items = carried(items, tr).kept;
     for (const effect of tr.effects) {
       const { doc } = tr.state;
       if (effect.is(toggle)) {
@@ -79,9 +81,8 @@ const placed = StateField.define<Placed[]>({
         items = [...lines.values()];
       } else if (effect.is(restore)) {
         const lines = new Map(items.map((item) => [item.at, item]));
-        for (const line of effect.value) {
-          if (line > doc.lines) continue;
-          const at = doc.line(line).from;
+        for (const place of effect.value) {
+          const at = doc.lineAt(place).from;
           if (!lines.has(at)) lines.set(at, { at, refused: false });
         }
         items = [...lines.values()];
@@ -173,11 +174,9 @@ export function breakpoints(changed: () => void): Extension {
     placed,
     // Undo brings back what an edit deleted.
     invertedEffects.of((tr) => {
-      const before = tr.startState.field(placed);
-      if (!tr.docChanged || carried(before, tr).length === before.length)
-        return [];
-      const { doc } = tr.startState;
-      return [restore.of(before.map(({ at }) => doc.lineAt(at).number))];
+      if (!tr.docChanged) return [];
+      const { lost } = carried(tr.startState.field(placed), tr);
+      return lost.length ? [restore.of(lost)] : [];
     }),
     current,
     gutter({

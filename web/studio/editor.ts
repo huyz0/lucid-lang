@@ -49,6 +49,7 @@ import {
 } from "./breakpoints.ts";
 import { diagnostics, setProblems, offset, problems } from "./diagnostics.ts";
 import { folding } from "./folding.ts";
+import { difference, lineChanges } from "./line-changes.ts";
 import {
   EditorView,
   Decoration,
@@ -140,37 +141,6 @@ const colors = EditorView.decorations.compute(["doc"], ({ doc }) => {
   }
   return Decoration.set(spans);
 });
-interface Change {
-  from: number;
-  to: number;
-  insert: string;
-}
-/** The one change between two texts that leaves out what they share. */
-function difference(old: string, text: string, at = 0): Change {
-  let from = 0,
-    end = old.length,
-    to = text.length;
-  while (from < end && old[from] === text[from]) from++;
-  while (end > from && to > from && old[end - 1] === text[to - 1]) {
-    end--;
-    to--;
-  }
-  return { from: at + from, to: at + end, insert: text.slice(from, to) };
-}
-/** Leaves lines alone that did not change, so that breakpoints stay there. */
-function byLine(old: string, change: Change): Change[] {
-  const before = old.split("\n"),
-    after = change.insert.split("\n");
-  if (before.length !== after.length) return [change];
-  let at = change.from;
-  return before.flatMap((line, i) => {
-    const start = at;
-    at += line.length + 1;
-    const next = atIndex(after, i);
-    return line === next ? [] : [difference(line, next, start)];
-  });
-}
-
 export function createEditor(
   parent: HTMLElement,
   changed: (text: string) => void,
@@ -411,10 +381,9 @@ export function createEditor(
     apply(text, cursorPosition) {
       const old = view.state.doc.toString();
       if (text === old) return;
-      const change = difference(old, text);
-      const { from } = change;
+      const { from } = difference(old, text);
       view.dispatch({
-        changes: byLine(old.slice(from, change.to), change),
+        changes: lineChanges(old, text),
         selection: { anchor: cursorPosition ?? from },
         scrollIntoView: true,
         annotations: isolateHistory.of("full"),

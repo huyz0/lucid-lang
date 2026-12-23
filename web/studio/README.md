@@ -197,7 +197,7 @@ Keep the generated bindings and declarations together in `pkg/`.
 - `npm run typecheck` checks all Studio TypeScript, including the scripts, without emitting files.
 - `npm run build` runs the type checker before esbuild bundles both entry
   points into the standalone `dist/index.html`.
-- `npm test` runs the quick-fix rules and browser smoke tests against the last
+- `npm test` runs the tests of quick fixes, line changes and the page against the last
   build using Google Chrome. Preview screenshots go to `dist/`. CI runs these
   tests after linting and building Studio.
 - `npm run test:replay -- <directory>` runs the additional replay suite with

@@ -253,7 +253,7 @@ export function createDebugger(options: Options) {
     const watch = stuck?.watch;
     if (watch != null) {
       unwatch(watch);
-      typed = watch;
+      typed ||= watch;
     }
     return watch;
   }
@@ -466,6 +466,11 @@ export function createDebugger(options: Options) {
     const active = document.activeElement;
     const inside = panel.contains(active);
     const kept = active?.closest<HTMLElement>("[data-focus]")?.dataset.focus;
+    // The person may have typed since the new page was made.
+    const input = page.querySelector<HTMLInputElement>("[data-focus=watch]");
+    if (input) input.value = typed;
+    const { selectionStart, selectionEnd } =
+      active instanceof HTMLInputElement ? active : (input ?? {});
     panel.replaceChildren(page);
     panel.scrollTop = top;
     if (inside) {
@@ -473,6 +478,8 @@ export function createDebugger(options: Options) {
       const same = nodes.find((node) => node.dataset.focus === kept);
       const next = panel.querySelector<HTMLElement>("[data-command=next]");
       (same ?? next)?.focus({ preventScroll: true });
+      if (same && same === input)
+        input.setSelectionRange(selectionStart ?? null, selectionEnd ?? null);
     }
     options.mark(shown.line || null);
     $("debugStatus").textContent = [shown.name, notice].join(". ");
@@ -704,7 +711,7 @@ export function createDebugger(options: Options) {
       event.preventDefault();
       const expression = input.value.trim();
       if (!expression) return;
-      typed = "";
+      typed = input.value = "";
       if (!watched.includes(expression)) watched.push(expression);
       redraw();
     };
