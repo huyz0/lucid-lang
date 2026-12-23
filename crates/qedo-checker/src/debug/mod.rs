@@ -273,10 +273,13 @@ impl Debugger {
                     self.gone = session.numbers();
                 }
                 self.end_progress();
+                // The first launch may come after `configurationDone`.
+                if self.checks > 0 {
+                    self.configured = false;
+                }
                 self.checks += 1;
                 self.work = None;
                 self.checked = None;
-                self.configured = false;
                 self.breakpoints.clear();
                 self.stop = None;
                 return Ok(json!({}));

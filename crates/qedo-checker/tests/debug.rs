@@ -337,6 +337,15 @@ fn results_are_never_taken_for_another_launch() {
 }
 
 #[test]
+fn an_editor_may_be_ready_before_it_launches() {
+    let mut c = Client::new(SWEPT, None);
+    c.ask("configurationDone", json!({})).unwrap();
+    let launch = json!({"program": "model.qed", "walk": true});
+    c.ask("launch", launch).unwrap();
+    assert_eq!(c.last(), "0. initial state");
+}
+
+#[test]
 fn a_launch_begins_afresh() {
     let mut c = Client::new(
         "var x: 0..2 = 0\naction Up:\n    when x < 2\n    x += 1\ndone when x == 2\n\
