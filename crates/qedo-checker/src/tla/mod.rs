@@ -307,6 +307,20 @@ fn identifier(s: &str) -> String {
     out
 }
 
+/// What fields with these names are called. No two are the same.
+fn field_names(names: &[String]) -> Vec<String> {
+    let changes = |n: &String| identifier(n) != *n;
+    let mut taken: HashSet<String> = names.iter().filter(|n| !changes(n)).cloned().collect();
+    let one = |n: &String| {
+        let mut out = identifier(n);
+        while changes(n) && !taken.insert(out.clone()) {
+            out.push('_');
+        }
+        out
+    };
+    names.iter().map(one).collect()
+}
+
 /// A TLA+ variable: one of the model, or one variable of every copy of an
 /// actor.
 #[derive(Clone, Debug)]
@@ -489,6 +503,8 @@ struct Writer<'m> {
     fuel: usize,
     /// How many values were not certain to be of their type.
     doubts: usize,
+    /// What a field is called, by its symbol.
+    fields: Vec<String>,
     /// What a field of a message that is called `type` is called.
     type_field: String,
     /// The variables that remember what others were before the last step.
@@ -531,6 +547,7 @@ impl<'m> Writer<'m> {
             events: false,
             fuel: step::FUEL,
             doubts: 0,
+            fields: field_names(m.syms.names()),
             type_field: String::new(),
             was: BTreeMap::new(),
             still: true,

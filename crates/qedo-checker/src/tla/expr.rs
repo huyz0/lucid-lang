@@ -334,7 +334,7 @@ impl Writer<'_> {
     }
 
     pub fn field_name(&self, f: Sym) -> String {
-        super::identifier(self.m.syms.name(f))
+        self.fields[f as usize].clone()
     }
 
     /// The name of field `i` of variant `s`.
@@ -727,7 +727,10 @@ impl Writer<'_> {
                 let depth = cx.bound.len();
                 let ev = self.binder(cx, "e");
                 let events = cx.view.events.clone();
+                // The names in the pattern mean nothing after it.
+                let locals = cx.locals.clone();
                 let test = self.event(p, &ev, cx)?;
+                cx.locals = locals;
                 cx.bound.truncate(depth);
                 let elems = self.helper(Helper::Elems);
                 bool_x(format!("\\E {ev} \\in {elems}({events}): {}", test.s), OPEN)
