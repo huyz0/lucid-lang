@@ -19,8 +19,9 @@ mod steady;
 use crate::ast::*;
 use crate::{Diagnostic, LineIndex, Span};
 use process::Process;
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
-use steady::{Detailed, Not};
+use steady::{Detailed, From, Not};
 
 /// Reads another model file, given its path as the model writes it.
 pub type Load<'l> = &'l dyn Fn(&str) -> Result<String, String>;
@@ -141,6 +142,8 @@ fn refines(
         values: parsed.model.items.iter().flat_map(fixed).collect(),
         fresh: 0,
         depth: 0,
+        typed: Cell::new(0),
+        failed: 0,
     };
     if let Some(first) = parsed.diagnostics.first() {
         return simple.stop(first.span, &first.message);
@@ -163,7 +166,6 @@ fn refines(
 
 /// What the detailed model declares in an actor.
 struct Real {
-    single: bool,
     vars: BTreeSet<String>,
     steps: BTreeSet<String>,
 }
@@ -175,7 +177,6 @@ fn actors(model: &Model) -> BTreeMap<String, Real> {
             continue;
         };
         let mut real = Real {
-            single: a.multiplicity == Multiplicity::Single,
             vars: BTreeSet::new(),
             steps: BTreeSet::new(),
         };
@@ -277,6 +278,10 @@ struct Simple<'a> {
     vars: Vec<Var>,
     fresh: usize,
     depth: usize,
+    /// The depth of definitions in [`Simple::ty_of`].
+    typed: Cell<usize>,
+    /// The paths of a process so far that end in `fail`.
+    failed: usize,
 }
 
 /// A variable of the simpler model. An actor with several copies has a map
@@ -351,7 +356,7 @@ impl Env {
     }
 }
 
-impl From<Env> for Path {
+impl std::convert::From<Env> for Path {
     fn from(env: Env) -> Path {
         Path { env, parts: vec![] }
     }
@@ -615,30 +620,31 @@ impl Simple<'_> {
             self.steady(name, meaning)?;
         }
         // The actor of the detailed model that has the copies.
-        let real = meaning.as_ref().and_then(|e| match &e.kind {
-            ExprKind::Name(n) => self.real.get_key_value(&n.name),
-            ExprKind::Index { base, .. } => match &base.kind {
-                ExprKind::Name(n) => self.real.get_key_value(&n.name).filter(|_| single),
-                _ => None,
-            },
-            _ => None,
-        });
-        let one_of_many = matches!(
-            meaning.as_ref().map(|e| &e.kind),
-            Some(ExprKind::Index { .. })
-        );
-        if let Some((real, _)) = real.filter(|(_, r)| r.single != single && !one_of_many) {
-            let (this, that) = match single {
-                true => ("several copies", "one"),
-                false => ("one copy", "several"),
-            };
-            let message = format!(
-                "`{real}` has {this}, but `{name}` of {} has {that}",
-                self.file.value
-            );
-            return Err(Diagnostic::error(self.file.span, message));
-        }
-        let real = real.map(|(name, _)| name.clone());
+        let from = meaning.as_ref().map(|e| self.detailed.copies(e));
+        let real = match from {
+            None | Some(From::Values) => None,
+            Some(From::Actor { name: real, one }) => {
+                if one != single {
+                    let (has, means) = match single {
+                        true => ("one copy", "several copies"),
+                        false => ("several copies", "one copy"),
+                    };
+                    let message = format!(
+                        "`{name}` of {} has {has}, but it means {means} of `{real}`",
+                        self.file.value
+                    );
+                    return Err(Diagnostic::error(self.file.span, message));
+                }
+                Some(real)
+            }
+            Some(From::Unclear(real)) => {
+                let message = format!("it is not clear which copies of `{real}` `{name}` means");
+                let help = format!(
+                    "write `{real}`, one copy such as `{real}[1]`, or a list of them in braces"
+                );
+                return Err(Diagnostic::error(self.file.span, message).with_help(help));
+            }
+        };
         let ids = match &a.multiplicity {
             Multiplicity::Single => None,
             Multiplicity::Count(n) => {
@@ -768,7 +774,7 @@ impl Simple<'_> {
                 let set = self.expr(e, env)?;
                 self.binary(BinaryOp::In, value, set)
             }
-            Some(Init::Any(_)) | None => return self.fits(&var.ty, value),
+            Some(Init::Any(_)) | None => return self.fits(&var.ty, value, true),
         }))
     }
 
@@ -1227,8 +1233,15 @@ impl Simple<'_> {
                         None => one,
                     });
                 }
-                var(&n.name)
+                if let Some(ty) = var(&n.name) {
+                    return Some(ty);
+                }
+                self.returns(&n.name, env)
             }
+            ExprKind::Call { callee, .. } => match &callee.kind {
+                ExprKind::Name(n) => self.returns(&n.name, env),
+                _ => None,
+            },
             ExprKind::Index { base, .. } => {
                 if let ExprKind::Name(n) = &base.kind {
                     let local = env.locals.iter().any(|l| l.name == n.name);
@@ -1274,6 +1287,25 @@ impl Simple<'_> {
         }
     }
 
+    /// The type of what a `def` gives.
+    fn returns(&self, name: &str, env: &Env) -> Option<TypeExpr> {
+        let d = self.def(name, env)?;
+        if self.typed.get() == MOST_CALLS {
+            return None;
+        }
+        let mut inner = Env {
+            me: env.me.clone(),
+            ..Env::default()
+        };
+        for p in &d.params {
+            inner.local(&p.name.name, self.name(&p.name.name), Some(p.ty.clone()));
+        }
+        self.typed.set(self.typed.get() + 1);
+        let ty = self.ty_of(&d.body, &inner);
+        self.typed.set(self.typed.get() - 1);
+        ty
+    }
+
     /// The type of what a collection holds.
     fn element(&self, collection: &Expr, env: &Env) -> Option<TypeExpr> {
         match self.present(&self.ty_of(collection, env)?).kind {
@@ -1301,7 +1333,7 @@ impl Simple<'_> {
                 AssignOp::Sub => self.binary(BinaryOp::Sub, old, value),
             };
             // A step of the simpler model keeps to its types.
-            if let Some(fits) = self.fits(ty, new.clone())? {
+            if let Some(fits) = self.fits(ty, new.clone(), false)? {
                 path.parts.push(Part::Holds(fits));
             }
             return Ok(new);
@@ -1397,21 +1429,27 @@ impl Simple<'_> {
     }
 
     /// The condition for a value to be in a type, if there is one to check.
-    fn fits(&mut self, ty: &TypeExpr, value: Expr) -> Res<Option<Expr>> {
-        let (ty, _) = self.resolve(ty);
+    /// `foreign` is a value that the simpler model did not make, so it can
+    /// have another type.
+    fn fits(&mut self, ty: &TypeExpr, value: Expr, foreign: bool) -> Res<Option<Expr>> {
+        let (ty, def) = self.resolve(ty);
         Ok(match &ty.kind {
             TypeKind::Range { .. } => {
                 let range = self.values(&ty)?;
                 Some(self.binary(BinaryOp::In, value, range))
             }
+            TypeKind::Optional(_) if matches!(value.kind, ExprKind::None) => None,
             TypeKind::Optional(t) => {
-                let none = self.eq(value.clone(), self.mk(ExprKind::None));
-                let fits = self.fits(t, value)?;
+                // One that is never `none` cannot be compared with it.
+                let none = || self.mk(ExprKind::None);
+                let yes = self.mk(ExprKind::Bool(true));
+                let none = self.eq(self.cond(yes, value.clone(), none()), none());
+                let fits = self.fits(t, value, foreign)?;
                 fits.map(|fits| self.binary(BinaryOp::Or, none, fits))
             }
             TypeKind::Set(t) => {
                 let x = self.new_name("x");
-                let fits = self.fits(t, self.name(&x.name))?;
+                let fits = self.fits(t, self.name(&x.name), foreign)?;
                 fits.map(|fits| self.over(QuantKind::All, x, value, fits))
             }
             TypeKind::Map { key, value: t } => {
@@ -1420,7 +1458,7 @@ impl Simple<'_> {
                 let k = self.new_name("k");
                 let at = self.name(&k.name);
                 let known = self.binary(BinaryOp::In, at.clone(), keys.clone());
-                let fits = self.fits(t, self.index(value.clone(), at))?;
+                let fits = self.fits(t, self.index(value.clone(), at), foreign)?;
                 let known = self.all_of([known].into_iter().chain(fits).collect());
                 let known = self.over(QuantKind::All, k, value.clone(), known);
                 let k = self.new_name("k");
@@ -1433,7 +1471,7 @@ impl Simple<'_> {
                 let len = self.call("len", vec![value.clone()]);
                 let len = self.binary(BinaryOp::Le, len, max);
                 let x = self.new_name("x");
-                let fits = self.fits(elem, self.name(&x.name))?;
+                let fits = self.fits(elem, self.name(&x.name), foreign)?;
                 let items = fits.map(|fits| self.over(QuantKind::All, x, value, fits));
                 Some(self.all_of([len].into_iter().chain(items).collect()))
             }
@@ -1441,11 +1479,38 @@ impl Simple<'_> {
                 let mut parts = vec![];
                 for (i, t) in (0..).zip(ts) {
                     let part = self.index(value.clone(), self.mk(ExprKind::Int(i)));
-                    parts.extend(self.fits(t, part)?);
+                    parts.extend(self.fits(t, part, foreign)?);
                 }
                 (!parts.is_empty()).then(|| self.all_of(parts))
             }
-            TypeKind::Named(_) => None,
+            TypeKind::Named(n) if self.actors.contains_key(&n.name) => {
+                let copies = self.actors[&n.name].clone();
+                Some(match copies.set {
+                    Some(set) => self.binary(BinaryOp::In, value, set),
+                    None => self.eq(value, copies.one),
+                })
+            }
+            TypeKind::Named(n) => match def {
+                Some(TypeDef::Record(_) | TypeDef::Union(_)) if foreign => {
+                    let all = self.known(n, ty.span)?;
+                    Some(self.binary(BinaryOp::In, value, all))
+                }
+                Some(TypeDef::Record(fs)) => {
+                    let mut parts = vec![];
+                    for f in &fs {
+                        let part = self.field(value.clone(), &f.name.name);
+                        parts.extend(self.fits(&f.ty, part, foreign)?);
+                    }
+                    (!parts.is_empty()).then(|| self.all_of(parts))
+                }
+                // The simpler model makes no other values of a union.
+                Some(_) => None,
+                None if matches!(n.name.as_str(), "int" | "bool") => None,
+                None => {
+                    let all = self.known(n, ty.span)?;
+                    Some(self.binary(BinaryOp::In, value, all))
+                }
+            },
         })
     }
 
@@ -1703,9 +1768,21 @@ impl Simple<'_> {
                 return Ok(Some(me.id.clone()));
             }
         }
-        let actor = self.ty_of(copy, env).map(|ty| self.present(&ty).kind);
-        let Some(TypeKind::Named(n)) = actor else {
-            return Ok(None);
+        let ty = self.ty_of(copy, env).map(|ty| self.present(&ty).kind);
+        let n = match ty {
+            Some(TypeKind::Named(n)) => n,
+            Some(_) => return Ok(None),
+            None => {
+                let record = |t: &TypeDef| match t {
+                    TypeDef::Record(fs) => fs.iter().any(|f| f.name.name == "id"),
+                    _ => false,
+                };
+                let own = |a: &Copies| a.real && a.set.is_some();
+                if self.types.values().any(record) || self.actors.values().all(own) {
+                    return Ok(None);
+                }
+                return self.unsupported(copy.span, "the `id` of this");
+            }
         };
         match self.actors.get(&n.name) {
             // The only copy, whichever one of the detailed model it is.

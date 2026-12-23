@@ -30,6 +30,7 @@ done when finished
 
 expect "the answer is right": always (finished implies
     (items[result - 1] == wanted if result != 0 else (all i in range(0, len(items)): items[i] != wanted)))
-expect "it is not passed over": always (not finished and result == 0 and (some i in range(0, len(items)): items[i] == wanted)
-    implies (some i in range(low - 1, high): items[i] == wanted))
+expect "a result is right": always (result != 0 implies items[result - 1] == wanted)
+expect "it is not passed over": always (not finished implies
+    ((some i in range(low - 1, high): items[i] == wanted) if (some i in range(0, len(items)): items[i] == wanted) else result == 0))
 expect "it ends": eventually finished

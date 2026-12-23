@@ -50,7 +50,7 @@ error: simple.qed has no variable, constant, actor or step `A is at one`
 expect "starts like simple.qed": (all [me'2 in (.. 1 2)] (== ([] (map-of [c'1 in (.. 1 2)] (if ([] (map 1: true 2: false) c'1) 1 -2)) me'2) 1))
 expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in (.. 1 2)] (if ([] (map 1: true 2: false) c'1) 1 -2)) (was (map-of [c'1 in (.. 1 2)] (if ([] (map 1: true 2: false) c'1) 1 -2)))) (some [me'3 in (.. 1 2)] (and (== ([] (was (map-of [c'1 in (.. 1 2)] (if ([] (map 1: true 2: false) c'1) 1 -2))) me'3) 1) (and true (== (map-of [c'1 in (.. 1 2)] (if ([] (map 1: true 2: false) c'1) 1 -2)) (map-of [k'4 in (.. 1 2)] (if (== k'4 me'3) -1 ([] (was (map-of [c'1 in (.. 1 2)] (if ([] (map 1: true 2: false) c'1) 1 -2))) k'4)))))))))
 -----
-error: `A` has one copy, but `A` of simple.qed has several
+error: `A` of simple.qed has several copies, but it means one copy of `A`
  --> 4:9
   |
 4 | refines "simple.qed"

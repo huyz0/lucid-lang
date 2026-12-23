@@ -47,7 +47,9 @@ A path like `patterns/lock` names a [built-in model](patterns.md).
   `last step is` or `enabled`.
 - An actor that both declare has the copies of the detailed model. If only the
   simpler model declares it, its copies are the numbers or values it counts.
-  `Client means Server` says that the servers are its copies.
+  `Client means Server` says that the servers are its copies, and
+  `Client means {Server[1], Server[2]}` that these two are. Their ids are those
+  of the detailed model too, whatever the simpler model counts.
 - The simpler model's records, unions and named values must be declared in the
   detailed model with the same text. A name for another type, such as
   `type Small = 0..3`, may differ if none of these uses it.
@@ -101,7 +103,8 @@ takes one at some point. It fails if the lock can leave a client out. With
 An `(unfair)` action, or an actor that `may pause`, gives no rule.
 
 The rules of the simpler model about what happens later, such as `eventually`
-and `leads to`, then appear too, except those with `next` or `was`.
+and `leads to`, then appear too, except those with
+`next`, `was`, `last step is` or `enabled`.
 
 ## What it covers
 
@@ -117,7 +120,8 @@ The `always` and `never` rules of the simpler model appear as rules of the
 detailed one, with the file in parentheses. They follow from the other two, and
 `qedo induct` uses them, so the detailed model needs fewer rules of its own.
 A rule with `was` allows steps that change nothing in the simpler model.
-Rules about what is possible are left out.
+Rules about what is possible are left out, and those with `last step is` or
+`enabled`.
 
 ## How it works
 

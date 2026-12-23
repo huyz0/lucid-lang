@@ -67,6 +67,23 @@ actor Around:
                 for i in seen:
                     then b
 
+actor Between:
+    process:
+        loop:
+            match light:
+                case green:
+                    then a
+            if light == green:
+                then b
+
+actor AfterFor:
+    process:
+        loop:
+            for i in seen:
+                then a
+            if light == green:
+                then b
+
 action Go:
     light = green
     seen = {0, 2}

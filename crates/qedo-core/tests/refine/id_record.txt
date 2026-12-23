@@ -1,0 +1,26 @@
+type R = { id: 0..3 }
+def odd = {k: R { id: 1 } for k in 1..2}[1]
+actor Client count 2
+var x: 0..9 = 0
+action A:
+    x = odd.id
+=====
+type R = { id: 0..3 }
+var x: 0..9 = 0
+refines "simple.qed"
+-----
+type R = { id: 0..3 }
+actor Client count 2
+var x: 0..9 = 0
+refines "simple.qed"
+=====
+type R = { id: 0..3 }
+var x: 0..9 = 0
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (in (. ([] (map-for k'2: (record R id: 1) [k'2 in (.. 1 2)]) 1) id) (.. 0 9)) (== x (. ([] (map-for k'2: (record R id: 1) [k'2 in (.. 1 2)]) 1) id)))))
+-----
+type R = { id: 0..3 }
+actor Client count 2:
+var x: 0..9 = 0
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (in (. ([] (map-for k'2: (record R id: 1) [k'2 in (.. 1 2)]) 1) id) (.. 0 9)) (== x (. ([] (map-for k'2: (record R id: 1) [k'2 in (.. 1 2)]) 1) id)))))

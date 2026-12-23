@@ -38,7 +38,7 @@ type Small = 0..N
 type Row = list of (Small) max 2
 type R = { rows: Row }
 var r: R = any
-expect "starts like simple.qed": true
+expect "starts like simple.qed": (in r R)
 expect "each step is a step of simple.qed": (always (== r (was r)))
 -----
 error: simple.qed declares `R` differently
@@ -58,5 +58,5 @@ type Small = 0..N
 type Row = list of (Small) max 2
 type R = { rows: Row }
 var r: R = any
-expect "starts like simple.qed": true
+expect "starts like simple.qed": (in r R)
 expect "each step is a step of simple.qed": (always (== r (was r)))

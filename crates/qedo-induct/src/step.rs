@@ -63,6 +63,18 @@ struct Labels<'a> {
     thens: Vec<(usize, Option<&'a str>, Span)>,
     /// Nothing has run yet in the current step.
     fresh: bool,
+    /// With `fresh`: the last case of each `match` where that is not so if no
+    /// case fits.
+    gaps: Vec<usize>,
+}
+
+impl Labels<'_> {
+    /// After an `if` or `match`: whether each branch leaves a new step.
+    fn ended(&mut self, before: bool, fresh: bool, gaps: Vec<usize>) {
+        self.fresh = fresh;
+        // Without a step in a branch, it is still the one from before.
+        self.gaps = if fresh && !before { gaps } else { vec![] };
+    }
 }
 
 /// What a variable of the state holds.
@@ -130,13 +142,15 @@ fn block<'a>(cx: &Cx, body: &'a [Stmt], code: &mut Vec<Op<'a>>, at: &mut Labels<
 }
 
 fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'a>) -> R<()> {
-    let fresh_before = std::mem::replace(&mut at.fresh, false);
+    // With gaps, something may have run in the step.
+    let fresh_before = std::mem::replace(&mut at.fresh, false) && at.gaps.is_empty();
+    at.gaps.clear();
     match &s.kind {
         StmtKind::If {
             branches,
             otherwise,
         } => {
-            let mut ends = vec![];
+            let (mut ends, mut gaps) = (vec![], vec![]);
             let mut fresh = fresh_before || otherwise.is_some();
             for (cond, body) in branches {
                 let test = code.len();
@@ -144,6 +158,7 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
                 at.fresh = false;
                 block(cx, body, code, at)?;
                 fresh &= at.fresh;
+                gaps.append(&mut at.gaps);
                 ends.push(code.len());
                 code.push(Op::Jump(0));
                 code[test] = Op::Test(cond, code.len());
@@ -152,24 +167,32 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
                 at.fresh = false;
                 block(cx, body, code, at)?;
                 fresh &= at.fresh;
+                gaps.append(&mut at.gaps);
             }
-            at.fresh = fresh;
+            at.ended(fresh_before, fresh, gaps);
             for end in ends {
                 code[end] = Op::Jump(code.len());
             }
         }
         StmtKind::Match { scrutinee, cases } => {
-            let mut ends = vec![];
+            let (mut ends, mut gaps) = (vec![], vec![]);
+            let (mut fresh, mut last) = (true, 0);
             for case in cases {
                 code.push(Op::Enter);
                 let test = code.len();
                 code.push(Op::Jump(0));
+                at.fresh = false;
                 block(cx, &case.body, code, at)?;
+                fresh &= at.fresh;
+                gaps.append(&mut at.gaps);
                 code.push(Op::Leave);
                 ends.push(code.len());
                 code.push(Op::Jump(0));
                 code[test] = Op::Case(scrutinee, &case.pattern, code.len());
+                last = test;
             }
+            gaps.push(last);
+            at.ended(fresh_before, fresh, gaps);
             for end in ends {
                 code[end] = Op::Jump(code.len());
             }
@@ -192,12 +215,22 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
             let head = code.len();
             block(cx, body, code, at)?;
             // Each pass ends a step, unless the body already does.
-            if !at.fresh {
+            let gaps = std::mem::take(&mut at.gaps);
+            if at.fresh {
+                code.push(Op::Jump(head));
+            }
+            if !at.fresh || !gaps.is_empty() {
+                for gap in gaps {
+                    let end = code.len();
+                    if let Op::Case(_, _, otherwise) = &mut code[gap] {
+                        *otherwise = end;
+                    }
+                }
                 at.thens.push((code.len(), None, s.span));
                 code.push(Op::Then(0));
                 at.fresh = true;
+                code.push(Op::Jump(head));
             }
-            code.push(Op::Jump(head));
         }
         StmtKind::Then { label, .. } => {
             let label = label.as_ref().map(|l| l.name.as_str());

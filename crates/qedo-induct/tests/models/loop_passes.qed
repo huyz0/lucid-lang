@@ -1,0 +1,73 @@
+# Each pass of a loop ends a step, also one where no case fits.
+model "Passes of a loop"
+
+type Light = red | green | blue
+var light: Light = red
+
+actor NoCase:
+    var x: 0..9 = 0
+    process:
+        loop:
+            match light:
+                case green:
+                    x = 1
+                    then turned
+
+actor Inner:
+    var x: 0..9 = 0
+    process:
+        loop:
+            if light == red:
+                match light:
+                    case green:
+                        then never_here
+            else:
+                x = 1
+                then other
+
+actor OneCase:
+    var x: 0..9 = 0
+    process:
+        loop:
+            match x:
+                case 0:
+                    x = 1
+                case _:
+                    x = 2
+                    then two
+
+actor Before:
+    var x: 0..9 = 0
+    process:
+        loop:
+            then first
+            match light:
+                case green:
+                    x = 1
+                    then second
+
+actor Between:
+    var x: 0..9 = 0
+    process:
+        loop:
+            match light:
+                case green:
+                    then a
+            if light == green:
+                x = 1
+                then b
+            x = 2 if x == 1 else x
+
+action Go:
+    light = green
+
+expect "no case": always NoCase.x <= 1
+expect "turned": always (NoCase is at turned implies NoCase.x == 1)
+expect "inside an if": always Inner.x <= 1
+expect "never here": always not (Inner is at never_here and Inner.x == 2)
+expect "one case": always OneCase.x <= 2
+expect "two": always (OneCase is at two implies OneCase.x == 2)
+expect "after a step": always Before.x <= 1
+expect "second": always (Before is at second implies Before.x == 1)
+expect "between": always Between.x <= 2
+expect "wrong": always Between.x <= 1

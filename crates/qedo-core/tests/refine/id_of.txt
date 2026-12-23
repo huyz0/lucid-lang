@@ -1,0 +1,34 @@
+actor Client count 2:
+    var n: 0..3 = 0
+var x: 0..9 = 0
+def first = choose c in Client: c.n == 0
+def one(c: Client) = c
+def again = one(first)
+def odd(c: int) = c
+def round = round
+action A:
+    x = first.id
+action B:
+    x = again.id
+action C(k: Client):
+    x = one(k).id
+=====
+var x: 0..9 = 0
+var n: map 1..2 to 0..3 = {1: 0, 2: 0}
+refines "simple.qed" where Client.n means n
+-----
+actor Client count 2:
+    var n: 0..3 = 0
+var x: 0..9 = 0
+refines "simple.qed"
+=====
+var x: 0..9 = 0
+var n: map (1..2) to (0..3) = (map 1: 0 2: 0)
+expect "starts like simple.qed": (and (all [me'1 in (.. 1 2)] (== ([] n me'1) 0)) (== x 0))
+expect "each step is a step of simple.qed": (always (or (or (or (and (== n (was n)) (== x (was x))) (and (in (choose [c'3 in (.. 1 2)] (== ([] (was n) c'3) 0)) (.. 0 9)) (and (== n (was n)) (== x (choose [c'3 in (.. 1 2)] (== ([] (was n) c'3) 0)))))) (and (in (choose [c'4 in (.. 1 2)] (== ([] (was n) c'4) 0)) (.. 0 9)) (and (== n (was n)) (== x (choose [c'4 in (.. 1 2)] (== ([] (was n) c'4) 0)))))) (some [k'5 in (.. 1 2)] (and (in k'5 (.. 0 9)) (and (== n (was n)) (== x k'5))))))
+-----
+actor Client count 2:
+  var n: 0..3 = 0
+var x: 0..9 = 0
+expect "starts like simple.qed": (and (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 n)) me'2) 0)) (== x 0))
+expect "each step is a step of simple.qed": (always (or (or (or (and (== (map-of [c'1 in Client] (. c'1 n)) (was (map-of [c'1 in Client] (. c'1 n)))) (== x (was x))) (and (in (. (choose [c'4 in Client] (== ([] (was (map-of [c'1 in Client] (. c'1 n))) c'4) 0)) id) (.. 0 9)) (and (== (map-of [c'1 in Client] (. c'1 n)) (was (map-of [c'1 in Client] (. c'1 n)))) (== x (. (choose [c'4 in Client] (== ([] (was (map-of [c'1 in Client] (. c'1 n))) c'4) 0)) id))))) (and (in (. (choose [c'5 in Client] (== ([] (was (map-of [c'1 in Client] (. c'1 n))) c'5) 0)) id) (.. 0 9)) (and (== (map-of [c'1 in Client] (. c'1 n)) (was (map-of [c'1 in Client] (. c'1 n)))) (== x (. (choose [c'5 in Client] (== ([] (was (map-of [c'1 in Client] (. c'1 n))) c'5) 0)) id))))) (some [k'6 in Client] (and (in (. k'6 id) (.. 0 9)) (and (== (map-of [c'1 in Client] (. c'1 n)) (was (map-of [c'1 in Client] (. c'1 n)))) (== x (. k'6 id)))))))

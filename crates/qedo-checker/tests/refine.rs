@@ -635,3 +635,77 @@ actor C count 2:
     let text = qedo_checker::render(&reports[0]);
     assert!(text.contains("(for me = C[1])"), "{text}");
 }
+
+#[test]
+fn copies_keep_their_ids() {
+    let simple = "actor Client count 2:
+    var n: 0..1 = 0
+    action go:
+        when me.id != 1
+        n = 1
+expect \"never\": for each c in Client where c.id == 1: always c.n == 0
+";
+    let detailed = |means: &str, guard: &str| {
+        format!(
+            "actor Server count 3:
+    var n: 0..1 = 0
+    action go:
+        when {guard}
+        n = 1
+def Both = {{Server[1], Server[2]}}
+refines \"simple.qed\" where Client means {means}
+check:
+    deadlock off
+"
+        )
+    };
+    let step = "each step is a step of simple.qed";
+    for means in ["Server", "Both", "{Server[2], Server[1]}"] {
+        let bad = failures(simple, &detailed(means, "true"));
+        assert_eq!(bad, [step, "never (simple.qed)"], "{means}");
+        let good = failures(simple, &detailed(means, "me.id == 2"));
+        assert_eq!(good, [""; 0], "{means}");
+    }
+}
+
+#[test]
+fn values_that_the_simpler_model_does_not_have_are_found() {
+    let start = ["starts like simple.qed"];
+    let simple = "actor Client count 2
+var owner: Client or none = any
+";
+    let owner = |ty: &str, more: &str| {
+        let detailed = format!("var owner: {ty} = any\n{more}\ncheck:\n    deadlock off\n");
+        failures(simple, &detailed)
+    };
+    let refines = "refines \"simple.qed\"";
+    assert_eq!(owner("0..2", refines), start);
+    assert_eq!(owner("1..3 or none", refines), start);
+    assert_eq!(owner("1..2", refines), [""; 0]);
+    assert_eq!(owner("1..2 or none", refines), [""; 0]);
+    let server = "actor Server count 3\nrefines \"simple.qed\" where Client means";
+    let some = format!("{server} {{Server[1], Server[2]}}");
+    assert_eq!(owner("Server", &some), start);
+    let all = format!("{server} Server");
+    assert_eq!(owner("Server", &all), [""; 0]);
+}
+
+#[test]
+fn a_pass_without_a_step_before_another_statement() {
+    let simple = "type T = red | green
+var m: T = red
+actor P:
+    process:
+        loop:
+            match m:
+                case green:
+                    m = red
+                    then a
+            if m == green:
+                then b
+check:
+    deadlock off
+";
+    let same = format!("{simple}refines \"simple.qed\"\n");
+    assert_eq!(failures(simple, &same), [""; 0]);
+}

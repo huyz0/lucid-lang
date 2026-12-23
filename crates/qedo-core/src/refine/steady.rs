@@ -22,6 +22,20 @@ pub(super) struct Detailed {
     /// The variables of actors.
     fields: BTreeSet<String>,
     defs: BTreeMap<String, DefDecl>,
+    consts: BTreeMap<String, Expr>,
+    /// The actors, and whether they have just one copy.
+    actors: BTreeMap<String, bool>,
+}
+
+/// What the copies of an actor are in the detailed model.
+#[derive(Clone, PartialEq)]
+pub(super) enum From {
+    /// Numbers or other values, which are their own ids.
+    Values,
+    /// Copies of an actor: one, or a set.
+    Actor { name: String, one: bool },
+    /// They have to do with this actor.
+    Unclear(String),
 }
 
 impl Detailed {
@@ -31,14 +45,81 @@ impl Detailed {
             match &item.kind {
                 ItemKind::Var(v) => drop(all.vars.insert(v.name.name.clone())),
                 ItemKind::Def(d) => drop(all.defs.insert(d.name.name.clone(), d.clone())),
-                ItemKind::Actor(a) => all.fields.extend(a.items.iter().filter_map(|i| match i {
-                    ActorItem::Var(v) => Some(v.name.name.clone()),
-                    _ => None,
-                })),
+                ItemKind::Const { name, value } => {
+                    all.consts.insert(name.name.clone(), value.clone());
+                }
+                ItemKind::Actor(a) => {
+                    let single = a.multiplicity == Multiplicity::Single;
+                    all.actors.insert(a.name.name.clone(), single);
+                    all.fields.extend(a.items.iter().filter_map(|i| match i {
+                        ActorItem::Var(v) => Some(v.name.name.clone()),
+                        _ => None,
+                    }));
+                }
                 _ => {}
             }
         }
         all
+    }
+
+    /// What `e` is as the meaning of an actor.
+    pub fn copies(&self, e: &Expr) -> From {
+        self.from(e, 0)
+    }
+
+    fn from(&self, e: &Expr, depth: usize) -> From {
+        let all = match &e.kind {
+            ExprKind::Name(n) => {
+                if let Some(&one) = self.actors.get(&n.name) {
+                    let name = n.name.clone();
+                    return From::Actor { name, one };
+                }
+                let def = self.defs.get(&n.name).map(|d| &d.body);
+                match def.or_else(|| self.consts.get(&n.name)) {
+                    Some(e) if depth < MOST_CALLS => return self.from(e, depth + 1),
+                    _ => None,
+                }
+            }
+            ExprKind::Index { base, .. } => match self.from(base, depth) {
+                From::Actor { name, one: false } => Some(From::Actor { name, one: true }),
+                _ => None,
+            },
+            ExprKind::Set(es) => {
+                let mut all = es.iter().map(|e| self.from(e, depth));
+                let first = all.next();
+                match first {
+                    Some(From::Actor { name, one: true }) => {
+                        let one = From::Actor { name, one: true };
+                        let same = all.all(|e| e == one);
+                        same.then_some(one).map(|one| match one {
+                            From::Actor { name, .. } => From::Actor { name, one: false },
+                            other => other,
+                        })
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        all.unwrap_or_else(|| match self.actor(e, depth) {
+            Some(name) => From::Unclear(name),
+            None => From::Values,
+        })
+    }
+
+    /// An actor that `e` has to do with.
+    fn actor(&self, e: &Expr, depth: usize) -> Option<String> {
+        if let ExprKind::Name(n) = &e.kind {
+            if self.actors.contains_key(&n.name) {
+                return Some(n.name.clone());
+            }
+            let def = self.defs.get(&n.name).map(|d| &d.body);
+            let e = def.or_else(|| self.consts.get(&n.name));
+            return self.actor(e.filter(|_| depth < MOST_CALLS)?, depth + 1);
+        }
+        let (outside, _, inside) = parts(e);
+        let mut parts = outside.into_iter().chain(inside);
+        parts.find_map(|e| self.actor(e, depth))
     }
 
     /// The first thing in `e` that it must not use.

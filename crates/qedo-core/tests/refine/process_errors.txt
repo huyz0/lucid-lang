@@ -173,7 +173,7 @@ error: simple.qed, line 2: `refines` does not support a message handler
 7 | refines "simple.qed" (progress)
   |         ^^^^^^^^^^^^
 -----
-error: `A` has one copy, but `A` of simple.qed has several
+error: `A` of simple.qed has several copies, but it means one copy of `A`
  --> 7:9
   |
 7 | refines "simple.qed" (progress)
@@ -185,7 +185,7 @@ error: simple.qed, line 3: `x` is not declared
 7 | refines "simple.qed" (progress)
   |         ^^^^^^^^^^^^
 -----
-error: `A` has one copy, but `A` of simple.qed has several
+error: `A` of simple.qed has several copies, but it means one copy of `A`
  --> 7:9
   |
 7 | refines "simple.qed" (progress)

@@ -21,7 +21,6 @@ impl Compiler<'_> {
         code.len() - 1
     }
 
-    /// Ends the current step of a process.
     /// The end of a step, which is where the next one starts.
     fn then(
         &mut self,
@@ -50,7 +49,8 @@ impl Compiler<'_> {
 
     fn stmt(&mut self, cx: &mut Cx, s: &ast::Stmt, code: &mut Vec<Ins>) {
         let span = s.span;
-        let fresh_before = std::mem::replace(&mut cx.fresh, false);
+        // With gaps, something may have run in the step.
+        let fresh_before = std::mem::replace(&mut cx.fresh, false) && cx.gaps.is_empty();
         cx.gaps.clear();
         match &s.kind {
             StmtKind::Assign { target, op, value } => {

@@ -5,6 +5,9 @@ use super::{given, Copies, Env, Part, Path, Res, Simple, MOST_PATHS};
 use crate::ast::*;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// The most paths of a process that end in `fail`. They cost only time.
+const MOST_FAILED: usize = 16 * MOST_PATHS;
+
 /// A process without its nesting. Positions are indexes into the code.
 #[derive(Clone)]
 pub(super) struct Process {
@@ -90,7 +93,8 @@ impl Flat {
     }
 
     fn statement(&mut self, s: &Stmt) {
-        let before = std::mem::replace(&mut self.fresh, false);
+        // With gaps, something may have run in the step.
+        let before = std::mem::replace(&mut self.fresh, false) && self.gaps.is_empty();
         self.gaps.clear();
         match &s.kind {
             StmtKind::If {
@@ -342,6 +346,7 @@ impl Simple<'_> {
         let key = format!("{actor}@");
         let all = path.env.vars[&key].clone();
         let mut ends = vec![];
+        self.failed = 0;
         for &at in process.steps.keys() {
             let mut path = path.clone();
             let here = match copies.set {
@@ -375,7 +380,7 @@ impl Simple<'_> {
         out: &mut Vec<(Path, Option<usize>)>,
     ) -> Res<()> {
         loop {
-            if out.len() == MOST_PATHS {
+            if out.len() == MOST_PATHS || self.failed == MOST_FAILED {
                 let message = format!("a process in {} has too many paths", self.file.value);
                 return Err(crate::Diagnostic::error(self.file.span, message));
             }
@@ -388,7 +393,10 @@ impl Simple<'_> {
                 }
                 Op::Do(s) => match self.statement(s, path)?.pop() {
                     Some(next) => path = next,
-                    None => return Ok(()),
+                    None => {
+                        self.failed += 1;
+                        return Ok(());
+                    }
                 },
                 Op::Test(cond, otherwise) => {
                     let cond = self.expr(cond, &path.env)?;
