@@ -1,0 +1,5 @@
+# The step fails, since a copy of P has no such variable.
+actor P count 2:
+    var v: 0..1 = 0
+action Q(r: P):
+    r.nope = 1

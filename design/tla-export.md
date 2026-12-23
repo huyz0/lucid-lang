@@ -72,7 +72,8 @@ Worker_critical(self) ==
 | unfair steps | `FairStep` holds the others: a run may stop where none of them is possible |
 
 TLC counts more states than Qedo when a module has the extra variables, and
-when Qedo treats copies of an actor as one (`symmetry auto`).
+when Qedo treats copies of an actor as one (`symmetry auto`) or skips orders of
+steps (`skip orders on`).
 
 With a `VIEW`, TLC may miss a run that breaks a rule such as `eventually` or
 `leads to`. The module says so where it matters: remove `VIEW` from the

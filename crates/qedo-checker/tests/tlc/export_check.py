@@ -302,7 +302,7 @@ def compare(tlc, folder, module, check, left_out):
         if (goal in violations(found, text)[0]) != (goal in violated):
             return "error", f"{module}_{goal}.cfg says something else\n{gist(found)}"
     states = re.findall(r"(\d+) distinct states found", out)
-    if "Record(" not in text and not cut and int(states[-1]) != check["states"]:
+    if "Record(" not in text and not cut and not check.get("skipped_orders") and int(states[-1]) != check["states"]:
         return "states", f"Qedo {check['states']} states, TLC {states[-1]}"
     note = f", {len(left_out)} rules left out" if left_out else ""
     return "ok", f"{check['states']} states{note}{dropped}"

@@ -24,6 +24,7 @@ const LOOP: usize = 32;
 pub(super) const FUEL: usize = 20_000;
 /// How often TLC may compute one value again.
 const COSTLY: usize = 64;
+const NO_VARIABLE: &str = "the actor has no such variable";
 
 /// One line of an action; those after a `Let` or a `Some` are inside it.
 #[derive(Clone, Debug)]
@@ -615,7 +616,8 @@ impl<'m> Writer<'m> {
                 let x = self.expr(e, &mut path.cx, None)?;
                 match *super::types::present(&x.ty) {
                     Ty::Actor { actor, .. } => {
-                        let var = self.m.actors[actor as usize].var_index[f];
+                        let var = self.m.actors[actor as usize].var_index.get(f);
+                        let var = *var.ok_or_else(|| Why::new(span, NO_VARIABLE))?;
                         self.present(sink, &x);
                         let copy = (!single(self, actor)).then_some(x.s);
                         (self.actor_var(actor, var), copy)
@@ -671,7 +673,7 @@ impl<'m> Writer<'m> {
         };
         let actor_vars = &self.m.actors[actor as usize];
         let offset = actor_vars.var_index.get(f);
-        let offset = *offset.ok_or_else(|| Why::new(span, "the actor has no such variable"))?;
+        let offset = *offset.ok_or_else(|| Why::new(span, NO_VARIABLE))?;
         self.present(sink, x);
         let copy = (!actor_vars.single).then(|| x.s.clone());
         Ok(Some((self.actor_var(actor, offset), copy)))
