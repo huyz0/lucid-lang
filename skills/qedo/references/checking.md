@@ -41,7 +41,7 @@ Checking "Two transfers"
 - Each numbered line is one atomic step: who ran what, then only the variables that changed. Message steps read `Server received Request(…), sent Reply(…)`; faults and time read `Server crashes`, `lose a message from net`, `time passes`.
 - Counterexamples are shortest, except for liveness. A liveness failure ends with `(back to step K; repeats forever)` (a lasso), or `nothing more happens (the run stays here)`.
 - `for each` failures name the instance: `(for t = Teller[1])`.
-- `possible` and `scenario` passes print a witness. A `possible` failure says `no reachable state satisfies it`.
+- `possible` and `scenario` passes print a witness. A `possible` failure says `no reachable state satisfies it`. If the search was cut short it is no failure: `not found in the part that was explored`.
 - `always possible` failures end with `from here, the condition can never become true again`.
 - Runtime errors end with the step that failed and why: `` `m[ana]` would become 4; its type is 0..3 ``.
 - `Never happened: …` lists steps that never ran (dead code, or a guard that is never true). Treat it as a hint that the model may not do what you think.

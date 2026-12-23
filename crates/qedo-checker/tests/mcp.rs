@@ -520,6 +520,9 @@ fn walk_through_a_model() {
         .unwrap();
     assert!(text.starts_with("This run uses N = 2.\n"), "{text}");
     assert!(text.contains("\nOnly `check` can judge: \"one\"\n"));
+    let third = json!({"source": ruled, "constants": {"N": 3.0}, "steps": [0.0]});
+    let text = c.call("explore", third).unwrap();
+    assert!(text.starts_with("This run uses N = 3.\n"), "{text}");
     let first = json!({"source": ruled, "constants": {"N": 1}});
     let text = c.call("explore", first).unwrap_err();
     assert!(text.starts_with("no initial state"), "{text}");

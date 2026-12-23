@@ -163,6 +163,12 @@ fn known(job: &Job, names: &[&str]) -> Result<(), String> {
     }
 }
 
+/// A value as text. Some clients write 60 as 60.0.
+fn whole(v: &Value) -> String {
+    let text = v.to_string();
+    text.strip_suffix(".0").map_or(text.clone(), str::to_string)
+}
+
 impl Job {
     /// An argument, if it is there and of the right kind.
     fn get<T>(
@@ -186,10 +192,7 @@ impl Job {
 
     fn number(&self, name: &str, least: u64) -> Result<Option<u64>, String> {
         self.get(name, &format!("a whole number from {least}"), |v| {
-            // Some clients write 60 as 60.0.
-            let text = v.to_string();
-            let n = text.strip_suffix(".0").unwrap_or(&text).parse().ok();
-            n.filter(|n| *n >= least)
+            whole(v).parse().ok().filter(|n| *n >= least)
         })
     }
 
@@ -397,7 +400,7 @@ fn explore(job: &Job) -> Outcome {
     )?;
     let (path, source) = job.model()?;
     let steps = job.list("steps", "a list of whole numbers", |v| {
-        v.as_u64().map(|n| n as usize)
+        whole(v).parse().ok()
     })?;
     let show = job.texts("show")?;
     let index = job.number("start", 0)?.unwrap_or(0) as usize;
@@ -435,6 +438,9 @@ fn explore(job: &Job) -> Outcome {
     // `assume` may rule out some of the constants.
     let mut chosen = None;
     for m in pick(job, models)? {
+        if job.stop.load(Ordering::Relaxed) {
+            return Ok(String::new());
+        }
         let starts = explore::initial_states(&m).map_err(|e| e.0.message)?;
         let possible = !starts.is_empty();
         chosen = Some((m, starts));
@@ -551,7 +557,7 @@ const CHOICES: usize = 100;
 fn pick(job: &Job, models: Vec<Model>) -> Result<Vec<Model>, String> {
     let chosen = job.get("constants", "an object", |v| v.as_object().cloned())?;
     let chosen = chosen.unwrap_or_default();
-    let text = |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_string);
+    let text = |v: &Value| v.as_str().map_or_else(|| whole(v), str::to_string);
     let fits = |m: &Model| {
         chosen.iter().all(|(name, v)| {
             let known = m.sweep.iter().find(|(n, _)| n == name);
