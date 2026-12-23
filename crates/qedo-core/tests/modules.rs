@@ -101,3 +101,12 @@ fn without_files_only_built_in_modules_are_read() {
     assert!(outline.contains("use \"lock.qed\" as Other"), "{outline}");
     assert!(outline.contains("actor A is (. Other User)"), "{outline}");
 }
+
+#[test]
+fn values_belong_to_a_module() {
+    let can = qedo_core::modules::can_list;
+    assert!(can("Names", "ana") && can("A.Names", "ana"));
+    assert!(can("A.Names", "A.ana") && can("A.B.Names", "A.ana"));
+    assert!(!can("Names", "A.ana") && !can("A.Names", "A.B.ana"));
+    assert!(!can("AB.Names", "A.ana") && !can("B.Names", "A.ana"));
+}

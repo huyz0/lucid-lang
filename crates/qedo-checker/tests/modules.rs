@@ -480,6 +480,16 @@ check:
         Verdict::Fails(_)
     ));
 
+    // New values for a module, in a module.
+    let files: Files = &[
+        ("m.qed", "const Names = {ana, ben}\nvar who: Names = any\n"),
+        (
+            "mid.qed",
+            "use \"m.qed\" as M with Names = {cat, dan, eve}\nvar last: M.Names = cat\n",
+        ),
+    ];
+    assert_eq!(check("use \"mid.qed\" as Mid\n", files).states, 3);
+
     let any: Files = &[("m.qed", "const Names = {ana, ben}\nvar who: Names = any\n")];
     assert_eq!(check(src, any).states, 2 * 2);
     let got = errors(&src.replace("{B.ben}", "{B.bob}"), any);

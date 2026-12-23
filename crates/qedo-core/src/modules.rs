@@ -209,10 +209,13 @@ fn value_sources(items: &mut [Item]) -> BTreeMap<String, String> {
 }
 
 /// Whether `const Names = {ana, ben}`, called `constant`, can declare the
-/// `value` that it lists. Only the module itself declares `Lock.ana`.
+/// `value` that it lists. `Lock.ana` is a value of `Lock`, or one that `Lock`
+/// gives to a module that it uses, such as `Lock.Queue`.
 pub fn can_list(constant: &str, value: &str) -> bool {
-    let module = |name: &str| name.rsplit_once('.').map(|(module, _)| module.to_owned());
-    !value.contains('.') || module(constant) == module(value)
+    value.rsplit_once('.').is_none_or(|(module, _)| {
+        let inside = constant.strip_prefix(module);
+        inside.is_some_and(|name| name.starts_with('.'))
+    })
 }
 
 /// The names that `const Names = {ana, ben}` can declare.

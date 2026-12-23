@@ -134,6 +134,12 @@ impl Spec {
                         }
                     }
                 }
+                ItemKind::Use { path, .. } => {
+                    return Err(format!("cannot prove a model that uses {} yet", path.value))
+                }
+                ItemKind::Refines { path, .. } => {
+                    spec.skipped.push(format!("refines {}", path.value));
+                }
                 _ => {}
             }
         }
