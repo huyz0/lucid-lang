@@ -3089,7 +3089,10 @@ fn questions_that_are_too_long() {
             lens.extend(shown.map(|script| script.len()));
             z3().ask(scripts)
         };
-        let rules = prove(src, &ast, limits, &mut ask, &mut |_, _| true).unwrap().unwrap().rules;
+        let rules = prove(src, &ast, limits, &mut ask, &mut |_, _| true)
+            .unwrap()
+            .unwrap()
+            .rules;
         let found = |i: usize| matches!(rules[i].verdict, Verdict::NotInductive(_));
         ((found(0), found(1)), lens, rules[1].verdict.clone())
     };
