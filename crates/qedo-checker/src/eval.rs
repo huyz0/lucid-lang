@@ -325,9 +325,13 @@ pub fn index(env: &Env, v: &Value, i: &Value, span: Span) -> R<Value> {
         Value::List(l) | Value::Tuple(l) => {
             let n = as_int(env, i, span)?;
             if n < 0 || n as usize >= l.len() {
+                let kind = match v {
+                    Value::Tuple(_) => "tuple",
+                    _ => "list",
+                };
                 return err(
                     span,
-                    format!("position {n} is outside a list of length {}", l.len()),
+                    format!("position {n} is outside a {kind} of length {}", l.len()),
                 );
             }
             Ok(l[n as usize].clone())

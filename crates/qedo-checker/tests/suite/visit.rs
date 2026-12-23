@@ -98,6 +98,7 @@ fn steered(declare: &str, step: &str) -> bool {
         "type M = Data(p: P, n: 0..2) | Ping
 type R = {{ q: S, l: list of 0..1 max 1 }}
 type S = {{ n: 0..2 }}
+type T = {{ p: P, s: S }}
 const Two = {{P[1], P[2]}}
 var {declare}
 actor P count 2:
@@ -132,6 +133,18 @@ fn a_change_through_a_copy_reads_the_variable_that_holds_it() {
     // The parts of the tuple have different types, but none is a copy.
     let parts = "j: (S, 0..1) = (S { n: 0 }, 0)";
     assert!(!steered(parts, "let i = 0\n    j[i].n = 1"));
+    let i = |rest: &str| format!("let i = 0\n    {rest}");
+    let keys = "j: (map P to S, set of P) = (map p in P: S { n: 0 }, {})";
+    assert!(!steered(keys, &i("j[i][P[1]].n = 1")));
+    let beside = "j: (T, 0..1) = (T { p: P[1], s: S { n: 0 } }, 0)";
+    assert!(!steered(beside, &i("j[i].s.n = 1")));
+    assert!(steered(beside, &i("j[i].p.x = 1")));
+    let deep = "j: (list of M max 1, map 0..1 to (P or none)) = ([Ping], map k in 0..1: P[1])";
+    assert!(steered(deep, &i("j[i][0].p.x = 1")));
+    let pair = "j: (map 0..1 to (P or none), 0..1) = (map k in 0..1: P[1], 0)";
+    assert!(steered(pair, &i("j[i][0].x = 1")));
+    let mixed = "j: (Two, 0..1) = (P[1], 0)";
+    assert!(steered(mixed, &i("j[i].x = 1")));
     let parts = "j: (P, 0..1) = (P[1], 0)";
     assert!(steered(parts, "let i = 0\n    j[i].x = 1"));
 }

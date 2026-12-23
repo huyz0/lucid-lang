@@ -1123,8 +1123,17 @@ impl Run<'_> {
             cur = match next {
                 Ok(v) => v,
                 // The assignment itself says what is wrong with its last step,
-                // except that there is no copy.
-                Err(_) if last && cur != Value::None && (direct || found.is_some()) => break,
+                // but it cannot tell that a value has no fields at all.
+                Err(_)
+                    if last
+                        && (direct || found.is_some())
+                        && matches!(
+                            (step, &cur),
+                            (PathStep::Index(_), _) | (_, Value::Record(_))
+                        ) =>
+                {
+                    break
+                }
                 Err(e) => return Err(e),
             };
         }
@@ -1220,6 +1229,7 @@ impl Run<'_> {
                                 ))
                             }
                         },
+                        Ty::OneOf(_) => ty,
                         _ => {
                             return Err(EvalError::new(
                                 span,

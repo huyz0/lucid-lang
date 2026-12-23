@@ -858,7 +858,10 @@ impl Writer<'_> {
                 format!("{}.{}", x.atom(), self.field_name(f)),
                 nothing(),
             )),
-            _ => Err(missing()),
+            _ => {
+                let msg = format!("this may be a value without a field `{name}`");
+                Err(super::Why::new(span, msg))
+            }
         }
     }
 

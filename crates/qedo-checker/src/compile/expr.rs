@@ -810,19 +810,14 @@ impl Compiler<'_> {
         })
     }
 
-    /// Whether the variable that a target starts with has a place for a copy
-    /// of an actor.
-    fn may_hold_copies(&self, cx: &Cx, lv: &LVal) -> bool {
+    /// Whether the path of a target may lead to a copy of an actor.
+    fn may_reach_copy(&self, cx: &Cx, lv: &LVal) -> bool {
         let start = LVal {
             path: vec![],
             ..lv.clone()
         };
         let ty = self.ty_of(cx, &read_back(&start));
-        let mut actors = std::collections::HashSet::new();
-        ty.is_none_or(|t| {
-            crate::symmetry::actors_of(&t, &mut actors);
-            !actors.is_empty()
-        })
+        ty.is_none_or(|t| reaches_copy(&t, &lv.path))
     }
 
     /// The target of an assignment.
@@ -913,7 +908,7 @@ impl Compiler<'_> {
                     lv.open |= match ty {
                         Some(Ty::OneOf(s)) => s.iter().any(|v| matches!(v, Value::Actor(..))),
                         Some(_) => false,
-                        None => self.may_hold_copies(cx, &lv),
+                        None => self.may_reach_copy(cx, &lv),
                     };
                     lv.path.push(PathStep::Field(sym));
                     lv.span = e.span;
@@ -1142,6 +1137,30 @@ fn is_place(cx: &Cx, e: &ast::Expr, c: &Compiler) -> bool {
         }
         // `x.f.g` and `A[1].v.g`: a field of a field is part of a value.
         ExprKind::Field { .. } => true,
+        _ => false,
+    }
+}
+
+/// Whether a path into a value of type `t` may lead to or through a copy.
+fn reaches_copy(t: &Ty, path: &[PathStep]) -> bool {
+    match (t, path.first()) {
+        (Ty::Optional(t), _) => reaches_copy(t, path),
+        (Ty::Actor { .. }, _) => true,
+        (Ty::OneOf(s), _) => {
+            let mut actors = std::collections::HashSet::new();
+            s.iter()
+                .for_each(|v| crate::symmetry::actors_in(v, &mut actors));
+            !actors.is_empty()
+        }
+        (Ty::Map(_, t) | Ty::List(t, _), Some(PathStep::Index(_))) => reaches_copy(t, &path[1..]),
+        (Ty::Tuple(ts), Some(PathStep::Index(_))) => ts.iter().any(|t| reaches_copy(t, &path[1..])),
+        (Ty::Record(fs), Some(PathStep::Field(f))) => fs
+            .iter()
+            .any(|(n, t)| n == f && reaches_copy(t, &path[1..])),
+        (Ty::Union(vs), Some(PathStep::Field(f))) => vs
+            .iter()
+            .flat_map(|(_, fs)| fs.iter())
+            .any(|(n, t)| n == f && reaches_copy(t, &path[1..])),
         _ => false,
     }
 }

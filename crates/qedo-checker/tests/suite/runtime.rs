@@ -77,6 +77,8 @@ fn places_in_local_names() {
 fn places_that_break_off_before_a_copy() {
     let pre = "type M = D(p: P or none) | E\nactor P count 2:\n    var v: 0..1 = 0\n    \
                var l: list of P max 1 = []\nvar u: M = E\nvar q: list of M max 1 = []\n\
+               var w: M = D(p: P[1])\nvar t: (P, 0..1) = (P[1], 0)\n\
+               const Mixed = {P[1], 0}\nvar k: Mixed = 0\n\
                action A:\n    ";
     let empty = "position 0 is outside a list of length 0";
     for (body, want) in [
@@ -84,14 +86,30 @@ fn places_that_break_off_before_a_copy() {
         ("pick c from P\n    c.l[0].v = 1", empty),
         ("q[0].p.v = 1", empty),
         ("u.p.v = 1", "E has no field `p`"),
+        ("u.p = P[1]", "E has no field `p`"),
         (
-            "u.p = P[1]",
-            "`u` has no field that can be changed on its own",
+            "w.p = P[1]",
+            "`w` has no field that can be changed on its own",
+        ),
+        ("k.v = 1", "0 has no field `v`"),
+        (
+            "let i = 5\n    t[i].v = 1",
+            "position 5 is outside a tuple of length 2",
         ),
         ("P[1].l[0] = P[1]", empty),
     ] {
         expect_error(&format!("{pre}{body}\n"), want);
     }
+}
+
+#[test]
+fn a_field_of_a_constant_set_of_records_and_numbers() {
+    let src = "type R = { n: 0..1 }\nconst Q = {R { n: 0 }, R { n: 1 }, 0, 1}\n\
+               var q: Q = R { n: 0 }\naction A:\n    when q == R { n: 0 }\n    q.n = 1\n\
+               expect \"g\": possible q == R { n: 1 }\ncheck:\n    deadlock off\n";
+    let report = qedo_checker::check(src).unwrap().remove(0);
+    let out = qedo_checker::render(&report);
+    assert!(out.contains("✓ \"g\" holds"), "{out}");
 }
 
 #[test]
@@ -339,7 +357,7 @@ fn statements() {
         ("t[1] = 3", "`t[1]` would become 3; its type is bool"),
         ("o.x = 2", "`o.x` would become 2; its type is 0..1"),
         ("o.y = 1", "`o` has no field `y`"),
-        ("x.y = 1", "`x` has no field that can be changed on its own"),
+        ("x.y = 1", "0 has no field `y`"),
         (
             "m[Named[ana]] = 1\n    m[Node[1]] = 1",
             "Node[1] is not a key of this map",
