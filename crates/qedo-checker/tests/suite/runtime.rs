@@ -55,6 +55,19 @@ fn arithmetic() {
 }
 
 #[test]
+fn places_in_local_names() {
+    let pre = "actor P count 2:\n    var v: 0..1 = 0\naction A:\n    let l = [P[1]]\n    ";
+    expect_error(
+        &format!("{pre}l[3].v = 1\n"),
+        "position 3 is outside a list of length 1",
+    );
+    expect_error(
+        &format!("{pre}l[0] = P[2]\n"),
+        "only variables can be assigned",
+    );
+}
+
+#[test]
 fn collections() {
     expect_error(
         "var l: list of 0..3 max 1 = []\naction A:\n    l = append(append(l, 1), 2)\n",

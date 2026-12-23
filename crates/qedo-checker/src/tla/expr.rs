@@ -409,7 +409,7 @@ impl Writer<'_> {
     }
 
     /// Stops at what is no number: TLA+ would count with the number of a copy.
-    fn number(&self, x: &X, span: Span) -> R<()> {
+    pub fn number(&self, x: &X, span: Span) -> R<()> {
         let ty = types::plain(self.m, &x.ty);
         let ty = ty.as_ref().map(present);
         match ty.is_some_and(|t| numbers(t).is_some() || types::is_nothing(t)) {

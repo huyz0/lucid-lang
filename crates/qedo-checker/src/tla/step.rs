@@ -766,8 +766,10 @@ impl<'m> Writer<'m> {
         let now = val.at(&at);
         let ty = cur.ty;
         path.cx.checked = op == AssignOp::Set;
-        let mut x = self.expr(value, &mut path.cx, Some(&ty))?;
+        let place = Some(&ty).filter(|_| op == AssignOp::Set);
+        let mut x = self.expr(value, &mut path.cx, place)?;
         if op != AssignOp::Set {
+            self.number(&x, value.span)?;
             let sign = if op == AssignOp::Add { "+" } else { "-" };
             let fixed = matches!(value.k, K::Lit(Value::Int(n)) if n != 0);
             let first = !path.cx.view.changes.contains_key(&var);
@@ -1069,6 +1071,12 @@ impl<'m> Writer<'m> {
                 broadcast,
             } => self.send(path, sink, chan, msg, *broadcast)?,
             I::StartTimer { target, duration } => {
+                let x = self.expr(duration, &mut path.cx.clone(), None)?;
+                self.number(&x, duration.span)?;
+                if matches!(x.ty, Ty::Optional(_)) {
+                    let x = x.at(OPERATOR);
+                    sink.assert(format!("Assert({x} # none, \"a number is needed here\")"));
+                }
                 self.assign(path, sink, target, AssignOp::Set, duration)?
             }
             I::ForInit(l, e) => {
