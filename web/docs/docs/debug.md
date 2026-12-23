@@ -41,7 +41,7 @@ Starting the debugger checks the model. It prints the results and stops at the f
 
 A breakpoint on a line of an action, a message handler or a process stops the run after a step that has that line.
 
-You see the variables, actors, channels and rules at each step, and what the step changed. Hover over a name, or type an expression, to see its value. Write `Worker[1].x` for the variable `x` of an actor that did not take the step.
+You see the variables, actors, channels and rules at each step, and what the step changed. Hover over a name, or type an expression, to see its value. Write `Worker[1].x` for the variable `x` of an actor. The actor that took the step needs no name: write `x`.
 
 ## Settings
 

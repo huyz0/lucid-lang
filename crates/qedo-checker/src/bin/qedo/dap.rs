@@ -211,7 +211,11 @@ impl Server {
                 self.begin();
             }
             "disconnect" => return false,
-            "terminate" => self.event("terminated", json!({})),
+            "terminate" => {
+                // A check that is still running leads to nothing.
+                self.launch = None;
+                self.event("terminated", json!({}));
+            }
             _ => {}
         }
         if let Some(stop) = moved {
@@ -460,7 +464,11 @@ impl Server {
             path: launch.program,
             source: launch.source,
         };
-        let wanted = |name: &str| launch.property.as_deref().is_none_or(|p| p == name);
+        let wanted = |name: &str| {
+            let plain = name.strip_prefix("scenario: ");
+            let property = launch.property.as_deref();
+            property.is_none_or(|p| p == name || Some(p) == plain)
+        };
         let mut runs = Vec::new();
         let mut known = reports.is_empty();
         for (index, report) in reports.iter().enumerate() {
@@ -584,6 +592,11 @@ fn launch(arguments: &Value) -> Result<Launch, String> {
         .to_string();
     let source = std::fs::read_to_string(&program).map_err(|e| format!("{program}: {e}"))?;
     compile(&program, &source).map_err(|d| mistakes(&source, &d))?;
+    // The editor may run in another folder.
+    let program = match std::path::absolute(&program) {
+        Ok(path) => path.to_string_lossy().into_owned(),
+        Err(_) => program,
+    };
     Ok(Launch {
         source,
         property: arguments["property"].as_str().map(str::to_string),

@@ -237,6 +237,25 @@ fn step_through_a_failure() {
     let own = |e: &mut Editor, name: &str| e.ask("evaluate", json!({"expression": name}));
     assert_eq!(own(&mut e, "a").unwrap()["result"], "50");
     assert!(own(&mut e, "c").is_err());
+    for (expression, value) in [
+        ("a + alice", "100"),
+        ("me.b", "0"),
+        ("some a in {1}: a == 1", "true"),
+        ("all a, t in {1}: a == t and t == 1", "true"),
+        ("(count a in {1, 2}: a > 1) + a", "51"),
+        ("all t in {a}: t == 50", "true"),
+        ("{a: b}", "{50: 0}"),
+        ("{a: a for a in 1..2}[1] + a", "51"),
+        ("(all b in {a}: (b == 50)) and b == 0", "true"),
+        ("me is at read_bob", "true"),
+        ("alice", "50"),
+    ] {
+        assert_eq!(
+            own(&mut e, expression).unwrap()["result"],
+            value,
+            "{expression}"
+        );
+    }
     let parts: Vec<_> = e.list(&copies[0].1).into_iter().map(|v| v.0).collect();
     assert_eq!(parts, ["a = 50", "b = 0"]);
 
@@ -361,6 +380,7 @@ actor Idle:
 actor Node count 2 (may crash):
     timer wait: 0..1
     var got: 0..2 = 0
+    var left: 0..2 = 2
     on Data(n) from net:
         got = n
 ";
@@ -454,6 +474,11 @@ fn walk_by_hand_and_open_every_value() {
 
     let ask =
         |e: &mut Editor, expression: &str| e.ask("evaluate", json!({"expression": expression}));
+    let value = ask(&mut e, "Point { left: left, right: true }").unwrap();
+    assert_eq!(value["result"], "{ left: 2, right: true }");
+    // A name that nothing has does not get in the way later.
+    let value = ask(&mut e, "true or point.nothing == 1").unwrap();
+    assert_eq!(value["result"], "true");
     assert_eq!(ask(&mut e, "point.left + 1").unwrap()["result"], "2");
     let value = ask(&mut e, "(last, owner)").unwrap();
     assert_eq!(e.list(&value["variablesReference"]).len(), 2);
@@ -606,6 +631,12 @@ fn what_to_debug() {
 
     let (_, code) = refused(json!({"program": fine, "noDebug": true, "timeLimit": 0}));
     assert_eq!(code, 3, "not finished");
+    let served = example("request_reply.qed");
+    let mut e = Editor::debug(json!({"program": served, "property": "both are served"}));
+    assert!(e
+        .said()
+        .ends_with("This run shows \"scenario: both are served\".\n"));
+    e.close();
     let odd = Model::new("odd start", "var x: 0..1 = 7\naction Up:\n    x = 1\n");
     let (said, code) = refused(json!({"program": odd.path()}));
     assert!(said.contains("`x` is 7"), "{said}");
@@ -646,6 +677,16 @@ fn a_long_check_shows_progress_and_can_end() {
     assert_eq!(odd, "`cook` is not supported");
     e.ask("terminate", json!({})).unwrap();
     e.wait("terminated");
+    e.close();
+    // A check that nobody waits for does not start a run.
+    let mut e = Editor::new(json!({}));
+    let launch = json!({"program": huge.path(), "timeLimit": 1});
+    e.ask("launch", launch).unwrap();
+    e.ask("configurationDone", json!({})).unwrap();
+    e.ask("terminate", json!({})).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    e.ask("threads", json!({})).unwrap();
+    assert_eq!(e.events.last().unwrap()["event"], "terminated");
     e.close();
     // Leaving does not wait for the check, with or without a word.
     for polite in [true, false] {
