@@ -15,7 +15,7 @@ use std::{
     path::PathBuf,
     process::ExitCode,
     sync::{
-        mpsc::{channel, Sender},
+        mpsc::{sync_channel, SyncSender},
         Arc, Mutex,
     },
     time::{Duration, Instant},
@@ -61,7 +61,7 @@ struct Launch {
 struct Server {
     out: std::io::Stdout,
     seq: u64,
-    messages: Sender<Message>,
+    messages: SyncSender<Message>,
     /// Lines are counted from 1 unless the editor says otherwise.
     first_line: u64,
     shows_progress: bool,
@@ -81,7 +81,8 @@ struct Server {
 }
 
 pub(super) fn run() -> ExitCode {
-    let (messages, inbox) = channel();
+    // An editor that asks faster than it gets answers has to wait.
+    let (messages, inbox) = sync_channel(64);
     let input = messages.clone();
     std::thread::spawn(move || {
         let mut stdin = std::io::stdin().lock();

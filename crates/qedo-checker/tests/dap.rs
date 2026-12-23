@@ -172,6 +172,14 @@ impl Editor {
     }
 }
 
+/// A test that fails leaves no debugger behind.
+impl Drop for Editor {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 fn example(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     path.join(name).to_str().unwrap().to_string()
