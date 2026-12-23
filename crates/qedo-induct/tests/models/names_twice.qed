@@ -1,0 +1,31 @@
+# The same name for a variable of the model and one of an actor, and names of
+# fields that look the same together with their messages.
+model "Names twice"
+
+type Msg = A(b_c: 0..1) | A_b(c: 0..2) | E
+var x: 0..3 = 2
+var seen: bool = false
+var steps: 0..3 = 0
+var last: Msg = E
+def big() = x > 1
+def small = x < 2
+
+actor Own:
+    var x: 0..3 = 0
+    def twice() = x + x
+    action Go:
+        when big() and not small and twice() == 0
+        seen = true
+        last = A_b(c: 2)
+    action Count:
+        when steps < 3
+        steps += 1
+
+check:
+    deadlock off
+
+expect "unseen": always not seen
+expect "own": always Own.x == 0
+expect "steps": always steps < 2
+expect "all steps": always steps < 4
+expect "message": always (last == E or last == A_b(c: 2))

@@ -7,6 +7,7 @@ use crate::smt;
 use crate::step::{Holds, Path, System};
 use crate::value::Ty;
 use qedo_core::ast::{BinaryOp, Expr, ExprKind as E, QuantKind, TypeDef, UnaryOp as U};
+use qedo_core::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What a solver says about one script.
@@ -77,7 +78,8 @@ enum Kind {
 }
 
 struct Rule {
-    name: String,
+    /// Its position among the verdicts.
+    at: usize,
     formula: Expr,
     kind: Kind,
 }
@@ -380,7 +382,7 @@ fn declare(cx: &Cx, at: usize, done: &mut BTreeSet<usize>, out: &mut String) {
         for (f, ty) in cx.m.fields(at, i).iter().zip(&types) {
             uses(ty, &mut |t| declare(cx, t, done, out));
             fields.push_str(&format!(
-                " (f_{constructor}_{} {})",
+                " (f!{constructor}!{} {})",
                 f.name.name,
                 sort(cx.m, ty)
             ));
@@ -563,6 +565,7 @@ impl<'a> Search<'_, 'a> {
     fn run(&mut self) -> R<Report> {
         let mut proof = Proof::new(self.m, BTreeMap::new())?;
         self.can_start()?;
+        // Two rules can have the same name, so a rule is known by its position.
         let mut verdicts: Vec<(String, Option<Verdict>)> = vec![];
         let mut rules = vec![];
         for (name, source) in &self.m.rules {
@@ -576,7 +579,7 @@ impl<'a> Search<'_, 'a> {
                         Err(stop) => skip(format!("{} (line {})", stop.why, stop.line)),
                         Ok(_) => {
                             rules.push(Rule {
-                                name: (*name).into(),
+                                at: verdicts.len(),
                                 formula,
                                 kind: match proof.cx.was {
                                     _ if at_start(source) => Kind::Start,
@@ -595,56 +598,53 @@ impl<'a> Search<'_, 'a> {
             let why = "a proof by induction does not cover monitors".into();
             verdicts.push(((*name).into(), Some(Verdict::Skipped(why))));
         }
-        let mut set = |name: &str, verdict: Verdict| {
-            if let Some((_, v)) = verdicts.iter_mut().find(|(n, _)| n == name) {
-                *v = Some(verdict);
-            } else {
-                verdicts.push((name.into(), Some(verdict)));
-            }
-        };
         // The rules that hold at the start and may be inductive together.
         let starts: Vec<_> = rules.iter().map(Part::Start).collect();
         let mut kept: Vec<&Rule> = vec![];
         for (rule, verdict) in rules.iter().zip(self.check(&mut proof, &starts, &[])?) {
             match verdict {
                 Verdict::Proved if rule.kind != Kind::Start => kept.push(rule),
-                other => set(&rule.name, other),
+                other => verdicts[rule.at].1 = Some(other),
             }
         }
         loop {
             let states = kept.iter().filter(|r| r.kind == Kind::State);
             let states: Vec<&Rule> = states.copied().collect();
             let steps: Vec<_> = states.iter().map(|r| Part::Step(r)).collect();
-            let verdicts = self.check(&mut proof, &steps, &states)?;
+            let checked = self.check(&mut proof, &steps, &states)?;
             let mut failed = false;
-            for (rule, verdict) in states.iter().zip(verdicts) {
+            for (rule, verdict) in states.iter().zip(checked) {
                 failed |= verdict != Verdict::Proved;
                 if verdict != Verdict::Proved {
-                    kept.retain(|r| r.name != rule.name);
+                    kept.retain(|r| r.at != rule.at);
                 }
-                set(&rule.name, verdict);
+                verdicts[rule.at].1 = Some(verdict);
             }
             if !failed {
                 break;
             }
         }
         let steps = kept.iter().filter(|r| r.kind == Kind::Step);
-        let mut rest: Vec<_> = steps.map(|r| (r.name.as_str(), Part::Step(r))).collect();
+        let mut rest: Vec<_> = steps.map(|r| (r.at, Part::Step(r))).collect();
+        let mut add = |name: &str, verdict| {
+            verdicts.push((name.into(), verdict));
+            verdicts.len() - 1
+        };
         // A monitor runs with every step, and can fail there.
         match self.m.monitors.is_empty() {
-            true => rest.push((NO_FAILURE, Part::Failure)),
+            true => rest.push((add(NO_FAILURE, None), Part::Failure)),
             false => {
                 let why = "a proof by induction does not cover monitors, which can fail";
-                set(NO_FAILURE, Verdict::Skipped(why.into()));
+                add(NO_FAILURE, Some(Verdict::Skipped(why.into())));
             }
         }
         if self.m.deadlock {
-            rest.push((NO_DEADLOCK, Part::Deadlock));
+            rest.push((add(NO_DEADLOCK, None), Part::Deadlock));
         }
         let parts: Vec<_> = rest.iter().map(|(_, part)| *part).collect();
         let checked = self.check(&mut proof, &parts, &kept)?;
-        for ((name, _), verdict) in rest.iter().zip(checked) {
-            set(name, verdict);
+        for ((at, _), verdict) in rest.iter().zip(checked) {
+            verdicts[*at].1 = Some(verdict);
         }
         Ok(Report {
             rules: verdicts
@@ -816,7 +816,12 @@ fn questions(proof: &mut Proof, part: Part, known: &[&Rule]) -> R<Vec<Question>>
         Part::Start(_) => {}
         Part::Step(rule) => {
             let holds = proof.rule(&rule.formula, &now, Some(&now))?;
-            let read = now.iter().filter(|(_, symbol)| holds.contains(*symbol));
+            // A count or sum is only a name in the rule.
+            let whole = Question::about(vec![holds.clone()]);
+            let totals = mentioned(&proof.cx.totals, &whole).into_iter();
+            let texts: Vec<_> = totals.map(|t| t.value.clone()).chain([holds]).collect();
+            let reads = |symbol: &String| texts.iter().any(|text| text.contains(symbol));
+            let read = now.iter().filter(|(_, symbol)| reads(symbol));
             let read: Vec<_> = read.collect();
             for path in paths {
                 let after = path.state.clone();
@@ -852,7 +857,14 @@ fn questions(proof: &mut Proof, part: Part, known: &[&Rule]) -> R<Vec<Question>>
             parts.push(smt::not(&ended));
             for path in paths {
                 let mut can = smt::and(&path.cond);
+                let whole = Question::about(vec![can.clone()]);
+                let totals = mentioned(&proof.cx.totals, &whole);
                 for (name, sort) in symbols(&proof.cx, &path) {
+                    if totals.iter().any(|t| t.value.contains(&name)) {
+                        let what =
+                            "a count or sum of any size that depends on the choice of a step";
+                        return proof.cx.stop(Span::default(), what);
+                    }
                     can = crate::expr::exists(&name, &sort, &can);
                 }
                 parts.push(smt::not(&can));

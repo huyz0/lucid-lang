@@ -15,7 +15,19 @@ use std::sync::Arc;
 /// The type of `e`; `None` when it is not plain. `local` gives the types of
 /// local names.
 pub fn ty_of(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>) -> Option<Ty> {
-    let ty = |e: &E| ty_of(m, e, local);
+    known(m, e, local, None)
+}
+
+/// The same for more expressions, also through definitions. Only for looking
+/// at what a value can be: a mistake is not reported from it.
+pub fn wide_ty_of(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>) -> Option<Ty> {
+    // No deeper than there are definitions: one may call itself.
+    known(m, e, local, Some(m.defs.len()))
+}
+
+/// `wide`: how many definitions may still be opened, for [`wide_ty_of`].
+fn known(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>, wide: Option<usize>) -> Option<Ty> {
+    let ty = |e: &E| known(m, e, local, wide);
     match &e.k {
         K::Lit(v) => Some(Ty::OneOf(Arc::new([v.clone()].into()))),
         K::Local(l) => local(*l),
@@ -51,20 +63,28 @@ pub fn ty_of(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>) -> Option<Ty
             // `+` also joins lists, and `-` also takes the members of a set
             // out of another.
             BinaryOp::Add | BinaryOp::Sub => {
-                (ty(a).is_some_and(numeric) || ty(b).is_some_and(numeric)).then_some(Ty::Int)
+                if ty(a).is_some_and(numeric) || ty(b).is_some_and(numeric) {
+                    return Some(Ty::Int);
+                }
+                wide.and_then(|_| joined(ty(a)?, ty(b), *op))
             }
             BinaryOp::Range => Some(Ty::Set(Box::new(Ty::Int))),
-            BinaryOp::Intersect | BinaryOp::Union => None,
+            BinaryOp::Intersect | BinaryOp::Union => wide.and_then(|_| joined(ty(a)?, ty(b), *op)),
             _ => Some(Ty::Bool),
         },
         K::Builtin(Builtin::Len | Builtin::Abs, _) => Some(Ty::Int),
         // `range(a, b)` lists numbers, `a..b` is a set of them.
         K::Builtin(Builtin::Range, _) => Some(Ty::List(Box::new(Ty::Int), usize::MAX)),
         K::Set(items) | K::List(items) => {
-            let values = items
-                .iter()
-                .map(|i| only(&ty(i)?))
-                .collect::<Option<Vec<_>>>()?;
+            let types: Vec<Ty> = items.iter().map(ty).collect::<Option<_>>()?;
+            let Some(values) = types.iter().map(only).collect::<Option<Vec<_>>>() else {
+                let first = types.first().filter(|t| types.iter().all(|u| u == *t))?;
+                let of = Box::new(first.clone());
+                return wide.map(|_| match &e.k {
+                    K::Set(_) => Ty::Set(of),
+                    _ => Ty::List(of, usize::MAX),
+                });
+            };
             let all = match &e.k {
                 K::Set(_) => Value::set(values),
                 _ => Value::list(values),
@@ -96,8 +116,67 @@ pub fn ty_of(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>) -> Option<Ty
             (a, b) if a == b => Some(a),
             (a, b) => (numeric(a) && numeric(b)).then_some(Ty::Int),
         },
-        _ => None,
+        _ => {
+            let calls = wide?;
+            match &e.k {
+                K::Builtin(Builtin::First | Builtin::Last, args) => element_ty(ty(&args[0])?),
+                K::Builtin(Builtin::Rest, args) => ty(&args[0]),
+                K::Comprehension {
+                    kind: kind @ (Comp::Set | Comp::List),
+                    element,
+                    binds,
+                    domain,
+                    ..
+                } => {
+                    let of = ty(domain).and_then(element_ty);
+                    let inner = |l: Local| match binds.contains(&l) {
+                        true => of.clone(),
+                        false => local(l),
+                    };
+                    let element = Box::new(known(m, element, &inner, wide)?);
+                    Some(match kind {
+                        Comp::Set => Ty::Set(element),
+                        _ => Ty::List(element, usize::MAX),
+                    })
+                }
+                K::Call(id, args) => {
+                    let calls = calls.checked_sub(1)?;
+                    let inner = |l: Local| args.get(l as usize).and_then(ty);
+                    known(m, &m.defs[*id as usize].body, &inner, Some(calls))
+                }
+                _ => None,
+            }
+        }
     }
+}
+
+/// The type of `a - b`, `a & b`, `a | b` or `a + b` for sets and lists.
+fn joined(a: Ty, b: Option<Ty>, op: BinaryOp) -> Option<Ty> {
+    let list = matches!(a, Ty::List(..));
+    let (x, y) = (element_ty(a)?, b.and_then(element_ty));
+    let of = |t: Ty| match list {
+        true => Ty::List(Box::new(t), usize::MAX),
+        false => Ty::Set(Box::new(t)),
+    };
+    match op {
+        // What is left was already in the first set.
+        BinaryOp::Sub | BinaryOp::Intersect => Some(of(x)),
+        _ => match (x, y?) {
+            (x, y) if x == y => Some(of(x)),
+            (Ty::OneOf(x), Ty::OneOf(y)) => Some(of(Ty::OneOf(Arc::new(
+                x.iter().chain(y.iter()).cloned().collect(),
+            )))),
+            (Ty::OneOf(some), all @ Ty::Actor { .. })
+            | (all @ Ty::Actor { .. }, Ty::OneOf(some)) => {
+                some.iter().all(|v| of_actor(v, &all)).then(|| of(all))
+            }
+            _ => None,
+        },
+    }
+}
+
+fn of_actor(v: &Value, t: &Ty) -> bool {
+    matches!((v, t), (Value::Actor(a, _), Ty::Actor { actor, .. }) if a == actor)
 }
 
 /// The type of the values of `t` other than `none`.
@@ -142,6 +221,26 @@ pub fn element_ty(t: Ty) -> Option<Ty> {
             };
             (!items.is_empty()).then(|| Ty::OneOf(Arc::new(items.into_iter().collect())))
         }
+    }
+}
+
+/// The types of the parts of a tuple.
+pub fn part_types(t: Ty) -> Option<Vec<Ty>> {
+    match t {
+        Ty::Tuple(ts) => Some(ts),
+        Ty::OneOf(all) => {
+            let mut parts: Vec<Vec<Value>> = vec![];
+            for v in all.iter() {
+                let Value::Tuple(vs) = v else { return None };
+                parts.resize(vs.len(), vec![]);
+                parts.iter_mut().zip(vs.iter()).for_each(|(p, v)| {
+                    p.push(v.clone());
+                });
+            }
+            let of = |p: Vec<Value>| Ty::OneOf(Arc::new(p.into_iter().collect()));
+            Some(parts.into_iter().map(of).collect())
+        }
+        _ => None,
     }
 }
 

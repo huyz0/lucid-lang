@@ -358,22 +358,22 @@ impl<'a> Scan<'a, '_> {
 
     /// The type of `e`, where it is plain to see.
     fn ty_of(&self, e: &E) -> Option<Ty> {
-        infer::ty_of(self.m, e, &|l| self.types.get(&l).cloned())
+        infer::wide_ty_of(self.m, e, &|l| self.types.get(&l).cloned())
     }
 
     /// Notes the types of the locals that an instruction binds. Each local
-    /// has one place that binds it.
+    /// has one place that binds it. A `for` over copies already tells them
+    /// apart, by its order.
     fn binds(&mut self, i: &I) {
         let (local, ty) = match i {
-            I::Let(l, e) | I::ForInit(l, e) => (*l, self.ty_of(e)),
+            I::Let(l, e) => (*l, self.ty_of(e)),
             I::Pick(l, e) => (*l, self.ty_of(e).and_then(infer::element_ty)),
-            I::ForNext { iter, vars, .. } => match vars.as_slice() {
-                [l] => (
-                    *l,
-                    self.types.get(iter).cloned().and_then(infer::element_ty),
-                ),
-                _ => return,
-            },
+            I::LetTuple(vars, e) => {
+                let parts = self.ty_of(e).and_then(infer::part_types);
+                return self
+                    .types
+                    .extend(vars.iter().copied().zip(parts.unwrap_or_default()));
+            }
             I::Receive { chan, pat } => {
                 let message = self.m.channels[chan.chan as usize].msg_ty.clone();
                 return self.pattern(pat, message);
@@ -414,20 +414,14 @@ impl<'a> Scan<'a, '_> {
         let (Some(e), Some(a)) = (copy, self.m.channels[channel as usize].per) else {
             return;
         };
-        // The body of a definition has locals of its own.
-        let e = self.unfold(e);
-        let own = |l| match &copy?.k {
-            K::Call(..) => None,
-            _ => self.types.get(&l).cloned(),
-        };
-        let mut ty = infer::ty_of(self.m, e, &own);
+        let mut ty = self.ty_of(e);
         if let Some(Ty::Optional(t)) = ty {
             ty = Some(*t);
         }
         let is_copy = match ty {
             Some(Ty::Actor { .. }) => true,
             Some(Ty::OneOf(all)) => all.iter().all(|v| matches!(v, Value::Actor(..))),
-            _ => matches!(e.k, K::Me),
+            _ => matches!(self.unfold(e).k, K::Me),
         };
         if !is_copy {
             self.broken.insert(a);

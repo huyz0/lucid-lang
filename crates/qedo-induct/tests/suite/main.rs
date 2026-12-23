@@ -877,3 +877,50 @@ fn only_a_variable_that_can_be_none_takes_none() {
         "{text}"
     );
 }
+
+#[test]
+fn the_size_of_a_set_can_grow() {
+    let src = "channel net: 0..3 max 2\naction Tell(n: 0..3):\n    send n on net\n\
+         expect \"rule\": always len({m for m in net}) <= 1\n";
+    let proved = names(src, |v| *v == Verdict::Proved);
+    assert_eq!(proved, ["no step fails"]);
+}
+
+#[test]
+fn an_assumption_can_read_an_actor() {
+    let src = "actor A count 2:\n    var k: 0..1 = any\n    process:\n        k = 1\n\
+         assume all p in A: p.k == 0 {also}\n\
+         expect \"rule\": all p in A: p.k == 0 {also}\n";
+    for also in ["", "and p is at start", "and not (p is done)"] {
+        let proved = names(&src.replace("{also}", also), |v| *v == Verdict::Proved);
+        assert!(proved.contains(&"rule".to_owned()), "{also}: {proved:?}");
+    }
+    let never = report(&src.replace("{also}", "and p is done")).unwrap_err();
+    assert_eq!(never.0, "the model has no initial state at a small size");
+}
+
+#[test]
+fn a_count_that_depends_on_a_choice() {
+    let src = "const N = 2\nactor A count N:\n    var v: 0..3 = 0\n\
+         \x20   action Go(n: 0..3):\n        when (count p in A: p.v == n) == n\n        v = 0\n\
+         check:\n    N in 1..3\n";
+    let report = report(src).unwrap();
+    let Verdict::Skipped(why) = &report.rules[1].verdict else {
+        panic!("{report:?}");
+    };
+    assert!(
+        why.contains("a count or sum of any size that depends on the choice of a step"),
+        "{why}"
+    );
+}
+
+#[test]
+fn rules_can_share_a_name() {
+    let src = "var x: 0..3 = 0\naction Up:\n    when x < 3\n    x += 1\n\
+         check:\n    deadlock off\n\
+         expect \"r\": always x < 2\nexpect \"r\": always x < 4\n\
+         expect \"no step fails\": always x < 3\n";
+    let want = "for every: \nr: not proved\nr: proved\n\
+         no step fails: not proved\nno step fails: proved\n";
+    assert_eq!(verdicts(&report(src)), want);
+}

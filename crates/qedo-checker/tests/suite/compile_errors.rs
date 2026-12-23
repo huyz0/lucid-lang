@@ -87,6 +87,10 @@ fn names_and_kinds() {
         "def waiting = len(net)\naction A:\n    x = waiting",
         "only a rule or monitor can look into a channel; a step takes messages with `on` or `receive`",
     );
+    t.rejects(
+        "def waiting = len(net)\nvar z: 0..1 = waiting",
+        "only a rule or monitor can look into a channel; a step takes messages with `on` or `receive`",
+    );
     t.accepts("def waiting = len(net)\nexpect \"w\": always waiting < 9");
     t.accepts("expect \"w\": always (net == [] or net[0] == first(net))");
     let mix = "channel mix: 0..3 max 2 (reorder)\nchannel own per P: 0..3 max 2\nactor P count 2:\n    var q: bool = false\n";

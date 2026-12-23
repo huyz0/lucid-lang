@@ -435,11 +435,13 @@ impl<'a> System<'a> {
         match init {
             None | Some(Init::Any(_)) => Ok("true".into()),
             Some(Init::Value(e)) => {
-                let start = cx.eval(env, e)?;
+                let mut start = cx.eval(env, e)?;
                 if let Val::Term(ty, _) = value {
                     let term = cx.store(&start, ty, span)?;
                     let fits = cx.fits(ty, &term)?;
                     cx.must(fits, "an initial value is outside its type", span);
+                    // From here on a copy is the name that it stands for.
+                    start = Val::Term(ty.clone(), term);
                 }
                 cx.equal(value, &start, span)
             }
@@ -1292,7 +1294,7 @@ fn matches(cx: &mut Cx, env: &Env, pattern: &Expr, value: &Val) -> R<(String, Lo
         let Some(field) = field.filter(|f| *f < fields.len()) else {
             return cx.stop(span, "this pattern");
         };
-        let select = format!("(f_{}_{} {term})", name.name, fields[field].name.name);
+        let select = format!("(f!{}!{} {term})", name.name, fields[field].name.name);
         let part = Val::Term(types[field].clone(), select);
         let (c, b) = cx.under(cond.clone(), |cx| matches(cx, &env, &arg.value, &part))?;
         cond = smt::and([cond, c]);
@@ -1441,7 +1443,7 @@ fn assign(
                 let name = cx.m.types[of].0;
                 let field = |(i, f): (usize, &qedo_core::ast::Field)| match i == at {
                     true => new.clone(),
-                    false => format!("(f_{name}_{} {old})", f.name.name),
+                    false => format!("(f!{name}!{} {old})", f.name.name),
                 };
                 let fields: Vec<_> = cx.m.fields(of, 0).iter().enumerate().map(field).collect();
                 format!("(C_{name} {})", fields.join(" "))

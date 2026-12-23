@@ -461,7 +461,7 @@ impl<'a> Cx<'a> {
             TypeDef::Union(variants) => &variants[variant].name.name,
             _ => name,
         };
-        format!("f_{of}_{}", self.m.fields(at, variant)[field].name.name)
+        format!("f!{of}!{}", self.m.fields(at, variant)[field].name.name)
     }
 
     fn fields_fit(&mut self, at: usize, variant: usize, term: &str) -> R<String> {
@@ -923,8 +923,68 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// Refuses to compare a copy of `actor A in Names` with its name inside
+    /// of other values. The two are equal by themselves, but not there.
+    fn apart(&self, a: &Ty, b: &Ty, inside: bool, span: Span) -> R<()> {
+        match (a, b) {
+            (Ty::Opt(a), b) | (b, Ty::Opt(a)) => self.apart(a, b, inside, span),
+            (Ty::Actor(_), Ty::Actor(_)) => Ok(()),
+            (Ty::Actor(_), _) | (_, Ty::Actor(_)) if inside => {
+                self.stop(span, "a copy next to its name inside of a value")
+            }
+            (Ty::Set(a), Ty::Set(b)) | (Ty::List(a, _), Ty::List(b, _)) => {
+                self.apart(a, b, true, span)
+            }
+            (Ty::Map(k, a), Ty::Map(l, b)) => {
+                self.apart(k, l, true, span)?;
+                self.apart(a, b, true, span)
+            }
+            (Ty::Tuple(a), Ty::Tuple(b)) => {
+                let mut parts = a.iter().zip(b);
+                parts.try_for_each(|(a, b)| self.apart(a, b, true, span))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The same for a value that is looked up among others of a type.
+    fn apart_from(&self, v: &Val, ty: &Ty, inside: bool, span: Span) -> R<()> {
+        match (v, ty) {
+            (_, Ty::Opt(ty)) => self.apart_from(v, ty, inside, span),
+            (Val::Term(have, _), _) => self.apart(have, ty, inside, span),
+            (Val::Set(s), Ty::Set(ty)) => self.apart(&s.elem, ty, true, span),
+            (Val::Map { keys, value }, Ty::Map(k, ty)) => {
+                self.apart(&keys.elem, k, true, span)?;
+                self.apart_from(value, ty, true, span)
+            }
+            (Val::List(vs), Ty::List(ty, _)) => {
+                let mut items = vs.iter();
+                items.try_for_each(|v| self.apart_from(v, ty, true, span))
+            }
+            (Val::Tuple(vs), Ty::Tuple(ts)) => {
+                let mut parts = vs.iter().zip(ts);
+                parts.try_for_each(|(v, ty)| self.apart_from(v, ty, true, span))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Two sets with members of the same type.
     fn alike(&mut self, a: Set, b: Set, span: Span) -> R<(Set, Set)> {
+        self.apart_sets(&a, &b, span)?;
+        self.same_type(a, b, span)
+    }
+
+    fn apart_sets(&self, a: &Set, b: &Set, span: Span) -> R<()> {
+        // The members of `{}` have no type.
+        let empty = |s: &Set| s.items.as_ref().is_some_and(Vec::is_empty);
+        if empty(a) || empty(b) {
+            return Ok(());
+        }
+        self.apart(&a.elem, &b.elem, true, span)
+    }
+
+    fn same_type(&mut self, a: Set, b: Set, span: Span) -> R<(Set, Set)> {
         let empty = b.items.as_ref().is_some_and(Vec::is_empty);
         if empty || matches!(a.elem, Ty::Opt(_)) {
             let b = self.fit(&b, &a.elem, span)?;
@@ -935,11 +995,19 @@ impl<'a> Cx<'a> {
     }
 
     fn same_members(&mut self, a: &Set, b: &Set, span: Span) -> R<String> {
-        let (a, b) = self.alike(a.clone(), b.clone(), span)?;
+        let (a, b) = self.same_type(a.clone(), b.clone(), span)?;
         let sort = sort(self.m, &a.elem);
         let one = self.each(&a, &sort, |_, x| Ok(b.has(x)))?;
         let two = self.each(&b, &sort, |_, x| Ok(a.has(x)))?;
         Ok(smt::and([one, two]))
+    }
+
+    /// Whether two parts of larger values are equal.
+    fn equal_parts(&mut self, a: &Val, b: &Val, span: Span) -> R<String> {
+        if let (Val::Term(x, _), Val::Term(y, _)) = (a, b) {
+            self.apart(x, y, true, span)?;
+        }
+        self.equal(a, b, span)
     }
 
     pub fn equal(&mut self, a: &Val, b: &Val, span: Span) -> R<String> {
@@ -970,6 +1038,7 @@ impl<'a> Cx<'a> {
             }
             _ if maps(a) && maps(b) && !(sets(a) && sets(b)) => {
                 let (x, y) = (self.set(a.clone(), span)?, self.set(b.clone(), span)?);
+                self.apart_sets(&x, &y, span)?;
                 let key = if matches!(a, Val::Empty) { &y } else { &x };
                 let key = sort(self.m, &key.elem);
                 let keys = self.same_members(&x, &y, span)?;
@@ -978,12 +1047,13 @@ impl<'a> Cx<'a> {
                 }
                 let values = self.each(&x, &key, |cx, k| {
                     let (p, q) = (cx.at(a, k, span)?, cx.at(b, k, span)?);
-                    cx.equal(&p, &q, span)
+                    cx.equal_parts(&p, &q, span)
                 })?;
                 smt::and([keys, values])
             }
             _ if sets(a) && sets(b) => {
                 let (x, y) = (self.set(a.clone(), span)?, self.set(b.clone(), span)?);
+                self.apart_sets(&x, &y, span)?;
                 self.same_members(&x, &y, span)?
             }
             (Val::List(vs), l @ Val::Term(Ty::List(..), t))
@@ -991,7 +1061,7 @@ impl<'a> Cx<'a> {
                 let mut all = vec![smt::eq(&format!("(len {t})"), &vs.len().to_string())];
                 for (i, v) in vs.iter().enumerate() {
                     let item = self.item(l, &i.to_string());
-                    all.push(self.equal(v, &item, span)?);
+                    all.push(self.equal_parts(v, &item, span)?);
                 }
                 smt::and(all)
             }
@@ -999,7 +1069,7 @@ impl<'a> Cx<'a> {
             (Val::List(x), Val::List(y)) => {
                 let mut all = vec![];
                 for (p, q) in x.iter().zip(y) {
-                    all.push(self.equal(p, q, span)?);
+                    all.push(self.equal_parts(p, q, span)?);
                 }
                 smt::and(all)
             }
@@ -1009,14 +1079,14 @@ impl<'a> Cx<'a> {
                 let inside = self.range("0".into(), last)?;
                 let items = self.each(&inside, "Int", |cx, i| {
                     let (p, q) = (cx.item(a, i), cx.item(b, i));
-                    cx.equal(&p, &q, span)
+                    cx.equal_parts(&p, &q, span)
                 })?;
                 smt::and([smt::eq(&len, &format!("(len {t})")), items])
             }
             _ if width(a).is_some() && width(a) == width(b) => {
                 let mut all = vec![];
                 for i in 0..width(a).unwrap_or(0) {
-                    all.push(self.equal(&part(a, i), &part(b, i), span)?);
+                    all.push(self.equal_parts(&part(a, i), &part(b, i), span)?);
                 }
                 smt::and(all)
             }
@@ -1086,6 +1156,7 @@ impl<'a> Cx<'a> {
 
     /// The key of a map or the id of a copy, as a term.
     fn key(&mut self, set: &Set, key: &Val, why: &str, span: Span) -> R<String> {
+        self.apart_from(key, &set.elem, false, span)?;
         let term = self.store(key, &set.elem, span)?;
         self.must(set.has(&term), why, span);
         Ok(term)
@@ -1140,7 +1211,9 @@ impl<'a> Cx<'a> {
                     return self.stop(span, "this field");
                 };
                 let ty = self.ty(&var.ty)?;
-                let array = &env.state[&format!("{}.{name}", actor.name)];
+                let Some(array) = env.state.get(&format!("{}.{name}", actor.name)) else {
+                    return self.stop(span, "a variable here");
+                };
                 Ok(Val::Term(ty, smt::select(array, id)))
             }
             Val::Record(at, _) | Val::Term(Ty::Record(at), _) => {
@@ -1433,14 +1506,20 @@ impl<'a> Cx<'a> {
                 let Some(places) = self.labels[a].get(&step.name) else {
                     return self.stop(span, "this step");
                 };
-                let at = smt::select(&env.state[&format!("{}@", self.m.actors[a].name)], &id);
+                let Some(at) = env.state.get(&format!("{}@", self.m.actors[a].name)) else {
+                    return self.stop(span, "the step of a process here");
+                };
+                let at = smt::select(at, &id);
                 let places = places.iter().map(|p| smt::eq(&at, &p.to_string()));
                 Val::bool(smt::or(places))
             }
             E::IsDone(subject) => {
                 let (a, id) = self.actor(env, subject)?;
                 let Some(at) = env.state.get(&format!("{}@", self.m.actors[a].name)) else {
-                    return Ok(Val::bool("false".into()));
+                    return match self.m.actors[a].process {
+                        None => Ok(Val::bool("false".into())),
+                        Some(_) => self.stop(span, "the step of a process here"),
+                    };
                 };
                 Val::bool(smt::eq(&smt::select(at, &id), &smt::int(-1)))
             }
@@ -1640,7 +1719,7 @@ impl<'a> Cx<'a> {
                 return self.field(env, &me, name, span);
             }
             if let Some(def) = actor.defs.get(name) {
-                return self.apply(env, def, vec![], span);
+                return self.apply(env, def, vec![], true, span);
             }
         }
         Ok(match self.m.names.get(name) {
@@ -1667,7 +1746,7 @@ impl<'a> Cx<'a> {
                 };
                 Val::Term(self.ty(&v.ty)?, term.clone())
             }
-            Some(Name::Def(d)) => return self.apply(env, d, vec![], span),
+            Some(Name::Def(d)) => return self.apply(env, d, vec![], false, span),
             Some(Name::Actor(a)) => {
                 let ty = Ty::Actor(*a);
                 match self.m.actors[*a].copies {
@@ -1709,6 +1788,7 @@ impl<'a> Cx<'a> {
         env: &Env,
         def: &qedo_core::ast::DefDecl,
         args: Vec<Val>,
+        own: bool,
         span: Span,
     ) -> R<Val> {
         if env.depth > 32 {
@@ -1718,6 +1798,8 @@ impl<'a> Cx<'a> {
         let inner = Env {
             locals: locals.collect(),
             depth: env.depth + 1,
+            // A definition of the model does not see the names of an actor.
+            me: env.me.clone().filter(|_| own),
             ..env.clone()
         };
         self.eval(&inner, &def.body)
@@ -1734,7 +1816,9 @@ impl<'a> Cx<'a> {
             .and_then(|(a, _)| self.m.actors[*a].defs.get(name));
         let global = match self.m.names.get(name) {
             Some(Name::Def(d)) => Some(d),
-            Some(Name::Variant(at, v)) => return self.variant(env, *at, *v, args, span),
+            Some(Name::Variant(at, v)) if own.is_none() => {
+                return self.variant(env, *at, *v, args, span)
+            }
             _ => None,
         };
         let mut values = vec![];
@@ -1742,7 +1826,7 @@ impl<'a> Cx<'a> {
             values.push(self.eval(env, &a.value)?);
         }
         match own.or(global) {
-            Some(def) => self.apply(env, def, values, span),
+            Some(def) => self.apply(env, def, values, own.is_some(), span),
             None => self.builtin(name, &values, span),
         }
     }
@@ -1977,6 +2061,11 @@ impl<'a> Cx<'a> {
             B::Eq => Val::bool(self.equal(&a, &b, span)?),
             B::Ne => Val::bool(smt::not(&self.equal(&a, &b, span)?)),
             B::In | B::NotIn => {
+                if let Val::Map { .. } | Val::Term(Ty::Map(..), _) = b {
+                    // A key is equal to a copy only if it is one.
+                    let keys = self.set(b.clone(), rhs.span)?;
+                    self.apart_from(&a, &keys.elem, true, span)?;
+                }
                 let set = self.set(b, rhs.span)?;
                 let held = self.contains(&set, &a, span)?;
                 Val::bool(if op == B::In { held } else { smt::not(&held) })
@@ -2016,6 +2105,7 @@ impl<'a> Cx<'a> {
             }
             (Val::None, elem) if !matches!(elem, Ty::Opt(_)) => Ok("false".into()),
             (_, elem) => {
+                self.apart_from(v, elem, false, span)?;
                 let term = self.store(v, elem, span)?;
                 Ok(set.has(&term))
             }

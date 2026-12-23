@@ -848,7 +848,8 @@ impl<'a> Compiler<'a> {
         self.compile_rest();
     }
 
-    /// Reports steps that look into a channel through a definition.
+    /// Reports steps and initial values that look into a channel through a
+    /// definition.
     fn steps_read_no_queue(&mut self) {
         let mut found = vec![];
         for ins in self.m.programs.iter().flat_map(|p| &p.code) {
@@ -857,6 +858,14 @@ impl<'a> Compiler<'a> {
                     found.push(e.span);
                 }
             });
+        }
+        for slot in &self.m.slots {
+            if let SlotInit::Var(Init::Value(e) | Init::AnyOf(e), _) = &slot.init {
+                // Each copy of an actor has the same initial value.
+                if crate::explore::reads_queue(&self.m.defs, e) && !found.contains(&e.span) {
+                    found.push(e.span);
+                }
+            }
         }
         for span in found {
             self.error(

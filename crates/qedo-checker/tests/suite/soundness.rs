@@ -394,3 +394,54 @@ check:
     assert!(!reduced("send 0 on inbox[2]", plain));
     assert!(!reduced(quiet, "len(inbox[1]) <= 1"));
 }
+
+/// Copies stay interchangeable where a step works out whose queue it uses.
+#[test]
+fn queues_of_copies_that_a_step_chooses() {
+    let states = |step: &str| {
+        let src = format!(
+            "channel inbox per Node: 0..1 max 1
+var waiting: list of Node max 3 = []
+var pair: (Node, 0..1) = any
+const Few = {{Node[1], Node[2], Node[3]}}
+def others(p: Node) = Node - {{p}}
+actor Node count 3:
+    var ready: bool = false
+    action Wait:
+        when len(waiting) < 3
+        waiting = append(waiting, me)
+        ready = true
+    action Tell:
+        {step}
+expect \"one\": always (all p in Node: len(inbox[p]) <= 1)
+check:
+    deadlock off
+"
+        );
+        let report = &reports(&src, None)[0];
+        assert_eq!(report.error, None, "{src}");
+        report.model.symmetry.is_some()
+    };
+    let send = "send 1 on inbox[to]";
+    for step in [
+        "when waiting != []\n        let to = first(waiting)",
+        "when len(waiting) > 1\n        let to = last(rest(waiting))",
+        "pick to from Node - {me}",
+        "pick to from Few - {me}",
+        "pick to from Node & {me}",
+        "pick to from Few | Few",
+        "pick to from Few | Node",
+        "pick to from {n for n in Node if n.ready}",
+        "pick to from others(me)",
+        "let (to, n) = pair",
+        "pick two from {pair}\n        let (to, n) = two",
+        "let (to, n) = (Node[1], 1)",
+    ] {
+        let reduced = states(&format!("{step}\n        {send}"));
+        // The last one names a copy.
+        assert_eq!(reduced, !step.contains("Node[1]"), "{step}");
+    }
+    assert!(!states(
+        "pick to from 1..3 - {2}\n        send 1 on inbox[to]"
+    ));
+}
