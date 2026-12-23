@@ -361,20 +361,47 @@ fn list(items: &[String], len: usize, full: bool) -> String {
 }
 
 /// What an array from the solver has at some positions, and at all others.
-fn entries(text: &str) -> Option<(BTreeMap<&str, &str>, &str)> {
+///
+/// The solver writes one value in several ways when there is an array in it,
+/// so positions are compared by their plain text.
+fn entries(text: &str) -> Option<(BTreeMap<String, String>, String)> {
     let mut found = BTreeMap::new();
     let mut rest = text;
     loop {
         match smt::parts(rest).as_slice() {
             ["store", array, key, value] => {
                 // The outer one was written later.
-                found.entry(*key).or_insert(*value);
+                found.entry(plain(key)).or_insert_with(|| plain(value));
                 rest = array;
             }
-            [all, value] if all.starts_with("(as const ") => return Some((found, value)),
+            [all, value] if all.starts_with("(as const ") => {
+                let all = plain(value);
+                found.retain(|_, value| *value != all);
+                return Some((found, all));
+            }
             _ => return None,
         }
     }
+}
+
+/// The same text for equal values: arrays list their positions in order, once,
+/// and only where the value is not the one at all others.
+fn plain(text: &str) -> String {
+    let parts = smt::parts(text);
+    if parts.len() < 2 {
+        return text.into();
+    }
+    if let (["store", mut rest, ..], Some((found, _))) = (parts.as_slice(), entries(text)) {
+        while let ["store", array, ..] = smt::parts(rest)[..] {
+            rest = array;
+        }
+        let array = plain(rest);
+        return found.iter().fold(array, |array, (key, value)| {
+            format!("(store {array} {key} {value})")
+        });
+    }
+    let parts: Vec<_> = parts.iter().map(|part| plain(part)).collect();
+    format!("({})", parts.join(" "))
 }
 
 /// Whether a value is one of a type, if that is known.
@@ -400,7 +427,14 @@ fn is_of(cx: &mut Cx, ty: &Ty, text: &str) -> Option<bool> {
             let mut pairs = types.iter().zip(&parts[1..]);
             pairs.try_fold(true, |all, (t, v)| Some(is_of(cx, t, v)? && all))
         }
-        Ty::Set(_) | Ty::Map(..) | Ty::List(..) => Some(true),
+        Ty::Set(t) => match entries(text) {
+            Some((found, all)) if all == "false" => {
+                let mut items = found.keys();
+                items.try_fold(true, |all, item| Some(is_of(cx, t, item)? && all))
+            }
+            _ => Some(true),
+        },
+        Ty::Map(..) | Ty::List(..) => Some(true),
         _ => {
             let fits = cx.fits(ty, text).ok()?;
             cx.fold(&fits).parse().ok()
@@ -408,17 +442,25 @@ fn is_of(cx: &mut Cx, ty: &Ty, text: &str) -> Option<bool> {
     }
 }
 
+/// A member of a set or a key of a map. One that is not known may be the same
+/// as another.
+fn position(cx: &mut Cx, ty: &Ty, text: &str) -> Option<String> {
+    let shown = show(cx, ty, text);
+    (hide(&shown) == shown).then_some(shown)
+}
+
 /// A set, map or list from the solver, if it lists what is in it.
 fn show_array(cx: &mut Cx, ty: &Ty, text: &str) -> Option<String> {
     Some(match ty {
         Ty::Set(t) => {
-            let (found, "false") = entries(text)? else {
+            let (found, all) = entries(text)?;
+            if all != "false" {
                 return None;
-            };
+            }
             let mut known = vec![];
             for (item, held) in found {
-                if held == "true" && is_of(cx, t, item)? {
-                    known.push(show(cx, t, item));
+                if held == "true" && is_of(cx, t, &item)? {
+                    known.push(position(cx, t, &item)?);
                 }
             }
             format!("{{{}}}", known.join(", "))
@@ -427,13 +469,17 @@ fn show_array(cx: &mut Cx, ty: &Ty, text: &str) -> Option<String> {
             let (found, all) = entries(text)?;
             let mut known = vec![];
             for (key, value) in found {
-                if is_of(cx, k, key)? {
-                    known.push(format!("{}: {}", show(cx, k, key), show(cx, v, value)));
+                if is_of(cx, k, &key)? {
+                    known.push(format!(
+                        "{}: {}",
+                        position(cx, k, &key)?,
+                        show(cx, v, &value)
+                    ));
                 }
             }
             // Outside of its type, it is for keys that do not exist.
-            if is_of(cx, v, all)? {
-                known.push(format!("others: {}", show(cx, v, all)));
+            if is_of(cx, v, &all)? {
+                known.push(format!("others: {}", show(cx, v, &all)));
             }
             format!("{{{}}}", known.join(", "))
         }
@@ -444,7 +490,7 @@ fn show_array(cx: &mut Cx, ty: &Ty, text: &str) -> Option<String> {
             };
             let len: usize = len.parse().ok()?;
             let (found, all) = entries(items)?;
-            let item = |i: usize| show(cx, t, found.get(&*i.to_string()).unwrap_or(&all));
+            let item = |i: usize| show(cx, t, found.get(&i.to_string()).unwrap_or(&all));
             let items: Vec<_> = (0..len.min(SMALL)).map(item).collect();
             list(&items, len, false)
         }
@@ -653,6 +699,29 @@ mod tests {
         assert_eq!(show_array(&mut cx, &set(), items).as_deref(), Some("{2}"));
         let less = items.replace("2 true", "2 false");
         assert_eq!(show_array(&mut cx, &set(), &less).as_deref(), Some("{}"));
+        let one = "((as const (Array Int Bool)) false)";
+        let (a, b) = (
+            format!("(store (store {one} 1 true) 2 true)"),
+            format!("(store (store (store {one} 2 true) 3 false) 1 true)"),
+        );
+        assert_eq!(plain(&a), plain(&b));
+        assert_eq!(plain(&format!("(some {a})")), plain(&format!("(some {b})")));
+        assert_eq!(plain("(as none (Opt Int))"), "(as none (Opt Int))");
+        let sets = "((as const (Array (Array Int Bool) Bool)) false)";
+        let sets = |held| format!("(store (store {sets} {a} true) {b} {held})");
+        let of = Ty::Set(set());
+        let shown = |cx: &mut Cx, text: &str| show_array(cx, &of, text).unwrap();
+        assert_eq!(shown(&mut cx, &sets("true")), "{{1, 2}}");
+        assert_eq!(shown(&mut cx, &sets("false")), "{}");
+        let outside = sets("true").replace("3 false", "9 true");
+        assert_eq!(shown(&mut cx, &outside), "{{1, 2}}");
+        let unknown = sets("true").replace(&a, "s");
+        assert!(show_array(&mut cx, &of, &unknown).is_none());
+        let outside = b.replace("3 false", "9 true");
+        assert_eq!(is_of(&mut cx, &set(), &outside), Some(false));
+        assert_eq!(is_of(&mut cx, &set(), &a), Some(true));
+        let all_but = "(store ((as const (Array Int Bool)) true) 9 false)";
+        assert_eq!(is_of(&mut cx, &set(), all_but), Some(true));
         assert_eq!(cx.fold("(f!X!n (C_X 2))"), "2");
         assert_eq!(cx.fold("(f!R!b (C_R 2 3))"), "3");
     }

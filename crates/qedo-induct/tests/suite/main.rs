@@ -2181,3 +2181,20 @@ fn examples_show_no_copies_of_a_computed_set_that_are_not_there() {
          step:   Say\nafter:  sent = true, has = {P[2], P[3]}, box[P[2]] = [1], box[P[3]] = [1]"
     );
 }
+
+#[test]
+fn examples_with_sets_in_sets() {
+    let src = "var x: set of (set of 1..3) = {}\nvar m: map (set of 1..3) to 0..3 = any\n\
+               var n: 0..1 = 0\naction Go:\n    x = {{1, 2}, {3}}\n    x = without(x, {2, 1})\n\
+               \x20   m[{1, 2}] = 1\n    m[{2, 1}] = 2\n    n = 1\nexpect \"c\": always n == 0\n";
+    let Verdict::NotInductive(text) = report(src).unwrap().rules.remove(0).verdict else {
+        panic!()
+    };
+    let after = text.lines().last().unwrap();
+    assert!(after.contains("x = {{3}}, "), "{text}");
+    assert_eq!(
+        after.matches("{1, 2}: ").count(),
+        after.matches("{1, 2}: 2").count(),
+        "{text}"
+    );
+}
