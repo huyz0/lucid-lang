@@ -73,7 +73,7 @@ pub struct Graph {
     pub cut: Vec<(u32, u32)>,
     /// The claim on its directory, if it is on disk (see `disk::claim`).
     #[cfg(unix)]
-    claim: Option<std::fs::File>,
+    claim: Option<crate::disk::Claim>,
 }
 
 impl Graph {
@@ -2926,10 +2926,13 @@ mod engine_tests {
                 every: std::time::Duration::from_secs(3600),
                 model: 0,
             };
-            let run = |resume, stop: bool| {
+            let run = |resume, batches: usize| {
+                let left = std::sync::atomic::AtomicUsize::new(batches);
                 let opts = Options {
                     workers,
-                    stop: Some(Arc::new(move || stop)),
+                    stop: Some(Arc::new(move || {
+                        left.fetch_sub(1, std::sync::atomic::Ordering::Relaxed) == 1
+                    })),
                     disk: Some(disk(resume)),
                     ..Options::default()
                 };
@@ -2939,7 +2942,7 @@ mod engine_tests {
             for name in [STEPS, FIRST_STEPS] {
                 std::fs::write(dir.join(name), "from an older run").unwrap();
             }
-            let on_disk = run(false, false);
+            let on_disk = run(false, usize::MAX);
             assert_eq!(on_disk.notes.len(), 0, "{:?}", on_disk.notes);
             let init = initial_states(&m).unwrap();
             let want = explore_with(&m, init, &Options::default()).unwrap().0;
@@ -2970,8 +2973,18 @@ mod engine_tests {
                 assert!(e.contains("another run is using"), "{e}");
             }
             same(on_disk);
-            run(false, true);
-            same(run(true, false));
+            // Stopped before anything is on disk, and with half of it there.
+            for batches in [1, 100] {
+                drop(run(false, batches));
+                let used = |name| std::fs::metadata(dir.join(name)).is_ok_and(|f| f.len() > 0);
+                assert_eq!(used(FOUND), batches > 1);
+                for name in [STEPS, FIRST_STEPS] {
+                    assert_eq!(used(name), batches > 1 && rules == all);
+                }
+                let resumed = run(true, usize::MAX);
+                assert!(resumed.graph.states.len() > 800);
+                same(resumed);
+            }
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }

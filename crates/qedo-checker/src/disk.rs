@@ -129,10 +129,21 @@ pub fn open(path: &Path, keep: u64) -> std::io::Result<File> {
     Ok(file)
 }
 
-/// Claims the files in `dir` for as long as the result lives, so that no
-/// other run overwrites files that are mapped. Where files cannot be locked,
-/// it claims nothing.
-pub fn claim(dir: &Path) -> std::io::Result<File> {
+/// A claim on the files in a directory, for as long as it lives (see
+/// [`claim`]).
+pub struct Claim(File);
+
+impl Drop for Claim {
+    /// Closing the file is not enough: a process that another thread is just
+    /// starting holds a copy of it for a moment, and the lock with it.
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+/// Claims the files in `dir`, so that no other run overwrites files that are
+/// mapped. Where files cannot be locked, it claims nothing.
+pub fn claim(dir: &Path) -> std::io::Result<Claim> {
     let file = OpenOptions::new()
         .write(true)
         .create(true)
@@ -142,7 +153,7 @@ pub fn claim(dir: &Path) -> std::io::Result<File> {
         Err(std::fs::TryLockError::WouldBlock) => {
             Err(std::io::Error::other("another run is using this directory"))
         }
-        _ => Ok(file),
+        _ => Ok(Claim(file)),
     }
 }
 
@@ -261,5 +272,19 @@ pub(crate) mod tests {
         assert_eq!(ma.bytes(), &a[..]);
         assert!(Spill::open(&d.join("no/such/dir"), 0).is_err());
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_claim_ends_with_its_owner() {
+        let dir = temp_dir("claim");
+        let first = claim(&dir).unwrap();
+        let e = claim(&dir).err().unwrap();
+        assert_eq!(e.to_string(), "another run is using this directory");
+        // As a process that is just starting would.
+        let copy = first.0.try_clone().unwrap();
+        drop(first);
+        claim(&dir).unwrap();
+        drop(copy);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
