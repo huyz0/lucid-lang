@@ -156,6 +156,12 @@ expect \"r\": always {rule}
         "{c for c in Client if c.up} subset of Client",
         "{1: Client} == {1: {}}",
         "(map c in Client: 1) == (map c in Client: 1)",
+        "[Client[1]] == [Client[2]]",
+        "(Client[1], 1) in {(Client[2], 1)}",
+        "{Client[1]} in {Client}",
+        "{} in {Client}",
+        "{(Client[1], 1): 1}[(Client[1], 1)] == 1",
+        "{Client[1]: 1}[Helper[Client[1]]] == 1",
     ] {
         assert!(covered(rule), "{rule}");
     }
@@ -168,6 +174,14 @@ expect \"r\": always {rule}
         "Client != Helper",
         "{1: Client} != {1: Server}",
         "(map c in Client: 1) != (map s in Server: 1)",
+        // A copy is its member of `S` only if it is compared itself.
+        "[Helper[Client[1]]] == [Client[1]]",
+        "(Helper[Client[1]], 1) == (Client[1], 1)",
+        "{1: Helper[Client[1]]} == {1: Client[1]}",
+        "(Helper[Client[1]], 1) in {(Client[1], 1)}",
+        "{Helper[Client[1]]} in {{Client[1]}}",
+        "(all h in Helper: (h, {(1, h)}) in {(Client[1], {(1, Client[1])})})",
+        "{(Client[1], 1): 1}[(Helper[Client[1]], 1)] == 1",
     ] {
         assert!(!covered(rule), "{rule}");
     }

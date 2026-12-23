@@ -59,6 +59,9 @@ pub struct Model<'a> {
     /// Where each `refines` is. Its rules look at the kinds of values that they
     /// compare in expressions at an empty place there.
     pub refined: Vec<Span>,
+    /// The empty places after the names in these, where a rule says that a
+    /// variable has a value.
+    pub settled: Vec<Span>,
     /// Swept constants, in the order of the declarations.
     pub swept: Vec<&'a str>,
     pub deadlock: bool,
@@ -80,6 +83,7 @@ impl<'a> Model<'a> {
             done: vec![],
             rules: vec![],
             refined: vec![],
+            settled: vec![],
             swept: vec![],
             deadlock: true,
         };
@@ -148,6 +152,7 @@ impl<'a> Model<'a> {
                     m.rules.push((&name.value, formula));
                     if qedo_core::refine::made(name.span, formula.span) {
                         m.refined.push(Span::at(name.span.start as usize));
+                        m.settled.push(Span::at(name.span.end as usize));
                     }
                 }
                 ItemKind::Model(_)

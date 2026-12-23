@@ -433,7 +433,9 @@ fn values_of_the_wrong_type_are_refused() {
         var tuples: set of (int, int) = {}\n\
         var three: (int, int, int) = (1, 2, 3)\n\
         var both: set of (int or none, int) = {}\n\
-        actor Desk count 2:\n    var k: int = 0\n";
+        actor Desk count 2:\n    var k: int = 0\n\
+        actor Lamp count 2\nvar desk: Desk or none = none\nvar lamp: Lamp or none = none\n\
+        var lit: list of (Lamp or none, bool) max 1 = []\n";
     let changes = [
         "p = q",
         "p = Q { x: 1 }",
@@ -448,6 +450,10 @@ fn values_of_the_wrong_type_are_refused() {
         "n = yes",
         "n = p",
         "n = none",
+        "desk = lamp",
+        "desk = Lamp[1]",
+        "lit = [(desk, true)]",
+        "p = P { x: desk }",
         "yes = n",
         "a = 1",
         "a = ana",
@@ -469,6 +475,10 @@ fn values_of_the_wrong_type_are_refused() {
         "yes = tuples == both",
         "yes = tuples subset of both",
         "yes = {1} == {1} - n",
+        "yes = {1} == {1} - numbers",
+        "yes = {1} == ({1} | numbers)",
+        "yes = {1} == ({1} & [1])",
+        "yes = numbers subset of {1}",
         "yes = (1, 2) in {(1, 2), (1, 2, 3)}",
         // These have the right type, but are not supported.
         "maybe = numbers",
