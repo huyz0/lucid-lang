@@ -524,6 +524,7 @@ impl Session {
             fired: vec![],
             coverage: vec![],
             error: None,
+            skipped_orders: false,
             graph: None,
         };
         qedo_checker::json::document(&self.program.source, &[report])

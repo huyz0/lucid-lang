@@ -667,6 +667,10 @@ fn check(w: &mut W, src: &str, lines: &LineIndex, m: &Model, roles: &[Role], r: 
     w.num(r.steps);
     w.key("depth");
     w.num(r.depth);
+    if r.skipped_orders {
+        w.key("skipped_orders");
+        w.raw("true");
+    }
     w.key("incomplete");
     let mut why = Vec::new();
     if r.limits.depth {

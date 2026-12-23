@@ -34,6 +34,7 @@ pub mod ir;
 pub mod json;
 pub mod live;
 pub mod places;
+mod reduce;
 pub mod report;
 pub mod sorted;
 pub mod store;

@@ -9,6 +9,7 @@ use crate::eval::{self, as_bool, eval, Env, EvalError};
 use crate::exec::Step;
 use crate::fxhash::FxHashMap;
 use crate::ir::*;
+use crate::reduce::Plan;
 use crate::store::StateStore;
 use crate::value::Value;
 use std::cell::Cell;
@@ -333,6 +334,8 @@ pub struct Exploration {
     pub deadlock: Option<u32>,
     /// Steps taken per unit.
     pub fired: Vec<u64>,
+    /// Whether orders of steps that cannot matter were skipped.
+    pub skipped_orders: bool,
     pub max_depth: u32,
     /// Threads the later checks may use (from [`Options::workers`]).
     pub workers: usize,
@@ -520,7 +523,7 @@ pub fn state_free(defs: &[Def], e: &E) -> bool {
 
 /// Whether some part of `e`, or of a definition it calls (directly or not),
 /// satisfies `hit`.
-fn reaches(defs: &[Def], e: &E, hit: &dyn Fn(&E) -> bool) -> bool {
+pub(crate) fn reaches(defs: &[Def], e: &E, hit: &dyn Fn(&E) -> bool) -> bool {
     let mut seen = vec![false; defs.len()];
     let mut todo = vec![e];
     while let Some(e) = todo.pop() {
@@ -587,6 +590,8 @@ pub struct Options {
     pub max_states: Option<usize>,
     /// `Some(false)` turns symmetry reduction off.
     pub symmetry: Option<bool>,
+    /// `Some(true)` skips orders of steps that cannot matter.
+    pub skip_orders: Option<bool>,
     /// Keep states and steps on disk and write checkpoints (Unix only;
     /// elsewhere states stay in memory and no checkpoint is written).
     pub disk: Option<DiskOptions>,
@@ -641,6 +646,9 @@ impl Options {
         }
         if let Some(b) = self.symmetry {
             s.symmetry = b;
+        }
+        if let Some(b) = self.skip_orders {
+            s.skip_orders = b;
         }
     }
 
@@ -966,6 +974,8 @@ struct Ctx<'a> {
     stopped: AtomicBool,
     /// Says whether the time is up, if that may happen between two states.
     stop: Option<&'a StopFn>,
+    /// Which steps to follow first, when the others may wait.
+    plan: Option<&'a Plan>,
 }
 
 impl Ctx<'_> {
@@ -1011,7 +1021,8 @@ fn expand_run(
             }
             previous = Some(bytes);
             let parent = crate::store::SlotBytes::new(&s, cx.layout, bytes, ends);
-            emit(expand_state(m, &s, &parent, g.depth(i as u32), cx, b, outs));
+            let at = (i as u32, g.depth(i as u32));
+            emit(expand_state(m, &s, &parent, at, cx, b, outs));
         }
     });
     crate::exec::pool::give(s);
@@ -1024,12 +1035,13 @@ fn expand_stored(m: &Model, g: &Graph, i: u32, cx: &Ctx, b: &mut Bufs) -> Expans
     result.expect("one state was expanded")
 }
 
-/// Expands state `s` (whose encoding is `parent`) at depth `depth`.
+/// Expands state `s` (whose encoding is `parent`), with number `i` and depth
+/// `depth`. (A simulation has no numbers, and does not ask for them.)
 fn expand_state(
     m: &Model,
     s: &[Value],
     parent: &crate::store::SlotBytes,
-    depth: u32,
+    (i, depth): (u32, u32),
     cx: &Ctx,
     b: &mut Bufs,
     outs: &mut Vec<Step>,
@@ -1071,9 +1083,11 @@ fn expand_state(
         }
     }
     debug_assert!(outs.is_empty());
+    // The steps of each unit, if some of them may wait.
+    let mut waiting: Vec<Vec<Step>> = Vec::new();
     for u in 0..m.units.len() {
         crate::exec::steps(m, s, u, outs);
-        for o in outs.drain(..) {
+        for o in outs.iter() {
             if !matches!(o, Step::Next { .. })
                 && m.units[u].fairness != Fairness::Unfair
                 && x.cut.last() != Some(&(u as u32))
@@ -1081,76 +1095,41 @@ fn expand_state(
                 x.cut.push(u as u32);
             }
             match o {
-                Step::Next {
-                    mut changes,
-                    events,
-                    progress,
-                } => {
-                    // Watches see the real step; the state is then stored as
-                    // the representative of its symmetry class.
-                    let after = eval::St {
-                        base: s,
-                        over: &changes,
-                    };
-                    let hits: Box<[_]> = cx
-                        .step_watches
-                        .iter()
-                        .filter_map(|&w| {
-                            watch_hit(m, &cx.watches[w], s, after, events.as_slice(), progress)
-                                .map(|h| (w, h))
-                        })
-                        .collect();
-                    let start = b.bytes.len();
-                    let view = match &m.symmetry {
-                        Some(sym) => {
-                            let mut full = crate::exec::pool::copy(s);
-                            for (slot, v) in changes.drain(..) {
-                                full[slot as usize] = v;
-                            }
-                            let full = sym.canon(full);
-                            let view = parent.encode_next(&full, &mut b.bytes);
-                            crate::exec::pool::give(full);
-                            view
-                        }
-                        None => parent.encode_changes(&mut changes, &mut b.bytes),
-                    };
-                    let end = b.bytes.len();
-                    crate::exec::pool::give_changes(changes);
-                    let hash = crate::store::hash(&b.bytes[start..start + view]);
-                    let known = if cx.lookup {
-                        cx.graph.states.find(&b.bytes[start..end], view, hash)
-                    } else {
-                        None
-                    };
-                    let edge = b.succs.len();
-                    if known.is_some() {
-                        b.bytes.truncate(start);
-                    } else {
-                        b.unresolved.push(Unresolved { end, view, hash });
-                    }
-                    let eh = events_hash(events.as_slice(), progress);
-                    let ev = cx
-                        .graph
-                        .find_events(eh, events.as_slice(), progress)
-                        .unwrap_or_else(|| {
-                            b.pending.push((edge, eh, events, progress));
-                            u32::MAX
-                        });
-                    if !hits.is_empty() {
-                        b.step_hits.push((edge, hits));
-                    }
-                    b.succs.push(Edge {
-                        unit: u as u32,
-                        to: known.unwrap_or(u32::MAX),
-                        ev,
-                    });
-                }
+                Step::Next { .. } => {}
                 Step::Error(e) => {
                     if x.error.is_none() {
-                        x.error = Some((u as u32, e));
+                        x.error = Some((u as u32, e.clone()));
                     }
                 }
                 Step::IntBound => x.int_bound = true,
+            }
+        }
+        outs.retain(|o| matches!(o, Step::Next { .. }));
+        if cx.plan.is_some() {
+            waiting.push(std::mem::take(outs));
+        } else {
+            for o in outs.drain(..) {
+                add_step(m, s, parent, u, o, cx, b);
+            }
+        }
+    }
+    if let Some(plan) = cx.plan {
+        if let Some(chosen) = plan.choose(m, s, &waiting) {
+            // The others may only wait if one of these steps leads to a state
+            // that comes later, and so on: they are taken there at the latest.
+            let mut later = false;
+            for (u, steps) in waiting.iter_mut().enumerate().filter(|&(u, _)| chosen[u]) {
+                for o in steps.drain(..) {
+                    later |= add_step(m, s, parent, u, o, cx, b).is_none_or(|to| to > i);
+                }
+            }
+            if later {
+                waiting.clear();
+            }
+        }
+        for (u, steps) in waiting.into_iter().enumerate() {
+            for o in steps {
+                add_step(m, s, parent, u, o, cx, b);
             }
         }
     }
@@ -1161,6 +1140,85 @@ fn expand_state(
         x.legit_end = legit_end(m, s);
     }
     x
+}
+
+/// Adds step `o` of unit `u` from state `s` to what the worker found. Returns
+/// the number of the state it leads to, if that is stored already.
+fn add_step(
+    m: &Model,
+    s: &[Value],
+    parent: &crate::store::SlotBytes,
+    u: usize,
+    o: Step,
+    cx: &Ctx,
+    b: &mut Bufs,
+) -> Option<u32> {
+    let Step::Next {
+        mut changes,
+        events,
+        progress,
+    } = o
+    else {
+        return None;
+    };
+    // Watches see the real step; the state is then stored as
+    // the representative of its symmetry class.
+    let after = eval::St {
+        base: s,
+        over: &changes,
+    };
+    let hits: Box<[_]> = cx
+        .step_watches
+        .iter()
+        .filter_map(|&w| {
+            watch_hit(m, &cx.watches[w], s, after, events.as_slice(), progress).map(|h| (w, h))
+        })
+        .collect();
+    let start = b.bytes.len();
+    let view = match &m.symmetry {
+        Some(sym) => {
+            let mut full = crate::exec::pool::copy(s);
+            for (slot, v) in changes.drain(..) {
+                full[slot as usize] = v;
+            }
+            let full = sym.canon(full);
+            let view = parent.encode_next(&full, &mut b.bytes);
+            crate::exec::pool::give(full);
+            view
+        }
+        None => parent.encode_changes(&mut changes, &mut b.bytes),
+    };
+    let end = b.bytes.len();
+    crate::exec::pool::give_changes(changes);
+    let hash = crate::store::hash(&b.bytes[start..start + view]);
+    let known = if cx.lookup {
+        cx.graph.states.find(&b.bytes[start..end], view, hash)
+    } else {
+        None
+    };
+    let edge = b.succs.len();
+    if known.is_some() {
+        b.bytes.truncate(start);
+    } else {
+        b.unresolved.push(Unresolved { end, view, hash });
+    }
+    let eh = events_hash(events.as_slice(), progress);
+    let ev = cx
+        .graph
+        .find_events(eh, events.as_slice(), progress)
+        .unwrap_or_else(|| {
+            b.pending.push((edge, eh, events, progress));
+            u32::MAX
+        });
+    if !hits.is_empty() {
+        b.step_hits.push((edge, hits));
+    }
+    b.succs.push(Edge {
+        unit: u as u32,
+        to: known.unwrap_or(u32::MAX),
+        ev,
+    });
+    known
 }
 
 /// Settles watch `w` with a hit after the step `from` into state `to`
@@ -1232,6 +1290,9 @@ struct Builder<'m> {
     g: Graph,
     /// Whether to store every step, however large the graph gets.
     keep_steps: bool,
+    /// How to choose which steps to follow first, or why all are followed
+    /// (`None` if that was not asked for).
+    plan: Option<Result<Plan, &'static str>>,
     watches: Vec<Watch>,
     results: Vec<Vec<Early>>,
     conds: StateConds,
@@ -1268,9 +1329,14 @@ impl<'m> Builder<'m> {
             }
         }
         let layout = crate::store::Layout::new(m.slots.len(), m.settings.ignored());
+        let keep_steps = needs_steps(m, &init);
         let mut b = Builder {
             m,
-            keep_steps: needs_steps(m, &init),
+            keep_steps,
+            plan: m.settings.skip_orders.then(|| match keep_steps {
+                true => Err("a rule follows the steps between states"),
+                false => Plan::new(m),
+            }),
             batch: Default::default(),
             g: Graph {
                 states: StateStore::new(layout),
@@ -1352,6 +1418,7 @@ impl<'m> Builder<'m> {
             lookup: false,
             stopped: AtomicBool::new(stopped),
             stop: None,
+            plan: self.plan.as_ref().and_then(|p| p.as_ref().ok()),
         }
     }
 
@@ -1747,18 +1814,24 @@ impl<'m> Builder<'m> {
     }
 
     fn finish(self, workers: usize) -> (Exploration, Vec<Vec<Early>>) {
+        let mut notes = Vec::new();
+        if let Some(e) = self.g.states.disk_error() {
+            notes.push(format!(
+                "some states or steps were kept in memory after writing them to disk failed: {e}"
+            ));
+        }
+        if let Some(Err(why)) = &self.plan {
+            notes.push(format!("no orders of steps were skipped, because {why}."));
+        }
         (
             Exploration {
-                notes: self.g.states.disk_error().map_or_else(Vec::new, |e| {
-                    vec![format!(
-                        "some states or steps were kept in memory after writing them to disk failed: {e}"
-                    )]
-                }),
+                notes,
                 graph: self.g,
                 limits: self.limits,
                 runtime_error: self.runtime_error,
                 deadlock: self.deadlock,
                 fired: self.fired,
+                skipped_orders: matches!(self.plan, Some(Ok(_))),
                 max_depth: self.max_depth,
                 workers,
                 conds: self.conds,
@@ -1798,6 +1871,9 @@ pub fn explore_with(
     #[cfg(not(unix))]
     let (mut b, mut i) = (Builder::new(m, init), 0usize);
     let keep_steps = b.keep_steps || opts.all_steps;
+    if opts.all_steps && b.plan.is_some() {
+        b.plan = Some(Err("every step is kept to show the whole graph"));
+    }
     let mut stopped = false;
     // Reuse each run's allocations across batches and worker threads.
     let mut pool = crate::workers::Workers::new(workers);
@@ -1806,7 +1882,8 @@ pub fn explore_with(
         // Bound the high-water mark of the reusable expansion buffers.
         let batch_end = b.g.states.len().min(i + 2048 * workers);
         let mut cx = b.ctx(stopped);
-        cx.lookup = workers > 1;
+        // Choosing steps asks whether they lead to states known already.
+        cx.lookup = workers > 1 || cx.plan.is_some();
         // A checkpoint needs every state before it to be expanded.
         if opts.disk.is_none() {
             cx.stop = opts.stop.as_ref();
@@ -2044,7 +2121,15 @@ fn walk(m: &Model, init: &[State], cx: &Ctx, seed: u64, r: usize, depth: usize) 
         let hash = crate::store::hash(&bytes[..view]);
         let parent = crate::store::SlotBytes::new(&s, cx.layout, &bytes, &ends);
         let mut bufs = Bufs::default();
-        let x = expand_state(m, &s, &parent, d as u32, cx, &mut bufs, &mut Vec::new());
+        let x = expand_state(
+            m,
+            &s,
+            &parent,
+            (0, d as u32),
+            cx,
+            &mut bufs,
+            &mut Vec::new(),
+        );
         let next = (!x.succs.is_empty() && x.error.is_none()).then(|| {
             let index = x.succs.start + rng.below(x.succs.len());
             crate::store::decode(bufs.encoding(index), cx.layout)

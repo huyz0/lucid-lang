@@ -647,6 +647,7 @@ pub fn report(m: &Model, results: &[RunResult]) -> crate::Report {
         fired: vec![],
         coverage: vec![],
         error: None,
+        skipped_orders: false,
         graph: None,
     }
 }
