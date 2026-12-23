@@ -2931,6 +2931,7 @@ mod engine_tests {
             let asked = std::sync::atomic::AtomicUsize::new(0);
             Options {
                 stop: Some(Arc::new(move || asked.fetch_add(1, Ordering::Relaxed) >= n)),
+                all_steps: true,
                 ..Options::default()
             }
         };
