@@ -1,6 +1,7 @@
 //! Editor reference index. Run the declaration pass, then visit the original
 //! AST with compiler scopes. No lowering, sweep expansion or state exploration.
 use super::{stmt::ends_step, Bind, BindKind, Compiler, Cx, G};
+use crate::ir::Local;
 use qedo_core::{ast::*, Span};
 use std::collections::{HashMap, HashSet};
 
@@ -26,6 +27,8 @@ struct Index {
     literals: HashSet<String>,
     /// Inside `enabled`, where names in patterns are values.
     asks: bool,
+    /// The names of `for each`. A pattern compares with their values.
+    each: HashSet<Local>,
     locals: Vec<Id>,
     owner: String,
     unknown: HashSet<String>,
@@ -267,7 +270,10 @@ impl Index {
             ExprKind::Name(n) if !self.literals.contains(&n.name) => {
                 // Capture the surrounding scope before the pattern introduces a binding.
                 self.capture(cx, n, None);
-                self.bind(cx, n, t, BindKind::Step)
+                match cx.lookup(&n.name) {
+                    Some(Bind::Local(l, _)) if self.each.contains(l) => drop(self.name(cx, n)),
+                    _ => self.bind(cx, n, t, BindKind::Step),
+                }
             }
             ExprKind::Call { callee, args } => {
                 if let ExprKind::Name(n) = &callee.kind {
@@ -347,6 +353,13 @@ impl Index {
                 cx.push();
                 for n in names {
                     self.bind(cx, n, t.clone(), BindKind::Scoped);
+                    if let (E::Quantifier { kind, .. }, Some(Bind::Local(l, _))) =
+                        (&e.kind, cx.lookup(&n.name))
+                    {
+                        if *kind == QuantKind::ForEach {
+                            self.each.insert(*l);
+                        }
+                    }
                 }
                 if let Some(f) = filter {
                     self.expr(cx, f);
@@ -401,7 +414,19 @@ impl Index {
             | E::IsDone(operand) => {
                 self.expr(cx, operand);
             }
-            E::Binary { lhs, rhs, .. } | E::Seq { lhs, rhs, .. } => {
+            E::Seq { kind, lhs, rhs } => {
+                let without = match kind {
+                    SeqKind::Without(w) => Some(&**w),
+                    _ => None,
+                };
+                // Names in one event are not for the others.
+                for event in [Some(&**lhs), without, Some(&**rhs)].into_iter().flatten() {
+                    cx.push();
+                    self.expr(cx, event);
+                    cx.pop();
+                }
+            }
+            E::Binary { lhs, rhs, .. } => {
                 let t = self.expr(cx, lhs);
                 if matches!(
                     e.kind,
@@ -413,13 +438,6 @@ impl Index {
                     self.expect_at(rhs, t);
                 }
                 self.expr(cx, rhs);
-                if let E::Seq {
-                    kind: SeqKind::Without(w),
-                    ..
-                } = &e.kind
-                {
-                    self.expr(cx, w);
-                }
             }
             E::Cond {
                 then,

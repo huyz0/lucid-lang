@@ -378,3 +378,47 @@ fn uses_in_every_branch() {
                  \x20               x = kind\n        x = kind\n";
     assert_eq!(uses(cases), 2);
 }
+
+#[test]
+fn a_message_in_a_rule_for_each_value_uses_that_value() {
+    let source = r#"type M = Hi(n: 0..1)
+channel c: M max 1
+actor A:
+    action Send:
+        send Hi(n: 1) on c
+    on Hi(n: v) from c:
+        assert v == 1
+expect "each": for each v in 0..1: never (A receives Hi(n: v))
+expect "own": always (all w in 0..1: not (last step is A receives Hi(n: w)))
+"#;
+    let groups = resolve(source).unwrap();
+    let uses = |at: usize| {
+        let s = groups.iter().find(|s| s.declaration.start as usize == at);
+        s.map(|s| s.uses.iter().map(|u| u.start as usize).collect::<Vec<_>>())
+    };
+    let each = source.find("each v").unwrap() + 5;
+    let sent = source[each..].find("(n: v").unwrap() + each + 4;
+    assert_eq!(uses(each), Some(vec![sent]));
+    // Without `for each`, a pattern gives a name of its own.
+    let own = source.rfind("(n: w").unwrap() + 4;
+    assert_eq!(uses(own), Some(vec![]));
+}
+
+#[test]
+fn a_name_in_one_event_is_not_for_the_others() {
+    let source = r#"type M = Hi(n: 0..1)
+channel c: M max 1
+var x: 0..1 = 0
+actor A:
+    action Send:
+        send Hi(n: 1) on c
+    on Hi(n: v) from c:
+        assert v == 1
+expect "e": never (A.Send then, without A receives Hi(n: x), A.Send then [x == 1])
+"#;
+    let groups = resolve(source).unwrap();
+    let at = source.find("x: 0..1").unwrap();
+    let x = groups.iter().find(|s| s.declaration.start as usize == at);
+    let uses: Vec<_> = x.unwrap().uses.iter().map(|u| u.start as usize).collect();
+    assert_eq!(uses, [source.rfind("x ==").unwrap()]);
+}

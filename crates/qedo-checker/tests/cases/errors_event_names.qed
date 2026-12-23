@@ -1,0 +1,19 @@
+type M = Hi(n: 0..1) | Two(a: 0..1, b: 0..1)
+type Colour = red | green
+channel c: M max 1
+var x: 0..1 = 1
+actor A count 2:
+    action Send:
+        send Hi(n: 1) on c
+    on Hi(n: i) from c:
+        x = i
+# The events of a pattern happen in different steps.
+expect "condition": never (A receives Hi(n: k) then immediately [x != k])
+expect "same name": never (A receives Hi(n: k) then A receives Hi(n: k))
+expect "copy": never (A[c1] receives _ then A[c1] receives _)
+expect "without": never (A receives Hi(n: k) then, without [x == k], A receives _)
+expect "in without": never (A receives _ then, without A receives Hi(n: k), [x == k])
+expect "undefined": always x != nothing
+expect "a variable": never (A receives Hi(n: x) then immediately [x == 1])
+expect "twice in one": never (A receives Two(a: k, b: k))
+expect "copy and value": never (A[p] receives Hi(n: p))

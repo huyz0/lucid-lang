@@ -1,0 +1,36 @@
+Checking model
+  ✗ "it comes" (for v = 1) fails after 2 steps:
+    0. initial state: x = 1, d = [], c = []
+    1. A[1].Send, sent Hi(n: 1): c = [Hi(n: 1)]
+    2. A[1] received Hi(n: 1): c = []
+    the pattern is complete here
+  ✓ "it is set" holds
+  ✗ "twice" (for p = A[1]) fails after 4 steps:
+    0. initial state: x = 1, d = [], c = []
+    1. A[1].Send, sent Hi(n: 1): c = [Hi(n: 1)]
+    2. A[1] received Hi(n: 1): c = []
+    3. A[1].Send, sent Hi(n: 1): c = [Hi(n: 1)]
+    4. A[1] received Hi(n: 1): c = []
+    the pattern is complete here
+  ✗ "names of their own" fails after 4 steps:
+    0. initial state: x = 1, d = [], c = []
+    1. A[1].Send, sent Hi(n: 1): c = [Hi(n: 1)]
+    2. A[1] received Hi(n: 1): c = []
+    3. A[1].Send, sent Hi(n: 1): c = [Hi(n: 1)]
+    4. A[1] received Hi(n: 1): c = []
+    the pattern is complete here
+  ✗ "one after one" fails after 4 steps:
+    0. initial state: x = 1, d = [], c = []
+    1. A[1].Send, sent Hi(n: 1): c = [Hi(n: 1)]
+    2. A[1] received Hi(n: 1): c = []
+    3. A[1].Send, sent Hi(n: 1): c = [Hi(n: 1)]
+    4. A[1] received Hi(n: 1): c = []
+    the pattern is complete here
+  ✗ "hidden" (for red = green) fails after 2 steps:
+    0. initial state: x = 1, d = [], c = []
+    1. Paint, sent green: d = [green]
+    2. P received green: d = []
+    the pattern is complete here
+  ✓ no runtime errors
+4 reachable states, 12 steps, longest shortest path 2.
+Never happened: P.on red.

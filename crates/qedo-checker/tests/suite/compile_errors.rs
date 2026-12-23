@@ -708,7 +708,7 @@ fn steps_of_another_actor() {
         "never P is at start",
         "never last is at other",
         "for each q in Q: never q is at other",
-        "never (Q[q].Go then Q[q].other)",
+        "for each q in Q: never (Q[q].Go then Q[q].other)",
         "never (P.crit then P.start)",
     ] {
         t.accepts(&format!("{pre}expect \"e\": {prop}"));
@@ -937,4 +937,23 @@ fn conditions_after_branches() {
     ] {
         assert_eq!(of(body), result, "{body}");
     }
+}
+
+/// What is wrong inside a comparison is told once, and elsewhere it does not
+/// hide that two sides can never be equal.
+#[test]
+fn a_comparison_with_a_mistake_inside() {
+    let errors = |lines: &[&str]| {
+        let rules: Vec<_> = lines.iter().map(|l| format!("assume {l}\n")).collect();
+        let diags = qedo_checker::check(&format!("{PRE}{}", rules.concat()));
+        let messages = diags.err().unwrap().into_iter().map(|d| d.message);
+        messages.collect::<Vec<_>>()
+    };
+    let never = "these can never be equal: the left side is 0..3, the right side is red";
+    let unknown = "`zz` is not defined";
+    assert_eq!(errors(&["x != zz"]), [unknown]);
+    assert_eq!(errors(&["zz == x + 1"]), [unknown]);
+    assert_eq!(errors(&["zz", "x == red"]), [unknown, never]);
+    assert_eq!(errors(&["x == red", "zz"]), [never, unknown]);
+    assert_eq!(errors(&["zz", "x == red", "zz"]), [unknown, never, unknown]);
 }

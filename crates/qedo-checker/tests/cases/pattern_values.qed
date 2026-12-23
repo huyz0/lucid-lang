@@ -1,0 +1,28 @@
+type Msg = Hi(n: 0..1)
+type Colour = red | green
+channel d: Colour max 1
+channel c: Msg max 1
+var x: 0..1 = 1
+actor A count 2:
+    action Send:
+        send Hi(n: 1) on c
+    on Hi(n: i) from c:
+        x = i
+action Paint:
+    send green on d
+actor P:
+    on green from d:
+        x = 1
+    on red from d:
+        x = 0
+# In a rule `for each v`, a message with `v` is one with this value.
+expect "it comes": for each v in 0..1: never (A receives Hi(n: v))
+expect "it is set": for each v in 0..1: never (A receives Hi(n: v) then immediately [x != v])
+expect "twice": for each p in A: never (p receives Hi(n: 1) then p receives Hi(n: _))
+expect "names of their own": never (A receives Hi(n: j) then A receives Hi(n: k))
+# A condition may set names for itself.
+expect "one after one": never ([last step is A receives Hi(n: k) and x == k] then [last step is A receives Hi(n: k) and x == k])
+# The rule's `red` is the value green, also where it hides a name.
+expect "hidden": for each red in {green}: never (Paint then P receives red)
+check:
+    deadlock off

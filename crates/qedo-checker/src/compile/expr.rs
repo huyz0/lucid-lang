@@ -6,7 +6,7 @@ use crate::ir::*;
 use crate::ty::Ty;
 use crate::value::{Sym, Value};
 use qedo_core::ast::{self, BinaryOp, ExprKind, ItemKind, QuantKind, UnaryOp};
-use qedo_core::Span;
+use qedo_core::{Diagnostic, Span};
 
 pub(super) const BUILTINS: &[(&str, Builtin, usize, usize)] = &[
     ("len", Builtin::Len, 1, 1),
@@ -267,6 +267,24 @@ impl Compiler<'_> {
         match cx.lookup(&n.name) {
             Some(Bind::Local(_, BindKind::Expired)) => {
                 return self.bad(e, format!("`{}` was set in an earlier step; a `let` or `pick` lasts only until the next `then`", n.name));
+            }
+            Some(Bind::Local(_, BindKind::OtherEvent)) => {
+                // A module's names have its own name in front.
+                let name = n.name.rsplit('.').next().unwrap_or(&n.name);
+                let what = format!(
+                    "`{name}` was set in another event of this pattern and has no value here"
+                );
+                return self.bad(
+                    e,
+                    match self.globals.contains_key(&n.name) {
+                        true => format!(
+                            "{what}; if you mean the other `{name}`, change the name in that event"
+                        ),
+                        false => format!(
+                            "{what}; write one rule `for each {name} in …`, or use a `monitor`"
+                        ),
+                    },
+                );
             }
             Some(Bind::Local(l, _)) => return E::new(K::Local(*l), e.span),
             Some(Bind::Value(v)) => return self.lit(v.clone(), e),
@@ -571,10 +589,27 @@ impl Compiler<'_> {
         match &e.kind {
             ExprKind::Name(n) if n.name == "_" => Pat::Any,
             ExprKind::Name(n) if cx.asks && self.hides(cx, &n.name) => Pat::Eq(self.expr(cx, e)),
+            // The value that a rule `for each v in …` is about.
+            ExprKind::Name(n) if matches!(cx.lookup(&n.name), Some(Bind::Value(_))) => {
+                Pat::Eq(self.expr(cx, e))
+            }
             ExprKind::Name(n) => match self.globals.get(&n.name).cloned() {
                 Some(G::EnumConst(s)) | Some(G::Variant(s, _)) => Pat::Variant(s, vec![]),
                 Some(G::Const(_)) => Pat::Eq(self.expr(cx, e)),
                 _ if cx.asks => Pat::Eq(self.expr(cx, e)),
+                // Two events with one name read as if the values were the same.
+                _ if matches!(
+                    cx.lookup(&n.name),
+                    Some(Bind::Local(_, BindKind::OtherEvent))
+                ) =>
+                {
+                    Pat::Eq(self.expr(cx, e))
+                }
+                _ if cx.event && cx.lookup(&n.name).is_some() => {
+                    let name = n.name.rsplit('.').next().unwrap_or(&n.name);
+                    self.error(n.span, format!("`{name}` is set twice in this event, which does not compare the two; write one rule `for each {name} in …`, or use a `monitor`"));
+                    Pat::Any
+                }
                 _ => Pat::Bind(cx.local(&n.name, BindKind::Step)),
             },
             ExprKind::Call { callee, args } => {
@@ -681,6 +716,12 @@ impl Compiler<'_> {
         if self.is_const(cx, l.0) || self.is_const(cx, r.0) {
             return;
         }
+        // What is wrong in one of them has no type to compare.
+        let span = l.1.span.to(r.1.span);
+        let within = |d: &Diagnostic| span.start <= d.span.start && d.span.end <= span.end;
+        if self.diags.iter().any(within) {
+            return;
+        }
         let Some(lt) = self.ty_of(cx, l.1) else {
             return;
         };
@@ -706,7 +747,7 @@ impl Compiler<'_> {
                 side(&lt),
                 side(&rt)
             );
-            self.error(l.1.span.to(r.1.span), msg);
+            self.error(span, msg);
         }
     }
 
