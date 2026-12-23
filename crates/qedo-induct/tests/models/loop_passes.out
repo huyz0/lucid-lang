@@ -11,5 +11,7 @@ between: proved
 wrong: not proved
 one behind: not proved
 ends: proved
+after a for: proved
+wrong after a for: not proved
 no step fails: proved
 a step is always possible: proved

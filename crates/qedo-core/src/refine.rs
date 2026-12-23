@@ -269,6 +269,19 @@ fn type_names(ty: &TypeExpr) -> Vec<&str> {
     }
 }
 
+/// The names in the definition of a type.
+fn names_inside(def: &TypeDef) -> Vec<&str> {
+    let types: Vec<_> = match def {
+        TypeDef::Alias(t) => vec![t],
+        TypeDef::Record(fs) => fs.iter().map(|f| &f.ty).collect(),
+        TypeDef::Union(vs) => {
+            let fields = vs.iter().flat_map(|v| &v.fields);
+            fields.map(|f| &f.ty).collect()
+        }
+    };
+    types.into_iter().flat_map(type_names).collect()
+}
+
 /// The simpler model, seen from the detailed one.
 struct Simple<'a> {
     file: &'a StrLit,
@@ -599,16 +612,7 @@ impl Simple<'_> {
         let mut inside: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for item in &model.items {
             if let ItemKind::Type { name, def } = &item.kind {
-                let types: Vec<_> = match def {
-                    TypeDef::Alias(t) => vec![t],
-                    TypeDef::Record(fs) => fs.iter().map(|f| &f.ty).collect(),
-                    TypeDef::Union(vs) => {
-                        let fields = vs.iter().flat_map(|v| &v.fields);
-                        fields.map(|f| &f.ty).collect()
-                    }
-                };
-                let names = types.into_iter().flat_map(type_names).collect();
-                inside.insert(&name.name, names);
+                inside.insert(&name.name, names_inside(def));
             }
         }
         for item in &model.items {
@@ -1343,6 +1347,7 @@ impl Simple<'_> {
                 self.returns(&n.name, env)
             }
             ExprKind::Call { callee, args } => match &callee.kind {
+                ExprKind::Name(n) if self.def(&n.name, env).is_some() => self.returns(&n.name, env),
                 ExprKind::Name(n) if crate::modules::FUNCTIONS.contains(&&*n.name) => {
                     self.function(&n.name, args, env)
                 }
@@ -1957,10 +1962,11 @@ impl Simple<'_> {
                 filter,
                 body,
             } => {
+                let ty = self.ty_of(first, env);
                 let first = self.boxed(first, env)?;
                 let item = self.element(domain, env);
                 let domain = self.boxed(domain, env)?;
-                let (mut result, inner) = self.bind(std::slice::from_ref(result), None, env);
+                let (mut result, inner) = self.bind(std::slice::from_ref(result), ty, env);
                 let (names, inner) = self.bind(names, item, &inner);
                 let filter = filter.as_ref().map(|e| self.boxed(e, &inner));
                 ExprKind::Fold {

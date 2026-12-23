@@ -83,6 +83,21 @@ actor Ends:
             else:
                 stop
 
+actor AfterFor:
+    var n: 0..3 = 0
+    process:
+        loop:
+            match n:
+                case 3:
+                    n = 1
+            n = 2
+            then b
+            for i in 1..1:
+                n = 0
+                match light:
+                    case green:
+                        stop
+
 action Go:
     light = green
 
@@ -98,3 +113,5 @@ expect "between": always Between.x <= 2
 expect "wrong": always Between.x <= 1
 expect "one behind": always InBranch.seen_n == InBranch.n
 expect "ends": always Ends.n <= 1
+expect "after a for": always AfterFor.n in {0, 2}
+expect "wrong after a for": always AfterFor.n == 0

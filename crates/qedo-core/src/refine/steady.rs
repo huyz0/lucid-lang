@@ -2,7 +2,7 @@
 //! looks like, so it cannot look at the step before. What the simpler model
 //! takes as fixed, such as a constant, must be fixed in the detailed model too.
 
-use super::MOST_CALLS;
+use super::{names_inside, MOST_CALLS};
 use crate::ast::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,7 +22,9 @@ pub(super) struct Detailed {
     /// The variables and timers of actors.
     fields: BTreeSet<String>,
     defs: BTreeMap<String, DefDecl>,
+    /// Also the names that stand for another type.
     consts: BTreeMap<String, Expr>,
+    types: BTreeMap<String, TypeDef>,
     /// The actors, and whether they have just one copy.
     actors: BTreeMap<String, bool>,
 }
@@ -51,6 +53,17 @@ impl Detailed {
                 ItemKind::Def(d) => drop(all.defs.insert(d.name.name.clone(), d.clone())),
                 ItemKind::Const { name, value } => {
                     all.consts.insert(name.name.clone(), value.clone());
+                }
+                ItemKind::Type { name, def } => {
+                    if let TypeDef::Alias(TypeExpr {
+                        kind: TypeKind::Named(of),
+                        span,
+                    }) = def
+                    {
+                        let of = Expr::new(ExprKind::Name(of.clone()), *span);
+                        all.consts.insert(name.name.clone(), of);
+                    }
+                    all.types.insert(name.name.clone(), def.clone());
                 }
                 ItemKind::Actor(a) => {
                     let single = a.multiplicity == Multiplicity::Single;
@@ -124,6 +137,17 @@ impl Detailed {
         self.actor(e, 0).is_none() && settled(e, hidden)
     }
 
+    /// An actor whose copies are in the values of a type.
+    fn actor_in(&self, name: &str, seen: &mut BTreeSet<String>) -> Option<String> {
+        if self.actors.contains_key(name) {
+            return Some(name.into());
+        }
+        let def = self.types.get(name)?;
+        let new = seen.insert(name.into());
+        let names = names_inside(def).into_iter().filter(|_| new);
+        names.into_iter().find_map(|n| self.actor_in(n, seen))
+    }
+
     /// The names that the inside of an expression sees.
     fn inner(
         &self,
@@ -147,7 +171,10 @@ impl Detailed {
             if self.actors.contains_key(&n.name) {
                 return Some(n.name.clone());
             }
-            return self.actor(self.stands_for(&n.name, depth)?, depth + 1);
+            return match self.stands_for(&n.name, depth) {
+                Some(e) => self.actor(e, depth + 1),
+                None => self.actor_in(&n.name, &mut BTreeSet::new()),
+            };
         }
         let (outside, _, inside) = parts(e);
         let mut parts = outside.into_iter().chain(inside);

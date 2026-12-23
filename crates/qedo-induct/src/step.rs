@@ -210,6 +210,9 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
                 return cx.stop(s.span, "`then` inside `for`");
             }
             inner.push(Op::End);
+            // No step ends in the body, and it may not run at all.
+            at.fresh = false;
+            at.gaps.clear();
             code.push(Op::For(names, domain, inner));
         }
         StmtKind::Loop(body) => {

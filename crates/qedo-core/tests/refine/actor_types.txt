@@ -1,0 +1,28 @@
+actor Client count 2:
+    var up: 0..1 = 0
+var x: 0..9 = 0
+=====
+type Node = Server
+type Pair = { who: Node, b: bool }
+type Link = none_ | to(who: Pair)
+type Spare = Node or none
+type Plain = { up: 0..1 }
+type Loop = { l: Loop2 }
+type Loop2 = { l: Loop }
+actor Server count 2:
+    var up: 0..1 = 0
+var x: 0..9 = 0
+refines "simple.qed" where Client means Node
+=====
+type Node = Server
+type Pair = { who: Node, b: bool }
+type Link = none_ | to(who: Pair)
+type Spare = Node or none
+type Plain = { up: 0..1 }
+type Loop = { l: Loop2 }
+type Loop2 = { l: Loop }
+actor Server count 2:
+  var up: 0..1 = 0
+var x: 0..9 = 0
+expect "starts like simple.qed": (and (all [me'2 in Node] (== ([] (map-of [c'1 in Node] (. c'1 up)) me'2) 0)) (== x 0))
+expect "each step is a step of simple.qed": (always (and (== (map-of [c'1 in Node] (. c'1 up)) (was (map-of [c'1 in Node] (. c'1 up)))) (== x (was x))))
