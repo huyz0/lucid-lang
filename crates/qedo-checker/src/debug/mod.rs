@@ -38,6 +38,8 @@ pub trait Host {
 
 /// A check that the debugger waits for.
 pub struct Check {
+    /// Comes back with the answer. That of an earlier launch is ignored.
+    pub id: usize,
     pub source: String,
     pub load: Option<LoadFn>,
     /// How many seconds it may take.
@@ -77,8 +79,8 @@ pub struct Debugger {
     first_line: u64,
     shows_progress: bool,
     launch: Option<Launch>,
-    /// A check runs whose answer has not come.
-    checking: bool,
+    /// The last check, whose answer counts.
+    checks: usize,
     /// The file of the model, and the first and last line of everything that
     /// its steps do.
     program: Option<PathBuf>,
@@ -89,6 +91,8 @@ pub struct Debugger {
     checked: Option<Result<Vec<Report>, String>>,
     shows_results: bool,
     session: Option<Session>,
+    /// How many numbers of values the sessions before gave out.
+    gone: usize,
     breakpoints: Vec<usize>,
     /// Where the run stopped last, for the editor to ask.
     stop: Option<String>,
@@ -104,13 +108,14 @@ impl Debugger {
             first_line: 1,
             shows_progress: false,
             launch: None,
-            checking: false,
+            checks: 0,
             program: None,
             places: vec![],
             configured: false,
             checked: None,
             shows_results: true,
             session: None,
+            gone: 0,
             breakpoints: vec![],
             stop: None,
         }
@@ -128,25 +133,28 @@ impl Debugger {
     }
 
     /// Tells the editor how far the check is.
-    pub fn progress(&mut self, line: &str) {
-        self.report_progress("progressUpdate", line);
+    pub fn progress(&mut self, id: usize, line: &str) {
+        if id == self.checks {
+            self.report_progress("progressUpdate", line);
+        }
     }
 
     /// What the check found, or the mistakes in the model.
-    pub fn checked(&mut self, result: Result<Vec<Report>, String>) {
-        self.shows_results = true;
-        self.found(result);
+    pub fn checked(&mut self, id: usize, result: Result<Vec<Report>, String>) {
+        self.found(id, result, true);
     }
 
     /// [`checked`](Self::checked), but does not print results that the person
     /// has already seen.
-    pub fn known(&mut self, reports: Vec<Report>) {
-        self.shows_results = false;
-        self.found(Ok(reports));
+    pub fn known(&mut self, id: usize, reports: Vec<Report>) {
+        self.found(id, Ok(reports), false);
     }
 
-    fn found(&mut self, result: Result<Vec<Report>, String>) {
-        self.checking = false;
+    fn found(&mut self, id: usize, result: Result<Vec<Report>, String>, shows: bool) {
+        if id != self.checks {
+            return;
+        }
+        self.shows_results = shows;
         self.report_progress("progressEnd", "");
         self.checked = Some(result);
         self.begin();
@@ -246,15 +254,21 @@ impl Debugger {
                 }));
             }
             "launch" => {
-                // Its results would be taken for those of this launch.
-                if self.checking {
-                    return Err("wait until the check that is running is over".into());
-                }
                 let (launch, models) = self.launching(arguments)?;
                 self.program = self.host.real(&launch.program.path);
                 self.places = places(&launch.program.source, &models);
                 self.launch = Some(launch);
+                // Nothing of the launch before is left, and the answer of a
+                // check that still runs is for no one.
+                if let Some(session) = self.session.take() {
+                    self.gone = session.numbers();
+                }
+                self.checks += 1;
+                self.work = None;
                 self.checked = None;
+                self.configured = false;
+                self.breakpoints.clear();
+                self.stop = None;
                 return Ok(json!({}));
             }
             // For an editor that offers the ways to begin a walk.
@@ -392,8 +406,8 @@ impl Debugger {
             self.checked = Some(Ok(vec![]));
             return self.begin();
         }
-        self.checking = true;
         self.work = Some(Check {
+            id: self.checks,
             source: launch.program.source.clone(),
             load: launch.program.load.clone(),
             seconds: launch.seconds,
@@ -415,9 +429,7 @@ impl Debugger {
         let stop_on_entry = launch.stop_on_entry;
         match self.choose(launch, checked) {
             Ok(Some(mut session)) => {
-                if let Some(before) = &self.session {
-                    session.follow(before);
-                }
+                session.follow(self.gone);
                 let session = self.session.insert(session);
                 let stop = match stop_on_entry {
                     true => session.jump(0),
@@ -502,7 +514,7 @@ impl Debugger {
             });
         }
         // Never another run than the one that was asked for.
-        if launch.result.is_some() && runs.is_empty() {
+        if launch.result.is_some() && !launch.walk && runs.is_empty() {
             return Err("this result has no run to follow".into());
         }
         // A run that breaks the rule rather than one that shows it.

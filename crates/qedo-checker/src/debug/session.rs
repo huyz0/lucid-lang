@@ -143,14 +143,19 @@ impl Session {
         }
     }
 
-    /// Numbers of values that the session before gave out are not used again.
-    pub fn follow(&mut self, before: &Session) {
-        self.gone = before.gone + before.nodes.len();
+    /// Numbers up to this one belong to values of sessions before.
+    pub fn follow(&mut self, gone: usize) {
+        self.gone = gone;
+    }
+
+    /// The last number that was given to a value.
+    pub fn numbers(&self) -> usize {
+        self.gone + self.nodes.len()
     }
 
     fn arrive(&mut self, at: usize) -> Stop {
         self.at = at;
-        self.gone += self.nodes.len();
+        self.gone = self.numbers();
         self.nodes.clear();
         self.trouble(at).map_or(Stop::Step, Stop::Trouble)
     }
@@ -309,7 +314,7 @@ impl Session {
 
     fn node(&mut self, node: Node) -> usize {
         self.nodes.push(node);
-        self.gone + self.nodes.len()
+        self.numbers()
     }
 
     pub(super) fn scopes(&mut self, i: usize) -> Json {

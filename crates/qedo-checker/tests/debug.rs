@@ -87,9 +87,9 @@ impl Client {
         arguments["program"] = json!("model.qed");
         self.ask("launch", arguments)?;
         self.ask("configurationDone", json!({}))?;
-        if self.debugger.work().is_some() {
+        if let Some(work) = self.debugger.work() {
             let reports = self.reports();
-            self.debugger.known(reports);
+            self.debugger.known(work.id, reports);
             let _ = self.answer();
         }
         assert!(self.debugger.work().is_none(), "one check");
@@ -163,6 +163,9 @@ fn a_result_is_followed_by_its_place() {
     assert_eq!(odd, "`model` must be a whole number from 0, not -1");
     let odd = refused(json!({"result": "small"}));
     assert_eq!(odd, "`result` must be a whole number from 0, not \"small\"");
+    let mut c = Client::new(SWEPT, None);
+    c.known(json!({"walk": true, "model": 0, "result": 99}))
+        .unwrap();
     let gone = refused(json!({"model": 3, "walk": true}));
     assert_eq!(gone, "the model does not check these constants\n");
     let huge = refused(json!({"model": u64::MAX, "result": 0}));
@@ -309,21 +312,60 @@ fn a_late_question_never_gets_another_value() {
 #[test]
 fn results_are_never_taken_for_another_launch() {
     let mut c = Client::new(SWEPT, None);
-    let launch = json!({"program": "model.qed", "model": 2});
-    c.ask("launch", launch.clone()).unwrap();
-    let reports = c.reports();
-    let why = c.ask("launch", launch.clone()).unwrap_err();
-    assert_eq!(why, "wait until the check that is running is over");
-    c.debugger.checked(Err("the first".into()));
-    let _ = c.answer();
-    // The answer of the first launch was there before the breakpoints.
-    let _ = c.debugger.work();
-    c.ask("launch", launch).unwrap();
+    let launch = json!({"program": "model.qed", "model": 2, "result": 0});
+    let start = |c: &mut Client| {
+        c.ask("launch", launch.clone()).unwrap();
+        c.debugger.work().unwrap()
+    };
+    // The answer is there before the breakpoints, then comes another launch.
+    let first = start(&mut c);
+    c.debugger.checked(first.id, Err("the first".into()));
+    let second = start(&mut c);
     c.ask("configurationDone", json!({})).unwrap();
     assert_eq!(c.said(), "");
-    c.debugger.known(reports);
+    // The next launch does not wait for the check, or for `terminate`.
+    c.ask("terminate", json!({})).unwrap();
+    let third = start(&mut c);
+    c.ask("configurationDone", json!({})).unwrap();
+    c.debugger.checked(second.id, Err("the second".into()));
+    let _ = c.answer();
+    assert_eq!(c.said(), "");
+    let reports = c.reports();
+    c.debugger.known(third.id, reports);
     let _ = c.answer();
     assert!(c.said().starts_with("This run breaks"));
+}
+
+#[test]
+fn a_launch_begins_afresh() {
+    let mut c = Client::new(
+        "var x: 0..2 = 0\naction Up:\n    when x < 2\n    x += 1\ndone when x == 2\n\
+        expect \"small\": always x < 2\n",
+        None,
+    );
+    let progress = json!({"supportsProgressReporting": true});
+    c.ask("initialize", progress).unwrap();
+    let launch = json!({"program": "model.qed", "stopOnEntry": false});
+    c.known(launch.clone()).unwrap();
+    let stop = json!({"source": {"path": "model.qed"}, "breakpoints": [{"line": 4}]});
+    c.ask("setBreakpoints", stop).unwrap();
+    c.events.clear();
+    c.ask("launch", launch).unwrap();
+    let work = c.debugger.work().unwrap();
+    assert!(c.ask("stackTrace", json!({})).is_err());
+    c.debugger.progress(work.id - 1, "of the check before");
+    c.debugger.progress(work.id, "of this check");
+    let _ = c.answer();
+    let lines = c.events.iter().filter(|e| e["event"] == "progressUpdate");
+    let lines: Vec<_> = lines.map(|e| e["body"]["message"].clone()).collect();
+    assert_eq!(lines, ["of this check"]);
+    // It waits for its own breakpoints.
+    let reports = c.reports();
+    c.debugger.known(work.id, reports);
+    let _ = c.answer();
+    assert_eq!(c.said(), "");
+    c.ask("configurationDone", json!({})).unwrap();
+    assert_eq!(c.last(), "2. Up", "the breakpoint before is gone");
 }
 
 #[test]
@@ -336,7 +378,7 @@ fn the_host_runs_the_check_and_sends_the_rest() {
     assert!(work.load.is_none());
     // Nothing is said before the editor has sent its breakpoints.
     let reports = c.reports();
-    c.debugger.checked(Ok(reports));
+    c.debugger.checked(work.id, Ok(reports));
     c.ask("threads", json!({})).unwrap();
     assert_eq!(c.said(), "");
     c.ask("configurationDone", json!({})).unwrap();

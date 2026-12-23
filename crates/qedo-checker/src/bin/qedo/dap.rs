@@ -23,9 +23,9 @@ enum Message {
     /// The editor closed the input.
     End,
     /// How far the check is.
-    Progress(String),
+    Progress(usize, String),
     /// What the check found.
-    Checked(Result<Vec<Report>, String>),
+    Checked(usize, Result<Vec<Report>, String>),
 }
 
 /// The files of this computer.
@@ -69,12 +69,12 @@ pub(super) fn run() -> ExitCode {
         let more = match message {
             Message::Client(request) => debugger.receive(&request),
             Message::End => false,
-            Message::Progress(line) => {
-                debugger.progress(&line);
+            Message::Progress(id, line) => {
+                debugger.progress(id, &line);
                 true
             }
-            Message::Checked(result) => {
-                debugger.checked(result);
+            Message::Checked(id, result) => {
+                debugger.checked(id, result);
                 true
             }
         };
@@ -120,6 +120,7 @@ fn send(message: &Value) {
 
 /// Checks a model on another thread, so that the editor gets answers.
 fn check(work: Check, messages: SyncSender<Message>) {
+    let id = work.id;
     let start = Instant::now();
     let limit = Duration::from_secs(work.seconds);
     let news = Mutex::new(messages.clone());
@@ -132,7 +133,7 @@ fn check(work: Check, messages: SyncSender<Message>) {
             if gate.lock().expect("not poisoned").due(Instant::now()) {
                 let line = progress_line(p, start.elapsed()).trim().to_string();
                 let news = news.lock().expect("not poisoned");
-                let _ = news.send(Message::Progress(line));
+                let _ = news.send(Message::Progress(id, line));
             }
         })),
         ..Options::all_cores()
@@ -140,7 +141,7 @@ fn check(work: Check, messages: SyncSender<Message>) {
     let work = move || {
         let checked = qedo_checker::check_with(&work.source, &options)
             .map_err(|diagnostics| qedo_checker::debug::mistakes(&work.source, &diagnostics));
-        let _ = messages.send(Message::Checked(checked));
+        let _ = messages.send(Message::Checked(id, checked));
     };
     let thread = std::thread::Builder::new().stack_size(8 << 20).spawn(work);
     thread.expect("the system allows another thread");

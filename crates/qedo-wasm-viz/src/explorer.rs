@@ -264,10 +264,10 @@ impl Explorer {
         };
         let request = serde_json::from_str(request).unwrap_or_default();
         let more = debugger.receive(&request);
-        if debugger.work().is_some() {
+        if let Some(work) = debugger.work() {
             match self.reports.is_empty() {
-                true => debugger.checked(Err("Check the model first.".into())),
-                false => debugger.known(self.reports.clone()),
+                true => debugger.checked(work.id, Err("Check the model first.".into())),
+                false => debugger.known(work.id, self.reports.clone()),
             }
         }
         let messages = serde_json::Value::from(debugger.messages()).to_string();

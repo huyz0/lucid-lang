@@ -193,6 +193,16 @@
                 "description": "Values for constants that the model checks several of, such as {\"N\": 3}.",
                 "default": {}
               },
+              "model": {
+                "type": "integer",
+                "description": "Which combination of constants, counted from 0 in the results of qedo check --json.",
+                "minimum": 0
+              },
+              "result": {
+                "type": "integer",
+                "description": "Which result of that combination, counted from 0.",
+                "minimum": 0
+              },
               "walk": {
                 "type": "boolean",
                 "description": "Skip the check and choose every step.",
