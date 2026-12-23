@@ -12,7 +12,10 @@ use crate::store::StateStore;
 use crate::value::Value;
 use std::cell::Cell;
 use std::collections::VecDeque;
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 pub type State = Arc<[Value]>;
 
@@ -80,7 +83,7 @@ impl Graph {
     }
 
     /// The length of the path that first found state `s`: a shortest one, but
-    /// not in a simulation.
+    /// not in a simulation or after a time limit.
     pub fn depth(&self, s: u32) -> u32 {
         self.depths[self.depths.partition_point(|&(first, _)| first <= s) - 1].1
     }
@@ -236,6 +239,21 @@ pub struct PropResult {
     pub verdict: Verdict,
 }
 
+/// Why a goal that was not reached is undecided when some states were left out.
+pub(crate) const NOT_FOUND: &str = "not found in the part that was explored";
+
+impl PropResult {
+    /// Whether the property fails, or cannot be checked for a reason other
+    /// than the limits of the exploration.
+    pub fn breaks(&self) -> bool {
+        match &self.verdict {
+            Verdict::Fails(_) => true,
+            Verdict::Unknown(why) => why != NOT_FOUND,
+            Verdict::Holds | Verdict::Witnessed(_) => false,
+        }
+    }
+}
+
 /// Why a check did not cover the whole state space.
 #[derive(Clone, Debug, Default)]
 pub struct Limits {
@@ -245,8 +263,8 @@ pub struct Limits {
     pub max_states: bool,
     /// Stopped by a time limit.
     pub time: bool,
-    /// Runs simulated (`engine simulate`); 0 for a full search.
-    pub runs: usize,
+    /// Runs simulated to their end, with `engine simulate`.
+    pub runs: Option<usize>,
 }
 
 impl Limits {
@@ -256,7 +274,7 @@ impl Limits {
             || self.int_bound
             || self.max_states
             || self.time
-            || self.runs > 0
+            || self.runs.is_some()
     }
 }
 
@@ -514,7 +532,8 @@ pub struct Options {
     pub workers: usize,
     /// Called after each batch of states with the numbers so far.
     pub progress: Option<ProgressFn>,
-    /// Asked after each batch; `true` stops the exploration (a time limit).
+    /// Asked often: before each state, or with `disk` after each batch. `true`
+    /// stops the exploration (a time limit), and it must stay so.
     pub stop: Option<StopFn>,
     /// Settings that replace the model's own (from the command line).
     pub engine: Option<Engine>,
@@ -900,7 +919,21 @@ struct Ctx<'a> {
     /// needs their bytes even when the state already exists.
     lookup: bool,
     /// Out of time: only evaluate, do not expand.
-    stopped: bool,
+    stopped: AtomicBool,
+    /// Says whether the time is up, if that may happen between two states.
+    stop: Option<&'a StopFn>,
+}
+
+impl Ctx<'_> {
+    fn out_of_time(&self) -> bool {
+        if !self.stopped.load(Ordering::Relaxed) {
+            if !self.stop.is_some_and(|stop| stop()) {
+                return false;
+            }
+            self.stopped.store(true, Ordering::Relaxed);
+        }
+        true
+    }
 }
 
 /// Computes the successors of a state (on a worker thread), and evaluates
@@ -978,7 +1011,7 @@ fn expand_state(
             .collect(),
         conds: c0..b.conds.len(),
     };
-    if cx.stopped {
+    if cx.out_of_time() {
         x.expand = Expand::Stopped;
         return x;
     }
@@ -1271,7 +1304,8 @@ impl<'m> Builder<'m> {
             layout: self.g.states.layout(),
             graph: &self.g,
             lookup: false,
-            stopped,
+            stopped: AtomicBool::new(stopped),
+            stop: None,
         }
     }
 
@@ -1730,6 +1764,10 @@ pub fn explore_with(
         let batch_end = b.g.states.len().min(i + 2048 * workers);
         let mut cx = b.ctx(stopped);
         cx.lookup = workers > 1;
+        // A checkpoint needs every state before it to be expanded.
+        if opts.disk.is_none() {
+            cx.stop = opts.stop.as_ref();
+        }
         let g = &b.g;
         const RUN: usize = 32;
         let n = (i..batch_end).len().div_ceil(RUN);
@@ -1741,7 +1779,7 @@ pub fn explore_with(
             xs.reserve(range.len());
             expand_run(m, g, range, &cx, bufs, |x| xs.push(x));
         });
-        drop(cx);
+        let cut = !stopped && cx.stopped.into_inner();
         let numbered = if workers > 1 {
             b.number_new(runs, &mut pool)
         } else {
@@ -1798,7 +1836,8 @@ pub fn explore_with(
             b.g.drop_steps();
         }
         b.progress(opts, i);
-        let stop = !stopped && i < b.g.states.len() && opts.stop.as_ref().is_some_and(|s| s());
+        let left = !stopped && i < b.g.states.len();
+        let stop = cut || left && opts.stop.as_ref().is_some_and(|s| s());
         #[cfg(unix)]
         if let Some(c) = &mut disk {
             if !stopped && (stop || c.due()) {
@@ -2000,11 +2039,17 @@ pub fn simulate(
     let ms = &ms;
     while done < runs && !starts.is_empty() {
         let batch = (runs - done).min(16 * workers);
-        let cx = b.ctx(false);
+        let mut cx = b.ctx(false);
+        cx.stop = opts.stop.as_ref();
         let walks = par_map(workers, batch, 1, |k| {
             walk(ms, &starts, &cx, m.settings.seed, done + k, depth)
         });
         drop(cx);
+        // A run that was cut ends in a state that was not expanded.
+        done += walks
+            .iter()
+            .filter(|run| run.last().is_some_and(|s| s.x.expand != Expand::Stopped))
+            .count();
         'merge: for run in walks {
             for step in run {
                 if b.limits.max_states {
@@ -2031,7 +2076,6 @@ pub fn simulate(
                 }
             }
         }
-        done += batch;
         b.progress(opts, b.g.states.len());
         if b.limits.max_states || opts.stop.as_ref().is_some_and(|s| s()) {
             b.limits.time |= !b.limits.max_states;
@@ -2062,7 +2106,7 @@ pub fn simulate(
     }
     b.g.edge_start.push(b.g.edges.len() as u32);
     b.g.cut.sort_unstable();
-    b.limits.runs = done;
+    b.limits.runs = Some(done);
     b.finish(workers)
 }
 
@@ -2638,7 +2682,7 @@ mod engine_tests {
     fn limits_say_whether_anything_was_cut() {
         assert!(!Limits::default().any());
         assert!(Limits {
-            runs: 3,
+            runs: Some(3),
             ..Limits::default()
         }
         .any());
@@ -2882,15 +2926,45 @@ mod engine_tests {
 
     #[test]
     fn stopping_cuts_only_unfinished_searches() {
-        // Everything fits in the first batch: nothing is left to cut.
-        let m = model("var x: 0..1 = 0\naction A:\n    x = 0\n");
-        let stop = Options {
-            stop: Some(Arc::new(|| true)),
-            ..Options::default()
+        // Time for `n` states.
+        let after = |n: usize| {
+            let asked = std::sync::atomic::AtomicUsize::new(0);
+            Options {
+                stop: Some(Arc::new(move || asked.fetch_add(1, Ordering::Relaxed) >= n)),
+                all_steps: true,
+                ..Options::default()
+            }
         };
-        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &stop).unwrap();
+        let m = model("var x: 0..1 = 0\naction A:\n    x = 0\n");
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &after(1)).unwrap();
         assert!(!ex.limits.time);
-        // A bigger search is cut after its first batch.
+        assert_eq!(ex.graph.edges.len(), 1);
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &after(0)).unwrap();
+        assert!(ex.limits.time);
+        assert_eq!(ex.graph.edges.len(), 0);
+        // The states of one batch are not all expanded.
+        let m = model("var x: 0..99 = any\naction A:\n    x = 0\n");
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &after(7)).unwrap();
+        assert!(ex.limits.time);
+        assert_eq!((ex.graph.states.len(), ex.graph.edges.len()), (100, 7));
+        let few = Options {
+            all_steps: false,
+            ..after(7)
+        };
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &few).unwrap();
+        assert!(ex.limits.time && !ex.graph.complete);
+        assert_eq!((ex.graph.steps, ex.graph.edges.len()), (7, 0));
+        // Also in a later batch, when steps are no longer stored.
+        let wide = model("var x: 0..4999 = any\naction A:\n    x = 0\n");
+        let later = Options {
+            all_steps: false,
+            ..after(4000)
+        };
+        let (ex, _) = explore_with(&wide, initial_states(&wide).unwrap(), &later).unwrap();
+        assert!(ex.limits.time && !ex.graph.complete);
+        assert!((2048..4000).contains(&ex.graph.steps), "{}", ex.graph.steps);
+        let stop = after(0);
+        // A bigger search is cut too.
         let m = model("var x: 0..9999 = 0\naction Up:\n    when x < 9999\n    x += 1\n");
         let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &stop).unwrap();
         assert!(ex.limits.time);
@@ -2922,7 +2996,7 @@ mod simulation_tests {
         // States 0..=100 are visited; the last is not expanded.
         assert_eq!(ex.graph.states.len(), DEFAULT_SIM_DEPTH + 1);
         assert!(!ex.limits.depth && !ex.limits.time && !ex.limits.max_states);
-        assert_eq!(ex.limits.runs, 1);
+        assert_eq!(ex.limits.runs, Some(1));
     }
 
     #[test]
@@ -2935,9 +3009,23 @@ mod simulation_tests {
         };
         let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &stop).unwrap();
         assert!(ex.limits.time && !ex.limits.max_states);
-        assert!(ex.limits.runs < 100);
+        assert_eq!(ex.limits.runs, Some(0));
+        // Time for one run of 100 steps, which asks once more at its end, and
+        // for a part of the next one.
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        let later = Options {
+            stop: Some(Arc::new(move || {
+                asked.fetch_add(1, Ordering::Relaxed) >= 110
+            })),
+            ..Options::default()
+        };
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &later).unwrap();
+        assert!(ex.limits.time);
+        assert_eq!(ex.limits.runs, Some(1));
+        assert!(ex.graph.edges.iter().any(|e| e.unit != STUTTER));
         m.settings.max_states = 10;
         let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &Options::default()).unwrap();
         assert!(ex.limits.max_states && !ex.limits.time);
+        assert!(ex.limits.runs.is_some_and(|n| n < 100));
     }
 }

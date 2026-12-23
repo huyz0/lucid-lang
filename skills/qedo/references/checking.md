@@ -4,7 +4,7 @@
 
 | Command | Does | Exit |
 | --- | --- | --- |
-| `qedo check a.qed [b.qed …]` | checks each model, prints results | 0 all hold, 1 a property fails, 2 model error, 3 nothing failed but `max states` or the time limit stopped the check |
+| `qedo check a.qed [b.qed …]` | checks each model, prints results | 0 all hold, 1 a property fails, 2 model error, 3 nothing failed but `max states` or the time limit stopped the check, or a `possible` goal was not found in the part that was explored |
 | `qedo check --json a.qed` | the same as Qedo View JSON (one file) | same |
 | `qedo patterns [name]` | lists the built-in models for `refines`, or prints one | 0, 2 unknown name |
 | `qedo induct a.qed` | proves rules for every value of the swept constants (needs `z3`) | 0 all proved, 1 an initial state breaks a rule, 2 not proved |
@@ -39,9 +39,9 @@ Checking "Two transfers"
 ```
 
 - Each numbered line is one atomic step: who ran what, then only the variables that changed. Message steps read `Server received Request(…), sent Reply(…)`; faults and time read `Server crashes`, `lose a message from net`, `time passes`.
-- Counterexamples are shortest, except for liveness. A liveness failure ends with `(back to step K; repeats forever)` (a lasso), or `nothing more happens (the run stays here)`.
+- Counterexamples are shortest, except for liveness, in random runs, and when the check was cut short. A liveness failure ends with `(back to step K; repeats forever)` (a lasso), or `nothing more happens (the run stays here)`.
 - `for each` failures name the instance: `(for t = Teller[1])`.
-- `possible` and `scenario` passes print a witness. A `possible` failure says `no reachable state satisfies it`.
+- `possible` and `scenario` passes print a witness. A `possible` failure says `no reachable state satisfies it`. If the search was cut short it is no failure: `not found in the part that was explored`.
 - `always possible` failures end with `from here, the condition can never become true again`.
 - Runtime errors end with the step that failed and why: `` `m[ana]` would become 4; its type is 0..3 ``.
 - `Never happened: …` lists steps that never ran (dead code, or a guard that is never true). Treat it as a hint that the model may not do what you think.
