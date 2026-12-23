@@ -126,11 +126,18 @@ fn failure(message: String) -> ExitCode {
     ExitCode::from(2)
 }
 
-pub fn sources(args: &Args) -> Result<Vec<(String, String)>, ExitCode> {
+/// A model to check. The label names it in messages; the path finds its modules.
+pub struct Source {
+    pub label: String,
+    pub path: String,
+    pub text: String,
+}
+
+pub fn sources(args: &Args) -> Result<Vec<Source>, ExitCode> {
     let (catalogs, entries) = select(args).map_err(failure)?;
     let mut result = vec![];
     for e in entries {
-        let src = match e.standalone {
+        let text = match e.standalone {
             Some(s) => s,
             None => {
                 catalogs[e.catalog]
@@ -139,7 +146,9 @@ pub fn sources(args: &Args) -> Result<Vec<(String, String)>, ExitCode> {
                     .model
             }
         };
-        result.push((format!("{}:{} ({})", e.path.display(), e.line, e.name), src));
+        let path = e.path.display().to_string();
+        let label = format!("{path}:{} ({})", e.line, e.name);
+        result.push(Source { label, path, text });
     }
     Ok(result)
 }

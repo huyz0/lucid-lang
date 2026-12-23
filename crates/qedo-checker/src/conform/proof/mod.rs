@@ -238,6 +238,11 @@ fn generate_for_model(
     if parsed.has_errors() {
         return Err("invalid contract".into());
     }
+    let uses =
+        |item: &qedo_core::ast::Item| matches!(item.kind, qedo_core::ast::ItemKind::Use { .. });
+    if parsed.model.items.iter().any(uses) {
+        return Err("cannot prove a model that uses modules yet".into());
+    }
     let models = crate::compile::compile(text, &parsed.model)
         .map_err(|_| "contract failed type checking")?;
     let [m] = models.as_slice() else {

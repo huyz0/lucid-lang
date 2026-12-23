@@ -66,6 +66,9 @@ describe("hints", () => {
     expect(hintFor(m, "z")).toEqual({ widget: "", colours: {} });
     expect(hintFor(m, "nobody")).toBeNull();
     expect(hintFor(m, "Nobody.x")).toBeNull();
+    // The name of an actor of a module has a dot.
+    const module = model([view(["Lock.User"], ["bar"])]);
+    expect(hintFor(module, "Lock.User.tries")).toEqual({ widget: "bar", colours: {} });
     // A name without a dot does not match its first part as an actor.
     expect(hintFor(model([view(["P"], ["chip"])]), "Px")).toBeNull();
     // An exact hint before an actor hint is kept; a later exact one wins.

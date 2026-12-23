@@ -74,13 +74,13 @@ Without `(strongly fair)` the last property fails: under the default weak fairne
 - Every action, process and handler of every copy is weakly fair by default (TLA+ assumes nothing). Mark actions the environment may never take `(unfair)`. Use `(strongly fair)` when a unit is enabled only on and off.
 - Deadlock is checked automatically. Declare intended end states with `done when P` (a run where every process has finished is also fine), or add `check:` with `deadlock off`.
 - Every `expect` has a unique quoted name.
-- Designed but not usable yet: `enabled A`, `sync` channels, `defer`, `use` modules, `urgent`, `state` blocks, `pause when`, and the commands `qedo fmt`, `export`, `repl` and `test`. `memory approximate` and simulation strategies other than `random` only add a note. Usable checker settings: `ignore x` (left out of state identity), `symmetry auto|off` (interchangeable actor copies are reduced automatically, except with liveness or event-pattern properties), `engine simulate` with `runs` and `seed`. Command line: `--workers N`, `--time-limit 10m`, `--progress`, `--simulate`, `--no-symmetry`, `--max-states N`, `--max-depth N`, `--disk DIR` (states and steps on disk, checkpoints) and `--disk DIR --resume`.
+- Designed but not usable yet: `enabled A`, `sync` channels, `defer`, `urgent`, `state` blocks, `pause when`, and the commands `qedo fmt`, `export`, `repl` and `test`. `memory approximate` and simulation strategies other than `random` only add a note. Usable checker settings: `ignore x` (left out of state identity), `symmetry auto|off` (interchangeable actor copies are reduced automatically, except with liveness or event-pattern properties), `engine simulate` with `runs` and `seed`. Command line: `--workers N`, `--time-limit 10m`, `--progress`, `--simulate`, `--no-symmetry`, `--max-states N`, `--max-depth N`, `--disk DIR` (states and steps on disk, checkpoints) and `--disk DIR --resume`.
 
 ## Read more only when you need it
 
 | File | Read it for |
 | --- | --- |
-| [references/language.md](references/language.md) | types, records, unions, collections, operators, built-ins, every statement, `match`, `def`, actor kinds (`in`, `pool`, `spawn`) |
+| [references/language.md](references/language.md) | types, records, unions, collections, operators, built-ins, every statement, `match`, `def`, actor kinds (`in`, `pool`, `spawn`), modules (`use`) |
 | [references/properties.md](references/properties.md) | `always`/`eventually`/`leads to`/`until`/`next`, `possible`, `always possible`, `was`, `last step is`, `progress`, fairness, event patterns, `scenario`, `monitor`, `conserved`, deadlock |
 | [references/messaging.md](references/messaging.md) | channels, `send`/`receive`/`on … from`, `broadcast`, `reorder`/`lossy`/`duplicate`, crash and restart, timers |
 | [references/checking.md](references/checking.md) | the `check:` block, constant sweeps, `int` bounds, state-space limits, reading results, error messages, JSON output, drawing SVG/PNG |

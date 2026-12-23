@@ -21,7 +21,8 @@ pub type State = BTreeMap<String, String>;
 pub struct Duty {
     pub cond: String,
     pub why: String,
-    pub line: usize,
+    /// `line 3`, or `line 3 of lock.qed`.
+    pub place: String,
 }
 
 /// The number of members of a set, or a sum over it, when the set can have
@@ -144,7 +145,7 @@ impl<'a> Cx<'a> {
             self.duties.push(Duty {
                 cond,
                 why: why.into(),
-                line: self.m.line(span),
+                place: self.m.place(span),
             });
         }
     }
@@ -1178,7 +1179,12 @@ impl<'a> Cx<'a> {
             }
             E::Index { base, index } => {
                 if let E::Name(n) = &base.kind {
-                    let hidden = env.locals.iter().any(|(l, _)| *l == n.name);
+                    let own = env.me.as_ref().is_some_and(|(a, _)| {
+                        let actor = &self.m.actors[*a];
+                        let var = actor.vars.iter().any(|v| v.name.name == n.name);
+                        var || actor.defs.contains_key(n.name.as_str())
+                    });
+                    let hidden = own || env.locals.iter().any(|(l, _)| *l == n.name);
                     if let (Some(Name::Actor(a)), false) =
                         (self.m.names.get(n.name.as_str()), hidden)
                     {

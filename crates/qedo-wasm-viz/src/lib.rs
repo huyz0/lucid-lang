@@ -84,22 +84,22 @@ pub fn references(src: &str) -> String {
     result
 }
 
-/// The files that a model names in `refines`, without the built-in patterns.
+/// The files that a model needs, for `use` and `refines`, without those in
+/// `names`. A module can need more files, so ask again with each of `names`
+/// and its text, or an empty text for a file that cannot be read, until
+/// nothing is missing.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
-pub fn refined(src: &str) -> Vec<String> {
-    let mut names: Vec<_> = qedo_core::parse(src)
-        .model
-        .items
-        .into_iter()
-        .filter_map(|item| match item.kind {
-            qedo_core::ast::ItemKind::Refines { path, .. } => Some(path.value),
-            _ => None,
-        })
-        .filter(|name| !name.starts_with("patterns/"))
-        .collect();
-    names.sort();
-    names.dedup();
-    names
+pub fn missing(src: &str, names: Vec<String>, texts: Vec<String>) -> Vec<String> {
+    let missing = std::cell::RefCell::new(std::collections::BTreeSet::new());
+    let load = |name: &str| match names.iter().position(|n| n == name) {
+        Some(i) => Ok(texts[i].clone()),
+        None => {
+            missing.borrow_mut().insert(name.to_owned());
+            Err("it was not loaded".into())
+        }
+    };
+    qedo_core::refine::parse(src, Some(&load));
+    missing.into_inner().into_iter().collect()
 }
 
 /// Checks a model and returns its Qedo View JSON: the models and their
@@ -131,10 +131,24 @@ mod tests {
     }
 
     #[test]
-    fn finds_the_files_a_model_refines() {
-        let src = "var x: 0..1 = 0\nrefines \"b.qed\"\nrefines \"patterns/lock\"\nrefines \"../a.qed\"\nrefines \"b.qed\"";
-        assert_eq!(refined(src), ["../a.qed", "b.qed"]);
-        assert!(refined("var x: 0..1 = 0").is_empty());
+    fn finds_the_files_a_model_needs() {
+        let src = "var x: 0..1 = 0\nrefines \"b.qed\"\nrefines \"patterns/once\"\nrefines \"../a.qed\"\nrefines \"b.qed\"";
+        assert_eq!(missing(src, vec![], vec![]), ["../a.qed", "b.qed"]);
+        assert!(missing("var x: 0..1 = 0", vec![], vec![]).is_empty());
+
+        let src = "use \"lib/a.qed\" as A\nrefines \"b.qed\"";
+        let mut names = vec![];
+        let mut texts = vec![];
+        for (name, text) in [
+            ("lib/a.qed", "use \"c.qed\" as C"),
+            ("lib/c.qed", "var x: 0..1 = 0"),
+            ("b.qed", ""),
+        ] {
+            assert_eq!(missing(src, names.clone(), texts.clone()), [name]);
+            names.push(name.to_owned());
+            texts.push(text.to_owned());
+        }
+        assert!(missing(src, names, texts).is_empty());
     }
 
     #[test]

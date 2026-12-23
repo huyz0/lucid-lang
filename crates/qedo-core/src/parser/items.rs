@@ -310,7 +310,11 @@ impl<'a> Parser<'a> {
             Multiplicity::Single
         };
         let is = if self.eat(T::Is) {
-            Some(self.postfix()?)
+            // As in `bound`, a `(` starts a list of options.
+            let saved = std::mem::replace(&mut self.no_calls, true);
+            let role = self.postfix();
+            self.no_calls = saved;
+            Some(role?)
         } else {
             None
         };
@@ -411,7 +415,13 @@ impl<'a> Parser<'a> {
         self.expect(T::Channel, "")?;
         let name = self.ident("a name for the channel")?;
         let per = if self.eat_word("per") {
-            Some(self.ident("an actor name after 'per'")?)
+            let mut per = self.ident("an actor name after 'per'")?;
+            while self.eat(T::Dot) {
+                let part = self.ident("an actor name after '.'")?;
+                per.name = format!("{}.{}", per.name, part.name);
+                per.span = per.span.to(part.span);
+            }
+            Some(per)
         } else {
             None
         };

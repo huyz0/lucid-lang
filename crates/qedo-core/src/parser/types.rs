@@ -80,8 +80,9 @@ impl<'a> Parser<'a> {
                         lo: Box::new(lo),
                         hi: Box::new(hi),
                     }
-                } else if let ExprKind::Name(name) = lo.kind {
-                    TypeKind::Named(name)
+                } else if let Some(name) = super::expr::dotted(&lo) {
+                    let span = lo.span;
+                    TypeKind::Named(Ident { name, span })
                 } else {
                     return Err(self.error_help(
                         lo.span,
