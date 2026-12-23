@@ -47,6 +47,7 @@ If you used the repository before this release, these names, results and rules c
 - Constants, types and sizes that call a `def`. They used to become `none`.
 - A negative `max` of a channel. It used to count as 0.
 - A `let` or `pick` from before a `loop`, or before a `for` that contains a `then`, that is used inside of it. Its value was gone when the body ran a second time.
+- A `when` after a change and a `for` whose body ends the step, unless it is clear that the `for` has something to go through. With nothing to go through, the `when` comes late in the same step.
 - More than 1000 operators in one line, and types nested more than 64 deep. Very long ones used to crash the checker.
 
 ### Added

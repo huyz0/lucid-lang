@@ -48,11 +48,33 @@ impl Compiler<'_> {
         cx.fresh = true;
     }
 
-    /// Whether an expression is a constant that has something to go through.
+    /// Whether an expression surely has something to go through, in any state.
     fn never_empty(&mut self, e: &E) -> bool {
-        let mut local = false;
-        visit::walk(e, &mut |e| local |= matches!(e.k, K::Local(_)));
-        if local || !explore::state_free(&self.m.defs, e) {
+        match &e.k {
+            K::List(items) | K::Set(items) => return !items.is_empty(),
+            K::Comprehension {
+                domain,
+                filter: None,
+                ..
+            } => return self.never_empty(domain),
+            K::Binary(ast::BinaryOp::Add | ast::BinaryOp::Union, a, b) => {
+                return self.never_empty(a) || self.never_empty(b)
+            }
+            K::Cond(_, a, b) => return self.never_empty(a) && self.never_empty(b),
+            _ => {}
+        }
+        // The names from outside of the expression have no value here.
+        let (mut used, mut bound) = (vec![], vec![]);
+        visit::walk(e, &mut |e| match &e.k {
+            K::Local(l) => used.push(*l),
+            K::Comprehension { binds, .. } | K::Quant { binds, .. } => bound.extend(binds),
+            K::Fold { result, binds, .. } => {
+                bound.push(*result);
+                bound.extend(binds);
+            }
+            _ => {}
+        });
+        if used.iter().any(|l| !bound.contains(l)) || !explore::state_free(&self.m.defs, e) {
             return false;
         }
         self.synced();

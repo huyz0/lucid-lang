@@ -870,6 +870,38 @@ fn conditions_after_branches() {
         ("for i in {y for y in 0..1 if y != x}:\n    stop", late),
         ("for i in 1..0:\n    then a", late),
         ("for i in 1..1:\n    then a", then),
+        ("for i in [x, 1]:\n    then a", then),
+        ("for i in {x}:\n    then a", then),
+        ("for i in {}:\n    then a", late),
+        ("for i in {y + x for y in 1..2}:\n    then a", then),
+        ("for i in {y + x for y in 1..0}:\n    then a", late),
+        ("for i in {y for y in 1..2 if y > 1}:\n    then a", then),
+        ("for i in {y for y in 1..2 if y > 2}:\n    then a", late),
+        (
+            "for i in 1..(fold t from 0 for y in 1..2: t + y):\n    then a",
+            then,
+        ),
+        (
+            "for i in {y for y in 1..2 if (some z in 1..2: z > y)}:\n    then a",
+            then,
+        ),
+        ("for j in 1..1:\n    for i in 1..j:\n        then a", late),
+        (
+            "for i in {x} | {y for y in 1..2 if y > x}:\n    then a",
+            then,
+        ),
+        (
+            "for i in {y for y in 1..2 if y > x} | {x}:\n    then a",
+            then,
+        ),
+        (
+            "for i in {y for y in 1..2 if y > x} | 1..0:\n    then a",
+            late,
+        ),
+        ("for i in {1} & {x}:\n    then a", late),
+        ("for i in ({1} if x == 1 else {x}):\n    then a", then),
+        ("for i in ({1} if x == 1 else 1..0):\n    then a", late),
+        ("for i in (1..0 if x == 1 else {1}):\n    then a", late),
         ("then b\nfor i in 1..0:\n    x = 3\n    then a", then),
         ("if x == 1:\n    then a\nelse:\n    x = 3", late),
         (

@@ -301,6 +301,7 @@ mod tests {
             ("(+ (at0of2 (tup2 1 2)) (at1of2 (tup2 1 2)))", "3"),
             ("(val (some 4))", "4"),
             ("(val z)", "(val z)"),
+            ("(val (g 4))", "(val (g 4))"),
             (
                 "(select (store ((as const (Array Int Int)) 7) 1 2) (+ 0 1))",
                 "2",

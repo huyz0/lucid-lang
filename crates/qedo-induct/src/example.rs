@@ -614,6 +614,7 @@ mod tests {
         let model = crate::model::Model::new(src, &ast).expect("a model");
         let mut cx = Cx::new(&model, BTreeMap::new());
         let range = || Ty::Range("1".into(), "3".into());
+        let set = || Box::new(Ty::Set(Box::new(range())));
         let names = Ty::OneOf {
             names: true,
             items: vec!["2".into()],
@@ -639,6 +640,8 @@ mod tests {
             (&Ty::Bool, "true"),
             (&Ty::Opt(Box::new(range())), "(as none (Opt Int))"),
             (&Ty::Union(at("U")), "C_Y"),
+            (&Ty::Opt(set()), "(some s)"),
+            (&Ty::Tuple(vec![*set(), range()]), "(tup2 s 1)"),
         ] {
             assert_eq!(is_of(&mut cx, ty, text), Some(true), "{text}");
         }
@@ -646,6 +649,12 @@ mod tests {
             is_of(&mut cx, &Ty::Range("1".into(), "c_N".into()), "9"),
             None
         );
+        let items = "(store (store ((as const (Array Int Bool)) false) 9 true) 2 true)";
+        assert_eq!(show_array(&mut cx, &set(), items).as_deref(), Some("{2}"));
+        let less = items.replace("2 true", "2 false");
+        assert_eq!(show_array(&mut cx, &set(), &less).as_deref(), Some("{}"));
+        assert_eq!(cx.fold("(f!X!n (C_X 2))"), "2");
+        assert_eq!(cx.fold("(f!R!b (C_R 2 3))"), "3");
     }
 
     #[test]
