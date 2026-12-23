@@ -10,8 +10,9 @@ use std::{
     io::{BufRead, Write},
     process::ExitCode,
     sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc::{channel, Sender},
+        Arc, LazyLock, Mutex,
     },
     time::Duration,
 };
@@ -70,10 +71,30 @@ fn failure(code: i32, message: impl Into<String>) -> Failure {
 /// Calls that are still running, by request id, and how to stop them.
 type Running = Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>;
 
+/// Messages that the client has not taken yet.
+static UNREAD: AtomicUsize = AtomicUsize::new(0);
+
+/// The thread that writes, so that a client that reads slowly holds up
+/// nothing else.
+static WRITER: LazyLock<Sender<String>> = LazyLock::new(|| {
+    let (sender, messages) = channel::<String>();
+    std::thread::spawn(move || {
+        let mut out = std::io::stdout();
+        for message in messages {
+            // A client that has gone also closes standard input, which ends
+            // the server.
+            let _ = writeln!(out, "{message}").and_then(|()| out.flush());
+            UNREAD.fetch_sub(1, Ordering::SeqCst);
+        }
+    });
+    sender
+});
+
 fn send(message: &Value) {
-    let mut out = std::io::stdout().lock();
-    // A client that has gone also closes standard input, which ends the server.
-    let _ = writeln!(out, "{message}").and_then(|()| out.flush());
+    UNREAD.fetch_add(1, Ordering::SeqCst);
+    WRITER
+        .send(message.to_string())
+        .expect("the thread runs as long as the server");
 }
 
 fn answer(id: &Value, result: Result<Value, Failure>) {
@@ -128,21 +149,17 @@ pub(super) fn run() -> ExitCode {
         };
         receive(message, &mut greeted, &running);
     }
-    // Quick calls may still answer. Then the others are told to stop, so that
-    // they end the commands they started. The process ends without waiting
-    // for work that does not stop.
-    finished(&running);
-    for stop in running.lock().expect("not poisoned").values() {
-        stop.store(true, Ordering::Relaxed);
-    }
+    // Quick calls may still answer. The process ends without waiting for the
+    // others, and with it the commands they started.
     finished(&running);
     ExitCode::SUCCESS
 }
 
-/// Waits until no call is running, but not long.
+/// Waits until every call is answered, but not long.
 fn finished(running: &Running) {
     for _ in 0..GRACE {
-        if running.lock().expect("not poisoned").is_empty() {
+        let idle = running.lock().expect("not poisoned").is_empty();
+        if idle && UNREAD.load(Ordering::SeqCst) == 0 {
             return;
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -198,7 +215,7 @@ fn receive(message: Value, greeted: &mut bool, running: &Running) {
     if method == "tools/call" {
         return call(id, params, modern, running);
     }
-    *greeted |= method == "initialize";
+    *greeted |= method == "initialize" && !modern;
     answer(
         &id,
         respond(method, &params, modern).map(|r| finish(r, modern)),

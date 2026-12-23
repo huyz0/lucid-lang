@@ -232,8 +232,8 @@ pub struct Limits {
     pub max_states: bool,
     /// Stopped by a time limit.
     pub time: bool,
-    /// Runs simulated (`engine simulate`); 0 for a full search.
-    pub runs: usize,
+    /// Runs simulated to their end, with `engine simulate`.
+    pub runs: Option<usize>,
 }
 
 impl Limits {
@@ -243,7 +243,7 @@ impl Limits {
             || self.int_bound
             || self.max_states
             || self.time
-            || self.runs > 0
+            || self.runs.is_some()
     }
 }
 
@@ -502,7 +502,7 @@ pub struct Options {
     /// Called after each batch of states with the numbers so far.
     pub progress: Option<ProgressFn>,
     /// Asked before each state, and with `disk` after each batch; `true` stops
-    /// the exploration (a time limit).
+    /// the exploration (a time limit). Once `true`, it must stay so.
     pub stop: Option<StopFn>,
     /// Settings that replace the model's own (from the command line).
     pub engine: Option<Engine>,
@@ -1947,7 +1947,7 @@ pub fn simulate(
         let walks = par_map(workers, batch, 1, |k| {
             walk(ms, &starts, &cx, m.settings.seed, done + k, depth)
         });
-        let cut = cx.stopped.into_inner();
+        drop(cx);
         // A run that was cut ends in a state that was not expanded.
         done += walks
             .iter()
@@ -1980,7 +1980,7 @@ pub fn simulate(
             }
         }
         b.progress(opts, b.g.states.len());
-        if b.limits.max_states || cut || opts.stop.as_ref().is_some_and(|s| s()) {
+        if b.limits.max_states || opts.stop.as_ref().is_some_and(|s| s()) {
             b.limits.time |= !b.limits.max_states;
             break;
         }
@@ -2009,7 +2009,7 @@ pub fn simulate(
     }
     b.g.edge_start.push(b.g.edges.len() as u32);
     b.g.cut.sort_unstable();
-    b.limits.runs = done;
+    b.limits.runs = Some(done);
     b.finish(workers)
 }
 
@@ -2546,7 +2546,7 @@ mod engine_tests {
     fn limits_say_whether_anything_was_cut() {
         assert!(!Limits::default().any());
         assert!(Limits {
-            runs: 3,
+            runs: Some(3),
             ..Limits::default()
         }
         .any());
@@ -2734,7 +2734,7 @@ mod simulation_tests {
         // States 0..=100 are visited; the last is not expanded.
         assert_eq!(ex.graph.states.len(), DEFAULT_SIM_DEPTH + 1);
         assert!(!ex.limits.depth && !ex.limits.time && !ex.limits.max_states);
-        assert_eq!(ex.limits.runs, 1);
+        assert_eq!(ex.limits.runs, Some(1));
     }
 
     #[test]
@@ -2747,7 +2747,7 @@ mod simulation_tests {
         };
         let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &stop).unwrap();
         assert!(ex.limits.time && !ex.limits.max_states);
-        assert_eq!(ex.limits.runs, 0);
+        assert_eq!(ex.limits.runs, Some(0));
         // Time for one run of 100 steps, which asks once more at its end, and
         // for a part of the next one.
         let asked = std::sync::atomic::AtomicUsize::new(0);
@@ -2759,10 +2759,11 @@ mod simulation_tests {
         };
         let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &later).unwrap();
         assert!(ex.limits.time);
-        assert_eq!(ex.limits.runs, 1);
+        assert_eq!(ex.limits.runs, Some(1));
         assert!(ex.graph.edges.iter().any(|e| e.unit != STUTTER));
         m.settings.max_states = 10;
         let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &Options::default()).unwrap();
         assert!(ex.limits.max_states && !ex.limits.time);
+        assert!(ex.limits.runs.is_some_and(|n| n < 100));
     }
 }

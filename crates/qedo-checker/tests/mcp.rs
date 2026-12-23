@@ -170,6 +170,9 @@ fn the_current_revision() {
 fn earlier_revisions_begin_with_a_handshake() {
     let mut c = Client::new();
     assert_eq!(c.raw("ping", json!({}))["result"], json!({}));
+    // Neither this ping nor a refused greeting is the handshake.
+    c.raw("initialize", json!({"_meta": meta()}));
+    assert_eq!(error(&c.raw("tools/list", json!({}))).0, -32602);
     let hello = |v: &str| json!({"protocolVersion": v, "capabilities": {}, "clientInfo": {}});
     for (asked, given) in [
         ("2025-06-18", "2025-06-18"),
@@ -348,16 +351,27 @@ fn a_time_limit_stops_a_check() {
     let took = start.elapsed().as_secs_f64();
     assert!((1.0..40.0).contains(&took), "{took}");
     // Also when each step takes long.
-    let slow = "var x: 0..3000 = any\naction F:\n    when all i in 0..100000: i * i >= 0\n    \
+    let slow = "var x: 0..3000 = any\naction F:\n    when all i in 0..300000: i * i >= 0\n    \
         x = (x + 1) mod 3001\n";
     let every = json!({"source": slow, "time_limit": 1});
     let random = json!({"source": slow, "time_limit": 1, "simulate": 100_000});
-    for arguments in [every, random] {
+    for (arguments, simulated) in [(every, false), (random, true)] {
         let start = Instant::now();
         let text = c.call("check", arguments).unwrap();
         assert!(text.starts_with("NOT DECIDED: "), "{text}");
         assert!(start.elapsed() < Duration::from_secs(10));
+        assert_eq!(text.contains("\nSimulated "), simulated, "{text}");
     }
+    // It says that it goes on, even before the first states are done.
+    let mut asked = meta();
+    asked["progressToken"] = json!("p");
+    let arguments = json!({"source": slow, "time_limit": 3});
+    let params = json!({"name": "check", "arguments": arguments, "_meta": asked});
+    let call = json!({"jsonrpc": "2.0", "id": "slow", "method": "tools/call", "params": params});
+    c.write(&call.to_string());
+    let note = c.read();
+    assert_eq!(note["params"]["message"], "the first states", "{note}");
+    while c.read()["id"] != "slow" {}
     c.close();
 }
 
@@ -756,6 +770,23 @@ fn quick_calls_answer_after_the_input_ends() {
     drop(c.input.take());
     assert_eq!(c.read()["id"], "last");
     c.close();
+}
+
+#[test]
+fn a_client_that_does_not_read_keeps_no_server() {
+    let mut c = Client::new();
+    let params = json!({"name": "guide", "_meta": meta()});
+    for id in 0..40 {
+        let call = json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params});
+        c.write(&call.to_string());
+        c.write(&json!({"jsonrpc": "2.0", "id": "p", "method": "ping"}).to_string());
+    }
+    drop(c.input.take());
+    let start = Instant::now();
+    while c.child.try_wait().unwrap().is_none() {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 #[test]

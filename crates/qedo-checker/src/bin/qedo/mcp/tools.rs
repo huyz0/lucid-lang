@@ -247,25 +247,14 @@ fn check(job: &Job) -> Outcome {
     let limit = Duration::from_secs(job.number("time_limit", 1)?.unwrap_or(60));
     let runs = job.number("simulate", 1)?;
     let stop = job.stop.clone();
-    let mut options = Options {
-        engine: runs.map(|_| qedo_checker::ir::Engine::Simulate),
-        runs: runs.map(|n| n as usize),
-        seed: job.number("seed", 0)?,
-        max_states: job.number("max_states", 1)?.map(|n| n as usize),
-        load: Some(Arc::new(crate::loader(&path))),
-        stop: Some(Arc::new(move || {
-            start.elapsed() >= limit || stop.load(Ordering::Relaxed)
-        })),
-        ..Options::all_cores()
-    };
-    if let Some(token) = job.token.clone() {
-        let stop = job.stop.clone();
+    let found = Arc::new(Mutex::new("the first states".to_string()));
+    let tell = job.token.clone().map(|token| {
         let second = Duration::from_secs(1);
         let gate = Mutex::new(Gate::new(start, second, second));
-        options.progress = Some(Arc::new(move |p| {
+        let found = found.clone();
+        move || {
             let now = Instant::now();
-            let due = gate.lock().expect("not poisoned").due(now);
-            if due && !stop.load(Ordering::Relaxed) {
+            if gate.try_lock().is_ok_and(|mut gate| gate.due(now)) {
                 super::send(&json!({
                     "jsonrpc": "2.0",
                     "method": "notifications/progress",
@@ -273,12 +262,32 @@ fn check(job: &Job) -> Outcome {
                         "progressToken": token,
                         // The number of states starts again for each model.
                         "progress": (now - start).as_millis() as u64,
-                        "message": progress_line(p, now - start).trim(),
+                        "message": *found.lock().expect("not poisoned"),
                     },
                 }));
             }
-        }));
-    }
+        }
+    });
+    let options = Options {
+        engine: runs.map(|_| qedo_checker::ir::Engine::Simulate),
+        runs: runs.map(|n| n as usize),
+        seed: job.number("seed", 0)?,
+        max_states: job.number("max_states", 1)?.map(|n| n as usize),
+        load: Some(Arc::new(crate::loader(&path))),
+        progress: Some(Arc::new(move |p| {
+            let line = progress_line(p, start.elapsed());
+            *found.lock().expect("not poisoned") = line.trim().to_string();
+        })),
+        // Asked often, so this is also the time to say how far it is.
+        stop: Some(Arc::new(move || {
+            let over = start.elapsed() >= limit || stop.load(Ordering::Relaxed);
+            if let (false, Some(tell)) = (over, &tell) {
+                tell();
+            }
+            over
+        })),
+        ..Options::all_cores()
+    };
     let witnesses = job.get("witnesses", "true or false", Value::as_bool)?;
     let mut reports = qedo_checker::check_with(&source, &options)
         .map_err(|diagnostics| mistakes(&source, &diagnostics))?;

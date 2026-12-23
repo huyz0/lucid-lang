@@ -599,11 +599,11 @@ pub fn render(r: &Report) -> String {
     let passed = r.all_hold();
     let n_props = r.results.len();
     let states = |n: usize| format!("{} {}", group(n), if n == 1 { "state" } else { "states" });
-    if r.limits.runs > 0 {
+    if let Some(runs) = r.limits.runs {
         let _ = writeln!(
             out,
             "Simulated {} (seed {}): {} and {} seen, up to {} steps deep.",
-            plural(r.limits.runs, "random run", "random runs"),
+            plural(runs, "random run", "random runs"),
             m.settings.seed,
             states(r.states),
             plural(r.steps, "step", "steps"),
@@ -644,7 +644,7 @@ pub fn render(r: &Report) -> String {
         if r.limits.time {
             why.push("the time limit");
         }
-        if r.limits.runs > 0 {
+        if r.limits.runs.is_some() {
             let _ = writeln!(
                 out,
                 "Incomplete: a simulation follows only some runs. Each failure shown is real; a pass is not a proof."
