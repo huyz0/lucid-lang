@@ -83,7 +83,7 @@ impl Graph {
     }
 
     /// The length of the path that first found state `s`: a shortest one, but
-    /// not in a simulation.
+    /// not in a simulation or after a time limit.
     pub fn depth(&self, s: u32) -> u32 {
         self.depths[self.depths.partition_point(|&(first, _)| first <= s) - 1].1
     }
@@ -2947,6 +2947,13 @@ mod engine_tests {
         let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &after(7)).unwrap();
         assert!(ex.limits.time);
         assert_eq!((ex.graph.states.len(), ex.graph.edges.len()), (100, 7));
+        let few = Options {
+            all_steps: false,
+            ..after(7)
+        };
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &few).unwrap();
+        assert!(ex.limits.time && !ex.graph.complete);
+        assert_eq!((ex.graph.steps, ex.graph.edges.len()), (7, 0));
         let stop = after(0);
         // A bigger search is cut too.
         let m = model("var x: 0..9999 = 0\naction Up:\n    when x < 9999\n    x += 1\n");

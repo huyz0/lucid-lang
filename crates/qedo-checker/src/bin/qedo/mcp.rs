@@ -41,7 +41,7 @@ const NOT_FOUND: i32 = -32002;
 
 const INSTRUCTIONS: &str = "Qedo checks models of concurrent and distributed designs. \
 Its language is new, so call `guide` before you write a model. Then call `check`, and \
-`explore` to follow single runs. A rule that fails comes with the shortest run that breaks it.";
+`explore` to follow single runs. A rule that fails comes with a run that breaks it.";
 
 /// How long calls may still take when the client has closed the input, in
 /// hundredths of a second.
