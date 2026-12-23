@@ -6,6 +6,9 @@ type Ask = Of(who: Names) | Stop | cat
 channel c: Names max 1
 channel asks: Ask max 1
 var log: list of 0..1 max 2 = []
+var turns: 0..3 = 0
+var parts: map Names to 0..1 = map n in Names: 0
+var last: 0..3 = 0
 
 actor S:
     var got: 0..1 = 0
@@ -15,6 +18,9 @@ actor S:
         send Of(ben) on asks
     action Log:
         log = append(log, 1)
+        turns += 1
+        parts[ana] = 1
+        last = 2
     on _ from c:
         got = 1
     on _ from asks:
@@ -31,4 +37,7 @@ expect "a full log": always enabled S.Log
 
 check:
     ignore log
+    ignore turns
+    ignore parts
+    ignore last
     deadlock off

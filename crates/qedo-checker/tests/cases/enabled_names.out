@@ -8,3 +8,5 @@ Checking "Names in a message"
   ✓ no runtime errors
 All 7 properties hold in all 8 reachable states.
 Note: `ignore log`: a rule uses `enabled`, and whether a step can happen may depend on `log`, so treating states that differ only in it as the same can hide or invent failures.
+Note: `ignore turns`: a rule uses `enabled`, and whether a step can happen may depend on `turns`, so treating states that differ only in it as the same can hide or invent failures.
+Note: `ignore parts`: a rule uses `enabled`, and whether a step can happen may depend on `parts`, so treating states that differ only in it as the same can hide or invent failures.

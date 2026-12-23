@@ -106,7 +106,7 @@ report), 1 when one fails or could not be checked, 2 for a model error.
 
 ## Not implemented yet
 
-`enabled`, `sync` channels, `defer`, modules (`use`), symmetry for liveness
+`sync` channels, `defer`, symmetry for liveness
 and for sets of named values, rotational symmetry, partial-order reduction,
 simulation strategies other than `random`, and approximate memory. The checker
 says so when a model asks for them instead of ignoring the request.

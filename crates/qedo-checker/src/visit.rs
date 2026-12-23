@@ -2,6 +2,7 @@
 //! know what a model reads or names (`ignore`, symmetry).
 
 use crate::ir::*;
+use qedo_core::ast::AssignOp;
 
 /// Every subexpression of `e`, `e` first.
 pub fn walk(e: &E, f: &mut dyn FnMut(&E)) {
@@ -248,7 +249,16 @@ pub fn asked(m: &Model, s: Slot) -> bool {
             asked |= matches!(x.k, K::Enabled(_));
         });
     });
-    read && asked
+    // `x += 1` and `x[i] = 1` read `x` without an expression for it.
+    let mut code = m.programs.iter().flat_map(|p| &p.code);
+    let changes = |i: &I| match i {
+        I::Assign { target, op, .. } => {
+            let part = *op != AssignOp::Set || !target.path.is_empty();
+            part && target_slot(target) == Some(s)
+        }
+        _ => false,
+    };
+    asked && (read || code.any(|ins| changes(&ins.i)))
 }
 
 /// Whether anything in the model reads global slot `s` other than to
