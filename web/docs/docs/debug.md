@@ -10,13 +10,15 @@ When a rule fails, `qedo check` prints the run that breaks it. A debugger lets y
 
 ## Set it up
 
-Install the `qedo` command first. It needs [Rust](https://rustup.rs):
+For VS Code, install [the extension](vscode.md). It has everything that you need.
+
+For another editor, install the `qedo` command. It needs [Rust](https://rustup.rs):
 
 ```sh
 cargo install --git https://github.com/huyz0/qedo qedo-checker
 ```
 
-Then tell your editor to start `qedo dap`. For Neovim with [nvim-dap](https://github.com/mfussenegger/nvim-dap):
+Then tell the editor to start `qedo dap`. For Neovim with [nvim-dap](https://github.com/mfussenegger/nvim-dap):
 
 ```lua
 local dap = require("dap")

@@ -1,0 +1,13 @@
+**
+!bin/**
+!dist/extension.cjs
+!dist/page.js
+!dist/examples/**
+!media/icon.png
+!media/*.md
+!snippets/**
+!syntaxes/**
+!language-configuration.json
+!CHANGELOG.md
+!README.md
+!LICENSE

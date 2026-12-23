@@ -97,6 +97,23 @@ action SwitchToUnavailable:
   );
   await color("light · Lock.red").selectOption("green");
   assert.match(await source(), /light as state colours {Lock.red: "green"}/);
+  await edit(styled + "\n    show next = [light, light]");
+  await page.click("#inspect");
+  await page.waitForSelector('#canvas article p:has-text("next") code');
+  assert.equal(
+    await page.locator('#canvas article p:has-text("next") code').innerText(),
+    "[red, red]",
+  );
+  await page.click("#buildTab");
+  await edit(
+    'type Mood = calm | cross\nvar mood: Mood = calm\naction Swap:\n    mood = cross if mood == calm else calm\nview:\n    Mood as colours {calm: "mint"}\n    show same = mood',
+  );
+  await page.click("#inspect");
+  for (const name of ["mood", "same"])
+    await page.waitForSelector(
+      `#canvas article p:has-text("${name}") code[style="color:var(--mint)"]`,
+    );
+  await page.click("#buildTab");
   await edit(styled);
   await page.click("#statesMode");
   await page

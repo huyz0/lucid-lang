@@ -119,7 +119,7 @@ describe("hints", () => {
   it("finds widgets for names, actors and actor variables", () => {
     const m = model("crossing");
     expect(hintFor(m, "light")).toEqual({ widget: "chip", colours: { red: "#d33", yellow: "#eb0", green: "#2a2" } });
-    expect(hintFor(m, "walking")).toEqual({ widget: "state", colours: { true: "blue" } });
+    expect(hintFor(m, "walking")).toEqual({ widget: "", colours: { true: "#0969da" } });
     expect(hintFor(m, "unknown")).toBeNull();
     expect(shows(m)).toEqual([]);
     const t = model("transfer");

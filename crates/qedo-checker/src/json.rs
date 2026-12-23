@@ -410,6 +410,22 @@ fn model(w: &mut W, src: &str, lines: &LineIndex, r: &Report, view: &[Hint], pos
         w.close('}');
         w.key("show");
         w.opt_str(h.show.as_deref());
+        // The type of a shown value, or the enum types that the line colours.
+        if h.show.is_some() {
+            let shown = m.view_shows.iter().find(|s| h.targets == [s.name.as_str()]);
+            if let Some(ty) = shown.and_then(|s| s.ty.as_ref()) {
+                w.key("type");
+                w.str(&ty.show(m));
+            }
+        } else {
+            let named = |t: &String| m.view_types.iter().find(|(n, _)| n == t);
+            let types: Vec<_> = h.targets.iter().filter_map(named).collect();
+            if !types.is_empty() {
+                w.key("types");
+                let types: Vec<_> = types.iter().map(|(_, ty)| ty.show(m)).collect();
+                w.strs(types.iter().map(String::as_str));
+            }
+        }
         w.close('}');
     }
     w.close(']');
@@ -899,6 +915,19 @@ fn state(w: &mut W, m: &Model, roles: &[Role], s: &State) {
             w.str(colour);
             break;
         }
+    }
+    if !m.view_shows.is_empty() {
+        let env = crate::eval::Env::new(m, s);
+        w.key("shown");
+        w.open('{');
+        for shown in &m.view_shows {
+            // A value that does not exist in this state is left out.
+            if let Ok(v) = crate::eval::eval(&env, &shown.value, &mut Vec::new()) {
+                w.key(&shown.name);
+                value(w, m, &v);
+            }
+        }
+        w.close('}');
     }
     w.key("globals");
     w.open('{');

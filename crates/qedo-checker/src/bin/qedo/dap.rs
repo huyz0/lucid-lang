@@ -165,7 +165,7 @@ impl Server {
 
     fn say(&mut self, text: &str) {
         let output = format!("{}\n", text.trim_end());
-        self.event("output", json!({"category": "console", "output": output}));
+        self.event("output", json!({"category": "stdout", "output": output}));
     }
 
     fn progress(&mut self, event: &str, message: &str) {

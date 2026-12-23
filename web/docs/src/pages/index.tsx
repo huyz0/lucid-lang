@@ -102,9 +102,10 @@ export default function Home() {
         <section className={styles.what}>
           <h2>What is Qedo?</h2>
           <p>
-            Qedo is a small language for describing how a system should behave: what it stores, what
-            can happen, and what must always be true. Qedo then checks that description and can
-            check your code against it.
+            Qedo (say “KED-oh”) is a small language for describing how a system should behave: what
+            it stores, what can happen, and what must always be true. Qedo then checks that
+            description and can check your code against it. The name comes from <em>QED</em>, the
+            letters that end a proof.
           </p>
         </section>
         <section className={styles.why}>
