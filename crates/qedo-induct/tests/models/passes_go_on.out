@@ -4,5 +4,6 @@ b on: proved
 up: proved
 a goes on: proved
 b does not: not proved
+c does not: not proved
 no step fails: proved
 a step is always possible: proved

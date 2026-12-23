@@ -577,7 +577,7 @@ fn rule(
             }
             Check::Start(e) => {
                 lasting = true;
-                all.push(w.expr(e, &mut cx, None)?);
+                all.push(w.expr(e, &mut cx, None)?.compared());
             }
             Check::Conserved(e) => {
                 lasting = true;
@@ -614,7 +614,7 @@ fn rule(
             }
             Check::Ltl(f) => {
                 lasting = true;
-                all.push(w.formula(f, &mut cx)?);
+                all.push(w.start_formula(f, &mut cx)?);
             }
             Check::Never(p) => all.push(steps(p, mark)),
             Check::Witness(p) => possible.push(steps(p, mark)),

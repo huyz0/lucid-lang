@@ -221,16 +221,37 @@ action A:
 
 #[test]
 fn says_where_in_a_module_it_fails() {
-    let src = "use \"other.qed\" as Other\n";
-    let dir = std::env::temp_dir().join(format!("qedo-export-{}-module", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("model.qed"), src).unwrap();
-    let other = "var x: 0..1 = 0
+    let row = "var x: 0..1 = 0
 var row: list of 0..1 max 40 = []
 action A:
     for r in row:
         x = r
 ";
+    let long =
+        "a loop inside one step may go through at most 32 elements, and there could be more here";
+    let guess = "var x: 0..2 = 0
+monitor \"guess\":
+    var seen: 0..2 = 0
+    on A:
+        pick i from 0..1
+        seen = i
+action A:
+    x = 1
+";
+    let choice = "a monitor that makes a choice has no counterpart in TLA+";
+    for (other, line, why) in [(row, 4, long), (guess, 5, choice)] {
+        let err = refused_in_a_module(other);
+        let place = format!("UNSUPPORTED model.qed:2: other.qed, line {line}: ");
+        assert_eq!(err, format!("{place}{why}\n"));
+    }
+}
+
+/// What `qedo export` says about a model that uses `other`.
+fn refused_in_a_module(other: &str) -> String {
+    let src = "var own: bool = true\nuse \"other.qed\" as Other\n";
+    let dir = std::env::temp_dir().join(format!("qedo-export-{}-module", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("model.qed"), src).unwrap();
     std::fs::write(dir.join("other.qed"), other).unwrap();
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_qedo"))
         .args(["export", "--tla", "model.qed", "--out", "out"])
@@ -239,10 +260,7 @@ action A:
         .unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(out.status.code(), Some(2));
-    assert_eq!(
-        String::from_utf8(out.stderr).unwrap(),
-        "UNSUPPORTED model.qed:1: other.qed, line 4: a loop inside one step may go through at most 32 elements, and there could be more here\n"
-    );
+    String::from_utf8(out.stderr).unwrap()
 }
 
 #[test]

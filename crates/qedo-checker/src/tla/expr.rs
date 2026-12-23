@@ -65,6 +65,15 @@ impl X {
     pub fn atom(&self) -> String {
         self.at(TIGHT)
     }
+
+    /// A condition as a comparison, unless it is one or the opposite of a
+    /// condition already.
+    pub fn compared(self) -> X {
+        match self.level {
+            NOT | COMPARE => self,
+            _ => X::new(format!("{} = TRUE", self.atom()), COMPARE, Ty::Bool),
+        }
+    }
 }
 
 /// Where an expression stands.

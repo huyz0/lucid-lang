@@ -356,6 +356,12 @@ def main():
                     path = os.path.join(folder, f"random{job}.qed")
                     with open(path, "w") as f:
                         f.write(random_models.model(job))
+                    if job % 5 == 2:
+                        # The same from another file, where all names have a dot.
+                        used = f"used{job}.qed"
+                        os.rename(path, os.path.join(folder, used))
+                        with open(path, "w") as f:
+                            f.write(f'use "{used}" as M\n')
                 found = check(tlc, qedo, path, folder)
                 if keep and any(kind in BAD for kind, _ in found):
                     shutil.copytree(folder, os.path.join(keep, os.path.basename(path)[:-4]), dirs_exist_ok=True)

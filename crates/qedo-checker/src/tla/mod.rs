@@ -1150,6 +1150,22 @@ impl<'m> Writer<'m> {
         })
     }
 
+    /// A temporal formula that is a whole rule. TLC stops at one that is just
+    /// a variable, also as a part of a conjunction, which it takes apart.
+    fn start_formula(&mut self, f: &Formula, cx: &mut Cx) -> R<X> {
+        Ok(match f {
+            Formula::Atom(e) if !self.multiplies(e, &mut HashSet::new()) => {
+                self.condition(e, cx)?.compared()
+            }
+            Formula::And(a, b) => {
+                let (a, b) = (self.start_formula(a, cx)?, self.start_formula(b, cx)?);
+                let s = format!("{} /\\ {}", a.at(NOT), b.at(NOT));
+                X::new(s, AND, Ty::Bool)
+            }
+            f => self.formula(f, cx)?,
+        })
+    }
+
     /// A temporal formula.
     fn formula(&mut self, f: &Formula, cx: &mut Cx) -> R<X> {
         let x = |s: String, level| X::new(s, level, Ty::Bool);

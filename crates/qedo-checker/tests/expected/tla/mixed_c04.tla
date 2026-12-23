@@ -58,10 +58,10 @@ d == 2 \notin matched
 e == TypeOK => ~(\A i \in 1..0: x = i)
 
 \* f
-f == \A i \in 1..0: x = i
+f == (\A i \in 1..0: x = i) = TRUE
 
 \* g
-g == \A i \in 1..0: 5 < i
+g == (\A i \in 1..0: 5 < i) = TRUE
 
 \* h
 h == \A i \in 1..0: 5 < i
@@ -160,10 +160,10 @@ d == 2 \notin matched
 e == TypeOK => ~(\A i \in 1..1: x = i)
 
 \* f
-f == \A i \in 1..1: x = i
+f == (\A i \in 1..1: x = i) = TRUE
 
 \* g
-g == \A i \in 1..1: i > 5
+g == (\A i \in 1..1: i > 5) = TRUE
 
 \* h
 h == \A i \in 1..1: i > 5

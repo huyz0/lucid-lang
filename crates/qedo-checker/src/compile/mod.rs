@@ -130,16 +130,22 @@ impl Model {
 /// Compiles a parsed model. A `check:` block that sweeps constants (`N in 2..4`)
 /// gives one model per combination of values.
 pub fn compile(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnostic>> {
-    let mut models = compile_all(src, model).map_err(|errors| {
-        let placed = errors.into_iter().map(|e| model.place(e));
-        placed.collect::<Vec<_>>()
-    })?;
+    let mut models = compile_unplaced(src, model)?;
     if !model.files.is_empty() {
         for m in &mut models {
             m.place(model);
         }
     }
     Ok(models)
+}
+
+/// Like `compile`, but what comes from a module keeps its place there, which
+/// `ast::Model::place` understands.
+pub fn compile_unplaced(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnostic>> {
+    compile_all(src, model).map_err(|errors| {
+        let placed = errors.into_iter().map(|e| model.place(e));
+        placed.collect()
+    })
 }
 
 fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnostic>> {

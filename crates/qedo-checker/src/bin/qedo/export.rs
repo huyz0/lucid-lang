@@ -56,7 +56,7 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
     let parsed = qedo_core::refine::parse(&src, Some(&loader(path)));
     let models = match parsed.has_errors() {
         true => Err(parsed.diagnostics.clone()),
-        false => qedo_checker::compile::compile(&src, &parsed.model),
+        false => qedo_checker::compile::compile_unplaced(&src, &parsed.model),
     };
     let models = match models {
         Ok(models) => models,

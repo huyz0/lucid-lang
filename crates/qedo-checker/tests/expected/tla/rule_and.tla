@@ -26,7 +26,7 @@ Next ==
 Spec == Init /\ [][Next]_vars
 
 \* rule
-rule == x = 2 /\ y = 0
+rule == (x = 2 /\ y = 0) = TRUE
 ========================================================
 
 ---- rule_and.cfg

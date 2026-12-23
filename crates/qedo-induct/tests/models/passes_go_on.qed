@@ -23,8 +23,22 @@ actor B:
             match op:
                 case down:
                     then again_
+actor C:
+    var k: 0..2 = 0
+    process:
+        loop:
+            k = 1
+            then on_
+            k = 2
+            match op:
+                case down:
+                    k = 0
+            match op:
+                case down:
+                    then again_
 expect "a on": always (A is at on_ implies n == 1)
 expect "b on": always (B is at on_ implies m == 1)
 expect "up": always op == up
 expect "a goes on": always (A is at start implies n == 0)
 expect "b does not": always (B is at start implies m == 0)
+expect "c does not": always (C is at again_ implies C.k == 0)
