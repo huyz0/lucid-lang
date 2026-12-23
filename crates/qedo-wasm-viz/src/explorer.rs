@@ -221,6 +221,8 @@ impl Explorer {
         self.files.get_or_insert_default().insert(name, Err(why));
     }
 
+    /// Checks a model with the files given for it. Returns the results as
+    /// JSON. Ends the debugger, because its results are gone.
     pub fn check(&mut self, src: &str) -> String {
         let files = self.files.take();
         *self = Self::default();
@@ -257,7 +259,8 @@ impl Explorer {
     }
 
     /// Passes a request of the Debug Adapter Protocol, as JSON, to the
-    /// debugger. Returns its messages, as a JSON list.
+    /// debugger. Returns its messages, as a JSON list, which is empty if no
+    /// debugger runs.
     pub fn request(&mut self, request: &str) -> String {
         let Some(debugger) = &mut self.debugger else {
             return "[]".into();

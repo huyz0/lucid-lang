@@ -81,6 +81,8 @@ pub struct Debugger {
     launch: Option<Launch>,
     /// The last check, whose answer counts.
     checks: usize,
+    /// The editor shows that it runs.
+    checking: bool,
     /// The file of the model, and the first and last line of everything that
     /// its steps do.
     program: Option<PathBuf>,
@@ -109,6 +111,7 @@ impl Debugger {
             shows_progress: false,
             launch: None,
             checks: 0,
+            checking: false,
             program: None,
             places: vec![],
             configured: false,
@@ -155,7 +158,7 @@ impl Debugger {
             return;
         }
         self.shows_results = shows;
-        self.report_progress("progressEnd", "");
+        self.end_progress();
         self.checked = Some(result);
         self.begin();
     }
@@ -173,6 +176,12 @@ impl Debugger {
     fn say(&mut self, text: &str) {
         let output = format!("{}\n", text.trim_end());
         self.event("output", json!({"category": "stdout", "output": output}));
+    }
+
+    fn end_progress(&mut self) {
+        if std::mem::take(&mut self.checking) {
+            self.report_progress("progressEnd", "");
+        }
     }
 
     fn report_progress(&mut self, event: &str, message: &str) {
@@ -263,6 +272,7 @@ impl Debugger {
                 if let Some(session) = self.session.take() {
                     self.gone = session.numbers();
                 }
+                self.end_progress();
                 self.checks += 1;
                 self.work = None;
                 self.checked = None;
@@ -412,6 +422,7 @@ impl Debugger {
             load: launch.program.load.clone(),
             seconds: launch.seconds,
         });
+        self.checking = true;
         self.report_progress("progressStart", "");
     }
 

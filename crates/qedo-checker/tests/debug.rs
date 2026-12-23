@@ -350,7 +350,7 @@ fn a_launch_begins_afresh() {
     let stop = json!({"source": {"path": "model.qed"}, "breakpoints": [{"line": 4}]});
     c.ask("setBreakpoints", stop).unwrap();
     c.events.clear();
-    c.ask("launch", launch).unwrap();
+    c.ask("launch", launch.clone()).unwrap();
     let work = c.debugger.work().unwrap();
     assert!(c.ask("stackTrace", json!({})).is_err());
     c.debugger.progress(work.id - 1, "of the check before");
@@ -366,6 +366,22 @@ fn a_launch_begins_afresh() {
     assert_eq!(c.said(), "");
     c.ask("configurationDone", json!({})).unwrap();
     assert_eq!(c.last(), "2. Up", "the breakpoint before is gone");
+    // The editor sees the end of every check, also of one that is left.
+    c.events.clear();
+    let shown = |c: &mut Client| -> Vec<String> {
+        let events = c.events.drain(..);
+        let names = events.map(|e| e["event"].as_str().unwrap().to_string());
+        names.filter(|name| name.starts_with("progress")).collect()
+    };
+    c.ask("launch", launch.clone()).unwrap();
+    let left = c.debugger.work().unwrap();
+    c.ask("launch", launch).unwrap();
+    let again = ["progressStart", "progressEnd", "progressStart"];
+    assert_eq!(shown(&mut c), again);
+    c.known(json!({"walk": true})).unwrap();
+    c.debugger.checked(left.id, Err("late".into()));
+    let _ = c.answer();
+    assert_eq!(shown(&mut c), ["progressEnd"]);
 }
 
 #[test]
