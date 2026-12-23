@@ -1382,7 +1382,7 @@ expect \"r\": always {rule}
         ("Boss in {ben: 1}", "Client[ana]", "r (simple.qed)"),
         ("Boss not in {ben: 1}", "Client[ana]", ""),
         ("money[Boss] == 3", "Client[ana]", ""),
-        ("(Client[ana], 1) != (ana, 1)", "Client[ana]", ""),
+        ("not ((Boss, 1) == (ana, 1))", "Client[ana]", ""),
         ("reachable({(ana, ben)}, ana, ben)", "Client[ana]", ""),
         // Not the key of its key, nor a copy with that key.
         ("Boss not in money", "Helper[Client[ana]]", "r (simple.qed)"),
