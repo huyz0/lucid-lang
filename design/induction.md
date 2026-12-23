@@ -141,7 +141,8 @@ It does not cover:
 - `for` in a step over a set of any size, or over values whose order depends on
   the state (`for i in {x, y}`), and a count or sum of any size that
   depends on the name of a quantifier
-- `explore only where`, `max depth` and the bound of `int`, which it ignores.
+- `explore only where`, `max depth` and the bound of `int`, which it ignores. Numbers have no
+  largest value, so it does not report one that is too large for the checker.
   A proof holds without them, so it covers more states than `qedo check`.
 
 The command names the line for anything else that it cannot translate.
