@@ -126,9 +126,11 @@ fn error(answer: &Value) -> (i64, String) {
     (e["code"].as_i64().unwrap(), message.to_string())
 }
 
-/// Counts for a very long time.
+/// Counts for a very long time. Its steps take long too, so that a fast machine
+/// does not reach the limit of states before the time is up.
 const HUGE: &str = "var a: 0..5000 = 0\nvar b: 0..5000 = 0\n\
-    action A:\n    when a < 5000\n    a += 1\naction B:\n    when b < 5000\n    b += 1\n";
+    action A:\n    when a < 5000 and (all i in 0..2000: i * i >= 0)\n    a += 1\n\
+    action B:\n    when b < 5000\n    b += 1\n";
 
 const UP: &str = "var x: 0..2 = 0\naction Up:\n    when x < 2\n    x += 1\ndone when x == 2\n";
 
@@ -770,7 +772,7 @@ fn solvers_end_with_their_call() {
     c.write(&prove(70));
     solver.wait(|n| n > 0);
     let asked = fs::read_to_string(solver.0.join("z3.args")).unwrap();
-    assert!(asked.contains(" -t:3600000\n"), "{asked}");
+    assert!(asked.contains(" -t:3600000 "), "{asked}");
     // The id is taken until the call ends.
     c.write(&prove(70));
     let refused = c.read();

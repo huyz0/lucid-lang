@@ -7,7 +7,7 @@ always eventually: skipped: a proof by induction does not cover what happens ove
 never later: skipped: a proof by induction does not cover what happens over time
 events: skipped: a proof by induction does not cover event patterns
 last step: skipped: induction does not support `last step is` yet (line 29)
-count over a list: skipped: induction does not support a count or sum over a list yet (line 30)
+count over a list: proved
 list comprehension: skipped: induction does not support a list comprehension yet (line 31)
 smallest of many: skipped: induction does not support the smallest or largest number of a set of any size yet (line 32)
 smallest name: skipped: induction does not support the smallest or largest number of a set of any size yet (line 33)

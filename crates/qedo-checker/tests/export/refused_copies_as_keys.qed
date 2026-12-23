@@ -1,0 +1,29 @@
+# The copies of one actor are the keys of another: each is equal to its key,
+# whichever side it is on.
+channel to: Desk max 1
+channel by: Clerk max 1
+var last: Clerk or none = none
+var hits: 0..3 = 0
+actor Clerk count 2:
+    action Call:
+        send me on by
+actor Desk in Clerk:
+    var turns: 0..1 = 0
+    action Ask:
+        when turns == 0
+        turns = 1
+        send me on to
+    on c from by:
+        last = c
+        if me == c:
+            hits = min(hits + 1, 3)
+actor Reader:
+    on d from to:
+        if last == d and d == last:
+            hits = 0
+expect "left": always (all c in Clerk: all d in Desk: (c == d) == (d == c))
+expect "one": always (all c in Clerk: (count d in Desk: c == d) == 1)
+expect "seen": never Desk[Clerk[1]] sends Clerk[1]
+expect "seen too": never Clerk[2] sends Desk[Clerk[2]]
+check:
+    deadlock off

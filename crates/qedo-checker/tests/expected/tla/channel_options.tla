@@ -116,14 +116,14 @@ On_Junk ==
 
 Lose ==
     /\ \E i \in DOMAIN lossy_net:
-         /\ \A j \in 1..(i - 1): lossy_net[j] # lossy_net[i]
+         /\ (i > 1 => lossy_net[i - 1] # lossy_net[i])
          /\ lossy_net' = SubSeq(lossy_net, 1, i - 1) \o SubSeq(lossy_net, i + 1, Len(lossy_net))
          /\ UNCHANGED <<sent, got, dups, shouts, hits, net, dup, full, inbox>>
 
 Duplicate ==
     /\ Len(dup) < 2
     /\ \E i \in DOMAIN dup:
-         /\ \A j \in 1..(i - 1): dup[j] # dup[i]
+         /\ (i > 1 => dup[i - 1] # dup[i])
          /\ dup' = SubSeq(dup, 1, i) \o SubSeq(dup, i, Len(dup))
          /\ UNCHANGED <<sent, got, dups, shouts, hits, net, lossy_net, full, inbox>>
 

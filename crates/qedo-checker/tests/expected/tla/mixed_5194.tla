@@ -77,7 +77,7 @@ Act16(self) ==
 
 Lose ==
     /\ \E i \in DOMAIN net8:
-         /\ \A j \in 1..(i - 1): net8[j] # net8[i]
+         /\ (i > 1 => net8[i - 1] # net8[i])
          /\ net8' = SubSeq(net8, 1, i - 1) \o SubSeq(net8, i + 1, Len(net8))
          /\ UNCHANGED <<v5, v6, pc, w7>>
 

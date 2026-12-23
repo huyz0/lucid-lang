@@ -41,7 +41,7 @@ On_Data ==
 Duplicate ==
     /\ Len(d) < 3
     /\ \E i \in DOMAIN d:
-         /\ \A j \in 1..(i - 1): d[j] # d[i]
+         /\ (i > 1 => d[i - 1] # d[i])
          /\ d' = SubSeq(d, 1, i) \o SubSeq(d, i, Len(d))
          /\ UNCHANGED <<sent, got>>
 

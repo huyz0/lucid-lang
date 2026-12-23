@@ -97,7 +97,7 @@ Act18 ==
 Duplicate ==
     /\ Len(net11) < 1
     /\ \E i \in DOMAIN net11:
-         /\ \A j \in 1..(i - 1): net11[j] # net11[i]
+         /\ (i > 1 => net11[i - 1] # net11[i])
          /\ net11' = SubSeq(net11, 1, i) \o SubSeq(net11, i, Len(net11))
          /\ UNCHANGED <<v6, v7, v8, v9, w10, pc>>
          /\ Record(<<>>, FALSE)

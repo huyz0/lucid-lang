@@ -1,8 +1,0 @@
-Checking model
-  ✓ "no idle step" holds
-  ✓ "each takes one" holds
-  ✓ "one more" holds
-  ✓ "first" holds
-  ✓ no runtime errors
-  ✓ no deadlock
-All 6 properties hold in all 576 reachable states.

@@ -759,8 +759,11 @@ fn what_to_debug() {
 
 #[test]
 fn a_long_check_shows_progress_and_can_end() {
+    // Steps that take long, so that the time runs out before the limit of states
+    // on a fast machine too.
     let huge = "var a: 0..5000 = 0\nvar b: 0..5000 = 0\n\
-        action A:\n    when a < 5000\n    a += 1\naction B:\n    when b < 5000\n    b += 1\n";
+        action A:\n    when a < 5000 and (all i in 0..2000: i * i >= 0)\n    a += 1\n\
+        action B:\n    when b < 5000\n    b += 1\n";
     let huge = Model::new("huge", huge);
     let mut e = Editor::new(json!({"supportsProgressReporting": true}));
     e.ask("launch", json!({"program": huge.path(), "timeLimit": 3}))

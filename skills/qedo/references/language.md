@@ -112,7 +112,7 @@ Comprehensions look like Python: `{f(x) for x in S if P}`, `[x * 2 for x in l]`,
 
 A body of one statement may stay on the line: `if x == 3: x = 0`. This works after `if`, `elif`, `else`, `case`, `for` and `loop`.
 
-Statements run in order; each sees earlier assignments of the same step. Runtime errors (leaving a range, bad index, `first` of an empty list, division by zero, overflowing a list `max`, `fail`, a false `assert`) end the run with a counterexample under "no runtime errors".
+Statements run in order; each sees earlier assignments of the same step. Runtime errors (leaving a range, bad index, `first` of an empty list, division by zero, overflowing a list `max`, `fail`, a false `assert`) end the run with a counterexample under "no runtime errors". In `some` and `all`, an error for one value does not count if another value decides the result.
 
 ## Actions
 

@@ -821,3 +821,53 @@ fn random_models_keep_their_verdicts() {
     eprintln!("{checked} of {n} checked, fewer states in {saved}");
     assert!(checked > n / 2 && saved > n / 10);
 }
+
+#[test]
+fn rules_see_the_channels_they_look_into() {
+    let src = |rules: &str| {
+        format!(
+            "type M = Ping | Pong
+channel a: M max 1
+channel b per X: M max 1
+def busy(q: X) = len(b[q]) == 1
+actor X count 2:
+    process:
+        send Pong on b[me]
+        then mid
+        receive Pong from b[me]
+actor Y:
+    process:
+        send Ping on a
+        then mid
+        receive Ping from a
+{rules}"
+        )
+    };
+    for (rules, holds) in [
+        (
+            "expect \"never\": never (len(a) == 1 and len(b[X[1]]) == 1)\n",
+            false,
+        ),
+        (
+            "expect \"never\": never (a != [] and (some q in X: busy(q)))\n",
+            false,
+        ),
+        (
+            "expect \"both\": possible (a != [] and (all q in X: busy(q)))\n",
+            true,
+        ),
+        (
+            "expect \"never\": never (Ping in a and Y is at start)\n",
+            true,
+        ),
+        ("done when a != []\n", true),
+    ] {
+        let src = src(rules);
+        same(&src);
+        let failed = check(&src, true, false, 1)[0]
+            .results
+            .iter()
+            .any(|p| matches!(p.verdict, Verdict::Fails(_)));
+        assert_eq!(failed, !holds, "{src}");
+    }
+}

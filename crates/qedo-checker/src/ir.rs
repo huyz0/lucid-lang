@@ -65,6 +65,8 @@ pub enum K {
     Index(Box<E>, Box<E>),
     /// `A[i]`: the copy of actor `actor` with id (or key) `i`.
     ActorIndex(u32, Box<E>),
+    /// The messages waiting in a channel, of the copy it is indexed with.
+    Queue(u32, Option<Box<E>>),
     Neg(Box<E>),
     Not(Box<E>),
     Binary(BinaryOp, Box<E>, Box<E>),
@@ -171,24 +173,6 @@ pub struct ChanRef {
 pub struct Ins {
     pub i: I,
     pub span: Span,
-    /// Runs a statement, and not just looks for the next `then`: all except
-    /// the parts of an `if`, `match` or `for` with a `then` in it.
-    pub acts: bool,
-}
-
-impl Ins {
-    pub fn new(i: I, span: Span) -> Ins {
-        let acts = !matches!(
-            i,
-            I::JumpIfNot(..)
-                | I::Jump(_)
-                | I::Match { .. }
-                | I::ForInit(..)
-                | I::ForNext { .. }
-                | I::Again { .. }
-        );
-        Ins { i, span, acts }
-    }
 }
 
 /// One instruction of a step program.
@@ -225,13 +209,6 @@ pub enum I {
         next: usize,
         clear: Vec<Local>,
     },
-    /// The end of a `loop:` that starts at `head`. If the pass ended a step and
-    /// nothing has run since ([`Ins::acts`]), the next pass goes on in the same
-    /// step. Otherwise this ends the step, as `Then` does.
-    Again {
-        head: usize,
-        clear: Vec<Local>,
-    },
     Stop,
     Fail(String),
     Assert(E, String),
@@ -254,57 +231,6 @@ pub enum I {
     },
     /// End of the body.
     End,
-}
-
-/// Where a process step starting at `at` can go: the steps after its `then`s,
-/// and whether it can finish the process.
-pub fn step_exits(code: &[Ins], at: usize) -> (Vec<usize>, bool) {
-    let mut next = Vec::new();
-    let mut done = false;
-    walk_step(code, at, &mut |pc, ends| match (&code[pc].i, ends) {
-        (I::Then { next: to, .. } | I::Again { head: to, .. }, true) => next.push(*to),
-        (I::Stop | I::End, _) => done = true,
-        _ => {}
-    });
-    next.sort_unstable();
-    next.dedup();
-    (next, done)
-}
-
-/// The positions that a process step starting at `at` can reach.
-pub(crate) fn step_code(code: &[Ins], at: usize) -> Vec<usize> {
-    let mut out = Vec::new();
-    walk_step(code, at, &mut |pc, _| out.push(pc));
-    out.sort_unstable();
-    out.dedup();
-    out
-}
-
-/// Calls `f` with each position that a process step starting at `at` can
-/// reach, and whether the step ends there. A position may come up again.
-fn walk_step(code: &[Ins], at: usize, f: &mut dyn FnMut(usize, bool)) {
-    let mut seen = std::collections::HashSet::new();
-    // With each place, whether something has run, and where the step started
-    // or the loop that it went back to since.
-    let mut todo = vec![(at, false, at)];
-    while let Some((pc, ran, from)) = todo.pop() {
-        if pc >= code.len() || !seen.insert((pc, ran, from)) {
-            continue;
-        }
-        let ran = ran || code[pc].acts;
-        let start = todo.len();
-        match &code[pc].i {
-            I::Again { head, .. } if !ran && from > *head => todo.push((*head, ran, *head)),
-            I::Then { .. } | I::Again { .. } | I::Stop | I::End | I::Fail(_) => {}
-            I::Jump(t) => todo.push((*t, ran, from)),
-            I::JumpIfNot(_, t) | I::Match { otherwise: t, .. } | I::ForNext { exit: t, .. } => {
-                todo.push((*t, ran, from));
-                todo.push((pc + 1, ran, from));
-            }
-            _ => todo.push((pc + 1, ran, from)),
-        }
-        f(pc, todo.len() == start);
-    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -661,6 +587,15 @@ impl Default for Settings {
     }
 }
 
+/// A `show name = value` line of a `view` block.
+#[derive(Clone, Debug)]
+pub struct ViewShow {
+    pub name: String,
+    pub value: E,
+    /// Its type, where it is plain to see.
+    pub ty: Option<Ty>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Model {
     pub name: String,
@@ -678,6 +613,10 @@ pub struct Model {
     pub properties: Vec<Property>,
     /// Display predicates evaluated only when serializing a reachable state.
     pub state_colours: Vec<(E, String)>,
+    /// `show name = value` lines, evaluated for each written state.
+    pub view_shows: Vec<ViewShow>,
+    /// The enum types that lines of a `view` block name.
+    pub view_types: Vec<(String, Ty)>,
     pub view_groups: Vec<(String, Vec<E>)>,
     pub settings: Settings,
     /// Things the result should mention, e.g. settings that are not implemented.

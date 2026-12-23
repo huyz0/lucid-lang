@@ -1,26 +1,26 @@
 Checking model
   ✓ "a is free" holds; it is reached in 2 steps:
-    0. initial state: op = up, lock_a = false, lock_b = false, more = {}, x = 0, A.uses = 0, A is at start, B.uses = 0, B is at again_, C is at start, D is at start
+    0. initial state: op = up, lock_a = false, lock_b = false, more = {}, x = 0, A.uses = 0, A is at start, B.uses = 0, B is at start, C is at start, D is at start
     1. A ran step start: lock_a = true, A is at critical
     2. A ran step critical: lock_a = false, A.uses = 1, A is at start
   ✗ "a is not kept" fails after 2 steps:
-    0. initial state: op = up, lock_a = false, lock_b = false, more = {}, x = 0, A.uses = 0, A is at start, B.uses = 0, B is at again_, C is at start, D is at start
+    0. initial state: op = up, lock_a = false, lock_b = false, more = {}, x = 0, A.uses = 0, A is at start, B.uses = 0, B is at start, C is at start, D is at start
     1. A ran step start: lock_a = true, A is at critical
     2. A ran step critical: lock_a = false, A.uses = 1, A is at start
   ✓ "b is free" holds; it is reached in 2 steps:
-    0. initial state: op = up, lock_a = false, lock_b = false, more = {}, x = 0, A.uses = 0, A is at start, B.uses = 0, B is at again_, C is at start, D is at start
-    1. B ran step again_: lock_b = true, B is at critical
-    2. B ran step critical: lock_b = false, B.uses = 1, B is at again_
+    0. initial state: op = up, lock_a = false, lock_b = false, more = {}, x = 0, A.uses = 0, A is at start, B.uses = 0, B is at start, C is at start, D is at start
+    1. B ran step start: lock_b = true, B is at critical
+    2. B ran step critical: lock_b = false, B.uses = 1, B is at start
   ✗ "b is not kept" fails after 2 steps:
-    0. initial state: op = up, lock_a = false, lock_b = false, more = {}, x = 0, A.uses = 0, A is at start, B.uses = 0, B is at again_, C is at start, D is at start
-    1. B ran step again_: lock_b = true, B is at critical
-    2. B ran step critical: lock_b = false, B.uses = 1, B is at again_
+    0. initial state: op = up, lock_a = false, lock_b = false, more = {}, x = 0, A.uses = 0, A is at start, B.uses = 0, B is at start, C is at start, D is at start
+    1. B ran step start: lock_b = true, B is at critical
+    2. B ran step critical: lock_b = false, B.uses = 1, B is at start
   ✓ "c is on" holds
   ✓ "c is off" holds; it is reached in 1 step:
-    0. initial state: op = up, lock_a = false, lock_b = false, more = {}, x = 0, A.uses = 0, A is at start, B.uses = 0, B is at again_, C is at start, D is at start
+    0. initial state: op = up, lock_a = false, lock_b = false, more = {}, x = 0, A.uses = 0, A is at start, B.uses = 0, B is at start, C is at start, D is at start
     1. Turn: op = down
   ✓ "d stops" holds; it is reached in 1 step:
-    0. initial state: op = up, lock_a = false, lock_b = false, more = {}, x = 0, A.uses = 0, A is at start, B.uses = 0, B is at again_, C is at start, D is at start
+    0. initial state: op = up, lock_a = false, lock_b = false, more = {}, x = 0, A.uses = 0, A is at start, B.uses = 0, B is at start, C is at start, D is at start
     1. A ran step start: lock_a = true, A is at critical
   ✓ no runtime errors
-432 reachable states, 1,944 steps, longest shortest path 15.
+576 reachable states, 2,592 steps, longest shortest path 15.

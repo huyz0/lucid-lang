@@ -1,0 +1,18 @@
+Checking "Rules about messages"
+  ✓ "room" holds
+  ✓ "all count" holds
+  ✓ "no zero" holds
+  ✓ "the first one leaves" holds
+  ✓ "no zero in a box" holds
+  ✗ "never two" fails after 1 step:
+    0. initial state: last = 0, net = [], box[Node[1]] = [], box[Node[2]] = []
+    1. Say, sent Data(n: 2), sent Data(n: 1): net = [Data(n: 2)], box[Node[1]] = [Data(n: 1)]
+  ✗ "never both" (for c = Node[1]) fails after 2 steps:
+    0. initial state: last = 0, net = [], box[Node[1]] = [], box[Node[2]] = []
+    1. Say, sent Data(n: 1), sent Data(n: 2): net = [Data(n: 1)], box[Node[1]] = [Data(n: 2)]
+    2. Say, sent Data(n: 1), sent Data(n: 2): net = [Data(n: 1), Data(n: 1)], box[Node[1]] = [Data(n: 2), Data(n: 2)]
+  ✗ "never a one first" fails after 1 step:
+    0. initial state: last = 0, net = [], box[Node[1]] = [], box[Node[2]] = []
+    1. Say, sent Data(n: 1), sent Data(n: 2): net = [Data(n: 1)], box[Node[1]] = [Data(n: 2)]
+  ✓ no runtime errors
+501 reachable states, 2,304 steps, longest shortest path 12.

@@ -28,7 +28,7 @@ Init ==
     /\ A_uses = 0
     /\ A_pc = "start"
     /\ B_uses = 0
-    /\ B_pc = "again_"
+    /\ B_pc = "start"
     /\ C_pc = "start"
     /\ D_pc = "start"
     /\ loop = none
@@ -77,12 +77,10 @@ A_critical ==
 A_again_ ==
     /\ A_pc = "again_"
     /\ IF loop = <<>>
-       THEN /\ ~lock_a
-            /\ lock_a' = TRUE
-            /\ A_pc' = "critical"
+       THEN /\ A_pc' = "start"
             /\ loop' = none
             /\ i' = none
-            /\ UNCHANGED <<op, lock_b, more, x, A_uses, B_uses, B_pc, C_pc, D_pc, C_loop, C_i, D_loop, D_i>>
+            /\ UNCHANGED <<op, lock_a, lock_b, more, x, A_uses, B_uses, B_pc, C_pc, D_pc, C_loop, C_i, D_loop, D_i>>
        ELSE /\ A_pc' = "again_"
             /\ loop' = Tail(loop)
             /\ i' = Head(loop)
@@ -93,8 +91,8 @@ A_process ==
     \/ A_critical
     \/ A_again_
 
-B_again_ ==
-    /\ B_pc = "again_"
+B_start ==
+    /\ B_pc = "start"
     /\ ~lock_b
     /\ lock_b' = TRUE
     /\ B_pc' = "critical"
@@ -109,12 +107,18 @@ B_critical ==
             /\ UNCHANGED <<op, lock_a, more, x, A_uses, A_pc, C_pc, D_pc, loop, i, C_loop, C_i, D_loop, D_i>>
        ELSE /\ lock_b' = FALSE
             /\ B_uses' = Min({B_uses + 1, 2})
-            /\ B_pc' = "again_"
+            /\ B_pc' = "start"
             /\ UNCHANGED <<op, lock_a, more, x, A_uses, A_pc, C_pc, D_pc, loop, i, C_loop, C_i, D_loop, D_i>>
 
+B_again_ ==
+    /\ B_pc = "again_"
+    /\ B_pc' = "start"
+    /\ UNCHANGED <<op, lock_a, lock_b, more, x, A_uses, A_pc, B_uses, C_pc, D_pc, loop, i, C_loop, C_i, D_loop, D_i>>
+
 B_process ==
-    \/ B_again_
+    \/ B_start
     \/ B_critical
+    \/ B_again_
 
 C_start ==
     /\ C_pc = "start"
@@ -147,8 +151,7 @@ C_on_ ==
 C_again_ ==
     /\ C_pc = "again_"
     /\ IF C_loop = <<>>
-       THEN /\ x = 0
-            /\ C_pc' = "on_"
+       THEN /\ C_pc' = "start"
             /\ C_loop' = none
             /\ C_i' = none
             /\ UNCHANGED <<op, lock_a, lock_b, more, x, A_uses, A_pc, B_uses, B_pc, D_pc, loop, i, D_loop, D_i>>
@@ -193,8 +196,7 @@ D_on_ ==
 D_again_ ==
     /\ D_pc = "again_"
     /\ IF D_loop = <<>>
-       THEN /\ x = 0
-            /\ D_pc' = "on_"
+       THEN /\ D_pc' = "start"
             /\ D_loop' = none
             /\ D_i' = none
             /\ UNCHANGED <<op, lock_a, lock_b, more, x, A_uses, A_pc, B_uses, B_pc, C_pc, loop, i, C_loop, C_i>>

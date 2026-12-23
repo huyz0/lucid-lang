@@ -172,6 +172,12 @@ export function styles(
     legend,
     state,
     field: (name: string, v: unknown) => variable(name, v) || type(name, v),
+    // A `show` line has no declared type, but no two enum types share a value.
+    shown: (name: string, v: string) =>
+      variable(name, v) ||
+      (/^[A-Za-z_]/.test(v)
+        ? [...byType.values()].map((c) => ink(c[v])).find(Boolean)
+        : ""),
     edge: (name: string) =>
       ink(
         transitions.get(name) ??

@@ -66,14 +66,14 @@ On_Data ==
 
 Lose ==
     /\ \E i \in DOMAIN to_receiver:
-         /\ \A j \in 1..(i - 1): to_receiver[j] # to_receiver[i]
+         /\ (i > 1 => to_receiver[i - 1] # to_receiver[i])
          /\ to_receiver' = SubSeq(to_receiver, 1, i - 1) \o SubSeq(to_receiver, i + 1, Len(to_receiver))
          /\ UNCHANGED <<bit, item, expected, delivered, to_sender>>
          /\ Record(<<>>, FALSE)
 
 to_sender_Lose ==
     /\ \E i \in DOMAIN to_sender:
-         /\ \A j \in 1..(i - 1): to_sender[j] # to_sender[i]
+         /\ (i > 1 => to_sender[i - 1] # to_sender[i])
          /\ to_sender' = SubSeq(to_sender, 1, i - 1) \o SubSeq(to_sender, i + 1, Len(to_sender))
          /\ UNCHANGED <<bit, item, expected, delivered, to_receiver>>
          /\ Record(<<>>, FALSE)

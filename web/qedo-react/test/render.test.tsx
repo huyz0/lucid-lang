@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { figure, FigureError, renderSvg, VIEWS } from "../src/index";
+import { figure, FigureError, renderSvg, StateView, VIEWS } from "../src/index";
 import { fixture, fixtures } from "./fixtures";
 
 /** Fixtures whose drawings are saved and compared, one per feature. */
@@ -18,6 +18,7 @@ const SNAPSHOT = [
   "liveness",
   "sweep_int",
   "peterson",
+  "view_shapes",
 ];
 
 function draw(name: string, view: (typeof VIEWS)[number]): string | null {
@@ -80,4 +81,37 @@ describe("saved drawings", () => {
       });
     }
   }
+});
+
+describe("a ring", () => {
+  const boxes = (count: number, w: number) => {
+    const doc = structuredClone(fixture("view_shapes"));
+    const model = doc.models[0];
+    const state = model.check.graph!.states[0];
+    const one = state.actors[0];
+    state.actors = Array.from({ length: count }, (_, i) => ({ ...one, copy: `${"P".repeat(w)}[${i + 1}]` }));
+    const svg = renderSvg(<StateView model={model} state={state} />);
+    const cards = [...svg.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="8"/g)];
+    return { svg, cards: cards.map((m) => m.slice(1).map(Number)) };
+  };
+  for (const count of [3, 4, 5, 8, 13]) {
+    it(`of ${count} keeps its cards apart and in the drawing`, () => {
+      const { svg, cards } = boxes(count, count);
+      expect(svg).toContain("<ellipse");
+      expect(cards).toHaveLength(count);
+      wellFormed(svg);
+      const width = Number(/width="(\d+)"/.exec(svg)![1]);
+      cards.forEach(([x, y, w, h], i) => {
+        expect(x + w).toBeLessThanOrEqual(width);
+        for (const [x2, y2, w2, h2] of cards.slice(0, i)) {
+          expect(x + w <= x2 || x2 + w2 <= x || y + h <= y2 || y2 + h2 <= y).toBe(true);
+        }
+      });
+    });
+  }
+  it("of two is a row", () => {
+    const { svg, cards } = boxes(2, 1);
+    expect(svg).not.toContain("<ellipse");
+    expect(cards[0][1]).toBe(cards[1][1]);
+  });
 });

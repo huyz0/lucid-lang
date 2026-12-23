@@ -375,11 +375,8 @@ pub(super) struct Path {
     cx: Cx,
     loops: BTreeMap<Local, Loop>,
     did: Vec<Did>,
-    /// Where the step started, or the start of the `loop:` that it went back
-    /// to since.
-    from: usize,
-    /// Something has run since ([`Ins::acts`]).
-    ran: bool,
+    /// Where the step started, and each `loop:` that it went back to since.
+    heads: Vec<usize>,
     /// The state after certainly differs from the state before.
     moved: bool,
     /// The process goes on to another place.
@@ -390,6 +387,21 @@ pub(super) struct Path {
     counted: BTreeSet<usize>,
     sent: BTreeSet<usize>,
     received: BTreeSet<usize>,
+}
+
+impl Path {
+    /// Notes a jump back to a `loop:`. The compiler makes sure that each pass
+    /// ends a step, so the step never gets there twice: that way would need a
+    /// value that no case of a `match` takes, for example.
+    fn goes_to(&mut self, prog: &Program, to: usize, from: usize) -> bool {
+        // The next round of a `for`.
+        if to > from || matches!(prog.code[to].i, I::ForNext { .. }) {
+            return true;
+        }
+        let new = !self.heads.contains(&to);
+        self.heads.push(to);
+        new
+    }
 }
 
 /// What an instruction adds to the action.
@@ -1109,7 +1121,6 @@ impl<'m> Writer<'m> {
         while pc != end {
             let ins = &code.prog.code[pc];
             self.spend(ins.span)?;
-            path.ran |= ins.acts;
             if self.simple(ins, &mut path, sink, code)? {
                 if self.events && matches!(ins.i, I::Send { .. }) {
                     return Ok(None);
@@ -1118,6 +1129,7 @@ impl<'m> Writer<'m> {
                 continue;
             }
             match &ins.i {
+                I::Jump(t) if !path.goes_to(code.prog, *t, pc) => return Ok(None),
                 I::Jump(t) => pc = *t,
                 I::Fail(msg) => {
                     sink.assert(format!("Assert(FALSE, {})", quoted(msg)));
@@ -1197,11 +1209,6 @@ impl<'m> Writer<'m> {
         let Some(q) = self.region(code, no.0, join, other, &mut b)? else {
             return Ok(None);
         };
-        // Whether something has run decides what the end of a loop does.
-        let decides = |i: &Ins| matches!(i.i, I::Again { head, .. } if p.from > head);
-        if p.ran != q.ran && code.prog.code.iter().any(decides) {
-            return Ok(None);
-        }
         sink.lets.extend(lets);
         let not = X::new(format!("~{}", c.atom()), NOT, Ty::Bool);
         let may_end = a.may_end() || b.may_end();
@@ -1263,8 +1270,6 @@ impl<'m> Writer<'m> {
         }
         out.cx.view.changes = Rc::new(changes);
         out.counted = p.counted.intersection(&q.counted).copied().collect();
-        // The other side has the same, or it does not matter.
-        out.ran = p.ran;
         out.sent = p.sent.union(&q.sent).copied().collect();
         Ok(Some(out))
     }
@@ -1276,7 +1281,6 @@ impl<'m> Writer<'m> {
             let ins = &code.prog.code[pc];
             let span = ins.span;
             self.spend(span)?;
-            path.ran |= ins.acts;
             let mut sink = Sink::default();
             if self.simple(ins, &mut path, &mut sink, code)? {
                 self.pour(sink, &mut out);
@@ -1284,11 +1288,11 @@ impl<'m> Writer<'m> {
                 continue;
             }
             match &ins.i {
-                I::Jump(t) => pc = *t,
-                I::Again { head, .. } if path.from > *head && !path.ran => {
-                    path.from = *head;
-                    pc = *head;
+                I::Jump(t) if !path.goes_to(code.prog, *t, pc) => {
+                    out.push(Item::Is("FALSE".into()));
+                    return Ok(out);
                 }
+                I::Jump(t) => pc = *t,
                 I::When(c) => {
                     // A handler of a monitor that is not interested changes
                     // nothing.
@@ -1389,7 +1393,7 @@ impl<'m> Writer<'m> {
                     out.push(Item::If(format!("{} = <<>>", rest.atom()), end, more));
                     return Ok(out);
                 }
-                I::Then { next, clear } | I::Again { head: next, clear } => {
+                I::Then { next, clear } => {
                     let (a, at) = code.process.expect("only processes have `then`");
                     self.go_to(&mut path, &mut sink, a, *next);
                     self.keep((&mut path, &mut sink), a, clear, span)?;
@@ -1645,8 +1649,7 @@ impl<'m> Writer<'m> {
             cx: Cx::new(View::now(), me, names),
             loops: BTreeMap::new(),
             did: vec![],
-            from: 0,
-            ran: false,
+            heads: vec![],
             moved: false,
             left: false,
             watching: false,
@@ -1940,11 +1943,8 @@ impl<'m> Writer<'m> {
                 } else {
                     let i = self.binder(&mut path.cx, "i");
                     items.push(Item::Some(i.clone(), format!("DOMAIN {q}")));
-                    // The first of equal messages: the others do the same.
-                    let j = self.binder(&mut path.cx, "j");
-                    items.push(Item::Is(format!(
-                        "\\A {j} \\in 1..({i} - 1): {q}[{j}] # {q}[{i}]"
-                    )));
+                    // The first of equal neighbours: the others do the same.
+                    items.push(Item::Is(format!("({i} > 1 => {q}[{i} - 1] # {q}[{i}])")));
                     let from = if lose { format!("{i} + 1") } else { i.clone() };
                     let (start, end) = match lose {
                         true => (format!("{i} - 1"), from),
@@ -2100,8 +2100,8 @@ impl<'m> Writer<'m> {
                 monitor: false,
             };
             let progress = p.progress.contains(&at);
+            path.heads.push(at);
             let mut then = |w: &mut Writer, p: Path| w.finish(p, progress);
-            path.from = at;
             items.extend(self.run(code, at, path, &mut then)?);
             let name = self.global(&format!("{}_{step}", actor.name), None);
             let mut text = String::new();

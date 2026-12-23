@@ -137,12 +137,12 @@ pub fn key(m: &Model, state: &[Value], unit: u32) -> Option<Key> {
 fn parts(code: &[Ins], at: usize) -> Vec<Span> {
     let first = code[at].span;
     let mut out = vec![Span::new(first.start as usize, first.start as usize)];
-    for pc in step_code(code, at) {
+    for pc in crate::json::step_code(code, at) {
         let span = code[pc].span;
         match code[pc].i {
             I::Jump(_) | I::End => {}
             // These have the span of the whole loop.
-            I::Then { .. } | I::Again { .. } | I::ForInit(..) | I::ForNext { .. } => {
+            I::Then { .. } | I::ForInit(..) | I::ForNext { .. } => {
                 out.push(Span::new(span.start as usize, span.start as usize));
             }
             _ => out.push(span),
@@ -300,12 +300,11 @@ actor W:
         let index = LineIndex::new(src);
         let text = |c: &Covered| format!("{} {:?}", c.place.name, c.place.lines(src, &index));
         let all: Vec<_> = report.coverage.iter().map(text).collect();
-        // Where nothing runs after `then c`, the next pass goes on.
         let expected = [
             "W.start [(6, 7)]",
             "W.a [(8, 9)]",
             "W.b [(5, 5), (10, 12)]",
-            "W.c [(5, 7), (11, 12)]",
+            "W.c [(5, 5), (11, 12)]",
         ];
         assert_eq!(all, expected);
     }

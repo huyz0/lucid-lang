@@ -1,0 +1,37 @@
+# `A[ann]` is equal to `ann`, but `(A[ann], 1)` is not equal to `(ann, 1)`.
+model "Copies and names"
+
+type Name = ann | bob
+var who: Name = ann
+var pair: (Name, 0..1) = (ann, 1)
+var names: set of Name = {ann}
+var at: map Name to 0..1 = map n in Name: 0
+channel net: Name max 1
+channel pairs: (Name, 0..1) max 1
+
+actor A in Name:
+    action Choose:
+        who = me
+        pair = (me, 1)
+        names = names | {ann}
+        at[me] = 1
+        send me on net
+
+action Send:
+    send (A[bob], 0) on pairs
+
+check:
+    deadlock off
+
+expect "itself": always (who == A[ann] or who == A[bob])
+expect "in a pair": always (pair == (A[ann], 1) or pair == (A[bob], 1))
+expect "names in a pair": always (pair == (ann, 1) or pair == (bob, 1))
+expect "in a set": always names == {A[ann]}
+expect "copy in a set": always (A[ann] in names)
+expect "a key": always A[ann] in at
+expect "a place": always at[A[ann]] in 0..1
+expect "in a queue": always (net == [] or net == [A[ann]] or net == [A[bob]])
+expect "names in a queue": always (net == [] or net == [ann] or net == [bob])
+expect "a pair in a queue": always (A[bob], 0) not in pairs
+expect "sets of both": always {a for a in A} == Name
+expect "a subset": always (names subset of {a for a in A})

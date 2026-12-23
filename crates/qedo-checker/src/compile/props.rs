@@ -66,7 +66,10 @@ impl Compiler<'_> {
                         cx.pattern = false;
                         let mut code = Vec::new();
                         self.block(&mut cx, &h.body, &mut code);
-                        code.push(Ins::new(I::End, h.span));
+                        code.push(Ins {
+                            i: I::End,
+                            span: h.span,
+                        });
                         let prog = self.m.programs.len() as u32;
                         self.m.programs.push(Program {
                             code,

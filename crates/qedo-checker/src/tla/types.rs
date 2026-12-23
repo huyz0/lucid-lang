@@ -406,6 +406,9 @@ var flag_map: map 0..1 to bool = {i: true for i in 0..1}
 var flag_keys: map bool to 0..1 = {i: 0 for i in {true, false}}
 var p_map: map 0..1 to P = {i: P[1] for i in 0..1}
 var names: set of N = {}
+var maybe_k: K or none = none
+var maybe_name: N or none = none
+var maybe_names: set of N or none = none
 var ks: set of K = {}
 var name_list: list of N max 2 = []
 var k_list: list of K max 2 = []
@@ -546,6 +549,34 @@ action Stay:
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn knows_what_a_place_makes_of_a_copy() {
+        let types = Types::new();
+        let cases = [
+            ("k", "name", "{ana, ben}"),
+            ("k", "k", "K"),
+            ("k", "maybe_k", "K"),
+            ("k", "maybe_name", "{ana, ben}"),
+            ("maybe_k", "name", "{ana, ben} or none"),
+            ("maybe_k", "maybe_name", "{ana, ben} or none"),
+            ("p", "name", "P"),
+            ("low", "name", "0..1"),
+            ("ks", "names", "set of {ana, ben}"),
+            ("ks", "maybe_names", "set of {ana, ben}"),
+            ("ks", "name_list", "set of K"),
+            ("k_list", "name_list", "list of {ana, ben} max 2"),
+            ("k_map", "name_map", "map 0..1 to {ana, ben}"),
+            ("k_keys", "name_keys", "map {ana, ben} to 0..1"),
+            ("k_pair", "name_pair", "({ana, ben}, bool)"),
+            ("k_pair", "three", "(K, bool)"),
+            ("three", "pair", "(0..1, bool, bool)"),
+        ];
+        for (from, to, want) in cases {
+            let got = placed(&types.0, &types.get(from), &types.get(to));
+            assert_eq!(got.show(&types.0), want, "{from} in the place of {to}");
+        }
     }
 
     #[test]

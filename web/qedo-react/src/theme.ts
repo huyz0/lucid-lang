@@ -20,6 +20,26 @@ export const theme = {
   shade: "#eef1f4",
 };
 
+/** The colour names of `view` blocks, as in Studio. */
+const NAMED: Record<string, string> = {
+  slate: "#656d76",
+  blue: "#0969da",
+  mint: "#3a9d7c",
+  green: "#1a7f37",
+  amber: "#e0a30c",
+  yellow: "#eac54f",
+  orange: "#d9661f",
+  red: "#cf222e",
+};
+
+/** The hex colour that a `view` block asks for, or null if it is not one. */
+export function colourOf(name: string): string | null {
+  if (/^#([\da-f]{3}|[\da-f]{6})$/i.test(name)) {
+    return name;
+  }
+  return Object.hasOwn(NAMED, name) ? NAMED[name] : null;
+}
+
 /** Colours for enum chips without a `view` colour, picked by name. */
 const PALETTE = [
   "#0969da",

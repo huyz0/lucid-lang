@@ -79,7 +79,7 @@ G(self) ==
 
 Lose ==
     /\ \E i \in DOMAIN net:
-         /\ \A j \in 1..(i - 1): net[j] # net[i]
+         /\ (i > 1 => net[i - 1] # net[i])
          /\ net' = SubSeq(net, 1, i - 1) \o SubSeq(net, i + 1, Len(net))
          /\ UNCHANGED <<v0, v1, v2, n1, n2, pc>>
          /\ Record(<<>>, FALSE)

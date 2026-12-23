@@ -1,8 +1,8 @@
 //! Expressions as SMT terms.
 
-use crate::model::{Model, Name, Stop};
+use crate::model::{Channel, Model, Name, Stop};
 use crate::smt;
-use crate::value::{Set, Ty, Val, SMALL};
+use crate::value::{Set, Ty, Val, LONGEST_VALUE, SHORT, SMALL};
 use qedo_core::ast::{
     Arg, BinaryOp as B, CollectionKind, Expr, ExprKind as E, Multiplicity, QuantKind as Q, TypeDef,
     TypeExpr, TypeKind, UnaryOp as U,
@@ -16,10 +16,20 @@ pub type R<T> = Result<T, Stop>;
 /// over the copies, and the position of its process is `A@`.
 pub type State = BTreeMap<String, String>;
 
+/// Longer terms than this take too much memory. Each change of a list or queue
+/// repeats the term of what was there.
+pub const LONGEST: usize = 1_000_000;
+/// The parts of the largest tuple that the solver is told about.
+pub const WIDEST: usize = 8;
+const TOO_WIDE: &str = "a tuple with more than 8 parts";
+
 /// Something that must hold for a step or a rule to have a meaning.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Duty {
     pub cond: String,
+    /// What is true in every run without an error. It is less than `cond`
+    /// inside of `some` and `all`, which stop at the first item that decides.
+    pub sure: String,
     pub why: String,
     /// `line 3`, or `line 3 of lock.qed`.
     pub place: String,
@@ -84,6 +94,13 @@ pub struct Cx<'a> {
     pub labels: Vec<BTreeMap<String, Vec<usize>>>,
     bound: usize,
     quantified: Vec<String>,
+    /// Whether a copy counts as different from its name.
+    exact: bool,
+    /// Whether to leave out steps that can hit an error, instead of only those
+    /// that do.
+    pub strict: bool,
+    /// The last expression looked at.
+    pub at: Span,
 }
 
 pub fn sort(m: &Model, ty: &Ty) -> String {
@@ -126,6 +143,9 @@ impl<'a> Cx<'a> {
             labels: vec![],
             bound: 0,
             quantified: vec![],
+            exact: false,
+            strict: false,
+            at: Span::default(),
         }
     }
 
@@ -143,6 +163,7 @@ impl<'a> Cx<'a> {
         let cond = smt::implies(&smt::and(&self.guards), &cond);
         if cond != "true" {
             self.duties.push(Duty {
+                sure: cond.clone(),
                 cond,
                 why: why.into(),
                 place: self.m.place(span),
@@ -172,6 +193,17 @@ impl<'a> Cx<'a> {
                     Some(Name::Const(e)) => {
                         let set = self.eval(&env, e)?;
                         let set = self.set(set, e.span)?;
+                        match &set.elem {
+                            Ty::Actor(a) => {
+                                let all = self.copies(*a)?;
+                                if (&all.range, &all.items) == (&set.range, &set.items) {
+                                    return Ok(set.elem);
+                                }
+                                return self.stop(t.span, "a type from this constant");
+                            }
+                            Ty::OneOf { .. } | Ty::Int | Ty::Range(..) => {}
+                            _ => return self.stop(t.span, "a type from this constant"),
+                        }
                         // The range of a filtered set also has other values.
                         if let Some((lo, hi)) = &set.range {
                             if set.cond == smt::between(lo, &set.var, hi) {
@@ -192,6 +224,7 @@ impl<'a> Cx<'a> {
                 },
             },
             TypeKind::Range { lo, hi } => Ty::Range(self.int(&env, lo)?, self.int(&env, hi)?),
+            TypeKind::Tuple(ts) if ts.len() > WIDEST => return self.stop(t.span, TOO_WIDE),
             TypeKind::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| self.ty(t)).collect::<R<_>>()?),
             TypeKind::Set(t) => Ty::Set(Box::new(self.member_type(t)?)),
             TypeKind::List { elem, max } => {
@@ -200,8 +233,39 @@ impl<'a> Cx<'a> {
             TypeKind::Map { key, value } => {
                 Ty::Map(Box::new(self.member_type(key)?), Box::new(self.ty(value)?))
             }
-            TypeKind::Optional(t) => Ty::Opt(Box::new(self.ty(t)?)),
+            TypeKind::Optional(t) => match self.ty(t)? {
+                // `none` is one value, however often a type adds it.
+                ty @ Ty::Opt(_) => ty,
+                ty => Ty::Opt(Box::new(ty)),
+            },
         })
+    }
+
+    /// A range that a type spells out has a value, and a list a length, or the
+    /// model has an error. The set of a constant can be empty.
+    pub fn size_facts(&mut self, t: &TypeExpr, facts: &mut Vec<String>) -> R<()> {
+        match &t.kind {
+            // The declaration of the type has its own facts.
+            TypeKind::Named(_) => Ok(()),
+            TypeKind::Range { .. } => {
+                if let Ty::Range(lo, hi) = self.ty(t)? {
+                    facts.push(smt::less("<=", &lo, &hi));
+                }
+                Ok(())
+            }
+            TypeKind::List { elem, max } => {
+                let empty = State::new();
+                let max = self.int(&Env::new(&empty), max)?;
+                facts.push(smt::less("<=", "0", &max));
+                self.size_facts(elem, facts)
+            }
+            TypeKind::Optional(t) | TypeKind::Set(t) => self.size_facts(t, facts),
+            TypeKind::Map { key, value } => {
+                self.size_facts(key, facts)?;
+                self.size_facts(value, facts)
+            }
+            TypeKind::Tuple(ts) => ts.iter().try_for_each(|t| self.size_facts(t, facts)),
+        }
     }
 
     fn member_type(&mut self, t: &TypeExpr) -> R<Ty> {
@@ -264,7 +328,11 @@ impl<'a> Cx<'a> {
             }
             Multiplicity::In(e) => {
                 let keys = self.eval(&env, e)?;
-                self.set(keys, e.span)
+                let keys = self.set(keys, e.span)?;
+                if sort(self.m, &keys.elem) != "Int" {
+                    return self.stop(e.span, "copies with these keys");
+                }
+                Ok(keys)
             }
         }
     }
@@ -420,6 +488,14 @@ impl<'a> Cx<'a> {
             }
             Ty::List(t, max) => {
                 let len = format!("(len {term})");
+                if let Some(places) = short(term, max) {
+                    let mut all = vec![smt::between("0", &len, max)];
+                    for (i, held) in places {
+                        let item = smt::select(&format!("(items {term})"), &i);
+                        all.push(smt::implies(&held, &self.fits(t, &item)?));
+                    }
+                    return Ok(smt::and(all));
+                }
                 let var = self.fresh();
                 let item = self.fits(t, &smt::select(&format!("(items {term})"), &var))?;
                 let inside = smt::and([smt::less("<=", "0", &var), smt::less("<", &var, &len)]);
@@ -439,14 +515,44 @@ impl<'a> Cx<'a> {
         variants.iter().map(test).collect()
     }
 
+    /// The variants of a union, or a record as the only one, without a name.
+    pub fn names(&self, at: usize) -> Vec<Option<String>> {
+        match self.m.types[at].1 {
+            TypeDef::Union(vs) => vs.iter().map(|v| Some(v.name.name.clone())).collect(),
+            _ => vec![None],
+        }
+    }
+
+    /// Works out a term again, after a value has taken the place of a name.
+    pub fn fold(&self, term: &str) -> String {
+        smt::fold(term, &|selector| {
+            if let Some(at) = selector.strip_prefix("at") {
+                return at.split_once("of")?.0.parse().ok();
+            }
+            let (of, name) = selector.strip_prefix("f!")?.split_once('!')?;
+            let position = |at: usize, variant: usize| {
+                let fields = self.m.fields(at, variant);
+                fields.iter().position(|f| f.name.name == name)
+            };
+            self.m
+                .types
+                .iter()
+                .enumerate()
+                .find_map(|(at, t)| match t.1 {
+                    TypeDef::Union(vs) => position(at, vs.iter().position(|v| v.name.name == of)?),
+                    _ => (t.0 == of).then(|| position(at, 0))?,
+                })
+        })
+    }
+
     /// The selector of a field of a record or variant.
-    fn selector(&self, at: usize, variant: usize, field: usize) -> String {
+    pub fn selector(&self, at: usize, variant: usize, field: usize) -> String {
         let (name, def) = self.m.types[at];
         let of = match def {
             TypeDef::Union(variants) => &variants[variant].name.name,
             _ => name,
         };
-        format!("f_{of}_{}", self.m.fields(at, variant)[field].name.name)
+        format!("f!{of}!{}", self.m.fields(at, variant)[field].name.name)
     }
 
     fn fields_fit(&mut self, at: usize, variant: usize, term: &str) -> R<String> {
@@ -466,9 +572,13 @@ impl<'a> Cx<'a> {
         mut part: impl FnMut(&mut Self, &str) -> R<String>,
     ) -> R<String> {
         if let Some(items) = &set.items {
-            let mut all = vec![];
+            let (mut all, mut len) = (vec![], 0);
             for (item, cond) in items {
                 let holds = self.under(cond.clone(), |cx| part(cx, item))?;
+                len += holds.len();
+                if len > LONGEST_VALUE {
+                    return self.stop(self.at, "an expression that gets this long");
+                }
                 all.push(smt::implies(cond, &holds));
             }
             return Ok(smt::and(all));
@@ -492,6 +602,7 @@ impl<'a> Cx<'a> {
         self.quantified.pop();
         for duty in &mut self.duties[start..] {
             duty.cond = forall(var, sort, &duty.cond);
+            duty.sure = forall(var, sort, &duty.sure);
         }
         result
     }
@@ -499,9 +610,28 @@ impl<'a> Cx<'a> {
     // ---- Values ----
 
     pub fn int(&mut self, env: &Env, e: &Expr) -> R<String> {
-        match self.eval(env, e)? {
+        let value = self.eval(env, e)?;
+        match self.present(&value, e.span) {
             Val::Term(ty, term) if ty.is_int() => Ok(term),
             _ => self.stop(e.span, "this value as a number"),
+        }
+    }
+
+    /// A value where `none` is an error.
+    pub fn present(&mut self, v: &Val, span: Span) -> Val {
+        let Val::Term(Ty::Opt(ty), term) = v else {
+            return v.clone();
+        };
+        self.must(smt::not(&is_none(term)), "the value is `none`", span);
+        Val::Term((**ty).clone(), some(term))
+    }
+
+    /// A number where any other value is an error.
+    pub fn number(&mut self, v: &Val, span: Span) -> R<String> {
+        match self.present(v, span) {
+            // Not a copy, although it can be stored as its number.
+            Val::Term(ty, term) if ty.is_int() => Ok(term),
+            _ => self.stop(span, "this value as a number"),
         }
     }
 
@@ -512,13 +642,28 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// A set, where the checker refuses lists and maps.
+    fn only_set(&mut self, value: Val, span: Span) -> R<Set> {
+        if !is_set(&value) {
+            return self.stop(span, "this value as a set");
+        }
+        self.set(value, span)
+    }
+
     /// A value as a set, a list as the set of its items, and a map as the set
     /// of its keys.
     pub fn set(&mut self, value: Val, span: Span) -> R<Set> {
         Ok(match value {
-            Val::Set(s) => *s,
+            // Of its own, because one set can go through another use of itself.
+            Val::Set(s) | Val::Map { keys: s, .. } => {
+                let var = self.fresh();
+                Set {
+                    cond: s.cond.replace(&s.var, &var),
+                    var,
+                    ..*s
+                }
+            }
             Val::Empty => self.items(Ty::Int, vec![]),
-            Val::Map { keys, .. } => *keys,
             Val::Term(Ty::Map(k, _), _) => self.all(&k)?,
             Val::Term(Ty::Set(t), term) => {
                 let all = self.all(&t)?;
@@ -557,6 +702,41 @@ impl<'a> Cx<'a> {
             }
             _ => return self.stop(span, "going through this value"),
         })
+    }
+
+    /// The values a `for` goes through, in its order, and whether each one is
+    /// there. The members of a set come in the order of their values.
+    pub fn in_order(&mut self, value: Val, span: Span) -> R<Vec<(Val, String)>> {
+        match &value {
+            Val::List(vs) => return Ok(vs.iter().map(|v| (v.clone(), "true".into())).collect()),
+            Val::Term(Ty::List(_, max), term) => {
+                let Some(places) = short(term, max) else {
+                    return self.stop(span, "`for` over a list of any size");
+                };
+                let item = |(at, held): (String, String)| (self.item(&value, &at), held);
+                return Ok(places.into_iter().map(item).collect());
+            }
+            _ => {}
+        }
+        let set = self.set(value, span)?;
+        let Some(items) = set.items else {
+            return self.stop(span, "`for` over a set of any size");
+        };
+        let value = |(item, held)| (Val::Term(set.elem.clone(), item), held);
+        if items.len() < 2 {
+            return Ok(items.into_iter().map(value).collect());
+        }
+        let mut sorted: BTreeMap<Place, (String, String)> = BTreeMap::new();
+        for (item, held) in items {
+            let Some(place) = place(&set.elem, &item) else {
+                let what = "`for` over values in an order that depends on the state";
+                return self.stop(span, what);
+            };
+            // An item written twice counts once.
+            let (_, before) = sorted.entry(place).or_insert((item, "false".into()));
+            *before = smt::or([&*before, &held]);
+        }
+        Ok(sorted.into_values().map(value).collect())
     }
 
     /// The type of a value, if it has a definite one.
@@ -620,12 +800,33 @@ impl<'a> Cx<'a> {
         })
     }
 
+    /// Stops at a map without a value for some key of its type, since the
+    /// type that is worked out for it would then need one.
+    fn has_every_key(&mut self, v: &Val, span: Span) -> R<()> {
+        match v {
+            Val::Map { keys, value } => {
+                let all = self.all(&keys.elem)?;
+                let same = keys.cond.replace(&keys.var, &all.var) == all.cond
+                    || self.same_members(keys, &all, span)? == "true";
+                if !same {
+                    return self.stop(span, "a map with some of the keys here");
+                }
+                self.has_every_key(value, span)
+            }
+            Val::Tuple(vs) | Val::List(vs) => {
+                vs.iter().try_for_each(|v| self.has_every_key(v, span))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// A type with all of these values. Types that say nothing about a part,
     /// such as `none` in a pair, are not supported.
     fn type_of_all(&mut self, values: &[&Val], span: Span) -> R<Option<Ty>> {
         let mut all: Option<Ty> = None;
         let mut none = false;
         for v in values {
+            self.has_every_key(v, span)?;
             let ty = match (v, self.type_of(v)) {
                 (_, Some(ty)) => ty,
                 (Val::None, _) => {
@@ -660,29 +861,28 @@ impl<'a> Cx<'a> {
 
     /// The term of a value stored with a type.
     pub fn store(&mut self, v: &Val, ty: &Ty, span: Span) -> R<String> {
-        let kind = |t: &Ty| match t {
-            Ty::Actor(_) => 1,
-            Ty::OneOf { names: true, .. } => 2,
-            _ => 0,
+        // The keys of a map can be in another order, or have another type.
+        let fits = match (v, ty) {
+            (Val::Term(Ty::Map(_, have), _), Ty::Map(_, t)) => self.is_kind(have, t)?,
+            (Val::Term(have, _), _) => self.is_kind(have, ty)?,
+            _ => true,
         };
         let own = sort(self.m, ty);
         if matches!(
             (ty, v),
-            (Ty::Tuple(_), Val::Tuple(_)) | (Ty::List(..), Val::List(_))
+            (Ty::Tuple(_), Val::Tuple(_)) | (Ty::List(..), Val::List(_)) | (Ty::Opt(_), _)
         ) {
             self.built.insert(own.clone());
         }
         Ok(match (ty, v) {
-            (Ty::Set(_), Val::Term(have @ Ty::Set(_), _)) if sort(self.m, have) != own => {
+            (Ty::Set(_), Val::Term(Ty::Set(_), _)) if !fits => {
                 let set = self.set(v.clone(), span)?;
                 self.store(&Val::Set(Box::new(set)), ty, span)?
             }
             (
                 Ty::Opt(_) | Ty::Map(..) | Ty::Tuple(_) | Ty::List(..),
                 Val::Term(have @ (Ty::Opt(_) | Ty::Map(..) | Ty::Tuple(_) | Ty::List(..)), _),
-            ) if std::mem::discriminant(ty) == std::mem::discriminant(have)
-                && sort(self.m, have) != own =>
-            {
+            ) if std::mem::discriminant(ty) == std::mem::discriminant(have) && !fits => {
                 return self.stop(span, "a value of another type here");
             }
             (Ty::Opt(_), Val::None) => self.none(ty),
@@ -710,16 +910,18 @@ impl<'a> Cx<'a> {
             }
             (Ty::Map(k, _), Val::Term(Ty::Map(have, _), t)) => {
                 if k != have {
+                    self.same_keys(have, k, span)?;
                     let (wanted, keys) = (self.all(k)?, self.all(have)?);
-                    let whole = self.same_members(&wanted, &keys, span)?;
+                    let whole = self.same_members(&keys, &wanted, span)?;
                     self.must(whole, "the map needs a value for each key", span);
                 }
                 t.clone()
             }
             (Ty::Map(k, t), Val::Map { keys, value }) => {
+                self.same_keys(&keys.elem, k, span)?;
                 let wanted = self.all(k)?;
                 let sort_k = sort(self.m, k);
-                let whole = self.same_members(&wanted, keys, span)?;
+                let whole = self.same_members(keys, &wanted, span)?;
                 self.must(whole, "the map needs a value for each key", span);
                 let var = keys.var.clone();
                 let value =
@@ -757,21 +959,18 @@ impl<'a> Cx<'a> {
                 format!("(lst {} {out})", vs.len())
             }
             (Ty::Bool, Val::Term(Ty::Bool, t)) => t.clone(),
-            // A copy of `actor A in Names` can stand for its name.
-            (Ty::OneOf { .. }, Val::Term(Ty::Actor(a), t))
-                if matches!(self.m.actors[*a].copies, Multiplicity::In(_)) =>
-            {
-                t.clone()
-            }
-            (want, Val::Term(have, t))
-                if sort(self.m, want) == "Int"
-                    && sort(self.m, have) == "Int"
-                    && kind(want) == kind(have) =>
-            {
-                t.clone()
-            }
+            (want, Val::Term(_, t)) if fits && sort(self.m, want) == "Int" => t.clone(),
             _ => return self.stop(span, "a value of another type here"),
         })
+    }
+
+    /// Stops unless keys of one type can be keys of the other. A name is not a
+    /// key where a copy is wanted.
+    fn same_keys(&mut self, have: &Ty, want: &Ty, span: Span) -> R<()> {
+        if self.is_kind(have, want)? {
+            return Ok(());
+        }
+        self.stop(span, "a map with keys of another type here")
     }
 
     /// Some term of a type, for positions nothing reads.
@@ -779,6 +978,9 @@ impl<'a> Cx<'a> {
         let own = sort(self.m, ty);
         let every = |value: &str| format!("((as const {own}) {value})");
         let all = |cx: &mut Self, name: &str, types: &[Ty]| -> R<String> {
+            if types.is_empty() {
+                return Ok(name.into());
+            }
             let parts = types.iter().map(|t| cx.any(t)).collect::<R<Vec<_>>>()?;
             Ok(format!("({name} {})", parts.join(" ")))
         };
@@ -817,24 +1019,20 @@ impl<'a> Cx<'a> {
         for v in values {
             items.push((self.store(v, &elem, span)?, "true".into()));
         }
-        // The type of names lists what the set can hold.
-        let elem = match elem {
-            Ty::OneOf { names, .. } => Ty::OneOf {
-                names,
-                items: items.iter().map(|(i, _)| i.clone()).collect(),
-            },
-            t => t,
-        };
         Ok(self.items(elem, items))
     }
 
     /// The same set with members of a type: `{2}` can be a set of numbers or `none`.
-    fn fit(&mut self, set: &Set, to: &Ty, span: Span) -> R<Set> {
-        if sort(self.m, &set.elem) == sort(self.m, to) {
+    pub fn fit(&mut self, set: &Set, to: &Ty, span: Span) -> R<Set> {
+        if self.is_kind(&set.elem, to)? {
             return Ok(set.clone());
         }
-        let whole = matches!(to, Ty::Opt(t) if sort(self.m, t) == sort(self.m, &set.elem));
+        let whole = match to {
+            Ty::Opt(t) => self.is_kind(&set.elem, t)?,
+            _ => false,
+        };
         let elem = Ty::Opt(Box::new(set.elem.clone()));
+        self.built.insert(sort(self.m, &elem));
         match &set.items {
             Some(items) if items.is_empty() => Ok(self.items(to.clone(), vec![])),
             Some(items) if whole => {
@@ -857,8 +1055,59 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// Runs a part where a copy of `actor A in Names` is not its name. The two
+    /// are equal by themselves, but not inside of other values.
+    fn exactly<T>(&mut self, part: impl FnOnce(&mut Self) -> R<T>) -> R<T> {
+        let before = std::mem::replace(&mut self.exact, true);
+        let result = part(self);
+        self.exact = before;
+        result
+    }
+
+    /// The term of a value that is looked up among others of a type.
+    fn looked_up(&mut self, v: &Val, ty: &Ty, span: Span) -> R<String> {
+        match v {
+            Val::Term(Ty::Actor(_), _) => self.store(v, ty, span),
+            _ => self.exactly(|cx| cx.store(v, ty, span)),
+        }
+    }
+
+    /// Whether a term of one type can stand where the other is wanted. Names,
+    /// numbers and copies are all numbers for the solver, so the same sort is
+    /// not enough.
+    fn is_kind(&mut self, have: &Ty, want: &Ty) -> R<bool> {
+        let nothing = |t: &Ty| matches!(t, Ty::OneOf { items, .. } if items.is_empty());
+        Ok(match (have, want) {
+            _ if have == want => true,
+            _ if nothing(have) || nothing(want) => sort(self.m, have) == sort(self.m, want),
+            (Ty::Actor(a), Ty::OneOf { .. } | Ty::Int | Ty::Range(..)) if !self.exact => {
+                // A copy is stored as the name or number that it stands for.
+                if !matches!(self.m.actors[*a].copies, Multiplicity::In(_)) {
+                    return Ok(false);
+                }
+                let keys = self.copies(*a)?.elem;
+                // Only one level: the key can be a copy too, and is not its name.
+                !matches!(keys, Ty::Actor(_)) && self.is_kind(&keys, want)?
+            }
+            (Ty::OneOf { names: true, .. }, Ty::OneOf { names: true, .. }) => true,
+            (Ty::Opt(x), Ty::Opt(y))
+            | (Ty::Set(x), Ty::Set(y))
+            | (Ty::List(x, _), Ty::List(y, _)) => self.is_kind(x, y)?,
+            (Ty::Map(k, x), Ty::Map(l, y)) => k == l && self.is_kind(x, y)?,
+            (Ty::Tuple(xs), Ty::Tuple(ys)) if xs.len() == ys.len() => {
+                for (x, y) in xs.iter().zip(ys) {
+                    if !self.is_kind(x, y)? {
+                        return Ok(false);
+                    }
+                }
+                true
+            }
+            _ => have.is_int() && want.is_int(),
+        })
+    }
+
     /// Two sets with members of the same type.
-    fn alike(&mut self, a: Set, b: Set, span: Span) -> R<(Set, Set)> {
+    fn same_type(&mut self, a: Set, b: Set, span: Span) -> R<(Set, Set)> {
         let empty = b.items.as_ref().is_some_and(Vec::is_empty);
         if empty || matches!(a.elem, Ty::Opt(_)) {
             let b = self.fit(&b, &a.elem, span)?;
@@ -869,15 +1118,19 @@ impl<'a> Cx<'a> {
     }
 
     fn same_members(&mut self, a: &Set, b: &Set, span: Span) -> R<String> {
-        let (a, b) = self.alike(a.clone(), b.clone(), span)?;
+        let (a, b) = self.same_type(a.clone(), b.clone(), span)?;
         let sort = sort(self.m, &a.elem);
         let one = self.each(&a, &sort, |_, x| Ok(b.has(x)))?;
         let two = self.each(&b, &sort, |_, x| Ok(a.has(x)))?;
         Ok(smt::and([one, two]))
     }
 
+    /// Whether two parts of larger values are equal.
+    fn equal_parts(&mut self, a: &Val, b: &Val, span: Span) -> R<String> {
+        self.exactly(|cx| cx.equal(a, b, span))
+    }
+
     pub fn equal(&mut self, a: &Val, b: &Val, span: Span) -> R<String> {
-        let sets = |v: &Val| matches!(v, Val::Set(_) | Val::Empty | Val::Term(Ty::Set(_), _));
         let maps = |v: &Val| matches!(v, Val::Map { .. } | Val::Empty | Val::Term(Ty::Map(..), _));
         Ok(match (a, b) {
             (Val::None, Val::None) => "true".into(),
@@ -902,30 +1155,33 @@ impl<'a> Cx<'a> {
                 let inner = Val::Term((**x).clone(), some(t));
                 smt::and([smt::not(&is_none(t)), self.equal(&inner, v, span)?])
             }
-            _ if maps(a) && maps(b) && !(sets(a) && sets(b)) => {
+            _ if maps(a) && maps(b) && !(is_set(a) && is_set(b)) => {
                 let (x, y) = (self.set(a.clone(), span)?, self.set(b.clone(), span)?);
                 let key = if matches!(a, Val::Empty) { &y } else { &x };
                 let key = sort(self.m, &key.elem);
-                let keys = self.same_members(&x, &y, span)?;
+                let keys = self.exactly(|cx| cx.same_members(&x, &y, span))?;
+                if sort(self.m, &x.elem) != sort(self.m, &y.elem) {
+                    return self.stop(span, "maps with keys of different types");
+                }
                 if matches!(a, Val::Empty) || matches!(b, Val::Empty) {
                     return Ok(keys);
                 }
                 let values = self.each(&x, &key, |cx, k| {
                     let (p, q) = (cx.at(a, k, span)?, cx.at(b, k, span)?);
-                    cx.equal(&p, &q, span)
+                    cx.equal_parts(&p, &q, span)
                 })?;
                 smt::and([keys, values])
             }
-            _ if sets(a) && sets(b) => {
+            _ if is_set(a) && is_set(b) => {
                 let (x, y) = (self.set(a.clone(), span)?, self.set(b.clone(), span)?);
-                self.same_members(&x, &y, span)?
+                self.exactly(|cx| cx.same_members(&x, &y, span))?
             }
             (Val::List(vs), l @ Val::Term(Ty::List(..), t))
             | (l @ Val::Term(Ty::List(..), t), Val::List(vs)) => {
                 let mut all = vec![smt::eq(&format!("(len {t})"), &vs.len().to_string())];
                 for (i, v) in vs.iter().enumerate() {
                     let item = self.item(l, &i.to_string());
-                    all.push(self.equal(v, &item, span)?);
+                    all.push(self.equal_parts(v, &item, span)?);
                 }
                 smt::and(all)
             }
@@ -933,7 +1189,7 @@ impl<'a> Cx<'a> {
             (Val::List(x), Val::List(y)) => {
                 let mut all = vec![];
                 for (p, q) in x.iter().zip(y) {
-                    all.push(self.equal(p, q, span)?);
+                    all.push(self.equal_parts(p, q, span)?);
                 }
                 smt::and(all)
             }
@@ -943,18 +1199,21 @@ impl<'a> Cx<'a> {
                 let inside = self.range("0".into(), last)?;
                 let items = self.each(&inside, "Int", |cx, i| {
                     let (p, q) = (cx.item(a, i), cx.item(b, i));
-                    cx.equal(&p, &q, span)
+                    cx.equal_parts(&p, &q, span)
                 })?;
                 smt::and([smt::eq(&len, &format!("(len {t})")), items])
             }
             _ if width(a).is_some() && width(a) == width(b) => {
                 let mut all = vec![];
                 for i in 0..width(a).unwrap_or(0) {
-                    all.push(self.equal(&part(a, i), &part(b, i), span)?);
+                    all.push(self.equal_parts(&part(a, i), &part(b, i), span)?);
                 }
                 smt::and(all)
             }
-            (Val::Record(at, _) | Val::Term(Ty::Record(at), _), _) => {
+            (
+                Val::Record(at, _) | Val::Term(Ty::Record(at), _),
+                Val::Record(of, _) | Val::Term(Ty::Record(of), _),
+            ) if at == of => {
                 let mut all = vec![];
                 for i in 0..self.m.fields(*at, 0).len() {
                     let (p, q) = (self.record_part(a, i, span)?, self.record_part(b, i, span)?);
@@ -1020,16 +1279,20 @@ impl<'a> Cx<'a> {
 
     /// The key of a map or the id of a copy, as a term.
     fn key(&mut self, set: &Set, key: &Val, why: &str, span: Span) -> R<String> {
-        let term = self.store(key, &set.elem, span)?;
+        let term = self.looked_up(key, &set.elem, span)?;
         self.must(set.has(&term), why, span);
         Ok(term)
     }
 
     pub fn copy(&mut self, actor: usize, key: &Val, span: Span) -> R<String> {
-        if let Val::Term(Ty::Actor(a), t) = key {
-            if *a == actor {
-                return Ok(t.clone());
+        let key = &self.present(key, span);
+        match key {
+            Val::Term(Ty::Actor(a), t) if *a == actor => return Ok(t.clone()),
+            // Also not the copy with the same key.
+            Val::Term(Ty::Actor(_), _) => {
+                return self.stop(span, "a copy of another actor as an index")
             }
+            _ => {}
         }
         let copies = self.copies(actor)?;
         let name = self.m.actors[actor].name;
@@ -1044,14 +1307,14 @@ impl<'a> Cx<'a> {
                 self.at(base, &key, span)
             }
             Val::Term(Ty::List(..), t) => {
-                let i = self.store(i, &Ty::Int, span)?;
+                let i = self.number(i, span)?;
                 let len = format!("(len {t})");
                 let inside = smt::and([smt::less("<=", "0", &i), smt::less("<", &i, &len)]);
                 self.must(inside, "the position is outside of the list", span);
                 Ok(self.item(base, &i))
             }
             _ => {
-                let i = self.store(i, &Ty::Int, span)?;
+                let i = self.number(i, span)?;
                 let at = smt::number(&i).and_then(|n| usize::try_from(n).ok());
                 match (at, width(base)) {
                     (Some(at), Some(n)) if at < n => Ok(part(base, at)),
@@ -1073,7 +1336,9 @@ impl<'a> Cx<'a> {
                     return self.stop(span, "this field");
                 };
                 let ty = self.ty(&var.ty)?;
-                let array = &env.state[&format!("{}.{name}", actor.name)];
+                let Some(array) = env.state.get(&format!("{}.{name}", actor.name)) else {
+                    return self.stop(span, "a variable here");
+                };
                 Ok(Val::Term(ty, smt::select(array, id)))
             }
             Val::Record(at, _) | Val::Term(Ty::Record(at), _) => {
@@ -1139,6 +1404,9 @@ impl<'a> Cx<'a> {
         let other = smt::not(cond);
         let (x, y) = (self.set(a.clone(), span)?, self.set(b.clone(), span)?);
         let elem = self.join(&x.elem, &y.elem, span)?;
+        if sort(self.m, &x.elem) != sort(self.m, &y.elem) {
+            return self.stop(span, "a choice between maps with keys of different types");
+        }
         let part = |set: &Set, cond: &str, key: &str| smt::and([cond, &set.has(key)]);
         let has = |key: &str| smt::or([part(&x, cond, key), part(&y, &other, key)]);
         let items = x.items.as_ref().zip(y.items.as_ref()).map(|(x, y)| {
@@ -1166,6 +1434,16 @@ impl<'a> Cx<'a> {
     // ---- Expressions ----
 
     pub fn eval(&mut self, env: &Env, e: &Expr) -> R<Val> {
+        self.at = e.span;
+        let value = self.eval_any(env, e)?;
+        self.at = e.span;
+        match value.too_long() {
+            true => self.stop(e.span, "an expression that gets this long"),
+            false => Ok(value),
+        }
+    }
+
+    fn eval_any(&mut self, env: &Env, e: &Expr) -> R<Val> {
         let span = e.span;
         Ok(match &e.kind {
             E::Int(n) => Val::int(smt::int(*n)),
@@ -1179,12 +1457,16 @@ impl<'a> Cx<'a> {
             }
             E::Index { base, index } => {
                 if let E::Name(n) = &base.kind {
-                    let own = env.me.as_ref().is_some_and(|(a, _)| {
-                        let actor = &self.m.actors[*a];
-                        let var = actor.vars.iter().any(|v| v.name.name == n.name);
-                        var || actor.defs.contains_key(n.name.as_str())
-                    });
-                    let hidden = own || env.locals.iter().any(|(l, _)| *l == n.name);
+                    let hidden = self.is_own(env, &n.name);
+                    if let (Some(Name::Channel(c)), false) =
+                        (self.m.names.get(n.name.as_str()), hidden)
+                    {
+                        if let Some(a) = self.m.channels[*c].per {
+                            let key = self.eval(env, index)?;
+                            let copy = self.copy(a, &key, span)?;
+                            return self.messages(env, *c, Some(&copy), span);
+                        }
+                    }
                     if let (Some(Name::Actor(a)), false) =
                         (self.m.names.get(n.name.as_str()), hidden)
                     {
@@ -1208,7 +1490,16 @@ impl<'a> Cx<'a> {
                     let Some((_, v)) = fields.iter().find(|(n, _)| n.name == f.name.name) else {
                         return self.stop(span, "this record");
                     };
-                    values.push(self.eval(env, v)?);
+                    let mut value = self.eval(env, v)?;
+                    let ty = self.ty(&f.ty)?;
+                    if !matches!(ty, Ty::Opt(_)) {
+                        value = self.present(&value, span);
+                    }
+                    let term = self.store(&value, &ty, span)?;
+                    let fits = self.fits(&ty, &term)?;
+                    let why = format!("`{}` gets a value outside its type", f.name.name);
+                    self.must(fits, why, span);
+                    values.push(Val::Term(ty, term));
                 }
                 Val::Record(*at, values)
             }
@@ -1236,6 +1527,7 @@ impl<'a> Cx<'a> {
                 let b = self.under(smt::not(&c), |cx| cx.eval(env, otherwise))?;
                 return self.choose(&c, a, b, span);
             }
+            E::Tuple(es) if es.len() > WIDEST => return self.stop(span, TOO_WIDE),
             E::Tuple(es) => Val::Tuple(self.values(env, es)?),
             E::List(es) => Val::List(self.values(env, es)?),
             E::Set(es) => {
@@ -1250,7 +1542,8 @@ impl<'a> Cx<'a> {
                 let keys = self.set(keys, span)?;
                 let mut value: Option<Val> = None;
                 let items = keys.items.clone().unwrap_or_default();
-                for ((key, _), v) in items.iter().zip(&values).rev() {
+                // The last one counts if a key is there twice.
+                for ((key, _), v) in items.iter().zip(&values) {
                     let v = self.eval(env, v)?;
                     value = Some(match value {
                         Some(rest) => {
@@ -1307,20 +1600,34 @@ impl<'a> Cx<'a> {
                 body,
             } => {
                 let over = self.eval(env, domain)?;
-                if is_list(&over) && matches!(kind, Q::Count | Q::Sum) {
-                    // It takes an item as often as the list has it.
-                    return self.stop(span, "a count or sum over a list");
-                }
-                let domain = self.set(over, domain.span)?;
+                let list = Some(over.clone()).filter(|v| matches!(v, Val::Term(Ty::List(..), _)));
+                let domain = match (&list, kind) {
+                    // Through the positions, which needs no search for one.
+                    // An item counts as often as the list has it.
+                    (Some(Val::Term(Ty::List(_, max), t)), _)
+                        if *kind != Q::Map && short(t, max).is_some() =>
+                    {
+                        self.items(Ty::Int, short(t, max).unwrap_or_default())
+                    }
+                    (Some(Val::Term(_, t)), Q::All | Q::ForEach | Q::Some) => {
+                        let last = smt::math("-", &format!("(len {t})"), "1");
+                        self.range("0".into(), last)?
+                    }
+                    (_, Q::Count | Q::Sum) if is_list(&over) => {
+                        return self.stop(span, "a count or sum over a list of any size");
+                    }
+                    _ => self.set(over, domain.span)?,
+                };
                 let names: Vec<_> = names.iter().map(|n| n.name.as_str()).collect();
                 let filter = filter.as_deref();
+                let over = Over { domain, list };
                 match kind {
                     Q::All | Q::ForEach => {
-                        Val::bool(self.quantify(env, &names, &domain, filter, body, true)?)
+                        Val::bool(self.quantify(env, &names, &over, filter, body, true)?)
                     }
-                    Q::Some => Val::bool(self.quantify(env, &names, &domain, filter, body, false)?),
+                    Q::Some => Val::bool(self.quantify(env, &names, &over, filter, body, false)?),
                     Q::Map => match (names.as_slice(), filter) {
-                        ([name], None) => return self.map(env, name, domain, body),
+                        ([name], None) => return self.map(env, name, over.domain, body),
                         _ => return self.stop(span, "this map"),
                     },
                     Q::Choose => return self.stop(span, "`choose`"),
@@ -1329,8 +1636,8 @@ impl<'a> Cx<'a> {
                         let [name] = names.as_slice() else {
                             return self.stop(span, "a count with several names");
                         };
-                        return self.total(&domain, count, span, |cx, item| {
-                            let env = env.bind(name, Val::Term(domain.elem.clone(), item.into()));
+                        return self.total(&over.domain, count, span, |cx, at| {
+                            let env = env.bind(name, over.item(cx, at));
                             let in_filter = match filter {
                                 Some(f) => cx.truth(&env, f)?,
                                 None => "true".into(),
@@ -1352,14 +1659,20 @@ impl<'a> Cx<'a> {
                 let Some(places) = self.labels[a].get(&step.name) else {
                     return self.stop(span, "this step");
                 };
-                let at = smt::select(&env.state[&format!("{}@", self.m.actors[a].name)], &id);
+                let Some(at) = env.state.get(&format!("{}@", self.m.actors[a].name)) else {
+                    return self.stop(span, "the step of a process here");
+                };
+                let at = smt::select(at, &id);
                 let places = places.iter().map(|p| smt::eq(&at, &p.to_string()));
                 Val::bool(smt::or(places))
             }
             E::IsDone(subject) => {
                 let (a, id) = self.actor(env, subject)?;
                 let Some(at) = env.state.get(&format!("{}@", self.m.actors[a].name)) else {
-                    return Ok(Val::bool("false".into()));
+                    return match self.m.actors[a].process {
+                        None => Ok(Val::bool("false".into())),
+                        Some(_) => self.stop(span, "the step of a process here"),
+                    };
                 };
                 Val::bool(smt::eq(&smt::select(at, &id), &smt::int(-1)))
             }
@@ -1434,7 +1747,7 @@ impl<'a> Cx<'a> {
         self.only_equal(&ty, span)?;
         let term = self.store(&value, &ty, span)?;
         let cond = smt::and([&domain.cond, &cond]);
-        if term == var {
+        if term == var && ty == domain.elem {
             return Ok(Val::Set(Box::new(Set {
                 cond,
                 array: None,
@@ -1457,7 +1770,7 @@ impl<'a> Cx<'a> {
         &mut self,
         env: &Env,
         names: &[&str],
-        domain: &Set,
+        over: &Over,
         filter: Option<&Expr>,
         body: &Expr,
         all: bool,
@@ -1475,15 +1788,19 @@ impl<'a> Cx<'a> {
             });
         };
         // Each name needs a variable of its own.
-        let mut own = domain.clone();
+        let mut own = over.domain.clone();
         own.var = self.fresh();
-        own.cond = domain.cond.replace(&domain.var, &own.var);
+        own.cond = own.cond.replace(&over.domain.var, &own.var);
         let sort = sort(self.m, &own.elem);
-        let holds = self.each(&own, &sort, |cx, item| {
-            let env = env.bind(name, Val::Term(domain.elem.clone(), item.into()));
-            let part = cx.quantify(&env, rest, domain, filter, body, all)?;
+        let start = self.duties.len();
+        let holds = self.each(&own, &sort, |cx, at| {
+            let env = env.bind(name, over.item(cx, at));
+            let part = cx.quantify(&env, rest, over, filter, body, all)?;
             Ok(if all { part } else { smt::not(&part) })
         })?;
+        for duty in &mut self.duties[start..] {
+            duty.sure = smt::implies(&holds, &duty.sure);
+        }
         Ok(if all { holds } else { smt::not(&holds) })
     }
 
@@ -1536,6 +1853,16 @@ impl<'a> Cx<'a> {
         Ok(Val::int(name))
     }
 
+    /// Whether a name here is a local one or belongs to the actor, so that it
+    /// hides one of the model.
+    fn is_own(&self, env: &Env, name: &str) -> bool {
+        let of_actor = |(a, _): &(usize, String)| {
+            let actor = &self.m.actors[*a];
+            actor.vars.iter().any(|v| v.name.name == name) || actor.defs.contains_key(name)
+        };
+        env.locals.iter().any(|(l, _)| l == name) || env.me.as_ref().is_some_and(of_actor)
+    }
+
     fn name(&mut self, env: &Env, name: &str, span: Span) -> R<Val> {
         if let Some((_, v)) = env.locals.iter().rev().find(|(n, _)| n == name) {
             return Ok(v.clone());
@@ -1550,7 +1877,7 @@ impl<'a> Cx<'a> {
                 return self.field(env, &me, name, span);
             }
             if let Some(def) = actor.defs.get(name) {
-                return self.apply(env, def, vec![], span);
+                return self.apply(env, def, vec![], true, span);
             }
         }
         Ok(match self.m.names.get(name) {
@@ -1577,7 +1904,7 @@ impl<'a> Cx<'a> {
                 };
                 Val::Term(self.ty(&v.ty)?, term.clone())
             }
-            Some(Name::Def(d)) => return self.apply(env, d, vec![], span),
+            Some(Name::Def(d)) => return self.apply(env, d, vec![], false, span),
             Some(Name::Actor(a)) => {
                 let ty = Ty::Actor(*a);
                 match self.m.actors[*a].copies {
@@ -1589,8 +1916,29 @@ impl<'a> Cx<'a> {
                 let ty = self.declared(def, *at)?;
                 Val::Set(Box::new(self.all(&ty)?))
             }
+            Some(Name::Channel(c)) => return self.messages(env, *c, None, span),
             None => return self.stop(span, &format!("the name `{name}`")),
         })
+    }
+
+    /// The messages that wait in a channel, as a list.
+    fn messages(&mut self, env: &Env, at: usize, copy: Option<&str>, span: Span) -> R<Val> {
+        let channel = &self.m.channels[at];
+        let Some(all) = env.state.get(channel.name) else {
+            return self.stop(span, "a channel here");
+        };
+        let term = match copy {
+            Some(id) => smt::select(all, id),
+            None => all.clone(),
+        };
+        Ok(Val::Term(self.queue_type(channel)?, term))
+    }
+
+    /// The type of a list with the messages of one queue.
+    pub fn queue_type(&mut self, channel: &Channel) -> R<Ty> {
+        let empty = State::new();
+        let capacity = self.int(&Env::new(&empty), channel.capacity)?;
+        Ok(Ty::List(Box::new(self.ty(channel.message)?), capacity))
     }
 
     fn apply(
@@ -1598,6 +1946,7 @@ impl<'a> Cx<'a> {
         env: &Env,
         def: &qedo_core::ast::DefDecl,
         args: Vec<Val>,
+        own: bool,
         span: Span,
     ) -> R<Val> {
         if env.depth > 32 {
@@ -1607,6 +1956,8 @@ impl<'a> Cx<'a> {
         let inner = Env {
             locals: locals.collect(),
             depth: env.depth + 1,
+            // A definition of the model does not see the names of an actor.
+            me: env.me.clone().filter(|_| own),
             ..env.clone()
         };
         self.eval(&inner, &def.body)
@@ -1623,7 +1974,9 @@ impl<'a> Cx<'a> {
             .and_then(|(a, _)| self.m.actors[*a].defs.get(name));
         let global = match self.m.names.get(name) {
             Some(Name::Def(d)) => Some(d),
-            Some(Name::Variant(at, v)) => return self.variant(env, *at, *v, args, span),
+            Some(Name::Variant(at, v)) if own.is_none() => {
+                return self.variant(env, *at, *v, args, span)
+            }
             _ => None,
         };
         let mut values = vec![];
@@ -1631,7 +1984,7 @@ impl<'a> Cx<'a> {
             values.push(self.eval(env, &a.value)?);
         }
         match own.or(global) {
-            Some(def) => self.apply(env, def, values, span),
+            Some(def) => self.apply(env, def, values, own.is_some(), span),
             None => self.builtin(name, &values, span),
         }
     }
@@ -1647,7 +2000,10 @@ impl<'a> Cx<'a> {
             let Some((_, arg)) = arg else {
                 return self.stop(span, "this message");
             };
-            let value = self.eval(env, &arg.value)?;
+            let mut value = self.eval(env, &arg.value)?;
+            if !matches!(ty, Ty::Opt(_)) {
+                value = self.present(&value, span);
+            }
             let term = self.store(&value, ty, span)?;
             let fits = self.fits(ty, &term)?;
             self.must(
@@ -1681,7 +2037,10 @@ impl<'a> Cx<'a> {
                 Val::int(smt::ite(&smt::less(op, &a, &b), &a, &b))
             }
             ("min" | "max" | "first" | "last", [v]) if !is_list(v) => {
-                let set = self.set(v.clone(), span)?;
+                let set = match name {
+                    "min" | "max" => self.set(v.clone(), span)?,
+                    _ => self.only_set(v.clone(), span)?,
+                };
                 self.extreme(&set, matches!(name, "min" | "first"), span)?
             }
             ("abs", [v]) => {
@@ -1734,10 +2093,12 @@ impl<'a> Cx<'a> {
             ("with" | "without", [s, v]) => {
                 let one = self.members(&[v], span)?;
                 let op = if name == "with" { B::Union } else { B::Sub };
-                let set = self.set(s.clone(), span)?;
+                let set = self.only_set(s.clone(), span)?;
                 self.combine(op, set, one, span)?
             }
-            ("keys", [v]) => Val::Set(Box::new(self.set(v.clone(), span)?)),
+            ("keys", [v @ (Val::Map { .. } | Val::Empty | Val::Term(Ty::Map(..), _))]) => {
+                Val::Set(Box::new(self.set(v.clone(), span)?))
+            }
             _ => return self.stop(span, &format!("`{name}`")),
         })
     }
@@ -1782,7 +2143,7 @@ impl<'a> Cx<'a> {
             };
             return Ok(Val::Set(Box::new(rest)));
         }
-        let (a, b) = self.alike(a, b, span)?;
+        let (a, b) = self.exactly(|cx| cx.same_type(a, b, span))?;
         let elem = match op {
             B::Union => self.join(&a.elem, &b.elem, span)?,
             _ => a.elem.clone(),
@@ -1858,42 +2219,40 @@ impl<'a> Cx<'a> {
         }
         let a = self.eval(env, lhs)?;
         let b = self.eval(env, rhs)?;
-        let sets = |v: &Val| matches!(v, Val::Set(_) | Val::Empty | Val::Term(Ty::Set(_), _));
         Ok(match op {
             B::Eq => Val::bool(self.equal(&a, &b, span)?),
             B::Ne => Val::bool(smt::not(&self.equal(&a, &b, span)?)),
             B::In | B::NotIn => {
+                let map = matches!(b, Val::Map { .. } | Val::Term(Ty::Map(..), _));
                 let set = self.set(b, rhs.span)?;
-                let held = self.contains(&set, &a, span)?;
+                let held = match map {
+                    // A key is equal to a copy only if it is one.
+                    true => self.exactly(|cx| cx.contains(&set, &a, span))?,
+                    false => self.contains(&set, &a, span)?,
+                };
                 Val::bool(if op == B::In { held } else { smt::not(&held) })
             }
             B::Range => {
-                let (lo, hi) = (
-                    self.store(&a, &Ty::Int, span)?,
-                    self.store(&b, &Ty::Int, span)?,
-                );
+                let (lo, hi) = (self.number(&a, span)?, self.number(&b, span)?);
                 Val::Set(Box::new(self.range(lo, hi)?))
             }
             B::Subset => {
-                let (a, b) = (self.set(a, span)?, self.set(b, span)?);
-                let (a, b) = self.alike(a, b, span)?;
+                let (a, b) = (self.only_set(a, span)?, self.only_set(b, span)?);
+                let (a, b) = self.exactly(|cx| cx.same_type(a, b, span))?;
                 let sort = sort(self.m, &a.elem);
                 Val::bool(self.each(&a, &sort, |_, x| Ok(b.has(x)))?)
             }
             B::Union | B::Intersect => {
-                let (a, b) = (self.set(a, span)?, self.set(b, span)?);
+                let (a, b) = (self.only_set(a, span)?, self.only_set(b, span)?);
                 self.combine(op, a, b, span)?
             }
-            B::Sub if sets(&a) => {
-                let (a, b) = (self.set(a, span)?, self.set(b, span)?);
+            B::Sub if is_set(&a) => {
+                let (a, b) = (self.only_set(a, span)?, self.only_set(b, span)?);
                 self.combine(op, a, b, span)?
             }
             B::Lt | B::Le | B::Gt | B::Ge => Val::bool(self.compare(op, &a, &b, span)?),
             _ => {
-                let (a, b) = (
-                    self.store(&a, &Ty::Int, span)?,
-                    self.store(&b, &Ty::Int, span)?,
-                );
+                let (a, b) = (self.number(&a, span)?, self.number(&b, span)?);
                 Val::int(self.arithmetic(op, &a, &b, span)?)
             }
         })
@@ -1908,7 +2267,7 @@ impl<'a> Cx<'a> {
             }
             (Val::None, elem) if !matches!(elem, Ty::Opt(_)) => Ok("false".into()),
             (_, elem) => {
-                let term = self.store(v, elem, span)?;
+                let term = self.looked_up(v, elem, span)?;
                 Ok(set.has(&term))
             }
         }
@@ -1922,17 +2281,14 @@ impl<'a> Cx<'a> {
             _ => ">=",
         };
         let Some(n) = width(a).filter(|n| Some(*n) == width(b)) else {
-            let (a, b) = (
-                self.store(a, &Ty::Int, span)?,
-                self.store(b, &Ty::Int, span)?,
-            );
+            let (a, b) = (self.number(a, span)?, self.number(b, span)?);
             return Ok(smt::less(symbol, &a, &b));
         };
         // Tuples are compared from the first number to the last.
         let mut out = if symbol.len() == 2 { "true" } else { "false" }.to_owned();
         for i in (0..n).rev() {
-            let x = self.store(&part(a, i), &Ty::Int, span)?;
-            let y = self.store(&part(b, i), &Ty::Int, span)?;
+            let x = self.number(&part(a, i), span)?;
+            let y = self.number(&part(b, i), span)?;
             let first = smt::less(&symbol[..1], &x, &y);
             out = smt::or([first, smt::and([smt::eq(&x, &y), out])]);
         }
@@ -1975,6 +2331,21 @@ pub fn is_none(term: &str) -> String {
     }
 }
 
+/// What a quantifier goes through: a set, or the positions of a list.
+struct Over {
+    domain: Set,
+    list: Option<Val>,
+}
+
+impl Over {
+    fn item(&self, cx: &Cx, at: &str) -> Val {
+        match &self.list {
+            Some(list) => cx.item(list, at),
+            None => Val::Term(self.domain.elem.clone(), at.into()),
+        }
+    }
+}
+
 /// The bounds of a type of numbers.
 fn bounds(ty: &Ty) -> Option<(String, String)> {
     match ty {
@@ -1996,7 +2367,7 @@ fn hull(a: &Option<(String, String)>, b: &Option<(String, String)>) -> Option<(S
 }
 
 /// The value inside an optional term that is not `none`.
-fn some(term: &str) -> String {
+pub fn some(term: &str) -> String {
     if term.starts_with("(some ") {
         smt::parts(term)[1].into()
     } else {
@@ -2004,12 +2375,52 @@ fn some(term: &str) -> String {
     }
 }
 
+/// The positions of a list that is never long, and whether each has an item.
+pub fn short(list: &str, max: &str) -> Option<Vec<(String, String)>> {
+    let max = smt::number(max).filter(|max| *max <= SHORT)?;
+    let len = format!("(len {list})");
+    let place = |i: i64| (i.to_string(), smt::less("<", &i.to_string(), &len));
+    Some((0..max).map(place).collect())
+}
+
+/// Where a known value comes among others of its type. The order of the
+/// variants is the one of the checker.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Place {
+    Bool(bool),
+    Int(i64),
+    None,
+    /// Names count in the order of their declarations, copies by position.
+    Name(i64),
+    Tuple(Vec<Place>),
+}
+
+fn place(ty: &Ty, term: &str) -> Option<Place> {
+    let parts = smt::parts(term);
+    Some(match ty {
+        Ty::Bool => Place::Bool(term.parse().ok()?),
+        Ty::Int | Ty::Range(..) | Ty::OneOf { names: false, .. } => Place::Int(smt::number(term)?),
+        Ty::OneOf { names: true, .. } | Ty::Actor(_) => Place::Name(smt::number(term)?),
+        Ty::Opt(_) if term.starts_with("(as none ") => Place::None,
+        Ty::Opt(t) if term.starts_with("(some ") => place(t, parts[1])?,
+        Ty::Tuple(ts) if term.starts_with("(tup") => {
+            let parts = ts.iter().zip(&parts[1..]);
+            Place::Tuple(parts.map(|(t, p)| place(t, p)).collect::<Option<_>>()?)
+        }
+        _ => return None,
+    })
+}
+
+fn is_set(v: &Val) -> bool {
+    matches!(v, Val::Set(_) | Val::Empty | Val::Term(Ty::Set(_), _))
+}
+
 fn is_list(v: &Val) -> bool {
     matches!(v, Val::List(_) | Val::Term(Ty::List(..), _))
 }
 
 /// The number of parts of a tuple.
-fn width(v: &Val) -> Option<usize> {
+pub fn width(v: &Val) -> Option<usize> {
     match v {
         Val::Tuple(vs) => Some(vs.len()),
         Val::Term(Ty::Tuple(ts), _) => Some(ts.len()),
@@ -2045,5 +2456,30 @@ pub fn exists(var: &str, sort: &str, body: &str) -> String {
         format!("(exists (({var} {sort})) {body})")
     } else {
         body.into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_condition_on_each_member() {
+        let src = "var x: 0..1 = 0\n";
+        let ast = qedo_core::parse(src).model;
+        let model = Model::new(src, &ast).expect("a model");
+        let mut cx = Cx::new(&model, BTreeMap::new());
+        let items = ["1", "2"].map(|item| (item.into(), "true".into()));
+        let set = Set {
+            elem: Ty::Int,
+            var: "x".into(),
+            cond: "true".into(),
+            items: Some(items.into()),
+            range: None,
+            array: None,
+        };
+        let mut of = |n: usize| cx.each(&set, "Int", |_, _| Ok("p".repeat(n))).is_ok();
+        assert!(of(LONGEST_VALUE / 2));
+        assert!(!of(LONGEST_VALUE / 2 + 1));
     }
 }

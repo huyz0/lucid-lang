@@ -1,10 +1,12 @@
 //! The steps of a model: every path through every action and process step.
 
-use crate::expr::{part, sort, Cx, Duty, Env, State, R};
-use crate::model::Name;
+use crate::expr::{is_none, part, short, some, sort, width, Cx, Duty, Env, State, LONGEST, R};
+use crate::model::{Actor, Channel, Model, Name};
 use crate::smt;
 use crate::value::{Ty, Val};
-use qedo_core::ast::{AssignOp, Expr, ExprKind as E, Init, Stmt, StmtKind, TypeExpr};
+use qedo_core::ast::{
+    AssignOp, Expr, ExprKind as E, Handler, Ident, Init, Stmt, StmtKind, TypeExpr,
+};
 use qedo_core::Span;
 
 /// The position of a process that has ended.
@@ -19,16 +21,12 @@ enum Op<'a> {
     Do(&'a Stmt),
     /// A parameter of an action.
     Param(&'a str, &'a TypeExpr),
-    /// The flag says whether this runs a statement, and not just looks for the
-    /// next `then`: that of an `if` or `match` with a `then` in it does not.
-    Test(&'a Expr, usize, bool),
-    Case(&'a Expr, &'a Expr, usize, bool),
+    /// Takes a message that has the shape of a pattern from a channel.
+    Receive(&'a Expr, &'a Expr),
+    Test(&'a Expr, usize),
+    Case(&'a Expr, &'a Expr, usize),
     For(&'a [qedo_core::ast::Ident], &'a Expr, Vec<Op<'a>>),
     Jump(usize),
-    /// The end of a `loop:` that starts there. If the pass ended a step and
-    /// nothing has run since, the next pass goes on in the same step.
-    /// Otherwise this ends the step, as `Then` does.
-    Again(usize),
     Then(usize),
     Stop,
     End,
@@ -47,11 +45,6 @@ pub struct Path {
     pub picks: Vec<Pick>,
     /// Positions the step may change, with their sorts.
     pub touched: Vec<(String, String)>,
-    /// Where the step started, or the start of the `loop:` that it went back
-    /// to since.
-    from: usize,
-    /// Something has run since.
-    ran: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -59,6 +52,9 @@ pub struct Pick {
     pub symbol: String,
     pub ty: Ty,
     pub name: String,
+    /// What an example shows instead of the choice, such as the message at a
+    /// position, with its type.
+    pub shown: Option<(Ty, String)>,
 }
 
 /// Something that must hold on the way through a step.
@@ -72,16 +68,19 @@ pub struct Check {
 struct Labels<'a> {
     /// Index of each `then`, and its label.
     thens: Vec<(usize, Option<&'a str>, Span)>,
-    /// The end of each `loop:` that seems to end a step in every pass.
-    ends: Vec<(usize, Span)>,
     /// Nothing has run yet in the current step.
     fresh: bool,
+    /// Whether there has been a loop, which never ends.
+    looped: bool,
 }
 
 /// What a variable of the state holds.
 #[derive(Clone, Debug)]
 pub enum Holds {
     Value(Ty),
+    /// The messages that wait in a channel, as a list. The checker sorts the
+    /// messages of a channel with `reorder`, but nothing can see their order.
+    Messages(Ty),
     /// The position of a process: one of these.
     Position(Vec<usize>),
     /// Whether a copy has crashed.
@@ -99,7 +98,7 @@ pub struct Slot {
 impl Slot {
     pub fn sort(&self, cx: &Cx) -> String {
         let one = match &self.holds {
-            Holds::Value(ty) => sort(cx.m, ty),
+            Holds::Value(ty) | Holds::Messages(ty) => sort(cx.m, ty),
             Holds::Position(_) => "Int".into(),
             Holds::Crashed => "Bool".into(),
         };
@@ -125,7 +124,7 @@ struct Process<'a> {
 fn canon(code: &[Op], mut at: usize) -> Option<usize> {
     for _ in 0..=code.len() {
         match code[at] {
-            Op::Jump(to) | Op::Again(to) => at = to,
+            Op::Jump(to) => at = to,
             Op::Enter | Op::Leave => at += 1,
             _ => return Some(at),
         }
@@ -144,7 +143,6 @@ fn block<'a>(cx: &Cx, body: &'a [Stmt], code: &mut Vec<Op<'a>>, at: &mut Labels<
 
 fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'a>) -> R<()> {
     let fresh_before = std::mem::replace(&mut at.fresh, false);
-    let (start, thens) = (code.len(), at.thens.len());
     match &s.kind {
         StmtKind::If {
             branches,
@@ -154,13 +152,13 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
             let mut fresh = fresh_before || otherwise.is_some();
             for (cond, body) in branches {
                 let test = code.len();
-                code.push(Op::Jump(0));
+                code.push(Op::Test(cond, 0));
                 at.fresh = false;
                 block(cx, body, code, at)?;
                 fresh &= at.fresh;
                 ends.push(code.len());
                 code.push(Op::Jump(0));
-                code[test] = Op::Test(cond, code.len(), false);
+                code[test] = Op::Test(cond, code.len());
             }
             if let Some(body) = otherwise {
                 at.fresh = false;
@@ -176,21 +174,26 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
             let mut ends = vec![];
             let mut fresh = true;
             for case in cases {
+                at.fresh = false;
                 code.push(Op::Enter);
                 let test = code.len();
                 code.push(Op::Jump(0));
-                at.fresh = false;
                 block(cx, &case.body, code, at)?;
                 fresh &= at.fresh;
                 code.push(Op::Leave);
                 ends.push(code.len());
                 code.push(Op::Jump(0));
-                code[test] = Op::Case(scrutinee, &case.pattern, code.len(), false);
+                code[test] = Op::Case(scrutinee, &case.pattern, code.len());
             }
-            at.fresh = fresh;
             for end in ends {
                 code[end] = Op::Jump(code.len());
             }
+            let takes_all = |c: &qedo_core::ast::Case| matches!(&c.pattern.kind, E::Name(n) if !cx.m.names.contains_key(n.name.as_str()));
+            // Whether the last case is reached is for the checker to say.
+            if fresh && !fresh_before && at.looped && !cases.iter().any(takes_all) {
+                return cx.stop(s.span, "a `match` in a loop where each case ends a step");
+            }
+            at.fresh = fresh;
         }
         StmtKind::For {
             names,
@@ -198,26 +201,26 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
             body,
         } => {
             let mut inner = vec![];
+            let thens = at.thens.len();
             block(cx, body, &mut inner, at)?;
             if at.thens.len() > thens {
                 return cx.stop(s.span, "`then` inside `for`");
             }
             inner.push(Op::End);
             code.push(Op::For(names, domain, inner));
+            at.fresh = false;
         }
         StmtKind::Loop(body) => {
             let head = code.len();
+            at.looped = true;
             block(cx, body, code, at)?;
             // Each pass ends a step, unless the body already does.
             if !at.fresh {
                 at.thens.push((code.len(), None, s.span));
                 code.push(Op::Then(0));
                 at.fresh = true;
-                code.push(Op::Jump(head));
-            } else {
-                at.ends.push((code.len(), s.span));
-                code.push(Op::Again(head));
             }
+            code.push(Op::Jump(head));
         }
         StmtKind::Then { label, .. } => {
             let label = label.as_ref().map(|l| l.name.as_str());
@@ -226,14 +229,8 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
             at.fresh = true;
         }
         StmtKind::Stop => code.push(Op::Stop),
+        StmtKind::Receive { pattern, channel } => code.push(Op::Receive(pattern, channel)),
         _ => code.push(Op::Do(s)),
-    }
-    let first = code[start..].iter_mut().find_map(|op| match op {
-        Op::Test(.., acts) | Op::Case(.., acts) => Some(acts),
-        _ => None,
-    });
-    if let Some(acts) = first.filter(|_| at.thens.len() == thens) {
-        *acts = true;
     }
     Ok(())
 }
@@ -267,12 +264,6 @@ fn process<'a>(cx: &Cx, body: &'a [Stmt], labels: &mut Vec<(String, usize)>) -> 
             None => steps.push((next, name)),
         }
     }
-    for (end, span) in at.ends {
-        // A `then` leads there, too, so this position is one of `steps`.
-        if let Op::Again(head) = code[end] {
-            code[end] = Op::Again(canon(&code, head).ok_or_else(|| forever(cx.m.line(span)))?);
-        }
-    }
     Ok(Process { code, entry, steps })
 }
 
@@ -280,7 +271,7 @@ impl Op<'_> {
     fn span(&self) -> Option<Span> {
         Some(match self {
             Op::Do(s) => s.span,
-            Op::Test(e, ..) | Op::Case(e, ..) | Op::For(_, e, _) => e.span,
+            Op::Test(e, _) | Op::Case(e, ..) | Op::For(_, e, _) | Op::Receive(e, _) => e.span,
             _ => return None,
         })
     }
@@ -336,6 +327,13 @@ impl<'a> System<'a> {
             }
             codes.push(process);
         }
+        for c in &cx.m.channels {
+            slots.push(Slot {
+                key: c.name.into(),
+                actor: c.per,
+                holds: Holds::Messages(cx.queue_type(c)?),
+            });
+        }
         Ok(System { slots, codes })
     }
 
@@ -360,7 +358,7 @@ impl<'a> System<'a> {
         for slot in &self.slots {
             let term = &state[&slot.key];
             let one = |cx: &mut Cx, term: &str| match &slot.holds {
-                Holds::Value(ty) => cx.fits(ty, term),
+                Holds::Value(ty) | Holds::Messages(ty) => cx.fits(ty, term),
                 Holds::Position(steps) => Ok(smt::or(
                     steps
                         .iter()
@@ -417,6 +415,19 @@ impl<'a> System<'a> {
                 }
             }
         }
+        for c in &cx.m.channels {
+            let queues = &state[c.name];
+            all.push(match c.per {
+                None => smt::eq(&format!("(len {queues})"), "0"),
+                Some(a) => {
+                    let copies = cx.copies(a)?;
+                    cx.each(&copies, "Int", |_, id| {
+                        let queue = smt::select(queues, id);
+                        Ok(smt::eq(&format!("(len {queue})"), "0"))
+                    })?
+                }
+            });
+        }
         let env = Env::new(state);
         for e in &cx.m.assumes {
             all.push(cx.truth(&env, e)?);
@@ -435,17 +446,25 @@ impl<'a> System<'a> {
         match init {
             None | Some(Init::Any(_)) => Ok("true".into()),
             Some(Init::Value(e)) => {
-                let start = cx.eval(env, e)?;
+                let mut start = cx.eval(env, e)?;
                 if let Val::Term(ty, _) = value {
                     let term = cx.store(&start, ty, span)?;
                     let fits = cx.fits(ty, &term)?;
                     cx.must(fits, "an initial value is outside its type", span);
+                    // From here on a copy is the name that it stands for.
+                    start = Val::Term(ty.clone(), term);
                 }
                 cx.equal(value, &start, span)
             }
             Some(Init::AnyOf(e)) => {
                 let set = cx.eval(env, e)?;
                 let set = cx.set(set, span)?;
+                if let Val::Term(ty, _) = value {
+                    let own = cx.fit(&set, ty, span)?;
+                    let sort = sort(cx.m, &own.elem);
+                    let fits = cx.each(&own, &sort, |cx, x| cx.fits(ty, x))?;
+                    cx.must(fits, "an initial value is outside its type", span);
+                }
                 cx.contains(&set, value, span)
             }
         }
@@ -457,6 +476,7 @@ impl<'a> System<'a> {
             cx,
             done: vec![],
             checks: vec![],
+            before: state.clone(),
             process: None,
         };
         let start = |name: String| Path {
@@ -466,8 +486,6 @@ impl<'a> System<'a> {
             state: state.clone(),
             picks: vec![],
             touched: vec![],
-            from: 0,
-            ran: false,
         };
         for action in &run.cx.m.actions {
             run.action(action, start(action.name.name.clone()))?;
@@ -491,12 +509,17 @@ impl<'a> System<'a> {
             for action in &actor.actions {
                 run.action(action, up(start(&action.name.name)))?;
             }
+            for h in &actor.handlers {
+                run.handler(h, up(start(&handler_name(&h.event))))?;
+            }
+            for queue in ignoring(run.cx.m, actor)? {
+                run.ignore(actor, queue, up(start("ignores a message")))?;
+            }
             let position = format!("{}@", actor.name);
             if let Some(p) = &self.codes[a] {
                 run.process = Some(position.clone());
                 for (at, label) in &p.steps {
                     let mut path = up(start(label));
-                    path.from = *at;
                     let now = smt::select(&state[&position], &me);
                     path.cond.push(smt::eq(&now, &at.to_string()));
                     for path in run.run(&p.code, *at, path, vec![], vec![])? {
@@ -527,6 +550,14 @@ impl<'a> System<'a> {
                 }
             }
         }
+        for channel in &run.cx.m.channels {
+            if channel.lossy {
+                run.fault(channel, false, start(String::new()))?;
+            }
+            if channel.duplicate {
+                run.fault(channel, true, start(String::new()))?;
+            }
+        }
         Ok((run.done, run.checks))
     }
 
@@ -535,7 +566,12 @@ impl<'a> System<'a> {
         let env = Env::new(state);
         let mut any = vec![];
         for e in &cx.m.done {
-            any.push(cx.truth(&env, e)?);
+            // A condition that hits an error does not hold.
+            let before = std::mem::take(&mut cx.duties);
+            let holds = cx.truth(&env, e)?;
+            let duties = std::mem::replace(&mut cx.duties, before);
+            let duties = duties.into_iter().map(|d| d.cond);
+            any.push(smt::and(duties.chain([holds])));
         }
         let mut all = vec![];
         for (a, actor) in cx.m.actors.iter().enumerate() {
@@ -556,10 +592,178 @@ impl<'a> System<'a> {
 
 type Locals = Vec<(String, Val)>;
 
+/// The name of a handler, as the checker writes it.
+fn handler_name(event: &Expr) -> String {
+    let name = match &event.kind {
+        E::Call { callee, .. } => callee,
+        _ => event,
+    };
+    match &name.kind {
+        E::Name(n) => format!("on {}", n.name),
+        _ => "on message".into(),
+    }
+}
+
+/// The queues that an actor with `ignore` drops messages from.
+fn ignoring<'a>(m: &'a Model<'a>, actor: &Actor<'a>) -> R<Vec<&'a Expr>> {
+    let mut out: Vec<(&str, &Expr)> = vec![];
+    if actor.ignored.is_empty() {
+        return Ok(vec![]);
+    }
+    for queue in actor.handlers.iter().filter_map(|h| h.channel.as_ref()) {
+        let channel = channel_named(m, queue)?;
+        if !out.iter().any(|(c, _)| *c == channel.name) {
+            out.push((channel.name, queue));
+        }
+    }
+    Ok(out.into_iter().map(|(_, queue)| queue).collect())
+}
+
+/// A queue of a channel.
+struct Queue<'a> {
+    channel: &'a Channel<'a>,
+    /// The copy it belongs to.
+    copy: Option<String>,
+    term: String,
+    message: Ty,
+    capacity: String,
+}
+
+impl Queue<'_> {
+    fn len(&self) -> String {
+        format!("(len {})", self.term)
+    }
+
+    fn item(&self, at: &str) -> String {
+        smt::select(&format!("(items {})", self.term), at)
+    }
+
+    fn full(&self) -> String {
+        smt::less(">=", &self.len(), &self.capacity)
+    }
+
+    /// The queue with a message at its end.
+    fn with(&self, message: &str) -> String {
+        let (len, items) = (self.len(), format!("(items {})", self.term));
+        let items = smt::store(&items, &len, message);
+        format!("(lst {} {items})", smt::math("+", &len, "1"))
+    }
+
+    /// The queue with each item from another position.
+    fn moved(&self, cx: &mut Cx, len: &str, from: impl Fn(&str) -> String) -> String {
+        if let Some(places) = short(&self.term, &self.capacity) {
+            let mut items = format!("(items {})", self.term);
+            for (i, _) in places {
+                items = smt::store(&items, &i, &self.item(&from(&i)));
+            }
+            return format!("(lst {len} {items})");
+        }
+        let i = cx.fresh();
+        let item = self.item(&from(&i));
+        format!("(lst {len} (lambda (({i} Int)) {item}))")
+    }
+
+    /// The queue without the message at a position.
+    fn without(&self, cx: &mut Cx, at: &str) -> String {
+        self.moved(cx, &smt::math("-", &self.len(), "1"), |i| {
+            let next = smt::math("+", i, "1");
+            match at {
+                "0" => next,
+                _ => smt::ite(&smt::less("<", i, at), i, &next),
+            }
+        })
+    }
+
+    /// The queue with the message at a position twice.
+    fn twice(&self, cx: &mut Cx, at: &str) -> String {
+        self.moved(cx, &smt::math("+", &self.len(), "1"), |i| {
+            let before = smt::math("-", i, "1");
+            smt::ite(&smt::less("<=", i, at), i, &before)
+        })
+    }
+
+    /// Replaces the queue in a state.
+    fn put(&self, path: &mut Path, new: String) {
+        let key = self.channel.name;
+        let new = match &self.copy {
+            Some(id) => {
+                path.touched.push(("Int".into(), id.clone()));
+                smt::store(&path.state[key], id, &new)
+            }
+            None => new,
+        };
+        path.state.insert(key.into(), new);
+    }
+}
+
+/// The channel of `net` or `inbox[s]`.
+fn channel_named<'a>(m: &'a Model<'a>, e: &Expr) -> R<&'a Channel<'a>> {
+    let name = match &e.kind {
+        E::Index { base, .. } => base,
+        _ => e,
+    };
+    if let E::Name(n) = &name.kind {
+        if let Some(Name::Channel(c)) = m.names.get(n.name.as_str()) {
+            return Ok(&m.channels[*c]);
+        }
+    }
+    Err(m.stop(e.span, "this channel"))
+}
+
+/// The queue `net` or `inbox[s]`.
+fn queue<'a>(cx: &mut Cx<'a>, env: &Env, e: &Expr) -> R<Queue<'a>> {
+    let channel = channel_named(cx.m, e)?;
+    let index = match &e.kind {
+        E::Index { index, .. } => Some(index),
+        _ => None,
+    };
+    let copy = match (channel.per, index) {
+        (None, None) => None,
+        (Some(a), Some(index)) => {
+            let key = cx.eval(env, index)?;
+            Some(cx.copy(a, &key, index.span)?)
+        }
+        _ => return cx.stop(e.span, "this channel"),
+    };
+    one_queue(cx, env.state, channel, copy)
+}
+
+/// A value as a message of a channel.
+fn message_term(cx: &mut Cx, to: &Channel, value: &Val, span: Span) -> R<String> {
+    let ty = cx.ty(to.message)?;
+    let message = cx.store(value, &ty, span)?;
+    let fits = cx.fits(&ty, &message)?;
+    let why = format!("the message does not have the type of `{}`", to.name);
+    cx.must(fits, why, span);
+    Ok(message)
+}
+
+fn one_queue<'a>(
+    cx: &mut Cx<'a>,
+    state: &State,
+    channel: &'a Channel<'a>,
+    copy: Option<String>,
+) -> R<Queue<'a>> {
+    let all = &state[channel.name];
+    let empty = State::new();
+    Ok(Queue {
+        channel,
+        term: match &copy {
+            Some(id) => smt::select(all, id),
+            None => all.clone(),
+        },
+        copy,
+        message: cx.ty(channel.message)?,
+        capacity: cx.int(&Env::new(&empty), channel.capacity)?,
+    })
+}
+
 struct Run<'c, 'a> {
     cx: &'c mut Cx<'a>,
     done: Vec<Path>,
     checks: Vec<Check>,
+    /// The state before the step.
+    before: State,
     /// The variable with the position of the process that takes the step.
     process: Option<String>,
 }
@@ -591,6 +795,185 @@ impl<'a> Run<'_, 'a> {
         Ok(())
     }
 
+    fn handler(&mut self, h: &'a Handler, path: Path) -> R<()> {
+        let Some(channel) = &h.channel else {
+            return self.cx.stop(h.span, "a handler without a channel");
+        };
+        let mut code = vec![Op::Receive(&h.event, channel)];
+        block(self.cx, &h.body, &mut code, &mut Labels::default())?;
+        code.push(Op::End);
+        for path in self.run(&code, 0, path, vec![], vec![])? {
+            self.end(path);
+        }
+        Ok(())
+    }
+
+    /// Drops a message that the actor ignores.
+    fn ignore(&mut self, actor: &Actor<'a>, name: &'a Expr, mut path: Path) -> R<()> {
+        let queue = self.eval(&mut path, &vec![], |cx, env| queue(cx, env, name))?;
+        let (at, message) = self.deliver(&mut path, &queue);
+        let mut any = vec![];
+        for e in &actor.ignored {
+            let E::Name(n) = &e.kind else {
+                return self.cx.stop(e.span, "this message in `ignore`");
+            };
+            any.push(named(self.cx, &message, &n.name));
+        }
+        path.cond.push(smt::or(any));
+        let rest = queue.without(self.cx, &at);
+        queue.put(&mut path, rest);
+        self.done.push(path);
+        Ok(())
+    }
+
+    /// Loses a message of a channel, or copies it.
+    fn fault(&mut self, channel: &'a Channel<'a>, twice: bool, mut path: Path) -> R<()> {
+        path.name = match twice {
+            true => format!("duplicate a message in {}", channel.name),
+            false => format!("lose a message from {}", channel.name),
+        };
+        let copy = match channel.per {
+            None => None,
+            Some(a) => {
+                let copy = self.pick(&mut path, "queue", Ty::Actor(a));
+                let has = self.cx.copies(a)?.has(&copy);
+                path.cond.push(has);
+                Some(copy)
+            }
+        };
+        let state = path.state.clone();
+        let queue = one_queue(self.cx, &state, channel, copy)?;
+        let at = self.position(&mut path, &queue);
+        let new = match twice {
+            true => {
+                path.cond.push(smt::not(&queue.full()));
+                queue.twice(self.cx, &at)
+            }
+            false => queue.without(self.cx, &at),
+        };
+        queue.put(&mut path, new);
+        self.done.push(path);
+        Ok(())
+    }
+
+    /// Any position of a queue that has a message.
+    fn position(&mut self, path: &mut Path, queue: &Queue) -> String {
+        let at = self.pick(path, "message", Ty::Int);
+        let shown = (queue.message.clone(), queue.item(&at));
+        if let Some(pick) = path.picks.last_mut() {
+            pick.shown = Some(shown);
+        }
+        let inside = [smt::less("<=", "0", &at), smt::less("<", &at, &queue.len())];
+        path.cond.extend(inside);
+        at
+    }
+
+    /// The position of a message that can arrive next, and the message.
+    fn deliver(&mut self, path: &mut Path, queue: &Queue) -> (String, Val) {
+        let at = match queue.channel.reorder {
+            true => self.position(path, queue),
+            false => {
+                path.cond.push(smt::less("<", "0", &queue.len()));
+                "0".into()
+            }
+        };
+        let message = Val::Term(queue.message.clone(), queue.item(&at));
+        (at, message)
+    }
+
+    fn receive(
+        &mut self,
+        path: &mut Path,
+        locals: &mut Locals,
+        pattern: &'a Expr,
+        channel: &'a Expr,
+    ) -> R<()> {
+        let queue = self.eval(path, locals, |cx, env| queue(cx, env, channel))?;
+        let (at, message) = self.deliver(path, &queue);
+        let (cond, bound) =
+            self.eval(path, locals, |cx, env| matches(cx, env, pattern, &message))?;
+        path.cond.push(cond);
+        locals.extend(bound);
+        let rest = queue.without(self.cx, &at);
+        queue.put(path, rest);
+        Ok(())
+    }
+
+    fn send(
+        &mut self,
+        path: &mut Path,
+        locals: &Locals,
+        message: &'a Expr,
+        channel: &'a Expr,
+    ) -> R<()> {
+        let (queue, message) = self.eval(path, locals, |cx, env| {
+            let value = cx.eval(env, message)?;
+            let to = channel_named(cx.m, channel)?;
+            let message = message_term(cx, to, &value, message.span)?;
+            Ok((queue(cx, env, channel)?, message))
+        })?;
+        let new = queue.with(&message);
+        let new = match queue.channel.drop_when_full {
+            true => smt::ite(&queue.full(), &queue.term, &new),
+            false => {
+                path.cond.push(smt::not(&queue.full()));
+                new
+            }
+        };
+        queue.put(path, new);
+        Ok(())
+    }
+
+    /// Sends a message to the queue of every copy.
+    fn broadcast(
+        &mut self,
+        path: &mut Path,
+        locals: &Locals,
+        message: &'a Expr,
+        channel: &'a Expr,
+        span: Span,
+    ) -> R<()> {
+        let (channel, message) = self.eval(path, locals, |cx, env| {
+            let value = cx.eval(env, message)?;
+            let channel = channel_named(cx.m, channel)?;
+            Ok((channel, message_term(cx, channel, &value, message.span)?))
+        })?;
+        let Some(a) = channel.per else {
+            return self.cx.stop(span, "this channel");
+        };
+        let state = path.state.clone();
+        let copies = self.cx.copies(a)?;
+        let after = |cx: &mut Cx<'a>, id: &str| -> R<(String, String)> {
+            let queue = one_queue(cx, &state, channel, Some(id.into()))?;
+            let new = queue.with(&message);
+            Ok(match channel.drop_when_full {
+                true => ("true".into(), smt::ite(&queue.full(), &queue.term, &new)),
+                false => (smt::not(&queue.full()), new),
+            })
+        };
+        let room = |cx: &mut Cx<'a>, id: &str| Ok(after(cx, id)?.0);
+        let room = self.cx.each(&copies, "Int", room)?;
+        path.cond.push(room);
+        let old = state[channel.name].clone();
+        let new = match &copies.items {
+            Some(items) => {
+                let mut new = old;
+                for (id, _) in items {
+                    path.touched.push(("Int".into(), id.clone()));
+                    new = smt::store(&new, id, &after(self.cx, id)?.1);
+                }
+                new
+            }
+            None => {
+                let (_, new) = after(self.cx, &copies.var)?;
+                let new = smt::ite(&copies.cond, &new, &smt::select(&old, &copies.var));
+                format!("(lambda (({} Int)) {new})", copies.var)
+            }
+        };
+        path.state.insert(channel.name.into(), new);
+        Ok(())
+    }
+
     /// Ends the step, and the process if this is one.
     fn end(&mut self, path: Path) {
         self.goto(path, DONE);
@@ -612,7 +995,9 @@ impl<'a> Run<'_, 'a> {
         part: impl FnOnce(&mut Cx<'a>, &Env) -> R<T>,
     ) -> R<T> {
         let state = path.state.clone();
+        let before = self.before.clone();
         let mut env = Env::new(&state);
+        env.before = Some(&before);
         env.me = path.me.clone();
         env.locals = locals.clone();
         let result = part(self.cx, &env);
@@ -621,7 +1006,10 @@ impl<'a> Run<'_, 'a> {
                 path: path.clone(),
                 duty: duty.clone(),
             });
-            path.cond.push(duty.cond);
+            path.cond.push(match self.cx.strict {
+                true => duty.cond,
+                false => duty.sure,
+            });
         }
         result
     }
@@ -641,7 +1029,11 @@ impl<'a> Run<'_, 'a> {
                 return Ok(vec![]);
             }
             if self.done.len() > MOST_PATHS {
-                return self.cx.stop(Span::default(), "steps with this many paths");
+                return self.cx.stop(self.cx.at, "steps with this many paths");
+            }
+            if path.state.values().any(|term| term.len() > LONGEST) {
+                let what = "a step that changes one queue or variable this many times";
+                return self.cx.stop(self.cx.at, what);
             }
             match &code[at] {
                 Op::Enter => scopes.push(locals.len()),
@@ -650,12 +1042,7 @@ impl<'a> Run<'_, 'a> {
                     at = *to;
                     continue;
                 }
-                Op::Again(head) if path.from > *head && !path.ran => {
-                    path.from = *head;
-                    at = *head;
-                    continue;
-                }
-                Op::Then(next) | Op::Again(next) => {
+                Op::Then(next) => {
                     self.goto(path, *next as i64);
                     return Ok(vec![]);
                 }
@@ -671,8 +1058,10 @@ impl<'a> Run<'_, 'a> {
                     path.cond.push(fits);
                     locals.push(((*name).into(), Val::Term(ty, symbol)));
                 }
-                Op::Test(cond, to, acts) => {
-                    path.ran |= acts;
+                Op::Receive(pattern, channel) => {
+                    self.receive(&mut path, &mut locals, pattern, channel)?
+                }
+                Op::Test(cond, to) => {
                     let cond = self.eval(&mut path, &locals, |cx, env| cx.truth(env, cond))?;
                     let mut yes = path.clone();
                     yes.cond.push(cond.clone());
@@ -681,8 +1070,7 @@ impl<'a> Run<'_, 'a> {
                     out.extend(self.run(code, *to, path, locals, scopes)?);
                     return Ok(out);
                 }
-                Op::Case(value, pattern, to, acts) => {
-                    path.ran |= acts;
+                Op::Case(value, pattern, to) => {
                     let (cond, bound) = self.eval(&mut path, &locals, |cx, env| {
                         let value = cx.eval(env, value)?;
                         matches(cx, env, pattern, &value)
@@ -699,26 +1087,14 @@ impl<'a> Run<'_, 'a> {
                     return Ok(out);
                 }
                 Op::For(names, domain, body) => {
-                    path.ran = true;
-                    let set = self.eval(&mut path, &locals, |cx, env| {
+                    let items = self.eval(&mut path, &locals, |cx, env| {
                         let value = cx.eval(env, domain)?;
-                        cx.set(value, domain.span)
+                        cx.in_order(value, domain.span)
                     })?;
-                    let Some(items) = set.items else {
-                        return self.cx.stop(domain.span, "`for` over a set of any size");
-                    };
                     let mut paths = vec![path];
-                    for (item, held) in items {
-                        let value = Val::Term(set.elem.clone(), item);
+                    for (value, held) in items {
                         let mut inner = locals.clone();
-                        match *names {
-                            [name] => inner.push((name.name.clone(), value)),
-                            names => {
-                                for (i, name) in names.iter().enumerate() {
-                                    inner.push((name.name.clone(), part(&value, i)));
-                                }
-                            }
-                        }
+                        self.name(&mut inner, names, value, domain.span)?;
                         let mut next = vec![];
                         for mut path in paths {
                             let before = path.clone();
@@ -741,14 +1117,28 @@ impl<'a> Run<'_, 'a> {
                     return Ok(out);
                 }
                 Op::Do(s) => {
-                    path.ran = true;
                     if !self.simple(s, &mut path, &mut locals)? {
                         return Ok(vec![]);
                     }
+                    self.cx.at = s.span;
                 }
             }
             at += 1;
         }
+    }
+
+    /// Gives a value a name, or each part of a tuple.
+    fn name(&self, locals: &mut Locals, names: &[Ident], value: Val, span: Span) -> R<()> {
+        if let [name] = names {
+            locals.push((name.name.clone(), value));
+            return Ok(());
+        }
+        if width(&value) != Some(names.len()) {
+            return self.cx.stop(span, "these names for the parts of a value");
+        }
+        let parts = names.iter().enumerate();
+        locals.extend(parts.map(|(i, name)| (name.name.clone(), part(&value, i))));
+        Ok(())
     }
 
     fn pick(&mut self, path: &mut Path, name: &str, ty: Ty) -> String {
@@ -758,6 +1148,7 @@ impl<'a> Run<'_, 'a> {
             symbol: symbol.clone(),
             ty,
             name: name.into(),
+            shown: None,
         });
         symbol
     }
@@ -789,14 +1180,7 @@ impl<'a> Run<'_, 'a> {
             }
             StmtKind::Let { names, value } => {
                 let value = self.eval(path, locals, |cx, env| cx.eval(env, value))?;
-                match names.as_slice() {
-                    [name] => locals.push((name.name.clone(), value)),
-                    names => {
-                        for (i, name) in names.iter().enumerate() {
-                            locals.push((name.name.clone(), part(&value, i)));
-                        }
-                    }
-                }
+                self.name(locals, names, value, s.span)?;
             }
             StmtKind::Pick { name, domain, .. } => {
                 let set = self.eval(path, locals, |cx, env| {
@@ -814,6 +1198,10 @@ impl<'a> Run<'_, 'a> {
                 path.state.insert(key, term);
                 path.touched.extend(touched);
             }
+            StmtKind::Send { message, channel } => self.send(path, locals, message, channel)?,
+            StmtKind::Broadcast { message, channel } => {
+                self.broadcast(path, locals, message, channel, s.span)?
+            }
             _ => return self.cx.stop(s.span, "this statement"),
         }
         Ok(true)
@@ -828,11 +1216,13 @@ impl<'a> Run<'_, 'a> {
         let ty = self.cx.ty(&var.ty)?;
         let symbol = self.pick(path, name, ty.clone());
         let fits = self.cx.fits(&ty, &symbol)?;
-        let empty = State::new();
-        let mut env = Env::new(&empty);
-        env.me = Some((a, me.into()));
         let value = Val::Term(ty, symbol.clone());
-        let start = sys.starts(self.cx, &env, var.init.as_ref(), &value, var.span)?;
+        let start = self.eval(path, &vec![], |cx, _| {
+            let empty = State::new();
+            let mut env = Env::new(&empty);
+            env.me = Some((a, me.into()));
+            sys.starts(cx, &env, var.init.as_ref(), &value, var.span)
+        })?;
         path.cond.extend([fits, start]);
         let key = format!("{}.{name}", actor.name);
         let new = smt::store(&path.state[&key], me, &symbol);
@@ -866,14 +1256,44 @@ fn join(before: &Path, after: Vec<Path>) -> Vec<Path> {
     vec![out]
 }
 
+/// A value that is not `none`, and the condition for that.
+fn inside(value: &Val) -> (String, Val) {
+    match value {
+        Val::Term(Ty::Opt(ty), term) => {
+            let inner = Val::Term((**ty).clone(), some(term));
+            let (cond, value) = inside(&inner);
+            (smt::and([smt::not(&is_none(term)), cond]), value)
+        }
+        _ => ("true".into(), value.clone()),
+    }
+}
+
+/// Whether a value is this name, or this variant with any fields. A copy of
+/// an `actor A in Names` is not one of the names.
+fn named(cx: &Cx, value: &Val, name: &str) -> String {
+    let (cond, value) = inside(value);
+    let same = match (cx.m.names.get(name), &value) {
+        (Some(Name::Variant(at, _)), Val::Term(Ty::Union(of), term)) if at == of => {
+            format!("((_ is C_{name}) {term})")
+        }
+        (Some(Name::Sym(n)), Val::Term(Ty::OneOf { names: true, .. }, term)) => {
+            smt::eq(term, &smt::int(*n))
+        }
+        _ => "false".into(),
+    };
+    smt::and([cond, same])
+}
+
 /// Whether a value has the shape of a pattern, and the names it binds.
 fn matches(cx: &mut Cx, env: &Env, pattern: &Expr, value: &Val) -> R<(String, Locals)> {
     let span = pattern.span;
     let (name, args) = match &pattern.kind {
         E::Name(n) if n.name == "_" => return Ok(("true".into(), vec![])),
         E::Name(n) => match cx.m.names.get(n.name.as_str()) {
-            Some(Name::Variant(..)) => (n, &[][..]),
-            Some(Name::Sym(_) | Name::Const(_) | Name::Any) => {
+            Some(Name::Variant(..) | Name::Sym(_)) => {
+                return Ok((named(cx, value, &n.name), vec![]))
+            }
+            Some(Name::Const(_) | Name::Any) => {
                 let wanted = cx.eval(env, pattern)?;
                 return Ok((cx.equal(value, &wanted, span)?, vec![]));
             }
@@ -888,18 +1308,21 @@ fn matches(cx: &mut Cx, env: &Env, pattern: &Expr, value: &Val) -> R<(String, Lo
             return Ok((cx.equal(value, &wanted, span)?, vec![]));
         }
     };
-    let (Some(Name::Variant(at, v)), Val::Term(Ty::Union(of), term)) =
-        (cx.m.names.get(name.name.as_str()), value)
-    else {
+    let Some(Name::Variant(at, v)) = cx.m.names.get(name.name.as_str()) else {
         return cx.stop(span, "this pattern");
     };
-    if at != of {
-        return cx.stop(span, "this pattern");
-    }
-    let mut cond = vec![format!("((_ is C_{}) {term})", name.name)];
+    let (at, v) = (*at, *v);
+    let mut cond = named(cx, value, &name.name);
+    let term = match inside(value).1 {
+        // Of another type, the condition is already false.
+        Val::Term(Ty::Union(_), term) => term,
+        _ => return cx.stop(span, "this pattern"),
+    };
+    // The names and conditions of a part count for the parts after it.
+    let mut env = env.clone();
     let mut bound = vec![];
-    let types = cx.field_types(*at, *v)?;
-    let fields = cx.m.fields(*at, *v);
+    let types = cx.field_types(at, v)?;
+    let fields = cx.m.fields(at, v);
     for (i, arg) in args.iter().enumerate() {
         let field = match &arg.name {
             Some(n) => fields.iter().position(|f| f.name.name == n.name),
@@ -908,13 +1331,14 @@ fn matches(cx: &mut Cx, env: &Env, pattern: &Expr, value: &Val) -> R<(String, Lo
         let Some(field) = field.filter(|f| *f < fields.len()) else {
             return cx.stop(span, "this pattern");
         };
-        let select = format!("(f_{}_{} {term})", name.name, fields[field].name.name);
+        let select = format!("(f!{}!{} {term})", name.name, fields[field].name.name);
         let part = Val::Term(types[field].clone(), select);
-        let (c, b) = matches(cx, env, &arg.value, &part)?;
-        cond.push(c);
+        let (c, b) = cx.under(cond.clone(), |cx| matches(cx, &env, &arg.value, &part))?;
+        cond = smt::and([cond, c]);
+        env.locals.extend(b.iter().cloned());
         bound.extend(b);
     }
-    Ok((smt::and(cond), bound))
+    Ok((cond, bound))
 }
 
 /// The variable an assignment changes, its new term, and the positions it
@@ -949,6 +1373,11 @@ fn assign(
                 let quiet = cx.duties.len();
                 let of = cx.eval(env, base)?;
                 if let Val::Term(Ty::Actor(a), id) = of {
+                    // The checker looks for a field in a variable, also when
+                    // it holds a copy.
+                    if in_variable(cx, env, base) {
+                        return cx.stop(root.span, "an assignment through this variable");
+                    }
                     let actor = &cx.m.actors[a];
                     let var = actor.vars.iter().find(|v| v.name.name == field.name);
                     let Some(var) = var else {
@@ -992,12 +1421,12 @@ fn assign(
             (E::Index { index, .. }, Ty::List(..)) => {
                 let i = cx.eval(env, index)?;
                 let next = cx.index(&now, &i, e.span)?;
-                (Place::Item(cx.store(&i, &Ty::Int, e.span)?), next)
+                (Place::Item(cx.number(&i, e.span)?), next)
             }
             (E::Index { index, .. }, Ty::Tuple(ts)) => {
                 let i = cx.eval(env, index)?;
                 let next = cx.index(&now, &i, e.span)?;
-                let i = cx.store(&i, &Ty::Int, e.span)?;
+                let i = cx.number(&i, e.span)?;
                 let i = smt::number(&i).unwrap_or(0) as usize;
                 (Place::Part(i, ts.len()), next)
             }
@@ -1018,7 +1447,10 @@ fn assign(
     }
     let value = match op {
         AssignOp::Set => {
-            let value = cx.eval(env, value)?;
+            let mut value = cx.eval(env, value)?;
+            if !matches!(ty, Ty::Opt(_)) {
+                value = cx.present(&value, span);
+            }
             cx.store(&value, &ty, span)?
         }
         AssignOp::Add | AssignOp::Sub => {
@@ -1055,7 +1487,7 @@ fn assign(
                 let name = cx.m.types[of].0;
                 let field = |(i, f): (usize, &qedo_core::ast::Field)| match i == at {
                     true => new.clone(),
-                    false => format!("(f_{name}_{} {old})", f.name.name),
+                    false => format!("(f!{name}!{} {old})", f.name.name),
                 };
                 let fields: Vec<_> = cx.m.fields(of, 0).iter().enumerate().map(field).collect();
                 format!("(C_{name} {})", fields.join(" "))
@@ -1067,4 +1499,20 @@ fn assign(
         None => new,
     };
     Ok((key, new, touched))
+}
+
+/// Whether an expression reads a part of a variable.
+fn in_variable(cx: &Cx, env: &Env, e: &Expr) -> bool {
+    match &e.kind {
+        E::Name(n) => {
+            let name = n.name.as_str();
+            let own = env.me.as_ref().map(|(a, _)| &cx.m.actors[*a].vars);
+            let own = own.is_some_and(|vars| vars.iter().any(|v| v.name.name == name));
+            let var = matches!(cx.m.names.get(name), Some(Name::Var(_)));
+            !env.locals.iter().any(|(l, _)| l == name) && (own || var)
+        }
+        E::Index { base, .. } => in_variable(cx, env, base),
+        E::Field { .. } => true,
+        _ => false,
+    }
 }

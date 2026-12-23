@@ -1,5 +1,5 @@
 # Each pass of a `loop:` ends a step, also when a `for` in it finds nothing.
-# It ends no second one where a step has just ended.
+# It ends no second one if there surely was something.
 const K = {a, b}
 var s: set of 0..1 = {0}
 var l: list of 0..1 max 1 = []

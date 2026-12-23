@@ -410,6 +410,22 @@ fn model(w: &mut W, src: &str, lines: &LineIndex, r: &Report, view: &[Hint], pos
         w.close('}');
         w.key("show");
         w.opt_str(h.show.as_deref());
+        // The type of a shown value, or the enum types that the line colours.
+        if h.show.is_some() {
+            let shown = m.view_shows.iter().find(|s| h.targets == [s.name.as_str()]);
+            if let Some(ty) = shown.and_then(|s| s.ty.as_ref()) {
+                w.key("type");
+                w.str(&ty.show(m));
+            }
+        } else {
+            let named = |t: &String| m.view_types.iter().find(|(n, _)| n == t);
+            let types: Vec<_> = h.targets.iter().filter_map(named).collect();
+            if !types.is_empty() {
+                w.key("types");
+                let types: Vec<_> = types.iter().map(|(_, ty)| ty.show(m)).collect();
+                w.strs(types.iter().map(String::as_str));
+            }
+        }
         w.close('}');
     }
     w.close(']');
@@ -491,6 +507,47 @@ fn process(w: &mut W, src: &str, lines: &LineIndex, m: &Model, p: &Process) {
     }
     w.close(']');
     w.close('}');
+}
+
+/// Where a process step starting at `at` can go: the steps after its `then`s,
+/// and whether it can finish the process.
+pub fn step_exits(code: &[Ins], at: usize) -> (Vec<usize>, bool) {
+    let mut next = Vec::new();
+    let mut done = false;
+    for pc in step_code(code, at) {
+        match &code[pc].i {
+            I::Then { next: n, .. } => next.push(*n),
+            I::Stop | I::End => done = true,
+            _ => {}
+        }
+    }
+    next.sort_unstable();
+    next.dedup();
+    (next, done)
+}
+
+/// The positions that a process step starting at `at` can reach.
+pub(crate) fn step_code(code: &[Ins], at: usize) -> Vec<usize> {
+    let mut seen = vec![false; code.len()];
+    let mut todo = vec![at];
+    let mut out = Vec::new();
+    while let Some(pc) = todo.pop() {
+        if pc >= code.len() || seen[pc] {
+            continue;
+        }
+        seen[pc] = true;
+        out.push(pc);
+        match &code[pc].i {
+            I::Then { .. } | I::Stop | I::End | I::Fail(_) => {}
+            I::Jump(t) => todo.push(*t),
+            I::JumpIfNot(_, t) | I::Match { otherwise: t, .. } | I::ForNext { exit: t, .. } => {
+                todo.push(*t);
+                todo.push(pc + 1);
+            }
+            _ => todo.push(pc + 1),
+        }
+    }
+    out
 }
 
 /// The actors (or `None` for top-level actions) that send and receive on each
@@ -856,6 +913,19 @@ fn state(w: &mut W, m: &Model, roles: &[Role], s: &State) {
             break;
         }
     }
+    if !m.view_shows.is_empty() {
+        let env = crate::eval::Env::new(m, s);
+        w.key("shown");
+        w.open('{');
+        for shown in &m.view_shows {
+            // A value that does not exist in this state is left out.
+            if let Ok(v) = crate::eval::eval(&env, &shown.value, &mut Vec::new()) {
+                w.key(&shown.name);
+                value(w, m, &v);
+            }
+        }
+        w.close('}');
+    }
     w.key("globals");
     w.open('{');
     for (slot, v) in s.iter().enumerate() {
@@ -1078,7 +1148,10 @@ mod tests {
     }
 
     fn ins(i: I) -> Ins {
-        Ins::new(i, Span::default())
+        Ins {
+            i,
+            span: Span::default(),
+        }
     }
 
     #[test]
@@ -1146,45 +1219,5 @@ mod tests {
             ins(I::End),
         ];
         assert_eq!(step_exits(&code, 0), (vec![3, 5], true));
-        // A pass that may take no step ends one where the loop starts.
-        let next = |exit| I::ForNext {
-            iter: 0,
-            vars: vec![],
-            exit,
-        };
-        let then = |next| I::Then {
-            next,
-            clear: vec![],
-        };
-        let again = |head| I::Again {
-            head,
-            clear: vec![],
-        };
-        // 0: for … exit 3; 1: then 2; 2: jump 0; 3: again 0
-        let code = vec![ins(next(3)), ins(then(2)), ins(I::Jump(0)), ins(again(0))];
-        assert_eq!(step_exits(&code, 0), (vec![0, 2], false));
-        // One that always takes one goes on: 0: then 1; 1: again 0
-        let code = vec![ins(then(1)), ins(again(0))];
-        assert_eq!(step_exits(&code, 1), (vec![1], false));
-        // Two ways to the same place: 0: if not c goto 2; 1: then 0; 2: then 0
-        let code = vec![ins(I::JumpIfNot(lit(), 2)), ins(then(0)), ins(then(0))];
-        assert_eq!(step_exits(&code, 0), (vec![0], false));
-        // Unless something runs after that one: 0: then 1; 1: when; 2: again 0
-        let code = vec![ins(then(1)), ins(I::When(lit())), ins(again(0))];
-        assert_eq!(step_exits(&code, 1), (vec![0], false));
-        // 0: if not c goto 2; 1: fail; 2: match, or 4; 3: end; 4: again 0
-        let code = vec![
-            ins(I::JumpIfNot(lit(), 2)),
-            ins(I::Fail("no".into())),
-            ins(I::Match {
-                value: lit(),
-                pat: Pat::Any,
-                otherwise: 4,
-            }),
-            ins(I::End),
-            ins(again(0)),
-        ];
-        assert_eq!(step_exits(&code, 0), (vec![0], true));
-        assert_eq!(step_exits(&code, 1), (vec![], false));
     }
 }

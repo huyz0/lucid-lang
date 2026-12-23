@@ -36,7 +36,7 @@ Radio_process ==
 
 Lose ==
     /\ \E i \in DOMAIN radio:
-         /\ \A j \in 1..(i - 1): radio[j] # radio[i]
+         /\ (i > 1 => radio[i - 1] # radio[i])
          /\ radio' = SubSeq(radio, 1, i - 1) \o SubSeq(radio, i + 1, Len(radio))
          /\ UNCHANGED <<got, pc>>
 

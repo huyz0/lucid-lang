@@ -18,6 +18,7 @@ const value: v.GenericSchema<Value> = v.lazy(() =>
 );
 const values = v.record(text, value);
 const state = v.object({
+  shown: v.exactOptional(values),
   globals: values,
   actors: v.array(
     v.object({

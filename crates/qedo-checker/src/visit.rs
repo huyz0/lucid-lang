@@ -21,6 +21,11 @@ pub fn walk(e: &E, f: &mut dyn FnMut(&E)) {
             walk(a, f);
             walk(b, f);
         }
+        K::Queue(_, copy) => {
+            if let Some(copy) = copy {
+                walk(copy, f);
+            }
+        }
         K::Cond(a, b, c) => {
             walk(a, f);
             walk(b, f);
@@ -164,13 +169,7 @@ pub fn instruction(i: &I, f: &mut dyn FnMut(&E, Option<Slot>)) {
             lval(target, &mut |e| f(e, None));
             f(duration, None);
         }
-        I::Jump(_)
-        | I::ForNext { .. }
-        | I::Then { .. }
-        | I::Again { .. }
-        | I::Stop
-        | I::Fail(_)
-        | I::End => {}
+        I::Jump(_) | I::ForNext { .. } | I::Then { .. } | I::Stop | I::Fail(_) | I::End => {}
     }
 }
 

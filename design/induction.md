@@ -9,7 +9,9 @@ qedo induct lock.qed
 
 It needs [Z3](https://github.com/Z3Prover/z3) on `PATH`. A constant that the
 `check:` block sweeps stands for any whole number that the `assume` lines
-allow. A constant without a sweep keeps its value.
+allow. A constant without a sweep keeps its value. Without an `assume`, that
+includes 0, where a constant such as `1..N` has no members and often no step is
+possible. Add `assume N >= 1` to leave it out.
 
 ```qedo
 model "Lock"
@@ -67,6 +69,44 @@ PROVED a step is always possible
 The rules support each other, so their order does not matter. A rule that
 fails is left out, and the others are checked again without it.
 
+### Messages
+
+A state that never occurs can also have messages that nobody sends. Rules can
+look into a channel, so they can exclude such a state:
+
+```qedo
+model "Requests"
+
+const N = 3
+type Msg = Ask(from: Client) | Done
+channel net: Msg max N
+channel back per Client: Msg max 1
+
+actor Client count N:
+    var served: bool = false
+    process:
+        send Ask(from: me) on net
+        then wait
+        receive Done from back[me]
+        served = true
+
+actor Server:
+    on Ask(from: c) from net:
+        send Done on back[c]
+
+check:
+    N in 1..3
+    deadlock off
+
+expect "nobody is served too early": for each c in Client:
+    never (c.served and c is at start)
+expect "clients only ask": always (all m in net: m != Done)
+expect "the server only answers": always (all c in Client: all m in back[c]: m == Done)
+```
+
+Here `net` is the list of messages that wait, the next one first. A channel
+with one queue for each copy needs the copy, as in `back[c]`.
+
 ## Results
 
 | Line | Meaning |
@@ -79,6 +119,7 @@ fails is left out, and the others are checked again without it.
 
 Two results come without a rule. `no step fails` covers values outside their
 type, failed assertions, division by zero, missing keys and similar errors.
+Rules are proved for runs without such an error, so look at this line too.
 `a step is always possible` is the deadlock check. `deadlock off` turns it off.
 
 Examples come from sizes of 0 to 3. `--max-size` changes that limit. The exit
@@ -90,18 +131,20 @@ rule, and 2 otherwise.
 The proof reads rules of the form `always`, `never`, `for each … always` and
 `conserved`, with `was` for the state before a step, rules about the initial
 state only, and [`refines`](refinement.md). It covers variables of
-every type, actions, processes with steps, crashes and restarts. Counts and
+every type, actions, processes with steps, crashes and restarts, and channels
+with all their options. Counts and
 sums can go over any number of copies.
 
 It does not cover:
 
 - rules about what is possible or what happens later, and event patterns
-- monitors: `no step fails` is not proved either then, because an error in a
-  monitor counts as one
-- channels, pools and timers
-- `for` in a step over a set of any size, and a count or sum of any size that
+- pools and timers
+- monitors, and with one in the model, `no step fails`
+- `for` in a step over a set of any size, or over values whose order depends on
+  the state (`for i in {x, y}`), and a count or sum of any size that
   depends on the name of a quantifier
-- `explore only where`, `max depth` and the bound of `int`, which it ignores.
+- `explore only where`, `max depth` and the bound of `int`, which it ignores. Numbers have no
+  largest value, so it does not report one that is too large for the checker.
   A proof holds without them, so it covers more states than `qedo check`.
 
 The command names the line for anything else that it cannot translate.

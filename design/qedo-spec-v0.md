@@ -209,7 +209,7 @@ actor Transfer count 2:
 
 - `then name` labels the step that follows. The first step is `start`; unlabelled steps are named by line number.
 - `when c` at the start of a step means "this step waits until `c` holds".
-- `loop:` repeats forever, and each pass ends a step: going round the loop again starts a new step at the top of the body, as if the body ended with `then`. What ran in one pass never becomes one atomic step with the next. Where nothing has run since the last `then`, the next pass goes on in the same step. An `if`, `match` or `for` that contains a `then` (or a `loop:`) counts only by what runs inside it, so in `then a` followed by `for x in S: then b` nothing runs if `S` is empty. A body that ends in an `if` without `else` after some other statement always ends a step, also when the `if` just ended one, and so does one with a branch or a `for` body that ends in another statement than `then`. `if`, `match`, `for` may contain `then`, so the process is a control-flow graph whose nodes are steps. `for` over a collection with a `then` inside unrolls at compile time.
+- `loop:` repeats forever, and each pass ends a step: going round the loop again starts a new step at the top of the body, as if the body ended with `then`. So a loop never runs two passes in one atomic step. Where a body may get to its end without a `then`, as with a `for` over a set that may be empty, or a `match` without a case for each value, the end is always a step of its own. `if`, `match`, `for` may contain `then`, so the process is a control-flow graph whose nodes are steps. `for` over a collection with a `then` inside unrolls at compile time.
 - `stop` ends the process; so does reaching the end of its body.
 - The current step is ordinary state, readable in properties as `Transfer[1] is at write` and `Transfer[1] is done`.
 - An actor may have a process, free actions, and message handlers together.
@@ -424,6 +424,7 @@ channel inbox per Server: Msg max 2          # one channel per Server copy: inbo
 - Options, each of which only adds steps: `reorder`; `lossy` (an extra action may delete any message); `duplicate` (an extra action may copy any message); `sync` (no buffer: `send` and a matching `receive` happen as one joint step).
 - `broadcast m on inbox` sends `m` to every copy's channel of a `per` channel in one step (UPPAAL-style broadcast). It is disabled if any of them is full, unless the channel drops when full.
 - **Unmatched messages.** On a FIFO channel only the head is deliverable. If an actor has no handler matching the head message, the channel is stuck, which shows up as a deadlock or a liveness failure. Inside an actor, `ignore Msg` drops such messages and `defer Msg` lets later messages be delivered first (P's `ignore` and `defer`).
+- **Rules can look into a channel.** In `expect`, `def`, `done when`, `assume`, `explore only where` and monitors, `net` and `inbox[s]` are the list of waiting messages, the next one first: `always len(net) <= 2`, `never Release in inbox[s]`, `all m in net: m != Noise`. The messages of a `reorder` channel have no order, so only `in`, `not in`, `len`, `all`, `some`, `count`, `sum` and set comprehensions take them. A step cannot look into a channel, not even through a `def`.
 - **Fair loss.** On a `lossy` channel, a message that is sent again and again is eventually delivered (the standard fair-loss link assumption). Without it, every liveness property over a lossy channel would fail trivially. `(unfair loss)` removes the assumption.
 
 ### 6.2 Faults
@@ -589,7 +590,7 @@ check:
 
 The explicit engine is the reference: every other engine is tested against it on a shared corpus of models.
 
-*Implementation status:* `qedo induct` proves invariants, step rules, the absence of runtime errors and the absence of deadlock for every value of the swept constants ([induction.md](induction.md)). It looks one step back (k = 1) and does not cover channels, pools or timers yet.
+*Implementation status:* `qedo induct` proves invariants, step rules, the absence of runtime errors and the absence of deadlock for every value of the swept constants ([induction.md](induction.md)). It looks one step back (k = 1) and does not cover pools or timers yet.
 
 ### 8.3 Symmetry, stated precisely
 

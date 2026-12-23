@@ -760,6 +760,7 @@ impl Writer<'_> {
             }
             K::Fold { .. } => return fail("`fold` is not supported yet"),
             K::Enabled(_) => return fail("`enabled` is not supported yet"),
+            K::Queue(..) => return fail("a rule that looks into a channel is not supported yet"),
         })
     }
 
@@ -1860,6 +1861,13 @@ impl Writer<'_> {
         Ok(self.all(&all))
     }
 
+    /// Whether copies of actor `a` are the keys of actor `b`.
+    fn key_of(&self, a: u32, b: u32) -> bool {
+        let is_key = |k: &Value| matches!(k, Value::Actor(x, _) if *x == a);
+        let keys = &self.m.actors[b as usize].keys;
+        keys.as_ref().is_some_and(|keys| keys.iter().any(is_key))
+    }
+
     /// Whether a value of type `a` may equal one of type `b`.
     fn may_be(&self, a: &Ty, b: &Ty) -> bool {
         // A copy of an `actor A in S` stands for its element of `S`.
@@ -1875,7 +1883,7 @@ impl Writer<'_> {
             _ => None,
         };
         match (actor(a), actor(b)) {
-            (Some(x), Some(y)) if x != y => false,
+            (Some(x), Some(y)) if x != y => self.key_of(x, y) || self.key_of(y, x),
             _ => crate::infer::may_equal(self.m, &key(a), &key(b)),
         }
     }

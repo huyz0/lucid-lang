@@ -104,9 +104,10 @@ fn mistakes_are_reported() {
         assert_eq!(code, Some(2), "{args:?}");
         assert!(err.contains("usage"), "{args:?}: {err}");
     }
-    let (code, _, err) = induct(&["examples/request_reply.qed"]);
-    let why = "UNSUPPORTED examples/request_reply.qed:8: induction does not support channels yet\n";
-    assert_eq!((code, err.as_str()), (Some(2), why));
+    let timers = "crates/qedo-checker/tests/cases/timers.qed";
+    let (code, _, err) = induct(&[timers]);
+    let why = format!("UNSUPPORTED {timers}:6: induction does not support timers yet\n");
+    assert_eq!((code, err), (Some(2), why));
     let (code, _, err) = induct(&["examples/none.qed"]);
     assert_eq!(code, Some(2));
     assert!(err.contains("examples/none.qed"), "{err}");

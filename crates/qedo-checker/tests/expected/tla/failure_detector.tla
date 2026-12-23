@@ -90,7 +90,7 @@ On_Pong ==
 
 Lose(self) ==
     /\ \E i \in DOMAIN to_node[self]:
-         /\ \A j \in 1..(i - 1): to_node[self][j] # to_node[self][i]
+         /\ (i > 1 => to_node[self][i - 1] # to_node[self][i])
          /\ to_node' = [to_node EXCEPT ![self] = SubSeq(to_node[self], 1, i - 1) \o SubSeq(to_node[self], i + 1, Len(to_node[self]))]
          /\ UNCHANGED <<answered, crashed, alive, suspected, round, pc, to_detector>>
 

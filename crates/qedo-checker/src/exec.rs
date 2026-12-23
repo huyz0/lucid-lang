@@ -163,11 +163,6 @@ struct Work<'s> {
     frame: Vec<Value>,
     /// Events after the step's own (which [`Run::step`] holds).
     events: Vec<Event>,
-    /// Where the step started, or the start of the `loop:` that it went back
-    /// to since.
-    from: usize,
-    /// Something has run ([`Ins::acts`]).
-    ran: bool,
 }
 
 impl<'s> Work<'s> {
@@ -177,8 +172,6 @@ impl<'s> Work<'s> {
             changes: Vec::new(),
             frame,
             events: Vec::new(),
-            from: 0,
-            ran: false,
         }
     }
 
@@ -206,8 +199,6 @@ impl<'s> Work<'s> {
             changes: pool::copy_changes(&self.changes),
             frame: pool::copy(&self.frame),
             events: self.events.clone(),
-            from: self.from,
-            ran: self.ran,
         }
     }
 }
@@ -426,7 +417,7 @@ fn unit_steps(m: &Model, state: &[Value], u: usize, int_bound: (i64, i64), out: 
             let Value::List(q) = &state[slot] else {
                 return;
             };
-            for p in distinct_positions(q) {
+            for p in fault_positions(q, ch.delivery) {
                 let mut l = q.as_ref().clone();
                 l.remove(p);
                 out.push(one_change(slot, Value::list(l)));
@@ -441,7 +432,7 @@ fn unit_steps(m: &Model, state: &[Value], u: usize, int_bound: (i64, i64), out: 
             if q.len() >= ch.capacity {
                 return;
             }
-            for p in distinct_positions(q) {
+            for p in fault_positions(q, ch.delivery) {
                 let mut l = q.as_ref().clone();
                 l.insert(p, q[p].clone());
                 if ch.delivery == Delivery::Reorder {
@@ -547,7 +538,11 @@ fn initial_values(m: &Model, a: u32, c: u32, var: u32) -> R<Vec<Value>> {
         }
         Init::AnyOf(e) => {
             let x = eval(&env, e, &mut frame)?;
-            elements(&env, &x, e.span)
+            let all = elements(&env, &x, e.span)?;
+            Ok(all
+                .into_iter()
+                .map(|x| v.ty.coerce(x, &key_fn(m)))
+                .collect())
         }
     }
 }
@@ -563,6 +558,24 @@ fn delivery_positions(q: &[Value], delivery: Delivery) -> impl Iterator<Item = u
         Delivery::Fifo => &q[..q.len().min(1)],
         Delivery::Reorder => q,
     })
+}
+
+/// Positions where losing or repeating the message gives different results.
+fn fault_positions(q: &[Value], delivery: Delivery) -> Vec<usize> {
+    match delivery {
+        // Only equal neighbours are the same: `[A, B, A]` can lose either `A`.
+        Delivery::Fifo => (0..q.len())
+            .filter(|&i| i == 0 || q[i] != q[i - 1])
+            .collect(),
+        Delivery::Reorder => distinct_positions(q).collect(),
+    }
+}
+
+#[test]
+fn faults_visit_each_message_that_makes_a_difference() {
+    let q = [3, 3, 1, 3].map(Value::Int);
+    assert_eq!(fault_positions(&q, Delivery::Fifo), [0, 2, 3]);
+    assert_eq!(fault_positions(&q, Delivery::Reorder), [0, 2]);
 }
 
 #[test]
@@ -619,9 +632,7 @@ fn process_step(
         events: &[],
         int_bound,
     };
-    let mut w = Work::new(state, frame);
-    w.from = pc;
-    r.exec(pc, w);
+    r.exec(pc, Work::new(state, frame));
     *out = r.out;
 }
 
@@ -765,26 +776,6 @@ impl Run<'_> {
         });
     }
 
-    /// Ends a process step; the next one starts at `next`.
-    fn end_step(&mut self, mut w: Work<'_>, next: usize, clear: &[Local]) {
-        let (a, c) = self.me.expect("then runs in a process");
-        let actor = &self.m.actors[a as usize];
-        w.set(
-            actor.slot(c, actor.pc.expect("pc")),
-            Value::Int(next as i64),
-        );
-        for l in clear {
-            set_local(&mut w.frame, *l, Value::None);
-        }
-        if let Some((base, n)) = actor.frame {
-            for l in 0..n {
-                let v = w.frame.get(l as usize).cloned().unwrap_or(Value::None);
-                w.set((base + c * n + l) as usize, v);
-            }
-        }
-        self.finish(w);
-    }
-
     /// Runs instructions from `pc`, forking at every `pick`.
     fn exec(&mut self, mut pc: usize, mut w: Work<'_>) {
         // Every loop inside a step is a bounded `for`, and every process loop
@@ -792,7 +783,6 @@ impl Run<'_> {
         loop {
             let ins = &self.prog.code[pc];
             let span = ins.span;
-            w.ran |= ins.acts;
             match &ins.i {
                 I::Assign { target, op, value } => {
                     let res = self.assign(&mut w, target, *op, value);
@@ -935,13 +925,23 @@ impl Run<'_> {
                     }
                     pc += 1;
                 }
-                I::Then { next, clear } => return self.end_step(w, *next, clear),
-                I::Again { head, clear } => {
-                    if w.ran || w.from <= *head {
-                        return self.end_step(w, *head, clear);
+                I::Then { next, clear } => {
+                    let (a, c) = self.me.expect("then runs in a process");
+                    let actor = &self.m.actors[a as usize];
+                    w.set(
+                        actor.slot(c, actor.pc.expect("pc")),
+                        Value::Int(*next as i64),
+                    );
+                    for l in clear {
+                        set_local(&mut w.frame, *l, Value::None);
                     }
-                    w.from = *head;
-                    pc = *head;
+                    if let Some((base, n)) = actor.frame {
+                        for l in 0..n {
+                            let v = w.frame.get(l as usize).cloned().unwrap_or(Value::None);
+                            w.set((base + c * n + l) as usize, v);
+                        }
+                    }
+                    return self.finish(w);
                 }
                 I::Stop | I::End => {
                     if self.process {
@@ -1423,8 +1423,6 @@ impl Run<'_> {
             let mut events = w.events.clone();
             events.push(Event::Receive { who: self.me, msg });
             out.push(Work {
-                from: w.from,
-                ran: w.ran,
                 base: w.base,
                 changes,
                 frame,

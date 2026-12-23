@@ -1,0 +1,22 @@
+# The copies of one actor are the keys of another. An event with one of them
+# is also one with its key, which TLA+ writes in another way.
+channel to: Desk max 1
+channel by: Clerk max 1
+var last: 0..2 = 0
+actor Clerk count 2:
+    action Call:
+        send me on by
+    on _ from to:
+        last = 1
+actor Desk in Clerk:
+    var turns: 0..1 = 0
+    action Ask:
+        when turns == 0
+        turns = 1
+        send me on to
+    on _ from by:
+        last = 2
+expect "desk": for each d in Desk: never Clerk[2] sends d
+expect "keys": for each c in Clerk: never Desk[_] sends c
+check:
+    deadlock off
