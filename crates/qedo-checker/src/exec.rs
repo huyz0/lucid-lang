@@ -164,6 +164,8 @@ struct Work<'s> {
     /// Where the step started, or the start of the `loop:` that it went back
     /// to since.
     from: usize,
+    /// Something has run ([`I::acts`]).
+    ran: bool,
 }
 
 impl<'s> Work<'s> {
@@ -174,6 +176,7 @@ impl<'s> Work<'s> {
             frame,
             events: Vec::new(),
             from: 0,
+            ran: false,
         }
     }
 
@@ -202,6 +205,7 @@ impl<'s> Work<'s> {
             frame: pool::copy(&self.frame),
             events: self.events.clone(),
             from: self.from,
+            ran: self.ran,
         }
     }
 }
@@ -732,6 +736,7 @@ impl Run<'_> {
         loop {
             let ins = &self.prog.code[pc];
             let span = ins.span;
+            w.ran |= ins.i.acts();
             match &ins.i {
                 I::Assign { target, op, value } => {
                     let res = self.assign(&mut w, target, *op, value);
@@ -876,8 +881,7 @@ impl Run<'_> {
                 }
                 I::Then { next, clear } => return self.end_step(w, *next, clear),
                 I::Again { head, clear } => {
-                    // Without a step since the pass began, it ends one here.
-                    if w.from <= *head {
+                    if w.ran || w.from <= *head {
                         return self.end_step(w, *head, clear);
                     }
                     w.from = *head;
@@ -1364,6 +1368,7 @@ impl Run<'_> {
             events.push(Event::Receive { who: self.me, msg });
             out.push(Work {
                 from: w.from,
+                ran: w.ran,
                 base: w.base,
                 changes,
                 frame,

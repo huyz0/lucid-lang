@@ -377,6 +377,8 @@ pub(super) struct Path {
     /// Where the step started, or the start of the `loop:` that it went back
     /// to since.
     from: usize,
+    /// Something has run since ([`I::acts`]).
+    ran: bool,
     /// The state after certainly differs from the state before.
     moved: bool,
     /// The process goes on to another place.
@@ -1070,6 +1072,7 @@ impl<'m> Writer<'m> {
         while pc != end {
             let ins = &code.prog.code[pc];
             self.spend(ins.span)?;
+            path.ran |= ins.i.acts();
             if self.simple(ins, &mut path, sink, code)? {
                 if self.events && matches!(ins.i, I::Send { .. }) {
                     return Ok(None);
@@ -1157,6 +1160,11 @@ impl<'m> Writer<'m> {
         let Some(q) = self.region(code, no.0, join, other, &mut b)? else {
             return Ok(None);
         };
+        // Whether something has run decides what the end of a loop does.
+        let decides = |i: &Ins| matches!(i.i, I::Again { head, .. } if p.from > head);
+        if p.ran != q.ran && code.prog.code.iter().any(decides) {
+            return Ok(None);
+        }
         sink.lets.extend(lets);
         let not = X::new(format!("~{}", c.atom()), NOT, Ty::Bool);
         let may_end = a.may_end() || b.may_end();
@@ -1218,6 +1226,7 @@ impl<'m> Writer<'m> {
         }
         out.cx.view.changes = Rc::new(changes);
         out.counted = p.counted.intersection(&q.counted).copied().collect();
+        out.ran = p.ran || q.ran;
         out.sent = p.sent.union(&q.sent).copied().collect();
         Ok(Some(out))
     }
@@ -1229,6 +1238,7 @@ impl<'m> Writer<'m> {
             let ins = &code.prog.code[pc];
             let span = ins.span;
             self.spend(span)?;
+            path.ran |= ins.i.acts();
             let mut sink = Sink::default();
             if self.simple(ins, &mut path, &mut sink, code)? {
                 self.pour(sink, &mut out);
@@ -1237,7 +1247,7 @@ impl<'m> Writer<'m> {
             }
             match &ins.i {
                 I::Jump(t) => pc = *t,
-                I::Again { head, .. } if path.from > *head => {
+                I::Again { head, .. } if path.from > *head && !path.ran => {
                     path.from = *head;
                     pc = *head;
                 }
@@ -1598,6 +1608,7 @@ impl<'m> Writer<'m> {
             loops: BTreeMap::new(),
             did: vec![],
             from: 0,
+            ran: false,
             moved: false,
             left: false,
             watching: false,

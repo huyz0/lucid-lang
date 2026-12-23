@@ -1,0 +1,51 @@
+# What runs at the end of a pass is a step of its own, also where the `for` or
+# `match` after it does nothing.
+type Op = up | down
+var op: Op = up
+var lock_a: bool = false
+var lock_b: bool = false
+var more: set of 0..1 = {}
+var x: 0..1 = 0
+actor A:
+    var uses: 0..2 = 0
+    process:
+        loop:
+            when not lock_a
+            lock_a = true
+            then critical
+            lock_a = false
+            uses = min(uses + 1, 2)
+            for i in more:
+                then again_
+actor B:
+    var uses: 0..2 = 0
+    process:
+        loop:
+            when not lock_b
+            lock_b = true
+            then critical
+            lock_b = false
+            uses = min(uses + 1, 2)
+            match op:
+                case down:
+                    then again_
+# Only one way to the end of the loop runs something.
+actor C:
+    process:
+        loop:
+            when x == 0
+            then on_
+            if op == down:
+                x = 1
+            for i in more:
+                then again_
+action Turn:
+    op = down if op == up else up
+expect "a is free": possible (A.uses == 1 and not lock_a)
+expect "a is not kept": always (A.uses >= 1 implies lock_a)
+expect "b is free": possible (B.uses == 1 and not lock_b)
+expect "b is not kept": always (B.uses >= 1 implies lock_b)
+expect "c is on": always (x == 1 implies C is at start)
+expect "c is off": possible (C is at start and op == down)
+check:
+    deadlock off

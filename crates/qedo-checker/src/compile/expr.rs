@@ -55,24 +55,12 @@ impl Compiler<'_> {
             }
             ExprKind::Name(n) => return self.name(cx, n, e),
             ExprKind::Field { base, field } => {
-                if let Some(a) = self.static_actor(cx, base) {
-                    let scope = &self.actor_scopes[a as usize];
-                    if field.name != "id" && !scope.vars.contains_key(&field.name) {
-                        let ItemKind::Actor(act) = &self.ast.items[scope.item].kind else {
-                            unreachable!("actor scope of a non-actor item")
-                        };
-                        let msg = if scope.defs.contains_key(&field.name) {
-                            format!(
-                                "`{}` is a definition inside `{}`; it can only be used inside the actor",
-                                field.name, act.name.name
-                            )
-                        } else {
-                            format!("`{}` has no variable `{}`", act.name.name, field.name)
-                        };
-                        return self.bad(e, msg);
-                    }
-                }
+                let known = self.static_actor(cx, base);
                 let base = self.expr(cx, base);
+                let actor = known.or_else(|| self.actor_of(cx, &base));
+                if let Some(msg) = actor.and_then(|a| self.no_such_field(a, &field.name)) {
+                    return self.bad(e, msg);
+                }
                 K::Field(b(base), self.syms.intern(&field.name))
             }
             ExprKind::Index { base, index } => {
@@ -531,6 +519,24 @@ impl Compiler<'_> {
     /// The type of `e`, where it is plain to see.
     pub fn ty_of(&self, cx: &Cx, e: &E) -> Option<Ty> {
         infer::ty_of(&self.m, e, &|l| cx.local_tys.get(&l).cloned())
+    }
+
+    /// What is wrong with reading `field` of a copy of actor `a`, if anything.
+    fn no_such_field(&self, a: u32, field: &str) -> Option<String> {
+        let scope = &self.actor_scopes[a as usize];
+        if field == "id" || scope.vars.contains_key(field) {
+            return None;
+        }
+        let ItemKind::Actor(act) = &self.ast.items[scope.item].kind else {
+            unreachable!("actor scope of a non-actor item")
+        };
+        Some(match scope.defs.contains_key(field) {
+            true => format!(
+                "`{field}` is a definition inside `{}`; it can only be used inside the actor",
+                act.name.name
+            ),
+            false => format!("`{}` has no variable `{field}`", act.name.name),
+        })
     }
 
     /// The actor whose copy `e` is, where it is plain to see.

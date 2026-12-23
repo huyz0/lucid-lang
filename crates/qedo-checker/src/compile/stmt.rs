@@ -228,7 +228,7 @@ impl Compiler<'_> {
                 // Each pass through a loop ends a step, as if the body ended
                 // with `then`, unless it already does. A `for` without
                 // elements or a `match` without a case for the value may still
-                // get through without a step, which shows only as it runs.
+                // get here in the middle of a step, which shows as it runs.
                 if !cx.fresh {
                     self.then(cx, code, None, false, span);
                     Self::emit(code, I::Jump(head), span);
@@ -482,13 +482,19 @@ impl Compiler<'_> {
             .collect();
         positions.push(entry);
         for (end, keep) in &build.ends {
-            if let I::Again { head, clear } = &mut code[*end].i {
+            if let I::Again { clear, .. } = &mut code[*end].i {
                 *clear = ends_with_step(keep);
-                let head = *head;
-                if may_pass(&code, head, *end) {
-                    positions.push(head);
-                }
             }
+        }
+        let mut at = 0;
+        while at < positions.len() {
+            let (next, _) = step_exits(&code, positions[at]);
+            let new: Vec<usize> = next
+                .into_iter()
+                .filter(|n| !positions.contains(n))
+                .collect();
+            positions.extend(new);
+            at += 1;
         }
         for p in positions {
             if let std::collections::hash_map::Entry::Vacant(e) = label_at.entry(p) {

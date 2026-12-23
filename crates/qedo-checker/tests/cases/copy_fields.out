@@ -1,0 +1,15 @@
+error: `mine` is a definition inside `P`; it can only be used inside the actor
+ --> 7:26
+  |
+7 | expect "one": always not P[1].mine
+  |                          ^^^^^^^^^
+error: `mine` is a definition inside `P`; it can only be used inside the actor
+ --> 8:40
+  |
+8 | expect "each": always (all p in P: not p.mine)
+  |                                        ^^^^^^
+error: `P` has no variable `b`
+ --> 9:36
+  |
+9 | expect "none": always (all p in P: p.b)
+  |                                    ^^^

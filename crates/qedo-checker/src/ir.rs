@@ -198,8 +198,9 @@ pub enum I {
         next: usize,
         clear: Vec<Local>,
     },
-    /// The end of a `loop:` that starts at `head`. A pass that ended a step
-    /// goes on with the next pass; any other ends one here.
+    /// The end of a `loop:` that starts at `head`. If the pass ended a step and
+    /// nothing has run since ([`I::acts`]), the next pass goes on in the same
+    /// step. Otherwise this ends the step, as `Then` does.
     Again {
         head: usize,
         clear: Vec<Local>,
@@ -228,28 +229,54 @@ pub enum I {
     End,
 }
 
-/// Whether a pass of the loop that ends at `end` and starts at `head` may come
-/// to its end without ending a step.
-pub fn may_pass(code: &[Ins], head: usize, end: usize) -> bool {
-    let mut seen = vec![false; code.len()];
-    let mut todo = vec![head];
-    while let Some(pc) = todo.pop() {
-        if pc == end {
-            return true;
-        }
-        if std::mem::replace(&mut seen[pc], true) {
+impl I {
+    /// Whether this does something, and not just decides where to go.
+    pub fn acts(&self) -> bool {
+        !matches!(
+            self,
+            I::JumpIfNot(..)
+                | I::Jump(_)
+                | I::Match { .. }
+                | I::ForInit(..)
+                | I::ForNext { .. }
+                | I::Again { .. }
+        )
+    }
+}
+
+/// Where a process step starting at `at` can go: the steps after its `then`s,
+/// and whether it can finish the process.
+pub fn step_exits(code: &[Ins], at: usize) -> (Vec<usize>, bool) {
+    let mut seen = std::collections::HashSet::new();
+    // With each place, whether something has run, and where the step started
+    // or the loop that it went back to since.
+    let mut todo = vec![(at, false, at)];
+    let mut next = Vec::new();
+    let mut done = false;
+    while let Some((pc, ran, from)) = todo.pop() {
+        if pc >= code.len() || !seen.insert((pc, ran, from)) {
             continue;
         }
+        let ran = ran || code[pc].i.acts();
         match &code[pc].i {
-            I::Then { .. } | I::Again { .. } | I::Stop | I::Fail(_) | I::End => {}
-            I::Jump(t) => todo.push(*t),
+            I::Then { next: n, .. } => next.push(*n),
+            I::Again { head, .. } => match ran || from <= *head {
+                true => next.push(*head),
+                false => todo.push((*head, ran, *head)),
+            },
+            I::Stop | I::End => done = true,
+            I::Fail(_) => {}
+            I::Jump(t) => todo.push((*t, ran, from)),
             I::JumpIfNot(_, t) | I::Match { otherwise: t, .. } | I::ForNext { exit: t, .. } => {
-                todo.extend([*t, pc + 1])
+                todo.push((*t, ran, from));
+                todo.push((pc + 1, ran, from));
             }
-            _ => todo.push(pc + 1),
+            _ => todo.push((pc + 1, ran, from)),
         }
     }
-    false
+    next.sort_unstable();
+    next.dedup();
+    (next, done)
 }
 
 #[derive(Clone, Debug, Default)]

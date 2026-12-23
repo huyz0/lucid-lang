@@ -482,44 +482,6 @@ fn process(w: &mut W, src: &str, lines: &LineIndex, m: &Model, p: &Process) {
     w.close('}');
 }
 
-/// Where a process step starting at `at` can go: the steps after its `then`s,
-/// and whether it can finish the process.
-pub fn step_exits(code: &[Ins], at: usize) -> (Vec<usize>, bool) {
-    let mut seen = vec![false; code.len()];
-    let mut todo = vec![at];
-    let mut next = Vec::new();
-    let mut done = false;
-    while let Some(pc) = todo.pop() {
-        if pc >= code.len() || seen[pc] {
-            continue;
-        }
-        seen[pc] = true;
-        match &code[pc].i {
-            I::Then { next: n, .. } => {
-                if !next.contains(n) {
-                    next.push(*n);
-                }
-            }
-            I::Stop | I::End => done = true,
-            I::Fail(_) => {}
-            I::Jump(t) => todo.push(*t),
-            I::Again { head, .. } => {
-                if may_pass(code, *head, pc) && !next.contains(head) {
-                    next.push(*head);
-                }
-                todo.push(*head);
-            }
-            I::JumpIfNot(_, t) | I::Match { otherwise: t, .. } | I::ForNext { exit: t, .. } => {
-                todo.push(*t);
-                todo.push(pc + 1);
-            }
-            _ => todo.push(pc + 1),
-        }
-    }
-    next.sort_unstable();
-    (next, done)
-}
-
 /// The actors (or `None` for top-level actions) that send and receive on each
 /// channel, found by reading every step program.
 fn endpoints(m: &Model, chan: u32) -> (Vec<Option<u32>>, Vec<Option<u32>>) {
@@ -1157,7 +1119,9 @@ mod tests {
         // One that always takes one goes on: 0: then 1; 1: again 0
         let code = vec![ins(then(1)), ins(again(0))];
         assert_eq!(step_exits(&code, 1), (vec![1], false));
-        assert!(!may_pass(&code, 0, 1));
+        // Unless something runs after that one: 0: then 1; 1: when; 2: again 0
+        let code = vec![ins(then(1)), ins(I::When(lit())), ins(again(0))];
+        assert_eq!(step_exits(&code, 1), (vec![0], false));
         // 0: if not c goto 2; 1: fail; 2: match, or 4; 3: end; 4: again 0
         let code = vec![
             ins(I::JumpIfNot(lit(), 2)),
@@ -1170,7 +1134,7 @@ mod tests {
             ins(I::End),
             ins(again(0)),
         ];
-        assert!(may_pass(&code, 0, 4));
-        assert!(!may_pass(&code, 1, 4) && !may_pass(&code, 3, 4));
+        assert_eq!(step_exits(&code, 0), (vec![0], true));
+        assert_eq!(step_exits(&code, 1), (vec![], false));
     }
 }

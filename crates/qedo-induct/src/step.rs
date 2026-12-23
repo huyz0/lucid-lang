@@ -23,8 +23,9 @@ enum Op<'a> {
     Case(&'a Expr, &'a Expr, usize),
     For(&'a [qedo_core::ast::Ident], &'a Expr, Vec<Op<'a>>),
     Jump(usize),
-    /// The end of a `loop:` that starts there. A pass that ended a step goes
-    /// on with the next pass; any other ends one here.
+    /// The end of a `loop:` that starts there. If the pass ended a step and
+    /// nothing has run since, the next pass goes on in the same step.
+    /// Otherwise this ends the step, as `Then` does.
     Again(usize),
     Then(usize),
     Stop,
@@ -47,6 +48,8 @@ pub struct Path {
     /// Where the step started, or the start of the `loop:` that it went back
     /// to since.
     from: usize,
+    /// Something has run since.
+    ran: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -128,23 +131,33 @@ fn canon(code: &[Op], mut at: usize) -> Option<usize> {
     None
 }
 
-/// Whether a pass of the loop that ends at `end` and starts at `head` may come
-/// to its end without ending a step.
-fn may_pass(code: &[Op], head: usize, end: usize) -> bool {
-    let mut seen = vec![false; code.len()];
-    let mut todo = vec![head];
-    while let Some(at) = todo.pop() {
-        if at == end {
-            return true;
-        }
-        if std::mem::replace(&mut seen[at], true) {
+/// Whether a step that starts at `start` may end at the end of a loop, by
+/// having the next one start at `head`.
+fn may_end(code: &[Op], start: usize, head: usize) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    // With each place, whether something has run, and where the step started
+    // or the loop that it went back to since.
+    let mut todo = vec![(start, false, start)];
+    while let Some((at, ran, from)) = todo.pop() {
+        if !seen.insert((at, ran, from)) {
             continue;
         }
         match code[at] {
-            Op::Then(_) | Op::Again(_) | Op::Stop | Op::End => {}
-            Op::Jump(to) => todo.push(to),
-            Op::Test(_, to) | Op::Case(_, _, to) => todo.extend([to, at + 1]),
-            _ => todo.push(at + 1),
+            Op::Then(_) | Op::Stop | Op::End => {}
+            Op::Again(to) if ran || from <= to => {
+                if to == head {
+                    return true;
+                }
+            }
+            Op::Again(to) => todo.push((to, ran, to)),
+            Op::Jump(to) => todo.push((to, ran, from)),
+            Op::Test(_, to) | Op::Case(_, _, to) => {
+                todo.extend([(to, ran, from), (at + 1, ran, from)])
+            }
+            Op::Do(_) => todo.push((at + 1, true, from)),
+            // What is in a `for` may run or not.
+            Op::For(..) => todo.extend([(at + 1, true, from), (at + 1, ran, from)]),
+            Op::Enter | Op::Leave | Op::Param(..) => todo.push((at + 1, ran, from)),
         }
     }
     false
@@ -278,11 +291,18 @@ fn process<'a>(cx: &Cx, body: &'a [Stmt], labels: &mut Vec<(String, usize)>) -> 
             None => steps.push((next, name)),
         }
     }
+    let mut heads = vec![];
     for (end, line) in at.ends {
         let Op::Again(head) = code[end] else { continue };
         let head = canon(&code, head).ok_or_else(|| forever(line))?;
         code[end] = Op::Again(head);
-        if may_pass(&code, head, end) && steps.iter().all(|(p, _)| *p != head) {
+        heads.push((head, line));
+    }
+    // A loop never ends, so none comes after another one, and one round is
+    // enough.
+    for (head, line) in heads {
+        let new = steps.iter().all(|(p, _)| *p != head);
+        if new && steps.iter().any(|(p, _)| may_end(&code, *p, head)) {
             steps.push((
                 head,
                 format!("line {}", code[head].line(cx).unwrap_or(line)),
@@ -484,6 +504,7 @@ impl<'a> System<'a> {
             picks: vec![],
             touched: vec![],
             from: 0,
+            ran: false,
         };
         for action in &run.cx.m.actions {
             run.action(action, start(action.name.name.clone()))?;
@@ -666,7 +687,7 @@ impl<'a> Run<'_, 'a> {
                     at = *to;
                     continue;
                 }
-                Op::Again(head) if path.from > *head => {
+                Op::Again(head) if path.from > *head && !path.ran => {
                     path.from = *head;
                     at = *head;
                     continue;
@@ -754,6 +775,7 @@ impl<'a> Run<'_, 'a> {
                     return Ok(out);
                 }
                 Op::Do(s) => {
+                    path.ran = true;
                     if !self.simple(s, &mut path, &mut locals)? {
                         return Ok(vec![]);
                     }
@@ -854,13 +876,14 @@ impl<'a> Run<'_, 'a> {
 }
 
 /// The paths that leave `before` as one path, unless one of them makes a
-/// choice. Without this, each item of a `for` would double the paths.
+/// choice, or only some of them run something. Without this, each item of a `for` would double the paths.
 fn join(before: &Path, after: Vec<Path>) -> Vec<Path> {
-    let same = |p: &Path| p.picks.len() == before.picks.len();
+    let same = |p: &Path| p.picks.len() == before.picks.len() && p.ran == after[0].ran;
     if after.len() < 2 || !after.iter().all(same) {
         return after;
     }
     let mut out = before.clone();
+    out.ran = after[0].ran;
     let taken = |p: &Path| smt::and(&p.cond[before.cond.len()..]);
     out.cond.push(smt::or(after.iter().map(taken)));
     for (key, term) in &mut out.state {
