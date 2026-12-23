@@ -29,7 +29,7 @@ actor B:
             match op:
                 case down:
                     then again_
-# Only one way to the end of the loop runs something.
+# An `if` or a `for` without a `then` is a statement like others.
 actor C:
     process:
         loop:
@@ -39,6 +39,29 @@ actor C:
                 x = 1
             for i in more:
                 then again_
+actor D:
+    process:
+        loop:
+            when x == 0
+            then on_
+            for i in more:
+                x = 1
+            for i in more:
+                then again_
+# Here only one way to the end of the loop runs something.
+actor E:
+    var y: 0..1 = 0
+    process:
+        loop:
+            when y == 0
+            then on_
+            if op == down:
+                y = 1
+                for i in more:
+                    then again_
+            else:
+                for i in more:
+                    then again_
 action Turn:
     op = down if op == up else up
 expect "a is free": possible (A.uses == 1 and not lock_a)
@@ -47,5 +70,8 @@ expect "b is free": possible (B.uses == 1 and not lock_b)
 expect "b is not kept": always (B.uses >= 1 implies lock_b)
 expect "c is on": always (x == 1 implies C is at start)
 expect "c is off": possible (C is at start and op == down)
+expect "d stops": possible (D is at start and lock_a)
+expect "e is on": always (E.y == 1 implies E is at start)
+expect "e goes on": always (last step is E.on_ and op == up implies E is at on_)
 check:
     deadlock off

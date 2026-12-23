@@ -19,8 +19,10 @@ enum Op<'a> {
     Do(&'a Stmt),
     /// A parameter of an action.
     Param(&'a str, &'a TypeExpr),
-    Test(&'a Expr, usize),
-    Case(&'a Expr, &'a Expr, usize),
+    /// The flag says whether this runs a statement, and not just looks for the
+    /// next `then`: that of an `if` or `match` with a `then` in it does not.
+    Test(&'a Expr, usize, bool),
+    Case(&'a Expr, &'a Expr, usize, bool),
     For(&'a [qedo_core::ast::Ident], &'a Expr, Vec<Op<'a>>),
     Jump(usize),
     /// The end of a `loop:` that starts there. If the pass ended a step and
@@ -151,12 +153,10 @@ fn may_end(code: &[Op], start: usize, head: usize) -> bool {
             }
             Op::Again(to) => todo.push((to, ran, to)),
             Op::Jump(to) => todo.push((to, ran, from)),
-            Op::Test(_, to) | Op::Case(_, _, to) => {
-                todo.extend([(to, ran, from), (at + 1, ran, from)])
+            Op::Test(_, to, acts) | Op::Case(_, _, to, acts) => {
+                todo.extend([to, at + 1].map(|to| (to, ran || acts, from)))
             }
-            Op::Do(_) => todo.push((at + 1, true, from)),
-            // What is in a `for` may run or not.
-            Op::For(..) => todo.extend([(at + 1, true, from), (at + 1, ran, from)]),
+            Op::Do(_) | Op::For(..) => todo.push((at + 1, true, from)),
             Op::Enter | Op::Leave | Op::Param(..) => todo.push((at + 1, ran, from)),
         }
     }
@@ -175,6 +175,7 @@ fn block<'a>(cx: &Cx, body: &'a [Stmt], code: &mut Vec<Op<'a>>, at: &mut Labels<
 fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'a>) -> R<()> {
     let fresh_before = std::mem::replace(&mut at.fresh, false);
     let line = cx.m.line(s.span);
+    let (start, thens) = (code.len(), at.thens.len());
     match &s.kind {
         StmtKind::If {
             branches,
@@ -184,13 +185,13 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
             let mut fresh = fresh_before || otherwise.is_some();
             for (cond, body) in branches {
                 let test = code.len();
-                code.push(Op::Test(cond, 0));
+                code.push(Op::Jump(0));
                 at.fresh = false;
                 block(cx, body, code, at)?;
                 fresh &= at.fresh;
                 ends.push(code.len());
                 code.push(Op::Jump(0));
-                code[test] = Op::Test(cond, code.len());
+                code[test] = Op::Test(cond, code.len(), false);
             }
             if let Some(body) = otherwise {
                 at.fresh = false;
@@ -215,7 +216,7 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
                 code.push(Op::Leave);
                 ends.push(code.len());
                 code.push(Op::Jump(0));
-                code[test] = Op::Case(scrutinee, &case.pattern, code.len());
+                code[test] = Op::Case(scrutinee, &case.pattern, code.len(), false);
             }
             at.fresh = fresh;
             for end in ends {
@@ -228,7 +229,6 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
             body,
         } => {
             let mut inner = vec![];
-            let thens = at.thens.len();
             block(cx, body, &mut inner, at)?;
             if at.thens.len() > thens {
                 return cx.stop(s.span, "`then` inside `for`");
@@ -258,6 +258,13 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
         }
         StmtKind::Stop => code.push(Op::Stop),
         _ => code.push(Op::Do(s)),
+    }
+    let first = code[start..].iter_mut().find_map(|op| match op {
+        Op::Test(.., acts) | Op::Case(.., acts) => Some(acts),
+        _ => None,
+    });
+    if let Some(acts) = first.filter(|_| at.thens.len() == thens) {
+        *acts = true;
     }
     Ok(())
 }
@@ -316,7 +323,7 @@ impl Op<'_> {
     fn line(&self, cx: &Cx) -> Option<usize> {
         let span = match self {
             Op::Do(s) => s.span,
-            Op::Test(e, _) | Op::Case(e, ..) | Op::For(_, e, _) => e.span,
+            Op::Test(e, ..) | Op::Case(e, ..) | Op::For(_, e, _) => e.span,
             _ => return None,
         };
         Some(cx.m.line(span))
@@ -708,7 +715,8 @@ impl<'a> Run<'_, 'a> {
                     path.cond.push(fits);
                     locals.push(((*name).into(), Val::Term(ty, symbol)));
                 }
-                Op::Test(cond, to) => {
+                Op::Test(cond, to, acts) => {
+                    path.ran |= acts;
                     let cond = self.eval(&mut path, &locals, |cx, env| cx.truth(env, cond))?;
                     let mut yes = path.clone();
                     yes.cond.push(cond.clone());
@@ -717,7 +725,8 @@ impl<'a> Run<'_, 'a> {
                     out.extend(self.run(code, *to, path, locals, scopes)?);
                     return Ok(out);
                 }
-                Op::Case(value, pattern, to) => {
+                Op::Case(value, pattern, to, acts) => {
+                    path.ran |= acts;
                     let (cond, bound) = self.eval(&mut path, &locals, |cx, env| {
                         let value = cx.eval(env, value)?;
                         matches(cx, env, pattern, &value)
@@ -734,6 +743,7 @@ impl<'a> Run<'_, 'a> {
                     return Ok(out);
                 }
                 Op::For(names, domain, body) => {
+                    path.ran = true;
                     let set = self.eval(&mut path, &locals, |cx, env| {
                         let value = cx.eval(env, domain)?;
                         cx.set(value, domain.span)
@@ -876,14 +886,13 @@ impl<'a> Run<'_, 'a> {
 }
 
 /// The paths that leave `before` as one path, unless one of them makes a
-/// choice, or only some of them run something. Without this, each item of a `for` would double the paths.
+/// choice. Without this, each item of a `for` would double the paths.
 fn join(before: &Path, after: Vec<Path>) -> Vec<Path> {
-    let same = |p: &Path| p.picks.len() == before.picks.len() && p.ran == after[0].ran;
+    let same = |p: &Path| p.picks.len() == before.picks.len();
     if after.len() < 2 || !after.iter().all(same) {
         return after;
     }
     let mut out = before.clone();
-    out.ran = after[0].ran;
     let taken = |p: &Path| smt::and(&p.cond[before.cond.len()..]);
     out.cond.push(smt::or(after.iter().map(taken)));
     for (key, term) in &mut out.state {

@@ -377,7 +377,7 @@ pub(super) struct Path {
     /// Where the step started, or the start of the `loop:` that it went back
     /// to since.
     from: usize,
-    /// Something has run since ([`I::acts`]).
+    /// Something has run since ([`Ins::acts`]).
     ran: bool,
     /// The state after certainly differs from the state before.
     moved: bool,
@@ -1072,7 +1072,7 @@ impl<'m> Writer<'m> {
         while pc != end {
             let ins = &code.prog.code[pc];
             self.spend(ins.span)?;
-            path.ran |= ins.i.acts();
+            path.ran |= ins.acts;
             if self.simple(ins, &mut path, sink, code)? {
                 if self.events && matches!(ins.i, I::Send { .. }) {
                     return Ok(None);
@@ -1238,7 +1238,7 @@ impl<'m> Writer<'m> {
             let ins = &code.prog.code[pc];
             let span = ins.span;
             self.spend(span)?;
-            path.ran |= ins.i.acts();
+            path.ran |= ins.acts;
             let mut sink = Sink::default();
             if self.simple(ins, &mut path, &mut sink, code)? {
                 self.pour(sink, &mut out);

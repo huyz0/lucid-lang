@@ -25,7 +25,7 @@ If you used the repository before this release, these names, results and rules c
 - `on M from inbox` for a channel with a queue per copy is an error that asks which queue. It used to read the first copy's.
 - A pool copy goes back to its pool with every one of its initial values, not only the first.
 - Leaving the `int` range is no longer reported as a deadlock.
-- Each pass of a `loop:` now ends a step also when the loop ends in a `for` with a `then` that had nothing to go through, or in a `match` that had no case for the value or a case without a `then`. The checker and `qedo induct` used to run on into the next pass in the same step, which hid the state in between, blocked the step when the next pass had to wait, or hung when no step ended at all. Such models may have more states now.
+- What runs in one pass of a `loop:` no longer becomes one step with the start of the next pass. That happened where the loop ends in a `for` with a `then` that had nothing to go through, or in a `match` that had no case for the value or a case without a `then`. It hid the state in between, blocked the step when the next pass had to wait, or made `qedo check` hang when no step ended at all. Such models may have more states now. `qedo induct` follows the same rule.
 - Reading a definition of an actor through a name for one of its copies, as in `all p in P: p.mine`, is an error in the model. It used to count as a broken rule.
 - `values(m)` is `[]` for an empty map that was written `{}`. It used to be an error.
 - Studio no longer marks a property as holding when the check stopped early. It says that no failure was found so far.

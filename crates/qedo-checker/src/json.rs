@@ -1037,10 +1037,7 @@ mod tests {
     }
 
     fn ins(i: I) -> Ins {
-        Ins {
-            i,
-            span: Span::default(),
-        }
+        Ins::new(i, Span::default())
     }
 
     #[test]

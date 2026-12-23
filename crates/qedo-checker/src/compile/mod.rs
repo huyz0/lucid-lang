@@ -1466,16 +1466,13 @@ impl<'a> Compiler<'a> {
                 None => Value::empty_set(),
             };
             let l = cx.local(&p.name.name, BindKind::Scoped);
-            code.push(Ins {
-                i: I::Pick(l, E::new(K::Lit(domain), p.ty.span)),
-                span: p.name.span,
-            });
+            code.push(Ins::new(
+                I::Pick(l, E::new(K::Lit(domain), p.ty.span)),
+                p.name.span,
+            ));
         }
         self.block(cx, &a.body, &mut code);
-        code.push(Ins {
-            i: I::End,
-            span: a.span,
-        });
+        code.push(Ins::new(I::End, a.span));
         let (fairness, progress) = self.unit_modifiers(&a.modifiers);
         let prog = self.m.programs.len() as u32;
         self.m.programs.push(Program {
@@ -1592,15 +1589,9 @@ impl<'a> Compiler<'a> {
                             let ch = &self.m.channels[chan.chan as usize];
                             ch.lossy && ch.fair_loss
                         };
-                        code.push(Ins {
-                            i: I::Receive { chan, pat },
-                            span: h.event.span,
-                        });
+                        code.push(Ins::new(I::Receive { chan, pat }, h.event.span));
                         self.block(&mut cx, &h.body, &mut code);
-                        code.push(Ins {
-                            i: I::End,
-                            span: h.span,
-                        });
+                        code.push(Ins::new(I::End, h.span));
                         let prog = self.m.programs.len() as u32;
                         self.m.programs.push(Program {
                             code,

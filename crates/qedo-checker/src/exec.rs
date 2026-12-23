@@ -164,7 +164,7 @@ struct Work<'s> {
     /// Where the step started, or the start of the `loop:` that it went back
     /// to since.
     from: usize,
-    /// Something has run ([`I::acts`]).
+    /// Something has run ([`Ins::acts`]).
     ran: bool,
 }
 
@@ -736,7 +736,7 @@ impl Run<'_> {
         loop {
             let ins = &self.prog.code[pc];
             let span = ins.span;
-            w.ran |= ins.i.acts();
+            w.ran |= ins.acts;
             match &ins.i {
                 I::Assign { target, op, value } => {
                     let res = self.assign(&mut w, target, *op, value);

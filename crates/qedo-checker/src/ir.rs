@@ -162,6 +162,24 @@ pub struct ChanRef {
 pub struct Ins {
     pub i: I,
     pub span: Span,
+    /// Runs a statement, and not just looks for the next `then`: all except
+    /// the parts of an `if`, `match` or `for` with a `then` in it.
+    pub acts: bool,
+}
+
+impl Ins {
+    pub fn new(i: I, span: Span) -> Ins {
+        let acts = !matches!(
+            i,
+            I::JumpIfNot(..)
+                | I::Jump(_)
+                | I::Match { .. }
+                | I::ForInit(..)
+                | I::ForNext { .. }
+                | I::Again { .. }
+        );
+        Ins { i, span, acts }
+    }
 }
 
 /// One instruction of a step program.
@@ -199,7 +217,7 @@ pub enum I {
         clear: Vec<Local>,
     },
     /// The end of a `loop:` that starts at `head`. If the pass ended a step and
-    /// nothing has run since ([`I::acts`]), the next pass goes on in the same
+    /// nothing has run since ([`Ins::acts`]), the next pass goes on in the same
     /// step. Otherwise this ends the step, as `Then` does.
     Again {
         head: usize,
@@ -229,21 +247,6 @@ pub enum I {
     End,
 }
 
-impl I {
-    /// Whether this does something, and not just decides where to go.
-    pub fn acts(&self) -> bool {
-        !matches!(
-            self,
-            I::JumpIfNot(..)
-                | I::Jump(_)
-                | I::Match { .. }
-                | I::ForInit(..)
-                | I::ForNext { .. }
-                | I::Again { .. }
-        )
-    }
-}
-
 /// Where a process step starting at `at` can go: the steps after its `then`s,
 /// and whether it can finish the process.
 pub fn step_exits(code: &[Ins], at: usize) -> (Vec<usize>, bool) {
@@ -257,7 +260,7 @@ pub fn step_exits(code: &[Ins], at: usize) -> (Vec<usize>, bool) {
         if pc >= code.len() || !seen.insert((pc, ran, from)) {
             continue;
         }
-        let ran = ran || code[pc].i.acts();
+        let ran = ran || code[pc].acts;
         match &code[pc].i {
             I::Then { next: n, .. } => next.push(*n),
             I::Again { head, .. } => match ran || from <= *head {

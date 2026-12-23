@@ -207,7 +207,7 @@ actor Transfer count 2:
 
 - `then name` labels the step that follows. The first step is `start`; unlabelled steps are named by line number.
 - `when c` at the start of a step means "this step waits until `c` holds".
-- `loop:` repeats forever, and each pass ends a step: going round the loop again starts a new step at the top of the body, as if the body ended with `then`. So a loop never runs two passes in one atomic step. `if`, `match`, `for` may contain `then`, so the process is a control-flow graph whose nodes are steps. `for` over a collection with a `then` inside unrolls at compile time.
+- `loop:` repeats forever, and each pass ends a step: going round the loop again starts a new step at the top of the body, as if the body ended with `then`. What ran in one pass never becomes one atomic step with the next. If nothing has run since the last `then`, there is no further step: only an `if`, `match` or `for` with a `then` in it may have found no way to one, such as `for x in S: then a` for an empty `S`. A body that can reach its end without a `then` as written, such as one that ends in an `if` without `else`, always ends a step there. `if`, `match`, `for` may contain `then`, so the process is a control-flow graph whose nodes are steps. `for` over a collection with a `then` inside unrolls at compile time.
 - `stop` ends the process; so does reaching the end of its body.
 - The current step is ordinary state, readable in properties as `Transfer[1] is at write` and `Transfer[1] is done`.
 - An actor may have a process, free actions, and message handlers together.

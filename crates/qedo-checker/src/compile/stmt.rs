@@ -17,7 +17,7 @@ impl Compiler<'_> {
     }
 
     fn emit(code: &mut Vec<Ins>, i: I, span: Span) -> usize {
-        code.push(Ins { i, span });
+        code.push(Ins::new(i, span));
         code.len() - 1
     }
 
@@ -51,6 +51,9 @@ impl Compiler<'_> {
         let span = s.span;
         let fresh_before = cx.fresh;
         cx.fresh = false;
+        let start = code.len();
+        let thens = |cx: &Cx| cx.proc.as_ref().map_or(0, |p| p.thens.len());
+        let thens_before = thens(cx);
         match &s.kind {
             StmtKind::Assign { target, op, value } => {
                 let v = self.expr(cx, value);
@@ -410,6 +413,10 @@ impl Compiler<'_> {
                 cx.effect = true;
             }
         }
+        // An `if`, `match` or `for` without a `then` is a statement like others.
+        if let Some(first) = code.get_mut(start).filter(|_| thens(cx) == thens_before) {
+            first.acts = true;
+        }
     }
 
     /// Compiles actor `a`'s process into a program whose steps end at `then`.
@@ -423,7 +430,7 @@ impl Compiler<'_> {
         cx.proc = Some(ProcBuild::default());
         let mut code = Vec::new();
         self.block(&mut cx, body, &mut code);
-        code.push(Ins { i: I::End, span });
+        code.push(Ins::new(I::End, span));
         let build = cx.proc.take().unwrap_or_default();
         let frame = cx.frame;
         // A step starts where a `then` leads, after skipping plain jumps.

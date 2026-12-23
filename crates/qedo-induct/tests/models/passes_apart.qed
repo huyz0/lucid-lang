@@ -31,6 +31,18 @@ actor C:
             match op:
                 case down:
                     then again_
+# An `if` without a `then` is a statement like others.
+actor D:
+    process:
+        loop:
+            when not lock
+            then on_
+            if op == down:
+                x = 0
+            match op:
+                case down:
+                    then again_
+expect "stops": always (D is at on_)
 expect "kept": always (uses >= 1 implies lock)
 expect "critical": always (B is at critical implies lock)
 expect "off": always (x == 1 implies op == down)
