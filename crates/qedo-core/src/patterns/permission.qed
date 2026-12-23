@@ -21,6 +21,9 @@ action Start(u: Users, r: Rights):
 action Stop(u: Users, r: Rights):
     used[u] = without(used[u], r)
 
+# Without anyone to take a step, nothing is left to do.
+done when N < 1
+
 expect "no use without the right": always (all u in Users: used[u] subset of allowed[u])
 
 check:

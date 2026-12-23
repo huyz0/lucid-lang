@@ -9,7 +9,9 @@ qedo induct lock.qed
 
 It needs [Z3](https://github.com/Z3Prover/z3) on `PATH`. A constant that the
 `check:` block sweeps stands for any whole number that the `assume` lines
-allow. A constant without a sweep keeps its value.
+allow. A constant without a sweep keeps its value. Without an `assume`, that
+includes 0, where a constant such as `1..N` has no members and often no step is
+possible. Add `assume N >= 1` to leave it out.
 
 ```qedo
 model "Lock"

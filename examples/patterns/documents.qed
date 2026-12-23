@@ -24,6 +24,8 @@ action Open(p: People, r: Right):
 action Close(p: People):
     session[p] = none
 
+assume N >= 1
+
 refines "patterns/permission" where:
     Users means People
     Rights means Rights
