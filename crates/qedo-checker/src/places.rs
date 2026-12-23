@@ -82,7 +82,7 @@ pub fn places(m: &Model) -> Vec<Place> {
                 let a = owner.expect("a process has an owner");
                 let actor = &m.actors[a as usize];
                 let process = actor.process.as_ref().expect("its unit exists");
-                let code = &m.programs[process.prog as usize].code;
+                let code = code(m, a);
                 let mut starts: Vec<usize> = process.label_at.keys().copied().collect();
                 starts.sort_unstable();
                 for at in starts {
@@ -103,6 +103,12 @@ pub fn places(m: &Model) -> Vec<Place> {
         }
     }
     out
+}
+
+/// The program of an actor's process.
+fn code(m: &Model, actor: u32) -> &[Ins] {
+    let process = m.actors[actor as usize].process.as_ref();
+    &m.programs[process.expect("it has steps").prog as usize].code
 }
 
 /// The place of a step.
@@ -166,10 +172,17 @@ pub(crate) fn coverage(m: &Model, fired: &[u64], events: &[(Vec<Event>, bool)]) 
                     if (*actor, *at as usize) == (a, wanted))
             }),
         };
-        // A step before a `for` and one at the end of its body start at the
-        // same line.
-        let same = |c: &&mut Covered| c.place.name == place.name && c.place.start == place.start;
-        match out.iter_mut().find(same) {
+        // A step before a `for` and one at the end of its body both start at
+        // the `for`.
+        let round = |c: &&mut Covered| match (c.place.key, place.key) {
+            (Key::Step(a, first), Key::Step(b, next)) => {
+                (a, first + 1) == (b, next)
+                    && c.place.name == place.name
+                    && matches!(code(m, a)[first].i, I::ForInit(..))
+            }
+            _ => false,
+        };
+        match out.iter_mut().find(round) {
             Some(known) => known.happened |= happened,
             None => out.push(Covered { place, happened }),
         }
@@ -279,11 +292,24 @@ actor W:
             when i == 1
             x = 7
             then work
+        then work
+        x = 2
+        then other
+        for i in 1..2:
+            x = 3
+            then again
 ";
         let report = crate::check(src).unwrap().remove(0);
         let all = report.coverage.iter();
         let all: Vec<_> = all.map(|c| (c.place.name.as_str(), c.happened)).collect();
-        assert_eq!(all, [("W.start", true), ("W.work", true)]);
+        let expected = [
+            ("W.start", true),
+            ("W.work", true),
+            ("W.work", false),
+            ("W.other", false),
+            ("W.again", false),
+        ];
+        assert_eq!(all, expected);
     }
 
     #[test]
