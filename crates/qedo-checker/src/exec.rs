@@ -1188,10 +1188,9 @@ impl Run<'_> {
             text
         };
         for (i, (p, k)) in path.iter().zip(keys).enumerate() {
-            ty = match (ty, p) {
-                (Ty::Optional(t), _) => t,
-                _ => ty,
-            };
+            while let Ty::Optional(t) = ty {
+                ty = t;
+            }
             match (p, k) {
                 (PathStep::Index(_), Some(k)) => {
                     ty = match ty {
@@ -1282,6 +1281,7 @@ impl Run<'_> {
         }
         let mut place = w.slot_mut(slot);
         for (p, k) in path.iter().zip(keys) {
+            let kind = eval::sequence(place);
             place = match (p, k, place) {
                 (PathStep::Index(_), Some(k), Value::Map(m)) => {
                     let m = Arc::make_mut(m);
@@ -1322,7 +1322,7 @@ impl Run<'_> {
                     if n < 0 || n as usize >= l.len() {
                         return Err(EvalError::new(
                             span,
-                            format!("position {n} is outside a list of length {}", l.len()),
+                            format!("position {n} is outside a {kind} of length {}", l.len()),
                         ));
                     }
                     &mut Arc::make_mut(l)[n as usize]

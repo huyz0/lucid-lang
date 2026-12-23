@@ -79,6 +79,7 @@ fn places_that_break_off_before_a_copy() {
                var l: list of P max 1 = []\nvar u: M = E\nvar q: list of M max 1 = []\n\
                var w: M = D(p: P[1])\nvar t: (P, 0..1) = (P[1], 0)\n\
                const Mixed = {P[1], 0}\nvar k: Mixed = 0\n\
+               const Pairs = {(0, 1), 1}\nvar c: Pairs = (0, 1)\n\
                action A:\n    ";
     let empty = "position 0 is outside a list of length 0";
     for (body, want) in [
@@ -92,6 +93,7 @@ fn places_that_break_off_before_a_copy() {
             "`w` has no field that can be changed on its own",
         ),
         ("k.v = 1", "0 has no field `v`"),
+        ("c[5] = 1", "position 5 is outside a tuple of length 2"),
         (
             "let i = 5\n    t[i].v = 1",
             "position 5 is outside a tuple of length 2",
@@ -100,6 +102,19 @@ fn places_that_break_off_before_a_copy() {
     ] {
         expect_error(&format!("{pre}{body}\n"), want);
     }
+}
+
+#[test]
+fn a_field_of_a_type_that_is_optional_twice() {
+    let src = "type S = { n: 0..1 or none }\ntype O = S or none\nvar j: O or none = S { n: 0 }\n\
+               var l: list of (O or none) max 1 = [S { n: 0 }]\n\
+               action A:\n    j.n = none\n    l[0].n = 1\n\
+               expect \"g\": possible j == S { n: none } and l == [S { n: 1 }]\n\
+               check:\n    deadlock off\n";
+    let report = qedo_checker::check(src).unwrap().remove(0);
+    let out = qedo_checker::render(&report);
+    assert!(out.contains("✓ \"g\" holds"), "{out}");
+    assert!(out.contains("✓ no runtime errors"), "{out}");
 }
 
 #[test]
