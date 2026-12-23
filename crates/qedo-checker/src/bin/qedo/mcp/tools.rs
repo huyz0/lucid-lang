@@ -65,7 +65,7 @@ pub(super) fn list() -> Value {
             "check",
             "Check a model",
             "Explores every reachable state of a Qedo model and says which rules hold. \
-             A rule that fails comes with the shortest run that breaks it. \
+             A rule that fails comes with the shortest run that breaks it, if the check was not cut short. \
              The first line is the verdict. Mistakes in the model come back with their line. \
              Read `guide` before you write a model.",
             &[],
@@ -437,6 +437,9 @@ fn explore(job: &Job) -> Outcome {
     let mut run = vec![walk::start(state)];
     let mut choices = walk::choices(&m, &run[0].state);
     for (i, &n) in steps.iter().enumerate() {
+        if job.stop.load(Ordering::Relaxed) {
+            return Ok(out);
+        }
         let possible = choices.len();
         let Some(choice) = choices.into_iter().nth(n) else {
             let last = match possible {
@@ -465,9 +468,12 @@ fn explore(job: &Job) -> Outcome {
             .iter()
             .find(|(n, _)| *n == group)
             .expect("added");
+        let [level] = levels.as_slice() else {
+            return Err(format!("`show` takes expressions, not `{e}`"));
+        };
         let mut env = qedo_checker::eval::Env::new(&m, state);
         env.prev = &run[steps.len().saturating_sub(1)].state;
-        let value = match qedo_checker::eval::eval(&env, &levels[0], &mut vec![]) {
+        let value = match qedo_checker::eval::eval(&env, level, &mut vec![]) {
             Ok(v) => m.show(&v),
             Err(e) => format!("error: {}", e.message),
         };

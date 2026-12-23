@@ -1942,11 +1942,17 @@ pub fn simulate(
     let ms = &ms;
     while done < runs && !starts.is_empty() {
         let batch = (runs - done).min(16 * workers);
-        let cx = b.ctx(false);
+        let mut cx = b.ctx(false);
+        cx.stop = opts.stop.as_ref();
         let walks = par_map(workers, batch, 1, |k| {
             walk(ms, &starts, &cx, m.settings.seed, done + k, depth)
         });
-        drop(cx);
+        let cut = cx.stopped.into_inner();
+        // A run that was cut ends in a state that was not expanded.
+        done += walks
+            .iter()
+            .filter(|run| run.last().is_some_and(|s| s.x.expand != Expand::Stopped))
+            .count();
         'merge: for run in walks {
             for step in run {
                 if b.limits.max_states {
@@ -1973,9 +1979,8 @@ pub fn simulate(
                 }
             }
         }
-        done += batch;
         b.progress(opts, b.g.states.len());
-        if b.limits.max_states || opts.stop.as_ref().is_some_and(|s| s()) {
+        if b.limits.max_states || cut || opts.stop.as_ref().is_some_and(|s| s()) {
             b.limits.time |= !b.limits.max_states;
             break;
         }
@@ -2742,7 +2747,20 @@ mod simulation_tests {
         };
         let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &stop).unwrap();
         assert!(ex.limits.time && !ex.limits.max_states);
-        assert!(ex.limits.runs < 100);
+        assert_eq!(ex.limits.runs, 0);
+        // Time for one run of 100 steps, which asks once more at its end, and
+        // for a part of the next one.
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        let later = Options {
+            stop: Some(Arc::new(move || {
+                asked.fetch_add(1, Ordering::Relaxed) >= 110
+            })),
+            ..Options::default()
+        };
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &later).unwrap();
+        assert!(ex.limits.time);
+        assert_eq!(ex.limits.runs, 1);
+        assert!(ex.graph.edges.iter().any(|e| e.unit != STUTTER));
         m.settings.max_states = 10;
         let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &Options::default()).unwrap();
         assert!(ex.limits.max_states && !ex.limits.time);

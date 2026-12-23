@@ -224,6 +224,9 @@ fn messages_that_are_not_requests() {
     c.write(r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":99}}"#);
     let unknown = c.raw("tools/call", json!({"name": "fly", "_meta": meta()}));
     assert_eq!(error(&unknown), (-32602, "unknown tool `fly`".into()));
+    let odd = json!({"name": "guide", "arguments": "x", "_meta": meta()});
+    let odd = error(&c.raw("tools/call", odd));
+    assert_eq!(odd, (-32602, "`arguments` must be an object".into()));
     c.close();
 }
 
@@ -344,15 +347,17 @@ fn a_time_limit_stops_a_check() {
     assert!(text.contains("the time limit"));
     let took = start.elapsed().as_secs_f64();
     assert!((1.0..40.0).contains(&took), "{took}");
-    // Also when a few states have very many steps.
-    let wide = "var a: 0..150 = 0\nvar b: 0..150 = 0\naction F:\n    pick v from 0..150\n    \
-        pick w from 0..150\n    a = v\n    b = w\n";
-    let start = Instant::now();
-    let text = c
-        .call("check", json!({"source": wide, "time_limit": 1}))
-        .unwrap();
-    assert!(text.starts_with("NOT DECIDED: "), "{text}");
-    assert!(start.elapsed() < Duration::from_secs(30));
+    // Also when each step takes long.
+    let slow = "var x: 0..3000 = any\naction F:\n    when all i in 0..100000: i * i >= 0\n    \
+        x = (x + 1) mod 3001\n";
+    let every = json!({"source": slow, "time_limit": 1});
+    let random = json!({"source": slow, "time_limit": 1, "simulate": 100_000});
+    for arguments in [every, random] {
+        let start = Instant::now();
+        let text = c.call("check", arguments).unwrap();
+        assert!(text.starts_with("NOT DECIDED: "), "{text}");
+        assert!(start.elapsed() < Duration::from_secs(10));
+    }
     c.close();
 }
 
@@ -419,6 +424,7 @@ fn mistakes_that_an_agent_can_correct() {
     refused("explore", show("x\ny"), "expressions of one line");
     refused("explore", show("x # y"), "expressions of one line");
     refused("explore", show(" "), "expressions of one line");
+    refused("explore", show("1), (2"), "takes expressions, not `1), (2`");
     let fails = "var x: 0..1 = 0\naction Bad:\n    x = 5\n";
     let taken = json!({"source": fails, "steps": [0]});
     refused("explore", taken, "step 0 of `steps`, Bad, goes wrong: ");
@@ -677,7 +683,7 @@ impl Solver {
         let dir = std::env::temp_dir().join(format!("qedo mcp {name} {}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let script =
-            "#!/bin/sh\necho $$ >> \"$0.pids\"\necho \"$@\" >> \"$0.args\"\nexec sleep 60\n";
+            "#!/bin/sh\necho \"$@\" >> \"$0.args\"\necho $$ >> \"$0.pids\"\nexec sleep 60\n";
         fs::write(dir.join("z3"), script).unwrap();
         fs::set_permissions(dir.join("z3"), fs::Permissions::from_mode(0o755)).unwrap();
         Solver(dir)

@@ -44,7 +44,7 @@ Its language is new, so call `guide` before you write a model. Then call `check`
 
 /// How long calls may still take when the client has closed the input, in
 /// hundredths of a second.
-const GRACE: usize = 100;
+const GRACE: usize = 200;
 
 /// `qedo mcp --child …`: another command of `qedo`, run for the server.
 pub(super) const CHILD: &str = "--child";
@@ -296,7 +296,11 @@ fn call(id: Value, mut params: Map<String, Value>, modern: bool, running: &Runni
         .map(|meta| meta["progressToken"].clone());
     let arguments = match params.remove("arguments") {
         Some(Value::Object(arguments)) => arguments,
-        _ => Map::new(),
+        None | Some(Value::Null) => Map::new(),
+        Some(_) => {
+            let error = failure(INVALID_PARAMS, "`arguments` must be an object");
+            return answer(&id, Err(error));
+        }
     };
     let stop = Arc::new(AtomicBool::new(false));
     let key = id.to_string();
@@ -323,11 +327,13 @@ fn call(id: Value, mut params: Map<String, Value>, modern: bool, running: &Runni
         };
         let content = json!([{"type": "text", "text": text}]);
         let result = json!({"content": content, "isError": error});
+        // The client may use the id again as soon as it reads the answer.
+        let mut calls = calls.lock().expect("not poisoned");
         // Nobody waits for the answer of a cancelled call.
         if !stop.load(Ordering::Relaxed) {
             answer(&id, Ok(finish(result, modern)));
         }
-        calls.lock().expect("not poisoned").remove(&key);
+        calls.remove(&key);
     };
     let thread = std::thread::Builder::new().stack_size(STACK).spawn(work);
     thread.expect("the system allows another thread");
