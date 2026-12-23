@@ -28,6 +28,10 @@ If you used the repository before this release, these names, results and rules c
 - Studio no longer marks a property as holding when the check stopped early. It says that no failure was found so far.
 - Symmetry reduction no longer treats copies as one when a step sends to the queue of a numbered copy, like `inbox[1]`.
 - A model with `may pause` no longer gets a note that its copies are still fair. They were already unfair, as the option asks. The note about lossy channels no longer suggests `process (strongly fair)` for such an actor, where it has no effect.
+- Symmetry reduction no longer treats copies as one when they are the keys of another actor, as in `actor Desk in Clerk`.
+- In `some` and `all`, an error for one value no longer counts if another value decides the result. It used to depend on the order of the values, and with symmetry reduction on the order of the copies.
+- `==` between copies of two actors, one of them the key of the other, no longer depends on the side.
+- A restart gives a variable with `= any of {me}` the name of the copy again, as at the start, if its type has names.
 - `ignore x` together with `engine simulate` no longer crashes. Simulated runs now tell states apart by every variable, so each run shown is real.
 
 ### Mistakes that are now errors

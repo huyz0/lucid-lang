@@ -255,7 +255,13 @@ impl<'a> Proof<'a> {
     /// Whether a question has no count or sum that the solver knows only
     /// some facts about.
     fn exact(&self, q: &Question) -> bool {
-        mentioned(&self.cx.totals, q).is_empty()
+        self.totals(q).is_empty()
+    }
+
+    /// The counts and sums in a question, or in what holds in every state.
+    fn totals(&self, q: &Question) -> Vec<&Total> {
+        let parts = self.facts.iter().chain(&q.parts).cloned();
+        mentioned(&self.cx.totals, &Question::about(parts.collect()))
     }
 
     /// A script for a question. `find` prefers to find values over a proof
@@ -266,7 +272,7 @@ impl<'a> Proof<'a> {
         // builds a model and checks the quantifiers against that.
         out.push_str(&format!("(set-option :smt.ematching {})\n", !find));
         out.push_str(&declarations(&self.cx));
-        let used = mentioned(&self.cx.totals, q);
+        let used = self.totals(q);
         let totals = lemmas(&used, q);
         for name in &self.cx.m.swept {
             if !self.cx.fixed.contains_key(*name) {

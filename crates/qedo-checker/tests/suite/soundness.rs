@@ -584,3 +584,66 @@ expect \"not there\": never (A is at end and x == 1)
 ";
     verdicts(src, &["not later"], &["not there"]);
 }
+
+/// Only the copies of `A` would be swapped, not those of `D`.
+#[test]
+fn copies_that_are_keys_of_another_actor() {
+    let src = "actor A count 2:
+    var x: 0..1 = 0
+    action Go:
+        when all a in A: a.x == 0
+        x = 1
+    action Back:
+        when x == 1
+        x = 0
+actor D in A:
+    var v: 0..1 = 0
+    action Up:
+        when (some a in A: me == a and a.x == 1) and (all d in D: d.v == 0)
+        v = 1
+check:
+    deadlock off
+expect \"b\": always (all a in A: a.x == 0 or D[a].v == 1 or (all d in D: d.v == 0))
+expect \"d == a\": always (some d in D: some a in A: d == a)
+expect \"a == d\": always (some d in D: some a in A: a == d)
+expect \"own key\": always (all d in D: all a in A: (a == d) == (D[a] == d))
+";
+    verdicts(src, &["d == a", "a == d", "own key"], &["b"]);
+}
+
+/// An error for one copy counts only if no other decides.
+#[test]
+fn errors_in_quantifiers_do_not_depend_on_the_order() {
+    let src = "actor P count 2:
+    var v: 0..2 = 0
+    action Up:
+        when all p in P: p == me or p.v == 0
+        v = 2
+check:
+    deadlock off
+expect \"all\": always not (all p in P: 10 / (p.v - 2) == 3)
+expect \"some\": always (some p in P: 10 / (p.v - 2) == -5)
+expect \"filter\": always (some p in P where 10 / (p.v - 2) == -5: p.v == 0)
+expect \"first\": always (some i in 0..5: [7, 8][i] == 7)
+expect \"last\": always (some i in 0..1: 4 / i == 4)
+expect \"none decides\": always (all i in 0..1: 4 / i == 4)
+expect \"wrong\": always (some i in 0..1: 4 / i == 5)
+";
+    verdicts(
+        src,
+        &["all", "some", "filter", "first", "last"],
+        &["none decides", "wrong"],
+    );
+}
+
+#[test]
+fn a_restart_gives_names_not_copies() {
+    let src = "const Names = {ana, ben}
+actor X in Names (may crash, restart resetting o):
+    var o: Names = any of {me}
+    action G:
+        o = ana
+expect \"names\": always {X[ben].o} subset of Names
+";
+    verdicts(src, &["names"], &[]);
+}

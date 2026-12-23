@@ -219,6 +219,10 @@ struct Scan<'a, 'b> {
 impl<'a> Scan<'a, '_> {
     fn model(&mut self) {
         let m = self.m;
+        // Swapping the copies would need to swap those that they are keys of.
+        for key in m.actors.iter().flat_map(|a| &a.keys).flatten() {
+            actors_in(key, self.broken);
+        }
         for p in &m.programs {
             self.types.clear();
             for ins in &p.code {

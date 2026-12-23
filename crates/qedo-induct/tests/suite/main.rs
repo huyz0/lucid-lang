@@ -1323,8 +1323,7 @@ fn maps_with_keys_of_different_types() {
     );
 }
 
-/// `some` and `all` stop at the first item that decides, so an error for a
-/// later one does not happen.
+/// An error for one item does not count if another item decides.
 #[test]
 fn errors_after_the_item_that_decides() {
     let of = |cond: &str, at: usize| {
@@ -1341,12 +1340,12 @@ fn errors_after_the_item_that_decides() {
         "(some i, j in 0..1: l[i] == j)",
         "(some i in 0..100: l[i] == 0)",
     ] {
-        // Neither proved nor broken, because the order counts.
+        // Neither proved nor broken, because the proof looks at every item.
         let start = of(cond, 0);
         assert!(matches!(start, Verdict::Unknown(_)), "{cond}: {start:?}");
         let never = of(cond, 1);
         assert!(!matches!(never, Verdict::Proved), "{cond}: {never:?}");
-        // A step that may hit an error first is not surely possible.
+        // The step that it finds possible must not hit an error.
         assert!(!matches!(of(cond, 2), Verdict::Proved), "{cond}");
         assert!(!matches!(of(cond, 3), Verdict::Proved), "{cond}");
     }
@@ -1570,5 +1569,63 @@ check:
     assert_eq!(
         kept.0,
         "induction does not support `use` without its file yet"
+    );
+}
+
+#[test]
+fn every_list_of_variables_to_reset_counts() {
+    let src = "actor A (may crash, restart resetting x, restart resetting y):\n    var x: 0..1 = 0\n\
+               \x20   var y: 0..1 = 0\n    var z: 0..1 = 0\n    action Up:\n        x = 1\n        y = 1\n\
+               \x20       z = 1\n\
+               expect \"x\": always (was A.x == 1 implies A.x == 1)\n\
+               expect \"y\": always (was A.y == 1 implies A.y == 1)\n\
+               expect \"z\": always (was A.z == 1 implies A.z == 1)\n";
+    let proved = names(src, |v| *v == Verdict::Proved);
+    assert_eq!(&proved[..1], ["z"]);
+}
+
+#[test]
+fn maps_with_some_of_the_keys() {
+    let head =
+        "type C = red | green\nvar c: C = red\nvar b: bool = false\nvar s: set of 0..2 = {1}\n";
+    for rule in [
+        "({1: 1, 3: 2} if c == red else none) != none or c == green",
+        "({c: 1} if c == red else none) != none",
+        "(((map k in s: 1), 1) if b else ((map k in s: 1), 2))[1] >= 1",
+        "[{1: 1, 3: 2}] == [{1: 1, 3: 2}] or ([{1: 1, 3: 2}] if b else []) == []",
+    ] {
+        let verdict = at_start(head, rule);
+        assert!(
+            matches!(verdict, Verdict::Skipped(_) | Verdict::Proved),
+            "{rule}: {verdict:?}"
+        );
+    }
+    let partial = at_start(head, "({c: 1} if c == red else none) != none");
+    assert!(matches!(partial, Verdict::Skipped(_)));
+    for rule in [
+        "({1: 1, 2: 2} if c == red else none) != none",
+        "((map k in C: 1) if c == red else none) != none",
+        "({red: (map i in 0..1: 1)} if b else {1: (map i in 0..1: 1)}) != {}",
+    ] {
+        let verdict = at_start(head, rule);
+        assert!(
+            !matches!(verdict, Verdict::Broken(_)),
+            "{rule}: {verdict:?}"
+        );
+    }
+    assert_eq!(
+        at_start(head, "((map k in C: 1) if c == red else none) != none"),
+        Verdict::Proved
+    );
+}
+
+#[test]
+fn counts_in_an_assumption() {
+    let src = "const N = 3\nvar x: 0..1 = 0\nassume len({i for i in 1..N if i mod 2 == 0}) >= 1\n\
+               action T:\n    x = 1 - x\nexpect \"rule\": always x <= 1\ncheck:\n    N in 2..4\n";
+    let proved = names(src, |v| *v == Verdict::Proved);
+    assert_eq!(
+        proved,
+        ["rule", "no step fails", "a step is always possible"]
     );
 }

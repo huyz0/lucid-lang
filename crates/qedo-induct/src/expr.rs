@@ -741,12 +741,33 @@ impl<'a> Cx<'a> {
         })
     }
 
+    /// Stops at a map without a value for some key of its type, since the
+    /// type that is worked out for it would then need one.
+    fn has_every_key(&mut self, v: &Val, span: Span) -> R<()> {
+        match v {
+            Val::Map { keys, value } => {
+                let all = self.all(&keys.elem)?;
+                let same = keys.cond.replace(&keys.var, &all.var) == all.cond
+                    || self.same_members(keys, &all, span)? == "true";
+                if !same {
+                    return self.stop(span, "a map with some of the keys here");
+                }
+                self.has_every_key(value, span)
+            }
+            Val::Tuple(vs) | Val::List(vs) => {
+                vs.iter().try_for_each(|v| self.has_every_key(v, span))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// A type with all of these values. Types that say nothing about a part,
     /// such as `none` in a pair, are not supported.
     fn type_of_all(&mut self, values: &[&Val], span: Span) -> R<Option<Ty>> {
         let mut all: Option<Ty> = None;
         let mut none = false;
         for v in values {
+            self.has_every_key(v, span)?;
             let ty = match (v, self.type_of(v)) {
                 (_, Some(ty)) => ty,
                 (Val::None, _) => {

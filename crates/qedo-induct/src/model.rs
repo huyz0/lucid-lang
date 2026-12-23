@@ -301,7 +301,9 @@ impl<'a> Model<'a> {
             let words: Vec<&str> = m.words.iter().map(|w| w.name.as_str()).collect();
             match words.as_slice() {
                 ["may", "crash"] => actor.crash = true,
-                ["restart", "resetting", names @ ..] => actor.restart = Some(names.to_vec()),
+                ["restart", "resetting", names @ ..] => {
+                    actor.restart.get_or_insert_default().extend(names)
+                }
                 _ => {}
             }
         }

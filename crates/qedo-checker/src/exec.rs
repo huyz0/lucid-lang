@@ -480,7 +480,11 @@ fn initial_values(m: &Model, a: u32, c: u32, var: u32) -> R<Vec<Value>> {
         }
         Init::AnyOf(e) => {
             let x = eval(&env, e, &mut frame)?;
-            elements(&env, &x, e.span)
+            let all = elements(&env, &x, e.span)?;
+            Ok(all
+                .into_iter()
+                .map(|x| v.ty.coerce(x, &key_fn(m)))
+                .collect())
         }
     }
 }
