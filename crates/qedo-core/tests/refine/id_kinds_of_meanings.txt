@@ -1,0 +1,57 @@
+const Names = {ana, ben}
+actor H in Names:
+    var v: 0..1 = 0
+action Up:
+    H[ana].v = 1
+=====
+const Names = {ana, ben}
+actor S count 2:
+    var v: 0..1 = 0
+refines "simple.qed" where:
+    H means 1..2
+    H.v means map h in 1..2: 0
+-----
+const Names = {ana, ben}
+actor S count 2:
+    var v: 0..1 = 0
+refines "simple.qed" where:
+    H means Names
+    H.v means map h in Names: 0
+-----
+const Names = {ana, ben}
+actor S count 2:
+    var v: 0..1 = 0
+refines "simple.qed" where:
+    H means S
+    H.v means map h in S: 0
+-----
+const Names = {ana, ben}
+actor S count 2:
+    var v: 0..1 = 0
+refines "simple.qed" where:
+    H means {ana}
+    H.v means map h in {ana}: 0
+=====
+error: simple.qed, line 5: the ids of `H` are names here, but numbers in the detailed model
+ --> 4:9
+  |
+4 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+const Names = (set ana ben)
+actor S count 2:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'1 in Names] (== ([] (map-of [h in Names] 0) me'1) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [h in Names] 0) (was (map-of [h in Names] 0))) (and (in ana Names) (and (in 1 (.. 0 1)) (== (map-of [h in Names] 0) (map-of [k'3 in Names] (if (== k'3 ana) 1 ([] (was (map-of [h in Names] 0)) k'3))))))))
+-----
+error: simple.qed, line 5: the ids of `H` are names here, but numbers in the detailed model
+ --> 4:9
+  |
+4 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+const Names = (set ana ben)
+actor S count 2:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'1 in (set ana)] (== ([] (map-of [h in (set ana)] 0) me'1) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [h in (set ana)] 0) (was (map-of [h in (set ana)] 0))) (and (in ana (set ana)) (and (in 1 (.. 0 1)) (== (map-of [h in (set ana)] 0) (map-of [k'3 in (set ana)] (if (== k'3 ana) 1 ([] (was (map-of [h in (set ana)] 0)) k'3))))))))

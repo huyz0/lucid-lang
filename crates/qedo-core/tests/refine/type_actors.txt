@@ -36,7 +36,7 @@ type Car = { who: K }
 type Maybe = K or none
 var c: Car = any
 var m: Maybe = none
-expect "starts like simple.qed": (and (in c Car) (== m none))
+expect "starts like simple.qed": (and (in c Car) (== (if true m none) none))
 expect "each step is a step of simple.qed": (always (and (== c (was c)) (== m (was m))))
 -----
 error: simple.qed declares `Car` differently

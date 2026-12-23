@@ -1,0 +1,26 @@
+actor Client count 2:
+    var money: 0..1 = 0
+var boss: Client = any
+actor Helper in Client:
+    var n: 0..1 = 0
+    action Up:
+        when me.id != boss
+        n = 1
+expect "the boss has no helper": always (all h in Helper: h.id == boss implies h.n == 0)
+=====
+actor Client count 2:
+    var k: 0..1 = 0
+actor Server count 2:
+    var money: 0..1 = 0
+var boss: Server = any
+actor Helper in Client:
+    var n: 0..1 = 0
+    action Up:
+        n = 1
+refines "simple.qed" where Client means Server
+=====
+error: simple.qed, line 7: the ids of `Helper` are copies of `Server` here, but copies of `Client` in the detailed model
+  --> 10:9
+   |
+10 | refines "simple.qed" where Client means Server
+   |         ^^^^^^^^^^^^

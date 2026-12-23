@@ -91,42 +91,42 @@ error: `A` has several copies in simple.qed, so this needs a map from them
   |
 1 | refines "simple.qed" where A is at start means 1
   |                            ^^^^^^^^^^^^^
-  = help: write `A is at start means map c in A: …`
+  = help: write `A is at start means map c in S: …`, where `S` has the copies of `A`
 -----
 error: `A` has several copies in simple.qed, so this needs a map from them
  --> 1:28
   |
 1 | refines "simple.qed" where A is done means true
   |                            ^^^^^^^^^
-  = help: write `A is done means map c in A: …`
+  = help: write `A is done means map c in S: …`, where `S` has the copies of `A`
 -----
 error: `A` has several copies in simple.qed, so this needs a map from them
  --> 1:28
   |
 1 | refines "simple.qed" where A is at start means not true
   |                            ^^^^^^^^^^^^^
-  = help: write `A is at start means map c in A: …`
+  = help: write `A is at start means map c in S: …`, where `S` has the copies of `A`
 -----
 error: `A` has several copies in simple.qed, so this needs a map from them
  --> 1:28
   |
 1 | refines "simple.qed" where A is at start means 1 == 1
   |                            ^^^^^^^^^^^^^
-  = help: write `A is at start means map c in A: …`
+  = help: write `A is at start means map c in S: …`, where `S` has the copies of `A`
 -----
 error: `A` has several copies in simple.qed, so this needs a map from them
  --> 1:28
   |
 1 | refines "simple.qed" where A is at start means b is at start
   |                            ^^^^^^^^^^^^^
-  = help: write `A is at start means map c in A: …`
+  = help: write `A is at start means map c in S: …`, where `S` has the copies of `A`
 -----
 error: `A` has several copies in simple.qed, so this needs a map from them
  --> 1:28
   |
 1 | refines "simple.qed" where A is at start means b is done
   |                            ^^^^^^^^^^^^^
-  = help: write `A is at start means map c in A: …`
+  = help: write `A is at start means map c in S: …`, where `S` has the copies of `A`
 -----
 error: `refines` does not say when `A is at start` in simple.qed
  --> 1:9

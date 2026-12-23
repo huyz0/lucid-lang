@@ -1,0 +1,29 @@
+actor Client count 2:
+    var money: 0..1 = 0
+var boss: Client = any
+actor Helper in Client:
+    var n: 0..1 = 0
+    action Up:
+        when me.id != boss
+        n = 1
+expect "the boss has no helper": always (all h in Helper: h.id == boss implies h.n == 0)
+=====
+actor Client count 2:
+    var money: 0..1 = 0
+    var helped: 0..1 = 0
+    action Up:
+        helped = 1
+var boss: Client = any
+refines "simple.qed" where:
+    Helper means Client
+    Helper.n means map c in Client: c.helped
+=====
+actor Client count 2:
+  var money: 0..1 = 0
+  var helped: 0..1 = 0
+  action Up:
+    helped = 1
+var boss: Client = any
+expect "starts like simple.qed": (and (and (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 money)) me'2) 0)) (in boss Client)) (all [me'3 in Client] (== ([] (map-of [c in Client] (. c helped)) me'3) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== (map-of [c'1 in Client] (. c'1 money)) (was (map-of [c'1 in Client] (. c'1 money)))) (== boss (was boss))) (== (map-of [c in Client] (. c helped)) (was (map-of [c in Client] (. c helped))))) (some [me'5 in Client] (and (!= me'5 (was boss)) (and (in me'5 Client) (and (in 1 (.. 0 1)) (and (and (== (map-of [c'1 in Client] (. c'1 money)) (was (map-of [c'1 in Client] (. c'1 money)))) (== boss (was boss))) (== (map-of [c in Client] (. c helped)) (map-of [k'6 in Client] (if (== k'6 me'5) 1 ([] (was (map-of [c in Client] (. c helped))) k'6)))))))))))
+expect "the boss has no helper (simple.qed)": (always (all [h'7 in Client] (implies (== h'7 boss) (== ([] (map-of [c in Client] (. c helped)) h'7) 0))))

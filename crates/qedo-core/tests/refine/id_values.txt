@@ -1,0 +1,20 @@
+const Names = {ana, ben}
+actor Client in Names:
+    var n: 0..1 = 0
+    action Up:
+        when me.id != ben
+        n = 1
+expect "ben stays": always (all c in Client: c.id == ben implies c.n == 0)
+=====
+const Names = {ana, ben}
+actor Server count 2:
+    var n: 0..1 = 0
+    action Up:
+        n = 1
+refines "simple.qed" where Client means Server
+=====
+error: simple.qed, line 5: the ids of `Client` are names here, but numbers in the detailed model
+ --> 6:9
+  |
+6 | refines "simple.qed" where Client means Server
+  |         ^^^^^^^^^^^^

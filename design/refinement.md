@@ -49,7 +49,10 @@ A path like `patterns/lock` names a [built-in model](patterns.md).
   simpler model declares it, its copies are the numbers or values it counts.
   `Client means Server` says that the servers are its copies, and
   `Client means {Server[1], Server[2]}` that these two are. Their ids are those
-  of the detailed model too, whatever the simpler model counts.
+  of the detailed model too, whatever the simpler model counts. If they are of
+  another kind there, such as names in place of numbers, a use of `.id` in the
+  simpler model is an error. For `actor Helper in Client`, `Helper means Client`
+  works: the id of a helper is the client that it means.
 - The simpler model's records, unions and named values must be declared in the
   detailed model with the same text. A name for another type, such as
   `type Small = 0..3`, may differ if none of these uses it. An actor or

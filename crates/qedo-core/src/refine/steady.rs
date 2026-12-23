@@ -27,6 +27,8 @@ pub(super) struct Detailed {
     types: BTreeMap<String, TypeDef>,
     /// The actors, and whether they have just one copy.
     actors: BTreeMap<String, bool>,
+    /// What the copies of `actor A in S` belong to.
+    members: BTreeMap<String, Expr>,
 }
 
 /// A name that an expression binds, and whether it has nothing to do with
@@ -42,6 +44,30 @@ pub(super) enum From {
     Actor { name: String, one: bool },
     /// They have to do with this actor.
     Unclear(String),
+}
+
+/// What the members of a set are.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Kind {
+    Number,
+    Name,
+    /// Copies of this actor.
+    Copy(String),
+    Tuple(Vec<Kind>),
+    /// Something else, as text.
+    Other(String),
+}
+
+impl std::fmt::Display for Kind {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Kind::Number => write!(f, "numbers"),
+            Kind::Name => write!(f, "names"),
+            Kind::Copy(actor) => write!(f, "copies of `{actor}`"),
+            Kind::Tuple(_) => write!(f, "tuples"),
+            Kind::Other(set) => write!(f, "members of {set}"),
+        }
+    }
 }
 
 impl Detailed {
@@ -68,6 +94,9 @@ impl Detailed {
                 ItemKind::Actor(a) => {
                     let single = a.multiplicity == Multiplicity::Single;
                     all.actors.insert(a.name.name.clone(), single);
+                    if let Multiplicity::In(e) = &a.multiplicity {
+                        all.members.insert(a.name.name.clone(), e.clone());
+                    }
                     all.fields.extend(a.items.iter().filter_map(|i| match i {
                         ActorItem::Var(v) => Some(v.name.name.clone()),
                         ActorItem::Timer { name, .. } => Some(name.name.clone()),
@@ -88,6 +117,136 @@ impl Detailed {
     /// An actor that `e` has to do with.
     pub fn about(&self, e: &Expr) -> Option<String> {
         self.actor(e, &mut BTreeSet::new())
+    }
+
+    /// What the ids of the copies of an actor are.
+    pub fn ids(&self, actor: &str) -> Kind {
+        let members = self.members.get(actor);
+        members.map_or(Kind::Number, |e| self.kind(e))
+    }
+
+    /// What the members of a set are.
+    pub fn kind(&self, set: &Expr) -> Kind {
+        let found = self.kind_of(set, &[], &mut BTreeMap::new());
+        found.unwrap_or_else(|| {
+            let name = Ident {
+                name: "S".into(),
+                span: set.span,
+            };
+            let value = set.clone();
+            let item = Item {
+                kind: ItemKind::Const { name, value },
+                span: set.span,
+            };
+            Kind::Other(crate::outline(&Model {
+                items: vec![item],
+                ..Model::default()
+            }))
+        })
+    }
+
+    /// The kind of a value, or of the members of a set, if it is plain to see.
+    /// `seen` has those of the names that were looked at before.
+    fn kind_of(
+        &self,
+        e: &Expr,
+        bound: &[(String, Kind)],
+        seen: &mut BTreeMap<String, Option<Kind>>,
+    ) -> Option<Kind> {
+        match &e.kind {
+            ExprKind::Name(n) => {
+                let known = bound.iter().rev().find(|(name, _)| *name == n.name);
+                match known {
+                    Some((_, kind)) => Some(kind.clone()),
+                    None => self.kind_of_name(&n.name, seen),
+                }
+            }
+            ExprKind::Int(_)
+            | ExprKind::Unary {
+                op: UnaryOp::Neg, ..
+            }
+            | ExprKind::Binary {
+                op: BinaryOp::Range | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod,
+                ..
+            } => Some(Kind::Number),
+            ExprKind::Binary {
+                op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Union | BinaryOp::Intersect,
+                lhs: a,
+                rhs: b,
+            }
+            | ExprKind::Cond {
+                then: a,
+                otherwise: b,
+                ..
+            } => {
+                let first = self.kind_of(a, bound, seen);
+                first.or_else(|| self.kind_of(b, bound, seen))
+            }
+            ExprKind::Set(es) | ExprKind::List(es) => {
+                es.iter().find_map(|e| self.kind_of(e, bound, seen))
+            }
+            ExprKind::Tuple(es) => {
+                let parts = es.iter().map(|e| self.kind_of(e, bound, seen));
+                tuple(parts.collect())
+            }
+            ExprKind::Index { base, .. } => match self.kind_of(base, bound, seen) {
+                Some(Kind::Tuple(_)) => None,
+                kind => kind,
+            },
+            ExprKind::Comprehension {
+                element,
+                names,
+                domain,
+                ..
+            } => {
+                let one = self.kind_of(domain, bound, seen)?;
+                let kinds = match one {
+                    Kind::Tuple(kinds) if names.len() > 1 => kinds,
+                    one => vec![one; names.len()],
+                };
+                let new = names.iter().map(|n| n.name.clone()).zip(kinds);
+                let inner: Vec<_> = bound.iter().cloned().chain(new).collect();
+                self.kind_of(element, &inner, seen)
+            }
+            _ => None,
+        }
+    }
+
+    fn kind_of_name(&self, name: &str, seen: &mut BTreeMap<String, Option<Kind>>) -> Option<Kind> {
+        if self.actors.contains_key(name) {
+            return Some(Kind::Copy(name.into()));
+        }
+        if let Some(e) = self.stands_for(name, 0) {
+            if let Some(kind) = seen.get(name) {
+                return kind.clone();
+            }
+            seen.insert(name.into(), None);
+            let kind = self.kind_of(e, &[], seen);
+            seen.insert(name.into(), kind.clone());
+            return kind;
+        }
+        match self.types.get(name) {
+            Some(TypeDef::Union(_)) => Some(Kind::Name),
+            Some(TypeDef::Alias(t)) => self.kind_of_type(t, seen),
+            Some(TypeDef::Record(_)) => None,
+            None => (!self.vars.contains(name) && name != "bool").then_some(Kind::Name),
+        }
+    }
+
+    fn kind_of_type(
+        &self,
+        t: &TypeExpr,
+        seen: &mut BTreeMap<String, Option<Kind>>,
+    ) -> Option<Kind> {
+        match &t.kind {
+            TypeKind::Range { .. } => Some(Kind::Number),
+            TypeKind::Named(n) => self.kind_of_name(&n.name, seen),
+            TypeKind::Tuple(ts) => {
+                let parts = ts.iter().map(|t| self.kind_of_type(t, seen));
+                tuple(parts.collect())
+            }
+            _ => None,
+        }
     }
 
     fn from(&self, e: &Expr, depth: usize) -> From {
@@ -241,6 +400,12 @@ impl Detailed {
         }
         found
     }
+}
+
+/// The kind of tuples with these parts. Those with tuples inside are not clear.
+fn tuple(parts: Option<Vec<Kind>>) -> Option<Kind> {
+    let flat = |parts: &Vec<Kind>| !parts.iter().any(|k| matches!(k, Kind::Tuple(_)));
+    parts.filter(flat).map(Kind::Tuple)
 }
 
 /// Whether each name from outside that `e` uses has nothing to do with copies.

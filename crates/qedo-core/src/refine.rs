@@ -21,7 +21,7 @@ use crate::{Diagnostic, LineIndex, Span};
 use process::Process;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
-use steady::{room, Detailed, From, Not};
+use steady::{room, Detailed, From, Kind, Not};
 
 /// Reads another model file, given its path as the model writes it.
 pub type Load<'l> = &'l dyn Fn(&str) -> Result<String, String>;
@@ -365,12 +365,22 @@ struct Copies {
     set: Option<Expr>,
     /// The one.
     one: Expr,
-    /// Whether they are copies of an actor. If not, they are their own ids.
-    real: bool,
+    /// Where their ids are.
+    ids: Ids,
     /// The type of their ids, if it is plain to see.
     id: Option<TypeExpr>,
     defs: BTreeMap<String, DefDecl>,
     process: Option<Process>,
+}
+
+#[derive(Clone)]
+enum Ids {
+    /// The copies are values, or copies of the actor that the ids belong to.
+    Own,
+    /// `.id` of a copy in the detailed model.
+    Field,
+    /// They are of another kind in the detailed model, which this says.
+    Differ(String),
 }
 
 /// The copy that takes a step.
@@ -378,7 +388,6 @@ struct Copies {
 struct Me {
     actor: String,
     copy: Expr,
-    id: Expr,
 }
 
 #[derive(Clone)]
@@ -785,14 +794,44 @@ impl Simple<'_> {
                 "`{name}` has several copies in {}, so this needs a map from them",
                 self.file.value
             );
-            let help = format!("write `{} means map c in {name}: …`", n.name);
+            let help = match self.real.contains_key(name) {
+                true => format!("write `{} means map c in {name}: …`", n.name),
+                false => format!(
+                    "write `{} means map c in S: …`, where `S` has the copies of `{name}`",
+                    n.name
+                ),
+            };
             return Err(Diagnostic::error(n.span, message).with_help(help));
         }
         let one = meaning.clone().unwrap_or_else(|| self.mk(ExprKind::Int(1)));
+        let kinds = match &ids {
+            Some(ids) => {
+                let has = match (&real, &meaning) {
+                    (Some(real), _) => self.detailed.ids(real),
+                    (None, meaning) => self.detailed.kind(meaning.as_ref().unwrap_or(ids)),
+                };
+                Some((self.detailed.kind(ids), has))
+            }
+            None => None,
+        };
+        let copy = real.clone().map(Kind::Copy);
+        let ids_are = match kinds {
+            Some((Kind::Copy(of), _)) if copy == Some(Kind::Copy(of.clone())) => Ids::Own,
+            Some((wants, has)) if wants != has => Ids::Differ(match (&wants, &has) {
+                (Kind::Other(_), _) | (_, Kind::Other(_)) => {
+                    format!("it is not clear that the ids of `{name}` are the same in both models")
+                }
+                _ => {
+                    format!("the ids of `{name}` are {wants} here, but {has} in the detailed model")
+                }
+            }),
+            _ if copy.is_some() => Ids::Field,
+            _ => Ids::Own,
+        };
         let mut copies = Copies {
             set: ids.map(|ids| meaning.unwrap_or(ids)),
             one,
-            real: real.is_some(),
+            ids: ids_are,
             id: match &a.multiplicity {
                 Multiplicity::In(e) => self.element(e, &Env::default()),
                 _ => Some(self.scalar()),
@@ -893,6 +932,7 @@ impl Simple<'_> {
         Ok(Some(match &var.init {
             Some(Init::Value(e)) => {
                 let first = self.expr(e, env)?;
+                let (value, first) = self.comparable(value, first);
                 self.eq(value, first)
             }
             Some(Init::AnyOf(e)) => {
@@ -1008,7 +1048,10 @@ impl Simple<'_> {
 
     /// The variables have these values after the step.
     fn becomes(&self, env: &Env) -> Expr {
-        let same = |v: &Var| self.eq(v.meaning.clone(), env.vars[&v.key].clone());
+        let same = |v: &Var| {
+            let (is, new) = self.comparable(v.meaning.clone(), env.vars[&v.key].clone());
+            self.eq(is, new)
+        };
         self.all_of(self.vars.iter().map(same).collect())
     }
 
@@ -1022,13 +1065,8 @@ impl Simple<'_> {
             Some((name, _)) => self.name(&name.name),
             None => copies.one,
         };
-        let id = match (&name, copies.real) {
-            (None, _) => self.mk(ExprKind::Int(1)),
-            (Some(_), true) => self.field(copy.clone(), "id"),
-            (Some(_), false) => copy.clone(),
-        };
         let actor = actor.to_owned();
-        env.me = Some(Me { actor, copy, id });
+        env.me = Some(Me { actor, copy });
         (name, env)
     }
 
@@ -1426,10 +1464,7 @@ impl Simple<'_> {
             }
             ExprKind::Call { callee, args } => match &callee.kind {
                 ExprKind::Name(n) if self.def(&n.name, env).is_some() => self.returns(&n.name, env),
-                ExprKind::Name(n) if crate::modules::FUNCTIONS.contains(&&*n.name) => {
-                    self.function(&n.name, args, env)
-                }
-                ExprKind::Name(n) => self.returns(&n.name, env),
+                ExprKind::Name(n) => self.function(&n.name, args, env),
                 _ => None,
             },
             ExprKind::Int(_)
@@ -1910,7 +1945,7 @@ impl Simple<'_> {
                     field: self.ident(&field.name),
                 }
             }
-            ExprKind::Index { base, index } if self.numbered(base, env) => {
+            ExprKind::Index { base, index } if self.numbered(base, env)? => {
                 return self.expr(index, env);
             }
             ExprKind::Index { base, index } if self.listed(base, env).is_some() => {
@@ -2112,24 +2147,25 @@ impl Simple<'_> {
 
     /// The id of a copy, unless `.id` finds it.
     fn id(&mut self, copy: &Expr, env: &Env) -> Res<Option<Expr>> {
-        if let (ExprKind::Name(n), Some(me)) = (&copy.kind, &env.me) {
-            if n.name == "me" {
-                return Ok(Some(me.id.clone()));
-            }
-        }
         let ty = self.ty_of(copy, env).and_then(|ty| self.present(&ty));
         let copies = match ty.map(|ty| ty.kind) {
             Some(TypeKind::Named(n)) => self.actors.get(&n.name),
             _ => None,
         };
-        let own = |a: &Copies| a.real && a.set.is_some();
-        match copies {
+        let field = |a: &Copies| matches!(a.ids, Ids::Field) && a.set.is_some();
+        let Some(copies) = copies else {
+            let plain = self.actors.values().all(field) || self.in_record(copy, "id", env);
+            return match plain {
+                true => Ok(None),
+                false => self.unsupported(copy.span, "`.id` here: its type is not clear"),
+            };
+        };
+        match &copies.ids {
+            Ids::Differ(how) => self.stop(copy.span, how),
             // The only copy, whichever one of the detailed model it is.
-            Some(copies) if copies.set.is_none() => Ok(Some(self.mk(ExprKind::Int(1)))),
-            Some(copies) if !copies.real => self.expr(copy, env).map(Some),
-            Some(_) => Ok(None),
-            None if self.actors.values().all(own) || self.in_record(copy, "id", env) => Ok(None),
-            None => self.unsupported(copy.span, "`.id` here: its type is not clear"),
+            _ if copies.set.is_none() => Ok(Some(self.mk(ExprKind::Int(1)))),
+            Ids::Own => self.expr(copy, env).map(Some),
+            Ids::Field => Ok(None),
         }
     }
 
@@ -2147,13 +2183,17 @@ impl Simple<'_> {
     }
 
     /// Whether `base[i]` is a copy that is its own id.
-    fn numbered(&self, base: &Expr, env: &Env) -> bool {
-        self.all_copies(base, env).is_some_and(|(_, a)| !a.real)
+    fn numbered(&self, base: &Expr, env: &Env) -> Res<bool> {
+        match self.all_copies(base, env).map(|(_, a)| &a.ids) {
+            Some(Ids::Own) => Ok(true),
+            Some(Ids::Differ(how)) => self.stop(base.span, how),
+            _ => Ok(false),
+        }
     }
 
     /// The copies that `base` means if they are a part of those of an actor.
     fn listed(&self, base: &Expr, env: &Env) -> Option<Expr> {
-        let (_, copies) = self.all_copies(base, env).filter(|(_, a)| a.real)?;
+        let (_, copies) = self.all_copies(base, env)?;
         let whole =
             |e: &&Expr| matches!(&e.kind, ExprKind::Name(n) if self.real.contains_key(&n.name));
         let set = copies.set.as_ref().filter(|e| !whole(e));
