@@ -252,15 +252,6 @@ impl<R: Read> In<R> {
             .map(|c| u64::from_le_bytes(*c))
             .collect())
     }
-    /// A list written as [`Out::u32s_from`] of three numbers each.
-    pub fn triples(&mut self) -> io::Result<Vec<(u32, u32, u32)>> {
-        let v = self.u32s()?;
-        let (t, rest) = v.as_chunks::<3>();
-        if !rest.is_empty() {
-            return Err(bad("triples"));
-        }
-        Ok(t.iter().map(|&[a, b, c]| (a, b, c)).collect())
-    }
     pub fn opt_u32(&mut self) -> io::Result<Option<u32>> {
         Ok(if self.bool()? {
             Some(self.u32()?)
