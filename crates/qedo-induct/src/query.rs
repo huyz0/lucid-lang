@@ -1,5 +1,6 @@
 //! The questions a proof asks a solver, and what the answers mean.
 
+use crate::data::Example;
 use crate::example;
 use crate::expr::{sort, Cx, Duty, Env, State, Total, R};
 use crate::model::{Model, Name, Stop};
@@ -50,10 +51,10 @@ impl Default for Limits {
 pub enum Verdict {
     Proved,
     /// An initial state breaks the rule.
-    Broken(String),
+    Broken(Example),
     /// A step from a state that follows all rules breaks this one. The state
     /// may never occur.
-    NotInductive(String),
+    NotInductive(Example),
     /// No answer, with the reason.
     Unknown(String),
     /// The proof does not cover the rule.
@@ -1035,7 +1036,7 @@ impl<'a> Search<'_, 'a> {
                     unknown.insert(i);
                 }
                 Answer::Sat(values) if open.remove(&i).is_some() => {
-                    let shown = example::describe(size, &q, &values);
+                    let shown = example::read_example(size, &q, &values);
                     verdicts[i] = match parts[i] {
                         Part::Start(_) => Verdict::Broken(shown),
                         _ => Verdict::NotInductive(shown),
