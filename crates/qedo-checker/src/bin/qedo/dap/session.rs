@@ -171,25 +171,31 @@ impl Session {
 
     /// Moves to a breakpoint, to trouble or to the end of the run.
     pub(super) fn go(&mut self, forward: bool, breakpoints: &[usize]) -> Stop {
-        let end = if forward { self.run.len() - 1 } else { 0 };
-        if self.at == end && (!forward || self.loop_start.is_none()) {
+        let last = self.run.len() - 1;
+        let left = match self.loop_start {
+            _ if !forward => self.at,
+            Some(start) if self.at == last => last - start,
+            _ => last - self.at,
+        };
+        if left == 0 {
             return Stop::Stays(match forward {
                 true => "The run ends here. Step to go on from this state.".into(),
                 false => "This is where the run starts.".into(),
             });
         }
-        loop {
+        for _ in 0..left {
             let stop = match forward {
                 true => self.next(),
                 false => self.back(),
             };
-            if stop != Stop::Step || self.at == end {
+            if stop != Stop::Step {
                 return stop;
             }
             if self.line(self.at).is_some_and(|l| breakpoints.contains(&l)) {
                 return Stop::Breakpoint;
             }
         }
+        Stop::Step
     }
 
     /// The steps that are possible in the state of a frame.
