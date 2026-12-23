@@ -40,9 +40,6 @@ mod attach;
 #[path = "qedo/dap.rs"]
 mod dap;
 #[cfg(not(target_family = "wasm"))]
-#[path = "qedo/expressions.rs"]
-mod expressions;
-#[cfg(not(target_family = "wasm"))]
 #[path = "qedo/flow.rs"]
 mod flow;
 #[cfg(not(target_family = "wasm"))]

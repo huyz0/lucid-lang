@@ -1,13 +1,14 @@
 //! Worker-owned compact graphs. Only a bounded projection crosses the WASM boundary.
 use qedo_checker::{
+    debug::{Debugger, Host},
     eval::{eval, Env},
-    explore::{Graph, STUTTER},
+    explore::{Graph, LoadFn, STUTTER},
     ir::{Model, SlotInit},
     json, report, store,
     value::Value,
     Report, Verdict,
 };
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
@@ -158,7 +159,49 @@ pub struct Explorer {
     graphs: Vec<Option<Graph>>,
     order: Option<Order>,
     /// What `use` and `refines` may read. `None` leaves files that it names unchecked.
-    files: Option<BTreeMap<String, Result<String, String>>>,
+    files: Option<Files>,
+    /// What the last check read, for the debugger.
+    checked: Option<Program>,
+    debugger: Option<Debugger>,
+}
+
+type Files = BTreeMap<String, Result<String, String>>;
+
+/// A model and the files that it may read.
+#[derive(Clone)]
+struct Program {
+    source: String,
+    load: Option<LoadFn>,
+}
+
+impl Program {
+    fn new(source: &str, files: Option<Files>) -> Program {
+        let load = files.map(|files| -> LoadFn {
+            Arc::new(move |name| {
+                let file = files.get(name).cloned();
+                file.unwrap_or_else(|| Err("it was not loaded".into()))
+            })
+        });
+        Program {
+            source: source.into(),
+            load,
+        }
+    }
+}
+
+/// The debugger knows one model here, whatever its name.
+impl Host for Program {
+    fn open(&self, program: &str) -> Result<(String, String), String> {
+        Ok((program.into(), self.source.clone()))
+    }
+
+    fn real(&self, path: &str) -> Option<PathBuf> {
+        Some(path.into())
+    }
+
+    fn loader(&self, _: &str) -> Option<LoadFn> {
+        self.load.clone()
+    }
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
@@ -181,15 +224,10 @@ impl Explorer {
     pub fn check(&mut self, src: &str) -> String {
         let files = self.files.take();
         *self = Self::default();
-        let load = files.as_ref().map(|files| {
-            |name: &str| {
-                files
-                    .get(name)
-                    .cloned()
-                    .unwrap_or_else(|| Err("it was not loaded".into()))
-            }
-        });
-        let parsed = qedo_core::refine::parse(src, load.as_ref().map(|load| load as _));
+        let program = Program::new(src, files);
+        let load = program.load.as_ref();
+        let parsed = qedo_core::refine::parse(src, load.map(|load| &**load as _));
+        self.checked = Some(program);
         if parsed.has_errors() {
             return json::editor_errors(src, &parsed.diagnostics);
         }
@@ -199,6 +237,43 @@ impl Explorer {
         };
         (self.reports, self.graphs) = models.into_iter().map(report::run_interactive).unzip();
         json::editor_document(src, &self.reports)
+    }
+
+    /// Begins to debug a model. The results of the last check are used if it
+    /// was of the same text. Files given since then are for this one.
+    pub fn debug(&mut self, src: &str) {
+        let same = |program: &Program| self.files.is_none() && program.source == src;
+        let program = match self.checked.take().filter(same) {
+            Some(program) => program,
+            None => {
+                let files = self.files.take();
+                *self = Self::default();
+                Program::new(src, files)
+            }
+        };
+        self.checked = Some(program.clone());
+        self.debugger = Some(Debugger::new(Box::new(program)));
+    }
+
+    /// Passes a request of the Debug Adapter Protocol, as JSON, to the
+    /// debugger. Returns its messages, as a JSON list.
+    pub fn request(&mut self, request: &str) -> String {
+        let Some(debugger) = &mut self.debugger else {
+            return "[]".into();
+        };
+        let request = serde_json::from_str(request).unwrap_or_default();
+        let more = debugger.receive(&request);
+        if debugger.work().is_some() {
+            match self.reports.is_empty() {
+                true => debugger.checked(Err("Check the model first.".into())),
+                false => debugger.known(self.reports.clone()),
+            }
+        }
+        let messages = serde_json::Value::from(debugger.messages()).to_string();
+        if !more {
+            self.debugger = None;
+        }
+        messages
     }
 
     /// Build one reusable value index, returning only the run boundaries to the worker.
@@ -456,6 +531,59 @@ impl Explorer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Asks the debugger something. Returns its messages.
+    fn ask(session: &mut Explorer, command: &str, arguments: serde_json::Value) -> String {
+        let request = serde_json::json!({"seq": 1, "command": command, "arguments": arguments});
+        session.request(&request.to_string())
+    }
+
+    #[test]
+    fn debugs_what_was_checked() {
+        use serde_json::json;
+        let src = "use \"lib/m.qed\" as M\nexpect \"low\": always M.x < 2\n";
+        let module = "var x: 0..3 = 0\naction Up:\n    when x < 3\n    x += 1\n";
+        let mut session = Explorer::new();
+        assert_eq!(ask(&mut session, "initialize", json!({})), "[]");
+        session.provide("lib/m.qed".into(), module.into());
+        let document = session.check(src);
+        assert!(document.contains("\"name\":\"low\""), "{document}");
+        for _ in 0..2 {
+            session.debug(src);
+            ask(&mut session, "initialize", json!({}));
+            ask(&mut session, "launch", json!({"program": "a.qed"}));
+            let begun = ask(&mut session, "configurationDone", json!({}));
+            assert!(begun.contains("This run breaks"), "{begun}");
+            assert!(!begun.contains("states"), "no results again: {begun}");
+            let end = ask(&mut session, "continue", json!({}));
+            assert!(end.contains("Broken here"), "{end}");
+            let value = ask(&mut session, "evaluate", json!({"expression": "M.x + 5"}));
+            assert!(value.contains("\"result\":\"7\""), "{value}");
+            let bye = ask(&mut session, "disconnect", json!({}));
+            assert!(bye.contains("\"success\":true"), "{bye}");
+            assert_eq!(ask(&mut session, "threads", json!({})), "[]");
+        }
+        // The graph is still there.
+        assert!(session.state(0, 1).is_some());
+
+        // Another text needs its own check, but not to choose every step.
+        let launch = |session: &mut Explorer, walk: bool| {
+            ask(session, "launch", json!({"program": "a.qed", "walk": walk}));
+            ask(session, "configurationDone", json!({}))
+        };
+        session.provide("lib/m.qed".into(), module.replace("0..3", "0..9"));
+        session.debug(src);
+        let begun = launch(&mut session, false);
+        assert!(begun.contains("Check the model first."), "{begun}");
+        session.debug(src);
+        let begun = launch(&mut session, true);
+        assert!(begun.contains("This run is yours"), "{begun}");
+        let mut session = Explorer::new();
+        session.unavailable("lib/m.qed".into(), "it is too large".into());
+        session.debug(src);
+        let refused = ask(&mut session, "launch", json!({"program": "a.qed"}));
+        assert!(refused.contains("it is too large"), "{refused}");
+    }
 
     #[test]
     fn nested_partition_is_scoped_to_each_parent() {
