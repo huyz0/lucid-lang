@@ -805,6 +805,7 @@ impl Compiler<'_> {
         Some(LVal {
             root: Root::ActorVar(copy, sym),
             path: vec![],
+            open: false,
             span,
         })
     }
@@ -830,6 +831,7 @@ impl Compiler<'_> {
                         return Some(LVal {
                             root: Root::Own { actor: a, var },
                             path: vec![],
+                            open: false,
                             span: e.span,
                         });
                     }
@@ -839,6 +841,7 @@ impl Compiler<'_> {
                         return Some(LVal {
                             root: Root::Global(slot),
                             path: vec![],
+                            open: false,
                             span: e.span,
                         });
                     }
@@ -855,6 +858,7 @@ impl Compiler<'_> {
                         Some(LVal {
                             root: Root::Global(*slot),
                             path: vec![],
+                            open: false,
                             span: e.span,
                         })
                     }
@@ -887,10 +891,14 @@ impl Compiler<'_> {
                     let mut lv = self.lval(cx, base)?;
                     // A place that holds a copy: this is the copy's variable.
                     let held = read_back(&lv);
-                    let ty = self.ty_of(cx, &held);
-                    if let Some(Ty::Actor { actor, .. }) = ty.map(crate::infer::present) {
+                    let ty = self.ty_of(cx, &held).map(infer::present);
+                    if let Some(actor) = ty.clone().and_then(copies_of) {
                         return self.copy_var(cx, held, field, Some(actor), e.span);
                     }
+                    lv.open |= match ty {
+                        Some(Ty::OneOf(s)) => s.iter().any(|v| matches!(v, Value::Actor(..))),
+                        ty => ty.is_none(),
+                    };
                     lv.path.push(PathStep::Field(sym));
                     lv.span = e.span;
                     Some(lv)

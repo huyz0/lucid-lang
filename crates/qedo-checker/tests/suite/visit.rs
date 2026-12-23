@@ -91,3 +91,42 @@ fn reads_in_formulas_and_targets_steer() {
     )));
     assert!(steers(&format!("{base}action B:\n    m[x] = true\n")));
 }
+
+/// Whether `ignore j` gets a note in a model that only has this step.
+fn steered(declare: &str, step: &str) -> bool {
+    let src = format!(
+        "type M = Data(p: P, n: 0..2) | Ping
+type R = {{ q: S, l: list of 0..1 max 1 }}
+type S = {{ n: 0..2 }}
+const Two = {{P[1], P[2]}}
+var {declare}
+actor P count 2:
+    var x: 0..2 = 0
+action Set:
+    {step}
+expect \"p2\": never P[2].x == 1
+check:
+    ignore j
+"
+    );
+    let parsed = qedo_core::parse(&src);
+    let models = qedo_checker::compile::compile(&src, &parsed.model);
+    let model = models.unwrap_or_else(|e| panic!("{e:?}\n{src}")).remove(0);
+    model.notes.iter().any(|n| n.contains("`ignore j`"))
+}
+
+#[test]
+fn a_change_through_a_copy_reads_the_variable_that_holds_it() {
+    let union = "j: M = Data(p: P[1], n: 0)";
+    assert!(steered(union, "j.p.x = 1"));
+    assert!(steered(union, "j.p.x = j.n"));
+    assert!(steered("j: Two = P[1]", "j.x = 1"));
+    assert!(steered("j: P = P[1]", "j.x = 1"));
+    assert!(steered("j: list of M max 1 = [Ping]", "j[0].p.x = 1"));
+    // These change the variable itself.
+    let record = "j: R = R { q: S { n: 0 }, l: [0] }";
+    assert!(!steered(record, "j.q.n = 1"));
+    assert!(!steered(record, "j.l[0] = 1"));
+    assert!(!steered(record, "j.q.n = 1 - j.q.n"));
+    assert!(!steered("j: P = P[1]", "j = P[2]"));
+}

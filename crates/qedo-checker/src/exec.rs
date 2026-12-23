@@ -1121,7 +1121,11 @@ impl Run<'_> {
             };
             cur = match next {
                 Ok(v) => v,
-                // The assignment itself says what is wrong.
+                // The assignment itself says what is wrong, except that there
+                // is no copy.
+                Err(e) if cur == Value::None && matches!(step, PathStep::Field(_)) => {
+                    return Err(e)
+                }
                 Err(_) if direct || found.is_some() => break,
                 Err(e) => return Err(e),
             };

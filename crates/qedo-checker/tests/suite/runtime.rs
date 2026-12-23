@@ -66,6 +66,11 @@ fn places_in_local_names() {
         &format!("{pre}let k = first([l, l])\n    k[3].v = 1\n"),
         "position 3 is outside a list of length 1",
     );
+    let next = pre.replace(" = 0\n", " = 0\n    var n: P or none = none\n");
+    expect_error(
+        &format!("{next}let z = P[1]\n    z.n.v = 1\n"),
+        "none has no field `v`",
+    );
 }
 
 #[test]

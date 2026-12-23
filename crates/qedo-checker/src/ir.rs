@@ -141,6 +141,9 @@ pub enum Pat {
 pub struct LVal {
     pub root: Root,
     pub path: Vec<PathStep>,
+    /// Only the running step shows whether the path goes through a copy of an
+    /// actor. If so, this changes a variable of that copy, not the root.
+    pub open: bool,
     pub span: Span,
 }
 

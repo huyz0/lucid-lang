@@ -1373,8 +1373,8 @@ fn assign(
                 let quiet = cx.duties.len();
                 let of = cx.eval(env, base)?;
                 if let Val::Term(Ty::Actor(a), id) = of {
-                    // The checker looks for a field in a variable, also when
-                    // it holds a copy.
+                    // The checker changes the copy that the variable holds,
+                    // which the proof does not follow.
                     if in_variable(cx, env, base) {
                         return cx.stop(root.span, "an assignment through this variable");
                     }
