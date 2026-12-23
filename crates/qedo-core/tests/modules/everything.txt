@@ -58,26 +58,26 @@ var M.light: M.Colour = any
 var M.start_light: M.Colour = any of (set M.red M.green)
 var M.log: list of (M.Msg) max 4 = (list)
 var M.pairs: set of ((M.Names, 0..3)) = {}
-var M.accounts: map (M.Names) to (M.Account) = (map-for k: (record M.Account owner: k money: 0) [k in M.Names])
-var M.holder: map (1..M.N) to (M.Client or none) = (map-of [f in (.. 1 M.N)] none)
+var M.accounts: map (M.Names) to (M.Account) = (map-for M.k: (record M.Account owner: M.k money: 0) [M.k in M.Names])
+var M.holder: map (1..M.N) to (M.Client or none) = (map-of [M.f in (.. 1 M.N)] none)
 var M.total: int = 0
-def M.double(x: 0..10) = (* x 2)
-def M.rich = (set-for (. a owner) [a in (call values M.accounts)] if (> (. a money) 50))
+def M.double(M.x: 0..10) = (* M.x 2)
+def M.rich = (set-for (. M.a owner) [M.a in (call values M.accounts)] if (> (. M.a money) 50))
 assume (!= M.light M.yellow)
 channel M.net: M.Msg max 3 (lossy, reorder, duplicate)
 channel M.inbox per M.Server: M.Msg max 2 (drop when full)
 action M.Tick (strongly fair):
-  let (a, b) = (tuple 1 2)
-  pick c from M.Names weighted (map M.ana: 9 M.ben: 1)
-  when (< a b)
+  let (M.a, M.b) = (tuple 1 2)
+  pick M.c from M.Names weighted (map M.ana: 9 M.ben: 1)
+  when (< M.a M.b)
   if (== M.light M.red):
     M.light = M.green
   elif (== M.light M.green):
     M.light = M.yellow
   else:
     M.light = M.red
-  for k in M.Names:
-    (. ([] M.accounts k) money) += 1
+  for M.k in M.Names:
+    (. ([] M.accounts M.k) money) += 1
   M.total -= 1
   assert (>= M.total -5), "total too low"
   match M.light:
@@ -85,8 +85,8 @@ action M.Tick (strongly fair):
       fail "cannot be red here"
     case M.green:
       M.total = 0
-action M.Deposit(amount: 1..5) (unfair, progress):
-  (. ([] M.accounts M.ana) money) += amount
+action M.Deposit(M.amount: 1..5) (unfair, progress):
+  (. ([] M.accounts M.ana) money) += M.amount
 actor M.Client count M.N (may crash, restart resetting log total, may pause):
   var waiting: bool = false
   action Ask:
@@ -127,14 +127,14 @@ monitor "every request is answered (M)":
   assert (<= (call len open) 2), "too many open requests"
 expect "safe (M)": (always (>= M.total -5))
 expect "eventually green (M)": (always (eventually (== M.light M.green)))
-expect "pairs (M)": (for-each [c d in M.Client] where (!= c d) (never (then-immediately (. c Ask) (. d Ask))))
-expect "recoverable (M)": (always (possible (all [s in M.Server] (is-at s wait))))
+expect "pairs (M)": (for-each [M.c M.d in M.Client] where (!= M.c M.d) (never (then-immediately (. M.c Ask) (. M.d Ask))))
+expect "recoverable (M)": (always (possible (all [M.s in M.Server] (is-at M.s wait))))
 expect "step rule (M)": (always (<= M.total (+ (was M.total) 1)))
 expect "progress (M)": (always (eventually (last-step (receives M.Server M.Request))))
-expect "conserved (M)": (conserved (+ (sum [k in M.Names] (. ([] M.accounts k) money)) M.total))
+expect "conserved (M)": (conserved (+ (sum [M.k in M.Names] (. ([] M.accounts M.k) money)) M.total))
 action M.Lock.Take:
   when (== M.Lock.M 2)
-  pick u from M.Server
-  (. u busy) = true
+  pick M.Lock.u from M.Server
+  (. M.Lock.u busy) = true
 const M.Lock.N = 4
 const M.Lock.M = 2

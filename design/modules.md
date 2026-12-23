@@ -70,9 +70,11 @@ Each `Client` now takes and releases the lock as `Owner` does, and the module's
 `held` holds a `Client`. Without `count`, `in` or `pool`, the actor has as many
 copies as the one in the module. Only one actor can take each place.
 
-The two actors become one, so they cannot both declare the same name. Your actor
-also cannot use a name of your model that the other one declares for itself.
-Qedo reports both, since one of the two would silently get a new meaning.
+The two actors become one, so they cannot both declare the same variable,
+definition, action or step. Your actor also cannot use a name of your model that
+the other one declares for itself. Qedo reports both, since one of the two would
+silently get a new meaning. The same goes for an `ignore` when the two receive
+from different channels.
 
 ## Mistakes in a module
 
@@ -80,15 +82,15 @@ A problem in a module is shown where your model names it, with its own file and
 line:
 
 ```text
-error: lock.qed, line 5: `helt` is not defined
+error: lock.qed, line 5: `Lock.helt` is not defined
  --> 3:5
   |
 3 | use "lock.qed" as Lock
   |     ^^^^^^^^^^
 ```
 
-If a name that you give is also a local name in the module, Qedo asks for
-another name instead of guessing which one is meant.
+If a name that you give is also a variable of an actor in the module, Qedo asks
+for another name instead of guessing which one is meant.
 
 A definition of yours cannot replace a built-in function in a module. If a module
 calls `min` and your model declares its own `min`, Qedo asks for another name.

@@ -142,11 +142,11 @@ error: cannot read this file: no file ../../up.qed
 -----
 const Once.N = 2
 const Once.Requests = (.. 1 Once.N)
-var Once.effects: map (Once.Requests) to (int) = (map-of [r in Once.Requests] 0)
-action Once.Apply(r: Once.Requests):
-  when (== ([] Once.effects r) 0)
-  ([] Once.effects r) = 1
-expect "at most once (Once)": (always (all [r in Once.Requests] (in ([] Once.effects r) (.. 0 1))))
+var Once.effects: map (Once.Requests) to (int) = (map-of [Once.r in Once.Requests] 0)
+action Once.Apply(Once.r: Once.Requests):
+  when (== ([] Once.effects Once.r) 0)
+  ([] Once.effects Once.r) = 1
+expect "at most once (Once)": (always (all [Once.r in Once.Requests] (in ([] Once.effects Once.r) (.. 0 1))))
 -----
 var F.it: 0..1 = 0
 var F.C.down: 0..1 = 0

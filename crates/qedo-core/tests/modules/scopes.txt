@@ -104,28 +104,28 @@ type A.R = { n: 0..3 }
 var A.x: 0..3 = 0
 var A.r: A.R = (record A.R n: A.n)
 channel A.c: A.Msg max 2
-def A.f(n: 0..3, y: 0..n) = (+ (+ n A.k) y)
+def A.f(A.n: 0..3, A.y: 0..A.n) = (+ (+ A.n A.k) A.y)
 def A.g = (+ (+ (call A.f A.n A.k) (call len (list A.x))) (call min A.x 1))
-action A.Bind(n: 0..3, m: 0..n):
-  let y = (+ n A.x)
+action A.Bind(A.n: 0..3, A.m: 0..A.n):
+  let A.y = (+ A.n A.x)
   if (== A.x 1):
-    let x = y
-    when (== x n)
-  elif (== A.x y):
-    let y = 2
-    when (== y A.x)
-  when (== A.x y)
-  for x in (set A.x n):
-    (. A.r n) = x
-  let (x, z) = (tuple A.x A.x)
-  when (== x z)
-  x = n
+    let A.x = A.y
+    when (== A.x A.n)
+  elif (== A.x A.y):
+    let A.y = 2
+    when (== A.y A.x)
+  when (== A.x A.y)
+  for A.x in (set A.x A.n):
+    (. A.r n) = A.x
+  let (A.x, A.z) = (tuple A.x A.x)
+  when (== A.x A.z)
+  A.x = A.n
 action A.Lists:
-  let a = (list-for (+ n A.x) [n in (.. 1 A.n)] if (> n A.x))
-  let b = (map-for x: A.n [x in (.. 0 A.x)])
-  let d = (sum [x z in (.. 0 A.x)] where (> x z) (+ (+ x z) A.n))
-  let e = (map-of [x in (.. 0 A.x)] x)
-  when (if (== ([] b A.n) A.n) (== ([] a A.x) A.x) (== d (neg ([] e A.x))))
+  let A.a = (list-for (+ A.n A.x) [A.n in (.. 1 A.n)] if (> A.n A.x))
+  let A.b = (map-for A.x: A.n [A.x in (.. 0 A.x)])
+  let A.d = (sum [A.x A.z in (.. 0 A.x)] where (> A.x A.z) (+ (+ A.x A.z) A.n))
+  let A.e = (map-of [A.x in (.. 0 A.x)] A.x)
+  when (if (== ([] A.b A.n) A.n) (== ([] A.a A.x) A.x) (== A.d (neg ([] A.e A.x))))
   A.x = A.n
 action A.Match:
   match A.x:
@@ -142,7 +142,7 @@ action A.Match:
       A.x = A.y
 actor A.P count 2:
   var x: 0..3 = A.n
-  timer t: 0..x
+  timer t: 0..A.x
   def h = (+ x A.g)
   action Own:
     x = h
@@ -175,8 +175,8 @@ monitor "m (A)":
     assert (== A.j x)
   pending when (== x A.n)
   assert (== x 1), "one"
-expect "each (A)": (for-each [p q in A.P] where (!= p q) (never (then (. p Own) (. q Own))))
-expect "at (A)": (always (all [p in A.P] (or (or (is-at p wait) (is-done p)) (== (. ([] A.P A.n) x) (. p x)))))
+expect "each (A)": (for-each [A.p A.q in A.P] where (!= A.p A.q) (never (then (. A.p Own) (. A.q Own))))
+expect "at (A)": (always (all [A.p in A.P] (or (or (is-at A.p wait) (is-done A.p)) (== (. ([] A.P A.n) x) (. A.p x)))))
 expect "events (A)": (always (eventually (or (last-step (. ([] A.P A.n) Own)) (last-step (sends ([] A.P A.n) (call A.Data A.n A.z))))))
 assume (== A.x A.n)
 var A.B.w: 0..3 = 0

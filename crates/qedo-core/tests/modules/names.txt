@@ -24,6 +24,80 @@ use "missing.qed" as M
 use "outer.qed" as O
 actor U is B.T
 actor V is M.T
+var x: 0..1 = 0
+action Look:
+    match x:
+        case B.y:
+            x = 1
+-----
+use "events.qed" as E
+-----
+use "values.qed" as V with S = T
+use "./patterns/lock" as P
+use "lib/up.qed" as U
+type T = idle | busy
+var hit: 0..2 = 0
+action Look:
+    match V.t:
+        case V.idel:
+            hit = 1
+        case V.open:
+            hit = 2
+        case V.t:
+            hit = 0
+expect "e": never (V.C[V.nn].Go then V.C[V.k] sends V.Bey then V.C[V.t].Go)
+-----
+use "values.qed" as V
+type T = idle | busy
+var hit: 0..2 = 0
+action Look:
+    match V.t:
+        case V.open:
+            hit = V.k
+expect "e": never (V.C[V.k].Go then V.C[V.t].Go)
+-----
+use "twice.qed" as T with a = b, c = b
+var b: 0..3 = 0
+===== twice.qed
+const N = 1
+var a: 0..3 = 0
+var c: 0..3 = 0
+actor A count 2:
+    var N: 0..3 = 0
+    var b: 0..3 = 0
+    action Go(c: 0..3):
+        a = c
+        match a:
+            case N:
+                b = 1
+monitor "m":
+    var k: 0..1 = 0
+    on A[N].Go:
+        k = 1
+monitor "n":
+    var N: 0..1 = 0
+    on A[N].Go:
+        N = 1
+===== values.qed
+type S = idle | busy
+type U = open | shut
+const k = 1
+var s: S = idle
+var t: U = open
+actor C count 1:
+    action Go:
+        t = shut
+monitor "m":
+    var k: 0..1 = 0
+    on C[idle].Go:
+        k = 1
+===== ./patterns/lock
+var own: 0..1 = 0
+use "more.qed" as M
+===== ./patterns/more.qed
+var more: 0..1 = 0
+===== lib/up.qed
+use "../patterns/lock" as L
 ===== a.qed
 type Msg = Data(n: 0..3)
 channel wire per User: Msg max 1
@@ -64,6 +138,23 @@ actor T:
 ===== outer.qed
 use "broken.qed" as B
 actor U is B.T
+===== events.qed
+action Go:
+    when 1 == 1
+actor User count 1:
+    def twice(a: 0..3) = a + a
+    action Step:
+        when twice(1) == 2
+monitor "m":
+    var Go: 0..1 = 0
+    var User: 0..1 = 0
+    var one: User = User[1]
+    on Go:
+        Go = 1
+    on User.Step:
+        User = 1
+    on one.Step:
+        Go = 0
 =====>
 var mine: 1..2 = 1
 def net(a: 0..3) = (+ a 5)
@@ -73,7 +164,7 @@ const v = 1
 const c = 1
 type A.Msg = A.Data(n: 0..3)
 channel A.wire per A.User: A.Msg max 1
-def A.net(a: 0..3) = (+ a 1)
+def A.net(A.a: 0..3) = (+ A.a 1)
 actor A.User count 2:
   var net: 0..3 = 0
   var wire: 0..3 = 0
@@ -83,31 +174,26 @@ actor A.User count 2:
     receive (call A.Data _) from ([] A.wire ([] A.User wire))
   on (call A.Data n: A.v) from ([] A.wire me):
     net = A.v
-action A.Go(net: 0..3):
-  when (== (call net 1) 2)
+action A.Go(A.net: 0..3):
+  when (== (call A.net 1) 2)
 monitor "m (A)":
   var net: 0..3 = 0
   on (receives ([] A.User A.c) (call A.Data A.v)):
     net = (call A.net (+ A.c A.v))
-expect "copies (A)": (for-each [i in (.. 1 2)] (never (then (receives ([] A.User i) (call A.Data A.turn)) (receives ([] A.User A.turn) (call A.Data A.i)))))
-expect "every (A)": (for-each [a in A.User] (always (<= (. a net) 3)))
+expect "copies (A)": (for-each [A.i in (.. 1 2)] (never (then (receives ([] A.User A.i) (call A.Data mine)) (receives ([] A.User mine) (call A.Data A.i)))))
+expect "every (A)": (for-each [A.a in A.User] (always (<= (. A.a net) 3)))
 -----
-error: calls.qed, line 3: `foo` is not declared in this module, but the model that uses it declares one, so give that another name
+error: calls.qed, line 3: `min` is built in here, but the model that uses this module declares its own, so give that another name
  --> 1:5
   |
 1 | use "calls.qed" as C
   |     ^^^^^^^^^^^
-error: calls.qed, line 3: `min` is not declared in this module, but the model that uses it declares one, so give that another name
+error: calls.qed, line 3: `max` is built in here, but the model that uses this module declares its own, so give that another name
  --> 1:5
   |
 1 | use "calls.qed" as C
   |     ^^^^^^^^^^^
-error: calls.qed, line 3: `max` is not declared in this module, but the model that uses it declares one, so give that another name
- --> 1:5
-  |
-1 | use "calls.qed" as C
-  |     ^^^^^^^^^^^
-error: calls.qed, line 3: `len` is not declared in this module, but the model that uses it declares one, so give that another name
+error: calls.qed, line 3: `len` is built in here, but the model that uses this module declares its own, so give that another name
  --> 1:5
   |
 1 | use "calls.qed" as C
@@ -118,13 +204,13 @@ action min:
   foo = 1
 var C.x: 0..3 = 0
 action C.Go:
-  C.x = (+ (+ (+ (call foo 1) (call min 1 2)) (call max 1 2)) (call len (list C.x)))
+  C.x = (+ (+ (+ (call C.foo 1) (call min 1 2)) (call max 1 2)) (call len (list C.x)))
 -----
-error: hidden.qed, line 4: `N` is also a local name here, so give one of them another name
- --> 1:5
-  |
-1 | use "hidden.qed" as H
-  |     ^^^^^^^^^^^^
+const H.N = 2
+action H.Go(H.N: 0..3):
+  match H.N:
+    case H.N:
+      when (== H.N 1)
 -----
 error: broken.qed, line 3: expected a variable name, found end of line
  --> 1:5
@@ -140,4 +226,98 @@ error: broken.qed, line 3: expected a variable name, found end of line
  --> 3:5
   |
 3 | use "outer.qed" as O
+  |     ^^^^^^^^^^^
+-----
+action E.Go:
+  when (== 1 1)
+actor E.User count 1:
+  def twice(E.a: 0..3) = (+ E.a E.a)
+  action Step:
+    when (== (call twice 1) 2)
+monitor "m (E)":
+  var Go: 0..1 = 0
+  var User: 0..1 = 0
+  var one: E.User = ([] E.User 1)
+  on E.Go:
+    Go = 1
+  on (. E.User Step):
+    User = 1
+  on (. one Step):
+    Go = 0
+-----
+error: values.qed, line 11: `idle` belongs to what `with` replaces, so it is no longer defined
+ --> 1:5
+  |
+1 | use "values.qed" as V with S = T
+  |     ^^^^^^^^^^^^
+error: `V.idel` is not defined
+ --> 8:14
+  |
+8 |         case V.idel:
+  |              ^^^^^^
+error: `V.t` is a variable, and a pattern can only match a value or a constant
+  --> 12:14
+   |
+12 |         case V.t:
+   |              ^^^
+error: `V.nn` is not defined
+  --> 14:24
+   |
+14 | expect "e": never (V.C[V.nn].Go then V.C[V.k] sends V.Bey then V.C[V.t].Go)
+   |                        ^^^^
+error: `V.Bey` is not defined
+  --> 14:53
+   |
+14 | expect "e": never (V.C[V.nn].Go then V.C[V.k] sends V.Bey then V.C[V.t].Go)
+   |                                                     ^^^^^
+-----
+type T = idle | busy
+var hit: 0..2 = 0
+action Look:
+  match V.t:
+    case V.open:
+      hit = V.k
+expect "e": (never (then (. ([] V.C V.k) Go) (. ([] V.C V.t) Go)))
+type V.S = V.idle | V.busy
+type V.U = V.open | V.shut
+const V.k = 1
+var V.s: V.S = V.idle
+var V.t: V.U = V.open
+actor V.C count 1:
+  action Go:
+    V.t = V.shut
+monitor "m (V)":
+  var k: 0..1 = 0
+  on (. ([] V.C V.idle) Go):
+    k = 1
+-----
+error: twice.qed, line 7: `b` is also another name here, so give one of them another name
+ --> 1:5
+  |
+1 | use "twice.qed" as T with a = b, c = b
+  |     ^^^^^^^^^^^
+error: twice.qed, line 8: `b` is also another name here, so give one of them another name
+ --> 1:5
+  |
+1 | use "twice.qed" as T with a = b, c = b
+  |     ^^^^^^^^^^^
+error: twice.qed, line 8: `b` is also another name here, so give one of them another name
+ --> 1:5
+  |
+1 | use "twice.qed" as T with a = b, c = b
+  |     ^^^^^^^^^^^
+error: twice.qed, line 9: `b` is also another name here, so give one of them another name
+ --> 1:5
+  |
+1 | use "twice.qed" as T with a = b, c = b
+  |     ^^^^^^^^^^^
+error: twice.qed, line 10: `N` is a constant and also a variable here, so give one of them another name
+ --> 1:5
+  |
+1 | use "twice.qed" as T with a = b, c = b
+  |     ^^^^^^^^^^^
+error: twice.qed, line 18: `N` is declared twice here, so give one of them another name
+ --> 1:5
+  |
+1 | use "twice.qed" as T with a = b, c = b
   |     ^^^^^^^^^^^

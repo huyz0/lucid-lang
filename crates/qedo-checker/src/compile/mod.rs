@@ -423,6 +423,8 @@ pub(crate) struct Compiler<'a> {
     pub top_actions: Vec<usize>,
     /// Definitions are compiled, so constant expressions may call them.
     defs_ready: bool,
+    /// The actors whose copies are known, or false while they are worked out.
+    sized: HashMap<u32, bool>,
 }
 
 impl<'a> Compiler<'a> {
@@ -446,6 +448,7 @@ impl<'a> Compiler<'a> {
             m: Model::empty(Interner::default()),
             top_actions: vec![],
             defs_ready: false,
+            sized: HashMap::new(),
         }
     }
 
@@ -763,6 +766,7 @@ impl<'a> Compiler<'a> {
                         }
                     },
                     Some(G::Actor(a)) => {
+                        self.size_actor(a);
                         let copies = self.m.actors.get(a as usize).map_or(0, |x| x.copies);
                         Some(Ty::Actor { actor: a, copies })
                     }
@@ -865,6 +869,7 @@ impl<'a> Compiler<'a> {
     /// Passes 2 and 3: layout, then bodies.
     fn run(&mut self) {
         self.collect();
+        self.declare_actors();
         self.settings();
         self.layout_actors();
         self.layout_globals();
@@ -990,47 +995,58 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    fn layout_actors(&mut self) {
+    /// Works out the copies of an actor, which `actor Z in Lock.User` can need
+    /// before those of actors that are declared earlier.
+    pub fn size_actor(&mut self, id: u32) {
         let ast = self.ast;
-        let mut next_slot: u32 = 0;
-        // Globals come first; count them so actor slots follow.
-        for item in &ast.items {
-            if let ItemKind::Var(_) = &item.kind {
-                next_slot += 1;
+        let item = self.actor_scopes[id as usize].item;
+        let ItemKind::Actor(a) = &ast.items[item].kind else {
+            unreachable!()
+        };
+        match self.sized.insert(id, false) {
+            None => {}
+            Some(false) => {
+                let message = format!("the copies of `{}` depend on themselves", a.name.name);
+                self.error(a.name.span, message);
+                return;
+            }
+            Some(true) => {
+                self.sized.insert(id, true);
+                return;
             }
         }
+        let (copies, keys) = match &a.multiplicity {
+            Multiplicity::Single => (1, None),
+            Multiplicity::Count(e) | Multiplicity::Pool(e) => {
+                let n = self.const_int(e).unwrap_or(1);
+                if n < 1 {
+                    self.error(e.span, format!("an actor needs at least one copy, not {n}"));
+                }
+                (n.max(1) as u32, None)
+            }
+            Multiplicity::In(e) => match self.const_expr_value(e) {
+                Some(Value::Set(s)) if !s.is_empty() => {
+                    (s.len() as u32, Some(s.iter().cloned().collect::<Vec<_>>()))
+                }
+                Some(_) => {
+                    self.error(e.span, "`actor A in S` needs a non-empty set");
+                    (1, Some(vec![Value::None]))
+                }
+                None => (1, Some(vec![Value::None])),
+            },
+        };
+        let actor = &mut self.m.actors[id as usize];
+        (actor.copies, actor.keys) = (copies, keys);
+        self.sized.insert(id, true);
+    }
+
+    /// Every actor, before its copies and variables are known.
+    fn declare_actors(&mut self) {
+        let ast = self.ast;
         for id in 0..self.actor_scopes.len() {
             let item = self.actor_scopes[id].item;
             let ItemKind::Actor(a) = &ast.items[item].kind else {
                 unreachable!()
-            };
-            let (copies, keys, single, pool) = match &a.multiplicity {
-                Multiplicity::Single => (1, None, true, false),
-                Multiplicity::Count(e) | Multiplicity::Pool(e) => {
-                    let n = self.const_int(e).unwrap_or(1);
-                    if n < 1 {
-                        self.error(e.span, format!("an actor needs at least one copy, not {n}"));
-                    }
-                    (
-                        n.max(1) as u32,
-                        None,
-                        false,
-                        matches!(a.multiplicity, Multiplicity::Pool(_)),
-                    )
-                }
-                Multiplicity::In(e) => match self.const_expr_value(e) {
-                    Some(Value::Set(s)) if !s.is_empty() => (
-                        s.len() as u32,
-                        Some(s.iter().cloned().collect::<Vec<_>>()),
-                        false,
-                        false,
-                    ),
-                    Some(_) => {
-                        self.error(e.span, "`actor A in S` needs a non-empty set");
-                        (1, Some(vec![Value::None]), false, false)
-                    }
-                    None => (1, Some(vec![Value::None]), false, false),
-                },
             };
             let mut crash = false;
             for m in &a.modifiers {
@@ -1044,10 +1060,10 @@ impl<'a> Compiler<'a> {
             }
             self.m.actors.push(Actor {
                 name: a.name.name.clone(),
-                copies,
-                keys,
-                single,
-                pool,
+                copies: 0,
+                keys: None,
+                single: a.multiplicity == Multiplicity::Single,
+                pool: matches!(a.multiplicity, Multiplicity::Pool(_)),
                 base: 0,
                 stride: 0,
                 vars: vec![],
@@ -1060,6 +1076,20 @@ impl<'a> Compiler<'a> {
                 timers: vec![],
                 step_names: vec![],
             });
+        }
+    }
+
+    fn layout_actors(&mut self) {
+        let ast = self.ast;
+        let mut next_slot: u32 = 0;
+        // Globals come first; count them so actor slots follow.
+        for item in &ast.items {
+            if let ItemKind::Var(_) = &item.kind {
+                next_slot += 1;
+            }
+        }
+        for id in 0..self.actor_scopes.len() {
+            self.size_actor(id as u32);
         }
         // Variables need actor types (`var holder: Phil or none`), so resolve
         // them once every actor's number of copies is known.

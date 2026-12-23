@@ -79,6 +79,7 @@ impl Compiler<'_> {
                 if let ExprKind::Name(n) = &base.kind {
                     if cx.lookup(&n.name).is_none() {
                         if let Some(G::Actor(a)) = self.globals.get(&n.name).cloned() {
+                            self.size_actor(a);
                             let i = self.expr(cx, index);
                             return E::new(K::ActorIndex(a, b(i)), span);
                         }
@@ -307,6 +308,7 @@ impl Compiler<'_> {
                 ),
             ),
             Some(G::Actor(a)) => {
+                self.size_actor(a);
                 let actor = &self.m.actors[a as usize];
                 if actor.single {
                     self.lit(Value::Actor(a, 0), e)
@@ -907,4 +909,10 @@ fn is_place(cx: &Cx, e: &ast::Expr, c: &Compiler) -> bool {
         ExprKind::Field { .. } => true,
         _ => false,
     }
+}
+
+#[test]
+fn modules_know_the_functions() {
+    let names: Vec<_> = BUILTINS.iter().map(|entry| entry.0).collect();
+    assert_eq!(names, qedo_core::modules::FUNCTIONS);
 }

@@ -213,6 +213,161 @@ check:
     assert!(one.contains("\"line\":2,"), "{one}");
 }
 
+/// Models where a module and the model around it, or two parts of a module,
+/// use one name for different things: what the module says, what the model
+/// declares, and the rules that fail.
+const NAMES: &[(&str, &str, &[&str])] = &[
+    // A pattern binds a name.
+    (
+        "var x: 0..3 = 0
+action Go:
+    pick k from 0..3
+    match k:
+        case 0:
+            x = 1
+        case other:
+            x = other
+expect \"low\": always x < 3
+",
+        "const other = 2",
+        &["low"],
+    ),
+    // An event binds a copy.
+    (
+        "channel net: 0..1 max 1
+actor Client count 2:
+    action Send:
+        when me.id == 1
+        send 1 on net
+    on 1 from net:
+        let y = 1
+monitor \"never asked\":
+    var c: 1..2 = 2
+    var last: 0..2 = 0
+    on Client[c] sends 1:
+        last = c
+    assert last == 0 or last == 2, \"asked\"
+expect \"once\": never (Client[a] sends 1 then Client[a] sends 1)
+",
+        "const c = 1\nconst a = 2",
+        &["never asked: asked", "once"],
+    ),
+    // Types do not see local names.
+    (
+        "const n = 1
+const top = 2
+var x: 0..3 = 0
+actor A count 1:
+    var top: 0..top = 1
+    timer n: 0..n
+    action Go(n: 0..3, m: 0..n):
+        x = m
+expect \"small\": always x < 1
+expect \"small enough\": always x <= 1
+monitor \"m\":
+    var top: 0..3 = top
+    assert top == 2
+",
+        "const n = 3\nconst top = 3",
+        &["small"],
+    ),
+    // `last step is` binds a name for what follows it.
+    (
+        "channel net: 1..2 max 1
+var last: 0..2 = 0
+actor Client count 1:
+    action Send:
+        send 2 on net
+        last = 2
+    on _ from net:
+        last = 0
+expect \"last\": for each n in {1, 2}: always (last step is Client[1] sends n implies last == n)
+",
+        "const n = 1",
+        &[],
+    ),
+    // An event has the name of a variable.
+    (
+        "var x: 0..2 = 0
+action Go:
+    when x < 2
+    x += 1
+monitor \"few\":
+    var Go: 0..2 = 0
+    on Go:
+        Go += 1
+    assert Go < 2
+",
+        "var y: 0..1 = 0\naction Go:\n    when y < 1\n    y = 1",
+        &["few: assertion"],
+    ),
+];
+
+#[test]
+fn a_name_means_the_same_in_a_module() {
+    let end = "check:\n    deadlock off\n";
+    let failing = |report: &Report| {
+        let fails = |r: &&qedo_checker::explore::PropResult| matches!(r.verdict, Verdict::Fails(_));
+        let names = report.results.iter().filter(fails);
+        let names = names.map(|r| r.name.replace(" (M)", ""));
+        names.collect::<Vec<_>>()
+    };
+    for (module, around, fails) in NAMES {
+        assert_eq!(
+            failing(&check(&format!("{module}{end}"), &[])),
+            *fails,
+            "{module}"
+        );
+        for around in ["", around] {
+            let src = format!("use \"m.qed\" as M\n{around}\n{end}");
+            let reports = check_with(&src, &options(&[("m.qed", module)]));
+            let reports = reports.unwrap_or_else(|e| panic!("{e:?}\n{module}"));
+            assert_eq!(failing(&reports[0]), *fails, "{around}\n{module}");
+        }
+    }
+    // The name of a `for each` value is the one in the module.
+    let (module, ..) = NAMES[3];
+    let module = module.replace("last == n", "last == 3 - n");
+    let src = format!("use \"m.qed\" as M\n{end}");
+    let report = &check_with(&src, &options(&[("m.qed", &module)])).unwrap()[0];
+    assert_eq!(report.result("last (M)").unwrap().binding, "n = 1");
+}
+
+#[test]
+fn an_actor_can_have_a_copy_for_each_copy_of_another() {
+    let files: Files = &[("m.qed", "actor Watch in User\nactor User count 2\n")];
+    let src = "
+use \"m.qed\" as M
+const All = {u for u in M.User if u != M.User[1]}
+actor First in M.User
+actor Second in All
+actor Third in Second
+actor Fourth is M.Watch
+";
+    let report = check(src, files);
+    let copies = |name: &str| {
+        let actor = report.model.actors.iter().find(|a| a.name == name);
+        actor.unwrap().copies
+    };
+    let names = ["First", "Second", "Third", "Fourth", "M.User"];
+    assert_eq!(names.map(copies), [2, 1, 1, 2, 2]);
+
+    use qedo_checker::conform::schedules::{plans, Mode};
+    let step = "actor Watch count 2:\n    action Look:\n        when 1 == 1\n";
+    let look = check_with("use \"w.qed\" as W\n", &options(&[("w.qed", step)]));
+    let model = &look.unwrap()[0].model;
+    let order = plans(model, "W.Watch.Look", 0, 9, Mode::All).unwrap();
+    assert_eq!(order, ["1,2", "2,1"]);
+
+    let got = errors("actor A in {x for x in 1..2 if x > 5}\n", &[]);
+    assert_eq!(got, [(11, "`actor A in S` needs a non-empty set".into())]);
+    let got = errors("actor A in B\nactor B in A\n", &[]);
+    assert!(
+        got.contains(&(6, "the copies of `A` depend on themselves".into())),
+        "{got:?}"
+    );
+}
+
 #[test]
 fn a_restart_resets_what_the_actor_and_its_role_say() {
     let files: Files = &[(

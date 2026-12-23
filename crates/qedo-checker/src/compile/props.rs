@@ -249,7 +249,11 @@ impl Compiler<'_> {
             }
             let binding = b
                 .iter()
-                .map(|(n, v)| format!("{n} = {}", self.show(v)))
+                .map(|(n, v)| {
+                    // In a module the name is `Lock.n`.
+                    let n = n.rsplit('.').next().unwrap_or(n);
+                    format!("{n} = {}", self.show(v))
+                })
                 .collect::<Vec<_>>()
                 .join(", ");
             if let Some(check) = make(self, &mut cx, body) {

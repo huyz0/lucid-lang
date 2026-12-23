@@ -10,8 +10,11 @@
 //!     Lock.held == 0                    Lock.held == 0
 //! ```
 //!
-//! A name with a dot cannot be written as one name in a source, so it never
-//! hides or is hidden by a local name.
+//! Local names get the same prefix, so whatever the checker finds for a name in
+//! the module alone, it finds for the name with the prefix. Only the variables
+//! and definitions of an actor or monitor keep their names, which the model
+//! uses as well: `Lock.User[1].turns`. A name with a dot cannot be written as
+//! one name in a source, so it is never one of the model's own.
 
 use crate::ast::*;
 use crate::refine::Load;
@@ -68,13 +71,18 @@ fn join(from: &str, path: &str) -> String {
     for part in path.split('/') {
         match (part, parts.last()) {
             (".", _) => {}
-            ("..", Some(last)) if !matches!(*last, ".." | "") => {
+            ("..", Some(last)) if !matches!(*last, ".." | "." | "") => {
                 parts.pop();
             }
             _ => parts.push(part),
         }
     }
-    parts.join("/")
+    let path = parts.join("/");
+    // A folder that has the name of the built-in one.
+    match built_in(&path) {
+        Some(_) => format!("./{path}"),
+        None => path,
+    }
 }
 
 /// The source of a file that comes with Qedo.
@@ -271,7 +279,7 @@ impl Linker<'_> {
                 }
             }
         }
-        self.walk(&aliases, None, |names| names.items(&mut rest));
+        let dotted = self.walk(&aliases, None, |names| names.items(&mut rest));
         for module in &mut modules {
             self.walk(&aliases, None, |names| {
                 for (_, value) in &mut module.with {
@@ -289,9 +297,29 @@ impl Linker<'_> {
             let items = self.embed(module, &known);
             rest.extend(items);
         }
+        self.dotted(&dotted, &kinds(&mut rest));
         model.items = rest;
         self.roles(model);
         aliases
+    }
+
+    /// The checker takes an unknown name in a pattern for a new local name,
+    /// which a name of a module never is.
+    fn dotted(&mut self, names: &[(Ident, bool)], known: &Kinds) {
+        for (n, matched) in names {
+            let message = match known.get(&n.name) {
+                Some(Kind::Const | Kind::Value) => continue,
+                Some(_) if !matched => continue,
+                Some(kind) => format!(
+                    "`{}` is {}, and a pattern can only match a value or a constant",
+                    n.name,
+                    kind.text()
+                ),
+                None if self.unread => continue,
+                None => format!("`{}` is not defined", n.name),
+            };
+            self.error(n.span, message);
+        }
     }
 
     /// The declarations of a file, and the names of its modules, unless the
@@ -515,50 +543,63 @@ impl Linker<'_> {
         }
         actor.modifiers.append(&mut role.modifiers);
         // No name may mean something else once the declarations are together.
-        let mine = names_in(&actor.items);
-        let uses = free_names(&mut role.items);
-        let steps: Vec<_> = action_names(&actor.items).cloned().collect();
-        let theirs = names_in(&role.items);
+        let mine = Uses::of(&mut actor.items);
+        let theirs = Uses::of(&mut role.items);
         let (actor_name, role_name) = (&actor.name.name, &role.name.name);
-        for name in &mine {
-            let why = if theirs.contains(name) {
-                "also declares"
-            } else if uses.contains(name) && !steps.contains(name) {
-                "uses for something else"
-            } else {
-                continue;
-            };
-            let message = format!("`{actor_name}` declares `{name}`, which `{role_name}` {why}");
+        let both = mine
+            .own
+            .keys()
+            .filter(|name| theirs.own.contains_key(*name));
+        for name in both.chain(mine.steps.intersection(&theirs.steps)) {
+            let message = format!("`{actor_name}` declares `{name}`, and so does `{role_name}`");
             self.error(at, message);
         }
-        let free = free_names(&mut actor.items);
-        for name in theirs.iter().filter(|name| free.contains(*name)) {
-            if around.contains_key(name) {
+        for (name, kind) in &mine.own {
+            if theirs.values.contains(name) || (*kind == Kind::Def && theirs.calls.contains(name)) {
                 let message = format!(
-                    "`{actor_name}` uses `{name}` of this model, but `{role_name}` declares one \
-                     as well"
+                    "`{actor_name}` declares `{name}`, which `{role_name}` uses for something else"
+                );
+                self.error(at, message);
+            }
+        }
+        for (name, kind) in &theirs.own {
+            let around = around.get(name);
+            let hidden = mine.values.contains(name) && around.is_some()
+                || mine.matched.contains(name) && around == Some(&Kind::Const)
+                || mine.calls.contains(name)
+                    && *kind == Kind::Def
+                    && (around.is_some() || FUNCTIONS.contains(&name.as_str()));
+            if hidden {
+                let message = format!(
+                    "`{actor_name}` uses `{name}` for something else than what `{role_name}` \
+                     declares"
                 );
                 self.error(actor.name.span, message);
             }
         }
+        if mine.ignores && !theirs.queues.is_subset(&mine.queues)
+            || theirs.ignores && !mine.queues.is_subset(&theirs.queues)
+        {
+            let message = format!(
+                "`{actor_name}` and `{role_name}` receive from different channels, and an \
+                 `ignore` would be about both"
+            );
+            self.error(at, message);
+        }
         actor.items.append(&mut role.items);
     }
 
+    /// Gives the names of modules in patterns, and whether each is matched.
     fn walk(
         &mut self,
         aliases: &BTreeSet<String>,
         rename: Option<Rename>,
         visit: impl FnOnce(&mut Names),
-    ) {
-        let mut names = Names {
-            aliases,
-            rename,
-            scope: vec![],
-            free: None,
-            errors: vec![],
-        };
+    ) -> Vec<(Ident, bool)> {
+        let mut names = Names::new(aliases, rename);
         visit(&mut names);
         self.errors.append(&mut names.errors);
+        names.dotted
     }
 }
 
@@ -599,44 +640,67 @@ fn alias_of(e: &Expr) -> Option<TypeExpr> {
     Some(TypeExpr { kind, span: e.span })
 }
 
-/// The name that a part of an actor declares.
-fn own_name(item: &ActorItem) -> Option<(&Ident, Kind)> {
-    Some(match item {
-        ActorItem::Var(v) => (&v.name, Kind::Var),
-        ActorItem::Timer { name, .. } => (name, Kind::Var),
-        ActorItem::Def(d) => (&d.name, Kind::Def),
-        _ => return None,
-    })
-}
+/// The functions of the language, which nothing declares.
+pub const FUNCTIONS: [&str; 16] = [
+    "len",
+    "min",
+    "max",
+    "abs",
+    "first",
+    "last",
+    "rest",
+    "append",
+    "with",
+    "without",
+    "keys",
+    "values",
+    "range",
+    "powerset",
+    "closure",
+    "reachable",
+];
 
-fn action_names(items: &[ActorItem]) -> impl Iterator<Item = &String> {
-    items.iter().filter_map(|item| match item {
-        ActorItem::Action(a) => Some(&a.name.name),
+/// The variables, timers and definitions of an actor.
+fn own_names(items: &[ActorItem]) -> Kinds {
+    let names = items.iter().filter_map(|item| match item {
+        ActorItem::Var(v) => Some((&v.name, Kind::Var)),
+        ActorItem::Timer { name, .. } => Some((name, Kind::Var)),
+        ActorItem::Def(d) => Some((&d.name, Kind::Def)),
         _ => None,
-    })
+    });
+    names.map(|(n, kind)| (n.name.clone(), kind)).collect()
 }
 
-/// Every variable, timer, definition and action of an actor.
-fn names_in(items: &[ActorItem]) -> BTreeSet<String> {
-    let own = items.iter().filter_map(own_name);
-    let own = own.map(|(name, _)| &name.name);
-    own.chain(action_names(items)).cloned().collect()
+/// The names that an actor declares, and those from outside of it.
+#[derive(Default)]
+struct Uses {
+    own: Kinds,
+    /// Its actions and the steps of its process.
+    steps: BTreeSet<String>,
+    values: BTreeSet<String>,
+    calls: BTreeSet<String>,
+    /// The names in its patterns.
+    matched: BTreeSet<String>,
+    /// The channels that it receives from.
+    queues: BTreeSet<String>,
+    ignores: bool,
 }
 
-/// The names in the declarations of an actor that mean something outside it.
-fn free_names(items: &mut [ActorItem]) -> BTreeSet<String> {
-    let mut free = BTreeSet::new();
-    let mut names = Names {
-        aliases: &BTreeSet::new(),
-        rename: None,
-        scope: vec![],
-        free: Some(&mut free),
-        errors: vec![],
-    };
-    names.actor_items(items);
-    free
+impl Uses {
+    fn of(items: &mut [ActorItem]) -> Uses {
+        let mut uses = Uses {
+            own: own_names(items),
+            ..Uses::default()
+        };
+        let aliases = BTreeSet::new();
+        let mut names = Names::new(&aliases, None);
+        names.uses = Some(&mut uses);
+        names.actor_items(items);
+        uses
+    }
 }
 
+#[derive(Clone, Copy)]
 struct Rename<'n> {
     map: &'n BTreeMap<String, String>,
     /// What the file declares, also what `with` replaces.
@@ -646,63 +710,100 @@ struct Rename<'n> {
     module: Option<(&'n str, &'n Kinds)>,
 }
 
-/// A local name.
-struct Local {
-    name: String,
-    /// What it is called in the model.
-    new: String,
-    /// A variable of an actor or monitor, which cannot hide what is called.
-    var: bool,
-}
-
-impl Local {
-    fn new(name: &str) -> Local {
-        Local {
-            name: name.into(),
-            new: name.into(),
-            var: false,
-        }
-    }
-}
-
-/// Visits every name that is not local where it is used, with the scopes of
-/// the checker. It joins `Lock.held` into one name for each module `Lock`,
-/// and renames.
+/// Visits every name, with the scopes of the checker. It joins `Lock.held`
+/// into one name for each module `Lock`, and renames.
 struct Names<'n> {
     aliases: &'n BTreeSet<String>,
     rename: Option<Rename<'n>>,
-    /// Local names, innermost last.
-    scope: Vec<Local>,
-    /// Collects the names.
-    free: Option<&'n mut BTreeSet<String>>,
+    /// Local names before and after, innermost last.
+    scope: Vec<(String, String)>,
+    /// What the actor or monitor around declares, which keeps its names.
+    own: Kinds,
+    /// In an event that can bind a copy, as in `on Client[c] sends Ask`.
+    binds: bool,
+    /// Collects what an actor uses.
+    uses: Option<&'n mut Uses>,
+    /// Names of modules in patterns, and whether they are matched.
+    dotted: Vec<(Ident, bool)>,
     errors: Vec<Diagnostic>,
 }
 
-impl Names<'_> {
-    fn local(&self, name: &str) -> Option<&Local> {
-        self.scope.iter().rev().find(|n| n.name == name)
+impl<'n> Names<'n> {
+    fn new(aliases: &'n BTreeSet<String>, rename: Option<Rename<'n>>) -> Self {
+        Names {
+            aliases,
+            rename,
+            scope: vec![],
+            own: Kinds::new(),
+            binds: false,
+            uses: None,
+            dotted: vec![],
+            errors: vec![],
+        }
     }
 
-    fn bind(&mut self, names: &[Ident]) {
-        self.scope.extend(names.iter().map(|n| Local::new(&n.name)));
+    fn error(&mut self, n: &Ident, message: String) {
+        self.errors.push(Diagnostic::error(n.span, message));
     }
 
-    /// Binds a name that would mean something else if the model around the
-    /// module declared it, so the module's name goes before it as well.
-    fn bind_apart(&mut self, n: &mut Ident) {
+    fn uses(&mut self, add: impl FnOnce(&mut Uses)) {
+        if let Some(uses) = &mut self.uses {
+            add(uses);
+        }
+    }
+
+    fn local(&self, n: &Ident) -> bool {
+        self.scope.iter().any(|(name, _)| *name == n.name)
+    }
+
+    /// Whether `n` is what the actor or monitor around declares.
+    fn owned(&self, n: &Ident) -> bool {
+        self.own.contains_key(&n.name) && !self.local(n)
+    }
+
+    /// The kind of what the module declares as `n`.
+    fn inside(&self, n: &Ident) -> Option<Kind> {
+        self.rename?.inside.get(&n.name).copied()
+    }
+
+    /// The name in the model of what is not an actor's or monitor's own.
+    fn outside(&self, n: &mut Ident) {
+        let Some(rename) = self.rename else { return };
+        if let Some(new) = rename.map.get(&n.name) {
+            n.name.clone_from(new);
+        } else if let Some((module, _)) = rename.module {
+            n.name = format!("{module}.{}", n.name);
+        }
+    }
+
+    fn bind(&mut self, n: &mut Ident) {
         if n.name == "_" {
             return;
         }
-        let mut local = Local::new(&n.name);
-        if let Some(Rename {
-            module: Some((module, _)),
-            ..
-        }) = &self.rename
-        {
-            local.new = format!("{module}.{}", n.name);
-            n.name.clone_from(&local.new);
+        let name = n.name.clone();
+        self.outside(n);
+        self.apart(&name, n);
+        self.scope.push((name, n.name.clone()));
+    }
+
+    fn bind_all(&mut self, names: &mut [Ident]) {
+        for n in names {
+            self.bind(n);
         }
-        self.scope.push(local);
+    }
+
+    /// Reports a name given by `with` or `is` that something near `n`, which
+    /// was called `old`, has already.
+    fn apart(&mut self, old: &str, n: &Ident) {
+        let local = |(name, new): &(String, String)| name != old && *new == n.name;
+        let taken = self.scope.iter().any(local) || self.own.contains_key(&n.name);
+        if old != n.name && taken {
+            let message = format!(
+                "`{}` is also another name here, so give one of them another name",
+                n.name
+            );
+            self.error(n, message);
+        }
     }
 
     /// Runs `f` and forgets the names that it binds.
@@ -712,79 +813,73 @@ impl Names<'_> {
         self.scope.truncate(outside);
     }
 
-    /// A name that is used. `known` says that it is fine if nothing declares it.
-    fn name(&mut self, n: &mut Ident, known: bool) {
-        if n.name == "me" {
-            return;
-        }
-        if let Some(local) = self.local(&n.name) {
-            n.name.clone_from(&local.new);
-            return;
-        }
-        self.global(n, known);
-        self.not_local(n);
+    /// Runs `f` where the checker looks only for what a file declares.
+    fn at_top(&mut self, f: impl FnOnce(&mut Self)) {
+        let scope = std::mem::take(&mut self.scope);
+        let own = std::mem::take(&mut self.own);
+        let uses = self.uses.take();
+        f(self);
+        (self.scope, self.own, self.uses) = (scope, own, uses);
     }
 
-    fn not_local(&mut self, n: &Ident) {
-        if self.scope.iter().any(|local| local.new == n.name) {
-            let message = format!(
-                "`{}` is also a local name here, so give one of them another name",
-                n.name
-            );
-            self.errors.push(Diagnostic::error(n.span, message));
+    /// The name of a value.
+    fn name(&mut self, n: &mut Ident) {
+        if n.name == "me" || self.owned(n) {
+            return;
         }
+        if !self.local(n) {
+            self.uses(|uses| {
+                uses.values.insert(n.name.clone());
+            });
+        }
+        let old = n.name.clone();
+        self.outside(n);
+        self.apart(&old, n);
     }
 
-    /// [`Self::name`] where the checker does not look for local names.
-    fn global(&mut self, n: &mut Ident, known: bool) {
-        if let Some(free) = &mut self.free {
-            free.insert(n.name.clone());
+    /// The name of what is called.
+    fn callee(&mut self, n: &mut Ident) {
+        if self.own.get(&n.name) == Some(&Kind::Def) && !self.local(n) {
+            return;
         }
-        let Some(rename) = &self.rename else { return };
-        if let Some(new) = rename.map.get(&n.name) {
-            n.name.clone_from(new);
-        } else if let Some((module, around)) = rename.module {
-            if !known {
-                n.name = format!("{module}.{}", n.name);
-            } else if matches!(around.get(&n.name), Some(Kind::Def | Kind::Value)) {
+        self.uses(|uses| {
+            uses.calls.insert(n.name.clone());
+        });
+        if self.inside(n).is_some() || !FUNCTIONS.contains(&n.name.as_str()) {
+            self.outside(n);
+        } else if let Some(Rename {
+            module: Some((_, around)),
+            ..
+        }) = self.rename
+        {
+            if matches!(around.get(&n.name), Some(Kind::Def | Kind::Value)) {
                 let message = format!(
-                    "`{}` is not declared in this module, but the model that uses it declares \
-                     one, so give that another name",
+                    "`{}` is built in here, but the model that uses this module declares its \
+                     own, so give that another name",
                     n.name
                 );
-                self.errors.push(Diagnostic::error(n.span, message));
+                self.error(n, message);
             }
         }
     }
 
-    /// Whether the checker reads a name in a pattern as a value.
-    fn is_value(&self, name: &str) -> bool {
-        let rename = self.rename.as_ref();
-        let kind = rename.and_then(|r| r.inside.get(name));
-        matches!(kind, Some(Kind::Const | Kind::Value))
-    }
-
-    /// A value in a pattern, which `with` can have taken away. The checker
-    /// would then take it for a new local name.
+    /// A value that `with` can have taken away. The checker would then take
+    /// its name in a pattern for a new local name.
     fn value(&mut self, n: &mut Ident) {
-        if self
-            .rename
-            .as_ref()
-            .is_some_and(|r| !r.map.contains_key(&n.name))
-        {
+        if self.rename.is_some_and(|r| !r.map.contains_key(&n.name)) {
             let message = format!(
                 "`{}` belongs to what `with` replaces, so it is no longer defined",
                 n.name
             );
-            self.errors.push(Diagnostic::error(n.span, message));
+            self.error(n, message);
         }
-        self.not_local(n);
-        self.global(n, false);
+        self.outside(n);
     }
 
     fn items(&mut self, items: &mut [Item]) {
         for item in items {
             self.within(|s| s.item(&mut item.kind));
+            self.own.clear();
         }
     }
 
@@ -820,7 +915,7 @@ impl Names<'_> {
             }
             ItemKind::Channel(c) => {
                 if let Some(per) = &mut c.per {
-                    self.name(per, false);
+                    self.outside(per);
                 }
                 self.ty(&mut c.message);
                 self.expr(&mut c.capacity);
@@ -861,20 +956,21 @@ impl Names<'_> {
     }
 
     fn monitor(&mut self, m: &mut MonitorDecl) {
-        for item in &m.items {
-            if let MonitorItem::Var(v) = item {
-                let var = true;
-                self.scope.push(Local {
-                    var,
-                    ..Local::new(&v.name.name)
-                });
-            }
-        }
+        self.own = m
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                MonitorItem::Var(v) => Some((v.name.name.clone(), Kind::Var)),
+                _ => None,
+            })
+            .collect();
         for item in &mut m.items {
             self.within(|s| match item {
-                MonitorItem::Var(v) => s.var(v),
+                MonitorItem::Var(v) => s.at_top(|s| s.var(v)),
                 MonitorItem::Handler(h) => {
+                    s.binds = true;
                     s.event(&mut h.event);
+                    s.binds = false;
                     s.block(&mut h.body);
                 }
                 MonitorItem::Pending(e) | MonitorItem::Assert { cond: e, .. } => s.expr(e),
@@ -883,32 +979,38 @@ impl Names<'_> {
     }
 
     fn actor_items(&mut self, items: &mut [ActorItem]) {
-        self.scope
-            .extend(items.iter().filter_map(own_name).map(|(n, kind)| Local {
-                var: kind == Kind::Var,
-                ..Local::new(&n.name)
-            }));
+        self.own = own_names(items);
         for item in items {
             self.within(|s| match item {
                 ActorItem::Var(v) => s.var(v),
                 ActorItem::Def(d) => s.def(d),
-                ActorItem::Action(a) => s.action(a),
+                ActorItem::Action(a) => {
+                    s.step(&a.name);
+                    s.action(a);
+                }
                 ActorItem::Process { body, .. } => s.block(body),
                 ActorItem::Handler(h) => {
                     if let Some(channel) = &mut h.channel {
-                        s.channel(channel);
+                        s.queue(channel);
                     }
                     s.pattern(&mut h.event);
                     s.block(&mut h.body);
                 }
                 ActorItem::Timer { ty, .. } => s.ty(ty),
                 ActorItem::Ignore { messages, .. } | ActorItem::Defer { messages, .. } => {
+                    s.uses(|uses| uses.ignores = true);
                     for message in messages {
-                        s.pattern(message);
+                        s.within(|s| s.pattern(message));
                     }
                 }
             });
         }
+    }
+
+    fn step(&mut self, name: &Ident) {
+        self.uses(|uses| {
+            uses.steps.insert(name.name.clone());
+        });
     }
 
     fn var(&mut self, v: &mut VarDecl) {
@@ -921,7 +1023,7 @@ impl Names<'_> {
     fn params(&mut self, params: &mut [Param]) {
         for p in params {
             self.ty(&mut p.ty);
-            self.scope.push(Local::new(&p.name.name));
+            self.bind(&mut p.name);
         }
     }
 
@@ -942,12 +1044,13 @@ impl Names<'_> {
     }
 
     fn ty(&mut self, t: &mut TypeExpr) {
+        self.at_top(|s| s.type_at_top(t));
+    }
+
+    fn type_at_top(&mut self, t: &mut TypeExpr) {
         match &mut t.kind {
-            // A type is never a local name.
-            TypeKind::Named(n) => {
-                let known = matches!(n.name.as_str(), "bool" | "int");
-                self.global(n, known);
-            }
+            TypeKind::Named(n) if matches!(n.name.as_str(), "bool" | "int") => {}
+            TypeKind::Named(n) => self.outside(n),
             TypeKind::Range { lo, hi } => {
                 self.expr(lo);
                 self.expr(hi);
@@ -985,7 +1088,16 @@ impl Names<'_> {
             }
             StmtKind::Let { names, value } => {
                 self.expr(value);
-                self.bind(names);
+                self.bind_all(names);
+            }
+            StmtKind::Spawn(Expr {
+                kind: ExprKind::Call { callee, args },
+                ..
+            }) => {
+                self.declared(callee);
+                for arg in args {
+                    self.expr(&mut arg.value);
+                }
             }
             StmtKind::When(e) | StmtKind::Assert { cond: e, .. } | StmtKind::Spawn(e) => {
                 self.expr(e);
@@ -999,7 +1111,7 @@ impl Names<'_> {
                 if let Some(e) = weights {
                     self.expr(e);
                 }
-                self.scope.push(Local::new(&name.name));
+                self.bind(name);
             }
             StmtKind::If {
                 branches,
@@ -1029,34 +1141,55 @@ impl Names<'_> {
             } => {
                 self.expr(domain);
                 self.within(|s| {
-                    s.bind(names);
+                    s.bind_all(names);
                     s.block(body);
                 });
             }
             StmtKind::Loop(body) => self.block(body),
             StmtKind::Send { message, channel } | StmtKind::Broadcast { message, channel } => {
                 self.expr(message);
-                self.channel(channel);
+                self.declared(channel);
             }
             StmtKind::Receive { pattern, channel } => {
-                self.channel(channel);
+                self.queue(channel);
                 self.pattern(pattern);
             }
             StmtKind::StartTimer { timer, duration } => {
                 self.expr(timer);
                 self.expr(duration);
             }
-            StmtKind::Then { .. } | StmtKind::Stop | StmtKind::Fail(_) => {}
+            StmtKind::Then { label, .. } => {
+                if let Some(label) = label {
+                    self.step(label);
+                }
+            }
+            StmtKind::Stop | StmtKind::Fail(_) => {}
         }
     }
 
     /// A pattern binds every name in it that is not a value.
     fn pattern(&mut self, e: &mut Expr) {
+        self.expect_dotted(e, true);
         match &mut e.kind {
-            ExprKind::Name(n) if self.is_value(&n.name) => self.value(n),
-            ExprKind::Name(n) => self.bind_apart(n),
+            ExprKind::Name(n) => {
+                self.uses(|uses| {
+                    uses.matched.insert(n.name.clone());
+                });
+                match self.inside(n) {
+                    Some(Kind::Const) if self.owned(n) => {
+                        let message = format!(
+                            "`{}` is a constant and also a variable here, so give one of them \
+                             another name",
+                            n.name
+                        );
+                        self.error(n, message);
+                    }
+                    Some(Kind::Const | Kind::Value) => self.value(n),
+                    _ => self.bind(n),
+                }
+            }
             ExprKind::Call { callee, args } => {
-                self.expr(callee);
+                self.declared(callee);
                 for arg in args {
                     self.pattern(&mut arg.value);
                 }
@@ -1065,7 +1198,16 @@ impl Names<'_> {
         }
     }
 
-    /// An event, which can bind a copy as in `on Client[c] sends Ask`.
+    /// Notes `Lock.x` in a pattern, which has to be declared.
+    fn expect_dotted(&mut self, e: &mut Expr, matched: bool) {
+        self.join(e);
+        if let (ExprKind::Name(n), None) = (&e.kind, self.rename) {
+            if n.name.contains('.') {
+                self.dotted.push((n.clone(), matched));
+            }
+        }
+    }
+
     fn event(&mut self, e: &mut Expr) {
         match &mut e.kind {
             ExprKind::Message {
@@ -1085,35 +1227,73 @@ impl Names<'_> {
                 self.who(base);
                 self.join(e);
             }
+            ExprKind::Name(n) => self.outside(n),
             _ => self.expr(e),
         }
     }
 
+    /// Who does something: `Client`, `Client[1]`, or `Client[c]`, which can
+    /// bind `c`.
     fn who(&mut self, e: &mut Expr) {
-        if let ExprKind::Index { base, index } = &mut e.kind {
-            if let ExprKind::Name(i) = &mut index.kind {
-                let declared = |r: &Rename| r.inside.contains_key(&i.name);
-                let free = self.local(&i.name).is_none();
-                if free && !self.rename.as_ref().is_some_and(declared) {
-                    self.expr(base);
-                    self.bind_apart(i);
-                    return;
+        match &mut e.kind {
+            ExprKind::Name(n) if self.inside(n) == Some(Kind::Actor) => {
+                self.outside(n);
+            }
+            ExprKind::Index { base, index } => {
+                self.declared(base);
+                if self.binds {
+                    self.copy(index);
+                } else {
+                    self.expr(index);
                 }
             }
+            _ => self.expr(e),
         }
-        self.expr(e);
     }
 
-    /// A channel, or the queue of one copy. The checker does not look for
-    /// local names here.
-    fn channel(&mut self, e: &mut Expr) {
+    fn copy(&mut self, e: &mut Expr) {
+        self.expect_dotted(e, false);
         match &mut e.kind {
-            ExprKind::Name(n) => self.global(n, false),
+            ExprKind::Name(n) => match self.inside(n) {
+                None => self.bind(n),
+                Some(_) if self.owned(n) => {
+                    let message = format!(
+                        "`{}` is declared twice here, so give one of them another name",
+                        n.name
+                    );
+                    self.error(n, message);
+                }
+                Some(Kind::Value) => self.value(n),
+                Some(_) => self.name(n),
+            },
+            _ => self.expr(e),
+        }
+    }
+
+    /// The name of something that a file declares, or one of its copies. The
+    /// checker does not look for other names here.
+    fn declared(&mut self, e: &mut Expr) {
+        match &mut e.kind {
+            ExprKind::Name(n) => self.outside(n),
             ExprKind::Index { base, index } => {
-                self.channel(base);
+                self.declared(base);
                 self.expr(index);
             }
             _ => self.expr(e),
+        }
+    }
+
+    /// A channel that an actor receives from.
+    fn queue(&mut self, e: &mut Expr) {
+        self.declared(e);
+        let channel = match &e.kind {
+            ExprKind::Index { base, .. } => &**base,
+            _ => &*e,
+        };
+        if let ExprKind::Name(n) = &channel.kind {
+            self.uses(|uses| {
+                uses.queues.insert(n.name.clone());
+            });
         }
     }
 
@@ -1131,7 +1311,7 @@ impl Names<'_> {
         let ExprKind::Name(module) = &base.kind else {
             return;
         };
-        if self.aliases.contains(&module.name) && self.local(&module.name).is_none() {
+        if self.aliases.contains(&module.name) && !self.local(module) && !self.owned(module) {
             let name = format!("{}.{}", module.name, field.name);
             e.kind = ExprKind::Name(Ident { name, span: e.span });
         }
@@ -1139,7 +1319,7 @@ impl Names<'_> {
 
     fn expr(&mut self, e: &mut Expr) {
         match &mut e.kind {
-            ExprKind::Name(n) => self.name(n, false),
+            ExprKind::Name(n) => self.name(n),
             ExprKind::Field { base, .. } => {
                 self.expr(base);
                 self.join(e);
@@ -1150,11 +1330,7 @@ impl Names<'_> {
             }
             ExprKind::Call { callee, args } => {
                 match &mut callee.kind {
-                    // It can be built in.
-                    ExprKind::Name(n) if self.local(&n.name).is_some_and(|l| l.var) => {
-                        self.global(n, true);
-                    }
-                    ExprKind::Name(n) => self.name(n, true),
+                    ExprKind::Name(n) => self.callee(n),
                     _ => self.expr(callee),
                 }
                 for arg in args {
@@ -1162,7 +1338,7 @@ impl Names<'_> {
                 }
             }
             ExprKind::Record { name, fields } => {
-                self.global(name, false);
+                self.outside(name);
                 for (_, value) in fields {
                     self.expr(value);
                 }
@@ -1197,7 +1373,7 @@ impl Names<'_> {
             } => {
                 self.expr(domain);
                 self.within(|s| {
-                    s.bind(names);
+                    s.bind_all(names);
                     if let Some(e) = filter {
                         s.expr(e);
                     }
@@ -1216,15 +1392,20 @@ impl Names<'_> {
             } => {
                 self.expr(domain);
                 self.within(|s| {
-                    s.bind(names);
+                    s.bind_all(names);
                     if let Some(e) = filter {
                         s.expr(e);
                     }
                     s.expr(body);
                 });
             }
-            ExprKind::Message { .. } | ExprKind::Seq { .. } => self.within(|s| s.event(e)),
-            ExprKind::LastStep(event) => self.within(|s| s.event(event)),
+            ExprKind::Message { .. } | ExprKind::Seq { .. } => {
+                let binds = std::mem::replace(&mut self.binds, true);
+                self.within(|s| s.event(e));
+                self.binds = binds;
+            }
+            // What it binds is known after it.
+            ExprKind::LastStep(event) => self.event(event),
             ExprKind::Int(_)
             | ExprKind::Bool(_)
             | ExprKind::None
