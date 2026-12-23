@@ -458,9 +458,12 @@ fn notes_and_errors_of_a_module_name_its_file() {
 fn a_view_colours_the_values_of_a_module() {
     let files: Files = &[("m.qed", "type P = low | high\nvar p: P = low\n")];
     let src =
-        "use \"m.qed\" as M\nview:\n    M.p as chip colours {M.low: \"red\", M.p.q: \"blue\"}\n";
+        "use \"m.qed\" as M\nview:\n    M.p as chip colours {M.low: \"red\", M.N.on: \"blue\", M[1].x: \"mint\"}\n";
     let json = qedo_checker::json::editor_document(src, &[check(src, files)]);
-    assert!(json.contains("\"options\":{\"M.low\":\"red\"}"), "{json}");
+    assert!(
+        json.contains("\"options\":{\"M.low\":\"red\",\"M.N.on\":\"blue\"}"),
+        "{json}"
+    );
 }
 
 #[test]

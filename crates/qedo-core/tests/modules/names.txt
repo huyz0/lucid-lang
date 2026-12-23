@@ -253,6 +253,11 @@ monitor "m (E)":
     Go = E.i
   assert (last-step (. ([] E.Client Go) Step))
 -----
+error: values.qed, line 4: `idle` belongs to what `with` replaces, so it is no longer defined
+ --> 1:5
+  |
+1 | use "values.qed" as V with S = T
+  |     ^^^^^^^^^^^^
 error: values.qed, line 11: `idle` belongs to what `with` replaces, so it is no longer defined
  --> 1:5
   |

@@ -654,7 +654,7 @@ check:
     let found = examples(&rule("always M.x == was M.x or M.x < 3"), module);
     assert!(found[0].contains("step:   M.Add\n"), "{}", found[0]);
     assert!(
-        found[1].contains("fails:  line 2: `M.x` leaves its type"),
+        found[1].contains("fails:  line 4 of m.qed: `M.x` leaves its type"),
         "{}",
         found[1]
     );

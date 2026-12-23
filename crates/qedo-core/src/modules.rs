@@ -157,7 +157,7 @@ fn declares(item: &mut ItemKind) -> Option<(&mut Ident, Kind)> {
 /// Every name that a file declares.
 fn kinds(items: &mut [Item]) -> Kinds {
     let mut all = Kinds::new();
-    let mut listed = vec![];
+    let mut names = vec![];
     for item in items {
         match &item.kind {
             ItemKind::Type {
@@ -165,13 +165,8 @@ fn kinds(items: &mut [Item]) -> Kinds {
                 ..
             } => all.extend(variants.iter().map(|v| (v.name.name.clone(), Kind::Value))),
             // `const Names = {ana, ben}` declares the names it lists.
-            ItemKind::Const { value, .. } => {
-                if let ExprKind::Set(es) = &value.kind {
-                    listed.extend(es.iter().filter_map(|e| match &e.kind {
-                        ExprKind::Name(n) => Some(n.name.clone()),
-                        _ => None,
-                    }));
-                }
+            ItemKind::Const { name, value } => {
+                names.extend(listed(name, value).map(|n| n.name.clone()));
             }
             _ => {}
         }
@@ -179,10 +174,54 @@ fn kinds(items: &mut [Item]) -> Kinds {
             all.insert(name.name.clone(), kind);
         }
     }
-    for name in listed {
+    for name in names {
         all.entry(name).or_insert(Kind::Value);
     }
     all
+}
+
+/// The values that a file declares, with the name of the type or constant that
+/// declares each. A constant declares only names that nothing else does.
+fn value_sources(items: &mut [Item]) -> BTreeMap<String, String> {
+    let mut all = BTreeMap::new();
+    for item in items.iter_mut() {
+        if let ItemKind::Type {
+            name,
+            def: TypeDef::Union(variants),
+        } = &item.kind
+        {
+            all.extend(
+                variants
+                    .iter()
+                    .map(|v| (v.name.name.clone(), name.name.clone())),
+            );
+        }
+    }
+    for item in items {
+        if let ItemKind::Const { name, value } = &item.kind {
+            for value in listed(name, value) {
+                let source = || name.name.clone();
+                all.entry(value.name.clone()).or_insert_with(source);
+            }
+        }
+    }
+    all
+}
+
+/// The names in `const Names = {ana, ben}`, apart from those of modules in it.
+fn listed<'e>(name: &Ident, e: &'e Expr) -> impl Iterator<Item = &'e Ident> {
+    fn module(n: &Ident) -> Option<&str> {
+        n.name.rsplit_once('.').map(|(module, _)| module)
+    }
+    let own = module(name).map(str::to_owned);
+    let items = match &e.kind {
+        ExprKind::Set(items) => items.as_slice(),
+        _ => &[],
+    };
+    items.iter().filter_map(move |e| match &e.kind {
+        ExprKind::Name(n) if module(n) == own.as_deref() => Some(n),
+        _ => None,
+    })
 }
 
 struct Linker<'l> {
@@ -288,12 +327,35 @@ impl Linker<'_> {
             });
         }
         let mut known = kinds(&mut rest);
+        // What a module gets from another one can be given to that one.
+        let mut same = BTreeMap::new();
         for module in &mut modules {
+            let place = |name: &str| format!("{}.{name}", module.alias.name);
             let inside = kinds(&mut module.items).into_iter();
-            known
-                .extend(inside.map(|(name, kind)| (format!("{}.{name}", module.alias.name), kind)));
+            known.extend(inside.map(|(name, kind)| (place(&name), kind)));
+            for (name, value) in &module.with {
+                let kind = known.get(&place(&name.name));
+                let passed = matches!(kind, Some(Kind::Var | Kind::Actor | Kind::Channel));
+                if let (true, ExprKind::Name(n)) = (passed, &value.kind) {
+                    same.insert(place(&name.name), n.name.clone());
+                }
+            }
         }
-        for module in modules {
+        for mut module in modules {
+            for (_, value) in &mut module.with {
+                if let ExprKind::Name(n) = &mut value.kind {
+                    // At most once through each, if they go in a circle.
+                    for _ in 0..same.len() {
+                        if let Some(other) = same.get(&n.name) {
+                            n.name.clone_from(other);
+                        }
+                    }
+                    if same.contains_key(&n.name) {
+                        let message = format!("`{}` is given to itself", n.name);
+                        self.error(n.span, message);
+                    }
+                }
+            }
             let items = self.embed(module, &known);
             rest.extend(items);
         }
@@ -304,7 +366,7 @@ impl Linker<'_> {
     }
 
     /// The checker takes an unknown name in a pattern for a new local name,
-    /// which a name of a module never is.
+    /// and in a constant for a new value, which a name of a module never is.
     fn dotted(&mut self, names: &[(Ident, bool)], known: &Kinds) {
         for (n, matched) in names {
             let message = match known.get(&n.name) {
@@ -398,6 +460,12 @@ impl Linker<'_> {
             }
         }
         let place = |name: &str| format!("{}.{name}", alias.name);
+        let replaced = |name: &str| given.contains_key(name);
+        let gone: BTreeSet<String> = value_sources(&mut items)
+            .into_iter()
+            .filter(|(_, source)| replaced(source))
+            .map(|(value, _)| value)
+            .collect();
         // What `with` gives is not renamed, since it is written outside.
         let mut outside = vec![];
         items.retain_mut(|item| {
@@ -435,7 +503,9 @@ impl Linker<'_> {
             });
             false
         });
-        let left = kinds(&mut items);
+        let mut left = kinds(&mut items);
+        // `const Bad = {busy}` does not declare what `with` took away.
+        left.retain(|name, _| !gone.contains(name));
         for name in left.keys().chain(given.keys()) {
             map.entry(name.clone()).or_insert_with(|| place(name));
         }
@@ -831,6 +901,10 @@ impl<'n> Names<'n> {
             self.uses(|uses| {
                 uses.values.insert(n.name.clone());
             });
+            if self.inside(n) == Some(Kind::Value) {
+                self.value(n);
+                return;
+            }
         }
         let old = n.name.clone();
         self.outside(n);
@@ -864,7 +938,8 @@ impl<'n> Names<'n> {
     }
 
     /// A value that `with` can have taken away. The checker would then take
-    /// its name in a pattern for a new local name.
+    /// its name in a pattern for a new local name, and in a constant for a
+    /// new value.
     fn value(&mut self, n: &mut Ident) {
         if self.rename.is_some_and(|r| !r.map.contains_key(&n.name)) {
             let message = format!(
@@ -885,8 +960,16 @@ impl<'n> Names<'n> {
 
     fn item(&mut self, item: &mut ItemKind) {
         match item {
-            ItemKind::Const { value: e, .. }
-            | ItemKind::Expect { formula: e, .. }
+            ItemKind::Const { value: e, .. } => {
+                if let ExprKind::Set(es) = &mut e.kind {
+                    // A name of a module is not a new value either.
+                    for e in es {
+                        self.expect_dotted(e, false);
+                    }
+                }
+                self.expr(e);
+            }
+            ItemKind::Expect { formula: e, .. }
             | ItemKind::Scenario { pattern: e, .. }
             | ItemKind::DoneWhen(e)
             | ItemKind::Assume(e) => self.expr(e),
@@ -1268,7 +1351,6 @@ impl<'n> Names<'n> {
                     );
                     self.error(n, message);
                 }
-                Some(Kind::Value) => self.value(n),
                 Some(_) => self.name(n),
             },
             _ => self.expr(e),

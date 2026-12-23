@@ -21,7 +21,8 @@ pub type State = BTreeMap<String, String>;
 pub struct Duty {
     pub cond: String,
     pub why: String,
-    pub line: usize,
+    /// `line 3`, or `line 3 of lock.qed`.
+    pub place: String,
 }
 
 /// The number of members of a set, or a sum over it, when the set can have
@@ -144,7 +145,7 @@ impl<'a> Cx<'a> {
             self.duties.push(Duty {
                 cond,
                 why: why.into(),
-                line: self.m.line(span),
+                place: self.m.place(span),
             });
         }
     }

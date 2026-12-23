@@ -261,6 +261,15 @@ fn view_hints(src: &str) -> Vec<Hint> {
     out
 }
 
+/// `Lock.busy` as one name.
+fn dotted(e: &Expr) -> Option<String> {
+    match &e.kind {
+        ExprKind::Name(n) => Some(n.name.clone()),
+        ExprKind::Field { base, field } => Some(format!("{}.{}", dotted(base)?, field.name)),
+        _ => None,
+    }
+}
+
 /// `{red: "#d33", 1: "#eee"}` as pairs of key text and string value.
 fn map_options(e: &Expr) -> Vec<(String, String)> {
     let ExprKind::MapLit(entries) = &e.kind else {
@@ -271,11 +280,8 @@ fn map_options(e: &Expr) -> Vec<(String, String)> {
         .filter_map(|(k, v)| {
             let key = match &k.kind {
                 ExprKind::Name(n) => n.name.clone(),
-                ExprKind::Field { base, field } => match &base.kind {
-                    // A value of a module: `Lock.busy`.
-                    ExprKind::Name(n) => format!("{}.{}", n.name, field.name),
-                    _ => return None,
-                },
+                // A value of a module: `Lock.busy`.
+                ExprKind::Field { .. } => dotted(k)?,
                 // The parser already folds negative integer literals.
                 ExprKind::Int(i) => i.to_string(),
                 ExprKind::Bool(b) => b.to_string(),
