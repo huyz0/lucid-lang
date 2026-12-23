@@ -10,7 +10,7 @@ use crate::value::Value;
 use std::io::{self, Read, Write};
 
 /// The first bytes of a checkpoint (the last byte is the format version).
-pub const MAGIC: &[u8; 8] = b"QEDOCHK\x03";
+pub const MAGIC: &[u8; 8] = b"QEDOCHK\x04";
 
 /// FNV-1a, byte by byte, so it does not depend on how writes are split.
 #[derive(Clone, Copy)]
@@ -248,15 +248,6 @@ impl<R: Read> In<R> {
             .iter()
             .map(|c| u64::from_le_bytes(*c))
             .collect())
-    }
-    /// A list written as [`Out::u32s_from`] of three numbers each.
-    pub fn triples(&mut self) -> io::Result<Vec<(u32, u32, u32)>> {
-        let v = self.u32s()?;
-        let (t, rest) = v.as_chunks::<3>();
-        if !rest.is_empty() {
-            return Err(bad("triples"));
-        }
-        Ok(t.iter().map(|&[a, b, c]| (a, b, c)).collect())
     }
     pub fn opt_u32(&mut self) -> io::Result<Option<u32>> {
         Ok(if self.bool()? {

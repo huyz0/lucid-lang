@@ -9,12 +9,13 @@
 //!   is given. `--simulate` follows random runs instead of every state
 //!   (`--runs`, `--seed`, `--max-depth` steps each); `--max-states` and
 //!   `--max-depth` replace the model's own limits. `--disk DIR` keeps
-//!   explored states in DIR instead of memory and writes a checkpoint there
+//!   states and steps in DIR instead of memory and writes a checkpoint there
 //!   every `--checkpoint-every` (default 10m) and when the time limit
 //!   stops the search; `--resume` continues from it. The exit code is 0 when
 //!   every property holds, 1 when one fails, 2 for a mistake in the model or
 //!   the command, and 3 when nothing failed but the check ran out of states
-//!   or time before it was finished.
+//!   or time before it was finished, or did not find what a `possible` rule
+//!   asks for in the part that it explored.
 //! - `qedo verify [--model NAME] [--json] [--gap N] model.qed log…` checks logged runs of
 //!   real code against a model (trace checking, §8.5 of the spec).
 //! - `qedo schedules model --action Actor.action` emits bounded actor schedules.
@@ -44,6 +45,9 @@ mod induct;
 #[path = "qedo/lsp.rs"]
 mod lsp;
 #[cfg(not(target_family = "wasm"))]
+#[path = "qedo/mcp.rs"]
+mod mcp;
+#[cfg(not(target_family = "wasm"))]
 #[path = "qedo/models.rs"]
 mod models;
 #[cfg(not(target_family = "wasm"))]
@@ -60,7 +64,10 @@ mod service;
 mod studio;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    run(&std::env::args().skip(1).collect::<Vec<_>>())
+}
+
+fn run(args: &[String]) -> ExitCode {
     let Some((cmd, rest)) = args.split_first() else {
         return usage();
     };
@@ -93,6 +100,14 @@ fn native_command(cmd: &str, rest: &[String]) -> ExitCode {
         "patterns" => patterns(rest),
         "locations" => attach::locations(rest),
         "lsp" if rest.is_empty() => lsp::run(),
+        "mcp" => match rest {
+            [] => mcp::run(),
+            [first, command @ ..] if first == mcp::CHILD => {
+                mcp::end_with_parent();
+                run(command)
+            }
+            _ => usage(),
+        },
         "bindings" => attach::bindings(rest),
         "service" => service::run(rest),
         "attach" => attach::discover(rest),
@@ -253,8 +268,8 @@ fn check(rest: &[String]) -> ExitCode {
     }
     let batch = json && selected.len() > 1;
     let mut docs = vec![];
-    let mut ok = true;
-    let mut cut_short = false;
+    let mut broken = false;
+    let mut unfinished = false;
     let inputs = selected.into_iter().map(Ok).chain(
         args.files
             .iter()
@@ -269,15 +284,14 @@ fn check(rest: &[String]) -> ExitCode {
         opts.load = Some(std::sync::Arc::new(loader(&path)));
         match qedo_checker::check_with(&src, &opts) {
             Ok(reports) => {
-                cut_short |= reports.iter().any(|r| r.cut_short());
+                broken |= reports.iter().any(|r| r.breaks());
+                unfinished |= reports.iter().any(|r| r.cut_short() || !r.all_hold());
                 if json {
                     docs.push(qedo_checker::json::document(&src, &reports));
-                    ok &= reports.iter().all(|r| r.all_hold());
                     continue;
                 }
                 for r in &reports {
                     print!("{}", qedo_checker::render(r));
-                    ok &= r.all_hold();
                 }
             }
             Err(diags) => {
@@ -296,10 +310,10 @@ fn check(rest: &[String]) -> ExitCode {
     if json {
         print_documents(&docs, batch)
     }
-    match (ok, cut_short) {
-        (false, _) => ExitCode::from(1),
-        (true, true) => ExitCode::from(3),
-        (true, false) => ExitCode::SUCCESS,
+    match (broken, unfinished) {
+        (true, _) => ExitCode::from(1),
+        (false, true) => ExitCode::from(3),
+        (false, false) => ExitCode::SUCCESS,
     }
 }
 

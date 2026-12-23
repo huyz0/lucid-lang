@@ -20,6 +20,7 @@
 
 pub mod checkpoint;
 pub mod cli;
+pub mod column;
 pub mod compile;
 pub mod conform;
 #[cfg(unix)]
@@ -40,6 +41,7 @@ pub mod ty;
 mod vacuity;
 pub mod value;
 pub mod visit;
+pub mod walk;
 mod workers;
 
 pub use explore::{PropResult, Trace, Verdict};

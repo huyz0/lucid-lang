@@ -4,6 +4,7 @@
 //! finished graph.
 
 use crate::checkpoint::{In, Out};
+use crate::column::{Column, Plain};
 use crate::eval::{self, as_bool, eval, Env, EvalError};
 use crate::exec::Step;
 use crate::fxhash::FxHashMap;
@@ -12,7 +13,10 @@ use crate::store::StateStore;
 use crate::value::Value;
 use std::cell::Cell;
 use std::collections::VecDeque;
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 pub type State = Arc<[Value]>;
 
@@ -25,12 +29,22 @@ pub const STUTTER: u32 = u32::MAX;
 pub(crate) const STAY_EVENTS: u32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
 pub struct Edge {
     pub to: u32,
     pub unit: u32,
     /// Index into [`Graph::events`].
     pub ev: u32,
 }
+
+// SAFETY: three numbers in a fixed order.
+unsafe impl Plain for Edge {}
+
+/// The files of a graph on disk, besides those of its states: how each state
+/// was found, the steps, and where the steps of each state start.
+const FOUND: &str = "found.bin";
+const STEPS: &str = "steps.bin";
+const FIRST_STEPS: &str = "first_steps.bin";
 
 /// The reachable state graph.
 pub struct Graph {
@@ -40,7 +54,7 @@ pub struct Graph {
     /// depth (see [`Graph::depth`]).
     depths: Vec<(u32, u32)>,
     /// How each state was first reached: previous state, unit, events.
-    pub parent: Vec<(u32, u32, u32)>,
+    parent: Column<[u32; 3]>,
     /// The number of different steps between states, without stutter steps.
     pub steps: usize,
     /// Whether every step is stored. A large graph whose rules look only at
@@ -48,8 +62,8 @@ pub struct Graph {
     /// `expanded` and `cut` are empty.
     pub complete: bool,
     /// `edges[edge_start[i]..edge_start[i + 1]]` leave state `i`.
-    pub edge_start: Vec<u32>,
-    pub edges: Vec<Edge>,
+    pub edge_start: Column<u32>,
+    pub edges: Column<Edge>,
     /// The events of each kind of step, and whether it was a progress step.
     pub events: Vec<(Vec<Event>, bool)>,
     /// Kinds of step by hash.
@@ -60,6 +74,9 @@ pub struct Graph {
     /// Steps of fair units that are possible but have no edge, because they
     /// leave the `int` range or hit an error: state and unit, in order.
     pub cut: Vec<(u32, u32)>,
+    /// The claim on its directory, if it is on disk (see `disk::claim`).
+    #[cfg(unix)]
+    claim: Option<crate::disk::Claim>,
 }
 
 impl Graph {
@@ -72,17 +89,22 @@ impl Graph {
     pub fn memory(&self) -> usize {
         self.states.memory()
             + self.depths.capacity() * 8
-            + self.parent.capacity() * 12
-            + self.edge_start.capacity() * 4
-            + self.edges.capacity() * std::mem::size_of::<Edge>()
+            + self.parent.memory()
+            + self.edge_start.memory()
+            + self.edges.memory()
             + self.expanded.capacity()
             + self.cut.capacity() * 8
     }
 
     /// The length of the path that first found state `s`: a shortest one, but
-    /// not in a simulation.
+    /// not in a simulation or after a time limit.
     pub fn depth(&self, s: u32) -> u32 {
         self.depths[self.depths.partition_point(|&(first, _)| first <= s) - 1].1
+    }
+
+    /// The number of the next step to be stored.
+    fn next_step(&self) -> u32 {
+        u32::try_from(self.edges.len()).expect("too many steps to number")
     }
 
     /// Records the depth of state `s`, the next one.
@@ -95,10 +117,35 @@ impl Graph {
     /// Forgets the steps, and stores none from now on.
     fn drop_steps(&mut self) {
         self.complete = false;
-        self.edge_start = Vec::new();
-        self.edges = Vec::new();
+        self.edge_start = Column::default();
+        self.edges = Column::default();
         self.expanded = Vec::new();
         self.cut = Vec::new();
+    }
+
+    /// Keeps the graph in files in `dir`, with the steps if `steps`.
+    #[cfg(unix)]
+    fn store_in(&mut self, dir: &std::path::Path, steps: bool) -> std::io::Result<()> {
+        self.states.store_in(dir)?;
+        self.parent.store_in(&dir.join(FOUND))?;
+        if steps {
+            self.edges.store_in(&dir.join(STEPS))?;
+            self.edge_start.store_in(&dir.join(FIRST_STEPS))?;
+        }
+        Ok(())
+    }
+
+    /// Moves lists that have grown enough to disk, if they live there.
+    #[cfg(unix)]
+    fn settle(&mut self) {
+        self.states.settle();
+        for r in [
+            self.parent.settle(),
+            self.edges.settle(),
+            self.edge_start.settle(),
+        ] {
+            self.states.disk_result(r);
+        }
     }
 
     /// The fair units with a step of state `s` that has no edge.
@@ -115,7 +162,7 @@ impl Graph {
         let i = s as usize;
         // A state still being expanded has no end yet, so no edges to show.
         match self.edge_start.get(i + 1) {
-            Some(&end) => &self.edges[self.edge_start[i] as usize..end as usize],
+            Some(end) => self.edges.slice(self.edge_start[i] as usize..end as usize),
             None => &[],
         }
     }
@@ -150,7 +197,7 @@ impl Graph {
     /// The step by which state `s` was first reached (none for an initial
     /// state): previous state, unit, events.
     pub fn edge_to(&self, s: u32) -> Option<(u32, u32, u32)> {
-        let (p, u, ev) = self.parent[s as usize];
+        let [p, u, ev] = self.parent[s as usize];
         (p != u32::MAX).then_some((p, u, ev))
     }
 
@@ -159,7 +206,7 @@ impl Graph {
         let mut out = Vec::new();
         let mut cur = s;
         loop {
-            let (p, u, ev) = self.parent[cur as usize];
+            let [p, u, ev] = self.parent[cur as usize];
             if p == u32::MAX {
                 out.push((cur, None));
                 break;
@@ -236,6 +283,21 @@ pub struct PropResult {
     pub verdict: Verdict,
 }
 
+/// Why a goal that was not reached is undecided when some states were left out.
+pub(crate) const NOT_FOUND: &str = "not found in the part that was explored";
+
+impl PropResult {
+    /// Whether the property fails, or cannot be checked for a reason other
+    /// than the limits of the exploration.
+    pub fn breaks(&self) -> bool {
+        match &self.verdict {
+            Verdict::Fails(_) => true,
+            Verdict::Unknown(why) => why != NOT_FOUND,
+            Verdict::Holds | Verdict::Witnessed(_) => false,
+        }
+    }
+}
+
 /// Why a check did not cover the whole state space.
 #[derive(Clone, Debug, Default)]
 pub struct Limits {
@@ -245,8 +307,8 @@ pub struct Limits {
     pub max_states: bool,
     /// Stopped by a time limit.
     pub time: bool,
-    /// Runs simulated (`engine simulate`); 0 for a full search.
-    pub runs: usize,
+    /// Runs simulated to their end, with `engine simulate`.
+    pub runs: Option<usize>,
 }
 
 impl Limits {
@@ -256,7 +318,7 @@ impl Limits {
             || self.int_bound
             || self.max_states
             || self.time
-            || self.runs > 0
+            || self.runs.is_some()
     }
 }
 
@@ -521,7 +583,8 @@ pub struct Options {
     pub workers: usize,
     /// Called after each batch of states with the numbers so far.
     pub progress: Option<ProgressFn>,
-    /// Asked after each batch; `true` stops the exploration (a time limit).
+    /// Asked often: before each state, or with `disk` after each batch. `true`
+    /// stops the exploration (a time limit), and it must stay so.
     pub stop: Option<StopFn>,
     /// Settings that replace the model's own (from the command line).
     pub engine: Option<Engine>,
@@ -531,7 +594,7 @@ pub struct Options {
     pub max_states: Option<usize>,
     /// `Some(false)` turns symmetry reduction off.
     pub symmetry: Option<bool>,
-    /// Keep explored states on disk and write checkpoints (Unix only;
+    /// Keep states and steps on disk and write checkpoints (Unix only;
     /// elsewhere states stay in memory and no checkpoint is written).
     pub disk: Option<DiskOptions>,
     /// Store every step, even in a large graph whose rules do not need them.
@@ -541,11 +604,11 @@ pub struct Options {
     pub load: Option<LoadFn>,
 }
 
-/// Where and how to keep states on disk (see [`Options::disk`]).
+/// Where and how to keep states and steps on disk (see [`Options::disk`]).
 #[derive(Clone, Debug)]
 pub struct DiskOptions {
-    /// The directory for the state file (`states.bin`) and the checkpoint
-    /// (`checkpoint.bin`).
+    /// The directory for the files with states and steps and the checkpoint
+    /// (`checkpoint.bin`). Resuming needs all of them.
     pub dir: std::path::PathBuf,
     /// Continue from the checkpoint in `dir` instead of starting over.
     pub resume: bool,
@@ -687,7 +750,7 @@ struct Bufs {
     // during the ordered fallback.
     cursor: usize,
     prepared: bool,
-    parents: Vec<(u32, u32, u32)>,
+    parents: Vec<[u32; 3]>,
     fired: Vec<u64>,
     conds: Vec<Result<bool, EvalError>>,
 }
@@ -745,7 +808,7 @@ impl Bufs {
                     let &(to, fresh) = ids.next().expect("unresolved edge has a target");
                     edge.to = to;
                     if fresh {
-                        self.parents.push(((from + j) as u32, edge.unit, edge.ev));
+                        self.parents.push([(from + j) as u32, edge.unit, edge.ev]);
                     }
                 }
                 self.fired[edge.unit as usize] += 1;
@@ -907,7 +970,21 @@ struct Ctx<'a> {
     /// needs their bytes even when the state already exists.
     lookup: bool,
     /// Out of time: only evaluate, do not expand.
-    stopped: bool,
+    stopped: AtomicBool,
+    /// Says whether the time is up, if that may happen between two states.
+    stop: Option<&'a StopFn>,
+}
+
+impl Ctx<'_> {
+    fn out_of_time(&self) -> bool {
+        if !self.stopped.load(Ordering::Relaxed) {
+            if !self.stop.is_some_and(|stop| stop()) {
+                return false;
+            }
+            self.stopped.store(true, Ordering::Relaxed);
+        }
+        true
+    }
 }
 
 /// Computes the successors of a state (on a worker thread), and evaluates
@@ -985,7 +1062,7 @@ fn expand_state(
             .collect(),
         conds: c0..b.conds.len(),
     };
-    if cx.stopped {
+    if cx.out_of_time() {
         x.expand = Expand::Stopped;
         return x;
     }
@@ -1205,16 +1282,18 @@ impl<'m> Builder<'m> {
             g: Graph {
                 states: StateStore::new(layout),
                 depths: Vec::new(),
-                parent: Vec::new(),
+                parent: Column::default(),
                 steps: 0,
                 complete: true,
-                edge_start: Vec::new(),
-                edges: Vec::new(),
+                edge_start: Column::default(),
+                edges: Column::default(),
                 events: Vec::new(),
                 event_index: FxHashMap::default(),
                 init: Vec::new(),
                 expanded: Vec::new(),
                 cut: Vec::new(),
+                #[cfg(unix)]
+                claim: None,
             },
             watches,
             results: m
@@ -1247,7 +1326,7 @@ impl<'m> Builder<'m> {
                 continue;
             }
             b.g.push_depth(id, 0);
-            b.g.parent.push((u32::MAX, 0, empty));
+            b.g.parent.push([u32::MAX, 0, empty]);
             b.g.init.push(id);
             // Watches that look at steps see an initial state as a step from
             // itself; the others see it when it is expanded.
@@ -1278,7 +1357,8 @@ impl<'m> Builder<'m> {
             layout: self.g.states.layout(),
             graph: &self.g,
             lookup: false,
-            stopped,
+            stopped: AtomicBool::new(stopped),
+            stop: None,
         }
     }
 
@@ -1356,10 +1436,15 @@ impl<'m> Builder<'m> {
                     e.to = to;
                     if is_new {
                         self.g.push_depth(to, d + 1);
-                        self.g.parent.push((i, e.unit, e.ev));
+                        self.g.parent.push([i, e.unit, e.ev]);
                     }
                 }
-                if !self.g.edges[first_edge..].contains(&e) {
+                if !self
+                    .g
+                    .edges
+                    .slice(first_edge..self.g.edges.len())
+                    .contains(&e)
+                {
                     self.g.edges.push(e);
                     steps += 1;
                     if !b.step_hits.is_empty() {
@@ -1482,17 +1567,11 @@ impl<'m> Builder<'m> {
             g.depths.len() * 2,
             g.depths.iter().flat_map(|&(s, d)| [s, d]),
         )?;
-        let triples = |v: &[(u32, u32, u32)]| -> Vec<u32> {
-            v.iter().flat_map(|&(a, b, c)| [a, b, c]).collect()
-        };
-        o.u32s(&triples(&g.parent))?;
+        g.parent.save(o)?;
         o.len(g.steps)?;
         o.bool(g.complete)?;
-        o.u32s(&g.edge_start)?;
-        o.u32s_from(
-            g.edges.len() * 3,
-            g.edges.iter().flat_map(|e| [e.to, e.unit, e.ev]),
-        )?;
+        g.edge_start.save(o)?;
+        g.edges.save(o)?;
         o.len(g.events.len())?;
         for (evs, progress) in &g.events {
             o.len(evs.len())?;
@@ -1563,7 +1642,7 @@ impl<'m> Builder<'m> {
     }
 
     /// Reads a checkpoint written by [`Builder::save`] for `model`, with
-    /// the state file opened by `spill` (see [`StateStore::load`]). Returns
+    /// the files of its lists in `dir`. Returns
     /// the builder and how many states were expanded.
     #[cfg_attr(not(unix), allow(dead_code))]
     fn load<R: std::io::Read>(
@@ -1571,7 +1650,7 @@ impl<'m> Builder<'m> {
         init: Vec<Vec<Value>>,
         i: &mut In<R>,
         model: u64,
-        spill: impl FnOnce(u64) -> std::io::Result<crate::store::Spill>,
+        dir: &std::path::Path,
     ) -> std::io::Result<(Builder<'m>, usize)> {
         use crate::checkpoint::bad;
         if i.u64()? != u64::from_le_bytes(*crate::checkpoint::MAGIC) {
@@ -1586,7 +1665,7 @@ impl<'m> Builder<'m> {
         let mut b = Builder::new(m, init);
         let layout = b.g.states.layout().clone();
         let mut g = Graph {
-            states: StateStore::load(layout, i, spill)?,
+            states: StateStore::load(layout, i, dir)?,
             depths: i
                 .u32s()?
                 .as_chunks()
@@ -1594,20 +1673,18 @@ impl<'m> Builder<'m> {
                 .iter()
                 .map(|&[s, d]| (s, d))
                 .collect(),
-            parent: i.triples()?,
+            parent: Column::load(i, &dir.join(FOUND))?,
             steps: i.len(u64::MAX)?,
             complete: i.bool()?,
-            edge_start: i.u32s()?,
-            edges: i
-                .triples()?
-                .into_iter()
-                .map(|(to, unit, ev)| Edge { to, unit, ev })
-                .collect(),
+            edge_start: Column::load(i, &dir.join(FIRST_STEPS))?,
+            edges: Column::load(i, &dir.join(STEPS))?,
             events: Vec::new(),
             event_index: FxHashMap::default(),
             init: Vec::new(),
             expanded: Vec::new(),
             cut: Vec::new(),
+            #[cfg(unix)]
+            claim: None,
         };
         for _ in 0..i.len(u32::MAX as u64)? {
             let n = i.len(u32::MAX as u64)?;
@@ -1681,7 +1758,7 @@ impl<'m> Builder<'m> {
             Exploration {
                 notes: self.g.states.disk_error().map_or_else(Vec::new, |e| {
                     vec![format!(
-                        "states were kept in memory after writing them to disk failed: {e}"
+                        "some states or steps were kept in memory after writing them to disk failed: {e}"
                     )]
                 }),
                 graph: self.g,
@@ -1705,8 +1782,8 @@ impl<'m> Builder<'m> {
 /// the order steps are added). With `engine simulate`, random runs replace
 /// the breadth-first search (see [`simulate`]).
 ///
-/// With [`Options::disk`], states are kept on disk and checkpoints written;
-/// the only error is a checkpoint that cannot be resumed from (or a
+/// With [`Options::disk`], states and steps are kept on disk and checkpoints
+/// written; the only error is a checkpoint that cannot be resumed from (or a
 /// directory that cannot be used).
 pub fn explore_with(
     m: &Model,
@@ -1720,7 +1797,7 @@ pub fn explore_with(
     #[cfg(unix)]
     let (mut b, mut i, mut disk) = match &opts.disk {
         Some(d) => {
-            let (b, i, c) = Checkpoints::start(m, init, d)?;
+            let (b, i, c) = Checkpoints::start(m, init, d, opts.all_steps)?;
             (b, i, Some(c))
         }
         None => (Builder::new(m, init), 0, None),
@@ -1737,6 +1814,10 @@ pub fn explore_with(
         let batch_end = b.g.states.len().min(i + 2048 * workers);
         let mut cx = b.ctx(stopped);
         cx.lookup = workers > 1;
+        // A checkpoint needs every state before it to be expanded.
+        if opts.disk.is_none() {
+            cx.stop = opts.stop.as_ref();
+        }
         let g = &b.g;
         const RUN: usize = 32;
         let n = (i..batch_end).len().div_ceil(RUN);
@@ -1748,7 +1829,7 @@ pub fn explore_with(
             xs.reserve(range.len());
             expand_run(m, g, range, &cx, bufs, |x| xs.push(x));
         });
-        drop(cx);
+        let cut = !stopped && cx.stopped.into_inner();
         let numbered = if workers > 1 {
             b.number_new(runs, &mut pool)
         } else {
@@ -1776,7 +1857,7 @@ pub fn explore_with(
                 // Append parents in run order, then let absorb handle watches,
                 // state conditions, deadlocks and errors as in the serial path.
                 numbered = numbered.as_slice()[bufs.unresolved.len()..].iter();
-                for (id, &(from, _, _)) in (b.g.parent.len() as u32..).zip(&bufs.parents) {
+                for (id, &[from, _, _]) in (b.g.parent.len() as u32..).zip(&bufs.parents) {
                     b.g.push_depth(id, b.g.depth(from) + 1);
                 }
                 b.g.parent.extend_from_slice(&bufs.parents);
@@ -1789,7 +1870,7 @@ pub fn explore_with(
                 }
             }
             for x in xs.drain(..) {
-                let first_edge = b.g.edges.len() as u32;
+                let first_edge = b.g.next_step();
                 let expanded = b.absorb(i as u32, x, bufs, &mut numbered);
                 if b.g.complete {
                     b.g.edge_start.push(first_edge);
@@ -1804,8 +1885,11 @@ pub fn explore_with(
         if b.g.complete && !keep_steps && b.g.states.len() > crate::report::MAX_GRAPH_STATES {
             b.g.drop_steps();
         }
+        #[cfg(unix)]
+        b.g.settle();
         b.progress(opts, i);
-        let stop = !stopped && i < b.g.states.len() && opts.stop.as_ref().is_some_and(|s| s());
+        let left = !stopped && i < b.g.states.len();
+        let stop = cut || left && opts.stop.as_ref().is_some_and(|s| s());
         #[cfg(unix)]
         if let Some(c) = &mut disk {
             if !stopped && (stop || c.due()) {
@@ -1819,7 +1903,7 @@ pub fn explore_with(
         }
     }
     if b.g.complete {
-        b.g.edge_start.push(b.g.edges.len() as u32);
+        b.g.edge_start.push(b.g.next_step());
     }
     #[cfg_attr(not(unix), allow(unused_mut))]
     let (mut ex, early) = b.finish(workers);
@@ -1847,10 +1931,9 @@ impl<'o> Checkpoints<'o> {
         m: &'m Model,
         init: Vec<Vec<Value>>,
         d: &'o DiskOptions,
+        all_steps: bool,
     ) -> Result<(Builder<'m>, usize, Checkpoints<'o>), String> {
-        use crate::store::Spill;
         let dir = &d.dir;
-        let states = dir.join("states.bin");
         let checkpoint = dir.join("checkpoint.bin");
         let mut c = Checkpoints {
             d,
@@ -1862,28 +1945,34 @@ impl<'o> Checkpoints<'o> {
             let err =
                 |e: std::io::Error| format!("cannot resume from {}: {e}", checkpoint.display());
             let open = || std::fs::File::open(&checkpoint).map(std::io::BufReader::new);
+            let claim = crate::disk::claim(dir).map_err(err)?;
             crate::checkpoint::verify(open().map_err(err)?).map_err(err)?;
-            let (b, done) =
-                Builder::load(m, init, &mut In(open().map_err(err)?), d.model, |keep| {
-                    Spill::open(&states, keep)
-                })
-                .map_err(err)?;
+            let (mut b, done) =
+                Builder::load(m, init, &mut In(open().map_err(err)?), d.model, dir).map_err(err)?;
             c.notes.push(format!(
                 "resumed from a checkpoint with {} states, {} of them explored",
                 crate::report::group(b.g.states.len()),
                 crate::report::group(done)
             ));
+            b.g.claim = Some(claim);
             return Ok((b, done, c));
         }
         let err = |e: std::io::Error| format!("cannot keep states in {}: {e}", dir.display());
         std::fs::create_dir_all(dir).map_err(err)?;
-        // An older checkpoint no longer matches the state file.
-        match std::fs::remove_file(&checkpoint) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(err(e)),
-            _ => {}
+        let claim = crate::disk::claim(dir).map_err(err)?;
+        // An older checkpoint no longer matches the other files, some of
+        // which this run may not write.
+        let old = [crate::store::VIEWS, STEPS, FIRST_STEPS].map(|name| dir.join(name));
+        for path in old.iter().chain([&checkpoint]) {
+            match std::fs::remove_file(path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(err(e)),
+                _ => {}
+            }
         }
         let mut b = Builder::new(m, init);
-        b.g.states.spill_to(Spill::open(&states, 0).map_err(err)?);
+        let steps = b.keep_steps || all_steps;
+        b.g.store_in(dir, steps).map_err(err)?;
+        b.g.claim = Some(claim);
         Ok((b, 0, c))
     }
 
@@ -1904,6 +1993,7 @@ impl<'o> Checkpoints<'o> {
             std::fs::rename(&tmp, self.d.dir.join("checkpoint.bin"))
         };
         if let Err(e) = write() {
+            let _ = std::fs::remove_file(&tmp);
             if !self.failed {
                 self.notes
                     .push(format!("a checkpoint could not be written: {e}"));
@@ -2007,11 +2097,17 @@ pub fn simulate(
     let ms = &ms;
     while done < runs && !starts.is_empty() {
         let batch = (runs - done).min(16 * workers);
-        let cx = b.ctx(false);
+        let mut cx = b.ctx(false);
+        cx.stop = opts.stop.as_ref();
         let walks = par_map(workers, batch, 1, |k| {
             walk(ms, &starts, &cx, m.settings.seed, done + k, depth)
         });
         drop(cx);
+        // A run that was cut ends in a state that was not expanded.
+        done += walks
+            .iter()
+            .filter(|run| run.last().is_some_and(|s| s.x.expand != Expand::Stopped))
+            .count();
         'merge: for run in walks {
             for step in run {
                 if b.limits.max_states {
@@ -2033,12 +2129,11 @@ pub fn simulate(
                         out.resize(b.g.states.len(), None);
                         // Simulation visits states out of order. Stage each
                         // edge list until the final pass in state order.
-                        out[id as usize] = Some(std::mem::take(&mut b.g.edges));
+                        out[id as usize] = Some(std::mem::take(&mut b.g.edges).into_vec());
                     }
                 }
             }
         }
-        done += batch;
         b.progress(opts, b.g.states.len());
         if b.limits.max_states || opts.stop.as_ref().is_some_and(|s| s()) {
             b.limits.time |= !b.limits.max_states;
@@ -2063,13 +2158,13 @@ pub fn simulate(
         b.absorb(s, x, &mut bufs, &mut [].iter());
     }
     for edges in out {
-        b.g.edge_start.push(b.g.edges.len() as u32);
+        b.g.edge_start.push(b.g.next_step());
         b.g.expanded.push(edges.is_some());
-        b.g.edges.extend(edges.unwrap_or_default());
+        b.g.edges.extend_from_slice(&edges.unwrap_or_default());
     }
-    b.g.edge_start.push(b.g.edges.len() as u32);
+    b.g.edge_start.push(b.g.next_step());
     b.g.cut.sort_unstable();
-    b.limits.runs = done;
+    b.limits.runs = Some(done);
     b.finish(workers)
 }
 
@@ -2645,7 +2740,7 @@ mod engine_tests {
     fn limits_say_whether_anything_was_cut() {
         assert!(!Limits::default().any());
         assert!(Limits {
-            runs: 3,
+            runs: Some(3),
             ..Limits::default()
         }
         .any());
@@ -2750,9 +2845,9 @@ mod engine_tests {
             g.memory(),
             g.states.memory()
                 + g.depths.capacity() * 8
-                + g.parent.capacity() * 12
-                + g.edge_start.capacity() * 4
-                + g.edges.capacity() * std::mem::size_of::<Edge>()
+                + g.parent.memory()
+                + g.edge_start.memory()
+                + g.edges.memory()
                 + g.expanded.capacity()
                 + g.cut.capacity() * 8
         );
@@ -2791,9 +2886,9 @@ mod engine_tests {
             "expect \"a\": always x >= was x\nexpect \"b\": possible x == 9\n",
         );
         assert!(!g.complete);
-        assert_eq!((g.edges.len(), g.edge_start.capacity()), (0, 0));
+        assert_eq!((g.edges.len(), g.edge_start.memory()), (0, 0));
         assert!(
-            g.edges.capacity() < 100,
+            g.edges.memory() < 1000,
             "only room for the steps of a state"
         );
         assert_eq!((g.expanded.capacity(), g.cut.capacity()), (0, 0));
@@ -2867,6 +2962,84 @@ mod engine_tests {
         }
     }
 
+    /// A graph kept on disk, stopped and resumed, is the graph in memory. In
+    /// unit tests, lists move to disk after a few entries.
+    #[cfg(unix)]
+    #[test]
+    fn graphs_on_disk_are_the_same() {
+        let dir = crate::disk::tests::temp_dir("graph");
+        let all = "expect \"back\": always possible x == 200\n";
+        for (rules, workers) in [("", 1), ("", 3), (all, 1), (all, 3)] {
+            let m = model(&format!("{COUNTER}{rules}"));
+            let disk = |resume| DiskOptions {
+                dir: dir.clone(),
+                resume,
+                every: std::time::Duration::from_secs(3600),
+                model: 0,
+            };
+            let run = |resume, batches: usize| {
+                let left = std::sync::atomic::AtomicUsize::new(batches);
+                let opts = Options {
+                    workers,
+                    stop: Some(Arc::new(move || {
+                        left.fetch_sub(1, std::sync::atomic::Ordering::Relaxed) == 1
+                    })),
+                    disk: Some(disk(resume)),
+                    ..Options::default()
+                };
+                let init = initial_states(&m).unwrap();
+                explore_with(&m, init, &opts).unwrap().0
+            };
+            for name in [STEPS, FIRST_STEPS] {
+                std::fs::write(dir.join(name), "from an older run").unwrap();
+            }
+            let on_disk = run(false, usize::MAX);
+            assert_eq!(on_disk.notes.len(), 0, "{:?}", on_disk.notes);
+            let init = initial_states(&m).unwrap();
+            let want = explore_with(&m, init, &Options::default()).unwrap().0;
+            assert_eq!(want.graph.complete, rules == all);
+            assert!(on_disk.graph.parent.memory() < want.graph.parent.memory());
+            for name in [STEPS, FIRST_STEPS] {
+                assert_eq!(dir.join(name).exists(), rules == all);
+            }
+            let same = |ex: Exploration| {
+                let (a, b) = (&ex.graph, &want.graph);
+                assert_eq!(a.states.len(), b.states.len());
+                for s in 0..a.states.len() as u32 {
+                    assert_eq!(a.states.bytes(s), b.states.bytes(s));
+                }
+                assert_eq!((&a.parent, &a.edges), (&b.parent, &b.edges));
+                assert_eq!((&a.edge_start, &a.depths), (&b.edge_start, &b.depths));
+                assert_eq!((a.steps, a.complete), (b.steps, b.complete));
+                assert_eq!(ex.fired, want.fired);
+            };
+            // No other run may write the files that this one still uses.
+            let init = initial_states(&m).unwrap();
+            for resume in [false, true] {
+                let opts = Options {
+                    disk: Some(disk(resume)),
+                    ..Options::default()
+                };
+                let e = explore_with(&m, init.clone(), &opts).err().unwrap();
+                assert!(e.contains("another run is using"), "{e}");
+            }
+            same(on_disk);
+            // Stopped before anything is on disk, and with half of it there.
+            for batches in [1, 100] {
+                drop(run(false, batches));
+                let used = |name| std::fs::metadata(dir.join(name)).is_ok_and(|f| f.len() > 0);
+                assert_eq!(used(FOUND), batches > 1);
+                for name in [STEPS, FIRST_STEPS] {
+                    assert_eq!(used(name), batches > 1 && rules == all);
+                }
+                let resumed = run(true, usize::MAX);
+                assert!(resumed.graph.states.len() > 800);
+                same(resumed);
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn progress_is_reported_and_ends_with_nothing_left() {
         let m = model(COUNTER);
@@ -2889,15 +3062,45 @@ mod engine_tests {
 
     #[test]
     fn stopping_cuts_only_unfinished_searches() {
-        // Everything fits in the first batch: nothing is left to cut.
-        let m = model("var x: 0..1 = 0\naction A:\n    x = 0\n");
-        let stop = Options {
-            stop: Some(Arc::new(|| true)),
-            ..Options::default()
+        // Time for `n` states.
+        let after = |n: usize| {
+            let asked = std::sync::atomic::AtomicUsize::new(0);
+            Options {
+                stop: Some(Arc::new(move || asked.fetch_add(1, Ordering::Relaxed) >= n)),
+                all_steps: true,
+                ..Options::default()
+            }
         };
-        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &stop).unwrap();
+        let m = model("var x: 0..1 = 0\naction A:\n    x = 0\n");
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &after(1)).unwrap();
         assert!(!ex.limits.time);
-        // A bigger search is cut after its first batch.
+        assert_eq!(ex.graph.edges.len(), 1);
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &after(0)).unwrap();
+        assert!(ex.limits.time);
+        assert_eq!(ex.graph.edges.len(), 0);
+        // The states of one batch are not all expanded.
+        let m = model("var x: 0..99 = any\naction A:\n    x = 0\n");
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &after(7)).unwrap();
+        assert!(ex.limits.time);
+        assert_eq!((ex.graph.states.len(), ex.graph.edges.len()), (100, 7));
+        let few = Options {
+            all_steps: false,
+            ..after(7)
+        };
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &few).unwrap();
+        assert!(ex.limits.time && !ex.graph.complete);
+        assert_eq!((ex.graph.steps, ex.graph.edges.len()), (7, 0));
+        // Also in a later batch, when steps are no longer stored.
+        let wide = model("var x: 0..4999 = any\naction A:\n    x = 0\n");
+        let later = Options {
+            all_steps: false,
+            ..after(4000)
+        };
+        let (ex, _) = explore_with(&wide, initial_states(&wide).unwrap(), &later).unwrap();
+        assert!(ex.limits.time && !ex.graph.complete);
+        assert!((2048..4000).contains(&ex.graph.steps), "{}", ex.graph.steps);
+        let stop = after(0);
+        // A bigger search is cut too.
         let m = model("var x: 0..9999 = 0\naction Up:\n    when x < 9999\n    x += 1\n");
         let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &stop).unwrap();
         assert!(ex.limits.time);
@@ -2929,7 +3132,7 @@ mod simulation_tests {
         // States 0..=100 are visited; the last is not expanded.
         assert_eq!(ex.graph.states.len(), DEFAULT_SIM_DEPTH + 1);
         assert!(!ex.limits.depth && !ex.limits.time && !ex.limits.max_states);
-        assert_eq!(ex.limits.runs, 1);
+        assert_eq!(ex.limits.runs, Some(1));
     }
 
     #[test]
@@ -2942,9 +3145,23 @@ mod simulation_tests {
         };
         let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &stop).unwrap();
         assert!(ex.limits.time && !ex.limits.max_states);
-        assert!(ex.limits.runs < 100);
+        assert_eq!(ex.limits.runs, Some(0));
+        // Time for one run of 100 steps, which asks once more at its end, and
+        // for a part of the next one.
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        let later = Options {
+            stop: Some(Arc::new(move || {
+                asked.fetch_add(1, Ordering::Relaxed) >= 110
+            })),
+            ..Options::default()
+        };
+        let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &later).unwrap();
+        assert!(ex.limits.time);
+        assert_eq!(ex.limits.runs, Some(1));
+        assert!(ex.graph.edges.iter().any(|e| e.unit != STUTTER));
         m.settings.max_states = 10;
         let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &Options::default()).unwrap();
         assert!(ex.limits.max_states && !ex.limits.time);
+        assert!(ex.limits.runs.is_some_and(|n| n < 100));
     }
 }

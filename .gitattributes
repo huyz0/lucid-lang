@@ -1,0 +1,4 @@
+# The command contains these files, and its tests compare them.
+*.md text eol=lf
+*.qed text eol=lf
+*.txt text eol=lf

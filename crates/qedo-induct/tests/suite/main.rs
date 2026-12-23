@@ -1221,10 +1221,11 @@ fn values_that_no_variable_can_have() {
 }
 
 #[test]
-fn an_example_shows_an_optional_set() {
-    let head = "type P = { o: set of 0..1 or none, n: 0..1 }\nvar p: P = P { o: {1}, n: 0 }\n";
+fn an_example_shows_an_optional_list() {
+    let head = "type P = { o: (list of 0..2 max 2) or none, n: 0..1 }\n\
+                var p: P = P { o: [2], n: 0 }\n";
     let Verdict::Broken(text) = at_start(head, "p.n == 1") else {
         panic!()
     };
-    assert!(text.contains("{ o: {1}, n: 0 }"), "{text}");
+    assert!(text.contains("{ o: [2], n: 0 }"), "{text}");
 }
