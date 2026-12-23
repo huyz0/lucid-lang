@@ -1358,3 +1358,102 @@ fn errors_after_the_item_that_decides() {
         Verdict::Broken(_)
     ));
 }
+
+#[test]
+fn a_copy_of_a_copy_is_not_the_inner_name() {
+    let head =
+        "const Names = {ana, ben}\nconst Two = {1, 2}\nactor P in Names:\n    var u: 0..1 = 0\n\
+                actor W in P:\n    var v: 0..1 = 0\nactor I in Two:\n    var u: 0..1 = 0\n\
+                actor J in I:\n    var v: 0..1 = 0\nvar m: map Names to 0..2 = {ana: 1, ben: 2}\n";
+    for rule in [
+        "some w in W: w == ana",
+        "some w in W: w in Names",
+        "some j in J: j == 1",
+        "some j in J: j in {1, 5}",
+        "some w in W: m[w] == 1",
+        "all w in W: w not in Names",
+    ] {
+        let verdict = at_start(head, rule);
+        assert!(
+            matches!(verdict, Verdict::Skipped(_)),
+            "{rule}: {verdict:?}"
+        );
+    }
+    for rule in [
+        "some p in P: p == ana",
+        "some p in P: m[p] == 1",
+        "some i in I: i in {1, 5}",
+    ] {
+        assert_eq!(at_start(head, rule), Verdict::Proved, "{rule}");
+    }
+}
+
+#[test]
+fn ids_are_not_copies() {
+    let of = |rule: &str| {
+        let src = format!(
+            "const N = 2\nactor P count N:\n    var u: 0..1 = 0\naction T:\n    assert true\n\
+             expect \"rule\": {rule}\ncheck:\n    N in 1..3\n"
+        );
+        report(&src).unwrap().rules.remove(0).verdict
+    };
+    for rule in [
+        "{p.id for p in P} == P",
+        "P[1] in {p.id for p in P}",
+        "{P[i] for i in 1..N} == 1..N",
+        "1 in {P[i] for i in 1..N}",
+    ] {
+        assert_ne!(of(rule), Verdict::Proved, "{rule}");
+    }
+    assert_eq!(of("{p.id for p in P} == 1..N"), Verdict::Proved);
+    assert_eq!(of("{p for p in P if p.u == 0} == P"), Verdict::Proved);
+}
+
+#[test]
+fn was_in_a_step_is_the_state_before_it() {
+    let src =
+        "var x: 0..5 = 0\nvar y: 0..5 = 0\naction T:\n    when x < 5\n    x = x + 1\n    x = x\n\
+               \x20   y = was x\n    assert was x == x - 1\n\
+               expect \"equal\": always x == y\nexpect \"less\": always (x == 0 or y == x - 1)\n";
+    let proved = names(src, |v| *v == Verdict::Proved);
+    assert_eq!(proved, ["less", "no step fails"]);
+}
+
+#[test]
+fn assignments_through_a_variable() {
+    let of = |to: &str| {
+        let src = format!(
+            "type R = {{ h: P, n: 0..2 }}\nvar h: P = P[1]\nvar r: R = R {{ h: P[1], n: 0 }}\n\
+             var ps: map 0..1 to P = map i in 0..1: P[1]\nactor P count 2:\n    var own: 0..2 = 0\n\
+             \x20   var other: P = P[2]\naction T:\n    pick q from P\n    let k = P[1]\n    {to} = 1\n\
+             expect \"rule\": always true\n"
+        );
+        report(&src).unwrap().rules.remove(1).verdict
+    };
+    for to in ["h.own", "r.h.own", "ps[0].own", "q.other.own"] {
+        let verdict = of(to);
+        assert!(matches!(verdict, Verdict::Skipped(_)), "{to}: {verdict:?}");
+    }
+    for to in ["q.own", "k.own", "P[2].own", "r.n"] {
+        assert_eq!(of(to), Verdict::Proved, "{to}");
+    }
+}
+
+#[test]
+fn wide_tuples() {
+    let of = |n: usize| {
+        let (ty, value) = (vec!["bool"; n].join(", "), vec!["true"; n].join(", "));
+        let src = format!(
+            "var t: ({ty}) = ({value})\naction T:\n    t = t\nexpect \"rule\": t == ({value})\n"
+        );
+        report(&src).map(|mut r| r.rules.remove(0).verdict)
+    };
+    assert_eq!(of(8).unwrap(), Verdict::Proved);
+    let why = "induction does not support a tuple with more than 8 parts yet";
+    assert_eq!(of(9).unwrap_err().0, why);
+    let rule = format!("({}) == ({})", ["1"; 9].join(", "), ["1"; 9].join(", "));
+    assert!(matches!(
+        at_start("var x: 0..1 = 0\n", &rule),
+        Verdict::Skipped(_)
+    ));
+}

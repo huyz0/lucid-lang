@@ -473,6 +473,7 @@ impl Compiler<'_> {
             })
             .collect();
         positions.push(entry);
+        let named = labels.clone();
         for p in positions {
             if let std::collections::hash_map::Entry::Vacant(e) = label_at.entry(p) {
                 let name = if matches!(code[p].i, I::End) {
@@ -485,7 +486,10 @@ impl Compiler<'_> {
                 };
                 let sym = self.syms.intern(&name);
                 e.insert(sym);
-                labels.entry(sym).or_default().push(p);
+                // `is at end` is about a label `end` of the model.
+                if !named.contains_key(&sym) {
+                    labels.entry(sym).or_default().push(p);
+                }
             }
         }
         let prog = self.m.programs.len() as u32;

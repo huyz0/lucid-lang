@@ -564,3 +564,23 @@ expect \"not last\": always (all z in 0..0: all x in keys(m): all y in keys(m): 
 ";
     verdicts(src, &[], &["not first", "not last"]);
 }
+
+/// The last position of a process has no label, also when another has the
+/// label `end`.
+#[test]
+fn a_label_with_the_name_of_the_last_position() {
+    let src = "var x: 0..3 = 0
+actor A:
+    process:
+        if x == 0:
+            x = 1
+            then end
+            x = 2
+        then
+check:
+    deadlock off
+expect \"not later\": never (A is at end and x == 2)
+expect \"not there\": never (A is at end and x == 1)
+";
+    verdicts(src, &["not later"], &["not there"]);
+}

@@ -465,6 +465,7 @@ impl<'a> System<'a> {
             cx,
             done: vec![],
             checks: vec![],
+            before: state.clone(),
             process: None,
         };
         let start = |name: String| Path {
@@ -750,6 +751,8 @@ struct Run<'c, 'a> {
     cx: &'c mut Cx<'a>,
     done: Vec<Path>,
     checks: Vec<Check>,
+    /// The state before the step.
+    before: State,
     /// The variable with the position of the process that takes the step.
     process: Option<String>,
 }
@@ -981,7 +984,9 @@ impl<'a> Run<'_, 'a> {
         part: impl FnOnce(&mut Cx<'a>, &Env) -> R<T>,
     ) -> R<T> {
         let state = path.state.clone();
+        let before = self.before.clone();
         let mut env = Env::new(&state);
+        env.before = Some(&before);
         env.me = path.me.clone();
         env.locals = locals.clone();
         let result = part(self.cx, &env);
@@ -1352,6 +1357,11 @@ fn assign(
                 let quiet = cx.duties.len();
                 let of = cx.eval(env, base)?;
                 if let Val::Term(Ty::Actor(a), id) = of {
+                    // The checker looks for a field in a variable, also when
+                    // it holds a copy.
+                    if in_variable(cx, env, base) {
+                        return cx.stop(root.span, "an assignment through this variable");
+                    }
                     let actor = &cx.m.actors[a];
                     let var = actor.vars.iter().find(|v| v.name.name == field.name);
                     let Some(var) = var else {
@@ -1471,4 +1481,20 @@ fn assign(
         None => new,
     };
     Ok((key, new, touched))
+}
+
+/// Whether an expression reads a part of a variable.
+fn in_variable(cx: &Cx, env: &Env, e: &Expr) -> bool {
+    match &e.kind {
+        E::Name(n) => {
+            let name = n.name.as_str();
+            let own = env.me.as_ref().map(|(a, _)| &cx.m.actors[*a].vars);
+            let own = own.is_some_and(|vars| vars.iter().any(|v| v.name.name == name));
+            let var = matches!(cx.m.names.get(name), Some(Name::Var(_)));
+            !env.locals.iter().any(|(l, _)| l == name) && (own || var)
+        }
+        E::Index { base, .. } => in_variable(cx, env, base),
+        E::Field { .. } => true,
+        _ => false,
+    }
 }

@@ -350,7 +350,7 @@ fn declarations(cx: &Cx) -> String {
         "(declare-datatypes ((Opt 1)) ((par (T) ((none) (some (val T))))))\n\
          (declare-datatypes ((Lst 1)) ((par (T) ((lst (len Int) (items (Array Int T)))))))\n",
     );
-    for n in 1..=8 {
+    for n in 1..=crate::expr::WIDEST {
         let params: Vec<_> = (0..n).map(|i| format!("T{i}")).collect();
         let fields: Vec<_> = (0..n).map(|i| format!("(at{i}of{n} T{i})")).collect();
         out.push_str(&format!(

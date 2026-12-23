@@ -16,6 +16,10 @@ pub type R<T> = Result<T, Stop>;
 /// over the copies, and the position of its process is `A@`.
 pub type State = BTreeMap<String, String>;
 
+/// The parts of the largest tuple that the solver is told about.
+pub const WIDEST: usize = 8;
+const TOO_WIDE: &str = "a tuple with more than 8 parts";
+
 /// Something that must hold for a step or a rule to have a meaning.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Duty {
@@ -213,6 +217,7 @@ impl<'a> Cx<'a> {
                 },
             },
             TypeKind::Range { lo, hi } => Ty::Range(self.int(&env, lo)?, self.int(&env, hi)?),
+            TypeKind::Tuple(ts) if ts.len() > WIDEST => return self.stop(t.span, TOO_WIDE),
             TypeKind::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| self.ty(t)).collect::<R<_>>()?),
             TypeKind::Set(t) => Ty::Set(Box::new(self.member_type(t)?)),
             TypeKind::List { elem, max } => {
@@ -1008,7 +1013,8 @@ impl<'a> Cx<'a> {
                     return Ok(false);
                 }
                 let keys = self.copies(*a)?.elem;
-                self.is_kind(&keys, want)?
+                // Only one level: the key can be a copy too, and is not its name.
+                !matches!(keys, Ty::Actor(_)) && self.is_kind(&keys, want)?
             }
             (Ty::OneOf { names: true, .. }, Ty::OneOf { names: true, .. }) => true,
             (Ty::Opt(x), Ty::Opt(y))
@@ -1437,6 +1443,7 @@ impl<'a> Cx<'a> {
                 let b = self.under(smt::not(&c), |cx| cx.eval(env, otherwise))?;
                 return self.choose(&c, a, b, span);
             }
+            E::Tuple(es) if es.len() > WIDEST => return self.stop(span, TOO_WIDE),
             E::Tuple(es) => Val::Tuple(self.values(env, es)?),
             E::List(es) => Val::List(self.values(env, es)?),
             E::Set(es) => {
@@ -1654,7 +1661,7 @@ impl<'a> Cx<'a> {
         self.only_equal(&ty, span)?;
         let term = self.store(&value, &ty, span)?;
         let cond = smt::and([&domain.cond, &cond]);
-        if term == var {
+        if term == var && ty == domain.elem {
             return Ok(Val::Set(Box::new(Set {
                 cond,
                 array: None,
