@@ -1079,3 +1079,152 @@ fn values_outside_their_type() {
     assert_eq!(record("a: o, b: 1"), "fails:  line 6: the value is `none`");
     assert_eq!(record("a: 1, b: o"), "");
 }
+
+/// The verdict of a rule that only looks at the initial state.
+fn at_start(head: &str, rule: &str) -> Verdict {
+    let src = format!("{head}action T:\n    assert true\nexpect \"rule\": {rule}\n");
+    report(&src).unwrap().rules.remove(0).verdict
+}
+
+#[test]
+fn copies_with_numbers_are_not_numbers() {
+    let head = "const Two = {1, 2}\nactor A in Two:\n    var u: 0..1 = 0\n\
+                actor B in Two:\n    var u: 0..1 = 0\nactor C count 2:\n    var u: 0..1 = 0\n\
+                var l: list of 0..3 max 3 = [1, 2, 3]\n";
+    for rule in [
+        "A[1] + 1 == 2",
+        "-A[1] == 0 - 1",
+        "abs(A[1]) == 1",
+        "A[1] < 2",
+        "A[1] < A[2]",
+        "(A[1], 1) < (A[2], 2)",
+        "l[A[1]] == 2",
+        "len({i for i in 1..A[1]}) == 1",
+        "A[B[1]].u == 0",
+        "A[C[1]].u == 0",
+        "C[A[1]].u == 0",
+    ] {
+        let verdict = at_start(head, rule);
+        assert!(
+            matches!(verdict, Verdict::Skipped(_)),
+            "{rule}: {verdict:?}"
+        );
+    }
+    for rule in [
+        "A[1].id + 1 == 2",
+        "A[1] == 1",
+        "A[A[1]].u == 0",
+        "l[1] == 2",
+    ] {
+        assert_eq!(at_start(head, rule), Verdict::Proved, "{rule}");
+    }
+    let assigns = |to: &str| {
+        let src = format!("{head}action T:\n    {to} = 1\nexpect \"rule\": always true\n");
+        report(&src).unwrap().rules.remove(1).verdict
+    };
+    assert!(matches!(assigns("l[A[1]]"), Verdict::Skipped(_)));
+    assert!(matches!(assigns("A[B[1]].u"), Verdict::Skipped(_)));
+    assert!(matches!(assigns("l[1]"), Verdict::NotInductive(_)));
+    assert_eq!(assigns("A[A[1]].u"), Verdict::Proved);
+}
+
+#[test]
+fn records_of_different_types() {
+    let head =
+        "type One = { a: 0..2 }\ntype Other = { b: 0..2 }\ntype Both = { a: 0..2, b: 0..2 }\n\
+                var x: One = One { a: 0 }\nvar y: Other = Other { b: 0 }\n\
+                var z: Both = Both { a: 0, b: 0 }\n";
+    for rule in [
+        "x != y",
+        "z != x",
+        "x != z",
+        "(x, 1) != (y, 1)",
+        "[x] != [y]",
+    ] {
+        let verdict = at_start(head, rule);
+        assert!(
+            matches!(verdict, Verdict::Skipped(_)),
+            "{rule}: {verdict:?}"
+        );
+    }
+    assert_eq!(at_start(head, "x == One { a: 0 }"), Verdict::Proved);
+}
+
+#[test]
+fn keys_of_a_map() {
+    let of = |from: &str, value: &str| {
+        let src = format!(
+            "type Name = ann | bob\nactor A in Name:\n    var u: bool = false\n\
+             var small: map 0..1 to bool = map i in 0..1: false\n\
+             var large: map 0..2 to bool = map i in 0..2: false\n\
+             var names: map Name to bool = map n in Name: false\n\
+             var copies: map A to bool = map a in A: false\n\
+             action T:\n    {from} = {value}\nexpect \"rule\": always true\n"
+        );
+        report(&src).unwrap().rules.remove(1).verdict
+    };
+    for (to, value) in [
+        ("copies", "names"),
+        ("copies", "map n in Name: true"),
+        ("copies", "{ann: true, bob: true}"),
+        ("copies", "map i in 0..1: true"),
+    ] {
+        let verdict = of(to, value);
+        assert!(
+            matches!(verdict, Verdict::Skipped(_)),
+            "{value}: {verdict:?}"
+        );
+    }
+    for (to, value) in [
+        ("copies", "map a in A: true"),
+        ("names", "copies"),
+        ("names", "map a in A: true"),
+        ("names", "{ann: true, bob: true}"),
+    ] {
+        assert_eq!(of(to, value), Verdict::Proved, "{to} = {value}");
+    }
+    for (to, value) in [("small", "large"), ("large", "small")] {
+        let Verdict::NotInductive(text) = of(to, value) else {
+            panic!("{to} = {value}");
+        };
+        assert!(
+            text.contains("the map needs a value for each key"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn values_that_no_variable_can_have() {
+    let head = "type M = F(n: 0..2) | G\ntype Color = red | green\n\
+                actor P count 2:\n    var col: Color = red\n\
+                channel net: M max 2\nvar b: bool = true\nvar s: set of 0..2 = {}\n";
+    for (rule, want) in [
+        ("(first(net) if net != [] else none) != G", true),
+        ("{1, none} != s", true),
+        (
+            "(all q in P: red in ({p: {p.col} for p in P}[q] if b else {red}))",
+            true,
+        ),
+        ("(some t in {{p.col} for p in P}: red in t)", true),
+        ("(all t in {{p.col} for p in P}: green in t)", false),
+    ] {
+        let verdict = at_start(head, rule);
+        assert_eq!(verdict == Verdict::Proved, want, "{rule}: {verdict:?}");
+        assert!(
+            !matches!(verdict, Verdict::Unknown(_)),
+            "{rule}: {verdict:?}"
+        );
+    }
+    let verdict = at_start(head, "len({1: 5} if b else {none: 6}) == 1");
+    assert!(matches!(verdict, Verdict::Skipped(_)), "{verdict:?}");
+}
+
+#[test]
+fn an_example_shows_an_optional_set() {
+    let head = "type P = { o: set of 0..1 or none, n: 0..1 }\nvar p: P = P { o: {1}, n: 0 }\n";
+    let Verdict::Broken(text) = at_start(head, "p.n == 1") else {
+        panic!()
+    };
+    assert!(text.contains("{ o: {1}, n: 0 }"), "{text}");
+}

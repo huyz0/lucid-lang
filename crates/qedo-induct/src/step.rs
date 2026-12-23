@@ -1392,12 +1392,12 @@ fn assign(
             (E::Index { index, .. }, Ty::List(..)) => {
                 let i = cx.eval(env, index)?;
                 let next = cx.index(&now, &i, e.span)?;
-                (Place::Item(cx.store(&i, &Ty::Int, e.span)?), next)
+                (Place::Item(cx.number(&i, e.span)?), next)
             }
             (E::Index { index, .. }, Ty::Tuple(ts)) => {
                 let i = cx.eval(env, index)?;
                 let next = cx.index(&now, &i, e.span)?;
-                let i = cx.store(&i, &Ty::Int, e.span)?;
+                let i = cx.number(&i, e.span)?;
                 let i = smt::number(&i).unwrap_or(0) as usize;
                 (Place::Part(i, ts.len()), next)
             }

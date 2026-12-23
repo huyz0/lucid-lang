@@ -534,9 +534,12 @@ impl<'a> Cx<'a> {
     }
 
     /// A number where any other value is an error.
-    fn number(&mut self, v: &Val, span: Span) -> R<String> {
-        let v = self.present(v, span);
-        self.store(&v, &Ty::Int, span)
+    pub fn number(&mut self, v: &Val, span: Span) -> R<String> {
+        match self.present(v, span) {
+            // Not a copy, although it can be stored as its number.
+            Val::Term(ty, term) if ty.is_int() => Ok(term),
+            _ => self.stop(span, "this value as a number"),
+        }
     }
 
     pub fn truth(&mut self, env: &Env, e: &Expr) -> R<String> {
@@ -745,7 +748,7 @@ impl<'a> Cx<'a> {
         let own = sort(self.m, ty);
         if matches!(
             (ty, v),
-            (Ty::Tuple(_), Val::Tuple(_)) | (Ty::List(..), Val::List(_))
+            (Ty::Tuple(_), Val::Tuple(_)) | (Ty::List(..), Val::List(_)) | (Ty::Opt(_), _)
         ) {
             self.built.insert(own.clone());
         }
@@ -785,16 +788,18 @@ impl<'a> Cx<'a> {
             }
             (Ty::Map(k, _), Val::Term(Ty::Map(have, _), t)) => {
                 if k != have {
+                    self.same_keys(have, k, span)?;
                     let (wanted, keys) = (self.all(k)?, self.all(have)?);
-                    let whole = self.same_members(&wanted, &keys, span)?;
+                    let whole = self.same_members(&keys, &wanted, span)?;
                     self.must(whole, "the map needs a value for each key", span);
                 }
                 t.clone()
             }
             (Ty::Map(k, t), Val::Map { keys, value }) => {
+                self.same_keys(&keys.elem, k, span)?;
                 let wanted = self.all(k)?;
                 let sort_k = sort(self.m, k);
-                let whole = self.same_members(&wanted, keys, span)?;
+                let whole = self.same_members(keys, &wanted, span)?;
                 self.must(whole, "the map needs a value for each key", span);
                 let var = keys.var.clone();
                 let value =
@@ -835,6 +840,15 @@ impl<'a> Cx<'a> {
             (want, Val::Term(_, t)) if fits && sort(self.m, want) == "Int" => t.clone(),
             _ => return self.stop(span, "a value of another type here"),
         })
+    }
+
+    /// Stops unless keys of one type can be keys of the other. A name is not a
+    /// key where a copy is wanted.
+    fn same_keys(&mut self, have: &Ty, want: &Ty, span: Span) -> R<()> {
+        if self.is_kind(have, want)? {
+            return Ok(());
+        }
+        self.stop(span, "a map with keys of another type here")
     }
 
     /// Some term of a type, for positions nothing reads.
@@ -882,10 +896,13 @@ impl<'a> Cx<'a> {
         }
         // The type of names lists what the set can hold.
         let elem = match elem {
-            Ty::OneOf { names, .. } => Ty::OneOf {
-                names,
-                items: items.iter().map(|(i, _)| i.clone()).collect(),
-            },
+            // Not for members with a variable that only has a meaning here.
+            Ty::OneOf { names, .. } if items.iter().all(|(i, _)| smt::number(i).is_some()) => {
+                Ty::OneOf {
+                    names,
+                    items: items.iter().map(|(i, _)| i.clone()).collect(),
+                }
+            }
             t => t,
         };
         Ok(self.items(elem, items))
@@ -901,6 +918,7 @@ impl<'a> Cx<'a> {
             _ => false,
         };
         let elem = Ty::Opt(Box::new(set.elem.clone()));
+        self.built.insert(sort(self.m, &elem));
         match &set.items {
             Some(items) if items.is_empty() => Ok(self.items(to.clone(), vec![])),
             Some(items) if whole => {
@@ -1075,7 +1093,10 @@ impl<'a> Cx<'a> {
                 }
                 smt::and(all)
             }
-            (Val::Record(at, _) | Val::Term(Ty::Record(at), _), _) => {
+            (
+                Val::Record(at, _) | Val::Term(Ty::Record(at), _),
+                Val::Record(of, _) | Val::Term(Ty::Record(of), _),
+            ) if at == of => {
                 let mut all = vec![];
                 for i in 0..self.m.fields(*at, 0).len() {
                     let (p, q) = (self.record_part(a, i, span)?, self.record_part(b, i, span)?);
@@ -1148,10 +1169,13 @@ impl<'a> Cx<'a> {
 
     pub fn copy(&mut self, actor: usize, key: &Val, span: Span) -> R<String> {
         let key = &self.present(key, span);
-        if let Val::Term(Ty::Actor(a), t) = key {
-            if *a == actor {
-                return Ok(t.clone());
+        match key {
+            Val::Term(Ty::Actor(a), t) if *a == actor => return Ok(t.clone()),
+            // Also not the copy with the same key.
+            Val::Term(Ty::Actor(_), _) => {
+                return self.stop(span, "a copy of another actor as an index")
             }
+            _ => {}
         }
         let copies = self.copies(actor)?;
         let name = self.m.actors[actor].name;
@@ -1263,6 +1287,9 @@ impl<'a> Cx<'a> {
         let other = smt::not(cond);
         let (x, y) = (self.set(a.clone(), span)?, self.set(b.clone(), span)?);
         let elem = self.join(&x.elem, &y.elem, span)?;
+        if sort(self.m, &x.elem) != sort(self.m, &y.elem) {
+            return self.stop(span, "a choice between maps with keys of different types");
+        }
         let part = |set: &Set, cond: &str, key: &str| smt::and([cond, &set.has(key)]);
         let has = |key: &str| smt::or([part(&x, cond, key), part(&y, &other, key)]);
         let items = x.items.as_ref().zip(y.items.as_ref()).map(|(x, y)| {
