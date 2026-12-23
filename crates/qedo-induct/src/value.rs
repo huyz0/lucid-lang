@@ -86,6 +86,11 @@ pub enum Val {
     Record(usize, Vec<Val>),
 }
 
+/// The length of the longest term for a value, which most models use once.
+pub const LONGEST_VALUE: usize = 10_000_000;
+/// How many parts a tuple, list, record or map can have, with those inside.
+const MOST_PARTS: usize = 10_000;
+
 impl Val {
     /// The number of terms inside.
     pub fn parts(&self) -> usize {
@@ -95,6 +100,15 @@ impl Val {
             }
             Val::Map { value, .. } => 1 + value.parts(),
             Val::Term(..) | Val::None | Val::Empty | Val::Set(_) => 1,
+        }
+    }
+
+    /// Whether the value takes too much memory to go on with.
+    pub fn too_long(&self) -> bool {
+        match self {
+            Val::Term(_, term) => term.len() > LONGEST_VALUE,
+            Val::Set(set) => set.cond.len() > LONGEST_VALUE,
+            _ => self.parts() > MOST_PARTS,
         }
     }
 }
@@ -137,5 +151,37 @@ impl Val {
                 value: Box::new(value.with(var, term)),
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values_that_are_too_long() {
+        let term = |n: usize| Val::int("1".repeat(n));
+        assert!(!term(LONGEST_VALUE).too_long());
+        assert!(term(LONGEST_VALUE + 1).too_long());
+        let set = |n: usize| Set {
+            elem: Ty::Int,
+            var: "x".into(),
+            cond: "1".repeat(n),
+            items: None,
+            range: None,
+            array: None,
+        };
+        assert!(!Val::Set(Box::new(set(LONGEST_VALUE))).too_long());
+        assert!(Val::Set(Box::new(set(LONGEST_VALUE + 1))).too_long());
+        // The list is a part too.
+        let list = |n: usize| Val::List(vec![term(1); n]);
+        assert!(!list(MOST_PARTS - 1).too_long());
+        assert!(list(MOST_PARTS).too_long());
+        let map = |n: usize| Val::Map {
+            keys: Box::new(set(1)),
+            value: Box::new(list(n)),
+        };
+        assert!(!map(MOST_PARTS - 2).too_long());
+        assert!(map(MOST_PARTS - 1).too_long());
     }
 }

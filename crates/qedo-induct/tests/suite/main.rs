@@ -1905,3 +1905,37 @@ fn types_that_are_not_covered() {
     let wide = "induction does not support a tuple with more than 8 parts yet";
     assert_eq!(of("", &bools(9)).unwrap_err(), (wide.into(), 6));
 }
+
+/// The solver shortens nested values unless it is told not to.
+#[test]
+fn examples_with_nested_values() {
+    let after = |head: &str, message: &str| {
+        let src = format!(
+            "{head}\nchannel net: Msg max 1\naction Go:\n    send {message} on net\n\
+             expect \"rule\": always net == []\n"
+        );
+        let Verdict::NotInductive(text) = report(&src).unwrap().rules.remove(0).verdict else {
+            panic!()
+        };
+        text.lines().last().unwrap().to_owned()
+    };
+    let entry = "type Entry = {term: 0..2, op: (0..2, 0..2) or none}\n\
+                 type Msg = Append(prev: Entry or none, entry: Entry) | Vote";
+    let one = "Entry {term: 2, op: (1, 2)}";
+    assert_eq!(
+        after(entry, &format!("Append(prev: {one}, entry: {one})")),
+        "after:  net = [Append(prev: { term: 2, op: (1, 2) }, entry: { term: 2, op: (1, 2) })]"
+    );
+    assert_eq!(
+        after(
+            "type Msg = T(t: (0..1, set of 0..1)) | Off",
+            "T(t: (1, {0, 1}))"
+        ),
+        "after:  net = [T(t: (1, {0, 1}))]"
+    );
+    // The solver has the names of variants with `C_` in front.
+    assert_eq!(
+        after("type Msg = C_a(n: 0..2) | C_b", "C_a(n: 2)"),
+        "after:  net = [C_a(n: 2)]"
+    );
+}

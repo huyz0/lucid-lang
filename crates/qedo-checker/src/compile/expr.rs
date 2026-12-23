@@ -206,7 +206,11 @@ impl Compiler<'_> {
                 if *kind == QuantKind::ForEach {
                     return self.bad(e, "`for each` is only allowed at the start of a property");
                 }
-                let domain = self.members(cx, domain);
+                let domain = match kind {
+                    // The order decides what is chosen.
+                    QuantKind::Choose | QuantKind::Map => self.expr(cx, domain),
+                    _ => self.members(cx, domain),
+                };
                 cx.push();
                 let binds: Vec<Local> = names
                     .iter()

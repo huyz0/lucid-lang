@@ -2,7 +2,7 @@
 
 use crate::model::{Channel, Model, Name, Stop};
 use crate::smt;
-use crate::value::{Set, Ty, Val, SHORT, SMALL};
+use crate::value::{Set, Ty, Val, LONGEST_VALUE, SHORT, SMALL};
 use qedo_core::ast::{
     Arg, BinaryOp as B, CollectionKind, Expr, ExprKind as E, Multiplicity, QuantKind as Q, TypeDef,
     TypeExpr, TypeKind, UnaryOp as U,
@@ -19,10 +19,6 @@ pub type State = BTreeMap<String, String>;
 /// Longer terms than this take too much memory. Each change of a list or queue
 /// repeats the term of what was there.
 pub const LONGEST: usize = 1_000_000;
-/// How many parts a tuple, list, record or map can have, with those inside.
-/// The same for a value, which most models use once.
-const LONGEST_VALUE: usize = 10_000_000;
-const MOST_PARTS: usize = 10_000;
 /// The parts of the largest tuple that the solver is told about.
 pub const WIDEST: usize = 8;
 const TOO_WIDE: &str = "a tuple with more than 8 parts";
@@ -1419,12 +1415,7 @@ impl<'a> Cx<'a> {
         self.at = e.span;
         let value = self.eval_any(env, e)?;
         self.at = e.span;
-        let long = match &value {
-            Val::Term(_, term) => term.len() > LONGEST_VALUE,
-            Val::Set(set) => set.cond.len() > LONGEST_VALUE,
-            _ => value.parts() > MOST_PARTS,
-        };
-        match long {
+        match value.too_long() {
             true => self.stop(e.span, "an expression that gets this long"),
             false => Ok(value),
         }
@@ -2443,5 +2434,30 @@ pub fn exists(var: &str, sort: &str, body: &str) -> String {
         format!("(exists (({var} {sort})) {body})")
     } else {
         body.into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_condition_on_each_member() {
+        let src = "var x: 0..1 = 0\n";
+        let ast = qedo_core::parse(src).model;
+        let model = Model::new(src, &ast).expect("a model");
+        let mut cx = Cx::new(&model, BTreeMap::new());
+        let items = ["1", "2"].map(|item| (item.into(), "true".into()));
+        let set = Set {
+            elem: Ty::Int,
+            var: "x".into(),
+            cond: "true".into(),
+            items: Some(items.into()),
+            range: None,
+            array: None,
+        };
+        let mut of = |n: usize| cx.each(&set, "Int", |_, _| Ok("p".repeat(n))).is_ok();
+        assert!(of(LONGEST_VALUE / 2));
+        assert!(!of(LONGEST_VALUE / 2 + 1));
     }
 }

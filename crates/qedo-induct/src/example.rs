@@ -17,6 +17,7 @@ enum Shape {
     List(Vec<Shape>),
     /// Whether it is `none`, and the value if not.
     Opt(Box<Shape>),
+    Tuple(Vec<Shape>),
     /// The variants with their names, each with whether it is this one and its
     /// fields. A record has one without a name.
     Variants(Vec<(Option<String>, Fields)>),
@@ -155,6 +156,11 @@ fn shape(cx: &mut Cx, ty: &Ty, term: &str, terms: &mut Terms) -> Shape {
             terms.push((is_none(term), "Bool".into()));
             return Shape::Opt(Box::new(shape(cx, t, &some(term), terms)));
         }
+        Ty::Tuple(ts) if has_parts(cx, ty) => {
+            let part = |i: usize| format!("(at{i}of{} {term})", ts.len());
+            let parts = ts.iter().enumerate();
+            return Shape::Tuple(parts.map(|(i, t)| shape(cx, t, &part(i), terms)).collect());
+        }
         Ty::Record(at) | Ty::Union(at) if has_parts(cx, ty) => {
             let mut all = vec![];
             for (v, name) in cx.names(*at).into_iter().enumerate() {
@@ -184,6 +190,7 @@ fn has_parts(cx: &mut Cx, ty: &Ty) -> bool {
     match ty {
         Ty::Set(_) | Ty::List(..) => true,
         Ty::Opt(t) => has_parts(cx, t),
+        Ty::Tuple(ts) => ts.iter().any(|t| has_parts(cx, t)),
         Ty::Record(at) | Ty::Union(at) => (0..cx.names(*at).len()).any(|v| {
             let types = cx.field_types(*at, v).unwrap_or_default();
             types.iter().any(|t| has_parts(cx, t))
@@ -225,6 +232,10 @@ fn read(cx: &mut Cx, shape: &Shape, answers: &mut dyn Iterator<Item = &str>) -> 
                 inner
             }
         }
+        Shape::Tuple(parts) => {
+            let parts: Vec<_> = parts.iter().map(|p| read(cx, p, answers)).collect();
+            format!("({})", parts.join(", "))
+        }
         Shape::Variants(variants) => {
             let mut shown = String::new();
             for (name, fields) in variants {
@@ -263,7 +274,7 @@ fn show(cx: &mut Cx, ty: &Ty, text: &str) -> String {
             format!("({})", parts.join(", "))
         }
         Ty::Record(at) | Ty::Union(at) => {
-            let name = parts[0].trim_start_matches("C_");
+            let name = parts[0].strip_prefix("C_").unwrap_or(parts[0]);
             let variant = match cx.m.types[*at].1 {
                 TypeDef::Union(vs) => vs.iter().position(|v| v.name.name == name),
                 _ => None,

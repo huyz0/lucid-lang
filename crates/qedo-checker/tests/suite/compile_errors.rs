@@ -103,6 +103,9 @@ fn names_and_kinds() {
         "mix[0] == 1",
         "first(mix) == 1",
         "[m for m in mix] == []",
+        "(choose m in mix: true) == 1",
+        "(map m in mix: 1) == {}",
+        "(fold t from 0 for m in mix: t + m) == 1",
     ] {
         t.rejects(
             &format!("{mix}expect \"w\": always {order}"),
