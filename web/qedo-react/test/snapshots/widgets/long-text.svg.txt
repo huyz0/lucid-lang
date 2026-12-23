@@ -2,17 +2,17 @@ w=170.39999999999998 h=66
 <svg>
 <g>
 <g>
-<rect x="10" y="22" width="170.4" height="18" rx="3" fill="#0a7d8c" stroke="#0a7d8c">
+<rect x="10" y="22" width="170.4" height="18" rx="3" fill="#0969da" stroke="#0969da">
 </rect>
 <text x="95.2" y="35" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#ffffff" text-anchor="middle">xxxxxxxxxxxxxxxxxxxxxxx…</text>
 </g>
 <g>
-<rect x="10" y="44" width="170.4" height="18" rx="3" fill="#0a7d8c" stroke="#0a7d8c">
+<rect x="10" y="44" width="170.4" height="18" rx="3" fill="#0969da" stroke="#0969da">
 </rect>
 <text x="95.2" y="57" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#ffffff" text-anchor="middle">xxxxxxxxxxxxxxxxxxxxxxx…</text>
 </g>
 <g>
-<rect x="10" y="66" width="170.4" height="18" rx="3" fill="#0a7d8c" stroke="#0a7d8c">
+<rect x="10" y="66" width="170.4" height="18" rx="3" fill="#0969da" stroke="#0969da">
 </rect>
 <text x="95.2" y="79" font-family="&#x27;Liberation Mono&#x27;, &#x27;DejaVu Sans Mono&#x27;, Menlo, Consolas, monospace" font-size="11" font-weight="400" fill="#ffffff" text-anchor="middle">xxxxxxxxxxxxxxxxxxxxxxx…</text>
 </g>

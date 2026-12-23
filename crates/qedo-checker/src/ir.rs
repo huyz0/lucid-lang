@@ -579,6 +579,15 @@ impl Default for Settings {
     }
 }
 
+/// A `show name = value` line of a `view` block.
+#[derive(Clone, Debug)]
+pub struct ViewShow {
+    pub name: String,
+    pub value: E,
+    /// Its type, where it is plain to see.
+    pub ty: Option<Ty>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Model {
     pub name: String,
@@ -596,6 +605,10 @@ pub struct Model {
     pub properties: Vec<Property>,
     /// Display predicates evaluated only when serializing a reachable state.
     pub state_colours: Vec<(E, String)>,
+    /// `show name = value` lines, evaluated for each written state.
+    pub view_shows: Vec<ViewShow>,
+    /// The enum types that lines of a `view` block name.
+    pub view_types: Vec<(String, Ty)>,
     pub view_groups: Vec<(String, Vec<E>)>,
     pub settings: Settings,
     /// Things the result should mention, e.g. settings that are not implemented.

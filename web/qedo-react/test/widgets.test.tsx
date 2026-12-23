@@ -14,6 +14,7 @@ const list = (...items: Value[]): Value => ({ k: "list", items });
 const set = (...items: Value[]): Value => ({ k: "set", items });
 const tuple = (...items: Value[]): Value => ({ k: "tuple", items });
 const map = (...entries: [Value, Value][]): Value => ({ k: "map", entries });
+const at = (r: number, c: number): Value => tuple(int(r), int(c));
 const hint = (w: string, colours: Record<string, string> = {}): Hint => ({ widget: w, colours });
 
 const draw = (w: Widget) =>
@@ -58,6 +59,24 @@ const CASES: Case[] = [
   { name: "big map", value: map(...Array.from({ length: 9 }, (_, i): [Value, Value] => [int(i), int(i)])) },
   { name: "eight map", value: map(...Array.from({ length: 8 }, (_, i): [Value, Value] => [int(i), int(i)])) },
   { name: "none", value: { k: "none" } },
+  { name: "grid of lists", value: list(list(en("a"), int(5)), list({ k: "none" }, en("b"))), hint: hint("grid", { a: "#eee", 5: "#111" }) },
+  { name: "grid of maps", value: map([int(1), map([int(1), int(7)], [int(2), int(8)])], [int(2), map([int(1), int(9)])]), hint: hint("grid") },
+  { name: "grid of pairs", value: map([at(1, 1), int(7)], [at(1, 2), int(8)], [at(2, 2), int(9)]), hint: hint("grid") },
+  { name: "grid of maps with gaps", value: map([int(1), map([int(10), int(7)])], [int(2), map([int(2), int(8)], [int(10), int(9)])]), hint: hint("grid") },
+  { name: "grid of pairs with gaps", value: map([tuple(int(1), en("c")), int(1)], [tuple(int(2), en("a")), int(2)], [tuple(int(2), en("b")), int(3)], [tuple(int(2), en("c")), int(4)]), hint: hint("grid") },
+  { name: "grid of uneven lists", value: list(list(int(1)), list(), list(int(2), int(3))), hint: hint("grid") },
+  { name: "grid of a flat list", value: list(int(1), int(2)), hint: hint("grid") },
+  { name: "grid of nothing", value: list(), hint: hint("grid") },
+  { name: "grid of empty lists", value: list(list()), hint: hint("grid") },
+  { name: "grid of an int", value: int(1), hint: hint("grid") },
+  { name: "edges", value: map([int(1), en("a")], [int(2), { k: "none" }], [int(3), en("a")]), hint: hint("edges", { 1: "#e0a30c" }) },
+  { name: "edges back", value: map([int(1), en("a")]), hint: { ...hint("edges"), reverse: true } },
+  { name: "edges to sets", value: map([en("a"), set(int(1), int(2), int(3))], [en("b"), list(int(3))]), hint: hint("edges") },
+  { name: "edges with a long name", value: map([int(1), en("a_value_with_a_very_long_name")]), hint: hint("edges", { a_value_with_a_very_long_name: "#eac54f" }) },
+  { name: "list with a long name", value: list(en("a_value_with_a_very_long_name")), hint: hint("list", { a_value_with_a_very_long_name: "#eac54f" }) },
+  { name: "edges to none", value: map([en("a"), { k: "none" }]), hint: hint("edges") },
+  { name: "edges of a list", value: list(int(1)), hint: hint("edges") },
+  { name: "edges of an empty map", value: map(), hint: hint("edges") },
   { name: "long text", value: list(...Array.from({ length: 3 }, () => en("x".repeat(50)))), max: 100 },
 ];
 
@@ -94,6 +113,19 @@ describe("widgets", () => {
     const big = widget(map(...Array.from({ length: 9 }, (_, i): [Value, Value] => [int(i), int(i)])), null, null);
     expect(big.h).toBe(row);
     expect(widget(map(), null, null).h).toBe(row);
+  });
+
+  it("falls back to the plain drawing above sixteen", () => {
+    const numbers = (n: number) => Array.from({ length: n }, (_, i) => int(i));
+    const arrows = (n: number) => widget(map(...numbers(n).map((k): [Value, Value] => [k, k])), null, hint("edges"));
+    expect(arrows(16).h).toBe(16 * 22);
+    expect(arrows(17).h).toBe(22);
+    const wide = (n: number) => widget(list(list(...numbers(n))), null, hint("grid"));
+    expect(wide(16).h).toBe(26);
+    expect(wide(17).h).toBe(22);
+    const tall = (n: number) => widget(list(...numbers(n).map((v) => list(v))), null, hint("grid"));
+    expect(tall(16).h).toBe(16 * 22 + 4);
+    expect(tall(17).h).toBe(22);
   });
 
   it("text", () => {
