@@ -80,11 +80,11 @@ fn with_settings(source: &str) -> Option<(String, String)> {
     Some((alone, used))
 }
 
-/// A constant for each word of a source that can be the name of one.
-fn constants(source: &str) -> String {
+/// A declaration for each word of a source that can be the name of one.
+fn declarations(source: &str, before: &str, after: &str) -> String {
     let words = source.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
     let words: std::collections::BTreeSet<&str> = words.collect();
-    let lines = words.iter().map(|word| format!("const {word} = 0\n"));
+    let lines = words.iter().map(|word| format!("{before} {word}{after}\n"));
     let fine = |line: &String| check_with(&format!("{line}var x: 0..1 = 0\n"), &options(&[]));
     lines.filter(|line| fine(line).is_ok()).collect()
 }
@@ -116,28 +116,30 @@ fn every_model_works_as_a_module() {
             max_states: Some(3000),
             ..options(&[("m.qed", &source)])
         };
-        let used = constants(&source) + &used;
-        let used =
-            check_with(&used, &loaded).unwrap_or_else(|e| panic!("{}: {e:?}", file.display()));
-        let (a, b) = (&alone[0], &used[0]);
-        assert_eq!(
-            (a.states, a.steps),
-            (b.states, b.steps),
-            "{}",
-            file.display()
-        );
-        for result in &b.results {
-            let Some(name) = result.name.strip_suffix(" (M)") else {
-                continue;
-            };
-            let same = a.result(name).unwrap();
-            let holds = |v: &Verdict| std::mem::discriminant(v);
+        for (before, after) in [("const", " = 0"), ("actor", " count 2")] {
+            let used = declarations(&source, before, after) + &used;
+            let used =
+                check_with(&used, &loaded).unwrap_or_else(|e| panic!("{}: {e:?}", file.display()));
+            let (a, b) = (&alone[0], &used[0]);
             assert_eq!(
-                holds(&result.verdict),
-                holds(&same.verdict),
-                "{}: {name}",
+                (a.states, a.steps),
+                (b.states, b.steps),
+                "{}",
                 file.display()
             );
+            for result in &b.results {
+                let Some(name) = result.name.strip_suffix(" (M)") else {
+                    continue;
+                };
+                let same = a.result(name).unwrap();
+                let holds = |v: &Verdict| std::mem::discriminant(v);
+                assert_eq!(
+                    holds(&result.verdict),
+                    holds(&same.verdict),
+                    "{}: {name}",
+                    file.display()
+                );
+            }
         }
         checked += 1;
     }
@@ -286,6 +288,39 @@ expect \"last\": for each n in {1, 2}: always (last step is Client[1] sends n im
         "const n = 1",
         &[],
     ),
+    // Variables have the names of actors.
+    (
+        "actor User count 2:
+    var node: map 1..2 to bool = {i: false for i in 1..2}
+    var hit: bool = false
+    action Go:
+        when node[1] == node[2]
+        hit = true
+expect \"never hit\": always (all u in User: not u.hit)
+monitor \"m\":
+    var one: User = User[1]
+    var hit: bool = false
+    on one.Go:
+        hit = true
+    assert not hit, \"hit\"
+",
+        "actor node count 2\nactor one:\n    action Go:\n        when false",
+        &["m: hit", "never hit"],
+    ),
+    (
+        "type R = { n: 0..1 }
+actor User count 2:
+    var n: 0..3 = 1
+    var node: R = R { n: 0 }
+    action Go:
+        node.n = 1
+monitor \"m\":
+    var User: map 1..2 to bool = {i: true for i in 1..2}
+    assert not User[1], \"one\"
+",
+        "actor node:\n    var m: 0..1 = 0",
+        &["m: one"],
+    ),
     // An event has the name of a variable.
     (
         "var x: 0..2 = 0
@@ -417,6 +452,15 @@ fn notes_and_errors_of_a_module_name_its_file() {
     assert_eq!(report.model.notes.len(), 1);
     assert!(report.model.notes[0].contains("`C.P`"));
     assert_eq!(report.model.note_spans[0].start, 12);
+}
+
+#[test]
+fn a_view_colours_the_values_of_a_module() {
+    let files: Files = &[("m.qed", "type P = low | high\nvar p: P = low\n")];
+    let src =
+        "use \"m.qed\" as M\nview:\n    M.p as chip colours {M.low: \"red\", M.p.q: \"blue\"}\n";
+    let json = qedo_checker::json::editor_document(src, &[check(src, files)]);
+    assert!(json.contains("\"options\":{\"M.low\":\"red\"}"), "{json}");
 }
 
 #[test]

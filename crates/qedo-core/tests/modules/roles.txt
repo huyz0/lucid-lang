@@ -73,6 +73,18 @@ actor A is L.Role:
     on 1 from other:
         got = 1
     ignore 2
+-----
+use "mail.qed" as L
+type S = got | lost
+var s: S = lost
+var t: S = lost
+actor A is L.Role:
+    action Look:
+        match s:
+            case got:
+                t = got
+            case lost:
+                t = lost
 ===== mail.qed
 channel mail per Role: 0..3 max 1
 actor Role count 1:
@@ -275,3 +287,9 @@ error: mail.qed, line 2: `A` and `L.Role` receive from different channels, and a
   |
 1 | use "mail.qed" as L
   |     ^^^^^^^^^^
+-----
+error: `A` uses `got` for something else than what `L.Role` declares
+ --> 5:7
+  |
+5 | actor A is L.Role:
+  |       ^

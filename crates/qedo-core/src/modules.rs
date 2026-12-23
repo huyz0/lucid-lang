@@ -565,7 +565,7 @@ impl Linker<'_> {
         for (name, kind) in &theirs.own {
             let around = around.get(name);
             let hidden = mine.values.contains(name) && around.is_some()
-                || mine.matched.contains(name) && around == Some(&Kind::Const)
+                || mine.matched.contains(name) && matches!(around, Some(Kind::Const | Kind::Value))
                 || mine.calls.contains(name)
                     && *kind == Kind::Def
                     && (around.is_some() || FUNCTIONS.contains(&name.as_str()));
@@ -946,8 +946,14 @@ impl<'n> Names<'n> {
 
     fn view(&mut self, item: &mut ViewItem) {
         match item {
-            ViewItem::Group { levels: es, .. } | ViewItem::Layout { targets: es, .. } => {
-                self.exprs(es);
+            ViewItem::Group { levels, .. } => self.exprs(levels),
+            ViewItem::Layout {
+                targets, options, ..
+            } => {
+                self.exprs(targets);
+                if let Some(e) = options {
+                    self.expr(e);
+                }
             }
             ViewItem::StateColour { condition: e, .. } | ViewItem::Show { value: e, .. } => {
                 self.expr(e);
@@ -1236,12 +1242,11 @@ impl<'n> Names<'n> {
     /// bind `c`.
     fn who(&mut self, e: &mut Expr) {
         match &mut e.kind {
-            ExprKind::Name(n) if self.inside(n) == Some(Kind::Actor) => {
-                self.outside(n);
-            }
             ExprKind::Index { base, index } => {
-                self.declared(base);
-                if self.binds {
+                let other =
+                    matches!(&base.kind, ExprKind::Name(n) if self.owned(n) || self.local(n));
+                self.expr(base);
+                if self.binds && !other {
                     self.copy(index);
                 } else {
                     self.expr(index);

@@ -271,6 +271,11 @@ fn map_options(e: &Expr) -> Vec<(String, String)> {
         .filter_map(|(k, v)| {
             let key = match &k.kind {
                 ExprKind::Name(n) => n.name.clone(),
+                ExprKind::Field { base, field } => match &base.kind {
+                    // A value of a module: `Lock.busy`.
+                    ExprKind::Name(n) => format!("{}.{}", n.name, field.name),
+                    _ => return None,
+                },
                 // The parser already folds negative integer literals.
                 ExprKind::Int(i) => i.to_string(),
                 ExprKind::Bool(b) => b.to_string(),

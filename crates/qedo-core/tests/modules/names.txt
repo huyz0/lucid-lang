@@ -48,6 +48,8 @@ action Look:
 expect "e": never (V.C[V.nn].Go then V.C[V.k] sends V.Bey then V.C[V.t].Go)
 -----
 use "values.qed" as V
+view:
+    V.t as chip colours {V.open: "red", V.shut: "blue"}
 type T = idle | busy
 var hit: 0..2 = 0
 action Look:
@@ -155,6 +157,9 @@ monitor "m":
         User = 1
     on one.Step:
         Go = 0
+    on one[i].Step:
+        Go = i
+    assert last step is Client[Go].Step
 =====>
 var mine: 1..2 = 1
 def net(a: 0..3) = (+ a 5)
@@ -240,10 +245,13 @@ monitor "m (E)":
   var one: E.User = ([] E.User 1)
   on E.Go:
     Go = 1
-  on (. E.User Step):
+  on (. User Step):
     User = 1
   on (. one Step):
     Go = 0
+  on (. ([] one E.i) Step):
+    Go = E.i
+  assert (last-step (. ([] E.Client Go) Step))
 -----
 error: values.qed, line 11: `idle` belongs to what `with` replaces, so it is no longer defined
  --> 1:5
@@ -271,6 +279,8 @@ error: `V.Bey` is not defined
 14 | expect "e": never (V.C[V.nn].Go then V.C[V.k] sends V.Bey then V.C[V.t].Go)
    |                                                     ^^^^^
 -----
+view:
+  V.t as chip colours (map V.open: "red" V.shut: "blue")
 type T = idle | busy
 var hit: 0..2 = 0
 action Look:

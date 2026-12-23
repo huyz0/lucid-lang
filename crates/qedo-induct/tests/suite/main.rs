@@ -678,6 +678,20 @@ check:
         positions[0]
     );
 
+    // The variable and the definition of an actor, not actors of the model.
+    let own = "actor P count 2:
+    var on_way: map 1..2 to bool = {i: false for i in 1..2}
+    def seen = {i: on_way[i] for i in 1..2}
+    var hit: bool = false
+    action Go:
+        when on_way[1] == seen[2]
+        hit = true
+";
+    let around = "actor on_way count 2\nactor seen count 2\nuse \"m.qed\" as M\n";
+    let hit = "expect \"no hit\": always (all p in M.P: not p.hit)\n";
+    let found = examples(&format!("{around}{hit}"), own);
+    assert!(found[0].contains("hit = true"), "{found:?}");
+
     let refused = read(
         &rule("always true"),
         "var x: 0..1 = 0\nconst N = 1\nchannel c: 0..1 max 1\n",
