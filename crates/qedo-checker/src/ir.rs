@@ -372,6 +372,8 @@ pub enum Event {
     Step {
         who: Option<(u32, u32)>,
         name: Sym,
+        /// Where a process step starts in its program. Labels can repeat.
+        at: u32,
     },
     Send {
         who: Option<(u32, u32)>,

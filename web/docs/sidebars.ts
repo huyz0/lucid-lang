@@ -5,6 +5,7 @@ export default {
   docs: [
     "getting-started",
     "generated/examples",
+    "debug",
     "ai",
     "comparison",
     ...groups.map(({ label, pages }) => ({

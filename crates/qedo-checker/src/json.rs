@@ -415,7 +415,7 @@ fn model(w: &mut W, src: &str, lines: &LineIndex, r: &Report, view: &[Hint], pos
     w.close(']');
 
     w.key("check");
-    check(w, m, &roles, r);
+    check(w, src, lines, m, &roles, r);
     w.close('}');
 }
 
@@ -496,23 +496,33 @@ fn process(w: &mut W, src: &str, lines: &LineIndex, m: &Model, p: &Process) {
 /// Where a process step starting at `at` can go: the steps after its `then`s,
 /// and whether it can finish the process.
 pub fn step_exits(code: &[Ins], at: usize) -> (Vec<usize>, bool) {
-    let mut seen = vec![false; code.len()];
-    let mut todo = vec![at];
     let mut next = Vec::new();
     let mut done = false;
+    for pc in step_code(code, at) {
+        match &code[pc].i {
+            I::Then { next: n, .. } => next.push(*n),
+            I::Stop | I::End => done = true,
+            _ => {}
+        }
+    }
+    next.sort_unstable();
+    next.dedup();
+    (next, done)
+}
+
+/// The positions that a process step starting at `at` can reach.
+pub(crate) fn step_code(code: &[Ins], at: usize) -> Vec<usize> {
+    let mut seen = vec![false; code.len()];
+    let mut todo = vec![at];
+    let mut out = Vec::new();
     while let Some(pc) = todo.pop() {
         if pc >= code.len() || seen[pc] {
             continue;
         }
         seen[pc] = true;
+        out.push(pc);
         match &code[pc].i {
-            I::Then { next: n, .. } => {
-                if !next.contains(n) {
-                    next.push(*n);
-                }
-            }
-            I::Stop | I::End => done = true,
-            I::Fail(_) => {}
+            I::Then { .. } | I::Stop | I::End | I::Fail(_) => {}
             I::Jump(t) => todo.push(*t),
             I::JumpIfNot(_, t) | I::Match { otherwise: t, .. } | I::ForNext { exit: t, .. } => {
                 todo.push(*t);
@@ -521,8 +531,7 @@ pub fn step_exits(code: &[Ins], at: usize) -> (Vec<usize>, bool) {
             _ => todo.push(pc + 1),
         }
     }
-    next.sort_unstable();
-    (next, done)
+    out
 }
 
 /// The actors (or `None` for top-level actions) that send and receive on each
@@ -650,7 +659,7 @@ fn role(roles: &[Role], slot: usize) -> Role {
     roles[slot]
 }
 
-fn check(w: &mut W, m: &Model, roles: &[Role], r: &Report) {
+fn check(w: &mut W, src: &str, lines: &LineIndex, m: &Model, roles: &[Role], r: &Report) {
     w.open('{');
     w.key("states");
     w.num(r.states);
@@ -698,6 +707,32 @@ fn check(w: &mut W, m: &Model, roles: &[Role], r: &Report) {
         w.str(name);
         w.key("count");
         w.num(n);
+        w.close('}');
+    }
+    w.close(']');
+    w.key("coverage");
+    w.open('[');
+    for c in &r.coverage {
+        w.item();
+        w.open('{');
+        w.key("name");
+        w.str(&c.place.name);
+        w.key("line");
+        w.num(c.place.line(src, lines));
+        w.key("lines");
+        w.open('[');
+        for (first, last) in c.place.lines(src, lines) {
+            w.item();
+            w.open('[');
+            for line in [first, last] {
+                w.item();
+                w.num(line);
+            }
+            w.close(']');
+        }
+        w.close(']');
+        w.key("happened");
+        w.bool(c.happened);
         w.close('}');
     }
     w.close(']');
@@ -816,7 +851,7 @@ fn who(w: &mut W, m: &Model, who: &Option<(u32, u32)>) {
 fn event(w: &mut W, m: &Model, ev: &Event) {
     w.open('{');
     match ev {
-        Event::Step { who: x, name } => {
+        Event::Step { who: x, name, .. } => {
             w.key("kind");
             w.str("step");
             who(w, m, x);
@@ -1121,6 +1156,15 @@ mod tests {
         assert_eq!(step_exits(&code, 7), (vec![], true));
         // Running off the end stops quietly; loops are visited once.
         assert_eq!(step_exits(&code[..1], 0), (vec![], false));
+        // Two ways to the same step are one.
+        let then = || {
+            ins(I::Then {
+                next: 6,
+                clear: vec![],
+            })
+        };
+        let twice = [ins(I::JumpIfNot(lit(), 2)), then(), then()];
+        assert_eq!(step_exits(&twice, 0), (vec![6], false));
         let looping = vec![ins(I::Jump(1)), ins(I::Jump(0))];
         assert_eq!(step_exits(&looping, 0), (vec![], false));
         // Both ways out of a match and a for loop.

@@ -1308,9 +1308,12 @@ fn match_who(env: &Env, who: &Who, actual: Option<(u32, u32)>, frame: &mut Vec<V
 /// Whether event `ev` of the most recent step matches the pattern.
 pub fn match_event(env: &Env, pat: &EventPat, ev: &Event, frame: &mut Vec<Value>) -> R<bool> {
     match (pat, ev) {
-        (EventPat::Step { who, name }, Event::Step { who: w, name: n }) => {
-            Ok(name == n && match_who(env, who, *w, frame)?)
-        }
+        (
+            EventPat::Step { who, name },
+            Event::Step {
+                who: w, name: n, ..
+            },
+        ) => Ok(name == n && match_who(env, who, *w, frame)?),
         (EventPat::Send { who, pat }, Event::Send { who: w, msg }) => {
             Ok(match_who(env, who, *w, frame)? && match_pat(env, pat, msg, frame)?)
         }

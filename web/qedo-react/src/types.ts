@@ -120,9 +120,21 @@ export interface Check {
   notes: string[];
   all_hold: boolean;
   fired: { unit: string; count: number }[];
+  /** The actions, handlers and process steps of the model. Older documents have none. */
+  coverage?: Covered[];
   results: Result[];
   /** The whole reachable graph, for small models only. */
   graph: StateGraph | null;
+}
+
+/** A step as the model writes it, and whether a run that was checked takes it. */
+export interface Covered {
+  name: string;
+  /** Where it starts. */
+  line: number;
+  /** The first and last line of each part. Steps can share lines. */
+  lines: [number, number][];
+  happened: boolean;
 }
 
 export type Verdict = "holds" | "witnessed" | "fails" | "unknown";

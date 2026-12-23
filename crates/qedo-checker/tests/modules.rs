@@ -550,3 +550,22 @@ fn selected_models_find_their_modules() {
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(out.status.success(), "{out:?}");
 }
+
+#[test]
+fn steps_of_a_module_with_one_label_are_told_apart() {
+    let src = "use \"w.qed\" as L\nvar y: 0..1 = 0\n";
+    let module = "var x: 0..2 = 0\nactor W:\n    process:\n        x = 1\n        \
+                  then again\n        when x == 1\n        x = 2\n        then again\n        \
+                  when x == 0\n        x = 1\n";
+    let report = check_with(src, &options(&[("w.qed", module)]))
+        .unwrap()
+        .remove(0);
+    let steps = report.coverage.iter();
+    let steps: Vec<_> = steps.map(|c| (c.place.name.as_str(), c.happened)).collect();
+    let expected = [
+        ("L.W.start", true),
+        ("L.W.again", true),
+        ("L.W.again", false),
+    ];
+    assert_eq!(steps, expected);
+}

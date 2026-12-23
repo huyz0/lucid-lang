@@ -45,6 +45,11 @@ impl Interner {
     pub fn name(&self, s: Sym) -> &str {
         &self.names[s as usize]
     }
+
+    /// The name of every symbol, in order.
+    pub fn names(&self) -> &[String] {
+        &self.names
+    }
 }
 
 impl Names for Model {
@@ -1774,7 +1779,13 @@ impl<'a> Compiler<'a> {
             match &item.kind {
                 ItemKind::View(items) => {
                     for view in items {
-                        if let ast::ViewItem::Group { name, levels, .. } = view {
+                        if let ast::ViewItem::Group {
+                            name,
+                            levels,
+                            actor,
+                            ..
+                        } = view
+                        {
                             if self.m.view_groups.iter().any(|(n, _)| n == &name.name) {
                                 self.error(
                                     name.span,
@@ -1782,9 +1793,12 @@ impl<'a> Compiler<'a> {
                                 );
                                 continue;
                             }
+                            let mut actors = self.m.actors.iter();
+                            let actor = actors.position(|a| Some(&a.name) == actor.as_ref());
+                            let actor = actor.map(|a| a as u32);
                             let key = levels
                                 .iter()
-                                .map(|v| self.expr(&mut Cx::new(None), v))
+                                .map(|v| self.expr(&mut Cx::new(actor), v))
                                 .collect();
                             self.m.view_groups.push((name.name.clone(), key));
                         }
@@ -2052,8 +2066,17 @@ pub fn edit_distance(a: &str, b: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{dedup, edit_distance};
+    use super::{dedup, edit_distance, Interner};
     use qedo_core::{Diagnostic, Span};
+
+    #[test]
+    fn names_are_in_the_order_of_their_symbols() {
+        let mut syms = Interner::default();
+        for name in ["b", "a", "b"] {
+            syms.intern(name);
+        }
+        assert_eq!(syms.names(), ["b", "a"]);
+    }
 
     #[test]
     fn dedup_drops_only_exact_repeats() {

@@ -435,10 +435,22 @@ fn mistakes_that_an_agent_can_correct() {
     refused("check", json!({"source": deep}), "nested too deeply");
     let slow = json!({"path": "examples/lock.qed", "timeout": 3601});
     refused("prove", slow, "`timeout` is at most 3600 seconds");
-    refused("explore", show("x\ny"), "expressions of one line");
-    refused("explore", show("x # y"), "expressions of one line");
-    refused("explore", show(" "), "expressions of one line");
-    refused("explore", show("1), (2"), "takes expressions, not `1), (2`");
+    refused(
+        "explore",
+        show("x\ny"),
+        "expected an expression of one line",
+    );
+    refused(
+        "explore",
+        show("x # y"),
+        "expected an expression of one line",
+    );
+    refused("explore", show(" "), "expected an expression of one line");
+    refused(
+        "explore",
+        show("1), (2"),
+        "expected one expression, not `1), (2`",
+    );
     let fails = "var x: 0..1 = 0\naction Bad:\n    x = 5\n";
     let taken = json!({"source": fails, "steps": [0]});
     refused("explore", taken, "step 0 of `steps`, Bad, goes wrong: ");
