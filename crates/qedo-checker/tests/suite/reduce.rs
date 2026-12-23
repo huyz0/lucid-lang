@@ -443,6 +443,39 @@ actor A:
 }
 
 #[test]
+fn changes_through_a_name_that_holds_a_copy() {
+    let watch = "actor B:
+    process:
+        when P[1].x == 0
+        h = 1
+expect \"r\": possible (h == 1)
+";
+    // Nothing says what `z` and `q` are, so the change may be to any copy.
+    let next = "var l: list of P max 1 = [P[2]]
+var h: 0..1 = 0
+actor P count 2:
+    var x: 0..1 = 0
+    var next: P = P[1]
+actor A:
+    process:
+        let z = first(l)
+        z.next.x = 1
+";
+    states(&format!("{next}{watch}"), 4, 4);
+    let field = "type R = { p: P, n: 0..1 }
+var l: list of R max 1 = [R { p: P[1], n: 0 }]
+var h: 0..1 = 0
+actor P count 2:
+    var x: 0..1 = 0
+actor A:
+    process:
+        let q = first(l)
+        q.p.x = 1
+";
+    states(&format!("{field}{watch}"), 4, 4);
+}
+
+#[test]
 fn long_processes() {
     // More places than fit in one word of a set.
     let wait = "        then\n        x = 1\n".repeat(70);

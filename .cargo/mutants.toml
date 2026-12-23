@@ -74,6 +74,8 @@ exclude_re = [
     "replace \\|\\| with && in Search<'_, 'a>::check",
     # `_` bound as a name also matches anything, and `_` cannot be read.
     "replace match guard n.name == \"_\" with false in matches",
+    # No jump leads to itself.
+    "replace > with >= in Path::goes_to",
     # How long to wait for a solver that ignores its own limit.
     "replace (\\*|\\+) with .* in Z3::solve",
     # Adding a unit to a set that does not have it, in two ways.

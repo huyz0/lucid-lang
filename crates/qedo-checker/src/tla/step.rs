@@ -1129,7 +1129,6 @@ impl<'m> Writer<'m> {
                 continue;
             }
             match &ins.i {
-                I::Jump(t) if !path.goes_to(code.prog, *t, pc) => return Ok(None),
                 I::Jump(t) => pc = *t,
                 I::Fail(msg) => {
                     sink.assert(format!("Assert(FALSE, {})", quoted(msg)));

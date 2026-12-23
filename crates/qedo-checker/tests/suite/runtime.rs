@@ -61,6 +61,11 @@ fn places_in_local_names() {
         &format!("{pre}l[3].v = 1\n"),
         "position 3 is outside a list of length 1",
     );
+    // Here only the running step shows what `k` is.
+    expect_error(
+        &format!("{pre}let k = first([l, l])\n    k[3].v = 1\n"),
+        "position 3 is outside a list of length 1",
+    );
 }
 
 #[test]
