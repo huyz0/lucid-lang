@@ -32,6 +32,9 @@ const MOST_PATHS: usize = 128;
 /// A larger expression takes too long to check.
 const MOST_PARTS: usize = 20_000;
 
+/// The most definitions that finding one type can go through.
+const MOST_NAMES: usize = 100;
+
 /// A `def` that uses others more deeply than this uses itself.
 const MOST_CALLS: usize = 50;
 
@@ -145,7 +148,8 @@ fn refines(
         values: parsed.model.items.iter().flat_map(fixed).collect(),
         fresh: 0,
         depth: 0,
-        typed: Cell::new(0),
+        before: false,
+        typed: Cell::new(MOST_NAMES),
         failed: 0,
     };
     if let Some(first) = parsed.diagnostics.first() {
@@ -292,7 +296,9 @@ struct Simple<'a> {
     vars: Vec<Var>,
     fresh: usize,
     depth: usize,
-    /// The depth of definitions in [`Simple::ty_of`].
+    /// A step can come, so `was` is about this state.
+    before: bool,
+    /// How many more names [`Simple::ty_of`] may look up.
     typed: Cell<usize>,
     /// The paths of a process so far that end in `fail`.
     failed: usize,
@@ -1039,9 +1045,14 @@ impl Simple<'_> {
                 match names.as_slice() {
                     [name] => path.env.local(&name.name, value, ty),
                     names => {
+                        let types = match ty.map(|ty| self.present(&ty).kind) {
+                            Some(TypeKind::Tuple(types)) => types,
+                            _ => vec![],
+                        };
+                        let mut types = types.into_iter();
                         for (name, i) in names.iter().zip(0..) {
                             let part = self.index(value.clone(), self.mk(ExprKind::Int(i)));
-                            path.env.local(&name.name, part, None);
+                            path.env.local(&name.name, part, types.next());
                         }
                     }
                 }
@@ -1229,7 +1240,14 @@ impl Simple<'_> {
                     let copy = self.expr(base, env)?;
                     (Some(actor), field, Some(copy))
                 }
-                None => return Ok(None),
+                None => {
+                    let has = |v: &Var| v.key.ends_with(&format!(".{}", field.name));
+                    if self.ty_of(base, env).is_none() && self.vars.iter().any(has) {
+                        let what = format!("`.{}` here: its type is not clear", field.name);
+                        return self.unsupported(base.span, &what);
+                    }
+                    return Ok(None);
+                }
             },
             _ => return Ok(None),
         };
@@ -1284,6 +1302,11 @@ impl Simple<'_> {
 
     /// The type of an expression of the simpler model, if it is plain to see.
     fn ty_of(&self, e: &Expr, env: &Env) -> Option<TypeExpr> {
+        self.typed.set(MOST_NAMES);
+        self.find_type(e, env)
+    }
+
+    fn find_type(&self, e: &Expr, env: &Env) -> Option<TypeExpr> {
         let var = |key: &str| {
             self.vars
                 .iter()
@@ -1306,34 +1329,102 @@ impl Simple<'_> {
                 if let Some(copies) = self.actors.get(&n.name) {
                     let one = self.a(TypeKind::Named(n.clone()));
                     return Some(match copies.set {
-                        Some(_) => self.a(TypeKind::Set(Box::new(one))),
+                        Some(_) => self.set(one),
                         None => one,
                     });
                 }
                 if let Some(ty) = var(&n.name) {
                     return Some(ty);
                 }
+                if self.types.contains_key(&n.name) || n.name == "bool" {
+                    let one = self.a(TypeKind::Named(n.clone()));
+                    return Some(self.set(one));
+                }
                 self.returns(&n.name, env)
             }
-            ExprKind::Call { callee, .. } => match &callee.kind {
+            ExprKind::Call { callee, args } => match &callee.kind {
+                ExprKind::Name(n) if crate::modules::FUNCTIONS.contains(&&*n.name) => {
+                    self.function(&n.name, args, env)
+                }
                 ExprKind::Name(n) => self.returns(&n.name, env),
                 _ => None,
             },
-            ExprKind::Index { base, .. } => {
+            ExprKind::Int(_)
+            | ExprKind::Bool(_)
+            | ExprKind::IsAt { .. }
+            | ExprKind::IsDone(_)
+            | ExprKind::Unary {
+                op: UnaryOp::Neg | UnaryOp::Not,
+                ..
+            }
+            | ExprKind::Quantifier {
+                kind: QuantKind::All | QuantKind::Some | QuantKind::Count | QuantKind::Sum,
+                ..
+            } => Some(self.scalar()),
+            ExprKind::Record { name, .. } => Some(self.a(TypeKind::Named(name.clone()))),
+            ExprKind::Tuple(es) => {
+                let types = es.iter().map(|e| self.find_type(e, env));
+                Some(self.a(TypeKind::Tuple(types.collect::<Option<_>>()?)))
+            }
+            ExprKind::Set(es) => {
+                let one = es.iter().find_map(|e| self.find_type(e, env))?;
+                Some(self.set(one))
+            }
+            ExprKind::List(es) => {
+                let one = es.iter().find_map(|e| self.find_type(e, env))?;
+                Some(self.list(one))
+            }
+            ExprKind::MapLit(pairs) => {
+                let key = pairs.iter().find_map(|(k, _)| self.find_type(k, env))?;
+                let value = pairs.iter().find_map(|(_, v)| self.find_type(v, env))?;
+                Some(self.map(key, value))
+            }
+            ExprKind::Comprehension {
+                kind,
+                element,
+                value,
+                names,
+                domain,
+                ..
+            } => {
+                let inner = self.inside(names, domain, env);
+                let one = self.find_type(element, &inner);
+                Some(match kind {
+                    CollectionKind::Set => self.set(one?),
+                    CollectionKind::List => self.list(one?),
+                    CollectionKind::Map => self.map(one?, self.find_type(value.as_ref()?, &inner)?),
+                })
+            }
+            ExprKind::Quantifier {
+                kind: QuantKind::Map,
+                names,
+                domain,
+                body,
+                ..
+            } => {
+                let value = self.find_type(body, &self.inside(names, domain, env))?;
+                Some(self.map(self.element_of(domain, env)?, value))
+            }
+            ExprKind::Fold { first, .. } => self.find_type(first, env),
+            ExprKind::Index { base, index } => {
                 if let ExprKind::Name(n) = &base.kind {
                     let local = env.locals.iter().any(|l| l.name == n.name);
                     if !local && self.actors.contains_key(&n.name) {
                         return Some(self.a(TypeKind::Named(n.clone())));
                     }
                 }
-                match self.present(&self.ty_of(base, env)?).kind {
+                match self.present(&self.find_type(base, env)?).kind {
                     TypeKind::Map { value, .. } => Some(*value),
                     TypeKind::List { elem, .. } => Some(*elem),
+                    TypeKind::Tuple(types) => match index.kind {
+                        ExprKind::Int(i) => types.into_iter().nth(usize::try_from(i).ok()?),
+                        _ => None,
+                    },
                     _ => None,
                 }
             }
             ExprKind::Field { base, field } => {
-                let ty = self.present(&self.ty_of(base, env)?);
+                let ty = self.present(&self.find_type(base, env)?);
                 let TypeKind::Named(n) = &ty.kind else {
                     return None;
                 };
@@ -1342,56 +1433,130 @@ impl Simple<'_> {
                         let f = fs.iter().find(|f| f.name.name == field.name);
                         f.map(|f| f.ty.clone())
                     }
+                    _ if field.name == "id" => Some(self.scalar()),
                     _ => var(&format!("{}.{}", n.name, field.name)),
                 }
             }
             ExprKind::Unary {
                 op: UnaryOp::Was,
                 operand: e,
-            }
-            | ExprKind::Cond { then: e, .. }
-            | ExprKind::Binary {
-                op: BinaryOp::Sub | BinaryOp::Union | BinaryOp::Intersect,
-                lhs: e,
+            } => self.find_type(e, env),
+            ExprKind::Cond {
+                then: a,
+                otherwise: b,
                 ..
-            } => self.ty_of(e, env),
+            }
+            | ExprKind::Binary {
+                op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Union | BinaryOp::Intersect,
+                lhs: a,
+                rhs: b,
+            } => self.find_type(a, env).or_else(|| self.find_type(b, env)),
             ExprKind::Quantifier {
                 kind: QuantKind::Choose,
                 domain,
                 ..
-            } => self.element(domain, env),
+            } => self.element_of(domain, env),
+            ExprKind::Binary { op, .. } => {
+                let one = self.scalar();
+                Some(match op {
+                    BinaryOp::Range => self.set(one),
+                    _ => one,
+                })
+            }
             _ => None,
         }
     }
 
-    /// The type of what a `def` gives.
-    fn returns(&self, name: &str, env: &Env) -> Option<TypeExpr> {
-        let d = self.def(name, env)?;
-        if self.typed.get() == MOST_CALLS {
-            return None;
+    /// A number, a truth value or a name: nothing with fields.
+    fn scalar(&self) -> TypeExpr {
+        self.a(TypeKind::Named(self.ident("int")))
+    }
+
+    fn set(&self, one: TypeExpr) -> TypeExpr {
+        self.a(TypeKind::Set(Box::new(one)))
+    }
+
+    fn list(&self, one: TypeExpr) -> TypeExpr {
+        let max = Box::new(self.mk(ExprKind::Int(0)));
+        let elem = Box::new(one);
+        self.a(TypeKind::List { elem, max })
+    }
+
+    fn map(&self, key: TypeExpr, value: TypeExpr) -> TypeExpr {
+        let (key, value) = (Box::new(key), Box::new(value));
+        self.a(TypeKind::Map { key, value })
+    }
+
+    /// The types of names that go through a collection.
+    fn inside(&self, names: &[Ident], domain: &Expr, env: &Env) -> Env {
+        let item = self.element_of(domain, env);
+        let mut inner = env.clone();
+        for n in names {
+            inner.local(&n.name, self.name(&n.name), item.clone());
         }
+        inner
+    }
+
+    /// The type of what a function of the language gives.
+    fn function(&self, name: &str, args: &[Arg], env: &Env) -> Option<TypeExpr> {
+        let first = &args.first()?.value;
+        match name {
+            "first" | "last" => self.element_of(first, env),
+            "rest" | "without" | "closure" => self.find_type(first, env),
+            // What the collection holds matters, not its kind.
+            "append" | "with" => self.find_type(first, env).or_else(|| {
+                let one = self.find_type(&args.get(1)?.value, env)?;
+                Some(self.set(one))
+            }),
+            "powerset" => self.find_type(first, env).map(|t| self.set(t)),
+            "keys" => self.element_of(first, env).map(|t| self.set(t)),
+            "values" => match self.present(&self.find_type(first, env)?).kind {
+                TypeKind::Map { value, .. } => Some(self.set(*value)),
+                _ => None,
+            },
+            "range" => {
+                let one = self.scalar();
+                Some(self.set(one))
+            }
+            _ => Some(self.scalar()),
+        }
+    }
+
+    /// The type of what a name gives that is no variable.
+    fn returns(&self, name: &str, env: &Env) -> Option<TypeExpr> {
+        let left = self.typed.get().checked_sub(1)?;
+        self.typed.set(left);
+        let Some(d) = self.def(name, env) else {
+            return match self.consts.get(name) {
+                Some(value) => self.find_type(value, &Env::default()),
+                None => self.values.contains(name).then(|| self.scalar()),
+            };
+        };
+        // As in `inline`, a definition of the model does not see the copy.
+        let own = |me: &&Me| self.actors[&me.actor].defs.contains_key(name);
         let mut inner = Env {
-            me: env.me.clone(),
+            me: env.me.as_ref().filter(own).cloned(),
             ..Env::default()
         };
         for p in &d.params {
             inner.local(&p.name.name, self.name(&p.name.name), Some(p.ty.clone()));
         }
-        let depth = self.typed.get();
-        self.typed.set(depth + 1);
-        let ty = self.ty_of(&d.body, &inner);
-        self.typed.set(depth);
-        ty
+        self.find_type(&d.body, &inner)
     }
 
     /// The type of what a collection holds.
-    fn element(&self, collection: &Expr, env: &Env) -> Option<TypeExpr> {
-        match self.present(&self.ty_of(collection, env)?).kind {
+    fn element_of(&self, collection: &Expr, env: &Env) -> Option<TypeExpr> {
+        match self.present(&self.find_type(collection, env)?).kind {
             TypeKind::Set(t) => Some(*t),
             TypeKind::List { elem, .. } => Some(*elem),
             TypeKind::Map { key, .. } => Some(*key),
             _ => None,
         }
+    }
+
+    fn element(&self, collection: &Expr, env: &Env) -> Option<TypeExpr> {
+        self.typed.set(MOST_NAMES);
+        self.element_of(collection, env)
     }
 
     /// A value after a change to one part of it.
@@ -1702,7 +1867,10 @@ impl Simple<'_> {
                 op: UnaryOp::Was,
                 operand,
             } => {
-                let before = self.state(|s, meaning| s.unary(UnaryOp::Was, meaning));
+                let before = match self.before {
+                    true => self.state(|_, meaning| meaning),
+                    false => self.state(|s, meaning| s.unary(UnaryOp::Was, meaning)),
+                };
                 let vars = before.vars;
                 return self.expr(
                     operand,
@@ -1866,15 +2034,11 @@ impl Simple<'_> {
             Some(TypeKind::Named(n)) => n,
             Some(_) => return Ok(None),
             None => {
-                let record = |t: &TypeDef| match t {
-                    TypeDef::Record(fs) => fs.iter().any(|f| f.name.name == "id"),
-                    _ => false,
-                };
                 let own = |a: &Copies| a.real && a.set.is_some();
-                if self.types.values().any(record) || self.actors.values().all(own) {
+                if self.actors.values().all(own) {
                     return Ok(None);
                 }
-                return self.unsupported(copy.span, "the `id` of this");
+                return self.unsupported(copy.span, "`.id` here: its type is not clear");
             }
         };
         match self.actors.get(&n.name) {

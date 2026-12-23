@@ -30,6 +30,19 @@ actor InFor:
                     case green:
                         then b
 
+# The branches that end the process add no step to the others.
+actor Ends:
+    var n: 0..3 = 0
+    process:
+        loop:
+            if n < 2:
+                n += 1
+                then counted
+            elif n == 3:
+                fail "never here"
+            else:
+                stop
+
 action Go:
     light = green
 

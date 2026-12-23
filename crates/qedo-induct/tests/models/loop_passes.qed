@@ -71,6 +71,18 @@ actor InBranch:
                     case green:
                         then b
 
+actor Ends:
+    var n: 0..3 = 0
+    process:
+        loop:
+            if n == 0:
+                n = 1
+                then counted
+            elif n == 3:
+                fail "never here"
+            else:
+                stop
+
 action Go:
     light = green
 
@@ -85,3 +97,4 @@ expect "second": always (Before is at second implies Before.x == 1)
 expect "between": always Between.x <= 2
 expect "wrong": always Between.x <= 1
 expect "one behind": always InBranch.seen_n == InBranch.n
+expect "ends": always Ends.n <= 1

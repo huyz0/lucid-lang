@@ -1,0 +1,31 @@
+var x: 0..2 = 0
+actor P:
+    process:
+        x = 1
+        loop:
+            if x == 1:
+                x = 2
+                then a
+            elif x == 0:
+                fail "no"
+            else:
+                x = 0
+                stop
+            loop:
+                x = 1
+                then b
+=====
+var x: 0..2 = 0
+actor P:
+    process:
+        then a
+        then b
+refines "simple.qed"
+=====
+var x: 0..2 = 0
+actor P:
+  process:
+    then a
+    then b
+expect "starts like simple.qed": (and (== x 0) (== (if (is-at P start) 1 (if (is-at P a) 19 (if (is-done P) -1 -2))) 1))
+expect "each step is a step of simple.qed": (always (or (or (or (and (== x (was x)) (== (if (is-at P start) 1 (if (is-at P a) 19 (if (is-done P) -1 -2))) (was (if (is-at P start) 1 (if (is-at P a) 19 (if (is-done P) -1 -2)))))) (and (== (was (if (is-at P start) 1 (if (is-at P a) 19 (if (is-done P) -1 -2)))) 1) (and (in 1 (.. 0 2)) (and (not (== 1 1)) (and (not (== 1 0)) (and (in 0 (.. 0 2)) (and (== x 0) (== (if (is-at P start) 1 (if (is-at P a) 19 (if (is-done P) -1 -2))) -1)))))))) (and (== (was (if (is-at P start) 1 (if (is-at P a) 19 (if (is-done P) -1 -2)))) 1) (and (in 1 (.. 0 2)) (and (== 1 1) (and (in 2 (.. 0 2)) (and (== x 2) (== (if (is-at P start) 1 (if (is-at P a) 19 (if (is-done P) -1 -2))) 19))))))) (and (== (was (if (is-at P start) 1 (if (is-at P a) 19 (if (is-done P) -1 -2)))) 19) (and (in 1 (.. 0 2)) (and (== x 1) (== (if (is-at P start) 1 (if (is-at P a) 19 (if (is-done P) -1 -2))) 19))))))

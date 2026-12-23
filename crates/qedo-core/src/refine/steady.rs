@@ -27,6 +27,10 @@ pub(super) struct Detailed {
     actors: BTreeMap<String, bool>,
 }
 
+/// A name that an expression binds, and whether it has nothing to do with
+/// copies of actors.
+type Bound = (String, bool);
+
 /// What the copies of an actor are in the detailed model.
 #[derive(Clone, PartialEq)]
 pub(super) enum From {
@@ -114,19 +118,27 @@ impl Detailed {
         e.filter(|_| depth != MOST_CALLS)
     }
 
-    /// Whether `e` is a part of a constant or definition without copies of
-    /// actors.
-    fn constant(&self, e: &Expr, hidden: &[String]) -> bool {
-        match &e.kind {
-            ExprKind::Name(n) if !hidden.contains(&n.name) => {
-                let value = self.stands_for(&n.name, 0);
-                value.is_some_and(|value| self.actor(value, 0).is_none())
-            }
-            ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => {
-                self.constant(base, hidden)
-            }
-            _ => false,
-        }
+    /// Whether `e` has nothing to do with a copy of an actor. Then its fields
+    /// are those of a record.
+    fn plain(&self, e: &Expr, hidden: &[Bound]) -> bool {
+        self.actor(e, 0).is_none() && settled(e, hidden)
+    }
+
+    /// The names that the inside of an expression sees.
+    fn inner(
+        &self,
+        e: &Expr,
+        outside: &[&Expr],
+        names: Vec<String>,
+        hidden: &[Bound],
+    ) -> Vec<Bound> {
+        // The result of a fold becomes what its body gives.
+        let plain = match e.kind {
+            ExprKind::Fold { .. } => self.plain(e, hidden),
+            _ => outside.iter().all(|e| self.plain(e, hidden)),
+        };
+        let new = names.into_iter().map(|n| (n, plain));
+        hidden.iter().cloned().chain(new).collect()
     }
 
     /// An actor that `e` has to do with.
@@ -151,12 +163,13 @@ impl Detailed {
         if not == Not::Change && self.vars.contains(name) {
             return Some(format!("`{name}`"));
         }
-        let def = self.defs.get(name).filter(|_| depth < MOST_CALLS)?;
-        let params: Vec<_> = def.params.iter().map(|p| p.name.name.clone()).collect();
+        let def = self.defs.get(name).filter(|_| depth != MOST_CALLS)?;
+        let param = |p: &Param| (p.name.name.clone(), false);
+        let params: Vec<_> = def.params.iter().map(param).collect();
         self.find(&def.body, &params, not, depth + 1)
     }
 
-    fn find(&self, e: &Expr, hidden: &[String], not: Not, depth: usize) -> Option<String> {
+    fn find(&self, e: &Expr, hidden: &[Bound], not: Not, depth: usize) -> Option<String> {
         let own = match &e.kind {
             ExprKind::Unary { op, .. } => match op {
                 UnaryOp::Was => Some("`was`".to_owned()),
@@ -164,10 +177,12 @@ impl Detailed {
                 _ => None,
             },
             ExprKind::LastStep(_) => Some("`last step is`".to_owned()),
-            ExprKind::Name(n) if !hidden.contains(&n.name) => self.name(&n.name, not, depth),
+            ExprKind::Name(n) if hidden.iter().all(|(h, _)| *h != n.name) => {
+                self.name(&n.name, not, depth)
+            }
             _ if not == Not::Steps => None,
             ExprKind::Field { base, field }
-                if self.fields.contains(&field.name) && !self.constant(base, hidden) =>
+                if self.fields.contains(&field.name) && !self.plain(base, hidden) =>
             {
                 Some(format!("`{}`", field.name))
             }
@@ -177,7 +192,7 @@ impl Detailed {
             _ => None,
         };
         let (outside, names, inside) = parts(e);
-        let inner: Vec<_> = hidden.iter().cloned().chain(names).collect();
+        let inner = self.inner(e, &outside, names, hidden);
         let mut found = own;
         for (parts, hidden) in [(outside, hidden), (inside, &inner)] {
             for part in parts {
@@ -186,6 +201,18 @@ impl Detailed {
         }
         found
     }
+}
+
+/// Whether each name from outside that `e` uses has nothing to do with copies.
+fn settled(e: &Expr, hidden: &[Bound]) -> bool {
+    if let ExprKind::Name(n) = &e.kind {
+        let bound = hidden.iter().rev().find(|(h, _)| *h == n.name);
+        return bound.is_none_or(|(_, plain)| *plain);
+    }
+    let (outside, names, inside) = parts(e);
+    let new = names.into_iter().map(|n| (n, true));
+    let inner: Vec<_> = hidden.iter().cloned().chain(new).collect();
+    outside.iter().all(|e| settled(e, hidden)) && inside.iter().all(|e| settled(e, &inner))
 }
 
 /// How many more parts than those of `e` there may be, if it has not too many.

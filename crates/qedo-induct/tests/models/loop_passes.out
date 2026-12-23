@@ -10,5 +10,6 @@ second: broken
 between: proved
 wrong: not proved
 one behind: not proved
+ends: proved
 no step fails: proved
 a step is always possible: proved

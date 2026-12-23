@@ -276,11 +276,14 @@ impl Compiler<'_> {
                 let label = label.as_ref().map(|l| self.syms.intern(&l.name));
                 self.then(cx, code, label, progress, span);
             }
+            // Nothing comes after these, so a pass that goes on is not theirs.
             StmtKind::Stop => {
                 Self::emit(code, I::Stop, span);
+                cx.fresh = true;
             }
             StmtKind::Fail(msg) => {
                 Self::emit(code, I::Fail(msg.value.clone()), span);
+                cx.fresh = true;
             }
             StmtKind::Assert { cond, message } => {
                 let c = self.expr(cx, cond);

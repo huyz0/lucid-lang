@@ -1,0 +1,31 @@
+type R = { h: 0..2 }
+actor A count 2:
+    var h: 0..2 = 0
+actor B:
+    var holder: R = R { h: 0 }
+    def own = holder
+    action Go:
+        when cur.h == 0 and own.h == 0
+        x = 1
+var holder: A = A[1]
+var x: 0..2 = 0
+def cur = holder
+=====
+type R = { h: 0..2 }
+actor A count 2:
+    var g: 0..2 = 0
+actor B:
+    var holder: R = R { h: 0 }
+var holder: A = A[1]
+var x: 0..2 = 0
+refines "simple.qed" where A.h means map a in A: a.g
+=====
+type R = { h: 0..2 }
+actor A count 2:
+  var g: 0..2 = 0
+actor B:
+  var holder: R = (record R h: 0)
+var holder: A = ([] A 1)
+var x: 0..2 = 0
+expect "starts like simple.qed": (and (and (and (all [me'1 in A] (== ([] (map-of [a in A] (. a g)) me'1) 0)) (== (. B holder) (record R h: 0))) (== holder ([] A 1))) (== x 0))
+expect "each step is a step of simple.qed": (always (or (and (and (and (== (map-of [a in A] (. a g)) (was (map-of [a in A] (. a g)))) (== (. B holder) (was (. B holder)))) (== holder (was holder))) (== x (was x))) (and (and (== ([] (was (map-of [a in A] (. a g))) (was holder)) 0) (== (. (was (. B holder)) h) 0)) (and (in 1 (.. 0 2)) (and (and (and (== (map-of [a in A] (. a g)) (was (map-of [a in A] (. a g)))) (== (. B holder) (was (. B holder)))) (== holder (was holder))) (== x 1))))))

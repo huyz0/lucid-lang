@@ -163,7 +163,15 @@ impl Flat {
             StmtKind::Then { label, .. } => {
                 self.then(label.as_ref().map(|l| l.name.clone()));
             }
-            StmtKind::Stop => self.code.push(Op::Stop),
+            // Nothing comes after these, so a pass that goes on is not theirs.
+            StmtKind::Stop => {
+                self.code.push(Op::Stop);
+                self.fresh = true;
+            }
+            StmtKind::Fail(_) => {
+                self.code.push(Op::Do(s.clone()));
+                self.fresh = true;
+            }
             _ => self.code.push(Op::Do(s.clone())),
         }
     }
@@ -191,10 +199,26 @@ impl Simple<'_> {
         } = flat;
         let entry = canon(&code, 0);
         let mut steps = BTreeMap::from([(entry, vec!["start".to_owned()])]);
+        for (at, _) in &thens {
+            code[*at] = Op::Then(canon(&code, at + 1));
+        }
+        // No step starts after a `then` that no way leads to.
+        let mut seen = BTreeSet::new();
+        let mut todo = vec![entry];
+        while let Some(at) = todo.pop() {
+            if seen.insert(at) {
+                match &code[at] {
+                    Op::Jump(to) | Op::Then(to) => todo.push(*to),
+                    Op::Test(_, to) | Op::Case(_, _, to) => todo.extend([at + 1, *to]),
+                    Op::Stop => {}
+                    Op::Enter | Op::Leave | Op::Do(_) => todo.push(at + 1),
+                }
+            }
+        }
         for (at, label) in thens {
-            let next = canon(&code, at + 1);
-            code[at] = Op::Then(next);
-            steps.entry(next).or_default().extend(label);
+            if let (true, Op::Then(next)) = (seen.contains(&at), &code[at]) {
+                steps.entry(*next).or_default().extend(label);
+            }
         }
         Process { code, entry, steps }
     }

@@ -11,7 +11,7 @@ facts_values: 116 questions, 995b9dd01dad94bf
 flow: 27 questions, 41c3a5a480279a99
 lock: 23 questions, cc4e0a9ca0f53238
 lock_alone: 17 questions, 5ddffb6e0619c564
-loop_passes: 86 questions, 442e3c74f3651d13
+loop_passes: 93 questions, f11345d36b1ff681
 not_covered: 12 questions, b465575818ac3426
 outside_the_type: 32 questions, c9aebb55aa3a54d0
 processes: 124 questions, 419138e13617b230

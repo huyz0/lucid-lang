@@ -15,7 +15,7 @@ actor Server count 2
 var x: 0..9 = 0
 refines "simple.qed" where Client means Server
 =====
-error: simple.qed, line 5: `refines` does not support the `id` of this
+error: simple.qed, line 5: `refines` does not support `.id` here: its type is not clear
  --> 2:9
   |
 2 | refines "simple.qed"

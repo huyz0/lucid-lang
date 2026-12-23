@@ -92,7 +92,10 @@ impl Simple<'_> {
             me: now.me.clone(),
             ..before
         };
-        let possible = self.any_way(actor, unit, now.into(), false)?;
+        self.before = true;
+        let possible = self.any_way(actor, unit, now.into(), false);
+        self.before = false;
+        let possible = possible?;
         let step = self.any_way(actor, unit, before.into(), true)?;
         let not = self.unary(UnaryOp::Not, possible);
         let formula = match fair {

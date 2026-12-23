@@ -239,7 +239,15 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
             code.push(Op::Then(0));
             at.fresh = true;
         }
-        StmtKind::Stop => code.push(Op::Stop),
+        // Nothing comes after these, so a pass that goes on is not theirs.
+        StmtKind::Stop => {
+            code.push(Op::Stop);
+            at.fresh = true;
+        }
+        StmtKind::Fail(_) => {
+            code.push(Op::Do(s));
+            at.fresh = true;
+        }
         _ => code.push(Op::Do(s)),
     }
     Ok(())

@@ -709,3 +709,46 @@ check:
     let same = format!("{simple}refines \"simple.qed\"\n");
     assert_eq!(failures(simple, &same), [""; 0]);
 }
+
+#[test]
+fn a_variable_of_a_copy_has_its_meaning_everywhere() {
+    let simple = "actor Node count 2:
+    var level: 0..2 = 0
+actor Tank count 2:
+    var level: 0..2 = 0
+action Jump:
+    pick a from {Node[1], Node[2]}
+    when a.level == 1
+    Node[a.id].level = 2
+";
+    let detailed = "actor Node count 2:
+    var level: 0..2 = 0
+actor Tank count 2:
+    var level: 0..2 = 0
+action Bad:
+    pick a from Node
+    when a.level == 0
+    a.level = 2
+";
+    assert_eq!(refines(simple, detailed), Ok([true, false]));
+    assert_eq!(refines(simple, simple), Ok([true, true]));
+}
+
+#[test]
+fn a_guard_can_look_at_the_state_before_its_step() {
+    let simple = "var x: 0..1 = 0
+var h: 0..1 = 0
+action T:
+    x = 1 - x
+action A:
+    when was x == x and h == 0
+    h = 1
+";
+    let detailed = "var x: 0..1 = 0
+var h: 0..1 = 0
+action T:
+    x = 1 - x
+refines \"simple.qed\" (progress)
+";
+    assert_eq!(failures(simple, detailed), ["A happens as in simple.qed"]);
+}
