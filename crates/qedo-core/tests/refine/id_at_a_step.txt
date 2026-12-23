@@ -1,0 +1,34 @@
+actor Client count 2:
+    process:
+        when false
+        then b
+actor Helper in Client:
+    var n: 0..1 = 0
+    action Up:
+        when me.id is at start
+        n = 1
+=====
+actor Client count 2:
+    process:
+        when false
+        then b
+actor Helper in Client:
+    var n: 0..1 = 0
+    action Up:
+        when me.id is at start
+        n = 1
+refines "simple.qed" (progress)
+=====
+actor Client count 2:
+  process:
+    when false
+    then b
+actor Helper in Client:
+  var n: 0..1 = 0
+  action Up:
+    when (is-at (. me id) start)
+    n = 1
+expect "starts like simple.qed": (and (all [me'3 in Client] (== ([] (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2)))) me'3) 1)) (all [me'4 in Helper] (== ([] (map-of [c'2 in Helper] (. c'2 n)) me'4) 0)))
+expect "each step is a step of simple.qed": (always (or (or (or (and (== (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2)))) (was (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2)))))) (== (map-of [c'2 in Helper] (. c'2 n)) (was (map-of [c'2 in Helper] (. c'2 n))))) (some [me'5 in Client] (and (== ([] (was (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2))))) me'5) 1) (and false (and (== (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2)))) (map-of [k'6 in Client] (if (== k'6 me'5) 4 ([] (was (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2))))) k'6)))) (== (map-of [c'2 in Helper] (. c'2 n)) (was (map-of [c'2 in Helper] (. c'2 n))))))))) (some [me'5 in Client] (and (== ([] (was (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2))))) me'5) 4) (and (== (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2)))) (map-of [k'7 in Client] (if (== k'7 me'5) -1 ([] (was (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2))))) k'7)))) (== (map-of [c'2 in Helper] (. c'2 n)) (was (map-of [c'2 in Helper] (. c'2 n)))))))) (some [me'8 in Helper] (and (== ([] (was (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2))))) (. me'8 id)) 1) (and (in me'8 Helper) (and (in 1 (.. 0 1)) (and (== (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2)))) (was (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2)))))) (== (map-of [c'2 in Helper] (. c'2 n)) (map-of [k'9 in Helper] (if (== k'9 me'8) 1 ([] (was (map-of [c'2 in Helper] (. c'2 n))) k'9)))))))))))
+expect "Client happens as in simple.qed": (for-each [me'10 in Client] (always (eventually (or (not (or (and (== ([] (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2)))) me'10) 1) (and false true)) (and (== ([] (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2)))) me'10) 4) true))) (or (and (== ([] (was (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2))))) me'10) 1) (and false (and (== (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2)))) (map-of [k'13 in Client] (if (== k'13 me'10) 4 ([] (was (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2))))) k'13)))) (== (map-of [c'2 in Helper] (. c'2 n)) (was (map-of [c'2 in Helper] (. c'2 n))))))) (and (== ([] (was (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2))))) me'10) 4) (and (== (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2)))) (map-of [k'14 in Client] (if (== k'14 me'10) -1 ([] (was (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2))))) k'14)))) (== (map-of [c'2 in Helper] (. c'2 n)) (was (map-of [c'2 in Helper] (. c'2 n)))))))))))
+expect "Helper.Up happens as in simple.qed": (for-each [me'15 in Helper] (always (eventually (or (not (and (== ([] (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2)))) (. me'15 id)) 1) (and (in me'15 Helper) (and (in 1 (.. 0 1)) true)))) (and (== ([] (was (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2))))) (. me'15 id)) 1) (and (in me'15 Helper) (and (in 1 (.. 0 1)) (and (== (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2)))) (was (map-of [c'1 in Client] (if (is-at c'1 start) 1 (if (is-at c'1 b) 4 (if (is-done c'1) -1 -2)))))) (== (map-of [c'2 in Helper] (. c'2 n)) (map-of [k'17 in Helper] (if (== k'17 me'15) 1 ([] (was (map-of [c'2 in Helper] (. c'2 n))) k'17))))))))))))

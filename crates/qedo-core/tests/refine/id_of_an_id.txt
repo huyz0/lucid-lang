@@ -1,0 +1,18 @@
+actor H in Client:
+    var n: 0..1 = 0
+    action Up:
+        when me.id.id == 2
+        n = 1
+actor Client count 2
+=====
+var a: map 1..2 to 0..1 = map i in 1..2: 0
+action Up:
+    a[2] = 1
+refines "simple.qed" (progress) where H.n means a
+=====
+var a: map (1..2) to (0..1) = (map-of [i in (.. 1 2)] 0)
+action Up:
+  ([] a 2) = 1
+expect "starts like simple.qed": (all [me'1 in (.. 1 2)] (== ([] a me'1) 0))
+expect "each step is a step of simple.qed": (always (or (== a (was a)) (some [me'2 in (.. 1 2)] (and (== me'2 2) (and (in me'2 (.. 1 2)) (and (in 1 (.. 0 1)) (== a (map-of [k'3 in (.. 1 2)] (if (== k'3 me'2) 1 ([] (was a) k'3))))))))))
+expect "H.Up happens as in simple.qed": (for-each [me'5 in (.. 1 2)] (always (eventually (or (not (and (== me'5 2) (and (in me'5 (.. 1 2)) (and (in 1 (.. 0 1)) true)))) (and (== me'5 2) (and (in me'5 (.. 1 2)) (and (in 1 (.. 0 1)) (== a (map-of [k'7 in (.. 1 2)] (if (== k'7 me'5) 1 ([] (was a) k'7)))))))))))

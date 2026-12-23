@@ -367,6 +367,8 @@ struct Copies {
     one: Expr,
     /// Whether they are copies of an actor. If not, they are their own ids.
     real: bool,
+    /// The type of their ids, if it is plain to see.
+    id: Option<TypeExpr>,
     defs: BTreeMap<String, DefDecl>,
     process: Option<Process>,
 }
@@ -491,6 +493,14 @@ impl Simple<'_> {
             let yes = self.mk(ExprKind::Bool(true));
             self.cond(yes, e, self.mk(ExprKind::None))
         };
+        if let (ExprKind::Tuple(x), ExprKind::Tuple(y)) = (&a.kind, &b.kind) {
+            if x.len() == y.len() {
+                let parts = x.iter().zip(y);
+                let parts = parts.map(|(x, y)| self.comparable(x.clone(), y.clone()));
+                let (x, y) = parts.unzip();
+                return (self.mk(ExprKind::Tuple(x)), self.mk(ExprKind::Tuple(y)));
+            }
+        }
         match (none(&a), none(&b)) {
             (true, false) => (a, maybe(b)),
             (false, true) => (maybe(a), b),
@@ -783,6 +793,10 @@ impl Simple<'_> {
             set: ids.map(|ids| meaning.unwrap_or(ids)),
             one,
             real: real.is_some(),
+            id: match &a.multiplicity {
+                Multiplicity::In(e) => self.element(e, &Env::default()),
+                _ => Some(self.scalar()),
+            },
             defs: BTreeMap::new(),
             process: None,
         };
@@ -1091,7 +1105,7 @@ impl Simple<'_> {
                 match names.as_slice() {
                     [name] => path.env.local(&name.name, value, ty),
                     names => {
-                        let types = match ty.map(|ty| self.present(&ty).kind) {
+                        let types = match ty.and_then(|ty| self.present(&ty)).map(|ty| ty.kind) {
                             Some(TypeKind::Tuple(types)) => types,
                             _ => vec![],
                         };
@@ -1288,8 +1302,10 @@ impl Simple<'_> {
                     (Some(actor), field, Some(copy))
                 }
                 None => {
+                    // If this is wrong about the type, a plain field would be
+                    // that of the detailed model.
                     let has = |v: &Var| v.key.ends_with(&format!(".{}", field.name));
-                    if self.ty_of(base, env).is_none() && self.vars.iter().any(has) {
+                    if self.vars.iter().any(has) && !self.in_record(base, &field.name, env) {
                         let what = format!("`.{}` here: its type is not clear", field.name);
                         return self.unsupported(base.span, &what);
                     }
@@ -1315,7 +1331,7 @@ impl Simple<'_> {
     /// The actor whose copy `e` is, if it can have a variable `field`.
     fn actor_of(&self, e: &Expr, field: &str, env: &Env) -> Option<String> {
         if let Some(ty) = self.ty_of(e, env) {
-            return match self.present(&ty).kind {
+            return match self.present(&ty)?.kind {
                 TypeKind::Named(n) if self.actors.contains_key(&n.name) => Some(n.name),
                 _ => None,
             };
@@ -1333,12 +1349,27 @@ impl Simple<'_> {
         owners.next().filter(|_| owners.next().is_none())
     }
 
-    /// A type without aliases and without `or none`.
-    fn present(&self, ty: &TypeExpr) -> TypeExpr {
-        let (ty, _) = self.resolve(ty);
-        match ty.kind {
-            TypeKind::Optional(t) => self.present(&t),
-            _ => ty,
+    /// Whether `e` is a record with this field.
+    fn in_record(&self, e: &Expr, field: &str, env: &Env) -> bool {
+        let ty = self.ty_of(e, env).and_then(|ty| self.present(&ty));
+        let def = ty.and_then(|ty| self.resolve(&ty).1);
+        matches!(def, Some(TypeDef::Record(fs)) if fs.iter().any(|f| f.name.name == field))
+    }
+
+    /// A type without aliases and without `or none`. For a constant set, the
+    /// type of its members. None if that is not plain to see.
+    fn present(&self, ty: &TypeExpr) -> Option<TypeExpr> {
+        let (ty, def) = self.resolve(ty);
+        match &ty.kind {
+            TypeKind::Optional(t) => self.present(t),
+            TypeKind::Named(n) if def.is_none() && self.consts.contains_key(&n.name) => {
+                let set = self.returns(&n.name, &Env::default())?;
+                match self.present(&set)?.kind {
+                    TypeKind::Set(t) => self.present(&t),
+                    _ => None,
+                }
+            }
+            _ => Some(ty),
         }
     }
 
@@ -1462,7 +1493,7 @@ impl Simple<'_> {
                 if let Some((n, _)) = self.all_copies(base, env) {
                     return Some(self.a(TypeKind::Named(n.clone())));
                 }
-                match self.present(&self.find_type(base, env)?).kind {
+                match self.present(&self.find_type(base, env)?)?.kind {
                     TypeKind::Map { value, .. } => Some(*value),
                     TypeKind::List { elem, .. } => Some(*elem),
                     TypeKind::Tuple(types) => match index.kind {
@@ -1473,7 +1504,7 @@ impl Simple<'_> {
                 }
             }
             ExprKind::Field { base, field } => {
-                let ty = self.present(&self.find_type(base, env)?);
+                let ty = self.present(&self.find_type(base, env)?)?;
                 let TypeKind::Named(n) = &ty.kind else {
                     return None;
                 };
@@ -1482,7 +1513,7 @@ impl Simple<'_> {
                         let f = fs.iter().find(|f| f.name.name == field.name);
                         f.map(|f| f.ty.clone())
                     }
-                    _ if field.name == "id" => Some(self.scalar()),
+                    _ if field.name == "id" => self.actors.get(&n.name)?.id.clone(),
                     _ => var(&format!("{}.{}", n.name, field.name)),
                 }
             }
@@ -1559,7 +1590,7 @@ impl Simple<'_> {
             }),
             "powerset" => self.find_type(first, env).map(|t| self.set(t)),
             "keys" => self.element_of(first, env).map(|t| self.set(t)),
-            "values" => match self.present(&self.find_type(first, env)?).kind {
+            "values" => match self.present(&self.find_type(first, env)?)?.kind {
                 TypeKind::Map { value, .. } => Some(self.set(*value)),
                 _ => None,
             },
@@ -1595,7 +1626,7 @@ impl Simple<'_> {
 
     /// The type of what a collection holds.
     fn element_of(&self, collection: &Expr, env: &Env) -> Option<TypeExpr> {
-        match self.present(&self.find_type(collection, env)?).kind {
+        match self.present(&self.find_type(collection, env)?)?.kind {
             TypeKind::Set(t) => Some(*t),
             TypeKind::List { elem, .. } => Some(*elem),
             TypeKind::Map { key, .. } => Some(*key),
@@ -1934,6 +1965,12 @@ impl Simple<'_> {
                 if matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
                     (lhs, rhs) = self.comparable(lhs, rhs);
                 }
+                if let (BinaryOp::In | BinaryOp::NotIn, ExprKind::Set(es)) = (op, &mut rhs.kind) {
+                    for e in es {
+                        let one = lhs.clone();
+                        (lhs, *e) = self.comparable(one, e.clone());
+                    }
+                }
                 return Ok(self.binary(*op, lhs, rhs));
             }
             ExprKind::Cond {
@@ -2080,23 +2117,19 @@ impl Simple<'_> {
                 return Ok(Some(me.id.clone()));
             }
         }
-        let ty = self.ty_of(copy, env).map(|ty| self.present(&ty).kind);
-        let n = match ty {
-            Some(TypeKind::Named(n)) => n,
-            Some(_) => return Ok(None),
-            None => {
-                let own = |a: &Copies| a.real && a.set.is_some();
-                if self.actors.values().all(own) {
-                    return Ok(None);
-                }
-                return self.unsupported(copy.span, "`.id` here: its type is not clear");
-            }
+        let ty = self.ty_of(copy, env).and_then(|ty| self.present(&ty));
+        let copies = match ty.map(|ty| ty.kind) {
+            Some(TypeKind::Named(n)) => self.actors.get(&n.name),
+            _ => None,
         };
-        match self.actors.get(&n.name) {
+        let own = |a: &Copies| a.real && a.set.is_some();
+        match copies {
             // The only copy, whichever one of the detailed model it is.
             Some(copies) if copies.set.is_none() => Ok(Some(self.mk(ExprKind::Int(1)))),
             Some(copies) if !copies.real => self.expr(copy, env).map(Some),
-            _ => Ok(None),
+            Some(_) => Ok(None),
+            None if self.actors.values().all(own) || self.in_record(copy, "id", env) => Ok(None),
+            None => self.unsupported(copy.span, "`.id` here: its type is not clear"),
         }
     }
 

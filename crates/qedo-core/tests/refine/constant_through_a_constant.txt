@@ -1,0 +1,40 @@
+const N = 1
+var x: 0..3 = 0
+action A:
+    x = N
+expect "x stays": always (was x == 0 or x == was x)
+=====
+actor Client count 2:
+    var money: 0..3 = 1
+const Members = {Client[1], Client[2]}
+def cash(m: Members) = m.money
+var x: 0..3 = 0
+action A:
+    x = cash(Client[1])
+action B:
+    Client[1].money = 2
+refines "simple.qed" where N means cash(Client[1])
+-----
+actor Client count 2:
+    var money: 0..2 = 1
+const Members = {Client[1], Client[2]}
+type M = Members
+def cash(m: M) = m.money
+var x: 0..3 = 0
+action A:
+    x = cash(Client[1])
+action B:
+    Client[1].money = 2
+refines "simple.qed" where N means cash(Client[1])
+=====
+error: `N` cannot change in simple.qed, but its meaning uses `money`, which can
+  --> 10:9
+   |
+10 | refines "simple.qed" where N means cash(Client[1])
+   |         ^^^^^^^^^^^^
+-----
+error: `N` cannot change in simple.qed, but its meaning uses `money`, which can
+  --> 11:9
+   |
+11 | refines "simple.qed" where N means cash(Client[1])
+   |         ^^^^^^^^^^^^

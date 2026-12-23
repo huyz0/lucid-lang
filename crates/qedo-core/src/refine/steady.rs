@@ -87,7 +87,7 @@ impl Detailed {
 
     /// An actor that `e` has to do with.
     pub fn about(&self, e: &Expr) -> Option<String> {
-        self.actor(e, 0)
+        self.actor(e, &mut BTreeSet::new())
     }
 
     fn from(&self, e: &Expr, depth: usize) -> From {
@@ -123,7 +123,7 @@ impl Detailed {
             }
             _ => None,
         };
-        all.unwrap_or_else(|| match self.actor(e, depth) {
+        all.unwrap_or_else(|| match self.about(e) {
             Some(name) => From::Unclear(name),
             None => From::Values,
         })
@@ -139,17 +139,23 @@ impl Detailed {
     /// Whether `e` has nothing to do with a copy of an actor. Then its fields
     /// are those of a record.
     fn plain(&self, e: &Expr, hidden: &[Bound]) -> bool {
-        self.actor(e, 0).is_none() && settled(e, hidden)
+        self.about(e).is_none() && settled(e, hidden)
     }
 
-    /// An actor whose copies are in the values of a type.
+    /// An actor that a name has to do with: its own, or one whose copies are in
+    /// the values of a type or constant. `seen` has the names that were looked
+    /// at before.
     fn actor_in(&self, name: &str, seen: &mut BTreeSet<String>) -> Option<String> {
         if self.actors.contains_key(name) {
             return Some(name.into());
         }
-        let def = self.types.get(name)?;
-        let new = seen.insert(name.into());
-        let names = names_inside(def).into_iter().filter(|_| new);
+        if !seen.insert(name.into()) {
+            return None;
+        }
+        if let Some(e) = self.stands_for(name, 0) {
+            return self.actor(e, seen);
+        }
+        let names = names_inside(self.types.get(name)?);
         names.into_iter().find_map(|n| self.actor_in(n, seen))
     }
 
@@ -170,41 +176,40 @@ impl Detailed {
         hidden.iter().cloned().chain(new).collect()
     }
 
-    /// An actor that `e` has to do with.
-    fn actor(&self, e: &Expr, depth: usize) -> Option<String> {
+    fn actor(&self, e: &Expr, seen: &mut BTreeSet<String>) -> Option<String> {
         if let ExprKind::Name(n) = &e.kind {
-            if self.actors.contains_key(&n.name) {
-                return Some(n.name.clone());
-            }
-            return match self.stands_for(&n.name, depth) {
-                Some(e) => self.actor(e, depth + 1),
-                None => self.actor_in(&n.name, &mut BTreeSet::new()),
-            };
+            return self.actor_in(&n.name, seen);
         }
         let (outside, _, inside) = parts(e);
         let mut parts = outside.into_iter().chain(inside);
-        parts.find_map(|e| self.actor(e, depth))
+        parts.find_map(|e| self.actor(e, seen))
     }
 
     /// The first thing in `e` that it must not use.
     pub fn finds(&self, e: &Expr, not: Not) -> Option<String> {
-        self.find(e, &[], not, 0)
+        self.find(e, &[], not, &mut BTreeSet::new())
     }
 
-    fn name(&self, name: &str, not: Not, depth: usize) -> Option<String> {
+    fn name(&self, name: &str, not: Not, seen: &mut BTreeSet<String>) -> Option<String> {
         if not == Not::Change && self.vars.contains(name) {
             return Some(format!("`{name}`"));
         }
-        let def = self.defs.get(name).filter(|_| depth != MOST_CALLS)?;
+        let def = self.defs.get(name).filter(|_| seen.insert(name.into()))?;
         // One whose type has no actor has nothing to do with copies.
         let has = |n: &str| self.actor_in(n, &mut BTreeSet::new()).is_some();
         let plain = |p: &Param| !type_names(&p.ty).into_iter().any(has);
         let param = |p: &Param| (p.name.name.clone(), plain(p));
         let params: Vec<_> = def.params.iter().map(param).collect();
-        self.find(&def.body, &params, not, depth + 1)
+        self.find(&def.body, &params, not, seen)
     }
 
-    fn find(&self, e: &Expr, hidden: &[Bound], not: Not, depth: usize) -> Option<String> {
+    fn find(
+        &self,
+        e: &Expr,
+        hidden: &[Bound],
+        not: Not,
+        seen: &mut BTreeSet<String>,
+    ) -> Option<String> {
         let own = match &e.kind {
             ExprKind::Unary { op, .. } => match op {
                 UnaryOp::Was => Some("`was`".to_owned()),
@@ -213,7 +218,7 @@ impl Detailed {
             },
             ExprKind::LastStep(_) => Some("`last step is`".to_owned()),
             ExprKind::Name(n) if hidden.iter().all(|(h, _)| *h != n.name) => {
-                self.name(&n.name, not, depth)
+                self.name(&n.name, not, seen)
             }
             _ if not == Not::Steps => None,
             ExprKind::Field { base, field }
@@ -231,7 +236,7 @@ impl Detailed {
         let mut found = own;
         for (parts, hidden) in [(outside, hidden), (inside, &inner)] {
             for part in parts {
-                found = found.or_else(|| self.find(part, hidden, not, depth));
+                found = found.or_else(|| self.find(part, hidden, not, seen));
             }
         }
         found

@@ -14,10 +14,8 @@ var x: 0..9 = 0
 var name: map 0..2 to 0..2 = {k: 0 for k in 0..2}
 refines "simple.qed" where A.n means map a in A: 1
 =====
-type R = { n: 0..9 }
-actor A count 2:
-  var n: 0..9 = 0
-var x: 0..9 = 0
-var name: map (0..2) to (0..2) = (map-for k: 0 [k in (.. 0 2)])
-expect "starts like simple.qed": (and (and (all [me'1 in A] (== ([] (map-of [a in A] 1) me'1) 0)) (== x 0)) (== name (map-for k'2: 0 [k'2 in (.. 0 2)])))
-expect "each step is a step of simple.qed": (always (or (and (and (== (map-of [a in A] 1) (was (map-of [a in A] 1))) (== x (was x))) (== name (was name))) (some [a'4 in A] (and (in (. ([] (was name) 1) n) (.. 0 9)) (and (and (== (map-of [a in A] 1) (was (map-of [a in A] 1))) (== x (. ([] (was name) 1) n))) (== name (was name)))))))
+error: simple.qed, line 8: `refines` does not support `.n` here: its type is not clear
+ --> 6:9
+  |
+6 | refines "simple.qed" where A.n means map a in A: 1
+  |         ^^^^^^^^^^^^

@@ -319,8 +319,8 @@ impl Simple<'_> {
 
     /// `copy is at step`, or `copy is done`.
     pub(super) fn is_at(&mut self, copy: &Expr, step: Option<&Ident>, env: &Env) -> Res<Expr> {
-        let ty = self.ty_of(copy, env).map(|ty| self.present(&ty).kind);
-        let actor = match ty {
+        let ty = self.ty_of(copy, env).and_then(|ty| self.present(&ty));
+        let actor = match ty.map(|ty| ty.kind) {
             Some(TypeKind::Named(n)) => self.actors.get_key_value(&n.name),
             _ => None,
         };
