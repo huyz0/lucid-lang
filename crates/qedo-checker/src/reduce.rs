@@ -145,7 +145,7 @@ impl Plan {
         let mut places = Vec::new();
         let mut unit = Vec::new();
         for (u, x) in m.units.iter().enumerate() {
-            at.push(add_places(m, x, &mut places)?);
+            at.push(add_places(m, x, &mut places));
             unit.resize(places.len(), u);
         }
         let n = places.len();
@@ -264,7 +264,8 @@ impl Plan {
         let hidden: Vec<bool> = (0..steps.len())
             .map(|u| self.hidden(s, &steps[u]))
             .collect();
-        let mut best: Option<(usize, Bits)> = None;
+        // The fewest units that take a step, and the set they are in.
+        let (mut fewest, mut best) = (enabled, None);
         'seed: for seed in (0..steps.len()).filter(|&u| acts(u) && hidden[u]) {
             let mut set = vec![0; present.len()];
             put(&mut set, here[seed]);
@@ -276,7 +277,7 @@ impl Plan {
                     &self.wakes[p]
                 } else {
                     count += 1;
-                    if !hidden[u] || best.as_ref().is_some_and(|b| count >= b.0) {
+                    if !hidden[u] || count >= fewest {
                         continue 'seed;
                     }
                     if self.ready(m, s, p) {
@@ -294,14 +295,12 @@ impl Plan {
                     }
                 }
             }
-            if count < enabled {
-                best = Some((count, set));
-                if count == 1 {
-                    break;
-                }
+            (fewest, best) = (count, Some(set));
+            if count == 1 {
+                break;
             }
         }
-        let (_, set) = best?;
+        let set = best?;
         Some(here.iter().map(|&p| has(&set, p)).collect())
     }
 
@@ -381,7 +380,7 @@ fn queue(m: &Model, slot: usize) -> Option<&Channel> {
 }
 
 /// Adds the places of unit `x` to `places`.
-fn add_places(m: &Model, x: &Unit, places: &mut Vec<Place>) -> Result<At, &'static str> {
+fn add_places(m: &Model, x: &Unit, places: &mut Vec<Place>) -> At {
     let mut now = Access::default();
     let actor = x.owner.map(|(a, c)| (&m.actors[a as usize], c));
     if let Some((actor, c)) = actor {
@@ -395,10 +394,10 @@ fn add_places(m: &Model, x: &Unit, places: &mut Vec<Place>) -> Result<At, &'stat
     match &x.kind {
         UnitKind::Program { prog, .. } => {
             let p = &m.programs[*prog as usize];
-            let (part, _) = segment(m, p, 0, x.owner, false, now)?;
+            let (part, _) = segment(m, p, 0, x.owner, false, now);
             let i = places.len();
             places.push(part);
-            return Ok(At::Always(i));
+            return At::Always(i);
         }
         UnitKind::Process => return process_places(m, x, now, places),
         UnitKind::Ignore { chan, instance, .. } => {
@@ -435,7 +434,7 @@ fn add_places(m: &Model, x: &Unit, places: &mut Vec<Place>) -> Result<At, &'stat
         sends,
         one_take: true,
     });
-    Ok(At::Always(places.len() - 1))
+    At::Always(places.len() - 1)
 }
 
 /// The stored locals of a copy's process.
@@ -448,12 +447,7 @@ fn locals(actor: &Actor, c: u32, out: &mut Access) {
 }
 
 /// The places of a process: one for each step, and one for its end.
-fn process_places(
-    m: &Model,
-    x: &Unit,
-    guard: Access,
-    places: &mut Vec<Place>,
-) -> Result<At, &'static str> {
+fn process_places(m: &Model, x: &Unit, guard: Access, places: &mut Vec<Place>) -> At {
     let (a, c) = x.owner.expect("a process belongs to a copy");
     let actor = &m.actors[a as usize];
     let p = actor.process.as_ref().expect("a process");
@@ -469,7 +463,7 @@ fn process_places(
         if steps.iter().any(|s| s.0 == from) {
             continue;
         }
-        let (part, next) = segment(m, prog, from, x.owner, true, guard.clone())?;
+        let (part, next) = segment(m, prog, from, x.owner, true, guard.clone());
         todo.extend(&next);
         steps.push((from, part, next));
     }
@@ -511,7 +505,7 @@ fn process_places(
         sends: None,
         one_take: false,
     });
-    Ok(At::Process(pc, by, places.len() - 1))
+    At::Process(pc, by, places.len() - 1)
 }
 
 /// What the step that starts at `from` may touch besides `guard` (its
@@ -523,22 +517,18 @@ fn segment(
     me: Option<(u32, u32)>,
     process: bool,
     guard: Access,
-) -> Result<(Place, Vec<usize>), &'static str> {
+) -> (Place, Vec<usize>) {
     let mut now = guard;
     let (mut sends, mut takes, mut loops) = (0, 0, false);
     let mut next = Vec::new();
     let mut done = BTreeSet::new();
     let mut todo = vec![from];
-    let mut unknown = false;
     while let Some(pc) = todo.pop() {
         if !done.insert(pc) {
             continue;
         }
         let i = &prog.code[pc].i;
-        visit::instruction(i, &mut |e, _| {
-            unknown |= looks_at_steps(m, e);
-            reads(m, e, me, &mut now);
-        });
+        visit::instruction(i, &mut |e, _| reads(m, e, me, &mut now));
         match i {
             I::Assign { target, op, .. } => {
                 let set = matches!(op, qedo_core::ast::AssignOp::Set);
@@ -599,9 +589,6 @@ fn segment(
             I::Stop | I::End | I::Fail(_) => {}
         }
     }
-    if unknown {
-        return Err("a step looks at the step before");
-    }
     for (slot, _) in std::mem::take(&mut now.places) {
         now.add(slot, None, READ);
     }
@@ -611,7 +598,7 @@ fn segment(
         sends: (!loops).then_some(sends),
         one_take: takes <= 1 && !loops,
     };
-    Ok((place, next))
+    (place, next)
 }
 
 /// The queues that `chan` may name.
@@ -684,12 +671,6 @@ fn key(m: &Model, v: Value) -> Value {
 /// Whether some part of `e`, or of a definition it uses, satisfies `hit`.
 fn any_part(m: &Model, e: &E, hit: &dyn Fn(&E) -> bool) -> bool {
     crate::explore::reaches(&m.defs, e, hit)
-}
-
-fn looks_at_steps(m: &Model, e: &E) -> bool {
-    any_part(m, e, &|x| {
-        matches!(x.k, K::Was(_) | K::LastStep(_) | K::Enabled(_))
-    })
 }
 
 /// The value of `e` if it is the same in every state (for the copy `me`).
@@ -788,4 +769,203 @@ fn positions(m: &Model, who: Option<Value>, label: Option<Sym>, out: &mut Access
             }
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn model(src: &str) -> Model {
+        let parsed = qedo_core::parse(src);
+        assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+        crate::compile::compile(src, &parsed.model)
+            .unwrap_or_else(|d| panic!("{}", d[0].render(src)))
+            .remove(0)
+    }
+
+    /// `x r` for a slot that is read, `x[1] w` for an element that is
+    /// written, `net t` and `net a` for messages taken and added.
+    fn shown(m: &Model, a: &Access) -> String {
+        let mut out = Vec::new();
+        for (&slot, uses) in &a.uses {
+            for (key, how) in uses {
+                let key = match key {
+                    Some(Value::Sym(f)) => format!(".{}", m.syms.name(*f)),
+                    Some(k) => format!("[{}]", m.show(k)),
+                    None => String::new(),
+                };
+                let how: String = [(READ, 'r'), (WRITE, 'w'), (TAKE, 't'), (APPEND, 'a')]
+                    .iter()
+                    .filter(|(h, _)| how & h != 0)
+                    .map(|(_, c)| *c)
+                    .collect();
+                out.push(format!("{}{key} {how}", m.slots[slot].name));
+            }
+        }
+        out.join(", ")
+    }
+
+    /// For each place of each unit: what its step touches and, if there is
+    /// more, what it may touch later.
+    fn touches(src: &str) -> String {
+        let m = model(src);
+        let mut out = String::new();
+        for u in &m.units {
+            let mut places = Vec::new();
+            add_places(&m, u, &mut places);
+            for p in &places {
+                let (now, ever) = (shown(&m, &p.now), shown(&m, &p.ever));
+                let sends = p.sends.map_or("many".into(), |n| n.to_string());
+                out += &format!("{}: {now}; sends {sends}, one take {}", u.name, p.one_take);
+                if now != ever {
+                    out += &format!("; later {ever}");
+                }
+                out += "\n";
+            }
+        }
+        out
+    }
+
+    /// What each kind of step touches, as read off the models by hand in
+    /// `tests/reduce/touches.out`. (`UPDATE_GOLDEN=1` rewrites it.)
+    #[test]
+    fn what_steps_touch() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/reduce/touches.out");
+        let got: String = MODELS
+            .iter()
+            .map(|src| format!("{src}\n{}\n", touches(src)))
+            .collect();
+        if std::env::var_os("UPDATE_GOLDEN").is_some() {
+            std::fs::write(path, &got).unwrap();
+        }
+        let want = std::fs::read_to_string(path).unwrap();
+        for (g, w) in got.lines().zip(want.lines()) {
+            assert_eq!(g, w);
+        }
+        assert_eq!(got.len(), want.len());
+    }
+
+    const MODELS: &[&str] = &[
+        "type R = { p: 0..3, q: 0..3 }
+var g: 0..3 = 0
+var h: 0..3 = 0
+var r: R = R { p: 0, q: 0 }
+var m: map 1..3 to 0..3 = map i in 1..3: 0
+var who: A or none = none
+def low() = min(g, 1)
+def at(i: 1..3) = m[i]
+actor A count 2:
+    var x: 0..3 = 0
+    action Own:
+        x = 1
+    action More:
+        x += h
+    action Read:
+        when g == 1 and r.p == 2
+        x = m[me.id] + m[x]
+    action Write:
+        r.q = 1
+        m[me.id + 1] = 1
+        m[me] += 1
+        m[g] = 2
+    action Other:
+        A[3 - me.id].x = 1
+        x = A[1].x
+    action Any:
+        pick p from A
+        p.x = 1
+        who = p
+    action Defs:
+        x = low()
+        g = at(2)
+    action Two:
+        x = m[g + h]
+    action Before:
+        when was h == 1
+        x = 1
+",
+        "type K = left | right
+var m: map K to 0..3 = map k in K: 0
+actor A in K:
+    action Do:
+        m[me] = 1
+    action Go:
+        m[me.id] = 1
+",
+        "type Msg = M(n: 0..3) | N
+channel spare: Msg max 1
+channel net: Msg max 3 (lossy, duplicate)
+channel box per A: Msg max 3 (lossy, duplicate)
+actor A count 2 (may crash, restart resetting x):
+    var x: 0..3 = 0
+    var y: 0..3 = 0
+    timer t: 0..2
+    ignore N
+    process:
+        for k in 1..2:
+            start t for k
+            then
+        when t expired
+        y = 1
+        then here
+        receive M(n: n) from net
+        receive M(n: k) from net
+        x = n
+    action Three:
+        send N on net
+        send N on net
+        send N on net
+    action Loop:
+        for a in A:
+            send N on box[a]
+    action All:
+        broadcast N on box
+    action Mine:
+        send N on box[me]
+        send N on box[A[2]]
+    on M(n: n) from box[me]:
+        x = n
+    on M(n: n) from net:
+        if n > 1:
+            y = 1
+        else:
+            fail \"no\"
+",
+        "actor Boss:
+    process:
+        spawn W(n: 1)
+        then
+        spawn W(n: 2)
+actor W pool 2:
+    var n: 0..3 = 0
+    var o: 0..3 = 0
+    process:
+        n = 1
+        then
+        o = 1
+    action Do:
+        n = 2
+",
+        "var m: map 1..2 to 0..3 = map i in 1..2: 0
+actor A count 2:
+    var x: 0..3 = 0
+    var y: 0..3 = 0
+    process:
+        x = 1
+        then mid
+        when A[3 - me.id] is at mid or A[3 - me.id] is done
+        y = 1
+        then
+        match x:
+            case 1:
+                y = 2
+            case _:
+                stop
+        assert y == 2
+    action At:
+        m[1 if A[1] is at mid else 2] = 1
+    action Peer:
+        m[3 - me.id] = 1
+",
+    ];
 }

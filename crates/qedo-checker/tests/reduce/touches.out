@@ -1,0 +1,206 @@
+type R = { p: 0..3, q: 0..3 }
+var g: 0..3 = 0
+var h: 0..3 = 0
+var r: R = R { p: 0, q: 0 }
+var m: map 1..3 to 0..3 = map i in 1..3: 0
+var who: A or none = none
+def low() = min(g, 1)
+def at(i: 1..3) = m[i]
+actor A count 2:
+    var x: 0..3 = 0
+    action Own:
+        x = 1
+    action More:
+        x += h
+    action Read:
+        when g == 1 and r.p == 2
+        x = m[me.id] + m[x]
+    action Write:
+        r.q = 1
+        m[me.id + 1] = 1
+        m[me] += 1
+        m[g] = 2
+    action Other:
+        A[3 - me.id].x = 1
+        x = A[1].x
+    action Any:
+        pick p from A
+        p.x = 1
+        who = p
+    action Defs:
+        x = low()
+        g = at(2)
+    action Two:
+        x = m[g + h]
+    action Before:
+        when was h == 1
+        x = 1
+
+A[1].Own: A[1].x w; sends 0, one take true
+A[1].More: h r, A[1].x rw; sends 0, one take true
+A[1].Read: g r, r.p r, m[1] r, m r, A[1].x rw; sends 0, one take true
+A[1].Write: g r, r.q rw, m[2] rw, m[1] rw, m rw; sends 0, one take true
+A[1].Other: A[1].x rw, A[2].x w; sends 0, one take true
+A[1].Any: who w, A[1].x w, A[2].x w; sends 0, one take true
+A[1].Defs: g rw, m r, A[1].x w; sends 0, one take true
+A[1].Two: g r, h r, m r, A[1].x w; sends 0, one take true
+A[1].Before: h r, A[1].x w; sends 0, one take true
+A[2].Own: A[2].x w; sends 0, one take true
+A[2].More: h r, A[2].x rw; sends 0, one take true
+A[2].Read: g r, r.p r, m[2] r, m r, A[2].x rw; sends 0, one take true
+A[2].Write: g r, r.q rw, m[3] rw, m[2] rw, m rw; sends 0, one take true
+A[2].Other: A[1].x rw, A[2].x w; sends 0, one take true
+A[2].Any: who w, A[1].x w, A[2].x w; sends 0, one take true
+A[2].Defs: g rw, m r, A[2].x w; sends 0, one take true
+A[2].Two: g r, h r, m r, A[2].x w; sends 0, one take true
+A[2].Before: h r, A[2].x w; sends 0, one take true
+
+type K = left | right
+var m: map K to 0..3 = map k in K: 0
+actor A in K:
+    action Do:
+        m[me] = 1
+    action Go:
+        m[me.id] = 1
+
+A[left].Do: m.left rw; sends 0, one take true
+A[left].Go: m.left rw; sends 0, one take true
+A[right].Do: m.right rw; sends 0, one take true
+A[right].Go: m.right rw; sends 0, one take true
+
+type Msg = M(n: 0..3) | N
+channel spare: Msg max 1
+channel net: Msg max 3 (lossy, duplicate)
+channel box per A: Msg max 3 (lossy, duplicate)
+actor A count 2 (may crash, restart resetting x):
+    var x: 0..3 = 0
+    var y: 0..3 = 0
+    timer t: 0..2
+    ignore N
+    process:
+        for k in 1..2:
+            start t for k
+            then
+        when t expired
+        y = 1
+        then here
+        receive M(n: n) from net
+        receive M(n: k) from net
+        x = n
+    action Three:
+        send N on net
+        send N on net
+        send N on net
+    action Loop:
+        for a in A:
+            send N on box[a]
+    action All:
+        broadcast N on box
+    action Mine:
+        send N on box[me]
+        send N on box[A[2]]
+    on M(n: n) from box[me]:
+        x = n
+    on M(n: n) from net:
+        if n > 1:
+            y = 1
+        else:
+            fail "no"
+
+A[1] process: A[1].y w, A[1].t rw, A[1] step rw, A[1] crashed r, A[1] local 0 rw, A[1] local 1 rw, A[1] local 2 rw, A[1] local 3 rw; sends many, one take false; later A[1].x w, A[1].y w, A[1].t rw, A[1] step rw, A[1] crashed r, net t, A[1] local 0 rw, A[1] local 1 rw, A[1] local 2 rw, A[1] local 3 rw
+A[1] process: A[1].y w, A[1].t rw, A[1] step rw, A[1] crashed r, A[1] local 0 rw, A[1] local 1 rw, A[1] local 2 rw, A[1] local 3 rw; sends many, one take false; later A[1].x w, A[1].y w, A[1].t rw, A[1] step rw, A[1] crashed r, net t, A[1] local 0 rw, A[1] local 1 rw, A[1] local 2 rw, A[1] local 3 rw
+A[1] process: A[1].x w, A[1] step rw, A[1] crashed r, net t, A[1] local 0 rw, A[1] local 1 rw, A[1] local 2 rw, A[1] local 3 rw; sends 0, one take false; later A[1].x w, A[1].y w, A[1].t rw, A[1] step rw, A[1] crashed r, net t, A[1] local 0 rw, A[1] local 1 rw, A[1] local 2 rw, A[1] local 3 rw
+A[1] process: A[1] step rw, A[1] crashed r, A[1] local 0 rw, A[1] local 1 rw, A[1] local 2 rw, A[1] local 3 rw; sends many, one take false; later A[1].x w, A[1].y w, A[1].t rw, A[1] step rw, A[1] crashed r, net t, A[1] local 0 rw, A[1] local 1 rw, A[1] local 2 rw, A[1] local 3 rw
+A[1].Three: A[1] crashed r, net a; sends 3, one take true
+A[1].Loop: A[1] crashed r, box[A[1]] a, box[A[2]] a; sends many, one take false
+A[1].All: A[1] crashed r, box[A[1]] a, box[A[2]] a; sends 1, one take true
+A[1].Mine: A[1] crashed r, box[A[1]] a, box[A[2]] a; sends 2, one take true
+A[1].on M: A[1].x w, A[1] crashed r, box[A[1]] t; sends 0, one take true
+A[1].on M: A[1].y w, A[1] crashed r, net t; sends 0, one take true
+A[1] ignores a message: A[1] crashed r, box[A[1]] t; sends 1, one take true
+A[1] ignores a message: A[1] crashed r, net t; sends 1, one take true
+A[1] crashes: A[1] crashed rw; sends 1, one take true
+A[1] restarts: A[1].x w, A[1].t w, A[1] step w, A[1] crashed rw, A[1] local 0 rw, A[1] local 1 rw, A[1] local 2 rw, A[1] local 3 rw; sends 1, one take true
+A[2] process: A[2].y w, A[2].t rw, A[2] step rw, A[2] crashed r, A[2] local 0 rw, A[2] local 1 rw, A[2] local 2 rw, A[2] local 3 rw; sends many, one take false; later A[2].x w, A[2].y w, A[2].t rw, A[2] step rw, A[2] crashed r, net t, A[2] local 0 rw, A[2] local 1 rw, A[2] local 2 rw, A[2] local 3 rw
+A[2] process: A[2].y w, A[2].t rw, A[2] step rw, A[2] crashed r, A[2] local 0 rw, A[2] local 1 rw, A[2] local 2 rw, A[2] local 3 rw; sends many, one take false; later A[2].x w, A[2].y w, A[2].t rw, A[2] step rw, A[2] crashed r, net t, A[2] local 0 rw, A[2] local 1 rw, A[2] local 2 rw, A[2] local 3 rw
+A[2] process: A[2].x w, A[2] step rw, A[2] crashed r, net t, A[2] local 0 rw, A[2] local 1 rw, A[2] local 2 rw, A[2] local 3 rw; sends 0, one take false; later A[2].x w, A[2].y w, A[2].t rw, A[2] step rw, A[2] crashed r, net t, A[2] local 0 rw, A[2] local 1 rw, A[2] local 2 rw, A[2] local 3 rw
+A[2] process: A[2] step rw, A[2] crashed r, A[2] local 0 rw, A[2] local 1 rw, A[2] local 2 rw, A[2] local 3 rw; sends many, one take false; later A[2].x w, A[2].y w, A[2].t rw, A[2] step rw, A[2] crashed r, net t, A[2] local 0 rw, A[2] local 1 rw, A[2] local 2 rw, A[2] local 3 rw
+A[2].Three: A[2] crashed r, net a; sends 3, one take true
+A[2].Loop: A[2] crashed r, box[A[1]] a, box[A[2]] a; sends many, one take false
+A[2].All: A[2] crashed r, box[A[1]] a, box[A[2]] a; sends 1, one take true
+A[2].Mine: A[2] crashed r, box[A[2]] a; sends 2, one take true
+A[2].on M: A[2].x w, A[2] crashed r, box[A[2]] t; sends 0, one take true
+A[2].on M: A[2].y w, A[2] crashed r, net t; sends 0, one take true
+A[2] ignores a message: A[2] crashed r, box[A[2]] t; sends 1, one take true
+A[2] ignores a message: A[2] crashed r, net t; sends 1, one take true
+A[2] crashes: A[2] crashed rw; sends 1, one take true
+A[2] restarts: A[2].x w, A[2].t w, A[2] step w, A[2] crashed rw, A[2] local 0 rw, A[2] local 1 rw, A[2] local 2 rw, A[2] local 3 rw; sends 1, one take true
+lose a message from net: net rw; sends many, one take true
+duplicate a message in net: net rw; sends many, one take true
+lose a message from box[A[1]]: box[A[1]] rw; sends many, one take true
+duplicate a message in box[A[1]]: box[A[1]] rw; sends many, one take true
+lose a message from box[A[2]]: box[A[2]] rw; sends many, one take true
+duplicate a message in box[A[2]]: box[A[2]] rw; sends many, one take true
+time passes: A[1].t rw, A[2].t rw; sends 1, one take true
+
+actor Boss:
+    process:
+        spawn W(n: 1)
+        then
+        spawn W(n: 2)
+actor W pool 2:
+    var n: 0..3 = 0
+    var o: 0..3 = 0
+    process:
+        n = 1
+        then
+        o = 1
+    action Do:
+        n = 2
+
+Boss process: Boss step rw, W[1].n w, W[1] alive rw, W[2].n w, W[2] alive rw; sends 0, one take true
+Boss process: Boss step rw, W[1].n w, W[1] alive rw, W[2].n w, W[2] alive rw; sends 0, one take true
+Boss process: Boss step rw; sends many, one take false; later 
+W[1] process: W[1].n w, W[1] step rw, W[1] alive r; sends 0, one take true; later W[1].n w, W[1].o w, W[1] step rw, W[1] alive rw
+W[1] process: W[1].n w, W[1].o w, W[1] step rw, W[1] alive rw; sends 0, one take true
+W[1] process: W[1] step rw, W[1] alive r; sends many, one take false; later W[1].n w, W[1].o w, W[1] step rw, W[1] alive rw
+W[1].Do: W[1].n w, W[1] alive r; sends 0, one take true
+W[2] process: W[2].n w, W[2] step rw, W[2] alive r; sends 0, one take true; later W[2].n w, W[2].o w, W[2] step rw, W[2] alive rw
+W[2] process: W[2].n w, W[2].o w, W[2] step rw, W[2] alive rw; sends 0, one take true
+W[2] process: W[2] step rw, W[2] alive r; sends many, one take false; later W[2].n w, W[2].o w, W[2] step rw, W[2] alive rw
+W[2].Do: W[2].n w, W[2] alive r; sends 0, one take true
+
+var m: map 1..2 to 0..3 = map i in 1..2: 0
+actor A count 2:
+    var x: 0..3 = 0
+    var y: 0..3 = 0
+    process:
+        x = 1
+        then mid
+        when A[3 - me.id] is at mid or A[3 - me.id] is done
+        y = 1
+        then
+        match x:
+            case 1:
+                y = 2
+            case _:
+                stop
+        assert y == 2
+    action At:
+        m[1 if A[1] is at mid else 2] = 1
+    action Peer:
+        m[3 - me.id] = 1
+
+A[1] process: A[1].x w, A[1] step rw; sends 0, one take true; later A[1].x rw, A[1].y rw, A[1] step rw, A[2] step r
+A[1] process: A[1].y w, A[1] step rw, A[2] step r; sends 0, one take true; later A[1].x r, A[1].y rw, A[1] step rw, A[2] step r
+A[1] process: A[1].x r, A[1].y rw, A[1] step rw; sends 0, one take true
+A[1] process: A[1] step rw; sends many, one take false; later 
+A[1].At: m rw, A[1] step r; sends 0, one take true
+A[1].Peer: m[2] rw; sends 0, one take true
+A[2] process: A[2].x w, A[2] step rw; sends 0, one take true; later A[1] step r, A[2].x rw, A[2].y rw, A[2] step rw
+A[2] process: A[1] step r, A[2].y w, A[2] step rw; sends 0, one take true; later A[1] step r, A[2].x r, A[2].y rw, A[2] step rw
+A[2] process: A[2].x r, A[2].y rw, A[2] step rw; sends 0, one take true
+A[2] process: A[2] step rw; sends many, one take false; later 
+A[2].At: m rw, A[1] step r; sends 0, one take true
+A[2].Peer: m[1] rw; sends 0, one take true
+

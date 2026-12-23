@@ -379,6 +379,19 @@ expect \"r\": never (y == 2)
 }
 
 #[test]
+fn long_processes() {
+    // More places than fit in one word of a set.
+    let wait = "        then\n        x = 1\n".repeat(70);
+    let long =
+        format!("actor Long:\n    var x: 0..3 = 0\n    process:\n        when g == 3\n{wait}");
+    let src = format!(
+        "var g: 0..3 = 0\n{long}{}",
+        two("", "x = 1\nthen\nx = g", "")
+    );
+    states(&src, 9, 5);
+}
+
+#[test]
 fn deadlocks_and_errors_are_found() {
     let forks = "var fork: map 1..3 to 1..3 or none = map i in 1..3: none
 actor P count 3:
