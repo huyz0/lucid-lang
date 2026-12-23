@@ -298,7 +298,13 @@ fn step_through_a_failure() {
 #[test]
 fn breakpoints_stop_at_the_step_around_a_line() {
     let path = example("transfer.qed");
-    // This editor counts lines from 0.
+    // Most editors count lines from 1.
+    let mut e = Editor::debug(json!({"program": path, "walk": true}));
+    let one = json!({"source": {"path": path}, "breakpoints": [{"line": 17}]});
+    let one = e.ask("setBreakpoints", one).unwrap();
+    assert_eq!(one["breakpoints"][0]["line"], 17);
+    e.close();
+    // This editor counts them from 0.
     let mut e = Editor::new(json!({"linesStartAt1": false}));
     let set = |e: &mut Editor, path: &str, lines: &[u64]| {
         let lines: Vec<_> = lines.iter().map(|l| json!({"line": l})).collect();
@@ -355,7 +361,7 @@ fn a_run_that_repeats_goes_round() {
     e.said();
     assert_eq!(e.go("continue").2, name);
     assert_eq!(e.go("continue").2, name, "once around");
-    assert_eq!(e.said(), "");
+    assert!(!e.said().contains("This run"));
     e.close();
 }
 
@@ -543,7 +549,10 @@ fn steps_of_a_module_have_the_line_that_names_it() {
          when got == 0\n    send Ping on c\n    got = 1\n",
     );
     let file = net.0.file_name().unwrap().to_str().unwrap();
-    let source = format!("var x: 0..9 = 7\nuse \"{file}\" as Net\naction Own:\n    x = 1\n");
+    let source = format!(
+        "var x: 0..9 = 7\nuse \"{file}\" as Net\naction Own:\n    x = 1\n\
+         expect \"sent\": possible Net.got == 1\n"
+    );
     let model = Model::new("around", &source);
     let mut e = Editor::debug(json!({"program": model.path(), "walk": true}));
     let steps = e.ask("qedo/steps", json!({})).unwrap();
@@ -561,6 +570,13 @@ fn steps_of_a_module_have_the_line_that_names_it() {
     let mut lost = lost.filter(|s| s["text"].as_str().unwrap().contains("lose"));
     let id = lost.next_back().unwrap()["id"].clone();
     assert_eq!(e.go_with("qedo/take", json!({"step": id})).1, 2);
+    e.close();
+    let mut e = Editor::debug(json!({"program": model.path(), "property": "sent"}));
+    assert!(e.said().ends_with("This run shows \"sent\".\n"));
+    e.close();
+    // Nothing is broken, and nobody asked for the run of a rule.
+    let mut e = Editor::debug(json!({"program": model.path()}));
+    assert!(e.said().contains("This run is yours"));
     e.close();
 }
 

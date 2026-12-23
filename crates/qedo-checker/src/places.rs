@@ -94,7 +94,7 @@ pub fn places(m: &Model) -> Vec<Place> {
                     out.push(Place {
                         key: Key::Step(a, at),
                         name: format!("{}.{label}", actor.name),
-                        start: start(code, at),
+                        start: code[at].span,
                         parts: parts(code, at),
                     });
                 }
@@ -127,22 +127,9 @@ pub fn key(m: &Model, state: &[Value], unit: u32) -> Option<Key> {
     }
 }
 
-/// The first thing that a process step does.
-fn start(code: &[Ins], at: usize) -> Span {
-    let mut pc = at;
-    // A loop has a `then`, so jumps alone do not go round.
-    while let I::Jump(to) = code[pc].i {
-        pc = to;
-    }
-    match code[pc].i {
-        I::End => code[at].span,
-        _ => code[pc].span,
-    }
-}
-
 /// Everything that a process step may do.
 fn parts(code: &[Ins], at: usize) -> Vec<Span> {
-    let first = start(code, at);
+    let first = code[at].span;
     let mut out = vec![Span::new(first.start as usize, first.start as usize)];
     for pc in crate::json::step_code(code, at) {
         let span = code[pc].span;
@@ -281,6 +268,25 @@ actor W:
     }
 
     #[test]
+    fn a_step_happened_if_it_did_before_the_loop() {
+        let src = "\
+var x: 0..9 = 0
+actor W:
+    process:
+        x = 1
+        then work
+        for i in 1..2:
+            when i == 1
+            x = 7
+            then work
+";
+        let report = crate::check(src).unwrap().remove(0);
+        let all = report.coverage.iter();
+        let all: Vec<_> = all.map(|c| (c.place.name.as_str(), c.happened)).collect();
+        assert_eq!(all, [("W.start", true), ("W.work", true)]);
+    }
+
+    #[test]
     fn a_step_leads_to_its_place() {
         let parsed = qedo_core::parse(SRC);
         let m = crate::compile::compile(SRC, &parsed.model)
@@ -294,5 +300,8 @@ actor W:
         assert_eq!(names[..2], [Some("Up"), Some("Never")]);
         assert_eq!(names[2..4], copy);
         assert_eq!(names[4..], copy);
+        // Copies of an actor share their places.
+        let once: Vec<_> = all.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(once, ["Up", "Never", "W.start", "W.rest", "W.on Ping"]);
     }
 }
