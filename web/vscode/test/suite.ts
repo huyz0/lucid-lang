@@ -1,6 +1,6 @@
 // What people do with the extension, in a real VS Code.
 import assert from "node:assert/strict";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import Mocha from "mocha";
 import * as vscode from "vscode";
@@ -397,6 +397,27 @@ expect "": always x`;
     await vscode.commands.executeCommand(
       "workbench.action.revertAndCloseActiveEditor",
     );
+  });
+
+  it("finds the models of a folder that is moved in or replaced", async () => {
+    const outside = join(folder().fsPath, "..", "outside");
+    const moved = file("moved").fsPath;
+    const id = (name: string) => file(`moved/deep/${name}`).toString();
+    const has = (name: string) => api.controller.items.get(id(name));
+    const move = async (name: string) => {
+      await mkdir(join(outside, "deep"), { recursive: true });
+      await writeFile(join(outside, "deep", name), "var x: 0..1 = 0\n");
+      await rm(moved, { recursive: true, force: true });
+      await rename(outside, moved);
+      await until("model", () => has(name));
+    };
+    await move("first.qed");
+    // No search may be left that finds the second one by chance.
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await move("second.qed");
+    await until("deletion", () => !has("first.qed"));
+    await rm(moved, { recursive: true });
+    await until("deletion", () => !has("second.qed"));
   });
 
   it("forgets the models of a folder that is deleted", async () => {
