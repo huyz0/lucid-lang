@@ -9,7 +9,7 @@
 //!   is given. `--simulate` follows random runs instead of every state
 //!   (`--runs`, `--seed`, `--max-depth` steps each); `--max-states` and
 //!   `--max-depth` replace the model's own limits. `--disk DIR` keeps
-//!   explored states in DIR instead of memory and writes a checkpoint there
+//!   states and steps in DIR instead of memory and writes a checkpoint there
 //!   every `--checkpoint-every` (default 10m) and when the time limit
 //!   stops the search; `--resume` continues from it. The exit code is 0 when
 //!   every property holds, 1 when one fails, 2 for a mistake in the model or

@@ -1,4 +1,4 @@
-//! Keeping explored states on disk (Unix only).
+//! Keeping states and steps on disk (Unix only).
 //!
 //! A full segment of encoded states is appended to a file and mapped back
 //! into memory read-only, so its bytes are read exactly as before but the

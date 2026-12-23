@@ -568,7 +568,7 @@ pub struct Options {
     pub max_states: Option<usize>,
     /// `Some(false)` turns symmetry reduction off.
     pub symmetry: Option<bool>,
-    /// Keep explored states on disk and write checkpoints (Unix only;
+    /// Keep states and steps on disk and write checkpoints (Unix only;
     /// elsewhere states stay in memory and no checkpoint is written).
     pub disk: Option<DiskOptions>,
     /// Store every step, even in a large graph whose rules do not need them.
@@ -578,7 +578,7 @@ pub struct Options {
     pub load: Option<LoadFn>,
 }
 
-/// Where and how to keep states on disk (see [`Options::disk`]).
+/// Where and how to keep states and steps on disk (see [`Options::disk`]).
 #[derive(Clone, Debug)]
 pub struct DiskOptions {
     /// The directory for the files with states and steps and the checkpoint
@@ -1741,8 +1741,8 @@ impl<'m> Builder<'m> {
 /// the order steps are added). With `engine simulate`, random runs replace
 /// the breadth-first search (see [`simulate`]).
 ///
-/// With [`Options::disk`], states are kept on disk and checkpoints written;
-/// the only error is a checkpoint that cannot be resumed from (or a
+/// With [`Options::disk`], states and steps are kept on disk and checkpoints
+/// written; the only error is a checkpoint that cannot be resumed from (or a
 /// directory that cannot be used).
 pub fn explore_with(
     m: &Model,
