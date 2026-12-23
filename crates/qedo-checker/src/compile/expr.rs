@@ -151,7 +151,7 @@ impl Compiler<'_> {
                     let l = self.expr(cx, lhs);
                     let r = self.expr(cx, rhs);
                     if matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::In | BinaryOp::NotIn) {
-                        self.comparable(cx, *op, (lhs, &l), (rhs, &r));
+                        self.comparable(cx, *op, e.span, (lhs, &l), (rhs, &r));
                     }
                     K::Binary(*op, b(l), b(r))
                 }
@@ -565,47 +565,53 @@ impl Compiler<'_> {
 
     /// The actor whose copy `e` is, where it is plain to see.
     fn actor_of(&self, cx: &Cx, e: &E) -> Option<u32> {
-        match self.ty_of(cx, e)? {
-            Ty::Actor { actor, .. } => Some(actor),
-            Ty::OneOf(s) => {
-                let mut copies = s.iter().map(|v| match v {
-                    Value::Actor(a, _) => Some(*a),
-                    _ => None,
-                });
-                let first = copies.next()??;
-                copies.all(|a| a == Some(first)).then_some(first)
-            }
-            _ => None,
-        }
+        infer::actor_of(&self.ty_of(cx, e)?)
     }
 
     /// Reports `l == r`, `l != r`, `l in r` or `l not in r` when the two sides
     /// can never be equal, whatever the state.
-    fn comparable(&mut self, cx: &Cx, op: BinaryOp, l: (&ast::Expr, &E), r: (&ast::Expr, &E)) {
+    fn comparable(
+        &mut self,
+        cx: &Cx,
+        op: BinaryOp,
+        span: Span,
+        l: (&ast::Expr, &E),
+        r: (&ast::Expr, &E),
+    ) {
         // A named constant may well be chosen so that a comparison is always
         // false (`const Limit = none`), and `for each` goes through values
-        // that differ from each other.
-        if self.is_const(cx, l.0) || self.is_const(cx, r.0) {
+        // that differ from each other. In a rule that `refines` made, only
+        // `none` and one of several names may well be chosen: a constant of
+        // another kind is a mistake in what the simpler model means.
+        let refined = self.refined == Some(span);
+        if !refined && (self.is_const(cx, l.0) || self.is_const(cx, r.0)) {
             return;
         }
-        let Some(lt) = self.ty_of(cx, l.1) else {
+        // `refines` compares a definition of the detailed model where the
+        // simpler model has a constant.
+        let ty = |e: &E| match &e.k {
+            K::Call(def, args) if refined && args.is_empty() => {
+                infer::ty_of(&self.m, &self.m.defs[*def as usize].body, &|_| None)
+            }
+            _ => self.ty_of(cx, e),
+        };
+        let Some(lt) = ty(l.1) else {
             return;
         };
+        // Each item written out must make sense.
+        let unlike = |t: &Ty| !infer::may_equal(&self.m, &lt, t);
         let rt = match (op, &r.1.k) {
-            (BinaryOp::Eq | BinaryOp::Ne, _) => self.ty_of(cx, r.1),
-            // Each item written out must make sense.
-            (_, K::Set(items) | K::List(items)) => {
-                let types: Vec<Ty> = items.iter().filter_map(|i| self.ty_of(cx, i)).collect();
-                types
-                    .into_iter()
-                    .find(|t| !infer::may_equal(&self.m, &lt, t))
-            }
-            _ => self.ty_of(cx, r.1).and_then(infer::element_ty),
+            (BinaryOp::Eq | BinaryOp::Ne, _) => ty(r.1),
+            (_, K::Set(items) | K::List(items)) => items.iter().filter_map(ty).find(unlike),
+            (_, K::MapLit(pairs)) => pairs.iter().filter_map(|(key, _)| ty(key)).find(unlike),
+            _ => ty(r.1).and_then(infer::element_ty),
         };
         let Some(rt) = rt else {
             return;
         };
-        if !infer::may_equal(&self.m, &lt, &rt) {
+        let none = |t: &Ty| infer::only(t) == Some(Value::None);
+        let chosen = none(&lt) || none(&rt) || infer::named(&lt) && infer::named(&rt);
+        if !(refined && chosen) && !infer::may_equal(&self.m, &lt, &rt) {
             let m = self.synced();
             let side = |t: &Ty| infer::only(t).map_or_else(|| t.show(m), |v| m.show(&v));
             let msg = format!(

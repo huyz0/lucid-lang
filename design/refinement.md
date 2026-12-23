@@ -50,9 +50,13 @@ A path like `patterns/lock` names a [built-in model](patterns.md).
   `Client means Server` says that the servers are its copies, and
   `Client means {Server[1], Server[2]}` that these two are. Their ids are those
   of the detailed model too, whatever the simpler model counts. If they are of
-  another kind there, such as names in place of numbers, a use of `.id` in the
-  simpler model is an error. For `actor Helper in Client`, `Helper means Client`
-  works: the id of a helper is the client that it means.
+  another kind there, such as names in place of numbers, an action or process
+  that uses `.id` is an error, and a rule that does so is left out. For
+  `actor Helper in Client`, `Helper means Client` works: the id of a helper is
+  the client that it means.
+- A constant may mean a value of another kind. `Owners = 1..2` can mean a set of
+  names or `Worker`, the copies of an actor. A comparison that can then never be
+  true, such as `me.id == Boss` where `Boss` means `Server[1]`, is an error.
 - The simpler model's records, unions and named values must be declared in the
   detailed model with the same text. A name for another type, such as
   `type Small = 0..3`, may differ if none of these uses it. An actor or

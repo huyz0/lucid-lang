@@ -1,0 +1,43 @@
+actor Client count 2
+actor H in {{1}}:
+    var v: 0..1 = 0
+    action Up:
+        when me.id == me.id
+        v = 1
+-----
+actor Client count 2
+actor H in {[1]}:
+    var v: 0..1 = 0
+    action Up:
+        when me.id == me.id
+        v = 1
+-----
+actor Client count 2
+actor H in {{1: true}}:
+    var v: 0..1 = 0
+    action Up:
+        when me.id == me.id
+        v = 1
+=====
+actor Client count 2
+actor H in {(1, Client[1])}:
+    var v: 0..1 = 0
+refines "simple.qed"
+=====
+error: simple.qed, line 5: the ids of `H` are sets of numbers here, but tuples (numbers, copies of `Client`) in the detailed model
+ --> 4:9
+  |
+4 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 5: the ids of `H` are lists of numbers here, but tuples (numbers, copies of `Client`) in the detailed model
+ --> 4:9
+  |
+4 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 5: the ids of `H` are maps from numbers to truth values here, but tuples (numbers, copies of `Client`) in the detailed model
+ --> 4:9
+  |
+4 | refines "simple.qed"
+  |         ^^^^^^^^^^^^

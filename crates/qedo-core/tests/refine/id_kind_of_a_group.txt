@@ -1,0 +1,19 @@
+var x: 0..3 = 0
+actor H count 2:
+    action Go:
+        when me.id != 1
+        x = 1
+=====
+const Names = {ana, ben}
+const Groups = {g: Names for g in 1..2}
+var x: 0..3 = 0
+actor H in Groups[1]:
+    action Go:
+        x = 1
+refines "simple.qed"
+=====
+error: simple.qed, line 4: the ids of `H` are numbers here, but names in the detailed model
+ --> 7:9
+  |
+7 | refines "simple.qed"
+  |         ^^^^^^^^^^^^

@@ -1,0 +1,20 @@
+type Edge = { from: 0..1, to: 0..1 }
+var last: 0..3 = 0
+actor Q in {e for e in Edge if e.from != e.to}:
+    action Go:
+        last = me.id.from
+=====
+type Edge = { from: 0..1, to: 0..1 }
+var last: 0..3 = 0
+actor Q in {e for e in Edge if e.from != e.to}:
+    action Go:
+        last = me.id.from
+refines "simple.qed"
+=====
+type Edge = { from: 0..1, to: 0..1 }
+var last: 0..3 = 0
+actor Q in (set-for e [e in Edge] if (!= (. e from) (. e to))):
+  action Go:
+    last = (. (. me id) from)
+expect "starts like simple.qed": (== last 0)
+expect "each step is a step of simple.qed": (always (or (== last (was last)) (some [me'2 in Q] (and (in (. (. me'2 id) from) (.. 0 3)) (== last (. (. me'2 id) from))))))

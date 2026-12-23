@@ -1,0 +1,89 @@
+const Q = first([{ana}])
+actor Client count 2
+actor H in {r for r in Q}:
+    var v: 0..1 = 0
+    action Up:
+        when me.id == me.id
+        v = 1
+-----
+const Q = first([Client])
+actor Client count 2
+actor H in {r for r in Q}:
+    var v: 0..1 = 0
+    action Up:
+        when me.id == me.id
+        v = 1
+=====
+const Q = first([{ana}])
+actor Client count 2
+actor H in {r for r in Q}:
+    var v: 0..1 = 0
+refines "simple.qed"
+-----
+const Q = first([{ana}])
+actor Client count 2
+actor H in {k for k in Q}:
+    var v: 0..1 = 0
+refines "simple.qed"
+-----
+const Q = first([{ana}])
+actor Client count 2
+actor H in {r for r in Q}:
+    var v: 0..1 = 0
+refines "simple.qed" where Q means first([{ana}])
+-----
+const Q = first([{ana}])
+actor Client count 2
+refines "simple.qed" where:
+    H means {k for k in Q}
+    H.v means map k in Q: 0
+=====
+const Q = (call first (list (set ana)))
+actor Client count 2:
+actor H in (set-for r [r in Q]):
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'3 in H] (== ([] (map-of [c'2 in H] (. c'2 v)) me'3) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c'2 in H] (. c'2 v)) (was (map-of [c'2 in H] (. c'2 v)))) (some [me'5 in H] (and (== (. me'5 id) (. me'5 id)) (and (in me'5 H) (and (in 1 (.. 0 1)) (== (map-of [c'2 in H] (. c'2 v)) (map-of [k'6 in H] (if (== k'6 me'5) 1 ([] (was (map-of [c'2 in H] (. c'2 v))) k'6))))))))))
+-----
+error: simple.qed, line 6: it is not clear that the ids of `H` are the same in both models
+ --> 5:9
+  |
+5 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 6: it is not clear that the ids of `H` are the same in both models
+ --> 5:9
+  |
+5 | refines "simple.qed" where Q means first([{ana}])
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 6: it is not clear that the ids of `H` are the same in both models
+ --> 3:9
+  |
+3 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+const Q = (call first (list (set ana)))
+actor Client count 2:
+actor H in (set-for r [r in Q]):
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'3 in H] (== ([] (map-of [c'2 in H] (. c'2 v)) me'3) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c'2 in H] (. c'2 v)) (was (map-of [c'2 in H] (. c'2 v)))) (some [me'5 in H] (and (== (. me'5 id) (. me'5 id)) (and (in me'5 H) (and (in 1 (.. 0 1)) (== (map-of [c'2 in H] (. c'2 v)) (map-of [k'6 in H] (if (== k'6 me'5) 1 ([] (was (map-of [c'2 in H] (. c'2 v))) k'6))))))))))
+-----
+error: simple.qed, line 6: it is not clear that the ids of `H` are the same in both models
+ --> 5:9
+  |
+5 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 6: it is not clear that the ids of `H` are the same in both models
+ --> 5:9
+  |
+5 | refines "simple.qed" where Q means first([{ana}])
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 6: it is not clear that the ids of `H` are the same in both models
+ --> 3:9
+  |
+3 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^

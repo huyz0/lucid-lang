@@ -33,8 +33,13 @@ pub fn ty_of(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>) -> Option<Ty
         // `map k in K: e` builds a map.
         K::Quant {
             kind: QuantKind::Map,
+            domain,
+            body,
             ..
-        } => None,
+        } => {
+            let key = element_ty(ty(domain)?)?;
+            Some(Ty::Map(Box::new(key), Box::new(ty(body)?)))
+        }
         K::Quant {
             kind: QuantKind::Choose,
             domain,
@@ -82,11 +87,16 @@ pub fn ty_of(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>) -> Option<Ty
         }
         K::Field(b, f) => match present(ty(b)?) {
             Ty::Record(fs) => fs.iter().find(|(n, _)| n == f).map(|(_, t)| t.clone()),
-            Ty::Actor { actor, .. } => {
-                let var = *m.actors[actor as usize].var_index.get(f)?;
-                Some(var_ty(m, actor, var))
+            t => {
+                let actor = actor_of(&t)?;
+                let of = &m.actors[actor as usize];
+                Some(match (of.var_index.get(f), &of.keys) {
+                    (Some(&var), _) => var_ty(m, actor, var),
+                    // What is no variable is `id`.
+                    (None, Some(keys)) => Ty::OneOf(Arc::new(keys.iter().cloned().collect())),
+                    (None, None) => Ty::Int,
+                })
             }
-            _ => None,
         },
         K::Index(b, _) => match ty(b)? {
             Ty::Map(_, v) | Ty::List(v, _) => Some(*v),
@@ -113,6 +123,22 @@ fn present(t: Ty) -> Ty {
 pub fn only(t: &Ty) -> Option<Value> {
     match t {
         Ty::OneOf(s) if s.len() == 1 => s.iter().next().cloned(),
+        _ => None,
+    }
+}
+
+/// The actor whose copies have this type.
+pub fn actor_of(t: &Ty) -> Option<u32> {
+    match t {
+        Ty::Actor { actor, .. } => Some(*actor),
+        Ty::OneOf(s) => {
+            let mut copies = s.iter().map(|v| match v {
+                Value::Actor(a, _) => Some(*a),
+                _ => None,
+            });
+            let first = copies.next()??;
+            copies.all(|a| a == Some(first)).then_some(first)
+        }
         _ => None,
     }
 }
@@ -169,6 +195,17 @@ pub fn may_equal(m: &Model, a: &Ty, b: &Ty) -> bool {
         // An empty map equals the empty set.
         (Ty::Set(_), Ty::Map(..)) | (Ty::Map(..), Ty::Set(_)) => true,
         (x, y) => std::mem::discriminant(x) == std::mem::discriminant(y),
+    }
+}
+
+/// Whether all values of a type are names, or variants of a union.
+pub fn named(t: &Ty) -> bool {
+    match t {
+        Ty::Union(_) => true,
+        Ty::OneOf(s) => s
+            .iter()
+            .all(|v| matches!(v, Value::Sym(_) | Value::Variant(..))),
+        _ => false,
     }
 }
 

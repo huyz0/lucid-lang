@@ -135,6 +135,7 @@ fn refines(
         source,
         declared: declared(detailed),
         detailed: Detailed::new(detailed),
+        own: Detailed::new(&parsed.model),
         same: types(detailed),
         real: actors(detailed),
         actors: BTreeMap::new(),
@@ -244,8 +245,7 @@ fn declared(model: &Model) -> BTreeSet<String> {
 
 /// The items of a model, with each actor after the one whose copies its own
 /// copies belong to: `actor Helper in Client`.
-fn in_order(model: &Model) -> Vec<&Item> {
-    let names = Detailed::new(model);
+fn in_order<'m>(model: &'m Model, names: &Detailed) -> Vec<&'m Item> {
     let actor = |item: &Item| match &item.kind {
         ItemKind::Actor(a) => Some(a.name.name.clone()),
         _ => None,
@@ -317,6 +317,8 @@ struct Simple<'a> {
     /// The names of the detailed model.
     declared: BTreeSet<String>,
     detailed: Detailed,
+    /// The same about the simpler model.
+    own: Detailed,
     /// The types of the detailed model.
     same: BTreeMap<String, String>,
     /// The actors of the detailed model.
@@ -498,10 +500,6 @@ impl Simple<'_> {
     /// be `none`, and then the checker does not compare it with `none`.
     fn comparable(&self, a: Expr, b: Expr) -> (Expr, Expr) {
         let none = |e: &Expr| matches!(e.kind, ExprKind::None);
-        let maybe = |e| {
-            let yes = self.mk(ExprKind::Bool(true));
-            self.cond(yes, e, self.mk(ExprKind::None))
-        };
         if let (ExprKind::Tuple(x), ExprKind::Tuple(y)) = (&a.kind, &b.kind) {
             if x.len() == y.len() {
                 let parts = x.iter().zip(y);
@@ -511,10 +509,40 @@ impl Simple<'_> {
             }
         }
         match (none(&a), none(&b)) {
-            (true, false) => (a, maybe(b)),
-            (false, true) => (maybe(a), b),
+            (true, false) => (a, self.maybe(b)),
+            (false, true) => (self.maybe(a), b),
             _ => (a, b),
         }
+    }
+
+    /// A value that the checker compares with anything.
+    fn maybe(&self, e: Expr) -> Expr {
+        let yes = self.mk(ExprKind::Bool(true));
+        self.cond(yes, e, self.mk(ExprKind::None))
+    }
+
+    /// Whether the simpler model compares two fixed values that cannot be
+    /// equal, such as `Limit == unlimited` for `const Limit = 3`. It may, and
+    /// any other comparison like that is a mistake in a meaning.
+    fn odd(&self, op: BinaryOp, lhs: &Expr, rhs: &Expr, env: &Env) -> bool {
+        let locals = env.locals.iter().map(|l| l.name.as_str());
+        let hidden: Vec<_> = locals.chain(["me"]).collect();
+        let kinds = [lhs, rhs].map(|e| self.own.fixed(e, &hidden));
+        match (op, kinds) {
+            (BinaryOp::Eq | BinaryOp::Ne, [Some(a), Some(b)]) => a != b,
+            (BinaryOp::In | BinaryOp::NotIn, [Some(a), Some(b)]) => Some(a) != b.inside(),
+            _ => false,
+        }
+    }
+
+    /// A value and a set that it may be in, as for [`Simple::comparable`].
+    fn member(&self, mut one: Expr, mut set: Expr) -> (Expr, Expr) {
+        if let ExprKind::Set(es) = &mut set.kind {
+            for e in es {
+                (one, *e) = self.comparable(one, e.clone());
+            }
+        }
+        (one, set)
     }
 
     fn all_of(&self, parts: Vec<Expr>) -> Expr {
@@ -596,7 +624,7 @@ impl Simple<'_> {
                 _ => {}
             }
         }
-        for item in in_order(model) {
+        for item in in_order(model, &self.own) {
             match &item.kind {
                 ItemKind::Var(v) => {
                     let name = v.name.name.as_str();
@@ -643,10 +671,9 @@ impl Simple<'_> {
         loop {
             let before = self.other.len();
             for (name, text) in &types {
-                let mut words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
                 let declared = self.declared.contains(name);
                 let same = self.same.get(name) == Some(text);
-                if declared && (!same || words.any(|w| self.other.contains(w))) {
+                if declared && (!same || self.means_other(text)) {
                     self.other.insert(name.clone());
                 }
             }
@@ -804,27 +831,28 @@ impl Simple<'_> {
             return Err(Diagnostic::error(n.span, message).with_help(help));
         }
         let one = meaning.clone().unwrap_or_else(|| self.mk(ExprKind::Int(1)));
-        let kinds = match &ids {
-            Some(ids) => {
-                let has = match (&real, &meaning) {
-                    (Some(real), _) => self.detailed.ids(real),
-                    (None, meaning) => self.detailed.kind(meaning.as_ref().unwrap_or(ids)),
-                };
-                Some((self.detailed.kind(ids), has))
-            }
-            None => None,
+        // The ids of the copies, in the simpler and in the detailed model.
+        let wants = match &ids {
+            Some(ids) => self.detailed.kind(ids).and_then(Kind::inside),
+            None => Some(Kind::Number),
+        };
+        let has = match (&real, &meaning) {
+            (Some(real), _) => self.detailed.ids(real),
+            (None, Some(e)) => self.detailed.kind(e).and_then(Kind::inside),
+            (None, None) => None,
         };
         let copy = real.clone().map(Kind::Copy);
-        let ids_are = match kinds {
-            Some((Kind::Copy(of), _)) if copy == Some(Kind::Copy(of.clone())) => Ids::Own,
-            Some((wants, has)) if wants != has => Ids::Differ(match (&wants, &has) {
-                (Kind::Other(_), _) | (_, Kind::Other(_)) => {
-                    format!("it is not clear that the ids of `{name}` are the same in both models")
-                }
-                _ => {
-                    format!("the ids of `{name}` are {wants} here, but {has} in the detailed model")
-                }
-            }),
+        let same = |s: &Self| real.as_ref().is_some_and(|real| s.same_ids(name, real));
+        let ids_are = match (wants, has) {
+            // They are what the simpler model says.
+            _ if meaning.is_none() => Ids::Own,
+            (Some(wants), _) if Some(&wants) == copy.as_ref() => Ids::Own,
+            (Some(wants), Some(has)) if wants != has => Ids::Differ(format!(
+                "the ids of `{name}` are {wants} here, but {has} in the detailed model"
+            )),
+            (wants, has) if wants != has || wants.is_none() && !same(self) => Ids::Differ(format!(
+                "it is not clear that the ids of `{name}` are the same in both models"
+            )),
             _ if copy.is_some() => Ids::Field,
             _ => Ids::Own,
         };
@@ -937,6 +965,7 @@ impl Simple<'_> {
             }
             Some(Init::AnyOf(e)) => {
                 let set = self.expr(e, env)?;
+                let (value, set) = self.member(value, set);
                 self.binary(BinaryOp::In, value, set)
             }
             Some(Init::Any(_)) | None => return self.fits(&var.ty, value, true),
@@ -1879,6 +1908,31 @@ impl Simple<'_> {
 
     // ---- Expressions ----
 
+    /// Whether the copies of an actor have the same ids because both models
+    /// say so with the same text.
+    fn same_ids(&self, name: &str, real: &str) -> bool {
+        let text = |e: &Expr| {
+            let kind = ItemKind::Const {
+                name: self.ident(name),
+                value: e.clone(),
+            };
+            let span = self.file.span;
+            crate::outline(&Model {
+                items: vec![Item { kind, span }],
+                ..Model::default()
+            })
+        };
+        let one = self.own.members(name).map(text);
+        let same = one == self.detailed.members(real).map(text);
+        same && one.is_some_and(|text| !self.means_other(&text))
+    }
+
+    /// Whether the detailed model means something else with a name in a text.
+    fn means_other(&self, text: &str) -> bool {
+        let mut words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
+        words.any(|w| self.other.contains(w))
+    }
+
     /// A constant, or a name that both models must declare.
     fn known(&mut self, name: &Ident, span: Span) -> Res<Expr> {
         if let Some(meaning) = self.given.get(&name.name) {
@@ -1894,8 +1948,9 @@ impl Simple<'_> {
             return self.values(&TypeExpr { kind, span });
         }
         if self.declared.contains(&name.name) {
-            self.steady(&name.name, &self.name(&name.name))?;
-            return Ok(self.name(&name.name));
+            let meaning = self.name(&name.name);
+            self.steady(&name.name, &meaning)?;
+            return Ok(meaning);
         }
         if let Some(value) = self.consts.get(&name.name).cloned() {
             return self.expr(&value, &Env::default());
@@ -1996,15 +2051,16 @@ impl Simple<'_> {
             ExprKind::Binary { op, lhs, rhs }
                 if !matches!(op, BinaryOp::Until | BinaryOp::LeadsTo) =>
             {
+                let odd = self.odd(*op, lhs, rhs, env);
                 let (mut lhs, mut rhs) = (self.expr(lhs, env)?, self.expr(rhs, env)?);
+                if odd {
+                    lhs = self.maybe(lhs);
+                }
                 if matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
                     (lhs, rhs) = self.comparable(lhs, rhs);
                 }
-                if let (BinaryOp::In | BinaryOp::NotIn, ExprKind::Set(es)) = (op, &mut rhs.kind) {
-                    for e in es {
-                        let one = lhs.clone();
-                        (lhs, *e) = self.comparable(one, e.clone());
-                    }
+                if matches!(op, BinaryOp::In | BinaryOp::NotIn) {
+                    (lhs, rhs) = self.member(lhs, rhs);
                 }
                 return Ok(self.binary(*op, lhs, rhs));
             }

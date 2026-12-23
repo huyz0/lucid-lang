@@ -133,8 +133,11 @@ impl Compiler<'_> {
         for item in &ast.items {
             match &item.kind {
                 ItemKind::Expect { name, formula } => {
+                    // The parts of a rule that `refines` made are all there.
+                    self.refined = (formula.span == name.span).then_some(name.span);
                     let instances =
                         self.instances(formula, &mut |c, cx, body| c.classify(cx, body));
+                    self.refined = None;
                     self.m.properties.push(Property {
                         name: name.value.clone(),
                         span: item.span,

@@ -1,0 +1,19 @@
+const Names = {ana, ben}
+var x: 0..3 = 0
+actor H count 1:
+    action Go:
+        when me.id != 1
+        x = 1
+=====
+const Names = {ana, ben}
+var x: 0..3 = 0
+actor H in {1} | Names:
+    action Go:
+        x = 1
+refines "simple.qed"
+=====
+error: simple.qed, line 5: it is not clear that the ids of `H` are the same in both models
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^

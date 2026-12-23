@@ -1,0 +1,26 @@
+const Names = {ana, ben}
+const Limit = 3
+actor Client count 2:
+    var v: Names = ana
+var x: 0..1 = 0
+action A:
+    when Limit not in Names and Limit not in {ana} and Limit not in {4} and ana in Names
+    when Client[1].v == ana
+    x = 1
+=====
+const Names = {ana, ben}
+actor Client count 2:
+    var v: Names = ana
+var x: 0..1 = 0
+action A:
+    x = 1
+refines "simple.qed"
+=====
+const Names = (set ana ben)
+actor Client count 2:
+  var v: Names = ana
+var x: 0..1 = 0
+action A:
+  x = 1
+expect "starts like simple.qed": (and (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 v)) me'2) ana)) (== x 0))
+expect "each step is a step of simple.qed": (always (or (and (== (map-of [c'1 in Client] (. c'1 v)) (was (map-of [c'1 in Client] (. c'1 v)))) (== x (was x))) (and (and (and (and (not-in (if true 3 none) Names) (not-in (if true 3 none) (set ana))) (not-in 3 (set 4))) (in ana Names)) (and (== ([] (was (map-of [c'1 in Client] (. c'1 v))) ([] Client 1)) ana) (and (in 1 (.. 0 1)) (and (== (map-of [c'1 in Client] (. c'1 v)) (was (map-of [c'1 in Client] (. c'1 v)))) (== x 1)))))))

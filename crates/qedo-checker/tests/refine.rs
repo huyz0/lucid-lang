@@ -752,3 +752,150 @@ refines \"simple.qed\" (progress)
 ";
     assert_eq!(failures(simple, detailed), ["A happens as in simple.qed"]);
 }
+
+/// A constant may be of another kind in the detailed model, unless a comparison
+/// can then never be true.
+#[test]
+fn constants_of_another_kind() {
+    // Whether the detailed model refines a simpler one with this constant and
+    // this condition, in which the constant has this meaning.
+    let first = |constant: &str, when: &str, detailed: &str, meaning: &str| {
+        let simple = format!(
+            "const Names = {{slow, quick, unlimited}}
+{constant}
+var x: 0..3 = 0
+actor Client count 2:
+    var owner: 0..3 or none = none
+    action Go:
+        when {when}
+        x = 1
+"
+        );
+        let detailed = format!(
+            "const Names = {{slow, quick, unlimited}}
+{detailed}
+var x: 0..3 = 0
+actor Client count 2:
+    var owner: 0..3 or none = none
+    action Go:
+        x = 1
+refines \"simple.qed\"{meaning}
+"
+        );
+        match reports(&simple, &detailed) {
+            Ok(_) => failures(&simple, &detailed).join(", "),
+            Err(e) => e,
+        }
+    };
+    let never = |a: &str, b: &str| {
+        format!("these can never be equal: the left side is {a}, the right side is {b}")
+    };
+    let boss = "const Boss = 1";
+    let cases = [
+        (
+            boss,
+            "me.id != Boss",
+            "",
+            " where Boss means Client[1]",
+            never("int", "Client"),
+        ),
+        (
+            boss,
+            "Boss != me.id",
+            "",
+            " where Boss means Client[1]",
+            never("Client", "int"),
+        ),
+        (
+            boss,
+            "me.id != Boss",
+            "const Boss = Client[1]",
+            "",
+            never("int", "Client[1]"),
+        ),
+        (
+            boss,
+            "me.id != Boss",
+            "def Boss = Client[1]",
+            "",
+            never("int", "Client"),
+        ),
+        (
+            "const Set = {1}",
+            "me.id not in Set",
+            "const Set = {Client[1]}",
+            "",
+            never("int", "Client[1]"),
+        ),
+        (
+            "const Set = {1}",
+            "me.id not in Set",
+            "",
+            " where Set means {Client[1]}",
+            never("int", "Client"),
+        ),
+        (
+            "const Set = {1}",
+            "me.id not in Set",
+            "",
+            " where Set means Client",
+            never("int", "{Client[1], Client[2]}"),
+        ),
+        (
+            "const Map = {1: 0}",
+            "me.id not in Map",
+            "",
+            " where Map means {Client[1]: 0}",
+            never("int", "Client"),
+        ),
+        // `none` and other names may well be chosen.
+        (
+            boss,
+            "me.owner == Boss",
+            "const Boss = none",
+            "",
+            String::new(),
+        ),
+        (
+            "const Mode = fast",
+            "Mode != slow",
+            "const Mode = quick",
+            "",
+            String::new(),
+        ),
+        (
+            "const Mode = fast",
+            "Mode != slow",
+            "def Mode = quick",
+            "",
+            String::new(),
+        ),
+        // The simpler model itself may compare what is never equal.
+        (
+            "const Limit = 3",
+            "Limit != unlimited",
+            "",
+            "",
+            String::new(),
+        ),
+        (
+            "const Limit = 3",
+            "Limit not in {unlimited}",
+            "",
+            "",
+            String::new(),
+        ),
+        // The kind does not matter without a comparison.
+        (
+            "const All = {1, 2}",
+            "(count a in All: true) == 2",
+            "",
+            " where All means Client",
+            String::new(),
+        ),
+    ];
+    for (constant, when, detailed, meaning, expected) in cases {
+        let found = first(constant, when, detailed, meaning);
+        assert_eq!(found, expected, "{constant}, {when}, {detailed}{meaning}");
+    }
+}

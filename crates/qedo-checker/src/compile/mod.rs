@@ -428,6 +428,8 @@ pub(crate) struct Compiler<'a> {
     pub overrides: HashMap<String, Value>,
     pub globals: HashMap<String, G>,
     consts: HashMap<usize, Lazy<Value>>,
+    /// Where `refines` is, for a rule that it made.
+    refined: Option<Span>,
     types: HashMap<usize, Lazy<Ty>>,
     /// Fields of each variant with fields: name and type.
     pub variants: HashMap<Sym, Vec<(Sym, Ty)>>,
@@ -458,6 +460,7 @@ impl<'a> Compiler<'a> {
             overrides,
             globals: HashMap::new(),
             consts: HashMap::new(),
+            refined: None,
             types: HashMap::new(),
             variants: HashMap::new(),
             actor_scopes: vec![],
