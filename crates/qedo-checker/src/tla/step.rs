@@ -795,19 +795,24 @@ impl<'m> Writer<'m> {
     fn queue(&mut self, c: &ChanRef, cx: &mut Cx, sink: &mut Sink) -> R<(usize, Vec<String>)> {
         let ch = &self.m.channels[c.chan as usize];
         let var = self.slots[ch.base as usize].0;
+        // The one queue of a single actor is not a function.
+        let single = ch.per.is_none_or(|a| self.m.actors[a as usize].single);
         let mut at = vec![];
         if let Some(e) = &c.index {
             let x = self.expr(e, cx, None)?;
-            let x = self.with_copies(x);
-            if matches!(super::types::present(&x.ty), Ty::Actor { actor, .. } if Some(*actor) != ch.per)
-            {
-                return Err(Why::new(e.span, "this is a copy of another actor"));
+            let mut x = self.with_copies(x);
+            match *super::types::present(&x.ty) {
+                Ty::Actor { actor, .. } if Some(actor) != ch.per => {
+                    return Err(Why::new(e.span, "this is a copy of another actor"));
+                }
+                Ty::Actor { .. } => {}
+                // A number or key, which nothing looks at below.
+                _ if single => x = self.copy_at(ch.per.expect("an index"), x, e.span)?,
+                _ => {}
             }
             self.present(sink, &x);
             at.push(format!("[{}]", x.s));
         }
-        // The one queue of a single actor is not a function.
-        let single = ch.per.is_none_or(|a| self.m.actors[a as usize].single);
         Ok((var, if single { vec![] } else { at }))
     }
 

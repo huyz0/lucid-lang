@@ -524,22 +524,7 @@ impl Writer<'_> {
             }
             K::ActorIndex(a, i) => {
                 let i = self.expr(i, cx, None)?;
-                let ty = self.copy_ty(*a);
-                let actor = &self.m.actors[*a as usize];
-                if matches!(present(&i.ty), Ty::Actor { actor: b, .. } if a != b) {
-                    return fail("this is a copy of another actor");
-                }
-                let known = match (&i.ty, &actor.keys) {
-                    (Ty::Actor { actor: b, .. }, _) => a == b,
-                    (_, Some(keys)) => fits(self.m, &i.ty, &one_of(keys.iter().cloned())),
-                    _ => fits(self.m, &i.ty, &Ty::Range(1, actor.copies.into())),
-                };
-                if known {
-                    return Ok(X { ty, ..i });
-                }
-                let test = format!("{} \\in {}", i.at(OPERATOR), self.copies(*a));
-                let msg = format!("there is no such copy of {}", actor.name);
-                or_fail(&test, &i, &msg, ty)
+                self.copy_at(*a, i, span)?
             }
             K::Neg(x) => {
                 let x = self.expr(x, cx, None)?;
@@ -738,6 +723,32 @@ impl Writer<'_> {
             K::Fold { .. } => return fail("`fold` is not supported yet"),
             K::Enabled(_) => return fail("`enabled` is not supported yet"),
         })
+    }
+
+    /// The copy of actor `a` with the number or key `i`.
+    pub fn copy_at(&mut self, a: u32, i: X, span: Span) -> R<X> {
+        let ty = self.copy_ty(a);
+        let actor = &self.m.actors[a as usize];
+        let known = match (&i.ty, &actor.keys) {
+            (Ty::Actor { actor: b, .. }, _) => a == *b,
+            (_, Some(keys)) => fits(self.m, &i.ty, &one_of(keys.iter().cloned())),
+            _ => fits(self.m, &i.ty, &Ty::Range(1, actor.copies.into())),
+        };
+        if known {
+            return Ok(X { ty, ..i });
+        }
+        if matches!(present(&i.ty), Ty::Actor { actor: b, .. } if a != *b) {
+            return Err(super::Why::new(span, "this is a copy of another actor"));
+        }
+        // Variables of a single actor say nothing about the copy, so whoever
+        // uses one asks first whether it is there.
+        let ty = match actor.single {
+            true => Ty::Optional(Box::new(ty)),
+            false => ty,
+        };
+        let test = format!("{} \\in {}", i.at(OPERATOR), self.copies(a));
+        let msg = format!("there is no such copy of {}", actor.name);
+        Ok(or_fail(&test, &i, &msg, ty))
     }
 
     /// Whether a copy has finished its process (or is an unused pool copy).
