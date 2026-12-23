@@ -91,7 +91,12 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
                 let why = qedo_core::Diagnostic::error(why.span, why.message);
                 let why = parsed.model.place(why);
                 let (line, _) = qedo_core::LineIndex::new(&src).line_col(&src, why.span.start);
-                eprintln!("UNSUPPORTED {path}:{line}: {}", why.message);
+                // What is about a whole type has no line, but names the variable.
+                let place = match why.span == qedo_core::Span::default() {
+                    true => path.to_string(),
+                    false => format!("{path}:{line}"),
+                };
+                eprintln!("UNSUPPORTED {place}: {}", why.message);
                 return err;
             }
         };

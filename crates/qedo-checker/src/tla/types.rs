@@ -677,7 +677,7 @@ action Stay:
     #[test]
     fn finds_a_type_that_mixes_values() {
         let types = Types::new();
-        let one = |v: Vec<Value>| one_of(v.into_iter());
+        let one = |v: Vec<Value>| one_of(v);
         let bad = one(vec![Value::Int(0), Value::Bool(true)]);
         let good = one(vec![Value::Int(0), Value::Int(1)]);
         let holds = |t: Ty| {
@@ -690,7 +690,7 @@ action Stay:
                 Ty::List(b(&t), 1),
                 Ty::Map(b(&t), b(&Ty::Bool)),
                 Ty::Map(b(&Ty::Bool), b(&t)),
-                Ty::Tuple(vec![Ty::Bool, t.clone()].into()),
+                Ty::Tuple(vec![Ty::Bool, t.clone()]),
                 Ty::Record(Arc::new(vec![field(&Ty::Bool), field(&t)])),
                 Ty::Union(Arc::new(vec![(0, vec![]), (1, vec![field(&t)])])),
             ]

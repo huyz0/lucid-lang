@@ -233,6 +233,22 @@ fn numbers_the_modules_of_a_sweep() {
 }
 
 #[test]
+fn names_a_variable_whose_type_mixes_values() {
+    for (start, place) in [("any", "3 cups.qed"), ("0", "3 cups.qed:3")] {
+        let src = format!(
+            "const V = {{0, true}}\nmonitor \"m\":\n    var k: V = {start}\n\
+             var x: 0..1 = 0\naction A:\n    x = 1 - x\n"
+        );
+        let (code, _, err, _) = export("mixed", &src, &["--tla", "3 cups.qed", "--out", "out"]);
+        assert_eq!(code, 2);
+        assert_eq!(
+            err,
+            format!("UNSUPPORTED {place}: the type of `k (monitor)` mixes different kinds of values, which TLA+ tools may not compare\n")
+        );
+    }
+}
+
+#[test]
 fn says_which_step_has_no_translation() {
     let src = "var x: 0..1 = 0
 var row: list of 0..1 max 40 = []

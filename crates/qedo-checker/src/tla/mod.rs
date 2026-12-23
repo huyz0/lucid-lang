@@ -1074,15 +1074,20 @@ impl<'m> Writer<'m> {
 
     /// Whether every variable is of its type.
     fn typed(&mut self) -> R<Vec<Item>> {
+        if let Some(s) = self.m.slots.iter().find(|s| types::mixes(self.m, &s.ty)) {
+            let span = match &s.init {
+                SlotInit::Var(Init::Value(e) | Init::AnyOf(e), _) => e.span,
+                _ => Span::default(),
+            };
+            let msg = format!(
+                "the type of `{}` mixes different kinds of values, which TLA+ tools may not compare",
+                s.name
+            );
+            return Err(Why::new(span, msg));
+        }
         let mut out = vec![];
         for v in self.vars.clone().iter().filter(|v| v.typed) {
             let (ty, name) = (v.ty.clone(), v.name.clone());
-            if types::mixes(self.m, &ty) {
-                let msg = format!(
-                    "the type of `{name}` mixes different kinds of values, which TLA+ tools cannot compare"
-                );
-                return Err(Why::new(Span::default(), msg));
-            }
             let mut cx = Cx::new(View::now(), None, &[]);
             let copies = v.per.map(|a| self.copies(a));
             // The members of a bag are its keys.
