@@ -119,6 +119,20 @@ fn shown_values_are_checked() {
     assert!(d.contains("`a` is already shown"), "{d}");
     let d = model("    show x = 1\n");
     assert!(d.contains("`x` is already a variable"), "{d}");
+    let d = model("    show ready = enabled(Up)\n");
+    assert!(
+        d.contains(r#""shown":{"ready":{"k":"bool","v":true}}"#),
+        "{d}"
+    );
+    assert!(
+        d.contains(r#""shown":{"ready":{"k":"bool","v":false}}"#),
+        "{d}"
+    );
+    // Only the state is known, not the step to it.
+    let d = model("    show a = just_up\ndef just_up = last step is Up\n");
+    assert!(d.contains("`show` is about one state"), "{d}");
+    let d = model("    state when just_up as colour \"red\"\ndef just_up = last step is Up\n");
+    assert!(d.contains("`state when` is about one state"), "{d}");
     let d = model("    show a = missing\n");
     assert!(d.contains("`missing` is not defined"), "{d}");
 }

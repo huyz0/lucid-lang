@@ -1812,6 +1812,7 @@ impl<'a> Compiler<'a> {
                         } = view
                         {
                             let predicate = self.expr(&mut Cx::new(None), condition);
+                            self.state_only(&predicate, "`state when`");
                             self.m.state_colours.push((predicate, colour.value.clone()));
                         }
                         if let ast::ViewItem::Show { name, value, .. } = view {
@@ -1827,7 +1828,9 @@ impl<'a> Compiler<'a> {
                                 continue;
                             }
                             let cx = &mut Cx::new(None);
+                            cx.property = true;
                             let value = self.expr(cx, value);
+                            self.state_only(&value, "`show`");
                             let ty = self.ty_of(cx, &value);
                             let name = name.name.clone();
                             self.m.view_shows.push(ViewShow { name, value, ty });

@@ -38,7 +38,7 @@ There is one rule per line, and a rule can name several variables. If two rules 
 
 ## Shapes and extra values
 
-- `show name = expression` takes an expression about one state, like `state when`. To show `enabled(Go)`, put it in a `def` first. A state where the expression has no value, for example because it divides by zero, leaves it out, so a value that never appears has a mistake in it. The name must not be a variable. It can have a rule of its own, such as `total as chip`, but not `bar`, which needs a variable with a range.
+- `show name = expression` takes any expression about one state, so not `was` or `last step is`. A state where the expression has no value, for example because it divides by zero, leaves it out, so a value that never appears has a mistake in it. The name must not be a variable. It can have a rule of its own, such as `total as chip`, but not `bar`, which needs a variable with a range.
 - `edges` can end with `from key to value` or `from value to key` for the direction of the arrows. A value that is a set or list gets one arrow for each item, and `none` gets no arrow.
 - `grid` takes a list or map whose values are lists or maps, such as `map 1..3 to map 1..3 to Mark`, or a map from pairs `(row, column)`. `none` is an empty cell.
 - A map with more than 16 keys has no arrows, and a grid has at most 16 rows and 16 columns. A larger value keeps its usual drawing.

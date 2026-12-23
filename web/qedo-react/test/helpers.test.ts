@@ -97,7 +97,8 @@ describe("hints", () => {
     const m = model([
       view(["y"], ["state", "colours"], { a: "blue" }),
       view(["P"], ["colours"], { a: "slate" }),
-      typed({ a: "red", b: "blue", 1: "red" }, "{x}", "{a, b}"),
+      typed({ a: "green", c: "red" }, "{a, b, c}"),
+      typed({ a: "red", b: "blue", 1: "red" }, "{x}", "{a, b, c}"),
       typed({ x: "green" }, "{x}"),
     ]);
     const own = { a: "#cf222e", b: "#0969da", x: "#1a7f37" };

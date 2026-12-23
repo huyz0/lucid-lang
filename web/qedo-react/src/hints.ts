@@ -44,8 +44,9 @@ export function hintFor(model: Model, name: string): Hint | null {
   // The name's own colours win, value by value, over its actor's and over those of types.
   // No prototype, since a value may be called `constructor`.
   const hint: Hint = { widget: "", colours: Object.create(null) };
-  for (const { types = [], options } of ofTypes) {
-    const values = types.flatMap((t) => t.slice(1, -1).split(", "));
+  // The last rule of each type counts.
+  for (const [type, options] of new Map(ofTypes.flatMap((h) => h.types!.map((t) => [t, h.options] as const)))) {
+    const values = type.slice(1, -1).split(", ");
     Object.assign(hint.colours, colours(Object.fromEntries(Object.entries(options).filter(([v]) => values.includes(v)))));
   }
   for (const rules of [named(actor), named(name)]) {
