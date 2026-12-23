@@ -477,6 +477,10 @@ fn walk_through_a_model() {
     let was = |steps: Value| json!({"source": UP, "steps": steps, "show": ["x - was x"]});
     let now = c.call("explore", was(json!([0, 0]))).unwrap();
     assert!(now.contains("\n  x - was x is 1\n"), "{now}");
+    let taken = format!("{UP}view:\n    group QedoShown0 = x\n");
+    let taken = json!({"source": taken, "show": ["x + 7"]});
+    let now = c.call("explore", taken).unwrap();
+    assert!(now.contains("\n  x + 7 is 7\n"), "{now}");
     let now = c.call("explore", was(json!([]))).unwrap();
     assert!(now.contains("\n  x - was x is 0\n"), "{now}");
     assert!(text.contains("\nThe run ends here, in a finished state.\n"));
@@ -773,6 +777,23 @@ fn quick_calls_answer_after_the_input_ends() {
 }
 
 #[test]
+fn a_client_that_reads_late_gets_every_answer() {
+    let mut c = Client::new();
+    let params = json!({"name": "guide", "_meta": meta()});
+    for id in 0..40 {
+        let call = json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params});
+        c.write(&call.to_string());
+    }
+    drop(c.input.take());
+    // The calls are over by now, but their answers do not fit in the pipe.
+    std::thread::sleep(Duration::from_millis(500));
+    for _ in 0..40 {
+        c.read();
+    }
+    c.close();
+}
+
+#[test]
 fn a_client_that_does_not_read_keeps_no_server() {
     let mut c = Client::new();
     let params = json!({"name": "guide", "_meta": meta()});
@@ -809,7 +830,8 @@ fn progress_and_cancelling() {
         assert_eq!(note["method"], "notifications/progress");
         let params = &note["params"];
         assert_eq!(params["progressToken"], "p1");
-        assert!(params["message"].as_str().unwrap().contains("states"));
+        let message = params["message"].as_str().unwrap();
+        assert!(message.contains("to explore"), "{message}");
         let now = params["progress"].as_u64().unwrap();
         // One a second.
         assert!(now >= last + 900, "{last} {now}");

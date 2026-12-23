@@ -54,7 +54,8 @@ The checker finds the shortest run that loses money:
 ```
 
 `qedo check` exits 0 when every property holds, 1 when one fails, 2 for a
-mistake in the model, and 3 when states or time ran out before the end.
+mistake in the model, and 3 when nothing failed but states or time ran out
+first, or a `possible` goal was not found in the part that was explored.
 
 ## Learn more
 

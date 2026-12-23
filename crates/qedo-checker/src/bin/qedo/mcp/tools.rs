@@ -404,6 +404,11 @@ fn explore(job: &Job) -> Outcome {
             false => qedo_checker::compile::compile(source, &parsed.model),
         }
     };
+    // A name that the model does not use.
+    let mut shown = SHOWN.to_string();
+    while source.contains(&shown) {
+        shown.push('_');
+    }
     let mut models = compiled(&source).map_err(|d| mistakes(&source, &d))?;
     if !show.is_empty() {
         // The model itself is right, so a mistake is in the expressions.
@@ -413,7 +418,7 @@ fn explore(job: &Job) -> Outcome {
             if e.contains(['\n', '\r', '#']) || e.trim().is_empty() {
                 return Err(format!("`show` takes expressions of one line, not `{e}`"));
             }
-            more.push_str(&format!("    group {SHOWN}{i} = ({e})\n"));
+            more.push_str(&format!("    group {shown}{i} = ({e})\n"));
         }
         models = compiled(&more).map_err(|diagnostics| {
             let messages = diagnostics.iter().map(|d| d.message.as_str());
@@ -471,7 +476,7 @@ fn explore(job: &Job) -> Outcome {
         out.push_str(&format!("  {line}\n"));
     }
     for (e, i) in show.iter().zip(0..) {
-        let group = format!("{SHOWN}{i}");
+        let group = format!("{shown}{i}");
         let (_, levels) = m
             .view_groups
             .iter()
