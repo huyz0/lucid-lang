@@ -5,7 +5,9 @@
 //! copies nothing, and storing the state after it copies the unchanged
 //! slots' bytes in runs.
 
-use crate::eval::{self, as_bool, as_int, elements, eval, set_local, Env, EvalError, St, R};
+use crate::eval::{
+    self, as_bool, as_int, elements, eval, match_event, set_local, Env, EvalError, St, R,
+};
 use crate::ir::*;
 use crate::ty::{Misfit, Ty};
 use crate::value::Value;
@@ -228,17 +230,16 @@ struct Run<'a> {
     process: bool,
     /// The events of the step, for monitor handlers (`last step is`).
     events: &'a [Event],
+    int_bound: (i64, i64),
 }
 
 fn env<'a>(r: &'a Run<'a>, state: St<'a>) -> Env<'a> {
     Env {
-        m: r.m,
         state,
-        prev: r.start,
         me: r.me,
         events: r.events,
-        progress: false,
-        depth: Cell::new(0),
+        int_bound: r.int_bound,
+        ..Env::new(r.m, r.start)
     }
 }
 
@@ -285,8 +286,58 @@ fn one_change(slot: usize, v: Value) -> Step {
     }
 }
 
+/// Whether some step from the state of `env` fits `pat`, whose expressions
+/// speak of that state.
+pub(crate) fn can_step(env: &Env, pat: &EventPat, frame: &mut Vec<Value>) -> R<bool> {
+    let state = env.state.to_vec();
+    let mut out = Vec::new();
+    // The search stops at a bound for `int`, but the model does not have it.
+    let int_bound = (i64::MIN, i64::MAX);
+    let env = &Env {
+        m: env.m,
+        state: env.state,
+        prev: env.prev,
+        me: env.me,
+        events: env.events,
+        progress: env.progress,
+        int_bound,
+        depth: Cell::new(env.depth.get()),
+    };
+    for (u, unit) in env.m.units.iter().enumerate() {
+        // Most units have one action, which says enough to pass them over.
+        if let (EventPat::Step { name, .. }, UnitKind::Program { event, .. }) = (pat, &unit.kind) {
+            if *event != Some(*name) {
+                continue;
+            }
+        }
+        unit_steps(env.m, &state, u, int_bound, &mut out);
+        for step in out.drain(..) {
+            let Step::Next { events, .. } = step else {
+                continue;
+            };
+            for event in events.as_slice() {
+                if match_event(env, pat, event, frame)? {
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    Ok(false)
+}
+
 /// [`successors`], as changes to `state`, appended to `out`.
 pub(crate) fn steps(m: &Model, state: &[Value], u: usize, out: &mut Vec<Step>) {
+    let first = out.len();
+    unit_steps(m, state, u, m.settings.int_bound, out);
+    if !m.monitors.is_empty() {
+        for step in out.split_off(first) {
+            run_monitors(m, state, step, out);
+        }
+    }
+}
+
+/// The steps of unit `u`, before the monitors see them.
+fn unit_steps(m: &Model, state: &[Value], u: usize, int_bound: (i64, i64), out: &mut Vec<Step>) {
     let unit = &m.units[u];
     if let Some((a, c)) = unit.owner {
         let actor = &m.actors[a as usize];
@@ -300,7 +351,6 @@ pub(crate) fn steps(m: &Model, state: &[Value], u: usize, out: &mut Vec<Step>) {
             return;
         }
     }
-    let first = out.len();
     match &unit.kind {
         UnitKind::Program {
             prog,
@@ -317,15 +367,17 @@ pub(crate) fn steps(m: &Model, state: &[Value], u: usize, out: &mut Vec<Step>) {
                 step: event.map(|name| Event::Step {
                     who: unit.owner,
                     name,
+                    at: 0,
                 }),
                 progress: *progress,
                 process: false,
                 events: &[],
+                int_bound,
             };
             r.exec(0, Work::new(state, new_frame(p.frame)));
             *out = r.out;
         }
-        UnitKind::Process => process_step(m, state, unit, out),
+        UnitKind::Process => process_step(m, state, unit, int_bound, out),
         UnitKind::Ignore {
             chan,
             instance,
@@ -452,11 +504,6 @@ pub(crate) fn steps(m: &Model, state: &[Value], u: usize, out: &mut Vec<Step>) {
             }
         }
     }
-    if !m.monitors.is_empty() {
-        for step in out.split_off(first) {
-            run_monitors(m, state, step, out);
-        }
-    }
 }
 
 /// The possible initial values of a copy's variable (for restarts and
@@ -528,7 +575,13 @@ fn delivery_visits_only_the_first_copy_in_queue_order() {
     assert!(delivery_positions(&q, Delivery::Reorder).eq([0, 1, 3]));
 }
 
-fn process_step(m: &Model, state: &[Value], unit: &Unit, out: &mut Vec<Step>) {
+fn process_step(
+    m: &Model,
+    state: &[Value],
+    unit: &Unit,
+    int_bound: (i64, i64),
+    out: &mut Vec<Step>,
+) {
     let (a, c) = unit.owner.expect("a process belongs to a copy");
     let actor = &m.actors[a as usize];
     let p = actor
@@ -560,10 +613,12 @@ fn process_step(m: &Model, state: &[Value], unit: &Unit, out: &mut Vec<Step>) {
         step: Some(Event::Step {
             who: Some((a, c)),
             name,
+            at: pc as u32,
         }),
         progress: p.progress.contains(&pc),
         process: true,
         events: &[],
+        int_bound,
     };
     r.exec(pc, Work::new(state, frame));
     *out = r.out;
@@ -663,6 +718,7 @@ fn run_handler(
         progress: false,
         process: false,
         events: evs,
+        int_bound: m.settings.int_bound,
     };
     let mut w = Work::new(start, frame);
     w.changes = pool::copy_changes(&changes);
@@ -1121,7 +1177,7 @@ impl Run<'_> {
             v = Value::Int(r.ok_or_else(|| EvalError::new(span, "the number is too large"))?);
         }
         let v = ty.coerce(v, &key_fn(self.m));
-        if let Err(misfit) = ty.check(&v, self.m.settings.int_bound) {
+        if let Err(misfit) = ty.check(&v, self.int_bound) {
             return Err(EvalError {
                 message: format!(
                     "`{}` would become {}; its type is {}",
@@ -1226,7 +1282,7 @@ impl Run<'_> {
         let ch = &self.m.channels[c.chan as usize];
         let v = { eval(&env(self, st!(w)), msg, &mut w.frame)? };
         let v = ch.msg_ty.coerce(v, &key_fn(self.m));
-        if let Err(misfit) = ch.msg_ty.check(&v, self.m.settings.int_bound) {
+        if let Err(misfit) = ch.msg_ty.check(&v, self.int_bound) {
             return Err(EvalError {
                 message: format!(
                     "{} is not a message of `{}`, whose type is {}",
@@ -1318,7 +1374,7 @@ impl Run<'_> {
             let v = { eval(&env(self, st!(w)), e, &mut w.frame)? };
             let ty = &actor.vars[*var as usize].ty;
             let v = ty.coerce(v, &key_fn(self.m));
-            if let Err(misfit) = ty.check(&v, self.m.settings.int_bound) {
+            if let Err(misfit) = ty.check(&v, self.int_bound) {
                 return Err(EvalError {
                     message: format!(
                         "`{}` of a new `{}` would be {}; its type is {}",

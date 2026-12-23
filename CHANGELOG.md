@@ -56,6 +56,8 @@ If you used the repository before this release, these names, results and rules c
 - `qedo check` exits 3 when nothing failed but states or time ran out first.
 - `qedo --version`.
 - `qedo mcp` lets AI agents check models, walk through runs, prove rules, compare logs and read about the language, over the Model Context Protocol.
+- `qedo dap` steps through a run of a model in any editor that speaks the Debug Adapter Protocol: forwards, back, to breakpoints, or another way at any state.
+- `qedo check --json` says which actions, handlers and process steps happen, under `coverage`.
 - Studio opens models from public GitHub repositories, and links can point to one. For models with annotations it shows which method in the repository implements each action.
 - `qedo bindings --resolve` skips files that do not mention the type, so a broken one no longer stops it.
 - Studio opens the example named in its address, such as `#example=transfer`, or the model that the address carries.
@@ -63,4 +65,6 @@ If you used the repository before this release, these names, results and rules c
 - `qedo induct` proves rules for any number of actors, with messages between them.
 - Rules can look into a channel: `always len(net) <= 2`, `never Release in inbox[s]`.
 - `use "lock.qed" as Lock with N = 3` puts the declarations of another file into a model, and `actor Client is Lock.Owner` takes the place of an actor in it.
+- `use "library/quorums" as Q` gives a model ready definitions. `qedo library` lists the parts: quorums, clocks and graphs.
+- `enabled A` asks in a property whether a step can happen now, `fold t from 0 for x in S: t + x` goes through a collection, and `choose x in S: P` is the first value that fits.
 - `refines "simple.qed" where x means …` checks that a model follows a simpler one, and `qedo patterns` has eight simpler models to follow.

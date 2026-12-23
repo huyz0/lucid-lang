@@ -70,6 +70,11 @@ fn known(m: &Model, e: &E, local: &dyn Fn(Local) -> Option<Ty>, wide: Option<Wid
             kind: QuantKind::Map,
             ..
         } => None,
+        K::Quant {
+            kind: QuantKind::Choose,
+            domain,
+            ..
+        } => element_ty(ty(domain)?),
         K::Not(_)
         | K::Quant { .. }
         | K::IsAt(..)

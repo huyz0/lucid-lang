@@ -18,6 +18,9 @@ a map with a filter: skipped: induction does not support this map yet (line 37)
 a map with other keys: skipped: induction does not support this map comprehension yet (line 38)
 two names in a count: skipped: induction does not support a count with several names yet (line 39)
 sets of lists: skipped: induction does not support a set of lists or maps yet (line 40)
+a fold: skipped: induction does not support `fold` yet (line 41)
+a choice: skipped: induction does not support `choose` yet (line 42)
+enabled: skipped: induction does not support `enabled` yet (line 43)
 covered: proved
 not later: skipped: a proof by induction does not cover what happens over time
 one side later: skipped: a proof by induction does not cover what happens over time

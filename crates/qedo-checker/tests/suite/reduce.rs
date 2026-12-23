@@ -33,10 +33,12 @@ fn said(r: &Report) -> impl PartialEq + std::fmt::Debug {
         })
         .collect();
     let fired: Vec<bool> = r.fired.iter().map(|f| f.1 > 0).collect();
+    let steps = r.coverage.iter();
+    let steps: Vec<_> = steps.map(|c| (c.place.name.clone(), c.happened)).collect();
     let l = &r.limits;
     (
         verdicts,
-        fired,
+        (fired, steps),
         (l.constraint, l.int_bound, l.max_states),
         (r.model.notes.clone(), r.error.clone()),
     )
@@ -459,6 +461,10 @@ fn it_says_when_every_order_is_followed() {
         "a rule compares a state with the one before",
     );
     note(
+        "def free = enabled W[1].try\nexpect \"r\": always (free implies lock == none)\n",
+        "`enabled` may depend on every variable",
+    );
+    note(
         "monitor \"m\":\n    var n: 0..1 = 0\n    on W[w].hold:\n        n = 1\n",
         "a monitor watches every step",
     );
@@ -509,7 +515,7 @@ Looked at 26 states and 30 steps, and skipped orders of steps that cannot matter
     assert!(!shown.skipped_orders);
     let why = "because every step is kept to show the whole graph.";
     assert!(render(&shown).contains(why), "{}", render(&shown));
-    let json = |r: &Report| qedo_checker::json::document("", std::slice::from_ref(r));
+    let json = |r: &Report| qedo_checker::json::document(&src, std::slice::from_ref(r));
     assert!(json(on).contains(r#""skipped_orders":true"#));
     assert!(!json(off).contains("skipped_orders"));
     let src = format!("{WORKERS}expect \"r\": never (lock == 2)\n");

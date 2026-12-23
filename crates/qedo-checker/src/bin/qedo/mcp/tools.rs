@@ -1,6 +1,7 @@
 //! What an agent can do: check a model, walk through it, prove it for every
 //! size, compare logs with it and read about the language.
 use super::guide;
+use crate::expressions::{compile, constants, fits, whole, Expressions};
 use qedo_checker::{
     cli::{progress_line, Gate},
     explore::{self, Options},
@@ -161,12 +162,6 @@ fn known(job: &Job, names: &[&str]) -> Result<(), String> {
         )),
         None => Ok(()),
     }
-}
-
-/// A value as text. Some clients write 60 as 60.0.
-fn whole(v: &Value) -> String {
-    let text = v.to_string();
-    text.strip_suffix(".0").map_or(text.clone(), str::to_string)
 }
 
 impl Job {
@@ -354,12 +349,6 @@ fn broken(reports: &[Report]) -> String {
     names.concat()
 }
 
-/// The constants of a sweep, such as `N = 3`.
-fn constants(m: &Model) -> String {
-    let values = m.sweep.iter().map(|(n, v)| format!("{n} = {}", m.show(v)));
-    values.collect::<Vec<_>>().join(", ")
-}
-
 /// How many lines are kept at each end of a run, and of a whole answer.
 const RUN: usize = 60;
 const ANSWER: usize = 300;
@@ -390,9 +379,6 @@ fn ends(lines: &[&str], keep: usize) -> String {
     }
 }
 
-/// The name of the view group that holds the expressions to show.
-const SHOWN: &str = "QedoShown";
-
 fn explore(job: &Job) -> Outcome {
     known(
         job,
@@ -404,36 +390,13 @@ fn explore(job: &Job) -> Outcome {
     })?;
     let show = job.texts("show")?;
     let index = job.number("start", 0)?.unwrap_or(0) as usize;
-    let compiled = |source: &str| {
-        let parsed = qedo_core::refine::parse(source, Some(&crate::loader(&path)));
-        match parsed.has_errors() {
-            true => Err(parsed.diagnostics),
-            false => qedo_checker::compile::compile(source, &parsed.model),
-        }
-    };
-    // A name that the model does not use.
-    let mut shown = SHOWN.to_string();
-    while source.contains(&shown) {
-        shown.push('_');
-    }
-    let mut models = compiled(&source).map_err(|d| mistakes(&source, &d))?;
+    let mut models = compile(&path, &source).map_err(|d| mistakes(&source, &d))?;
+    let mut shown = None;
     if !show.is_empty() {
-        // The model itself is right, so a mistake is in the expressions.
-        let mut more = source.clone();
-        more.push_str("\nview:\n");
-        for (i, e) in show.iter().enumerate() {
-            if e.contains(['\n', '\r', '#']) || e.trim().is_empty() {
-                return Err(format!("`show` takes expressions of one line, not `{e}`"));
-            }
-            more.push_str(&format!("    group {shown}{i} = ({e})\n"));
-        }
-        models = compiled(&more).map_err(|diagnostics| {
-            let messages = diagnostics.iter().map(|d| d.message.as_str());
-            format!(
-                "mistake in `show`: {}",
-                messages.collect::<Vec<_>>().join("; ")
-            )
-        })?;
+        let (expressions, with) = Expressions::add(&path, &source, &show, None)
+            .map_err(|why| format!("mistake in `show`: {why}"))?;
+        shown = Some(expressions);
+        models = with;
     }
     // `assume` may rule out some of the constants.
     let mut chosen = None;
@@ -494,21 +457,12 @@ fn explore(job: &Job) -> Outcome {
     for line in changes(&m, None, state) {
         out.push_str(&format!("  {line}\n"));
     }
-    for (e, i) in show.iter().zip(0..) {
-        let group = format!("{shown}{i}");
-        let (_, levels) = m
-            .view_groups
-            .iter()
-            .find(|(n, _)| *n == group)
-            .expect("added");
-        let [level] = levels.as_slice() else {
-            return Err(format!("`show` takes expressions, not `{e}`"));
-        };
-        let mut env = qedo_checker::eval::Env::new(&m, state);
-        env.prev = &run[steps.len().saturating_sub(1)].state;
-        let value = match qedo_checker::eval::eval(&env, level, &mut vec![]) {
+    for (i, e) in show.iter().enumerate() {
+        let prev = &run[steps.len().saturating_sub(1)].state;
+        let expressions = shown.as_ref().expect("made for `show`");
+        let value = match expressions.value(&m, i, prev, state, None) {
             Ok(v) => m.show(&v),
-            Err(e) => format!("error: {}", e.message),
+            Err(why) => format!("error: {why}"),
         };
         out.push_str(&format!("  {e} is {value}\n"));
     }
@@ -557,18 +511,11 @@ const CHOICES: usize = 100;
 fn pick(job: &Job, models: Vec<Model>) -> Result<Vec<Model>, String> {
     let chosen = job.get("constants", "an object", |v| v.as_object().cloned())?;
     let chosen = chosen.unwrap_or_default();
-    let text = |v: &Value| v.as_str().map_or_else(|| whole(v), str::to_string);
-    let fits = |m: &Model| {
-        chosen.iter().all(|(name, v)| {
-            let known = m.sweep.iter().find(|(n, _)| n == name);
-            known.is_some_and(|(_, value)| m.show(value) == text(v))
-        })
-    };
     let mut all: Vec<_> = models.iter().take(CHOICES).map(constants).collect();
     if models.len() > CHOICES {
         all.push("…".into());
     }
-    let found: Vec<_> = models.into_iter().filter(fits).collect();
+    let found: Vec<_> = models.into_iter().filter(|m| fits(m, &chosen)).collect();
     match (found.is_empty(), all[0].as_str()) {
         (false, _) => Ok(found),
         (true, "") => {

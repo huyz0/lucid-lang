@@ -1,0 +1,19 @@
+# Clocks that tell which of two events came first: one number, or one for each process.
+model "Clocks"
+
+const Procs = 1..3
+const Max = 3
+type Clock = map Procs to 0..Max
+
+# The number for an event after both `mine` and the one received.
+def after(mine: int, received: int) = max(mine, received) + 1
+
+def zero = {p: 0 for p in Procs}
+def tick(c: Clock, me_too: Procs) = {p: c[p] + 1 if p == me_too else c[p] for p in Procs}
+def merge(a: Clock, b: Clock) = {p: max(a[p], b[p]) for p in Procs}
+def at_most(a: Clock, b: Clock) = all p in Procs: a[p] <= b[p]
+def before(a: Clock, b: Clock) = a != b and at_most(a, b)
+def concurrent(a: Clock, b: Clock) = not at_most(a, b) and not at_most(b, a)
+
+check:
+    deadlock off

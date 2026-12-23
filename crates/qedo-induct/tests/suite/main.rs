@@ -1782,7 +1782,7 @@ fn long_expressions() {
     let sends =
         |n| format!("action Go{n}:\n    for n in 1..3:\n        send Data(n: {n}) on net\n");
     let src = format!(
-        "type M = Data(n: 0..3) | Ack(k: 0..1)\nchannel net: M max 16\n{}{}expect \"rule\": always (all a, b in net: a == b)\n",
+        "type M = Data(n: 0..3) | Ack(k: 0..1)\nchannel net: M max 16\n{}{}expect \"rule\": always (all a, b, c in net: a == b or b == c)\n",
         sends(1),
         sends(2)
     );
@@ -1883,4 +1883,25 @@ fn assumptions_that_can_have_an_error() {
         };
         assert!(text.contains("N = 0") && text.contains(why), "{text}");
     }
+}
+
+#[test]
+fn types_that_are_not_covered() {
+    let of = |head: &str, ty: &str| {
+        let src = format!(
+            "{head}\nactor P count 2:\n    var n: 0..1 = 0\n    action A:\n        n = 1\n\
+             var x: {ty} = any\nexpect \"rule\": always (some p in P: p.n >= 0)\n"
+        );
+        report(&src).map(|r| r.rules.into_iter().next().unwrap().verdict)
+    };
+    assert_eq!(of("const S = P", "S").unwrap(), Verdict::Proved);
+    let constant = "induction does not support a type from this constant yet";
+    for set in ["{p for p in P if p != P[1]}", "{P[2]}", "{}"] {
+        let result = of(&format!("const S = {set}"), "S");
+        assert_eq!(result.unwrap_err(), (constant.into(), 6), "{set}");
+    }
+    let bools = |n: usize| format!("({})", vec!["bool"; n].join(", "));
+    assert_eq!(of("", &bools(8)).unwrap(), Verdict::Proved);
+    let wide = "induction does not support a tuple with more than 8 parts yet";
+    assert_eq!(of("", &bools(9)).unwrap_err(), (wide.into(), 6));
 }

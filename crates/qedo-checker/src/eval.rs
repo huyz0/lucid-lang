@@ -102,6 +102,8 @@ pub struct Env<'a> {
     pub events: &'a [Event],
     /// Whether the most recent step was marked `(progress)`.
     pub progress: bool,
+    /// The range explored for an `int` without a range.
+    pub int_bound: (i64, i64),
     pub depth: Cell<u32>,
 }
 
@@ -114,6 +116,7 @@ impl<'a> Env<'a> {
             me: None,
             events: &[],
             progress: false,
+            int_bound: m.settings.int_bound,
             depth: Cell::new(0),
         }
     }
@@ -699,7 +702,7 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
                 } else {
                     v
                 };
-                if let Err(m) = ty.check(&v, env.m.settings.int_bound) {
+                if let Err(m) = ty.check(&v, env.int_bound) {
                     let fname = env
                         .m
                         .variant_fields
@@ -730,7 +733,7 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
                 } else {
                     v
                 };
-                if let Err(m) = ty.check(&v, env.m.settings.int_bound) {
+                if let Err(m) = ty.check(&v, env.int_bound) {
                     return Err(EvalError {
                         message: format!(
                             "field `{}` would be {}; its type is {}",
@@ -878,6 +881,11 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
                         map.insert(key, v);
                     }
                     QuantKind::All | QuantKind::Some => unreachable!("handled above"),
+                    QuantKind::Choose => {
+                        if as_bool(env, &v, body.span)? {
+                            return Ok(binds.first().map_or(Value::None, |l| get_local(frame, *l)));
+                        }
+                    }
                     QuantKind::ForEach => unreachable!("for each is expanded when compiling"),
                 }
             }
@@ -885,6 +893,7 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
                 return Err(error);
             }
             Ok(match kind {
+                QuantKind::Choose => return err(span, "`choose` found no value that fits"),
                 QuantKind::All => Value::Bool(true),
                 QuantKind::Some => Value::Bool(false),
                 QuantKind::Count => Value::Int(count),
@@ -892,6 +901,29 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
                 QuantKind::Map => Value::Map(Arc::new(map)),
                 QuantKind::ForEach => unreachable!("for each is expanded when compiling"),
             })
+        }
+        K::Fold {
+            result,
+            first,
+            binds,
+            domain,
+            filter,
+            body,
+        } => {
+            let mut so_far = eval(env, first, frame)?;
+            let d = eval_ref(env, domain, frame)?;
+            let mut items = Bindings::new(env, binds, &d, domain.span)?;
+            while items.advance(frame) {
+                set_local(frame, *result, so_far.clone());
+                if let Some(f) = filter {
+                    let fv = eval(env, f, frame)?;
+                    if !as_bool(env, &fv, f.span)? {
+                        continue;
+                    }
+                }
+                so_far = eval(env, body, frame)?;
+            }
+            Ok(so_far)
         }
         K::IsAt(subject, label) => {
             let (a, c) = copy_of(env, subject, frame)?;
@@ -930,6 +962,7 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
                 me: env.me,
                 events: &[],
                 progress: false,
+                int_bound: env.int_bound,
                 depth: Cell::new(env.depth.get()),
             };
             eval(&before, x, frame)
@@ -945,7 +978,12 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             }
             Ok(Value::Bool(false))
         }
-        K::Enabled(_) => err(span, "`enabled` is not supported yet"),
+        K::Enabled(pat) => {
+            if env.state.base.len() < env.m.slots.len() {
+                return err(span, "`enabled` needs a state, so it cannot be used here");
+            }
+            crate::exec::can_step(env, pat, frame).map(Value::Bool)
+        }
     }
 }
 
@@ -1337,9 +1375,12 @@ fn match_who(env: &Env, who: &Who, actual: Option<(u32, u32)>, frame: &mut Vec<V
 /// Whether event `ev` of the most recent step matches the pattern.
 pub fn match_event(env: &Env, pat: &EventPat, ev: &Event, frame: &mut Vec<Value>) -> R<bool> {
     match (pat, ev) {
-        (EventPat::Step { who, name }, Event::Step { who: w, name: n }) => {
-            Ok(name == n && match_who(env, who, *w, frame)?)
-        }
+        (
+            EventPat::Step { who, name },
+            Event::Step {
+                who: w, name: n, ..
+            },
+        ) => Ok(name == n && match_who(env, who, *w, frame)?),
         (EventPat::Send { who, pat }, Event::Send { who: w, msg }) => {
             Ok(match_who(env, who, *w, frame)? && match_pat(env, pat, msg, frame)?)
         }

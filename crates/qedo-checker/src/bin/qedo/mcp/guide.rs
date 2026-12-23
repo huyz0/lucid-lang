@@ -78,14 +78,19 @@ const PAGES: [(&str, &str, &str); 13] = [
     ),
 ];
 
-/// Every page, with the patterns that `refines` can name.
+/// Every page, with the patterns and the library that a model can name.
 fn pages() -> Vec<(String, String, &'static str)> {
     let own = PAGES.map(|(name, about, text)| (name.to_string(), about.to_string(), text));
-    let patterns = qedo_core::patterns::ALL.iter().map(|(name, text)| {
-        let about = format!("Pattern: {}", qedo_core::patterns::about(text));
-        (format!("patterns/{name}"), about, *text)
-    });
-    own.into_iter().chain(patterns).collect()
+    let built_in = |kind, folder, all: &[(&str, &'static str)]| {
+        let pages = all.iter().map(|(name, text)| {
+            let about = format!("{kind}: {}", qedo_core::patterns::about(text));
+            (format!("{folder}/{name}"), about, *text)
+        });
+        pages.collect::<Vec<_>>()
+    };
+    let patterns = built_in("Pattern", "patterns", &qedo_core::patterns::ALL);
+    let library = built_in("Library", "library", &qedo_core::library::ALL);
+    own.into_iter().chain(patterns).chain(library).collect()
 }
 
 /// A page's text. The names in the skill's links work too, such as

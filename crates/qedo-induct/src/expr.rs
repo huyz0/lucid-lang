@@ -1500,6 +1500,7 @@ impl<'a> Cx<'a> {
                     env.state = env.before.unwrap_or(env.state);
                     return self.eval(&env, operand);
                 }
+                U::Enabled => return self.stop(span, "`enabled`"),
                 _ => return self.stop(span, "a temporal rule inside another expression"),
             },
             E::Binary { op, lhs, rhs } => return self.binary(env, *op, lhs, rhs, span),
@@ -1616,6 +1617,7 @@ impl<'a> Cx<'a> {
                         ([name], None) => return self.map(env, name, over.domain, body),
                         _ => return self.stop(span, "this map"),
                     },
+                    Q::Choose => return self.stop(span, "`choose`"),
                     Q::Count | Q::Sum => {
                         let count = *kind == Q::Count;
                         let [name] = names.as_slice() else {
@@ -1661,6 +1663,7 @@ impl<'a> Cx<'a> {
                 };
                 Val::bool(smt::eq(&smt::select(at, &id), &smt::int(-1)))
             }
+            E::Fold { .. } => return self.stop(span, "`fold`"),
             E::LastStep(_) => return self.stop(span, "`last step is`"),
             E::Expired(_) => return self.stop(span, "timers"),
             E::Str(_) | E::Message { .. } | E::Seq { .. } => {

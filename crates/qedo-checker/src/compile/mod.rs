@@ -45,6 +45,11 @@ impl Interner {
     pub fn name(&self, s: Sym) -> &str {
         &self.names[s as usize]
     }
+
+    /// The name of every symbol, in order.
+    pub fn names(&self) -> &[String] {
+        &self.names
+    }
 }
 
 impl Names for Model {
@@ -299,6 +304,8 @@ pub(crate) struct Cx {
     pub effect: bool,
     /// Unresolved names in patterns become bindings.
     pub pattern: bool,
+    /// Inside `enabled`, where names in patterns are values.
+    pub asks: bool,
     /// Nothing has run yet in the current process step.
     pub fresh: bool,
     /// The types of locals, where known.
@@ -318,6 +325,7 @@ impl Cx {
             for_locals: vec![],
             effect: false,
             pattern: false,
+            asks: false,
             fresh: true,
             local_tys: HashMap::new(),
         }
@@ -1807,7 +1815,13 @@ impl<'a> Compiler<'a> {
             match &item.kind {
                 ItemKind::View(items) => {
                     for view in items {
-                        if let ast::ViewItem::Group { name, levels, .. } = view {
+                        if let ast::ViewItem::Group {
+                            name,
+                            levels,
+                            actor,
+                            ..
+                        } = view
+                        {
                             if self.m.view_groups.iter().any(|(n, _)| n == &name.name) {
                                 self.error(
                                     name.span,
@@ -1815,9 +1829,12 @@ impl<'a> Compiler<'a> {
                                 );
                                 continue;
                             }
+                            let mut actors = self.m.actors.iter();
+                            let actor = actors.position(|a| Some(&a.name) == actor.as_ref());
+                            let actor = actor.map(|a| a as u32);
                             let key = levels
                                 .iter()
-                                .map(|v| self.expr(&mut Cx::new(None), v))
+                                .map(|v| self.expr(&mut Cx::new(actor), v))
                                 .collect();
                             self.m.view_groups.push((name.name.clone(), key));
                         }
@@ -1893,6 +1910,7 @@ impl<'a> Compiler<'a> {
         self.monitors();
         self.properties();
         self.progress_property();
+        self.enabled_in_steps();
         self.m.has_processes = self.m.actors.iter().any(|a| a.process.is_some());
     }
 
@@ -1903,6 +1921,25 @@ impl<'a> Compiler<'a> {
             self.error(
                 e.span,
                 format!("{place} is about one state, so it cannot use `was` or `last step is`"),
+            );
+        }
+    }
+
+    /// Reports a step that asks, through a definition, what is `enabled`: the
+    /// answer could depend on the step itself.
+    fn enabled_in_steps(&mut self) {
+        let mut found = vec![];
+        for ins in self.m.programs.iter().flat_map(|p| &p.code) {
+            crate::visit::instruction(&ins.i, &mut |e, _| {
+                if crate::explore::asks_enabled(&self.m.defs, e) {
+                    found.push(e.span);
+                }
+            });
+        }
+        for span in found {
+            self.error(
+                span,
+                "`enabled` is only allowed in properties, not in a step",
             );
         }
     }
@@ -1987,6 +2024,11 @@ impl<'a> Compiler<'a> {
                 let name = &self.m.slots[slot as usize].name;
                 self.m.note(self.ignore_spans[&slot], format!(
                     "`ignore {name}`: something other than `{name}` itself reads `{name}`, so states that differ only in it may behave differently; treating them as the same, as every check but `engine simulate` does, can hide or invent failures."
+                ));
+            } else if crate::visit::asked(&self.m, slot) {
+                let name = &self.m.slots[slot as usize].name;
+                self.m.note(self.ignore_spans[&slot], format!(
+                    "`ignore {name}`: a rule uses `enabled`, and whether a step can happen may depend on `{name}`, so treating states that differ only in it as the same can hide or invent failures."
                 ));
             }
         }
@@ -2085,8 +2127,17 @@ pub fn edit_distance(a: &str, b: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{dedup, edit_distance};
+    use super::{dedup, edit_distance, Interner};
     use qedo_core::{Diagnostic, Span};
+
+    #[test]
+    fn names_are_in_the_order_of_their_symbols() {
+        let mut syms = Interner::default();
+        for name in ["b", "a", "b"] {
+            syms.intern(name);
+        }
+        assert_eq!(syms.names(), ["b", "a"]);
+    }
 
     #[test]
     fn dedup_drops_only_exact_repeats() {

@@ -30,7 +30,7 @@ use crate::infer;
 use crate::ir::*;
 use crate::ty::Ty;
 use crate::value::Value;
-use qedo_core::ast::BinaryOp;
+use qedo_core::ast::{BinaryOp, QuantKind};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -492,22 +492,27 @@ impl<'a> Scan<'a, '_> {
                 ..
             } => self.order(domain),
             K::Queue(c, copy) => self.queue(*c, copy.as_deref()),
-            // Names steps of particular copies.
-            K::Enabled(_) => self.all = true,
-            K::LastStep(p) => self.event(p),
+            // The order of the copies decides the result.
+            K::Quant {
+                kind: QuantKind::Choose,
+                domain,
+                ..
+            }
+            | K::Fold { domain, .. } => self.order(domain),
+            K::LastStep(p) | K::Enabled(p) => self.event(p),
             _ => {}
         }
         let scoped = match &e.k {
-            K::Quant { binds, domain, .. } | K::Comprehension { binds, domain, .. } => {
-                self.go_through(binds, domain)
-            }
+            K::Quant { binds, domain, .. }
+            | K::Comprehension { binds, domain, .. }
+            | K::Fold { binds, domain, .. } => self.go_through(binds, domain),
             _ => vec![],
         };
         // Subexpressions, without `visit::walk` so binders are seen first.
         let mut subs: Vec<&E> = Vec::new();
         match &e.k {
-            K::Lit(_) | K::Global(_) | K::Own { .. } | K::Local(_) | K::Me | K::Enabled(_) => {}
-            K::LastStep(_) => {}
+            K::Lit(_) | K::Global(_) | K::Own { .. } | K::Local(_) | K::Me => {}
+            K::LastStep(_) | K::Enabled(_) => {}
             K::Field(a, _)
             | K::Neg(a)
             | K::Not(a)
@@ -553,6 +558,16 @@ impl<'a> Scan<'a, '_> {
                 ..
             } => {
                 subs.extend([&**domain, &**body]);
+                subs.extend(filter.as_deref());
+            }
+            K::Fold {
+                first,
+                domain,
+                filter,
+                body,
+                ..
+            } => {
+                subs.extend([&**first, &**domain, &**body]);
                 subs.extend(filter.as_deref());
             }
         }
@@ -1106,6 +1121,16 @@ actor Client count 3:
                 },
                 boolean.clone(),
             ),
+            (
+                K::Quant {
+                    kind: QuantKind::Choose,
+                    binds: vec![],
+                    domain: b(K::Binary(BinaryOp::Range, b(n()), b(n()))),
+                    filter: None,
+                    body: b(holder()),
+                },
+                int.clone(),
+            ),
         ];
         for (k, want) in cases {
             let x = e(k);
@@ -1145,7 +1170,6 @@ actor Client count 3:
         let two = |x: K, y: K| vec![e(x), e(y)];
         let none = (false, HashSet::new());
         let client = (false, HashSet::from([0]));
-        assert_eq!(breaks(K::Enabled(vec![0])), (true, HashSet::new()));
         assert_eq!(
             breaks(K::Builtin(Builtin::Max, two(holder(), holder()))),
             client
@@ -1184,7 +1208,34 @@ actor Client count 3:
             who: Who::Top,
             pat: Pat::Eq(e(K::ActorIndex(0, b(K::Lit(Value::Int(1)))))),
         };
+        assert_eq!(breaks(K::Enabled(Box::new(named.clone()))), client);
         assert_eq!(breaks(K::LastStep(Box::new(named))), client);
+        // The first copy that fits, and the order of a fold.
+        let choose = |domain: E| K::Quant {
+            kind: QuantKind::Choose,
+            binds: vec![5],
+            domain: b(domain.k),
+            filter: None,
+            body: b(K::Lit(Value::Bool(true))),
+        };
+        let fold = |first: K, domain: K, filter: K, body: K| K::Fold {
+            result: 4,
+            first: b(first),
+            binds: vec![5],
+            domain: b(domain),
+            filter: Some(b(filter)),
+            body: b(body),
+        };
+        let copies = || K::Set(vec![e(holder())]);
+        let one = || K::ActorIndex(0, b(n()));
+        assert_eq!(breaks(choose(e(copies()))), client);
+        let numbers = K::Binary(BinaryOp::Range, b(n()), b(n()));
+        assert_eq!(breaks(choose(e(numbers))), none);
+        assert_eq!(breaks(fold(n(), copies(), n(), n())), client);
+        assert_eq!(breaks(fold(n(), n(), n(), n())), none);
+        assert_eq!(breaks(fold(one(), n(), n(), n())), client);
+        assert_eq!(breaks(fold(n(), n(), one(), n())), client);
+        assert_eq!(breaks(fold(n(), n(), n(), one())), client);
         // A binder over numbers is a number only inside its scope.
         let over_numbers = K::Quant {
             kind: QuantKind::All,

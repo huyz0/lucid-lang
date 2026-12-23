@@ -486,6 +486,7 @@ pub fn holds<'a>(
         me: None,
         events,
         progress,
+        int_bound: m.settings.int_bound,
         depth: Cell::new(0),
     };
     let mut f = vec![Value::None; frame];
@@ -498,6 +499,12 @@ pub fn holds<'a>(
 /// only on new states.
 pub fn step_sensitive(defs: &[Def], e: &E) -> bool {
     reaches(defs, e, &|e| matches!(e.k, K::Was(_) | K::LastStep(_)))
+}
+
+/// Whether an expression asks what is `enabled`, itself or through the
+/// definitions it calls.
+pub fn asks_enabled(defs: &[Def], e: &E) -> bool {
+    reaches(defs, e, &|e| matches!(e.k, K::Enabled(_)))
 }
 
 /// Whether an expression reads no state at all, itself or through the
@@ -2439,6 +2446,7 @@ fn step_matches(
         me: None,
         events,
         progress,
+        int_bound: m.settings.int_bound,
         depth: Cell::new(0),
     };
     match pat {

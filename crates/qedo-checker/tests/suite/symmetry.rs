@@ -404,3 +404,26 @@ actor Client count 3:
         .any(|o| matches!(o, qedo_checker::exec::Outcome::Error(_))));
     traces_replay(src, 2);
 }
+
+/// A copy taken out of a message is as good a name for a queue as `me`.
+#[test]
+fn queues_of_copies_from_messages() {
+    let src = |act: &str| {
+        format!(
+            "type Note = Num(n: 0..3) | Tell(who: Client)\nchannel net: Note max 1\n\
+             channel box per Client: Note max 1\nvar got: Note or none = none\n\
+             var last: Note = Num(n: 0)\nactor Client count 3:\n    action Ask:\n\
+             \x20       when got == none\n        got = Tell(who: me)\n        last = Tell(who: me)\n\
+             action Answer:\n    match {act}\n        case _:\n            got = none\n\
+             expect \"x\": always len(net) == 0\n"
+        )
+    };
+    for act in [
+        "last:\n        case Tell(who: c):\n            send Num(n: 1) on box[c]",
+        "got:\n        case Tell(who: c):\n            send Num(n: 1) on box[c]",
+    ] {
+        assert!(symmetry_of(&model(&src(act))).is_some(), "{act}");
+    }
+    let act = "last:\n        case Num(n: i):\n            send Num(n: 1) on box[i + 1]";
+    assert!(symmetry_of(&model(&src(act))).is_none());
+}

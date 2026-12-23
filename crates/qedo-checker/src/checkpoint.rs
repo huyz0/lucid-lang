@@ -10,7 +10,7 @@ use crate::value::Value;
 use std::io::{self, Read, Write};
 
 /// The first bytes of a checkpoint (the last byte is the format version).
-pub const MAGIC: &[u8; 8] = b"QEDOCHK\x04";
+pub const MAGIC: &[u8; 8] = b"QEDOCHK\x05";
 
 /// FNV-1a, byte by byte, so it does not depend on how writes are split.
 #[derive(Clone, Copy)]
@@ -140,7 +140,10 @@ impl<W: Write> Out<W> {
             None => self.bool(false)?,
         }
         match e {
-            Event::Step { name, .. } => self.u32(*name),
+            Event::Step { name, at, .. } => {
+                self.u32(*name)?;
+                self.u32(*at)
+            }
             Event::Send { msg, .. } | Event::Receive { msg, .. } => self.value(msg),
         }
     }
@@ -284,6 +287,7 @@ impl<R: Read> In<R> {
             0 => Event::Step {
                 who,
                 name: self.u32()?,
+                at: self.u32()?,
             },
             1 => Event::Send {
                 who,
@@ -311,6 +315,7 @@ mod tests {
             Event::Step {
                 who: Some((1, 2)),
                 name: 7,
+                at: 3,
             },
             Event::Send {
                 who: None,

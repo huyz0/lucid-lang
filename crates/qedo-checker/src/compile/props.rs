@@ -1,5 +1,6 @@
 //! Properties (`expect`, `scenario`) and monitors.
 
+use super::expr::{is_enabled, ENABLED_MESSAGE};
 use super::{Compiler, Cx};
 use crate::ir::*;
 use crate::value::Value;
@@ -9,6 +10,11 @@ use qedo_core::ast::{self, BinaryOp, ExprKind, ItemKind, QuantKind, SeqKind, Una
 /// condition on one state).
 fn temporal(e: &ast::Expr) -> bool {
     match &e.kind {
+        // What a step does, asked of one state.
+        ExprKind::Unary {
+            op: UnaryOp::Enabled,
+            ..
+        } => false,
         ExprKind::Unary { op, operand } => {
             matches!(
                 op,
@@ -381,6 +387,10 @@ impl Compiler<'_> {
                         return None;
                     }
                 }
+            }
+            ExprKind::Message { subject, .. } if is_enabled(subject) => {
+                self.error(f.span, ENABLED_MESSAGE);
+                return None;
             }
             ExprKind::Seq { .. } | ExprKind::Message { .. } => {
                 self.error(
