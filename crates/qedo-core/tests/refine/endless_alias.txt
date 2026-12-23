@@ -1,4 +1,4 @@
-type T = 0..1
+type T = map 0..1 to A
 type A = set of A
 var x: 0..9 = 0
 =====

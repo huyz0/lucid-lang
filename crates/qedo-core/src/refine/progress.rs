@@ -147,9 +147,10 @@ impl Simple<'_> {
     fn later(&mut self, e: &Expr, env: &Env) -> Res<Expr> {
         if !temporal(e) {
             return match &e.kind {
-                ExprKind::Unary { op, operand }
-                    if matches!(op, UnaryOp::Always | UnaryOp::Never) =>
-                {
+                ExprKind::Unary {
+                    op: op @ (UnaryOp::Always | UnaryOp::Never),
+                    operand,
+                } => {
                     let operand = self.expr(operand, env)?;
                     Ok(self.unary(*op, operand))
                 }

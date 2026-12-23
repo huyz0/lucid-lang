@@ -21,7 +21,7 @@ use crate::{Diagnostic, LineIndex, Span};
 use process::Process;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
-use steady::{size, Detailed, From, Not};
+use steady::{room, Detailed, From, Not};
 
 /// Reads another model file, given its path as the model writes it.
 pub type Load<'l> = &'l dyn Fn(&str) -> Result<String, String>;
@@ -1195,9 +1195,9 @@ impl Simple<'_> {
 
     /// Values stand in place of names, so they can grow with each use.
     fn small(&self, value: &Expr, span: Span) -> Res<()> {
-        match size(value, MOST_PARTS) > MOST_PARTS {
-            true => self.unsupported(span, "values that grow this large"),
-            false => Ok(()),
+        match room(value, MOST_PARTS) {
+            Some(_) => Ok(()),
+            None => self.unsupported(span, "values that grow this large"),
         }
     }
 

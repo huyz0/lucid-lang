@@ -188,16 +188,11 @@ impl Detailed {
     }
 }
 
-/// The size of an expression, or something above `most`.
-pub(super) fn size(e: &Expr, most: usize) -> usize {
+/// How many more parts than those of `e` there may be, if it has not too many.
+pub(super) fn room(e: &Expr, most: usize) -> Option<usize> {
     let (outside, _, inside) = parts(e);
-    let mut all = 1;
-    for part in outside.into_iter().chain(inside) {
-        if all <= most {
-            all += size(part, most - all);
-        }
-    }
-    all
+    let mut parts = outside.into_iter().chain(inside);
+    parts.try_fold(most.checked_sub(1)?, |left, part| room(part, left))
 }
 
 /// The parts of an expression: those that see the same names as the whole,
