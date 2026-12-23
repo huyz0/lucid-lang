@@ -8,15 +8,17 @@ var seen: bool = false
 var steps: 0..3 = 0
 var last: Msg = E
 def big() = x > 1
+def two = A_b(c: 2)
 def small = x < 2
 
 actor Own:
     var x: 0..3 = 0
     def twice() = x + x
+    def A_b(c: 0..2) = c
     action Go:
-        when big() and not small and twice() == 0
+        when big() and not small and twice() == 0 and A_b(1) == 1
         seen = true
-        last = A_b(c: 2)
+        last = two
     action Count:
         when steps < 3
         steps += 1

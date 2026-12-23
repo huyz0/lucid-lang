@@ -183,6 +183,9 @@ impl Compiler<'_> {
                 body,
             } => {
                 let d = self.expr(cx, domain);
+                if ends_step(body) {
+                    cx.expire_step_locals();
+                }
                 cx.push();
                 let iter = cx.local("<loop>", BindKind::Scoped);
                 let vars: Vec<Local> = names
@@ -219,6 +222,8 @@ impl Compiler<'_> {
                     );
                     return;
                 }
+                // A later pass does not have the names from before the loop.
+                cx.expire_step_locals();
                 let head = code.len();
                 self.block(cx, body, code);
                 // Each pass through a loop ends a step, as if the body ended
@@ -509,4 +514,21 @@ impl Compiler<'_> {
             }
         }
     }
+}
+
+/// Whether a body can end the step it starts in.
+fn ends_step(body: &[ast::Stmt]) -> bool {
+    body.iter().any(|s| match &s.kind {
+        StmtKind::Then { .. } | StmtKind::Loop(_) => true,
+        StmtKind::If {
+            branches,
+            otherwise,
+        } => {
+            let mut bodies = branches.iter().map(|(_, b)| b).chain(otherwise);
+            bodies.any(|b| ends_step(b))
+        }
+        StmtKind::Match { cases, .. } => cases.iter().any(|c| ends_step(&c.body)),
+        StmtKind::For { body, .. } => ends_step(body),
+        _ => false,
+    })
 }

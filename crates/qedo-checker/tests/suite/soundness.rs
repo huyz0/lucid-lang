@@ -520,3 +520,47 @@ check:
     let last = &t.steps.last().unwrap().state;
     assert_eq!(last[..2], [Value::Int(2), Value::Int(3)]);
 }
+
+/// Rules count their names from 0 again, so what steps know of theirs must not
+/// count for a rule.
+#[test]
+fn rules_do_not_see_the_names_of_steps() {
+    let numbers = "channel inbox per W: bool max 1
+var k: 1..2 = 1
+var sent: bool = false
+actor W count 3:
+    var u: bool = false
+action S:
+    pick w from W
+    when not sent
+    sent = true
+    send true on inbox[w]
+check:
+    deadlock off
+expect \"first is empty\": always (all x in {k, 1}: inbox[x] == [])
+";
+    verdicts(numbers, &[], &["first is empty"]);
+    let shadow = numbers.replace("(all x in {k, 1}", "(all x in W: all x in {k, 1}");
+    verdicts(&shadow, &[], &["first is empty"]);
+}
+
+/// The names in a rule keep what is known of them only in their own part.
+#[test]
+fn first_of_copies_with_names_of_unknown_type() {
+    let src = "var m: map W to 0..1 = map w in W: 0
+var done: bool = false
+actor W count 2:
+    action S:
+        pick n from 1..1
+        pick k from 1..1
+        pick j from 1..1
+        when not done
+        m[me] = n
+        done = true
+check:
+    deadlock off
+expect \"not first\": always (all z in 0..0: all x in keys(m): all y in keys(m): x == y or first({x, y}) == y or m[x] == 0)
+expect \"not last\": always (all z in 0..0: all x in keys(m): all y in keys(m): x == y or first({x, y}) == x or m[x] == 0)
+";
+    verdicts(src, &[], &["not first", "not last"]);
+}

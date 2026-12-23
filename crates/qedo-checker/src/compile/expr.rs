@@ -142,12 +142,15 @@ impl Compiler<'_> {
                     return self.bad(e, "`until` and `leads to` are only allowed in `expect`")
                 }
                 _ => {
+                    let errors = self.diags.len();
                     let l = self.expr(cx, lhs);
                     let r = match op {
                         BinaryOp::In | BinaryOp::NotIn => self.members(cx, rhs),
                         _ => self.expr(cx, rhs),
                     };
-                    if matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::In | BinaryOp::NotIn) {
+                    // A side with a mistake has no value to compare.
+                    let sound = self.diags.len() == errors;
+                    if sound && matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::In | BinaryOp::NotIn) {
                         self.comparable(cx, *op, (lhs, &l), (rhs, &r));
                     }
                     K::Binary(*op, b(l), b(r))

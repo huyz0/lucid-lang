@@ -759,3 +759,40 @@ fn constants_do_not_call_definitions() {
     t.accepts("var y: 0..9 = double(1)");
     t.accepts("expect \"e\": for each n in 0..double(1): never x == n + 5");
 }
+
+/// The value was `none` when the body ran a second time.
+#[test]
+fn names_from_before_a_loop() {
+    let error = |body: &str| {
+        let src = format!(
+            "var x: 0..3 = 0\nvar b: bool = false\nactor P:\n    process:\n        let v = 1\n{body}"
+        );
+        first_error(&src)
+    };
+    let gone = "`v` was set in an earlier step; a `let` or `pick` lasts only until the next `then`";
+    let fine = "(the model compiled)";
+    let ends = [
+        "then",
+        "if b:\n                then",
+        "if b:\n                x = 1\n            else:\n                then",
+        "match b:\n                case true:\n                    then\n                case _:\n                    x = 1",
+        "for j in 1..2:\n                then",
+        "for j in 1..2:\n                loop:\n                    then",
+    ];
+    for end in ends {
+        let head = "        for i in 1..2:\n            x = v\n            ";
+        assert_eq!(error(&format!("{head}{end}\n")), gone, "{end}");
+    }
+    let loops = "        loop:\n            x = v\n            then\n";
+    assert_eq!(error(loops), gone);
+    let once = "        for i in 1..2:\n            if b:\n                x = v\n";
+    assert_eq!(error(&format!("{once}        x = v\n")), fine);
+}
+
+#[test]
+fn one_mistake_gives_one_error() {
+    let src = "channel mix: 0..1 max 2 reorder\nvar x: 0..1 = 0\naction T:\n    x = 1 - x\n\
+               expect \"r\": always mix == []\n";
+    let errors = qedo_checker::check(src).err().unwrap();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+}

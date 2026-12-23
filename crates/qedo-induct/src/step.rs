@@ -448,6 +448,12 @@ impl<'a> System<'a> {
             Some(Init::AnyOf(e)) => {
                 let set = cx.eval(env, e)?;
                 let set = cx.set(set, span)?;
+                if let Val::Term(ty, _) = value {
+                    let own = cx.fit(&set, ty, span)?;
+                    let sort = sort(cx.m, &own.elem);
+                    let fits = cx.each(&own, &sort, |cx, x| cx.fits(ty, x))?;
+                    cx.must(fits, "an initial value is outside its type", span);
+                }
                 cx.contains(&set, value, span)
             }
         }
@@ -548,7 +554,12 @@ impl<'a> System<'a> {
         let env = Env::new(state);
         let mut any = vec![];
         for e in &cx.m.done {
-            any.push(cx.truth(&env, e)?);
+            // A condition that hits an error does not hold.
+            let before = std::mem::take(&mut cx.duties);
+            let holds = cx.truth(&env, e)?;
+            let duties = std::mem::replace(&mut cx.duties, before);
+            let duties = duties.into_iter().map(|d| d.cond);
+            any.push(smt::and(duties.chain([holds])));
         }
         let mut all = vec![];
         for (a, actor) in cx.m.actors.iter().enumerate() {
@@ -1181,11 +1192,13 @@ impl<'a> Run<'_, 'a> {
         let ty = self.cx.ty(&var.ty)?;
         let symbol = self.pick(path, name, ty.clone());
         let fits = self.cx.fits(&ty, &symbol)?;
-        let empty = State::new();
-        let mut env = Env::new(&empty);
-        env.me = Some((a, me.into()));
         let value = Val::Term(ty, symbol.clone());
-        let start = sys.starts(self.cx, &env, var.init.as_ref(), &value, var.span)?;
+        let start = self.eval(path, &vec![], |cx, _| {
+            let empty = State::new();
+            let mut env = Env::new(&empty);
+            env.me = Some((a, me.into()));
+            sys.starts(cx, &env, var.init.as_ref(), &value, var.span)
+        })?;
         path.cond.extend([fits, start]);
         let key = format!("{}.{name}", actor.name);
         let new = smt::store(&path.state[&key], me, &symbol);

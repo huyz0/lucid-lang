@@ -237,6 +237,8 @@ impl<'a> Scan<'a, '_> {
             self.types.clear();
             self.expr(&d.body);
         }
+        // Each expression from here on counts its locals from 0.
+        self.types.clear();
         for slot in &m.slots {
             self.ty(&slot.ty);
             if let SlotInit::Var(Init::Value(e) | Init::AnyOf(e), _) = &slot.init {
@@ -429,14 +431,22 @@ impl<'a> Scan<'a, '_> {
     }
 
     /// Notes the types of the names of a quantifier or comprehension; returns
-    /// those newly noted, to forget when leaving their scope.
-    fn go_through(&mut self, binds: &[Local], domain: &E) -> Vec<Local> {
+    /// what was known of them before, to go back to when leaving their scope.
+    fn go_through(&mut self, binds: &[Local], domain: &E) -> Vec<(Local, Option<Ty>)> {
         let numbers = self.may_hold(domain).is_none().then_some(Ty::Int);
-        let Some(ty) = self.ty_of(domain).and_then(infer::element_ty).or(numbers) else {
-            return vec![];
-        };
-        let new = |l: &Local| self.types.insert(*l, ty.clone()).is_none();
-        binds.iter().copied().filter(new).collect()
+        let ty = self.ty_of(domain).and_then(infer::element_ty).or(numbers);
+        binds
+            .iter()
+            .map(|l| (*l, self.know(*l, ty.clone())))
+            .collect()
+    }
+
+    /// Sets what is known of a local, and returns what was known before.
+    fn know(&mut self, l: Local, ty: Option<Ty>) -> Option<Ty> {
+        match ty {
+            Some(ty) => self.types.insert(l, ty),
+            None => self.types.remove(&l),
+        }
     }
 
     fn expr(&mut self, e: &E) {
@@ -545,8 +555,8 @@ impl<'a> Scan<'a, '_> {
         for s in subs {
             self.expr(s);
         }
-        for l in scoped {
-            self.types.remove(&l);
+        for (l, before) in scoped {
+            self.know(l, before);
         }
     }
 }

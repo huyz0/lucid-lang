@@ -36,6 +36,7 @@ If you used the repository before this release, these names, results and rules c
 - `was` and `last step is` where only one state is looked at: `always possible`, `conserved`, `assume`, `done when`, `explore only where`.
 - Constants, types and sizes that call a `def`. They used to become `none`.
 - A negative `max` of a channel. It used to count as 0.
+- A `let` or `pick` from before a `loop`, or before a `for` that contains a `then`, that is used inside of it. Its value was gone when the body ran a second time.
 - More than 1000 operators in one line. Very long ones used to crash the checker.
 
 ### Added

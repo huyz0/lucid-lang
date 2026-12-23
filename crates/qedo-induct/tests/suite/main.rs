@@ -939,3 +939,143 @@ fn a_constant_in_a_pattern_is_its_value() {
     let proved = names(src, |v| *v == Verdict::Proved);
     assert_eq!(proved, ["rule", "no step fails"]);
 }
+
+#[test]
+fn values_that_only_look_the_same() {
+    // Numbers, names and copies are all numbers for the solver.
+    let head =
+        "type Name = ann | bob\ntype Two = 1..2\nactor A in Name:\n    var u: bool = false\n\
+         actor B in Name:\n    var u: bool = false\n\
+         actor C count 2:\n    var u: bool = false\n\
+         actor D in Two:\n    var u: bool = false\n";
+    let assign = |to: &str, from: &str| {
+        let src = format!(
+            "{head}var x: {to} = any\nvar y: {from} = any\n\
+             action T:\n    x = y\nexpect \"rule\": always true\ncheck:\n    deadlock off\n"
+        );
+        match report(&src).unwrap().rules.remove(1).verdict {
+            Verdict::Proved => true,
+            Verdict::Skipped(_) => false,
+            other => panic!("{to}, {from}: {other:?}"),
+        }
+    };
+    let all = ["0..2", "Name", "A", "B", "C", "D"];
+    // A copy is stored as its key.
+    let stored = [("Name", "A"), ("Name", "B"), ("0..2", "D")];
+    for to in all {
+        for from in all {
+            let want = to == from || stored.contains(&(to, from));
+            for shape in [
+                "{}",
+                "{} or none",
+                "set of {}",
+                "({}, bool)",
+                "map bool to {}",
+                "map bool to (map bool to {})",
+            ] {
+                let (to, from) = (shape.replace("{}", to), shape.replace("{}", from));
+                assert_eq!(assign(&to, &from), want, "{to} = {from}");
+            }
+        }
+    }
+    assert!(!assign(
+        "map bool to (map 0..1 to bool)",
+        "map bool to (map 0..2 to bool)"
+    ));
+}
+
+#[test]
+fn a_copy_inside_of_a_value_is_not_its_name() {
+    let compare = |a: &str, op: &str, b: &str| {
+        let src = format!(
+            "type Name = ann | bob\nactor A in Name:\n    var u: bool = false\n\
+             actor B in Name:\n    var u: bool = false\n\
+             var x: {a} = any\nvar y: {b} = any\naction T:\n    skip\n\
+             expect \"rule\": always (x {op} y) == (x {op} y)\n"
+        )
+        .replace("    skip\n", "    assert true\n");
+        match report(&src).unwrap().rules.remove(0).verdict {
+            Verdict::Proved => true,
+            Verdict::Skipped(_) => false,
+            other => panic!("{a}, {b}: {other:?}"),
+        }
+    };
+    assert!(compare("A", "==", "Name"));
+    assert!(compare("Name", "==", "A"));
+    assert!(compare("A or none", "==", "Name or none"));
+    assert!(compare("A", "in", "set of Name"));
+    assert!(!compare("A", "==", "B"));
+    assert!(!compare("A", "in", "map Name to bool"));
+    assert!(!compare("(A, bool)", "in", "set of (Name, bool)"));
+    for shape in [
+        "({}, bool)",
+        "set of {}",
+        "list of {} max 2",
+        "map bool to {}",
+        "map {} to bool",
+        "(bool, {}) or none",
+    ] {
+        let (a, name) = (shape.replace("{}", "A"), shape.replace("{}", "Name"));
+        assert!(compare(&a, "==", &a), "{a}");
+        assert!(!compare(&a, "==", &name), "{a}");
+        assert!(!compare(&name, "!=", &a), "{a}");
+    }
+    assert!(!compare("set of A", "subset of", "set of Name"));
+}
+
+#[test]
+fn an_ending_that_hits_an_error_is_none() {
+    let of = |done: &str| {
+        let src = format!(
+            "var o: 0..2 or none = none\nvar l: list of 0..2 max 1 = []\nvar k: 0..1 = 0\n\
+             action T:\n    when k == 0\n    k = 1\n\
+             done when {done}\nexpect \"rule\": always o == none\n"
+        );
+        let last = report(&src).unwrap().rules.pop().unwrap();
+        assert_eq!(last.name, "a step is always possible");
+        last.verdict == Verdict::Proved
+    };
+    assert!(of("k == 1"));
+    assert!(!of("o < 5 or o >= 5"));
+    assert!(!of("l[0] in 0..2"));
+    assert!(of("l[0] in 0..2\ndone when k == 1"));
+}
+
+#[test]
+fn a_restart_can_use_the_copy() {
+    let src = "var y: bool = false\nactor W count 2 (may crash, restart resetting v):\n\
+         \x20   var v: W = me\naction T:\n    y = not y\n\
+         expect \"own\": always (all p in W: p.v == p)\n";
+    let proved = names(src, |v| *v == Verdict::Proved);
+    assert_eq!(
+        proved,
+        ["own", "no step fails", "a step is always possible"]
+    );
+}
+
+#[test]
+fn values_outside_their_type() {
+    let of = |src: &str| {
+        let src = format!("{src}expect \"rule\": always true\ncheck:\n    deadlock off\n");
+        match report(&src).unwrap().rules.remove(1).verdict {
+            Verdict::Proved => String::new(),
+            Verdict::NotInductive(text) => text.lines().last().unwrap().to_owned(),
+            other => panic!("{src}{other:?}"),
+        }
+    };
+    let start = "line 1: an initial value is outside its type";
+    assert_eq!(of("var x: 0..2 = any of 1..3\n"), start);
+    assert_eq!(of("var x: 0..3 = any of 1..3\n"), "");
+    assert_eq!(of("var x: 0..3 or none = any of {1, none}\n"), "");
+    let record = |field: &str| {
+        of(&format!(
+            "type P = {{ a: 0..2, b: 0..2 or none }}\nvar x: 0..3 = 3\nvar o: 0..2 or none = none\n\
+             var y: 0..2 = 0\naction T:\n    let p = P {{ {field} }}\n    y = 0\n"
+        ))
+    };
+    assert_eq!(record("a: 1, b: none"), "");
+    let outside = "fails:  line 6: `a` gets a value outside its type";
+    assert_eq!(record("a: x, b: none"), outside);
+    assert_eq!(record("a: o, b: 1"), "fails:  line 6: the value is `none`");
+    assert_eq!(record("a: 1, b: o"), "");
+}
