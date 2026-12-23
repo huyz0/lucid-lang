@@ -44,27 +44,75 @@ A path like `patterns/lock` names a [built-in model](patterns.md).
   declare has the value of the detailed model.
 - An actor that both declare has the copies of the detailed model. If only the
   simpler model declares it, its copies are the numbers or values it counts.
+  `Client means Server` says that the servers are its copies.
 - The simpler model's records, unions and named values must be declared in the
   detailed model with the same text.
 
-## What it covers
+## Actors and processes
 
-The simpler model can have variables, definitions, assumptions, and actions
-with or without an actor. Actions can use every statement for one step except
-`for`, and parameters over a range, `bool`, an actor, a set or an enum.
+The simpler model can have actors with variables and a process. For several
+copies, the meaning is a map from them.
 
-It cannot have channels, processes, pools, `use`, its own `refines` or
-variables inside an actor. Use a map from the copies instead. The command names
-the line that it cannot translate.
+[`examples/critical.qed`](../examples/critical.qed) says what a lock is for, and
+[`examples/ticket_lock.qed`](../examples/ticket_lock.qed) is a lock that does it:
+
+```text
+refines "critical.qed" (progress) where:
+    inside means sum c in Client where c is at critical: c.id
+    Client is at waiting means map c in Client: c is at waiting or c is at queued
+```
+
+- `Client.money means …` is the variable `money` of each client. Without it,
+  the detailed model has a `Client` with that variable.
+- `Client is at waiting means …` says when a client is at that step. Without
+  it, the detailed model has a `Client` with a step of that name.
+- `Client is done means …` says when the process has ended. If it has no
+  meaning and the detailed actor has no process, it never ends.
+- If two steps fit, the client is at the first. If none fits, it is nowhere,
+  and the step that led there breaks the rule.
+
+Each step of the simpler process needs a name of its own, so write `then` with
+a name.
+
+## Progress
 
 Refinement says what the detailed model may do, not that it does anything. A
 detailed model that never moves refines every model that starts the same way.
-State rules about progress in the detailed model.
+
+`(progress)` after the file asks for more: what must happen in the simpler
+model happens here too. Each fair action and process of the simpler model gives
+one more rule:
+
+```text
+$ qedo check ticket_lock.qed
+  ✓ "starts like critical.qed" holds
+  ✓ "each step is a step of critical.qed" holds
+  ✓ "Client happens as in critical.qed" holds
+  ✓ "one at a time (critical.qed)" holds
+```
+
+The third rule says that a client which can take a step of the simpler model
+takes one at some point. It fails if the lock can leave a client out. With
+`(strongly fair)` in the simpler model, being able to again and again is enough.
+An `(unfair)` action, or an actor that `may pause`, gives no rule.
+
+The rules of the simpler model about what happens later, such as `eventually`
+and `leads to`, then appear too, except those with `next`.
+
+## What it covers
+
+The simpler model can have variables, definitions, assumptions, actions and
+processes, with or without copies. A step can use every statement except `for`,
+and parameters over a range, `bool`, an actor, a set or an enum.
+
+It cannot have channels, timers, pools, `use` or its own `refines`, and an actor
+that may crash cannot have variables or a process. The command names the line
+that it cannot translate.
 
 The `always` and `never` rules of the simpler model appear as rules of the
 detailed one, with the file in parentheses. They follow from the other two, and
 `qedo induct` uses them, so the detailed model needs fewer rules of its own.
-Rules about what is possible or happens later are left out.
+Rules about what is possible are left out.
 
 ## How it works
 
@@ -78,5 +126,8 @@ action Pay(n: 1..5):          some n in 1..5:
     money -= n                    alice + bob == was (alice + bob) - n
 ```
 
-An action with several paths gives one such condition for each path. The tests
-check that every model in this repository refines itself.
+An action with several paths gives one such condition for each path. The step
+that a process is at becomes one more variable, a number for each copy. With
+`(progress)`, the rule for an action is `always eventually (not possible or
+taken)`, where both come from the same conditions. The tests check that every
+model in this repository that these rules cover refines itself, with progress.

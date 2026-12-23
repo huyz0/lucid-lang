@@ -40,7 +40,7 @@ error: `refines` does not say what the variable `money` of simple.qed means
   |         ^^^^^^^^^^^^
   = help: add `money means` and an expression
 -----
-error: simple.qed has no variable or constant `other`
+error: simple.qed has no variable, constant, actor or step `other`
  --> 2:43
   |
 2 | refines "simple.qed" where money means x, other means x

@@ -3,7 +3,6 @@
 
 use super::{given, Copies, Env, Part, Path, Res, Simple, MOST_PATHS};
 use crate::ast::*;
-use crate::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A process without its nesting. Positions are indexes into the code.
@@ -31,8 +30,8 @@ enum Op {
 #[derive(Default)]
 struct Flat {
     code: Vec<Op>,
-    /// The index of each `then`, with its statement and label.
-    thens: Vec<(usize, Span, Option<String>)>,
+    /// The index of each `then`, with its label.
+    thens: Vec<(usize, Option<String>)>,
     /// Nothing has run yet in the current step.
     fresh: bool,
 }
@@ -56,16 +55,16 @@ pub(super) fn labels(body: &[Stmt], out: &mut BTreeSet<String>) {
     }
 }
 
-/// Where a step starts: after plain jumps.
-fn canon(code: &[Op], mut at: usize) -> Option<usize> {
-    for _ in 0..=code.len() {
+/// Where a step starts: after plain jumps. Each loop ends a step, so that
+/// they lead somewhere.
+fn canon(code: &[Op], mut at: usize) -> usize {
+    loop {
         match code[at] {
             Op::Jump(to) => at = to,
             Op::Enter | Op::Leave => at += 1,
-            _ => return Some(at),
+            _ => return at,
         }
     }
-    None
 }
 
 impl Flat {
@@ -130,46 +129,41 @@ impl Flat {
                 self.block(body);
                 // Each pass ends a step, unless the body already does.
                 if !self.fresh {
-                    self.then(s.span, None);
+                    self.then(None);
                 }
                 self.code.push(Op::Jump(head));
             }
             StmtKind::Then { label, .. } => {
-                self.then(s.span, label.as_ref().map(|l| l.name.clone()));
+                self.then(label.as_ref().map(|l| l.name.clone()));
             }
             StmtKind::Stop => self.code.push(Op::Stop),
             _ => self.code.push(Op::Do(s.clone())),
         }
     }
 
-    fn then(&mut self, span: Span, label: Option<String>) {
-        self.thens.push((self.code.len(), span, label));
+    fn then(&mut self, label: Option<String>) {
+        self.thens.push((self.code.len(), label));
         self.code.push(Op::Then(0));
         self.fresh = true;
     }
 }
 
 impl Simple<'_> {
-    pub(super) fn flat(&self, body: &[Stmt]) -> Res<Process> {
+    pub(super) fn flat(body: &[Stmt]) -> Process {
         let mut flat = Flat::default();
         flat.block(body);
         flat.code.push(Op::Stop);
         let Flat {
             mut code, thens, ..
         } = flat;
-        let forever = |span| self.stop(span, "this process loops forever without a `then`");
-        let Some(entry) = canon(&code, 0) else {
-            return forever(body[0].span);
-        };
+        let entry = canon(&code, 0);
         let mut steps = BTreeMap::from([(entry, vec!["start".to_owned()])]);
-        for (at, span, label) in thens {
-            let Some(next) = canon(&code, at + 1) else {
-                return forever(span);
-            };
+        for (at, label) in thens {
+            let next = canon(&code, at + 1);
             code[at] = Op::Then(next);
             steps.entry(next).or_default().extend(label);
         }
-        Ok(Process { code, entry, steps })
+        Process { code, entry, steps }
     }
 
     /// The number of a position, or of the end.

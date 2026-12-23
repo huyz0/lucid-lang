@@ -683,7 +683,7 @@ A runner takes an adapter with three operations: `reset(initial state)`, `run(st
 | Feature | Syntax | Inspired by |
 |---|---|---|
 | Modules (built, [modules.md](modules.md)) | `use "lock.qed" as Lock`, `actor Client is Lock.User`, `use … with N = 4` | TLA+ `INSTANCE`, Quint modules |
-| Refinement (built, [refinement.md](refinement.md)) | `refines "simple-bank.qed" where money means alice + bob` (every step maps to an abstract step or a no-op) | TLA+ refinement |
+| Refinement (built, [refinement.md](refinement.md)) | `refines "simple-bank.qed" where money means alice + bob` (every step maps to an abstract step or a no-op; `(progress)` also maps fairness) | TLA+ refinement |
 | Patterns (built, [patterns.md](patterns.md)) | `refines "patterns/lock" where Owners means Worker, held means …`; also read-write locks, semaphores, leases, once, retry, saga and permission | PlusCal and P pattern libraries |
 | Hierarchical states | `state Hungry:` blocks with `on enter` / `on exit` inside an actor, as an alternative to `process` for event-driven designs (nesting only, no history states) | Harel statecharts, P state machines |
 | Trace checking (built, §8.5) | `qedo verify model.qed app.log` checks a real system's logged runs against the model and its invariants | TLA+ trace validation, P PObserve |

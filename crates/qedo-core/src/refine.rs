@@ -576,7 +576,7 @@ impl Simple<'_> {
                 ActorItem::Def(d) => {
                     copies.defs.insert(d.name.name.clone(), d.clone());
                 }
-                ActorItem::Process { body, .. } => copies.process = Some(self.flat(body)?),
+                ActorItem::Process { body, .. } => copies.process = Some(Self::flat(body)),
                 ActorItem::Var(_) | ActorItem::Action(_) => {}
                 ActorItem::Handler(h) => return self.unsupported(h.span, "a message handler"),
                 ActorItem::Timer { span, .. } => return self.unsupported(*span, "a timer"),
@@ -1044,7 +1044,10 @@ impl Simple<'_> {
             None => name.name.clone(),
         };
         let Some(var) = self.vars.iter().find(|v| v.key == key).cloned() else {
-            return Ok(None);
+            return match copy {
+                Some(_) => self.undeclared(name),
+                None => Ok(None),
+            };
         };
         let set = actor.and_then(|actor| self.actors[&actor].set.clone());
         Ok(Some((var, copy.zip(set))))
@@ -1601,7 +1604,7 @@ impl Simple<'_> {
         !local && self.actors.get(&n.name).is_some_and(|a| !a.real)
     }
 
-    fn undeclared(&self, n: &Ident) -> Res<Expr> {
+    fn undeclared<T>(&self, n: &Ident) -> Res<T> {
         self.stop(n.span, &format!("`{}` is not declared", n.name))
     }
 
