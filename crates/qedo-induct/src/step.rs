@@ -1,6 +1,6 @@
 //! The steps of a model: every path through every action and process step.
 
-use crate::expr::{is_none, part, short, some, sort, width, Cx, Duty, Env, State, R};
+use crate::expr::{is_none, part, short, some, sort, width, Cx, Duty, Env, State, LONGEST, R};
 use crate::model::{Actor, Channel, Model, Name};
 use crate::smt;
 use crate::value::{Ty, Val};
@@ -13,9 +13,6 @@ use qedo_core::Span;
 const DONE: i64 = -1;
 /// More paths than this are too many for one step.
 const MOST_PATHS: usize = 2000;
-/// Longer terms than this take too much memory. Each change of a list or queue
-/// repeats the term of what was there.
-const LONGEST: usize = 3_000_000;
 
 /// One operation of a step. Positions are indexes into the code.
 enum Op<'a> {

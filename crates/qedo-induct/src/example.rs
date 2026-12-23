@@ -1,11 +1,11 @@
 //! Examples: which values to ask the solver for, and how to show them the
 //! way Qedo writes them.
 
-use crate::expr::{is_none, some, sort, Cx};
+use crate::expr::{is_none, some, sort, Cx, R};
 use crate::query::{Proof, Question};
 use crate::smt;
 use crate::step::{Holds, Slot};
-use crate::value::{Ty, SHORT};
+use crate::value::{Set, Ty, SHORT};
 use qedo_core::ast::{Multiplicity, TypeDef};
 
 /// How the answers to some terms make up a value.
@@ -82,6 +82,13 @@ fn example(proof: &Proof, q: &Question) -> Example {
     out
 }
 
+/// The members of a set, if they are known.
+fn members(set: R<Set>) -> Option<Vec<(String, String)>> {
+    let mut items = set.ok()?.items?;
+    items.retain(|(_, held)| held != "false");
+    Some(items)
+}
+
 /// A variable of the model, or of each copy of an actor.
 fn variable(cx: &mut Cx, slot: &Slot, term: &str, terms: &mut Terms, out: &mut Vec<Line>) {
     let Some(a) = slot.actor else {
@@ -90,7 +97,7 @@ fn variable(cx: &mut Cx, slot: &Slot, term: &str, terms: &mut Terms, out: &mut V
         }
         return;
     };
-    let copies = cx.copies(a).ok().and_then(|s| s.items).unwrap_or_default();
+    let copies = members(cx.copies(a)).unwrap_or_default();
     let var = slot.key.rsplit('.').next().unwrap_or_default();
     for (id, _) in copies {
         let copy = show(cx, &Ty::Actor(a), &id);
@@ -113,7 +120,7 @@ fn variable(cx: &mut Cx, slot: &Slot, term: &str, terms: &mut Terms, out: &mut V
 /// A line for a value, or one for each key of a map.
 fn value(cx: &mut Cx, label: String, ty: &Ty, term: &str, terms: &mut Terms, out: &mut Vec<Line>) {
     if let Ty::Map(k, v) = ty {
-        if let Some(keys) = cx.all(k).ok().and_then(|s| s.items) {
+        if let Some(keys) = members(cx.all(k)) {
             for (key, _) in keys {
                 let label = format!("{label}[{}]", show(cx, k, &key));
                 value(cx, label, v, &smt::select(term, &key), terms, out);
@@ -128,7 +135,7 @@ fn value(cx: &mut Cx, label: String, ty: &Ty, term: &str, terms: &mut Terms, out
 fn shape(cx: &mut Cx, ty: &Ty, term: &str, terms: &mut Terms) -> Shape {
     match ty {
         Ty::Set(t) => {
-            if let Some(items) = cx.all(t).ok().and_then(|s| s.items) {
+            if let Some(items) = members(cx.all(t)) {
                 let member = |(item, _): (String, String)| {
                     terms.push((smt::select(term, &item), "Bool".into()));
                     show(cx, t, &item)

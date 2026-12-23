@@ -1742,3 +1742,89 @@ fn many_messages_in_one_step() {
     let why = "induction does not support a step that changes one queue or variable this many times yet (line 1)";
     assert_eq!(of(12), Verdict::Skipped(why.into()));
 }
+
+/// Each of these took gigabytes.
+#[test]
+fn long_expressions() {
+    let messages = |n: usize| {
+        format!(
+            "type M = Data(n: 0..3) | Ack(k: 0..1)\nchannel net: M max 16\naction Go:\n\
+             \x20   for n in 1..{n}:\n        send Data(n: 1) on net\n\
+             expect \"rule\": always (all a, b in net: a == b)\ncheck:\n    deadlock off\n"
+        )
+    };
+    let short = report(&messages(2)).unwrap().rules.remove(0).verdict;
+    assert!(!matches!(short, Verdict::Skipped(_)), "{short:?}");
+    let mut lets = String::from("    let a0 = l\n");
+    for i in 1..=16 {
+        lets += &format!("    let a{i} = append(a{}, 1)\n", i - 1);
+    }
+    let nested = format!("{}l{}", "append(".repeat(16), ", 1)".repeat(16));
+    let list = |body: &str| {
+        format!(
+            "var l: list of 0..3 max 20 = []\naction Go:\n{body}\nexpect \"rule\": always len(l) <= 20\n"
+        )
+    };
+    for src in [
+        messages(10),
+        list(&format!("{lets}    l = a16")),
+        list(&format!("    l = {nested}")),
+    ] {
+        let verdict = report(&src).unwrap().rules.remove(0).verdict;
+        assert!(matches!(verdict, Verdict::Skipped(_)), "{verdict:?}");
+    }
+}
+
+#[test]
+fn lists_of_a_type_whose_first_variant_has_no_fields() {
+    let head = "type Msg = Ping | Data(n: 0..3)\ntype Pack = Batch(l: list of Msg max 2) | Off\n\
+                channel net: Pack max 2\nvar log: list of Msg max 2 = []\naction Go:\n    log = [Ping]\n\
+                action Put:\n    send Batch(l: [Data(n: 1)]) on net\n\
+                expect \"log\": always (log == [] or log == [Ping])\n\
+                expect \"net\": always (all p in net: p == Batch(l: [Data(n: 1)]))\n";
+    let proved = names(head, |v| *v == Verdict::Proved);
+    assert_eq!(proved[..2], ["log", "net"]);
+}
+
+/// The checker looks at `conserved` at each step only.
+#[test]
+fn a_conserved_value_with_an_error_at_the_start() {
+    let of = |rule: &str| {
+        let src = format!(
+            "var x: 0..2 = 0\nvar go: bool = false\naction A:\n    when go\n    x = 1\n\
+             expect \"go\": never go\nexpect \"rule\": {rule}\ncheck:\n    deadlock off\n"
+        );
+        report(&src).unwrap().rules.remove(1).verdict
+    };
+    assert_eq!(of("conserved 2 / x"), Verdict::Proved);
+    assert_eq!(of("for each i in 1..2: conserved i / x"), Verdict::Proved);
+    assert!(matches!(of("always 2 / x == 2"), Verdict::Broken(_)));
+    assert!(matches!(
+        of("for each i in 1..2: always i / x == i"),
+        Verdict::Broken(_)
+    ));
+}
+
+#[test]
+fn an_assumption_with_an_error() {
+    let src = "const N = 1\nvar x: 0..1 = 0\nassume 4 / N > 1\naction T:\n    x = 1 - x\n\
+               expect \"rule\": always N >= 1\ncheck:\n    N in 1..2\n";
+    let rule = report(src).unwrap().rules.remove(0).verdict;
+    assert_eq!(rule, Verdict::Proved);
+}
+
+#[test]
+fn examples_show_only_copies_that_there_are() {
+    let src = "const S = {y for y in 0..3 if y != 1}\nchannel box per P: 0..1 max 1\nactor P in S:\n\
+               \x20   var n: 0..1 = 0\n    var m: map S to 0..1 = map s in S: 0\n    var k: set of S = {}\n\
+               \x20   action Go:\n        n = 1\nexpect \"rule\": always (all p in P: p.n == 0)\n";
+    let Verdict::NotInductive(text) = report(src).unwrap().rules.remove(0).verdict else {
+        panic!()
+    };
+    for shown in ["P[0].n", "P[2].n", "box[P[2]]", "P[3].m[2]"] {
+        assert!(text.contains(shown), "{shown}: {text}");
+    }
+    for hidden in ["P[1]", "m[1]"] {
+        assert!(!text.contains(hidden), "{hidden}: {text}");
+    }
+}

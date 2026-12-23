@@ -16,6 +16,9 @@ pub type R<T> = Result<T, Stop>;
 /// over the copies, and the position of its process is `A@`.
 pub type State = BTreeMap<String, String>;
 
+/// Longer terms than this take too much memory. Each change of a list or queue
+/// repeats the term of what was there.
+pub const LONGEST: usize = 1_000_000;
 /// The parts of the largest tuple that the solver is told about.
 pub const WIDEST: usize = 8;
 const TOO_WIDE: &str = "a tuple with more than 8 parts";
@@ -544,9 +547,13 @@ impl<'a> Cx<'a> {
         mut part: impl FnMut(&mut Self, &str) -> R<String>,
     ) -> R<String> {
         if let Some(items) = &set.items {
-            let mut all = vec![];
+            let (mut all, mut len) = (vec![], 0);
             for (item, cond) in items {
                 let holds = self.under(cond.clone(), |cx| part(cx, item))?;
+                len += holds.len();
+                if len > LONGEST {
+                    return self.stop(Span::default(), "an expression that gets this long");
+                }
                 all.push(smt::implies(cond, &holds));
             }
             return Ok(smt::and(all));
@@ -946,6 +953,9 @@ impl<'a> Cx<'a> {
         let own = sort(self.m, ty);
         let every = |value: &str| format!("((as const {own}) {value})");
         let all = |cx: &mut Self, name: &str, types: &[Ty]| -> R<String> {
+            if types.is_empty() {
+                return Ok(name.into());
+            }
             let parts = types.iter().map(|t| cx.any(t)).collect::<R<Vec<_>>>()?;
             Ok(format!("({name} {})", parts.join(" ")))
         };
@@ -1399,6 +1409,25 @@ impl<'a> Cx<'a> {
     // ---- Expressions ----
 
     pub fn eval(&mut self, env: &Env, e: &Expr) -> R<Val> {
+        let value = self.eval_any(env, e)?;
+        let term = match &value {
+            Val::Term(_, term) => term,
+            Val::Set(set) => &set.cond,
+            _ => return Ok(value),
+        };
+        self.short_enough(term, e.span)?;
+        Ok(value)
+    }
+
+    /// Stops at a term that is too long to go on with.
+    fn short_enough(&self, term: &str, span: Span) -> R<()> {
+        match term.len() > LONGEST {
+            true => self.stop(span, "an expression that gets this long"),
+            false => Ok(()),
+        }
+    }
+
+    fn eval_any(&mut self, env: &Env, e: &Expr) -> R<Val> {
         let span = e.span;
         Ok(match &e.kind {
             E::Int(n) => Val::int(smt::int(*n)),

@@ -82,12 +82,26 @@ struct Rule {
     at: usize,
     formula: Expr,
     kind: Kind,
+    /// Whether the initial states do not count, only steps.
+    conserved: bool,
 }
 
 /// How many questions go to the solver at once.
 const BATCH: usize = 32;
 const NO_FAILURE: &str = "no step fails";
 const NO_DEADLOCK: &str = "a step is always possible";
+
+fn conserved(e: &Expr) -> bool {
+    match &e.kind {
+        E::Quantifier {
+            kind: QuantKind::ForEach,
+            body,
+            ..
+        } => conserved(body),
+        E::Unary { op, .. } => *op == U::Conserved,
+        _ => false,
+    }
+}
 
 /// The condition a rule puts on the states, or why it has none.
 fn condition(e: &Expr) -> Result<Expr, &'static str> {
@@ -215,7 +229,10 @@ impl<'a> Proof<'a> {
         let empty = State::new();
         for e in &m.assumes {
             // An assumption about constants alone holds in every state.
+            // With an error in it, the model has no states either.
+            cx.duties.clear();
             if let Ok(term) = cx.truth(&Env::new(&empty), e) {
+                facts.extend(cx.duties.drain(..).map(|d| d.sure));
                 facts.push(term);
             }
         }
@@ -601,6 +618,7 @@ impl<'a> Search<'_, 'a> {
                             rules.push(Rule {
                                 at: verdicts.len(),
                                 formula,
+                                conserved: conserved(source),
                                 kind: match proof.cx.was {
                                     _ if at_start(source) => Kind::Start,
                                     true => Kind::Step,
@@ -619,14 +637,15 @@ impl<'a> Search<'_, 'a> {
             verdicts.push(((*name).into(), Some(Verdict::Skipped(why))));
         }
         // The rules that hold at the start and may be inductive together.
-        let starts: Vec<_> = rules.iter().map(Part::Start).collect();
-        let mut kept: Vec<&Rule> = vec![];
-        for (rule, verdict) in rules.iter().zip(self.check(&mut proof, &starts, &[])?) {
+        let (mut kept, first): (Vec<&Rule>, Vec<_>) = rules.iter().partition(|r| r.conserved);
+        let starts: Vec<_> = first.iter().map(|r| Part::Start(r)).collect();
+        for (rule, verdict) in first.iter().zip(self.check(&mut proof, &starts, &[])?) {
             match verdict {
                 Verdict::Proved if rule.kind != Kind::Start => kept.push(rule),
                 other => verdicts[rule.at].1 = Some(other),
             }
         }
+        kept.sort_by_key(|r| r.at);
         loop {
             let states = kept.iter().filter(|r| r.kind == Kind::State);
             let states: Vec<&Rule> = states.copied().collect();
@@ -811,7 +830,8 @@ fn questions(proof: &mut Proof, part: Part, known: &[&Rule], find: bool) -> R<Ve
     let now = proof.now.clone();
     if let Part::Start(rule) = part {
         let start = proof.sys.initial(&mut proof.cx, &now)?;
-        proof.cx.duties.clear();
+        let duties = proof.cx.duties.drain(..).map(|d| d.sure);
+        let start = smt::and(duties.chain([start]));
         // An example must break the rule, not only the proof.
         let breaks = match find {
             true => proof.breaks(&rule.formula, &now)?,
