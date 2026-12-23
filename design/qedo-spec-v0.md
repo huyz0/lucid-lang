@@ -5,7 +5,7 @@
 
 **In one line:** describe your system as state plus the steps that change it; Qedo tries every possible order of steps and shows you, step by step, the run where a property breaks.
 
-> **What is built.** This document describes the v1.0 target. The checker in this repository does not have these parts yet: `enabled`, `sync` channels, `defer`, `urgent`, `state` blocks, partial-order reduction, approximate memory, the bounded symbolic engine, export to TLA+ and ITF, and the commands `sim`, `test`, `fmt`, `export` and `repl`. A model that uses one of them gets an error or a note, never a silent pass. The [skill](../skills/qedo/SKILL.md) describes the language as it works today.
+> **What is built.** This document describes the v1.0 target. The checker in this repository does not have these parts yet: `enabled`, `sync` channels, `defer`, `urgent`, `state` blocks, approximate memory, the bounded symbolic engine, export to TLA+ and ITF, and the commands `sim`, `test`, `fmt`, `export` and `repl`. A model that uses one of them gets an error or a note, never a silent pass. The [skill](../skills/qedo/SKILL.md) describes the language as it works today.
 
 ---
 
@@ -561,6 +561,7 @@ check:
     engine explore            # explore | simulate | symbolic | induct
     deadlock on
     explore only where len(log) <= 3     # state constraint: do not expand other states
+    skip orders on            # follow independent steps in one order only (partial-order reduction)
     ignore history                        # leave variables out of state identity (TLC VIEW)
     memory exact              # exact | approximate (bitstate hashing; result marked incomplete)
     strategy random           # simulate only: random | pct | coverage
@@ -579,7 +580,7 @@ check:
 | liveness in `explore` | LTL with fairness via automaton product and fair-SCC search; lasso counterexamples | TLC, SPIN | v0.2 |
 | `simulate` | many random runs for models too big to explore; invariants and bounded lassos | TLC `-simulate`, Quint `run`, P-Checker | v0.2 |
 | symmetry reduction | canonicalises interchangeable copies (§8.3) | TLC symmetry sets | v0.2 |
-| partial-order reduction | skips orderings of independent steps; actor-local variables make independence easy to detect | SPIN POR | v0.3 |
+| partial-order reduction (`skip orders on`) | skips orderings of independent steps, for rules about single states (counterexamples may then not be the shortest); actor-local variables make independence easy to detect | SPIN POR | v0.3 |
 | `symbolic` | SMT bounded model checking; `int` really unbounded | Apalache, Alloy (SAT) | v0.4 (native CLI first) |
 | `induct` | inductive invariants and k-induction: a proof for all sizes when it succeeds | Apalache `--inductive` | v0.4 |
 | `conserved` proofs | per-step linear reasoning | Petri-net P-invariants | v0.3 |

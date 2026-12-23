@@ -8,7 +8,8 @@
 //!   standard error every few seconds when it is a terminal or `--progress`
 //!   is given. `--simulate` follows random runs instead of every state
 //!   (`--runs`, `--seed`, `--max-depth` steps each); `--max-states` and
-//!   `--max-depth` replace the model's own limits. `--disk DIR` keeps
+//!   `--max-depth` replace the model's own limits. `--skip-orders`
+//!   skips orders of steps that cannot matter. `--disk DIR` keeps
 //!   states and steps in DIR instead of memory and writes a checkpoint there
 //!   every `--checkpoint-every` (default 10m) and when the time limit
 //!   stops the search; `--resume` continues from it. The exit code is 0 when
@@ -152,6 +153,7 @@ fn check(rest: &[String]) -> ExitCode {
             "--progress",
             "--simulate",
             "--no-symmetry",
+            "--skip-orders",
             "--resume",
             "--all",
         ],
@@ -181,6 +183,9 @@ fn check(rest: &[String]) -> ExitCode {
     }
     if args.flag("--no-symmetry") {
         opts.symmetry = Some(false);
+    }
+    if args.flag("--skip-orders") {
+        opts.skip_orders = Some(true);
     }
     for (flag, slot) in [
         ("--runs", &mut opts.runs),

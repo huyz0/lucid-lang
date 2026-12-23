@@ -19,6 +19,9 @@ pub struct Report {
     pub fired: Vec<(String, u64)>,
     /// A model error found while checking (for example a bad initial value).
     pub error: Option<String>,
+    /// Whether orders of steps that cannot matter were skipped, so `states`
+    /// and `steps` count only what was needed.
+    pub skipped_orders: bool,
     /// The whole reachable graph, kept only for small models (for drawing).
     pub graph: Option<StateGraph>,
 }
@@ -68,6 +71,7 @@ impl Report {
             depth: 0,
             limits: Limits::default(),
             fired: vec![],
+            skipped_orders: false,
             graph: None,
         }
     }
@@ -295,7 +299,11 @@ fn run_inner(
         limits: ex.limits.clone(),
         fired,
         error: None,
-        graph: small_graph(&ex.graph),
+        skipped_orders: ex.skipped_orders,
+        graph: match ex.skipped_orders {
+            true => None,
+            false => small_graph(&ex.graph),
+        },
         model: m,
     };
     if let Some(out) = retained {
@@ -614,6 +622,20 @@ pub fn render(r: &Report) -> String {
             states(r.states),
             plural(r.steps, "step", "steps"),
             r.depth
+        );
+    } else if r.skipped_orders {
+        if passed && !r.limits.any() {
+            let _ = writeln!(
+                out,
+                "All {} hold in all reachable states{sweep}.",
+                plural(n_props, "property", "properties")
+            );
+        }
+        let _ = writeln!(
+            out,
+            "Looked at {} and {}, and skipped orders of steps that cannot matter.",
+            states(r.states),
+            plural(r.steps, "step", "steps")
         );
     } else if passed && !r.limits.any() {
         let _ = writeln!(

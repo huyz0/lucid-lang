@@ -6,6 +6,7 @@ mod conform;
 mod disk;
 mod golden;
 mod json;
+mod reduce;
 mod report;
 mod runtime;
 mod skill;
