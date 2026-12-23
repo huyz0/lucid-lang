@@ -532,12 +532,18 @@ impl Simple<'_> {
     /// Finds the types that both models declare in different ways. Only those
     /// that stand for another type may do so.
     fn differ(&mut self, model: &Model, means: &[(Ident, Expr)]) -> Res<()> {
-        let consts = model.items.iter().filter_map(|i| match &i.kind {
-            ItemKind::Const { name, .. } => Some(name.name.clone()),
-            _ => None,
-        });
         // The same text means something else if a name in it does.
-        self.other = consts.filter(|n| given(means, n).is_some()).collect();
+        let other = |i: &Item| match &i.kind {
+            ItemKind::Const { name, .. } => given(means, &name.name).map(|_| name.name.clone()),
+            ItemKind::Actor(a) => {
+                let name = &a.name.name;
+                let own = |e: Expr| matches!(e.kind, ExprKind::Name(n) if n.name == *name);
+                let same = self.real.contains_key(name) && given(means, name).is_none_or(own);
+                (!same).then(|| name.clone())
+            }
+            _ => None,
+        };
+        self.other = model.items.iter().filter_map(other).collect();
         let types = types(model);
         loop {
             let before = self.other.len();

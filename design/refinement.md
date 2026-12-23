@@ -52,7 +52,9 @@ A path like `patterns/lock` names a [built-in model](patterns.md).
   of the detailed model too, whatever the simpler model counts.
 - The simpler model's records, unions and named values must be declared in the
   detailed model with the same text. A name for another type, such as
-  `type Small = 0..3`, may differ if none of these uses it.
+  `type Small = 0..3`, may differ if none of these uses it. An actor or
+  constant that one of these uses needs the same name in both, and no other
+  meaning.
 
 ## Actors and processes
 

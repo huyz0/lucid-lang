@@ -1,0 +1,19 @@
+type R = { m: 0..9, other: 0..9 }
+actor A count 2:
+    var m: 0..9 = 0
+var x: 0..9 = 0
+action Field:
+    x = {i: R { m: 1, other: 2 } for i in 1..2}[1].m
+=====
+type R = { m: 0..9, other: 0..9 }
+actor A count 2:
+    var m: 0..9 = 0
+var x: 0..9 = 0
+refines "simple.qed" where A.m means map a in A: 3
+=====
+type R = { m: 0..9, other: 0..9 }
+actor A count 2:
+  var m: 0..9 = 0
+var x: 0..9 = 0
+expect "starts like simple.qed": (and (all [me'1 in A] (== ([] (map-of [a in A] 3) me'1) 0)) (== x 0))
+expect "each step is a step of simple.qed": (always (or (and (== (map-of [a in A] 3) (was (map-of [a in A] 3))) (== x (was x))) (and (in (. ([] (map-for i'3: (record R m: 1 other: 2) [i'3 in (.. 1 2)]) 1) m) (.. 0 9)) (and (== (map-of [a in A] 3) (was (map-of [a in A] 3))) (== x (. ([] (map-for i'3: (record R m: 1 other: 2) [i'3 in (.. 1 2)]) 1) m))))))

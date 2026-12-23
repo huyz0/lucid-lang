@@ -1,0 +1,28 @@
+var x: 0..9 = 0
+actor P:
+    process:
+        x = 1
+=====
+var x: 0..9 = 0
+actor P:
+    var y: 0..1 = 0
+refines "simple.qed" where P is at start means x == 0
+-----
+var x: 0..9 = 0
+actor P:
+    process:
+        x = 1
+refines "simple.qed" where P is at start means x == 0
+=====
+var x: 0..9 = 0
+actor P:
+  var y: 0..1 = 0
+expect "starts like simple.qed": (and (== x 0) (== (if (== x 0) 1 -2) 1))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== (if (== x 0) 1 -2) (was (if (== x 0) 1 -2)))) (and (== (was (if (== x 0) 1 -2)) 1) (and (in 1 (.. 0 9)) (and (== x 1) (== (if (== x 0) 1 -2) -1))))))
+-----
+var x: 0..9 = 0
+actor P:
+  process:
+    x = 1
+expect "starts like simple.qed": (and (== x 0) (== (if (== x 0) 1 (if (is-done P) -1 -2)) 1))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== (if (== x 0) 1 (if (is-done P) -1 -2)) (was (if (== x 0) 1 (if (is-done P) -1 -2))))) (and (== (was (if (== x 0) 1 (if (is-done P) -1 -2))) 1) (and (in 1 (.. 0 9)) (and (== x 1) (== (if (== x 0) 1 (if (is-done P) -1 -2)) -1))))))
