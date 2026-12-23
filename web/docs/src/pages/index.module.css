@@ -11,6 +11,10 @@
   max-width: 16ch;
   margin-bottom: 1.25rem;
 }
+.hero em {
+  color: var(--ifm-color-primary);
+  font-style: normal;
+}
 .hero p {
   font-size: 1.2rem;
   max-width: 36em;
@@ -76,6 +80,7 @@
 }
 .uses b {
   display: block;
+  color: var(--ifm-color-primary);
   margin-bottom: 0.35rem;
   text-decoration: underline;
   text-underline-offset: 0.2em;
