@@ -240,7 +240,8 @@ impl Explorer {
     }
 
     /// Begins to debug a model. The results of the last check are used if it
-    /// was of the same text. Files given since then are for this one.
+    /// was of the same text. With another text, or with files given since
+    /// then, those results and their graphs are dropped.
     pub fn debug(&mut self, src: &str) {
         let same = |program: &Program| self.files.is_none() && program.source == src;
         let program = match self.checked.take().filter(same) {

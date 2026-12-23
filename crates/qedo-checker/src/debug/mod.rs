@@ -263,14 +263,14 @@ impl Debugger {
         let first_line = self.first_line;
         let session = self.session.as_mut().ok_or("nothing runs yet")?;
         let frame = || session.step(arguments["frameId"].as_u64());
-        let reference = arguments["variablesReference"].as_u64().unwrap_or(0) as usize;
+        let reference = position(arguments["variablesReference"].as_u64().unwrap_or(0));
         Ok(match command {
             "stackTrace" => {
                 let all = session.frames();
-                let from = arguments["startFrame"].as_u64().unwrap_or(0) as usize;
+                let from = position(arguments["startFrame"].as_u64().unwrap_or(0));
                 let most = match arguments["levels"].as_u64() {
                     None | Some(0) => all.len(),
-                    Some(n) => n as usize,
+                    Some(n) => position(n),
                 };
                 let total = all.len();
                 let mut frames: Vec<_> = all.into_iter().skip(from).take(most).collect();
@@ -311,7 +311,7 @@ impl Debugger {
             }
             "stepIn" => {
                 *moved = Some(match arguments["targetId"].as_u64() {
-                    Some(n) => session.take(n as usize),
+                    Some(n) => session.take(position(n)),
                     None => session.next(),
                 });
                 json!({})
@@ -339,7 +339,7 @@ impl Debugger {
                 let step = arguments["step"]
                     .as_u64()
                     .ok_or("expected `step`, a number")?;
-                *moved = Some(session.take(step as usize));
+                *moved = Some(session.take(position(step)));
                 json!({})
             }
             "qedo/view" => json!({"at": session.at(), "document": session.view()}),
@@ -356,7 +356,7 @@ impl Debugger {
             .real(path)
             .is_some_and(|path| self.program == Some(path));
         let snap = |line: u64| {
-            let line = (line + 1 - self.first_line) as usize;
+            let line = position(line.saturating_add(1) - self.first_line);
             let steps = self.places.iter().filter(|_| here);
             // Lines without a step, such as `else:`, stand for the next one.
             let after = steps.filter(|(_, last)| *last >= line);
@@ -404,7 +404,10 @@ impl Debugger {
         };
         let stop_on_entry = launch.stop_on_entry;
         match self.choose(launch, checked) {
-            Ok(Some(session)) => {
+            Ok(Some(mut session)) => {
+                if let Some(before) = &self.session {
+                    session.follow(before);
+                }
                 let session = self.session.insert(session);
                 let stop = match stop_on_entry {
                     true => session.jump(0),
@@ -584,12 +587,18 @@ fn asked(place: Option<usize>, index: usize) -> bool {
     place.is_none_or(|place| place == index)
 }
 
+/// A number too large for this machine stands for no position at all, and
+/// never for another one, as cutting it to 32 bits would.
+fn position(n: u64) -> usize {
+    usize::try_from(n).unwrap_or(usize::MAX)
+}
+
 /// A place in a list, if there is one. Something else is not taken for none.
 fn place(arguments: &Value, name: &str) -> Result<Option<usize>, String> {
     match &arguments[name] {
         Value::Null => Ok(None),
         n => match n.as_u64() {
-            Some(n) => Ok(Some(n as usize)),
+            Some(n) => Ok(Some(position(n))),
             None => Err(format!("`{name}` must be a whole number from 0, not {n}")),
         },
     }
@@ -619,7 +628,7 @@ impl Debugger {
             model: place(arguments, "model")?,
             result: place(arguments, "result")?,
             walk: arguments["walk"] == true,
-            start: arguments["start"].as_u64().unwrap_or(0) as usize,
+            start: position(arguments["start"].as_u64().unwrap_or(0)),
             only_check: arguments["noDebug"] == true,
             stop_on_entry: arguments["stopOnEntry"] != false,
             seconds: arguments["timeLimit"].as_u64().unwrap_or(LIMIT),

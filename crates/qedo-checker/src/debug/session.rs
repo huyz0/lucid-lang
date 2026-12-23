@@ -143,6 +143,11 @@ impl Session {
         }
     }
 
+    /// Numbers of values that the session before gave out are not used again.
+    pub fn follow(&mut self, before: &Session) {
+        self.gone = before.gone + before.nodes.len();
+    }
+
     fn arrive(&mut self, at: usize) -> Stop {
         self.at = at;
         self.gone += self.nodes.len();
@@ -298,7 +303,7 @@ impl Session {
         let Some(id) = frame else {
             return Ok(self.at);
         };
-        let step = (id as usize).checked_sub(1).filter(|i| *i <= self.at);
+        let step = super::position(id).checked_sub(1).filter(|i| *i <= self.at);
         step.ok_or_else(|| format!("there is no frame {id}"))
     }
 

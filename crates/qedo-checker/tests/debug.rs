@@ -165,6 +165,23 @@ fn a_result_is_followed_by_its_place() {
     assert_eq!(odd, "`result` must be a whole number from 0, not \"small\"");
     let gone = refused(json!({"model": 3, "walk": true}));
     assert_eq!(gone, "the model has no initial state for these constants\n");
+    let huge = refused(json!({"model": u64::MAX, "result": 0}));
+    assert_eq!(huge, missing);
+}
+
+#[test]
+fn an_error_is_only_told_about_the_model_that_was_asked_for() {
+    let source = "const N = 1\nvar x: 0..1 = N\ncheck:\n    N in 1..2\n";
+    let refused = |arguments: Value| {
+        let mut c = Client::new(source, None);
+        c.known(arguments).unwrap_err()
+    };
+    let missing = "the check has no such result\n";
+    assert_eq!(refused(json!({"model": 0, "result": 99})), missing);
+    let error = refused(json!({"model": 1, "result": 99}));
+    assert!(error.contains("`x` is 2"), "{error}");
+    let other = json!({"model": 1, "result": 99, "constants": {"N": 1}});
+    assert_eq!(refused(other), missing);
 }
 
 #[test]
@@ -269,6 +286,21 @@ fn a_late_question_never_gets_another_value() {
     assert_eq!(late, "these values are from an earlier step");
     let next = json!(after.as_u64().unwrap() + 1);
     assert!(open(&mut c, &next).is_err());
+    // Nor does a question from before another launch, moved or not.
+    let mut before = after;
+    for _ in 0..2 {
+        c.known(json!({"walk": true, "model": 2})).unwrap();
+        let last = scope(&mut c);
+        assert!(last.as_u64() > before.as_u64());
+        assert_eq!(open(&mut c, &before).unwrap_err(), late);
+        assert!(open(&mut c, &last).is_ok());
+        before = last;
+    }
+    let mut c = Client::new(SWEPT, None);
+    c.known(json!({"walk": true, "model": 2})).unwrap();
+    let before = scope(&mut c);
+    c.known(json!({"walk": true, "model": 2})).unwrap();
+    assert!(scope(&mut c).as_u64() > before.as_u64());
 }
 
 #[test]
