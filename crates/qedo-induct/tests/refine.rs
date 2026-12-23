@@ -4,7 +4,8 @@
 use qedo_induct::{prove, Answer, Limits, Verdict};
 
 /// Why the steps are not covered, for a simpler model with this condition and
-/// this meaning of `Boss`, which is `own` there.
+/// this meaning of `Boss`, which is `own` there. Another constant is always of
+/// another kind in the detailed model.
 fn skipped(own: &str, when: &str, boss: &str) -> Option<String> {
     let head = "const Names = {ana, ben}
 type Pair = { a: 0..3, b: bool }
@@ -20,8 +21,9 @@ actor Named in Names
 actor Helper in Client
 action Go:
 ";
-    let simple = format!("const Boss = {own}\n{head}    when {when}\n    x = 1\n");
-    let detailed = format!("{head}    x = 1\nrefines \"simple.qed\" where Boss means {boss}\n");
+    let simple = format!("const Other = 1\nconst Boss = {own}\n{head}    when {when}\n    x = 1\n");
+    let means = format!("Other means Client[1], Boss means {boss}");
+    let detailed = format!("{head}    x = 1\nrefines \"simple.qed\" where {means}\n");
     let load = |_: &str| Ok(simple.clone());
     let parsed = qedo_core::refine::parse(&detailed, Some(&load));
     assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
@@ -58,6 +60,11 @@ fn values_of_the_same_kind_are_compared() {
         ),
         ("(1, ana)", "(x, ana) != Boss", "(1, ben)"),
         ("ana", "ana != Boss", "ben"),
+        ("{ana}", "Boss != {ben}", "{ana, ben}"),
+        ("[ana]", "Boss != [ben]", "[ben, ana]"),
+        ("(ana, 1)", "Boss != (ben, 1)", "(ana, 1)"),
+        ("{ana: 1}", "Boss != {ben: 1}", "{ana: 1}"),
+        ("{1: ana}", "Boss != {1: ben}", "{1: ana}"),
         ("Client[1]", "Client[1] != Boss", "Client[2]"),
         ("Client[1]", "Client[1] not in {Boss}", "Client[2]"),
         // A copy of `actor A in S` equals its member of `S`.
@@ -90,6 +97,7 @@ fn other_values_are_not() {
             "m != Boss",
             "(map n in Names: Client[1])",
         ),
+        ("{ana: 1}", "Boss != {ana: 1}", "{Client[1]: 1}"),
         ("(1, ana)", "(x, ana) != Boss", "(Client[1], ben)"),
         ("(1, ana)", "(x, ana) != Boss", "(1, ben, 1)"),
         ("Client[1]", "Client[1] != Boss", "Server[1]"),

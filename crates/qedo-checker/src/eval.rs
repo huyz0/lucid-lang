@@ -229,6 +229,40 @@ pub fn values_eq(env: &Env, a: &Value, b: &Value) -> bool {
     }
 }
 
+/// Whether a variable that holds `a` was given `b`. A copy of `actor A in S`
+/// becomes its element of `S` in a variable of that type, also inside a
+/// collection, but not as the key of a map.
+fn settled(env: &Env, a: &Value, b: &Value) -> bool {
+    let all = |x: &[Value], y: &[Value]| {
+        x.len() == y.len() && x.iter().zip(y).all(|(a, b)| settled(env, a, b))
+    };
+    if values_eq(env, a, b) {
+        return true;
+    }
+    match (a, b) {
+        (Value::Tuple(x), Value::Tuple(y)) => all(x, y),
+        (Value::List(x), Value::List(y)) => all(x, y),
+        (Value::Record(x), Value::Record(y)) => {
+            let mut fields = x.iter().zip(y.iter());
+            x.len() == y.len() && fields.all(|(a, b)| a.0 == b.0 && settled(env, &a.1, &b.1))
+        }
+        (Value::Variant(m, x), Value::Variant(n, y)) => m == n && all(x, y),
+        // A copy and its element may both be in the new set.
+        (Value::Set(x), Value::Set(y)) => {
+            let within = |x: &BTreeSet<Value>, y: &BTreeSet<Value>| {
+                let mut new = x.iter().filter(|a| !y.contains(a));
+                new.all(|a| y.iter().any(|b| settled(env, a, b)))
+            };
+            within(x, y) && within(y, x)
+        }
+        (Value::Map(x), Value::Map(y)) => {
+            let same = |(k, a)| y.get(k).is_some_and(|b| settled(env, a, b));
+            x.len() == y.len() && x.iter().all(same)
+        }
+        _ => false,
+    }
+}
+
 /// Fails if an expression compares two values of different kinds, such as a
 /// number and a copy of an actor. This is for rules that `refines` made: a
 /// constant of the simpler model may stand for another kind of value.
@@ -1173,7 +1207,8 @@ fn binary<'x>(
         alike(env, op, &a, &b, span)?;
     }
     match op {
-        BinaryOp::Eq => return Ok(Value::Bool(values_eq(env, &a, &b))),
+        BinaryOp::Eq if !env.m.settles(span) => return Ok(Value::Bool(values_eq(env, &a, &b))),
+        BinaryOp::Eq => return Ok(Value::Bool(settled(env, &a, &b))),
         BinaryOp::Ne => return Ok(Value::Bool(!values_eq(env, &a, &b))),
         BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
             return Ok(Value::Bool(compare(env, op, &a, &b, span)?))

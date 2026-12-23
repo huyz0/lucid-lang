@@ -232,18 +232,36 @@ impl Detailed {
         self.kind_of(e, &[], &mut Kinds::new())
     }
 
-    /// The same for a value of the simpler model that does not use the names in
-    /// `hidden` or variables.
-    pub fn fixed(&self, e: &Expr, hidden: &[&str]) -> Option<Kind> {
-        let fields = self.fields.iter().map(String::as_str);
-        let hidden = hidden.iter().copied().chain(fields);
-        let bound: Vec<_> = hidden.map(|n| (n.to_owned(), None)).collect();
-        self.kind_of(e, &bound, &mut Kinds::new())
+    /// The same where these names are something else.
+    pub fn seeing(&self, e: &Expr, names: &[(String, Option<Kind>)]) -> Option<Kind> {
+        self.kind_of(e, names, &mut Kinds::new())
     }
 
     /// The kind of the values of a type.
     pub fn typed(&self, t: &TypeExpr) -> Option<Kind> {
         self.kind_of_type(t, &mut Kinds::new())
+    }
+
+    /// Whether values of several kinds are in it, or in the fields of its
+    /// records.
+    pub fn mixed(&self, kind: &Kind) -> bool {
+        self.has_mixed(kind, &mut BTreeSet::new())
+    }
+
+    fn has_mixed(&self, kind: &Kind, seen: &mut BTreeSet<String>) -> bool {
+        match kind {
+            Kind::Record(name) => match self.types.get(name) {
+                Some(TypeDef::Record(fs)) if seen.insert(name.clone()) => {
+                    let mut kinds = fs.iter().filter_map(|f| self.typed(&f.ty));
+                    kinds.any(|kind| self.has_mixed(&kind, seen))
+                }
+                _ => false,
+            },
+            Kind::Tuple(parts) => parts.iter().any(|kind| self.has_mixed(kind, seen)),
+            Kind::Set(one) | Kind::List(one) => self.has_mixed(one, seen),
+            Kind::Map(both) => self.has_mixed(&both.0, seen) || self.has_mixed(&both.1, seen),
+            other => other.mixed(),
+        }
     }
 
     /// `seen` has those of the names that were looked at before.
@@ -267,9 +285,10 @@ impl Detailed {
             }
             ExprKind::Int(_) => Kind::Number,
             ExprKind::Bool(_) => Kind::Bool,
-            ExprKind::Unary { op, .. } => match op {
+            ExprKind::Unary { op, operand } => match op {
                 UnaryOp::Neg => Kind::Number,
                 UnaryOp::Not => Kind::Bool,
+                UnaryOp::Was => self.kind_of(operand, bound, seen)?,
                 _ => return None,
             },
             ExprKind::Binary { op, lhs, rhs } => match op {
@@ -298,6 +317,13 @@ impl Detailed {
                 Kind::Tuple(parts.collect::<Option<_>>()?)
             }
             ExprKind::Record { name, .. } => Kind::Record(name.name.clone()),
+            ExprKind::Call { callee, .. } => match &callee.kind {
+                ExprKind::Name(f) if self.defs.contains_key(&f.name) => return None,
+                ExprKind::Name(f) if ["len", "min", "max", "abs"].contains(&f.name.as_str()) => {
+                    Kind::Number
+                }
+                _ => return None,
+            },
             ExprKind::Index { base, index } => match self.kind_of(base, bound, seen)? {
                 // `Client[1]`
                 Kind::Set(one) | Kind::List(one) => *one,
@@ -377,7 +403,12 @@ impl Detailed {
         seen.insert(name.into(), None);
         let kind = match (self.stands_for(name, 0), self.types.get(name)) {
             (Some(e), _) => self.kind_of(e, &[], seen),
-            (_, Some(TypeDef::Union(_))) => Some(Kind::Name.set()),
+            (_, Some(TypeDef::Union(vs))) => {
+                let mut fields = vs.iter().flat_map(|v| &v.fields);
+                let mixed = |kind| self.has_mixed(&kind, &mut BTreeSet::new());
+                let mixed = fields.any(|f| self.kind_of_type(&f.ty, seen).is_some_and(mixed));
+                Some(if mixed { Kind::Mixed } else { Kind::Name }.set())
+            }
             (_, Some(TypeDef::Record(_))) => Some(Kind::Record(name.into()).set()),
             (_, Some(TypeDef::Alias(t))) => self.kind_of_type(t, seen).map(Kind::set),
             _ if name == "bool" => Some(Kind::Bool.set()),

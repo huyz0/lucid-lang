@@ -155,6 +155,7 @@ impl Compiler<'_> {
                     if matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::In | BinaryOp::NotIn)
                         && !self.m.refined.contains(&e.span)
                         && !self.m.looks_at(e.span)
+                        && !self.m.settles(e.span)
                     {
                         self.comparable(cx, *op, (lhs, &l), (rhs, &r));
                     }

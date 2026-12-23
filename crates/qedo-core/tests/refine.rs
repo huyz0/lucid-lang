@@ -17,19 +17,25 @@ fn load<'a>(simple: &'a str) -> impl Fn(&str) -> Result<String, String> + 'a {
     }
 }
 
+/// How many expressions a check looks at the kinds of values in. They are at an
+/// empty place before the name of a file, which the text does not show.
+fn looks(detailed: &str, model: &qedo_core::ast::Model) -> usize {
+    let looked = |span: &&str| {
+        let ends = span.split([' ', ',', '}']).next().unwrap().split_once("..");
+        ends.is_some_and(|(start, end)| {
+            start == end && detailed[start.parse().unwrap()..].starts_with('"')
+        })
+    };
+    let all = format!("{:?}", model.items);
+    all.split("span: ").filter(looked).count()
+}
+
 fn expanded(simple: &str, detailed: &str) -> String {
     let parsed = qedo_core::refine::parse(detailed, Some(&load(simple)));
     match parsed.diagnostics.as_slice() {
         [] => {
             let model = &parsed.model;
-            // A check looks at the kinds of values in expressions at an empty
-            // place, which the text does not show.
-            let empty = |span: &&str| {
-                let ends = span.split([' ', ',', '}']).next().unwrap().split_once("..");
-                ends.is_some_and(|(start, end)| start == end)
-            };
-            let all = format!("{:?}", model.items);
-            let looks = all.split("span: ").filter(empty).count();
+            let looks = looks(detailed, model);
             let looks = match looks {
                 0 => String::new(),
                 n => format!("looks at the kinds of values {n} times\n"),
@@ -145,4 +151,140 @@ fn patterns_need_no_file() {
         patterns::about(retry),
         "A request is tried a limited number of times, and never after it succeeded."
     );
+}
+
+/// If a constant is of another kind in the detailed model, a check looks at the
+/// kinds of values that the simpler model compares, unless they are of several
+/// kinds there.
+#[test]
+fn comparisons_of_several_kinds() {
+    let head = "const Other = 1
+const Nodes = Client | Server
+type Msg = { src: Nodes, note: 0..1 }
+type Plain = { src: Client, to: Server }
+type Deep = { n: 0..1, m: Msg }
+type Ask = Ask(n: 0..1, from: Nodes) | Ok
+type Tell = Tell(to: Server) | Done
+def alike(a: Nodes, b: Nodes) = a == b
+def same(a: Client) = a == a
+def abs(a: 0..1) = Server
+actor Server count 2
+var busy: set of Nodes = {}
+var m: Msg = any
+var p: Plain = any
+var deep: Deep = any
+var ask: Ask = Ok
+var tell: Tell = Done
+var votes: map Nodes to 0..1 = {n: 0 for n in Nodes}
+var held: map 0..1 to Nodes = any
+var pair: (0..1, Nodes) = any
+var two: (Client, Server) = any
+var n: 0..2 = 0
+var q: list of Client max 1 = []
+var ns: list of Nodes max 1 = []
+actor Client count 2:
+    var own: Client = any
+    var hides: Server = any
+    def odd = Server
+";
+    let conditions = [
+        // A server is not a client. A set that is written out counts too.
+        ("me == s", 0),
+        ("me != s", 0),
+        ("me in {s}", 1),
+        ("me not in Server", 0),
+        ("Client == Server", 0),
+        ("{me} subset of Server", 1),
+        ("len(Client & Server) == 0", 1),
+        ("{me, s} == {}", 0),
+        ("me == me", 1),
+        ("s in Server", 1),
+        ("{me, me} == {}", 2),
+        ("me in Client", 1),
+        // Of several kinds.
+        ("busy == {me}", 1),
+        ("me in busy", 0),
+        ("m.src == me", 0),
+        ("m == m", 0),
+        ("p == p", 1),
+        ("deep == deep", 0),
+        ("ask == Ok", 0),
+        ("ask == Ask(1, me)", 0),
+        ("tell == Done", 1),
+        ("tell == Tell(s)", 1),
+        ("votes == votes", 0),
+        ("held == held", 0),
+        ("held[0] == me", 0),
+        ("pair == pair", 0),
+        ("two == two", 1),
+        ("pair[0] == 1", 1),
+        ("ns == [me]", 0),
+        ("q == [me]", 1),
+        ("[me, s] == ns", 0),
+        ("(some x, y in Nodes: x == y)", 0),
+        ("(some x, y in Client: x == y)", 1),
+        ("(all x in busy: x == me)", 0),
+        ("{x for x in Nodes if x == me} == {}", 0),
+        (
+            "(fold r from me for x in Nodes: x if r == me else r) == me",
+            2,
+        ),
+        ("alike(me, s)", 0),
+        ("same(me)", 1),
+        // Names that hide others.
+        ("own == me", 1),
+        ("own == s", 0),
+        ("hides == s", 1),
+        ("(some n in Client: n == me)", 1),
+        ("odd == Server", 1),
+        ("a == me", 1),
+        ("b == s", 1),
+        ("a == s", 0),
+        ("c == me", 0),
+        ("d == s", 0),
+        // Other values.
+        ("n == 1", 1),
+        ("was n == n", 1),
+        ("was busy == busy", 0),
+        ("(1 == 1) == true", 2),
+        ("len(q) == 1", 1),
+        ("max(n, 1) == 1", 1),
+        ("abs(1) == {s}", 2),
+        ("{(n, me)} == {(1, me)}", 3),
+        ("{1: me} == {1: s}", 0),
+        ("{me: 1} == {s: 1}", 0),
+        ("{1: me, 0: s} == held", 0),
+        ("[[me], [s]] == [ns]", 0),
+        ("[{1: me}, {1: s}] == []", 0),
+        ("[(1, me), (1, s)] == [pair]", 0),
+        ("[(1, me), (0, me)] == []", 1),
+    ];
+    let detailed =
+        format!("{head}actor Zed count 1\nrefines \"simple.qed\" where Other means Zed\n");
+    let count = |condition: &str| {
+        let simple = format!(
+            "{head}    action Go:
+        pick s from Server
+        let (a, b) = two
+        let c = held[0]
+        let d = pair[1]
+        when {condition}
+        n = 1
+"
+        );
+        let parsed = qedo_core::refine::parse(&detailed, Some(&load(&simple)));
+        assert!(
+            parsed.diagnostics.is_empty(),
+            "{condition}: {:?}",
+            parsed.diagnostics
+        );
+        looks(&detailed, &parsed.model)
+    };
+    let without = count("true");
+    let wrong = conditions.map(|(condition, wanted)| {
+        let found = count(condition) - without;
+        (found != wanted).then(|| format!("{condition}: {found} instead of {wanted}"))
+    });
+    let wrong: Vec<_> = wrong.into_iter().flatten().collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

@@ -943,6 +943,198 @@ action Get:
     }
 }
 
+/// Several kinds of values together, next to a constant of another kind.
+#[test]
+fn records_and_sets_of_several_kinds() {
+    let head = "const Nodes = Client | Server
+type Msg = { src: Nodes, n: 0..1 }
+type Last = Ask(from: Nodes) | Ok
+actor Server count 1
+";
+    for code in [
+        "var busy: set of Nodes = {}
+actor Client count 2:
+    action Go:
+        pick s from Server
+        busy = busy | {me, s}
+",
+        "var net: set of Msg = {}
+actor Client count 1:
+    action Ask:
+        when Msg { src: me, n: 0 } not in net
+        net = net | {Msg { src: me, n: 0 }}
+    action Reply:
+        pick m from net
+        when m.src == me
+        pick s from Server
+        net = without(with(net, Msg { src: s, n: 1 }), m)
+",
+        "var last: Last = Ok
+actor Client count 2:
+    action Go:
+        when last != Ask(me)
+        last = Ask(me)
+action Take:
+    pick s from Server
+    when last != Ok
+    last = Ask(s)
+",
+        "var votes: map Nodes to set of Nodes = {n: {} for n in Nodes}
+actor Client count 1
+action Vote:
+    pick n from Nodes
+    pick m from Nodes
+    when votes[n] == {}
+    votes[n] = votes[n] | {m, n}
+",
+    ] {
+        let simple = format!("const Other = 1\n{head}{code}");
+        for other in ["Zed", "len(Zed)"] {
+            let detailed = format!(
+                "{head}{code}actor Zed count 1\nrefines \"simple.qed\" where Other means {other}\ncheck:\n    deadlock off\n"
+            );
+            assert_eq!(failures(&simple, &detailed), [""; 0], "{detailed}");
+        }
+    }
+}
+
+/// `actor A in S` where the copies do not equal their members of `S`.
+#[test]
+fn copies_of_another_kind() {
+    let simple = |when: &str| {
+        format!(
+            "const Boss = 1
+const Ids = 1..2
+var turn: 1..2 = 1
+var last: 0..1 = 0
+actor Client in Ids:
+    action Go:
+        when {when}
+        last = 1 - last
+        turn = 3 - turn
+"
+        )
+    };
+    let detailed = |actor: &str, when: &str, more: &str| {
+        format!(
+            "const Names = {{ana, ben}}
+const Ids = 1..2
+var turn: 1..2 = 1
+var last: 0..1 = 0
+actor {actor}:
+    action Go:
+        when {when}
+        last = 1 - last
+        turn = 3 - turn
+refines \"simple.qed\" (progress){more}
+"
+        )
+    };
+    let step = "each step is a step of simple.qed";
+    for when in [
+        "me == Boss",
+        "me != Boss",
+        "me == turn",
+        "turn != me",
+        "me in {1}",
+    ] {
+        let simple = simple(when);
+        let id = when.replace("me", "me.id").replace("Boss", "1");
+        for (actor, more) in [
+            ("Client count 2", ""),
+            ("Worker count 2", " where Client means Worker"),
+            ("Client in Names", ""),
+        ] {
+            for when in [&id, "true"] {
+                let detailed = detailed(actor, when, more);
+                if actor == "Client in Names" && when != "true" {
+                    continue;
+                }
+                assert_eq!(failures(&simple, &detailed), [step], "{when}: {detailed}");
+            }
+        }
+        // They are the same here.
+        for actor in ["Client in Ids", "Worker in Ids"] {
+            let more = match actor.starts_with("Worker") {
+                true => " where Client means Worker",
+                false => "",
+            };
+            let same = failures(&simple, &detailed(actor, &id, more));
+            assert_eq!(same, [""; 0], "{actor}: {when}");
+        }
+    }
+}
+
+/// An action that sets a part of a map at a key of another kind cannot happen.
+#[test]
+fn a_key_of_another_kind() {
+    let simple = "const Owners = 1..2
+var ready: map Owners to bool = {o: false for o in Owners}
+action Open:
+    ready[1] = true
+";
+    let detailed = "actor Worker count 2
+var ready: map Worker to bool = {w: false for w in Worker}
+refines \"simple.qed\" (progress) where Owners means Worker
+check:
+    deadlock off
+";
+    let reports = reports(simple, detailed).unwrap();
+    let open = reports[0].result("Open happens as in simple.qed").unwrap();
+    assert!(
+        matches!(&open.verdict, Verdict::Unknown(why) if why.contains("different kinds of values")),
+        "{open:?}"
+    );
+}
+
+/// A variable takes the member of `S` for a copy of `actor A in S`, also in a
+/// collection.
+#[test]
+fn copies_in_collections() {
+    for (vars, change) in [
+        ("var x: list of Ids max 2 = []", "x = append(x, me)"),
+        ("var x: set of Ids = {}", "x = x | {me}"),
+        ("var x: set of Ids = {}", "x = with(x, me)"),
+        (
+            "var x: map 1..2 to Ids or none = {l: none for l in 1..2}",
+            "x[1] = me",
+        ),
+        ("var x: (Ids, 0..1) = (1, 0)", "x = (me, 1 - x[1])"),
+        (
+            "type R = { a: Ids, n: 0..1 }\nvar x: R = R { a: 1, n: 0 }",
+            "x = R { a: me, n: 1 }",
+        ),
+        ("type V = To(a: Ids) | W\nvar x: V = W", "x = To(me)"),
+        ("var x: set of set of Ids = {}", "x = x | {{me}}"),
+    ] {
+        let model = |change: &str| {
+            format!(
+                "const Ids = 1..2
+{vars}
+var n: 0..2 = 0
+actor Client in Ids:
+    action Go:
+        when n < 2 and me.id == 1
+        n += 1
+        {change}
+check:
+    deadlock off
+"
+            )
+        };
+        let simple = model(change);
+        let refines = "refines \"simple.qed\" (progress)\n";
+        let detailed = simple.clone() + refines;
+        assert_eq!(failures(&simple, &detailed), [""; 0], "{detailed}");
+        // Another copy.
+        let other = change.replace("me.id", "ME").replace("me", "(3 - me.id)");
+        let detailed = model(&other.replace("ME", "me.id")) + refines;
+        let failed = failures(&simple, &detailed);
+        let step = "each step is a step of simple.qed".to_owned();
+        assert!(failed.contains(&step), "{detailed}");
+    }
+}
+
 /// A copy equals its member of `S` in `actor A in S`, but a set of such copies
 /// is not looked through for one.
 #[test]

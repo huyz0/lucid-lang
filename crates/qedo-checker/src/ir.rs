@@ -617,9 +617,16 @@ pub struct Model {
 
 impl Model {
     /// Whether an expression of a rule that `refines` made fails if it compares
-    /// different kinds of values. It is at an empty place then.
+    /// different kinds of values. It is at the empty place where the name of
+    /// the file starts then.
     pub fn looks_at(&self, span: Span) -> bool {
-        let here = |at: &Span| at.start == span.start;
-        !self.refined.is_empty() && span.is_empty() && self.refined.iter().any(here)
+        span.is_empty() && self.refined.iter().any(|at| at.start == span.start)
+    }
+
+    /// Whether an expression of a rule that `refines` made compares a variable
+    /// with the value it has. It is at the empty place where the name of the
+    /// file ends then.
+    pub fn settles(&self, span: Span) -> bool {
+        span.is_empty() && self.refined.iter().any(|at| at.end == span.end)
     }
 }

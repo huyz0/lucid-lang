@@ -55,11 +55,14 @@ A path like `patterns/lock` names a [built-in model](patterns.md).
   `actor Helper in Client`, `Helper means Client` works: the id of a helper is
   the client that it means.
 - A constant may mean a value of another kind. `Owners = 1..2` can mean a set of
-  names or `Worker`, the copies of an actor. Then a rule fails where the simpler
-  model compares values of different kinds, such as a number `me.id` with `Boss`
-  where `Boss` means `Server[1]`: it did not mean a comparison that can never be
-  true. A comparison that mixes kinds in the simpler model itself, such as
-  `Limit != unlimited` for a number `Limit`, stays as it is.
+  names or `Worker`, the copies of an actor. The copies of an actor can be of
+  another kind too: a copy of `actor Client in Ids` equals its member of `Ids`,
+  and a copy of `actor Client count 2` does not. Then a rule fails where the
+  simpler model compares values of different kinds, such as a number `me.id`
+  with `Boss` where `Boss` means `Server[1]`: it did not mean a comparison that
+  can never be true. A comparison that mixes kinds in the simpler model itself,
+  such as `Limit != unlimited` for a number `Limit`, or a value that can be a
+  client or a server, stays as it is.
 - The simpler model's records, unions and named values must be declared in the
   detailed model with the same text. A name for another type, such as
   `type Small = 0..3`, may differ if none of these uses it. An actor or
