@@ -2954,6 +2954,15 @@ mod engine_tests {
         let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &few).unwrap();
         assert!(ex.limits.time && !ex.graph.complete);
         assert_eq!((ex.graph.steps, ex.graph.edges.len()), (7, 0));
+        // Also in a later batch, when steps are no longer stored.
+        let wide = model("var x: 0..4999 = any\naction A:\n    x = 0\n");
+        let later = Options {
+            all_steps: false,
+            ..after(4000)
+        };
+        let (ex, _) = explore_with(&wide, initial_states(&wide).unwrap(), &later).unwrap();
+        assert!(ex.limits.time && !ex.graph.complete);
+        assert!((2048..4000).contains(&ex.graph.steps), "{}", ex.graph.steps);
         let stop = after(0);
         // A bigger search is cut too.
         let m = model("var x: 0..9999 = 0\naction Up:\n    when x < 9999\n    x += 1\n");
