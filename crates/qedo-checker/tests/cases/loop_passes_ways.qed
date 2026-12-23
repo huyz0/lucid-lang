@@ -1,0 +1,39 @@
+# Two ways to the end of a loop, of which one may run nothing.
+type Op = up | down
+var op: Op = up
+var more: set of 0..1 = {}
+# Here only one way to the end of the loop runs something.
+actor E:
+    var y: 0..1 = 0
+    process:
+        loop:
+            when y == 0
+            then on_
+            if op == down:
+                y = 1
+                for i in more:
+                    then again_
+            else:
+                for i in more:
+                    then again_
+# These loops go through nothing, so both ways come together again.
+actor F:
+    var y: 0..1 = 0
+    process:
+        loop:
+            when y == 0
+            then on_
+            if op == down:
+                y = 1
+                for i in 1..0:
+                    then again_
+            else:
+                for i in 1..0:
+                    then again_
+action Turn:
+    op = down if op == up else up
+expect "e is on": always (E.y == 1 implies E is at start)
+expect "e goes on": always (last step is E.on_ and op == up implies E is at on_)
+expect "f goes on": always (last step is F.on_ and op == up implies F is at on_)
+check:
+    deadlock off

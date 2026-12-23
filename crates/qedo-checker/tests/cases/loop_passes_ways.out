@@ -1,0 +1,6 @@
+Checking model
+  ✓ "e is on" holds
+  ✓ "e goes on" holds
+  ✓ "f goes on" holds
+  ✓ no runtime errors
+All 4 properties hold in all 18 reachable states.

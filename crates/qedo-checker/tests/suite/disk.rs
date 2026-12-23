@@ -73,7 +73,16 @@ expect \"z moves\": eventually z == 5
 /// uninterrupted run does, on one thread or several.
 #[test]
 fn a_resumed_run_reports_the_same() {
-    let whole = render(GRID, &Options::default());
+    resumes(GRID);
+    // Without rules that follow steps, the steps are not stored.
+    let (rules, _) = GRID.split_once("expect \"come back\"").unwrap();
+    resumes(&format!(
+        "{rules}expect \"start\": conserved 1 if x + y > 50 else 0\n"
+    ));
+}
+
+fn resumes(src: &str) {
+    let whole = render(src, &Options::default());
     assert!(whole.contains("✗ \"x and y small\""), "{whole}");
     // Checkpoints only when stopped, or after every batch until then.
     for (workers, batches, every) in [(1, 1, 3600), (1, 2, 0), (3, 1, 0), (3, 2, 3600)] {
@@ -83,14 +92,14 @@ fn a_resumed_run_reports_the_same() {
             workers,
             ..stop_after(batches, disk(&dir, false, every))
         };
-        let cut = render(GRID, &first);
+        let cut = render(src, &first);
         assert!(cut.contains("time limit"), "{cut}");
         assert!(dir.join("states.bin").exists());
         let again = Options {
             workers,
             ..disk(&dir, true, Duration::from_secs(3600))
         };
-        let resumed = render(GRID, &again);
+        let resumed = render(src, &again);
         assert!(
             resumed.contains("resumed from a checkpoint with"),
             "{resumed}"

@@ -349,3 +349,12 @@ fn internal_spellings_are_not_reserved_names() {
     assert!(!names(&empty).contains(&"__probe"));
     assert!(!names(&empty).contains(&"__qedo_cursor"));
 }
+
+/// The explorer in Studio follows steps, whatever the rules need.
+#[test]
+fn an_interactive_check_keeps_every_step() {
+    let src = "var x: 0..99 = 0\naction Up:\n    when x < 99\n    x += 1\n";
+    let mut models = compile(src, &qedo_core::parse(src).model).unwrap();
+    let (_, graph) = report::run_interactive(models.pop().unwrap());
+    assert_eq!(graph.unwrap().out(98)[0].to, 99);
+}

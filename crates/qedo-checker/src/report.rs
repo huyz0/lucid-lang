@@ -33,7 +33,8 @@ pub struct StateGraph {
 }
 
 /// Inline JSON budget. Interactive clients can request the original compact
-/// graph separately via [`run_interactive`].
+/// graph separately via [`run_interactive`]. Larger graphs keep their steps
+/// only if a rule needs them (see [`explore::Options::all_steps`]).
 pub const MAX_GRAPH_STATES: usize = 64;
 
 fn small_graph(g: &explore::Graph) -> Option<StateGraph> {
@@ -81,6 +82,12 @@ impl Report {
                 .all(|r| matches!(r.verdict, Verdict::Holds | Verdict::Witnessed(_)))
     }
 
+    /// Whether a property fails, or cannot be checked for a reason other than
+    /// the limits of the exploration.
+    pub fn breaks(&self) -> bool {
+        self.error.is_some() || self.results.iter().any(PropResult::breaks)
+    }
+
     /// Whether the check ran out of states or time before it was finished.
     /// (The other limits are bounds that the model itself sets.)
     pub fn cut_short(&self) -> bool {
@@ -112,7 +119,11 @@ pub fn run_with(m: Model, opts: &explore::Options) -> Report {
 /// Batch checks still release their graph immediately after each model.
 pub fn run_interactive(m: Model) -> (Report, Option<explore::Graph>) {
     let mut graph = None;
-    let report = run_inner(m, &explore::Options::default(), Some(&mut graph));
+    let opts = explore::Options {
+        all_steps: true,
+        ..Default::default()
+    };
+    let report = run_inner(m, &opts, Some(&mut graph));
     (report, graph)
 }
 
@@ -150,7 +161,13 @@ fn run_inner(
     let opts = match &opts.disk {
         Some(d) => {
             let mut d = d.clone();
-            let id = format!("{}\0{:?}\0{}", d.model, m.settings, m.symmetry.is_some());
+            let id = format!(
+                "{}\0{:?}\0{}\0{}",
+                d.model,
+                m.settings,
+                m.symmetry.is_some(),
+                opts.all_steps
+            );
             d.model = crate::store::hash(id.as_bytes());
             with_settings = explore::Options {
                 disk: Some(d),
@@ -273,12 +290,7 @@ fn run_inner(
     let report = Report {
         results,
         states: ex.graph.states.len(),
-        steps: ex
-            .graph
-            .edges
-            .iter()
-            .filter(|e| e.unit != explore::STUTTER)
-            .count(),
+        steps: ex.graph.steps,
         depth: ex.max_depth,
         limits: ex.limits.clone(),
         fired,
@@ -310,18 +322,18 @@ fn decide(
     workers: usize,
     key: (usize, usize),
 ) -> Verdict {
+    let missing = |why: &str| match ex.limits.any() {
+        true => Verdict::Unknown(explore::NOT_FOUND.into()),
+        false => Verdict::Fails(Trace {
+            steps: vec![],
+            loop_start: None,
+            failure: Some(why.into()),
+        }),
+    };
     match check {
         // Invariants not broken during exploration hold.
         Check::Invariant(_) | Check::Start(_) => Verdict::Holds,
-        Check::Possible(_) => {
-            let mut t = Trace {
-                steps: vec![],
-                loop_start: None,
-                failure: None,
-            };
-            t.failure = Some("no reachable state satisfies it".into());
-            Verdict::Fails(t)
-        }
+        Check::Possible(_) => missing("no reachable state satisfies it"),
         Check::AlwaysPossible(_) => explore::always_possible(ex, key),
         Check::Conserved(e) => explore::conserved(m, ex, e, frame, workers),
         Check::Never(p) => match explore::find_pattern(m, ex, p) {
@@ -334,11 +346,7 @@ fn decide(
         },
         Check::Witness(p) => match explore::find_pattern(m, ex, p) {
             Ok(Some(t)) => Verdict::Witnessed(t),
-            Ok(None) => Verdict::Fails(Trace {
-                steps: vec![],
-                loop_start: None,
-                failure: Some("no run contains this sequence of events".into()),
-            }),
+            Ok(None) => missing("no run contains this sequence of events"),
             Err(e) => Verdict::Unknown(e.message),
         },
         Check::Ltl(f) => live::check_ltl(m, ex, f, frame, workers, key),
@@ -465,19 +473,21 @@ pub fn describe_step(m: &Model, unit: Option<u32>, events: &[Event]) -> String {
     parts.join(", ")
 }
 
+/// What a state holds that `prev` does not, such as `x = 3`: all of it
+/// without `prev`.
+pub fn changes(m: &Model, prev: Option<&[Value]>, state: &[Value]) -> Vec<String> {
+    let slots = state.iter().enumerate();
+    slots
+        .filter(|&(slot, v)| visible(m, slot) && prev.is_none_or(|p| p[slot] != *v))
+        .map(|(slot, v)| show_slot(m, slot, v))
+        .collect()
+}
+
 /// Writes a trace, one step per line with the variables it changed.
 pub fn render_trace(m: &Model, t: &Trace, out: &mut String) {
     let mut prev: Option<&[Value]> = None;
     for (i, step) in t.steps.iter().enumerate() {
-        let mut changes = Vec::new();
-        for (slot, v) in step.state.iter().enumerate() {
-            if !visible(m, slot) {
-                continue;
-            }
-            if prev.is_none_or(|p| p[slot] != *v) {
-                changes.push(show_slot(m, slot, v));
-            }
-        }
+        let changes = changes(m, prev, &step.state);
         let what = if i == 0 {
             "initial state".to_string()
         } else {
@@ -595,11 +605,11 @@ pub fn render(r: &Report) -> String {
     let passed = r.all_hold();
     let n_props = r.results.len();
     let states = |n: usize| format!("{} {}", group(n), if n == 1 { "state" } else { "states" });
-    if r.limits.runs > 0 {
+    if let Some(runs) = r.limits.runs {
         let _ = writeln!(
             out,
             "Simulated {} (seed {}): {} and {} seen, up to {} steps deep.",
-            plural(r.limits.runs, "random run", "random runs"),
+            plural(runs, "random run", "random runs"),
             m.settings.seed,
             states(r.states),
             plural(r.steps, "step", "steps"),
@@ -640,7 +650,7 @@ pub fn render(r: &Report) -> String {
         if r.limits.time {
             why.push("the time limit");
         }
-        if r.limits.runs > 0 {
+        if r.limits.runs.is_some() {
             let _ = writeln!(
                 out,
                 "Incomplete: a simulation follows only some runs. Each failure shown is real; a pass is not a proof."

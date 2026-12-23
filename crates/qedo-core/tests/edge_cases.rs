@@ -231,6 +231,8 @@ fn deep_nesting_is_an_error_not_a_crash() {
         format!("expect \"x\": {}1{}\n", "{".repeat(deep), "}".repeat(deep)),
         format!("expect \"x\": {}x\n", "a if b else ".repeat(deep)),
         format!("expect \"x\": x{}\n", " implies x".repeat(deep)),
+        format!("var x: {}bool\n", "set of ".repeat(deep)),
+        format!("var x: {}bool{}\n", "(".repeat(deep), ")".repeat(deep)),
     ] {
         let msgs = run(src);
         assert!(
@@ -263,6 +265,8 @@ fn deep_nesting_is_an_error_not_a_crash() {
         assert!(msgs.is_empty(), "{next}: {msgs:?}");
         assert_eq!(run(chain(1001)).len(), 1);
     }
+    let msgs = run(format!("var x: bool{}\n", " or none".repeat(deep)));
+    assert!(msgs[0].contains("expression is too long"), "{msgs:?}");
     let mut block = String::from("action A:\n");
     for i in 1..200 {
         block.push_str(&format!("{}if x:\n", "    ".repeat(i)));

@@ -702,7 +702,7 @@ impl Symmetry {
             a.iter()
                 .zip(b)
                 .enumerate()
-                .all(|(i, (x, y))| x == y || m.settings.ignore.contains(&(i as Slot)))
+                .all(|(i, (x, y))| x == y || m.settings.ignored().contains(&(i as Slot)))
         };
         let mut steps: Vec<TraceStep> = Vec::with_capacity(t.steps.len());
         for (i, step) in t.steps.iter().enumerate() {

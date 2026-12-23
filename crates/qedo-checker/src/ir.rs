@@ -602,6 +602,18 @@ pub struct Settings {
 /// Steps per run when simulating without `max depth`.
 pub const DEFAULT_SIM_DEPTH: usize = 100;
 
+impl Settings {
+    /// The variables that are not part of a state's identity. A simulated
+    /// run goes on from its own last state, not from a stored one that
+    /// differs in ignored variables, so a simulation tells all states apart.
+    pub fn ignored(&self) -> &[Slot] {
+        match self.engine {
+            Engine::Explore => &self.ignore,
+            Engine::Simulate => &[],
+        }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {

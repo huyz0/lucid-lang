@@ -29,8 +29,8 @@ Options of `qedo check`:
 | `--max-states N`, `--max-depth N` | override the model's `max states` and `max depth` |
 | `--simulate [--runs N] [--seed N]` | random runs instead of every state (`engine simulate`) |
 | `--no-symmetry` | turn symmetry reduction off (`symmetry off`) |
-| `--disk DIR` | keep explored states in `DIR/states.bin` instead of memory, and write a checkpoint to `DIR/checkpoint.bin` every 10 minutes (`--checkpoint-every T`) and when `--time-limit` stops the search (Unix only) |
-| `--disk DIR --resume` | continue from the checkpoint in `DIR`; refused if the model, its settings or the state file changed |
+| `--disk DIR` | keep explored states and steps in files in `DIR` instead of memory, and write a checkpoint to `DIR/checkpoint.bin` every 10 minutes (`--checkpoint-every T`) and when `--time-limit` stops the search (Unix only) |
+| `--disk DIR --resume` | continue from the checkpoint in `DIR`; refused if the model, its settings or the files changed |
 
 Exit status: 0 when every property holds (or every run conforms) (an incomplete check says so in the
 report), 1 when one fails or could not be checked, 2 for a model error.
@@ -43,12 +43,16 @@ report), 1 when one fails or could not be checked, 2 for a model error.
    Processes are split into atomic steps at `then` and at the end of each `loop`
    pass. Sweeps in `check` produce one model per combination of constants.
 2. **Explore** (`explore.rs`, `exec.rs`, `eval.rs`): breadth-first search over
-   states (vectors of values), so every counterexample is a shortest one.
+   states (vectors of values), so a counterexample to a rule about states or
+   steps is a shortest one, unless the check is cut short.
    States are expanded in batches on all workers and merged in state order, so
    numbering and results do not depend on the number of threads. Invariants,
    `possible`, runtime errors and deadlock are decided during the search, as
-   are the state conditions later checks need. The state graph is kept
-   (compressed edges) for the later checks.
+   are the state conditions later checks need. The steps between states are
+   stored only when a later check follows them: temporal rules, `always
+   possible`, event patterns, scenarios, and `conserved` when runs start with
+   different values. Otherwise each state costs its encoding, 16 bytes for its
+   place and the step that found it, and 11 to 21 bytes in the hash table.
    - **Storage** (`store.rs`): each state is encoded to compact bytes in a
      segmented arena and found through an open-addressing hash table split
      into 64 shards by hash; a successor reuses the bytes of the slots it did
@@ -60,13 +64,19 @@ report), 1 when one fails or could not be checked, 2 for a model error.
      (`sorted.rs`); states, frames and change lists reuse per-thread buffers;
      runs of 32 states share their result buffers; table entries are
      prefetched ahead of their lookups.
-   - **On disk** (`disk.rs`, `checkpoint.rs`): with `--disk`, each full
-     segment of states is appended to a file and mapped back read-only, so
-     the system pages states in and out while the hash table, the spans of
-     states and the graph stay in memory; comparisons and expansion read the
-     bytes as before. If writing fails the states stay in memory and the
-     report says so. A checkpoint is taken between batches: the states (by
-     place in the state file, plus a hash of each segment), the graph,
+   - **On disk** (`disk.rs`, `column.rs`, `checkpoint.rs`): with `--disk`,
+     states go to `states.bin` a segment at a time, and the lists with an
+     entry per state or step to files of their own, a million entries at a
+     time. The files are mapped back read-only. Comparisons and expansion read
+     the bytes as before, and the system keeps in memory only what fits.
+     The hash table stays in memory (11 to 21 bytes per state), as do the
+     newest entries, a byte per state when steps are stored, a bit per state
+     for each condition of `always possible` and temporal rules, and what
+     later checks build, such as the search behind a temporal rule. Mapped pages count as memory of the process in tools such
+     as `top`, but the system takes them back when it needs them. If writing
+     fails, what is not written yet stays in memory and the report says so.
+     A checkpoint is taken between batches: the states and the
+     graph (what is on disk by place and hash, the rest in full),
      where each invariant or `possible` was settled (replayed on resume to
      rebuild its trace), the state conditions and counts. It ends with a
      checksum, is written to a new file and renamed into place, and is tied
@@ -86,7 +96,7 @@ report), 1 when one fails or could not be checked, 2 for a model error.
      merged in run order; every visited state is fully expanded, so failures
      are real, but a pass is not a proof.
 3. **Graph checks**: `always possible` with one backward search, `conserved`
-   per edge, event patterns and scenarios with a product search.
+   per step (or per state, when the steps are not stored), event patterns and scenarios with a product search.
 4. **Liveness** (`live.rs`): the negated formula becomes a generalized Büchi
    automaton (GPVW tableau); the product with the state graph is searched for a
    fair strongly connected component (weak and strong fairness per unit; the

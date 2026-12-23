@@ -17,6 +17,7 @@ If you used the repository before this release, these names, results and rules c
 
 - A run may now stop for good where only unfair steps are possible: `(unfair)` steps, all steps of a `may pause` actor, crashes, restarts, and losing or duplicating a message. The checker used to force one of them, so rules such as `eventually x` could wrongly pass. If such a rule now fails with "nothing more happens", make the step that must happen fair, or change the rule. Rules with `eventually`, `leads to`, `until`, `next` or `pending when` can change. Rules about single states or steps, state counts and deadlock checks give the same results as before.
 - These rules, and `(progress)`, no longer fail because of a fair step that leaves the `int` range or hits an error. The checker took that step as impossible, so it reported runs that stay there or go round without it.
+- A `possible` rule or a scenario no longer fails when it was not found in a check that explored only a part, for example because of a time limit. The result is now undecided, and `qedo check` exits 3.
 - A property that uses `was` or `last step is` through a `def` is now checked at every step. It used to look only at single states, so `never shrank` held whatever the model did.
 - Every choice of a `pick` in a monitor is explored, not only the first.
 - `conserved` of a value that names an actor copy no longer holds just because symmetry reduction treats the copies as one, and the order of `A - {me}` is no longer lost to it.
@@ -31,6 +32,7 @@ If you used the repository before this release, these names, results and rules c
 - Studio no longer marks a property as holding when the check stopped early. It says that no failure was found so far.
 - `qedo induct` lists monitors as not covered, and no longer says `PROVED no step fails` for a model that has one. An error inside a monitor went unseen.
 - A model with `may pause` no longer gets a note that its copies are still fair. They were already unfair, as the option asks. The note about lossy channels no longer suggests `process (strongly fair)` for such an actor, where it has no effect.
+- `ignore x` together with `engine simulate` no longer crashes. Simulated runs now tell states apart by every variable, so each run shown is real.
 
 ### Mistakes that are now errors
 
@@ -40,14 +42,17 @@ If you used the repository before this release, these names, results and rules c
 - A monitor that changes a variable of an actor copy (`P[1].x = 1`).
 - A timer whose range has no 0 (`timer t: 1..3`). It counted down to 0 all the same.
 - Constants, types and sizes that call a `def`. They used to become `none`.
-- More than 1000 operators in one line. Very long ones used to crash the checker.
+- More than 1000 operators in one line, and types nested more than 64 deep. Very long ones used to crash the checker.
 
 ### Added
 
+- Checks of large models need less memory. The steps between states are stored only when a rule follows them: temporal rules, `always possible`, scenarios, patterns such as `never (A then B)`, and `conserved` when runs start with different values. Raft with 5 million states takes 443 MB instead of 762 MB without its `always possible` rule.
+- `--disk` now saves memory: it keeps states and steps in files. For rules about single states and steps, only a hash table of 11 to 21 bytes per state grows in memory. The same Raft check finishes with 260 MB of memory. It used to need as much memory as without `--disk`.
 - A note when a property holds only because its condition never happens.
 - A note when a fair process may wait forever on a lossy channel.
 - `qedo check` exits 3 when nothing failed but states or time ran out first.
 - `qedo --version`.
+- `qedo mcp` lets AI agents check models, walk through runs, prove rules, compare logs and read about the language, over the Model Context Protocol.
 - Studio opens models from public GitHub repositories, and links can point to one. For models with annotations it shows which method in the repository implements each action.
 - `qedo bindings --resolve` skips files that do not mention the type, so a broken one no longer stops it.
 - Studio opens the example named in its address, such as `#example=transfer`, or the model that the address carries.
