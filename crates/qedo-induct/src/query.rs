@@ -712,8 +712,8 @@ impl<'a> Search<'_, 'a> {
             let checked = self.check(&mut proof, &steps, &states)?;
             let mut failed = false;
             for (rule, verdict) in states.iter().zip(checked) {
-                failed |= verdict != Verdict::Proved;
                 if verdict != Verdict::Proved {
+                    failed = true;
                     kept.retain(|r| r.at != rule.at);
                 }
                 verdicts[rule.at].1 = Some(verdict);

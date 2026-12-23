@@ -2088,6 +2088,10 @@ fn loops_that_end_with_a_match() {
             false => assert_eq!(of(&cases).unwrap_err(), (why.into(), 11)),
         }
     }
+    let once = "type M = A | B\nvar m: M = any\nvar x: 0..3 = 0\nactor P:\n    process:\n        match m:\n\
+                \x20           case A:\n                then a\n            case B:\n                then b\n\
+                \x20       x = 1\nexpect \"rule\": always x <= 1\n";
+    assert_eq!(names(once, |v| *v == Verdict::Proved)[0], "rule");
 }
 
 #[test]

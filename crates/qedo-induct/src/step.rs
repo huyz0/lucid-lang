@@ -70,8 +70,8 @@ struct Labels<'a> {
     thens: Vec<(usize, Option<&'a str>, Span)>,
     /// Nothing has run yet in the current step.
     fresh: bool,
-    /// How many loops are around the statement.
-    loops: usize,
+    /// Whether there has been a loop, which never ends.
+    looped: bool,
 }
 
 /// What a variable of the state holds.
@@ -190,7 +190,7 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
             }
             let takes_all = |c: &qedo_core::ast::Case| matches!(&c.pattern.kind, E::Name(n) if !cx.m.names.contains_key(n.name.as_str()));
             // Whether the last case is reached is for the checker to say.
-            if fresh && !fresh_before && at.loops > 0 && !cases.iter().any(takes_all) {
+            if fresh && !fresh_before && at.looped && !cases.iter().any(takes_all) {
                 return cx.stop(s.span, "a `match` in a loop where each case ends a step");
             }
             at.fresh = fresh;
@@ -212,9 +212,8 @@ fn statement<'a>(cx: &Cx, s: &'a Stmt, code: &mut Vec<Op<'a>>, at: &mut Labels<'
         }
         StmtKind::Loop(body) => {
             let head = code.len();
-            at.loops += 1;
+            at.looped = true;
             block(cx, body, code, at)?;
-            at.loops -= 1;
             // Each pass ends a step, unless the body already does.
             if !at.fresh {
                 at.thens.push((code.len(), None, s.span));
