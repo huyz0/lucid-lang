@@ -1702,7 +1702,13 @@ impl<'a> Compiler<'a> {
             match &item.kind {
                 ItemKind::View(items) => {
                     for view in items {
-                        if let ast::ViewItem::Group { name, levels, .. } = view {
+                        if let ast::ViewItem::Group {
+                            name,
+                            levels,
+                            actor,
+                            ..
+                        } = view
+                        {
                             if self.m.view_groups.iter().any(|(n, _)| n == &name.name) {
                                 self.error(
                                     name.span,
@@ -1710,9 +1716,12 @@ impl<'a> Compiler<'a> {
                                 );
                                 continue;
                             }
+                            let mut actors = self.m.actors.iter();
+                            let actor = actors.position(|a| Some(&a.name) == actor.as_ref());
+                            let actor = actor.map(|a| a as u32);
                             let key = levels
                                 .iter()
-                                .map(|v| self.expr(&mut Cx::new(None), v))
+                                .map(|v| self.expr(&mut Cx::new(actor), v))
                                 .collect();
                             self.m.view_groups.push((name.name.clone(), key));
                         }

@@ -249,6 +249,8 @@ fn step_through_a_failure() {
         ("(all b in {a}: (b == 50)) and b == 0", "true"),
         ("me is at read_bob", "true"),
         ("alice", "50"),
+        ("Transfer[2] is done", "false"),
+        ("(all t in {1}: t == 1, a) == (true, 50)", "true"),
     ] {
         assert_eq!(
             own(&mut e, expression).unwrap()["result"],
@@ -381,6 +383,9 @@ actor Node count 2 (may crash):
     timer wait: 0..1
     var got: 0..2 = 0
     var left: 0..2 = 2
+    var pair: 0..2 = 2
+    var last: 0..2 = 2
+    def twice = left + left
     on Data(n) from net:
         got = n
 ";
@@ -476,6 +481,17 @@ fn walk_by_hand_and_open_every_value() {
         |e: &mut Editor, expression: &str| e.ask("evaluate", json!({"expression": expression}));
     let value = ask(&mut e, "Point { left: left, right: true }").unwrap();
     assert_eq!(value["result"], "{ left: 2, right: true }");
+    // The actor's names come before those of the model.
+    for (expression, value) in [
+        ("pair + 0", "2"),
+        ("last(log)", "1"),
+        ("last in {2}", "true"),
+        ("twice", "4"),
+        ("map left in 1..2: left + 1", "{1: 2, 2: 3}"),
+    ] {
+        let result = ask(&mut e, expression).unwrap();
+        assert_eq!(result["result"], value, "{expression}");
+    }
     // A name that nothing has does not get in the way later.
     let value = ask(&mut e, "true or point.nothing == 1").unwrap();
     assert_eq!(value["result"], "true");

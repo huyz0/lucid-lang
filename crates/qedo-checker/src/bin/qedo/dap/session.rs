@@ -11,11 +11,9 @@ use qedo_checker::{
 };
 use qedo_core::{
     ast::{ActorItem, ItemKind},
-    lexer::{lex, Token, TokenKind as T},
     LineIndex, Span,
 };
 use serde_json::{json, Value as Json};
-use std::ops::Range;
 
 /// What is debugged.
 pub(super) struct Program {
@@ -478,49 +476,15 @@ impl Session {
         }
     }
 
-    /// Writes `x` as `Worker[1].x`, and `me` as `Worker[1]`, for the actor
-    /// that took step `i`.
-    fn qualify(&self, expression: &str, i: usize) -> String {
-        let unit = self.run[i].unit.map(|unit| &self.m.units[unit as usize]);
-        let Some((a, c)) = unit.and_then(|unit| unit.owner) else {
-            return expression.into();
-        };
-        let copy = self.m.actor_copy_name(a, c);
-        let vars = &self.m.actors[a as usize].vars;
-        let text = |t: &Token| &expression[t.span.range()];
-        let tokens = lex(expression).0;
-        let bound = bound(&tokens, expression);
-        let mut out = String::new();
-        let mut done = 0;
-        for (n, token) in tokens.iter().enumerate() {
-            let name = text(token);
-            let before = n.checked_sub(1).map(|n| &tokens[n]);
-            // The name of a field or of a step.
-            let part =
-                before.is_some_and(|t| t.kind == T::Dot || text(t) == "at") || labels(&tokens, n);
-            let hidden = bound.iter().any(|(b, at)| *b == name && at.contains(&n));
-            if token.kind != T::Ident || part || hidden {
-                continue;
-            }
-            let own = vars.iter().any(|v| self.m.syms.name(v.name) == name);
-            if own || name == "me" {
-                out.push_str(&expression[done..token.span.start as usize]);
-                out.push_str(&copy);
-                if own {
-                    out.push('.');
-                    out.push_str(name);
-                }
-                done = token.span.end as usize;
-            }
-        }
-        out + &expression[done..]
-    }
-
     /// The value of an expression in the state of a frame. An actor's own
     /// variables need no prefix in the frames of its steps.
     pub(super) fn evaluate(&mut self, expression: &str, i: usize) -> Result<Json, String> {
-        let list = [self.qualify(expression.trim(), i)];
-        let (added, models) = Expressions::add(&self.program.path, &self.program.source, &list)?;
+        let list = [expression.trim().to_string()];
+        let unit = self.run[i].unit.map(|unit| &self.m.units[unit as usize]);
+        let me = unit.and_then(|unit| unit.owner);
+        let actor = me.map(|(a, _)| self.m.actors[a as usize].name.as_str());
+        let (added, models) =
+            Expressions::add(&self.program.path, &self.program.source, &list, actor)?;
         let m = &models[self.index];
         // The states name things by number. The expression comes last, so it
         // only adds names.
@@ -532,7 +496,7 @@ impl Session {
             return Err("this expression cannot be worked out here".into());
         }
         let prev = &self.run[i.saturating_sub(1)].state;
-        let value = added.value(m, 0, prev, &self.run[i].state)?;
+        let value = added.value(m, 0, prev, &self.run[i].state, me)?;
         self.m.syms = m.syms.clone();
         let mut out = self.value(&value);
         out["result"] = out["value"].take();
@@ -568,58 +532,6 @@ impl Session {
     pub(super) fn at(&self) -> usize {
         self.at
     }
-}
-
-/// The names that an expression gives to other things, as `all x in S` does,
-/// and the tokens where they mean that.
-fn bound<'e>(tokens: &[Token], expression: &'e str) -> Vec<(&'e str, Range<usize>)> {
-    let mut out = Vec::new();
-    for (n, _) in tokens.iter().enumerate().filter(|(_, t)| t.kind == T::In) {
-        let names = tokens[..n].iter().rev();
-        let names = names.take_while(|t| matches!(t.kind, T::Ident | T::Comma));
-        let names: Vec<_> = names.map(|t| &expression[t.span.range()]).collect();
-        let first = n - names.len();
-        let before = first.checked_sub(1).map(|n| tokens[n].kind);
-        let word = names.iter().any(|n| ["each", "count", "sum"].contains(n));
-        if !word && !matches!(before, Some(T::All | T::KwSome | T::For)) {
-            continue;
-        }
-        // In brackets, as far as they go. `{x: 1 for x in S}` names it late.
-        let start = match before {
-            Some(T::For) => first - outside(tokens[..first].iter().rev(), true),
-            _ => first,
-        };
-        let end = n + outside(tokens[n..].iter(), false);
-        out.extend(names.into_iter().map(|name| (name, start..end)));
-    }
-    out
-}
-
-/// How many tokens there are up to a bracket around them, or to the end.
-fn outside<'t>(tokens: impl Iterator<Item = &'t Token>, back: bool) -> usize {
-    let mut depth = 0;
-    let inside = tokens.take_while(|t| {
-        depth += match t.kind {
-            T::LBrace | T::LParen | T::LBracket => 1,
-            T::RBrace | T::RParen | T::RBracket => -1,
-            _ => 0,
-        };
-        depth != if back { 1 } else { -1 }
-    });
-    inside.count()
-}
-
-/// Whether token `n` names a field, as in `Point { x: 1 }` or `Data(n: 1)`.
-fn labels(tokens: &[Token], n: usize) -> bool {
-    if tokens.get(n + 1).is_none_or(|t| t.kind != T::Colon) {
-        return false;
-    }
-    let inside = outside(tokens[..n].iter().rev(), true);
-    let through = tokens[n - inside..n].iter().any(|t| t.kind == T::In);
-    // After a name, and not a map or what a quantifier goes through.
-    let bracket = n.checked_sub(inside + 1);
-    let name = bracket.and_then(|at| at.checked_sub(1));
-    name.is_some_and(|at| tokens[at].kind == T::Ident) && !through
 }
 
 /// The line that brings each step that the checker adds: of the channel that

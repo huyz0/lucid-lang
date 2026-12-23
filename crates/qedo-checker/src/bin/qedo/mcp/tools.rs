@@ -393,7 +393,7 @@ fn explore(job: &Job) -> Outcome {
     let mut models = compile(&path, &source).map_err(|d| mistakes(&source, &d))?;
     let mut shown = None;
     if !show.is_empty() {
-        let (expressions, with) = Expressions::add(&path, &source, &show)
+        let (expressions, with) = Expressions::add(&path, &source, &show, None)
             .map_err(|why| format!("mistake in `show`: {why}"))?;
         shown = Some(expressions);
         models = with;
@@ -460,7 +460,7 @@ fn explore(job: &Job) -> Outcome {
     for (i, e) in show.iter().enumerate() {
         let prev = &run[steps.len().saturating_sub(1)].state;
         let expressions = shown.as_ref().expect("made for `show`");
-        let value = match expressions.value(&m, i, prev, state) {
+        let value = match expressions.value(&m, i, prev, state, None) {
             Ok(v) => m.show(&v),
             Err(why) => format!("error: {why}"),
         };

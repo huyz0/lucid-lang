@@ -265,6 +265,9 @@ pub enum ViewItem {
     Group {
         name: Ident,
         levels: Vec<Expr>,
+        /// The actor whose names the levels may use as its own steps do. The
+        /// language has no word for it: a debugger asks for it.
+        actor: Option<String>,
         span: Span,
     },
     StateColour {

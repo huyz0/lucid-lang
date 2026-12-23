@@ -4,11 +4,28 @@ use qedo_checker::{
     ir::Model,
     value::Value,
 };
-use qedo_core::Diagnostic;
+use qedo_core::{
+    ast::{ItemKind, ViewItem},
+    Diagnostic,
+};
 
 /// One model for each combination of constants.
 pub(super) fn compile(path: &str, source: &str) -> Result<Vec<Model>, Vec<Diagnostic>> {
-    let parsed = qedo_core::refine::parse(source, Some(&crate::loader(path)));
+    compile_as(path, source, None)
+}
+
+/// The last block of the source is about an actor.
+fn compile_as(path: &str, source: &str, of: Option<&str>) -> Result<Vec<Model>, Vec<Diagnostic>> {
+    let mut parsed = qedo_core::refine::parse(source, Some(&crate::loader(path)));
+    if let (Some(of), Some(ItemKind::View(items))) =
+        (of, parsed.model.items.last_mut().map(|item| &mut item.kind))
+    {
+        for item in items {
+            if let ViewItem::Group { actor, .. } = item {
+                *actor = Some(of.into());
+            }
+        }
+    }
     match parsed.has_errors() {
         true => Err(parsed.diagnostics),
         false => qedo_checker::compile::compile(source, &parsed.model),
@@ -21,11 +38,13 @@ pub(super) struct Expressions {
 }
 
 impl Expressions {
-    /// Adds expressions to a model that has no mistakes itself.
+    /// Adds expressions to a model that has no mistakes itself. They can use
+    /// the names of an actor as its steps do.
     pub(super) fn add(
         path: &str,
         source: &str,
         expressions: &[String],
+        actor: Option<&str>,
     ) -> Result<(Expressions, Vec<Model>), String> {
         // A name that the model does not use.
         let mut name = "QedoShown".to_string();
@@ -39,7 +58,7 @@ impl Expressions {
             }
             more.push_str(&format!("    group {name}{i} = ({e})\n"));
         }
-        let models = compile(path, &more).map_err(|diagnostics| {
+        let models = compile_as(path, &more, actor).map_err(|diagnostics| {
             let messages = diagnostics.iter().map(|d| d.message.as_str());
             messages.collect::<Vec<_>>().join("; ")
         })?;
@@ -65,9 +84,11 @@ impl Expressions {
         i: usize,
         prev: &[Value],
         state: &[Value],
+        me: Option<(u32, u32)>,
     ) -> Result<Value, String> {
         let mut env = Env::new(m, state);
         env.prev = prev;
+        env.me = me;
         eval(&env, &self.levels(m, i)[0], &mut vec![]).map_err(|e| e.message)
     }
 }

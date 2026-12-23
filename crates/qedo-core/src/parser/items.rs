@@ -510,6 +510,7 @@ impl<'a> Parser<'a> {
             return Ok(ViewItem::Group {
                 name,
                 levels,
+                actor: None,
                 span: self.since(start),
             });
         }
