@@ -927,10 +927,14 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
         }
         K::Was(x) => {
             let before = Env {
+                m: env.m,
+                state: env.prev.into(),
+                prev: env.prev,
                 me: env.me,
+                events: &[],
+                progress: false,
                 int_bound: env.int_bound,
                 depth: Cell::new(env.depth.get()),
-                ..Env::new(env.m, env.prev)
             };
             eval(&before, x, frame)
         }

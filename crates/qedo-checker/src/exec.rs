@@ -294,13 +294,14 @@ pub(crate) fn can_step(env: &Env, pat: &EventPat, frame: &mut Vec<Value>) -> R<b
     // The search stops at a bound for `int`, but the model does not have it.
     let int_bound = (i64::MIN, i64::MAX);
     let env = &Env {
+        m: env.m,
         state: env.state,
+        prev: env.prev,
         me: env.me,
         events: env.events,
         progress: env.progress,
         int_bound,
         depth: Cell::new(env.depth.get()),
-        ..Env::new(env.m, env.prev)
     };
     for (u, unit) in env.m.units.iter().enumerate() {
         // Most units have one action, which says enough to pass them over.
