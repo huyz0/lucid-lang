@@ -715,6 +715,11 @@ mod tests {
         assert_eq!(shown(&mut cx, &sets("false")), "{}");
         let outside = sets("true").replace("3 false", "9 true");
         assert_eq!(shown(&mut cx, &outside), "{{1, 2}}");
+        let map = "((as const (Array (Array Int Bool) Int)) 3)";
+        let map = format!("(store (store (store {map} {a} 1) {one} 3) {b} 2)");
+        let of_map = Ty::Map(set(), Box::new(range()));
+        let shown_map = show_array(&mut cx, &of_map, &map);
+        assert_eq!(shown_map.as_deref(), Some("{{1, 2}: 2, others: 3}"));
         let unknown = sets("true").replace(&a, "s");
         assert!(show_array(&mut cx, &of, &unknown).is_none());
         let outside = b.replace("3 false", "9 true");
