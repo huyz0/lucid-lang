@@ -903,6 +903,9 @@ impl<'a> Compiler<'a> {
                             (["symmetry"], _) => {
                                 self.error(*span, "`symmetry` is `auto` or `off`")
                             }
+                            // `on` is a word of the key here too.
+                            (["skip", "orders", "on"], None) => self.m.settings.skip_orders = true,
+                            (["skip", "orders"], Some("off")) => self.m.settings.skip_orders = false,
                             (["engine"], Some("explore")) => self.m.settings.engine = Engine::Explore,
                             (["engine"], Some("simulate")) => {
                                 self.m.settings.engine = Engine::Simulate
@@ -938,7 +941,7 @@ impl<'a> Compiler<'a> {
                             _ => self.error_help(
                                 *span,
                                 format!("unknown check setting `{}`", key.join(" ")),
-                                "settings are: max depth, max states, deadlock on/off, explore only where, ignore, symmetry, engine, runs, seed, strategy, memory, int in a..b",
+                                "settings are: max depth, max states, deadlock on/off, explore only where, ignore, symmetry, skip orders on/off, engine, runs, seed, strategy, memory, int in a..b",
                             ),
                         }
                     }

@@ -149,6 +149,11 @@ fn check_options() {
         out.contains("the maximum depth") && !out.contains("Note: symmetry"),
         "{out}"
     );
+    let (_, out, _) = qedo(&["check", "--skip-orders", "tests/cases/symmetry.qed"]);
+    assert!(
+        out.contains("skipped orders of steps") || out.contains("no orders of steps were skipped"),
+        "{out}"
+    );
     let (_, out, _) = qedo(&[
         "check",
         "--simulate",
