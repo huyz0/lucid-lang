@@ -84,7 +84,10 @@ impl Editor {
                 true => Ok(message["body"].take()),
                 false => {
                     let why = message["message"].as_str().unwrap();
-                    assert_eq!(message["body"]["error"]["variables"]["why"], why);
+                    let error = &message["body"]["error"];
+                    assert_eq!(error["variables"]["why"], why);
+                    // Only a debugger that cannot begin interrupts the person.
+                    assert_eq!(error["showUser"], command == "launch");
                     Err(why.to_string())
                 }
             };
@@ -653,6 +656,13 @@ fn a_step_that_goes_wrong_is_trouble() {
     e.ask("configurationDone", json!({})).unwrap();
     assert_eq!(e.wait("stopped")["reason"], "exception");
     e.close();
+}
+
+#[test]
+fn it_takes_no_arguments() {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_qedo"));
+    let out = command.args(["dap", "x.qed"]).stdin(Stdio::null()).output();
+    assert_eq!(out.unwrap().status.code(), Some(2));
 }
 
 /// What a debugger that cannot begin says, and its exit code.
