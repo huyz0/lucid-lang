@@ -31,10 +31,14 @@ fn module_name(path: &str) -> String {
         "PROPOSITION",
         "THEOREM",
     ];
+    // TLC looks at the fields of an event in the order in which it finds these
+    // words, and the first line of the module names it.
+    let fields = ["actor", "channel", "id", "kind", "msg", "name"];
     // `WF_x` and `SF_x` are the fairness of a step.
     let word = name.starts_with(|c: char| c.is_ascii_alphabetic());
     let fair = name.starts_with("WF_") || name.starts_with("SF_");
     let own = own.contains(&name.as_str()) || keywords.contains(&name.as_str());
+    let own = own || fields.contains(&name.as_str());
     match word && !fair && !own {
         true => name,
         false => format!("M{name}"),

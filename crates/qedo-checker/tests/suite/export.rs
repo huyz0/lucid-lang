@@ -169,6 +169,7 @@ fn module_names_are_not_those_of_tlc() {
         ("WF_x", "MWF_x"),
         ("SF_x", "MSF_x"),
         ("THEOREM", "MTHEOREM"),
+        ("msg", "Mmsg"),
     ] {
         let path = dir.join(format!("{file}.qed"));
         std::fs::write(&path, CUPS).unwrap();
@@ -182,6 +183,19 @@ fn module_names_are_not_those_of_tlc() {
         std::fs::remove_file(path).unwrap();
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_name_stays_on_its_line() {
+    let src = CUPS
+        .replace("\"low\"", "\"lo\rw\"")
+        .replace("empty again", "empty\ragain");
+    let module = text(&format!("model \"a\rb\"\n{src}"), "lines");
+    assert!(module.contains("\\* a b\n"), "{module}");
+    assert!(module.contains("\\* lo w\n"), "{module}");
+    assert!(!module.contains('\r'), "{module}");
+    let (_, _, err, _) = export("lines", &src, &["--tla", "3 cups.qed", "--out", "out"]);
+    assert!(err.starts_with("LEFT OUT empty again: "), "{err}");
 }
 
 #[test]

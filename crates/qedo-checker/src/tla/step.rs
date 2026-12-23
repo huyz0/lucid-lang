@@ -614,6 +614,7 @@ impl<'m> Writer<'m> {
             }
             Root::ActorVar(e, f) => {
                 let x = self.expr(e, &mut path.cx, None)?;
+                let x = self.with_copies(x);
                 match *super::types::present(&x.ty) {
                     Ty::Actor { actor, .. } => {
                         let var = self.m.actors[actor as usize].var_index.get(f);
@@ -626,6 +627,7 @@ impl<'m> Writer<'m> {
                     _ => {
                         let mut cur = self.field(x, *f, &path.cx, span)?;
                         for (n, step) in target.path.iter().enumerate() {
+                            cur = self.with_copies(cur);
                             if let Some(start) = self.through_copy(&cur, step, sink, span)? {
                                 let rest = &target.path[n + 1..];
                                 return self.assign_at((path, sink), start, rest, op, value, span);
@@ -656,6 +658,16 @@ impl<'m> Writer<'m> {
                 x.at(OPERATOR)
             ));
         }
+    }
+
+    /// `x`, known to be a copy of an actor also where its type is a set of
+    /// copies.
+    fn with_copies(&self, mut x: X) -> X {
+        let ty = super::types::plain(self.m, &x.ty);
+        if let Some(ty) = ty.filter(|t| matches!(super::types::present(t), Ty::Actor { .. })) {
+            x.ty = ty;
+        }
+        x
     }
 
     /// The variable, with its copy, that `step` leads to from a value that is
@@ -696,6 +708,7 @@ impl<'m> Writer<'m> {
         // Whether a message is on the way: its fields only lead on to copies.
         let mut fixed = false;
         for (n, step) in steps.iter().enumerate() {
+            cur = self.with_copies(cur);
             if let Some(start) = self.through_copy(&cur, step, sink, span)? {
                 if path.watching {
                     return Err(Why::new(span, "a monitor may not change the model"));
@@ -785,6 +798,7 @@ impl<'m> Writer<'m> {
         let mut at = vec![];
         if let Some(e) = &c.index {
             let x = self.expr(e, cx, None)?;
+            let x = self.with_copies(x);
             if matches!(super::types::present(&x.ty), Ty::Actor { actor, .. } if Some(*actor) != ch.per)
             {
                 return Err(Why::new(e.span, "this is a copy of another actor"));

@@ -28,7 +28,7 @@ import random_models
 LIMIT = 60
 # What TLC says when a step or a rule has no value.
 BROKEN = re.compile(
-    r"TLC threw|[Ee]valuat|Attempted|Assert|unexpected exception|not enumerable|Error: The .*argument")
+    r"TLC threw|[Ee]valuat|Attempted|argument of Assert|AssertionError|unexpected exception|not enumerable|Error: The .*argument")
 # Mistakes of TLC itself, which happen with -continue when it reports a lot.
 CRASH = re.compile(
     r"java\.lang\.ArrayIndexOutOfBounds|java\.io\.\w*Exception|java\.lang\.NullPointer|"

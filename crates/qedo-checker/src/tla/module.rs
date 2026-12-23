@@ -67,6 +67,14 @@ impl Shape<'_> {
     }
 }
 
+/// The modules of TLC that every module uses.
+pub(super) const EXTENDS: [&str; 5] = ["Integers", "Sequences", "FiniteSets", "Bags", "TLC"];
+
+/// A name from the model on one line of the module.
+fn line(name: &str) -> String {
+    name.replace(['\n', '\r'], " ")
+}
+
 pub(super) fn write(
     mut w: Writer,
     name: &str,
@@ -137,12 +145,12 @@ pub(super) fn write(
         "{} MODULE {name} {}\n\\* {}\n\\* Written by `qedo export --tla`.\n",
         "-".repeat(20),
         "-".repeat(20),
-        m.name.replace('\n', " ")
+        line(&m.name)
     );
     for (n, v) in &m.sweep {
         out += &format!("\\* With {n} = {}.\n", m.show(v));
     }
-    out += "EXTENDS Integers, Sequences, FiniteSets, Bags, TLC\n\n";
+    out += &format!("EXTENDS {}\n\n", EXTENDS.join(", "));
     if !first.is_empty() {
         let first: Vec<String> = first.iter().map(|f| format!("{f} |-> 0")).collect();
         out += "\\* TLC compares fields in the order in which it finds their names.\n";
@@ -260,7 +268,12 @@ pub(super) fn write(
             }
             false => "",
         };
-        out += &format!("\n{note}View == <<{}>>\n", seen.join(", "));
+        // TLC wants to look it up in a state, also if nothing is left.
+        let seen = match seen.as_slice() {
+            [] => "vars = vars".into(),
+            seen => seen.join(", "),
+        };
+        out += &format!("\n{note}View == <<{seen}>>\n");
         config += "VIEW View\n";
     }
     if !m.settings.deadlock {
@@ -524,7 +537,7 @@ fn rules(w: &mut Writer, shape: &Shape, broken: Vec<Option<Why>>) -> Rules {
             .map(|m| m.unwrap_or(&p.name))
             .collect();
         if let Some(why) = wrong {
-            out.left_out.push((p.name.replace('\n', " "), why.message));
+            out.left_out.push((line(&p.name), why.message));
             continue;
         }
         let base = slug(&p.name);
@@ -534,7 +547,7 @@ fn rules(w: &mut Writer, shape: &Shape, broken: Vec<Option<Why>>) -> Rules {
             w.operators.truncate(before.0);
             w.recursive.truncate(before.1);
             w.definitions.truncate(before.2);
-            out.left_out.push((p.name.replace('\n', " "), why.message));
+            out.left_out.push((line(&p.name), why.message));
         }
     }
     out
@@ -548,7 +561,7 @@ fn rule(
     marks: &[&String],
     out: &mut Rules,
 ) -> R<()> {
-    let title = format!("\n\\* {}\n", p.name.replace('\n', " "));
+    let title = format!("\n\\* {}\n", line(&p.name));
     let mut all: Vec<X> = vec![];
     let mut lasting = false;
     let mut text = String::new();

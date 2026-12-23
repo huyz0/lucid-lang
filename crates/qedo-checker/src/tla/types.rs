@@ -63,8 +63,10 @@ pub(super) fn of_value(m: &Model, v: &Value) -> Option<Ty> {
 /// `t` with every set of values that are not plain numbers, names or
 /// booleans replaced by the type of its values.
 pub(super) fn plain(m: &Model, t: &Ty) -> Option<Ty> {
-    let Ty::OneOf(s) = t else {
-        return Some(t.clone());
+    let s = match t {
+        Ty::OneOf(s) => s,
+        Ty::Optional(t) => return Some(Ty::Optional(Box::new(plain(m, t)?))),
+        t => return Some(t.clone()),
     };
     let simple = |v: &Value| match v {
         Value::Bool(_) | Value::Int(_) => true,

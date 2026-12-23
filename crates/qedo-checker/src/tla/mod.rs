@@ -307,10 +307,15 @@ fn identifier(s: &str) -> String {
     out
 }
 
-/// What fields with these names are called. No two are the same.
-fn field_names(names: &[String]) -> Vec<String> {
-    let changes = |n: &String| identifier(n) != *n;
+/// What fields with these names are called in `module`. No two are the same,
+/// and none is a word that comes before `FieldOrder`: TLC would compare that
+/// field before `type`, which tells what the others hold.
+fn field_names(names: &[String], module: &str) -> Vec<String> {
+    let mut early = vec![module, "none"];
+    early.extend(module::EXTENDS);
+    let changes = |n: &String| identifier(n) != *n || early.contains(&n.as_str());
     let mut taken: HashSet<String> = names.iter().filter(|n| !changes(n)).cloned().collect();
+    taken.extend(early.iter().map(|n| n.to_string()));
     let one = |n: &String| {
         let mut out = identifier(n);
         while changes(n) && !taken.insert(out.clone()) {
@@ -517,7 +522,7 @@ struct Writer<'m> {
 }
 
 impl<'m> Writer<'m> {
-    fn new(m: &'m Model) -> Writer<'m> {
+    fn new(m: &'m Model, name: &str) -> Writer<'m> {
         let words = RESERVED.iter().chain(OWN);
         let mut w = Writer {
             m,
@@ -547,7 +552,7 @@ impl<'m> Writer<'m> {
             events: false,
             fuel: step::FUEL,
             doubts: 0,
-            fields: field_names(m.syms.names()),
+            fields: field_names(m.syms.names(), name),
             type_field: String::new(),
             was: BTreeMap::new(),
             still: true,
@@ -1366,7 +1371,7 @@ fn is_progress(c: &Check) -> bool {
 
 /// Writes model `m` as the TLA+ module `name`.
 pub fn export(m: &Model, name: &str) -> R<Export> {
-    let mut w = Writer::new(m);
+    let mut w = Writer::new(m, name);
     let mut memory = Memory::default();
     let mut livelock = false;
     let mut patterns = vec![];
