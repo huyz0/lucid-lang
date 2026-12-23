@@ -117,6 +117,10 @@ describe("hints", () => {
     expect(hintFor(model([grid, chips]), "x")).toEqual(want);
     expect(hintFor(model([chips, grid]), "x")).toEqual(want);
     expect(hintFor(model([chips]), "x")?.widget).toBe("chip");
+    // The shape of an actor does not replace that of its variable.
+    const ring = view(["P"], ["ring"]);
+    expect(hintFor(model([ring, view(["P.x"], ["chip", "colours"], { 1: "red" })]), "P.x")).toEqual({ ...want, widget: "chip" });
+    expect(hintFor(model([ring, view(["P.x"], ["state", "colours"], { 1: "red" })]), "P.x")).toEqual({ ...want, widget: "ring" });
   });
 
   it("has no colours for names that every object has", () => {

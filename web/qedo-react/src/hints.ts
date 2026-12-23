@@ -1,5 +1,5 @@
 import { colourOf } from "./theme.js";
-import type { Model } from "./types.js";
+import type { Model, ViewHint } from "./types.js";
 
 /** How a `view` block asks for a value to be drawn. */
 export interface Hint {
@@ -38,8 +38,7 @@ export function hintFor(model: Model, name: string): Hint | null {
   const rules = model.view.filter((h) => h.show === null);
   const named = (n: string | null) => rules.filter((h) => h.targets.some((t) => t.replace(/\s+/g, "") === n));
   const ofTypes = rules.filter((h) => h.types !== undefined);
-  const shapes = [...named(actor), ...named(name)];
-  if (ofTypes.length + shapes.length === 0) {
+  if (ofTypes.length + named(actor).length + named(name).length === 0) {
     return null;
   }
   // The name's own colours win, value by value, over its actor's and over those of types.
@@ -52,11 +51,7 @@ export function hintFor(model: Model, name: string): Hint | null {
   for (const rules of [named(actor), named(name)]) {
     Object.assign(hint.colours, colours(rules.filter((h) => h.widget.includes("colours")).at(-1)?.options ?? {}));
   }
-  // `chip colours` is a shape only where no other rule gives one.
-  const shape = (
-    shapes.filter((h) => !h.widget.includes("colours")).at(-1) ??
-    shapes.filter((h) => h.widget[0] !== "colours" && h.widget[0] !== "state").at(-1)
-  )?.widget;
+  const shape = shapeOf(named(name)) ?? shapeOf(named(actor));
   if (shape !== undefined) {
     hint.widget = WIDGETS[shape[0]] ?? shape[0] ?? "";
     if (hint.widget === "edges" && shape[1] === "from" && shape[2] === "value") {
@@ -64,6 +59,12 @@ export function hintFor(model: Model, name: string): Hint | null {
     }
   }
   return hint;
+}
+
+/** The words of the last shape. `chip colours` is one only where no other rule gives a shape. */
+function shapeOf(rules: ViewHint[]): string[] | undefined {
+  const plain = rules.filter((h) => !h.widget.includes("colours"));
+  return (plain.at(-1) ?? rules.filter((h) => h.widget[0] !== "colours" && h.widget[0] !== "state").at(-1))?.widget;
 }
 
 /** The colours that can be drawn; other names keep the default colour. */

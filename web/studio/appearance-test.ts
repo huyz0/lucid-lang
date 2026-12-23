@@ -105,6 +105,15 @@ action SwitchToUnavailable:
     "[red, red]",
   );
   await page.click("#buildTab");
+  await edit(
+    'type Mood = calm | cross\nvar mood: Mood = calm\naction Swap:\n    mood = cross if mood == calm else calm\nview:\n    Mood as colours {calm: "mint"}\n    show same = mood',
+  );
+  await page.click("#inspect");
+  for (const name of ["mood", "same"])
+    await page.waitForSelector(
+      `#canvas article p:has-text("${name}") code[style="color:var(--mint)"]`,
+    );
+  await page.click("#buildTab");
   await edit(styled);
   await page.click("#statesMode");
   await page
