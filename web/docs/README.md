@@ -20,7 +20,7 @@ Only the home page (`src/pages/index.tsx`) and `docs/getting-started.md` are wri
 
 A `qedo` block that starts with `model "…"` gets an **Open in Studio** link. The tests check each of those models with `qedo check`.
 
-The colours are Studio's greys, without green. They are in `src/css/custom.css` and `src/code-theme.ts`.
+The colours are Studio's greys with one blue accent, without green. They are in `src/css/custom.css` and `src/code-theme.ts`. The icon has its own colours, in `static/img/logo.svg`; `web/studio/index.html` holds two copies of that drawing.
 
 ## Publish
 

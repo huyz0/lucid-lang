@@ -47,7 +47,7 @@ export default {
     colorMode: { respectPrefersColorScheme: true },
     navbar: {
       title: "Qedo",
-      logo: { alt: "", src: "img/logo.svg", srcDark: "img/logo-dark.svg" },
+      logo: { alt: "", src: "img/logo.svg" },
       items: [
         { to: "/docs/getting-started/", label: "Docs", activeBaseRegex: "/docs/(?!examples)" },
         { to: "/docs/examples/", label: "Examples" },

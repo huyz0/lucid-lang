@@ -83,7 +83,9 @@ export default function Home() {
     <Layout description="Qedo is a modeling language that checks every way a system can run and shows the shortest run that breaks a rule.">
       <main className={styles.main}>
         <section className={styles.hero}>
-          <h1>Find the bug that only happens sometimes</h1>
+          <h1>
+            Find the bug that <em>only happens sometimes</em>
+          </h1>
           <p>
             Describe how your system behaves. Qedo tries every order in which things can happen and
             shows you the shortest run that breaks a rule.
@@ -100,9 +102,10 @@ export default function Home() {
         <section className={styles.what}>
           <h2>What is Qedo?</h2>
           <p>
-            Qedo is a small language for describing how a system should behave: what it stores, what
-            can happen, and what must always be true. Qedo then checks that description and can
-            check your code against it.
+            Qedo (say “KED-oh”) is a small language for describing how a system should behave: what
+            it stores, what can happen, and what must always be true. Qedo then checks that
+            description and can check your code against it. The name comes from <em>QED</em>, the
+            letters that end a proof.
           </p>
         </section>
         <section className={styles.why}>

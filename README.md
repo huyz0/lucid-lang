@@ -1,6 +1,6 @@
 # Qedo
 
-Say it "KED-oh". The name comes from *QED*, the words that end a proof.
+Say it "KED-oh". The name comes from *QED*, the letters that end a proof.
 
 **A formal modeling language as easy as Scratch and as rigorous as TLA+.**
 
@@ -120,10 +120,13 @@ tests catch.
 
 Use [native annotations](design/native-annotations.md) such as `@location("src")`
 above the model or `@bind("withdraw")` above an action to map existing code.
-Inspect matches with `qedo bindings model.qed --resolve`. Run
+Inspect matches with `qedo bindings model.qed --resolve`.
+
+The [extension for VS Code](https://huyz0.github.io/qedo/docs/vscode) checks models,
+steps through runs and draws diagrams. For other editors there are
 [`qedo lsp`](design/native-annotations.md#language-server) for editor support,
-[`qedo dap`](https://huyz0.github.io/qedo/debug) to step through a run in an editor,
-and `qedo mcp` as a server for [AI agents](https://huyz0.github.io/qedo/ai#give-the-agent-tools).
+[`qedo dap`](https://huyz0.github.io/qedo/docs/debug) to step through a run in an editor,
+and `qedo mcp` as a server for [AI agents](https://huyz0.github.io/qedo/docs/ai#give-the-agent-tools).
 
 To leave application sources unchanged, [attach a model](design/attached-models.md)
 using a separate YAML mapping or a comment header in the model. Both generate

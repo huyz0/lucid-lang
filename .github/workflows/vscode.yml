@@ -1,0 +1,109 @@
+# Builds the VS Code extension with the `qedo` command for each kind of
+# computer, and tests the packages in a real VS Code. It publishes nothing: the
+# packages are files of the run.
+name: VS Code extension
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/vscode.yml
+      - Cargo.lock
+      - Cargo.toml
+      - crates/**
+      - examples/*.qed
+      - skills/qedo/**
+      - tools/lower/**
+      - web/qedo-react/src/**
+      - web/vscode/**
+
+concurrency:
+  group: vscode-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: vscode (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            os: ubuntu-22.04
+            rust: x86_64-unknown-linux-gnu
+          - target: linux-arm64
+            os: ubuntu-22.04-arm
+            rust: aarch64-unknown-linux-gnu
+          - target: win32-x64
+            os: windows-latest
+            rust: x86_64-pc-windows-msvc
+          - target: darwin-arm64
+            os: macos-latest
+            rust: aarch64-apple-darwin
+          # Packaged on the same machine, which cannot run VS Code for it.
+          - target: darwin-x64
+            os: macos-latest
+            rust: x86_64-apple-darwin
+            untested: true
+    defaults:
+      run:
+        shell: bash
+        working-directory: web/vscode
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.rust }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/vscode/package-lock.json
+      - run: npm ci
+      - name: Lint and type check
+        if: matrix.target == 'linux-x64'
+        run: |
+          npm run lint
+          npm run typecheck
+      - name: Build the command
+        env:
+          # Windows has the C runtime only if another program brought it.
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            # The oldest C library that VS Code itself runs with.
+            pip install cargo-zigbuild==0.25.1 ziglang==0.15.2
+            cargo zigbuild --release --locked -p qedo-checker --target ${{ matrix.rust }}.2.28
+          else
+            cargo build --release --locked -p qedo-checker --target ${{ matrix.rust }}
+          fi
+      - name: Package
+        run: |
+          command=../../target/${{ matrix.rust }}/release/qedo
+          if [ "$RUNNER_OS" = Windows ]; then command=$command.exe; fi
+          npm run package -- ${{ matrix.target }} "$command"
+      - name: Test in VS Code
+        if: ${{ !matrix.untested }}
+        run: |
+          screen=
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update && sudo apt-get install -y xvfb
+            screen="xvfb-run -a"
+          fi
+          $screen npm test -- qedo-${{ matrix.target }}.vsix
+      - name: Test in the oldest VS Code
+        if: matrix.target == 'linux-x64'
+        run: VSCODE_VERSION=1.101.0 xvfb-run -a npm test -- qedo-linux-x64.vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qedo-${{ matrix.target }}.vsix
+          path: web/vscode/qedo-${{ matrix.target }}.vsix
+          retention-days: 14
