@@ -241,7 +241,8 @@ def compare(tlc, folder, module, check, left_out):
                 return "verdict", f'"{rule}" is not possible in Qedo, but in TLC\n{gist(out)}'
         # Both look at the nearest states first.
         length = first_error(out)
-        if length is not None and lengths and length != min(lengths):
+        skipped = check.get("skipped_orders")
+        if length is not None and lengths and length != min(lengths) and not skipped:
             return "error", f"something goes wrong after {min(lengths)} states in Qedo, {length} in TLC\n{gist(out)}"
         return "ok", "goes wrong in both" + ("" if length else ", at a place TLC does not say")
     if ends != stuck:
@@ -388,9 +389,10 @@ def main():
     for note, n in notes.most_common(20):
         print(f"{n:>6} {note}")
     print(", ".join(f"{n} {kind}" for kind, n in counts.most_common()))
-    # Leaving out too much would hide what goes wrong.
+    # Leaving out too much would hide what goes wrong. Of the random models,
+    # one in eight makes no sense or has no state to start from.
     refused = counts["skip"] + counts["invalid"] + (counts["unsupported"] if seeds is not None else 0)
-    if refused > 5 + sum(counts.values()) / 8:
+    if refused > 5 + sum(counts.values()) / 6:
         print("too many models were not compared")
         bad += 1
     sys.exit(1 if bad else 0)

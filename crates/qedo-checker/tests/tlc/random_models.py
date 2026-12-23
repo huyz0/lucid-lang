@@ -74,6 +74,7 @@ class Model:
         self.lazy = self.live and self.often(20)
         self.out = []
         self.names = 0
+        self.unused = 0
         self.globals = []
         self.actors = []
         self.channels = []
@@ -227,9 +228,10 @@ class Model:
             return self.literal(t)
         d = depth - 1
         if k == "ref" and t.of[0].endswith("[1]") and self.often(15):
-            # Sometimes there is no such copy.
+            # Sometimes there is no such copy, but not where the value may go
+            # unused, since TLC does not look at it there.
             n = self.number(scope, 0)
-            return f"{t.text}[{n if self.often(20) else f'min(max({n}, 1), {len(t.of)})'}]"
+            return f"{t.text}[{n if self.often(20) and not self.unused else f'min(max({n}, 1), {len(t.of)})'}]"
         if self.often(8):
             found = self.picked(scope, lambda u: u == t)
             if found:
@@ -294,6 +296,7 @@ class Model:
             reads = reads + self.current["vars"] + [s for s in scope.reads if s[0] == "me.id"]
         body = Scope(reads, me=scope.me if own else "-")
         self.inside += 1
+        self.unused += 1
         if self.often(12):
             # It calls itself until `left` is 0.
             left = self.fresh("left")
@@ -305,6 +308,7 @@ class Model:
         else:
             text = self.expr(t, body, depth)
         self.inside -= 1
+        self.unused -= 1
         head = f"({', '.join(f'{n}: {u.text}' for n, u in params)})" if params else ""
         (self.own_defs if own else self.shared_defs).append(f"def {name}{head} = {text}")
         known.append((name, params, t))
@@ -519,8 +523,10 @@ class Model:
 
     def block(self, i, scope, n, sends=True):
         """Some statements; gives back whether there are any."""
+        self.unused += 1
         for _ in range(n):
             scope = self.statement(i, scope, sends)
+        self.unused -= 1
 
     def statement(self, i, scope, sends):
         r = self.r.random()
@@ -871,7 +877,7 @@ class Model:
                 # TLC orders fields by where it first met their names.
                 used = [n for n, _ in self.globals]
                 shared = [f for f, _ in [*self.record.of, *data] if f not in used]
-                name = self.one(shared + ["msg"] * ("msg" not in used))
+                name = self.one(shared + ["msg"] * ("msg" not in used) or [name])
             self.globals.append((name, t))
             self.line(0, f"var {name}: {t.text} = {self.initial(t)}")
         for a in self.actors:

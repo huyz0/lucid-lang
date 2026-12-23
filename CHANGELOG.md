@@ -27,7 +27,7 @@ If you used the repository before this release, these names, results and rules c
 - A pool copy goes back to its pool with every one of its initial values, not only the first.
 - Leaving the `int` range is no longer reported as a deadlock.
 - What runs in one pass of a `loop:` no longer becomes one step with the start of the next pass. That happened where the loop ends in a `for` with a `then` that had nothing to go through, or in a `match` that had no case for the value or a case without a `then`. It hid the state in between, blocked the step when the next pass had to wait, or made `qedo check` hang when no step ended at all. Such models may have more states now. `qedo induct` follows the same rule.
-- Reading a definition of an actor through a variable that holds one of its copies, or through the name of a quantifier, as in `all p in P: p.mine`, is an error in the model. It used to count as a broken rule or a failing step, and still does where the copy comes from anything else, such as a `let`, a parameter or a definition.
+- Reading a definition of an actor through a variable that holds one of its copies, or through the name of a quantifier, as in `all p in P: p.mine`, is an error in the model. It used to count as a broken rule or a failing step, and still does in other cases, such as a copy from a `let`, a parameter or a definition.
 - `values(m)` is `[]` for an empty map that was written `{}`. It used to be an error.
 - Studio no longer marks a property as holding when the check stopped early. It says that no failure was found so far.
 - `qedo induct` lists monitors as not covered, and no longer says `PROVED no step fails` for a model that has one. An error inside a monitor went unseen.
