@@ -412,6 +412,8 @@ expect "": always x`;
       await until("model", () => has(name));
     };
     await move("first.qed");
+    // No search may be left that finds the second one by chance.
+    await new Promise((resolve) => setTimeout(resolve, 3000));
     await move("second.qed");
     await until("deletion", () => !has("first.qed"));
     await rm(moved, { recursive: true });
