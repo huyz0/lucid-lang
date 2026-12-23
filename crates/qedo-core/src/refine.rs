@@ -152,11 +152,13 @@ fn refines(
         before: false,
         typed: Cell::new(MOST_NAMES),
         failed: 0,
+        strict: false,
     };
     if let Some(first) = parsed.diagnostics.first() {
         return simple.stop(first.span, &first.message);
     }
     simple.declare(&parsed.model, means)?;
+    simple.strict = simple.other_kinds();
     let start = simple.start(&parsed.model)?;
     let steps = simple.steps(&parsed.model)?;
     let always = simple.unary(UnaryOp::Always, steps);
@@ -344,6 +346,9 @@ struct Simple<'a> {
     typed: Cell<usize>,
     /// The paths of a process so far that end in `fail`.
     failed: usize,
+    /// Something is of another kind in the detailed model, so a rule must not
+    /// compare different kinds of values.
+    strict: bool,
 }
 
 /// A variable of the simpler model. An actor with several copies has a map
@@ -492,6 +497,16 @@ impl Simple<'_> {
         self.mk(ExprKind::Binary { op, lhs, rhs })
     }
 
+    /// An expression that compares values. If something is of another kind in
+    /// the detailed model, it is at an empty place before the name of the file,
+    /// and a check fails if the kinds of these values differ.
+    fn looked(&self, mut e: Expr) -> Expr {
+        if self.strict {
+            e.span.end = e.span.start;
+        }
+        e
+    }
+
     fn eq(&self, a: Expr, b: Expr) -> Expr {
         self.binary(BinaryOp::Eq, a, b)
     }
@@ -521,26 +536,97 @@ impl Simple<'_> {
         self.cond(yes, e, self.mk(ExprKind::None))
     }
 
-    /// Whether the simpler model itself compares a constant with something of
-    /// another kind, such as `Limit == unlimited` for `const Limit = 3`. It may,
-    /// and any other comparison like that is a mistake in a meaning.
-    fn odd(&self, op: BinaryOp, lhs: &Expr, rhs: &Expr, env: &Env) -> bool {
+    /// The kinds of two values of the simpler model, and whether one of them is
+    /// a constant.
+    fn kinds(&self, es: [&Expr; 2], env: &Env) -> ([Option<Kind>; 2], bool) {
         let locals = env.locals.iter().map(|l| l.name.as_str());
         let hidden: Vec<_> = locals.chain(["me"]).collect();
-        let fixed = [lhs, rhs].map(|e| self.own.fixed(e, &hidden));
-        if fixed == [None, None] {
+        let fixed = es.map(|e| self.own.fixed(e, &hidden));
+        let constant = fixed.iter().any(Option::is_some);
+        let mut kinds = fixed;
+        for (kind, e) in kinds.iter_mut().zip(es) {
+            if kind.is_none() {
+                *kind = self.ty_of(e, env).and_then(|t| self.own.typed(&t));
+            }
+        }
+        (kinds, constant)
+    }
+
+    /// Whether the simpler model itself compares a constant with something of
+    /// another kind, such as `Limit == unlimited` for `const Limit = 3`, or a
+    /// value that can be of several kinds. It may, and any other comparison like
+    /// that is a mistake in a meaning.
+    fn odd(&self, op: BinaryOp, lhs: &Expr, rhs: &Expr, env: &Env) -> bool {
+        let (kinds, constant) = self.kinds([lhs, rhs], env);
+        if kinds.iter().flatten().any(Kind::mixed) {
+            return true;
+        }
+        let [Some(a), Some(b)] = kinds else {
             return false;
-        }
-        let kinds = [(lhs, &fixed[0]), (rhs, &fixed[1])].map(|(e, kind)| match kind {
-            Some(kind) => Some(kind.clone()),
-            None => self.own.typed(&self.ty_of(e, env)?),
-        });
-        match (op, kinds) {
-            (_, [Some(Kind::Bool), _] | [_, Some(Kind::Bool)]) => false,
-            (BinaryOp::Eq | BinaryOp::Ne, [Some(a), Some(b)]) => a != b,
-            (BinaryOp::In | BinaryOp::NotIn, [Some(a), Some(b)]) => Some(a) != b.inside(),
-            _ => false,
-        }
+        };
+        // A copy of `actor A in S` equals its member of `S`.
+        let key = |k: &Kind| match k {
+            Kind::Copy(actor) if self.own.members(actor).is_some() => self.own.ids(actor),
+            _ => None,
+        };
+        let differ =
+            |a: &Kind, b: &Kind| a != b && key(a).as_ref() != Some(b) && key(b).as_ref() != Some(a);
+        constant
+            && a != Kind::Bool
+            && b != Kind::Bool
+            && match op {
+                BinaryOp::In | BinaryOp::NotIn => b.inside().is_some_and(|b| differ(&a, &b)),
+                _ => differ(&a, &b),
+            }
+    }
+
+    /// Whether some constant or variable is of another kind in the detailed
+    /// model.
+    fn other_kinds(&self) -> bool {
+        let own = |kind: Option<Kind>| kind.and_then(|k| self.translated(k));
+        let constant = |name: &String| {
+            let given = self.given.get(name);
+            if given.is_none() && !self.declared.contains(name) {
+                return false;
+            }
+            let meaning = given.cloned().unwrap_or_else(|| self.name(name));
+            let kind = own(self.own.kind(&self.name(name)));
+            let same = kind.is_some() && kind == self.detailed.kind(&meaning);
+            let text = |of: &Detailed| of.constant(name).map(|e| self.text(e));
+            let text = text(&self.own).filter(|t| text(&self.detailed).as_ref() == Some(t));
+            let same_text = given.is_none() && text.is_some_and(|t| !self.means_other(&t));
+            !same && !same_text
+        };
+        let var = |v: &Var| {
+            let copies = v.actor.as_ref().and_then(|a| self.actors[a].set.as_ref());
+            let kind = match (copies, self.detailed.kind(&v.meaning)) {
+                (Some(_), Some(Kind::Map(both))) => Some(both.1),
+                (Some(_), _) => None,
+                (None, kind) => kind,
+            };
+            // Its first value is of its type, so another kind fails there. Only
+            // `int` has no list of values to look in.
+            let int = matches!(&v.ty.kind, TypeKind::Named(n) if n.name == "int");
+            match (own(self.own.typed(&v.ty)), kind) {
+                (Some(a), Some(b)) => a != b,
+                (_, None) => int && !matches!(v.init, Some(Init::Value(_))),
+                (None, _) => false,
+            }
+        };
+        self.consts.keys().any(constant) || self.vars.iter().any(var)
+    }
+
+    /// The same kind in the detailed model, if that is plain to see.
+    fn translated(&self, kind: Kind) -> Option<Kind> {
+        kind.copies(&|actor| {
+            let copies = self.actors.get(actor)?;
+            let all = copies.set.as_ref().unwrap_or(&copies.one);
+            match (self.detailed.copies(all), &copies.set) {
+                (From::Actor { name, .. }, _) => Some(Kind::Copy(name)),
+                (_, Some(set)) => self.detailed.kind(set)?.inside(),
+                (_, None) => self.detailed.kind(all),
+            }
+        })
     }
 
     /// A value and a set that it may be in, as for [`Simple::comparable`].
@@ -849,6 +935,7 @@ impl Simple<'_> {
             (None, Some(e)) => self.detailed.kind(e).and_then(Kind::inside),
             (None, None) => None,
         };
+        let [wants, has] = [wants, has].map(|kind| kind.filter(|k| !k.mixed()));
         let copy = real.clone().map(Kind::Copy);
         let same = |s: &Self| real.as_ref().is_some_and(|real| s.same_ids(name, real));
         let ids_are = match (wants, has) {
@@ -870,7 +957,7 @@ impl Simple<'_> {
             ids: ids_are,
             id: match &a.multiplicity {
                 Multiplicity::In(e) => self.element(e, &Env::default()),
-                _ => Some(self.a(TypeKind::Named(self.ident("int")))),
+                _ => Some(self.int()),
             },
             defs: BTreeMap::new(),
             process: None,
@@ -1267,7 +1354,10 @@ impl Simple<'_> {
             _ => {
                 let wanted = self.expr(pattern, &path.env)?;
                 let (value, wanted) = self.comparable(value, wanted);
-                path.parts.push(Part::Holds(self.eq(value, wanted)));
+                let mixed = ty.is_some_and(|t| self.mixed(&t));
+                let same = self.eq(value, wanted);
+                let same = if mixed { same } else { self.looked(same) };
+                path.parts.push(Part::Holds(same));
                 return Ok(());
             }
         };
@@ -1624,6 +1714,10 @@ impl Simple<'_> {
         self.a(TypeKind::Named(self.ident("a value")))
     }
 
+    fn int(&self) -> TypeExpr {
+        self.a(TypeKind::Named(self.ident("int")))
+    }
+
     fn set(&self, one: TypeExpr) -> TypeExpr {
         self.a(TypeKind::Set(Box::new(one)))
     }
@@ -1670,6 +1764,7 @@ impl Simple<'_> {
                 let one = self.scalar();
                 Some(self.set(one))
             }
+            "len" | "abs" | "min" | "max" => Some(self.int()),
             _ => Some(self.scalar()),
         }
     }
@@ -1830,6 +1925,21 @@ impl Simple<'_> {
         }
     }
 
+    /// Whether values of several kinds are in a type of the simpler model.
+    fn mixed(&self, ty: &TypeExpr) -> bool {
+        self.own.typed(ty).is_some_and(|kind| kind.mixed())
+    }
+
+    /// Whether `value` is one of those of a type.
+    fn within(&self, ty: &TypeExpr, value: Expr, all: Expr) -> Expr {
+        let one = self.binary(BinaryOp::In, value, all);
+        if self.mixed(ty) {
+            one
+        } else {
+            self.looked(one)
+        }
+    }
+
     /// The condition for a value to be in a type, if there is one to check.
     /// `foreign` is a value that the simpler model did not make, so it can
     /// have another type.
@@ -1838,7 +1948,7 @@ impl Simple<'_> {
         Ok(match &ty.kind {
             TypeKind::Range { .. } => {
                 let range = self.values(&ty)?;
-                Some(self.binary(BinaryOp::In, value, range))
+                Some(self.within(&ty, value, range))
             }
             TypeKind::Optional(_) if matches!(value.kind, ExprKind::None) => None,
             TypeKind::Optional(t) => {
@@ -1886,14 +1996,14 @@ impl Simple<'_> {
             TypeKind::Named(n) if self.actors.contains_key(&n.name) => {
                 let copies = self.actors[&n.name].clone();
                 Some(match copies.set {
-                    Some(set) => self.binary(BinaryOp::In, value, set),
+                    Some(set) => self.within(&ty, value, set),
                     None => self.eq(value, copies.one),
                 })
             }
             TypeKind::Named(n) => match def {
                 Some(TypeDef::Record(_) | TypeDef::Union(_)) if foreign => {
                     let all = self.known(n, ty.span)?;
-                    Some(self.binary(BinaryOp::In, value, all))
+                    Some(self.within(&ty, value, all))
                 }
                 Some(TypeDef::Record(fs)) => {
                     let mut parts = vec![];
@@ -1908,7 +2018,7 @@ impl Simple<'_> {
                 None if matches!(n.name.as_str(), "int" | "bool") => None,
                 None => {
                     let all = self.known(n, ty.span)?;
-                    Some(self.binary(BinaryOp::In, value, all))
+                    Some(self.within(&ty, value, all))
                 }
             },
         })
@@ -1919,20 +2029,23 @@ impl Simple<'_> {
     /// Whether the copies of an actor have the same ids because both models
     /// say so with the same text.
     fn same_ids(&self, name: &str, real: &str) -> bool {
-        let text = |e: &Expr| {
-            let kind = ItemKind::Const {
-                name: self.ident(name),
-                value: e.clone(),
-            };
-            let span = self.file.span;
-            crate::outline(&Model {
-                items: vec![Item { kind, span }],
-                ..Model::default()
-            })
-        };
+        let text = |e| self.text(e);
         let one = self.own.members(name).map(text);
         let same = one == self.detailed.members(real).map(text);
         same && one.is_some_and(|text| !self.means_other(&text))
+    }
+
+    /// An expression as text.
+    fn text(&self, e: &Expr) -> String {
+        let span = self.file.span;
+        let kind = ItemKind::Const {
+            name: self.ident("text"),
+            value: e.clone(),
+        };
+        crate::outline(&Model {
+            items: vec![Item { kind, span }],
+            ..Model::default()
+        })
     }
 
     /// Whether the detailed model means something else with a name in a text.
@@ -2061,22 +2174,14 @@ impl Simple<'_> {
             {
                 let odd = self.odd(*op, lhs, rhs, env);
                 let (mut lhs, mut rhs) = (self.expr(lhs, env)?, self.expr(rhs, env)?);
-                if odd {
-                    lhs = self.maybe(lhs);
-                }
                 if matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
                     (lhs, rhs) = self.comparable(lhs, rhs);
                 }
                 if matches!(op, BinaryOp::In | BinaryOp::NotIn) {
                     (lhs, rhs) = self.member(lhs, rhs);
                 }
-                let mut whole = self.binary(*op, lhs, rhs);
-                if odd {
-                    // The checker looks at the kinds of values in comparisons
-                    // that are where `refines` is.
-                    whole.span.end = whole.span.start;
-                }
-                return Ok(whole);
+                let whole = self.binary(*op, lhs, rhs);
+                return Ok(if odd { whole } else { self.looked(whole) });
             }
             ExprKind::Cond {
                 then,
@@ -2089,7 +2194,13 @@ impl Simple<'_> {
             },
             ExprKind::Tuple(es) => ExprKind::Tuple(self.exprs(es, env)?),
             ExprKind::List(es) => ExprKind::List(self.exprs(es, env)?),
-            ExprKind::Set(es) => ExprKind::Set(self.exprs(es, env)?),
+            ExprKind::Set(es) => {
+                let odd = |pair: &[Expr]| self.odd(BinaryOp::Eq, &pair[0], &pair[1], env);
+                let odd = es.windows(2).any(odd);
+                let es = self.exprs(es, env)?;
+                let set = self.mk(ExprKind::Set(es));
+                return Ok(if odd { set } else { self.looked(set) });
+            }
             ExprKind::MapLit(pairs) => {
                 let mut new = vec![];
                 for (k, v) in pairs {
@@ -2296,10 +2407,18 @@ impl Simple<'_> {
             (false, true) => return self.undeclared(f),
             _ => {}
         }
-        Ok(self.mk(ExprKind::Call {
+        let call = ExprKind::Call {
             callee: Box::new(self.name(&f.name)),
             args: new,
-        }))
+        };
+        // `with(s, e)` looks for `e` in `s`.
+        let odd = match (f.name.as_str(), args) {
+            ("with" | "without", [s, e]) => self.odd(BinaryOp::In, &e.value, &s.value, env),
+            ("reachable", _) => false,
+            _ => true,
+        };
+        let call = self.mk(call);
+        Ok(if odd { call } else { self.looked(call) })
     }
 
     /// The body of a `def` with values for its parameters.

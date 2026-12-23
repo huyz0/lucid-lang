@@ -817,6 +817,36 @@ refines \"simple.qed\"{meaning}
         (set, "{me.id} & Set == {}", "", " where Set means Client"),
         (set, "len(Set - {me.id}) > 0", "", " where Set means Client"),
         (set, "len(Set | {me.id}) > 1", "", " where Set means Client"),
+        (
+            set,
+            "me.id not in without(Set, me.id)",
+            "",
+            " where Set means Client",
+        ),
+        (
+            set,
+            "len(with(Set, me.id)) > 1",
+            "",
+            " where Set means Client",
+        ),
+        (
+            boss,
+            "len({me.id, Boss}) > 1",
+            "",
+            " where Boss means Client[1]",
+        ),
+        (
+            boss,
+            "not reachable({(me.id, 3)}, Boss, 3)",
+            "",
+            " where Boss means Client[1]",
+        ),
+        (
+            boss,
+            "not reachable({(me.id, 3)}, 3, Boss)",
+            "",
+            " where Boss means Client[1]",
+        ),
     ];
     for (constant, when, detailed, meaning) in differ {
         let found = first(constant, when, detailed, meaning);
@@ -860,6 +890,59 @@ refines \"simple.qed\"{meaning}
     }
 }
 
+/// A model may compare values of several kinds itself, and then it refines
+/// itself.
+#[test]
+fn a_model_that_mixes_kinds() {
+    let actors = "actor Client count 2:
+    action Give:
+        when token == me
+        token = Server[1]
+actor Server count 1:
+    action Hand:
+        when token == me
+        pick c from Client
+        token = c
+";
+    let home = "actor Client count 2:
+    action Leave:
+        when token == home
+        token = me
+    action Return:
+        when token == me
+        token = home
+expect \"in or out\": always token in Client | {home}
+";
+    let queue = "action Put:
+    when len(q) != Limit and len(q) < 2
+    q = append(q, 1)
+action Get:
+    when q != [] and seen != Limit
+    q = rest(q)
+    seen = len(q)
+";
+    for (head, code) in [
+        ("const Nodes = Client | Server\nvar token: Nodes = Server[1]\n", actors),
+        ("type Place = home | away\nconst Places = Client | {home}\nvar token: Places = home\n", home),
+        (
+            "type Lim = unlimited | tight\nconst Limit = unlimited\nvar q: list of 1..2 max 2 = []\nvar seen: 0..2 = 0\n",
+            queue,
+        ),
+    ] {
+        let model = format!("{head}{code}");
+        // With a constant of another kind too.
+        let simple = format!("const Other = 1\n{model}");
+        for means in ["", " where Other means Client"] {
+            let actor = match model.contains("actor Client") {
+                true => "",
+                false => "actor Client count 2\n",
+            };
+            let detailed = format!("{model}{actor}refines \"simple.qed\" (progress){means}\n");
+            assert_eq!(failures(&simple, &detailed), [""; 0], "{detailed}");
+        }
+    }
+}
+
 /// A copy equals its member of `S` in `actor A in S`, but a set of such copies
 /// is not looked through for one.
 #[test]
@@ -879,6 +962,11 @@ actor Client in Names:
     };
     let holds = "each step is a step of simple.qed";
     let cases = [
+        ("me == Boss", "me.id == ana", ""),
+        ("me == Boss", "true", holds),
+        ("me in [Boss]", "me.id == ana", ""),
+        ("me not in Set", "me.id == ben", ""),
+        ("me not in Set", "true", holds),
         ("me.id == Boss", "me.id == ana", ""),
         ("me.id == Boss", "true", holds),
         ("Boss in {me.id}", "me.id == ana", ""),
@@ -904,5 +992,17 @@ refines \"simple.qed\" where Boss means Client[ana], Set means {Client[ana]}
             expected,
             "{when}, {really}"
         );
+    }
+    // They are no copies of another actor.
+    for when in ["me != Boss", "me not in Set", "me not in {Boss}"] {
+        let detailed = "const Names = {ana, ben}
+var last: Names = ben
+actor Server count 1
+actor Client in Names:
+    action Go:
+        last = me.id
+refines \"simple.qed\" where Boss means Server[1], Set means {Server[1]}
+";
+        assert_eq!(failures(&simple(when), detailed), [holds], "{when}");
     }
 }

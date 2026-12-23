@@ -195,7 +195,7 @@ var t: (0..1, 0..1) = (tuple 0 0)
 def own(i: int) = i
 type T = Dot(n: 0..1)
 expect "starts like simple.qed": (== x 0)
-expect "each step is a step of simple.qed": (always (or (== x (was x)) (some [me'1 in (.. 1 2)] (and (== (if true me'1 none) me'1) (and (in 1 (.. 0 3)) (== x 1))))))
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (some [me'1 in (.. 1 2)] (and (== me'1 me'1) (and (in 1 (.. 0 3)) (== x 1))))))
 -----
 error: simple.qed, line 2: `refines` does not support `refines`
  --> 5:9

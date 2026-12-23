@@ -63,6 +63,8 @@ pub(super) enum Kind {
     Set(Box<Kind>),
     List(Box<Kind>),
     Map(Box<(Kind, Kind)>),
+    /// One of several kinds.
+    Mixed,
 }
 
 impl std::fmt::Display for Kind {
@@ -80,6 +82,7 @@ impl std::fmt::Display for Kind {
             Kind::Set(one) => write!(f, "sets of {one}"),
             Kind::List(one) => write!(f, "lists of {one}"),
             Kind::Map(both) => write!(f, "maps from {} to {}", both.0, both.1),
+            Kind::Mixed => write!(f, "several kinds of values"),
         }
     }
 }
@@ -98,6 +101,51 @@ impl Kind {
         Kind::Set(Box::new(self))
     }
 
+    /// Whether values of several kinds are in it.
+    pub fn mixed(&self) -> bool {
+        match self {
+            Kind::Mixed => true,
+            Kind::Tuple(parts) => parts.iter().any(Kind::mixed),
+            Kind::Set(one) | Kind::List(one) => one.mixed(),
+            Kind::Map(both) => both.0.mixed() || both.1.mixed(),
+            _ => false,
+        }
+    }
+
+    /// The same with other kinds for the copies of actors.
+    pub fn copies(self, of: &dyn Fn(&str) -> Option<Kind>) -> Option<Kind> {
+        let inner = |k: Box<Kind>| k.copies(of).map(Box::new);
+        Some(match self {
+            Kind::Copy(actor) => of(&actor)?,
+            Kind::Tuple(parts) => {
+                let parts = parts.into_iter().map(|k| k.copies(of));
+                Kind::Tuple(parts.collect::<Option<_>>()?)
+            }
+            Kind::Set(one) => Kind::Set(inner(one)?),
+            Kind::List(one) => Kind::List(inner(one)?),
+            Kind::Map(both) => {
+                let (key, value) = *both;
+                Kind::Map(Box::new((key.copies(of)?, value.copies(of)?)))
+            }
+            other => other,
+        })
+    }
+
+    /// The kind of the values of both kinds.
+    fn join(self, other: Kind) -> Kind {
+        let both = |a: Box<Kind>, b: Box<Kind>| Box::new(a.join(*b));
+        match (self, other) {
+            (a, b) if a == b => a,
+            (Kind::Set(a), Kind::Set(b)) => Kind::Set(both(a, b)),
+            (Kind::List(a), Kind::List(b)) => Kind::List(both(a, b)),
+            (Kind::Map(a), Kind::Map(b)) => Kind::Map(Box::new((a.0.join(b.0), a.1.join(b.1)))),
+            (Kind::Tuple(a), Kind::Tuple(b)) if a.len() == b.len() => {
+                Kind::Tuple(a.into_iter().zip(b).map(|(a, b)| a.join(b)).collect())
+            }
+            _ => Kind::Mixed,
+        }
+    }
+
     /// Nothing for a kind that takes much text to say. It can double with each
     /// name that it goes through.
     fn small(self) -> Option<Kind> {
@@ -106,11 +154,9 @@ impl Kind {
     }
 }
 
-/// The kind of all of these. None if they differ, or none of them is known.
+/// The kind of all of these that are known.
 fn common(kinds: impl IntoIterator<Item = Option<Kind>>) -> Option<Kind> {
-    let mut known = kinds.into_iter().flatten();
-    let first = known.next()?;
-    known.all(|kind| kind == first).then_some(first)
+    kinds.into_iter().flatten().reduce(Kind::join)
 }
 
 type Kinds = BTreeMap<String, Option<Kind>>;
@@ -167,6 +213,10 @@ impl Detailed {
     /// What the copies of `actor A in S` belong to.
     pub fn members(&self, actor: &str) -> Option<&Expr> {
         self.members.get(actor)
+    }
+
+    pub fn constant(&self, name: &str) -> Option<&Expr> {
+        self.consts.get(name)
     }
 
     /// What the ids of the copies of an actor are, if it is plain to see.

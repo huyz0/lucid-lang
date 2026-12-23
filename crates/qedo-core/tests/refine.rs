@@ -20,7 +20,22 @@ fn load<'a>(simple: &'a str) -> impl Fn(&str) -> Result<String, String> + 'a {
 fn expanded(simple: &str, detailed: &str) -> String {
     let parsed = qedo_core::refine::parse(detailed, Some(&load(simple)));
     match parsed.diagnostics.as_slice() {
-        [] => qedo_core::outline(&parsed.model),
+        [] => {
+            let model = &parsed.model;
+            // A check looks at the kinds of values in expressions at an empty
+            // place, which the text does not show.
+            let empty = |span: &&str| {
+                let ends = span.split([' ', ',', '}']).next().unwrap().split_once("..");
+                ends.is_some_and(|(start, end)| start == end)
+            };
+            let all = format!("{:?}", model.items);
+            let looks = all.split("span: ").filter(empty).count();
+            let looks = match looks {
+                0 => String::new(),
+                n => format!("looks at the kinds of values {n} times\n"),
+            };
+            qedo_core::outline(model) + &looks
+        }
         errors => {
             let errors = errors.iter().map(|e| e.render(detailed) + "\n");
             errors.collect()

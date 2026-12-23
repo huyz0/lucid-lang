@@ -607,10 +607,19 @@ pub struct Model {
     pub sweep: Vec<(String, Value)>,
     /// Variant name to field names, for printing.
     pub variant_fields: HashMap<Sym, Vec<Sym>>,
-    /// Where each `refines` is. The rules that it stands for are there with
-    /// all their parts, but not the meanings in it.
+    /// Where each `refines` is, which is also where the parts of its rules are,
+    /// apart from the meanings in it.
     pub refined: Vec<Span>,
     /// Interchangeable actor copies, when the check uses symmetry reduction
     /// (set by [`crate::report::run_with`]).
     pub symmetry: Option<std::sync::Arc<crate::symmetry::Symmetry>>,
+}
+
+impl Model {
+    /// Whether an expression of a rule that `refines` made fails if it compares
+    /// different kinds of values. It is at an empty place then.
+    pub fn looks_at(&self, span: Span) -> bool {
+        let here = |at: &Span| at.start == span.start;
+        !self.refined.is_empty() && span.is_empty() && self.refined.iter().any(here)
+    }
 }

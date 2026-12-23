@@ -104,3 +104,52 @@ fn other_values_are_not() {
         assert!(kinds, "{own}, {when}, {boss}: {why}");
     }
 }
+
+/// Copies of different actors are not told apart by their numbers.
+#[test]
+fn copies_of_different_actors() {
+    let covered = |rule: &str| {
+        let src = format!(
+            "const Boss = Server[1]
+actor Client count 2:
+    var up: bool = false
+    action Go:
+        up = true
+actor Server count 2
+actor Helper in Client
+actor Second in Helper
+expect \"r\": always {rule}
+"
+        );
+        let parsed = qedo_core::parse(&src);
+        assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+        let mut ask = |scripts: &[String]| Ok(vec![Answer::Sat(String::new()); scripts.len()]);
+        let report = prove(&src, &parsed.model, Limits { size: 1 }, &mut ask);
+        let report = report.unwrap().unwrap();
+        let mut rules = report.rules.iter();
+        let rule = rules.find(|r| r.name == "r").unwrap();
+        !matches!(rule.verdict, Verdict::Skipped(_))
+    };
+    for rule in [
+        "Boss != Server[2]",
+        "(all c in Client: c in {Client[1], Client[2]})",
+        "Helper[Client[1]] == Client[1]",
+        "Client[1] == Helper[Client[1]]",
+        "(all h in Helper: h in Client)",
+        "Second[Helper[Client[1]]] == Helper[Client[1]]",
+    ] {
+        assert!(covered(rule), "{rule}");
+    }
+    for rule in [
+        "(some c in Client: c == Boss)",
+        "(all c in Client: Boss != c)",
+        "(all c in Client: c not in {Boss})",
+        "Helper[Client[1]] != Boss",
+        "Boss != Helper[Client[1]]",
+        "Second[Helper[Client[1]]] != Boss",
+        // The checker looks for the member of `S` just once.
+        "Second[Helper[Client[1]]] == Client[1]",
+    ] {
+        assert!(!covered(rule), "{rule}");
+    }
+}

@@ -91,3 +91,4 @@ def d40 = (- (+ (call d39) (call d39)) 1)
 var x: 0..1 = 0
 expect "starts like simple.qed": (== x 0)
 expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (in (call d40) (.. 0 1)) (== x (call d40)))))
+looks at the kinds of values 1 times

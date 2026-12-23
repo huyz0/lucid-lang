@@ -797,6 +797,15 @@ impl<'a> Cx<'a> {
             {
                 t.clone()
             }
+            // The numbers of copies of different actors have nothing to do with
+            // each other, unless one is the member of `S` in `actor A in S`.
+            (Ty::Actor(to), Val::Term(Ty::Actor(at), t)) if to != at => {
+                let keyed = matches!(self.m.actors[*at].copies, Multiplicity::In(_));
+                if !keyed || self.copies(*at)?.elem != *ty {
+                    return self.stop(span, "a value of another type here");
+                }
+                t.clone()
+            }
             (want, Val::Term(have, t))
                 if sort(self.m, want) == "Int"
                     && sort(self.m, have) == "Int"

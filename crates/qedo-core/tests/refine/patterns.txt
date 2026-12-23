@@ -16,6 +16,7 @@ actor Worker count 2:
 expect "starts like patterns/lock": (== (map-of [w in Worker] (. w busy)) (map-of [o'1 in Worker] false))
 expect "each step is a step of patterns/lock": (always (or (or (== (map-of [w in Worker] (. w busy)) (was (map-of [w in Worker] (. w busy)))) (some [o'2 in Worker] (and (not (some [p'3 in Worker] ([] (was (map-of [w in Worker] (. w busy))) p'3))) (and (in o'2 Worker) (== (map-of [w in Worker] (. w busy)) (map-of [k'4 in Worker] (if (== k'4 o'2) true ([] (was (map-of [w in Worker] (. w busy))) k'4)))))))) (some [o'5 in Worker] (and ([] (was (map-of [w in Worker] (. w busy))) o'5) (and (in o'5 Worker) (== (map-of [w in Worker] (. w busy)) (map-of [k'6 in Worker] (if (== k'6 o'5) false ([] (was (map-of [w in Worker] (. w busy))) k'6)))))))))
 expect "one at a time (patterns/lock)": (for-each [o'7 p'8 in Worker] where (!= o'7 p'8) (never (and ([] (map-of [w in Worker] (. w busy)) o'7) ([] (map-of [w in Worker] (. w busy)) p'8))))
+looks at the kinds of values 2 times
 -----
 var held: map (1..3) to (bool) = (map-of [i in (.. 1 3)] false)
 expect "starts like patterns/lock": (== held (map-of [o'1 in (.. 1 3)] false))

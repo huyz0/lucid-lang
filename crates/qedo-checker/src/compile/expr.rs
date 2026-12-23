@@ -150,10 +150,11 @@ impl Compiler<'_> {
                 _ => {
                     let l = self.expr(cx, lhs);
                     let r = self.expr(cx, rhs);
-                    // In a rule that `refines` made, the values are looked at
-                    // when they are compared.
+                    // A rule that `refines` made may compare a constant that
+                    // is chosen so, as above, by its value.
                     if matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::In | BinaryOp::NotIn)
                         && !self.m.refined.contains(&e.span)
+                        && !self.m.looks_at(e.span)
                     {
                         self.comparable(cx, *op, (lhs, &l), (rhs, &r));
                     }

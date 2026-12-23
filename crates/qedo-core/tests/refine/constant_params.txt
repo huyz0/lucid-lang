@@ -33,6 +33,7 @@ action A:
   x = 1
 expect "starts like simple.qed": (== x 1)
 expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (in (call price P) (.. 0 3)) (== x (call price P)))))
+looks at the kinds of values 1 times
 -----
 error: `N` cannot change in simple.qed, but its meaning uses `money`, which can
  --> 9:9

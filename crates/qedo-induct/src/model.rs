@@ -56,7 +56,8 @@ pub struct Model<'a> {
     pub assumes: Vec<&'a Expr>,
     pub done: Vec<&'a Expr>,
     pub rules: Vec<(&'a str, &'a Expr)>,
-    /// Where each `refines` is, for the rules that it stands for.
+    /// Where each `refines` is. Its rules look at the kinds of values that they
+    /// compare in expressions at an empty place there.
     pub refined: Vec<Span>,
     /// Swept constants, in the order of the declarations.
     pub swept: Vec<&'a str>,
@@ -146,7 +147,7 @@ impl<'a> Model<'a> {
                 ItemKind::Expect { name, formula } => {
                     m.rules.push((&name.value, formula));
                     if formula.span == name.span {
-                        m.refined.push(name.span);
+                        m.refined.push(Span::at(name.span.start as usize));
                     }
                 }
                 ItemKind::Model(_)

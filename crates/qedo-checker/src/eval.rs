@@ -8,6 +8,7 @@ use qedo_core::ast::{BinaryOp, QuantKind};
 use qedo_core::Span;
 use std::borrow::Cow;
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// A runtime error: a violation with the line that caused it.
@@ -228,89 +229,139 @@ pub fn values_eq(env: &Env, a: &Value, b: &Value) -> bool {
     }
 }
 
-/// Fails if two values that a rule made by `refines` compares are of different
-/// kinds, such as a number and a copy of an actor. The simpler model means
-/// something else then: its constant may stand for another kind of value.
+/// Fails if an expression compares two values of different kinds, such as a
+/// number and a copy of an actor. This is for rules that `refines` made: a
+/// constant of the simpler model may stand for another kind of value.
 fn alike(env: &Env, op: BinaryOp, a: &Value, b: &Value, span: Span) -> R<()> {
     let key = |v: &Value| match v {
         Value::Actor(actor, copy) => env.key(*actor, *copy),
         _ => None,
     };
     let same = |a: &Value, b: &Value| {
-        let keyed = |a: &Value, b: &Value| key(a).is_some_and(|k| same_kind(&k, b));
-        same_kind(a, b) || keyed(a, b) || keyed(b, a)
+        let keyed = |a: &Value, b: &Value| key(a).is_some_and(|k| same_kind([&k, b]));
+        same_kind([a, b]) || keyed(a, b) || keyed(b, a)
     };
-    if a == b {
-        return Ok(());
+    let fine = a == b
+        || match (op, b) {
+            (BinaryOp::Eq | BinaryOp::Ne, _) => same(a, b),
+            (BinaryOp::In | BinaryOp::NotIn, Value::List(items)) => {
+                items.iter().all(|i| same(a, i))
+            }
+            // The key of a copy is looked up in a set, but not a copy with that key.
+            (BinaryOp::In | BinaryOp::NotIn, Value::Set(items)) => {
+                let key = key(a);
+                let of = |v| same_kind(items.iter().chain([v]));
+                of(a) || key.as_ref().is_some_and(of)
+            }
+            (BinaryOp::In | BinaryOp::NotIn, Value::Map(items)) => {
+                same_kind(items.keys().chain([a]))
+            }
+            (
+                BinaryOp::Subset | BinaryOp::Union | BinaryOp::Intersect | BinaryOp::Sub,
+                Value::Set(_),
+            ) => same_kind([a, b]),
+            _ => true,
+        };
+    match fine {
+        true => Ok(()),
+        false => differ(env, a, b, span),
     }
-    let differ = match (op, b) {
-        (BinaryOp::Eq | BinaryOp::Ne, _) => (!same(a, b)).then_some((a, b)),
-        (BinaryOp::In | BinaryOp::NotIn, Value::List(items)) => {
-            items.iter().find(|i| !same(a, i)).map(|i| (a, i))
-        }
-        // The key of a copy is looked up in a set, but not a copy with that key.
-        (BinaryOp::In | BinaryOp::NotIn, Value::Set(items)) => {
-            let k = key(a);
-            let other =
-                |i: &&Value| !same_kind(a, i) && !k.as_ref().is_some_and(|k| same_kind(k, i));
-            items.iter().find(other).map(|i| (a, i))
-        }
-        (BinaryOp::In | BinaryOp::NotIn, Value::Map(items)) => {
-            items.keys().find(|i| !same_kind(a, i)).map(|i| (a, i))
-        }
-        (
-            BinaryOp::Subset | BinaryOp::Union | BinaryOp::Intersect | BinaryOp::Sub,
-            Value::Set(_),
-        ) => (!same_kind(a, b)).then_some((a, b)),
-        _ => None,
-    };
-    match differ {
-        Some((a, b)) => err(
-            span,
-            format!(
-                "the simpler model compares {} with {} here, which are different kinds of values",
-                env.show(a),
-                env.show(b)
-            ),
+}
+
+fn differ(env: &Env, a: &Value, b: &Value, span: Span) -> R<()> {
+    let (a, b) = (env.show(a), env.show(b));
+    err(
+        span,
+        format!(
+            "the simpler model compares {a} with {b} here, which are different kinds of values"
         ),
-        None => Ok(()),
-    }
+    )
 }
 
-/// Whether two values are of the same kind, such as two numbers or two copies
-/// of an actor. `none` is of every kind.
-fn same_kind(a: &Value, b: &Value) -> bool {
-    use Value::*;
-    match (a, b) {
-        (None, _) | (_, None) => true,
-        (Sym(_) | Variant(..), Sym(_)) | (Sym(_), Variant(..)) => true,
-        (Variant(x, xs), Variant(y, ys)) => x != y || parts(xs, ys),
-        (Actor(x, _), Actor(y, _)) => x == y,
-        (Tuple(x), Tuple(y)) => parts(x, y),
-        (Record(x), Record(y)) => {
-            let mut both = x.iter().zip(y.iter());
-            x.len() == y.len() && both.all(|((f, x), (g, y))| f == g && same_kind(x, y))
+/// Whether all values are of the same kind, such as numbers or copies of one
+/// actor. `none` is of every kind.
+fn same_kind<'v>(values: impl IntoIterator<Item = &'v Value>) -> bool {
+    let mut kind = Kind::Any;
+    values.into_iter().all(|v| kind.fits(v))
+}
+
+/// The kind of some values.
+enum Kind {
+    /// There was no value yet, or only `none`.
+    Any,
+    Bool,
+    Int,
+    /// Names and variants, with the kinds of the fields of each.
+    Names(HashMap<Sym, Vec<Kind>>),
+    Actor(u32),
+    Tuple(Vec<Kind>),
+    Record(Vec<(Sym, Kind)>),
+    /// `{}`, which is both a set and a map.
+    Empty,
+    Set(Box<Kind>),
+    List(Box<Kind>),
+    Map(Box<(Kind, Kind)>),
+}
+
+impl Kind {
+    /// Adds a value. False if it is of another kind than those before.
+    fn fits(&mut self, v: &Value) -> bool {
+        let empty = match v {
+            Value::Set(s) => s.is_empty(),
+            Value::Map(m) => m.is_empty(),
+            _ => false,
+        };
+        if *v == Value::None || empty && matches!(self, Kind::Set(_) | Kind::Map(_)) {
+            return true;
         }
-        (List(x), List(y)) => all_same(x.iter(), y.iter()),
-        (Set(x), Set(y)) => all_same(x.iter(), y.iter()),
-        (Map(x), Map(y)) => all_same(x.keys(), y.keys()) && all_same(x.values(), y.values()),
-        // `{}` is both the empty set and the empty map.
-        (Set(x), Map(y)) | (Map(y), Set(x)) => x.is_empty() || y.is_empty(),
-        _ => std::mem::discriminant(a) == std::mem::discriminant(b),
+        let new = |n: usize| (0..n).map(|_| Kind::Any).collect::<Vec<_>>();
+        if matches!(self, Kind::Any) || matches!(self, Kind::Empty) && !empty {
+            let any = || Box::new(Kind::Any);
+            let first = match v {
+                _ if empty => Kind::Empty,
+                Value::None => Kind::Any,
+                Value::Bool(_) => Kind::Bool,
+                Value::Int(_) => Kind::Int,
+                Value::Sym(_) | Value::Variant(..) => Kind::Names(HashMap::new()),
+                Value::Actor(a, _) => Kind::Actor(*a),
+                Value::Tuple(vs) => Kind::Tuple(new(vs.len())),
+                Value::Record(fs) => {
+                    Kind::Record(fs.iter().map(|(f, _)| (*f, Kind::Any)).collect())
+                }
+                Value::Set(_) => Kind::Set(any()),
+                Value::List(_) => Kind::List(any()),
+                Value::Map(_) => Kind::Map(Box::new((Kind::Any, Kind::Any))),
+            };
+            if matches!(self, Kind::Empty) && !matches!(first, Kind::Set(_) | Kind::Map(_)) {
+                return false;
+            }
+            *self = first;
+        }
+        let all = |kinds: &mut Vec<Kind>, vs: &[Value]| {
+            kinds.len() == vs.len() && kinds.iter_mut().zip(vs).all(|(k, v)| k.fits(v))
+        };
+        match (self, v) {
+            (Kind::Empty, _) => empty,
+            (Kind::Bool, Value::Bool(_)) | (Kind::Int, Value::Int(_)) => true,
+            (Kind::Names(_), Value::Sym(_)) => true,
+            (Kind::Names(known), Value::Variant(name, vs)) => {
+                all(known.entry(*name).or_insert_with(|| new(vs.len())), vs)
+            }
+            (Kind::Actor(a), Value::Actor(b, _)) => a == b,
+            (Kind::Tuple(kinds), Value::Tuple(vs)) => all(kinds, vs),
+            (Kind::Record(kinds), Value::Record(fs)) => {
+                let same = kinds.len() == fs.len();
+                let mut both = kinds.iter_mut().zip(fs.iter());
+                same && both.all(|((f, kind), (g, v))| f == g && kind.fits(v))
+            }
+            (Kind::Set(kind), Value::Set(vs)) => vs.iter().all(|v| kind.fits(v)),
+            (Kind::List(kind), Value::List(vs)) => vs.iter().all(|v| kind.fits(v)),
+            (Kind::Map(kinds), Value::Map(vs)) => {
+                vs.iter().all(|(k, v)| kinds.0.fits(k) && kinds.1.fits(v))
+            }
+            _ => false,
+        }
     }
-}
-
-/// Whether each value of `a` is of the same kind as each of `b`.
-fn all_same<'v>(
-    mut a: impl Iterator<Item = &'v Value>,
-    b: impl Iterator<Item = &'v Value> + Clone,
-) -> bool {
-    a.all(|a| b.clone().all(|b| same_kind(a, b)))
-}
-
-/// Whether two tuples are as long and each two parts are of the same kind.
-fn parts(a: &[Value], b: &[Value]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_kind(a, b))
 }
 
 fn contains(env: &Env, coll: &Value, x: &Value, span: Span) -> R<bool> {
@@ -837,6 +888,11 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             for x in xs {
                 v.insert(eval(env, x, frame)?);
             }
+            // Values of a kind are next to each other.
+            let ends = v.iter().next().zip(v.iter().next_back());
+            if let Some((a, b)) = ends.filter(|_| env.m.looks_at(span) && !same_kind(&v)) {
+                differ(env, a, b, span)?;
+            }
             Ok(Value::Set(Arc::new(v)))
         }
         K::MapLit(kvs) => {
@@ -1113,7 +1169,7 @@ fn binary<'x>(
     }
     let a = eval_ref(env, l, frame)?;
     let b = eval_ref(env, r, frame)?;
-    if env.m.refined.contains(&span) {
+    if env.m.looks_at(span) {
         alike(env, op, &a, &b, span)?;
     }
     match op {
@@ -1288,6 +1344,9 @@ fn builtin(env: &Env, b: Builtin, mut args: Vec<Value>, span: Span) -> R<Value> 
         }
         With | Without => {
             let x = args.pop().unwrap_or(Value::None);
+            if env.m.looks_at(span) {
+                alike(env, BinaryOp::In, &x, &a0, span)?;
+            }
             let s = set_of(env, a0, span)?;
             let mut s = s.as_ref().clone();
             if b == With {
@@ -1374,7 +1433,13 @@ fn builtin(env: &Env, b: Builtin, mut args: Vec<Value>, span: Span) -> R<Value> 
             } else {
                 let from = args[1].clone();
                 let to = args[2].clone();
-                Ok(Value::Bool(edges.contains(&(from, to))))
+                let ends = edges.iter().flat_map(|(a, b)| [a, b]);
+                let ends = ends.chain([&from, &to]);
+                if env.m.looks_at(span) && !same_kind(ends.clone()) {
+                    let other = ends.clone().find(|end| !same_kind([&from, end]));
+                    differ(env, &from, other.unwrap_or(&to), span)?;
+                }
+                Ok(Value::Bool(edges.contains(&(from.clone(), to.clone()))))
             }
         }
     }
@@ -1503,24 +1568,31 @@ mod tests {
                 .flat_map(|(i, g)| g.iter().map(move |v| (i, v)))
         };
         for (i, a) in all() {
-            assert!(same_kind(a, &Value::None) && same_kind(&Value::None, a));
+            assert!(same_kind([a, &Value::None]) && same_kind([&Value::None, a]));
             for (j, b) in all() {
-                assert_eq!(same_kind(a, b), i == j, "{a:?} {b:?}");
+                assert_eq!(same_kind([a, b]), i == j, "{a:?} {b:?}");
             }
         }
-        assert!(!same_kind(&variant(3, int(1)), &variant(3, copy(0, 0))));
-        assert!(same_kind(&variant(3, int(1)), &variant(4, copy(0, 0))));
+        assert!(!same_kind([&variant(3, int(1)), &variant(3, copy(0, 0))]));
+        assert!(same_kind([&variant(3, int(1)), &variant(4, copy(0, 0))]));
         let maybe = Value::tuple(vec![int(3), Value::None]);
-        assert!(same_kind(&maybe, &Value::tuple(vec![int(1), copy(0, 0)])));
-        assert!(!same_kind(&maybe, &Value::tuple(vec![copy(0, 0), int(1)])));
+        assert!(same_kind([&maybe, &Value::tuple(vec![int(1), copy(0, 0)])]));
+        assert!(!same_kind([
+            &maybe,
+            &Value::tuple(vec![copy(0, 0), int(1)])
+        ]));
         // `{}` may be a set or a map with anything in it.
         let none = Value::empty_set();
         for v in [Value::set([int(1)]), map(int(1), int(1))] {
-            assert!(same_kind(&none, &v) && same_kind(&v, &none));
+            assert!(same_kind([&none, &v]) && same_kind([&v, &none]));
         }
-        assert!(same_kind(
-            &Value::Map(Arc::new([].into_iter().collect())),
+        let empty = Value::Map(Arc::new([].into_iter().collect()));
+        assert!(same_kind([&empty, &none, &Value::set([int(1)])]));
+        assert!(!same_kind([&none, &int(1)]));
+        assert!(!same_kind([
+            &none,
+            &map(int(1), int(1)),
             &Value::set([int(1)])
-        ));
+        ]));
     }
 }
