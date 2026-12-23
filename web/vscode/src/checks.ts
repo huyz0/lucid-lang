@@ -191,12 +191,13 @@ export function checks(qedo: () => string, debug: Debug) {
   };
   controller.refreshHandler = find;
 
-  // VS Code tells of a new folder, but on Linux often not of what came with it:
-  // a folder that is moved, unpacked or checked out. Many can come at once, so
-  // one search runs at a time, and one more for the folders that came meanwhile.
+  // On Linux, VS Code tells of a folder that is new, or that took the place of
+  // another, but often not of the files that came with it. Files added later to
+  // the folders inside it can be missed too: then only a refresh finds them.
+  // Folders can keep coming, so one search runs at a time, with a pause.
   let searching = false;
   let again = false;
-  const created = async (uri: vscode.Uri) => {
+  const arrived = async (uri: vscode.Uri) => {
     const path = vscode.workspace.asRelativePath(uri, false);
     if (/(^|\/)(node_modules|target|\.git)(\/|$)/.test(path)) return;
     try {
@@ -212,6 +213,7 @@ export function checks(qedo: () => string, debug: Debug) {
       while (again) {
         again = false;
         await find();
+        await new Promise((resolve) => setTimeout(resolve, 1000));
       }
     } finally {
       searching = false;
@@ -390,11 +392,7 @@ export function checks(qedo: () => string, debug: Debug) {
   coverage.loadDetailedCoverage = (_, file) =>
     Promise.resolve(file instanceof Coverage ? file.lines() : []);
 
-  const everything = vscode.workspace.createFileSystemWatcher(
-    "**",
-    false,
-    true,
-  );
+  const everything = vscode.workspace.createFileSystemWatcher("**");
   const watcher = vscode.workspace.createFileSystemWatcher("**/*.qed");
   const changed = (document: vscode.TextDocument) => {
     if (document.languageId === "qedo" && document.uri.scheme === "file") {
@@ -406,7 +404,8 @@ export function checks(qedo: () => string, debug: Debug) {
     watcher.onDidCreate((uri) => void read(uri)),
     watcher.onDidChange((uri) => void read(uri)),
     everything,
-    everything.onDidCreate((uri) => void created(uri)),
+    everything.onDidCreate((uri) => void arrived(uri)),
+    everything.onDidChange((uri) => void arrived(uri)),
     everything.onDidDelete((uri) => {
       // A folder goes with all that is in it.
       for (const [id, item] of controller.items) {

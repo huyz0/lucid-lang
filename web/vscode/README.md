@@ -12,7 +12,7 @@ This extension has everything in it. You need no other program and no terminal.
 
 ## What it does
 
-- **Checks rules.** They are in the Testing view and have a run button beside them. _Run with Coverage_ marks the steps of the model that never happen.
+- **Checks rules.** They are in the Testing view and have a run button beside them. _Run with Coverage_ marks the steps of the model that never happen. If a new file is missing there, press _Refresh Tests_: on Linux, VS Code does not notice every file.
 - **Steps through runs.** Go forwards, back, or to a breakpoint. **Choose the Next Step** takes the run another way. **Choose Every Step** starts from nothing and lets you explore.
 - **Draws diagrams.** **Show Diagrams** draws the model, its states and the messages between its parts. During debugging, the diagrams follow the run.
 - **Helps you write.** It colours the text, shows mistakes while you type and lists the parts of a model in the Outline.
