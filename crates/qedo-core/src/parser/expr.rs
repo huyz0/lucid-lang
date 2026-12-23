@@ -127,7 +127,7 @@ impl<'a> Parser<'a> {
             T::From,
             "before the first result, like `fold t from 0 for x in S: t + x`",
         )?;
-        let first = self.implies()?;
+        let first = self.nested(Self::implies)?;
         self.expect(
             T::For,
             "before the bound name, like `fold t from 0 for x in S: t + x`",
@@ -151,9 +151,9 @@ impl<'a> Parser<'a> {
     /// What follows `in`: `S where P: body`.
     #[allow(clippy::type_complexity)]
     fn quantified(&mut self) -> PResult<(Box<Expr>, Option<Box<Expr>>, Box<Expr>)> {
-        let domain = self.implies()?;
+        let domain = self.nested(Self::implies)?;
         let filter = if self.eat(T::Where) {
-            Some(Box::new(self.implies()?))
+            Some(Box::new(self.nested(Self::implies)?))
         } else {
             None
         };

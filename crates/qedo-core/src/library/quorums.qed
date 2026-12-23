@@ -8,7 +8,5 @@ def majorities = {g for g in powerset(Nodes) if is_majority(g)}
 # Whether any two groups share a node, as the groups of a protocol often must.
 def all_meet(groups: set of set of Nodes) = all a, b in groups: a & b != {}
 
-expect "any two majorities share a node": all_meet(majorities)
-
 check:
     deadlock off

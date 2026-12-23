@@ -25,8 +25,9 @@ lists the parts, and `qedo library quorums` prints one.
 | `majorities` | All such groups |
 | `all_meet(groups)` | Any two of the groups share a node |
 
-The library checks that any two majorities of your nodes share one. For a
-protocol with other groups, check `all_meet` of those.
+Any two majorities share a node. For a protocol with other groups, check
+`all_meet` of those. `majorities` looks at every group, so it takes at most 16
+nodes.
 
 ## Clocks
 

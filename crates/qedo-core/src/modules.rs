@@ -91,7 +91,8 @@ fn built_in(path: &str) -> Option<Result<String, String>> {
     let (folder, name) = path.split_once('/')?;
     let all: &[(&str, &'static str)] = match folder {
         "patterns" => &patterns::ALL,
-        "library" => &library::ALL,
+        // A folder of the model can have this name.
+        "library" if !name.ends_with(".qed") => &library::ALL,
         _ => return None,
     };
     let known: Vec<_> = all.iter().map(|(n, _)| *n).collect();
@@ -807,6 +808,8 @@ struct Names<'n> {
     own: Kinds,
     /// In an event that can bind a copy, as in `on Client[c] sends Ask`.
     binds: bool,
+    /// Inside `enabled`, where names in patterns are values.
+    asks: bool,
     /// Collects what an actor uses.
     uses: Option<&'n mut Uses>,
     /// Names of modules in patterns, and whether they are matched.
@@ -822,6 +825,7 @@ impl<'n> Names<'n> {
             scope: vec![],
             own: Kinds::new(),
             binds: false,
+            asks: false,
             uses: None,
             dotted: vec![],
             errors: vec![],
@@ -1276,6 +1280,7 @@ impl<'n> Names<'n> {
     fn pattern(&mut self, e: &mut Expr) {
         self.expect_dotted(e, true);
         match &mut e.kind {
+            ExprKind::Name(n) if self.asks && n.name != "_" => self.name(n),
             ExprKind::Name(n) => {
                 self.uses(|uses| {
                     uses.matched.insert(n.name.clone());
@@ -1449,7 +1454,13 @@ impl<'n> Names<'n> {
             ExprKind::Unary {
                 op: UnaryOp::Enabled,
                 operand: event,
-            } => self.within(|s| s.event(event)),
+            } => {
+                let binds = std::mem::replace(&mut self.binds, false);
+                let asks = std::mem::replace(&mut self.asks, true);
+                self.event(event);
+                self.asks = asks;
+                self.binds = binds;
+            }
             ExprKind::Unary { operand: e, .. }
             | ExprKind::IsAt { subject: e, .. }
             | ExprKind::IsDone(e)

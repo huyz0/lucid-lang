@@ -37,6 +37,8 @@ action Reset:
 def busy = not enabled Client.start
 def can_start(c: Client) = enabled c.start
 
+def can_send(k: 0..2) = enabled (Server sends k)
+
 expect "an action of the model": always (enabled Reset == (lock == 0 and got == 2))
 expect "some copy": always (busy == (lock != 0 or (all c in Client: not c is at start)))
 expect "one copy": always (enabled Client[1].start == (lock == 0 and Client[1] is at start))
@@ -48,6 +50,9 @@ expect "never sent": always not enabled (Server sends 1)
 expect "a message received": always (enabled (Server receives _) implies not enabled Server.Poll)
 expect "before the step": always ((last step is Reset) implies was enabled Reset)
 expect "monitors do not block": always (lock == 1 and enabled (Server sends _) implies enabled Server.Poll)
+expect "a message with a value": always all k in 0..2: (can_send(k) implies k == 2)
+expect "a message with a variable": always (enabled (Server sends got) implies got == 2)
+expect "a value without parameters": possible can_send(2)
 expect "in time": always (enabled Client[1].inside implies eventually lock == 0)
 expect "fails": always enabled Client.start
 expect "reached": possible (enabled Reset and enabled Client.start)

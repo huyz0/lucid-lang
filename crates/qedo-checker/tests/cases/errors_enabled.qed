@@ -19,7 +19,10 @@ action Skip:
 
 expect "a condition": always enabled [x == 1]
 expect "not an action": always enabled Stop
+expect "no parentheses": always enabled P sends 1
+expect "no parentheses here": always (x == 1 and enabled P sends 1)
+expect "two steps": always enabled (Go then Go)
 expect "another actor": always enabled P[1].Go
-expect "out of scope": always (enabled (P[1] sends k) and k == 1)
+expect "out of scope": always enabled (P[1] sends k)
 expect "the result": always (fold t from 0 for i in 1..2: t + i) == t
 expect "the name": always (choose y in 0..1: y == x) == y

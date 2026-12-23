@@ -24,6 +24,8 @@ struct Index {
     fields: HashMap<String, Vec<(String, Ty)>>,
     aliases: HashMap<String, String>,
     literals: HashSet<String>,
+    /// Inside `enabled`, where names in patterns are values.
+    asks: bool,
     locals: Vec<Id>,
     owner: String,
     unknown: HashSet<String>,
@@ -261,6 +263,7 @@ impl Index {
     fn pattern(&mut self, cx: &mut Cx, e: &Expr, t: Ty) {
         match &e.kind {
             ExprKind::Name(n) if n.name == "_" => {}
+            ExprKind::Name(_) if self.asks => drop(self.expr(cx, e)),
             ExprKind::Name(n) if !self.literals.contains(&n.name) => {
                 // Capture the surrounding scope before the pattern introduces a binding.
                 self.capture(cx, n, None);
@@ -388,9 +391,9 @@ impl Index {
                 op: UnaryOp::Enabled,
                 operand,
             } => {
-                cx.push();
+                let asks = std::mem::replace(&mut self.asks, true);
                 self.expr(cx, operand);
-                cx.pop();
+                self.asks = asks;
             }
             E::Unary { operand, .. }
             | E::LastStep(operand)
@@ -801,10 +804,10 @@ mod tests {
     #[test]
     fn folds_and_choices() {
         let src = "var t: 0..9 = 0\ntype P = { at: 0..9 }\nvar ps: set of P = {}\nactor A:\n    action G:\n        t = 1\ndef a = fold t from t for x in ps where x.at > t: t + x.at\ndef b = (choose x in ps: x.at > t).at\ndef c = enabled (A sends t) and t == 1";
-        // The variable, the result of the fold, and what `sends t` binds.
+        // The variable and the result of the fold.
         assert_eq!(
             groups(src, "t").iter().map(Vec::len).collect::<Vec<_>>(),
-            [5, 3, 1]
+            [6, 3]
         );
         assert_eq!(
             groups(src, "x").iter().map(Vec::len).collect::<Vec<_>>(),

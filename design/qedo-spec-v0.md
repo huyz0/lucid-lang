@@ -129,7 +129,7 @@ Comparisons do not chain (`a < b < c` is an error). **Quantifier-like forms** `a
 
 **Relations and graphs:** a relation is a `set of (T, T)`. `closure(R)` is its transitive closure and `reachable(R, a, b)` asks whether `b` can be reached from `a` (Alloy's `^`). Useful for "no cycles in the wait-for graph" or "every node is connected".
 
-**`enabled A`** is true when action `A` (for example `ATM[1].Withdraw`) could take a step in the current state (TLA+ `ENABLED`). `A` is an action, a process step or a message, as in `last step is A`: `enabled Client[1].start`, `enabled (Server sends _)`. It is for properties, and definitions that they use. A step could make its own answer wrong, so it cannot ask. A step that would hit a runtime error does not count.
+**`enabled A`** is true when action `A` (for example `ATM[1].Withdraw`) could take a step in the current state (TLA+ `ENABLED`). `A` is an action, a process step or a message, as in `last step is A`: `enabled Client[1].start`, `enabled (Server sends _)`. A name in the message is the value it has there: `enabled (Server sends k)` asks for the message `k`. It is for properties, and definitions that they use. A step could make its own answer wrong, so it cannot ask. A step that would hit a runtime error does not count, but one past the bound for `int` does.
 
 **`choose x in S: P`** is the first value that fits (TLA+ `CHOOSE`), and a runtime error if none does. **`fold t from e for x in S: b`** goes through `S` in order: `t` starts as `e` and becomes `b` for each `x`.
 

@@ -299,6 +299,8 @@ pub(crate) struct Cx {
     pub effect: bool,
     /// Unresolved names in patterns become bindings.
     pub pattern: bool,
+    /// Inside `enabled`, where names in patterns are values.
+    pub asks: bool,
     /// Nothing has run yet in the current process step.
     pub fresh: bool,
     /// The types of locals, where known.
@@ -318,6 +320,7 @@ impl Cx {
             for_locals: vec![],
             effect: false,
             pattern: false,
+            asks: false,
             fresh: true,
             local_tys: HashMap::new(),
         }

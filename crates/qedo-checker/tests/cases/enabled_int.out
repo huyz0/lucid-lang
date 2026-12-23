@@ -1,0 +1,14 @@
+Checking "Enabled past the bound"
+  ✓ "up" holds
+  ✓ "a field" holds
+  ✓ "a message" holds
+  ✓ "a process" holds
+  ✓ "an error is not a step" holds
+  ✗ no runtime errors fails after 2 steps:
+    0. initial state: x = 0, p = { x: 0 }, small = 0, sent = false, Sender is at start, wire = []
+    1. Up: x = 1
+    2. Up: x = 2
+    Small tried a step and hit an error: `small` would become 2; its type is 0..1
+  ✓ no deadlock
+72 reachable states, 167 steps, longest shortest path 6.
+Incomplete: exploration stopped at the `int` range. Results cover only the explored part; a pass is not a proof.

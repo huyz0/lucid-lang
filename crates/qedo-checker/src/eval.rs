@@ -102,6 +102,8 @@ pub struct Env<'a> {
     pub events: &'a [Event],
     /// Whether the most recent step was marked `(progress)`.
     pub progress: bool,
+    /// The range explored for an `int` without a range.
+    pub int_bound: (i64, i64),
     pub depth: Cell<u32>,
 }
 
@@ -114,6 +116,7 @@ impl<'a> Env<'a> {
             me: None,
             events: &[],
             progress: false,
+            int_bound: m.settings.int_bound,
             depth: Cell::new(0),
         }
     }
@@ -683,7 +686,7 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
                 } else {
                     v
                 };
-                if let Err(m) = ty.check(&v, env.m.settings.int_bound) {
+                if let Err(m) = ty.check(&v, env.int_bound) {
                     let fname = env
                         .m
                         .variant_fields
@@ -714,7 +717,7 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
                 } else {
                     v
                 };
-                if let Err(m) = ty.check(&v, env.m.settings.int_bound) {
+                if let Err(m) = ty.check(&v, env.int_bound) {
                     return Err(EvalError {
                         message: format!(
                             "field `{}` would be {}; its type is {}",
@@ -924,13 +927,10 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
         }
         K::Was(x) => {
             let before = Env {
-                m: env.m,
-                state: env.prev.into(),
-                prev: env.prev,
                 me: env.me,
-                events: &[],
-                progress: false,
+                int_bound: env.int_bound,
                 depth: Cell::new(env.depth.get()),
+                ..Env::new(env.m, env.prev)
             };
             eval(&before, x, frame)
         }

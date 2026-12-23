@@ -4,6 +4,14 @@ use qedo_checker::check_with;
 use qedo_checker::explore::Options;
 use qedo_core::library;
 
+/// A group of many nodes costs nothing until the model asks for all groups.
+#[test]
+fn a_majority_of_many() {
+    let uses = "use \"library/quorums\" as Q with Nodes = 1..99";
+    let rules = ["Q.is_majority(1..50) and not Q.is_majority(1..49)"];
+    assert_eq!(broken(uses, &rules), Vec::<String>::new());
+}
+
 /// The rules among `rules` that do not hold, with `uses` before them.
 fn broken(uses: &str, rules: &[&str]) -> Vec<String> {
     let mut source = format!("{uses}\n");
@@ -41,6 +49,22 @@ fn every_part_is_a_model_that_holds() {
     assert_eq!(errors[0].message, message);
 }
 
+/// `library/` can also be a folder of the model.
+#[test]
+fn a_file_in_a_folder_called_library() {
+    let load = |path: &str| match path {
+        "library/lock.qed" => Ok("const Two = 2".to_owned()),
+        _ => Err(path.to_owned()),
+    };
+    let opts = Options {
+        load: Some(std::sync::Arc::new(load)),
+        ..Options::default()
+    };
+    let source = "use \"library/lock.qed\" as Lock\nexpect \"two\": Lock.Two == 2\n";
+    let reports = check_with(source, &opts).unwrap();
+    assert!(!reports[0].result("two").unwrap().breaks());
+}
+
 #[test]
 fn quorums() {
     let uses = "use \"library/quorums\" as Q with Nodes = 1..4
@@ -56,6 +80,7 @@ actor Server count 5:
         "Q.all_meet({}) and not Q.all_meet({{}})",
         "always S.is_majority({s for s in Server if s.up}) == ((count s in Server: s.up) >= 3)",
         "len(S.majorities) == 16",
+        "Q.all_meet(Q.majorities) and S.all_meet(S.majorities)",
     ];
     assert_eq!(broken(uses, &rules), Vec::<String>::new());
 }

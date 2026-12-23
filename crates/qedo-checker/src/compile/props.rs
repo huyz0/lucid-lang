@@ -1,5 +1,6 @@
 //! Properties (`expect`, `scenario`) and monitors.
 
+use super::expr::{is_enabled, ENABLED_MESSAGE};
 use super::{Compiler, Cx};
 use crate::ir::*;
 use crate::value::Value;
@@ -386,6 +387,10 @@ impl Compiler<'_> {
                         return None;
                     }
                 }
+            }
+            ExprKind::Message { subject, .. } if is_enabled(subject) => {
+                self.error(f.span, ENABLED_MESSAGE);
+                return None;
             }
             ExprKind::Seq { .. } | ExprKind::Message { .. } => {
                 self.error(

@@ -11,7 +11,6 @@ use crate::fxhash::FxHashMap;
 use crate::ir::*;
 use crate::store::StateStore;
 use crate::value::Value;
-use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -477,13 +476,10 @@ pub fn holds<'a>(
     progress: bool,
 ) -> Result<bool, EvalError> {
     let env = Env {
-        m,
         state: state.into(),
-        prev,
-        me: None,
         events,
         progress,
-        depth: Cell::new(0),
+        ..Env::new(m, prev)
     };
     let mut f = vec![Value::None; frame];
     let v = eval(&env, e, &mut f)?;
@@ -2347,13 +2343,10 @@ fn step_matches(
     progress: bool,
 ) -> Result<bool, EvalError> {
     let env = Env {
-        m,
         state: state.into(),
-        prev,
-        me: None,
         events,
         progress,
-        depth: Cell::new(0),
+        ..Env::new(m, prev)
     };
     match pat {
         EventPat::State(c) => {

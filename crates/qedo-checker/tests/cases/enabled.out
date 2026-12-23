@@ -10,6 +10,11 @@ Checking "Enabled"
   ✓ "a message received" holds
   ✓ "before the step" holds
   ✓ "monitors do not block" holds
+  ✓ "a message with a value" holds
+  ✓ "a message with a variable" holds
+  ✓ "a value without parameters" holds; it is reached in 1 step:
+    0. initial state: lock = 0, got = 0, Client[1].tries = 0, Client[1] is at start, Client[2].tries = 0, Client[2] is at start, wire = [], seen (monitor) = 0
+    1. Client[1] ran step start: lock = 1, Client[1] is at inside
   ✓ "in time" holds
   ✗ "fails" fails after 1 step:
     0. initial state: lock = 0, got = 0, Client[1].tries = 0, Client[1] is at start, Client[2].tries = 0, Client[2] is at start, wire = [], seen (monitor) = 0
