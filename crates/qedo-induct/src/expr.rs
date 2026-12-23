@@ -20,6 +20,9 @@ pub type State = BTreeMap<String, String>;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Duty {
     pub cond: String,
+    /// What is true in every run without an error. It is less than `cond`
+    /// inside of `some` and `all`, which stop at the first item that decides.
+    pub sure: String,
     pub why: String,
     pub line: usize,
 }
@@ -85,6 +88,9 @@ pub struct Cx<'a> {
     quantified: Vec<String>,
     /// Whether a copy counts as different from its name.
     exact: bool,
+    /// Whether to leave out steps that can hit an error, instead of only those
+    /// that do.
+    pub strict: bool,
 }
 
 pub fn sort(m: &Model, ty: &Ty) -> String {
@@ -128,6 +134,7 @@ impl<'a> Cx<'a> {
             bound: 0,
             quantified: vec![],
             exact: false,
+            strict: false,
         }
     }
 
@@ -145,6 +152,7 @@ impl<'a> Cx<'a> {
         let cond = smt::implies(&smt::and(&self.guards), &cond);
         if cond != "true" {
             self.duties.push(Duty {
+                sure: cond.clone(),
                 cond,
                 why: why.into(),
                 line: self.m.line(span),
@@ -174,6 +182,17 @@ impl<'a> Cx<'a> {
                     Some(Name::Const(e)) => {
                         let set = self.eval(&env, e)?;
                         let set = self.set(set, e.span)?;
+                        match &set.elem {
+                            Ty::Actor(a) => {
+                                let all = self.copies(*a)?;
+                                if all.range == set.range && all.items == set.items {
+                                    return Ok(set.elem);
+                                }
+                                return self.stop(t.span, "a type from this constant");
+                            }
+                            Ty::OneOf { .. } | Ty::Int | Ty::Range(..) => {}
+                            _ => return self.stop(t.span, "a type from this constant"),
+                        }
                         // The range of a filtered set also has other values.
                         if let Some((lo, hi)) = &set.range {
                             if set.cond == smt::between(lo, &set.var, hi) {
@@ -202,7 +221,11 @@ impl<'a> Cx<'a> {
             TypeKind::Map { key, value } => {
                 Ty::Map(Box::new(self.member_type(key)?), Box::new(self.ty(value)?))
             }
-            TypeKind::Optional(t) => Ty::Opt(Box::new(self.ty(t)?)),
+            TypeKind::Optional(t) => match self.ty(t)? {
+                // `none` is one value, however often a type adds it.
+                ty @ Ty::Opt(_) => ty,
+                ty => Ty::Opt(Box::new(ty)),
+            },
         })
     }
 
@@ -266,7 +289,11 @@ impl<'a> Cx<'a> {
             }
             Multiplicity::In(e) => {
                 let keys = self.eval(&env, e)?;
-                self.set(keys, e.span)
+                let keys = self.set(keys, e.span)?;
+                if sort(self.m, &keys.elem) != "Int" {
+                    return self.stop(e.span, "copies with these keys");
+                }
+                Ok(keys)
             }
         }
     }
@@ -510,6 +537,7 @@ impl<'a> Cx<'a> {
         self.quantified.pop();
         for duty in &mut self.duties[start..] {
             duty.cond = forall(var, sort, &duty.cond);
+            duty.sure = forall(var, sort, &duty.sure);
         }
         result
     }
@@ -547,6 +575,14 @@ impl<'a> Cx<'a> {
             Val::Term(Ty::Bool, term) => Ok(term),
             _ => self.stop(e.span, "this value as a condition"),
         }
+    }
+
+    /// A set, where the checker refuses lists and maps.
+    fn only_set(&mut self, value: Val, span: Span) -> R<Set> {
+        if !is_set(&value) {
+            return self.stop(span, "this value as a set");
+        }
+        self.set(value, span)
     }
 
     /// A value as a set, a list as the set of its items, and a map as the set
@@ -1016,7 +1052,6 @@ impl<'a> Cx<'a> {
     }
 
     pub fn equal(&mut self, a: &Val, b: &Val, span: Span) -> R<String> {
-        let sets = |v: &Val| matches!(v, Val::Set(_) | Val::Empty | Val::Term(Ty::Set(_), _));
         let maps = |v: &Val| matches!(v, Val::Map { .. } | Val::Empty | Val::Term(Ty::Map(..), _));
         Ok(match (a, b) {
             (Val::None, Val::None) => "true".into(),
@@ -1041,11 +1076,14 @@ impl<'a> Cx<'a> {
                 let inner = Val::Term((**x).clone(), some(t));
                 smt::and([smt::not(&is_none(t)), self.equal(&inner, v, span)?])
             }
-            _ if maps(a) && maps(b) && !(sets(a) && sets(b)) => {
+            _ if maps(a) && maps(b) && !(is_set(a) && is_set(b)) => {
                 let (x, y) = (self.set(a.clone(), span)?, self.set(b.clone(), span)?);
                 let key = if matches!(a, Val::Empty) { &y } else { &x };
                 let key = sort(self.m, &key.elem);
                 let keys = self.exactly(|cx| cx.same_members(&x, &y, span))?;
+                if sort(self.m, &x.elem) != sort(self.m, &y.elem) {
+                    return self.stop(span, "maps with keys of different types");
+                }
                 if matches!(a, Val::Empty) || matches!(b, Val::Empty) {
                     return Ok(keys);
                 }
@@ -1055,7 +1093,7 @@ impl<'a> Cx<'a> {
                 })?;
                 smt::and([keys, values])
             }
-            _ if sets(a) && sets(b) => {
+            _ if is_set(a) && is_set(b) => {
                 let (x, y) = (self.set(a.clone(), span)?, self.set(b.clone(), span)?);
                 self.exactly(|cx| cx.same_members(&x, &y, span))?
             }
@@ -1372,7 +1410,7 @@ impl<'a> Cx<'a> {
                     let fits = self.fits(&ty, &term)?;
                     let why = format!("`{}` gets a value outside its type", f.name.name);
                     self.must(fits, why, span);
-                    values.push(value);
+                    values.push(Val::Term(ty, term));
                 }
                 Val::Record(*at, values)
             }
@@ -1661,11 +1699,15 @@ impl<'a> Cx<'a> {
         own.var = self.fresh();
         own.cond = own.cond.replace(&over.domain.var, &own.var);
         let sort = sort(self.m, &own.elem);
+        let start = self.duties.len();
         let holds = self.each(&own, &sort, |cx, at| {
             let env = env.bind(name, over.item(cx, at));
             let part = cx.quantify(&env, rest, over, filter, body, all)?;
             Ok(if all { part } else { smt::not(&part) })
         })?;
+        for duty in &mut self.duties[start..] {
+            duty.sure = smt::implies(&holds, &duty.sure);
+        }
         Ok(if all { holds } else { smt::not(&holds) })
     }
 
@@ -1902,7 +1944,10 @@ impl<'a> Cx<'a> {
                 Val::int(smt::ite(&smt::less(op, &a, &b), &a, &b))
             }
             ("min" | "max" | "first" | "last", [v]) if !is_list(v) => {
-                let set = self.set(v.clone(), span)?;
+                let set = match name {
+                    "min" | "max" => self.set(v.clone(), span)?,
+                    _ => self.only_set(v.clone(), span)?,
+                };
                 self.extreme(&set, matches!(name, "min" | "first"), span)?
             }
             ("abs", [v]) => {
@@ -1955,10 +2000,12 @@ impl<'a> Cx<'a> {
             ("with" | "without", [s, v]) => {
                 let one = self.members(&[v], span)?;
                 let op = if name == "with" { B::Union } else { B::Sub };
-                let set = self.set(s.clone(), span)?;
+                let set = self.only_set(s.clone(), span)?;
                 self.combine(op, set, one, span)?
             }
-            ("keys", [v]) => Val::Set(Box::new(self.set(v.clone(), span)?)),
+            ("keys", [v @ (Val::Map { .. } | Val::Empty | Val::Term(Ty::Map(..), _))]) => {
+                Val::Set(Box::new(self.set(v.clone(), span)?))
+            }
             _ => return self.stop(span, &format!("`{name}`")),
         })
     }
@@ -2079,7 +2126,6 @@ impl<'a> Cx<'a> {
         }
         let a = self.eval(env, lhs)?;
         let b = self.eval(env, rhs)?;
-        let sets = |v: &Val| matches!(v, Val::Set(_) | Val::Empty | Val::Term(Ty::Set(_), _));
         Ok(match op {
             B::Eq => Val::bool(self.equal(&a, &b, span)?),
             B::Ne => Val::bool(smt::not(&self.equal(&a, &b, span)?)),
@@ -2098,17 +2144,17 @@ impl<'a> Cx<'a> {
                 Val::Set(Box::new(self.range(lo, hi)?))
             }
             B::Subset => {
-                let (a, b) = (self.set(a, span)?, self.set(b, span)?);
+                let (a, b) = (self.only_set(a, span)?, self.only_set(b, span)?);
                 let (a, b) = self.exactly(|cx| cx.same_type(a, b, span))?;
                 let sort = sort(self.m, &a.elem);
                 Val::bool(self.each(&a, &sort, |_, x| Ok(b.has(x)))?)
             }
             B::Union | B::Intersect => {
-                let (a, b) = (self.set(a, span)?, self.set(b, span)?);
+                let (a, b) = (self.only_set(a, span)?, self.only_set(b, span)?);
                 self.combine(op, a, b, span)?
             }
-            B::Sub if sets(&a) => {
-                let (a, b) = (self.set(a, span)?, self.set(b, span)?);
+            B::Sub if is_set(&a) => {
+                let (a, b) = (self.only_set(a, span)?, self.only_set(b, span)?);
                 self.combine(op, a, b, span)?
             }
             B::Lt | B::Le | B::Gt | B::Ge => Val::bool(self.compare(op, &a, &b, span)?),
@@ -2270,6 +2316,10 @@ fn place(ty: &Ty, term: &str) -> Option<Place> {
         }
         _ => return None,
     })
+}
+
+fn is_set(v: &Val) -> bool {
+    matches!(v, Val::Set(_) | Val::Empty | Val::Term(Ty::Set(_), _))
 }
 
 fn is_list(v: &Val) -> bool {

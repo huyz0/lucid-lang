@@ -1229,3 +1229,132 @@ fn an_example_shows_an_optional_list() {
     };
     assert!(text.contains("{ o: [2], n: 0 }"), "{text}");
 }
+
+#[test]
+fn lists_and_maps_are_not_sets() {
+    let head = "channel net: 0..2 max 2\nvar l: list of 0..2 max 3 = [1]\n\
+                var s: set of 0..2 = {1}\nvar m: map 0..1 to 0..2 = {0: 1, 1: 2}\n";
+    for rule in [
+        "0 not in (net | {1})",
+        "0 not in ({1} | l)",
+        "1 in l & {1}",
+        "1 not in {1} - l",
+        "1 not in m - {1}",
+        "l subset of {1}",
+        "{1} subset of l",
+        "1 in with(net, 1)",
+        "1 not in without(l, 1)",
+        "len(keys(l)) == 1",
+        "first(m) == 0",
+        "last(m) == 1",
+    ] {
+        let verdict = at_start(head, rule);
+        assert!(
+            matches!(verdict, Verdict::Skipped(_)),
+            "{rule}: {verdict:?}"
+        );
+    }
+    for rule in [
+        "0 not in (s | {1})",
+        "1 in s & {1}",
+        "1 not in {1} - s",
+        "s subset of {1}",
+        "1 in with(s, 1)",
+        "1 not in without(s, 1)",
+        "0 in keys(m)",
+        "min(m) == 0 and max(m) == 1",
+        "first(s) == 1 and last(l) == 1",
+    ] {
+        assert_eq!(at_start(head, rule), Verdict::Proved, "{rule}");
+    }
+}
+
+#[test]
+fn a_field_has_the_type_of_its_declaration() {
+    let head = "const Names = {ann, bob}\ntype R = { n: Names }\n\
+                actor A in Names:\n    var u: bool = false\n";
+    assert_eq!(
+        at_start(head, "{R { n: A[ann] }.n} == {ann}"),
+        Verdict::Proved
+    );
+    let verdict = at_start(head, "{R { n: A[ann] }.n} != {A[ann]}");
+    assert!(matches!(verdict, Verdict::Skipped(_)), "{verdict:?}");
+}
+
+#[test]
+fn types_from_constants() {
+    let head = "actor P count 2:\n    var u: 0..1 = 0\nconst All = P\nconst One = {P[1]}\n\
+                const Pairs = {(0, 1), (1, 0)}\nconst Maybe = {none, 1}\nconst Yes = {true}\n\
+                const Low = {0, 1}\nconst Few = 0..1\ntype Twice = 0..1 or none\n";
+    let of = |ty: &str, rule: &str| {
+        let src =
+            format!("{head}var x: {ty} = any\naction T:\n    x = x\nexpect \"rule\": {rule}\n");
+        report(&src).map(|mut r| r.rules.remove(0).verdict)
+    };
+    assert_eq!(of("All", "x in P").unwrap(), Verdict::Proved);
+    assert_eq!(of("All", "x.u == 0").unwrap(), Verdict::Proved);
+    assert!(matches!(of("All", "x < 3").unwrap(), Verdict::Skipped(_)));
+    for ty in ["One", "Pairs", "Maybe", "Yes"] {
+        let why = of(ty, "x == x").unwrap_err().0;
+        assert_eq!(
+            why,
+            "induction does not support a type from this constant yet"
+        );
+    }
+    for ty in ["Low", "Few"] {
+        assert_eq!(of(ty, "x + 1 <= 2").unwrap(), Verdict::Proved);
+    }
+    let twice = of("Twice or none", "x == none or x in 0..1");
+    assert_eq!(twice.unwrap(), Verdict::Proved);
+    let src = "const Pairs = {(0, 1), (1, 0)}\nactor P in Pairs:\n    var u: bool = false\n\
+               action T:\n    assert true\nexpect \"rule\": true\n";
+    let why = report(src).unwrap_err().0;
+    assert_eq!(why, "induction does not support copies with these keys yet");
+}
+
+#[test]
+fn maps_with_keys_of_different_types() {
+    let head = "var m: map (0..1 or none) to 0..1 = {0: 1, 1: 0, none: 0}\n";
+    let verdict = at_start(head, "{0: 1, 1: 0} != m");
+    assert!(matches!(verdict, Verdict::Skipped(_)), "{verdict:?}");
+    assert_eq!(
+        at_start(head, "m == {0: 1, 1: 0, none: 0}"),
+        Verdict::Proved
+    );
+}
+
+/// `some` and `all` stop at the first item that decides, so an error for a
+/// later one does not happen.
+#[test]
+fn errors_after_the_item_that_decides() {
+    let of = |cond: &str, at: usize| {
+        let src = format!(
+            "var l: list of 0..2 max 2 = [0]\nvar x: 0..1 = 0\naction T:\n    when {cond}\n    x = 1\n\
+             expect \"start\": {cond}\nexpect \"never\": never x == 1\n"
+        );
+        report(&src).unwrap().rules.remove(at).verdict
+    };
+    for cond in [
+        "(some i in 0..1: l[i] == 0)",
+        "(not (all i in 0..1: l[i] != 0))",
+        "(some i in 0..1: some j in 0..1: l[i] == j)",
+        "(some i, j in 0..1: l[i] == j)",
+        "(some i in 0..100: l[i] == 0)",
+    ] {
+        // Neither proved nor broken, because the order counts.
+        let start = of(cond, 0);
+        assert!(matches!(start, Verdict::Unknown(_)), "{cond}: {start:?}");
+        let never = of(cond, 1);
+        assert!(!matches!(never, Verdict::Proved), "{cond}: {never:?}");
+        // A step that may hit an error first is not surely possible.
+        assert!(!matches!(of(cond, 2), Verdict::Proved), "{cond}");
+        assert!(!matches!(of(cond, 3), Verdict::Proved), "{cond}");
+    }
+    let sure = "(some i in 0..0: l[i] == 0)";
+    assert_eq!(of(sure, 0), Verdict::Proved);
+    // Every item is looked at.
+    assert!(matches!(
+        of("(all i in 0..1: l[i] == 0)", 0),
+        Verdict::Broken(_)
+    ));
+}

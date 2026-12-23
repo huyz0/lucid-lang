@@ -796,3 +796,25 @@ fn one_mistake_gives_one_error() {
     let errors = qedo_checker::check(src).err().unwrap();
     assert_eq!(errors.len(), 1, "{errors:?}");
 }
+
+/// The copies of an actor can be the keys of another.
+#[test]
+fn copies_of_copies_can_be_equal() {
+    let error = |rule: &str| {
+        let src = format!(
+            "actor P count 2:\n    var v: 0..1 = 0\nactor W in P:\n    var v: 0..1 = 0\n\
+             actor Q count 2:\n    var v: 0..1 = 0\naction T:\n    assert true\n\
+             expect \"r\": always (all w in W: {rule})\n"
+        );
+        first_error(&src)
+    };
+    for rule in ["w in {P[1], P[2]}", "w == P[1] or w != P[1]", "w.v == 0"] {
+        assert_eq!(error(rule), "(the model compiled)", "{rule}");
+    }
+    let never = "(all p in P: p != Q[1])";
+    assert!(
+        error(never).starts_with("these can never be equal"),
+        "{}",
+        error(never)
+    );
+}

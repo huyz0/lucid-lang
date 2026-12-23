@@ -275,7 +275,11 @@ fn may_be(m: &Model, t: &Ty, v: &Value) -> bool {
     match (t, v) {
         (Ty::Optional(t), v) => *v == Value::None || may_be(m, t, v),
         (Ty::OneOf(s), v) => s.iter().any(|x| same_kind(m, x, v)),
-        (Ty::Actor { actor, .. }, Value::Actor(a, _)) if a == actor => true,
+        (Ty::Actor { actor, .. }, Value::Actor(a, _)) => {
+            // The copies of an actor can be the keys of another.
+            let keyed = |a: u32| m.actors[a as usize].keys.is_some();
+            a == actor || keyed(*a) || keyed(*actor)
+        }
         (Ty::Actor { actor, .. }, _) => m.actors[*actor as usize].keys.is_some(),
         (_, Value::Actor(a, _)) => m.actors[*a as usize].keys.is_some(),
         (Ty::Bool, Value::Bool(_))

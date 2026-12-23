@@ -990,7 +990,10 @@ impl<'a> Run<'_, 'a> {
                 path: path.clone(),
                 duty: duty.clone(),
             });
-            path.cond.push(duty.cond);
+            path.cond.push(match self.cx.strict {
+                true => duty.cond,
+                false => duty.sure,
+            });
         }
         result
     }

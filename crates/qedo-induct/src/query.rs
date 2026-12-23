@@ -233,6 +233,14 @@ impl<'a> Proof<'a> {
         })
     }
 
+    /// The condition that a rule is false or hits an error.
+    fn breaks(&mut self, rule: &Expr, state: &State) -> R<String> {
+        self.cx.duties.clear();
+        let term = self.cx.truth(&Env::new(state), rule)?;
+        let duties: Vec<_> = self.cx.duties.drain(..).map(|d| d.sure).collect();
+        Ok(smt::not(&smt::and(duties.iter().chain([&term]))))
+    }
+
     /// The rule as a term, with what it relies on.
     fn rule(&mut self, rule: &Expr, state: &State, before: Option<&State>) -> R<String> {
         let mut env = Env::new(state);
@@ -683,7 +691,7 @@ impl<'a> Search<'_, 'a> {
         let mut verdicts = vec![Verdict::Proved; parts.len()];
         let mut asked = vec![];
         for (i, part) in parts.iter().enumerate() {
-            match questions(proof, *part, known) {
+            match questions(proof, *part, known, false) {
                 Ok(questions) => asked.extend(questions.into_iter().map(|q| (i, q))),
                 Err(stop) => {
                     let why = format!("{} (line {})", stop.why, stop.line);
@@ -711,7 +719,7 @@ impl<'a> Search<'_, 'a> {
             let mut small = Proof::new(self.m, fixed)?;
             let mut asked = vec![];
             for (i, steps) in &open {
-                let questions = questions(&mut small, parts[*i], known).unwrap_or_default();
+                let questions = questions(&mut small, parts[*i], known, true).unwrap_or_default();
                 let blamed = questions.into_iter().filter(|q| steps.contains(&step(q)));
                 // The solver knows facts about the count of a large set, not
                 // its value, so what it finds can be impossible.
@@ -787,19 +795,24 @@ fn sizes(names: &[&str], most: i64) -> Vec<BTreeMap<String, i64>> {
 }
 
 /// What must be impossible for a part of the proof to hold.
-fn questions(proof: &mut Proof, part: Part, known: &[&Rule]) -> R<Vec<Question>> {
+fn questions(proof: &mut Proof, part: Part, known: &[&Rule], find: bool) -> R<Vec<Question>> {
     let now = proof.now.clone();
     if let Part::Start(rule) = part {
         let start = proof.sys.initial(&mut proof.cx, &now)?;
         proof.cx.duties.clear();
-        let holds = proof.rule(&rule.formula, &now, None)?;
-        return Ok(vec![Question::about(vec![start, smt::not(&holds)])]);
+        // An example must break the rule, not only the proof.
+        let breaks = match find {
+            true => proof.breaks(&rule.formula, &now)?,
+            false => smt::not(&proof.rule(&rule.formula, &now, None)?),
+        };
+        return Ok(vec![Question::about(vec![start, breaks])]);
     }
     let mut before = vec![proof.sys.domain(&mut proof.cx, &now)?];
     for rule in known.iter().filter(|r| r.kind == Kind::State) {
         before.push(proof.rule(&rule.formula, &now, None)?);
     }
     proof.cx.duties.clear();
+    proof.cx.strict = matches!(part, Part::Deadlock);
     let (paths, checks) = proof.sys.steps(&mut proof.cx, &now)?;
     let question = |path: Path, last: String| {
         let mut parts = before.clone();
