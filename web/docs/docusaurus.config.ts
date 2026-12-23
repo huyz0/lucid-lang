@@ -6,7 +6,8 @@ const github = "https://github.com/huyz0/qedo";
 export default {
   title: "Qedo",
   tagline: "Describe how a system behaves, then watch every way it can run.",
-  favicon: "img/logo.svg",
+  // Follows the browser's own light or dark setting, unlike the logo.
+  favicon: "img/favicon.svg",
   url: "https://huyz0.github.io",
   baseUrl: "/qedo/",
   trailingSlash: true,
