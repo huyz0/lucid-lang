@@ -215,6 +215,16 @@ fn run_inner(
         found[pi][ii] = Some((v, String::new()));
     }
     let mut results = Vec::new();
+    let mut unreal = Vec::new();
+    let mut real_run = |t: Trace, name: &str, rule: Option<&Instance>| {
+        real_run(&m, &t, rule).unwrap_or_else(|why| {
+            unreal.push(format!(
+                "`ignore`: the run shown for \"{name}\" leaves out what happens to the ignored \
+                 variables, and {why}. Without `ignore`, the result may be another one."
+            ));
+            t
+        })
+    };
     for (pi, p) in m.properties.iter().enumerate() {
         let verdicts = (0..p.instances.len()).map(|ii| {
             let decided = found[pi][ii].take();
@@ -223,8 +233,8 @@ fn run_inner(
         let (ii, verdict) = worst(verdicts).unwrap_or((0, Verdict::Holds));
         let inst = p.instances.get(ii);
         let verdict = match verdict {
-            Verdict::Fails(t) => Verdict::Fails(real_run(&m, &t, inst)),
-            Verdict::Witnessed(t) => Verdict::Witnessed(real_run(&m, &t, inst)),
+            Verdict::Fails(t) => Verdict::Fails(real_run(t, &p.name, inst)),
+            Verdict::Witnessed(t) => Verdict::Witnessed(real_run(t, &p.name, inst)),
             v => v,
         };
         let binding = match (&verdict, inst) {
@@ -238,10 +248,13 @@ fn run_inner(
         });
     }
     let vacuous = crate::vacuity::notes(&m, &ex, &results, ex.workers);
-    m.notes.extend(vacuous);
     if let Some((s, u, e)) = &ex.runtime_error {
         let g = &ex.graph;
-        let mut t = real_run(&m, &Trace::from_path(g, &g.path_to(*s)), None);
+        let mut t = real_run(
+            Trace::from_path(g, &g.path_to(*s)),
+            "no runtime errors",
+            None,
+        );
         let (mut unit, mut message) = (*u as usize, e.message.clone());
         if m.symmetry.is_some() {
             // The same error, as some copy hits it in the real last state.
@@ -280,7 +293,7 @@ fn run_inner(
                 let mut t = Trace::from_path(g, &g.path_to(s));
                 t.failure =
                     Some("no step is possible here, and this is not a finished state".into());
-                Verdict::Fails(real_run(&m, &t, None))
+                Verdict::Fails(real_run(t, "no deadlock", None))
             }
             None => Verdict::Holds,
         };
@@ -290,6 +303,7 @@ fn run_inner(
             verdict: v,
         });
     }
+    m.notes.extend(vacuous.into_iter().chain(unreal));
     let mut fired_n = ex.fired.clone();
     if let Some(sym) = &m.symmetry {
         sym.share_fired(&mut fired_n);

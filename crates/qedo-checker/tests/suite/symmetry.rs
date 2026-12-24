@@ -703,3 +703,42 @@ check:
     let text = render(&qedo_checker::check(src).unwrap()[0]);
     assert!(text.contains("2 reachable states"), "{text}");
 }
+
+/// With its real values, an ignored variable can make a step an error.
+#[test]
+fn runs_that_ignored_variables_do_not_allow() {
+    let src = "var n: 0..1 = 0
+var h: list of 0..1 max 3 = []
+action Up:
+    when n == 0
+    n = 1
+    h = append(h, 1)
+action Down:
+    when n == 1
+    n = 0
+    h = append(h, 0)
+expect \"rule\": never (Up then Down then Up then Down)
+check:
+    ignore h
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    let note = "Note: `ignore`: the run shown for \"rule\" leaves out what happens to the ignored \
+                variables, and step 4 is not possible with their values: `h` would become \
+                [1, 0, 1, 0]; its type is list of 0..1 max 3. Without `ignore`, the result may be \
+                another one.\n";
+    assert!(text.contains(note), "{text}");
+    // The errors of `int in` only leave out steps.
+    let src = "var n: 0..1 = 0
+var h: int = 0
+action Go:
+    n = 1 - n
+    h += 1
+expect \"rule\": never (Go then Go then Go)
+check:
+    ignore h
+    int in 0..2
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    let note = "step 3 is not possible with their values. Without";
+    assert!(text.contains(note), "{text}");
+}

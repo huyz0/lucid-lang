@@ -857,10 +857,13 @@ type Names = Vec<Vec<u32>>;
 /// with other values of the variables that `ignore` names. Of the last steps
 /// that lead to the same state, some may do nothing that `rule` is about, so it
 /// is one that does.
-pub fn real_run(m: &Model, t: &Trace, rule: Option<&Instance>) -> Trace {
+///
+/// An error if there is no such run, since a step is not possible with the
+/// values that the ignored variables really have. It says why.
+pub fn real_run(m: &Model, t: &Trace, rule: Option<&Instance>) -> Result<Trace, String> {
     let ignored = m.settings.ignored();
     if m.symmetry.is_none() && ignored.is_empty() {
-        return t.clone();
+        return Ok(t.clone());
     }
     let same = |a: &[Value], b: &[Value]| {
         let mut both = (0..).zip(a.iter().zip(b));
@@ -966,9 +969,14 @@ pub fn real_run(m: &Model, t: &Trace, rule: Option<&Instance>) -> Trace {
         };
         // The other values of ignored variables count where they can.
         let next = next(&|a, b| a == b).or_else(|| next(&same));
-        // Every step is found, since the search took it.
         let Some(((step, why), (stored, new), before)) = next else {
-            return t.clone();
+            let all = successors(m, &steps[i - 1].state, unit as usize).into_iter();
+            let mut errors = all.filter_map(|o| match o {
+                Outcome::Error(e) => Some(format!(": {}", e.message)),
+                _ => None,
+            });
+            let why = errors.next().unwrap_or_default();
+            return Err(format!("step {i} is not possible with their values{why}"));
         };
         failure = why.or(failure);
         steps.push(step);
@@ -979,11 +987,11 @@ pub fn real_run(m: &Model, t: &Trace, rule: Option<&Instance>) -> Trace {
             }
         }
     }
-    Trace {
+    Ok(Trace {
         steps,
         loop_start: t.loop_start,
         failure,
-    }
+    })
 }
 
 /// Calls `f` with every order of `o` that keeps each copy within its run.
