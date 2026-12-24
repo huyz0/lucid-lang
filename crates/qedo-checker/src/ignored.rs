@@ -9,6 +9,7 @@ use crate::explore::{initial_states, State, Trace, TraceStep};
 use crate::ir::*;
 use crate::symmetry::found;
 use crate::value::Value;
+use crate::witness::size;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
@@ -274,33 +275,4 @@ fn same(m: &Model, a: &[Value], b: &[Value]) -> bool {
     let ignored = m.settings.ignored();
     let mut both = (0..).zip(a.iter().zip(b));
     both.all(|(i, (x, y))| x == y || ignored.contains(&i))
-}
-
-/// How many values `v` holds, with itself.
-fn size(v: &Value) -> usize {
-    let parts: usize = match v {
-        Value::Variant(_, vs) | Value::Tuple(vs) | Value::List(vs) => vs.iter().map(size).sum(),
-        Value::Record(fields) => fields.iter().map(|(_, v)| size(v)).sum(),
-        Value::Set(vs) => vs.iter().map(size).sum(),
-        Value::Map(m) => m.iter().map(|(k, v)| size(k) + size(v)).sum(),
-        _ => 0,
-    };
-    1 + parts
-}
-
-#[cfg(test)]
-mod tests {
-    use super::size;
-    use crate::value::Value::{self, *};
-
-    #[test]
-    fn sizes() {
-        let pair = || Value::tuple(vec![Int(1), Int(2)]);
-        assert_eq!(size(&None), 1);
-        assert_eq!(size(&pair()), 3);
-        assert_eq!(size(&Value::list(vec![pair(), Int(1)])), 5);
-        assert_eq!(size(&Value::set([pair(), Int(1), Int(2)])), 6);
-        assert_eq!(size(&Value::map([(Int(1), pair()), (Int(2), Int(1))])), 7);
-        assert_eq!(size(&Record(vec![(0, pair()), (1, None)].into())), 5);
-    }
 }

@@ -201,7 +201,7 @@ fn listable(ty: &Ty) -> bool {
 }
 
 /// How many values there are in this one, with itself.
-fn size(value: &Value) -> usize {
+pub(crate) fn size(value: &Value) -> usize {
     let all = |values: &[Value]| values.iter().map(size).sum::<usize>();
     1 + match value {
         Value::Variant(_, values) => all(values),
