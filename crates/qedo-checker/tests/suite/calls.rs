@@ -341,6 +341,25 @@ fn refusals_name_the_arguments() {
     );
 }
 
+/// Qedo knows by its name which test passed.
+#[test]
+fn no_two_tests_share_a_name() {
+    let m = inline(
+        "type Mood = null | Wild\nvar n: 0..2 = 0\naction go(m: Mood or none):\n    \
+         when n == 1\n    n = 0\naction up:\n    when n == 0\n    n = 1\n",
+    );
+    let all = testgen::generate_cases(&m, Cover::Transitions, 100, true).unwrap();
+    let refused: Vec<_> = all.names.iter().filter(|n| n.contains("go")).collect();
+    assert_eq!(
+        refused,
+        [
+            "refuse go(m: null) at state 0",
+            "refuse go(m: \"null\") at state 0",
+            "refuse go(m: Wild) at state 0"
+        ]
+    );
+}
+
 #[test]
 fn a_smaller_budget_keeps_the_first_tests() {
     let m = model("examples/wallet.qed");
