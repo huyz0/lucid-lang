@@ -5,13 +5,17 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import io.github.huyz0.qedo.Explore.Calls;
+import io.github.huyz0.qedo.Explore.NewCalls;
 import io.github.huyz0.qedo.Explore.Options;
 import io.github.huyz0.qedo.Explore.Problem;
 import io.github.huyz0.qedo.Explore.Steps;
 import io.github.huyz0.qedo.Explore.Verdict;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -49,12 +53,12 @@ class ExploreTest {
     };
   }
 
-  private static Function<Tracer, Calls> two(int n, int says) {
+  private static NewCalls two(int n, int says) {
     return t -> calls().steps("a", logs(t, n, says)).steps("a", logs(t, n, says));
   }
 
   /** Calls of which the first is the interesting one, and the other is refused. */
-  private static Function<Tracer, Calls> first(Function<Tracer, Steps> run) {
+  private static NewCalls first(Function<Tracer, Steps> run) {
     return t -> calls().steps("", run.apply(t)).call("", () -> false);
   }
 
@@ -62,13 +66,13 @@ class ExploreTest {
     return new Options().timeout(Duration.ofMillis(ms));
   }
 
-  private static Problem refuses(Function<Tracer, Calls> calls, Options options, String start) {
+  private static Problem refuses(NewCalls calls, Options options, String start) {
     Problem why = assertThrows(Problem.class, () -> Explore.check(calls, options, FINE));
     assertTrue(why.getMessage().startsWith(start), why.getMessage());
     return why;
   }
 
-  private static Problem refuses(Function<Tracer, Calls> calls, String start) {
+  private static Problem refuses(NewCalls calls, String start) {
     return refuses(calls, new Options(), start);
   }
 
@@ -96,13 +100,19 @@ class ExploreTest {
       return 1;
     }), "no call reached a checkpoint");
 
+    for (Duration bad : new Duration[] {null, Duration.ZERO, Duration.ofMillis(-1)}) {
+      refuses(ok, new Options().timeout(bad), "timeout must be longer than 0");
+    }
+    Explore.check(ok, new Options().timeout(ChronoUnit.FOREVER.getDuration()), FINE);
+
+    refuses(t -> null, "no calls were made");
     refuses(t -> calls(), "there must be two calls or more");
     refuses(t -> calls().steps("", logs(t, 1, 1)), "there must be two calls or more");
     refuses(t -> {
       t.init().emit();
-      return two(1, 1).apply(t);
+      return two(1, 1).make(t);
     }, "the code logged an event before its first call");
-    refuses(t -> two(1, 1).apply(t.withRun("mine")), "an event has a run of its own");
+    refuses(t -> two(1, 1).make(t.withRun("mine")), "an event has a run of its own");
     refuses(first(t -> reaches(t, Explore.MAX_CHECKPOINTS + 1)),
         "call 1 reached more than 100 checkpoints. If it waits for another call in a loop");
     Explore.check(first(t -> reaches(t, Explore.MAX_CHECKPOINTS)), new Options(), FINE);
@@ -135,9 +145,32 @@ class ExploreTest {
     }), "in the order 1, call 1 threw java.lang.StackOverflowError");
   }
 
+  /** Also what is wrong with the exception itself. */
+  @Test
+  void tellsWhatItCanOfAnException() {
+    class Odd extends RuntimeException {
+      @Override
+      public String getMessage() {
+        throw new IllegalStateException();
+      }
+    }
+    refuses(first(t -> () -> {
+      throw new Odd();
+    }), "in the order 1, call 1 threw " + Odd.class.getName());
+    var made = new AtomicInteger();
+    NewCalls calls = t -> {
+      if (made.incrementAndGet() == 3) throw new Exception("port in use");
+      return two(1, 1).make(t);
+    };
+    var why = assertThrows(Problem.class, () -> Explore.check(calls, new Options(), fails("1,2,1,2")));
+    assertTrue(why.getMessage().startsWith("1 of 2 orders fail."), why.getMessage());
+    assertTrue(why.getMessage().endsWith("\nNo other orders were tried: making the calls threw java.lang.Exception: port in use"), why.getMessage());
+    assertEquals("port in use", why.getCause().getMessage());
+  }
+
   @Test
   void needsTheValues() throws Exception {
-    IntFunction<Function<Tracer, Calls>> after = x -> t -> {
+    IntFunction<NewCalls> after = x -> t -> {
       var reads = new AtomicInteger();
       return new Calls(() -> {
         if (reads.getAndIncrement() == 0) return Map.of("x", 1);
@@ -226,8 +259,9 @@ class ExploreTest {
    * reach a checkpoint, and nothing hangs.
    */
   @Test
-  void refusesOtherThreads() {
-    List<Function<Tracer, Calls>> strays = List.of(
+  void refusesOtherThreads() throws Exception {
+    var others = Collections.synchronizedList(new ArrayList<Thread>());
+    List<NewCalls> strays = List.of(
         first(t -> () -> {
           var other = reach(t);
           reach(t).join();
@@ -235,7 +269,7 @@ class ExploreTest {
           return 0;
         }),
         first(t -> () -> {
-          reach(t);
+          others.add(reach(t));
           t.checkpoint(1);
           Thread.sleep(1000);
           return 0;
@@ -253,6 +287,7 @@ class ExploreTest {
             });
             thread.setDaemon(true);
             thread.start();
+            others.add(thread);
             return false;
           }).call("", () -> {
             opened.countDown();
@@ -264,6 +299,8 @@ class ExploreTest {
       var why = refuses(stray, within(30_000), "in the order 1");
       assertTrue(why.getMessage().contains(" is not alone: a thread that the code started reached a checkpoint"), why.getMessage());
     }
+    // They may belong to a pool, so they are let go.
+    for (var other : others) other.join();
   }
 
   /** A thread that outlives the last call is seen while the state is read. */
@@ -281,7 +318,7 @@ class ExploreTest {
   /** What the orders before found is told, also when a later one stops. */
   @Test
   void tellsWhatItFoundBefore() {
-    Function<Tracer, Calls> calls = t -> {
+    NewCalls calls = t -> {
       var stopped = new AtomicInteger();
       return calls().call("", () -> {
         t.checkpoint(1);
@@ -345,7 +382,7 @@ class ExploreTest {
   void countsWhatItRuns() throws Exception {
     var made = new AtomicInteger();
     // The last order, 2,1, has no checkpoint. The others do.
-    Function<Tracer, Calls> calls = t -> {
+    NewCalls calls = t -> {
       made.incrementAndGet();
       var seen = new AtomicInteger();
       return calls().call("a", () -> {
@@ -364,7 +401,7 @@ class ExploreTest {
         Explore.check(calls, new Options().sample(50), FINE));
     assertEquals(53, made.get());
     assertEquals("orders of 2 calls that follow the model: 1, from 1 random draws, not all that are possible",
-        Explore.check(calls, new Options().sample(1), FINE));
+        Explore.check(two(1, 1), new Options().sample(1), FINE));
     assertEquals(all, Explore.check(calls, new Options().max(3), FINE));
     assertEquals("orders of 2 calls that follow the model: 1, because only is set. The others were not tried",
         Explore.check(calls, new Options().only("1, 2,1"), FINE));
@@ -385,7 +422,7 @@ class ExploreTest {
     assertTrue(why.endsWith("  3  and 1 more"), why);
   }
 
-  private static String failure(Function<Tracer, Calls> calls, List<String> failed) {
+  private static String failure(NewCalls calls, List<String> failed) {
     var verifier = fails(failed.toArray(String[]::new));
     return assertThrows(Problem.class, () -> Explore.check(calls, new Options(), verifier)).getMessage();
   }
@@ -409,7 +446,7 @@ class ExploreTest {
     refuses(t -> calls().steps("", round.getAndIncrement() > 0 ? () -> 0 : logs(t, 1, 1))
         .steps("", logs(t, 1, 1)), "the same order of calls did not end or stop at the same places twice. The code must do the same each time");
 
-    Function<List<Object>, Function<Tracer, Calls>> with = values -> t -> {
+    Function<List<Object>, NewCalls> with = values -> t -> {
       Object value = values.get(round.getAndIncrement() % 2);
       Explore.Call call = () -> {
         t.checkpoint(1);
@@ -496,7 +533,7 @@ class ExploreTest {
       }
     }
 
-    static Function<Tracer, Calls> tellers(boolean safe) {
+    static NewCalls tellers(boolean safe) {
       return tracer -> {
         var bank = new Bank(tracer, safe);
         return new Calls(bank::balances)
@@ -509,7 +546,15 @@ class ExploreTest {
   @Test
   void findsTheLostUpdateWithTheCommand() {
     assumeTrue(System.getenv("QEDO") != null, "set QEDO to run");
-    assertEquals("orders of 2 calls that follow the model: 6", Explore.explore(BANK, Bank.tellers(true)));
+    var out = System.out;
+    var printed = new ByteArrayOutputStream();
+    System.setOut(new PrintStream(printed));
+    try {
+      Explore.explore(BANK, Bank.tellers(true));
+    } finally {
+      System.setOut(out);
+    }
+    assertEquals("orders of 2 calls that follow the model: 6", printed.toString().strip());
     var why = assertThrows(AssertionError.class, () -> Explore.explore(BANK, Bank.tellers(false))).getMessage();
     assertTrue(why.startsWith("""
         explore: 4 of 6 orders fail.

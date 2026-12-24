@@ -82,7 +82,7 @@ class BankTest {
         java.util.function.IntPredicate(bank::transfer)
     }
 
-    private fun tellers(newBank: (Tracer) -> Bank) = { tracer: Tracer ->
+    private fun tellers(newBank: (Tracer) -> Bank) = Explore.NewCalls { tracer ->
         val bank = newBank(tracer)
         Explore.Calls { bank.balances().let { mapOf("alice" to it.first, "bob" to it.second) } }
             .call("Teller 1") { bank.transfer(1) }
@@ -92,7 +92,7 @@ class BankTest {
     @Test
     fun noOrderLosesATransfer() {
         qedo()
-        assertEquals("orders of 2 calls that follow the model: 6", Explore.explore(MODEL, tellers(::LockedBank)))
+        Explore.explore(MODEL, tellers(::LockedBank))
     }
 
     @Test

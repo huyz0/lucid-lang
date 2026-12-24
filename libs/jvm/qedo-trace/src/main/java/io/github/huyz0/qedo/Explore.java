@@ -20,7 +20,6 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -47,6 +46,12 @@ public final class Explore {
           + " threads of its own";
 
   private Explore() {}
+
+  /** Makes new code that logs its steps with the tracer, and the calls on it. */
+  @FunctionalInterface
+  public interface NewCalls {
+    Calls make(Tracer tracer) throws Exception;
+  }
 
   /** Reads the variables of the model from the code. */
   @FunctionalInterface
@@ -145,14 +150,14 @@ public final class Explore {
     }
   }
 
-  /** {@link #explore(String, Options, Function)} with every order. */
-  public static String explore(String model, Function<Tracer, Calls> newCalls) {
-    return explore(model, new Options(), newCalls);
+  /** {@link #explore(String, Options, NewCalls)} with every order. */
+  public static void explore(String model, NewCalls newCalls) {
+    explore(model, new Options(), newCalls);
   }
 
   /**
    * Runs the calls in every order that their checkpoints allow, each time on new code, and checks
-   * with {@code qedo verify} that every run follows the model. Returns a summary.
+   * with {@code qedo verify} that every run follows the model. Prints a summary.
    *
    * <p>The code logs its steps with the tracer it is given, and calls {@link Tracer#checkpoint}
    * where another thread may come in between, outside any lock. Only one call runs at a time, up to
@@ -170,11 +175,14 @@ public final class Explore {
    * @throws AssertionError with one of the orders that do not follow the model, or why the orders
    *     could not be checked
    */
-  public static String explore(String model, Options options, Function<Tracer, Calls> newCalls) {
+  public static void explore(String model, Options options, NewCalls newCalls) {
     String named = System.getenv("QEDO");
     String qedo = named == null || named.isEmpty() ? "qedo" : named;
     try {
-      return check(newCalls, options, log -> verify(qedo, model, options.model, log));
+      // Not returned: JUnit skips a test that returns something, which a
+      // Kotlin test of one expression would do.
+      System.out.println(
+          check(newCalls, options, log -> verify(qedo, model, options.model, log)));
     } catch (Problem why) {
       throw new AssertionError("explore: " + why.getMessage(), why.getCause());
     }
@@ -235,11 +243,14 @@ public final class Explore {
     }
   }
 
-  static String check(Function<Tracer, Calls> newCalls, Options options, Verifier verifier)
+  static String check(NewCalls newCalls, Options options, Verifier verifier)
       throws Problem {
     boolean sampled = options.sample != null;
     if (options.max < 1 || (sampled && options.sample < 1)) {
       throw new Problem("max and sample must be at least 1");
+    }
+    if (options.timeout == null || options.timeout.isNegative() || options.timeout.isZero()) {
+      throw new Problem("timeout must be longer than 0");
     }
     if (options.only != null && sampled) {
       throw new Problem("set only one of only and sample");
@@ -360,7 +371,7 @@ public final class Explore {
 
   /** Runs the orders that the options ask for and adds them. Returns whether all were tried. */
   private static boolean walk(
-      Function<Tracer, Calls> newCalls, Options options, List<OrderRun> runs) throws Problem {
+      NewCalls newCalls, Options options, List<OrderRun> runs) throws Problem {
     if (options.only != null) {
       List<Integer> order = parseOrder(options.only);
       OrderRun run =
@@ -476,7 +487,15 @@ public final class Explore {
     try {
       return new Signal(true, run.run(), null, null);
     } catch (Throwable why) {
-      return new Signal(false, 0, "threw " + why, why);
+      return new Signal(false, 0, "threw " + describe(why), why);
+    }
+  }
+
+  private static String describe(Throwable why) {
+    try {
+      return why.toString();
+    } catch (RuntimeException e) {
+      return why.getClass().getName();
     }
   }
 
@@ -515,23 +534,23 @@ public final class Explore {
      * can be here.
      *
      * <p>When an order is given up, the calls that are stopped stay so for ever. Ending them with
-     * an exception would run code of theirs that expects to go on, such as an {@code unlock}.
+     * an exception would run code of theirs that expects to go on, such as an {@code unlock}. Other
+     * threads go on, since they may belong to a pool that is still needed.
      */
     void checkpoint() {
-      int call;
-      boolean alone;
       Semaphore gate = null;
       synchronized (this) {
-        call = running;
-        Thread expected = call >= 0 ? threads.get(call) : reader;
-        alone = call == BEFORE || Thread.currentThread() == expected;
-        stray |= !alone;
-        if (alone && call >= 0) gate = gates.get(call);
+        if (running == BEFORE) return;
+        Thread now = Thread.currentThread();
+        if (now == reader) return;
+        if (running >= 0 && now == threads.get(running)) {
+          gate = gates.get(running);
+        } else {
+          stray = true;
+        }
       }
-      if (call < 0) return;
       signals.add(Signal.CHECKPOINT);
-      if (gate == null) gate = new Semaphore(0);
-      gate.acquireUninterruptibly();
+      if (gate != null) gate.acquireUninterruptibly();
     }
 
     /** Begins a phase, and tells whether another thread reached a checkpoint until now. */
@@ -605,7 +624,9 @@ public final class Explore {
 
     private static Signal poll(BlockingQueue<Signal> queue, Duration timeout) {
       try {
-        return queue.poll(timeout.toNanos(), TimeUnit.NANOSECONDS);
+        boolean endless = timeout.compareTo(Duration.ofNanos(Long.MAX_VALUE)) > 0;
+        long nanos = endless ? Long.MAX_VALUE : timeout.toNanos();
+        return queue.poll(nanos, TimeUnit.NANOSECONDS);
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
         throw new IllegalStateException("interrupted while exploring", e);
@@ -619,11 +640,17 @@ public final class Explore {
 
   /** Makes new code and runs its calls, one at a time. */
   private static OrderRun runOrder(
-      Function<Tracer, Calls> newCalls, Duration timeout, Chooser chooser) throws Problem {
+      NewCalls newCalls, Duration timeout, Chooser chooser) throws Problem {
     Sinks.Memory log = Sinks.memory();
     Conductor conductor = new Conductor();
     Tracer tracer = new Tracer(log, null, id -> conductor.checkpoint());
-    Calls calls = newCalls.apply(tracer);
+    Calls calls;
+    try {
+      calls = newCalls.make(tracer);
+    } catch (Throwable why) {
+      throw new Problem("making the calls threw " + describe(why), why);
+    }
+    if (calls == null) throw new Problem("no calls were made");
     int count = calls.runs.size();
     if (count < 2) {
       throw new Problem("there must be two calls or more: a call on its own has no race");

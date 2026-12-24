@@ -45,9 +45,19 @@ Calls that wait for each other, such as a producer and a consumer of a queue, ca
 
 Only one call runs at a time, so `Explore` cannot find a data race, such as a missing `volatile`. Test for those with a tool such as [jcstress](https://github.com/openjdk/jcstress).
 
-A failure names an order to run alone: `Explore.explore("bank.qed", Explore.Options().only("1,2,2,1")) { … }`. Remove `only` when the race is fixed. `explore` returns how many orders ran and which calls were refused. It needs the `qedo` command on the `PATH` or in `QEDO`.
+A failure names an order to run alone: `Explore.explore("bank.qed", Explore.Options().only("1,2,2,1")) { … }`. Remove `only` when the race is fixed. `explore` prints how many orders ran and which calls were refused. It needs the `qedo` command on the `PATH` or in `QEDO`.
 
-Gradle skips tests when no file that it knows has changed. So that it sees a change of the model, add `inputs.file("bank.qed")` to `tasks.test`, or run `./gradlew test --rerun`.
+Gradle skips tests when no file that it knows has changed. It also leaves out the message of a failure and what a test prints. For races, change this in `build.gradle.kts`:
+
+```kotlin
+tasks.test {
+    inputs.file("bank.qed") // run again when the model changes
+    testLogging {
+        showStandardStreams = true
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
+```
 
 ## Running generated tests
 
