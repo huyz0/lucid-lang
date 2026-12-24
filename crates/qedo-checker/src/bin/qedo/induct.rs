@@ -1,9 +1,12 @@
 //! `qedo induct`: proves the rules of a model for every size.
 
 use super::{loader, parse_args, read, usage};
-use qedo_induct::{prove, Limits, Verdict, Z3};
+use qedo_checker::value::Value;
+use qedo_induct::{prove, Example, Limits, Verdict, Z3};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
 
 fn export(dir: &Path, first: usize, scripts: &[String]) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
@@ -11,6 +14,15 @@ fn export(dir: &Path, first: usize, scripts: &[String]) -> std::io::Result<()> {
         std::fs::write(dir.join(format!("{:04}.smt2", first + i)), script)?;
     }
     Ok(())
+}
+
+/// The numbers among the values that `check:` gives to constants.
+fn sizes(sweep: &[(String, Value)]) -> BTreeMap<String, i64> {
+    let number = |(name, value): &(String, Value)| match value {
+        Value::Int(n) => Some((name.clone(), *n)),
+        _ => None,
+    };
+    sweep.iter().filter_map(number).collect()
 }
 
 pub(super) fn run(rest: &[String]) -> ExitCode {
@@ -29,21 +41,33 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
     let err = ExitCode::from(2);
     // The checker finds mistakes in the model with better messages.
     let parsed = qedo_core::refine::parse(&src, Some(&loader(path)));
-    let errors = match parsed.has_errors() {
-        true => parsed.diagnostics.clone(),
-        false => qedo_checker::compile::compile(&src, &parsed.model)
-            .err()
-            .unwrap_or_default(),
+    let models = match parsed.has_errors() {
+        true => Err(parsed.diagnostics.clone()),
+        false => qedo_checker::compile::compile(&src, &parsed.model),
     };
-    if !errors.is_empty() {
-        for d in &errors {
-            eprintln!("{}", d.render(&src));
+    let models = match models {
+        Ok(models) => models,
+        Err(errors) => {
+            for d in &errors {
+                eprintln!("{}", d.render(&src));
+            }
+            return err;
         }
-        return err;
-    }
+    };
+    // `--max-size` says where to stop. Otherwise the sizes of the check count.
+    let named = match args.value("--max-size") {
+        Some(_) => vec![],
+        None => models.iter().map(|m| sizes(&m.sweep)).collect(),
+    };
     let z3 = Z3 {
         program: "z3".into(),
         timeout: ms,
+    };
+    let limits = Limits {
+        size,
+        named,
+        writing: Duration::from_millis(ms.into()),
+        text: Limits::default().text,
     };
     let mut asked = 0;
     let mut ask = |scripts: &[String]| {
@@ -53,7 +77,7 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
         asked += scripts.len();
         z3.ask(scripts)
     };
-    let report = match prove(&src, &parsed.model, Limits { size }, &mut ask) {
+    let report = match prove(&src, &parsed.model, limits, &mut ask) {
         Ok(Ok(report)) => report,
         Ok(Err((why, line))) => {
             eprintln!("UNSUPPORTED {path}:{line}: {why}");
@@ -72,7 +96,7 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
     let mut broken = false;
     for rule in &report.rules {
         let name = &rule.name;
-        let more = |text: &str| text.replace('\n', "\n    ");
+        let more = |example: &Example| example.to_string().replace('\n', "\n    ");
         match &rule.verdict {
             Verdict::Proved => println!("PROVED {name}"),
             Verdict::Broken(state) => {

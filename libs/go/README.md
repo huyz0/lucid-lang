@@ -45,6 +45,8 @@ In the code, call `tr.Checkpoint(id)` where another goroutine may come in betwee
 
 The test fails with one order that breaks the model and the steps up to there. It also fails if it could not try the orders or trust the logs: a call that succeeded without logging its step, a checkpoint inside a lock, more than `Max` orders (1000), no checkpoint at all. It does not check whether a call that was refused should have been allowed.
 
+The code must do the same each time: it cannot depend on clocks, random numbers or anything that outlives one order, such as a package variable.
+
 Calls that wait for each other, such as a sender and a receiver on a channel, cannot be explored, and goroutines that the code starts itself must not reach a checkpoint. Both fail the test with a message. A call must wait for the goroutines it starts: one that goes on after the calls returned may be missed.
 
 `Explore` runs one call at a time, so it cannot find data races, such as two goroutines that write a map without a lock. For those, also run the calls at the same time in a normal test with `go test -race`.

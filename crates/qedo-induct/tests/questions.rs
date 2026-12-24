@@ -29,7 +29,11 @@ fn questions(src: &str) -> String {
             };
             Ok(vec![answer; scripts.len()])
         };
-        let result = prove(src, &parsed.model, Limits { size: 1 }, &mut ask);
+        let limits = Limits {
+            size: 1,
+            ..Limits::default()
+        };
+        let result = prove(src, &parsed.model, limits, &mut ask);
         if let Err((why, line)) = result.unwrap() {
             return format!("line {line}: {why}");
         }

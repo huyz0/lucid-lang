@@ -19,7 +19,7 @@ export class Tracer {
     private readonly options: { run?: string; checkpoint?: (actor: number) => Promise<void> } = {},
   ) {}
 
-  /** Suspend at a cooperative scheduling point, or yield one microtask normally. */
+  /** Marks where another call may come in between. `explore` stops here to run the others. Otherwise this only yields. Always `await` it. */
   checkpoint(actor: number): Promise<void> {
     return this.options.checkpoint?.(actor) ?? Promise.resolve();
   }

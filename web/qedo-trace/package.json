@@ -7,6 +7,18 @@
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "explore": [
+        "./dist/explore.d.ts"
+      ]
+    }
+  },
+  "exports": {
+    ".": "./dist/index.js",
+    "./explore": "./dist/explore.js",
+    "./package.json": "./package.json"
+  },
   "files": [
     "dist"
   ],
