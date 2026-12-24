@@ -803,6 +803,7 @@ impl Compiler<'_> {
         if self.is_const(cx, l.0) || self.is_const(cx, r.0) {
             return;
         }
+        let items = self.item_ty(cx, r.0, r.1).filter(|t| !may_vary(t));
         let differ = |a: &Ty, b: &Ty| !infer::may_equal(&self.m, a, b);
         // Through a parameter or a name of a `for` or `pick`, only a number is
         // compared with a copy by mistake for sure.
@@ -819,13 +820,9 @@ impl Compiler<'_> {
                 Some(ty)
             }
         };
-        let loose = |e: &E, item: bool| {
-            if item {
-                let ty = self.loose_ty_of(cx, e).and_then(infer::element_ty)?;
-                (matches!(e.k, K::Lit(_)) || !may_vary(&ty)).then_some(ty)
-            } else {
-                self.sure_ty_of(cx, e)
-            }
+        let loose = |e: &E, item: bool| match item {
+            true => items.clone(),
+            false => self.sure_ty_of(cx, e),
         };
         let never =
             sides(op, l.1, r.1, &known, &differ).or_else(|| sides(op, l.1, r.1, &loose, &mixed));
@@ -855,7 +852,7 @@ impl Compiler<'_> {
         }
     }
 
-    /// The type of what a `for` or `pick` takes from `domain`, compiled as `d`.
+    /// The type of the items of `domain`, compiled as `d`, for a `for`, `pick` or `in`.
     pub fn item_ty(&mut self, cx: &Cx, domain: &ast::Expr, d: &E) -> Option<Ty> {
         let written = match &domain.kind {
             // Not a variable or definition of an actor that hides the name.
