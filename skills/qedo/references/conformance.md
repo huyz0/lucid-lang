@@ -120,6 +120,8 @@ Bank: 1 run checked, 1 failed
 
 It also fails when it could not try the orders or trust the logs: a call succeeded without logging its step, no call reached a checkpoint, the code refused every call, or there are more than `Max` orders (1000; `Sample: 200` tries random ones instead). A pass covers these calls and these checkpoints only. A race in code between two checkpoints does not show, and neither does a call that was refused although the model allows it.
 
+The code must do the same each time: it cannot depend on clocks, random numbers or anything that outlives one order, such as a global variable.
+
 Calls that wait for each other, such as a sender and a receiver on a channel, cannot be explored: one of them never gets to run. Threads that the code starts itself must not reach a checkpoint, because only the calls are put in order. The test fails with a message in both cases. A call must wait for the threads it starts: one that goes on after the calls returned may be missed.
 
 Only one call runs at a time, so this cannot find data races, such as two threads that write a map without a lock. For those, also run the calls at the same time in a normal test with `go test -race`. In Rust, the compiler refuses them outside `unsafe`, but not an atomic `Ordering` that is too weak. For that, use a tool such as `loom`.

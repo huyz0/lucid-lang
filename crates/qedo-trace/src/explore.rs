@@ -160,10 +160,11 @@ impl Default for Options {
 ///
 /// The code logs its steps with the tracer it is given, and calls
 /// [`Tracer::checkpoint`] where another thread may come in between, outside
-/// any lock. Only one call runs at a time, up to its next checkpoint, so the
-/// same order always gives the same run. So a call must not wait for something
-/// that only another call does, and threads that the code starts itself must
-/// not reach a checkpoint.
+/// any lock. Only one call runs at a time, up to its next checkpoint. The code
+/// must do the same each time: it cannot depend on clocks, random numbers or
+/// anything that outlives one order, such as a `static`. A call must not
+/// wait for something that only another call does, and threads that the
+/// code starts itself must not reach a checkpoint.
 ///
 /// Since only one call runs at a time, it cannot find an atomic `Ordering`
 /// that is too weak. Test for those with a tool such as `loom`.

@@ -52,6 +52,8 @@ A call takes one step of the model if it returns `true`, `()` or `Ok(())`, and n
 
 The test fails with one order that breaks the model and the steps up to there. It also fails if it could not try the orders or trust the logs: a call that succeeded without logging its step, a checkpoint inside a lock, more than `max` orders (1000), no checkpoint at all. It does not check whether a call that was refused should have been allowed.
 
+The code must do the same each time: it cannot depend on clocks, random numbers or anything that outlives one order, such as a `static`.
+
 Calls that wait for each other, such as a sender and a receiver on a channel, cannot be explored, and threads that the code starts itself must not reach a checkpoint. Both fail the test with a message. A call must wait for the threads it starts: one that goes on after the calls returned may be missed.
 
 Only one call runs at a time, so `explore` cannot find an atomic `Ordering` that is too weak, such as a `Relaxed` that should be `SeqCst`. Test for those with a tool such as [`loom`](https://docs.rs/loom).
