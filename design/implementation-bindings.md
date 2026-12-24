@@ -74,10 +74,24 @@ to the workspace source for testing before a package build.
 ### Build integration and diagnostics
 
 Run the generator once per annotated file. Without `-o` it prints the adapter.
-Keep generated files separate from the annotated input. Run generation before
-compiling tests, or check in the outputs with a freshness test. This repository
-takes the second approach. The checker integration test invokes the executable
-and compares every generated bank file, normalizing platform line endings.
+Keep generated files separate from the annotated input. Run `qedo bind` with
+`-o` again after each change of the model. It replaces an empty file or an
+adapter that it wrote before, and refuses to replace any other file. Run
+generation before compiling tests, or check in the outputs and let CI find old
+ones:
+
+```sh
+qedo bind jar.qed -o binding_test.go --check
+```
+
+With `--check` nothing is written. The command exits with 0 when the file is
+up to date, 1 when it is missing or old, and 2 when it is not an adapter. Line
+endings don't matter, but other changes do, so exclude adapters from your
+formatter.
+
+This repository checks in its adapters. The checker integration test invokes the
+executable and compares every generated bank file, normalizing platform line
+endings.
 
 The model parser reports model errors first. Malformed directives report their
 source line. A mismatched action list reports both expected and bound names.
@@ -91,6 +105,10 @@ for a sweep and prints a warning.
 ## Phase 3 — execution
 
     qedo tests --negative examples/bank.qed -o tests.json
+
+Add `--bind FILE` to write the adapter too, and `-- COMMAND` to run the host's
+tests afterwards. [One command from model to result](../skills/qedo/references/conformance.md#one-command-from-model-to-result)
+describes both, and `--check` for CI.
 
 Keep the ordinary positive path cover. Additionally take one shortest prefix
 to each reachable model state and probe each disabled action copy on a fresh
@@ -164,9 +182,14 @@ as the application events, which would double-count transitions.
 ### Placing the marker
 
 Put one standalone marker after all writes in each successful branch, before
-releasing the lock or yielding. Place it after the last operation that can abort
-the transaction. For a failed guard, return before the marker. A scheduling
+releasing the lock or yielding. Place it after the last operation that can fail.
+A marker does not fit a step that ends with the commit of a database transaction:
+[write that event by hand](../skills/qedo/references/conformance.md#when-to-log).
+If the step sends a message, the same section says where the event goes.
+For a failed guard, return before the marker. A scheduling
 point between the writes and the event can record a different thread's state.
+It can also swap the numbers of two events, since the tracer numbers an event when
+it is emitted. A correct run may then fail and a step taken too early may pass.
 A wrapper observing the object after return would have the same problem.
 
 ```kotlin

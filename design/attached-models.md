@@ -47,7 +47,11 @@ Run `qedo bind examples/bank.qed` to print the adapter. Regular model checks
 ignore this header. The sidecar is the same block without the two markers or
 comment prefixes. Choose one format. Providing both is an error. Existing
 `qedo bind model.qed source.kt` uses source annotations independently.
-Attachment commands print to stdout by default and refuse to overwrite files with `-o`.
+Both commands print to stdout without `-o`. `qedo attach -o` never replaces a file,
+because you may have edited the mapping. `qedo bind -o` replaces an adapter that it
+wrote before, but no other file. See
+[Build integration](implementation-bindings.md#build-integration-and-diagnostics)
+for checking in CI that an adapter is up to date.
 
 ## Mapping rules
 

@@ -50,14 +50,18 @@ If you used the repository before this release, these names, results and rules c
 - `x.lo = 1` or `x[0] = 1`, where the type of `x` is a constant set of records, tuples, lists or maps, is now allowed when the whole new value is in the set. It used to look for the 1 itself in the set, so it reported errors that were none, and a set such as `{Cfg { lo: 0 }, 3}` let `x.lo = 3` pass.
 - A constant set of copies, as in `const Some = {A[red]}`, can now be a type when `A` is an `actor A in S`. A set of tuples, lists, sets or maps with elements of `S` now takes copies inside such values too, as `S` itself does.
 - A message that names a copy of an `actor A in S` only by its element, as in `on Hi(red) from net`, `S sends Hi(from: red)`, `case red:` or `ignore red`, now matches the copy `A[red]`. It never matched, so the handler never ran and `never` rules held whatever was sent.
+- A `match` on a parameter of an action, or on the name of a `pick` or `for` that goes through a type, a constant or a variable, with a case for every value is now complete, as for a variable. When every case ended in `then`, a `when` after it was an error, and a loop took one more step that did nothing.
+- The documents disagreed on when code should log a step. It is before the lock is released, not after: two events that are logged later can swap, so a correct run may fail `qedo verify` and a mistake may pass.
 
 ### Mistakes that are now errors
 
+- `qedo verify` refuses a run in which two events have the same `seq` or only some steps have one (exit 2). It used to guess the order, so a correct run could fail and a wrong one pass. Share one tracer in a run, and name the runs if a log holds several. An `init` event may go without `seq`: it comes before the numbered steps.
 - Comparisons that can never be true (`light == 3`), and patterns that never match (`on Pong` from a channel that only carries `Ping`).
 - `p is at label` and `P.step` when the step belongs to another actor.
 - `was` and `last step is` where only one state is looked at: `always possible`, `conserved`, `assume`, `done when`, `explore only where`.
 - A name from one event of a pattern that is used in another, as `k` in `never (A receives Hi(n: k) then A receives Hi(n: k))`, and a name that is set twice in one event. The values were never compared.
-- A message that compares a copy of an actor with a number, as in `never (A[p] sends Hi(from: p))`. Write `Hi(from: A[p])`. For the values of `for each` it is a note, because others may fit. In a monitor, `if p == holder:` with such a `p` and a copy `holder` is an error too. Parameters of a `def` and names of a `for` in a monitor are not reported, as with `==`.
+- A message that compares a copy of an actor with a number, as in `never (A[p] sends Hi(from: p))`. Write `Hi(from: A[p])`. For the values of `for each` it is a note, because others may fit. In a monitor, `if p == holder:` with such a `p` and a copy `holder` is an error too.
+- A number compared with a copy of an actor through a parameter of a `def` or an action, or a name of a `for` or `pick`: `def mine(p: 1..2) = p == holder`. It was false for every number, without a word. A step that the actor of a parameter does not have (`p.Hop`, `p is at label`) is an error too.
 - A monitor that changes a variable of an actor copy (`P[1].x = 1`), or that uses `send`, `broadcast` or `spawn`.
 - A constant that `check:` sweeps twice. Only the values given last were used.
 - A timer whose range has no 0 (`timer t: 1..3`). It counted down to 0 all the same.
@@ -80,10 +84,13 @@ If you used the repository before this release, these names, results and rules c
 - The extension for VS Code checks models, steps through runs, marks steps that never happen and draws diagrams. It has the `qedo` command in it.
 - `qedo lsp` gives editors an outline of a model.
 - `qedo dap` steps through a run of a model in any editor that speaks the Debug Adapter Protocol: forwards, back, to breakpoints, or another way at any state.
+- `qedo tests … -o tests.json --bind binding_test.go -- go test ./...` takes a model to a passing or failing test in one command: it writes the cases and the adapter, then runs your tests in any language. With `--check` it fails if one of the files is old, for use in CI.
+- `qedo tests -o` refuses to replace a file that is not a file of test cases. It used to replace anything, even the model.
+- `qedo bind -o` replaces an adapter that it wrote before, so you can run it after each change of the model. It refuses to replace any other file. For code with `// @qedo.` comments it used to replace files written by hand too. With `--check` it writes nothing and exits 1 when the adapter is old, for use in CI.
 - `qedo check --json` says which actions, handlers and process steps happen, under `coverage`.
 - Studio steps through runs too. **Debug** beside a rule follows its run, forwards and back, with breakpoints, every value and the steps that could happen instead. It is the debugger of `qedo dap`, as part of the page.
 - Studio opens models from public GitHub repositories, and links can point to one. For models with annotations it shows which method in the repository implements each action.
-- `npm start` in `web/studio` runs Studio on your own computer. It needs only Node.js, and works offline after the first start.
+- `npm start` in `web/studio` runs Studio on your own computer. It needs only Node.js, and works offline after the first start. It also opens private GitHub repositories, with the sign-in of `gh`.
 - `qedo bindings --resolve` skips files that do not mention the type, so a broken one no longer stops it.
 - Studio opens the example named in its address, such as `#example=transfer`, or the model that the address carries.
 - `qedo prove --lower` proves methods that already exist in Go, Java, Kotlin, Rust and TypeScript, from what their compiler makes of them.

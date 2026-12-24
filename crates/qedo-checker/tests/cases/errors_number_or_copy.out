@@ -1,0 +1,55 @@
+error: these can never be equal: the left side is int, the right side is P
+ --> 9:25
+  |
+9 | def is_holder(p: int) = p == holder
+  |                         ^^^^^^^^^^^
+error: these can never be equal: the left side is 1..2, the right side is P
+  --> 10:25
+   |
+10 | def is_typed(p: 1..2) = p == holder
+   |                         ^^^^^^^^^^^
+error: these can never be equal: the left side is P, the right side is 1
+  --> 12:19
+   |
+12 | def first(p: P) = p == 1
+   |                   ^^^^^^
+error: these can never be equal: the left side is P, the right side is 1..2
+  --> 13:19
+   |
+13 | def among(p: P) = p in Few
+   |                   ^^^^^^^^
+error: these can never be equal: the left side is int, the right side is P
+  --> 17:12
+   |
+17 |         if i == holder:
+   |            ^^^^^^^^^^^
+error: these can never be equal: the left side is P, the right side is 0..5
+  --> 21:12
+   |
+21 |         if q == x:
+   |            ^^^^^^
+error: these can never be equal: the left side is int, the right side is P
+  --> 25:12
+   |
+25 |         if i == holder:
+   |            ^^^^^^^^^^^
+error: these can never be equal: the left side is int, the right side is P
+  --> 28:12
+   |
+28 |         if i == holder:
+   |            ^^^^^^^^^^^
+error: these can never be equal: the left side is int, the right side is P
+  --> 36:10
+   |
+36 |     when k == holder
+   |          ^^^^^^^^^^^
+error: these can never be equal: the left side is int, the right side is P
+  --> 40:36
+   |
+40 | expect "c": always (all i in 1..2: i != holder)
+   |                                    ^^^^^^^^^^^
+error: these can never be equal: the left side is {P[1], P[2]}, the right side is 0..5
+  --> 41:33
+   |
+41 | expect "d": never (some q in P: q == x)
+   |                                 ^^^^^^

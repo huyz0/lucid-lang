@@ -1,6 +1,7 @@
 // Finds the page that a local Studio shows.
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { knows } from "./local-server.ts";
 import { site } from "./site.ts";
 
 /**
@@ -94,11 +95,10 @@ async function saveCopy(folder: string, path: string, page: Version) {
   }
 }
 
-/** Older pages copy the address of the local server, with its key, as a link. */
 const age = (text: string) =>
-  text.includes('<meta name="qedo-local"')
+  knows(text)
     ? ""
-    : " (older than this server, so links that it copies work only here)";
+    : " (of another version than this server, so it opens only public repositories)";
 
 /**
  * A build in `folder` wins. Otherwise this downloads the page of the site,
