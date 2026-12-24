@@ -593,14 +593,16 @@ impl<'l, 'a> Body<'l, 'a> {
                 }
                 Step::Element => access = self.fresh(element(&access.ty)),
                 Step::Field(index, ty) => {
-                    // What a `Box` is made of has other names in each
-                    // compiler, but it is always one pointer.
-                    if base(&access.ty) == "Box" {
+                    // A `Box` starts with its pointer, which has more types
+                    // inside. Its other field is the allocator.
+                    if access.owned {
+                        continue;
+                    }
+                    let pointer = *index == 0 && is_pointer(ty);
+                    if pointer && base(&access.ty) == "Box" {
                         let inner = arguments(&access.ty).first().copied().unwrap_or("");
                         access.ty = format!("*mut {inner}");
                         access.owned = true;
-                    }
-                    if access.owned {
                         continue;
                     }
                     let name = match variant.take() {
@@ -1338,6 +1340,11 @@ pub fn kind(ty: &str) -> &'static str {
         Class::Scalar(name) => name,
         _ => "ref",
     }
+}
+
+/// The pointer in a `Box`, which is a `BoxRaw` since Rust 1.101.
+fn is_pointer(ty: &str) -> bool {
+    ["Unique", "BoxRaw"].contains(&base(ty)) && !arguments(ty).is_empty()
 }
 
 /// Types with one value.

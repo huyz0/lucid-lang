@@ -16,6 +16,24 @@ macro_rules! pointers {
 
 pointers!(BoxRaw Unique NonNull);
 
+mod own {
+    macro_rules! like_a_box {
+        ($name:ident) => {
+            pub struct $name<T> {
+                pub a: T,
+                pub b: T,
+            }
+        };
+    }
+    like_a_box!(Box);
+}
+
+#[derive(Clone, Copy)]
+struct Two<'a> {
+    x: &'a i32,
+    y: &'a i32,
+}
+
 mod alloc {
     pub mod boxed {
         pub struct BoxRaw {
@@ -136,6 +154,19 @@ impl Boxes {
         pair.a = 10;
         pair.b = 8;
         self.n -= pair.a;
+        true
+    }
+
+    // expect: wrong update
+    fn own_box(&mut self) -> bool {
+        if self.n < 10 {
+            return false;
+        }
+        let (less, more) = (8, 10);
+        let two = Two { x: &less, y: &less };
+        let mut pair = own::Box { a: two, b: two };
+        pair.a.y = &more;
+        self.n -= *pair.a.x; // here
         true
     }
 }
