@@ -611,27 +611,36 @@ impl Simple<'_> {
     /// such as `Limit == unlimited` for `const Limit = 3`, or a value that can
     /// be of several kinds. It may, and any other comparison like that is a
     /// mistake in a meaning.
-    fn odd(&self, op: BinaryOp, lhs: &Expr, rhs: &Expr, env: &Env) -> bool {
+    ///
+    /// Copies in a set are not equal to their ids. That may be different for
+    /// what a variable means, so a comparison like that is refused.
+    fn odd(&self, op: BinaryOp, lhs: &Expr, rhs: &Expr, env: &Env) -> Res<bool> {
         let kinds = [lhs, rhs].map(|e| self.kind(e, env));
         if kinds.iter().flatten().any(|kind| self.own.mixed(kind)) {
-            return true;
+            return Ok(true);
         }
+        let member = matches!(op, BinaryOp::In | BinaryOp::NotIn);
         let [Some(a), Some(b)] = kinds else {
-            return false;
+            return Ok(false);
+        };
+        let Some(b) = (if member { b.inside() } else { Some(b) }) else {
+            return Ok(false);
         };
         // A copy of `actor A in S` equals its member of `S`.
-        let key = |k: &Kind| match k {
-            Kind::Copy(actor) if self.own.members(actor).is_some() => self.own.ids(actor),
-            _ => None,
+        let is = |k: &Kind, other| match k {
+            Kind::Copy(actor) if self.own.members(actor).is_some() => {
+                self.own.ids(actor).is_some_and(|k| k.fits(other))
+            }
+            _ => false,
         };
-        let differ = |a: &Kind, b: &Kind| {
-            let is = |k: &Kind, other| key(k).is_some_and(|k| k.fits(other));
-            !a.fits(b) && !is(a, b) && !is(b, a)
-        };
-        match op {
-            BinaryOp::In | BinaryOp::NotIn => b.inside().is_some_and(|b| differ(&a, &b)),
-            _ => differ(&a, &b),
+        if a.fits(&b) || is(&a, &b) || !member && is(&b, &a) {
+            return Ok(false);
         }
+        if self.strict && self.own.ids_in(a).fits(&self.own.ids_in(b)) {
+            let what = "a comparison of copies of an actor with ids that they do not equal";
+            return self.unsupported(lhs.span, what);
+        }
+        Ok(true)
     }
 
     /// Whether some constant or variable is of another kind in the detailed
@@ -1816,6 +1825,16 @@ impl Simple<'_> {
         }
     }
 
+    /// The type with this variant.
+    fn union(&self, variant: &str) -> Option<TypeExpr> {
+        let has = |def: &TypeDef| match def {
+            TypeDef::Union(variants) => variants.iter().any(|v| v.name.name == variant),
+            _ => false,
+        };
+        let (name, _) = self.types.iter().rfind(|(_, def)| has(def))?;
+        Some(self.a(TypeKind::Named(self.ident(name))))
+    }
+
     /// A number, a truth value or a name: nothing with fields.
     fn scalar(&self) -> TypeExpr {
         self.a(TypeKind::Named(self.ident("a value")))
@@ -1872,7 +1891,7 @@ impl Simple<'_> {
                 let one = self.scalar();
                 Some(self.set(one))
             }
-            _ => Some(self.scalar()),
+            _ => self.union(name).or_else(|| Some(self.scalar())),
         }
     }
 
@@ -2298,7 +2317,7 @@ impl Simple<'_> {
             ExprKind::Binary { op, lhs, rhs }
                 if !matches!(op, BinaryOp::Until | BinaryOp::LeadsTo) =>
             {
-                let odd = self.odd(*op, lhs, rhs, env);
+                let odd = self.odd(*op, lhs, rhs, env)?;
                 let (mut lhs, mut rhs) = (self.expr(lhs, env)?, self.expr(rhs, env)?);
                 if matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
                     (lhs, rhs) = self.comparable(lhs, rhs);
@@ -2321,8 +2340,10 @@ impl Simple<'_> {
             ExprKind::Tuple(es) => ExprKind::Tuple(self.exprs(es, env)?),
             ExprKind::List(es) => ExprKind::List(self.exprs(es, env)?),
             ExprKind::Set(es) => {
-                let odd = |pair: &[Expr]| self.odd(BinaryOp::Eq, &pair[0], &pair[1], env);
-                let odd = es.windows(2).any(odd);
+                let mut odd = false;
+                for pair in es.windows(2) {
+                    odd |= self.odd(BinaryOp::Eq, &pair[0], &pair[1], env)?;
+                }
                 let es = self.exprs(es, env)?;
                 let set = self.mk(ExprKind::Set(es));
                 return Ok(if odd { set } else { self.looked(set) });
@@ -2539,11 +2560,11 @@ impl Simple<'_> {
         };
         // `with(s, e)` looks for `e` in `s`.
         let odd = match (f.name.as_str(), args) {
-            ("with" | "without", [s, e]) => self.odd(BinaryOp::In, &e.value, &s.value, env),
+            ("with" | "without", [s, e]) => self.odd(BinaryOp::In, &e.value, &s.value, env)?,
             ("reachable", [edges, from, to]) => {
                 let kind = self.kind(&edges.value, env);
                 kind.is_some_and(|kind| self.own.mixed(&kind))
-                    || self.odd(BinaryOp::Eq, &from.value, &to.value, env)
+                    || self.odd(BinaryOp::Eq, &from.value, &to.value, env)?
             }
             _ => true,
         };

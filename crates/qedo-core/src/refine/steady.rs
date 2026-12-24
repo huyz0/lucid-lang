@@ -245,6 +245,18 @@ impl Detailed {
         }
     }
 
+    /// The kind with ids for the copies in it.
+    pub fn ids_in(&self, kind: Kind) -> Kind {
+        let ids = |actor: &str| self.ids(actor).filter(|_| self.members.contains_key(actor));
+        let keep = |actor: &str| ids(actor).or_else(|| Some(Kind::Copy(actor.into())));
+        let mut kind = kind;
+        // The ids can be copies too, of an actor before this one.
+        for _ in 0..=self.members.len() {
+            kind = kind.copies(&keep).unwrap_or(Kind::Mixed);
+        }
+        kind
+    }
+
     /// What a value is, if it is plain to see.
     pub fn kind(&self, e: &Expr) -> Option<Kind> {
         self.kind_of(e, &[], &mut Kinds::new())
