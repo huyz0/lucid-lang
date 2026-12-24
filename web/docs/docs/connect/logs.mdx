@@ -1,0 +1,479 @@
+---
+slug: /connect/logs
+sidebar_label: 4. Check real runs from logs
+---
+
+import Tabs from "@theme/Tabs";
+import TabItem from "@theme/TabItem";
+
+# Check real runs from logs
+
+In the [generated tests](generate-tests.mdx), the kids took turns. At a real party nobody waits. Everybody reaches for the jar at the same time.
+
+You can’t watch every hand. But the jar can keep a **diary**, and Qedo can read it afterwards.
+
+## A diary
+
+The jar writes one line for each thing that happens:
+
+```json
+{"qedo":{"init":true,"state":{"cookies":3,"eaten":0},"seq":0}}
+{"qedo":{"step":"take","actor":"Kid","id":1,"state":{"cookies":2,"eaten":1},"seq":1}}
+{"qedo":{"step":"take","actor":"Kid","id":2,"state":{"cookies":1,"eaten":2},"seq":2}}
+{"qedo":{"step":"take","actor":"Kid","id":1,"state":{"cookies":0,"eaten":3},"seq":3}}
+{"qedo":{"end":true,"state":{"cookies":0,"eaten":3},"seq":4}}
+```
+
+Read the second line like this: “Kid 1 took a cookie. Now 2 are left, and 1 is eaten.”
+
+- `init` is how the day starts, and `end` is how it ends.
+- `step`, `actor` and `id` say what happened, and who did it. The names are those in the [model](bind.mdx#the-model).
+- `state` is how the jar looks right after that.
+- `seq` counts the lines, so Qedo knows the order even if they get mixed up.
+
+This is an ordinary log. Other lines may stand in between, and Qedo skips them.
+
+## A party at the jar
+
+This program is in the folder of the [example](bind.mdx#get-the-example), beside the first jar. Two kids start at the same time, and each one takes cookies until the jar says no.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```go title="party/main.go"
+// Two kids empty one jar at the same time, and the jar keeps a diary.
+package main
+
+import (
+	"os"
+	"sync"
+	"time"
+
+	qedo "github.com/huyz0/qedo/libs/go"
+)
+
+type SharedJar struct {
+	lock           sync.Mutex
+	cookies, eaten int
+	diary          *qedo.Tracer
+}
+
+// Take gives a kid one cookie, or says no when the jar is empty.
+func (j *SharedJar) Take(kid int) bool {
+	j.lock.Lock()
+	defer j.lock.Unlock()
+	seen := j.cookies
+	if seen == 0 {
+		return false
+	}
+	reachIn()
+	j.cookies = seen - 1
+	j.eaten++
+	j.diary.Step("take").Actor("Kid", kid).Set("cookies", j.cookies).Set("eaten", j.eaten).Emit()
+	return true
+}
+
+// Getting a cookie out of a jar takes a moment.
+func reachIn() { time.Sleep(50 * time.Millisecond) }
+
+func main() {
+	jar := &SharedJar{cookies: 3, diary: qedo.NewTracer(qedo.NewJSONLines(os.Stdout))}
+	jar.diary.Init().Set("cookies", jar.cookies).Set("eaten", jar.eaten).Emit()
+	var kids sync.WaitGroup
+	for kid := 1; kid <= 2; kid++ {
+		kids.Add(1)
+		go func(kid int) {
+			defer kids.Done()
+			for jar.Take(kid) {
+			}
+		}(kid)
+	}
+	kids.Wait()
+	jar.diary.End().Set("cookies", jar.cookies).Set("eaten", jar.eaten).Emit()
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust title="examples/party.rs"
+//! Two kids empty one jar at the same time, and the jar keeps a diary.
+use qedo_trace::{JsonLines, Tracer};
+use std::{io::stdout, sync::Mutex, thread, time::Duration};
+
+struct Count {
+    cookies: i64,
+    eaten: i64,
+}
+
+struct SharedJar {
+    count: Mutex<Count>,
+    diary: Tracer,
+}
+
+impl SharedJar {
+    /// Gives a kid one cookie, or says no when the jar is empty.
+    fn take(&self, kid: u32) -> bool {
+        let mut jar = self.count.lock().unwrap();
+        let seen = jar.cookies;
+        if seen == 0 {
+            return false;
+        }
+        reach_in();
+        jar.cookies = seen - 1;
+        jar.eaten += 1;
+        let step = self.diary.step("take").actor("Kid", kid);
+        step.state("cookies", jar.cookies).state("eaten", jar.eaten).emit();
+        true
+    }
+}
+
+/// Getting a cookie out of a jar takes a moment.
+fn reach_in() {
+    thread::sleep(Duration::from_millis(50));
+}
+
+fn main() {
+    let jar = SharedJar {
+        count: Mutex::new(Count { cookies: 3, eaten: 0 }),
+        diary: Tracer::new(JsonLines::new(stdout())),
+    };
+    jar.diary.init().state("cookies", 3).state("eaten", 0).emit();
+    thread::scope(|party| {
+        for kid in 1..=2 {
+            let jar = &jar;
+            party.spawn(move || while jar.take(kid) {});
+        }
+    });
+    let count = jar.count.lock().unwrap();
+    jar.diary.end().state("cookies", count.cookies).state("eaten", count.eaten).emit();
+}
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```ts title="party.ts"
+// Two kids empty one jar at the same time, and the jar keeps a diary.
+import { setTimeout } from "node:timers/promises";
+import { sinks, Tracer } from "@qedo/trace";
+
+class SharedJar {
+  cookies = 3;
+  eaten = 0;
+  diary = new Tracer(sinks.jsonLines((line) => process.stdout.write(line)));
+
+  /** Gives a kid one cookie, or says no when the jar is empty. */
+  async take(kid: number): Promise<boolean> {
+    await reachIn();
+    const seen = this.cookies;
+    if (seen === 0) return false;
+    this.cookies = seen - 1;
+    this.eaten++;
+    const { cookies, eaten } = this;
+    this.diary.step("take").actor("Kid", kid).set("cookies", cookies).set("eaten", eaten).emit();
+    return true;
+  }
+}
+
+/** Getting a cookie out of a jar takes a moment. */
+const reachIn = () => setTimeout(50);
+
+const jar = new SharedJar();
+jar.diary.init().set("cookies", jar.cookies).set("eaten", jar.eaten).emit();
+const eatAll = async (kid: number) => {
+  while (await jar.take(kid));
+};
+await Promise.all([eatAll(1), eatAll(2)]);
+jar.diary.end().set("cookies", jar.cookies).set("eaten", jar.eaten).emit();
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java title="src/main/java/Party.java"
+import io.github.huyz0.qedo.Sinks;
+import io.github.huyz0.qedo.Tracer;
+
+/** Two kids empty one jar at the same time, and the jar keeps a diary. */
+class Party {
+  static class SharedJar {
+    int cookies = 3;
+    int eaten = 0;
+    final Tracer diary = new Tracer(Sinks.jsonLines(System.out));
+
+    /** Gives a kid one cookie, or says no when the jar is empty. */
+    synchronized boolean take(int kid) {
+      int seen = cookies;
+      if (seen == 0) return false;
+      reachIn();
+      cookies = seen - 1;
+      eaten++;
+      diary.step("take").actor("Kid", kid).set("cookies", cookies).set("eaten", eaten).emit();
+      return true;
+    }
+  }
+
+  /** Getting a cookie out of a jar takes a moment. */
+  static void reachIn() {
+    try {
+      Thread.sleep(50);
+    } catch (InterruptedException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  public static void main(String[] args) throws InterruptedException {
+    var jar = new SharedJar();
+    jar.diary.init().set("cookies", jar.cookies).set("eaten", jar.eaten).emit();
+    var ana = new Thread(() -> { while (jar.take(1)) {} });
+    var ben = new Thread(() -> { while (jar.take(2)) {} });
+    ana.start();
+    ben.start();
+    ana.join();
+    ben.join();
+    jar.diary.end().set("cookies", jar.cookies).set("eaten", jar.eaten).emit();
+  }
+}
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```kotlin title="src/main/kotlin/Party.kt"
+import io.github.huyz0.qedo.Sinks
+import io.github.huyz0.qedo.Tracer
+import kotlin.concurrent.thread
+
+class SharedJar {
+    var cookies = 3
+    var eaten = 0
+    val diary = Tracer(Sinks.jsonLines(System.out))
+
+    /** Gives a kid one cookie, or says no when the jar is empty. */
+    @Synchronized
+    fun take(kid: Int): Boolean {
+        val seen = cookies
+        if (seen == 0) return false
+        reachIn()
+        cookies = seen - 1
+        eaten++
+        diary.step("take").actor("Kid", kid).set("cookies", cookies).set("eaten", eaten).emit()
+        return true
+    }
+}
+
+/** Getting a cookie out of a jar takes a moment. */
+fun reachIn() = Thread.sleep(50)
+
+/** Two kids empty one jar at the same time, and the jar keeps a diary. */
+fun main() {
+    val jar = SharedJar()
+    jar.diary.init().set("cookies", jar.cookies).set("eaten", jar.eaten).emit()
+    val kids = (1..2).map { kid -> thread { while (jar.take(kid)) {} } }
+    kids.forEach { it.join() }
+    jar.diary.end().set("cookies", jar.cookies).set("eaten", jar.eaten).emit()
+}
+```
+
+</TabItem>
+</Tabs>
+
+`Tracer` is Qedo’s pen for the diary. It writes the braces and counts the lines.
+
+This jar also has a **lock**: only one hand at a time. The others wait until it is free. (TypeScript needs none, because nobody else can do something until your code reaches an `await`.)
+
+Start the party, and keep the diary in a file:
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+go run ./party > party.log
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+cargo run -q --example party > party.log
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```sh
+node party.ts > party.log
+```
+
+This needs Node.js 22.18 or newer, which can run TypeScript by itself.
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```sh
+gradle -q run > party.log
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```sh
+gradle -q run > party.log
+```
+
+</TabItem>
+</Tabs>
+
+Then ask Qedo to read it:
+
+```sh
+qedo verify cookie-jar.qed party.log
+```
+
+```text
+Jar: 1 run checked, all conform to the model
+  ✓ the run conforms (5 events)
+```
+
+Everything in the diary could also happen in the model.
+
+Look into `party.log`. Did one kid get all the cookies? That can happen. The lock keeps the count right, but it doesn’t make the jar fair.
+
+## Now without waiting
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+Forget the lock. Delete these two lines in `Take`:
+
+```go
+j.lock.Lock()
+defer j.lock.Unlock()
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+Rust doesn’t let you forget the lock. But you can let go of it too early. In `take`, replace the line `reach_in();` with these:
+
+```rust
+drop(jar);
+reach_in();
+let mut jar = self.count.lock().unwrap();
+```
+
+Rust now warns about a `mut` that it doesn’t need any more. You can ignore that.
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+Count the cookies before you reach in, not after. In `take`, swap the first two lines, so that they look like this:
+
+```ts
+const seen = this.cookies;
+await reachIn();
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+Forget the lock. In `take`, delete the word `synchronized`.
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+Forget the lock. Delete `@Synchronized` above `take`.
+
+</TabItem>
+</Tabs>
+
+Have another party with the same command, and look at the diary:
+
+```json
+{"qedo":{"init":true,"state":{"cookies":3,"eaten":0},"seq":0}}
+{"qedo":{"step":"take","actor":"Kid","id":1,"state":{"cookies":2,"eaten":1},"seq":1}}
+{"qedo":{"step":"take","actor":"Kid","id":2,"state":{"cookies":2,"eaten":2},"seq":2}}
+{"qedo":{"step":"take","actor":"Kid","id":2,"state":{"cookies":1,"eaten":3},"seq":3}}
+{"qedo":{"step":"take","actor":"Kid","id":1,"state":{"cookies":1,"eaten":4},"seq":4}}
+{"qedo":{"step":"take","actor":"Kid","id":1,"state":{"cookies":0,"eaten":5},"seq":5}}
+{"qedo":{"step":"take","actor":"Kid","id":2,"state":{"cookies":0,"eaten":6},"seq":6}}
+{"qedo":{"end":true,"state":{"cookies":0,"eaten":6},"seq":7}}
+```
+
+Six cookies came out of a jar of three! Your diary may look a little different, because every party is. `qedo verify` shows where it first went wrong:
+
+```text
+Jar: 1 run checked, 1 failed
+  ✗ the run does not conform at party.log line 3: Kid[2] take
+    How the model explains the run up to there:
+    0. initial state: cookies = 3, eaten = 0
+    1. Kid[1].take: cookies = 2, eaten = 1
+    then the log has Kid[2] take, but after this step the model has cookies = 1, the log has 2
+```
+
+Both kids looked into the jar and saw 3 cookies. Both took one, and both wrote down that 2 are left. This is the **race** from [Many at once](../learn/many.mdx), but now in real code.
+
+Your answer may stop one line earlier, or talk about `eaten`. Then both kids had already counted their cookie before the first one wrote in the diary. It is the same mistake.
+
+Undo your change, and the next party goes well again.
+
+## A good diary
+
+1. **Write before you let go of the lock.** Afterwards, somebody else may already have changed the jar, or may write their line before yours. Without locks, write before the next `await`.
+2. **Write the numbers too,** not only “kid 1 took one”. With them, Qedo sees the mistake at the first wrong number. Without them it notices only when a fourth cookie comes out of a jar of three, and in a bigger jar perhaps never.
+3. **Share one `Tracer`** between all the kids. In code they are often **threads**, the parts of a program that run at the same time. Then every line gets its own number.
+
+Lines can also get lost. Add `--complete` and Qedo checks that none is missing: the diary must have an `init`, an `end`, and every number in between.
+
+## What a diary can’t tell you
+
+A diary shows only what happened. If the kids were lucky today, everything looks fine. So keep checking, for example the logs of every test run. Or don’t wait for bad luck: [finding a race](../generated/real-code.md#finding-a-race) tries every order in which the kids can get in between, at the places that you mark.
+
+It also has no line for a kid who was sent away. If your jar says no when it should say yes, the [tests](generate-tests.mdx) or [a proof](prove.mdx) can tell you.
+
+## In your own project
+
+You need the [same library](generate-tests.mdx#use-it-in-your-own-project) as for the tests. The program above writes to the screen. A real program already has a logger, and the diary can go there:
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+Use `qedo.SlogSink{Logger: logger}` for `log/slog`, with a JSON handler. [More about Go](../generated/go.md)
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+Use `TracingSink` for `tracing`, with a JSON formatter. The library is now part of your program and not only of its tests, so add it without `--dev`:
+
+```sh
+cargo add --git https://github.com/huyz0/qedo qedo-trace
+```
+
+[More about Rust](../generated/rust.md)
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+Use `sinks.pino(logger)` or `sinks.winston(logger)`. The library is now part of your program and not only of its tests, so install it without `--save-dev`. [More about TypeScript](../generated/typescript.md)
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+Use `Sinks.slf4j(logger)`, with a JSON encoder. The library is now part of your program and not only of its tests, so write `implementation` instead of `testImplementation` in `build.gradle.kts`. [More about Java and Kotlin](../generated/jvm.md)
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+Use `Sinks.slf4j(logger)`, with a JSON encoder. The library is now part of your program and not only of its tests, so write `implementation` instead of `testImplementation` in `build.gradle.kts`. [More about Java and Kotlin](../generated/jvm.md)
+
+</TabItem>
+</Tabs>
+
+If one log holds many separate runs, such as one for each customer, [give each a name](../generated/real-code.md#step-events) with `run`.
+
+## Next
+
+Tests try some jars, and a diary shows one party. Can you be sure about every jar? [Prove a method](prove.mdx).
+
+Full details: [every field of a line](../generated/real-code.md#step-events), [when to write it](../generated/real-code.md#when-to-log) and [how to read the answers](../generated/real-code.md#reading-verify-results).

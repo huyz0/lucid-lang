@@ -85,9 +85,9 @@ Each command links to the page that explains it.
 
 | Command                                                               | What it does                                                                                  |
 | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| [`qedo verify`](generated/real-code.md)                               | Reads a log of what your program did, and checks that the model allows it.                    |
-| [`qedo tests`](generated/real-code.md#generated-tests)                | Writes test cases from the model, and can run them on your code in the same command.          |
-| [`qedo prove`](generated/flow-format.md#what-a-proof-shows)           | Proves that a method does what an action says. Needs Z3 or cvc5.                              |
+| [`qedo verify`](connect/logs.mdx)                                     | Reads a log of what your program did, and checks that the model allows it.                    |
+| [`qedo tests`](connect/generate-tests.mdx)                            | Writes test cases from the model, and can run them on your code in the same command.          |
+| [`qedo prove`](connect/prove.mdx)                                     | Proves that a method does what an action says. Needs Z3 or cvc5.                              |
 | [`qedo service`](generated/attached-models.md#external-http-services) | Sends test requests to an HTTP service. It resets the data there, so use only a test service. |
 
 These commands help you connect a model to code:
@@ -95,7 +95,7 @@ These commands help you connect a model to code:
 | Command                                                                                                    | What it does                                                       |
 | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | [`qedo attach`](generated/attached-models.md)                                                              | Writes a file that says which method belongs to which action.      |
-| [`qedo bind`](generated/attached-models.md#try-the-bank-example)                                           | Writes the adapter that runs generated tests against your code.    |
+| [`qedo bind`](connect/bind.mdx)                                                                            | Writes the adapter that runs generated tests against your code.    |
 | [`qedo instrument`](generated/attached-models.md#runtime-instrumentation)                                  | Adds the log lines that `verify` reads.                            |
 | [`qedo extract`](generated/implementation-bindings.md#using-a-contract)                                    | Prints the model that is written in the comments of a source file. |
 | [`qedo models`](generated/implementation-bindings.md#phase-18--model-discovery-and-filtering)              | Lists the models in a file or folder.                              |

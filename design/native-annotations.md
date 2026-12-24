@@ -132,7 +132,7 @@ remain supported separately.
 Add `--lower` to check the method as the compiler sees it. This accepts
 local variables, helpers, early returns, pointers, bounded loops and mutexes,
 where the recognizer above needs a fixed shape. It works for Go, Java, Kotlin,
-Rust and TypeScript, and uses the compiler of the language: Go 1.24, JDK 17 or
+Rust and TypeScript, and uses the compiler of the language: Go 1.25, JDK 17 or
 later, `rustc`, or Node.js with the project's `typescript`.
 [Build Kotlin first](flow-format.md#java-and-kotlin).
 

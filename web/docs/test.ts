@@ -83,7 +83,7 @@ const sources = readdirSync(jar, { recursive: true, encoding: "utf8" }).filter(
   (file) => !file.includes("node_modules"),
 );
 let files = 0;
-for (const page of ["bind", "generate-tests"]) {
+for (const page of ["bind", "generate-tests", "logs"]) {
   const text = readFileSync(join(here, `docs/connect/${page}.mdx`), "utf8");
   for (const [, title = "", body] of text.matchAll(/^```\w+ title="([^"]+)"\n([\s\S]*?)^```$/gm)) {
     const same = sources.some(
@@ -95,7 +95,21 @@ for (const page of ["bind", "generate-tests"]) {
     files++;
   }
 }
-assert.equal(files, 11);
+assert.equal(files, 16);
+
+// The answers of qedo verify to the diaries on the page about logs.
+const logs = readFileSync(join(here, "docs/connect/logs.mdx"), "utf8");
+const diaries = [...logs.matchAll(/^```json\n([\s\S]*?)^```$/gm)].map((m) => m[1] ?? "");
+const answers = [...logs.matchAll(/^```text\n([\s\S]*?)^```$/gm)].map((m) => m[1]);
+assert.equal(diaries.length, 2);
+assert.deepEqual(
+  diaries.map((diary) => {
+    writeFileSync(join(folder, "party.log"), diary);
+    const args = ["verify", join(jar, "go/cookie-jar.qed"), "party.log"];
+    return spawnSync(qedo, args, { cwd: folder, encoding: "utf8" }).stdout;
+  }),
+  answers,
+);
 
 // The command line page names every command.
 const usage = spawnSync(qedo, ["--help"], { encoding: "utf8" }).stderr;
@@ -156,8 +170,11 @@ try {
       "docs/learn/talking-to-each-other/",
       "docs/learn/check-and-prove/",
       "docs/command-line/",
+      "docs/connect/how/",
       "docs/connect/bind/",
       "docs/connect/generate-tests/",
+      "docs/connect/logs/",
+      "docs/connect/prove/",
       "docs/examples/",
       "docs/ai/",
       "docs/comparison/",

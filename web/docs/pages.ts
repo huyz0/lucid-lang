@@ -212,7 +212,13 @@ export const menu = [
   },
   {
     label: "Connect your code",
-    items: ["connect/bind", "connect/generate-tests", "generated/real-code"],
+    items: [
+      "connect/how",
+      "connect/bind",
+      "connect/generate-tests",
+      "connect/logs",
+      "connect/prove",
+    ],
   },
   {
     label: "Guides",
@@ -239,6 +245,7 @@ export const menu = [
       "generated/properties",
       "generated/messaging",
       "generated/checking",
+      "generated/real-code",
       "generated/views",
       "generated/native-annotations",
       "generated/attached-models",
