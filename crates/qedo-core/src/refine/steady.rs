@@ -928,6 +928,17 @@ fn settled(e: &Expr, hidden: &[Bound]) -> bool {
     outside.iter().all(|e| settled(e, hidden)) && inside.iter().all(|e| settled(e, &inner))
 }
 
+/// The names in an expression, without those of fields.
+pub(super) fn names(e: &Expr) -> Vec<String> {
+    let mut all = match &e.kind {
+        ExprKind::Name(n) | ExprKind::Record { name: n, .. } => vec![n.name.clone()],
+        _ => vec![],
+    };
+    let (outside, _, inside) = parts(e);
+    all.extend(outside.into_iter().chain(inside).flat_map(names));
+    all
+}
+
 /// How many more parts than those of `e` there may be, if it has not too many.
 pub(super) fn room(e: &Expr, most: usize) -> Option<usize> {
     let (outside, _, inside) = parts(e);

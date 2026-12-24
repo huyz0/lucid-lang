@@ -85,12 +85,13 @@ A path like `patterns/lock` names a [built-in model](patterns.md).
   model has `busy: set of Ids` and the detailed one a `set of Client`, a rule
   fails where the simpler model looks for `me.id` in it or adds it. The meaning
   `busy means {c.id for c in busy}` has the members instead.
-- The simpler model's records, unions and named values must be declared in the
-  detailed model with the same text. A name for another type, such as
-  `type Small = 0..3`, may differ if none of these uses it. A constant that one
-  of these uses needs the same name in both, and no other meaning. An actor that
-  one uses can have another name: with `Client means Server`, `{who: Client}` is
-  the same as `{who: Server}`.
+- The simpler model's records, unions and named values must be the same in the
+  detailed model, with the same names. The types of their fields can go by other
+  names, if these stand for the same. A name for another type, such as
+  `type Small = 0..3`, may differ if no record or union uses it. A constant that
+  one of these uses needs the same name in both, and no other meaning. An actor
+  that one uses can have another name: with `Client means Server`,
+  `{who: Client}` is the same as `{who: Server}`.
 
 ## Actors and processes
 

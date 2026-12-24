@@ -605,7 +605,11 @@ refines \"simple.qed\" where Client means {means}
         match found.as_slice() {
             [] => false,
             [one] => {
-                assert_eq!(*one, "simple.qed declares `Seen` differently");
+                let why = "it uses `Client`, which is something else here";
+                assert_eq!(
+                    *one,
+                    &format!("simple.qed declares `Seen` differently: {why}")
+                );
                 true
             }
             _ => panic!("{found:?}"),
@@ -613,4 +617,99 @@ refines \"simple.qed\" where Client means {means}
     };
     assert!(!differs("Server"));
     assert!(differs("Names"));
+}
+
+/// Types are the same if they have the same values, whatever names they go by.
+#[test]
+fn types_by_what_they_are() {
+    // What the simpler model declares, the detailed one, and what differs.
+    let cases = [
+        ("type S = 0..2\ntype R = {a: S}", "type S = 0..2\ntype R = {a: S}", None),
+        ("type S = 0..2\ntype R = {a: S}", "type O = 0..2\ntype S = O\ntype R = {a: O}", None),
+        ("type S = 0..2\ntype R = {a: S}", "type S = 0..2\ntype R = {a: 0..2}", None),
+        (
+            "type S = 0..2\ntype T = (S, S)\ntype R = {a: list of set of T max 2, b: map S to (T or none)}",
+            "type S = 0..2\ntype T = (S, 0..2)\ntype R = {a: list of set of (0..2, S) max 2, b: map 0..2 to (T or none)}",
+            None,
+        ),
+        // Another range, also of a type that another one uses.
+        ("type R = {a: 0..2}", "type R = {a: 0..3}", Some("`R` differently")),
+        (
+            "type S = 0..2\ntype T = set of S\ntype R = {a: T}",
+            "type S = 0..3\ntype T = set of S\ntype R = {a: T}",
+            Some("`R` differently: it uses `S`, which is something else here"),
+        ),
+        ("type R = {a: list of 0..1 max 2}", "type R = {a: list of 0..1 max 1}", Some("`R` differently")),
+        // A name for a type that nothing uses may differ.
+        ("type S = 0..2\ntype R = {a: 0..1}", "type S = 0..3\ntype R = {a: 0..1}", None),
+        // Records by another name.
+        ("type R = {a: 0..1}\ntype Q = {r: R}", "type O = {a: 0..1}\ntype R = O\ntype Q = {r: O}", None),
+        (
+            "type R = {a: 0..1}\ntype Q = {r: R}",
+            "type O = {a: 0..1}\ntype R = {a: 0..1}\ntype Q = {r: O}",
+            Some("`Q` differently"),
+        ),
+        (
+            "type R = {a: 0..1}\ntype Q = {r: R}",
+            "type R = {a: 0..2}\ntype Q = {r: R}",
+            Some("`Q` differently: it uses `R`, which is something else here"),
+        ),
+        ("type U = no | yes(r: 0..1)", "type U = no | yes(r: 0..2)", Some("`U` differently")),
+        ("type R = {a: 0..1}", "const Few = {0, 1}\ntype R = Few", Some("`R` differently")),
+        // Other names for the same record or constant are not what differs.
+        (
+            "type R = {a: 0..1}\ntype O = R\ntype Q = {r: O, b: 0..1}",
+            "type R = {a: 0..1}\ntype O = R\ntype Q = {r: O, b: 0..2}",
+            Some("`Q` differently"),
+        ),
+        (
+            "const Few = {0, 1}\ntype O = Few\ntype Q = {r: O, b: 0..1}",
+            "const Few = {0, 1}\ntype O = Few\ntype Q = {r: O, b: 0..2}",
+            Some("`Q` differently"),
+        ),
+        // A field that has the name of a constant with a meaning.
+        ("const n = 2\ntype R = {n: 0..2}", "type R = {n: 0..2}", None),
+        (
+            "const n = 2\ntype R = {a: 0..n}",
+            "const n = 2\ntype R = {a: 0..n}",
+            Some("`R` differently: it uses `n`, which is something else here"),
+        ),
+        (
+            "const n = 2\ntype R = {a: list of bool max n}",
+            "const n = 2\ntype R = {a: list of bool max n}",
+            Some("`R` differently: it uses `n`, which is something else here"),
+        ),
+    ];
+    for (simple, detailed, refused) in cases {
+        let load = |_: &str| Ok(format!("{simple}\nvar x: 0..1 = 0\n"));
+        let means = if simple.contains("const n") {
+            " where n means 2"
+        } else {
+            ""
+        };
+        let src = format!("{detailed}\nvar x: 0..1 = 0\nrefines \"simple.qed\"{means}\n");
+        let parsed = qedo_core::refine::parse(&src, Some(&load));
+        let found: Vec<_> = parsed.diagnostics.iter().map(|d| &d.message).collect();
+        let wanted = refused.map(|what| format!("simple.qed declares {what}"));
+        assert_eq!(found, wanted.iter().collect::<Vec<_>>(), "{src}");
+    }
+}
+
+/// Advice that can be followed: a module cannot say what an actor that takes
+/// the place of its own does.
+#[test]
+fn a_meaning_that_a_module_cannot_give() {
+    let actor = "actor Boss:\n    var got: 0..1 = 0\n";
+    let load = |path: &str| {
+        Ok(match path {
+            "m.qed" => format!("{actor}refines \"simple.qed\"\n"),
+            _ => actor.to_owned(),
+        })
+    };
+    let src = "use \"m.qed\" as M with Boss = Other\nactor Other\n";
+    let parsed = qedo_core::refine::parse(src, Some(&load));
+    let help = "the file is fine alone, but not with what `M` is given here: what takes the \
+                place of an actor needs its variables and steps too";
+    assert_eq!(parsed.diagnostics.len(), 1, "{:?}", parsed.diagnostics);
+    assert_eq!(parsed.diagnostics[0].help.as_deref(), Some(help));
 }

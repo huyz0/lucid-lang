@@ -41,13 +41,13 @@ var r: R = any
 expect "starts like simple.qed": (in r R)
 expect "each step is a step of simple.qed": (always (== r (was r)))
 -----
-error: simple.qed declares `R` differently
+error: simple.qed declares `R` differently: it uses `Small`, which is something else here
  --> 6:9
   |
 6 | refines "simple.qed"
   |         ^^^^^^^^^^^^
 -----
-error: simple.qed declares `R` differently
+error: simple.qed declares `R` differently: it uses `N`, which is something else here
  --> 6:9
   |
 6 | refines "simple.qed" where N means 2
