@@ -111,13 +111,9 @@ impl<'a> Starts<'a> {
             self.last = Some((sizes.clone(), sized));
         }
         let sized = self.last.as_mut().and_then(|(_, sized)| sized.as_mut());
-        let steps = sized.and_then(|sized| sized.follow(rule, start, steps, end));
+        let trace = sized.and_then(|sized| sized.follow(rule, start, steps, end));
         self.left = self.left.saturating_sub(begun.elapsed());
-        Some(Trace {
-            steps: steps?,
-            loop_start: None,
-            failure: None,
-        })
+        trace
     }
 }
 
@@ -140,7 +136,7 @@ impl Size {
         start: &[Held],
         steps: &[Step],
         end: Instant,
-    ) -> Option<Vec<TraceStep>> {
+    ) -> Option<Trace> {
         let parts = shown(&self.m, start);
         let slots = 0..self.m.slots.len();
         let fitting =
@@ -163,7 +159,7 @@ impl Size {
         let mut in_time = (0..)
             .zip(starts)
             .take_while(|(tried, _)| *tried == 0 || time_left(end));
-        in_time.find_map(|(_, state)| {
+        let steps = in_time.find_map(|(_, state)| {
             if !matches!(assumed(m, &state), Ok(true)) {
                 return None;
             }
@@ -174,6 +170,12 @@ impl Size {
             }];
             let ends = |state: &[Value]| broken(m, &checks, state);
             go_on(m, &next, &ends, last, &mut run).then_some(run)
+        })?;
+        let failure = error(m, &checks, &steps.last()?.state);
+        Some(Trace {
+            steps,
+            loop_start: None,
+            failure,
         })
     }
 
@@ -507,6 +509,16 @@ fn checks<'m>(m: &'m Model, rule: Named, start: bool) -> Vec<(&'m E, usize)> {
 fn broken(m: &Model, checks: &[(&E, usize)], state: &[Value]) -> bool {
     let held = |&(e, frame): &(&E, usize)| holds(m, e, frame, state, state, &[], false);
     !checks.iter().all(|check| matches!(held(check), Ok(true)))
+}
+
+/// The error that a broken rule has in a state, unless it is only not true.
+fn error(m: &Model, checks: &[(&E, usize)], state: &[Value]) -> Option<String> {
+    let held = |&(e, frame): &(&E, usize)| holds(m, e, frame, state, state, &[], false);
+    let first = checks
+        .iter()
+        .map(held)
+        .find(|held| !matches!(held, Ok(true)));
+    Some(first?.err()?.message)
 }
 
 /// The name that the checker has for a part of the state, if it has one.
@@ -996,6 +1008,7 @@ var l: list of 0..2 max 3 = [2, 0]
         let src = "var x: 0..9 = any\nvar y: 0..9 = 0\naction Up:\n    x = x + 1\n\
                    action Set:\n    pick n from 1..9\n    when n != x\n    y = n\n\
                    expect \"r\": always x < 5 or y < 9\nexpect \"start\": x < 5\n\
+                   expect \"error\": always 1 / (y - 4) != 2\n\
                    check:\n    explore only where x < 6\n";
         let parsed = qedo_core::parse(src);
         assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
@@ -1039,6 +1052,13 @@ var l: list of 0..2 max 3 = [2, 0]
         // Only one of the states for the hidden parts goes on to the end.
         let hidden = [(None, Some(0)), (Some(5), None), some(5, 9)];
         assert_eq!(follow("r", &hidden).as_deref(), Some(want));
+        // A rule with an error is broken, and the text has the reason.
+        let text = follow("error", &[some(3, 0), some(3, 4)]).expect("a run");
+        assert!(
+            text.ends_with("1. Set: y = 4\n    division by zero\n"),
+            "{text}"
+        );
+        assert_eq!(follow("error", &[some(3, 0), some(3, 5)]), None);
         // A rule about the start says nothing about the others.
         assert!(follow("start", &[some(5, 0)]).is_some());
         assert_eq!(follow("start", &[some(5, 0), some(5, 1)]), None);

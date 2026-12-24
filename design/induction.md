@@ -152,7 +152,7 @@ what make it slow.
 
 | Line | Meaning |
 |---|---|
-| `BROKEN` | The run that is shown breaks the rule. The checker has repeated each of its steps. |
+| `BROKEN` | The rule is false in the last state of the run that is shown, or has an error there. The checker has repeated each step. |
 | `HOLDS for 8 steps` | No run of at most 8 steps breaks the rule at any of the sizes. A longer one may. |
 | `UNKNOWN` | The solver had no answer, the time was up, or the checker did not confirm the run. The line says up to which length no run breaks the rule. |
 | `not covered` | The search leaves the rule out, with the reason. |
@@ -169,9 +169,10 @@ makes a value with such a number. A `pick` from more than a million numbers is
 an error.
 
 The search covers rules about the states of a run and about its first state. It
-does not yet cover `was`, `conserved`, `possible`, deadlocks and runtime errors. A
-run ends where a step has an error. Unlike the proof, the search respects
-`explore only where`. It ignores `max depth`, since `--steps` says how far to look.
+does not yet cover `was`, `conserved`, `possible`, deadlocks and runtime errors
+in steps. A run ends where a step has an error. Unlike the proof, the search
+respects `explore only where`. It ignores `max depth`, since `--steps` says how
+far to look.
 
 ## What it covers
 
