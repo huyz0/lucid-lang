@@ -61,8 +61,9 @@ Bank: 1 run checked, 1 failed
 
 Other reasons: unknown actor, copy or step; the step is not allowed there (guard false, or the process is at another step; the possible steps are listed); a value outside its type. Invariants without temporal operators are checked along the way. Message loss, duplication, ignored messages and clock ticks may happen unlogged between events; `--gap N` also allows up to N unlogged steps of any kind, for code that logs only some steps.
 
-A log can miss a step because the code has no event there, or because a line was lost. Two things help:
+A log can miss a step because the code has no event there, or because a line was lost. Three things help:
 
+- Log the values with the step. If a step was logged without any of the shared variables (those outside an actor) that it changes, a note says so: two threads that overwrote each other's work look the same as two that did not. Ignore it for a step that only takes or releases a lock: a second owner fails anyway, because the model does not allow it.
 - End each run with an `end` event that holds the final state, read from the code when all threads are done. A missing step then often shows, because the logged steps do not lead to that state. Not always: a step that changed nothing, or overwrote another's work, leaves the state that the log explains.
 - `--complete` fails a run (exit 1) unless it starts with an `init` event, finishes with an `end` event, and every event has a `seq` with no number left out. This finds lost lines, not steps without an event in the code, nor a run that is missing entirely. Without the flag, a number left out is only a note.
 
@@ -70,7 +71,7 @@ A run that stops early still conforms: `verify` checks safety only.
 
 ## Finding a race
 
-A log only shows the order that happened. To look for a race, run the same calls in every order. One call does it. In Go, Rust, and Kotlin or Java:
+A log only shows the order that happened. To look for a race, run the same calls in every order. One call does it. In Go, Rust, Kotlin or Java, and TypeScript:
 
 ```go
 qedo.Explore(t, "bank.qed", func(tr *qedo.Tracer) qedo.System {
@@ -105,14 +106,25 @@ Explore.explore("bank.qed") { tracer ->
 }
 ```
 
+```ts
+// import { explore } from "@qedo/trace/explore"
+await explore("bank.qed", (tracer) => {
+  const bank = new Bank(tracer); // logs its steps with the tracer
+  return {
+    calls: { "Teller 1": () => bank.transfer(1), "Teller 2": () => bank.transfer(2) },
+    state: () => ({ alice: bank.alice, bob: bank.bob }),
+  };
+});
+```
+
 1. Log each step as above, with the tracer that the function gets.
-2. Call `tr.Checkpoint(id)` (`tracer.checkpoint(id)` in the others) in the code where another thread may come in between: between a read and the write that relies on it, before taking a lock, around a slow call. Never inside a lock. The number does not matter here. With another tracer a checkpoint does nothing.
-3. A call returns `true` if it took its step and `false` if the code refused. In Rust, `Ok(())` and an `Err` say the same. If a call takes several steps, it returns how many: write `qedo.Call{Name: "…", Run: …}` in Go, return a `usize` in Rust, and use `steps` for `call` in Kotlin and Java.
+2. Call `tr.Checkpoint(id)` (`tracer.checkpoint(id)` in the others, with `await` in TypeScript) in the code where another thread may come in between: between a read and the write that relies on it, before taking a lock, around a slow call. Never inside a lock. The number does not matter here. With another tracer a checkpoint does nothing.
+3. A call returns `true` if it took its step and `false` if the code refused. In Rust, `Ok(())` and an `Err` say the same. If a call takes several steps, it returns how many: write `qedo.Call{Name: "…", Run: …}` in Go, return a `usize` in Rust, use `steps` for `call` in Kotlin and Java, and return a number in TypeScript.
 4. The state holds every variable of the model from the code. One that it leaves out is checked only where a step logs it, so a lost update could look right.
 
 The model needs a copy of the actor for every call. If it checks several sizes, the first one counts: with `check: N in 1..3` only one teller is allowed.
 
-Only one call runs at a time, up to its next checkpoint, so every order can be repeated (`Only: "1,2,2,1"`, `only: Some("1,2,2,1".into())` in Rust, `only("1,2,2,1")` in Kotlin and Java). The test fails with the simplest order that does not follow the model:
+Only one call runs at a time, up to its next checkpoint, so every order can be repeated (`Only: "1,2,2,1"`, `only: Some("1,2,2,1".into())` in Rust, `only("1,2,2,1")` in Kotlin and Java, `{ only: "1,2,2,1" }` in TypeScript). The test fails with the simplest order that does not follow the model:
 
 ```
 explore: 4 of 6 orders fail.
@@ -131,13 +143,13 @@ It also fails when it could not try the orders or trust the logs: a call succeed
 
 The code must do the same each time: it cannot depend on clocks, random numbers or anything that outlives one order, such as a global variable.
 
-Calls that wait for each other, such as a sender and a receiver on a channel, cannot be explored: one of them never gets to run. Threads that the code starts itself must not reach a checkpoint, because only the calls are put in order. The test fails with a message in both cases. A call must wait for the threads it starts: one that goes on after the calls returned may be missed.
+Calls that wait for each other, such as a sender and a receiver on a channel, cannot be explored: one of them never gets to run. Threads that the code starts itself must not reach a checkpoint, because only the calls are put in order. The test fails with a message in both cases. A call must wait for the threads it starts: one that goes on after the calls returned may be missed. In TypeScript, the test must `await` the `explore` call, or it passes before the orders ran. A call must await all that it starts, and parts of it that run at the same time (`Promise.all`) must not reach a checkpoint.
 
 Only one call runs at a time, so this cannot find data races, such as two threads that write a map without a lock. For those, also run the calls at the same time in a normal test with `go test -race`. In Rust, the compiler refuses them outside `unsafe`, but not an atomic `Ordering` that is too weak. For that, use a tool such as `loom`, and `jcstress` on the JVM.
 
-Remove `Only` when the race is fixed. `go test -v`, `cargo test -- --nocapture` and `gradle test -i` show how many orders ran and which calls were refused. Go repeats an old pass (`cached`) if it sees no change: after a new `qedo`, or a change to a model outside the Go module or to one that your model imports, run `go test -count=1`. For Gradle a model is also outside unless it is an input of the `test` task, and the command is `gradle test --rerun` ([how](https://github.com/huyz0/qedo/blob/main/libs/jvm/README.md#finding-a-race)).
+Remove `Only` when the race is fixed. `go test -v`, `cargo test -- --nocapture` and `gradle test -i` show how many orders ran and which calls were refused. Jest shows it always, and `vitest run --reporter=default` does (without the option, Vitest hides it from coding agents). Go repeats an old pass (`cached`) if it sees no change: after a new `qedo`, or a change to a model outside the Go module or to one that your model imports, run `go test -count=1`. For Gradle a model is also outside unless it is an input of the `test` task, and the command is `gradle test --rerun` ([how](https://github.com/huyz0/qedo/blob/main/libs/jvm/README.md#finding-a-race)).
 
-In TypeScript, `qedo schedules` lists the orders and `replay` runs one ([how](https://github.com/huyz0/qedo/blob/main/design/implementation-bindings.md#phase-6--controlled-concurrency-exploration)).
+`qedo schedules` lists orders, and `Replay` or `replay` in the libraries runs one of them without checking it ([how](https://github.com/huyz0/qedo/blob/main/design/implementation-bindings.md#phase-6--controlled-concurrency-exploration)). You need them only to build something of your own.
 
 ## Generated tests
 

@@ -2,7 +2,12 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   // Generated adapters import the package by its name.
-  resolve: { alias: { "@qedo/trace": new URL("./src/index.ts", import.meta.url).pathname } },
+  resolve: {
+    alias: {
+      "@qedo/trace/explore": new URL("./src/explore.ts", import.meta.url).pathname,
+      "@qedo/trace": new URL("./src/index.ts", import.meta.url).pathname,
+    },
+  },
   test: {
     globals: true,
     environment: "node",

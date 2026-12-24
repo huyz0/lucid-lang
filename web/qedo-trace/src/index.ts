@@ -8,6 +8,7 @@
  * - Generated tests: `qedo tests model.qed -o tests.json` writes test
  *   cases; `runTests` or `forEachTest` drive your code through them with an
  *   `Adapter` and report the first difference in each.
+ * - Finding races: `explore` in `@qedo/trace/explore` runs calls in every order.
  *
  * The event format is §8.5 of the Qedo spec.
  */
