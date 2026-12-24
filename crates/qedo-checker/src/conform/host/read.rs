@@ -55,6 +55,11 @@ impl Host {
                     return;
                 }
                 structs.push(is_struct);
+                host.internal |= children(n)
+                    .into_iter()
+                    .filter(|child| child.kind() == "modifiers")
+                    .flat_map(children)
+                    .any(|word| &src[word.byte_range()] == "internal");
                 host.generic |= children(n)
                     .into_iter()
                     .filter(|child| {
@@ -348,7 +353,7 @@ fn method(lang: &str, n: Node, src: &str, host: &str, names: &Names) -> Option<(
         let written = text(ty, src);
         let written = written.trim_start_matches(':');
         let ty = names.resolve(written);
-        if ty != written && ty.contains("=>") {
+        if ty != written {
             let plain = format!("interface {host} {{ {called}: {ty} }}");
             let tree = project::parse(lang, &plain).ok()?;
             let mut found = None;
@@ -707,11 +712,10 @@ fn typescript(ty: &str, names: &Names) -> Gives {
                     "boolean" => Gives::Bool,
                     "void" => Gives::Nothing,
                     "any" | "unknown" => Gives::Undeclared,
-                    // A value or none can mean yes or no.
-                    "undefined" => Gives::Other(ty.to_owned()),
                     part if part == "string" || number("ts", part) => {
                         Gives::Value(vec![ty.to_owned()])
                     }
+                    // Also `undefined`: a value or none can mean yes or no.
                     _ => Gives::Other(ty.to_owned()),
                 })
                 .collect::<Vec<_>>()
@@ -986,6 +990,16 @@ mod tests {
                 (is_struct, generic),
                 "{src}"
             );
+        }
+        for (src, internal) in [
+            ("class A", false),
+            ("internal class A", true),
+            ("@Internal open class A", false),
+            ("@Suppress(\"x\")\ninternal open class A", true),
+            ("internal interface A", true),
+            ("internal class B\nclass A { internal fun f() {} }", false),
+        ] {
+            assert_eq!(find("kt", &[src]).unwrap().internal, internal, "{src}");
         }
         assert!(find("go", &["type B struct{}"]).is_none());
         let twice = find("rs", &["struct A;", "struct A<T>(T);"]).unwrap();

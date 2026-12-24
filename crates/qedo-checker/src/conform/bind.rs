@@ -175,6 +175,15 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
             c.host, c.observe
         ));
     }
+    for name in [c.reset, c.observe] {
+        let waits = host.methods(name).iter().any(|m| m.gives == Gives::Async);
+        if waits {
+            return Err(format!(
+                "{}.{name} is asynchronous. Bind a small method that waits for its result",
+                c.host
+            ));
+        }
+    }
     let mut dispatch = Vec::new();
     let mut attempts = false;
     let mut throws = false;
@@ -294,6 +303,24 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
     // Java: `reset` and `observe` of an adapter cannot throw every exception.
     let checked = |method: &str| host.methods(method).iter().any(|m| m.throws);
     let mut start = format!("target.{}({})", c.reset, init.join(", "));
+    // An error of `reset` must not get lost.
+    let resets = host.methods(c.reset).last().map(|m| &m.gives);
+    match (lang, resets) {
+        ("go", Some(Gives::Error(values))) => {
+            let unused = "_, ".repeat(values.len());
+            start = format!("if {unused}err := a.{start}; err != nil {{\n\t\tpanic(err)\n\t}}");
+        }
+        ("go", _) => start = format!("a.{start}"),
+        ("rs", Some(Gives::Result(_))) => {
+            start = format!(
+                "assert!(self.0.{}({}).is_ok(), \"reset failed\")",
+                c.reset,
+                init.join(", ")
+            );
+        }
+        ("rs", _) => start = format!("self.0.{}({})", c.reset, init.join(", ")),
+        _ => {}
+    }
     if checked(c.reset) {
         start = format!("checked(() -> {{ {start}; return true; }})");
     }
@@ -318,6 +345,7 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
                 },
             )
             .replace("$holder", &holder)
+            .replace("$visible", if host.internal { "internal " } else { "" })
             .replace(
                 "$throws",
                 if attempts || throws {

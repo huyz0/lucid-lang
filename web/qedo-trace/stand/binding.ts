@@ -5,8 +5,8 @@ import { arg, type Adapter, type Step } from "@qedo/trace";
 export class StandBinding implements Adapter {
   constructor(private readonly target: Stand) {}
 
-  reset(s: Step) {
-    this.target.reset(s.state["cups"] as number);
+  async reset(s: Step) {
+    await this.target.reset(s.state["cups"] as number);
   }
 
   async run(s: Step) {
@@ -46,6 +46,6 @@ async function attempt(s: Step, value: boolean, call: () => unknown): Promise<bo
   if (typeof result === "boolean") return result;
   const plain = ["number", "bigint", "string"].includes(typeof result);
   if (value ? plain : result === undefined) return !s.refuse;
-  const advice = plain ? "Declare what it returns in the file that qedo bind reads" : "Return true or false";
+  const advice = plain ? "Declare what it returns in the class or interface that is bound" : "Return true or false";
   throw new Error(`${s.step} returned ${result}, which does not say if the code refused. ${advice}`);
 }

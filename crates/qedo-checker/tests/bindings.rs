@@ -881,6 +881,69 @@ fn adapters_of_java_wrap_checked_exceptions_of_reset_and_observe() {
 }
 
 #[test]
+fn a_reset_is_waited_for_and_cannot_fail_silently() {
+    let state = "int(s.State[\"n\"].(float64))";
+    let go = |result: &str| {
+        let methods =
+            "func (j *Jar) see() int { return 0 }\nfunc (j *Jar) put(k int) error { return nil }";
+        put(
+            "go",
+            &format!("type Jar struct{{}}\nfunc (j *Jar) reset(n int) {result} {{}}\n{methods}"),
+        )
+        .unwrap()
+    };
+    assert!(go("").contains(&format!("{{\n\ta.target.reset({state})\n}}")));
+    assert!(go("error").contains(&format!(
+        "\tif err := a.target.reset({state}); err != nil {{\n\t\tpanic(err)\n\t}}\n}}"
+    )));
+    assert!(go("(int, error)").contains("\tif _, err := a.target.reset("));
+    let rust = |reset: &str| {
+        put("rs", &format!("struct Jar;\nimpl Jar {{ {reset} {{ x }} fn see(&self) -> i64 {{ 1 }} fn put(&mut self, k: i64) -> bool {{ true }} }}"))
+    };
+    let state = "s.state[\"n\"].as_i64().unwrap()";
+    let plain = rust("fn reset(&mut self, n: i64)").unwrap();
+    assert!(
+        plain.contains(&format!("{{\n        self.0.reset({state});\n    }}")),
+        "{plain}"
+    );
+    let fails = rust("fn reset(&mut self, n: i64) -> Result<(), Full>").unwrap();
+    assert!(
+        fails.contains(&format!(
+            "\n        assert!(self.0.reset({state}).is_ok(), \"reset failed\");\n"
+        )),
+        "{fails}"
+    );
+    assert_eq!(
+        rust("async fn reset(&mut self, n: i64)").unwrap_err(),
+        "Jar.reset is asynchronous. Bind a small method that waits for its result"
+    );
+    assert_eq!(
+        put(
+            "kt",
+            "class Jar {\n fun reset(n: Int) {}\n suspend fun see(): Int = 1\n}"
+        )
+        .unwrap_err(),
+        "Jar.see is asynchronous. Bind a small method that waits for its result"
+    );
+    let ts = put(
+        "ts",
+        "export class Jar { async reset(n: number): Promise<void> {} }",
+    )
+    .unwrap();
+    let wait =
+        "  async reset(s: Step) {\n    await this.target.reset(s.state[\"n\"] as number);\n  }\n";
+    assert!(ts.contains(wait), "{ts}");
+}
+
+#[test]
+fn the_adapter_of_an_internal_type_of_kotlin_is_internal() {
+    let internal = put("kt", "internal class Jar").unwrap();
+    assert!(internal.contains("\ninternal class KotlinJarBinding(private val target: Jar)"));
+    let public = put("kt", "class Jar").unwrap();
+    assert!(public.contains("\n\nclass KotlinJarBinding("), "{public}");
+}
+
+#[test]
 fn a_model_name_becomes_a_name_in_code() {
     let m = model("model \"3 jars\"\nvar n: 0..9 = 0\naction put:\n    n = 1\n");
     let source = "// @qedo.model _3_jars Jar\n// @qedo.state n\n// @qedo.reset reset\n\

@@ -113,6 +113,8 @@ pub(super) struct Host {
     pub is_struct: bool,
     /// It has type parameters without defaults.
     pub generic: bool,
+    /// Kotlin: only its own module can see it.
+    pub internal: bool,
     pub package: Option<String>,
     methods: BTreeMap<String, Vec<Method>>,
 }

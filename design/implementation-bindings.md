@@ -45,8 +45,8 @@ A generated test also takes steps that the model does not allow, and the code
 must refuse those. `qedo bind` reads from the declaration of a method how it says no.
 It looks for the type and its methods in one file: the one that you name, or the one
 with the type that the annotations of the model lead to. In Go it reads every file of
-the package, and for a model in the [comments of several files](#phase-9--project-discovery-and-multi-file-contracts)
-all of those. In Rust, a type that is not declared there is taken for a trait, so put the
+the package, but with an attachment or `@bind` the methods must be in the file of the type. For a model in the [comments of several files](#phase-9--project-discovery-and-multi-file-contracts)
+it reads all of those. In Rust, a type that is not declared there is taken for a trait, so put the
 comments for a struct or enum in the file that declares it.
 
 | Language | Result of the method | The code refused if |
@@ -93,6 +93,9 @@ values are refusals. Examples are an object of your own, two `bool` results in G
 an `Option` in a `Result` in Rust, and `boolean | undefined` in TypeScript. Bind a
 small method that returns true or false instead. The command also stops at methods
 that are `async` in Rust or `suspend` in Kotlin.
+
+If the method of reset returns an error or an `Err`, or throws, the test stops with it.
+In TypeScript the adapter waits for its promise.
 
 If a type has several methods of one name, the number and types of the arguments
 decide which one is meant. The command stops if several could take them and have

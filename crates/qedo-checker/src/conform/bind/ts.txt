@@ -4,8 +4,8 @@ $import
 export class $HostBinding implements Adapter {
   constructor(private readonly target: $Host) {}
 
-  reset(s: Step) {
-    this.target.$reset($args);
+  async reset(s: Step) {
+    await this.target.$reset($args);
   }
 
   async run(s: Step) {
