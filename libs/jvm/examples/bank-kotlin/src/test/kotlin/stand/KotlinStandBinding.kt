@@ -12,11 +12,11 @@ class KotlinStandBinding(private val target: Stand) : Adapter {
     override fun run(s: Step) {
         val key = (s.actor()?.plus(".") ?: "") + s.step()
         val accepted = when (key) {
-            "give" -> { val a0 = Math.toIntExact(s.arg("n") as Long); attempt(s) { target.give(a0) } }
-            "pour" -> { val a0 = Math.toIntExact(s.arg("n") as Long); attempt(s) { target.pour(a0) } }
+            "give" -> { val a0 = Math.toIntExact(s.arg("n") as Long); attempt(s, false) { target.give(a0) } }
+            "pour" -> { val a0 = Math.toIntExact(s.arg("n") as Long); attempt(s, false) { target.pour(a0) } }
             // The model does not check: Int.
-            "sell" -> { attempt(s) { target.sell(); !s.refuse() } }
-            "spill" -> attempt(s) { target.spill() }
+            "sell" -> attempt(s, true) { target.sell() }
+            "spill" -> attempt(s, false) { target.spill() }
             else -> error("Unknown action $key")
         }
         check(accepted != s.refuse()) {
@@ -26,7 +26,8 @@ class KotlinStandBinding(private val target: Stand) : Adapter {
 
     // These methods do not declare a Boolean result. An exception is a refusal, and
     // otherwise only the state is compared. Mistakes in the code are not refusals.
-    private fun attempt(s: Step, call: () -> Any?): Boolean {
+    // With `value`, the method is declared to return a number or string.
+    private fun attempt(s: Step, value: Boolean, call: () -> Any?): Boolean {
         val result = try {
             call()
         } catch (e: Exception) {
@@ -40,7 +41,11 @@ class KotlinStandBinding(private val target: Stand) : Adapter {
         return when (result) {
             is Boolean -> result
             is Unit -> !s.refuse()
-            else -> error("${s.step()} returned $result, which does not say if the code refused. Declare its result, or return true or false")
+            is Number, is String, is Char -> {
+                if (!value) error("${s.step()} returned $result, but qedo bind found no declared result for it. Declare one, or return true or false")
+                !s.refuse()
+            }
+            else -> error("${s.step()} returned $result, which does not say if the code refused. Return true or false")
         }
     }
 

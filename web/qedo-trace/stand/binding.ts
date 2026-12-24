@@ -13,11 +13,11 @@ export class StandBinding implements Adapter {
     const key = s.actor ? s.actor + "." + s.step : s.step;
     let accepted: boolean;
     switch (key) {
-      case "give": { const a0 = arg(s, "n") as number; accepted = await attempt(s, () => this.target.give(a0)); break; }
-      case "pour": { const a0 = arg(s, "n") as number; accepted = await attempt(s, () => this.target.pour(a0)); break; }
+      case "give": { const a0 = arg(s, "n") as number; accepted = await attempt(s, false, () => this.target.give(a0)); break; }
+      case "pour": { const a0 = arg(s, "n") as number; accepted = await attempt(s, false, () => this.target.pour(a0)); break; }
       // The model does not check: number.
-      case "sell": { accepted = await attempt(s, async () => { await this.target.sell(); return !s.refuse; }); break; }
-      case "spill": accepted = await attempt(s, () => this.target.spill()); break;
+      case "sell": accepted = await attempt(s, true, () => this.target.sell()); break;
+      case "spill": accepted = await attempt(s, false, () => this.target.spill()); break;
       default: throw new Error("unknown action " + key);
     }
     if (accepted !== !s.refuse) {
@@ -33,7 +33,8 @@ export class StandBinding implements Adapter {
 
 // These methods do not declare a Boolean result. An exception is a refusal, and
 // otherwise only the state is compared. Mistakes in the code are not refusals.
-async function attempt(s: Step, call: () => unknown): Promise<boolean> {
+// With `value`, the method is declared to return a number or string.
+async function attempt(s: Step, value: boolean, call: () => unknown): Promise<boolean> {
   let result: unknown;
   try {
     result = await call();
@@ -43,6 +44,8 @@ async function attempt(s: Step, call: () => unknown): Promise<boolean> {
     return false;
   }
   if (typeof result === "boolean") return result;
-  if (result === undefined) return !s.refuse;
-  throw new Error(`${s.step} returned ${result}, which does not say if the code refused. Declare its result, or return true or false`);
+  const plain = ["number", "bigint", "string"].includes(typeof result);
+  if (value ? plain : result === undefined) return !s.refuse;
+  const advice = plain ? "Declare its result in the file that qedo bind reads" : "Return true or false";
+  throw new Error(`${s.step} returned ${result}, which does not say if the code refused. ${advice}`);
 }

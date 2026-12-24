@@ -704,17 +704,17 @@ fn exceptions_are_refusals_only_without_a_boolean_result() {
     assert!(java.contains("public void run(Step s) throws Exception {"));
     assert!(java.contains(
         "case \"put\" -> { var a0 = Math.toIntExact((Long) s.arg(\"k\")); \
-         yield attempt(s, () -> target.put(a0)); }"
+         yield attempt(s, false, () -> target.put(a0)); }"
     ));
     assert!(
-        java.contains("boolean attempt(Step s, JarCall call)"),
+        java.contains("boolean attempt(Step s, boolean value, JarCall call)"),
         "{java}"
     );
 
     let kotlin = put("kt", "class Jar { fun put(k: Int) {} }").unwrap();
     assert!(kotlin.contains(
         "\"put\" -> { val a0 = Math.toIntExact(s.arg(\"k\") as Long); \
-         attempt(s) { target.put(a0) } }"
+         attempt(s, false) { target.put(a0) } }"
     ));
     assert!(kotlin.contains("private fun attempt("), "{kotlin}");
     let kotlin = put("kt", "class Jar { fun put(k: Int): Boolean = true }").unwrap();
@@ -728,7 +728,7 @@ fn exceptions_are_refusals_only_without_a_boolean_result() {
         .unwrap();
         assert!(ts.contains(
             "case \"put\": { const a0 = arg(s, \"k\") as number; \
-             accepted = await attempt(s, () => this.target.put(a0)); break; }"
+             accepted = await attempt(s, false, () => this.target.put(a0)); break; }"
         ));
         assert!(ts.contains("async function attempt("), "{ts}");
     }
@@ -744,25 +744,37 @@ fn exceptions_are_refusals_only_without_a_boolean_result() {
 fn values_that_do_not_say_are_named_in_the_adapter() {
     for (lang, declaration, expected) in [
         (
+            "go",
+            "type Jar struct{}\nfunc (j *Jar) put(k int) (int, string) { return 0, \"\" }",
+            "\tcase \"put\":\n\t\t// The model does not check: int, string.\n\t\t\
+             // The method does not say if it refused: only the state is compared.\n",
+        ),
+        (
+            "rs",
+            "struct Jar; impl Jar { fn put(&mut self, k: i64) -> i64 { k } }",
+            "            // The model does not check: i64.\n            \
+             // The method does not say if it refused: only the state is compared.\n",
+        ),
+        (
             "java",
             "class Jar { Integer put(int k) { return null; } }",
             "// The model does not check: Integer.\n      case \"put\" -> { \
              var a0 = Math.toIntExact((Long) s.arg(\"k\")); \
-             yield attempt(s, () -> { target.put(a0); return !s.refuse(); }); }\n",
+             yield attempt(s, true, () -> target.put(a0)); }\n",
         ),
         (
             "kt",
             "class Jar { fun put(k: Int): String = \"\" }",
             "// The model does not check: String.\n            \"put\" -> { \
              val a0 = Math.toIntExact(s.arg(\"k\") as Long); \
-             attempt(s) { target.put(a0); !s.refuse() } }\n",
+             attempt(s, true) { target.put(a0) } }\n",
         ),
         (
             "ts",
             "class Jar { put(k: number): string | number { return k } }",
             "// The model does not check: string|number.\n      case \"put\": { \
              const a0 = arg(s, \"k\") as number; accepted = await attempt(s, \
-             async () => { await this.target.put(a0); return !s.refuse; }); break; }\n",
+             true, () => this.target.put(a0)); break; }\n",
         ),
     ] {
         let code = put(lang, declaration).unwrap();
@@ -833,7 +845,7 @@ fn types_and_methods_that_do_not_fit_are_refused_with_advice() {
     }
     // Only the method that takes the arguments counts.
     let other = "class Jar { fun put(): Boolean = true\n fun put(k: Int) {} }";
-    assert!(put("kt", other).unwrap().contains("attempt(s)"));
+    assert!(put("kt", other).unwrap().contains("attempt(s, false)"));
     // TypeScript and Java have defaults for type parameters.
     assert!(put("java", "class Jar<T> {}").is_ok());
     assert!(put("ts", "class Jar<T = string> {}").is_ok());

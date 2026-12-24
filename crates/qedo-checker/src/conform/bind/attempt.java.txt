@@ -4,14 +4,16 @@
 
   // These methods are not declared to return true or false. An exception is a refusal, and
   // otherwise only the state is compared. Mistakes in the code are not refusals.
-  private static boolean attempt(Step s, $HostCall call) throws Exception {
-    return attempt(s, () -> {
+  // With `value`, the method is declared to return a number or string.
+  private static boolean attempt(Step s, boolean value, $HostCall call) throws Exception {
+    return attempt(s, false, () -> {
       call.run();
       return !s.refuse();
     });
   }
 
-  private static boolean attempt(Step s, java.util.concurrent.Callable<?> call) throws Exception {
+  private static boolean attempt(Step s, boolean value, java.util.concurrent.Callable<?> call)
+      throws Exception {
     Object result;
     try {
       result = call.call();
@@ -23,6 +25,8 @@
       return false;
     }
     if (result instanceof Boolean accepted) return accepted;
+    boolean plain = result instanceof Number || result instanceof String || result instanceof Character;
+    if (value && plain) return !s.refuse();
     throw new IllegalStateException(s.step() + " returned " + result + ", which does not say if the code refused");
   }
 

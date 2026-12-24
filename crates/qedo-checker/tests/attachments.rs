@@ -183,7 +183,10 @@ fn discovery_requires_a_standalone_model_and_unique_methods() {
             &[&[command], &with[..], &choice[..], output].concat(),
             false,
         );
-        assert!(error.contains("Bank is a struct"), "{command}: {error}");
+        assert!(
+            error.contains("Bank is not an interface"),
+            "{command}: {error}"
+        );
     }
     p.write("bank.go","package bank\ntype Bank interface { Reset(int,int); Observe()(int,int); Transfer(int) bool }\n");
     p.cli(&args, true);

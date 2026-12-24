@@ -94,8 +94,8 @@ impl Attachment {
             Some(methods) => methods,
             None if struct_methods(lang, source, host)?.is_some() => {
                 return Err(format!(
-                    "{host} is a struct: with an attachment, this command needs an interface \
-                     or a trait"
+                    "{host} is not an interface or a trait, which this command needs with an \
+                     attachment"
                 ))
             }
             None => return Err(format!("missing host {host}")),
@@ -218,7 +218,7 @@ pub(super) fn struct_methods<'a>(
         stack.extend(n.named_children(&mut n.walk()));
         let name = n.child_by_field_name("name");
         let owner = match (lang, n.kind()) {
-            ("go", "type_spec") | ("rs", "struct_item") => {
+            ("go", "type_spec") | ("rs", "struct_item" | "enum_item" | "union_item") => {
                 found |= name.is_some_and(|id| &src[id.byte_range()] == host);
                 continue;
             }

@@ -367,12 +367,6 @@ fn take(lang: &str, gives: &Gives, k: &str, method: &str, args: &[String]) -> St
     let attempted = format!("{method}({})", names.join(", "));
     let failed = "if err != nil && !s.Refuse {\n\t\t\t\
                   return fmt.Errorf(\"refused enabled action: %w\", err)\n\t\t}";
-    // The state must stay as it was if the model refuses, so this accepts both.
-    let ignored = match lang {
-        "java" => format!("() -> {{ target.{attempted}; return !s.refuse(); }}"),
-        "kt" => format!("{{ target.{attempted}; !s.refuse() }}"),
-        _ => format!("async () => {{ await this.target.{attempted}; return !s.refuse; }}"),
-    };
     let silent = "// The method does not say if it refused: only the state is compared.";
     let unseen = |tabs: &str, types: &[String]| {
         if types.is_empty() {
@@ -381,6 +375,17 @@ fn take(lang: &str, gives: &Gives, k: &str, method: &str, args: &[String]) -> St
             format!("{tabs}// The model does not check: {}.\n", types.join(", "))
         }
     };
+    let values = match gives {
+        Gives::Value(types) => types.as_slice(),
+        _ => &[],
+    };
+    let value = !values.is_empty();
+    let tabs = match lang {
+        "go" => "\t\t",
+        "java" | "ts" => "      ",
+        _ => "            ",
+    };
+    let named = unseen(tabs, values);
     let go = |types: &[String]| {
         format!(
             "\tcase {k}:\n{}\t\t{}",
@@ -390,27 +395,19 @@ fn take(lang: &str, gives: &Gives, k: &str, method: &str, args: &[String]) -> St
     };
     match (lang, gives) {
         ("java", Gives::Bool) => format!("      case {k} -> target.{call};"),
-        ("java", Gives::Value(ty)) => format!(
-            "{}      case {k} -> {{ {read}yield attempt(s, {ignored}); }}",
-            unseen("      ", std::slice::from_ref(ty))
-        ),
         ("java", _) if args.is_empty() => {
-            format!("      case {k} -> attempt(s, () -> target.{call});")
+            format!("{named}      case {k} -> attempt(s, {value}, () -> target.{call});")
         }
-        ("java", _) => {
-            format!("      case {k} -> {{ {read}yield attempt(s, () -> target.{attempted}); }}")
-        }
-        ("kt", Gives::Bool) => format!("            {k} -> target.{call}"),
-        ("kt", Gives::Value(ty)) => format!(
-            "{}            {k} -> {{ {read}attempt(s) {ignored} }}",
-            unseen("            ", std::slice::from_ref(ty))
+        ("java", _) => format!(
+            "{named}      case {k} -> {{ {read}yield attempt(s, {value}, () -> target.{attempted}); }}"
         ),
+        ("kt", Gives::Bool) => format!("            {k} -> target.{call}"),
         ("kt", _) if args.is_empty() => {
-            format!("            {k} -> attempt(s) {{ target.{call} }}")
+            format!("{named}            {k} -> attempt(s, {value}) {{ target.{call} }}")
         }
-        ("kt", _) => {
-            format!("            {k} -> {{ {read}attempt(s) {{ target.{attempted} }} }}")
-        }
+        ("kt", _) => format!(
+            "{named}            {k} -> {{ {read}attempt(s, {value}) {{ target.{attempted} }} }}"
+        ),
         ("rs", Gives::Bool) => format!("            {k} => self.0.{call},"),
         ("rs", Gives::Result(value)) => format!(
             "{}            {k} => self.0.{call}.is_ok(),",
@@ -424,7 +421,7 @@ fn take(lang: &str, gives: &Gives, k: &str, method: &str, args: &[String]) -> St
             unseen("            ", std::slice::from_ref(value))
         ),
         ("rs", _) => format!(
-            "            {silent}\n            {k} => {{\n                \
+            "{named}            {silent}\n            {k} => {{\n                \
              self.0.{call};\n                !s.refuse\n            }}"
         ),
         ("go", Gives::Bool) => format!("\tcase {k}:\n\t\taccepted = a.target.{call}"),
@@ -440,18 +437,14 @@ fn take(lang: &str, gives: &Gives, k: &str, method: &str, args: &[String]) -> St
             go(n)
         ),
         ("go", _) => {
-            format!("\tcase {k}:\n\t\t{silent}\n\t\ta.target.{call}\n\t\taccepted = !s.Refuse")
+            format!("\tcase {k}:\n{named}\t\t{silent}\n\t\ta.target.{call}\n\t\taccepted = !s.Refuse")
         }
         (_, Gives::Bool) => format!("      case {k}: accepted = await this.target.{call}; break;"),
-        (_, Gives::Value(ty)) => format!(
-            "{}      case {k}: {{ {read}accepted = await attempt(s, {ignored}); break; }}",
-            unseen("      ", std::slice::from_ref(ty))
+        _ if args.is_empty() => format!(
+            "{named}      case {k}: accepted = await attempt(s, {value}, () => this.target.{call}); break;"
         ),
-        _ if args.is_empty() => {
-            format!("      case {k}: accepted = await attempt(s, () => this.target.{call}); break;")
-        }
         _ => format!(
-            "      case {k}: {{ {read}accepted = await attempt(s, () => this.target.{attempted}); break; }}"
+            "{named}      case {k}: {{ {read}accepted = await attempt(s, {value}, () => this.target.{attempted}); break; }}"
         ),
     }
 }

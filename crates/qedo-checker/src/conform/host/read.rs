@@ -598,7 +598,9 @@ fn go(result: Option<Node>, src: &str, names: &Names) -> Gives {
         [rest @ .., "error"] if values(rest) => Gives::Error(unseen(rest)),
         ["bool"] => Gives::Bool,
         [rest @ .., "bool"] if values(rest) => Gives::ValueBool(unseen(rest)),
-        all if all.iter().all(|ty| *ty == "string" || number("go", ty)) => Gives::Nothing,
+        all if all.iter().all(|ty| *ty == "string" || number("go", ty)) => {
+            Gives::Value(unseen(all))
+        }
         _ => Gives::Other(text(result, src)),
     }
 }
@@ -654,8 +656,9 @@ fn rust(ty: &str, names: &Names) -> Gives {
         "Result" => Gives::Result(Some(value)),
         "Option" => Gives::Option(value),
         "bool" => Gives::Bool,
-        "()" | "String" | "&str" | "&'static str" => Gives::Nothing,
-        _ if number("rs", name) => Gives::Nothing,
+        "()" => Gives::Nothing,
+        "String" | "&str" | "&'static str" => Gives::Value(vec![resolved]),
+        _ if number("rs", name) => Gives::Value(vec![resolved]),
         _ => other(),
     }
 }
@@ -676,7 +679,9 @@ fn jvm(lang: &str, ty: &str) -> Gives {
     match short(ty) {
         "boolean" | "Boolean" => Gives::Bool,
         "void" | "Unit" => Gives::Nothing,
-        ty if ty == "String" || character(ty) || number(lang, ty) => Gives::Value(ty.to_owned()),
+        ty if ty == "String" || character(ty) || number(lang, ty) => {
+            Gives::Value(vec![ty.to_owned()])
+        }
         _ => Gives::Other(ty.to_owned()),
     }
 }
@@ -704,7 +709,9 @@ fn typescript(ty: &str, names: &Names) -> Gives {
                     "any" | "unknown" => Gives::Undeclared,
                     // A value or none can mean yes or no.
                     "undefined" => Gives::Other(ty.to_owned()),
-                    part if part == "string" || number("ts", part) => Gives::Value(ty.to_owned()),
+                    part if part == "string" || number("ts", part) => {
+                        Gives::Value(vec![ty.to_owned()])
+                    }
                     _ => Gives::Other(ty.to_owned()),
                 })
                 .collect::<Vec<_>>()
@@ -764,10 +771,10 @@ mod tests {
                 "(a, b string, ok bool)",
                 ValueBool(all(&["string", "string"])),
             ),
-            ("(a, b int64)", Nothing),
-            ("uint8", Nothing),
-            ("rune", Nothing),
-            ("float32", Nothing),
+            ("(a, b int64)", Value(all(&["int64", "int64"]))),
+            ("uint8", Value(all(&["uint8"]))),
+            ("rune", Value(all(&["rune"]))),
+            ("float32", Value(all(&["float32"]))),
             ("(error, bool)", other("(error,bool)")),
             ("(bool, bool)", other("(bool,bool)")),
             ("(bool, int, error)", other("(bool,int,error)")),
@@ -836,8 +843,8 @@ mod tests {
             ("-> anyhow::Result<bool>", ResultBool),
             ("-> Option<Coin>", Option("Coin".into())),
             ("-> Option<bool>", other("Option<bool>")),
-            ("-> &'static str", Nothing),
-            ("-> i64", Nothing),
+            ("-> &'static str", Value(all(&["&'static str"]))),
+            ("-> i64", Value(all(&["i64"]))),
             ("-> Coin", other("Coin")),
             ("-> Vec<bool>", other("Vec<bool>")),
         ];
@@ -869,10 +876,10 @@ mod tests {
             &[
                 Bool,
                 Nothing,
-                Value("int".into()),
+                Value(all(&["int"])),
                 other("Coin"),
                 Bool,
-                Value("String".into()),
+                Value(all(&["String"])),
                 other("int[]"),
                 Bool,
                 Bool,
@@ -894,7 +901,7 @@ mod tests {
                 Nothing,
                 other("Boolean?"),
                 other("List<T>"),
-                Value("Long".into()),
+                Value(all(&["Long"])),
                 Bool,
                 Nothing,
                 Bool,
@@ -922,7 +929,7 @@ mod tests {
                 Nothing,
                 Undeclared,
                 Bool,
-                Value("number".into()),
+                Value(all(&["number"])),
                 other("boolean|undefined"),
                 Undeclared,
                 other("Coin"),
@@ -930,7 +937,7 @@ mod tests {
                 Bool,
                 other("Promise<Alias|string>"),
                 other("a generator"),
-                Value("number|string".into()),
+                Value(all(&["number|string"])),
                 Nothing,
                 Bool,
                 other("number|undefined"),
@@ -940,7 +947,7 @@ mod tests {
         let src = "interface A { a(): boolean; b(n: number): void }";
         check("ts", src, &[Bool, Nothing]);
         let src = "export abstract class A { abstract a(): Promise<string>; }";
-        check("ts", src, &[Value("Promise<string>".into())]);
+        check("ts", src, &[Value(all(&["Promise<string>"]))]);
     }
 
     #[test]
@@ -1063,7 +1070,7 @@ mod tests {
         assert_eq!(gives("b", &[]).gives, Gives::Nothing);
         assert_eq!(gives("b", &[Int]).gives, Gives::Bool);
         assert_eq!(gives("c", &[Int]).gives, Gives::Nothing);
-        assert_eq!(gives("d", &[Int]).gives, Gives::Value("int".into()));
+        assert_eq!(gives("d", &[Int]).gives, Gives::Value(all(&["int"])));
         assert_eq!(
             host.method("e", &[Int]).unwrap_err(),
             "has several methods called e with different results that could take \
