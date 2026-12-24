@@ -1,0 +1,14 @@
+# The id of a helper is a client, and a helper equals it. All of them are
+# written the same in TLA+.
+const Names = {ana, ben}
+var x: 0..1 = 0
+actor Client in Names:
+    action Do:
+        x = 1 - x
+actor Helper in Client:
+    action Go:
+        when me == me.id
+        x = 1 - x
+expect "a helper": always (all h in Helper: h == h.id)
+expect "other way round": always (all h in Helper: h.id == h)
+expect "a client": always (all h in Helper: (some c in Client: h.id == c))

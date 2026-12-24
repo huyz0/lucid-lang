@@ -348,11 +348,7 @@ impl Detailed {
                 Kind::Tuple(parts.collect::<Option<_>>()?)
             }
             ExprKind::Record { name, .. } => Kind::Record(name.name.clone()),
-            ExprKind::Call { callee, .. } => match &callee.kind {
-                ExprKind::Name(f) if bound.iter().any(|(name, _)| *name == f.name) => return None,
-                ExprKind::Name(f) => self.kind_of_call(&f.name, seen)?,
-                _ => return None,
-            },
+            ExprKind::Call { callee, args } => self.kind_of_use(callee, args, bound, seen)?,
             ExprKind::Index { base, index } => match self.kind_of(base, bound, seen)? {
                 // `Client[1]`
                 Kind::Set(one) | Kind::List(one) => *one,
@@ -424,12 +420,96 @@ impl Detailed {
         kind.small()
     }
 
-    /// The kind of what a function gives.
-    fn kind_of_call(&self, name: &str, seen: &mut Kinds) -> Option<Kind> {
-        let Some(def) = self.defs.get(name) else {
-            let number = ["len", "min", "max", "abs"].contains(&name);
-            return number.then_some(Kind::Number);
+    /// The kind of what a function gives for these values.
+    fn kind_of_use(
+        &self,
+        callee: &Expr,
+        args: &[Arg],
+        bound: &[(String, Option<Kind>)],
+        seen: &mut Kinds,
+    ) -> Option<Kind> {
+        let ExprKind::Name(f) = &callee.kind else {
+            return None;
         };
+        if bound.iter().any(|(name, _)| *name == f.name) {
+            return None;
+        }
+        let kinds = args.iter().map(|a| self.kind_of(&a.value, bound, seen));
+        let kinds: Vec<_> = kinds.collect();
+        match self.defs.get(&f.name) {
+            // It can give a copy where the type says a name.
+            Some(def) if !self.takes(def, args, &kinds, seen) => None,
+            Some(_) => self.kind_of_call(&f.name, seen),
+            None => self.kind_of_function(&f.name, &kinds),
+        }
+    }
+
+    /// Whether these values are of the kinds that the types of a function say.
+    fn takes(&self, def: &DefDecl, args: &[Arg], kinds: &[Option<Kind>], seen: &mut Kinds) -> bool {
+        args.iter().zip(kinds).enumerate().all(|(i, (arg, kind))| {
+            let param = match &arg.name {
+                Some(n) => def.params.iter().find(|p| p.name.name == n.name),
+                None => def.params.get(i),
+            };
+            let ty = param.and_then(|p| self.kind_of_type(&p.ty, seen));
+            ty.zip(kind.as_ref())
+                .is_some_and(|(ty, kind)| self.mixed(&ty) || kind.fits(&ty) && !self.mixed(kind))
+        })
+    }
+
+    /// The kind of what a function of the language gives.
+    fn kind_of_function(&self, name: &str, kinds: &[Option<Kind>]) -> Option<Kind> {
+        let first = || kinds.first()?.clone();
+        Some(match name {
+            "len" | "min" | "max" | "abs" => Kind::Number,
+            "first" | "last" => first()?.inside()?,
+            "rest" | "without" | "closure" => first()?,
+            "with" => first()?.join(kinds.get(1)?.clone()?.set()),
+            "append" => first()?.join(Kind::List(Box::new(kinds.get(1)?.clone()?))),
+            "powerset" => first()?.set(),
+            "keys" => first()?.inside()?.set(),
+            "values" => match first()? {
+                Kind::Map(both) => Kind::List(Box::new(both.1)),
+                _ => return None,
+            },
+            _ => return None,
+        })
+    }
+
+    /// Whether a name may be an id of a copy of some `actor A in S`.
+    pub fn is_id(&self, name: &str) -> bool {
+        self.members.values().any(|e| self.has_name(e, name))
+    }
+
+    fn has_name<'e>(&'e self, mut e: &'e Expr, name: &str) -> bool {
+        // A constant that means itself is an error that the checker reports.
+        for _ in 0..MOST_CALLS {
+            match &e.kind {
+                ExprKind::Name(n) if self.members.contains_key(&n.name) => return false,
+                ExprKind::Name(n) => match self.stands_for(&n.name, 0) {
+                    Some(meaning) => e = meaning,
+                    None => return true,
+                },
+                _ => break,
+            }
+        }
+        match &e.kind {
+            ExprKind::Set(es) => es.iter().any(|e| match &e.kind {
+                ExprKind::Name(n) if self.stands_for(&n.name, 0).is_none() => n.name == name,
+                ExprKind::Int(_) | ExprKind::Tuple(_) => false,
+                _ => true,
+            }),
+            ExprKind::Binary {
+                op: BinaryOp::Range,
+                ..
+            } => false,
+            _ => true,
+        }
+    }
+
+    /// The kind of what a definition gives.
+    fn kind_of_call(&self, name: &str, seen: &mut Kinds) -> Option<Kind> {
+        let def = self.defs.get(name)?;
         // Apart from the names, so a definition that uses itself ends.
         let key = format!("{name}()");
         if let Some(kind) = seen.get(&key) {

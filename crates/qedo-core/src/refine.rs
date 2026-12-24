@@ -19,7 +19,7 @@ mod steady;
 use crate::ast::*;
 use crate::{Diagnostic, LineIndex, Span};
 use process::Process;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use steady::{room, Detailed, From, Kind, Not};
 
@@ -147,8 +147,10 @@ fn refines(
         fresh: 0,
         before: false,
         typed: Cell::new(MOST_NAMES),
+        open: RefCell::default(),
         failed: 0,
         strict: false,
+        unclear: false,
         busy: vec![],
     };
     if let Some(first) = parsed.diagnostics.first() {
@@ -342,11 +344,15 @@ struct Simple<'a> {
     before: bool,
     /// How many more names [`Simple::ty_of`] may look up.
     typed: Cell<usize>,
+    /// The names whose types it looks for now.
+    open: RefCell<BTreeSet<String>>,
     /// The paths of a process so far that end in `fail`.
     failed: usize,
     /// Something is of another kind in the detailed model, so a rule must not
     /// compare different kinds of values.
     strict: bool,
+    /// Whether the last value that a variable got may have to change.
+    unclear: bool,
 }
 
 /// A variable of the simpler model. An actor with several copies has a map
@@ -408,12 +414,16 @@ struct Local {
 struct Of {
     ty: Option<TypeExpr>,
     kind: Option<Kind>,
+    /// Whether these may be wrong: only a part of the value was looked at.
+    guess: bool,
 }
 
 impl std::convert::From<TypeExpr> for Of {
     fn from(ty: TypeExpr) -> Of {
-        let (ty, kind) = (Some(ty), None);
-        Of { ty, kind }
+        Of {
+            ty: Some(ty),
+            ..Of::default()
+        }
     }
 }
 
@@ -423,6 +433,9 @@ struct Env {
     vars: BTreeMap<String, Expr>,
     locals: Vec<Local>,
     me: Option<Me>,
+    /// Variables that an earlier statement gave a value with copies in it that
+    /// may have to turn into their ids.
+    unclear: BTreeSet<String>,
 }
 
 #[derive(Clone)]
@@ -576,6 +589,17 @@ impl Simple<'_> {
         if !self.strict && self.own.members.is_empty() {
             return None;
         }
+        let whole = || self.own.typed(&self.ty_of(e, env)?);
+        self.own.seeing(e, &self.seen(env, true)).or_else(whole)
+    }
+
+    /// The same without a guess.
+    fn sure(&self, e: &Expr, env: &Env) -> Option<Kind> {
+        self.own.seeing(e, &self.seen(env, false))
+    }
+
+    /// The kinds of the names that a copy sees.
+    fn seen(&self, env: &Env, guess: bool) -> Vec<(String, Option<Kind>)> {
         let typed = |ty: &TypeExpr| self.own.typed(ty);
         let mut names = vec![];
         if let Some(Me { actor, .. }) = &env.me {
@@ -589,22 +613,27 @@ impl Simple<'_> {
         }
         for Local { name, of, .. } in &env.locals {
             let kind = || of.ty.as_ref().and_then(typed);
-            names.push((name.clone(), of.kind.clone().or_else(kind)));
+            let kind = of.kind.clone().or_else(kind);
+            names.push((name.clone(), kind.filter(|_| guess || !of.guess)));
         }
-        let whole = || typed(&self.ty_of(e, env)?);
-        self.own.seeing(e, &names).or_else(whole)
+        names
     }
 
     fn of(&self, e: &Expr, env: &Env) -> Of {
-        let (ty, kind) = (self.ty_of(e, env), self.kind(e, env));
-        Of { ty, kind }
+        Of {
+            ty: self.ty_of(e, env),
+            kind: self.kind(e, env),
+            guess: self.sure(e, env).is_none(),
+        }
     }
 
     /// The same for what a collection holds.
     fn item(&self, collection: &Expr, env: &Env) -> Of {
-        let kind = self.kind(collection, env).and_then(Kind::inside);
-        let ty = self.element(collection, env);
-        Of { ty, kind }
+        Of {
+            ty: self.element(collection, env),
+            kind: self.kind(collection, env).and_then(Kind::inside),
+            guess: self.sure(collection, env).is_none(),
+        }
     }
 
     /// Whether the simpler model itself compares values of different kinds,
@@ -1367,7 +1396,8 @@ impl Simple<'_> {
                         for (name, i) in names.iter().zip(0..) {
                             let part = self.index(value.clone(), self.mk(ExprKind::Int(i)));
                             let (ty, kind) = (types.next(), kinds.next());
-                            path.env.local(&name.name, part, Of { ty, kind });
+                            let guess = of.guess;
+                            path.env.local(&name.name, part, Of { ty, kind, guess });
                         }
                     }
                 }
@@ -1412,8 +1442,9 @@ impl Simple<'_> {
                 return Ok(out);
             }
             StmtKind::Assign { target, op, value } => {
+                let kind = self.sure(value, &path.env);
                 let value = self.expr(value, &path.env)?;
-                self.assign(target, *op, value, &mut path)?;
+                self.assign(target, *op, (value, kind), &mut path)?;
             }
             _ => return self.unsupported(s.span, "this statement"),
         }
@@ -1427,6 +1458,10 @@ impl Simple<'_> {
             return Ok(false);
         }
         // A value of a union or a record type is none.
+        // Neither is a value of ids that the name is not one of.
+        if !self.own.is_id(&name.name) {
+            return Ok(false);
+        }
         let present = of.ty.as_ref().and_then(|ty| self.present(ty));
         if present.is_some_and(|ty| self.resolve(&ty).1.is_some()) {
             return Ok(false);
@@ -1515,7 +1550,13 @@ impl Simple<'_> {
         Ok(())
     }
 
-    fn assign(&mut self, target: &Expr, op: AssignOp, value: Expr, path: &mut Path) -> Res<()> {
+    fn assign(
+        &mut self,
+        target: &Expr,
+        op: AssignOp,
+        value: (Expr, Option<Kind>),
+        path: &mut Path,
+    ) -> Res<()> {
         // From the variable to the part that changes.
         let mut places = vec![];
         let mut root = target;
@@ -1531,6 +1572,10 @@ impl Simple<'_> {
         };
         places.reverse();
         let old = path.env.vars[&var.key].clone();
+        if places.is_empty() && copy.is_none() && matches!(op, AssignOp::Set) {
+            path.env.unclear.remove(&var.key);
+        }
+        self.unclear = false;
         let new = match copy {
             None => self.change(old, &var.ty, &places, op, value, path)?,
             Some((copy, set)) => {
@@ -1542,6 +1587,9 @@ impl Simple<'_> {
             }
         };
         self.small(&new, target.span)?;
+        if self.unclear {
+            path.env.unclear.insert(var.key.clone());
+        }
         path.env.vars.insert(var.key, new);
         Ok(())
     }
@@ -1728,16 +1776,16 @@ impl Simple<'_> {
                 Some(self.a(TypeKind::Tuple(types.collect::<Option<_>>()?)))
             }
             ExprKind::Set(es) => {
-                let one = es.iter().find_map(|e| self.find_type(e, env))?;
+                let one = self.common_type(es, env)?;
                 Some(self.set(one))
             }
             ExprKind::List(es) => {
-                let one = es.iter().find_map(|e| self.find_type(e, env))?;
+                let one = self.common_type(es, env)?;
                 Some(self.list(one))
             }
             ExprKind::MapLit(pairs) => {
-                let key = pairs.iter().find_map(|(k, _)| self.find_type(k, env))?;
-                let value = pairs.iter().find_map(|(_, v)| self.find_type(v, env))?;
+                let key = self.common_type(pairs.iter().map(|(k, _)| k), env)?;
+                let value = self.common_type(pairs.iter().map(|(_, v)| v), env)?;
                 Some(self.map(key, value))
             }
             ExprKind::Comprehension {
@@ -1808,7 +1856,7 @@ impl Simple<'_> {
                 op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Union | BinaryOp::Intersect,
                 lhs: a,
                 rhs: b,
-            } => self.find_type(a, env).or_else(|| self.find_type(b, env)),
+            } => self.common_type([&**a, &**b], env),
             ExprKind::Quantifier {
                 kind: QuantKind::Choose,
                 domain,
@@ -1823,6 +1871,23 @@ impl Simple<'_> {
             }
             _ => None,
         }
+    }
+
+    /// The type of all of these, as far as it is plain to see: none if two of
+    /// them are of different kinds.
+    fn common_type<'e>(
+        &self,
+        es: impl IntoIterator<Item = &'e Expr>,
+        env: &Env,
+    ) -> Option<TypeExpr> {
+        let mut types = es.into_iter().filter_map(|e| self.find_type(e, env));
+        let first = types.next()?;
+        let kind = self.own.typed(&first);
+        let fits = |ty: TypeExpr| {
+            let other = self.own.typed(&ty);
+            kind.as_ref().zip(other).is_none_or(|(a, b)| a.fits(&b))
+        };
+        types.all(fits).then_some(first)
     }
 
     /// The type with this variant.
@@ -1861,8 +1926,10 @@ impl Simple<'_> {
 
     /// The types of names that go through a collection.
     fn inside(&self, names: &[Ident], domain: &Expr, env: &Env) -> Env {
-        let (ty, kind) = (self.element_of(domain, env), None);
-        let of = Of { ty, kind };
+        let of = Of {
+            ty: self.element_of(domain, env),
+            ..Of::default()
+        };
         let mut inner = env.clone();
         for n in names {
             inner.local(&n.name, self.name(&n.name), of.clone());
@@ -1897,13 +1964,25 @@ impl Simple<'_> {
 
     /// The type of what a name gives that is no variable.
     fn returns(&self, name: &str, env: &Env) -> Option<TypeExpr> {
+        let def = self.def(name, env);
+        if def.is_none() && !self.consts.contains_key(name) {
+            let known = self.values.contains(name);
+            return known.then(|| self.union(name).unwrap_or_else(|| self.scalar()));
+        }
         let left = self.typed.get().checked_sub(1)?;
+        // What uses itself says nothing new about its type.
+        if !self.open.borrow_mut().insert(name.into()) {
+            return None;
+        }
         self.typed.set(left);
-        let Some(d) = self.def(name, env) else {
-            return match self.consts.get(name) {
-                Some(value) => self.find_type(value, &Env::default()),
-                None => self.values.contains(name).then(|| self.scalar()),
-            };
+        let found = self.gives(name, def, env);
+        self.open.borrow_mut().remove(name);
+        found
+    }
+
+    fn gives(&self, name: &str, def: Option<DefDecl>, env: &Env) -> Option<TypeExpr> {
+        let Some(d) = def else {
+            return self.find_type(self.consts.get(name)?, &Env::default());
         };
         // As in `inline`, a definition of the model does not see the copy.
         let own = |me: &&Me| self.actors[&me.actor].defs.contains_key(name);
@@ -1939,20 +2018,22 @@ impl Simple<'_> {
         ty: &TypeExpr,
         places: &[&Expr],
         op: AssignOp,
-        value: Expr,
+        value: (Expr, Option<Kind>),
         path: &mut Path,
     ) -> Res<Expr> {
         let Some((place, rest)) = places.split_first() else {
-            let new = match op {
-                AssignOp::Set => value,
-                AssignOp::Add => self.binary(BinaryOp::Add, old, value),
-                AssignOp::Sub => self.binary(BinaryOp::Sub, old, value),
+            let (value, kind) = value;
+            let (new, kind) = match op {
+                AssignOp::Set => (value, kind),
+                AssignOp::Add => (self.binary(BinaryOp::Add, old, value), Some(Kind::Number)),
+                AssignOp::Sub => (self.binary(BinaryOp::Sub, old, value), Some(Kind::Number)),
             };
             // A step of the simpler model keeps to its types.
             if let Some(fits) = self.fits(ty, new.clone(), false)? {
                 path.parts.push(Part::Holds(fits));
             }
-            return Ok(new);
+            let stored = self.stored(ty, kind.as_ref(), &new);
+            return Ok(stored.unwrap_or(new));
         };
         let (ty, def) = self.resolve(ty);
         match (&place.kind, &ty.kind, def) {
@@ -1995,6 +2076,121 @@ impl Simple<'_> {
             }
             _ => self.unsupported(place.span, "an assignment to this"),
         }
+    }
+
+    /// What a variable of this type holds after it was given `value`, if that
+    /// is something else: copies of an `actor A in S` turn into their members
+    /// of `S`, also inside a collection.
+    fn stored(&mut self, ty: &TypeExpr, kind: Option<&Kind>, value: &Expr) -> Option<Expr> {
+        if self.own.members.is_empty() {
+            return None;
+        }
+        let to = self.own.typed(ty);
+        let clean = |to: &Kind, kind: &Kind| !self.own.mixed(kind) && kind.fits(to);
+        if to.zip(kind).is_some_and(|(to, kind)| clean(&to, kind)) {
+            return None;
+        }
+        let (ty, def) = self.resolve(ty);
+        let inside = |kind: Option<&Kind>| kind.cloned().and_then(Kind::inside);
+        match &ty.kind {
+            TypeKind::Optional(t) => {
+                let new = self.stored(t, kind, value)?;
+                let none = self.mk(ExprKind::None);
+                let is = self.eq(self.maybe(value.clone()), none.clone());
+                Some(self.cond(is, none, new))
+            }
+            TypeKind::Set(t) | TypeKind::List { elem: t, .. } => {
+                let x = self.new_name("x");
+                let new = self.stored(t, inside(kind).as_ref(), &self.name(&x.name))?;
+                let list = matches!(ty.kind, TypeKind::List { .. });
+                Some(self.mk(ExprKind::Comprehension {
+                    kind: match list {
+                        true => CollectionKind::List,
+                        false => CollectionKind::Set,
+                    },
+                    element: Box::new(new),
+                    value: None,
+                    names: vec![x],
+                    domain: Box::new(value.clone()),
+                    filter: None,
+                }))
+            }
+            TypeKind::Map { key, value: t } => {
+                let kinds = match kind {
+                    Some(Kind::Map(both)) => (Some(&both.0), Some(&both.1)),
+                    _ => (None, None),
+                };
+                let k = self.new_name("k");
+                let at = self.name(&k.name);
+                let old = self.index(value.clone(), at.clone());
+                let new_key = self.stored(key, kinds.0, &at);
+                let new = self.stored(t, kinds.1, &old);
+                if new_key.is_none() && new.is_none() {
+                    return None;
+                }
+                Some(self.mk(ExprKind::Comprehension {
+                    kind: CollectionKind::Map,
+                    element: Box::new(new_key.unwrap_or(at)),
+                    value: Some(Box::new(new.unwrap_or(old))),
+                    names: vec![k],
+                    domain: Box::new(value.clone()),
+                    filter: None,
+                }))
+            }
+            TypeKind::Tuple(ts) => {
+                let mut parts = vec![];
+                let mut changed = false;
+                for (i, t) in (0..).zip(ts) {
+                    let kind = match kind {
+                        Some(Kind::Tuple(kinds)) => kinds.get(i as usize),
+                        _ => None,
+                    };
+                    let part = self.index(value.clone(), self.mk(ExprKind::Int(i)));
+                    let new = self.stored(t, kind, &part);
+                    changed |= new.is_some();
+                    parts.push(new.unwrap_or(part));
+                }
+                changed.then(|| self.mk(ExprKind::Tuple(parts)))
+            }
+            TypeKind::Named(n) if self.actors.contains_key(&n.name) => None,
+            // A record or a variant does this for its fields.
+            TypeKind::Named(_) if def.is_some() => None,
+            _ => self.member_of(&ty, kind, value),
+        }
+    }
+
+    /// The same for a value that is no collection.
+    fn member_of(&mut self, ty: &TypeExpr, kind: Option<&Kind>, value: &Expr) -> Option<Expr> {
+        let id = self.field(value.clone(), "id");
+        let to = self.own.typed(ty);
+        let may_be = |actor: &String| match kind {
+            Some(Kind::Copy(own)) => own == actor,
+            Some(Kind::Mixed) | None => {
+                let ids = self.own.ids(actor).zip(to.as_ref());
+                ids.is_none_or(|(ids, to)| ids.fits(to) || self.own.mixed(to))
+            }
+            Some(_) => false,
+        };
+        let actors: Vec<_> = self.own.members.keys().filter(|a| may_be(a)).collect();
+        let sure = matches!(kind, Some(Kind::Copy(_)));
+        let mut new = None;
+        for actor in actors {
+            let copies = &self.actors[actor];
+            match (&copies.ids, &copies.set) {
+                (Ids::Own, _) => {}
+                (Ids::Field, Some(_)) if sure => return Some(id),
+                (Ids::Field, Some(set)) => {
+                    let is = self.binary(BinaryOp::In, value.clone(), set.clone());
+                    let other = new.unwrap_or_else(|| value.clone());
+                    new = Some(self.cond(is, id.clone(), other));
+                }
+                _ => {
+                    self.unclear = true;
+                    return None;
+                }
+            }
+        }
+        new
     }
 
     fn cond(&self, cond: Expr, then: Expr, otherwise: Expr) -> Expr {
@@ -2122,6 +2318,10 @@ impl Simple<'_> {
                 Some(self.binary(BinaryOp::And, known, has))
             }
             TypeKind::List { elem, max } => {
+                if self.declared.contains("len") {
+                    let what = "a list where the detailed model declares its own `len`";
+                    return self.unsupported(ty.span, what);
+                }
                 let max = self.expr(max, &Env::default())?;
                 let len = self.call("len", vec![value.clone()]);
                 let len = self.binary(BinaryOp::Le, len, max);
@@ -2441,7 +2641,7 @@ impl Simple<'_> {
         let own = env.me.as_ref().map(|me| format!("{}.{name}", me.actor));
         if own.is_none_or(|key| !env.vars.contains_key(&key)) {
             if let Some(d) = self.def(name, env) {
-                return self.inline(&d, vec![], n.span, env);
+                return self.inline(&d, vec![], &[], n.span, env);
             }
         }
         let e = Expr::new(ExprKind::Name(n.clone()), n.span);
@@ -2467,6 +2667,10 @@ impl Simple<'_> {
         let Some(value) = env.vars.get(&var.key).cloned() else {
             return self.unsupported(span, "a variable here");
         };
+        if env.unclear.contains(&var.key) {
+            let what = "a variable that this step gave a copy of an actor before";
+            return self.unsupported(span, what);
+        }
         Ok(match copy {
             Some(copy) => self.index(value, copy),
             None => value,
@@ -2543,7 +2747,8 @@ impl Simple<'_> {
             new.push(Arg { name, value });
         }
         if let Some(d) = self.def(&f.name, env) {
-            return self.inline(&d, new, e.span, env);
+            let kinds: Vec<_> = args.iter().map(|a| self.sure(&a.value, env)).collect();
+            return self.inline(&d, new, &kinds, e.span, env);
         }
         // A function of the language stays as it is.
         match (
@@ -2551,6 +2756,10 @@ impl Simple<'_> {
             self.declared.contains(&f.name),
         ) {
             (true, _) => drop(self.known(f, f.span)?),
+            (false, true) if crate::modules::FUNCTIONS.contains(&f.name.as_str()) => {
+                let what = format!("`{}` where the detailed model declares its own", f.name);
+                return self.unsupported(f.span, &what);
+            }
             (false, true) => return self.undeclared(f),
             _ => {}
         }
@@ -2573,7 +2782,14 @@ impl Simple<'_> {
     }
 
     /// The body of a `def` with values for its parameters.
-    fn inline(&mut self, d: &DefDecl, args: Vec<Arg>, span: Span, env: &Env) -> Res<Expr> {
+    fn inline(
+        &mut self,
+        d: &DefDecl,
+        args: Vec<Arg>,
+        kinds: &[Option<Kind>],
+        span: Span,
+        env: &Env,
+    ) -> Res<Expr> {
         if self.busy.contains(&d.name.name) {
             return self.unsupported(span, "a `def` that uses itself");
         }
@@ -2588,10 +2804,15 @@ impl Simple<'_> {
             let what = format!("the wrong number of values for `{}`", d.name.name);
             return self.stop(span, &what);
         }
-        for (arg, p) in args.into_iter().zip(&d.params) {
+        for ((arg, p), kind) in args.into_iter().zip(&d.params).zip(kinds) {
             let name = arg.name.map_or(p.name.name.clone(), |n| n.name);
             let ty = d.params.iter().find(|p| p.name.name == name);
-            let of = ty.map(|p| p.ty.clone().into()).unwrap_or_default();
+            // A parameter takes any value, whatever its type.
+            let of = Of {
+                ty: ty.map(|p| p.ty.clone()),
+                kind: kind.clone(),
+                guess: kind.is_none(),
+            };
             inner.locals.push(Local {
                 name,
                 value: arg.value,

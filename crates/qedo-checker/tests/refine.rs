@@ -1652,3 +1652,119 @@ refines \"simple.qed\" where v means w, u means x, s means t, p means q, o means
         );
     }
 }
+
+/// A later line of a step sees the names that a variable took for the copies
+/// that it was given.
+#[test]
+fn copies_that_a_step_reads_again() {
+    let model = |set: &str, test: &str| {
+        format!(
+            "const Names = {{ana, ben}}\n\
+             var one: Names = ben\nvar maybe: Names or none = none\n\
+             var s: set of Names = {{}}\nvar p: (Names, 0..1) = (ben, 0)\n\
+             var l: list of (Names, 0..1) max 2 = []\n\
+             var m: map Names to 0..1 = {{ana: 0, ben: 0}}\n\
+             var g: map 0..1 to set of Names = {{0: {{}}, 1: {{}}}}\n\
+             var q: (0..1, set of Names) = (0, {{}})\nvar hit: bool = false\n\
+             def id(x: Names) = x\ndef pair(x: Names) = {{x}}\n\
+             actor Client in Names:\n    var own: set of Names = {{}}\n    \
+             action Visit:\n        {}\n        hit = {test}\n",
+            set.replace("; ", "\n        ")
+        )
+    };
+    for (set, test) in [
+        ("one = me", "{one} == {ana}"),
+        ("maybe = me", "[maybe] == [ana]"),
+        ("maybe = none if hit else me", "{maybe} == {ana}"),
+        ("s = {me}", "s == {ana}"),
+        ("s = with(s, me)", "ana in s"),
+        ("s = with({ana}, me)", "len(s) == 1"),
+        ("s = s | {me, ben}", "s == {ben}"),
+        ("s = Names; s = s - {me}", "ben in s"),
+        ("s = without(Names, me)", "ben in s"),
+        ("s = pair(me)", "s == {ana}"),
+        ("s = {id(me)}", "s == {ana}"),
+        ("s = {x for x in Client}", "s == Names"),
+        (
+            "s = (fold t from {} for c in Client: with(t, c))",
+            "s == Names",
+        ),
+        ("let t = with(s, me); s = t", "s == {ana}"),
+        ("p = (me, 1)", "p == (ana, 1)"),
+        ("p[0] = me", "p == (ana, 0)"),
+        ("l = [(me, 1), (ben, 0)]", "l[0] == (ana, 1)"),
+        (
+            "l = append(l, (me, 1)) if l == [] else l",
+            "l == [(ana, 1)]",
+        ),
+        ("m = {c: 1 for c in Client}", "m[me.id] == 1"),
+        ("m = {c: 1 for c in Client}", "keys(m) == Names"),
+        ("g[0] = {me}", "g[0] == {ana}"),
+        ("g = {0: {me}, 1: {ben}}", "g[0] == g[1]"),
+        ("q = (0, {me})", "q == (0, {ana})"),
+        ("own = {me}", "own == {ana}"),
+    ] {
+        let simple = model(set, test);
+        assert_eq!(refines(&simple, &simple), Ok([true, true]), "{simple}");
+        // The detailed model has the other answer.
+        let other = model(set, &format!("not ({test})"));
+        assert_eq!(refines(&simple, &other), Ok([true, false]), "{simple}");
+    }
+    // The ids are of another kind in the detailed model, so what the variable
+    // holds is not clear.
+    let model = |copies: &str, test: &str| {
+        format!(
+            "actor Client {copies}\nvar s: set of 1..2 = {{}}\nvar hit: bool = false\n\
+             action Go:\n    s = {{1}}\n    hit = {test}\n"
+        )
+    };
+    let simple = model("in (1..2)", "1 in s").replace("{1}", "{c for c in Client}");
+    let error = refines(&simple, &model("in {ana, ben}", "true")).unwrap_err();
+    assert!(
+        error.contains("this step gave a copy of an actor before"),
+        "{error}"
+    );
+}
+
+/// A name of a union is no name of a copy.
+#[test]
+fn variants_are_no_copies() {
+    let model = |next: &str| {
+        format!(
+            "const Names = {{ana, ben}}\ntype Reply = Yes(n: 0..1) | No\n\
+             actor Client in Names:\n    def d = 1\nvar b: bool = false\nvar hits: 0..2 = 0\n\
+             def next = No if b else Yes(n: 1)\naction Flip:\n    b = not b\naction Answer:\n    \
+             {next}\n    match m:\n        case No:\n            hits = 1\n        \
+             case Yes(n: x):\n            hits = 1 + x\n"
+        )
+    };
+    for next in [
+        "let m = No if b else Yes(n: 1)",
+        "let m = Yes(n: 1) if b else No",
+        "let m = next",
+        "pick m from {No, Yes(n: 1)}",
+        "pick m from [Yes(n: 0), No]",
+    ] {
+        let model = model(next);
+        assert_eq!(refines(&model, &model), Ok([true, true]), "{model}");
+    }
+    // These may be copies of two actors.
+    let mixed = "const Names = {ana, ben}\nactor Client in Names:\n    def d = 1\n\
+                 actor Helper in Client:\n    action Do:\n        \
+                 pick z from {Helper[Client[ben]], Client[ana]}\n        match z.id:\n            \
+                 case ana:\n                hits = 1\nvar hits: 0..1 = 0\n";
+    let error = refines(mixed, mixed).unwrap_err();
+    assert!(error.contains("may be a copy"), "{error}");
+}
+
+/// The rules use `len`, which the detailed model may not declare.
+#[test]
+fn a_function_with_the_name_of_one_of_the_language() {
+    let detailed = "def len(x: 0..3) = 0\nvar l: list of 0..1 max 3 = [1, 1, 1]\n";
+    let simple = "var l: list of 0..1 max 2 = any\n";
+    let error = refines(simple, detailed).unwrap_err();
+    assert!(error.contains("declares its own `len`"), "{error}");
+    let simple = "var l: list of 0..1 max 2 = []\naction Go:\n    when len(l) == 0\n    l = []\n";
+    let error = refines(simple, detailed).unwrap_err();
+    assert!(error.contains("`len` where the detailed"), "{error}");
+}

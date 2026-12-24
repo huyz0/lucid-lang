@@ -257,24 +257,26 @@ pub(super) fn goes(m: &Model, from: &Ty, to: &Ty) -> bool {
 /// one of `actor A in S` as its element of `S`, with which it counts as equal
 /// only when they are compared directly, at the `top`.
 pub(super) fn confuses(m: &Model, a: &Ty, b: &Ty, top: bool) -> bool {
-    let keyed =
-        |t: &Ty| matches!(t, Ty::Actor { actor, .. } if m.actors[*actor as usize].keys.is_some());
-    let of_copies = |t: &Ty| match t {
-        Ty::Actor { actor, .. } => {
-            (m.actors[*actor as usize].keys.iter().flatten()).any(|k| matches!(k, Value::Actor(..)))
-        }
-        _ => false,
+    // The actor whose copies are the elements of `S`.
+    let of = |actor: u32| match keys(m, actor) {
+        Some(Ty::Actor { actor, .. }) => Some(actor),
+        _ => None,
     };
     let inner = |a: &Ty, b: &Ty| confuses(m, a, b, false);
     let fields = |a: &[(u32, Ty)], b: &[(u32, Ty)]| a.iter().zip(b).any(|(x, y)| inner(&x.1, &y.1));
     match (a, b) {
         (Ty::Optional(a), b) | (b, Ty::Optional(a)) => confuses(m, a, b, top),
         (Ty::Actor { actor: x, .. }, Ty::Actor { actor: y, .. }) => x != y,
-        (Ty::Actor { .. }, other) | (other, Ty::Actor { .. }) => match keyed(a) || keyed(b) {
-            // One whose element of `S` is a copy too equals only that one.
-            true => !is_nothing(other) && (!top || of_copies(a) || of_copies(b)),
-            false => numbers(other).is_some(),
-        },
+        (Ty::Actor { actor, .. }, other) | (other, Ty::Actor { actor, .. }) => {
+            match (plain(m, other), &m.actors[*actor as usize].keys) {
+                // The id of a copy can be a copy too.
+                (Some(Ty::Actor { actor: id, .. }), _) => {
+                    id != *actor && !(top && of(*actor) == Some(id))
+                }
+                (_, None) => numbers(other).is_some(),
+                (_, Some(_)) => !is_nothing(other) && (!top || of(*actor).is_some()),
+            }
+        }
         (Ty::Set(a), Ty::Set(b)) | (Ty::List(a, _), Ty::List(b, _)) => inner(a, b),
         (Ty::Map(a, x), Ty::Map(b, y)) => inner(a, b) || inner(x, y),
         (Ty::Tuple(a), Ty::Tuple(b)) => a.iter().zip(b).any(|(x, y)| inner(x, y)),

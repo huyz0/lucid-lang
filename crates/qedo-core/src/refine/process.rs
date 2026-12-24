@@ -266,8 +266,8 @@ impl Simple<'_> {
                 (_, Some(_)) => Whole::Other,
                 // The values of a constant can also be variants.
                 (ty, None) => match ty.kind {
-                    // The checker does not count the two values.
-                    TypeKind::Named(n) if n.name == "bool" => Whole::Other,
+                    // The checker does not count the values.
+                    TypeKind::Named(n) if matches!(n.name.as_str(), "bool" | "int") => Whole::Other,
                     TypeKind::Named(_) => {
                         wholes.remove(name);
                         continue;

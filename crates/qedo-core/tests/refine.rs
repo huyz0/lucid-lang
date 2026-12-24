@@ -290,7 +290,7 @@ actor Client count 2:
         ("((1, me) if true else (1, s))[1] == me", 0),
         // Functions that look for a value.
         ("with(cs, me) == cs", 2),
-        ("with(cs, s) == cs", 1),
+        ("with(cs, s) == cs", 0),
         ("without(cs, me) == cs", 2),
         ("with(busy, me) == busy", 0),
         ("reachable(cc, me, me)", 1),

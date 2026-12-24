@@ -1,0 +1,39 @@
+const Ids = 1..2
+const Kinds = {1, ana}
+var v: Kinds = 1
+var n: 0..1 = 0
+action Go:
+    match v:
+        case 1:
+            n = 1
+-----
+const Ids = 1..2
+const Kinds = {1, 2}
+var v: Kinds = 1
+var n: 0..1 = 0
+action Go:
+    match v:
+        case 1:
+            n = 1
+=====
+const Ids = {ana, ben}
+const Kinds = {1, 2}
+var v: Kinds = 1
+var n: 0..1 = 0
+refines "simple.qed"
+=====
+const Ids = (set ana ben)
+const Kinds = (set 1 2)
+var v: Kinds = 1
+var n: 0..1 = 0
+expect "starts like simple.qed": (and (== v 1) (== n 0))
+expect "each step is a step of simple.qed": (always (or (or (and (== v (was v)) (== n (was n))) (and (== (was v) 1) (and (in 1 (.. 0 1)) (and (== v (was v)) (== n 1))))) (and (not (and (== (was v) 1) true)) (and (== v (was v)) (== n (was n))))))
+looks at the kinds of values 1 times
+-----
+const Ids = (set ana ben)
+const Kinds = (set 1 2)
+var v: Kinds = 1
+var n: 0..1 = 0
+expect "starts like simple.qed": (and (== v 1) (== n 0))
+expect "each step is a step of simple.qed": (always (or (or (and (== v (was v)) (== n (was n))) (and (== (was v) 1) (and (in 1 (.. 0 1)) (and (== v (was v)) (== n 1))))) (and (not (and (== (was v) 1) true)) (and (== v (was v)) (== n (was n))))))
+looks at the kinds of values 3 times
