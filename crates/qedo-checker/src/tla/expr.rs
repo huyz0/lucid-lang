@@ -1756,6 +1756,7 @@ impl Writer<'_> {
             }
             Pat::Variant(name, fields) => {
                 let ty = types::plain(self.m, &x.ty).unwrap_or_else(nothing);
+                let ty = self.as_elements(ty);
                 if matches!(ty, Ty::Optional(_)) {
                     out.push(bool_x(format!("{} # none", x.at(OPERATOR)), COMPARE));
                 }
@@ -1766,8 +1767,7 @@ impl Writer<'_> {
                 let s = match present(&ty) {
                     Ty::Union(_) => format!("{}.type = {}", x.atom(), self.sym(*name)),
                     Ty::OneOf(_) => format!("{} = {}", x.at(OPERATOR), self.sym(*name)),
-                    // Nothing else is this name, not even a copy that is
-                    // written the same.
+                    // Nothing else is this name.
                     _ => "FALSE".into(),
                 };
                 out.push(bool_x(s, COMPARE));
@@ -1891,12 +1891,29 @@ impl Writer<'_> {
         }
     }
 
+    /// `t`, or for copies of an `actor A in S` the type of their elements of
+    /// `S`, as which they are written.
+    fn as_elements(&self, t: Ty) -> Ty {
+        match t {
+            Ty::Optional(t) => Ty::Optional(Box::new(self.as_elements(*t))),
+            Ty::Actor { actor, .. } => match &self.m.actors[actor as usize].keys {
+                Some(keys) => {
+                    let keys = one_of(keys.iter().cloned());
+                    types::plain(self.m, &keys).unwrap_or(t)
+                }
+                None => t,
+            },
+            t => t,
+        }
+    }
+
     /// Whether a message of type `t` may match `p`, which is no value, as far
     /// as its kind says.
     pub fn may_hold(&self, t: &Ty, p: &Pat) -> bool {
         match p {
             Pat::Variant(..) => {
-                !matches!(present(t), Ty::Actor { .. }) && crate::infer::may_match(t, p)
+                let t = self.as_elements(t.clone());
+                !matches!(present(&t), Ty::Actor { .. }) && crate::infer::may_match(self.m, &t, p)
             }
             _ => true,
         }

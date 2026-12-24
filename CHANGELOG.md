@@ -46,6 +46,7 @@ If you used the repository before this release, these names, results and rules c
 - When both branches of an `if` end with a `then` of a different name and the same step follows, a process is now only at the name that it came by. It used to be at both, so a rule about one of them saw the other's states too, and `(progress)` on one counted for both.
 - `x.lo = 1` or `x[0] = 1`, where the type of `x` is a constant set of records, tuples, lists or maps, is now allowed when the whole new value is in the set. It used to look for the 1 itself in the set, so it reported errors that were none, and a set such as `{Cfg { lo: 0 }, 3}` let `x.lo = 3` pass.
 - A constant set of copies, as in `const Some = {A[red]}`, can now be a type when `A` is an `actor A in S`. A set of tuples, lists, sets or maps with elements of `S` now takes copies inside such values too, as `S` itself does.
+- A message that names a copy of an `actor A in S` only by its element, as in `on Hi(red) from net`, `S sends Hi(from: red)`, `case red:` or `ignore red`, now matches the copy `A[red]`. It never matched, so the handler never ran and `never` rules held whatever was sent.
 
 ### Mistakes that are now errors
 

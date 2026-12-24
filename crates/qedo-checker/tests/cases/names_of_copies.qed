@@ -1,0 +1,47 @@
+# `Bee(b: red)` is the message with `B[red]`, also in a handler, a `match` and a
+# channel that carries the copies themselves.
+model "Names of copies in messages"
+const N = {red, blue}
+type Other = green | red2
+actor B in N
+type Msg = Bee(b: B) | Maybe(b: B or none) | Nam(b: N)
+channel c: Msg max 3
+channel d: B max 1
+actor S:
+    process:
+        send Bee(b: B[red]) on c
+        send Maybe(b: B[blue]) on c
+        send Maybe(b: none) on c
+        send B[blue] on d
+actor R:
+    var got: 0..3 = 0
+    var who: B = B[red]
+    var saw: 0..3 = 0
+    on Bee(b: red) from c:
+        got += 1
+    on Maybe(b: blue) from c:
+        got += 1
+    on Maybe(b: none) from c:
+        got += 1
+    on blue from d:
+        who = B[blue]
+    action Look:
+        when saw == 0
+        match who:
+            case red:
+                saw = 1
+            case blue:
+                saw = 2
+expect "sent": possible R.got == 3
+expect "saw 1": possible R.saw == 1
+expect "saw 2": possible R.saw == 2
+expect "a": never (S sends Bee(b: red))
+expect "b": never (S sends Bee(b: blue))
+expect "c": never (S sends blue)
+expect "d": never (S sends red)
+expect "e": never (R receives blue)
+expect "f": never (R receives Maybe(b: blue))
+expect "g": never (R receives Maybe(b: red))
+expect "h": never (S sends Bee(b: red2))
+check:
+    deadlock off

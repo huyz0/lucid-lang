@@ -52,7 +52,7 @@ Record(events, progress) ==
     /\ matched_4' = (IF \E e \in Elems(events): e.kind = "receive" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"nums"} /\ e.msg = 2 THEN {1} ELSE {})
     /\ matched_5' = (IF \E e \in Elems(events): e.kind = "receive" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"nums"} /\ e.msg = 1 THEN {1} ELSE {})
     /\ matched_6' = (IF \E e \in Elems(events): e.kind = "receive" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"sets"} /\ e.msg = {1} THEN {1} ELSE {})
-    /\ matched_7' = (IF \E e \in Elems(events): e.kind = "receive" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {} /\ e.msg = "a" THEN {1} ELSE {})
+    /\ matched_7' = (IF \E e \in Elems(events): e.kind = "receive" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"idle"} /\ e.msg = "a" THEN {1} ELSE {})
     /\ matched_8' = (IF \E e \in Elems(events): e.kind = "receive" /\ e.actor = "S" /\ e.id = 1 THEN {1} ELSE {}) \cup (IF 1 \in matched_8 /\ (\E e \in Elems(events): e.kind = "receive" /\ e.actor = "S" /\ e.id = 1) THEN {2} ELSE {}) \cup (matched_8 \cap {1})
 
 Tell(self) ==
@@ -79,7 +79,7 @@ On_p ==
     /\ idle # <<>>
     /\ LET msg == Head(idle)
        IN  /\ Len(work) < 1
-           /\ g' = (IF FALSE THEN 1 ELSE IF TRUE THEN 0 ELSE g)
+           /\ g' = (IF msg = "a" THEN 1 ELSE IF TRUE THEN 0 ELSE g)
            /\ work' = Append(work, [type |-> "Go", n |-> 1])
            /\ idle' = Tail(idle)
            /\ UNCHANGED <<n, nums, sets, refs>>

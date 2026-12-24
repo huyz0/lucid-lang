@@ -681,7 +681,7 @@ impl Compiler<'_> {
     /// Reports a pattern that matches no message of channel `chan`.
     pub fn message_fits(&mut self, chan: u32, pat: &Pat, span: Span) {
         let ch = &self.m.channels[chan as usize];
-        if !infer::may_match(&ch.msg_ty, pat) {
+        if !infer::may_match(&self.m, &ch.msg_ty, pat) {
             let (name, ty) = (ch.name.clone(), ch.msg_ty.clone());
             let ty = ty.show(self.synced());
             self.error(

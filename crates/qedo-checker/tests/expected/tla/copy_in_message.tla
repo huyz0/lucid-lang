@@ -35,7 +35,7 @@ Record(events, progress) ==
     /\ matched' = (IF \E e \in Elems(events): e.kind = "send" /\ e.actor = "B" /\ e.id = "red" /\ e.msg.type = "Bee" /\ e.msg.b = "red" THEN {1} ELSE {})
     /\ matched_2' = (IF \E e \in Elems(events): e.kind = "receive" /\ e.actor = "A" /\ e.id = 2 /\ e.msg.type = "Hi" /\ e.msg.n = 2 THEN {1} ELSE {})
     /\ matched_3' = (IF \E e \in Elems(events): e.kind = "send" /\ e.actor = "B" /\ e.id = "red" /\ e.msg.type = "Bee" /\ e.msg.b = "red" THEN {1} ELSE {})
-    /\ matched_4' = (IF \E e \in Elems(events): e.kind = "send" /\ e.actor = "B" /\ e.id = "red" /\ e.msg.type = "Bee" /\ FALSE THEN {1} ELSE {})
+    /\ matched_4' = (IF \E e \in Elems(events): e.kind = "send" /\ e.actor = "B" /\ e.id = "red" /\ e.msg.type = "Bee" /\ e.msg.b = "green" THEN {1} ELSE {})
 
 S(self) ==
     /\ Len(c) < 1

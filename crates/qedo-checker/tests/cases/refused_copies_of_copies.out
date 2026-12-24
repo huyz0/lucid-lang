@@ -1,0 +1,13 @@
+Checking "Copies of copies as messages"
+  ✓ "m: assertion" holds
+  ✗ "all" fails: no reachable state satisfies it
+  ✗ "e" fails after 3 steps:
+    0. initial state: got = 0, S is at start, c = [], d = [], k (monitor) = 0
+    1. S ran step start, sent Bee(b: C[B[red]]), sent B[blue], sent B[red], sent End: S is done, c = [Bee(b: C[B[red]]), End], d = [B[blue], B[red]], k (monitor) = 1
+    2. R ignores a message: d = [B[red]]
+    3. R received B[red]: got = 3, d = []
+    the pattern is complete here
+  ✓ "f" holds
+  ✓ no runtime errors
+4 reachable states, 3 steps, longest shortest path 3.
+Never happened: R.on Bee, R ignores a message.
