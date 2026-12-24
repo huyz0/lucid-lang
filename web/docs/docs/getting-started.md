@@ -84,7 +84,7 @@ cargo install --git https://github.com/huyz0/qedo qedo-checker
 qedo check road-crossing.qed
 ```
 
-It exits with 0 when every rule holds and 1 when one fails. [Checking models](generated/checking.md) lists the other results.
+It exits with 0 when every rule holds and 1 when one fails. [Command line](command-line.md) lists the other results and commands.
 
 AI coding agents can learn Qedo from a skill:
 
@@ -94,6 +94,7 @@ npx skills add huyz0/qedo
 
 ## Where to go next
 
+- [Your first file](learn/first-file.mdx) starts from the very beginning, with a jar of cookies.
 - [Examples](generated/examples.md) has complete models, from a lock to two-phase commit.
 - [Language reference](generated/language.md) describes every type, operator and statement.
 - [Properties](generated/properties.md) shows how to say "always", "eventually" and "leads to".

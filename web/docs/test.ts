@@ -44,26 +44,45 @@ for (const file of readdirSync(join(here, "docs"), { recursive: true, encoding: 
 
 // What the pages say that Qedo prints must be what it prints: for the last whole
 // model above it, together with the last fragment since then, if any.
+const z3 = !spawnSync("z3", ["--version"]).error;
+if (!z3) console.warn("Z3 is not installed, so the proofs on the pages were not tried.");
 let outputs = 0;
 for (const file of readdirSync(join(here, "docs"), { recursive: true, encoding: "utf8" })) {
   if (!/\.mdx?$/.test(file) || file.startsWith("generated")) continue;
   const text = readFileSync(join(here, "docs", file), "utf8");
   let model = "",
     fragment = "";
+  const run = (command: string) => {
+    const path = join(folder, `output${outputs++}.qed`);
+    writeFileSync(path, `${model}\n${fragment}`);
+    return spawnSync(qedo, [command, path], { encoding: "utf8" }).stdout;
+  };
   for (const [, language, body = ""] of text.matchAll(/^```(qedo|text)[^\n]*\n([\s\S]*?)^```$/gm)) {
     if (language === "qedo") {
       if (studioHash(body)) [model, fragment] = [body, ""];
       else fragment = body;
+    } else if (model && z3 && /, for every /.test(body)) {
+      // Which example Z3 finds depends on its version, so compare the verdicts.
+      const verdicts = (lines: string): string[] =>
+        lines.match(/^(PROVED|NOT PROVED|BROKEN) .*/gm) ?? [];
+      const printed = verdicts(run("induct"));
+      assert.ok(verdicts(body).length);
+      for (const line of verdicts(body)) assert.ok(printed.includes(line), `${file}: ${line}`);
     } else if (model && /^[✓✗] /.test(body)) {
-      const path = join(folder, `output${outputs++}.qed`);
-      writeFileSync(path, `${model}\n${fragment}`);
-      const { stdout } = spawnSync(qedo, ["check", path], { encoding: "utf8" });
+      const stdout = run("check");
       const plain = (lines: string) => lines.replace(/^ +/gm, "").trim();
       assert.ok(plain(stdout).includes(plain(body)), `${file}:\n${body}\nQedo prints:\n${stdout}`);
     }
   }
 }
-assert.ok(outputs >= 7, `Only ${outputs} printed results found`);
+assert.ok(outputs >= 8, `Only ${outputs} printed results found`);
+
+// The command line page names every command.
+const usage = spawnSync(qedo, ["--help"], { encoding: "utf8" }).stderr;
+const commands = new Set([...usage.matchAll(/^(?:usage:| {6}) qedo ([a-z]+)/gm)].map((m) => m[1]));
+assert.ok(commands.has("check") && commands.has("mcp"), usage);
+const page = readFileSync(join(here, "docs/command-line.md"), "utf8");
+for (const name of commands) assert.ok(page.includes(`\`qedo ${name}`), `No qedo ${name}`);
 assert.ok(models > 20, `Only ${models} models found`);
 assert.equal(studioHash('refines "bank.qed" where a means b'), null);
 assert.equal(studioHash('model "M"\nrefines "bank.qed" where a means b'), null);
@@ -110,6 +129,8 @@ try {
       "docs/getting-started/",
       "docs/learn/first-file/",
       "docs/learn/shape/",
+      "docs/learn/check-and-prove/",
+      "docs/command-line/",
       "docs/examples/",
       "docs/ai/",
       "docs/comparison/",

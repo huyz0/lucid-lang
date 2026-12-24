@@ -23,7 +23,7 @@ Options of `qedo check`:
 | `--skip-orders` | the same as `skip orders on` |
 | `--workers N` | threads to use (default: every core); the results do not depend on it |
 | `--progress` | progress lines (on by default in a terminal) |
-| `--disk DIR` | keep states and steps in a folder instead of memory, for models that do not fit, with a checkpoint every 10 minutes (not on Windows); use a folder of its own for each run |
+| `--disk DIR` | keep states and steps in a folder instead of memory, for models that do not fit, with a checkpoint every 10 minutes, or as `--checkpoint-every T` says (not on Windows); use a folder of its own for each run |
 | `--disk DIR --resume` | continue from that checkpoint |
 | `--model PATTERN`, `--exclude-model PATTERN` | choose models by name when a source has several |
 

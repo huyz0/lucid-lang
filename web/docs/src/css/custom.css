@@ -176,7 +176,7 @@ code {
   border: 1px solid var(--qedo-line);
   color: var(--ifm-font-color-base);
 }
-.markdown details code {
-  background-color: var(--ifm-code-background);
+html .markdown details.alert code {
+  background-color: var(--ifm-menu-color-background-hover);
   border-color: var(--qedo-line);
 }
