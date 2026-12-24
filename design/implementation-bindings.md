@@ -27,9 +27,8 @@ of hidden side effects, liveness, or correctness for every implementation histor
 The first line names the model and host type. State order is both the argument
 order of reset and the component order of the snapshot. Each action maps a
 qualified model name to a host method. Omit the actor prefix for top-level
-actions. Counted actors pass their one-based ID. Single actors and top-level
-actions take no ID. The arguments of the model's parameters follow, in the order
-of the model. A true result commits a step. False means refusal.
+actions. The [parameters of the method](#arguments) take the arguments of the action
+and the number of the actor's copy. A true result commits a step. False means refusal.
 [Other results](#refusals) work too. If the model's name is not one word, write
 `_` for the other characters: `// @qedo.model Lemonade_stand Stand`.
 
@@ -38,6 +37,49 @@ comment prefix are directives. The string-only scanner requires keeping examples
 out of multiline literals. Project discovery checks comment syntax. Names use ASCII identifiers. The scanner accepts no
 host expressions. Constructors, dependencies and cleanup belong to test code.
 Use a small typed facade for domain conversions or nonstandard signatures.
+
+### Arguments
+
+The names of the parameters decide which argument goes where, not their order. Upper
+case and `_` make no difference, so `theCoins` in the code is `the_coins` in the model.
+The generated adapter shows the result:
+
+    // model:  actor Kid count 2:  action take(n: 1..2, big: bool)
+    // code:   func (j *Jar) Take(ctx context.Context, big bool, kid int, n Cookies) bool
+    accepted = a.target.Take(context.Background(), s.Arg("big").(bool), s.IntID(), Cookies(s.Arg("n").(float64)))
+
+| Parameter of the method | What it takes |
+| --- | --- |
+| Called like a parameter of the action | that argument |
+| Called like the actor (`kid`, `kidId`), or else `id` or `actor` | the number of the copy, from 1, if the actor is declared with `count`. An optional `id` or `actor` takes it only if its type is a number. |
+| The only one left | the only argument left. If the actor has a number, that must have its place already. The adapter has a comment that says so. |
+| The only one of a method for an action without parameters | the number of the copy. The adapter has a comment that says so. |
+| `context.Context` in Go | `context.Background()`. This works for the methods of reset and observe too. |
+| With a default, optional, or `...` | nothing, if no argument has its name |
+
+If that leaves a parameter or an argument over, `qedo bind` stops and names it. Give both the
+same name, or bind a small method that takes only the arguments of the action.
+Methods of a Go interface without names for their parameters take the number of the copy
+first, then the arguments in the order of the model. So do methods that the command
+[does not find](#refusals) in the files, such as inherited ones. If there are two or more,
+the adapter has a comment at the call: check it, because two numbers in the wrong order compile too.
+
+A method does not have to take the number of the copy. The adapter then has a comment that
+says so, and all copies call the method in the same way.
+
+Whole numbers are converted to the declared type of number, such as `uint8` or a type made from it
+in Go, `long` in Java, `bigint` in TypeScript and `usize` in Rust. The command stops if that type
+cannot hold every value of the model, or if it is no number, such as a string or a list.
+
+The method of reset takes every variable of the model, and nothing else that has no default.
+If every variable has a parameter of its name, the names decide. Otherwise the parameters take the
+variables in the order of the `state` line. Numbers are converted in the same way.
+
+[`examples/wallet.qed`](../examples/wallet.qed) has methods with parameters in another order and of
+other types in [Go](../libs/go/examples/wallet/wallet.go), [Rust](../crates/qedo-trace/wallet/wallet.rs),
+[TypeScript](../web/qedo-trace/wallet/wallet.ts),
+[Kotlin](../libs/jvm/examples/bank-kotlin/src/main/kotlin/wallet/Wallet.kt) and
+[Java](../libs/jvm/examples/bank-kotlin/src/test/java/wallet/Pocket.java).
 
 ### Refusals
 
@@ -98,11 +140,12 @@ The test stops if the method of reset throws, or if its last result in Go is an 
 result in Rust a `Result`, and it fails.
 In TypeScript the adapter waits for its promise.
 
-With comments in the code, a type can have several methods of one name. The number and types of the arguments
-decide which one is meant.
-The command stops if several could take them and have
-different results. In TypeScript that includes one whose type the command cannot tell:
-the compiler takes the first one that fits.
+With comments in the code, a type can have several methods of one name. The names, number and
+types of the arguments decide which one is meant, the names first. One that takes the number of the copy comes before one that does not.
+The command stops if several could take them and differ in their results or in what they take.
+In TypeScript that includes one whose type the command cannot tell:
+the compiler takes the first one that fits. In Java and Kotlin the command also stops if the
+compiler could prefer another one than the names, such as one without a default.
 
 With comments in the code, a method can also be missing in the files that the command reads, for
 example an inherited one, or a function of TypeScript whose type is in another file. In Kotlin and TypeScript the
@@ -145,7 +188,7 @@ The existing handwritten Adapter API remains available.
 | Java | `JavaBankBinding` | Array, or getters listed after the snapshot method. The bank uses `balances getFirst getSecond` for Kotlin interop. | JUnit 5 `QedoTests.dynamicTests` |
 | Kotlin | `KotlinBankBinding` | Scalar for one variable, destructurable snapshot for more. | JUnit 5 `QedoTests.dynamicTests` |
 | Go | `BankBinding` | Interface, or a struct, which the adapter holds by pointer. Multiple return values in state order. Use a test file in the same package. | `qedo.ForEach` with `testing.T` |
-| Rust | `BankBinding` | Boxed object-safe trait, or a struct, which the adapter holds directly. Single value or tuple. Observing takes `&self`. Use `i64` for integer state and arguments, and `u32` for IDs. Include the generated file in the test module. | `testing::run` in `#[test]` |
+| Rust | `BankBinding` | Boxed object-safe trait, or a struct, which the adapter holds directly. Single value or tuple. Observing takes `&self`. Use `i64` for integer state. Include the generated file in the test module. | `testing::run` in `#[test]` |
 | TypeScript | `BankBinding` | Exported interface or class, tuple snapshot including for one element. Actions can return a promise. | `forEachTest` with Vitest |
 
 The host name in the model directive replaces `Bank` in the generated name.

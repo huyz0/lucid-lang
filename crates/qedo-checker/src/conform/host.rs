@@ -3,6 +3,9 @@
 //! does not know is never guessed.
 use std::collections::BTreeMap;
 
+mod call;
+pub(super) use call::{Call, From};
+
 #[cfg(any(not(target_family = "wasm"), feature = "sources"))]
 mod read;
 
@@ -45,12 +48,45 @@ pub(super) enum Kind {
     Int,
 }
 
+/// What a parameter can hold.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Param {
-    /// The kinds of arguments that can go here. Only types that surely do not
-    /// fit are left out: they show that a call means another method.
-    fits: Vec<Kind>,
-    /// It has the very type that the adapter gives.
+#[cfg_attr(
+    all(target_family = "wasm", not(feature = "sources")),
+    allow(dead_code)
+)]
+pub(super) enum Holds {
+    Bool,
+    /// The type of the language that the parameter has, or that its type is
+    /// made from.
+    Number(String),
+    /// Neither yes or no nor a number, such as a string.
+    Never,
+    /// Go: `context.Context`.
+    Context,
+    /// A type that the files do not explain.
+    Other,
+}
+
+impl Holds {
+    /// Only types that surely do not fit are left out.
+    fn takes(&self, kind: Kind) -> bool {
+        match self {
+            Self::Bool => kind == Kind::Bool,
+            Self::Number(_) => kind == Kind::Int,
+            Self::Never | Self::Context => false,
+            Self::Other => true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Param {
+    /// Empty if it has none.
+    pub name: String,
+    /// As it is written.
+    pub ty: String,
+    pub holds: Holds,
+    /// It has the very type that the adapter gives without a conversion.
     exact: bool,
     /// A call can leave it out.
     optional: bool,
@@ -67,45 +103,49 @@ pub(super) struct Method {
     pub fails: Option<usize>,
     /// Java: a `throws` clause.
     pub throws: bool,
-    params: Vec<Param>,
+    /// `None` if the files do not show them.
+    params: Option<Vec<Param>>,
 }
 
-#[cfg(any(not(target_family = "wasm"), feature = "sources"))]
 impl Param {
-    /// Any arguments, if the files do not show the parameters.
-    fn any() -> Self {
-        Self {
-            fits: vec![Kind::Bool, Kind::Int],
-            exact: false,
-            optional: true,
-            rest: true,
-        }
+    /// A string or a character.
+    fn text(&self) -> bool {
+        matches!(
+            self.ty.as_str(),
+            "string" | "String" | "&str" | "char" | "Char"
+        )
     }
 }
 
 impl Method {
+    pub fn shows_parameters(&self) -> bool {
+        self.params.is_some()
+    }
+
+    /// Go: the first parameter is a `context.Context`.
+    pub fn takes_context(&self) -> bool {
+        let first = self.params.as_ref().and_then(|params| params.first());
+        first.is_some_and(|p| p.holds == Holds::Context)
+    }
+
+    /// It can take these arguments, in this order.
     fn takes(&self, args: &[Kind]) -> bool {
-        let needed = self
-            .params
-            .iter()
-            .filter(|p| !p.optional && !p.rest)
-            .count();
-        let mut params = self.params.iter();
+        let Some(params) = &self.params else {
+            return true;
+        };
+        let mut params = params.iter().filter(|p| p.holds != Holds::Context);
         let mut last = None;
-        needed <= args.len()
-            && args.iter().all(|kind| {
-                let param = match last {
-                    Some(rest) => Some(rest),
-                    None => params.next(),
-                };
-                last = param.filter(|p| p.rest);
-                param.is_some_and(|p| p.fits.contains(kind))
-            })
+        args.iter().all(|kind| {
+            last = last.filter(|p: &&Param| p.rest).or_else(|| params.next());
+            last.is_some_and(|p| p.holds.takes(*kind))
+        }) && params.all(|p| p.optional || p.rest)
     }
 
     /// It takes these arguments as they are.
     fn exact(&self, args: &[Kind]) -> bool {
-        self.params.len() == args.len() && self.params.iter().all(|p| p.exact && !p.rest)
+        self.params.as_ref().is_some_and(|params| {
+            params.len() == args.len() && params.iter().all(|p| p.exact && !p.rest)
+        })
     }
 }
 
@@ -131,7 +171,7 @@ impl Host {
         self.methods.get(name).map_or(&[], Vec::as_slice)
     }
 
-    /// The methods that a call with these arguments can mean.
+    /// The methods that a call with these arguments, in this order, can mean.
     pub fn meant(&self, name: &str, args: &[Kind]) -> Vec<&Method> {
         let mut all: Vec<_> = self
             .methods(name)
@@ -142,24 +182,5 @@ impl Host {
             all.retain(|m| m.exact(args));
         }
         all
-    }
-
-    /// The method that a call with these arguments means. `None` if the files
-    /// do not show it, as for one that the type inherits.
-    pub fn method(&self, name: &str, args: &[Kind]) -> Result<Option<&Method>, String> {
-        let all = self.meant(name, args);
-        let Some(first) = all.first().copied() else {
-            return Ok(None);
-        };
-        if all
-            .iter()
-            .any(|m| (&m.gives, m.throws) != (&first.gives, first.throws))
-        {
-            return Err(format!(
-                "has several methods called {name} with different results that could take \
-                 these arguments. Bind a small method with a name of its own"
-            ));
-        }
-        Ok(Some(first))
     }
 }

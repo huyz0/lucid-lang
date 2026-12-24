@@ -12,9 +12,9 @@ class KotlinWalletBinding(private val target: Wallet) : Adapter {
     override fun run(s: Step) {
         val key = (s.actor()?.plus(".") ?: "") + s.step()
         val accepted = when (key) {
-            "earn" -> target.earn(Math.toIntExact(s.arg("n") as Long), s.arg("lucky") as Boolean)
+            "earn" -> target.earn(s.arg("lucky") as Boolean, Math.toIntExact(s.arg("n") as Long))
             "flip" -> target.flip()
-            "spend" -> target.spend(Math.toIntExact(s.arg("n") as Long))
+            "spend" -> target.spend(s.arg("n") as Long)
             else -> error("Unknown action $key")
         }
         check(accepted != s.refuse()) {

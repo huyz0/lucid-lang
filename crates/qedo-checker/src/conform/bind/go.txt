@@ -1,5 +1,5 @@
 import (
-	"fmt"
+$context	"fmt"
 
 	qedo "github.com/huyz0/qedo/libs/go"
 )
@@ -31,6 +31,6 @@ $actions
 }
 
 func (a $HostBinding) Observe() map[string]any {
-	$pattern := a.target.$observe()
+	$pattern := a.$look
 	return map[string]any{$fields}
 }

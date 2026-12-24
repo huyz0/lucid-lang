@@ -13,9 +13,9 @@ export class WalletBinding implements Adapter {
     const key = s.actor ? s.actor + "." + s.step : s.step;
     let accepted: boolean;
     switch (key) {
-      case "earn": accepted = await this.target.earn(arg(s, "n") as number, arg(s, "lucky") as boolean); break;
+      case "earn": accepted = await this.target.earn(arg(s, "lucky") as boolean, arg(s, "n") as number); break;
       case "flip": accepted = await this.target.flip(); break;
-      case "spend": accepted = await this.target.spend(arg(s, "n") as number); break;
+      case "spend": accepted = await this.target.spend(BigInt(arg(s, "n") as number)); break;
       default: throw new Error("unknown action " + key);
     }
     if (accepted !== !s.refuse) {

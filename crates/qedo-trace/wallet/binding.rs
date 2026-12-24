@@ -10,9 +10,9 @@ impl qedo_trace::testing::Adapter for WalletBinding {
         let name = s.step.as_deref().ok_or("missing action")?;
         let key = s.actor.as_ref().map_or_else(|| name.to_owned(), |a| format!("{a}.{name}"));
         let accepted = match key.as_str() {
-            "earn" => self.0.earn(s.arg("n")?.as_i64().ok_or("expected a number")?, s.arg("lucky")?.as_bool().ok_or("expected true or false")?),
+            "earn" => self.0.earn(s.arg("lucky")?.as_bool().ok_or("expected true or false")?, s.arg("n")?.as_i64().ok_or("expected a number")?),
             "flip" => self.0.flip(),
-            "spend" => self.0.spend(s.arg("n")?.as_i64().ok_or("expected a number")?),
+            "spend" => self.0.spend(s.arg("n")?.as_i64().ok_or("expected a number")? as u8),
             _ => return Err(format!("unknown action {key}")),
         };
         match (accepted, s.refuse) {
