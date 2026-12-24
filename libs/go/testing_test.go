@@ -212,6 +212,9 @@ func TestSame(t *testing.T) {
 		{`{"set":"int"}`, `[1,2]`, `[2,3]`, false},
 		{`{"set":"int"}`, `[1,2]`, `[1]`, false},
 		{`{"set":"int"}`, `[1]`, `[1,2]`, false},
+		{`{"set":"int"}`, `[1]`, `[1,1]`, false},
+		{`{"set":"int"}`, `[1,2]`, `[1,1]`, false},
+		{`{"set":"int"}`, `[1,1]`, `[1,2]`, false},
 		{`{"set":"int"}`, `[1]`, `{"a":1}`, false},
 		{`{"set":"int"}`, `{"a":1}`, `[1]`, false},
 		{`{"set":"int"}`, `[]`, `{"a":1}`, false},
@@ -284,5 +287,25 @@ func TestPassedTestsAreNoted(t *testing.T) {
 	run(true, false)
 	if got, _ := os.ReadFile(path); string(got) != "ab12\ttest 1\nab12\ttest 1\n" {
 		t.Errorf("%q", got)
+	}
+}
+
+func TestParseRefusesNumbersThatAreNotExact(t *testing.T) {
+	file := func(step string) string {
+		return `{"qedo_tests":1,"tests":[{"steps":[{"init":true},` + step + `]}]}`
+	}
+	for _, step := range []string{
+		`{"step":"a","id":9007199254740992}`,
+		`{"step":"a","args":{"n":-9007199254740993}}`,
+		`{"step":"a","state":{"a":1,"b":[{"c":2},{"c":9007199254740993}]}}`,
+	} {
+		_, err := ParseTests([]byte(file(step)))
+		if err == nil || !strings.Contains(err.Error(), "up to 2^53 - 1") {
+			t.Errorf("%s: %v", step, err)
+		}
+	}
+	ok := `{"step":"a","id":9007199254740991,"args":{"n":-9007199254740991},"state":{"a":["x",true,null]}}`
+	if _, err := ParseTests([]byte(file(ok))); err != nil {
+		t.Error(err)
 	}
 }

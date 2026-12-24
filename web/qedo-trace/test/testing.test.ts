@@ -116,6 +116,9 @@ describe("same", () => {
     expect(same(set, [1, 2], [2, 3])).toBe(false);
     expect(same(set, [1, 2], [1])).toBe(false);
     expect(same(set, [1], [1, 2])).toBe(false);
+    expect(same(set, [1], [1, 1])).toBe(false);
+    expect(same(set, [1, 2], [1, 1])).toBe(false);
+    expect(same(set, [1, 1], [1, 2])).toBe(false);
     expect(same(set, [1], { a: 1 })).toBe(false);
     expect(same(set, { a: 1 }, [1])).toBe(false);
     expect(same({ set: { set: "int" } }, [[1, 2], [3]], [[3], [2, 1]])).toBe(true);

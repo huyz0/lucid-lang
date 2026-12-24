@@ -1,6 +1,7 @@
 use serde_json::Value;
 
-/// Equal as values of a type: sets in any order, numbers by value.
+/// Equal as values of a type: sets in any order but with each value once,
+/// numbers by value.
 pub fn same(ty: Option<&Value>, a: &Value, b: &Value) -> bool {
     let inner = |key: &str| ty.and_then(|t| t.get(key));
     if let (Value::Number(x), Value::Number(y)) = (a, b) {
@@ -39,7 +40,8 @@ fn same_set(elem: &Value, a: &Value, b: &Value) -> bool {
         return false;
     };
     let has = |zs: &[Value], x: &Value| zs.iter().any(|z| same(Some(elem), x, z));
-    xs.iter().all(|x| has(ys, x)) && ys.iter().all(|y| has(xs, y))
+    // The model has each value once, so code that has one twice is wrong.
+    xs.len() == ys.len() && xs.iter().all(|x| has(ys, x)) && ys.iter().all(|y| has(xs, y))
 }
 
 fn same_variant(vt: &Value, a: &Value, b: &Value) -> bool {
