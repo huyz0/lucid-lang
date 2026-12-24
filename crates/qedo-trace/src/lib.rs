@@ -150,13 +150,14 @@ impl Tracer {
     }
 
     /// Marks every event with a run name, so one log can hold several runs.
+    /// Make one tracer per run and share it, since each counts on its own.
     pub fn with_run(mut self, run: impl Into<String>) -> Self {
         self.run = Some(run.into());
         self
     }
 
     /// Starts an event for step `name`: an action, a process step's label or
-    /// a message handler (`on Reply`). Call it while still holding any lock
+    /// a message handler (`on Reply`). Emit it while still holding any lock
     /// that protects the state it reports, so events come out in the order
     /// the steps happened.
     pub fn step(&self, name: &str) -> Event<'_> {

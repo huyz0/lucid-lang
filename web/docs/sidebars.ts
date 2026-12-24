@@ -7,6 +7,7 @@ export default {
     "generated/examples",
     "vscode",
     "debug",
+    "local-studio",
     "ai",
     "comparison",
     ...groups.map(({ label, pages }) => ({

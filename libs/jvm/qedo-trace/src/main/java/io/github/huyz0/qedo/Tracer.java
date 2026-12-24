@@ -5,9 +5,9 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Writes step events (§8.5 of the Qedo spec). Call {@link #step} where the code takes a step the
- * model describes, while still holding any lock that protects the state it reports, so events
- * come out in the order the steps happened. Safe to share between threads.
+ * Writes step events (§8.5 of the Qedo spec). Emit one where the code takes a step the model
+ * describes, while still holding any lock that protects the state it reports, so events come out
+ * in the order the steps happened. Safe to share between threads.
  *
  * <pre>{@code
  * tracer.step("transfer").actor("Teller", 1).set("alice", 20).set("bob", 10).emit();
@@ -29,7 +29,10 @@ public final class Tracer {
     this.run = run;
   }
 
-  /** A tracer that marks every event with a run name, so one log can hold several runs. */
+  /**
+   * A tracer that marks every event with a run name, so one log can hold several runs. It counts on
+   * its own: make one per run and share it.
+   */
   public Tracer withRun(String run) {
     return new Tracer(sink, run, checkpoint);
   }

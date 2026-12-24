@@ -634,11 +634,13 @@ A step event is a JSON object stored under the key `qedo` anywhere inside a JSON
 | `state` | Optional. Variables observed right after the step, by the names traces use: `alice`, `Transfer[1].a`, `net`. Inside an actor's event, a bare name that is not a global means the copy's own variable (in an event of `Transfer[1]`, `a` is `Transfer[1].a`). Any subset may be given; the rest are inferred. |
 | `init` | `true` for an event that gives the initial state (with `state`) instead of a step. |
 | `run` | Optional. Separates independent runs written to the same log, such as one per test. |
-| `seq` | Optional number. When every event of a run has one, events are checked in `seq` order instead of file order, so logs from several threads or machines can be merged. |
+| `seq` | Optional number. When the steps of a run have one, events are checked in `seq` order instead of file order, so lines may be out of order. The numbers must be shared by the whole run; a library's tracer counts only its own events, from 0. An `init` event without `seq` comes before numbered steps. Two events of a run with equal numbers, or steps with and without one, are an error. |
 
 The value under `qedo` may also be a string holding that object, for loggers whose fields are flat strings (Rust `tracing`, SLF4J key-values, OpenTelemetry attributes; the OTLP JSON form `{"key": "qedo", "value": {"stringValue": "…"}}` is recognised). Lines that are not JSON, and JSON without a `qedo` key, are skipped, so `verify` runs on normal application logs.
 
 Values are plain JSON: numbers for integers, `true`/`false`, `null` for `none`, strings for enum constants and variants without fields (`"Idle"`), `{"Send": {"to": 2}}` for a variant with fields, strings for actor copies (`"Client[2]"`, `"Server"`), objects for records, arrays for lists, tuples and sets (sets in any order), and objects for maps (keys written as strings: `{"1": true}`, `{"Client[2]": 0}`) or arrays of `[key, value]` pairs.
+
+An event must be numbered in the order the steps happened: emit it after the step's last write and before releasing the lock that protects the state. Emitted later, two events can swap, so a correct run may fail and a step taken too early may pass. Emit it before a message is sent, since the receiver may log first. For a database transaction, raise one counter row, shared by the whole run, as the last statement of the transaction, and log its value as `seq` after the commit. A database sequence does not follow the order of the commits.
 
 #### Trace checking
 

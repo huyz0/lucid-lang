@@ -23,13 +23,27 @@ A step event is a JSON object under the key `qedo` anywhere in a JSON log line. 
 | `state` | optional; variables right after the step, by trace names: `alice`, `Transfer[1].a`. In a copy's event a bare non-global name is that copy's variable. Any subset; the rest is inferred |
 | `init` | `true` for an event giving the initial state instead of a step |
 | `run` | optional; separates independent runs in one log (one per test or request) |
-| `seq` | optional number; if every event of a run has one, events are ordered by it (merge logs from several threads or machines) |
+| `seq` | optional number; if the steps of a run have one, they are ordered by it, so lines may be out of order. The numbers must be shared by the whole run: a tracer counts only its own events |
 
 The `qedo` value may also be a string holding that JSON (flat-string loggers; OTLP `{"key":"qedo","value":{"stringValue":"…"}}` is recognised).
 
 Values: numbers, `true`/`false`, `null` for `none`, `"Idle"` for an enum or field-less variant, `{"Send": {"to": 2}}` for a variant with fields, `"Client[2]"` for a copy, objects for records, arrays for lists, tuples and sets (any order), objects for maps (`{"1": true}`) or `[key, value]` pair arrays.
 
-Where to log: right after the code commits the change that the model's step makes (after the lock is released or the transaction commits), with the values it just wrote. Name model steps after the code's operations so mapping is obvious.
+Name model steps after the code's operations so mapping is obvious.
+
+### When to log
+
+Log a step after its last write and **before releasing the lock** that protects the state, with the values just written. In code without locks (one thread, `async`), log before the next `await` or yield. The libraries number an event (`seq`) when it is emitted, and `verify` sorts by that number, so an event emitted after the release can get its number too late, when another thread's step already has one. Then:
+
+- a correct run can fail: the log has the second transfer first;
+- a mistake can pass: code that entered before the door was unlocked conforms if the two events swap;
+- values read after the release may be another thread's.
+
+If the step sends a message, emit the event before the send: the receiver does not wait for your lock and may log its step first. If the send can fail, let the receiver take the same lock, and emit after the send.
+
+Create one tracer per run and share it between all threads. Then the lines may reach the log in any order. Each tracer counts from 0, so events that two tracers or processes write for the same run get equal numbers. `verify` refuses such a log (exit 2), and one in which only some steps have a `seq`, because it cannot know the order. An `init` event may go without: it comes before the numbered steps. If no step has a `seq`, the order in the file counts, and with several files the order in which you give them.
+
+A database transaction can still fail when it commits, so log it after the commit, but take its number inside. As the last statement before the commit, raise one counter row that the whole run shares, and log its value as `seq`. The row stays locked until the commit, so the numbers follow the order of the commits. A database sequence (`nextval`, auto-increment) or a version per row does not. Leave the `init` event without a `seq`. The libraries number events themselves, so write these events by hand. Use this in tests, not in production: transactions wait for each other on the counter, or fail and must be retried under stricter isolation, and a crash after the commit loses the event.
 
 ## Reading `verify` results
 
