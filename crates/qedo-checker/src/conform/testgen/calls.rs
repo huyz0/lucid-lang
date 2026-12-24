@@ -210,7 +210,10 @@ impl<'a> Calls<'a> {
         }
         let outcomes = self.outcomes(&self.g.state(from), u);
         let ways = self.along(&outcomes, &e);
-        let certain = ways.iter().find(|i| !open(&outcomes[**i]));
+        let certain = ways.iter().find(|i| {
+            let next = |o: &Outcome| matches!(o, Outcome::Next { .. });
+            !open(&outcomes[**i]) && outcomes[**i].iter().all(next)
+        });
         let best = certain.or(ways.first());
         taken(&e, *best.expect("some arguments lead along each step"))
     }

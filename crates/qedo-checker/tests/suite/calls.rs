@@ -255,6 +255,16 @@ fn certain_arguments_come_first() {
         text.contains(r#"{"step":"go","args":{"k":1},"state":{"n":1}}"#),
         "{text}"
     );
+    // With `k` = 0, the step can also hit an error.
+    let m = inline(
+        "var n: 0..2 = 0\naction go(k: 0..1):\n    when n == 0\n    pick x from {1, 5 - 4 * k}\n    n = x\n\
+         action end:\n    when n == 1\n    n = 2\n",
+    );
+    let text = testgen::generate(&m, Cover::States, 10).unwrap().doc.text();
+    assert!(
+        text.contains(r#"{"step":"go","args":{"k":1},"state":{"n":1}}"#),
+        "{text}"
+    );
     // Two choices with the same result are certain too.
     let m = inline(
         "var n: 0..2 = 0\naction go(k: 0..1):\n    when n == 0\n    pick x from 1..2\n    \
