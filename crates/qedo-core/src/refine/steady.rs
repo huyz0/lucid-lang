@@ -36,7 +36,7 @@ pub(super) struct Detailed {
     /// The actors, and whether they have just one copy.
     actors: BTreeMap<String, bool>,
     /// What the copies of `actor A in S` belong to.
-    members: BTreeMap<String, Expr>,
+    pub members: BTreeMap<String, Expr>,
 }
 
 /// A name that an expression binds, and whether it has nothing to do with

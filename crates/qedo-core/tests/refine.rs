@@ -321,8 +321,8 @@ actor Client count 2:
     };
     let without = count("true");
     // The first values of `p`, `pair` and `two` (one and two parts), those of
-    // the variables of the actor, and the new value of `n`.
-    assert_eq!(without, 7);
+    // the variables of the actor, the keys of its map, and the new value of `n`.
+    assert_eq!(without, 8);
     let wrong = conditions.map(|(condition, wanted)| {
         let found = count(condition) - without;
         (found != wanted).then(|| format!("{condition}: {found} instead of {wanted}"))

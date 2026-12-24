@@ -539,6 +539,12 @@ impl Simple<'_> {
         e
     }
 
+    /// Whether there are copies that equal a member of `S`. For a value inside
+    /// a collection, only [`Self::settled`] says so.
+    fn copies(&self) -> bool {
+        !self.own.members.is_empty() || !self.detailed.members.is_empty()
+    }
+
     /// Two values to compare. A value that stands in place of a name may never
     /// be `none`, and then the checker does not compare it with `none`.
     fn comparable(&self, a: Expr, b: Expr) -> (Expr, Expr) {
@@ -564,9 +570,10 @@ impl Simple<'_> {
         self.cond(yes, e, self.mk(ExprKind::None))
     }
 
-    /// What a value of the simpler model is there, if that is plain to see.
+    /// What a value of the simpler model is there, if that is plain to see and
+    /// something depends on it.
     fn kind(&self, e: &Expr, env: &Env) -> Option<Kind> {
-        if !self.strict {
+        if !self.strict && self.own.members.is_empty() {
             return None;
         }
         let typed = |ty: &TypeExpr| self.own.typed(ty);
@@ -1125,8 +1132,15 @@ impl Simple<'_> {
             }
             Some(Init::AnyOf(e)) => {
                 let set = self.expr(e, env)?;
-                let (value, set) = self.member(value, set);
-                self.binary(BinaryOp::In, value, set)
+                if self.copies() {
+                    let one = self.new_name("one");
+                    let (value, first) = self.comparable(value, self.name(&one.name));
+                    let is = self.settled(value, first);
+                    self.over(QuantKind::Some, one, set, is)
+                } else {
+                    let (value, set) = self.member(value, set);
+                    self.binary(BinaryOp::In, value, set)
+                }
             }
             Some(Init::Any(_)) | None => return self.fits(&var.ty, value, true),
         }))
@@ -1377,8 +1391,8 @@ impl Simple<'_> {
                 for case in cases {
                     let mut yes = path.clone();
                     let before = yes.parts.len();
-                    let ty = self.ty_of(scrutinee, &path.env);
-                    self.pattern(&case.pattern, value.clone(), ty, &mut yes)?;
+                    let of = self.of(scrutinee, &path.env);
+                    self.pattern(&case.pattern, value.clone(), of, &mut yes)?;
                     let parts = yes.parts[before..].to_vec();
                     out.extend(self.scope(&case.body, yes, outside)?);
                     let matches = self.holds(parts, self.mk(ExprKind::Bool(true)));
@@ -1397,13 +1411,29 @@ impl Simple<'_> {
         Ok(vec![path])
     }
 
-    fn pattern(
-        &mut self,
-        pattern: &Expr,
-        value: Expr,
-        ty: Option<TypeExpr>,
-        path: &mut Path,
-    ) -> Res<()> {
+    /// Whether a value that is compared with a name in a pattern is a copy of
+    /// an actor. A constant in a pattern is an ordinary value.
+    fn is_copy(&self, of: &Of, name: &Ident) -> Res<bool> {
+        if self.own.members.is_empty() || self.consts.contains_key(&name.name) {
+            return Ok(false);
+        }
+        // A value of a union or a record type is none.
+        let present = of.ty.as_ref().and_then(|ty| self.present(ty));
+        if present.is_some_and(|ty| self.resolve(&ty).1.is_some()) {
+            return Ok(false);
+        }
+        let typed = || self.own.typed(of.ty.as_ref()?);
+        match of.kind.clone().or_else(typed) {
+            Some(Kind::Copy(_)) => Ok(true),
+            Some(kind) if !self.own.mixed(&kind) => Ok(false),
+            _ => self.unsupported(
+                name.span,
+                "a name here: the value may be a copy of an actor",
+            ),
+        }
+    }
+
+    fn pattern(&mut self, pattern: &Expr, value: Expr, of: Of, path: &mut Path) -> Res<()> {
         let bare = |t: &TypeDef, n: &Ident| match t {
             TypeDef::Union(variants) => variants
                 .iter()
@@ -1413,9 +1443,14 @@ impl Simple<'_> {
         let (name, args) = match &pattern.kind {
             // `case Dot:` fits every `Dot`.
             ExprKind::Name(n) if self.types.values().any(|t| bare(t, n)) => (n, &vec![]),
+            // A copy of `actor A in Names` equals its name, but `case` with
+            // the name does not take it.
+            ExprKind::Name(n) if self.values.contains(&n.name) && self.is_copy(&of, n)? => {
+                path.parts.push(Part::Holds(self.mk(ExprKind::Bool(false))));
+                return Ok(());
+            }
             ExprKind::Name(n) if !self.values.contains(&n.name) => {
-                let kind = None;
-                path.env.local(&n.name, value, Of { ty, kind });
+                path.env.local(&n.name, value, of);
                 return Ok(());
             }
             ExprKind::Call { callee, args } => match &callee.kind {
@@ -1425,7 +1460,7 @@ impl Simple<'_> {
             _ => {
                 let wanted = self.expr(pattern, &path.env)?;
                 let (value, wanted) = self.comparable(value, wanted);
-                let mixed = ty.is_some_and(|t| self.mixed(&t));
+                let mixed = of.ty.is_some_and(|t| self.mixed(&t));
                 let same = self.eq(value, wanted);
                 let same = if mixed { same } else { self.looked(same) };
                 path.parts.push(Part::Holds(same));
@@ -1447,12 +1482,16 @@ impl Simple<'_> {
             let domain = self.values(&f.ty)?;
             path.parts.push(Part::Some(new, domain));
         }
+        let never = self.is_copy(&of, name)?;
         let whole = self.known(name, pattern.span)?;
         let ExprKind::Name(whole) = whole.kind else {
             return self.unsupported(pattern.span, "this pattern");
         };
         let whole = self.call(&whole.name, fields.clone());
-        path.parts.push(Part::Holds(self.eq(value, whole)));
+        path.parts.push(Part::Holds(match never {
+            true => self.mk(ExprKind::Bool(false)),
+            false => self.eq(value, whole),
+        }));
         for (i, arg) in args.iter().enumerate() {
             let at = match &arg.name {
                 Some(n) => variant.fields.iter().position(|f| f.name.name == n.name),
@@ -1462,7 +1501,7 @@ impl Simple<'_> {
             let Some((field, f)) = at.and_then(|at| fields.clone().nth(at)) else {
                 return self.unsupported(pattern.span, "this pattern");
             };
-            self.pattern(&arg.value, field.clone(), Some(f.ty.clone()), path)?;
+            self.pattern(&arg.value, field.clone(), Of::from(f.ty.clone()), path)?;
         }
         Ok(())
     }
@@ -1486,8 +1525,8 @@ impl Simple<'_> {
         let new = match copy {
             None => self.change(old, &var.ty, &places, op, value, path)?,
             Some((copy, set)) => {
-                let known = self.binary(BinaryOp::In, copy.clone(), set.clone());
-                path.parts.push(Part::Holds(self.looked(known)));
+                let known = self.one_of(copy.clone(), set.clone(), false);
+                path.parts.push(Part::Holds(known));
                 let part = self.index(old.clone(), copy.clone());
                 let new = self.change(part, &var.ty, &places, op, value, path)?;
                 self.replaced(old, set, copy, new)
@@ -1996,13 +2035,29 @@ impl Simple<'_> {
     }
 
     /// Whether `value` is one of those of a type.
-    fn within(&self, ty: &TypeExpr, value: Expr, all: Expr) -> Expr {
-        let one = self.binary(BinaryOp::In, value, all);
-        if self.mixed(ty) {
-            one
-        } else {
-            self.looked(one)
+    fn within(&mut self, ty: &TypeExpr, value: Expr, all: Expr) -> Expr {
+        let kind = self.own.typed(ty);
+        let mixed = kind.as_ref().is_some_and(|kind| self.own.mixed(kind));
+        match kind {
+            Some(Kind::Number | Kind::Name | Kind::Bool) => {}
+            _ => return self.one_of(value, all, mixed),
         }
+        self.looked(self.binary(BinaryOp::In, value, all))
+    }
+
+    /// Whether `value` is one of `all`, which may be copies of an
+    /// `actor A in S`. A variable of the detailed model may have a member of
+    /// `S` for a copy, and `in` does not find that one.
+    fn one_of(&mut self, value: Expr, all: Expr, mixed: bool) -> Expr {
+        let found = self.binary(BinaryOp::In, value.clone(), all.clone());
+        let found = if mixed { found } else { self.looked(found) };
+        if !self.strict || self.own.members.is_empty() {
+            return found;
+        }
+        let one = self.new_name("one");
+        let same = self.settled(value, self.name(&one.name));
+        let same = self.over(QuantKind::Some, one, all, same);
+        self.binary(BinaryOp::Or, same, found)
     }
 
     /// The condition for a value to be in a type, if there is one to check.
@@ -2032,12 +2087,18 @@ impl Simple<'_> {
                 let keys = self.values(key)?;
                 let k = self.new_name("k");
                 let at = self.name(&k.name);
-                let known = self.binary(BinaryOp::In, at.clone(), keys.clone());
+                let known = self.within(key, at.clone(), keys.clone());
                 let fits = self.fits(t, self.index(value.clone(), at), foreign)?;
                 let known = self.all_of([known].into_iter().chain(fits).collect());
                 let known = self.over(QuantKind::All, k, value.clone(), known);
                 let k = self.new_name("k");
-                let has = self.binary(BinaryOp::In, self.name(&k.name), value);
+                let has = if self.copies() {
+                    let one = self.new_name("one");
+                    let is = self.settled(self.name(&k.name), self.name(&one.name));
+                    self.over(QuantKind::Some, one, value, is)
+                } else {
+                    self.binary(BinaryOp::In, self.name(&k.name), value)
+                };
                 let has = self.over(QuantKind::All, k, keys, has);
                 Some(self.binary(BinaryOp::And, known, has))
             }

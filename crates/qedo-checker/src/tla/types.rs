@@ -259,13 +259,20 @@ pub(super) fn goes(m: &Model, from: &Ty, to: &Ty) -> bool {
 pub(super) fn confuses(m: &Model, a: &Ty, b: &Ty, top: bool) -> bool {
     let keyed =
         |t: &Ty| matches!(t, Ty::Actor { actor, .. } if m.actors[*actor as usize].keys.is_some());
+    let of_copies = |t: &Ty| match t {
+        Ty::Actor { actor, .. } => {
+            (m.actors[*actor as usize].keys.iter().flatten()).any(|k| matches!(k, Value::Actor(..)))
+        }
+        _ => false,
+    };
     let inner = |a: &Ty, b: &Ty| confuses(m, a, b, false);
     let fields = |a: &[(u32, Ty)], b: &[(u32, Ty)]| a.iter().zip(b).any(|(x, y)| inner(&x.1, &y.1));
     match (a, b) {
         (Ty::Optional(a), b) | (b, Ty::Optional(a)) => confuses(m, a, b, top),
         (Ty::Actor { actor: x, .. }, Ty::Actor { actor: y, .. }) => x != y,
         (Ty::Actor { .. }, other) | (other, Ty::Actor { .. }) => match keyed(a) || keyed(b) {
-            true => !top && !is_nothing(other),
+            // One whose element of `S` is a copy too equals only that one.
+            true => !is_nothing(other) && (!top || of_copies(a) || of_copies(b)),
             false => numbers(other).is_some(),
         },
         (Ty::Set(a), Ty::Set(b)) | (Ty::List(a, _), Ty::List(b, _)) => inner(a, b),

@@ -1498,3 +1498,152 @@ fn a_match_at_the_end_of_a_loop() {
     let own = model("t", &all, "").replace("    process:", "    def t = Off\n    process:");
     assert!(refines(&own, &own).is_err());
 }
+
+const COPIES: &str = "const Ids = {ana, ben}\nactor Client in Ids:\n    def d = 1\n";
+
+/// `case ana` takes no copy of `actor Client in {ana, ben}`, though it equals
+/// `ana`.
+#[test]
+fn names_in_patterns_are_no_copies() {
+    let model = |body: &str| {
+        format!(
+            "{COPIES}type Msg = To(who: Client) | Say(who: Ids) | No\nconst Ana = ana\n\
+             var v: Client = Client[ana]\nvar o: Client or none = Client[ana]\n\
+             var i: Ids = ana\nvar m: Msg = To(Client[ana])\nvar n: Msg = Say(ana)\n\
+             var hit: bool = false\naction Go:\n{body}        hit = true\n"
+        )
+    };
+    let case = |value: &str, pattern: &str| {
+        model(&format!(
+            "    match {value}:\n        case {pattern}:\n    "
+        ))
+    };
+    let hit = model("    if true:\n");
+    for (value, pattern, takes) in [
+        ("v", "ana", false),
+        ("o", "ana", false),
+        ("m", "To(ana)", false),
+        ("v", "Ana", true),
+        ("i", "ana", true),
+        ("n", "Say(ana)", true),
+        ("m", "To(Ana)", true),
+        ("m", "To", true),
+    ] {
+        let simple = case(value, pattern);
+        assert_eq!(refines(&simple, &simple), Ok([true, true]), "{simple}");
+        assert_eq!(refines(&simple, &hit), Ok([true, takes]), "{simple}");
+    }
+    // It is not clear that this is no copy.
+    let either = case("(v if hit else i)", "ana");
+    let error = refines(&either, &either).unwrap_err();
+    assert!(error.contains("the value may be a copy"), "{error}");
+    let same = either
+        .replace("actor Client in Ids", "actor Client count 2")
+        .replace("Client[ana]", "Client[1]");
+    assert_eq!(refines(&same, &same), Ok([true, true]), "{same}");
+}
+
+/// A variable takes the names for copies, also as the keys of a map and at the
+/// start.
+#[test]
+fn copies_that_become_names() {
+    let holds = |rest: &str| {
+        let model = format!("{COPIES}{rest}");
+        assert_eq!(refines(&model, &model), Ok([true, true]), "{model}");
+    };
+    let maps = "var m: map Ids to 0..2 = {ana: 0, ben: 0}\naction Go:\n    m = ";
+    holds(&format!("{maps}{{c: 1 for c in Client}}\n"));
+    holds(&format!("{maps}{{ana: 1, Client[ana]: 2, ben: 0}}\n"));
+    holds(&format!("{maps}{{Client[ana]: 2, ana: 1, ben: 0}}\n"));
+    holds("var v: Ids = any of {Client[ana]}\naction Go:\n    v = ben\n");
+    holds("var v: set of Ids = any of {{Client[ana]}, {}}\naction Go:\n    v = {}\n");
+    holds("var v: Ids or none = any of {Client[ana], none}\naction Go:\n    v = ben\n");
+    let numbers = "actor Worker in (0..1)\nvar v: Worker = any of {Worker[1]}\n";
+    let detailed = "actor Worker in (0..1)\nvar w: 0..1 = 1\n";
+    let refined = |detailed: &str| {
+        let detailed = format!("{detailed}refines \"simple.qed\" where v means w\n");
+        let reports = reports(numbers, &detailed).unwrap();
+        let result = reports[0].result("starts like simple.qed").unwrap();
+        matches!(result.verdict, Verdict::Holds)
+    };
+    assert!(refined(detailed));
+    assert!(!refined(&detailed.replace("= 1", "= 0")));
+}
+
+/// Other keys, or other values for them, are another map.
+#[test]
+fn maps_with_other_keys_differ() {
+    let model = |map: &str| {
+        format!("{COPIES}var m: map Ids to 0..2 = {{ana: 0, ben: 0}}\naction Go:\n    m = {map}\n")
+    };
+    let simple = model("{c: 1 for c in Client}");
+    assert_eq!(
+        refines(&simple, &model("{ana: 1, ben: 1}")),
+        Ok([true, true])
+    );
+    assert_eq!(
+        refines(&simple, &model("{ana: 1, ben: 2}")),
+        Ok([true, false])
+    );
+    assert_eq!(
+        refines(&simple, &model("{ana: 0, ben: 1}")),
+        Ok([true, false])
+    );
+}
+
+/// Variables of the detailed model may have the names for copies in the
+/// simpler one, also from the start and as the keys of a map.
+#[test]
+fn names_for_copies() {
+    let simple = "actor Worker in (0..1):
+    var n: 0..3 = 0
+var v: Worker = any
+var u: Worker = Worker[0]
+var s: set of Worker = any
+var p: (Worker, bool) = any
+var o: Worker or none = any
+var m: map Worker to 0..3 = any
+action A:
+    v = u
+action B:
+    m[u] = 3
+    u.n = 3
+action C:
+    s = {v}
+action D:
+    p = (u, true)
+    o = u
+";
+    let detailed = "actor Worker in (0..1):
+    var n: 0..3 = 0
+var w: 0..1 = 1
+var x: 0..1 = 0
+var t: set of 0..1 = {1}
+var q: (0..1, bool) = (1, false)
+var r: 0..1 or none = 1
+var k: map 0..1 to 0..3 = {0: 0, 1: 0}
+action A:
+    w = x
+action B:
+    k[0] = 3
+    Worker[0].n = 3
+action C:
+    t = {w}
+action D:
+    q = (0, true)
+    r = 0
+refines \"simple.qed\" where v means w, u means x, s means t, p means q, o means r, m means k
+";
+    assert_eq!(refines(simple, detailed), Ok([true, true]));
+    for (text, other) in [
+        ("w = x", "w = 1 - w"),
+        ("k[0] = 3", "k[1] = 3"),
+        ("[0].n = 3", "[1].n = 3"),
+        ("t = {w}", "t = {1 - w}"),
+        ("(0, true)", "(1, true)"),
+        ("r = 0", "r = 1 - x if t == {} else 1"),
+    ] {
+        let wrong = detailed.replace(text, other);
+        assert_eq!(refines(simple, &wrong), Ok([true, false]), "{other}");
+    }
+}

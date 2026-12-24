@@ -233,7 +233,7 @@ pub fn values_eq(env: &Env, a: &Value, b: &Value) -> bool {
 
 /// Whether a variable that holds `a` was given `b`. A copy of `actor A in S`
 /// becomes its element of `S` in a variable of that type, also inside a
-/// collection, but not as the key of a map.
+/// collection. If two keys of a map become the same, the last one counts.
 fn settled(env: &Env, a: &Value, b: &Value) -> bool {
     let all = |x: &[Value], y: &[Value]| {
         x.len() == y.len() && x.iter().zip(y).all(|(a, b)| settled(env, a, b))
@@ -253,8 +253,19 @@ fn settled(env: &Env, a: &Value, b: &Value) -> bool {
             within(x, y) && within(y, x)
         }
         (Value::Map(x), Value::Map(y)) => {
-            let same = |(k, a)| y.get(k).is_some_and(|b| settled(env, a, b));
-            x.len() == y.len() && x.iter().all(same)
+            let mut now = BTreeMap::new();
+            for (k, b) in y.iter() {
+                let key = match x.contains_key(k) {
+                    true => Some(k),
+                    false => x.keys().find(|key| settled(env, key, k)),
+                };
+                let Some(key) = key else {
+                    return false;
+                };
+                now.insert(key, b);
+            }
+            let same = |(k, a)| now.get(k).is_some_and(|b| settled(env, a, b));
+            x.iter().all(same)
         }
         _ => false,
     }

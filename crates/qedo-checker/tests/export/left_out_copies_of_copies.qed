@@ -1,0 +1,22 @@
+# A copy of `actor Helper in Client` equals a client, but not the client's name.
+# In TLA+, all three are written the same.
+const Ids = {ana, ben}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    def d = 1
+var s: set of Ids = {ana, ben}
+var m: map Ids to bool = {ana: true, ben: true}
+var l: list of Ids max 2 = [ana, ben]
+var o: Ids or none = ana
+var mc: map Client to bool = map c in Client: true
+expect "set": always all h in Helper: h not in s
+expect "map": always all h in Helper: h not in m
+expect "keys": always all h in Helper: h not in keys(m)
+expect "list": always all h in Helper: h not in l
+expect "equal": always all h in Helper: h != o
+expect "other way round": always all h in Helper: o != h
+expect "names": always all c in Client: c in s and c in m and c in keys(m) and c in l
+expect "one name": always some c in Client: c == o and o == c
+check:
+    deadlock off

@@ -56,13 +56,13 @@ actor P:
         x = 1
 refines "simple.qed"
 =====
-error: a process in simple.qed has too many paths
+error: a step of `P` in simple.qed has too many paths
  --> 9:9
   |
 9 | refines "simple.qed"
   |         ^^^^^^^^^^^^
 -----
-error: a process in simple.qed has too many paths
+error: a step of `P` in simple.qed has too many paths
  --> 9:9
   |
 9 | refines "simple.qed"

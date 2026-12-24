@@ -266,6 +266,8 @@ impl Simple<'_> {
                 (_, Some(_)) => Whole::Other,
                 // The values of a constant can also be variants.
                 (ty, None) => match ty.kind {
+                    // The checker does not count the two values.
+                    TypeKind::Named(n) if n.name == "bool" => Whole::Other,
                     TypeKind::Named(_) => {
                         wholes.remove(name);
                         continue;
@@ -515,7 +517,9 @@ impl Simple<'_> {
     ) -> Res<()> {
         loop {
             if out.len() == MOST_PATHS || self.failed == MOST_FAILED {
-                let message = format!("a process in {} has too many paths", self.file.value);
+                let me = path.env.me.as_ref().expect("a copy");
+                let (actor, file) = (&me.actor, &self.file.value);
+                let message = format!("a step of `{actor}` in {file} has too many paths");
                 return Err(crate::Diagnostic::error(self.file.span, message));
             }
             match &code[at] {
@@ -540,11 +544,11 @@ impl Simple<'_> {
                     self.run(code, *otherwise, no, scopes.clone(), out)?;
                 }
                 Op::Case(value, pattern, otherwise) => {
-                    let ty = self.ty_of(value, &path.env);
+                    let of = self.of(value, &path.env);
                     let value = self.expr(value, &path.env)?;
                     let mut no = path.clone();
                     let before = path.parts.len();
-                    self.pattern(pattern, value, ty, &mut path)?;
+                    self.pattern(pattern, value, of, &mut path)?;
                     let matches = path.parts[before..].to_vec();
                     let matches = self.holds(matches, self.mk(ExprKind::Bool(true)));
                     no.parts
