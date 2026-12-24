@@ -66,9 +66,9 @@ type Msg = Request(from: Client)
 8. `or`
 9. `implies`
 10. `a if cond else b`
-11. temporal operators, only in `expect` (properties.md)
+11. temporal operators, only in `expect` ([properties.md](properties.md))
 
-Quantifiers, which must be parenthesised inside a larger expression: `all x in S: P`, `some x in S: P`, `count x in S: P`, `sum x in S: e`. Several names take every combination: `all a, b in S: …`. A filter goes after `where`: `all a, b in S where a != b: …`. `for each` does the same for a whole property (properties.md).
+Quantifiers, which must be parenthesised inside a larger expression: `all x in S: P`, `some x in S: P`, `count x in S: P`, `sum x in S: e`. Several names take every combination: `all a, b in S: …`. A filter goes after `where`: `all a, b in S where a != b: …`. `for each` does the same for a whole property ([properties.md](properties.md)).
 
 `choose x in S: P` is the first value that fits, in the order of the values, and an error if none does: `choose n in Nodes: n not in taken`. It always gives the same answer; `pick` tries them all.
 
@@ -108,7 +108,7 @@ Comprehensions look like Python: `{f(x) for x in S if P}`, `[x * 2 for x in l]`,
 | `stop` | end the process |
 | `fail "msg"` | reaching this is a violation |
 | `assert P, "msg"` | violation if P is false |
-| `send`, `broadcast`, `receive`, `spawn`, `start t for k` | messaging.md, and pools below |
+| `send`, `broadcast`, `receive`, `spawn`, `start t for k` | messaging.md, and pools under [Actors](#actors) |
 
 A body of one statement may stay on the line: `if x == 3: x = 0`. This works after `if`, `elif`, `else`, `case`, `for` and `loop`.
 

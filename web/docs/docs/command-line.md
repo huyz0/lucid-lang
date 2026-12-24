@@ -79,6 +79,16 @@ Run `qedo check` first. Then read the answer of `induct` like this:
 
 [Proofs for every size](generated/induction.md) explains how it works and what it covers.
 
+**Large numbers,** such as amounts of money, can be too much for `check`. Then try this:
+
+```sh
+qedo induct --steps 8 bank.qed
+```
+
+It is not a proof. It looks for a run of at most 8 steps that breaks a rule, without visiting the states one by one. [Runs that break a rule](generated/induction.md#runs-that-break-a-rule) has the details. It leaves out some rules, such as those with `possible`, `eventually` or `was`, and prints `not covered` beside each of them. It doesn’t look for deadlocks or errors in steps either.
+
+Its exit codes differ from those below: 1 means that it found such a run, 3 that no run with so few steps breaks a rule that it covers, and 2 that it could not decide or that there is a mistake.
+
 ## Check real code
 
 Each command links to the page that explains it.

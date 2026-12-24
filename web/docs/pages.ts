@@ -10,19 +10,57 @@ export interface Page {
   /** Level 2 sections that matter only to people who work on Qedo. */
   omit?: string[];
 }
+/** A page with some level 2 sections of a file. Each section is on one page. */
+export interface Part {
+  to: string;
+  label: string;
+  sections: string[];
+}
 export interface Example {
   from: string;
   title: string;
   about: string;
 }
 
+/** The language reference of the agent skill is one file. The site has a page for
+ * each topic, and docs/language.md introduces them. That page has the anchors of
+ * all sections, because links to /language#actions and others exist elsewhere. */
+export const language = {
+  from: "skills/qedo/references/language.md",
+  /** The section that only docs/language.md covers. */
+  introduced: "Files",
+  parts: [
+    { to: "language/types", label: "Types and values", sections: ["Types and values"] },
+    {
+      to: "language/variables",
+      label: "Variables and constants",
+      sections: ["Variables, constants, initial states"],
+    },
+    {
+      to: "language/expressions",
+      label: "Expressions",
+      sections: ["Operators, tightest first", "Built-ins", "Helpers"],
+    },
+    {
+      to: "language/actions",
+      label: "Actions and statements",
+      sections: ["Actions", "Statements (in an action, handler or process step)"],
+    },
+    {
+      to: "language/actors",
+      label: "Actors and processes",
+      sections: ["Actors", "Processes"],
+    },
+    {
+      to: "language/modules",
+      label: "Modules and reserved words",
+      sections: ["Modules", "Reserved words", "Not supported yet"],
+    },
+    { to: "language/tour", label: "A model with everything", sections: ["Example"] },
+  ] satisfies Part[] as Part[],
+};
+
 export const pages: Page[] = [
-  {
-    from: "skills/qedo/references/language.md",
-    to: "language",
-    label: "Language reference",
-    title: "Language reference",
-  },
   {
     from: "skills/qedo/references/properties.md",
     to: "properties",
@@ -249,13 +287,20 @@ export const menu = [
   {
     label: "Reference",
     items: [
-      "command-line",
-      "generated/language",
+      "language",
+      "generated/language/types",
+      "generated/language/variables",
+      "generated/language/expressions",
+      "generated/language/actions",
+      "generated/language/actors",
+      "generated/language/modules",
+      "generated/language/tour",
       "generated/properties",
       "generated/messaging",
       "generated/checking",
       "generated/real-code",
       "generated/views",
+      "command-line",
       "generated/native-annotations",
       "generated/attached-models",
       "generated/implementation-bindings",
@@ -263,6 +308,7 @@ export const menu = [
       "generated/jvm",
       "generated/rust",
       "generated/typescript",
+      "glossary",
     ],
   },
   {
