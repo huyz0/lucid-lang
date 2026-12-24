@@ -26,6 +26,7 @@
 
 use crate::exec::{successors, Outcome};
 use crate::explore::{self, Hit, Trace, TraceStep};
+use crate::ignored::same;
 use crate::infer;
 use crate::ir::*;
 use crate::ty::Ty;
@@ -860,11 +861,6 @@ type Names = Vec<Vec<u32>>;
 /// Only that step can lead to a state with other values of ignored variables:
 /// the search met the states before it by these steps.
 pub fn real_run(m: &Model, sym: &Symmetry, t: &Trace, rule: Option<&Instance>) -> Trace {
-    let ignored = m.settings.ignored();
-    let same = |a: &[Value], b: &[Value]| {
-        let mut both = (0..).zip(a.iter().zip(b));
-        both.all(|(i, (x, y))| x == y || ignored.contains(&i))
-    };
     let rename = |names: &Names, s: &[Value]| {
         let all = names.iter().enumerate();
         all.fold(s.to_vec(), |s, (gi, p)| sym.permute(gi, &s, p))
@@ -930,7 +926,7 @@ pub fn real_run(m: &Model, sym: &Symmetry, t: &Trace, rule: Option<&Instance>) -
             })
         };
         // The other values of ignored variables count where they can.
-        let next = next(&|a, b| a == b).or_else(|| next(&same));
+        let next = next(&|a, b| a == b).or_else(|| next(&|a, b| same(m, a, b)));
         // Every step is found, since the search took it.
         let Some(((step, why), (stored, new), before)) = next else {
             return t.clone();

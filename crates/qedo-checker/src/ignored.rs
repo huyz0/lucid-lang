@@ -8,8 +8,7 @@ use crate::exec::{successors, Outcome};
 use crate::explore::{initial_states, State, Trace, TraceStep};
 use crate::ir::*;
 use crate::symmetry::found;
-use crate::value::Value;
-use crate::witness::size;
+use crate::value::{size, Value};
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
@@ -26,6 +25,9 @@ const STATE: usize = 10;
 /// The same happens after this time: choices that no step takes, for example,
 /// take time but make no values.
 const TIME: Duration = Duration::from_secs(1);
+/// In a browser there is no clock. There, each state that is followed counts as
+/// this many values more.
+const UNTIMED: usize = 250;
 
 /// A step of a real run.
 struct Real {
@@ -46,7 +48,7 @@ pub fn real_run(m: &Model, t: &Trace, rule: Option<&Instance>) -> Result<Trace, 
     let mut free = m.clone();
     free.settings.int_bound = (i64::MIN, i64::MAX);
     // Most often the first choice will do, which takes much less time.
-    let start = Instant::now();
+    let start = (!cfg!(target_family = "wasm")).then(Instant::now);
     let run = |width| {
         let work = Work {
             m,
@@ -72,7 +74,7 @@ struct Work<'a> {
     width: usize,
     /// What is left of [`WORK`].
     left: usize,
-    start: Instant,
+    start: Option<Instant>,
     /// Whether some real states were not followed.
     cut: bool,
 }
@@ -183,9 +185,11 @@ impl Work<'_> {
                 self.cut = true;
                 break;
             }
-            if TIME.checked_sub(self.start.elapsed()).is_none() {
-                self.left = 0;
-            }
+            self.left = match self.start {
+                Some(start) if TIME.checked_sub(start.elapsed()).is_none() => 0,
+                Some(_) => self.left,
+                None => self.left.saturating_sub(UNTIMED),
+            };
             let here = &real.step.state;
             let Some(unit) = step.unit else {
                 // Nothing more happens.
@@ -271,7 +275,7 @@ impl Work<'_> {
 }
 
 /// Whether two states differ only in ignored variables.
-fn same(m: &Model, a: &[Value], b: &[Value]) -> bool {
+pub(crate) fn same(m: &Model, a: &[Value], b: &[Value]) -> bool {
     let ignored = m.settings.ignored();
     let mut both = (0..).zip(a.iter().zip(b));
     both.all(|(i, (x, y))| x == y || ignored.contains(&i))

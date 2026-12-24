@@ -17,7 +17,7 @@
 //! one name in a source, so it is never one of the model's own.
 
 use crate::ast::*;
-use crate::refine::Load;
+use crate::refine::{Load, Refined};
 use crate::{Diagnostic, LineIndex, Span};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -259,6 +259,18 @@ struct Module {
     alias: Ident,
     with: Vec<(Ident, Expr)>,
     items: Vec<Item>,
+    refined: Option<Refined>,
+}
+
+/// A module with a `refines`, once it is part of a model.
+struct Placed {
+    refined: Refined,
+    path: StrLit,
+    alias: Ident,
+    /// The names that `with` gives, and where.
+    given: BTreeMap<String, Span>,
+    /// The new names.
+    map: BTreeMap<String, String>,
 }
 
 impl Linker<'_> {
@@ -312,7 +324,7 @@ impl Linker<'_> {
                     self.open.push(at.clone());
                     let read = self.read(at, source, path.span);
                     self.open.pop();
-                    let Some((items, inner)) = read else {
+                    let Some((items, inner, refined)) = read else {
                         self.unread = true;
                         continue;
                     };
@@ -323,6 +335,7 @@ impl Linker<'_> {
                         alias: alias.clone(),
                         with: with.clone(),
                         items,
+                        refined,
                     });
                 }
             }
@@ -358,6 +371,7 @@ impl Linker<'_> {
                 }
             }
         }
+        let mut placed = vec![];
         for mut module in modules {
             for (_, value) in &mut module.with {
                 if let ExprKind::Name(n) = &mut value.kind {
@@ -373,12 +387,16 @@ impl Linker<'_> {
                     }
                 }
             }
-            let items = self.embed(module, &known);
+            let (items, module) = self.embed(module, &known);
             rest.extend(items);
+            placed.extend(module);
         }
         self.dotted(&dotted, &kinds(&mut rest));
         model.items = rest;
-        self.roles(model);
+        let roles = self.roles(model);
+        for module in placed {
+            self.keeps_kinds(&module, &roles, model);
+        }
         aliases
     }
 
@@ -408,7 +426,7 @@ impl Linker<'_> {
         path: String,
         text: String,
         at: Span,
-    ) -> Option<(Vec<Item>, BTreeSet<String>)> {
+    ) -> Option<(Vec<Item>, BTreeSet<String>, Option<Refined>)> {
         let base = self.end;
         // One more, so that the end of a file is not the start of the next.
         self.end = [base, text.len() as u32, 1].iter().sum();
@@ -432,16 +450,18 @@ impl Linker<'_> {
         };
         self.errors
             .extend(crate::refine::expand(&mut parsed.model, Some(&near)));
-        Some((parsed.model.items, aliases))
+        let refined = Refined::new(&parsed.model);
+        Some((parsed.model.items, aliases, refined))
     }
 
     /// The items of a module under the names that they have outside of it.
-    fn embed(&mut self, module: Module, known: &Kinds) -> Vec<Item> {
+    fn embed(&mut self, module: Module, known: &Kinds) -> (Vec<Item>, Option<Placed>) {
         let Module {
             path,
             alias,
             with,
             mut items,
+            refined,
         } = module;
         let inside = kinds(&mut items);
         let mut given = BTreeMap::new();
@@ -554,12 +574,49 @@ impl Linker<'_> {
             }
         }
         items.extend(outside);
-        items
+        let given = given.into_iter().map(|(name, value)| (name, value.span));
+        let given = given.collect();
+        let placed = refined.map(|refined| Placed {
+            refined,
+            path,
+            alias,
+            given,
+            map,
+        });
+        (items, placed)
+    }
+
+    /// The rules for a `refines` in a module go by the kinds of its values, so
+    /// what replaces some of them must have the same kind.
+    fn keeps_kinds(&mut self, module: &Placed, roles: &BTreeMap<String, String>, model: &Model) {
+        let first = |name: &str| module.map.get(name).map_or(name.to_owned(), String::clone);
+        let place = |name: &str| {
+            let name = first(name);
+            roles.get(&name).cloned().unwrap_or(name)
+        };
+        let given =
+            |name: &str| module.given.contains_key(name) || roles.contains_key(&first(name));
+        let Some(name) = module.refined.other_kind(model, &place, &given) else {
+            return;
+        };
+        let at = module.given.get(&name).unwrap_or(&module.alias.span);
+        let message = format!(
+            "{} has a `refines`, so its `{name}` must have the same kind of values here",
+            module.path.value
+        );
+        let help = format!(
+            "write the `refines` in this model, with names of `{}` in its `where`",
+            module.alias.name
+        );
+        self.errors
+            .push(Diagnostic::error(*at, message).with_help(help));
     }
 
     /// `actor Client is Lock.User`: the actor of the model takes the place of
     /// the one in the module, with everything that it has.
-    fn roles(&mut self, model: &mut Model) {
+    ///
+    /// Gives the names of those in modules, with the ones that take their place.
+    fn roles(&mut self, model: &mut Model) -> BTreeMap<String, String> {
         let mut taken = BTreeMap::new();
         let around = kinds(&mut model.items);
         for i in 0..model.items.len() {
@@ -622,6 +679,7 @@ impl Linker<'_> {
             let items = &mut model.items;
             self.walk(&BTreeSet::new(), Some(rename), |names| names.items(items));
         }
+        taken
     }
 
     fn take(&mut self, actor: &mut ActorDecl, mut role: ActorDecl, at: Span, around: &Kinds) {

@@ -45,6 +45,7 @@ pub fn parse(source: &str, load: Option<Load>) -> crate::ParseResult {
         if errors.is_empty() {
             errors = expand(model, load);
         }
+        errors.extend(swept(model));
         let placed = errors.into_iter().map(|e| model.place(e));
         parsed.diagnostics.extend(placed);
     }
@@ -102,6 +103,69 @@ pub fn expand(model: &mut Model, load: Option<Load>) -> Vec<Diagnostic> {
     };
     model.items.retain(|i| !done(i));
     model.items.extend(added);
+    errors
+}
+
+/// Whether some rule was made for a `refines`.
+fn refined(items: &[Item]) -> bool {
+    items.iter().any(|item| match &item.kind {
+        ItemKind::Expect { name, formula } => made(name.span, formula.span),
+        _ => false,
+    })
+}
+
+/// What a file with a `refines` declares. The rules that were made for it go
+/// by the kinds of the values there, so these must stay the same.
+pub(crate) struct Refined(Detailed);
+
+impl Refined {
+    /// Nothing if no rule was made for a `refines`.
+    pub fn new(model: &Model) -> Option<Refined> {
+        refined(&model.items).then(|| Refined(Detailed::new(model)))
+    }
+
+    /// A name whose values are of another kind in `model`, where it is `place`
+    /// of the name. Others than those that are `given` have the same values.
+    pub fn other_kind(
+        &self,
+        model: &Model,
+        place: &dyn Fn(&str) -> String,
+        given: &dyn Fn(&str) -> bool,
+    ) -> Option<String> {
+        self.0.other_kind(&Detailed::new(model), place, given)
+    }
+}
+
+/// An error for each constant that `check` gives another kind of values than
+/// the model does, if that has a `refines`.
+fn swept(model: &Model) -> Vec<Diagnostic> {
+    let mut errors = vec![];
+    if !refined(&model.items) {
+        return errors;
+    }
+    let names = Detailed::new(model);
+    let items = model.items.iter().flat_map(|item| match &item.kind {
+        ItemKind::Check(items) => items.as_slice(),
+        _ => &[],
+    });
+    for item in items {
+        let CheckItem::Sweep { name, domain, .. } = item else {
+            continue;
+        };
+        let Some(value) = names.constant(&name.name) else {
+            continue;
+        };
+        let kinds = (names.kind(value), names.kind(domain).and_then(Kind::inside));
+        if !matches!(&kinds, (Some(a), Some(b)) if a.takes(b) && !b.unknown()) {
+            let message = format!(
+                "with `refines`, `{}` must have the same kind of values here as where it is \
+                 declared",
+                name.name
+            );
+            let help = "declare it with one of these values";
+            errors.push(Diagnostic::error(domain.span, message).with_help(help));
+        }
+    }
     errors
 }
 

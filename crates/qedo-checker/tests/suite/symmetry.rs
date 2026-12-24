@@ -580,6 +580,28 @@ done when true
             result(&format!("{src}check:\n    symmetry off\n"))
         );
     }
+    // Where a rule does not say which step is the last one.
+    let stuck = "actor Server count 3
+actor Client count 2:
+    var now: Server or none = none
+    var before: Server or none = none
+    action Move(to: Server):
+        when not over()
+        before = now
+        now = to
+def over() = (some c, d in Client where c != d: c.before != none and c.before == d.before and c.now != d.now)
+done when not over()
+";
+    traces_replay(stuck, 4);
+    let results = &qedo_checker::check(stuck).unwrap()[0];
+    let stuck = results.results.iter().find(|r| r.name == "no deadlock");
+    let Verdict::Fails(t) = &stuck.unwrap().verdict else {
+        panic!("a deadlock")
+    };
+    let m = &results.model;
+    let last = &t.steps.last().unwrap().state;
+    let next = (0..m.units.len()).map(|u| qedo_checker::exec::successors(m, last, u));
+    assert_eq!(next.flatten().count(), 0);
 }
 
 /// Copies that are keys of a map look the same whatever their numbers are.

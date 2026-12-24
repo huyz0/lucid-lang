@@ -155,24 +155,42 @@ impl Kind {
 
     /// The same with other kinds for the copies of actors.
     pub fn copies(self, of: &dyn Fn(&str) -> Option<Kind>) -> Option<Kind> {
-        let inner = |k: Box<Kind>| k.copies(of).map(Box::new);
+        self.each(&|kind| match kind {
+            Kind::Copy(actor) => of(&actor),
+            other => Some(other),
+        })
+    }
+
+    /// The same with other names for actors and records.
+    fn renamed(self, name: &dyn Fn(&str) -> String) -> Option<Kind> {
+        self.each(&|kind| {
+            Some(match kind {
+                Kind::Copy(actor) => Kind::Copy(name(&actor)),
+                Kind::Record(record) => Kind::Record(name(&record)),
+                other => other,
+            })
+        })
+    }
+
+    /// The same with other kinds for those that have no kinds in them.
+    fn each(self, of: &dyn Fn(Kind) -> Option<Kind>) -> Option<Kind> {
+        let inner = |k: Box<Kind>| k.each(of).map(Box::new);
         Some(match self {
-            Kind::Copy(actor) => of(&actor)?,
             Kind::Tuple(parts) => {
-                let parts = parts.into_iter().map(|k| k.copies(of));
+                let parts = parts.into_iter().map(|k| k.each(of));
                 Kind::Tuple(parts.collect::<Option<_>>()?)
             }
             Kind::Set(one) => Kind::Set(inner(one)?),
             Kind::List(one) => Kind::List(inner(one)?),
             Kind::Map(both) => {
                 let (key, value) = *both;
-                Kind::Map(Box::new((key.copies(of)?, value.copies(of)?)))
+                Kind::Map(Box::new((key.each(of)?, value.each(of)?)))
             }
             Kind::Mixed(all) => {
-                let all = all.into_iter().map(|k| k.copies(of));
+                let all = all.into_iter().map(|k| k.each(of));
                 Kind::Mixed(all.collect::<Option<_>>()?)
             }
-            other => other,
+            other => of(other)?,
         })
     }
 
@@ -265,6 +283,83 @@ impl Detailed {
             }
         }
         all
+    }
+
+    /// What the kinds of values say that [`super::refines`] goes by: of each
+    /// name, the fields of records and actors, and the ids of copies.
+    fn facts(&self) -> BTreeMap<(&str, &str), Option<Kind>> {
+        let mut all = BTreeMap::new();
+        for name in self.consts.keys().chain(self.types.keys()) {
+            all.insert(
+                (name.as_str(), ""),
+                self.kind_of_name(name, &mut Kinds::new()),
+            );
+        }
+        for (name, ty) in &self.vars {
+            all.insert((name, ""), self.typed(ty));
+        }
+        for ((actor, name), ty) in &self.field_types {
+            all.insert((actor, name), self.typed(ty));
+        }
+        for (name, def) in &self.types {
+            if let TypeDef::Record(fields) = def {
+                all.extend(
+                    fields
+                        .iter()
+                        .map(|f| ((name.as_str(), f.name.name.as_str()), self.typed(&f.ty))),
+                );
+            }
+        }
+        for name in self.actors.keys() {
+            all.insert((name, ""), self.ids(name));
+        }
+        all
+    }
+
+    /// A name whose values are of another kind in `after`, where it can have
+    /// another name. Those for which `given` is true have another value
+    /// there, so their kind must be plain to see.
+    pub fn other_kind(
+        &self,
+        after: &Detailed,
+        place: &dyn Fn(&str) -> String,
+        given: &dyn Fn(&str) -> bool,
+    ) -> Option<String> {
+        // A record type can stand for another one there.
+        let name = |name: &str| {
+            let name = place(name);
+            match after.kind_of_name(&name, &mut Kinds::new()) {
+                Some(Kind::Set(one)) => match *one {
+                    Kind::Record(record) => record,
+                    _ => name,
+                },
+                _ => name,
+            }
+        };
+        let there = after.facts();
+        let same = |of: &str, field: &str, kind: Option<Kind>| {
+            let place = name(of);
+            let there = there.get(&(place.as_str(), field)).cloned().flatten();
+            match (kind.and_then(|k| k.renamed(&name)), there) {
+                (Some(kind), Some(there)) => kind.takes(&there) && !there.unknown(),
+                (None, None) => !given(of),
+                _ => false,
+            }
+        };
+        let copies = |name: &str, one: bool| {
+            let there = place(name);
+            after.actors.get(&there) == Some(&one)
+                && after.members.contains_key(&there) == self.members.contains_key(name)
+        };
+        let kinds = self.facts().into_iter();
+        let kinds = kinds.filter(|((of, field), kind)| !same(of, field, kind.clone()));
+        let actors = self.actors.iter();
+        let actors = actors.filter(|(name, one)| !copies(name, **one));
+        let others = kinds.map(|((of, _), _)| of.to_owned());
+        let others: Vec<_> = others.chain(actors.map(|(name, _)| name.clone())).collect();
+        // One that is given is the reason for the others.
+        let first = others.iter().find(|name| given(name));
+        first.or(others.first()).cloned()
     }
 
     /// What `e` is as the meaning of an actor.

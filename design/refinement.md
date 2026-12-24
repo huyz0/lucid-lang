@@ -69,6 +69,8 @@ A path like `patterns/lock` names a [built-in model](patterns.md).
   as `me if n == 1 else me.id`, or where it is not clear what a value is. A
   variable that can have ids and other values cannot mean copies in place of
   the ids. A set, or the keys of a map, with both a copy and its id fails too.
+- If `check` tries several values for a constant of the detailed model, they must
+  be of the same kind as the value where it is declared.
 - If the copies of an actor are plain values in the detailed model, a comparison
   that this would change is refused, and a rule with one is left out. An example
   is `holder == me` for `actor Client count 2` and `holder: 0..2`: it is never
