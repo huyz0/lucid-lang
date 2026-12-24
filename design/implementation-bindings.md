@@ -415,6 +415,10 @@ uncontrolled background threads remain outside the search.
 
 ## Phase 7 — static implementation proofs
 
+The comments need the lines `state`, `reset` and `observe`, with every variable in
+`state`. For [`--lower`](native-annotations.md#proofs-from-compiler-output) `state` is enough, and the fields must have the
+names of the variables. The lines `field` and `ignore` are for tests only.
+
 Use the native CLI with Z3 (default) or cvc5 on `PATH`. Both check the same
 SMT-LIB queries. The command reads the annotated source without executing the
 bank or generating schedules. Run the normal host build and tests as well.

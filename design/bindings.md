@@ -69,7 +69,8 @@ command does not look for methods by itself here. Run `qedo bind jar.qed shelf.g
 ```
 
 **3. A [mapping file](attached-models.md).** The model and the code stay as they are. `qedo attach` writes a
-first version if methods and fields have the names of the actions and variables. Otherwise write it by hand. Run `qedo bind jar.qed --attach jar.attach.yaml`.
+first version if methods and fields have the names of the actions and variables. Name the type with `--host` if it is not called like the model.
+If the other names differ too, write the file by hand. Run `qedo bind jar.qed --attach jar.attach.yaml`.
 
 ```yaml
 model: Jar
@@ -113,7 +114,7 @@ The other ways have more rules, and each has its own page:
 | --- | --- |
 | A mapping file | [Mapping rules](attached-models.md#mapping-rules) and [proofs](attached-models.md#static-proofs) |
 | Comments in the code, which must then hold the [whole model](implementation-bindings.md#phase-5--inline-contracts) | [Proofs](implementation-bindings.md#phase-7--static-implementation-proofs) |
-| `qedo instrument`, which adds log lines | [Comments in the code](implementation-bindings.md#phase-4--automatic-trace-instrumentation), or [annotations and a mapping file](attached-models.md#runtime-instrumentation) |
+| `qedo instrument`, which adds log lines | [Comments in the code](implementation-bindings.md#phase-4--automatic-trace-instrumentation), [annotations](native-annotations.md#verification-without-application-edits), or [a mapping file](attached-models.md#runtime-instrumentation) |
 
 ## Finding the code
 
@@ -351,7 +352,7 @@ constructors, other objects that yours needs and cleaning up belong in the test.
 package of the file that declares the type, unless `// @qedo.package` or `package:` names another. In TypeScript, comments in the code and the
 mapping file must name the module to import, without its extension: `// @qedo.package bank`
 or `package: bank` for a file `bank.ts` in the folder of the adapter. With annotations in the model
-it is the name of the file. The adapter goes in the same folder.
+it is the name of the file. The adapter goes in the same folder. The module name can have only letters, digits and `_`, so a file `my-bank.ts` does not work.
 
 A type in Go, Kotlin, Rust or TypeScript cannot have type
 parameters, except those with defaults. Rust uses the surrounding

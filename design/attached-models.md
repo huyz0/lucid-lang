@@ -68,7 +68,7 @@ for checking in CI that an adapter is up to date.
   The adapter then [reads the fields](bindings.md#state). To use a single method with other parameters, name it. Write
   `field.now: helping` for a field with another name, and `ignore: helped` for
   variables that tests should not compare. Proofs and checkpoints need both
-  methods and every variable.
+  methods and every variable, and refuse `field` and `ignore`.
 * Select one Rust trait or struct, Go interface or struct, or Java, Kotlin or TypeScript class
   or interface in a single file. Use `package` for Go's package or TypeScript's
   sibling module name, and optionally for JVM packages. `qedo bind` finds
