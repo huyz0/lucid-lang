@@ -1,44 +1,66 @@
 //! The end of the output of `qedo induct`: what was checked, what is not
 //! certain, and what to do next.
+//!
+//! Each sentence must be true for every model. What another command will find
+//! is not known here, so the text says what it looks for.
 
 use qedo_core::ast;
 use qedo_induct::{Found, Outcome, Searched, Verdict, NO_DEADLOCK, NO_FAILURE};
-use std::time::Duration;
 
 /// The largest number that `--max-size` takes.
 pub(super) const LARGEST: i64 = 8;
+/// The usual time for one question in milliseconds, and for a search in seconds.
+pub(super) const TIMEOUT: u32 = 10_000;
+pub(super) const TIME: u64 = 60;
 
-/// How many rules had each kind of result. `good` ones are proved, or hold in
-/// all runs that were looked at.
+/// The rules with one kind of result.
 #[derive(Default)]
-struct Counts {
-    good: usize,
-    broken: usize,
-    unsure: usize,
-    left_out: usize,
+struct Group {
+    /// How many are in the model.
+    rules: usize,
+    /// Those that come with every proof.
+    own: Vec<&'static str>,
 }
 
-impl Counts {
-    fn not_covered(&self) -> Option<String> {
-        let them = match self.left_out {
-            0 => return None,
-            1 => "it",
-            _ => "them",
+impl Group {
+    fn add(&mut self, name: &str) {
+        match [NO_FAILURE, NO_DEADLOCK].into_iter().find(|n| *n == name) {
+            Some(name) => self.own.push(name),
+            None => self.rules += 1,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.rules == 0 && self.own.is_empty()
+    }
+
+    /// A line about them, unless there are none.
+    fn line(&self, title: &str, more: &str) -> Option<String> {
+        let rules = match self.rules {
+            0 => None,
+            1 => Some("1 rule".to_owned()),
+            n => Some(format!("{n} rules")),
         };
-        let rules = rules(self.left_out);
-        Some(format!(
-            "Not covered: {rules}. This result says nothing about {them}."
-        ))
+        let own = self.own.iter().map(|name| format!("`{name}`"));
+        let names: Vec<_> = rules.into_iter().chain(own).collect();
+        let (last, first) = names.split_last()?;
+        let names = match first {
+            [] => last.clone(),
+            first => format!("{} and {last}", first.join(", ")),
+        };
+        Some(format!("{title}: {names}{more}"))
     }
 }
 
-/// The command and its options, to suggest others.
+/// The command as it was given, to suggest others.
 pub(super) struct Asked<'a> {
     pub path: &'a str,
     /// What `check:` sweeps, as the model writes it.
     pub sizes: Vec<String>,
     /// The time for one question, in milliseconds.
     pub timeout: u32,
+    /// The value of `--max-size`, if there is one.
+    pub max_size: Option<i64>,
 }
 
 /// The sweeps of the `check:` block, such as `N in 1..3`.
@@ -52,7 +74,9 @@ pub(super) fn sizes(src: &str, model: &ast::Model) -> Vec<String> {
             match item {
                 ast::CheckItem::Sweep { name, domain, .. } if name.name != "int" => {
                     let text = src.get(domain.span.start as usize..domain.span.end as usize);
-                    let words: Vec<_> = text.unwrap_or_default().split_whitespace().collect();
+                    let lines = text.unwrap_or_default().lines();
+                    let code = lines.filter_map(|line| line.split('#').next());
+                    let words: Vec<_> = code.flat_map(str::split_whitespace).collect();
                     sizes.push(format!("{} in {}", name.name, words.join(" ")));
                 }
                 _ => {}
@@ -62,11 +86,17 @@ pub(super) fn sizes(src: &str, model: &ast::Model) -> Vec<String> {
     sizes
 }
 
-fn rules(n: usize) -> String {
-    match n {
-        1 => "1 rule".into(),
-        n => format!("{n} rules"),
-    }
+/// The first constant that a range under `check:` can replace.
+pub(super) fn constant(model: &ast::Model) -> Option<&str> {
+    model.items.iter().find_map(|item| match &item.kind {
+        // Those of a module have a dot.
+        ast::ItemKind::Const { name, value }
+            if matches!(value.kind, ast::ExprKind::Int(_)) && !name.name.contains('.') =>
+        {
+            Some(name.name.as_str())
+        }
+        _ => None,
+    })
 }
 
 pub(super) fn count_steps(n: usize) -> String {
@@ -86,32 +116,41 @@ fn quoted(path: &str) -> String {
 }
 
 impl Asked<'_> {
-    /// The next command to try, with these options of `qedo induct`.
-    fn induct(&self, options: &str) -> String {
+    /// A search for runs of at most `steps` steps that takes `time` seconds.
+    fn search(&self, steps: usize, time: u64, timeout: u32) -> String {
+        let mut options = format!("--steps {steps} ");
+        if time != TIME {
+            options += &format!("--time-limit {time}s ");
+        }
+        self.induct(options, timeout)
+    }
+
+    fn proof(&self, max_size: Option<i64>, timeout: u32) -> String {
+        let options = max_size.map(|size| format!("--max-size {size} "));
+        self.induct(options.unwrap_or_default(), timeout)
+    }
+
+    fn induct(&self, mut options: String, timeout: u32) -> String {
+        if timeout != TIMEOUT {
+            options += &format!("--timeout-ms {timeout} ");
+        }
         format!("`qedo induct {options}{}`", quoted(self.path))
     }
 
     /// What `qedo check` does with the model.
     fn check(&self) -> String {
-        let command = format!("`qedo check {}` tries every state", quoted(self.path));
-        match self.sizes.as_slice() {
-            [] => format!("{command} of this size"),
-            sizes => format!("{command} for {}", sizes.join(" and ")),
-        }
-    }
-
-    fn more_sizes(&self) -> &'static str {
-        match self.sizes.as_slice() {
-            [] => "",
-            _ => " To try more sizes, make the range under `check:` larger.",
-        }
-    }
-
-    /// What to do about `UNKNOWN`, with these other options.
-    fn more_time(&self, options: &str) -> String {
-        let time = self.timeout.saturating_mul(4);
-        let command = self.induct(&format!("{options}--timeout-ms {time} "));
-        format!("If `UNKNOWN` says that there was no time or no answer, try {command}.")
+        let command = format!("`qedo check {}`", quoted(self.path));
+        let (sizes, more) = match self.sizes.as_slice() {
+            [] => ("this size".to_owned(), ""),
+            sizes => (
+                sizes.join(" and "),
+                " For more sizes, make the range under `check:` larger.",
+            ),
+        };
+        format!(
+            "{command} visits the states for {sizes} one by one and shows a run that goes wrong, \
+             if it finds one. It has not seen them all if it says `Incomplete`.{more}"
+        )
     }
 }
 
@@ -129,27 +168,35 @@ fn text(summary: &[String], next: &[String]) -> String {
     out
 }
 
-/// What a proof for `swept` constants says. `size` is the largest size that
-/// the search for examples tried, and `constant` one that could be swept.
+const NOTHING: &str = "Nothing was checked.";
+const NOT_COVERED: &str = "Not covered, so still unknown";
+
+/// What a proof for `swept` constants says. `constant` is one that `check:`
+/// could sweep.
 pub(super) fn proof(
     asked: &Asked,
     outcomes: &[Outcome],
     swept: &[String],
-    size: i64,
     constant: Option<&str>,
 ) -> String {
-    let mut counts = Counts::default();
-    let (mut example, mut no_answer, mut own) = (false, false, false);
+    let [mut proved, mut broken, mut unsure, mut left_out] = [(); 4].map(|_| Group::default());
+    let (mut start, mut state, mut unknown) = (false, false, false);
     for Outcome { name, verdict } in outcomes {
         match verdict {
-            Verdict::Proved => counts.good += 1,
-            Verdict::Broken(_) => counts.broken += 1,
-            Verdict::Skipped(_) => counts.left_out += 1,
-            Verdict::NotInductive(_) | Verdict::Unknown(_) => {
-                counts.unsure += 1;
-                own |= name != NO_FAILURE && name != NO_DEADLOCK;
-                example |= matches!(verdict, Verdict::NotInductive(_));
-                no_answer |= matches!(verdict, Verdict::Unknown(_));
+            Verdict::Proved => proved.add(name),
+            Verdict::Broken(_) => broken.add(name),
+            Verdict::Skipped(_) => left_out.add(name),
+            Verdict::NotInductive(example) => {
+                unsure.add(name);
+                // Without a step, this error is in an initial value.
+                match example.step.is_none() && name == NO_FAILURE {
+                    true => start = true,
+                    false => state = true,
+                }
+            }
+            Verdict::Unknown(_) => {
+                unsure.add(name);
+                unknown = true;
             }
         }
     }
@@ -157,166 +204,166 @@ pub(super) fn proof(
         [] => "this size".to_owned(),
         swept => format!("every {}", swept.join(" and ")),
     };
-    let mut summary = vec![match counts.good + counts.broken + counts.unsure {
-        0 => "Nothing was checked.".to_owned(),
-        _ => format!(
-            "Checked for {sizes}: is each rule true at the start, and still true after any step?"
+    let mut summary = vec![];
+    summary.push(
+        match proved.is_empty() && broken.is_empty() && unsure.is_empty() {
+            true => NOTHING.to_owned(),
+            false => format!(
+            "The question for {sizes}: is each rule true at the start, and still true after any \
+             step?"
         ),
-    }];
-    if counts.good > 0 {
-        summary.push(format!(
-            "Proved: {}, for runs of any length.",
-            rules(counts.good)
-        ));
-    }
+        },
+    );
+    summary.extend(proved.line("Proved", ", for runs of any length."));
     let safe = |o: &Outcome| o.name != NO_FAILURE || o.verdict == Verdict::Proved;
-    let failures = !outcomes.iter().all(safe);
-    if counts.good > 0 && failures {
+    if !proved.is_empty() && !outcomes.iter().all(safe) {
         summary.push(format!(
-            "  `{NO_FAILURE}` is not proved, so this counts only for runs without a runtime error."
+            "  This counts only for runs without a runtime error, because `{NO_FAILURE}` is not \
+             proved."
         ));
     }
-    if counts.broken > 0 {
-        summary.push(format!(
-            "Broken: {}. The checker confirms the start that is shown.",
-            rules(counts.broken)
-        ));
-    }
-    if counts.unsure > 0 {
-        summary.push(format!(
-            "Not sure: {}. There is no proof, but no real run that goes wrong was found either.",
-            rules(counts.unsure)
-        ));
-    }
-    summary.extend(counts.not_covered());
+    summary.extend(broken.line("Broken", ". The checker confirms the start that is shown."));
+    let why = ". There is no proof, but also no run that the checker confirms.";
+    summary.extend(unsure.line("Not sure", why));
+    summary.extend(left_out.line(NOT_COVERED, "."));
+
     let mut next = vec![];
-    if counts.broken > 0 {
+    if !broken.is_empty() {
         next.push("Correct the model or the rule that is broken.".to_owned());
     }
-    if counts.unsure > 0 {
-        next.push(format!(
-            "{}. If something can go wrong there, it shows the run.{}",
-            asked.check(),
-            asked.more_sizes()
-        ));
-        if own {
-            next.push(format!(
-                "{} looks at short runs only. Try it if the check takes too long.",
-                asked.induct("--steps 8 ")
-            ));
-        }
-    }
-    if example {
+    if start {
         next.push(
-            "If no mistake turns up, the state that is shown may never occur. Add a rule that \
-             excludes it, and run this command again."
+            "There is an error before the first step. Correct it, or exclude that size with an `assume` \
+             before the variable."
                 .to_owned(),
         );
     }
-    if no_answer {
-        let mut line = asked.more_time("");
-        if size < LARGEST {
-            let larger = format!("--max-size {} ", (size + 2).min(LARGEST));
-            line += &format!(
-                " If it says that no example was found, try {}.",
-                asked.induct(&larger)
-            );
-        }
-        next.push(line);
+    if !unsure.is_empty() || !left_out.is_empty() {
+        next.push(asked.check());
     }
-    if counts.unsure == 0 && counts.left_out > 0 {
+    if unsure.rules > 0 {
         next.push(format!(
-            "{}, and covers more kinds of rules.{}",
-            asked.check(),
-            asked.more_sizes()
+            "If the check takes too long, {} looks for a short run instead. It covers fewer kinds \
+             of rules.",
+            asked.search(8, TIME, TIMEOUT)
         ));
     }
-    if let (true, [], Some(name)) = (counts.good > 0, swept, constant) {
+    if state {
+        next.push(
+            "If a complete check finds nothing wrong, the state that is shown may never occur. \
+             Add a rule that excludes it, and run this command again."
+                .to_owned(),
+        );
+    }
+    if unknown {
+        next.extend(more_time(asked.timeout, |timeout| {
+            asked.proof(asked.max_size, timeout)
+        }));
+        let size = asked.max_size.unwrap_or(3);
+        if size < LARGEST && !swept.is_empty() {
+            next.push(format!(
+                "If `UNKNOWN` says that no example was found, try {}.",
+                asked.proof(Some((size + 2).min(LARGEST)), asked.timeout)
+            ));
+        }
+    }
+    if let (false, [], Some(name)) = (proved.is_empty(), swept, constant) {
         next.push(format!(
-            "To prove more than this size, sweep a constant under `check:`, such as \
-             `{name} in 1..3`. The proof is then for every `{name}`."
+            "This proof is for one size. If `{name}` is a size, give it a range under `check:` to \
+             ask for a proof of every size that `assume` allows."
         ));
     }
     text(&summary, &next)
 }
 
-/// What a search through runs of at most `most` steps says. It stops after
-/// `time`.
-pub(super) fn search(asked: &Asked, found: &[Searched], most: usize, time: Duration) -> String {
-    let mut counts = Counts::default();
+/// What to do about `UNKNOWN`, with the command for a longer time.
+fn more_time(timeout: u32, command: impl Fn(u32) -> String) -> Option<String> {
+    let command = command(timeout.checked_mul(4)?);
+    Some(format!(
+        "If `UNKNOWN` says that there was no time or no answer, try {command}."
+    ))
+}
+
+/// What a search through runs of at most `most` steps says, which had `time`
+/// seconds.
+pub(super) fn search(asked: &Asked, found: &[Searched], most: usize, time: u64) -> String {
+    let [mut held, mut broken, mut unsure, mut left_out] = [(); 4].map(|_| Group::default());
+    let (mut range, mut other) = (false, false);
     for rule in found {
-        *match &rule.found {
-            Found::Broken { .. } => &mut counts.broken,
-            Found::Nothing => &mut counts.good,
-            Found::Unknown { .. } => &mut counts.unsure,
-            Found::Skipped(_) => &mut counts.left_out,
-        } += 1;
+        let group = match &rule.found {
+            Found::Broken { .. } => &mut broken,
+            Found::Nothing => &mut held,
+            Found::Unknown { why, .. } => {
+                match why.contains("range of `int`") {
+                    true => range = true,
+                    false => other = true,
+                }
+                &mut unsure
+            }
+            Found::Skipped(_) => &mut left_out,
+        };
+        group.rules += 1;
     }
     let sizes = match asked.sizes.as_slice() {
         [] => "this size".to_owned(),
         sizes => sizes.join(" and "),
     };
-    let mut summary = vec![match counts.good + counts.broken + counts.unsure {
-        0 => "Nothing was checked.".to_owned(),
-        _ => format!(
-            "Checked for {sizes}: does a run of at most {} break a rule?",
-            count_steps(most)
-        ),
-    }];
-    if counts.broken > 0 {
-        summary.push(format!(
-            "Broken: {}. The checker confirms each step of the run that is shown.",
-            rules(counts.broken)
-        ));
-    }
-    if counts.good > 0 {
-        summary.push(format!(
-            "Holds so far: {}. This is not a proof, because a longer run may still break it.",
-            rules(counts.good)
-        ));
-    }
-    if counts.unsure > 0 {
-        summary.push(format!(
-            "Not sure: {}. No real run that goes wrong was found, but some runs were not decided.",
-            rules(counts.unsure)
-        ));
-    }
-    summary.extend(counts.not_covered());
+    let mut summary = vec![];
+    summary.push(
+        match held.is_empty() && broken.is_empty() && unsure.is_empty() {
+            true => NOTHING.to_owned(),
+            false => format!(
+                "The question for {sizes}: does a run of at most {} break a rule?",
+                count_steps(most)
+            ),
+        },
+    );
+    let why = ". The checker confirms each step of the run that is shown.";
+    summary.extend(broken.line("Broken", why));
+    let why = ". This is not a proof, because it says nothing about longer runs.";
+    summary.extend(held.line("Holds so far", why));
+    let why = ". There is no run that the checker confirms, but some runs were not decided.";
+    summary.extend(unsure.line("Not sure", why));
+    summary.extend(left_out.line(NOT_COVERED, "."));
+    summary.push(
+        "Not looked for: deadlocks and runtime errors in steps. A run ends at such an error."
+            .to_owned(),
+    );
+
     let mut next = vec![];
-    if counts.broken > 0 {
+    if !broken.is_empty() {
         next.push(
             "Look at the last step of the run, then correct the model or the rule.".to_owned(),
         );
     }
-    if counts.unsure > 0 {
-        let more = time.as_secs().saturating_mul(4).max(60);
-        next.push(asked.more_time(&format!("--steps {most} --time-limit {more}s ")));
+    if range {
+        next.push("Give `int` a larger range under `check:`, as in `int in -100..100`.".to_owned());
     }
-    if counts.good > 0 {
-        let longer = format!("--steps {} ", most.saturating_mul(2).max(1));
+    if other {
+        next.extend(more_time(asked.timeout, |timeout| {
+            asked.search(most, time.saturating_mul(4).max(TIME), timeout)
+        }));
+    }
+    if !held.is_empty() {
         next.push(format!(
             "{} looks for a proof for runs of any length, and {} looks at longer runs.",
-            asked.induct(""),
-            asked.induct(&longer)
+            asked.proof(None, asked.timeout),
+            asked.search(most.saturating_mul(2).max(1), time, asked.timeout)
         ));
     }
-    if counts.good + counts.unsure + counts.left_out > 0 {
-        next.push(format!(
-            "{}, however long the run, and covers more kinds of rules.{}",
-            asked.check(),
-            asked.more_sizes()
-        ));
+    if found.len() > broken.rules || found.is_empty() {
+        next.push(format!("{} It covers all kinds of rules.", asked.check()));
     }
     text(&summary, &next)
 }
 
-/// What to say when the command cannot read the model.
-pub(super) fn nothing(asked: &Asked) -> String {
-    format!(
-        "Nothing was checked, so this says nothing about the rules.\n{}, and covers more kinds \
-         of models.",
-        asked.check()
-    )
+/// What to say when the command cannot ask about the model, and why.
+pub(super) fn nothing(asked: &Asked, why: &str) -> String {
+    let next = match why.contains("no initial state") {
+        true => "Compare `assume` with the sizes and the initial values.".to_owned(),
+        false => asked.check(),
+    };
+    format!("Nothing was checked, so this says nothing about the rules.\n{next}")
 }
 
 /// What to say when the solver or a file does not work.
@@ -334,14 +381,15 @@ pub(super) fn failed(error: &std::io::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use qedo_induct::{Example, Run};
+    use qedo_induct::{Example, Run, Step};
     use std::collections::BTreeMap;
 
     fn asked(sizes: &[&str]) -> Asked<'static> {
         Asked {
             path: "my models/a.qed",
             sizes: sizes.iter().map(|s| s.to_string()).collect(),
-            timeout: 10_000,
+            timeout: TIMEOUT,
+            max_size: None,
         }
     }
 
@@ -354,7 +402,11 @@ mod tests {
         Verdict::Unknown("no answer".into())
     }
 
-    fn example() -> Example {
+    fn skipped() -> Verdict {
+        Verdict::Skipped("why".into())
+    }
+
+    fn state() -> Example {
         Example {
             sizes: BTreeMap::new(),
             before: vec![],
@@ -363,158 +415,186 @@ mod tests {
         }
     }
 
+    fn step() -> Verdict {
+        let step = Step {
+            name: "A".into(),
+            by: None,
+            choices: vec![],
+            after: vec![],
+        };
+        Verdict::NotInductive(Example {
+            step: Some(step),
+            ..state()
+        })
+    }
+
     fn lines(text: &str) -> Vec<&str> {
         text.lines().collect()
     }
 
-    const CHECKED: &str =
-        "  Checked for every N: is each rule true at the start, and still true after any step?";
+    const ONE_SIZE: &str =
+        "  - `qedo check 'my models/a.qed'` visits the states for this size one \
+        by one and shows a run that goes wrong, if it finds one. It has not seen them all if it \
+        says `Incomplete`.";
+    const THREE_SIZES: &str = "  - `qedo check 'my models/a.qed'` visits the states for N in 1..3 \
+        one by one and shows a run that goes wrong, if it finds one. It has not seen them all if \
+        it says `Incomplete`. For more sizes, make the range under `check:` larger.";
 
     #[test]
     fn everything_is_proved() {
-        let one = [outcome("r", Verdict::Proved)];
-        let swept = ["N".to_owned()];
-        let text = proof(&asked(&["N in 1..3"]), &one, &swept, 3, Some("N"));
-        let want = [
-            "",
-            "Summary",
-            CHECKED,
-            "  Proved: 1 rule, for runs of any length.",
-        ];
-        assert_eq!(lines(&text), want);
-        // A model with one size.
-        let two = [&one[..], &one].concat();
-        let text = proof(&asked(&[]), &two, &[], 3, Some("Size"));
-        let want = [
-            "",
-            "Summary",
-            "  Checked for this size: is each rule true at the start, and still true after any step?",
-            "  Proved: 2 rules, for runs of any length.",
-            "Next steps",
-            "  - To prove more than this size, sweep a constant under `check:`, such as \
-             `Size in 1..3`. The proof is then for every `Size`.",
-        ];
-        assert_eq!(lines(&text), want);
-        assert_eq!(lines(&proof(&asked(&[]), &two, &[], 3, None)), want[..4]);
-    }
-
-    #[test]
-    fn every_result_at_once() {
-        let mut all = vec![
-            outcome("a", Verdict::Proved),
-            outcome("b", Verdict::Broken(example())),
-            outcome("c", Verdict::NotInductive(example())),
-            outcome("d", unknown()),
-            outcome("e", Verdict::Skipped("why".into())),
-            outcome(NO_FAILURE, unknown()),
+        let all = [
+            outcome("r", Verdict::Proved),
+            outcome("s", Verdict::Proved),
+            outcome(NO_FAILURE, Verdict::Proved),
+            outcome(NO_DEADLOCK, Verdict::Proved),
         ];
         let swept = ["N".to_owned(), "M".to_owned()];
-        let asked = asked(&["N in 1..3", "M in {2, 5}"]);
-        let text = proof(&asked, &all, &swept, 3, Some("N"));
         let want = [
             "",
             "Summary",
-            "  Checked for every N and M: is each rule true at the start, and still true after \
+            "  The question for every N and M: is each rule true at the start, and still true \
+             after any step?",
+            "  Proved: 2 rules, `no step fails` and `a step is always possible`, for runs of any \
+             length.",
+        ];
+        let text = proof(&asked(&["N in 1..3"]), &all, &swept, Some("N"));
+        assert_eq!(lines(&text), want);
+        // A model with one size.
+        let want = [
+            "",
+            "Summary",
+            "  The question for this size: is each rule true at the start, and still true after \
              any step?",
             "  Proved: 1 rule, for runs of any length.",
-            "    `no step fails` is not proved, so this counts only for runs without a runtime \
-             error.",
-            "  Broken: 1 rule. The checker confirms the start that is shown.",
-            "  Not sure: 3 rules. There is no proof, but no real run that goes wrong was found \
-             either.",
-            "  Not covered: 1 rule. This result says nothing about it.",
             "Next steps",
-            "  - Correct the model or the rule that is broken.",
-            "  - `qedo check 'my models/a.qed'` tries every state for N in 1..3 and M in {2, 5}. \
-             If something can go wrong there, it shows the run. To try more sizes, make the range \
-             under `check:` larger.",
-            "  - `qedo induct --steps 8 'my models/a.qed'` looks at short runs only. Try it if the \
-             check takes too long.",
-            "  - If no mistake turns up, the state that is shown may never occur. Add a rule that \
-             excludes it, and run this command again.",
-            "  - If `UNKNOWN` says that there was no time or no answer, try `qedo induct \
-             --timeout-ms 40000 'my models/a.qed'`. If it says that no example was found, try \
-             `qedo induct --max-size 5 'my models/a.qed'`.",
+            "  - This proof is for one size. If `Size` is a size, give it a range under `check:` \
+             to ask for a proof of every size that `assume` allows.",
         ];
+        let text = proof(&asked(&[]), &all[..1], &[], Some("Size"));
         assert_eq!(lines(&text), want);
-        // The search for short runs does not cover these two, and shows no help
-        // that nothing asks for.
-        for (name, verdict) in [
-            (NO_FAILURE, unknown()),
-            (NO_DEADLOCK, Verdict::NotInductive(example())),
-        ] {
-            let example = name == NO_DEADLOCK;
-            let text = proof(&asked, &[outcome(name, verdict)], &swept, 3, None);
-            assert!(
-                !text.contains("--steps") && !text.contains("counts only"),
-                "{text}"
-            );
-            assert_eq!(text.contains("may never occur"), example, "{text}");
-            assert_eq!(text.contains("UNKNOWN"), !example, "{text}");
-        }
-        // No size above the largest one.
-        all.retain(|o| o.name == "d");
-        for (size, larger) in [
-            (5, Some("--max-size 7 ")),
-            (7, Some("--max-size 8 ")),
-            (8, None),
-        ] {
-            let text = proof(&asked, &all, &swept, size, None);
-            assert_eq!(text.contains("--max-size"), larger.is_some(), "{text}");
-            assert!(text.contains(larger.unwrap_or_default()), "{text}");
-        }
+        let text = proof(&asked(&[]), &all[..1], &[], None);
+        assert_eq!(lines(&text), want[..4]);
     }
 
     #[test]
-    fn rules_that_are_not_covered() {
-        let skipped = || Verdict::Skipped("why".into());
-        let mut all = vec![outcome("a", skipped()), outcome(NO_FAILURE, skipped())];
-        let text = proof(&asked(&["N in 1..3"]), &all, &["N".to_owned()], 3, None);
+    fn every_result_of_a_proof() {
+        let all = [
+            outcome("a", Verdict::Proved),
+            outcome("b", Verdict::Broken(state())),
+            outcome("c", step()),
+            outcome("d", unknown()),
+            outcome("e", skipped()),
+            outcome(NO_FAILURE, Verdict::NotInductive(state())),
+        ];
+        let text = proof(&asked(&["N in 1..3"]), &all, &["N".to_owned()], Some("N"));
+        let want = [
+            "",
+            "Summary",
+            "  The question for every N: is each rule true at the start, and still true after any \
+             step?",
+            "  Proved: 1 rule, for runs of any length.",
+            "    This counts only for runs without a runtime error, because `no step fails` is not \
+             proved.",
+            "  Broken: 1 rule. The checker confirms the start that is shown.",
+            "  Not sure: 2 rules and `no step fails`. There is no proof, but also no run that the \
+             checker confirms.",
+            "  Not covered, so still unknown: 1 rule.",
+            "Next steps",
+            "  - Correct the model or the rule that is broken.",
+            "  - There is an error before the first step. Correct it, or exclude that size with an `assume` \
+             before the variable.",
+            THREE_SIZES,
+            "  - If the check takes too long, `qedo induct --steps 8 'my models/a.qed'` looks for a \
+             short run instead. It covers fewer kinds of rules.",
+            "  - If a complete check finds nothing wrong, the state that is shown may never occur. \
+             Add a rule that excludes it, and run this command again.",
+            "  - If `UNKNOWN` says that there was no time or no answer, try `qedo induct \
+             --timeout-ms 40000 'my models/a.qed'`.",
+            "  - If `UNKNOWN` says that no example was found, try `qedo induct --max-size 5 \
+             'my models/a.qed'`.",
+        ];
+        assert_eq!(lines(&text), want);
+    }
+
+    /// The first words of each next step for these results.
+    fn steps_for(outcomes: &[Outcome], constant: Option<&str>) -> Vec<String> {
+        let text = proof(&asked(&[]), outcomes, &[], constant);
+        let next = text.lines().filter_map(|line| line.strip_prefix("  - "));
+        next.map(|line| line.split(' ').take(4).collect::<Vec<_>>().join(" "))
+            .collect()
+    }
+
+    #[test]
+    fn each_step_has_a_reason() {
+        let check = "`qedo check 'my models/a.qed'`";
+        let short = "If the check takes";
+        let one = |name: &str, verdict| steps_for(&[outcome(name, verdict)], Some("N"));
+        assert_eq!(one("a", step()), [check, short, "If a complete check"]);
+        assert_eq!(
+            one("a", unknown()),
+            [check, short, "If `UNKNOWN` says that"]
+        );
+        assert_eq!(one("a", skipped()), [check]);
+        let correct = "Correct the model or";
+        assert_eq!(one("a", Verdict::Broken(state())), [correct]);
+        // The search for short runs covers neither of these.
+        assert_eq!(one(NO_FAILURE, step()), [check, "If a complete check"]);
+        let start = Verdict::NotInductive(state());
+        assert_eq!(one(NO_FAILURE, start.clone()), ["There is an error", check]);
+        assert_eq!(one(NO_DEADLOCK, start), [check, "If a complete check"]);
+        assert_eq!(one("a", Verdict::Proved), ["This proof is for"]);
+    }
+
+    #[test]
+    fn a_proof_that_covers_nothing() {
+        let all = [outcome("a", skipped()), outcome(NO_FAILURE, skipped())];
+        let text = proof(&asked(&["N in 1..3"]), &all, &["N".to_owned()], None);
         let want = [
             "",
             "Summary",
             "  Nothing was checked.",
-            "  Not covered: 2 rules. This result says nothing about them.",
+            "  Not covered, so still unknown: 1 rule and `no step fails`.",
             "Next steps",
-            "  - `qedo check 'my models/a.qed'` tries every state for N in 1..3, and covers more \
-             kinds of rules. To try more sizes, make the range under `check:` larger.",
+            THREE_SIZES,
         ];
         assert_eq!(lines(&text), want);
-        all.push(outcome("b", Verdict::Proved));
-        let text = proof(&asked(&[]), &all, &[], 3, None);
-        assert!(text.contains("runs without a runtime error"), "{text}");
-        assert_eq!(lines(&proof(&asked(&[]), &[], &[], 3, None)).len(), 3);
+        assert_eq!(lines(&proof(&asked(&[]), &[], &[], None)), want[..3]);
+        // The one that is not covered is not about errors.
+        let all = [outcome("a", skipped()), outcome("b", Verdict::Proved)];
+        let text = proof(&asked(&[]), &all, &[], None);
+        assert!(!text.contains("runtime"), "{text}");
     }
 
     #[test]
-    fn a_result_that_is_not_sure() {
-        // The proof that no step fails says that the other one always counts.
-        let all = [
-            outcome("a", Verdict::NotInductive(example())),
-            outcome(NO_FAILURE, Verdict::Proved),
-        ];
+    fn options_that_were_given() {
+        let all = [outcome("a", unknown())];
+        let swept = ["N".to_owned()];
+        let tries = |timeout, max_size, swept: &[String]| {
+            let asked = Asked {
+                path: "a.qed",
+                timeout,
+                max_size,
+                ..asked(&[])
+            };
+            let text = proof(&asked, &all, swept, None);
+            let tries = text
+                .lines()
+                .filter_map(|l| l.split_once("try `qedo induct "));
+            let tries = tries.map(|(_, rest)| rest.trim_end_matches(" a.qed`.").to_owned());
+            tries.collect::<Vec<_>>()
+        };
         let want = [
-            "",
-            "Summary",
-            "  Checked for this size: is each rule true at the start, and still true after any step?",
-            "  Proved: 1 rule, for runs of any length.",
-            "  Not sure: 1 rule. There is no proof, but no real run that goes wrong was found \
-             either.",
-            "Next steps",
-            "  - `qedo check 'my models/a.qed'` tries every state of this size. If something can \
-             go wrong there, it shows the run.",
-            "  - `qedo induct --steps 8 'my models/a.qed'` looks at short runs only. Try it if the \
-             check takes too long.",
-            "  - If no mistake turns up, the state that is shown may never occur. Add a rule that \
-             excludes it, and run this command again.",
+            "--max-size 5 --timeout-ms 80",
+            "--max-size 7 --timeout-ms 20",
         ];
-        assert_eq!(lines(&proof(&asked(&[]), &all, &[], 3, None)), want);
-        // Nothing is proved, so there is no larger proof to suggest.
-        let text = proof(&asked(&[]), &all[..1], &[], 3, Some("Size"));
-        assert!(
-            !text.contains("Proved") && !text.contains("sweep"),
-            "{text}"
-        );
+        assert_eq!(tries(20, Some(5), &swept), want);
+        let want = ["--max-size 7 --timeout-ms 40000", "--max-size 8"];
+        assert_eq!(tries(TIMEOUT, Some(7), &swept), want);
+        // No larger size, or no size at all.
+        assert_eq!(tries(20, Some(8), &swept), ["--max-size 8 --timeout-ms 80"]);
+        assert_eq!(tries(20, None, &[]), ["--timeout-ms 80"]);
+        // No longer time.
+        assert_eq!(tries(u32::MAX, None, &[]), [""; 0]);
     }
 
     fn found(found: Found) -> Searched {
@@ -522,85 +602,98 @@ mod tests {
         Searched { name, span, found }
     }
 
+    fn undecided(why: &str) -> Searched {
+        let (steps, why) = (None, why.into());
+        found(Found::Unknown { steps, why })
+    }
+
     #[test]
     fn a_search_for_runs() {
-        let unknown = Found::Unknown {
-            steps: None,
-            why: "why".into(),
-        };
         let run = Run {
             sizes: BTreeMap::new(),
             start: vec![],
             steps: vec![],
         };
-        let broken = Found::Broken { run, doubt: None };
         let all = [
-            found(broken.clone()),
+            found(Found::Broken { run, doubt: None }),
             found(Found::Nothing),
-            found(unknown.clone()),
+            undecided("a number outside of the range of `int`"),
+            undecided("no time"),
             found(Found::Skipped("why".into())),
         ];
-        let minute = Duration::from_secs(60);
-        let text = search(&asked(&["N in 1..3"]), &all, 8, minute);
+        let text = search(&asked(&["N in 1..3"]), &all, 8, 90);
+        let check = format!("{THREE_SIZES} It covers all kinds of rules.");
         let want = [
             "",
             "Summary",
-            "  Checked for N in 1..3: does a run of at most 8 steps break a rule?",
+            "  The question for N in 1..3: does a run of at most 8 steps break a rule?",
             "  Broken: 1 rule. The checker confirms each step of the run that is shown.",
-            "  Holds so far: 1 rule. This is not a proof, because a longer run may still break it.",
-            "  Not sure: 1 rule. No real run that goes wrong was found, but some runs were not \
-             decided.",
-            "  Not covered: 1 rule. This result says nothing about it.",
+            "  Holds so far: 1 rule. This is not a proof, because it says nothing about longer \
+             runs.",
+            "  Not sure: 2 rules. There is no run that the checker confirms, but some runs were \
+             not decided.",
+            "  Not covered, so still unknown: 1 rule.",
+            "  Not looked for: deadlocks and runtime errors in steps. A run ends at such an error.",
             "Next steps",
             "  - Look at the last step of the run, then correct the model or the rule.",
+            "  - Give `int` a larger range under `check:`, as in `int in -100..100`.",
             "  - If `UNKNOWN` says that there was no time or no answer, try `qedo induct --steps 8 \
-             --time-limit 240s --timeout-ms 40000 'my models/a.qed'`.",
+             --time-limit 360s --timeout-ms 40000 'my models/a.qed'`.",
             "  - `qedo induct 'my models/a.qed'` looks for a proof for runs of any length, and \
-             `qedo induct --steps 16 'my models/a.qed'` looks at longer runs.",
-            "  - `qedo check 'my models/a.qed'` tries every state for N in 1..3, however long the \
-             run, and covers more kinds of rules. To try more sizes, make the range under `check:` \
-             larger.",
+             `qedo induct --steps 16 --time-limit 90s 'my models/a.qed'` looks at longer runs.",
+            &check,
         ];
         assert_eq!(lines(&text), want);
         // Only a broken rule: the mistake is the next thing to look at.
-        let text = search(&asked(&[]), &[found(broken)], 1, minute);
-        let want = [
+        let text = search(&asked(&[]), &all[..1], 1, TIME);
+        let question = "  The question for this size: does a run of at most 1 step break a rule?";
+        let short = ["", "Summary", question, want[3], want[7], want[8], want[9]];
+        assert_eq!(lines(&text), short);
+        // Nothing is covered, or there is no rule.
+        let check = format!("{ONE_SIZE} It covers all kinds of rules.");
+        let nothing = [
             "",
             "Summary",
-            "  Checked for this size: does a run of at most 1 step break a rule?",
-            want[3],
-            "Next steps",
+            "  Nothing was checked.",
+            want[6],
+            want[7],
             want[8],
+            &check,
         ];
-        assert_eq!(lines(&text), want);
-        let text = search(&asked(&[]), &all[3..], 1, minute);
-        assert_eq!(lines(&text)[2], "  Nothing was checked.");
-        assert!(text.contains("qedo check"), "{text}");
-        // There is always more time and a longer run.
-        let text = search(&asked(&[]), &[found(unknown)], 0, Duration::ZERO);
-        assert!(text.contains("--steps 0 --time-limit 60s "), "{text}");
+        assert_eq!(lines(&search(&asked(&[]), &all[4..], 1, TIME)), nothing);
+        let text = search(&asked(&[]), &[], 1, TIME);
+        assert_eq!(lines(&text), [&nothing[..3], &nothing[4..]].concat());
+        // One reason alone has only its own advice.
+        let text = search(&asked(&[]), &all[2..3], 0, 0);
         assert!(
-            !text.contains("Broken") && !text.contains("correct"),
+            text.contains("larger range") && !text.contains("UNKNOWN"),
             "{text}"
         );
-        assert!(text.contains("qedo check"), "{text}");
-        let text = search(&asked(&[]), &[found(Found::Nothing)], 0, minute);
-        assert!(text.contains("`qedo induct --steps 1 "), "{text}");
+        assert!(
+            !text.contains("Nothing") && !text.contains("proof"),
+            "{text}"
+        );
+        let text = search(&asked(&[]), &all[3..4], 0, 0);
+        assert!(!text.contains("larger range"), "{text}");
+        assert!(text.contains("--steps 0 --timeout-ms 40000 "), "{text}");
+        let text = search(&asked(&[]), &all[1..2], 0, TIME);
+        assert!(text.contains("`qedo induct --steps 1 '"), "{text}");
+        assert!(text.contains("The question"), "{text}");
     }
 
     #[test]
     fn no_result() {
-        let want = "Nothing was checked, so this says nothing about the rules.\n\
-                    `qedo check 'my models/a.qed'` tries every state of this size, and covers \
-                    more kinds of models.";
-        assert_eq!(nothing(&asked(&[])), want);
+        let start = "Nothing was checked, so this says nothing about the rules.\n";
+        let want = format!("{start}{}", &ONE_SIZE[4..]);
+        assert_eq!(nothing(&asked(&[]), "pools"), want);
+        let want = format!("{start}Compare `assume` with the sizes and the initial values.");
+        let why = "the model has no initial state at a small size";
+        assert_eq!(nothing(&asked(&[]), why), want);
         let text = |why: &str| failed(&std::io::Error::other(why));
-        assert!(text("z3: gone").ends_with(
-            "nothing is known about the rules. `qedo induct` needs \
-             the solver Z3. Check it with `z3 --version`."
-        ));
-        assert!(text("no file").starts_with("ERROR no file\n"));
-        assert!(text("no file").ends_with("nothing is known about the rules."));
+        let want = "The command stopped early, so nothing is known about the rules.";
+        assert_eq!(text("no file"), format!("ERROR no file\n{want}"));
+        let solver = " `qedo induct` needs the solver Z3. Check it with `z3 --version`.";
+        assert_eq!(text("z3: gone"), format!("ERROR z3: gone\n{want}{solver}"));
     }
 
     #[test]
@@ -612,12 +705,21 @@ mod tests {
     }
 
     #[test]
-    fn sweeps_as_written() {
-        let src =
-            "const N = 2\nconst M = 1\nvar x: 0..N = 0\ncheck:\n    N in {1,\n        3}\n    \
-                   M in 1..2\n    int in 0..9\n";
-        let model = qedo_core::parse(src).model;
+    fn what_the_model_sweeps() {
+        let src = "const S = {1, 2}\nconst N = 2\nconst M = 1\nvar x: 0..N = 0\ncheck:\n    \
+                   N in {1, # one\n        3}\n    M in 1..2\n    int in 0..9\n";
+        let mut model = qedo_core::parse(src).model;
         assert_eq!(sizes(src, &model), ["N in {1, 3}", "M in 1..2"]);
-        assert!(sizes("", &model).iter().all(|s| s.ends_with(" in ")));
+        assert_eq!(constant(&model), Some("N"));
+        // A constant of a module cannot be swept.
+        for item in &mut model.items {
+            match &mut item.kind {
+                ast::ItemKind::Const { name, .. } if name.name == "N" => name.name = "A.N".into(),
+                _ => {}
+            }
+        }
+        assert_eq!(constant(&model), Some("M"));
+        model.items.clear();
+        assert_eq!((sizes(src, &model).len(), constant(&model)), (0, None));
     }
 }

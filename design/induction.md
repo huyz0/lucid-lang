@@ -127,18 +127,19 @@ to try next:
 
 ```text
 Summary
-  Checked for every N: is each rule true at the start, and still true after any step?
-  Proved: 1 rule, for runs of any length.
-  Not sure: 2 rules. There is no proof, but no real run that goes wrong was found either.
+  The question for every N: is each rule true at the start, and still true after any step?
+  Proved: `no step fails`, for runs of any length.
+  Not sure: 1 rule and `a step is always possible`. There is no proof, but also no run that the checker confirms.
 Next steps
-  - `qedo check lock.qed` tries every state for N in 1..3. If something can go wrong there, it shows the run. To try more sizes, make the range under `check:` larger.
-  - `qedo induct --steps 8 lock.qed` looks at short runs only. Try it if the check takes too long.
-  - If no mistake turns up, the state that is shown may never occur. Add a rule that excludes it, and run this command again.
+  - `qedo check lock.qed` visits the states for N in 1..3 one by one and shows a run that goes wrong, if it finds one. It has not seen them all if it says `Incomplete`. For more sizes, make the range under `check:` larger.
+  - If the check takes too long, `qedo induct --steps 8 lock.qed` looks for a short run instead. It covers fewer kinds of rules.
+  - If a complete check finds nothing wrong, the state that is shown may never occur. Add a rule that excludes it, and run this command again.
 ```
 
 `Not sure` counts `NOT PROVED` and `UNKNOWN`. Neither says that a rule is wrong.
 When there is no proof for every size, a check of a range of sizes is often
-enough.
+enough. The rules of the model are counted, and the two results that come
+without a rule are named.
 
 ### Other lines
 

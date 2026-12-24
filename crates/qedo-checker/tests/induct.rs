@@ -33,8 +33,9 @@ const BROKEN: &str = "crates/qedo-induct/tests/models/broken.qed";
 fn a_proof_for_every_size() {
     let want = "examples/lock.qed, for every N\nPROVED one at a time\n\
         PROVED the holder works\nPROVED no step fails\nPROVED a step is always possible\n\n\
-        Summary\n  Checked for every N: is each rule true at the start, and still true after any \
-        step?\n  Proved: 4 rules, for runs of any length.\n";
+        Summary\n  The question for every N: is each rule true at the start, and still true after \
+        any step?\n  Proved: 2 rules, `no step fails` and `a step is always possible`, for runs of \
+        any length.\n";
     assert_eq!(induct(&[LOCK]), (Some(0), want.into(), String::new()));
     let bank = induct(&["examples/bank.qed"]);
     assert_eq!(bank.0, Some(0));
@@ -45,7 +46,12 @@ fn a_proof_for_every_size() {
         "\nnot covered: Bob can get everything: \
          a proof by induction does not cover what is possible\n"
     ));
-    assert!(bank.1.contains("\n  Not covered: 1 rule. "), "{}", bank.1);
+    assert!(
+        bank.1
+            .contains("\n  Not covered, so still unknown: 1 rule.\n"),
+        "{}",
+        bank.1
+    );
 }
 
 #[test]
@@ -57,11 +63,14 @@ fn a_rule_without_a_proof() {
         "{out}"
     );
     assert!(out.contains("\n    step:   Worker["), "{out}");
-    assert!(out.contains("\n  Not sure: 2 rules. "), "{out}");
-    let next = format!("\n  - `qedo check {ALONE}` tries every state for N in 1..3. ");
+    assert!(
+        out.contains("\n  Not sure: 1 rule and `a step is always possible`. "),
+        "{out}"
+    );
+    let next = format!("\n  - `qedo check {ALONE}` visits the states for N in 1..3 ");
     assert!(out.contains(&next), "{out}");
     assert!(
-        out.contains(" --timeout-ms 20000 ") == out.contains("\nUNKNOWN"),
+        out.contains("--timeout-ms 20000 ") == out.contains("\nUNKNOWN"),
         "{out}"
     );
     // Two workers are needed to break the rule.
@@ -122,9 +131,10 @@ fn mistakes_are_reported() {
     let why = format!(
         "UNSUPPORTED {pools}:{line}: induction does not support pools yet\n\
         Nothing was checked, so this says nothing about the rules.\n\
-        `qedo check {pools}` tries every state of this size, and covers more kinds of models.\n"
+        `qedo check {pools}` visits "
     );
-    assert_eq!((code, err), (Some(2), why));
+    assert_eq!(code, Some(2));
+    assert!(err.starts_with(&why), "{err}");
     let (code, _, err) = induct(&["examples/none.qed"]);
     assert_eq!(code, Some(2));
     assert!(err.contains("examples/none.qed"), "{err}");
@@ -263,7 +273,7 @@ fn a_constant_to_sweep() {
                n = 0\nexpect \"r\": always n <= M\n";
     let (code, out, _) = induct_text("constant", src, &[]);
     assert_eq!(code, Some(0));
-    assert!(out.contains("such as `N in 1..3`. "), "{out}");
+    assert!(out.contains("If `N` is a size, "), "{out}");
     // `check:` names it already.
     let src = format!("{src}check:\n    N in 4..5\n");
     let (code, out, _) = induct_text("constant", &src, &[]);
@@ -423,7 +433,8 @@ fn runs_that_break_a_rule() {
         "not covered: was: the search does not cover rules about a step",
     ];
     assert_eq!(lines, want);
-    let summary = "\n\nSummary\n  Checked for this size: does a run of at most 2 steps break a \
+    let summary =
+        "\n\nSummary\n  The question for this size: does a run of at most 2 steps break a \
                    rule?\n  Broken: 1 rule. ";
     assert!(out.contains(summary), "{out}");
     let path = at("low.qed", &MONEY.replace("b != 111", "b < 1001"));
@@ -439,7 +450,7 @@ fn runs_that_break_a_rule() {
         out.contains("UNKNOWN r: there was no time for longer runs\n"),
         "{out}"
     );
-    let more = "`qedo induct --steps 2 --time-limit 60s --timeout-ms 40000 ";
+    let more = "`qedo induct --steps 2 --timeout-ms 40000 ";
     assert!(out.contains(more), "{out}");
     let only = MONEY.replace(
         "expect \"r\": always b != 111\nexpect \"a\": always a >= 0\n",

@@ -5,7 +5,6 @@ use super::{loader, parse_args, read, usage};
 use qedo_checker::cli::parse_duration;
 use qedo_checker::value::Value;
 use qedo_checker::witness::Starts;
-use qedo_core::ast::{ExprKind, ItemKind};
 use qedo_induct::{
     find, prove, Ask, Bounds, Example, Found, Limits, Named, Run, Searched, Setting, Verdict, Z3,
 };
@@ -50,7 +49,8 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
         return usage();
     };
     let steps = args.value("--steps").map(str::parse::<usize>);
-    let time = parse_duration(args.value("--time-limit").unwrap_or("60s"));
+    let time = args.value("--time-limit").map(parse_duration);
+    let time = time.unwrap_or(Some(Duration::from_secs(summary::TIME)));
     let (Ok(steps), Some(time)) = (steps.transpose(), time) else {
         return usage();
     };
@@ -63,7 +63,8 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
     if args.value(other).is_some() {
         return usage();
     }
-    let ms = args.value("--timeout-ms").unwrap_or("10000").parse::<u32>();
+    let ms = args.value("--timeout-ms").map(str::parse::<u32>);
+    let ms = ms.unwrap_or(Ok(summary::TIMEOUT));
     let size = args.value("--max-size").unwrap_or("3").parse::<i64>();
     let ([path], Ok(ms @ 1..), Ok(size @ 1..=summary::LARGEST)) = (args.files.as_slice(), ms, size)
     else {
@@ -98,6 +99,7 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
         path,
         sizes: summary::sizes(&src, &parsed.model),
         timeout: ms,
+        max_size: args.value("--max-size").map(|_| size),
     };
     let mut sent = 0;
     let mut ask = |scripts: &[String], time: Duration| {
@@ -134,7 +136,7 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
         Ok(Err((why, line))) => {
             eprintln!(
                 "UNSUPPORTED {path}:{line}: {why}\n{}",
-                summary::nothing(&asked)
+                summary::nothing(&asked, &why)
             );
             return err;
         }
@@ -164,14 +166,9 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
             Verdict::Skipped(why) => println!("not covered: {name}: {why}"),
         }
     }
-    let constant = parsed.model.items.iter().find_map(|item| match &item.kind {
-        ItemKind::Const { name, value } if matches!(value.kind, ExprKind::Int(_)) => {
-            Some(name.name.as_str())
-        }
-        _ => None,
-    });
+    let constant = summary::constant(&parsed.model);
     let (rules, swept) = (&report.rules, &report.swept);
-    print!("{}", summary::proof(&asked, rules, swept, size, constant));
+    print!("{}", summary::proof(&asked, rules, swept, constant));
     if report.proved() {
         ExitCode::SUCCESS
     } else if broken {
@@ -205,7 +202,7 @@ fn search(
         Ok(Err((why, line))) => {
             eprintln!(
                 "UNSUPPORTED {path}:{line}: {why}\n{}",
-                summary::nothing(asked)
+                summary::nothing(asked, &why)
             );
             return err;
         }
@@ -249,7 +246,7 @@ fn search(
     }
     print!(
         "{}",
-        summary::search(asked, &rules, bounds.steps, bounds.time)
+        summary::search(asked, &rules, bounds.steps, bounds.time.as_secs())
     );
     match (broken, unknown, held) {
         (true, ..) => ExitCode::FAILURE,
