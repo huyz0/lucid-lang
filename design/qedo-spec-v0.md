@@ -666,12 +666,12 @@ Trace checking checks safety only: a run that stops early conforms. Liveness and
 | `states` | reachable state |
 | `transitions` (default) | reachable step from every state, with every set of arguments |
 
-`--bind FILE` also writes the adapter between the tests and the code, and `-- COMMAND` runs the project's own tests afterwards. With `--check` nothing is written, and an old file is a failure.
+`--bind FILE` also writes the adapter between the tests and the code, and `-- COMMAND` runs the project's own tests afterwards. It is a failure if one of the generated tests does not pass there. With `--check` nothing is written, and an old file is a failure.
 
-The file holds the model's name, each variable's type (so runners can compare sets without regard to order) and the tests:
+The file holds the model's name, an `id` that changes with the tests, each variable's type (so runners can compare sets without regard to order) and the tests:
 
 ```json
-{"qedo_tests": 1, "model": "Bank",
+{"qedo_tests": 1, "model": "Bank", "cover": "transitions", "id": "5e0c1f2a9b3d4871",
  "types": {"alice": "int", "bob": "int", "seen": {"set": "int"}},
  "tests": [{"name": "test 1", "steps": [
    {"init": true, "state": {"alice": 30, "bob": 0}},

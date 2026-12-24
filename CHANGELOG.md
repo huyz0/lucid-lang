@@ -85,7 +85,7 @@ If you used the repository before this release, these names, results and rules c
 - The extension for VS Code checks models, steps through runs, marks steps that never happen and draws diagrams. It has the `qedo` command in it.
 - `qedo lsp` gives editors an outline of a model.
 - `qedo dap` steps through a run of a model in any editor that speaks the Debug Adapter Protocol: forwards, back, to breakpoints, or another way at any state.
-- `qedo tests … -o tests.json --bind binding_test.go -- go test ./...` takes a model to a passing or failing test in one command: it writes the cases and the adapter, then runs your tests in any language. With `--check` it fails if one of the files is old, for use in CI.
+- `qedo tests … -o tests.json --bind binding_test.go -- go test ./...` takes a model to a passing or failing test in one command: it writes the cases and the adapter, then runs your tests in any language. It fails if a generated test did not run. With `--check` it fails if one of the files is old, for use in CI.
 - `qedo tests -o` refuses to replace a file that is not a file of test cases. It used to replace anything, even the model.
 - `qedo bind -o` replaces an adapter that it wrote before, so you can run it after each change of the model. It refuses to replace any other file. For code with `// @qedo.` comments it used to replace files written by hand too. With `--check` it writes nothing and exits 1 when the adapter is old, for use in CI.
 - `qedo check --json` says which actions, handlers and process steps happen, under `coverage`.

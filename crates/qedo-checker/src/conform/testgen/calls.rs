@@ -115,13 +115,17 @@ impl<'a> Calls<'a> {
         })
     }
 
-    /// `(n: 2)`, or nothing without parameters.
+    /// `(n: 2)`, or nothing without parameters. Names are bare, except one
+    /// that would look like `none`.
     pub fn show(&self, u: usize, i: usize) -> String {
         match self.json(u, i) {
             Some(Json::Obj(args)) => {
                 let args: Vec<_> = args
                     .iter()
-                    .map(|(name, v)| format!("{name}: {}", v.as_str().unwrap_or(&v.text())))
+                    .map(|(name, v)| match v.as_str() {
+                        Some(s) if s != "null" => format!("{name}: {s}"),
+                        _ => format!("{name}: {}", v.text()),
+                    })
                     .collect();
                 format!("({})", args.join(", "))
             }

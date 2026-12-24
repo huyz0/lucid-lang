@@ -51,7 +51,10 @@ impl Cover {
 #[derive(Clone, Debug)]
 pub struct Generated {
     pub doc: Json,
-    pub tests: usize,
+    /// Tells these tests from others: a hash of the rest of the document.
+    pub id: String,
+    /// The name of each test.
+    pub names: Vec<String>,
     /// More tests were needed than `max` allowed.
     pub truncated: bool,
     /// The model's state space was not fully explored (a bound was hit).
@@ -114,16 +117,8 @@ pub fn generate_cases(
             .map(|(_, s)| (s.name.clone(), describe(m, &s.ty)))
             .collect(),
     );
-    let mut tests: Vec<Json> = paths
-        .iter()
-        .enumerate()
-        .map(|(i, p)| {
-            Json::Obj(vec![
-                ("name".into(), Json::Str(format!("test {}", i + 1))),
-                ("steps".into(), Json::Arr(steps(calls, p, &hidden))),
-            ])
-        })
-        .collect();
+    let mut names: Vec<String> = (1..=paths.len()).map(|i| format!("test {i}")).collect();
+    let mut tests: Vec<Vec<Json>> = paths.iter().map(|p| steps(calls, p, &hidden)).collect();
     if negative {
         if truncated || ex.limits.any() {
             return Err(
@@ -162,13 +157,8 @@ pub fn generate_cases(
                     probe.push(("refuse".into(), Json::Bool(true)));
                     probe.push(("state".into(), state_json(m, &state, &hidden)));
                     prefix.push(Json::Obj(probe));
-                    tests.push(Json::Obj(vec![
-                        (
-                            "name".into(),
-                            Json::Str(format!("refuse {} at state {s}", name())),
-                        ),
-                        ("steps".into(), Json::Arr(prefix)),
-                    ]));
+                    names.push(format!("refuse {} at state {s}", name()));
+                    tests.push(prefix);
                 }
             }
         }
@@ -178,17 +168,25 @@ pub fn generate_cases(
             ));
         }
     }
-    let count = tests.len();
-    let doc = Json::Obj(vec![
+    let cases = names.iter().zip(tests).map(|(name, steps)| {
+        Json::Obj(vec![
+            ("name".into(), Json::Str(name.clone())),
+            ("steps".into(), Json::Arr(steps)),
+        ])
+    });
+    let mut fields = vec![
         ("qedo_tests".into(), Json::Int(1)),
         ("model".into(), Json::Str(m.name.clone())),
         ("cover".into(), Json::Str(cover.name().into())),
         ("types".into(), types),
-        ("tests".into(), Json::Arr(tests)),
-    ]);
+        ("tests".into(), Json::Arr(cases.collect())),
+    ];
+    let id = hash(&Json::Obj(fields.clone()).text());
+    fields.insert(3, ("id".into(), Json::Str(id.clone())));
     Ok(Generated {
-        doc,
-        tests: count,
+        doc: Json::Obj(fields),
+        id,
+        names,
         truncated,
         incomplete: ex.limits.any(),
         error: ex
@@ -196,6 +194,14 @@ pub fn generate_cases(
             .as_ref()
             .map(|(_, u, e)| format!("{}: {}", m.units[*u as usize].name, e.message)),
     })
+}
+
+/// FNV-1a, which gives the same on every system and in every version.
+fn hash(text: &str) -> String {
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{hash:016x}")
 }
 
 /// The real steps leaving a state, with their index in `g.out`.
