@@ -197,7 +197,8 @@ export async function check(newSystem: NewSystem, options: ExploreOptions, verif
 async function describeFailure(runs: OrderRun[], failed: string[], verifier: Verifier): Promise<string> {
   const SHOWN = 10;
   const switches = (run: OrderRun) => run.order.filter((call, at) => call !== run.order[at - 1]).length;
-  const [best] = runs.filter((run) => failed.includes(run.name)).sort((a, b) => switches(a) - switches(b));
+  const names = new Set(failed);
+  const [best] = runs.filter((run) => names.has(run.name)).sort((a, b) => switches(a) - switches(b));
   if (!best) throw new Problem("`qedo verify` named a run that is not in the log");
   let text = `${failed.length} of ${runs.length} orders fail.\nIn the order ${best.name}, where each number is a call that runs up to its next checkpoint or its end:\n`;
   best.names.forEach((name, call) => (text += `  ${call + 1} is ${name}\n`));
@@ -320,8 +321,8 @@ function describe(why: unknown): string {
 /** Why a call stopped: at a checkpoint, at its end, or for a problem. */
 type Stop = "checkpoint" | { steps: unknown } | { problem: string; cause?: unknown };
 
-/** The part of an order that some code belongs to: this call, or what reads the state or makes the system. */
-type Part = { conductor: Conductor; call: number | "state" | "system" };
+/** The part of an order that some code belongs to: this call, or what makes the system or reads the state. */
+type Part = { conductor: Conductor; call: number | "system" | "first state" | "last state" };
 
 /** Follows every `await`, timer and callback that a part starts. */
 const part = new AsyncLocalStorage<Part>();
@@ -347,9 +348,9 @@ class Conductor {
   readonly checkpoint = (): Promise<void> => {
     const me = this.part();
     if (typeof me !== "number") {
-      // Not by `me` alone: what reads the state may start a connection that
-      // calls use later. A loop that waits here must not keep Node busy.
-      if (this.turn === "system" || (this.turn === "state" && me === "state")) return settle();
+      // Not by `me` alone: what reads the first state may start a connection
+      // that calls use later. A loop that waits here must not keep Node busy.
+      if (this.turn === "system" || this.turn === me) return settle();
       this.disturb(
         "code that no call started reached a checkpoint, such as a callback of a connection, or a loop that began when the system was made. Only the calls themselves may",
       );
@@ -365,6 +366,9 @@ class Conductor {
   readonly log = (event: StepEvent): void => {
     const me = this.part();
     if (typeof me === "number") this.mayRun(me);
+    else if (this.turn === "none") {
+      this.disturb("code that no call started logged a step while no call was running. A call must wait for its steps");
+    }
     this.events.push(event);
   };
 
@@ -391,11 +395,11 @@ class Conductor {
   }
 
   /** Reads the state. Ends at once when other code goes on, since the state may wait for it. */
-  read(state: () => Promise<Json>): Promise<Json> {
-    this.turn = "state";
+  read(part: "first state" | "last state", state: () => Promise<Json>): Promise<Json> {
+    this.turn = part;
     const read = new Promise<Json>((resolve, reject) => {
       this.stop = reject;
-      this.as("state", state).then(resolve, reject);
+      this.as(part, state).then(resolve, reject);
     });
     return read.finally(() => (this.turn = "none"));
   }
@@ -407,7 +411,14 @@ class Conductor {
 
   private part(): Part["call"] | undefined {
     const me = part.getStore();
-    return me?.conductor === this ? me.call : undefined;
+    if (me?.conductor === this) return me.call;
+    if (this.turn === "none") {
+      // This order is over, and another one runs.
+      me?.conductor.disturb(
+        "the code used the tracer of an earlier order. Make a new system with the new tracer each time",
+      );
+    }
+    return undefined;
   }
 
   /** Whether it is the turn of a call, and it is not at a checkpoint. */
@@ -439,9 +450,9 @@ async function runOrder(newSystem: NewSystem, timeout: number, choose: Chooser):
   const tracer = new Tracer(conductor.log, { checkpoint: conductor.checkpoint });
   const system = await guard(timeout, "making the system", () => conductor.as("system", () => newSystem(tracer)));
   if (!system?.calls || !system.state) throw new Problem("the system needs `calls` and `state`");
-  const readState = async () => {
+  const readState = async (part: "first state" | "last state") => {
     const read = async () => toJson(await system.state());
-    const reading = guard(timeout, "reading the state", () => conductor.read(read));
+    const reading = guard(timeout, "reading the state", () => conductor.read(part, read));
     const state = await reading.catch((why) => {
       throw conductor.wrong ? new Problem(conductor.wrong) : why;
     });
@@ -456,7 +467,7 @@ async function runOrder(newSystem: NewSystem, timeout: number, choose: Chooser):
   const names = Object.keys(system.calls);
   const calls = Object.values(system.calls);
   if (calls.length < 2) throw new Problem("there must be two calls or more: a call on its own has no race");
-  const init = await readState();
+  const init = await readState("first state");
   if (events.length > 0) {
     throw new Problem(
       "the code logged an event before its first call; `explore` logs the initial and the final state itself",
@@ -502,7 +513,7 @@ async function runOrder(newSystem: NewSystem, timeout: number, choose: Chooser):
   const name = token(order);
   let end;
   try {
-    end = await readState();
+    end = await readState("last state");
   } catch (why) {
     const { message, cause } = why as Problem;
     throw new Problem(`in the order ${name}, ${message}`, { cause });

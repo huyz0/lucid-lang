@@ -334,6 +334,16 @@ it("sees calls that do not wait", async () => {
   await refuses((t) => (t.step("a").emit(), good(t)), "the code logged an event before its first call");
 });
 
+it("refuses the tracer of an earlier order", async () => {
+  for (const use of [(t: Tracer) => t.checkpoint(1), (t: Tracer) => t.step("a").emit()]) {
+    let kept: Tracer | undefined;
+    const make = two((t) => async () => { await t.checkpoint(1); await use(kept!); }, (t) => steps(t, 0, false));
+    const told = "the code used the tracer of an earlier order. Make a new system with the new tracer each time";
+    const once: Make = (t) => (kept ? make(t) : ((kept = t), good(t)));
+    await refuses(once, `in the order 1,2,1, ${told}`);
+  }
+});
+
 it("refuses code that no call started", async () => {
   const make: Make = async (t) => {
     let queue: (() => void)[] = [];
@@ -386,6 +396,35 @@ it("refuses code that no call started", async () => {
     return { calls: { a: call, b: call }, state };
   };
   await refuses(worker, "in the order 1,1,2,2, code that no call started reached a checkpoint, such as");
+  // One that the first read of the state started goes on in the last one.
+  const lateWorker: Make = (t) => {
+    let reads = 0;
+    let go = () => {};
+    const call: Call = async () => (await t.checkpoint(1), t.step("a").emit());
+    const work = async () => { await new Promise<void>((resolve) => (go = resolve)); await t.checkpoint(1); };
+    const state = async () => {
+      if (++reads === 1) void work();
+      else go();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return { x: 1 };
+    };
+    return { calls: { a: call, b: call }, state };
+  };
+  await refuses(lateWorker, "in the order 1,1,2,2, code that no call started reached a checkpoint, such as");
+  // One logs when the order is over.
+  const logger: Make = (t) => {
+    let reads = 0;
+    let go = () => {};
+    void new Promise<void>((resolve) => (go = resolve)).then(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      t.step("late").emit();
+    });
+    return { ...(good(t) as System), state: () => (++reads === 2 && go(), { x: 1 }) };
+  };
+  const slow = async () => { await new Promise((resolve) => setTimeout(resolve, 20)); return fine(); };
+  expect((await why(logger, { only: "1,1,2,2" }, slow)).message).toBe(
+    "after the order 1,1,2,2, code that no call started logged a step while no call was running. A call must wait for its steps",
+  );
   // An endless loop does not keep Node busy.
   const loop: Make = (t) => {
     void (async () => { for (;;) await t.checkpoint(1); })();
