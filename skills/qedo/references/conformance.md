@@ -178,7 +178,7 @@ qedo tests --negative jar.qed -o tests.json --bind binding_test.go -- go test ./
 ```
 
 1. `-o` writes the cases. `--negative` also tries each action where the model does not allow it, and wants the code to refuse.
-2. `--bind` writes the adapter, as `qedo bind` does. It takes the same inputs: a model with `@bind` or `@location`, `--attach file.yaml`, or `model.qed source.go` for a source file with `// @qedo.` comments. Leave it out if you wrote the adapter by hand.
+2. `--bind` writes the adapter, as `qedo bind` does. It takes the same inputs: a model with `@bind` or `@location`, `--attach file.yaml`, or `model.qed source.go` for a source file with `// @qedo.` comments. The adapter calls the bound methods and [reads the variables](https://github.com/huyz0/qedo/blob/main/design/implementation-bindings.md#state) from fields or getters of the same names. Leave it out if you wrote the adapter by hand.
 3. What follows `--` runs as it is, without a shell. Only this part differs between languages.
 
 Exit 0: the command succeeded and every generated test passed in it. The last line counts them: `6 of 6 tests in tests.json ran and passed`. If the model sweeps constants, only their first combination was tested. If a bound such as `max depth` cut the model short, only the explored part was, and a note says so. 1: the command failed, or `--check` found a missing or old file. 2: there is no answer, because of a mistake in the model, a method that `--bind` cannot find, a command that does not start, a `--max` that leaves cases out, or generated tests that did not run.

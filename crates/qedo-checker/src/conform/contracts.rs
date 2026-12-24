@@ -157,7 +157,9 @@ impl Contract {
             return Err(format!("missing arguments for {tag}"));
         }
         match tag {
-            "package" | "reset" | "observe" | "state" | "commit" | "yield" => return Ok(()),
+            "package" | "reset" | "observe" | "state" | "field" | "ignore" | "commit" | "yield" => {
+                return Ok(())
+            }
             "model"
                 if self.name.is_empty() && words.len() <= 2 && words.iter().all(|x| ident(x)) =>
             {

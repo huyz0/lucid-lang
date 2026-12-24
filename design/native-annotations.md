@@ -94,7 +94,9 @@ Run `qedo bindings model.qed --resolve` to select a file and find each
 method declaration. With just `@location("src")`, a model named Bank
 looks for Bank and maps Teller.debit to debit. Go uses Debit. Conventional
 reset and observe methods (Reset and Observe in Go) are included when
-present. Explicit method names must exist. The definition offset is the
+present. Tests use one that you do not name only if it is the only method of its name,
+if the parameters of reset have the names of the variables, and if observe takes nothing and returns something.
+Otherwise they read the fields. Explicit method names must exist, and have no overloads. The definition offset is the
 UTF-8 byte position of the method name in the selected source.
 
 Discovery checks direct methods of Java, Kotlin and TypeScript classes
@@ -116,9 +118,11 @@ qedo prove examples/native-bank.qed --impl Bank --action Teller.transfer
 qedo instrument examples/native-bank.qed --impl Bank --action Teller.transfer --actor-id teller -o Staged.java
 ```
 
-Generated adapters require a single host and complete reset, observation,
-state and action mappings. Reset arguments and observation arrays follow
-model slot order. The [results of the methods](implementation-bindings.md#refusals)
+Generated adapters require a single host and complete action mappings. Without
+a method for reset or observation, the adapter
+[reads the fields of the type](implementation-bindings.md#state), by their `@field` names,
+and leaves out variables with `@ignore`. The parameters of reset and the values of an
+observation follow the order of the variables in the model. The [results of the methods](implementation-bindings.md#refusals)
 say whether the code refused. Field aliases identify direct fields for sequential
 proofs and trace emission, and JSON keys for services. Proofs and staged
 instrumentation select one action and use the existing direct-field

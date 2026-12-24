@@ -12,6 +12,7 @@ pub(super) fn annotated(text: &str, args: &Args) -> Result<Option<qedo_core::ast
     Ok(Some(model))
 }
 use qedo_checker::conform::attach::{self, Attachment};
+use qedo_checker::conform::bind;
 use std::{fs, io::Write, path::Path};
 
 pub(super) fn bindings(rest: &[String]) -> ExitCode {
@@ -253,17 +254,13 @@ fn generate(
             None if m.name.chars().all(one_word) => &m.name,
             None => return Err("name the type with --host, as the model has another name".into()),
         };
-        let reset = args
-            .value("--reset")
-            .unwrap_or(if go { "Reset" } else { "reset" });
-        let observe = args
-            .value("--observe")
-            .unwrap_or(if go { "Observe" } else { "observe" });
+        let reset = args.value("--reset");
+        let observe = args.value("--observe");
         if [
             source,
             host,
-            reset,
-            observe,
+            reset.unwrap_or(""),
+            observe.unwrap_or(""),
             args.value("--package").unwrap_or(""),
         ]
         .iter()
@@ -271,8 +268,24 @@ fn generate(
         {
             return Err("expected single-line attachment options".into());
         }
-        let mut base =
-            format!("source: {source}\nhost: {host}\nreset: {reset}\nobserve: {observe}\n");
+        let mut base = format!("source: {source}\nhost: {host}\n");
+        let (_, file, src) = load(path, &base)?;
+        let lang = file.extension().and_then(|x| x.to_str()).unwrap_or("");
+        let all: Vec<_> = m.slots.iter().map(|s| s.name.as_str()).collect();
+        let usual = if go {
+            ["Reset", "Observe"]
+        } else {
+            ["reset", "observe"]
+        };
+        // A type without them can still fit: the adapter reads its fields.
+        for (key, given, usual) in [("reset", reset, usual[0]), ("observe", observe, usual[1])] {
+            let fits = given.is_some()
+                || attach::declares_one(lang, &src, host, usual)?
+                    && bind::usual(m, lang, &[&src], host, &all, key, usual)?;
+            if fits {
+                base.push_str(&format!("{key}: {}\n", given.unwrap_or(usual)));
+            }
+        }
         if let Some(p) = args.value("--package") {
             base.push_str(&format!("package: {p}\n"));
         }

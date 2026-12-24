@@ -33,8 +33,13 @@ impl Attachment {
                             .split_whitespace()
                             .all(|v| v.split('.').all(bind::ident))
                 }
-                "observe" => !value.is_empty() && value.split_whitespace().all(bind::ident),
+                "observe" | "ignore" => {
+                    !value.is_empty() && value.split_whitespace().all(bind::ident)
+                }
                 "model" | "host" | "reset" => bind::ident(value),
+                _ if key.starts_with("field.") => {
+                    bind::ident(&key["field.".len()..]) && bind::ident(value)
+                }
                 _ => {
                     key.strip_prefix("action.")
                         .is_some_and(|k| k.split('.').all(bind::ident))
@@ -78,7 +83,15 @@ impl Attachment {
         source: String,
     ) -> Result<project::Project, String> {
         let lang = path.extension().and_then(|x| x.to_str()).unwrap_or("");
-        // Proofs and checkpoints need an interface or a trait.
+        // Proofs and checkpoints need these methods, every variable, and an
+        // interface or a trait.
+        for key in ["state", "reset", "observe"] {
+            self.get(key)?;
+        }
+        let only_tests = |key: &&String| *key == "ignore" || key.starts_with("field.");
+        if let Some(key) = self.0.keys().find(only_tests) {
+            return Err(format!("only generated tests can use {key}"));
+        }
         let bindings = self.directives(lang, &source, false)?;
         bind::generate(m, lang, &bindings)?;
         Ok(project::Project::attached(path, source, model, bindings))
@@ -104,7 +117,8 @@ impl Attachment {
         for (key, value) in &self.0 {
             match key.as_str() {
                 "source" | "model" | "host" => continue,
-                "state" | "package" => (),
+                "state" | "package" | "ignore" => (),
+                key if key.starts_with("field.") => (),
                 _ => {
                     let name = value.split_whitespace().next().unwrap();
                     match methods.get(name).map(Vec::len) {
@@ -117,10 +131,21 @@ impl Attachment {
             directives.push_str(&format!(
                 "// @qedo.{} {value}\n",
                 key.replacen("action.", "action ", 1)
+                    .replacen("field.", "field ", 1)
             ));
         }
         Ok(directives)
     }
+}
+
+/// Whether the source declares exactly one method of this name for the type.
+pub fn declares_one(lang: &str, source: &str, host: &str, name: &str) -> Result<bool, String> {
+    let mut methods = declarations(lang, source, host)?;
+    if methods.is_none() {
+        methods = struct_methods(lang, source, host)?;
+    }
+    let all = methods.as_ref().and_then(|methods| methods.get(name));
+    Ok(all.is_some_and(|all| all.len() == 1))
 }
 
 /// Match direct members only. Signature and visibility checks belong to the host compiler.

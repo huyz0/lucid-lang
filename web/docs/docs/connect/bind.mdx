@@ -14,17 +14,18 @@ To find out, Qedo must know which part of the code belongs to which part of the 
 
 ## Does my code fit?
 
-Today, `qedo bind` needs code that can answer three questions. Your class rarely looks like this already, so you may have to write a small **wrapper** around it, for tests only.
+Often it does, just as it is. Qedo makes a new object for each test, calls its methods, and looks at it after every step. So it asks two questions:
 
-| Qedo asks                  | Your code needs                                                                                                |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| “Can you start from here?” | A method that puts it in a given state, such as `reset(cookies, eaten)`                                        |
-| “How do you look now?”     | A method that tells its state, such as `observe()`                                                             |
-| “Can this happen? Do it.”  | A method for each action. When it refuses, it says so: it returns `false` or an error, or throws an exception. |
+| Qedo asks                 | Your code needs                                                                                                |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| “Can this happen? Do it.” | A method for each action. When it refuses, it says so: it returns `false` or an error, or throws an exception. |
+| “How do you look now?”    | A field or a getter for each variable of the model, such as `cookies` or `getCookies()`                        |
 
-The model has a limit too: its variables must be numbers or `true` and `false`. The code can be in Go, Rust, TypeScript, Java or Kotlin.
+A new object must start the way the model starts. If the model can start in several ways, your code also needs [a method that puts it in a given state](../generated/implementation-bindings.md#state).
 
-If your code does not fit, you can still [write the adapter by hand](../generated/real-code.md#generated-tests), or [check its logs](../generated/real-code.md) instead.
+The code can be in Go, Rust, TypeScript, Java or Kotlin.
+
+If your code does not fit, write a small **wrapper** around it, for tests only. You can also [write the adapter by hand](../generated/real-code.md#generated-tests), or [check its logs](../generated/real-code.md) instead.
 
 ## Get the example
 
@@ -148,14 +149,6 @@ func (j *Jar) Take(kid int) bool {
 	j.eaten++
 	return true
 }
-
-func (j *Jar) Reset(cookies, eaten int) {
-	j.cookies, j.eaten = cookies, eaten
-}
-
-func (j *Jar) Observe() (int, int) {
-	return j.cookies, j.eaten
-}
 ```
 
 </TabItem>
@@ -178,15 +171,6 @@ impl Jar {
         self.eaten += 1;
         true
     }
-
-    pub fn reset(&mut self, cookies: i64, eaten: i64) {
-        self.cookies = cookies;
-        self.eaten = eaten;
-    }
-
-    pub fn observe(&self) -> (i64, i64) {
-        (self.cookies, self.eaten)
-    }
 }
 ```
 
@@ -204,15 +188,6 @@ export class Jar {
     this.cookies--;
     this.eaten++;
     return true;
-  }
-
-  reset(cookies: number, eaten: number) {
-    this.cookies = cookies;
-    this.eaten = eaten;
-  }
-
-  observe(): [number, number] {
-    return [this.cookies, this.eaten];
   }
 }
 ```
@@ -233,13 +208,12 @@ class Jar {
     return true;
   }
 
-  void reset(int cookies, int eaten) {
-    this.cookies = cookies;
-    this.eaten = eaten;
+  int getCookies() {
+    return cookies;
   }
 
-  int[] observe() {
-    return new int[] {cookies, eaten};
+  int getEaten() {
+    return eaten;
   }
 }
 ```
@@ -249,8 +223,10 @@ class Jar {
 
 ```kotlin title="src/main/kotlin/Jar.kt"
 class Jar {
-    private var cookies = 3
-    private var eaten = 0
+    var cookies = 3
+        private set
+    var eaten = 0
+        private set
 
     /** Gives a kid one cookie, or says no when the jar is empty. */
     fun take(kid: Int): Boolean {
@@ -259,13 +235,6 @@ class Jar {
         eaten++
         return true
     }
-
-    fun reset(cookies: Int, eaten: Int) {
-        this.cookies = cookies
-        this.eaten = eaten
-    }
-
-    fun observe() = Pair(cookies, eaten)
 }
 ```
 
@@ -288,7 +257,7 @@ It prints which method belongs to which action. Here `Kid.take` belongs to the m
 
 - the model `Jar` and the type `Jar`
 - the action `take` and the method `take`
-- the methods `reset` and `observe`
+- the variables `cookies` and `eaten`, and the fields or getters of the jar
 
 Now let Qedo write the code in between, the **adapter**:
 
@@ -342,13 +311,16 @@ Real code has its own names. Say them with annotations in the model:
 ```qedo
 @location("shelf.go")
 @bind("Shelf")
-@reset("Fill")
-@observe("Count")
-# Here comes the model, as before.
+model "Jar"
+
+@field("inside")
+var cookies: 0..3 = 3
+# Here comes the rest of the model, as before.
 ```
 
 - `@bind("Shelf")` before `model` names the type. Before an action, it names the method, as in `@bind("Grab")`.
-- `@reset` and `@observe` name the other two methods.
+- `@field` before a variable names the field or getter that holds it.
+- `@ignore` before a variable leaves it out of the tests, if the code has nothing like it. Then the tests cannot find mistakes in it.
 
 The adapter is named after the type, so it is now called `ShelfBinding` (in Java `JavaShelfBinding`, in Kotlin `KotlinShelfBinding`). Use that name in your test too.
 

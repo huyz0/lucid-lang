@@ -31,6 +31,5 @@ $actions
 }
 
 func (a $HostBinding) Observe() map[string]any {
-	$pattern := a.$look
-	return map[string]any{$fields}
+$snapshot	return map[string]any{$fields}
 }

@@ -115,7 +115,9 @@ fn resolve_in(at: &dyn Sources, key: &str, t: &mut Target, seen: &mut Seen) -> R
             let offset = require(methods, host, &method)?;
             let api = |binding: &Option<String>, default: &str| -> Result<_, String> {
                 let name = conventional(binding.as_deref(), default, go);
-                if binding.is_some() || methods.contains_key(name.as_str()) {
+                // Several of the usual name are left alone.
+                let one = methods.get(name.as_str()).is_some_and(|all| all.len() == 1);
+                if binding.is_some() || one {
                     require(methods, host, &name)?;
                     Ok(Some(name))
                 } else {
