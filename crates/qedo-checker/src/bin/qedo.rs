@@ -74,6 +74,9 @@ mod service;
 #[cfg(not(target_family = "wasm"))]
 #[path = "qedo/studio.rs"]
 mod studio;
+#[cfg(not(target_family = "wasm"))]
+#[path = "qedo/summary.rs"]
+mod summary;
 
 fn main() -> ExitCode {
     run(&std::env::args().skip(1).collect::<Vec<_>>())
