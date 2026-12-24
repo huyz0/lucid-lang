@@ -1250,12 +1250,20 @@ mod tests {
             let gives = &host.method("f", &[Int]).unwrap().unwrap().gives;
             assert_eq!(*gives, Gives::Bool, "{src}");
         }
-        let java = "class A { boolean f(boolean b) {} void f(Object b) {} void f(Boolean b) {} }";
-        let host = find("java", java);
-        assert_eq!(
-            host.method("f", &[Bool]).unwrap().unwrap().gives,
-            Gives::Bool
-        );
+        for (lang, src) in [
+            (
+                "java",
+                "class A { boolean f(boolean b) {} void f(Object b) {} void f(Boolean b) {} }",
+            ),
+            (
+                "kt",
+                "class A { fun f(b: Boolean): Boolean = true\n fun f(b: Any) {} }",
+            ),
+        ] {
+            let host = find(lang, src);
+            let gives = &host.method("f", &[Bool]).unwrap().unwrap().gives;
+            assert_eq!(*gives, Gives::Bool, "{src}");
+        }
         // TypeScript prefers the first one that fits, whatever its type.
         for ts in [
             "interface A { f(n: any): void; f(n: number): boolean }",
