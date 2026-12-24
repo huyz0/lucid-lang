@@ -13,6 +13,8 @@ import (
 // A TestFile is a file written by `qedo tests`.
 type TestFile struct {
 	Model string
+	// ID tells the tests of this file from others, "" if the file has none.
+	ID string
 	// Each variable's type, as `qedo tests` describes it.
 	Types map[string]any
 	Tests []TestCase
@@ -68,9 +70,10 @@ func (s Step) describe() string {
 
 type fileJSON struct {
 	QedoTests int            `json:"qedo_tests"`
-	Model      string         `json:"model"`
-	Types      map[string]any `json:"types"`
-	Tests      *[]struct {
+	Model     string         `json:"model"`
+	ID        string         `json:"id"`
+	Types     map[string]any `json:"types"`
+	Tests     *[]struct {
 		Name  string            `json:"name"`
 		Steps *[]map[string]any `json:"steps"`
 	} `json:"tests"`
@@ -88,7 +91,7 @@ func ParseTests(data []byte) (*TestFile, error) {
 	if f.Tests == nil {
 		return nil, errors.New("not a test file: no `tests`")
 	}
-	out := &TestFile{Model: f.Model, Types: f.Types, Tests: []TestCase{}}
+	out := &TestFile{Model: f.Model, ID: f.ID, Types: f.Types, Tests: []TestCase{}}
 	for _, t := range *f.Tests {
 		if t.Steps == nil {
 			return nil, errors.New("a test needs `steps`")
@@ -228,6 +231,26 @@ func emit(tr *Tracer, step Step, seen map[string]any) {
 
 // RunTest runs one test and returns its first difference, or "".
 func RunTest(file *TestFile, t TestCase, a Adapter, opts Options) string {
+	failure := runTest(file, t, a, opts)
+	if failure == "" {
+		notePassed(file, t.Name)
+	}
+	return failure
+}
+
+// notePassed tells `qedo tests … -- COMMAND` that a test passed, through the
+// file that it names. Without the note, Qedo reports the test as not run, so
+// errors need no word.
+func notePassed(file *TestFile, test string) {
+	out, err := os.OpenFile(os.Getenv("QEDO_RECEIPT"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		return
+	}
+	defer out.Close()
+	_, _ = out.WriteString(file.ID + "\t" + test + "\n")
+}
+
+func runTest(file *TestFile, t TestCase, a Adapter, opts Options) string {
 	var tr *Tracer
 	if opts.Record != nil {
 		tr = opts.Record(t.Name)

@@ -14,8 +14,15 @@ import java.util.Map;
  * @param model the model's name
  * @param types each variable's type, as {@code qedo tests} describes it
  * @param tests the tests
+ * @param id tells the tests of this file from others; empty if the file has none
  */
-public record TestFile(String model, Map<String, Object> types, List<TestCase> tests) {
+public record TestFile(
+    String model, Map<String, Object> types, List<TestCase> tests, String id) {
+  /** Tests that do not come from a file. */
+  public TestFile(String model, Map<String, Object> types, List<TestCase> tests) {
+    this(model, types, tests, "");
+  }
+
   /**
    * A test: the initial state, then the steps to take.
    *
@@ -70,6 +77,7 @@ public record TestFile(String model, Map<String, Object> types, List<TestCase> t
     return new TestFile(
         m.get("model") instanceof String s ? s : "",
         m.get("types") instanceof Map<?, ?> ty ? (Map<String, Object>) ty : new LinkedHashMap<>(),
-        tests);
+        tests,
+        m.get("id") instanceof String s ? s : "");
   }
 }

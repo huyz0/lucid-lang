@@ -85,11 +85,16 @@ jobs:
           else
             cargo build --release --locked -p qedo-checker --target ${{ matrix.rust }}
           fi
-      - name: Run a test command that is a script
+      # `npx` is a script there, and the tests must find Qedo's file.
+      - name: One command runs every generated test on Windows
         if: matrix.target == 'win32-x64'
+        working-directory: web/qedo-trace
+        env:
+          QEDO: ${{ github.workspace }}/target/${{ matrix.rust }}/release/qedo.exe
         run: |
-          ../../target/${{ matrix.rust }}/release/qedo.exe tests ../../examples/bank.qed \
-            -o "$RUNNER_TEMP/bank.json" -- npm --version
+          (cd .. && npm ci)
+          "$QEDO" tests --negative examples/bank.ts -o "$RUNNER_TEMP/bank.json" \
+            -- npx vitest run examples -t "generated tests on the safe bank"
       - name: Package
         run: |
           command=../../target/${{ matrix.rust }}/release/qedo

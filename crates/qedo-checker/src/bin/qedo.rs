@@ -562,7 +562,7 @@ fn write_tests(rest: &[String]) -> Result<(), ExitCode> {
         print!("{text}");
     }
     if !check {
-        eprintln!("{} tests written", generated.tests);
+        eprintln!("{} tests written", generated.names.len());
     }
     if let Some(e) = &generated.error {
         eprintln!("note: the model has an error in {e}; no test takes that step");
@@ -579,28 +579,29 @@ fn write_tests(rest: &[String]) -> Result<(), ExitCode> {
     let (Some(command), Some(out)) = (command, out) else {
         return Ok(());
     };
-    match run::run(command) {
-        Ok(true) => {
-            // The output of the command may have hidden the first note.
-            explored();
-            eprintln!(
-                "{} passed. qedo cannot see whether it ran the {} tests in {out}.",
-                command[0], generated.tests
-            );
-            Ok(())
-        }
-        Ok(false) => Err(ExitCode::FAILURE),
-        Err(e) => {
-            eprintln!("{e}");
-            Err(ExitCode::from(2))
-        }
+    let unknown = |e: String| {
+        eprintln!("{e}");
+        ExitCode::from(2)
+    };
+    let receipt = receipt::Receipt::new().map_err(unknown)?;
+    if !run::run(command, receipt.path()).map_err(unknown)? {
+        return Err(ExitCode::FAILURE);
     }
+    let passed = receipt
+        .verdict(&generated.id, &generated.names, out)
+        .map_err(|e| unknown(format!("{} succeeded, but {e}", command[0])))?;
+    // The output of the command may have hidden the first note.
+    explored();
+    eprintln!("{passed}");
+    Ok(())
 }
 
 #[path = "qedo/bind.rs"]
 mod bind;
 #[path = "qedo/output.rs"]
 mod output;
+#[path = "qedo/receipt.rs"]
+mod receipt;
 #[path = "qedo/run.rs"]
 mod run;
 

@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Tracer, forEachTest, parseTests, runTests, same, sinks, who, type Adapter, type Step } from "../src/index";
 
 const file = parseTests(
@@ -159,5 +162,45 @@ describe("who", () => {
     expect(who({ actor: "A", state: {} })).toBe("A");
     expect(who({ actor: "A", id: 2, state: {} })).toBe("A[2]");
     expect(who({ actor: "A", id: "x", state: {} })).toBe("A[x]");
+  });
+});
+
+describe("the receipt for qedo", () => {
+  const dir = mkdtempSync(join(tmpdir(), "qedo-receipt-"));
+  const path = join(dir, "receipt");
+  const old = process.env.QEDO_RECEIPT;
+  afterAll(() => {
+    if (old === undefined) delete process.env.QEDO_RECEIPT;
+    else process.env.QEDO_RECEIPT = old;
+    rmSync(dir, { recursive: true });
+  });
+  const counter = (id?: string) => parseTests(JSON.stringify({ qedo_tests: 1, id, tests: file.tests.map((t) => ({ ...t, steps: t.steps.slice(0, 1) })) }));
+
+  it("notes each passed test", async () => {
+    process.env.QEDO_RECEIPT = path;
+    const tests = counter("ab12");
+    expect(tests.id).toBe("ab12");
+    // Qedo makes the file, so nobody else does.
+    expect((await runTests(tests, () => new Counter())).passed).toBe(true);
+    expect(existsSync(path)).toBe(false);
+    writeFileSync(path, "");
+    await runTests(tests, () => new Counter());
+    expect(readFileSync(path, "utf8")).toBe("ab12\tup\nab12\ttwice\n");
+    writeFileSync(path, "");
+    await runTests(file, () => new Counter(2));
+    expect(readFileSync(path, "utf8")).toBe("");
+    await runTests(counter(), () => new Counter());
+    expect(readFileSync(path, "utf8")).toBe("\tup\n\ttwice\n");
+  });
+
+  it("does nothing without the variable or outside Node", async () => {
+    writeFileSync(path, "");
+    delete process.env.QEDO_RECEIPT;
+    expect((await runTests(counter("ab12"), () => new Counter())).passed).toBe(true);
+    vi.stubGlobal("process", undefined);
+    const result = await runTests(counter("ab12"), () => new Counter());
+    vi.unstubAllGlobals();
+    expect(result.passed).toBe(true);
+    expect(readFileSync(path, "utf8")).toBe("");
   });
 });

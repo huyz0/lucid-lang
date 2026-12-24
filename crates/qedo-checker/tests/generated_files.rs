@@ -335,6 +335,82 @@ fn tests_binds_like_bind() {
 /// Qedo itself stands in for the test command: it is there on every system.
 const QEDO: &str = env!("CARGO_BIN_EXE_qedo");
 
+/// `-- COMMAND`, where the command runs one test of this file, which stands in
+/// for the tests of a project.
+fn standing_in(test: &str) -> Vec<String> {
+    let exe = std::env::current_exe().unwrap();
+    ["--", exe.to_str().unwrap(), "--exact", test]
+        .map(String::from)
+        .to_vec()
+}
+
+/// Notes the first tests of jar.json as a library does, if Qedo runs this.
+fn note(tests: usize, id: Option<&str>) {
+    let Some(receipt) = std::env::var_os("QEDO_RECEIPT") else {
+        return;
+    };
+    let cases: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string("jar.json").unwrap()).unwrap();
+    let id = id.unwrap_or_else(|| cases["id"].as_str().unwrap());
+    let notes: String = cases["tests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .take(tests)
+        .map(|t| format!("{id}\t{}\n", t["name"].as_str().unwrap()))
+        .collect();
+    assert_eq!(fs::read_to_string(&receipt).unwrap(), "");
+    fs::write(receipt, notes).unwrap();
+}
+
+#[test]
+fn stands_in_with_all() {
+    note(usize::MAX, None);
+}
+
+#[test]
+fn stands_in_with_two() {
+    note(2, None);
+}
+
+#[test]
+fn stands_in_with_others() {
+    note(usize::MAX, Some("0123456789abcdef"));
+}
+
+#[test]
+fn a_pass_means_every_test_ran() {
+    let p = Project::new("ran");
+    let run = |test: &str, status| {
+        let command = standing_in(test);
+        let command: Vec<&str> = command.iter().map(String::as_str).collect();
+        let out = p.run(&[WRITE, &command].concat(), status);
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let error = run("stands_in_with_all", 0);
+    let end = "6 of 6 tests in jar.json ran and passed\n";
+    assert_eq!(error, format!("6 tests written\n{end}"));
+    let error = run("stands_in_with_two", 2);
+    assert!(
+        error.contains(
+            " succeeded, but 4 of 6 tests in jar.json did not run or did not pass: test 3, "
+        ),
+        "{error}"
+    );
+    assert!(error.contains("only some of them"), "{error}");
+    let error = run("stands_in_with_others", 2);
+    assert!(
+        error.contains("6 of 6 tests") && error.contains("which file does your test load?"),
+        "{error}"
+    );
+    // No such test here, which is a pass for the test runner.
+    let error = run("no_such_test", 2);
+    assert!(
+        error.contains("6 of 6 tests") && error.contains("current Qedo library"),
+        "{error}"
+    );
+}
+
 #[test]
 fn tests_runs_the_projects_command() {
     let p = Project::new("command");
@@ -352,7 +428,7 @@ fn tests_runs_the_projects_command() {
     // The command sees the new files, and its options are its own.
     let (out, err) = run(
         &[QEDO, "tests", "--max", "1", "jar.qed", "-o", "own.json"],
-        0,
+        2,
     );
     assert_eq!(out, "");
     assert!(p.0.join("own.json").exists());
@@ -360,9 +436,11 @@ fn tests_runs_the_projects_command() {
         err.starts_with("6 tests written\n1 tests written\n"),
         "{err}"
     );
-    let end = "passed. qedo cannot see whether it ran the 6 tests in jar.json.\n";
-    assert!(err.ends_with(end), "{err}");
-    let (out, _) = run(&[QEDO, "--version"], 0);
+    assert!(
+        err.contains("6 of 6 tests in jar.json did not run"),
+        "{err}"
+    );
+    let (out, _) = run(&[QEDO, "--version"], 2);
     assert!(out.starts_with("qedo "), "{out}");
 
     // Its failure is a failure, whatever its own number says.
@@ -382,7 +460,7 @@ fn tests_runs_the_projects_command() {
 
     // With --check it runs only when both files are up to date.
     let check = [WRITE, &["--check", "--", QEDO, "--version"]].concat();
-    assert!(p.run(&check, 0).stdout.starts_with(b"qedo "));
+    assert!(p.run(&check, 2).stdout.starts_with(b"qedo "));
     p.write("jar.json", "");
     assert_eq!(p.error(&check, 1), OLD.replace("a_test.go", "jar.json"));
 }
@@ -424,7 +502,9 @@ fn a_pass_means_every_test_was_there() {
     );
     // A bound of the model is said again where it can be seen.
     p.write("jar.qed", &format!("{MODEL}\ncheck:\n    max depth 1\n"));
-    let out = p.run(&[&base[..], &["--", QEDO, "--version"]].concat(), 0);
+    let command = standing_in("stands_in_with_all");
+    let command: Vec<&str> = command.iter().map(String::as_str).collect();
+    let out = p.run(&[&base[..], &command].concat(), 0);
     let err = String::from_utf8(out.stderr).unwrap();
     assert_eq!(
         err.matches("the model was not fully explored").count(),

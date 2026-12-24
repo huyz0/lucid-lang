@@ -34,6 +34,15 @@ public final class Runner {
   /** Runs one test; returns its first difference, or null. */
   public static String runTest(
       TestFile file, TestFile.TestCase t, Adapter a, Function<String, Tracer> record) {
+    String failure = firstDifference(file, t, a, record);
+    if (failure == null) {
+      Receipt.passed(System.getenv("QEDO_RECEIPT"), file, t.name());
+    }
+    return failure;
+  }
+
+  private static String firstDifference(
+      TestFile file, TestFile.TestCase t, Adapter a, Function<String, Tracer> record) {
     Tracer tracer = record == null ? null : record.apply(t.name());
     Step init = t.steps().get(0);
     a.reset(init);

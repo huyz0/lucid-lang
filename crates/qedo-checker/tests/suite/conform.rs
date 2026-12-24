@@ -478,7 +478,7 @@ fn generated_tests_conform(path: &str, cover: Cover, max: usize) -> usize {
     let g = testgen::generate(&m, cover, max).unwrap();
     let log = as_log(&g.doc);
     let rs = results(&m, &log, &Options::default());
-    assert_eq!(rs.len(), g.tests, "{path}");
+    assert_eq!(rs.len(), g.names.len(), "{path}");
     for r in &rs {
         assert!(
             matches!(r.outcome, Conformance::Conforms | Conformance::Breaks(_)),
@@ -487,7 +487,7 @@ fn generated_tests_conform(path: &str, cover: Cover, max: usize) -> usize {
             r.outcome
         );
     }
-    g.tests
+    g.names.len()
 }
 
 #[test]
@@ -542,21 +542,25 @@ fn bank_tests_by_coverage() {
     assert_eq!(
         steps.doc.text(),
         concat!(
-            r#"{"qedo_tests":1,"model":"Bank","cover":"steps","types":{"alice":"int","bob":"int"},"tests":["#,
+            r#"{"qedo_tests":1,"model":"Bank","cover":"steps","id":"2b411dbc9bd04079","types":{"alice":"int","bob":"int"},"tests":["#,
             r#"{"name":"test 1","steps":[{"init":true,"state":{"alice":30,"bob":0}},{"step":"transfer","actor":"Teller","id":1,"state":{"alice":20,"bob":10}}]},"#,
             r#"{"name":"test 2","steps":[{"init":true,"state":{"alice":30,"bob":0}},{"step":"transfer","actor":"Teller","id":2,"state":{"alice":20,"bob":10}}]}]}"#
         )
     );
+    assert_eq!(steps.names, ["test 1", "test 2"]);
     assert!(!steps.truncated && !steps.incomplete);
+    // The same tests have the same id, others have another.
+    assert_eq!(steps.id, doc(BANK, Cover::Steps, 2).id);
+    assert_ne!(steps.id, doc(BANK, Cover::Steps, 1).id);
     // 4 states on one line: one test reaches them all.
-    assert_eq!(doc(BANK, Cover::States, 100).tests, 1);
+    assert_eq!(doc(BANK, Cover::States, 100).names.len(), 1);
     // 6 transitions: the walk from each uncovered one continues while it can.
     let t = doc(BANK, Cover::Transitions, 100);
-    assert_eq!(t.tests, 4);
+    assert_eq!(t.names.len(), 4);
     assert!(!doc(BANK, Cover::Transitions, 4).truncated);
     let cut = doc(BANK, Cover::Transitions, 3);
     assert!(cut.truncated);
-    assert_eq!(cut.tests, 3);
+    assert_eq!(cut.names.len(), 3);
     let Some(Json::Arr(tests)) = cut.doc.get("tests") else {
         panic!()
     };
@@ -602,7 +606,7 @@ fn every_transition_is_covered() {
             .collect();
         assert_eq!(seen.len(), g.states.len(), "{path}");
         // Fewer tests than transitions, and no test is a prefix of another.
-        assert!(t.tests < want.len(), "{path}");
+        assert!(t.names.len() < want.len(), "{path}");
     }
 }
 
@@ -651,7 +655,7 @@ fn a_model_where_nothing_happens() {
     let g = doc("still.qed", Cover::Transitions, 10);
     assert_eq!(
         g.doc.text(),
-        r#"{"qedo_tests":1,"model":"Still","cover":"transitions","types":{"x":"int","c":"value"},"tests":[{"name":"test 1","steps":[{"init":true,"state":{"x":0,"c":[0,1]}}]}]}"#
+        r#"{"qedo_tests":1,"model":"Still","cover":"transitions","id":"78f0faab4efc77ba","types":{"x":"int","c":"value"},"tests":[{"name":"test 1","steps":[{"init":true,"state":{"x":0,"c":[0,1]}}]}]}"#
     );
     assert!(g.incomplete);
 }

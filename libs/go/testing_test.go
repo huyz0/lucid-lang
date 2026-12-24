@@ -234,3 +234,35 @@ func TestSame(t *testing.T) {
 		}
 	}
 }
+
+func TestPassedTestsAreNoted(t *testing.T) {
+	file, err := ParseTests([]byte(`{"qedo_tests":1,"id":"ab12","types":{"n":"int"},"tests":[
+		{"name":"test 1","steps":[{"init":true,"state":{"n":0}}]},
+		{"name":"test 2","steps":[{"init":true,"state":{"n":1}}]}]}`))
+	if err != nil || file.ID != "ab12" {
+		t.Fatal(file, err)
+	}
+	path := filepath.Join(t.TempDir(), "receipt")
+	t.Setenv("QEDO_RECEIPT", path)
+	run := func(want ...bool) {
+		t.Helper()
+		for i, test := range file.Tests {
+			if got := RunTest(file, test, fake{seen: map[string]any{"n": 0}}, Options{}) == ""; got != want[i] {
+				t.Errorf("%s passed: %v", test.Name, got)
+			}
+		}
+	}
+	// Qedo makes the file, so nobody else does.
+	run(true, false)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Error("the file was made", err)
+	}
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run(true, false)
+	run(true, false)
+	if got, _ := os.ReadFile(path); string(got) != "ab12\ttest 1\nab12\ttest 1\n" {
+		t.Errorf("%q", got)
+	}
+}
