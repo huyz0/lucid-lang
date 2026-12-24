@@ -1899,6 +1899,206 @@ fn a_value_that_may_be_a_copy_or_its_id() {
     assert!(failed.contains("which are different kinds"), "{failed}");
 }
 
+/// A copy of `count 2` equals no number, and one of `actor Client in Ids` not
+/// its id inside a set. Plain values in place of the copies would.
+#[test]
+fn copies_that_become_plain_values() {
+    let numbers = |when: &str| {
+        format!(
+            "var holder: 0..2 = 0\nactor Client count 2:\n    action Take:\n        \
+             when holder == 0\n        holder = me.id\n    action Release:\n        \
+             when {when}\n        holder = 0\n"
+        )
+    };
+    let detailed = "var holder: 0..2 = 0\naction Take(i: 1..2):\n    when holder == 0\n    \
+                    holder = i\naction Release:\n    when holder != 0\n    holder = 0\n";
+    let keyed = "var holder: 0..2 = 0\nactor Client in {1, 2}:\n    action Take:\n        \
+                 when holder == 0\n        holder = me.id\n    action Release:\n        \
+                 when holder == me\n        holder = 0\n";
+    for detailed in [detailed, keyed] {
+        assert_eq!(
+            refines(&numbers("holder == me.id"), detailed),
+            Ok([true, true])
+        );
+        let error = refines(&numbers("holder == me"), detailed).unwrap_err();
+        assert!(error.contains("ids that they do not equal"), "{error}");
+    }
+    let names = |when: &str| {
+        format!(
+            "const Ids = {{ana, ben}}\nvar s: set of Ids = {{}}\nactor Client in Ids:\n    \
+             action Take:\n        s = s | {{me.id}}\n    action Release:\n        \
+             when {when}\n        s = {{}}\n"
+        )
+    };
+    let detailed = "const Ids = {ana, ben}\nvar s: set of Ids = {}\naction Take(i: Ids):\n    \
+                    s = s | {i}\naction Release:\n    when s != {}\n    s = {}\n";
+    for when in [
+        "me in s",
+        "{me.id} subset of s",
+        "me.id in s and me == me.id",
+    ] {
+        assert_eq!(refines(&names(when), detailed), Ok([true, true]), "{when}");
+    }
+    for when in ["{me} subset of s", "s == {me}"] {
+        let error = refines(&names(when), detailed).unwrap_err();
+        assert!(error.contains("ids that they do not equal"), "{error}");
+    }
+}
+
+/// A copy of `actor B in Ids` equals its id, but one of `count 2` does not. A
+/// rule fails or is refused then, as the other copies here equal no id.
+#[test]
+fn copies_that_lose_their_ids() {
+    let model = |kind: &str, value: &str| {
+        format!(
+            "const Ids = 1..2\nvar n: 0..1 = 0\nvar i: Ids = 1\nactor A count 2\n\
+             actor B {kind}:\n    action Go:\n        when {value} != me\n        n = 1\n"
+        )
+    };
+    for value in ["i", "(A[1] if n == 1 else i)"] {
+        let simple = model("in Ids", value);
+        assert_eq!(refines(&simple, &simple), Ok([true, true]), "{simple}");
+    }
+    let detailed = |value| model("count 2", value) + "refines \"simple.qed\"\n";
+    let all = reports(&model("in Ids", "i"), &detailed("i")).unwrap();
+    let failed = format!("{:?}", all[0].results);
+    assert!(failed.contains("which are different kinds"), "{failed}");
+    let either = "(A[1] if n == 1 else i)";
+    let error = reports(&model("in Ids", either), &detailed(either)).unwrap_err();
+    assert!(error.contains("among values of several kinds"), "{error}");
+}
+
+/// A variable takes the elements for copies also inside a value of a constant.
+#[test]
+fn copies_in_values_of_a_constant() {
+    let head = "const Ids = {ana, ben}\nactor Client in Ids\nvar hit: bool = false\n";
+    for (set, ty, start, new, wrong) in [
+        (
+            "{(ana, 1), (ben, 1)}",
+            "U",
+            "(ana, 1)",
+            "(Client[ben], 1)",
+            "(ana, 1)",
+        ),
+        (
+            "{(ana, 1), (ben, 1)}",
+            "set of U",
+            "{}",
+            "{(Client[ben], 1)}",
+            "{(ana, 1)}",
+        ),
+        (
+            "{(ana, 1), (ben, 1)}",
+            "U or none",
+            "none",
+            "(Client[ben], 1)",
+            "none",
+        ),
+        (
+            "{(ana, 1), (ben, 1)}",
+            "(U, 0..1)",
+            "((ana, 1), 0)",
+            "((Client[ben], 1), 1)",
+            "((ana, 1), 1)",
+        ),
+        (
+            "{{ana: 1}, {ben: 1}}",
+            "U",
+            "{ana: 1}",
+            "{Client[ben]: 1}",
+            "{ana: 1}",
+        ),
+        ("{{ana}, {ben}, {}}", "U", "{ana}", "{Client[ben]}", "{}"),
+        (
+            "{(ana, 1), (ben, 1), 3}",
+            "U",
+            "3",
+            "(Client[ben], 1)",
+            "(ana, 1)",
+        ),
+    ] {
+        let model = |new: &str| {
+            let then = new.replace("Client[ben]", "ben");
+            format!(
+                "{head}const U = {set}\nvar u: {ty} = {start}\naction B:\n    u = {new}\n    \
+                 hit = u == {then}\n"
+            )
+        };
+        let simple = model(new);
+        assert_eq!(refines(&simple, &simple), Ok([true, true]), "{simple}");
+        assert_eq!(
+            refines(&simple, &model(wrong)),
+            Ok([true, false]),
+            "{simple}"
+        );
+    }
+}
+
+/// The same where the ids are tuples themselves.
+#[test]
+fn copies_that_become_tuples() {
+    let model = |new: &str| {
+        format!(
+            "const Ids = {{(1, 2), (2, 1)}}\nvar u: Ids = (1, 2)\nvar hit: bool = false\n\
+             actor Client in Ids:\n    action B:\n        u = {new}\n        \
+             hit = {{u}} == {{me.id}}\n"
+        )
+    };
+    for new in [
+        "me",
+        "(me if hit else me.id)",
+        "(fold s from me for i in 1..0: {s})",
+    ] {
+        let simple = model(new);
+        assert_eq!(refines(&simple, &simple), Ok([true, true]), "{simple}");
+        assert_eq!(
+            refines(&simple, &model("(1, 2)")),
+            Ok([true, false]),
+            "{simple}"
+        );
+    }
+}
+
+/// A definition of an actor says what it gives by its own expression.
+#[test]
+fn definitions_of_an_actor_with_other_ids() {
+    let model = |ids: &str, def: &str, when: &str| {
+        format!(
+            "const Ids = {ids}\nvar n: 0..2 = 0\nactor Client in Ids:\n    var a: 0..1 = 0\n    \
+             def {def}\n    action Go:\n        when {when}\n        a = 1\n        n = n + 1\n"
+        )
+    };
+    for (def, when) in [
+        ("ready = a == 0", "ready and n < 2"),
+        ("next = a + 1", "next == 1"),
+        ("next = a + 1", "next <= 1"),
+        ("near(x: 0..1) = a == x", "near(0) == true"),
+    ] {
+        let simple = model("{ana, ben}", def, when);
+        let detailed = model("1..2", "other = 0", "a == 0");
+        assert_eq!(refines(&simple, &detailed), Ok([true, true]), "{simple}");
+    }
+}
+
+/// A rule could not tell why two values of a variable like that differ.
+#[test]
+fn a_variable_with_copies_among_other_values() {
+    let model = |ty: &str| {
+        format!(
+            "const Ids = {{ana, ben}}\nconst U = {{ana, ben, 3}}\nactor Client in Ids\n\
+             var u: {ty} = ana\nvar hit: bool = false\naction Go:\n    when {{u}} == {{ana}}\n    \
+             hit = true\n"
+        )
+    };
+    let refined = |means: &str| {
+        let detailed = model("U") + "refines \"simple.qed\" where u means " + means + "\n";
+        reports(&model("U"), &detailed).map(|_| ())
+    };
+    assert_eq!(refined("(3 if u == 3 else u)"), Ok(()));
+    let error = refined("(3 if u == 3 else Client[u])").unwrap_err();
+    assert!(error.contains("for some of its values"), "{error}");
+}
+
 /// What the simpler model itself puts in one set stays as it is.
 #[test]
 fn a_set_of_several_kinds_with_none() {

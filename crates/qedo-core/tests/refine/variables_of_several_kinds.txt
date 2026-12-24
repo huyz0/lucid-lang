@@ -1,0 +1,277 @@
+const Ids = {ana, ben}
+const U = {ana, ben, 3}
+actor Client in Ids:
+    def d = 1
+var u: U = 3
+action Go:
+    when u == ana
+    u = 3
+-----
+const Ids = {ana, ben}
+const U = {ana, ben, 3}
+actor Client in Ids:
+    def d = 1
+var u: Ids = 3
+action Go:
+    when u == ana
+    u = 3
+-----
+const Ids = {ana, ben}
+const U = {ana, ben, 3}
+actor Client in Ids:
+    def d = 1
+var u: 0..3 = 3
+action Go:
+    when u == ana
+    u = 3
+=====
+const Ids = {ana, ben}
+const U = {ana, ben, 3}
+actor Client in Ids:
+    def d = 1
+var u: U = 3
+var i: Ids = ana
+refines "simple.qed" where u means u
+-----
+const Ids = {ana, ben}
+const U = {ana, ben, 3}
+actor Client in Ids:
+    def d = 1
+var u: U = 3
+var i: Ids = ana
+refines "simple.qed" where u means (3 if u == 3 else Client[i])
+-----
+const Ids = {ana, ben}
+const U = {ana, ben, 3}
+actor Client in Ids:
+    def d = 1
+var u: U = 3
+var i: Ids = ana
+refines "simple.qed" where u means (3 if u == 3 else i)
+-----
+const Ids = {ana, ben}
+const U = {ana, ben, 3}
+actor Client in Ids:
+    def d = 1
+var u: U = 3
+var i: Ids = ana
+refines "simple.qed" where u means Client[i]
+-----
+const Ids = {ana, ben}
+const U = {ana, ben, 3}
+actor Client in Ids:
+    def d = 1
+var u: U = 3
+var i: Ids = ana
+refines "simple.qed" where u means 3
+-----
+const Ids = {ana, ben}
+const U = {ana, ben, 3}
+actor Client in Ids:
+    def d = 1
+var u: U = 3
+var i: Ids = ana
+refines "simple.qed" where u means i
+-----
+const Ids = {ana, ben}
+const U = {ana, ben, 3}
+actor Client in Ids:
+    def d = 1
+var u: U = 3
+var i: Ids = ana
+refines "simple.qed" where u means (true if u == 3 else i)
+=====
+const Ids = (set ana ben)
+const U = (set ana ben 3)
+actor Client in Ids:
+  def d = 1
+var u: U = 3
+var i: Ids = ana
+expect "starts like simple.qed": (== u 3)
+expect "each step is a step of simple.qed": (always (or (== u (was u)) (and (== (was u) ana) (and (in 3 U) (== u 3)))))
+-----
+error: simple.qed, line 5: `refines` does not support a variable that means copies of an actor for some of its values
+ --> 7:9
+  |
+7 | refines "simple.qed" where u means (3 if u == 3 else Client[i])
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+const U = (set ana ben 3)
+actor Client in Ids:
+  def d = 1
+var u: U = 3
+var i: Ids = ana
+expect "starts like simple.qed": (== (if (== u 3) 3 i) 3)
+expect "each step is a step of simple.qed": (always (or (== (if (== u 3) 3 i) (was (if (== u 3) 3 i))) (and (== (was (if (== u 3) 3 i)) ana) (and (in 3 U) (== (if (== u 3) 3 i) 3)))))
+-----
+error: simple.qed, line 5: `refines` does not support a variable that means copies of an actor for some of its values
+ --> 7:9
+  |
+7 | refines "simple.qed" where u means Client[i]
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+const U = (set ana ben 3)
+actor Client in Ids:
+  def d = 1
+var u: U = 3
+var i: Ids = ana
+expect "starts like simple.qed": (== 3 3)
+expect "each step is a step of simple.qed": (always (or (== 3 (was 3)) (and (== (was 3) ana) (and (in 3 U) (== 3 3)))))
+-----
+const Ids = (set ana ben)
+const U = (set ana ben 3)
+actor Client in Ids:
+  def d = 1
+var u: U = 3
+var i: Ids = ana
+expect "starts like simple.qed": (== i 3)
+expect "each step is a step of simple.qed": (always (or (== i (was i)) (and (== (was i) ana) (and (in 3 U) (== i 3)))))
+-----
+const Ids = (set ana ben)
+const U = (set ana ben 3)
+actor Client in Ids:
+  def d = 1
+var u: U = 3
+var i: Ids = ana
+expect "starts like simple.qed": (== (if (== u 3) true i) 3)
+expect "each step is a step of simple.qed": (always (or (== (if (== u 3) true i) (was (if (== u 3) true i))) (and (== (was (if (== u 3) true i)) ana) (and (or (some [one'2 in U] (== 3 one'2)) (in 3 U)) (== (if (== u 3) true i) 3)))))
+-----
+const Ids = (set ana ben)
+const U = (set ana ben 3)
+actor Client in Ids:
+  def d = 1
+var u: U = 3
+var i: Ids = ana
+expect "starts like simple.qed": (== u 3)
+expect "each step is a step of simple.qed": (always (or (== u (was u)) (and (== (was u) ana) (and (in 3 Ids) (== u 3)))))
+looks at the kinds of values 2 times
+-----
+const Ids = (set ana ben)
+const U = (set ana ben 3)
+actor Client in Ids:
+  def d = 1
+var u: U = 3
+var i: Ids = ana
+expect "starts like simple.qed": (== (if (== u 3) 3 ([] Client i)) 3)
+expect "each step is a step of simple.qed": (always (or (== (if (== u 3) 3 ([] Client i)) (was (if (== u 3) 3 ([] Client i)))) (and (== (was (if (== u 3) 3 ([] Client i))) ana) (and (in 3 Ids) (== (if (== u 3) 3 ([] Client i)) 3)))))
+looks at the kinds of values 2 times
+-----
+const Ids = (set ana ben)
+const U = (set ana ben 3)
+actor Client in Ids:
+  def d = 1
+var u: U = 3
+var i: Ids = ana
+expect "starts like simple.qed": (== (if (== u 3) 3 i) 3)
+expect "each step is a step of simple.qed": (always (or (== (if (== u 3) 3 i) (was (if (== u 3) 3 i))) (and (== (was (if (== u 3) 3 i)) ana) (and (in 3 Ids) (== (if (== u 3) 3 i) 3)))))
+looks at the kinds of values 2 times
+-----
+const Ids = (set ana ben)
+const U = (set ana ben 3)
+actor Client in Ids:
+  def d = 1
+var u: U = 3
+var i: Ids = ana
+expect "starts like simple.qed": (== ([] Client i) 3)
+expect "each step is a step of simple.qed": (always (or (== ([] Client i) (was ([] Client i))) (and (== (was ([] Client i)) ana) (and (in 3 Ids) (== ([] Client i) 3)))))
+looks at the kinds of values 2 times
+-----
+const Ids = (set ana ben)
+const U = (set ana ben 3)
+actor Client in Ids:
+  def d = 1
+var u: U = 3
+var i: Ids = ana
+expect "starts like simple.qed": (== 3 3)
+expect "each step is a step of simple.qed": (always (or (== 3 (was 3)) (and (== (was 3) ana) (and (in 3 Ids) (== 3 3)))))
+looks at the kinds of values 2 times
+-----
+const Ids = (set ana ben)
+const U = (set ana ben 3)
+actor Client in Ids:
+  def d = 1
+var u: U = 3
+var i: Ids = ana
+expect "starts like simple.qed": (== i 3)
+expect "each step is a step of simple.qed": (always (or (== i (was i)) (and (== (was i) ana) (and (in 3 Ids) (== i 3)))))
+-----
+const Ids = (set ana ben)
+const U = (set ana ben 3)
+actor Client in Ids:
+  def d = 1
+var u: U = 3
+var i: Ids = ana
+expect "starts like simple.qed": (== (if (== u 3) true i) 3)
+expect "each step is a step of simple.qed": (always (or (== (if (== u 3) true i) (was (if (== u 3) true i))) (and (== (was (if (== u 3) true i)) ana) (and (in 3 Ids) (== (if (== u 3) true i) 3)))))
+looks at the kinds of values 2 times
+-----
+const Ids = (set ana ben)
+const U = (set ana ben 3)
+actor Client in Ids:
+  def d = 1
+var u: U = 3
+var i: Ids = ana
+expect "starts like simple.qed": (== u 3)
+expect "each step is a step of simple.qed": (always (or (== u (was u)) (and (== (was u) ana) (and (in 3 (.. 0 3)) (== u 3)))))
+looks at the kinds of values 1 times
+-----
+const Ids = (set ana ben)
+const U = (set ana ben 3)
+actor Client in Ids:
+  def d = 1
+var u: U = 3
+var i: Ids = ana
+expect "starts like simple.qed": (== (if (== u 3) 3 ([] Client i)) 3)
+expect "each step is a step of simple.qed": (always (or (== (if (== u 3) 3 ([] Client i)) (was (if (== u 3) 3 ([] Client i)))) (and (== (was (if (== u 3) 3 ([] Client i))) ana) (and (in 3 (.. 0 3)) (== (if (== u 3) 3 ([] Client i)) 3)))))
+looks at the kinds of values 1 times
+-----
+const Ids = (set ana ben)
+const U = (set ana ben 3)
+actor Client in Ids:
+  def d = 1
+var u: U = 3
+var i: Ids = ana
+expect "starts like simple.qed": (== (if (== u 3) 3 i) 3)
+expect "each step is a step of simple.qed": (always (or (== (if (== u 3) 3 i) (was (if (== u 3) 3 i))) (and (== (was (if (== u 3) 3 i)) ana) (and (in 3 (.. 0 3)) (== (if (== u 3) 3 i) 3)))))
+looks at the kinds of values 1 times
+-----
+const Ids = (set ana ben)
+const U = (set ana ben 3)
+actor Client in Ids:
+  def d = 1
+var u: U = 3
+var i: Ids = ana
+expect "starts like simple.qed": (== ([] Client i) 3)
+expect "each step is a step of simple.qed": (always (or (== ([] Client i) (was ([] Client i))) (and (== (was ([] Client i)) ana) (and (in 3 (.. 0 3)) (== ([] Client i) 3)))))
+looks at the kinds of values 1 times
+-----
+const Ids = (set ana ben)
+const U = (set ana ben 3)
+actor Client in Ids:
+  def d = 1
+var u: U = 3
+var i: Ids = ana
+expect "starts like simple.qed": (== 3 3)
+expect "each step is a step of simple.qed": (always (or (== 3 (was 3)) (and (== (was 3) ana) (and (in 3 (.. 0 3)) (== 3 3)))))
+-----
+const Ids = (set ana ben)
+const U = (set ana ben 3)
+actor Client in Ids:
+  def d = 1
+var u: U = 3
+var i: Ids = ana
+expect "starts like simple.qed": (== i 3)
+expect "each step is a step of simple.qed": (always (or (== i (was i)) (and (== (was i) ana) (and (in 3 (.. 0 3)) (== i 3)))))
+looks at the kinds of values 1 times
+-----
+const Ids = (set ana ben)
+const U = (set ana ben 3)
+actor Client in Ids:
+  def d = 1
+var u: U = 3
+var i: Ids = ana
+expect "starts like simple.qed": (== (if (== u 3) true i) 3)
+expect "each step is a step of simple.qed": (always (or (== (if (== u 3) true i) (was (if (== u 3) true i))) (and (== (was (if (== u 3) true i)) ana) (and (in 3 (.. 0 3)) (== (if (== u 3) true i) 3)))))
+looks at the kinds of values 1 times

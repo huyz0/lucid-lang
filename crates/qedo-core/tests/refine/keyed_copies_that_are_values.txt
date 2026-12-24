@@ -1,0 +1,359 @@
+const Ids = {ana, ben}
+var n: 0..2 = 0
+var s: set of Ids = {}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    action Go:
+        when me == Client[ana]
+        n = 1
+-----
+const Ids = {ana, ben}
+var n: 0..2 = 0
+var s: set of Ids = {}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    action Go:
+        when {me} == {Client[ana]}
+        n = 1
+-----
+const Ids = {ana, ben}
+var n: 0..2 = 0
+var s: set of Ids = {}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    action Go:
+        when me == Client[me.id]
+        n = 1
+-----
+const Ids = {ana, ben}
+var n: 0..2 = 0
+var s: set of Ids = {}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    action Go:
+        when me.id == ana
+        n = 1
+-----
+const Ids = {ana, ben}
+var n: 0..2 = 0
+var s: set of Ids = {}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    action Go:
+        when Client[ana] == ana
+        n = 1
+-----
+const Ids = {ana, ben}
+var n: 0..2 = 0
+var s: set of Ids = {}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    action Go:
+        when {Client[ana]} == s
+        n = 1
+-----
+const Ids = {ana, ben}
+var n: 0..2 = 0
+var s: set of Ids = {}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    action Go:
+        when {Client[ana]: 1} == {ana: 1}
+        n = 1
+-----
+const Ids = {ana, ben}
+var n: 0..2 = 0
+var s: set of Ids = {}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    action Go:
+        when {1: Client[ana]} == {1: ana}
+        n = 1
+-----
+const Ids = {ana, ben}
+var n: 0..2 = 0
+var s: set of Ids = {}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    action Go:
+        when (1, Client[ana]) == (1, ana)
+        n = 1
+-----
+const Ids = {ana, ben}
+var n: 0..2 = 0
+var s: set of Ids = {}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    action Go:
+        when (Client[ana], 1) == (ana, 1, 1)
+        n = 1
+-----
+const Ids = {ana, ben}
+var n: 0..2 = 0
+var s: set of Ids = {}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    action Go:
+        when {me.id} == s
+        n = 1
+=====
+const Ids = {ana, ben}
+var n: 0..2 = 0
+var s: set of Ids = {}
+refines "simple.qed" where:
+    Client means Ids
+    Helper means Ids
+-----
+const Ids = {ana, ben}
+var n: 0..2 = 0
+var s: set of Ids = {}
+actor Client in Ids
+refines "simple.qed" where Helper means Client
+-----
+const Ids = {ana, ben}
+var n: 0..2 = 0
+var s: set of Ids = {}
+actor Client in Ids
+actor Helper in Client
+refines "simple.qed"
+=====
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Ids] (and (== me'2 ana) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Client] (and (== me'2 ([] Client ana)) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+actor Helper in Client:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Helper] (and (== me'2 ([] Client ana)) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+error: simple.qed, line 8: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 4:9
+  |
+4 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 8: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 5:9
+  |
+5 | refines "simple.qed" where Helper means Client
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+actor Helper in Client:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Helper] (and (== (set me'2) (set ([] Client ana))) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Ids] (and (== me'2 me'2) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Client] (and (== me'2 ([] Client me'2)) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+actor Helper in Client:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Helper] (and (== me'2 ([] Client (. me'2 id))) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Ids] (and (== me'2 ana) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Client] (and (== me'2 ana) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+actor Helper in Client:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Helper] (and (== (. me'2 id) ana) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Ids] (and (== ana ana) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Client] (and (== ([] Client ana) ana) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+actor Helper in Client:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Helper] (and (== ([] Client ana) ana) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+error: simple.qed, line 8: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 4:9
+  |
+4 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Client] (and (== (set ([] Client ana)) (was s)) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+actor Helper in Client:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Helper] (and (== (set ([] Client ana)) (was s)) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+error: simple.qed, line 8: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 4:9
+  |
+4 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Client] (and (== (map ([] Client ana): 1) (map ana: 1)) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+actor Helper in Client:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Helper] (and (== (map ([] Client ana): 1) (map ana: 1)) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+error: simple.qed, line 8: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 4:9
+  |
+4 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Client] (and (== (map 1: ([] Client ana)) (map 1: ana)) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+actor Helper in Client:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Helper] (and (== (map 1: ([] Client ana)) (map 1: ana)) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+error: simple.qed, line 8: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 4:9
+  |
+4 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Client] (and (== (tuple 1 ([] Client ana)) (tuple 1 ana)) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+actor Helper in Client:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Helper] (and (== (tuple 1 ([] Client ana)) (tuple 1 ana)) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Ids] (and (== (tuple ana 1) (tuple ana 1 1)) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Client] (and (== (tuple ([] Client ana) 1) (tuple ana 1 1)) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+actor Helper in Client:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Helper] (and (== (tuple ([] Client ana) 1) (tuple ana 1 1)) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+error: simple.qed, line 8: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 4:9
+  |
+4 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Client] (and (== (set me'2) (was s)) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))
+-----
+const Ids = (set ana ben)
+var n: 0..2 = 0
+var s: set of (Ids) = {}
+actor Client in Ids:
+actor Helper in Client:
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== s (was s))) (some [me'2 in Helper] (and (== (set (. me'2 id)) (was s)) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))

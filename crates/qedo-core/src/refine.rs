@@ -150,6 +150,7 @@ fn refines(
         open: RefCell::default(),
         failed: 0,
         strict: false,
+        loose: false,
         unclear: false,
         busy: vec![],
     };
@@ -158,6 +159,8 @@ fn refines(
     }
     simple.declare(&parsed.model, means)?;
     simple.strict = simple.other_kinds();
+    simple.loose = simple.other_copies();
+    simple.copies_among_others()?;
     let start = simple.start(&parsed.model)?;
     let steps = simple.steps(&parsed.model)?;
     let always = simple.unary(UnaryOp::Always, steps);
@@ -351,6 +354,9 @@ struct Simple<'a> {
     /// Something is of another kind in the detailed model, so a rule must not
     /// compare different kinds of values.
     strict: bool,
+    /// Copies of an actor may equal other values in the detailed model that
+    /// they do not equal in the simpler one.
+    loose: bool,
     /// Whether the last value that a variable got may have to change.
     unclear: bool,
 }
@@ -586,11 +592,11 @@ impl Simple<'_> {
     /// What a value of the simpler model is there, if that is plain to see and
     /// something depends on it.
     fn kind(&self, e: &Expr, env: &Env) -> Option<Kind> {
-        if !self.strict && self.own.members.is_empty() {
-            return None;
-        }
-        if self.strict {
+        if self.strict || self.loose {
             return self.sure(e, env);
+        }
+        if self.own.members.is_empty() {
+            return None;
         }
         let whole = || self.own.typed(&self.ty_of(e, env)?);
         self.own.seeing(e, &self.seen(env, true)).or_else(whole)
@@ -604,22 +610,23 @@ impl Simple<'_> {
     /// The kinds of the names that a copy sees.
     fn seen(&self, env: &Env, guess: bool) -> Vec<(String, Option<Kind>)> {
         let typed = |ty: &TypeExpr| self.own.typed(ty);
-        let mut names = vec![];
-        if let Some(Me { actor, .. }) = &env.me {
-            for v in self.vars.iter().filter(|v| v.actor.as_ref() == Some(actor)) {
-                let name = v.key.rsplit('.').next().unwrap_or_default();
-                names.push((name.into(), typed(&v.ty)));
-            }
-            let defs = self.actors[actor].defs.keys();
-            names.extend(defs.map(|name| (name.clone(), None)));
-            names.push(("me".into(), Some(Kind::Copy(actor.clone()))));
-        }
+        let mut names = match &env.me {
+            Some(Me { actor, .. }) => self.own.sees(actor),
+            None => vec![],
+        };
         for Local { name, of, .. } in &env.locals {
             let kind = || of.ty.as_ref().and_then(typed);
             let kind = of.kind.clone().or_else(kind);
             names.push((name.clone(), kind.filter(|_| guess || !of.guess)));
         }
         names
+    }
+
+    /// The kind that is known of a value.
+    fn kind_of(&self, of: &Of) -> Option<Kind> {
+        let typed = || self.own.typed(of.ty.as_ref()?);
+        let kind = of.kind.clone().or_else(typed);
+        kind.filter(|_| !of.guess || !self.strict && !self.loose)
     }
 
     fn of(&self, e: &Expr, env: &Env) -> Of {
@@ -648,35 +655,78 @@ impl Simple<'_> {
     /// what a variable means, so a comparison like that is refused.
     fn odd(&self, op: BinaryOp, lhs: &Expr, rhs: &Expr, env: &Env) -> Res<bool> {
         let member = matches!(op, BinaryOp::In | BinaryOp::NotIn);
-        let [Some(a), Some(b)] = [lhs, rhs].map(|e| self.kind(e, env)) else {
-            self.clear(None, lhs.span)?;
-            return Ok(self.varies(lhs, env) || self.varies(rhs, env));
+        let equal = matches!(
+            op,
+            BinaryOp::Eq
+                | BinaryOp::Ne
+                | BinaryOp::Subset
+                | BinaryOp::Union
+                | BinaryOp::Intersect
+                | BinaryOp::Sub
+        );
+        let kinds = [lhs, rhs].map(|e| self.kind(e, env));
+        // Nothing depends on what is equal in `a and b` or `a < b`.
+        if !member && !equal && kinds.contains(&None) {
+            return Ok(true);
+        }
+        self.odd_kinds(member, kinds, lhs.span)
+    }
+
+    /// The same for values of these kinds: whether they are equal, or one is a
+    /// `member` of the other.
+    fn odd_kinds(&self, member: bool, kinds: [Option<Kind>; 2], span: Span) -> Res<bool> {
+        let [Some(a), Some(b)] = kinds else {
+            self.clear(None, span)?;
+            return Ok(kinds.iter().flatten().any(|kind| self.own.mixed(kind)));
         };
         let Some(b) = (if member { b.inside() } else { Some(b) }) else {
             return Ok(true);
         };
-        // A copy of `actor A in S` equals its member of `S`.
-        let is = |k: &Kind, other| match k {
-            Kind::Copy(actor) if self.own.members(actor).is_some() => {
-                self.own.ids(actor).is_some_and(|k| k.fits(other))
-            }
-            _ => false,
-        };
         let (a, b) = (a.parts(), b.parts());
         let mut fine = !a.is_empty() && !b.is_empty();
+        // Whether a copy that equals its id does not in the detailed model.
+        let mut lost = false;
         for a in &a {
             for b in &b {
-                if !is(a, b) && (member || !is(b, a)) {
-                    fine &= a.fits(b) && ![a, b].iter().any(|k| self.own.mixed(k));
-                    if self.strict && self.own.confuses(a, b) {
-                        let what =
-                            "a comparison of copies of an actor with ids that they do not equal";
-                        return self.unsupported(lhs.span, what);
-                    }
+                // A copy of `actor A in S` equals its member of `S`.
+                let is = |of: &Detailed, a, b| of.stands_in(a, b) || !member && of.stands_in(b, a);
+                let there = [a, b].map(|kind| self.translated(kind.clone()));
+                let [Some(x), Some(y)] = &there else {
+                    self.clear(None, span)?;
+                    continue;
+                };
+                if is(&self.own, a, b) {
+                    lost |= !is(&self.detailed, x, y) && !x.fits(y);
+                    continue;
+                }
+                fine &= a.fits(b) && ![a, b].iter().any(|k| self.own.mixed(k));
+                if is(&self.detailed, x, y) || self.confuses(a, b) {
+                    let what = "a comparison of copies of an actor with ids that they do not equal";
+                    return self.unsupported(span, what);
                 }
             }
         }
+        if lost && !fine {
+            let what = "copies of an actor among values of several kinds";
+            return self.unsupported(span, what);
+        }
         Ok(!fine)
+    }
+
+    /// Whether values of these kinds may be equal in the detailed model where
+    /// the simpler model has a copy of an actor and another value.
+    fn confuses(&self, a: &Kind, b: &Kind) -> bool {
+        let ids = |kind: &Kind| self.own.ids_in(kind.clone());
+        let there = |kind: &Kind| self.translated(kind.clone());
+        let equal = |a: &Kind, b: &Kind| {
+            // A variable with ids may mean one with copies.
+            self.strict && ids(a).fits(&ids(b))
+                || there(a).zip(there(b)).is_none_or(|(a, b)| a.fits(&b))
+        };
+        (self.strict || self.loose)
+            && Detailed::confuses(a, b, &|a, b| {
+                a.unknown() || b.unknown() || !a.fits(b) && equal(a, b)
+            })
     }
 
     /// The same for values that the simpler model puts in one set, where a copy
@@ -688,7 +738,7 @@ impl Simple<'_> {
             self.clear(kind.as_ref(), span)?;
             let Some(kind) = kind else { continue };
             odd |= self.own.mixed(&kind) || known.iter().any(|k| !kind.fits(k));
-            if self.strict && known.iter().any(|k| self.own.confuses(&kind, k)) {
+            if known.iter().any(|k| self.confuses(&kind, k)) {
                 return self.unsupported(span, "copies of an actor in a set with their ids");
             }
             if !known.contains(&kind) {
@@ -701,7 +751,8 @@ impl Simple<'_> {
     /// An error if a value may be a copy of an actor or its id where these
     /// differ, and nothing says which one it is.
     fn clear(&self, kind: Option<&Kind>, span: Span) -> Res<()> {
-        if kind.is_none() && self.strict && !self.own.members.is_empty() {
+        let differ = self.loose || self.strict && !self.own.members.is_empty();
+        if kind.is_none() && differ {
             return self.unsupported(span, "a value here that may be a copy of an actor");
         }
         Ok(())
@@ -722,11 +773,6 @@ impl Simple<'_> {
             other => kinds.push(other),
         }
         self.apart(kinds, edges.span)
-    }
-
-    /// Whether the simpler model itself has values of several kinds here.
-    fn varies(&self, e: &Expr, env: &Env) -> bool {
-        self.kind(e, env).is_some_and(|kind| self.own.mixed(&kind))
     }
 
     /// Whether some constant or variable is of another kind in the detailed
@@ -752,14 +798,8 @@ impl Simple<'_> {
             given.is_some() || text.is_none_or(|t| self.means_other(&t))
         };
         let var = |v: &Var| {
-            let copies = v.actor.as_ref().and_then(|a| self.actors[a].set.as_ref());
-            let kind = match (copies, self.detailed.kind(&v.meaning)) {
-                (Some(_), Some(Kind::Map(both))) => Some(both.1),
-                (Some(_), _) => None,
-                (None, kind) => kind,
-            };
-            let own = own(self.own.typed(&v.ty));
-            !own.is_some_and(|own| kind.is_some_and(|kind| kind.fits(&own)))
+            let [own, there] = self.meant(v);
+            !own.is_some_and(|own| there.is_some_and(|there| own.takes(&there)))
         };
         let copies = |(name, copies): (&String, &Copies)| {
             let keyed = || match copies.set.as_ref().map(|set| self.detailed.copies(set)) {
@@ -775,6 +815,54 @@ impl Simple<'_> {
         self.consts.keys().any(constant)
             || self.vars.iter().any(var)
             || self.actors.iter().any(copies)
+    }
+
+    /// What a variable of one copy holds in the detailed model: by its type, and
+    /// by what it means.
+    fn meant(&self, v: &Var) -> [Option<Kind>; 2] {
+        let copies = v.actor.as_ref().and_then(|a| self.actors[a].set.as_ref());
+        let there = match (copies, self.detailed.kind(&v.meaning)) {
+            (Some(_), Some(Kind::Map(both))) => Some(both.1),
+            (Some(_), _) => None,
+            (None, kind) => kind,
+        };
+        let own = self.own.typed(&v.ty).and_then(|k| self.translated(k));
+        [own, there]
+    }
+
+    /// An error if a variable that can have ids or other values means copies
+    /// in place of the ids. A rule could not tell then why two values differ.
+    fn copies_among_others(&self) -> Res<()> {
+        for v in &self.vars {
+            let [Some(own), Some(there)] = self.meant(v) else {
+                continue;
+            };
+            let copy = |a: &Kind, b: &Kind| !a.fits(b) && self.detailed.stands_in(b, a);
+            if self.detailed.mixed(&own)
+                && !own.takes(&there)
+                && Detailed::confuses(&own, &there, &copy)
+            {
+                let what = "a variable that means copies of an actor for some of its values";
+                return self.unsupported(v.ty.span, what);
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a copy may equal another value in the detailed model that it does
+    /// not equal in the simpler one: it is a plain value there, a copy that
+    /// equals its id, or a copy of the same actor as that of another actor.
+    fn other_copies(&self) -> bool {
+        let mut seen = BTreeSet::new();
+        self.actors
+            .keys()
+            .any(|name| match self.translated(Kind::Copy(name.clone())) {
+                Some(Kind::Copy(there)) => {
+                    let keyed = self.detailed.members(&there).is_some();
+                    keyed && self.own.members(name).is_none() || !seen.insert(there)
+                }
+                _ => true,
+            })
     }
 
     /// The same kind in the detailed model, if that is plain to see.
@@ -1529,9 +1617,10 @@ impl Simple<'_> {
             _ => {
                 let wanted = self.expr(pattern, &path.env)?;
                 let (value, wanted) = self.comparable(value, wanted);
-                let mixed = of.ty.is_some_and(|t| self.mixed(&t));
+                let kinds = [self.kind_of(&of), self.kind(pattern, &path.env)];
+                let odd = self.odd_kinds(false, kinds, pattern.span)?;
                 let same = self.eq(value, wanted);
-                let same = if mixed { same } else { self.looked(same) };
+                let same = if odd { same } else { self.looked(same) };
                 path.parts.push(Part::Holds(same));
                 return Ok(());
             }
@@ -1560,6 +1649,7 @@ impl Simple<'_> {
         let ExprKind::Name(whole) = whole.kind else {
             return self.unsupported(pattern.span, "this pattern");
         };
+        self.odd_kinds(false, [self.kind_of(&of), Some(Kind::Name)], pattern.span)?;
         let whole = self.call(&whole.name, fields.clone());
         path.parts.push(Part::Holds(self.eq(value, whole)));
         for (i, arg) in args.iter().enumerate() {
@@ -1605,7 +1695,7 @@ impl Simple<'_> {
         let new = match copy {
             None => self.change(old, &var.ty, &places, op, value, path)?,
             Some((copy, set)) => {
-                let known = self.one_of(copy.clone(), set.clone(), false);
+                let known = self.one_of(copy.clone(), set.clone(), None);
                 path.parts.push(Part::Holds(known));
                 let part = self.index(old.clone(), copy.clone());
                 let new = self.change(part, &var.ty, &places, op, value, path)?;
@@ -1916,17 +2006,8 @@ impl Simple<'_> {
         types.all(fits).then_some(first)
     }
 
-    /// The type with this variant.
-    fn union(&self, variant: &str) -> Option<TypeExpr> {
-        let has = |def: &TypeDef| match def {
-            TypeDef::Union(variants) => variants.iter().any(|v| v.name.name == variant),
-            _ => false,
-        };
-        let (name, _) = self.types.iter().rfind(|(_, def)| has(def))?;
-        Some(self.a(TypeKind::Named(self.ident(name))))
-    }
-
-    /// A number, a truth value or a name: nothing with fields.
+    /// A number, a truth value, a name or a variant: nothing that has a field
+    /// with a name.
     fn scalar(&self) -> TypeExpr {
         self.a(TypeKind::Named(self.ident("a value")))
     }
@@ -1984,7 +2065,7 @@ impl Simple<'_> {
                 let one = self.scalar();
                 Some(self.set(one))
             }
-            _ => self.union(name).or_else(|| Some(self.scalar())),
+            _ => Some(self.scalar()),
         }
     }
 
@@ -1993,7 +2074,7 @@ impl Simple<'_> {
         let def = self.def(name, env);
         if def.is_none() && !self.consts.contains_key(name) {
             let known = self.values.contains(name);
-            return known.then(|| self.union(name).unwrap_or_else(|| self.scalar()));
+            return known.then(|| self.scalar());
         }
         let left = self.typed.get().checked_sub(1)?;
         // What uses itself says nothing new about its type.
@@ -2113,7 +2194,8 @@ impl Simple<'_> {
         }
         let to = self.own.typed(ty);
         let clean = |to: &Kind, kind: &Kind| !self.own.mixed(kind) && kind.fits(to);
-        if to.zip(kind).is_some_and(|(to, kind)| clean(&to, kind)) {
+        let clean = |kind: &Kind| to.as_ref().is_some_and(|to| clean(to, kind));
+        if kind.is_some_and(clean) {
             return None;
         }
         let (ty, def) = self.resolve(ty);
@@ -2181,6 +2263,24 @@ impl Simple<'_> {
             TypeKind::Named(n) if self.actors.contains_key(&n.name) => None,
             // A record or a variant does this for its fields.
             TypeKind::Named(_) if def.is_some() => None,
+            TypeKind::Named(n) if to.as_ref().is_some_and(Kind::holds_others) => {
+                // Whether there are no copies inside a tuple or a collection.
+                let plain = |k: &Kind| matches!(k, Kind::Copy(_)) || clean(k);
+                let plain = kind
+                    .is_some_and(|kind| !kind.unknown() && kind.clone().parts().iter().all(plain));
+                let new = self.member_of(&ty, kind, value);
+                if plain {
+                    return new;
+                }
+                // The value itself, or one of the constant that it becomes.
+                let value = new.unwrap_or_else(|| value.clone());
+                let all = self.known(n, ty.span).ok()?;
+                let one = self.new_name("one");
+                let same = self.settled(self.name(&one.name), value.clone());
+                let known = self.binary(BinaryOp::In, value.clone(), all.clone());
+                let one = self.over(QuantKind::Choose, one, all, same);
+                Some(self.cond(known, value, one))
+            }
             _ => self.member_of(&ty, kind, value),
         }
     }
@@ -2275,18 +2375,12 @@ impl Simple<'_> {
         }
     }
 
-    /// Whether values of several kinds are in a type of the simpler model.
-    fn mixed(&self, ty: &TypeExpr) -> bool {
-        self.own.typed(ty).is_some_and(|kind| self.own.mixed(&kind))
-    }
-
     /// Whether `value` is one of those of a type.
     fn within(&mut self, ty: &TypeExpr, value: Expr, all: Expr) -> Expr {
         let kind = self.own.typed(ty);
-        let mixed = kind.as_ref().is_some_and(|kind| self.own.mixed(kind));
         match kind {
             Some(Kind::Number | Kind::Name | Kind::Bool) => {}
-            _ => return self.one_of(value, all, mixed),
+            kind => return self.one_of(value, all, kind),
         }
         self.looked(self.binary(BinaryOp::In, value, all))
     }
@@ -2294,10 +2388,12 @@ impl Simple<'_> {
     /// Whether `value` is one of `all`, which may be copies of an
     /// `actor A in S`. A variable of the detailed model may have a member of
     /// `S` for a copy, and `in` does not find that one.
-    fn one_of(&mut self, value: Expr, all: Expr, mixed: bool) -> Expr {
+    fn one_of(&mut self, value: Expr, all: Expr, kind: Option<Kind>) -> Expr {
+        let mixed = kind.as_ref().is_some_and(|kind| self.own.mixed(kind));
+        let inside = kind.is_some_and(|kind| kind.holds_others());
         let found = self.binary(BinaryOp::In, value.clone(), all.clone());
         let found = if mixed { found } else { self.looked(found) };
-        if !self.strict || self.own.members.is_empty() {
+        if !(self.strict || inside) || self.own.members.is_empty() {
             return found;
         }
         let one = self.new_name("one");

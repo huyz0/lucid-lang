@@ -29,6 +29,8 @@ pub(super) struct Detailed {
     fields: BTreeSet<String>,
     /// The types of the variables, by actor and name.
     field_types: BTreeMap<(String, String), TypeExpr>,
+    /// The definitions of actors, by actor and name.
+    own_defs: BTreeMap<(String, String), DefDecl>,
     defs: BTreeMap<String, DefDecl>,
     /// Also the names that stand for another type.
     consts: BTreeMap<String, Expr>,
@@ -124,6 +126,33 @@ impl Kind {
         }
     }
 
+    /// Whether it is one of several kinds, and none of them is plain to see.
+    pub fn unknown(&self) -> bool {
+        matches!(self, Kind::Mixed(all) if all.is_empty())
+    }
+
+    /// Whether a value of it may have other values in it. This leaves out the
+    /// fields of records and variants.
+    pub fn holds_others(&self) -> bool {
+        let has = |k: &Kind| matches!(k, Kind::Tuple(_)) || k.clone().inside().is_some();
+        *self != Kind::Any && self.clone().parts().iter().any(has)
+    }
+
+    /// Whether each value of the other kind is of this one.
+    pub fn takes(&self, other: &Kind) -> bool {
+        match (self, other) {
+            (_, Kind::Any) => true,
+            (_, Kind::Mixed(all)) => !all.is_empty() && all.iter().all(|one| self.takes(one)),
+            (Kind::Mixed(all), one) => all.iter().any(|kind| kind.takes(one)),
+            (Kind::Set(a), Kind::Set(b)) | (Kind::List(a), Kind::List(b)) => a.takes(b),
+            (Kind::Map(a), Kind::Map(b)) => a.0.takes(&b.0) && a.1.takes(&b.1),
+            (Kind::Tuple(a), Kind::Tuple(b)) => {
+                a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.takes(b))
+            }
+            (a, b) => a == b,
+        }
+    }
+
     /// The same with other kinds for the copies of actors.
     pub fn copies(self, of: &dyn Fn(&str) -> Option<Kind>) -> Option<Kind> {
         let inner = |k: Box<Kind>| k.copies(of).map(Box::new);
@@ -215,9 +244,15 @@ impl Detailed {
                         all.members.insert(a.name.name.clone(), e.clone());
                     }
                     for item in &a.items {
-                        if let ActorItem::Var(v) = item {
-                            let key = (a.name.name.clone(), v.name.name.clone());
-                            all.field_types.insert(key, v.ty.clone());
+                        let key = |name: &Ident| (a.name.name.clone(), name.name.clone());
+                        match item {
+                            ActorItem::Var(v) => {
+                                all.field_types.insert(key(&v.name), v.ty.clone());
+                            }
+                            ActorItem::Def(d) => {
+                                all.own_defs.insert(key(&d.name), d.clone());
+                            }
+                            _ => {}
                         }
                     }
                     all.fields.extend(a.items.iter().filter_map(|i| match i {
@@ -271,20 +306,58 @@ impl Detailed {
         kind
     }
 
-    /// Whether a value of one kind may have a copy of `actor A in S` where one
-    /// of the other kind has a member of `S`. It may where not all is known.
-    pub fn confuses(&self, a: &Kind, b: &Kind) -> bool {
+    /// Whether `confused` says so for any two values that are at the same place
+    /// of a value of one kind and a value of the other.
+    pub fn confuses(a: &Kind, b: &Kind, confused: &dyn Fn(&Kind, &Kind) -> bool) -> bool {
+        let inner = |a: &Kind, b: &Kind| Detailed::confuses(a, b, confused);
         match (a, b) {
-            (Kind::Mixed(all), other) | (other, Kind::Mixed(all)) => {
-                all.is_empty() || all.iter().any(|one| self.confuses(one, other))
-            }
-            (Kind::Set(a), Kind::Set(b)) | (Kind::List(a), Kind::List(b)) => self.confuses(a, b),
-            (Kind::Map(a), Kind::Map(b)) => self.confuses(&a.0, &b.0) || self.confuses(&a.1, &b.1),
+            (Kind::Mixed(all), b) if !all.is_empty() => all.iter().any(|a| inner(a, b)),
+            (a, Kind::Mixed(all)) if !all.is_empty() => all.iter().any(|b| inner(a, b)),
+            (Kind::Set(a), Kind::Set(b)) | (Kind::List(a), Kind::List(b)) => inner(a, b),
+            (Kind::Map(a), Kind::Map(b)) => inner(&a.0, &b.0) || inner(&a.1, &b.1),
             (Kind::Tuple(a), Kind::Tuple(b)) if a.len() == b.len() => {
-                a.iter().zip(b).any(|(a, b)| self.confuses(a, b))
+                a.iter().zip(b).any(|(a, b)| inner(a, b))
             }
-            _ => !a.fits(b) && self.ids_in(a.clone()).fits(&self.ids_in(b.clone())),
+            _ => confused(a, b),
         }
+    }
+
+    /// Whether a value of one kind can equal one of the other because it is a
+    /// copy of `actor A in S`, and that a member of `S`.
+    pub fn stands_in(&self, copy: &Kind, other: &Kind) -> bool {
+        match copy {
+            Kind::Copy(actor) if self.members.contains_key(actor) => {
+                self.ids(actor).is_some_and(|ids| ids.fits(other))
+            }
+            _ => false,
+        }
+    }
+
+    /// The kinds of the names that an actor declares, and of `me`. Only a use
+    /// of a definition says what it gives.
+    pub fn sees(&self, actor: &str) -> Vec<(String, Option<Kind>)> {
+        let own = |(of, _): &&(String, String)| of == actor;
+        let vars = self.field_types.iter().filter(|(key, _)| own(key));
+        let vars = vars.map(|((_, name), ty)| (name.clone(), self.typed(ty)));
+        let defs = self.own_defs.keys().filter(own);
+        let defs = defs.map(|(_, name)| (name.clone(), None));
+        let me = ("me".to_string(), Some(Kind::Copy(actor.into())));
+        vars.chain(defs).chain([me]).collect()
+    }
+
+    /// The definition of an actor that a name stands for, and the actor.
+    fn own_def(&self, name: &str, bound: &[(String, Option<Kind>)]) -> Option<(&str, &DefDecl)> {
+        let me = bound.iter().rposition(|(n, _)| n == "me")?;
+        let Some(Kind::Copy(actor)) = &bound[me].1 else {
+            return None;
+        };
+        // What comes after `me` hides it.
+        if bound[me..].iter().any(|(n, _)| n == name) {
+            return None;
+        }
+        let mut all = self.own_defs.iter();
+        let ((of, _), def) = all.find(|((of, n), _)| of == actor && n == name)?;
+        Some((of, def))
     }
 
     /// What a value is, if it is plain to see.
@@ -338,9 +411,10 @@ impl Detailed {
         let kind = match &e.kind {
             ExprKind::Name(n) => {
                 let known = bound.iter().rev().find(|(name, _)| *name == n.name);
-                match known {
-                    Some((_, kind)) => kind.clone(),
-                    None => self.kind_of_name(&n.name, seen),
+                match (known, self.own_def(&n.name, bound)) {
+                    (_, Some(own)) => self.kind_of_call(Some(own.0), own.1, &[], &[], seen),
+                    (Some((_, kind)), _) => kind.clone(),
+                    (None, _) => self.kind_of_name(&n.name, seen),
                 }?
             }
             ExprKind::None | ExprKind::EmptyBraces => Kind::Any,
@@ -486,16 +560,19 @@ impl Detailed {
         bound: &[(String, Option<Kind>)],
         seen: &mut Kinds,
     ) -> Option<Kind> {
+        let kinds = args.iter().map(|a| self.kind_of(&a.value, bound, seen));
+        let kinds: Vec<_> = kinds.collect();
         let ExprKind::Name(f) = &callee.kind else {
             return None;
         };
+        if let Some((actor, def)) = self.own_def(&f.name, bound) {
+            return self.kind_of_call(Some(actor), def, args, &kinds, seen);
+        }
         if bound.iter().any(|(name, _)| *name == f.name) {
             return None;
         }
-        let kinds = args.iter().map(|a| self.kind_of(&a.value, bound, seen));
-        let kinds: Vec<_> = kinds.collect();
         match self.defs.get(&f.name) {
-            Some(def) => self.kind_of_call(def, args, &kinds, seen),
+            Some(def) => self.kind_of_call(None, def, args, &kinds, seen),
             None => match self.union_of(&f.name) {
                 Some(union) => self.kind_of_name(union, seen)?.inside(),
                 None => self.kind_of_function(&f.name, &kinds),
@@ -517,14 +594,16 @@ impl Detailed {
     /// where the types of its parameters say an id.
     fn kind_of_call(
         &self,
+        actor: Option<&str>,
         def: &DefDecl,
         args: &[Arg],
         kinds: &[Option<Kind>],
         seen: &mut Kinds,
     ) -> Option<Kind> {
         // A function that uses itself could go on with new kinds.
-        let open = format!("{}(..)", def.name.name);
-        let key = format!("{}({kinds:?})", def.name.name);
+        let name = format!("{}.{}", actor.unwrap_or_default(), def.name.name);
+        let open = format!("{name}(..)");
+        let key = format!("{name}({kinds:?})");
         if let Some(kind) = seen.get(&open).or_else(|| seen.get(&key)) {
             return kind.clone();
         }
@@ -534,7 +613,8 @@ impl Detailed {
             let name = arg.name.as_ref().or(def.params.get(i).map(|p| &p.name))?;
             Some((name.name.clone(), kind.clone()))
         });
-        let given: Vec<_> = given.collect();
+        let own = actor.map(|actor| self.sees(actor)).unwrap_or_default();
+        let given: Vec<_> = own.into_iter().chain(given).collect();
         let kind = self.kind_of(&def.body, &given, seen);
         seen.remove(&open);
         seen.insert(key, kind.clone());

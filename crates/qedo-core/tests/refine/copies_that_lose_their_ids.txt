@@ -1,0 +1,173 @@
+const Ids = 1..2
+var n: 0..1 = 0
+var i: Ids = 1
+actor A count 2:
+    def d = 1
+actor B in Ids:
+    action Go:
+        when (A[1] if n == 0 else i) != me
+        n = 1
+-----
+const Ids = 1..2
+var n: 0..1 = 0
+var i: Ids = 1
+actor A count 2:
+    def d = 1
+actor B in Ids:
+    action Go:
+        when i != me
+        n = 1
+-----
+const Ids = 1..2
+var n: 0..1 = 0
+var i: Ids = 1
+actor A count 2:
+    def d = 1
+actor B in Ids:
+    action Go:
+        when (true if n == 0 else i) != me
+        n = 1
+-----
+const Ids = 1..2
+var n: 0..1 = 0
+var i: Ids = 1
+actor A count 2:
+    def d = 1
+actor B in Ids:
+    action Go:
+        when me in {i}
+        n = 1
+-----
+const Ids = 1..2
+var n: 0..1 = 0
+var i: Ids = 1
+actor A count 2:
+    def d = 1
+actor B in Ids:
+    action Go:
+        when me in [i, A[1]]
+        n = 1
+-----
+const Ids = 1..2
+var n: 0..1 = 0
+var i: Ids = 1
+actor A count 2:
+    def d = 1
+actor B in Ids:
+    action Go:
+        when (i if n == 0 else {A[1]}) != me
+        n = 1
+=====
+const Ids = 1..2
+var n: 0..1 = 0
+var i: Ids = 1
+actor A count 2:
+    def d = 1
+actor B in Ids
+refines "simple.qed"
+-----
+const Ids = 1..2
+var n: 0..1 = 0
+var i: Ids = 1
+actor A count 2:
+    def d = 1
+actor B count 2
+refines "simple.qed"
+=====
+const Ids = (.. 1 2)
+var n: 0..1 = 0
+var i: Ids = 1
+actor A count 2:
+  def d = 1
+actor B in Ids:
+expect "starts like simple.qed": (and (== n 0) (== i 1))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== i (was i))) (some [me'2 in B] (and (!= (if (== (was n) 0) ([] A 1) (was i)) me'2) (and (in 1 (.. 0 1)) (and (== n 1) (== i (was i))))))))
+-----
+error: simple.qed, line 8: `refines` does not support copies of an actor among values of several kinds
+ --> 7:9
+  |
+7 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (.. 1 2)
+var n: 0..1 = 0
+var i: Ids = 1
+actor A count 2:
+  def d = 1
+actor B in Ids:
+expect "starts like simple.qed": (and (== n 0) (== i 1))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== i (was i))) (some [me'2 in B] (and (!= (was i) me'2) (and (in 1 (.. 0 1)) (and (== n 1) (== i (was i))))))))
+-----
+const Ids = (.. 1 2)
+var n: 0..1 = 0
+var i: Ids = 1
+actor A count 2:
+  def d = 1
+actor B count 2:
+expect "starts like simple.qed": (and (== n 0) (== i 1))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== i (was i))) (some [me'2 in B] (and (!= (was i) me'2) (and (in 1 (.. 0 1)) (and (== n 1) (== i (was i))))))))
+looks at the kinds of values 2 times
+-----
+const Ids = (.. 1 2)
+var n: 0..1 = 0
+var i: Ids = 1
+actor A count 2:
+  def d = 1
+actor B in Ids:
+expect "starts like simple.qed": (and (== n 0) (== i 1))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== i (was i))) (some [me'2 in B] (and (!= (if (== (was n) 0) true (was i)) me'2) (and (in 1 (.. 0 1)) (and (== n 1) (== i (was i))))))))
+-----
+error: simple.qed, line 8: `refines` does not support copies of an actor among values of several kinds
+ --> 7:9
+  |
+7 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (.. 1 2)
+var n: 0..1 = 0
+var i: Ids = 1
+actor A count 2:
+  def d = 1
+actor B in Ids:
+expect "starts like simple.qed": (and (== n 0) (== i 1))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== i (was i))) (some [me'2 in B] (and (in me'2 (set (was i))) (and (in 1 (.. 0 1)) (and (== n 1) (== i (was i))))))))
+-----
+const Ids = (.. 1 2)
+var n: 0..1 = 0
+var i: Ids = 1
+actor A count 2:
+  def d = 1
+actor B count 2:
+expect "starts like simple.qed": (and (== n 0) (== i 1))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== i (was i))) (some [me'2 in B] (and (in me'2 (set (was i))) (and (in 1 (.. 0 1)) (and (== n 1) (== i (was i))))))))
+looks at the kinds of values 3 times
+-----
+const Ids = (.. 1 2)
+var n: 0..1 = 0
+var i: Ids = 1
+actor A count 2:
+  def d = 1
+actor B in Ids:
+expect "starts like simple.qed": (and (== n 0) (== i 1))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== i (was i))) (some [me'2 in B] (and (in me'2 (list (was i) ([] A 1))) (and (in 1 (.. 0 1)) (and (== n 1) (== i (was i))))))))
+-----
+error: simple.qed, line 8: `refines` does not support copies of an actor among values of several kinds
+ --> 7:9
+  |
+7 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (.. 1 2)
+var n: 0..1 = 0
+var i: Ids = 1
+actor A count 2:
+  def d = 1
+actor B in Ids:
+expect "starts like simple.qed": (and (== n 0) (== i 1))
+expect "each step is a step of simple.qed": (always (or (and (== n (was n)) (== i (was i))) (some [me'2 in B] (and (!= (if (== (was n) 0) (was i) (set ([] A 1))) me'2) (and (in 1 (.. 0 1)) (and (== n 1) (== i (was i))))))))
+-----
+error: simple.qed, line 8: `refines` does not support copies of an actor among values of several kinds
+ --> 7:9
+  |
+7 | refines "simple.qed"
+  |         ^^^^^^^^^^^^

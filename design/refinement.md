@@ -66,7 +66,13 @@ A path like `patterns/lock` names a [built-in model](patterns.md).
   `Limit`, or a value that can be a client or a server, stays as it is. Only one
   of copies in a collection with ids, such as `busy == {me}` for `busy: set of
   Ids`, is refused then. So is one where a value may be a copy or its id, such
-  as `me if n == 1 else me.id`, or where it is not clear what a value is.
+  as `me if n == 1 else me.id`, or where it is not clear what a value is. A
+  variable that can have ids and other values cannot mean copies in place of
+  the ids. A set, or the keys of a map, with both a copy and its id fails too.
+- If the copies of an actor are plain values in the detailed model, a comparison
+  that this would change is refused. An example is `holder == me` for
+  `actor Client count 2` and `holder: 0..2`: it is never true in the simpler
+  model, but could be with `Client means 1..2`. Compare with `me.id`.
 - Names are in the order in which the detailed model first writes them. If that
   is another order than in the simpler model, `first`, `last`, `choose` and
   `fold` may give another value than they do in the simpler model alone.
@@ -138,9 +144,12 @@ and `leads to`, then appear too, except those with
 The simpler model can have variables, definitions, assumptions, actions and
 processes, with or without copies. A step can have parameters over a range,
 `bool`, an actor, a set or an enum. It can use every statement except `for`,
-`stop` in an action, and changes to one item of a list or one field of a value
-that can be `none`. A `case` for a variant with fields needs one of these types
+`stop` in an action, and changes to one item of a list, to one field of a value
+that can be `none`, or to a part of a value from a constant set. A `case` for a variant with fields needs one of these types
 for each field.
+
+Check the simpler model on its own first. A step that is an error there may
+count as one of its steps here.
 
 It cannot have channels, timers, pools, `use` or its own `refines`, and an actor
 that may crash cannot have variables or a process. If a loop ends in a `match`
