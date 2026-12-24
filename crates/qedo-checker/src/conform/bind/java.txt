@@ -7,10 +7,10 @@ final class Java$HostBinding implements Adapter {
   Java$HostBinding($Host target) { this.target = target; }
 
   public void reset(Step s) {
-    target.$reset($args);
+    $start;
   }
 
-  public void run(Step s) {
+  public void run(Step s)$throws {
     String key = s.actor() == null ? s.step() : s.actor() + "." + s.step();
     boolean accepted = switch (key) {
 $actions
@@ -21,8 +21,8 @@ $actions
     }
   }
 
-  public Map<String, Object> observe() {
-    var snapshot = target.$observe();
+$attempt$checked  public Map<String, Object> observe() {
+    var snapshot = $look;
     var values = new java.util.LinkedHashMap<String, Object>();
     $fields
     return values;

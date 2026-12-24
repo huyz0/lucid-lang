@@ -27,3 +27,7 @@ tracing-subscriber = { version = "0.3", features = ["json"] }
 [[test]]
 name = "wallet"
 path = "wallet/wallet.rs"
+
+[[test]]
+name = "stand"
+path = "stand/stand.rs"

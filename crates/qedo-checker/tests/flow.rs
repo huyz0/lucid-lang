@@ -466,11 +466,9 @@ fn a_model_binds_directly_to_a_struct() {
     let text = run(&mut dir.prove(&["--lower"]), 1);
     assert!(text.contains("COUNTEREXAMPLE guard-1"), "{text}");
     assert!(text.ends_with("at acc.rs:5\n"), "{text}");
-    // Generated tests need an interface to create implementations.
     let mut bind = Command::new(env!("CARGO_BIN_EXE_qedo"));
     let text = run(bind.current_dir(&dir.0).args(["bind", "acc.qed"]), 2);
-    let why = "adapters need an interface or trait, not the struct Acc";
-    assert!(text.contains(why), "{text}");
+    assert!(text.contains("missing reset method"), "{text}");
     let fails = |file: &str, source: &str, why: &str| {
         dir.write(file, source);
         dir.write("acc.qed", &MODEL.replace("acc.go", file));

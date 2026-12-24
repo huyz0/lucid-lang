@@ -5,8 +5,8 @@ import type { Adapter, Step } from "@qedo/trace";
 export class BankBinding implements Adapter {
   constructor(private readonly target: Bank) {}
 
-  reset(s: Step) {
-    this.target.set(s.state["alice"] as number, s.state["bob"] as number);
+  async reset(s: Step) {
+    await this.target.set(s.state["alice"] as number, s.state["bob"] as number);
   }
 
   async run(s: Step) {

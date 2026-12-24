@@ -62,14 +62,16 @@ for checking in CI that an adapter is up to date.
   and `--package`. For renamed actions, write the mapping directly, e.g.
   `action.Teller.transfer: pay`. List every variable in reset argument and
   snapshot order. Check this order before running tests.
-* Select one Rust trait, Go interface, or Java, Kotlin or TypeScript class
+* Select one Rust trait or struct, Go interface or struct, or Java, Kotlin or TypeScript class
   or interface in a single file. Use `package` for Go's package or TypeScript's
-  sibling module name, and optionally for JVM packages. For Java snapshot
+  sibling module name, and optionally for JVM packages. With an
+  attachment, `prove` and `instrument` do not take structs. For Java snapshot
   objects, list getters after the method, e.g. `observe: balances getFirst getSecond`.
 * Discovery checks unique direct method names. Overloads, inherited methods
   and multi-file declarations require a simpler test-facing API. The compiler
   checks signatures and visibility. The test suite owns construction, dependency
-  setup and cleanup. An API lacking reset, observation or Boolean action results
+  setup and cleanup. An API lacking reset or observation, or with
+  [results that do not tell a refusal](implementation-bindings.md#refusals),
   may require a test fixture. See the [binding contract](implementation-bindings.md#phase-1--contract).
 
 ## Release plan

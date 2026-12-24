@@ -5,8 +5,8 @@ import { arg, type Adapter, type Step } from "@qedo/trace";
 export class WalletBinding implements Adapter {
   constructor(private readonly target: Wallet) {}
 
-  reset(s: Step) {
-    this.target.reset(s.state["coins"] as number, s.state["unlocked"] as boolean);
+  async reset(s: Step) {
+    await this.target.reset(s.state["coins"] as number, s.state["unlocked"] as boolean);
   }
 
   async run(s: Step) {

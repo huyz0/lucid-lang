@@ -1,12 +1,15 @@
 // The bank example in Kotlin: three implementations of examples/bank.qed,
 // checked with generated tests and with trace checking.
 plugins {
-    kotlin("jvm") version "2.0.21"
+    kotlin("jvm") version "2.3.21"
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
-tasks.withType<JavaCompile> { options.release.set(17) }
+tasks.withType<JavaCompile> {
+    options.release.set(17)
+    options.encoding = "UTF-8" // Java 17 takes that of the system.
+}
 
 dependencies {
     implementation(project(":qedo-trace"))

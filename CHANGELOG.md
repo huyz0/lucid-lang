@@ -78,6 +78,7 @@ If you used the repository before this release, these names, results and rules c
 - Checks of large models need less memory. The steps between states are stored only when a rule follows them: temporal rules, `always possible`, scenarios, patterns such as `never (A then B)`, and `conserved` when runs start with different values. Raft with 5 million states takes 443 MB instead of 762 MB without its `always possible` rule.
 - `--disk` now saves memory: it keeps states and steps in files. For rules about single states and steps, only a hash table of 11 to 21 bytes per state grows in memory. The same Raft check finishes with 260 MB of memory. It used to need as much memory as without `--disk`.
 - `skip orders on` in a `check` block, or `qedo check --skip-orders`, follows steps that have nothing to do with each other in one order only (partial-order reduction). It works for rules about single states, deadlocks and errors. Five workers that each prepare alone before taking a lock need 132 states instead of 14,256. Models where every step touches shared state gain little, so it is off unless you ask for it.
+- The library for Java and Kotlin, and its example, also build with Gradle 9, and with it on Java 25.
 - A note when a property holds only because its condition never happens.
 - A note when a fair process may wait forever on a lossy channel.
 - `qedo check` exits 3 when nothing failed but states or time ran out first.
@@ -94,6 +95,7 @@ If you used the repository before this release, these names, results and rules c
 - Studio opens models from public GitHub repositories, and links can point to one. For models with annotations it shows which method in the repository implements each action.
 - `npm start` in `web/studio` runs Studio on your own computer. It needs only Node.js, and works offline after the first start. It also opens private GitHub repositories, with the sign-in of `gh`.
 - Generated tests and bindings work for actions with parameters, such as `action take(n: 1..2)`. Each step of a test carries its arguments, `--cover` and `--negative` use every set of them, and the adapter of `qedo bind` passes them to the method. The arguments used to be left out.
+- `qedo bind` works with structs in Go and Rust, and with methods that do not return true or false. An `error`, `Err`, `None` or exception is a refusal too, and methods without a result are checked by the state. Models can have a name of several words (in comments, write `_` for each character that is not a letter or digit), and Go, Java and Kotlin adapters take the package from the source.
 - `qedo bindings --resolve` skips files that do not mention the type, so a broken one no longer stops it.
 - Studio opens the example named in its address, such as `#example=transfer`, or the model that the address carries.
 - `qedo prove --lower` proves methods that already exist in Go, Java, Kotlin, Rust and TypeScript, from what their compiler makes of them.

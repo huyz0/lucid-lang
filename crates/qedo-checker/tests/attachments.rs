@@ -160,8 +160,34 @@ fn reject_invalid_and_stale_bindings() {
 fn discovery_requires_a_standalone_model_and_unique_methods() {
     let p = Project::new("discovery");
     let args = ["attach", "bank.qed", "--to", "bank.go", "--package", "bank"];
+    p.write("bank.go", "package bank\ntype Safe struct {}\n");
+    assert!(p.cli(&args, false).contains("missing host Bank"));
     p.write("bank.go", "package bank\ntype Bank struct {}\n");
-    assert!(p.cli(&args, false).contains("missing host"));
+    assert!(p.cli(&args, false).contains("missing method Bank."));
+    p.write(
+        "bank.go",
+        "package bank\ntype Bank struct {}\nfunc (b *Bank) Reset(a, c int) {}\n\
+         func (b *Bank) Observe() (int, int) { return 0, 0 }\n\
+         func (b *Bank) Transfer(id int) error { return nil }\n",
+    );
+    let config = p.cli(&args, true);
+    // `bind` takes structs. Proofs and checkpoints do not.
+    p.write("bank.attach.yaml", &config);
+    let with = ["bank.qed", "--attach", "bank.attach.yaml"];
+    let choice = ["--impl", "Bank", "--action", "Teller.transfer"];
+    let bound = p.cli(&[&["bind"], &with[..]].concat(), true);
+    assert!(bound.contains("target *Bank"), "{bound}");
+    let copy = ["-o", "copy.go", "--actor-id", "clerk"];
+    for (command, output) in [("prove", &[][..]), ("instrument", &copy[..])] {
+        let error = p.cli(
+            &[&[command], &with[..], &choice[..], output].concat(),
+            false,
+        );
+        assert!(
+            error.contains("Bank is not an interface"),
+            "{command}: {error}"
+        );
+    }
     p.write("bank.go","package bank\ntype Bank interface { Reset(int,int); Observe()(int,int); Transfer(int) bool }\n");
     p.cli(&args, true);
     p.cli(&["attach", "bank.qed"], false);
@@ -182,7 +208,12 @@ fn discovery_requires_a_standalone_model_and_unique_methods() {
     p.cli(&["bind", "bank.qed", "--model", "Bank"], false);
     p.cli(&["bind", "bank.qed", "bank.go", "--attach", "extra"], false);
     p.write("bank.qed", &MODEL.replace("\"Bank\"", "\"Bank model\""));
-    assert!(p.cli(&args, false).contains("identifier"));
+    assert!(p
+        .cli(&args, false)
+        .contains("name the type with --host, as the model has another name"));
+    let mut named = args.to_vec();
+    named.extend(["--host", "Bank"]);
+    assert!(p.cli(&named, true).contains("model: Bank_model\n"));
     p.write("bank.qed",&MODEL.replace("done when", "actor Clerk count 2:\n    action transfer:\n        when alice >= 10\n        alice -= 10\n        bob += 10\n\ndone when"));
     assert!(p.cli(&args, false).contains("ambiguous action"));
 }
