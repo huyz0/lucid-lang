@@ -694,8 +694,22 @@ enum Part<'r> {
     Deadlock,
 }
 
+impl Part<'_> {
+    /// Why there is no proof, if the solver found no example.
+    fn no_example(&self) -> String {
+        let why = match self {
+            Part::Start(_) => NO_START,
+            _ => NO_EXAMPLE,
+        };
+        why.into()
+    }
+}
+
 /// Why a rule has no proof, if the solver found no example.
 const NO_EXAMPLE: &str = "it may fail, but no example at a small size does";
+
+/// The same for an initial state. Then no step is looked at.
+const NO_START: &str = "it may fail at the start, but no example at a small size does";
 
 /// The same if the solver was not asked about every size or had no answer.
 const NO_ANSWER: &str = "it may fail, but the search for an example has no answer at some sizes";
@@ -942,7 +956,7 @@ impl<'a> Search<'_, 'a> {
             }
             verdicts[i] = Verdict::Unknown(match answer {
                 Answer::Unknown(why) => why,
-                _ => NO_EXAMPLE.into(),
+                _ => parts[i].no_example(),
             });
             open.entry(i).or_default().insert(step(&q).to_owned());
         }
@@ -977,7 +991,7 @@ impl<'a> Search<'_, 'a> {
             open.retain(|i, _| !unknown.contains(i));
         }
         for i in unanswered {
-            if verdicts[i] == Verdict::Unknown(NO_EXAMPLE.into()) {
+            if verdicts[i] == Verdict::Unknown(parts[i].no_example()) {
                 verdicts[i] = Verdict::Unknown(NO_ANSWER.into());
             }
         }
@@ -1033,7 +1047,7 @@ impl<'a> Search<'_, 'a> {
         unanswered.extend(&unknown);
         for i in inexact {
             // Otherwise it is not known that it can fail for any count.
-            if verdicts[i] == Verdict::Unknown(NO_EXAMPLE.into()) {
+            if verdicts[i] == Verdict::Unknown(parts[i].no_example()) {
                 verdicts[i] = Verdict::Unknown(INEXACT.into());
             }
         }

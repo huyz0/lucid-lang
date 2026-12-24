@@ -2855,6 +2855,20 @@ fn why_there_is_no_example() {
 }
 
 #[test]
+fn a_rule_that_may_fail_at_the_start() {
+    // It does at the start of a size below 0, so no step is looked at, where it
+    // fails at each size.
+    let src = "const N = 5\nvar z: 0..9 = 0\naction Go:\n    when z < 9\n    z = z + 1\n\
+               expect \"r\": always z <= N\ncheck:\n    N in 5..7\n    deadlock off\n";
+    let ast = qedo_core::parse(src).model;
+    let limits = Limits::default();
+    let report = prove(src, &ast, limits, &mut |scripts| z3().ask(scripts));
+    let why = "it may fail at the start, but no example at a small size does";
+    let rules = report.unwrap().unwrap().rules;
+    assert_eq!(rules[0].verdict, Verdict::Unknown(why.into()));
+}
+
+#[test]
 fn a_named_size_without_a_question() {
     let run = |rule: &str, size: i64| {
         let src = format!(
