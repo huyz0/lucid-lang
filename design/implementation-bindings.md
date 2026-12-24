@@ -63,14 +63,14 @@ The existing handwritten Adapter API remains available.
 | Java | `JavaBankBinding` | Array, or getters listed after the snapshot method. The bank uses `balances getFirst getSecond` for Kotlin interop. | JUnit 5 `QedoTests.dynamicTests` |
 | Kotlin | `KotlinBankBinding` | Scalar for one variable, destructurable snapshot for more. | JUnit 5 `QedoTests.dynamicTests` |
 | Go | `BankBinding` | Interface or value type, multiple return values in state order. Use a test file in the same package. | `qedo.ForEach` with `testing.T` |
-| Rust | `BankBinding` | Boxed object-safe trait, single value or tuple. Use `i64` for integer state and `u32` for IDs. Include the generated file in the test module. | `testing::run` in `#[test]` |
+| Rust | `BankBinding` | Boxed object-safe trait, single value or tuple. Use `i64` for integer state and arguments, and `u32` for IDs. Include the generated file in the test module. | `testing::run` in `#[test]` |
 | TypeScript | `BankBinding` | Exported interface or class, tuple snapshot including for one element, Boolean or promised Boolean action. | `forEachTest` with Vitest |
 
 The host name in the model directive replaces `Bank` in the generated name.
 Add `// @qedo.package bank` for the Go package or the TypeScript sibling module
 `./bank`. JVM packages are optional and can be dotted. Rust uses the surrounding
-module. The Rust test crate needs `serde_json` and `qedo-trace`. TypeScript
-imports the public types of `@qedo/trace`. The examples map this import
+module. The Rust test crate needs `serde_json` and `qedo-trace`. TypeScript imports the public types of `@qedo/trace`, and its function `arg` for
+actions with parameters, so the package must also resolve when the tests run. The examples map this import
 to the workspace source for testing before a package build.
 
 ### Build integration and diagnostics
