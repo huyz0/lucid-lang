@@ -1,0 +1,13 @@
+Checking model
+  ✗ "one after one" fails after 4 steps:
+    0. initial state: x = 1, c = []
+    1. A[1].Send, sent Hi(n: 1): c = [Hi(n: 1)]
+    2. A[1] received Hi(n: 1): c = []
+    3. A[1].Send, sent Hi(n: 1): c = [Hi(n: 1)]
+    4. A[1] received Hi(n: 1): c = []
+    the pattern is complete here
+  ✓ "a name again" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+2 reachable states, 4 steps, longest shortest path 1.
+Note: symmetry: the copies of `A` are interchangeable, but symmetry reduction was not used because the model has properties about runs (liveness or event patterns). `symmetry off` checks the same and drops this note.

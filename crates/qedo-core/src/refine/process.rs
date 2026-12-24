@@ -310,8 +310,26 @@ impl Simple<'_> {
         } = flat;
         let entry = canon(&code, 0);
         let mut steps = BTreeMap::from([(entry, vec!["start".to_owned()])]);
-        for (at, _) in &thens {
-            code[*at] = Op::Then(canon(&code, at + 1));
+        // Different labels may lead to the same code. Each has a position of its
+        // own then, right after its `then`, as in the checker.
+        let leads: Vec<_> = thens.iter().map(|(at, _)| canon(&code, at + 1)).collect();
+        let mut names = BTreeMap::new();
+        let mut shared = BTreeSet::new();
+        for ((_, label), lead) in thens.iter().zip(&leads) {
+            if let Some(label) = label {
+                if *names.entry(*lead).or_insert(label) != label {
+                    shared.insert(*lead);
+                }
+            }
+        }
+        let mut places = BTreeMap::new();
+        for ((at, label), lead) in thens.iter().zip(leads) {
+            let to_start = lead == entry && label.as_ref().is_none_or(|l| l == "start");
+            let next = match shared.contains(&lead) && !to_start {
+                true => *places.entry((lead, label)).or_insert(at + 1),
+                false => lead,
+            };
+            code[*at] = Op::Then(next);
         }
         // No step starts after a `then` that no way leads to.
         let mut seen = BTreeSet::new();

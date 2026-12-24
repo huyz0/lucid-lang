@@ -174,3 +174,62 @@ fn every_document_is_one_line_of_json() {
         );
     }
 }
+
+/// Steps with names of their own that go on with the same code start at its
+/// line, not at the `if` or `loop:` before it.
+#[test]
+fn steps_that_share_code_have_its_line() {
+    let src = "var up: bool = false
+var n: 0..2 = 0
+actor A:
+    process:
+        loop:
+            up = not up
+            if up:
+                then rose
+            else:
+                then fell
+            n = 1
+            then tail
+            if up:
+                then p
+            else:
+                then q
+";
+    let d = doc(src);
+    let step = |s: &str, line: usize| format!("\"label\":\"{s}\",\"line\":{line},");
+    let place = |s: &str, line: usize, lines: &str| {
+        format!("{{\"name\":\"A.{s}\",\"line\":{line},\"lines\":[{lines}],")
+    };
+    for want in [
+        step("start", 6),
+        step("rose", 11),
+        step("fell", 11),
+        step("tail", 13),
+        step("p", 6),
+        step("q", 6),
+        place("rose", 11, "[11,12]"),
+        place("fell", 11, "[11,12]"),
+        place("p", 6, "[6,8],[10,10]"),
+        place("q", 6, "[6,8],[10,10]"),
+    ] {
+        assert!(d.contains(&want), "{want}\n{d}");
+    }
+}
+
+/// The end of a process is no step to cover, whatever its label.
+#[test]
+fn labels_at_the_end_are_not_covered() {
+    let src = "var b: bool = any
+actor A:
+    process:
+        if b:
+            then p
+        else:
+            then q
+";
+    let d = doc(src);
+    assert!(d.contains("\"name\":\"A.start\""), "{d}");
+    assert!(!d.contains("\"name\":\"A.p\""), "{d}");
+    assert!(!d.contains("\"name\":\"A.q\""), "{d}");
+}

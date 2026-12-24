@@ -99,6 +99,15 @@ pub struct Cx<'a> {
     /// Whether to leave out steps that can hit an error, instead of only those
     /// that do.
     pub strict: bool,
+    /// Whether the questions are about an example, not about a proof.
+    pub find: bool,
+    /// Whether [`Cx::assume_fits`] may list the members of sets.
+    pub lists: bool,
+    /// Whether it listed those of some set. The caller resets it.
+    pub listed: bool,
+    /// How much text [`Cx::fits`] may use to list the members of sets.
+    /// 0 if it may not, or if there was too much.
+    room: usize,
     /// The last expression looked at.
     pub at: Span,
 }
@@ -130,6 +139,11 @@ fn array(var: &str, key: &str, sort: &str, value: &str) -> String {
     }
 }
 
+/// The most members of a type that a set of them lists one by one, and the
+/// longest text for the sets that one value holds.
+const MOST_LISTED: usize = 32;
+const LONGEST_LIST: usize = 20_000;
+
 impl<'a> Cx<'a> {
     pub fn new(m: &'a Model<'a>, fixed: BTreeMap<String, i64>) -> Self {
         Cx {
@@ -145,6 +159,10 @@ impl<'a> Cx<'a> {
             quantified: vec![],
             exact: false,
             strict: false,
+            find: false,
+            lists: false,
+            listed: false,
+            room: 0,
             at: Span::default(),
         }
     }
@@ -169,6 +187,23 @@ impl<'a> Cx<'a> {
                 place: self.m.place(span),
             });
         }
+    }
+
+    /// Something that must hold: that a value is of a type.
+    pub fn must_fit(&mut self, ty: &Ty, term: &str, why: impl Into<String>, span: Span) -> R<()> {
+        // This can run for a bound of a type whose sets are being listed.
+        let fits = self.without_lists(|cx| cx.fits(ty, term))?;
+        let sure = match self.find {
+            true => self.or_lists(ty, term, fits.clone()),
+            false => fits.clone(),
+        };
+        let sure = smt::implies(&smt::and(&self.guards), &sure);
+        let before = self.duties.len();
+        self.must(fits, why, span);
+        for duty in &mut self.duties[before..] {
+            duty.sure.clone_from(&sure);
+        }
+        Ok(())
     }
 
     pub fn under<T>(&mut self, guard: String, part: impl FnOnce(&mut Self) -> R<T>) -> R<T> {
@@ -476,13 +511,16 @@ impl<'a> Cx<'a> {
                 smt::and(all)
             }
             Ty::Set(t) => {
+                if let Some(known) = self.with_members(t, term) {
+                    return Ok(known);
+                }
                 let var = self.fresh();
                 let member = smt::select(term, &var);
-                let fits = self.fits(t, &var)?;
+                let fits = self.without_lists(|cx| cx.fits(t, &var))?;
                 forall(&var, &sort(self.m, t), &smt::implies(&member, &fits))
             }
             Ty::Map(k, v) => {
-                let keys = self.all(k)?;
+                let keys = self.without_lists(|cx| cx.all(k))?;
                 let sort = sort(self.m, k);
                 self.each(&keys, &sort, |cx, key| cx.fits(v, &smt::select(term, key)))?
             }
@@ -497,12 +535,86 @@ impl<'a> Cx<'a> {
                     return Ok(smt::and(all));
                 }
                 let var = self.fresh();
-                let item = self.fits(t, &smt::select(&format!("(items {term})"), &var))?;
+                let item = smt::select(&format!("(items {term})"), &var);
+                let item = self.without_lists(|cx| cx.fits(t, &item))?;
                 let inside = smt::and([smt::less("<=", "0", &var), smt::less("<", &var, &len)]);
                 let items = forall(&var, "Int", &smt::implies(&inside, &item));
                 smt::and([smt::between("0", &len, max), items])
             }
         })
+    }
+
+    /// What the type says about a value that is only assumed to be of it. With
+    /// a quantifier over the members of a set, the solver often finds no
+    /// example. So with `lists`, this lists them if they are few. That is no
+    /// help for something to prove, where one member outside of the type is
+    /// enough. If the lists are too long together, there is none, since some of
+    /// them would only cost time.
+    pub fn assume_fits(&mut self, ty: &Ty, term: &str) -> R<String> {
+        let fits = self.without_lists(|cx| cx.fits(ty, term))?;
+        Ok(self.or_lists(ty, term, fits))
+    }
+
+    /// The form with lists, if there is one, for what [`Cx::fits`] says.
+    fn or_lists(&mut self, ty: &Ty, term: &str, fits: String) -> String {
+        if !self.lists {
+            return fits;
+        }
+        // A type can have a bound that builds a value of another type.
+        let (outer, already) = (self.room, self.listed);
+        let duties = self.duties.len();
+        let room = LONGEST_LIST.saturating_sub(term.len());
+        self.room = room;
+        let listed = self.fits(ty, term);
+        // `fits` came with the same duties. They must not count twice, since
+        // `Search::settle` goes by the number of questions.
+        self.duties.truncate(duties);
+        match (std::mem::replace(&mut self.room, outer), listed) {
+            (left, Ok(listed)) if 0 < left && left < room => {
+                self.listed = true;
+                listed
+            }
+            _ => {
+                self.listed = already;
+                fits
+            }
+        }
+    }
+
+    /// Runs a part that does not list the members of sets. The members of a set
+    /// or a long list are below a quantifier, where that rarely helps.
+    fn without_lists<T>(&mut self, part: impl FnOnce(&mut Self) -> T) -> T {
+        let room = std::mem::take(&mut self.room);
+        let result = part(self);
+        self.room = room;
+        result
+    }
+
+    /// That a set equals its part inside of the type of its members. `None` if
+    /// those are not known or too many.
+    fn with_members(&mut self, elem: &Ty, term: &str) -> Option<String> {
+        if self.room == 0 || !self.quantified.is_empty() {
+            return None;
+        }
+        // What the members are can speak of a bound variable.
+        let items = self.without_lists(|cx| cx.all(elem)).ok()?.items?;
+        if items.len() > MOST_LISTED {
+            return None;
+        }
+        let empty = format!("((as const (Array {} Bool)) false)", sort(self.m, elem));
+        let held = |(item, cond): (String, String)| {
+            let held = smt::and([&cond, &smt::select(term, &item)]);
+            (item, held)
+        };
+        let items: Vec<_> = items.into_iter().map(held).collect();
+        // Two of the items can be the same value.
+        let known = changed(&empty, &items, |old, cond| smt::or([cond, &old]))?;
+        // Members that may be equal repeat what is there before them.
+        self.room = self.room.saturating_sub(known.len());
+        if self.room == 0 {
+            return None;
+        }
+        Some(smt::eq(term, &known))
     }
 
     /// The tester of each variant of a union.
@@ -1565,9 +1677,8 @@ impl<'a> Cx<'a> {
                         value = self.present(&value, span);
                     }
                     let term = self.store(&value, &ty, span)?;
-                    let fits = self.fits(&ty, &term)?;
                     let why = format!("`{}` gets a value outside its type", f.name.name);
-                    self.must(fits, why, span);
+                    self.must_fit(&ty, &term, why, span)?;
                     values.push(Val::Term(ty, term));
                 }
                 Val::Record(*at, values)
@@ -2162,12 +2273,12 @@ impl<'a> Cx<'a> {
                 value = self.present(&value, span);
             }
             let term = self.store(&value, ty, span)?;
-            let fits = self.fits(ty, &term)?;
-            self.must(
-                fits,
+            self.must_fit(
+                ty,
+                &term,
                 format!("`{}` gets a value outside its type", field.name.name),
                 span,
-            );
+            )?;
             fields.push(term);
         }
         let (_, TypeDef::Union(variants)) = self.m.types[at] else {
@@ -2836,5 +2947,143 @@ mod tests {
         let sure = duties.map(|duty| duty.sure);
         assert_eq!(sure, ["true", "(=> cond (and a b))"]);
         rely_where("cond", &mut []);
+    }
+
+    #[test]
+    fn lists_come_without_duties_of_their_own() {
+        // The key `6 mod K` can fail.
+        let src = "const K = 2\nactor W in {6 mod K, 1}:\n    var u: bool = false\n\
+                   check:\n    K in 1..3\n";
+        let ast = qedo_core::parse(src).model;
+        let model = Model::new(src, &ast).expect("a model");
+        let copies = || Box::new(Ty::Opt(Box::new(Ty::Actor(0))));
+        let long = Ty::Map(
+            Box::new(Ty::Range("1".into(), "90".into())),
+            Box::new(Ty::Set(copies())),
+        );
+        for (ty, listed) in [(Ty::Set(copies()), true), (long, false)] {
+            for find in [false, true] {
+                let count = |lists: bool| {
+                    let mut cx = Cx::new(&model, BTreeMap::new());
+                    (cx.lists, cx.find) = (lists, find);
+                    cx.assume_fits(&ty, "s").unwrap();
+                    cx.must_fit(&ty, "s", "why", Span::default()).unwrap();
+                    assert_eq!(cx.listed, lists && listed);
+                    cx.duties.len()
+                };
+                assert!(count(false) > 1);
+                assert_eq!(count(true), count(false));
+            }
+        }
+    }
+
+    #[test]
+    fn lists_when_a_bound_builds_a_value() {
+        let src = "type P0 = {k: 0..5, t: set of 1..3}\nconst M = P0{k: 2, t: {1}}.k\n\
+                   type R = {s: set of 1..6, n: 0..M, t: set of 1..6}\n\
+                   type Q = {s: set of 1..90, n: 0..M}\nvar u: bool = false\n";
+        let ast = qedo_core::parse(src).model;
+        let model = Model::new(src, &ast).expect("a model");
+        let mut cx = Cx::new(&model, BTreeMap::new());
+        (cx.lists, cx.find) = (true, true);
+        let record = |name: &str| {
+            let at = model.types.iter().position(|(n, _)| *n == name);
+            Ty::Record(at.expect("a type"))
+        };
+        let plain = cx.fits(&record("R"), "x").unwrap();
+        cx.duties.clear();
+        let text = cx.or_lists(&record("R"), "x", plain);
+        assert!(!text.contains("(forall "), "{text}");
+        assert!(cx.listed);
+        // The list of the inner value is not part of the text.
+        cx.listed = false;
+        let text = cx.or_lists(&record("Q"), "x", "plain".into());
+        assert_eq!((text.as_str(), cx.listed), ("plain", false));
+    }
+
+    #[test]
+    fn lists_of_members_that_may_be_equal() {
+        let src = "const K = 2\nactor N in {K, K + 1, K + 2, K + 3, K + 4, K + 5}:\n    \
+                   var u: bool = false\ncheck:\n    K in 1..3\n";
+        let ast = qedo_core::parse(src).model;
+        let model = Model::new(src, &ast).expect("a model");
+        let mut cx = Cx::new(&model, BTreeMap::new());
+        cx.lists = true;
+        // Each member doubles the text, so that only few sets fit.
+        for (n, listed) in [("1", true), ("40", false)] {
+            let keys = Box::new(Ty::Range("1".into(), n.into()));
+            let ty = Ty::Map(keys, Box::new(Ty::Set(Box::new(Ty::Actor(0)))));
+            let text = cx.assume_fits(&ty, "s").unwrap();
+            assert_eq!(text.contains("(forall "), !listed);
+            assert!(text.len() < 2 * LONGEST_LIST, "{}", text.len());
+        }
+    }
+
+    #[test]
+    fn what_a_set_can_hold() {
+        let src = "const K = 2\nactor W in {i mod 2 for i in 1..3 if i <= K}:\n    \
+                   var u: bool = false\ncheck:\n    K in 1..3\n";
+        let ast = qedo_core::parse(src).model;
+        let model = Model::new(src, &ast).expect("a model");
+        let mut cx = Cx::new(&model, BTreeMap::new());
+        cx.lists = true;
+        let set = |of: Ty| Ty::Set(Box::new(of));
+        let up_to = |n: &str| set(Ty::Range("1".into(), n.into()));
+        let mut fits = |ty: &Ty, term: &str| cx.assume_fits(ty, term).unwrap();
+        let none = "((as const (Array Int Bool)) false)";
+        assert_eq!(
+            fits(&up_to("2"), "s"),
+            format!("(= s (store (store {none} 1 (select s 1)) 2 (select s 2)))")
+        );
+        // The copies 1, 0 and 1 again: there for one size or for another.
+        let copies = fits(&set(Ty::Actor(0)), "s");
+        assert!(!copies.contains("forall"), "{copies}");
+        assert_eq!(copies.matches("(select s 1)").count(), 3, "{copies}");
+        let quantified = |text: String| text.contains("(forall ");
+        assert!(!quantified(fits(&up_to("32"), "s")));
+        assert!(quantified(fits(&up_to("33"), "s")));
+        assert!(quantified(fits(&up_to("c_K"), "s")));
+        assert!(!quantified(fits(&up_to("20"), &"s".repeat(928))));
+        assert!(quantified(fits(&up_to("20"), &"s".repeat(929))));
+        // Together the sets of a map are too long.
+        let map = |n: &str| {
+            Ty::Map(
+                Box::new(Ty::Range("1".into(), n.into())),
+                Box::new(up_to("20")),
+            )
+        };
+        let term = "s".repeat(63);
+        assert!(!quantified(fits(&map("10"), &term)));
+        let long = fits(&map("11"), &term);
+        assert_eq!(long.matches("(forall ").count(), 11, "{long}");
+        // The members of the outer set go through a quantifier.
+        let keys = Ty::Map(Box::new(set(up_to("2"))), Box::new(Ty::Bool));
+        assert!(!fits(&keys, "s").contains("(store "));
+        let nested = fits(&set(up_to("2")), "s");
+        assert_eq!(nested.matches("(forall ").count(), 2, "{nested}");
+        assert!(quantified(cx.fits(&up_to("2"), "s").unwrap()));
+        // Lists count only if they end up in the text.
+        for (ty, term, listed) in [
+            (up_to("2"), "s", true),
+            (up_to("33"), "s", false),
+            (set(up_to("2")), "s", false),
+            (Ty::List(Box::new(up_to("2")), "3".into()), "s", true),
+            (Ty::List(Box::new(up_to("2")), "17".into()), "s", false),
+            (map("11"), &*term, false),
+        ] {
+            cx.listed = false;
+            cx.assume_fits(&ty, term).unwrap();
+            assert_eq!(cx.listed, listed, "{ty:?}");
+        }
+        // Only an example needs the list for what follows from a duty.
+        for (lists, find) in [(true, false), (false, true), (true, true)] {
+            (cx.lists, cx.find) = (lists, find);
+            let part = |cx: &mut Cx| cx.must_fit(&up_to("2"), "s", "why", Span::default());
+            cx.under("guard".into(), part).unwrap();
+            let duty = cx.duties.pop().unwrap();
+            assert!(quantified(duty.cond));
+            assert!(duty.sure.starts_with("(=> guard "), "{}", duty.sure);
+            assert_eq!(quantified(duty.sure), !(lists && find));
+        }
     }
 }

@@ -10,6 +10,7 @@ use qedo_core::ast::{
     AssignOp, Expr, ExprKind as E, Handler, Ident, Init, Stmt, StmtKind, TypeExpr,
 };
 use qedo_core::Span;
+use std::collections::{HashMap, HashSet};
 
 /// The position of a process that has ended.
 const DONE: i64 = -1;
@@ -249,13 +250,36 @@ fn process<'a>(cx: &Cx, body: &'a [Stmt], labels: &mut Vec<(String, usize)>) -> 
     let entry = canon(&code, 0).ok_or_else(|| forever(1))?;
     let mut steps = vec![(entry, "start".to_owned())];
     labels.push(("start".into(), entry));
+    // Different labels may lead to the same code. Each has a position of its
+    // own then, right after its `then`, as in the checker.
+    let jump = |i: usize, code: &[Op]| {
+        let is = |op: &Op| !matches!(op, Op::Enter | Op::Leave);
+        code[i + 1..].iter().position(is).map_or(i, |n| i + 1 + n)
+    };
+    let mut label_of = HashMap::new();
+    let mut shared = HashSet::new();
+    for (i, label, _) in &at.thens {
+        if let (Some(l), Some(next)) = (*label, canon(&code, i + 1)) {
+            if *label_of.entry(next).or_insert(l) != l {
+                shared.insert(next);
+            }
+        }
+    }
+    let mut places: HashMap<(usize, Option<&str>), usize> = HashMap::new();
     for (i, label, span) in at.thens {
-        let next = canon(&code, i + 1).ok_or_else(|| forever(cx.m.line(span)))?;
+        let code_at = canon(&code, i + 1).ok_or_else(|| forever(cx.m.line(span)))?;
+        let to_start = code_at == entry && label.is_none_or(|l| l == "start");
+        let next = match shared.contains(&code_at) && !to_start {
+            true => *places
+                .entry((code_at, label))
+                .or_insert_with(|| jump(i, &code)),
+            false => code_at,
+        };
         code[i] = Op::Then(next);
         if let Some(label) = label {
             labels.push((label.into(), next));
         }
-        let name = match (label, &code[next]) {
+        let name = match (label, &code[code_at]) {
             (Some(label), _) => label.to_owned(),
             (None, Op::End) => "end".into(),
             (None, op) => cx.m.place(op.span().unwrap_or(span)),
@@ -360,7 +384,7 @@ impl<'a> System<'a> {
         for slot in &self.slots {
             let term = &state[&slot.key];
             let one = |cx: &mut Cx, term: &str| match &slot.holds {
-                Holds::Value(ty) | Holds::Messages(ty) => cx.fits(ty, term),
+                Holds::Value(ty) | Holds::Messages(ty) => cx.assume_fits(ty, term),
                 Holds::Position(steps) => Ok(smt::or(
                     steps
                         .iter()
@@ -451,8 +475,7 @@ impl<'a> System<'a> {
                 let mut start = cx.eval(env, e)?;
                 if let Val::Term(ty, _) = value {
                     let term = cx.store(&start, ty, span)?;
-                    let fits = cx.fits(ty, &term)?;
-                    cx.must(fits, "an initial value is outside its type", span);
+                    cx.must_fit(ty, &term, "an initial value is outside its type", span)?;
                     // From here on a copy is the name that it stands for.
                     start = Val::Term(ty.clone(), term);
                 }
@@ -742,9 +765,8 @@ fn queue<'a>(cx: &mut Cx<'a>, env: &Env, e: &Expr) -> R<Queue<'a>> {
 fn message_term(cx: &mut Cx, to: &Channel, value: &Val, span: Span) -> R<String> {
     let ty = cx.ty(to.message)?;
     let message = cx.store(value, &ty, span)?;
-    let fits = cx.fits(&ty, &message)?;
     let why = format!("the message does not have the type of `{}`", to.name);
-    cx.must(fits, why, span);
+    cx.must_fit(&ty, &message, why, span)?;
     Ok(message)
 }
 
@@ -1068,7 +1090,7 @@ impl<'a> Run<'_, 'a> {
                 Op::Param(name, ty) => {
                     let ty = self.cx.ty(ty)?;
                     let symbol = self.pick(&mut path, name, ty.clone());
-                    let fits = self.cx.fits(&ty, &symbol)?;
+                    let fits = self.cx.assume_fits(&ty, &symbol)?;
                     path.cond.push(fits);
                     locals.push(((*name).into(), Val::Term(ty, symbol)));
                 }
@@ -1315,7 +1337,7 @@ impl<'a> Run<'_, 'a> {
         };
         let ty = self.cx.ty(&var.ty)?;
         let symbol = self.pick(path, name, ty.clone());
-        let fits = self.cx.fits(&ty, &symbol)?;
+        let fits = self.cx.assume_fits(&ty, &symbol)?;
         let value = Val::Term(ty, symbol.clone());
         let start = self.eval(path, &vec![], |cx, _| {
             let empty = State::new();
@@ -1562,11 +1584,10 @@ fn assign(
             smt::math(op, &term, &change)
         }
     };
-    let fits = cx.fits(&ty, &value)?;
     let global = cx.m.vars.iter().any(|v| v.name.name == key);
     let own = key.rsplit('.').next().filter(|_| !global);
     let shown = own.unwrap_or(&key).to_owned();
-    cx.must(fits, format!("`{shown}` leaves its type"), span);
+    cx.must_fit(&ty, &value, format!("`{shown}` leaves its type"), span)?;
     let mut new = value;
     for (place, old) in around.into_iter().rev() {
         new = match place {

@@ -1,0 +1,13 @@
+Checking model
+  ✗ "a" fails after 1 step:
+    0. initial state: x = 0, c = [], p (monitor) = 1
+    1. B[red].BB, sent Bee(b: B[red]): c = [Bee(b: B[red])]
+    the pattern is complete here
+  ✓ "b" holds
+  ✗ "c" (for A = 1) fails after 1 step:
+    0. initial state: x = 0, c = [], p (monitor) = 1
+    1. B[red].BB, sent Bee(b: B[red]): c = [Bee(b: B[red])]
+    the pattern is complete here
+  ✓ "d" holds
+  ✓ no runtime errors
+4 reachable states, 10 steps, longest shortest path 1.

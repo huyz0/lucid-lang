@@ -207,7 +207,7 @@ actor Transfer count 2:
         bob = b + 10
 ```
 
-- `then name` labels the step that follows. The first step is `start`; unlabelled steps are named by line number.
+- `then name` labels the step that follows. The first step is `start`; unlabelled steps are named by line number. The step has its label however the process gets there: when a `loop:` ends with `then idle`, its first step is `start` and `idle`. Only where different labels lead to the same step, as when both branches of an `if` end with one, the process is at the label that it came by, and at none of them after a `then` without a label. Back at the first step, a `then` without a label is at `start`.
 - `when c` at the start of a step means "this step waits until `c` holds".
 - `loop:` repeats forever, and each pass ends a step: going round the loop again starts a new step at the top of the body, as if the body ended with `then`. So what one pass does is never in one atomic step with what the next one does. That holds for a body that may get to its end without a `then`, too, as with an `if` without `else`, a `for` over a set that may be empty, or a `match` without a case for each value. Only where such an `if`, `for` or `match` comes right after a `then` (or after another one that does), and each way through it ends with a `then` as well, nothing is added: if no way through it is taken, nothing has run, and the step goes on with the next pass. `if`, `match`, `for` may contain `then`, so the process is a control-flow graph whose nodes are steps. `for` over a collection with a `then` inside unrolls at compile time.
 - `stop` ends the process; so does reaching the end of its body.
@@ -326,7 +326,7 @@ expect "no stale write": for each t, u in Transfer where t != u:
     never (t.start then u.write then t.write)
 ```
 
-`never (pattern)` is a safety property: no run contains the pattern. Each pattern compiles to a small monitor automaton checked alongside the model.
+`never (pattern)` is a safety property: no run contains the pattern. Each pattern compiles to a small monitor automaton checked alongside the model. A name in one event (`A receives Hi(n: k)`) has no value in the others: a rule about the same value in several events goes through the values with `for each k in …`, and a message with that `k` is then one with this value. The same is true of a name from `all`, `some`, a set, a `for` or a parameter of a `def` around `last step is A receives Hi(n: k)`, and of the `p` in `A[p] receives Hi(n: p)`, which is the number or key of the copy.
 
 ### 4.10 Scenarios
 

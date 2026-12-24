@@ -1,0 +1,5 @@
+Checking model
+  ✓ "progress: no cycle without a progress step" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 3 properties hold in all 3 reachable states.

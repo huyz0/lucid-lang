@@ -30,6 +30,7 @@ If you used the repository before this release, these names, results and rules c
 - `qedo induct` goes through the set of a `for` in the order of its values, each once, as `qedo check` does. It used to take the items of `{b, a}` as written, so a rule about the last one could be proved though it was wrong.
 - For `actor Client in Ids`, `me in m` finds the key `me.id` of a map, as `m[me]` and `me in ids` do.
 - `values(m)` is `[]` for an empty map that was written `{}`. It used to be an error.
+- A message with a name that has a value, as in `for each v in …: never (A receives Hi(n: v))`, is now one with that value. The name can come from `for each`, `all`, `some`, a set, a `for`, a parameter of a `def`, or `A[p]` in `A[p] receives Hi(n: p)`, where it is the number (or key) of the copy. It used to be any message, so rules could wrongly fail, and `possible` rules wrongly hold.
 - Studio no longer marks a property as holding when the check stopped early. It says that no failure was found so far.
 - Symmetry reduction no longer treats copies as one when a step sends to the queue of a numbered copy, like `inbox[1]`.
 - A model with `may pause` no longer gets a note that its copies are still fair. They were already unfair, as the option asks. The note about lossy channels no longer suggests `process (strongly fair)` for such an actor, where it has no effect.
@@ -43,12 +44,15 @@ If you used the repository before this release, these names, results and rules c
 - `ignore x` together with `engine simulate` no longer crashes. Simulated runs now tell states apart by every variable, so each run shown is real.
 - A `then` in one branch of an `if` or `match` no longer ends the names of the other branches. Using such a name there was an error.
 - A `when` after an `if` or `match` whose branches all end their step is no longer an error.
+- When both branches of an `if` end with a `then` of a different name and the same step follows, a process is now only at the name that it came by. It used to be at both, so a rule about one of them saw the other's states too, and `(progress)` on one counted for both.
 
 ### Mistakes that are now errors
 
 - Comparisons that can never be true (`light == 3`), and patterns that never match (`on Pong` from a channel that only carries `Ping`).
 - `p is at label` and `P.step` when the step belongs to another actor.
 - `was` and `last step is` where only one state is looked at: `always possible`, `conserved`, `assume`, `done when`, `explore only where`.
+- A name from one event of a pattern that is used in another, as `k` in `never (A receives Hi(n: k) then A receives Hi(n: k))`, and a name that is set twice in one event. The values were never compared.
+- A message that compares a copy of an actor with a number, as in `never (A[p] sends Hi(from: p))`. Write `Hi(from: A[p])`. For the values of `for each` it is a note, because others may fit. In a monitor, `if p == holder:` with such a `p` and a copy `holder` is an error too. Parameters of a `def` and names of a `for` in a monitor are not reported, as with `==`.
 - A monitor that changes a variable of an actor copy (`P[1].x = 1`).
 - A timer whose range has no 0 (`timer t: 1..3`). It counted down to 0 all the same.
 - Constants, types and sizes that call a `def`. They used to become `none`.
@@ -71,6 +75,7 @@ If you used the repository before this release, these names, results and rules c
 - `qedo lsp` gives editors an outline of a model.
 - `qedo dap` steps through a run of a model in any editor that speaks the Debug Adapter Protocol: forwards, back, to breakpoints, or another way at any state.
 - `qedo check --json` says which actions, handlers and process steps happen, under `coverage`.
+- Studio steps through runs too. **Debug** beside a rule follows its run, forwards and back, with breakpoints, every value and the steps that could happen instead. It is the debugger of `qedo dap`, as part of the page.
 - Studio opens models from public GitHub repositories, and links can point to one. For models with annotations it shows which method in the repository implements each action.
 - `qedo bindings --resolve` skips files that do not mention the type, so a broken one no longer stops it.
 - Studio opens the example named in its address, such as `#example=transfer`, or the model that the address carries.

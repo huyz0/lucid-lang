@@ -378,3 +378,181 @@ fn uses_in_every_branch() {
                  \x20               x = kind\n        x = kind\n";
     assert_eq!(uses(cases), 2);
 }
+
+#[test]
+fn a_message_in_a_rule_uses_the_values_around_it() {
+    let source = r#"type M = Hi(n: 0..1)
+channel c: M max 1
+actor A:
+    action Send:
+        send Hi(n: 1) on c
+    on Hi(n: v) from c:
+        assert v == 1
+expect "each": for each v in 0..1: never (A receives Hi(n: v))
+expect "all": always (all w in 0..1: not (last step is A receives Hi(n: w)))
+expect "own": always not (last step is A receives Hi(n: k) and k == 0)
+"#;
+    let groups = resolve(source).unwrap();
+    let uses = |at: usize| {
+        let s = groups.iter().find(|s| s.declaration.start as usize == at);
+        s.map(|s| s.uses.iter().map(|u| u.start as usize).collect::<Vec<_>>())
+    };
+    let each = source.find("each v").unwrap() + 5;
+    let sent = source[each..].find("(n: v").unwrap() + each + 4;
+    assert_eq!(uses(each), Some(vec![sent]));
+    let all = source.find("all w").unwrap() + 4;
+    assert_eq!(uses(all), Some(vec![source.find("(n: w").unwrap() + 4]));
+    // A name without a value is set by the message.
+    let own = source.find("(n: k").unwrap() + 4;
+    assert_eq!(uses(own), Some(vec![source.find("k ==").unwrap()]));
+}
+
+#[test]
+fn the_copy_of_an_event_is_a_name_for_its_message() {
+    let source = r#"use "lock.qed" as Lock
+type M = Hi(n: 0..1)
+channel c: M max 1
+const one = 1
+actor A count 2:
+    var k: 0..1 = 0
+    action Send:
+        send Hi(n: 1) on c
+    on Hi(n: v) from c:
+        assert v == 1
+expect "m": never (A[p] receives Hi(n: p))
+expect "s": never (A[q].Send then A[one].Send)
+monitor "w":
+    var s: 0..2 = 0
+    on A[r] receives _:
+        s = r
+    on A[s] receives Hi(n: s):
+        assert s == 1
+    on [A[s].k == 0]:
+        s = 2
+    on Lock.A[l] receives Hi(n: l):
+        assert l == 1
+monitor "own":
+    var A: map 1..2 to B = {i: B for i in 1..2}
+    var u: 1..2 = 1
+    on A[u] receives Hi(n: u):
+        assert u == 1
+"#;
+    let groups = resolve(source).unwrap();
+    let uses = |at: usize| {
+        let s = groups.iter().find(|s| s.declaration.start as usize == at);
+        s.map(|s| s.uses.iter().map(|u| u.start as usize).collect::<Vec<_>>())
+    };
+    let find = |s: &str| source.find(s).unwrap();
+    assert_eq!(uses(find("A[p]") + 2), Some(vec![find("(n: p") + 4]));
+    assert_eq!(uses(find("A[q]") + 2), Some(vec![]));
+    assert_eq!(uses(find("A[one]") + 2), None);
+    assert_eq!(uses(find("one =")), Some(vec![find("A[one]") + 2]));
+    // A new name, also where a variable has it.
+    let own = vec![find("(n: s") + 4, find("s == 1")];
+    assert_eq!(uses(find("A[s]") + 2), Some(own));
+    // A condition reads the variable.
+    let read = vec![find("s = r"), find("A[s].k") + 2, find("s = 2")];
+    assert_eq!(uses(find("s: 0..2")), Some(read));
+    let own = vec![find("(n: l") + 4, find("l == 1")];
+    assert_eq!(uses(find("A[l]") + 2), Some(own));
+    // `A` is a variable here, so only the message sets a name.
+    assert_eq!(uses(find("u: 1..2")), Some(vec![find("A[u]") + 2]));
+    assert_eq!(uses(find("(n: u") + 4), Some(vec![find("u == 1")]));
+    assert_eq!(uses(find("A[r]") + 2), Some(vec![find("s = r") + 4]));
+}
+
+#[test]
+fn each_member_of_a_monitor_has_its_own_names() {
+    let source = r#"type M = Hi(n: 1..2)
+channel c: M max 1
+actor A count 2:
+    action Send:
+        send Hi(n: 1) on c
+monitor "v":
+    var p: 1..2 = 1
+    assert last step is A receives Hi(n: p) implies p > 0
+    assert p != 0
+    on A[p] receives _:
+        assert p < 3
+"#;
+    let groups = resolve(source).unwrap();
+    let uses = |at: usize| {
+        let s = groups.iter().find(|s| s.declaration.start as usize == at);
+        s.map(|s| s.uses.iter().map(|u| u.start as usize).collect::<Vec<_>>())
+    };
+    let find = |s: &str| source.find(s).unwrap();
+    assert_eq!(uses(find("(n: p") + 4), Some(vec![find("p > 0")]));
+    assert_eq!(uses(find("p: 1..2")), Some(vec![find("p != 0")]));
+    assert_eq!(uses(find("A[p]") + 2), Some(vec![find("p < 3")]));
+}
+
+#[test]
+fn a_name_in_one_event_is_not_for_the_others() {
+    let source = r#"type M = Hi(n: 0..1)
+channel c: M max 1
+var x: 0..1 = 0
+actor A:
+    action Send:
+        send Hi(n: 1) on c
+    on Hi(n: v) from c:
+        assert v == 1
+expect "e": never (A.Send then, without A receives Hi(n: x), A.Send then [x == 1])
+"#;
+    let groups = resolve(source).unwrap();
+    let uses = |at: usize| {
+        let s = groups.iter().find(|s| s.declaration.start as usize == at);
+        s.map(|s| s.uses.iter().map(|u| u.start as usize).collect::<Vec<_>>())
+    };
+    let find = |s: &str| source.find(s).unwrap();
+    assert_eq!(uses(find("x: 0..1")), Some(vec![find("x ==")]));
+    // The event after `without` counts too, and has a name of its own.
+    assert_eq!(uses(find("(n: x") + 4), Some(vec![]));
+    let sends = [find("A.Send") + 2, source.rfind("A.Send").unwrap() + 2];
+    assert_eq!(uses(find("Send:")), Some(sends.to_vec()));
+}
+
+#[test]
+fn only_a_copy_of_an_actor_names_the_message() {
+    let source = r#"type M = Hi(n: 1..2)
+type Colour = red | green
+channel c: M max 1
+var q: map 1..2 to A = {i: A[i] for i in 1..2}
+actor A count 2:
+    action Send:
+        send Hi(n: 1) on c
+actor B in Colour:
+    var x: 0..1 = 0
+const Names = {ana, ben}
+actor D in Names:
+    var x: 0..1 = 0
+var k: 1..2 = 1
+expect "constant": always not (last step is D[ana] receives _ and D[ana].x == 1)
+expect "local": always (all A in {q}: not (last step is A[1] receives Hi(n: _)))
+expect "map": always not (last step is q[k] receives Hi(n: k) and k == 1)
+expect "hidden": always all A in {q}: not (last step is A[j] receives Hi(n: j) and j == 2)
+expect "literal": always not (last step is B[red] receives _)
+expect "variable": always (last step is A[k] receives _ implies k > 0)
+monitor "m":
+    var v: 1..2 = 1
+    assert last step is A[v] receives _ implies v > 0
+"#;
+    let groups = resolve(source).unwrap();
+    let uses = |at: usize| {
+        let s = groups.iter().find(|s| s.declaration.start as usize == at);
+        s.map(|s| s.uses.iter().map(|u| u.start as usize).collect::<Vec<_>>())
+    };
+    let find = |s: &str| source.find(s).unwrap();
+    // `q` is no actor: the message has a name of its own.
+    assert_eq!(uses(find("(n: k") + 4), Some(vec![find("k == 1")]));
+    let read = vec![find("q[k]") + 2, find("A[k]") + 2, find("k > 0")];
+    assert_eq!(uses(find("k: 1..2")), Some(read));
+    // This `A` is the name of `all`, so its index sets nothing.
+    assert_eq!(uses(find("A[j]") + 2), None);
+    assert_eq!(uses(find("(n: j") + 4), Some(vec![find("j == 2")]));
+    // A value of a constant set has no declaration, and sets nothing either.
+    assert_eq!(uses(find("D[ana]") + 2), None);
+    // A variable of the monitor, read in an `assert`.
+    let read = vec![find("A[v]") + 2, find("v > 0")];
+    assert_eq!(uses(find("v: 1..2")), Some(read));
+    assert_eq!(uses(find("red | green")), Some(vec![find("B[red]") + 2]));
+}

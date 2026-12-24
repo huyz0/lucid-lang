@@ -64,7 +64,7 @@ Inner_start ==
     /\ Inner_pc = "start"
     /\ IF light = "red"
        THEN /\ IF light = "green"
-               THEN /\ Inner_pc' = "other"
+               THEN /\ Inner_pc' = "never_here"
                     /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, OneCase_n, OneCase_pc, Before_pc, Empty_pc, Never_pc, Around_pc, Between_pc, AfterFor_pc, loop, i, Never_loop, Never_i, Around_loop, Around_i, AfterFor_loop, AfterFor_i>>
                ELSE /\ Inner_pc' = "start"
                     /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, OneCase_n, OneCase_pc, Before_pc, Empty_pc, Never_pc, Around_pc, Between_pc, AfterFor_pc, loop, i, Never_loop, Never_i, Around_loop, Around_i, AfterFor_loop, AfterFor_i>>
@@ -77,9 +77,15 @@ Inner_other ==
     /\ Inner_pc' = "start"
     /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, OneCase_n, OneCase_pc, Before_pc, Empty_pc, Never_pc, Around_pc, Between_pc, AfterFor_pc, loop, i, Never_loop, Never_i, Around_loop, Around_i, AfterFor_loop, AfterFor_i>>
 
+Inner_never_here ==
+    /\ Inner_pc = "never_here"
+    /\ Inner_pc' = "start"
+    /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, OneCase_n, OneCase_pc, Before_pc, Empty_pc, Never_pc, Around_pc, Between_pc, AfterFor_pc, loop, i, Never_loop, Never_i, Around_loop, Around_i, AfterFor_loop, AfterFor_i>>
+
 Inner_process ==
     \/ Inner_start
     \/ Inner_other
+    \/ Inner_never_here
 
 OneCase_start ==
     /\ OneCase_pc = "start"

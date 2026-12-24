@@ -1,0 +1,27 @@
+# `p` in `A[p] receives Hi(n: p)` is the same name twice, wherever it comes from.
+type C = red | green
+type Msg = Hi(n: 0..2) | Bee(b: B)
+channel c: Msg max 1
+const q = 2
+var x: 0..1 = 0
+actor A count 2:
+    action S:
+        send Hi(n: 1) on c
+    on _ from c:
+        x = 0
+actor B in C:
+    action BB:
+        send Bee(b: me) on c
+monitor "m":
+    var p: 1..2 = 1
+    on A[r] receives _:
+        assert not (last step is A[r] receives Hi(n: r)) or r == 1
+        assert not (last step is A[p] receives Hi(n: p)) or r == 1
+    on A[p] receives Hi(n: p):
+        assert p == 1
+expect "a": never (B[red] sends Bee(b: red))
+expect "b": never (A[q] receives Hi(n: q))
+expect "c": for each A in {1}: never (B[red] sends Bee(b: B[red]))
+expect "d": never (B[red] sends Bee(b: green))
+check:
+    deadlock off

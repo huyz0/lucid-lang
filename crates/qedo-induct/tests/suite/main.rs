@@ -2548,3 +2548,113 @@ fn sets_that_would_double_in_length() {
                expect \"r\": always (s - (t - (u - (v - w)))) subset of s\n";
     assert_eq!(report(src).unwrap().rules[0].verdict, Verdict::Proved);
 }
+
+#[test]
+fn sets_of_copies_that_are_written_twice() {
+    // 1 and 3 stand for the same copy, and 3 is not always there.
+    for sweep in ["", "    K in 1..3\n"] {
+        let src = format!(
+            "const K = 2\nassume K >= 1\nvar s: set of W = {{}}\nvar bad: bool = false\n\
+             actor W in {{i mod 2 for i in 1..3 if i <= K}}:\n    action Add:\n        \
+             s = s | {{me}}\naction Look:\n    when W[1] in s\n    bad = true\n\
+             expect \"r\": always not bad\ncheck:\n    deadlock off\n{sweep}"
+        );
+        let rules = report(&src).unwrap().rules;
+        assert!(
+            matches!(rules[0].verdict, Verdict::NotInductive(_)),
+            "{rules:?}"
+        );
+        assert_eq!(rules[1].verdict, Verdict::Proved, "{rules:?}");
+    }
+}
+
+#[test]
+fn a_set_that_changes_several_times_in_one_step() {
+    let src = "var s: set of 0..15 = {}\naction Go(i: 0..15):\n    s = s | {i}\n    \
+               s = s - {(i + 1) mod 16}\n    s = s | {i}\nexpect \"r\": always len(s) >= 0\n";
+    let proved = names(src, |v| *v == Verdict::Proved);
+    assert_eq!(proved[..2], ["r", "no step fails"]);
+}
+
+#[test]
+fn a_deadlock_question_without_and_with_lists() {
+    // A solver that settles the question about deadlocks only in one form.
+    let deadlock = |src: &str, lists: Option<bool>| {
+        let mut asked = vec![];
+        let mut first = true;
+        let mut ask = |scripts: &[String]| {
+            let answer = |script: &String| {
+                // Only this question says that there is no choice to make.
+                if !script.contains("(not (exists ") {
+                    return Answer::Unsat;
+                }
+                let listed = script.contains("(store ((as const");
+                asked.push(listed);
+                match lists == Some(listed) {
+                    true => Answer::Unsat,
+                    false => Answer::Unknown("the solver found no answer".into()),
+                }
+            };
+            // The first question is whether the model can start.
+            let first = std::mem::take(&mut first);
+            Ok(match first {
+                true => vec![Answer::Sat(String::new()); scripts.len()],
+                false => scripts.iter().map(answer).collect(),
+            })
+        };
+        let parsed = qedo_core::parse(src);
+        let report = prove(src, &parsed.model, Limits { size: 0 }, &mut ask);
+        let rules = report.unwrap().unwrap().rules;
+        (rules.last().unwrap().verdict == Verdict::Proved, asked)
+    };
+    let sets = "var s: set of 1..3 = {}\naction Go(i: 1..3):\n    s = s | {i}\n";
+    assert_eq!(deadlock(sets, Some(false)), (true, vec![false]));
+    assert_eq!(deadlock(sets, Some(true)), (true, vec![false, true]));
+    // The last two questions look for an example.
+    let all = vec![false, true, false, true];
+    assert_eq!(deadlock(sets, None), (false, all));
+    // Without sets there is one form only.
+    let none = "var n: 0..3 = 0\naction Go(i: 1..3):\n    n = i\n";
+    assert_eq!(deadlock(none, None), (false, vec![false, false]));
+}
+
+#[test]
+fn only_a_question_without_an_answer_is_asked_with_lists() {
+    let src = "var s: set of 1..3 = {}\naction Add(i: 1..3):\n    s = s | {i}\n\
+               action Clear:\n    s = {}\nexpect \"r\": always len(s) <= 3\n\
+               check:\n    deadlock off\n";
+    let run = |helps: bool| {
+        let mut asked = vec![];
+        let mut first = true;
+        let mut ask = |scripts: &[String]| {
+            let answer = |script: &String| {
+                let listed = script.contains("(store ((as const");
+                let add = script.contains("pick!");
+                asked.push((add, listed));
+                match add && !(listed && helps) {
+                    true => Answer::Unknown("the solver found no answer".into()),
+                    false => Answer::Unsat,
+                }
+            };
+            let first = std::mem::take(&mut first);
+            Ok(match first {
+                true => vec![Answer::Sat(String::new()); scripts.len()],
+                false => scripts.iter().map(answer).collect(),
+            })
+        };
+        let parsed = qedo_core::parse(src);
+        let report = prove(src, &parsed.model, Limits { size: 0 }, &mut ask);
+        let rules = report.unwrap().unwrap().rules;
+        let proved: Vec<_> = rules.iter().map(|r| r.verdict == Verdict::Proved).collect();
+        (proved, asked)
+    };
+    let (proved, asked) = run(true);
+    assert_eq!(proved, [true, true]);
+    // Each question about `Add` in both forms, and none about `Clear` in the
+    // second.
+    let count = |what| asked.iter().filter(|a| **a == what).count();
+    assert!(count((true, false)) > 0 && count((false, false)) > 0);
+    assert_eq!(count((true, true)), count((true, false)));
+    assert_eq!(count((false, true)), 0);
+    assert_eq!(run(false).0, [false, false]);
+}

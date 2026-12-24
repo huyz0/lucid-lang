@@ -1,0 +1,10 @@
+# Every pass is progress, also one that ends with one of two names.
+var lit: bool = false
+actor E:
+    process (progress):
+        loop:
+            lit = not lit
+            if lit:
+                then even
+            else:
+                then odd

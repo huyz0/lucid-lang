@@ -275,6 +275,24 @@ impl Compiler<'_> {
             Some(Bind::Local(_, BindKind::Expired)) => {
                 return self.bad(e, format!("`{}` was set in an earlier step; a `let` or `pick` lasts only until the next `then`", n.name));
             }
+            Some(Bind::Local(_, BindKind::OtherEvent)) => {
+                // A module's names have its own name in front.
+                let name = n.name.rsplit('.').next().unwrap_or(&n.name);
+                let what = format!(
+                    "`{name}` was set in another event of this pattern and has no value here"
+                );
+                return self.bad(
+                    e,
+                    match self.globals.contains_key(&n.name) {
+                        true => format!(
+                            "{what}; if you mean the other `{name}`, change the name in that event"
+                        ),
+                        false => format!(
+                            "{what}; a `never` rule can compare the two with `for each {name} in …`"
+                        ),
+                    },
+                );
+            }
             Some(Bind::Local(l, _)) => return E::new(K::Local(*l), e.span),
             Some(Bind::Value(v)) => return self.lit(v.clone(), e),
             None => {}
@@ -578,10 +596,35 @@ impl Compiler<'_> {
         match &e.kind {
             ExprKind::Name(n) if n.name == "_" => Pat::Any,
             ExprKind::Name(n) if cx.asks && self.hides(cx, &n.name) => Pat::Eq(self.expr(cx, e)),
+            // `for each v`, `all v`, a parameter of a `def`, `A[v] receives`: a
+            // message with `v` is one with this value.
+            ExprKind::Name(n)
+                if cx.message
+                    && match cx.lookup(&n.name) {
+                        Some(Bind::Value(_) | Bind::Local(_, BindKind::Scoped)) => true,
+                        _ => cx.copy.as_ref() == Some(&n.name),
+                    } =>
+            {
+                Pat::Eq(self.expr(cx, e))
+            }
             ExprKind::Name(n) => match self.globals.get(&n.name).cloned() {
                 Some(G::EnumConst(s)) | Some(G::Variant(s, _)) => Pat::Variant(s, vec![]),
                 Some(G::Const(_)) => Pat::Eq(self.expr(cx, e)),
                 _ if cx.asks => Pat::Eq(self.expr(cx, e)),
+                // Two events with one name read as if the values were the same.
+                _ if cx.event
+                    && matches!(
+                        cx.lookup(&n.name),
+                        Some(Bind::Local(_, BindKind::OtherEvent))
+                    ) =>
+                {
+                    Pat::Eq(self.expr(cx, e))
+                }
+                _ if cx.event && cx.lookup(&n.name).is_some() => {
+                    let name = n.name.rsplit('.').next().unwrap_or(&n.name);
+                    self.error(n.span, format!("`{name}` is set twice in this event, which does not compare the two; a `never` rule can do that with `for each {name} in …`"));
+                    Pat::Any
+                }
                 _ => Pat::Bind(cx.local(&n.name, BindKind::Step)),
             },
             ExprKind::Call { callee, args } => {
@@ -625,6 +668,10 @@ impl Compiler<'_> {
                         continue;
                     }
                     let p = self.pattern(cx, &a.value);
+                    if let (true, ExprKind::Name(n), Pat::Eq(v)) = (cx.message, &a.value.kind, &p) {
+                        let field = format!("`{}`", self.syms.name(fields[idx].0));
+                        self.copy_or_number(cx, n, v, &field, &[fields[idx].1.clone()]);
+                    }
                     out.push((idx, p));
                 }
                 Pat::Variant(sym, out)
@@ -677,6 +724,58 @@ impl Compiler<'_> {
     /// The actor whose copy `e` is, where it is plain to see.
     fn actor_of(&self, cx: &Cx, e: &E) -> Option<u32> {
         copies_of(self.ty_of(cx, e)?)
+    }
+
+    /// Reports a message, or its `field`, that is compared with the value `v` of
+    /// the local `name` when one is a copy of an actor and the other a number.
+    fn copy_or_number(&mut self, cx: &Cx, name: &ast::Ident, v: &E, field: &str, types: &[Ty]) {
+        let each = match cx.lookup(&name.name) {
+            Some(Bind::Value(_)) => true,
+            Some(Bind::Local(..)) => false,
+            // A constant may differ between the checked sizes.
+            None => return,
+        };
+        let Some(value) = self.ty_of(cx, v) else {
+            return;
+        };
+        if types.iter().any(|t| infer::may_equal(&self.m, t, &value)) {
+            return;
+        }
+        let value = infer::present(value);
+        let n = name.name.rsplit('.').next().unwrap_or(&name.name);
+        let copy = |a: u32| &self.m.actors[a as usize].name;
+        let one = |a: u32| match self.m.actors[a as usize].single {
+            true => copy(a).clone(),
+            false => format!("{}[{n}]", copy(a)),
+        };
+        let what = types.iter().find_map(|t| {
+            let t = infer::present(t.clone());
+            match (copies_of(t.clone()), copies_of(value.clone())) {
+                (Some(a), None) if is_number(&value) => Some(format!(
+                    "{field} is a copy of `{}`, and `{n}` is a number; did you mean `{}`?",
+                    copy(a),
+                    one(a)
+                )),
+                (None, Some(a)) if is_number(&t) => Some(format!(
+                    "{field} is a number, and `{n}` is a copy of `{}`; did you mean `{n}.id`?",
+                    copy(a)
+                )),
+                _ => None,
+            }
+        });
+        let Some(what) = what else {
+            return;
+        };
+        if each {
+            // Other values of the rule may fit.
+            let line = self.line_of(name.span);
+            let note = format!("These are never equal on {line}: {what}");
+            if !self.m.notes.contains(&note) {
+                self.m.note(name.span, note);
+            }
+        } else {
+            self.error(name.span, format!("these can never be equal: {what}"));
+        }
     }
 
     /// Reports `l == r`, `l != r`, `l in r` or `l not in r` when the two sides
@@ -991,10 +1090,18 @@ impl Compiler<'_> {
                 message,
             } => {
                 let who = self.who(cx, subject);
-                let was = cx.pattern;
-                cx.pattern = true;
+                let copy = self.copy_of(cx, subject).map(|(_, i)| i.name.clone());
+                let copy = std::mem::replace(&mut cx.copy, copy);
+                let was = (cx.pattern, cx.message);
+                (cx.pattern, cx.message) = (true, true);
                 let pat = self.pattern(cx, message);
-                cx.pattern = was;
+                (cx.pattern, cx.message) = was;
+                cx.copy = copy;
+                if let (ExprKind::Name(n), Pat::Eq(v)) = (&message.kind, &pat) {
+                    let carried = self.m.channels.iter().map(|c| c.msg_ty.clone());
+                    let carried: Vec<Ty> = carried.collect();
+                    self.copy_or_number(cx, n, v, "the message", &carried);
+                }
                 match direction {
                     ast::Direction::Sends => EventPat::Send { who, pat },
                     ast::Direction::Receives => EventPat::Receive { who, pat },
@@ -1045,6 +1152,17 @@ impl Compiler<'_> {
         }
     }
 
+    /// The actor and the name in `A[p]`.
+    fn copy_of<'e>(&self, cx: &Cx, e: &'e ast::Expr) -> Option<(u32, &'e ast::Ident)> {
+        let ExprKind::Index { base, index } = &e.kind else {
+            return None;
+        };
+        match (&base.kind, &index.kind) {
+            (ExprKind::Name(b), ExprKind::Name(i)) => Some((self.actor_named(cx, &b.name)?, i)),
+            _ => None,
+        }
+    }
+
     fn who(&mut self, cx: &mut Cx, e: &ast::Expr) -> Who {
         if let ExprKind::Name(n) = &e.kind {
             if let Some(a) = self.actor_named(cx, &n.name) {
@@ -1055,16 +1173,19 @@ impl Compiler<'_> {
                 };
             }
         }
-        if let ExprKind::Index { base, index } = &e.kind {
-            if let (ExprKind::Name(b), ExprKind::Name(i)) = (&base.kind, &index.kind) {
-                if let Some(a) = self.actor_named(cx, &b.name) {
-                    let unbound =
-                        cx.lookup(&i.name).is_none() && !self.globals.contains_key(&i.name);
-                    if cx.pattern && unbound {
-                        let l = cx.local(&i.name, BindKind::Scoped);
-                        return Who::Bind(a, l);
-                    }
+        if let Some((a, i)) = self.copy_of(cx, e) {
+            let unbound = match cx.lookup(&i.name) {
+                // A condition may set the name again for itself.
+                Some(Bind::Local(_, BindKind::OtherEvent)) => !cx.event,
+                Some(_) => false,
+                None => !self.globals.contains_key(&i.name),
+            };
+            if cx.pattern && unbound {
+                let l = cx.local(&i.name, BindKind::Step);
+                if self.m.actors[a as usize].keys.is_none() {
+                    cx.local_tys.insert(l, Ty::Int);
                 }
+                return Who::Bind(a, l);
             }
         }
         Who::Expr(self.expr(cx, e))
@@ -1187,6 +1308,15 @@ fn is_place(cx: &Cx, e: &ast::Expr, c: &Compiler) -> bool {
         }
         // `x.f.g` and `A[1].v.g`: a field of a field is part of a value.
         ExprKind::Field { .. } => true,
+        _ => false,
+    }
+}
+
+/// Whether all values of a type are numbers.
+fn is_number(t: &Ty) -> bool {
+    match t {
+        Ty::Int | Ty::Range(..) => true,
+        Ty::OneOf(s) => s.iter().all(|v| matches!(v, Value::Int(_))),
         _ => false,
     }
 }

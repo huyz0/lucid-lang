@@ -1,0 +1,58 @@
+type Other = 3..4
+use "p.qed" as P with T = Other
+===== p.qed
+type T = v | w
+const z = 1
+type M = Hi(n: 0..2) | Two(a: 1..2, b: 1..2)
+channel c: M max 1
+actor A count 2:
+    var k: 0..1 = 0
+actor B count 2:
+    var k: 0..1 = 0
+monitor "m":
+    var p: 1..2 = 1
+    var z: 1..2 = 1
+    var y: 1..2 = 1
+    var q: map 1..2 to A = {i: A[i] for i in 1..2}
+    var B: map 1..2 to A = {i: A[i] for i in 1..2}
+    on A[r] receives _:
+        # Twice the same name, whatever it is.
+        assert last step is A[r] receives Hi(n: r)
+        assert last step is A[p] receives Hi(n: p)
+        # Only a copy of an actor gives its name to the message.
+        assert last step is q[p] receives Hi(n: p)
+        assert last step is B[y] receives Hi(n: y)
+        assert last step is A receives Hi(n: p)
+        assert last step is A[z] receives Hi(n: z)
+expect "e": never (A[s] receives Hi(n: s) then A receives Hi(n: s))
+# A name around the message counts, not the value of the same name.
+expect "f": for each v in 1..2: always all w in 1..2: not (last step is A receives Two(a: v, b: w))
+def got(v: 1..2) = last step is A receives Hi(n: v)
+expect "g": never (A[z] receives Hi(n: z))
+=====>
+type Other = 3..4
+const P.z = 1
+type P.M = P.Hi(n: 0..2) | P.Two(a: 1..2, b: 1..2)
+channel P.c: P.M max 1
+actor P.A count 2:
+  var k: 0..1 = 0
+actor P.B count 2:
+  var k: 0..1 = 0
+monitor "m (P)":
+  var p: 1..2 = 1
+  var z: 1..2 = 1
+  var y: 1..2 = 1
+  var q: map (1..2) to (P.A) = (map-for P.i: ([] P.A P.i) [P.i in (.. 1 2)])
+  var B: map (1..2) to (P.A) = (map-for P.i: ([] P.A P.i) [P.i in (.. 1 2)])
+  on (receives ([] P.A P.r) _):
+    assert (last-step (receives ([] P.A P.r) (call P.Hi n: P.r)))
+    assert (last-step (receives ([] P.A p) (call P.Hi n: p)))
+    assert (last-step (receives ([] q p) (call P.Hi n: P.p)))
+    assert (last-step (receives ([] B y) (call P.Hi n: P.y)))
+    assert (last-step (receives P.A (call P.Hi n: P.p)))
+    assert (last-step (receives ([] P.A z) (call P.Hi n: z)))
+expect "e (P)": (never (then (receives ([] P.A P.s) (call P.Hi n: P.s)) (receives P.A (call P.Hi n: P.s))))
+expect "f (P)": (for-each [P.v in (.. 1 2)] (always (all [P.w in (.. 1 2)] (not (last-step (receives P.A (call P.Two a: P.v b: P.w)))))))
+def P.got(P.v: 1..2) = (last-step (receives P.A (call P.Hi n: P.v)))
+expect "g (P)": (never (receives ([] P.A P.z) (call P.Hi n: P.z)))
+type P.T = Other

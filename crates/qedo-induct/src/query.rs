@@ -196,6 +196,9 @@ pub struct Question {
     pub error: Option<String>,
     /// Whether the assumptions about constants are left out.
     sizes_only: bool,
+    /// Its number, and how many there are for the same part of the proof. The
+    /// same place is the same question, with or without lists.
+    place: (usize, usize),
 }
 
 fn error(duty: &Duty) -> Option<String> {
@@ -209,6 +212,7 @@ impl Question {
             path: None,
             error: None,
             sizes_only: false,
+            place: (0, 1),
         }
     }
 }
@@ -803,7 +807,7 @@ impl<'a> Search<'_, 'a> {
         // The parts without a proof, with the steps that are to blame.
         let mut open: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
         let step = |q: &Question| q.path.as_ref().map_or("", |p| &p.name).to_owned();
-        for (i, q, answer) in self.answers(proof, asked, false) {
+        for (i, q, answer) in self.settle(proof, parts, known, asked, false) {
             if answer == Answer::Unsat || matches!(verdicts[i], Verdict::Skipped(_)) {
                 continue;
             }
@@ -833,7 +837,7 @@ impl<'a> Search<'_, 'a> {
                 }
                 asked.extend(exact.into_iter().map(|q| (*i, q)));
             }
-            for (i, q, answer) in self.answers(&small, asked, true) {
+            for (i, q, answer) in self.settle(&mut small, parts, known, asked, true) {
                 let (Answer::Sat(values), true) = (answer, open.contains_key(&i)) else {
                     continue;
                 };
@@ -846,6 +850,38 @@ impl<'a> Search<'_, 'a> {
             }
         }
         Ok(verdicts)
+    }
+
+    /// Asks as [`Search::answers`] does. Where the solver has no answer, a list
+    /// of the members of sets can help it. It can also take much longer with
+    /// one, so the questions without lists come first.
+    fn settle(
+        &mut self,
+        proof: &mut Proof,
+        parts: &[Part],
+        known: &[&Rule],
+        asked: Vec<(usize, Question)>,
+        find: bool,
+    ) -> Vec<(usize, Question, Answer)> {
+        let mut out = self.answers(proof, asked, find);
+        let sat = out.iter().filter(|a| matches!(a.2, Answer::Sat(_)));
+        let settled: BTreeSet<_> = sat.map(|a| a.0).collect();
+        let unknown = out.iter().filter(|a| matches!(a.2, Answer::Unknown(_)));
+        let open = unknown.filter(|a| !settled.contains(&a.0));
+        let open: BTreeSet<_> = open.map(|a| (a.0, a.1.place)).collect();
+        let mut again = vec![];
+        for i in open.iter().map(|(i, _)| *i).collect::<BTreeSet<_>>() {
+            let questions = with_lists(proof, parts[i], known, find).unwrap_or_default();
+            let questions = questions.into_iter().map(|q| (i, q));
+            again.extend(questions.filter(|(i, q)| open.contains(&(*i, q.place))));
+        }
+        for (i, q, answer) in self.answers(proof, again, find) {
+            let same = |a: &&mut (usize, Question, Answer)| (a.0, a.1.place) == (i, q.place);
+            if let Some(old) = out.iter_mut().find(same) {
+                *old = (i, q, answer);
+            }
+        }
+        out
     }
 
     /// Asks about each part until one of its questions is satisfiable.
@@ -895,11 +931,30 @@ fn sizes(names: &[&str], most: i64) -> Vec<BTreeMap<String, i64>> {
     all
 }
 
+/// The same questions as those of [`questions`], with lists of the members of
+/// sets where it only assumes their type. Nothing if there is no such list.
+fn with_lists(proof: &mut Proof, part: Part, known: &[&Rule], find: bool) -> R<Vec<Question>> {
+    (proof.cx.lists, proof.cx.listed) = (true, false);
+    let questions = questions(proof, part, known, find);
+    proof.cx.lists = false;
+    Ok(if proof.cx.listed { questions? } else { vec![] })
+}
+
 /// What must be impossible for a part of the proof to hold.
 fn questions(proof: &mut Proof, part: Part, known: &[&Rule], find: bool) -> R<Vec<Question>> {
+    let mut out = translate(proof, part, known, find)?;
+    let count = out.len();
+    for (i, question) in out.iter_mut().enumerate() {
+        question.place = (i, count);
+    }
+    Ok(out)
+}
+
+fn translate(proof: &mut Proof, part: Part, known: &[&Rule], find: bool) -> R<Vec<Question>> {
     let now = proof.now.clone();
     // A rule that is not covered can leave some behind.
     proof.cx.duties.clear();
+    proof.cx.find = find;
     if let Part::Start(rule) = part {
         let start = proof.sys.initial(&mut proof.cx, &now)?;
         let duties = proof.cx.duties.drain(..).map(|d| d.sure);

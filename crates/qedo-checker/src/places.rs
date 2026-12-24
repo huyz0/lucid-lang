@@ -87,14 +87,15 @@ pub fn places(m: &Model) -> Vec<Place> {
                 starts.sort_unstable();
                 for at in starts {
                     // The end of the process is no step.
-                    if matches!(code[at].i, I::End) || find(&out, Key::Step(a, at)).is_some() {
+                    let begin = &code[lands(code, at)];
+                    if matches!(begin.i, I::End) || find(&out, Key::Step(a, at)).is_some() {
                         continue;
                     }
                     let label = m.syms.name(process.label_at[&at]);
                     out.push(Place {
                         key: Key::Step(a, at),
                         name: format!("{}.{label}", actor.name),
-                        start: code[at].span,
+                        start: begin.span,
                         parts: parts(code, at),
                     });
                 }
@@ -135,6 +136,7 @@ pub fn key(m: &Model, state: &[Value], unit: u32) -> Option<Key> {
 
 /// Everything that a process step may do.
 fn parts(code: &[Ins], at: usize) -> Vec<Span> {
+    let at = lands(code, at);
     let first = code[at].span;
     let mut out = vec![Span::new(first.start as usize, first.start as usize)];
     for pc in crate::json::step_code(code, at) {
@@ -173,12 +175,15 @@ pub(crate) fn coverage(m: &Model, fired: &[u64], events: &[(Vec<Event>, bool)]) 
             }),
         };
         // A step before a `for` and one at the end of its body both start at
-        // the `for`.
+        // the `for`. The end comes first when a loop leads back to the `for`.
         let round = |c: &&mut Covered| match (c.place.key, place.key) {
-            (Key::Step(a, first), Key::Step(b, next)) => {
-                (a, first + 1) == (b, next)
-                    && c.place.name == place.name
-                    && matches!(code(m, a)[first].i, I::ForInit(..))
+            (Key::Step(a, one), Key::Step(b, other)) => {
+                let code = code(m, a);
+                a == b && c.place.name == place.name && {
+                    let (one, other) = (lands(code, one), lands(code, other));
+                    let first = one.min(other);
+                    first + 1 == one.max(other) && matches!(code[first].i, I::ForInit(..))
+                }
             }
             _ => false,
         };
@@ -307,6 +312,69 @@ actor W:
             "W.c [(5, 5), (11, 12)]",
         ];
         assert_eq!(all, expected);
+    }
+
+    #[test]
+    fn steps_that_share_a_loop_are_listed_once_for_each_name() {
+        // The names lead to the `for` before it, from the end of its body, or
+        // only from the end and from the next pass.
+        let before = "\
+var s: set of 1..2 = {1}
+var y: 0..1 = 0
+actor W:
+    process:
+        if y == 0:
+            y = 1
+            then a
+        else:
+            then b
+        for x in s:
+            if x == 1:
+                then b
+            else:
+                then a
+";
+        let after = "\
+var s: set of 1..2 = {1}
+var y: 0..1 = 0
+actor W:
+    process:
+        loop:
+            for x in s:
+                if x == 2:
+                    then b
+                else:
+                    then a
+            y = 1 - y
+            then c
+            if y == 1:
+                then a
+            else:
+                then b
+";
+        // `then start` is the first step itself.
+        let start = "\
+var y: 0..1 = 0
+actor W:
+    process:
+        loop:
+            y = 1 - y
+            if y == 1:
+                then start
+            else:
+                then b
+";
+        let names = |src| {
+            let report = crate::check(src).unwrap().remove(0);
+            let text = |c: &Covered| format!("{} {}", c.place.name, c.happened);
+            let mut all: Vec<_> = report.coverage.iter().map(text).collect();
+            all.sort();
+            all
+        };
+        assert_eq!(names(start), ["W.b true", "W.start true"]);
+        assert_eq!(names(before), ["W.a true", "W.b true", "W.start true"]);
+        let all = ["W.a true", "W.b true", "W.c true", "W.start true"];
+        assert_eq!(names(after), all);
     }
 
     #[test]
