@@ -56,7 +56,7 @@ The code must do the same each time: it cannot depend on clocks, random numbers 
 
 Calls that wait for each other, such as a sender and a receiver on a channel, cannot be explored, and threads that the code starts itself must not reach a checkpoint. Both fail the test with a message. A call must wait for the threads it starts: one that goes on after the calls returned may be missed.
 
-Only one call runs at a time, so `explore` cannot find an atomic `Ordering` that is too weak, such as a `Relaxed` that should be `SeqCst`. Test for those with a tool such as [`loom`](https://docs.rs/loom).
+Only one call runs at a time, so `explore` cannot find an atomic `Ordering` that is too weak, such as a `Relaxed` that should be `Release`. Test for those with a tool such as [`loom`](https://docs.rs/loom).
 
 Remove `only` when the race is fixed. `cargo test -- --nocapture` shows how many orders ran and which calls were refused. `explore` needs the `qedo` command on the `PATH` or in `QEDO`.
 
