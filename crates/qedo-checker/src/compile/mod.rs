@@ -1749,6 +1749,7 @@ impl<'a> Compiler<'a> {
             code,
             frame: cx.frame as usize,
             names: std::mem::take(&mut cx.names),
+            params: a.params.len(),
         });
         (prog, fairness, progress)
     }
@@ -1873,6 +1874,7 @@ impl<'a> Compiler<'a> {
                             code,
                             frame: cx.frame as usize,
                             names: cx.names,
+                            params: 0,
                         });
                         let f = if lossy_fair {
                             Fairness::Strong

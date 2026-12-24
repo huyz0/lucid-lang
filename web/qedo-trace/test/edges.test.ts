@@ -1,5 +1,5 @@
 // Edge cases of the test-file reader, the runner and value comparison.
-import { Tracer, parseTests, runTest, runTests, same, sinks, toJson, who, type Adapter, type Step } from "../src/index";
+import { Tracer, parseTests, runTest, runTests, same, sinks, toJson, who, arg, type Adapter, type Step } from "../src/index";
 
 const single = (steps: unknown[], extra: object = {}) =>
   parseTests(JSON.stringify({ qedo_tests: 1, tests: [{ name: "t", steps }], ...extra }));
@@ -104,5 +104,36 @@ describe("Tracer", () => {
     const log = sinks.memory();
     new Tracer(log).init().emit();
     expect("run" in log.events[0]).toBe(false);
+  });
+});
+
+describe("arguments", () => {
+  const steps = [
+    { init: true },
+    { step: "take", actor: "C", id: 1, args: { n: 2, who: "ana" } },
+    { step: "put" },
+    { step: "add", args: 3 },
+  ];
+  const file = parseTests(JSON.stringify({ qedo_tests: 1, tests: [{ name: "t", steps }] }));
+  const [, take, put, add] = file.tests[0].steps;
+
+  it("are read by name", () => {
+    expect(arg(take, "n")).toBe(2);
+    expect(arg(take, "who")).toBe("ana");
+    for (const step of [put, add]) {
+      expect(step).not.toHaveProperty("args");
+      expect(() => arg(step, "n")).toThrow(
+        "the test has no argument `n`; write the tests again with `qedo tests`",
+      );
+    }
+    expect(() => arg(take, "toString")).toThrow("no argument `toString`");
+  });
+
+  it("are in the message of a failure", async () => {
+    const adapter = { reset() {}, observe: () => ({}), run: (s: Step) => { throw new Error(`no ${s.step}`); } };
+    const r = await runTests(file, () => adapter);
+    expect(r.results[0].failure).toBe("step 1 (C[1] take(n: 2, who: ana)): the code refused it: no take");
+    const rest = { ...file, tests: [{ name: "t", steps: [steps[0] as Step, put] }] };
+    expect((await runTests(rest, () => adapter)).results[0].failure).toBe("step 1 (put): the code refused it: no put");
   });
 });

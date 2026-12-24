@@ -107,8 +107,10 @@ has changed and the generated files have not:
 ```sh
 cd libs/go
 qedo tests --negative examples/jar/jar.qed -o examples/jar/tests.json \
-  --bind examples/jar/binding_test.go -- go test -count=1 ./examples/jar
+  --bind examples/jar/binding_test.go -- go test ./examples/jar
 ```
+
+It fails if the command succeeds without running every generated test.
 
 To prove rules for any number of actors instead of one size, use
 [`qedo induct examples/lock.qed`](design/induction.md). To check a detailed
@@ -148,7 +150,7 @@ exercise a disposable HTTP service, [run generated cases against its API](design
 For Java, Kotlin, Go, Rust and TypeScript, [source bindings](design/implementation-bindings.md)
 generate typed adapters from `// @qedo.` comments. Run `qedo tests --negative` with
 these adapters to check that disabled actions refuse without changing state.
-[Regenerate the five bank adapters](examples/bind-bank.sh) from the repository root.
+[Regenerate the bank and wallet adapters](examples/bind-bank.sh) from the repository root.
 
 ```sh
 cargo build -p qedo-checker

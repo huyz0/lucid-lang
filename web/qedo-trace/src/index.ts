@@ -21,6 +21,7 @@ export {
   runTest,
   forEachTest,
   same,
+  arg,
   who,
   type Adapter,
   type Step,

@@ -253,6 +253,8 @@ pub struct Program {
     pub frame: usize,
     /// The names of the locals, as written in the model.
     pub names: Vec<String>,
+    /// How many of the first instructions choose a parameter of an action.
+    pub params: usize,
 }
 
 #[derive(Clone, Debug)]

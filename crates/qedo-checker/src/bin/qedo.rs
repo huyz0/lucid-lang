@@ -17,7 +17,7 @@
 //!   the command, and 3 when nothing failed but the check ran out of states
 //!   or time before it was finished, or did not find what a `possible` rule
 //!   asks for in the part that it explored.
-//! - `qedo verify [--model NAME] [--json] [--gap N] model.qed log…` checks logged runs of
+//! - `qedo verify [--model NAME] [--json] [--gap N | --complete] model.qed log…` checks logged runs of
 //!   real code against a model (trace checking, §8.5 of the spec).
 //! - `qedo schedules model --action Actor.action` emits bounded actor schedules.
 //! - `qedo extract source [-o model.qed]` emits a model from inline contracts.
@@ -28,7 +28,8 @@
 //!   [--bind file] [--check] model.qed [-- command]` writes test cases
 //!   generated from a model. `--bind` also writes the adapter, and the command
 //!   after `--` then runs the tests of the project. It exits 1 when the command
-//!   fails, or when `--check` finds a file that is missing or old.
+//!   fails, or when `--check` finds a file that is missing or old, and 2 when the
+//!   command succeeds but a generated test did not pass in it.
 
 use qedo_checker::conform::{events, schedules, testgen, verify};
 use std::process::ExitCode;
@@ -387,7 +388,7 @@ fn compile_source(path: &str, src: String) -> Result<(String, qedo_checker::ir::
 fn verify_cmd(rest: &[String]) -> ExitCode {
     let Some(args) = parse_args(
         rest,
-        &["--json"],
+        &["--json", "--complete"],
         &["--gap", "--studio", "--impl", "--model"],
     ) else {
         return usage();
@@ -400,6 +401,10 @@ fn verify_cmd(rest: &[String]) -> ExitCode {
     };
     if logs.is_empty() || (args.value("--impl").is_some() && args.value("--studio").is_none()) {
         return usage();
+    }
+    if args.flag("--complete") && gap > 0 {
+        eprintln!("--complete asks for every step in the log, and --gap allows some to be missing");
+        return ExitCode::from(2);
     }
     // Use the same bytes for verification and the report, even if the file
     // changes while the logs are being checked.
@@ -443,6 +448,7 @@ fn verify_cmd(rest: &[String]) -> ExitCode {
     }
     let opts = verify::Options {
         gap,
+        complete: args.flag("--complete"),
         ..Default::default()
     };
     let runs = match events::runs(all) {
@@ -457,6 +463,22 @@ fn verify_cmd(rest: &[String]) -> ExitCode {
     };
     if events::ordered_by_files(&runs) {
         eprintln!("note: events without `seq` are in several files, so they are checked in the order in which the files are given");
+    }
+    // With --gap the caller knows that steps are missing.
+    if !opts.complete && gap == 0 {
+        let mut holes = runs
+            .iter()
+            .filter_map(|(run, list)| Some((run, events::hole(list)?)));
+        if let Some((run, hole)) = holes.next() {
+            let name = run
+                .as_ref()
+                .map_or("the run".into(), |r| format!("run \"{r}\""));
+            let more = match holes.count() {
+                0 => String::new(),
+                n => format!(" (and {n} more like it)"),
+            };
+            eprintln!("note: in {name} no event has the `seq` {hole}{more}, so the log may lack steps; `--complete` makes this a failure");
+        }
     }
     #[cfg(not(target_family = "wasm"))]
     let export = args.value("--studio").map(|path| (path, runs.clone()));
@@ -562,7 +584,7 @@ fn write_tests(rest: &[String]) -> Result<(), ExitCode> {
         print!("{text}");
     }
     if !check {
-        eprintln!("{} tests written", generated.tests);
+        eprintln!("{} tests written", generated.names.len());
     }
     if let Some(e) = &generated.error {
         eprintln!("note: the model has an error in {e}; no test takes that step");
@@ -579,28 +601,29 @@ fn write_tests(rest: &[String]) -> Result<(), ExitCode> {
     let (Some(command), Some(out)) = (command, out) else {
         return Ok(());
     };
-    match run::run(command) {
-        Ok(true) => {
-            // The output of the command may have hidden the first note.
-            explored();
-            eprintln!(
-                "{} passed. qedo cannot see whether it ran the {} tests in {out}.",
-                command[0], generated.tests
-            );
-            Ok(())
-        }
-        Ok(false) => Err(ExitCode::FAILURE),
-        Err(e) => {
-            eprintln!("{e}");
-            Err(ExitCode::from(2))
-        }
+    let unknown = |e: String| {
+        eprintln!("{e}");
+        ExitCode::from(2)
+    };
+    let receipt = receipt::Receipt::new().map_err(unknown)?;
+    if !run::run(command, receipt.path()).map_err(unknown)? {
+        return Err(ExitCode::FAILURE);
     }
+    let passed = receipt
+        .verdict(&generated.id, &generated.names, out, &command[0])
+        .map_err(|e| unknown(format!("{} succeeded, but {e}", command[0])))?;
+    // The output of the command may have hidden the first note.
+    explored();
+    eprintln!("{passed}");
+    Ok(())
 }
 
 #[path = "qedo/bind.rs"]
 mod bind;
 #[path = "qedo/output.rs"]
 mod output;
+#[path = "qedo/receipt.rs"]
+mod receipt;
 #[path = "qedo/run.rs"]
 mod run;
 

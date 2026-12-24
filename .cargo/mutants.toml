@@ -80,4 +80,6 @@ exclude_re = [
     "replace (\\*|\\+) with .* in Z3::solve",
     # Adding a unit to a set that does not have it, in two ways.
     "replace \\|= with \\^= in (put|Plan::choose)",
+    # Speed only: actions without parameters have one empty set of arguments.
+    "replace Calls<'a>::has_parameters -> bool with true",
 ]

@@ -4,7 +4,7 @@
 //! far, so steps the model leaves open, variables the log leaves out, and
 //! message loss or clock ticks between events need no special handling.
 
-use super::events::{Event, Runs};
+use super::events::{self, Event, Kind, Runs};
 use super::jsonv::Json;
 use super::values::decode;
 use crate::exec::{successors, Outcome};
@@ -21,6 +21,8 @@ pub struct Options {
     pub gap: usize,
     /// Give up when more model states than this agree with the log.
     pub max_states: usize,
+    /// A run must show that no event is missing: see [`events::incomplete`].
+    pub complete: bool,
 }
 
 impl Default for Options {
@@ -28,6 +30,7 @@ impl Default for Options {
         Options {
             gap: 0,
             max_states: 100_000,
+            complete: false,
         }
     }
 }
@@ -41,6 +44,8 @@ pub enum Conformance {
     /// Every step fits the model, but the run breaks one of its invariants:
     /// the code really did something the design forbids.
     Breaks(Deviation),
+    /// Every event fits the model, but some may be missing.
+    Incomplete(String),
     /// Could not be decided (too many matching states).
     Unknown(String),
 }
@@ -131,7 +136,7 @@ impl<'a> Checker<'a> {
         let mut outcome = Conformance::Conforms;
         for (i, e) in events.iter().enumerate() {
             checked = i + 1;
-            match self.event(&layer, e, i == 0) {
+            match self.event(&layer, e, i.checked_sub(1).map(|p| &events[p])) {
                 Ok(next) => layer = next,
                 Err(o) => {
                     outcome = o;
@@ -147,6 +152,11 @@ impl<'a> Checker<'a> {
                         reason: format!("it breaks \"{name}\""),
                     });
                 }
+            }
+        }
+        if self.opts.complete && outcome == Conformance::Conforms {
+            if let Some(why) = events::incomplete(events) {
+                outcome = Conformance::Incomplete(why);
             }
         }
         let trace = self.trace(layer[0], &outcome);
@@ -196,7 +206,7 @@ impl<'a> Checker<'a> {
                 "the run follows the model, but at {} {}",
                 d.event, d.reason
             )),
-            Conformance::Unknown(why) => Some(why.clone()),
+            Conformance::Incomplete(why) | Conformance::Unknown(why) => Some(why.clone()),
         };
         Trace {
             steps,
@@ -210,7 +220,7 @@ impl<'a> Checker<'a> {
         &mut self,
         layer: &[usize],
         e: &Event,
-        first: bool,
+        before: Option<&Event>,
     ) -> Result<Vec<usize>, Conformance> {
         let deviate = |what: &str, reason: String| {
             Conformance::Deviates(Deviation {
@@ -221,8 +231,14 @@ impl<'a> Checker<'a> {
             })
         };
         let t = self.target(e).map_err(|r| deviate(&describe_event(e), r))?;
-        if e.init {
-            if !first {
+        if before.is_some_and(|b| b.kind == Kind::End) {
+            return Err(deviate(
+                &t.what,
+                "the run was over: the event before is an `end`".into(),
+            ));
+        }
+        if e.kind == Kind::Init {
+            if before.is_some() {
                 return Err(deviate(
                     &t.what,
                     "an initial state can only come first in a run".into(),
@@ -248,6 +264,21 @@ impl<'a> Checker<'a> {
             layer.extend(more);
             layer = self.dedupe(layer);
             layer = self.closure(layer, silent)?;
+        }
+        if e.kind == Kind::End {
+            let kept: Vec<usize> = layer
+                .iter()
+                .copied()
+                .filter(|n| agrees(&self.nodes[*n].state, &t.observed))
+                .collect();
+            if kept.is_empty() {
+                let diff = self.differences(&layer, &t.observed);
+                return Err(deviate(
+                    &t.what,
+                    format!("no logged step explains the last state: {diff}"),
+                ));
+            }
+            return Ok(kept);
         }
         // Every way the named step can happen from a matching state.
         let mut next = Vec::new();
@@ -449,15 +480,14 @@ impl<'a> Checker<'a> {
             observed.push((slot, v, j.clone()));
         }
         let what = describe_event(e);
-        if e.init {
+        let Some(step) = e.step() else {
             return Ok(Target {
                 units: vec![],
                 label: None,
                 observed,
                 what,
             });
-        }
-        let step = e.step.as_deref().expect("a step event has a step");
+        };
         let mut units = Vec::new();
         let mut label = None;
         let mut known = Vec::new();
@@ -539,10 +569,11 @@ fn find_copy(m: &Model, name: &str, id: Option<&Json>) -> Result<(u32, u32), Str
 
 /// An event as a short phrase: `Transfer[2] send`, `the initial state`.
 pub fn describe_event(e: &Event) -> String {
-    if e.init {
-        return "the initial state".into();
-    }
-    let step = e.step.clone().unwrap_or_default();
+    let step = match &e.kind {
+        Kind::Init => return "the initial state".into(),
+        Kind::End => return "the end".into(),
+        Kind::Step(name) => name.clone(),
+    };
     match (&e.actor, &e.id) {
         (None, _) => step,
         (Some(a), None) => format!("{a} {step}"),
@@ -602,6 +633,13 @@ pub fn render(m: &Model, files: &[String], results: &[RunResult]) -> String {
                 );
                 crate::report::render_trace(m, &r.trace, &mut out);
             }
+            Conformance::Incomplete(why) => {
+                let _ = writeln!(
+                    out,
+                    "  ✗ {name} may lack events, though the {} it has fit the model: {why}",
+                    r.events
+                );
+            }
             Conformance::Unknown(why) => {
                 let _ = writeln!(
                     out,
@@ -632,7 +670,9 @@ pub fn report(m: &Model, results: &[RunResult]) -> crate::Report {
                     Conformance::Deviates(_) | Conformance::Breaks(_) => {
                         Verdict::Fails(r.trace.clone())
                     }
-                    Conformance::Unknown(why) => Verdict::Unknown(why.clone()),
+                    Conformance::Incomplete(why) | Conformance::Unknown(why) => {
+                        Verdict::Unknown(why.clone())
+                    }
                 },
             })
             .collect(),

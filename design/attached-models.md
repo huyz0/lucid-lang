@@ -177,7 +177,7 @@ explicitly on the command line. Use HTTP or HTTPS with no path or credentials.
 | Mapping | Request | Required result |
 | --- | --- | --- |
 | `reset: /test/reset` | POST the initial state as a JSON object | HTTP 2xx. The body is ignored. |
-| `action.Teller.transfer: /transfer` | POST `{"teller":1}` for teller 1, or `{}` for an action without an ID | HTTP 2xx with `{"ok":true}` for success or `{"ok":false}` for refusal |
+| `action.Teller.transfer: /transfer` | POST `{"teller":1}` for teller 1, or `{}` for an action without an ID. Arguments are added by name: `{"teller":1,"amount":2}` | HTTP 2xx with `{"ok":true}` for success or `{"ok":false}` for refusal |
 | `observe: /balances` | GET after each reset and action, including refusals | HTTP 2xx with a JSON object containing all mapped state values |
 
 Write one `action.<qualified name>` entry per action. Paths start with
@@ -185,7 +185,8 @@ Write one `action.<qualified name>` entry per action. Paths start with
 hyphens. State keys default to variable names. Optional `state.alice:
 fromBalance` renames a field for both reset and observation. `id: teller`
 renames the default request key `id`. `accepted: ok` renames the default
-Boolean response key `accepted`. Extra observation fields are ignored.
+Boolean response key `accepted`. An action of a counted actor cannot have a
+parameter with the same name as the key of the ID. Extra observation fields are ignored.
 Qedo compares sets without regard to ordering and checks list elements in order.
 
 The command uses deterministic ordinary actions and numeric IDs for counted

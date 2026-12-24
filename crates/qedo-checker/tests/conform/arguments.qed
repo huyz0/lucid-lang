@@ -1,0 +1,48 @@
+# Actions with every kind of parameter.
+model "Arguments"
+
+type Mood = Calm | Wild
+const Names = {ana, ben}
+
+var n: 0..3 = 0
+var mood: Mood = Calm
+var seen: set of Names = {}
+var seq: list of 0..3 max 1 = []
+var last: Child or none = none
+
+actor Child count 2:
+    # Two sets of arguments can lead to one state.
+    action add(a: 0..1, b: 0..1):
+        when n + a + b <= 3
+        n += a + b
+        last = me
+
+    action cheer(m: Mood):
+        when m != mood
+        mood = m
+
+actor Clerk in Names:
+    action meet(who: Names, twice: bool):
+        when who != me and not (twice and who in seen)
+        seen = {who} if twice else seen | {who}
+
+actor Boss:
+    action watch(c: Child):
+        when last != c
+        last = c
+
+# The body still chooses after the arguments.
+action guess(top: 1..2):
+    pick x from 0..top
+    when x != n
+    n = x
+
+action push(p: (0..1, bool)):
+    let (x, big) = p
+    when seq == []
+    seq = [x + 2 if big else x]
+
+# One of the arguments is never possible.
+action pop(x: 0..3, y: 7..8):
+    when seq != [] and first(seq) == x and y == 7
+    seq = []

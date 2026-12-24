@@ -75,6 +75,7 @@ impl Compiler<'_> {
                             code,
                             frame: cx.frame as usize,
                             names: cx.names,
+                            params: 0,
                         });
                         handlers.push(MonitorHandler { event, prog });
                     }
