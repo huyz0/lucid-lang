@@ -696,6 +696,15 @@ impl Compiler<'_> {
         infer::ty_of(&self.m, e, &|l| cx.local_tys.get(&l).cloned())
     }
 
+    /// The same, also from the types of parameters and of names of a `for` or
+    /// `pick`, see [`Cx::loose_tys`].
+    pub fn loose_ty_of(&self, cx: &Cx, e: &E) -> Option<Ty> {
+        infer::ty_of(&self.m, e, &|l| {
+            let ty = cx.local_tys.get(&l).or_else(|| cx.loose_tys.get(&l));
+            ty.cloned()
+        })
+    }
+
     /// What is wrong with reading `field` of a copy of actor `a`, if anything.
     fn no_such_field(&self, a: u32, field: &str) -> Option<String> {
         let scope = &self.actor_scopes[a as usize];
@@ -716,7 +725,7 @@ impl Compiler<'_> {
 
     /// The actor whose copy `e` is, where it is plain to see.
     fn actor_of(&self, cx: &Cx, e: &E) -> Option<u32> {
-        copies_of(self.ty_of(cx, e)?)
+        copies_of(self.loose_ty_of(cx, e)?)
     }
 
     /// Reports a message, or its `field`, that is compared with the value `v` of
@@ -728,7 +737,7 @@ impl Compiler<'_> {
             // A constant may differ between the checked sizes.
             None => return,
         };
-        let Some(value) = self.ty_of(cx, v) else {
+        let Some(value) = self.loose_ty_of(cx, v) else {
             return;
         };
         if types.iter().any(|t| infer::may_equal(&self.m, t, &value)) {
@@ -780,24 +789,18 @@ impl Compiler<'_> {
         if self.is_const(cx, l.0) || self.is_const(cx, r.0) {
             return;
         }
-        let Some(lt) = self.ty_of(cx, l.1) else {
-            return;
+        let differ = |a: &Ty, b: &Ty| !infer::may_equal(&self.m, a, b);
+        // Through a parameter or a name of a `for` or `pick`, only a number is
+        // compared with a copy by mistake for sure.
+        let mixed = |a: &Ty, b: &Ty| {
+            let (l, r) = (infer::present(a.clone()), infer::present(b.clone()));
+            let one = |a: &Ty, b: &Ty| copies_of(a.clone()).is_some() && is_number(b);
+            differ(a, b) && (one(&l, &r) || one(&r, &l))
         };
-        let rt = match (op, &r.1.k) {
-            (BinaryOp::Eq | BinaryOp::Ne, _) => self.ty_of(cx, r.1),
-            // Each item written out must make sense.
-            (_, K::Set(items) | K::List(items)) => {
-                let types: Vec<Ty> = items.iter().filter_map(|i| self.ty_of(cx, i)).collect();
-                types
-                    .into_iter()
-                    .find(|t| !infer::may_equal(&self.m, &lt, t))
-            }
-            _ => self.ty_of(cx, r.1).and_then(infer::element_ty),
-        };
-        let Some(rt) = rt else {
-            return;
-        };
-        if !infer::may_equal(&self.m, &lt, &rt) {
+        let never = self
+            .sides(op, l.1, r.1, &|e| self.ty_of(cx, e), &differ)
+            .or_else(|| self.sides(op, l.1, r.1, &|e| self.loose_ty_of(cx, e), &mixed));
+        if let Some((lt, rt)) = never {
             let m = self.synced();
             let side = |t: &Ty| infer::only(t).map_or_else(|| t.show(m), |v| m.show(&v));
             let msg = format!(
@@ -807,6 +810,27 @@ impl Compiler<'_> {
             );
             self.error(l.1.span.to(r.1.span), msg);
         }
+    }
+
+    /// The types of the two sides of a comparison, if they are `wrong` together.
+    fn sides(
+        &self,
+        op: BinaryOp,
+        l: &E,
+        r: &E,
+        ty_of: &dyn Fn(&E) -> Option<Ty>,
+        wrong: &dyn Fn(&Ty, &Ty) -> bool,
+    ) -> Option<(Ty, Ty)> {
+        let lt = ty_of(l)?;
+        let rt = match (op, &r.k) {
+            (BinaryOp::Eq | BinaryOp::Ne, _) => ty_of(r),
+            // Each item written out must make sense.
+            (_, K::Set(items) | K::List(items)) => {
+                items.iter().filter_map(ty_of).find(|t| wrong(&lt, t))
+            }
+            _ => ty_of(r).and_then(infer::element_ty),
+        }?;
+        wrong(&lt, &rt).then_some((lt, rt))
     }
 
     /// Whether `e` is, or lists, a declared constant or a `for each` value.

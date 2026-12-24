@@ -365,6 +365,10 @@ pub(crate) struct Cx {
     pub fresh: bool,
     /// The types of locals, where known.
     pub local_tys: HashMap<Local, Ty>,
+    /// The types of parameters and of names of a `for` or `pick`. A call does
+    /// not check them, and a constant may leave out values for one size, so they
+    /// are kept apart: most mistakes are not reported from them.
+    pub loose_tys: HashMap<Local, Ty>,
 }
 
 impl Cx {
@@ -387,6 +391,7 @@ impl Cx {
             asks: false,
             fresh: true,
             local_tys: HashMap::new(),
+            loose_tys: HashMap::new(),
         }
     }
 
@@ -416,6 +421,11 @@ impl Cx {
                 self.local_tys.insert(*l, t.clone());
             }
         }
+    }
+
+    /// Records the types of parameters or of names of a `for` or `pick`.
+    pub fn know(&mut self, locals: &[Local], types: impl IntoIterator<Item = Ty>) {
+        self.loose_tys.extend(locals.iter().copied().zip(types));
     }
 
     pub fn bind_value(&mut self, name: &str, v: Value) {
@@ -1624,7 +1634,12 @@ impl<'a> Compiler<'a> {
         let mut cx = Cx::new(actor);
         cx.property = true;
         for p in &d.params {
-            cx.local(&p.name.name, BindKind::Scoped);
+            let l = cx.local(&p.name.name, BindKind::Scoped);
+            // Its type may have no values for one of the checked sizes.
+            let errors = self.diags.len();
+            let ty = self.ty(&p.ty);
+            self.diags.truncate(errors);
+            cx.know(&[l], ty);
         }
         let body = self.expr(&mut cx, &d.body);
         self.m.defs[id as usize] = Def {
@@ -1716,6 +1731,7 @@ impl<'a> Compiler<'a> {
                 None => Value::empty_set(),
             };
             let l = cx.local(&p.name.name, BindKind::Scoped);
+            cx.know(&[l], ty);
             code.push(Ins {
                 i: I::Pick(l, E::new(K::Lit(domain), p.ty.span)),
                 span: p.name.span,

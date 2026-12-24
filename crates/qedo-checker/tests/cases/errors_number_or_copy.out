@@ -1,0 +1,35 @@
+error: these can never be equal: the left side is int, the right side is P
+ --> 9:25
+  |
+9 | def is_holder(p: int) = p == holder
+  |                         ^^^^^^^^^^^
+error: these can never be equal: the left side is 1..2, the right side is P
+  --> 10:25
+   |
+10 | def is_typed(p: 1..2) = p == holder
+   |                         ^^^^^^^^^^^
+error: these can never be equal: the left side is int, the right side is P
+  --> 14:12
+   |
+14 |         if i == holder:
+   |            ^^^^^^^^^^^
+error: these can never be equal: the left side is {P[1], P[2]}, the right side is 0..5
+  --> 18:12
+   |
+18 |         if q == x:
+   |            ^^^^^^
+error: these can never be equal: the left side is int, the right side is P
+  --> 26:10
+   |
+26 |     when k == holder
+   |          ^^^^^^^^^^^
+error: these can never be equal: the left side is int, the right side is P
+  --> 30:36
+   |
+30 | expect "c": always (all i in 1..2: i != holder)
+   |                                    ^^^^^^^^^^^
+error: these can never be equal: the left side is {P[1], P[2]}, the right side is 0..5
+  --> 31:33
+   |
+31 | expect "d": never (some q in P: q == x)
+   |                                 ^^^^^^

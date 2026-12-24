@@ -1,0 +1,54 @@
+Checking "Names with other values" (N = 1, Ops = {read})
+  ✓ "not after" holds
+  ✓ "free" holds; it is reached in 0 steps:
+    0. initial state: turn = 0, holder = none, done = 0, last = read, m = {1: 0, 2: 1}
+  ✓ "taken" holds; it is reached in 1 step:
+    0. initial state: turn = 0, holder = none, done = 0, last = read, m = {1: 0, 2: 1}
+    1. Take: holder = P[1]
+  ✓ "one free" holds
+  ✓ "writes" holds
+  ✓ "total" holds
+  ✓ no runtime errors
+All 7 properties hold in all 4 reachable states (N = 1, Ops = {read}).
+Note: symmetry: the copies of `P` are interchangeable, so states that differ only in which copy is which were checked once (`symmetry off` checks every one).
+Note: "writes" holds only because its condition, the part before `implies` or `leads to`, is never true in the states explored.
+Checking "Names with other values" (N = 1, Ops = {read, write})
+  ✓ "not after" holds
+  ✓ "free" holds; it is reached in 0 steps:
+    0. initial state: turn = 0, holder = none, done = 0, last = read, m = {1: 0, 2: 1}
+  ✓ "taken" holds; it is reached in 1 step:
+    0. initial state: turn = 0, holder = none, done = 0, last = read, m = {1: 0, 2: 1}
+    1. Take: holder = P[1]
+  ✓ "one free" holds
+  ✓ "writes" holds
+  ✓ "total" holds
+  ✓ no runtime errors
+All 7 properties hold in all 6 reachable states (N = 1, Ops = {read, write}).
+Note: symmetry: the copies of `P` are interchangeable, so states that differ only in which copy is which were checked once (`symmetry off` checks every one).
+Checking "Names with other values" (N = 3, Ops = {read})
+  ✓ "not after" holds
+  ✓ "free" holds; it is reached in 0 steps:
+    0. initial state: turn = 0, holder = none, done = 0, last = read, m = {1: 0, 2: 1}
+  ✓ "taken" holds; it is reached in 1 step:
+    0. initial state: turn = 0, holder = none, done = 0, last = read, m = {1: 0, 2: 1}
+    1. Take: holder = P[1]
+  ✓ "one free" holds
+  ✓ "writes" holds
+  ✓ "total" holds
+  ✓ no runtime errors
+All 7 properties hold in all 4 reachable states (N = 3, Ops = {read}).
+Note: symmetry: the copies of `P` are interchangeable, so states that differ only in which copy is which were checked once (`symmetry off` checks every one).
+Note: "writes" holds only because its condition, the part before `implies` or `leads to`, is never true in the states explored.
+Checking "Names with other values" (N = 3, Ops = {read, write})
+  ✓ "not after" holds
+  ✓ "free" holds; it is reached in 0 steps:
+    0. initial state: turn = 0, holder = none, done = 0, last = read, m = {1: 0, 2: 1}
+  ✓ "taken" holds; it is reached in 1 step:
+    0. initial state: turn = 0, holder = none, done = 0, last = read, m = {1: 0, 2: 1}
+    1. Take: holder = P[1]
+  ✓ "one free" holds
+  ✓ "writes" holds
+  ✓ "total" holds
+  ✓ no runtime errors
+All 7 properties hold in all 6 reachable states (N = 3, Ops = {read, write}).
+Note: symmetry: the copies of `P` are interchangeable, so states that differ only in which copy is which were checked once (`symmetry off` checks every one).
