@@ -212,7 +212,23 @@ export const menu = [
   },
   {
     label: "Connect your code",
-    items: ["connect/bind", "connect/generate-tests", "generated/real-code"],
+    items: [
+      "connect/how",
+      "connect/bind",
+      "connect/generate-tests",
+      "connect/logs",
+      "connect/prove",
+    ],
+  },
+  {
+    label: "Workflows",
+    items: [
+      "workflows/find-a-race",
+      "workflows/design-first",
+      "workflows/start-from-code",
+      "workflows/ci",
+      "ai",
+    ],
   },
   {
     label: "Guides",
@@ -222,7 +238,6 @@ export const menu = [
       "local-studio",
       "vscode",
       "debug",
-      "ai",
       "generated/patterns",
       "generated/pattern-examples",
       "generated/modules",
@@ -239,6 +254,7 @@ export const menu = [
       "generated/properties",
       "generated/messaging",
       "generated/checking",
+      "generated/real-code",
       "generated/views",
       "generated/native-annotations",
       "generated/attached-models",

@@ -4,6 +4,7 @@
   "type": "module",
   "devDependencies": {
     "@qedo/trace": "file:../../../web/qedo-trace",
+    "typescript": "^5.9.0",
     "vitest": "^5.1.2"
   }
 }

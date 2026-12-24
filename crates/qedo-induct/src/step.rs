@@ -11,6 +11,7 @@ use qedo_core::ast::{
 };
 use qedo_core::Span;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::time::Instant;
 
 /// The position of a process that has ended.
 const DONE: i64 = -1;
@@ -58,6 +59,8 @@ pub struct Pick {
     /// What an example shows instead of the choice, such as the message at a
     /// position, with its type.
     pub shown: Option<(Ty, String)>,
+    /// Whether the model has a `pick` or a parameter for it.
+    pub written: bool,
 }
 
 /// Something that must hold on the way through a step.
@@ -423,6 +426,46 @@ impl<'a> System<'a> {
     pub fn state(&self) -> State {
         let symbol = |s: &Slot| (s.key.clone(), format!("v.{}", s.key));
         self.slots.iter().map(symbol).collect()
+    }
+
+    /// That each number of type `int` in a state is in a range, first without
+    /// those that this needs a quantifier for. A timer can go below the range,
+    /// so there is nothing about timers.
+    pub fn numbers(&self, cx: &mut Cx, state: &State, range: (i64, i64)) -> R<[String; 2]> {
+        let mut all = vec![];
+        for slot in &self.slots {
+            let (Holds::Value(ty) | Holds::Messages(ty)) = &slot.holds else {
+                continue;
+            };
+            let mut timers = cx.m.actors.iter().flat_map(|actor| {
+                let key = |timer| format!("{}.{timer}", actor.name);
+                actor.timers.iter().map(key)
+            });
+            if timers.any(|timer| timer == slot.key) {
+                continue;
+            }
+            let term = &state[&slot.key];
+            let one = |cx: &mut Cx, range: Option<(i64, i64)>| {
+                cx.int = range;
+                let one = match slot.actor {
+                    None => cx.assume_fits(ty, term),
+                    Some(a) => {
+                        let copies = cx.copies(a)?;
+                        cx.each(&copies, "Int", |cx, id| {
+                            cx.assume_fits(ty, &smt::select(term, id))
+                        })
+                    }
+                };
+                cx.int = None;
+                one
+            };
+            let fits = one(cx, Some(range))?;
+            if fits != one(cx, None)? {
+                all.push(fits);
+            }
+        }
+        let some = all.iter().filter(|fits| !fits.contains("(forall "));
+        Ok([smt::and(some), smt::and(&all)])
     }
 
     /// What the types say about a state.
@@ -910,7 +953,7 @@ impl<'a> Run<'_, 'a> {
         let copy = match channel.per {
             None => None,
             Some(a) => {
-                let copy = self.pick(&mut path, "queue", Ty::Actor(a));
+                let copy = self.unwritten(&mut path, "queue", Ty::Actor(a));
                 let has = self.cx.copies(a)?.has(&copy);
                 path.cond.push(has);
                 Some(copy)
@@ -933,7 +976,7 @@ impl<'a> Run<'_, 'a> {
 
     /// Any position of a queue that has a message.
     fn position(&mut self, path: &mut Path, queue: &Queue) -> String {
-        let at = self.pick(path, "message", Ty::Int);
+        let at = self.unwritten(path, "message", Ty::Int);
         let shown = (queue.message.clone(), queue.item(&at));
         if let Some(pick) = path.picks.last_mut() {
             pick.shown = Some(shown);
@@ -1107,8 +1150,9 @@ impl<'a> Run<'_, 'a> {
             if path.cond.iter().any(|c| c == "false") {
                 return Ok(vec![]);
             }
-            if self.done.len() > MOST_PATHS {
-                return self.cx.stop(self.cx.at, "steps with this many paths");
+            self.few(&self.done)?;
+            if self.cx.until.is_some_and(|until| Instant::now() >= until) {
+                return self.cx.stop(self.cx.at, "steps that there is no time for");
             }
             if path.state.values().any(|term| term.len() > LONGEST) {
                 let what = "a step that changes one queue or variable this many times";
@@ -1147,6 +1191,7 @@ impl<'a> Run<'_, 'a> {
                     let mut out = self.run(code, at + 1, yes, locals.clone(), scopes.clone())?;
                     path.cond.push(smt::not(&cond));
                     out.extend(self.run(code, *to, path, locals, scopes)?);
+                    self.few_yet(&out)?;
                     return Ok(out);
                 }
                 Op::Case(value, pattern, to) => {
@@ -1163,6 +1208,7 @@ impl<'a> Run<'_, 'a> {
                     // The scope of the case closes before the next one.
                     scopes.pop();
                     out.extend(self.run(code, *to, path, locals, scopes)?);
+                    self.few_yet(&out)?;
                     return Ok(out);
                 }
                 Op::For(names, domain, body) => {
@@ -1186,10 +1232,7 @@ impl<'a> Run<'_, 'a> {
                             path.cond.push(held.clone());
                             after.extend(self.run(body, 0, path, inner.clone(), vec![])?);
                             next.extend(join(&before, after));
-                            if next.len() > MOST_PATHS {
-                                let what = "steps with this many paths";
-                                return self.cx.stop(domain.span, what);
-                            }
+                            self.few(&next)?;
                         }
                         paths = next;
                     }
@@ -1207,6 +1250,23 @@ impl<'a> Run<'_, 'a> {
                 }
             }
             at += 1;
+        }
+    }
+
+    /// The same for paths that a `for` can still join. A search with a time
+    /// limit does without them.
+    fn few_yet(&self, paths: &[Path]) -> R<()> {
+        match self.cx.until {
+            Some(_) => self.few(paths),
+            None => Ok(()),
+        }
+    }
+
+    /// Fails if these paths through a step are too many.
+    fn few(&self, paths: &[Path]) -> R<()> {
+        match paths.get(MOST_PATHS) {
+            Some(_) => self.cx.stop(self.cx.at, "steps with this many paths"),
+            None => Ok(()),
         }
     }
 
@@ -1232,7 +1292,17 @@ impl<'a> Run<'_, 'a> {
             ty,
             name: name.into(),
             shown: None,
+            written: true,
         });
+        symbol
+    }
+
+    /// The same for a choice without a `pick` in the model.
+    fn unwritten(&mut self, path: &mut Path, name: &str, ty: Ty) -> String {
+        let symbol = self.pick(path, name, ty);
+        path.picks
+            .iter_mut()
+            .for_each(|pick| pick.written &= pick.symbol != symbol);
         symbol
     }
 
@@ -1379,7 +1449,7 @@ impl<'a> Run<'_, 'a> {
             return Ok(());
         };
         let ty = self.cx.ty(&var.ty)?;
-        let symbol = self.pick(path, name, ty.clone());
+        let symbol = self.unwritten(path, name, ty.clone());
         let fits = self.cx.assume_fits(&ty, &symbol)?;
         let value = Val::Term(ty, symbol.clone());
         let start = self.eval(path, &vec![], |cx, _| {

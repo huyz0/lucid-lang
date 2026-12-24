@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Z3, with one process for each question. A process could answer several,
 /// but many versions corrupt their memory on a `(reset)`.
@@ -20,6 +20,13 @@ pub struct Z3 {
 impl Z3 {
     /// The answer to each script, in their order. Uses every core.
     pub fn ask(&self, scripts: &[String]) -> Result<Vec<Answer>> {
+        self.ask_within(scripts, Duration::MAX)
+    }
+
+    /// The same, with this much time for all of them together. Those that get
+    /// none stay unknown.
+    pub fn ask_within(&self, scripts: &[String], time: Duration) -> Result<Vec<Answer>> {
+        let begun = Instant::now();
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
         let next = AtomicUsize::new(0);
         let answers = Mutex::new(vec![None; scripts.len()]);
@@ -29,7 +36,8 @@ impl Z3 {
                 let Some(script) = scripts.get(i) else {
                     return Ok(());
                 };
-                let answer = self.solve(script)?;
+                let left = time.saturating_sub(begun.elapsed());
+                let answer = self.solve(script, left)?;
                 answers.lock().expect("no thread panics")[i] = Some(answer);
             }
         };
@@ -44,9 +52,15 @@ impl Z3 {
         Ok(answers.into_iter().flatten().collect())
     }
 
-    fn solve(&self, script: &str) -> Result<Answer> {
+    fn solve(&self, script: &str, left: Duration) -> Result<Answer> {
+        // Z3 takes 0 as no limit.
+        let left = u32::try_from(left.as_millis()).unwrap_or(u32::MAX);
+        if left == 0 {
+            return Ok(Answer::Unknown("there was no time for it".into()));
+        }
+        let timeout = self.timeout.min(left);
         let mut child = Command::new(&self.program)
-            .args(["-in", "-smt2", &format!("-t:{}", self.timeout)])
+            .args(["-in", "-smt2", &format!("-t:{timeout}")])
             // Values in full, without names for parts of them.
             .args(["pp.max_depth=1000000", "pp.min_alias_size=1000000"])
             .stdin(Stdio::piped())
@@ -67,7 +81,8 @@ impl Z3 {
         let _ = input.write_all(with_right_values(script).as_bytes());
         drop(input);
         // Some versions ignore the limit on a few questions.
-        let limit = Duration::from_millis(u64::from(self.timeout) * 2 + 1000);
+        let limit = (u64::from(self.timeout) * 2).min(left.into()) + 1000;
+        let limit = Duration::from_millis(limit);
         let text = receive.recv_timeout(limit);
         // It stopped by itself, or never will.
         let _ = child.kill();

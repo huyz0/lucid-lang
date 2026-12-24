@@ -1,0 +1,68 @@
+---
+slug: /connect/how
+sidebar_label: 1. How a model meets your code
+---
+
+# How a model meets your code
+
+A model is like a recipe, and your code is the cake. A good recipe is nice, but you eat the cake! So did the baker follow the recipe?
+
+Qedo can’t taste, but it can compare your code with the model. This section of the docs shows how, with the cookie jar from [the basics](../learn/first-file.mdx).
+
+## Which part is which?
+
+The model and the code talk about the same things in different words:
+
+| In the model                          | In the code                                                    |
+| ------------------------------------- | -------------------------------------------------------------- |
+| a variable, such as `cookies`         | a field that holds the same number                             |
+| an action, such as `take`             | a method that does it                                          |
+| `when cookies > 0` is not true        | the method says no: it returns `false`, or fails with an error |
+| `Kid[1]`, the first of two equal kids | an argument that says who is asking, such as `take(1)`         |
+
+The names can be different. [Bind your code](bind.mdx) shows how to tell Qedo what belongs together.
+
+## Three ways to compare
+
+```text
+                  ┌──▶  play its stories   ──▶  tests  ──┐
+cookie-jar.qed  ──┼──▶  read its diary     ──▶  logs   ──┼──▶  your code
+                  └──▶  think it through   ──▶  proof  ──┘
+```
+
+**Play its stories.** Qedo makes up little stories from the model: “Kid 1 takes a cookie, then kid 2 takes one.” Your real jar plays each one, and must end up the same as the jar in the model. These are [generated tests](generate-tests.mdx).
+
+**Read its diary.** The real jar writes down everything that happens to it. Later Qedo reads the diary and asks: could this happen in the model? This is how you [check real runs](logs.mdx).
+
+**Think it through.** Qedo reads the code of one method and works out what it does with every jar and every kid. Nothing has to run. This is how you [prove a method](prove.mdx).
+
+## Who finds what?
+
+Here are three jars with a mistake:
+
+| Mistake                                        | Tests                         | Logs                           | Proof                                               |
+| ---------------------------------------------- | ----------------------------- | ------------------------------ | --------------------------------------------------- |
+| It hands out cookies when it is empty          | Found                         | Found, if a kid tries it       | Found                                               |
+| Two kids reach in at once, and it counts wrong | Not found: they take turns    | Found, if it happens that day  | It warns that calls can get in between, or gives up |
+| It never gives a cookie to kid number 7        | Not found: there are two kids | Not found: a “no” isn’t logged | Found                                               |
+
+No way finds everything, so they work well together.
+
+## Which one do I need?
+
+| You want to…                                        | Use                                                | Your code needs                                         |
+| --------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------- |
+| know that the code does what the model says         | [Generated tests](generate-tests.mdx). Start here. | A way to set it to a given state and look at it         |
+| check a program while many things happen at once    | [Logs](logs.mdx)                                   | One extra line where each step happens                  |
+| look for a race before it happens                   | [Finding a race](../workflows/find-a-race.mdx)     | The same line, and marks where somebody can get between |
+| be sure about one important method, for every input | [A proof](prove.mdx)                               | Nothing extra, but the method must be fairly simple     |
+
+## First check the recipe
+
+All of this only tells you that the code does what the model says. If the recipe says “add a cup of salt”, a baker who follows it makes a terrible cake.
+
+So run [`qedo check`](../command-line.md#find-bugs-qedo-check) on the model first. It tells you whether the model keeps its own rules. Whether those are the right rules is something only you can say.
+
+## Next
+
+[Bind your code](bind.mdx) connects the model to a real jar, in Go, Rust, TypeScript, Java or Kotlin.

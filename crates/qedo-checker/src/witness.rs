@@ -4,14 +4,16 @@
 //! it finds is shown as a mistake of the model only if the checker agrees.
 
 use crate::compile::compile_at;
-use crate::explore::{assumed, combinations, holds, initial_values};
-use crate::ir::{Check, Init, Instance, Model, Property, SlotInfo, SlotInit, E, K};
+use crate::exec::{some_successors, Only, Outcome};
+use crate::explore::{assumed, combinations, holds, initial_values, Trace, TraceStep};
+use crate::ir::{Check, Init, Instance, Model, Property, SlotInfo, SlotInit, UnitKind, E, K};
+use crate::report::render_trace;
 use crate::ty::Ty;
 use crate::value::{size, Names, Sym, Value};
 use crate::visit::walk;
 use qedo_core::Span;
-use qedo_induct::{Example, Held, Named, Part, Value as Found};
-use std::collections::{BTreeMap, HashMap};
+use qedo_induct::{Choice, Example, Held, Named, Part, Run, Step, Value as Found};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -26,6 +28,10 @@ const LONGEST: Duration = Duration::from_secs(2);
 /// The longest time for other starts than the first one, for all examples of a
 /// model together. Nothing more is listed after it either.
 const LONGEST_FOR_ALL: Duration = Duration::from_secs(10);
+
+/// The most results of one step that are kept while it is repeated. Its choices
+/// can have more values than that.
+const MOST_RESULTS: usize = 1 << 16;
 
 /// No more lists of values for one size once they have this many values
 /// together, with those inside of others and without shared lists.
@@ -75,17 +81,39 @@ impl<'a> Starts<'a> {
     /// tried, unless the values are too many to list or no time is left for
     /// that. Others are tried as [`MOST_WORK`] and the time allow.
     pub fn break_rule<'r>(&mut self, rule: impl Into<Named<'r>>, example: &Example) -> bool {
-        let rule = rule.into();
+        let trace = self.follow(rule.into(), &example.sizes, &example.before, &[]);
+        trace.is_some()
+    }
+
+    /// The run of the model that has the steps of one that the prover found, up to
+    /// the first state where `rule` is not true or has an error, if there is one:
+    /// how many steps it has, and its text. It looks for the start as
+    /// [`Starts::break_rule`] does.
+    pub fn run<'r>(&mut self, rule: impl Into<Named<'r>>, run: &Run) -> Option<(usize, String)> {
+        let trace = self.follow(rule.into(), &run.sizes, &run.start, &run.steps)?;
+        let (_, sized) = self.last.as_ref()?;
+        let mut text = String::new();
+        render_trace(&sized.as_ref()?.m, &trace, &mut text);
+        Some((trace.steps.len() - 1, text))
+    }
+
+    fn follow(
+        &mut self,
+        rule: Named,
+        sizes: &BTreeMap<String, i64>,
+        start: &[Held],
+        steps: &[Step],
+    ) -> Option<Trace> {
         let begun = Instant::now();
         let end = begun + self.left;
-        if self.last.as_ref().is_none_or(|(n, _)| *n != example.sizes) {
-            let sized = Size::new(self.src, self.ast, &example.sizes);
-            self.last = Some((example.sizes.clone(), sized));
+        if self.last.as_ref().is_none_or(|(n, _)| n != sizes) {
+            let sized = Size::new(self.src, self.ast, sizes);
+            self.last = Some((sizes.clone(), sized));
         }
         let sized = self.last.as_mut().and_then(|(_, sized)| sized.as_mut());
-        let breaks = sized.is_some_and(|sized| sized.breaks(rule, &example.before, end));
+        let trace = sized.and_then(|sized| sized.follow(rule, start, steps, end));
         self.left = self.left.saturating_sub(begun.elapsed());
-        breaks
+        trace
     }
 }
 
@@ -102,28 +130,53 @@ impl Size {
         Some(Size { m, lists, total })
     }
 
-    fn breaks(&mut self, rule: Named, found: &[Held], end: Instant) -> bool {
-        let parts = found
-            .iter()
-            .filter_map(|held| Some((name(&self.m, held)?, &held.value)));
-        let parts: HashMap<_, _> = parts.collect();
+    fn follow(
+        &mut self,
+        rule: Named,
+        start: &[Held],
+        steps: &[Step],
+        end: Instant,
+    ) -> Option<Trace> {
+        let parts = shown(&self.m, start);
         let slots = 0..self.m.slots.len();
         let fitting =
             slots.map(|k| self.fitting(k, parts.get(&self.m.slots[k].name).copied(), end));
-        let Some(fitting) = fitting.collect::<Option<Vec<_>>>() else {
-            return false;
-        };
+        let fitting = fitting.collect::<Option<Vec<_>>>()?;
         let m = &self.m;
-        let checks = checks(m, rule);
+        let checks = checks(m, rule, steps.is_empty());
+        let next = steps.iter().map(|step| Next {
+            name: &step.name,
+            by: step.by.as_ref(),
+            choices: &step.choices,
+            after: shown(m, &step.after),
+        });
+        let next: Vec<_> = next.collect();
         let (one, all) = tries(&fitting, checks.len());
         let one = one_changed(&fitting).take(one);
         let starts = in_turn(one, some_of_all(&fitting, all));
-        let end = end.min(Instant::now() + LONGEST);
+        let last = Instant::now() + LONGEST;
+        let end = end.min(last);
         let mut in_time = (0..)
             .zip(starts)
             .take_while(|(tried, _)| *tried == 0 || time_left(end));
-        in_time
-            .any(|(_, state)| matches!(assumed(m, &state), Ok(true)) && broken(m, &checks, &state))
+        let steps = in_time.find_map(|(_, state)| {
+            if !matches!(assumed(m, &state), Ok(true)) {
+                return None;
+            }
+            let mut run = vec![TraceStep {
+                unit: None,
+                events: vec![],
+                state: state.into(),
+            }];
+            let ends = |state: &[Value]| broken(m, &checks, state);
+            go_on(m, &next, &ends, last, &mut run).then_some(run)
+        })?;
+        let failure = error(m, &checks, &steps.last()?.state);
+        Some(Trace {
+            steps,
+            loop_start: None,
+            failure,
+        })
     }
 
     /// The values of a part of the state that fit an example. `None` if there
@@ -307,8 +360,121 @@ fn tries(choices: &[Rc<Vec<Value>>], checks: usize) -> (usize, usize) {
     }
 }
 
-/// What has to be true at the start for a rule, with the size of its frame.
-fn checks<'m>(m: &'m Model, rule: Named) -> Vec<(&'m E, usize)> {
+/// The value that an example shows for each part of a state, by the name that
+/// the checker has for it.
+fn shown<'f>(m: &Model, state: &'f [Held]) -> HashMap<String, &'f Found> {
+    let parts = state.iter();
+    let parts = parts.filter_map(|held| Some((name(m, held)?, &held.value)));
+    parts.collect()
+}
+
+/// What an example shows of a step.
+struct Next<'f> {
+    name: &'f str,
+    by: Option<&'f Found>,
+    choices: &'f [Choice],
+    /// The parts of the state after it.
+    after: HashMap<String, &'f Found>,
+}
+
+/// Whether a step with this many results so far can have more.
+fn go_on_with(results: usize, last: Instant) -> bool {
+    results < MOST_RESULTS && time_left(last)
+}
+
+/// Makes a run longer with steps to states that show these parts, until it is at
+/// an end, and says whether that worked. If a part is hidden, several states can
+/// fit. It gives up after `last`.
+fn go_on(
+    m: &Model,
+    next: &[Next],
+    ends: &dyn Fn(&[Value]) -> bool,
+    last: Instant,
+    run: &mut Vec<TraceStep>,
+) -> bool {
+    let state = run.last().expect("a run has a start").state.clone();
+    if ends(&state) {
+        return true;
+    }
+    let Some((step, next)) = next.split_first() else {
+        return false;
+    };
+    let explored = |e: &E| matches!(holds(m, e, 0, &state, &state, &[], false), Ok(true));
+    if !m.settings.constraint.iter().all(explored) {
+        return false;
+    }
+    let fits = |state: &[Value]| {
+        let mut slots = m.slots.iter().zip(state);
+        let shown = |slot: &SlotInfo| step.after.get(&slot.name);
+        slots.all(|(slot, value)| shown(slot).is_none_or(|part| is(m, part, value)))
+    };
+    let copy = |unit: usize| match (step.by, m.units[unit].owner) {
+        (Some(by), Some((a, copy))) => is(m, by, &Value::Actor(a, copy)),
+        _ => true,
+    };
+    let shown =
+        |choice: &Choice, value: &Value| !choice.value.has_formula() && is(m, &choice.value, value);
+    // A choice can have a great many values, so first only the one that the
+    // example shows in its place.
+    let in_place = |place: usize, mut values: Vec<Value>| {
+        let mut choices = step.choices.iter().filter(|choice| choice.written);
+        let choice = choices.nth(place);
+        let found = choice.and_then(|c| values.iter().position(|value| shown(c, value)));
+        found.map_or(vec![], |at| vec![values.swap_remove(at)])
+    };
+    // Then those that it shows anywhere. All of them if none is shown, since a
+    // choice can be hidden.
+    let anywhere = |_: usize, values: Vec<Value>| {
+        let shown = |value: &Value| step.choices.iter().any(|choice| shown(choice, value));
+        match values.iter().any(shown) {
+            true => values.into_iter().filter(shown).collect(),
+            false => values,
+        }
+    };
+    let all = |_: usize, values| values;
+    // The others come later, because one with many choices can take long.
+    let named = |unit: &usize| match m.units[*unit].kind {
+        UnitKind::Program { event, .. } => event.is_some_and(|e| m.syms.name(e) == step.name),
+        _ => false,
+    };
+    let (mut units, others): (Vec<_>, Vec<_>) = (0..m.units.len()).partition(named);
+    units.extend(others);
+    let more = |results: usize| go_on_with(results, last);
+    let mut tried = HashSet::new();
+    let passes: [(_, &dyn Fn(_, _) -> _); 3] =
+        [(true, &in_place), (true, &anywhere), (false, &all)];
+    for (some, of) in passes {
+        let only = Only { of, more: &more };
+        for unit in units.iter().copied().filter(|unit| !some || copy(*unit)) {
+            for step in some_successors(m, &state, unit, Some(only)) {
+                let Outcome::Next { state, events, .. } = step else {
+                    continue;
+                };
+                if !fits(&state) || !tried.insert(state.clone()) {
+                    continue;
+                }
+                run.push(TraceStep {
+                    unit: Some(unit as u32),
+                    events,
+                    state: state.into(),
+                });
+                if go_on(m, next, ends, last, run) {
+                    return true;
+                }
+                run.pop();
+                // Nothing is left to try if nothing is hidden.
+                if !time_left(last) {
+                    return false;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// What has to be true for a rule, with the size of its frame. Some rules are
+/// only about the start.
+fn checks<'m>(m: &'m Model, rule: Named, start: bool) -> Vec<(&'m E, usize)> {
     let named = m.properties.iter().filter(|p| p.name == rule.name);
     let mut rules: Vec<_> = named.collect();
     // A rule from another model can have its formula elsewhere.
@@ -316,21 +482,29 @@ fn checks<'m>(m: &'m Model, rule: Named) -> Vec<(&'m E, usize)> {
     if rules.iter().any(here) {
         rules.retain(here);
     }
-    let at_start = |one: &'m Instance| match &one.check {
-        Check::Invariant(e) | Check::Start(e) => Some((e, one.frame)),
+    let check = |one: &'m Instance| match &one.check {
+        Check::Invariant(e) => Some((e, one.frame)),
+        Check::Start(e) if start => Some((e, one.frame)),
         _ => None,
     };
-    rules
-        .into_iter()
-        .flat_map(|p| &p.instances)
-        .filter_map(at_start)
-        .collect()
+    let instances = rules.into_iter().flat_map(|p| &p.instances);
+    instances.filter_map(check).collect()
 }
 
-/// Whether a rule is not true or has an error in a state at the start.
+/// Whether a rule is not true or has an error in a state.
 fn broken(m: &Model, checks: &[(&E, usize)], state: &[Value]) -> bool {
     let held = |&(e, frame): &(&E, usize)| holds(m, e, frame, state, state, &[], false);
     !checks.iter().all(|check| matches!(held(check), Ok(true)))
+}
+
+/// The error that a broken rule has in a state, unless it is only not true.
+fn error(m: &Model, checks: &[(&E, usize)], state: &[Value]) -> Option<String> {
+    let held = |&(e, frame): &(&E, usize)| holds(m, e, frame, state, state, &[], false);
+    let first = checks
+        .iter()
+        .map(held)
+        .find(|held| !matches!(held, Ok(true)));
+    Some(first?.err()?.message)
 }
 
 /// The name that the checker has for a part of the state, if it has one.
@@ -509,6 +683,14 @@ var l: list of 0..2 max 3 = [2, 0]
 
     fn copy(actor: &str, key: Option<Found>) -> Found {
         Found::Actor(actor.into(), key.map(Box::new))
+    }
+
+    fn choice(name: &str, n: i128) -> Choice {
+        Choice {
+            name: name.into(),
+            value: Found::Int(n),
+            written: true,
+        }
     }
 
     #[test]
@@ -805,6 +987,226 @@ var l: list of 0..2 max 3 = [2, 0]
         starts.left = Duration::ZERO;
         assert!(!starts.break_rule("r", &example));
         assert!(starts.break_rule("q", &example));
+    }
+
+    #[test]
+    fn runs_that_the_model_makes() {
+        let src = "var x: 0..9 = any\nvar y: 0..9 = 0\naction Up:\n    x = x + 1\n\
+                   action Set:\n    pick n from 1..9\n    when n != x\n    y = n\n\
+                   expect \"r\": always x < 5 or y < 9\nexpect \"start\": x < 5\n\
+                   expect \"error\": always 1 / (y - 4) != 2\n\
+                   check:\n    explore only where x < 6\n";
+        let parsed = qedo_core::parse(src);
+        assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+        let state = |x: Option<i128>, y: Option<i128>| -> Vec<Held> {
+            let value = |n: Option<i128>| n.map_or(Found::Formula("f".into()), Found::Int);
+            let held = |name: &str, n| Held {
+                part: Part::Variable(name.into()),
+                copy: None,
+                value: value(n),
+            };
+            vec![held("x", x), held("y", y)]
+        };
+        let mut starts = Starts::new(src, &parsed.model);
+        let mut follow = |rule: &str, states: &[(Option<i128>, Option<i128>)]| {
+            let mut states = states.iter().map(|(x, y)| state(*x, *y));
+            let start = states.next().expect("a start");
+            let steps = states.map(|after| Step {
+                name: String::new(),
+                by: None,
+                choices: vec![],
+                after,
+            });
+            let run = Run {
+                sizes: BTreeMap::new(),
+                start,
+                steps: steps.collect(),
+            };
+            starts.run(rule, &run).map(|(_, text)| text)
+        };
+        let some = |x, y| (Some(x), Some(y));
+        let text = follow("r", &[some(4, 0), some(5, 0), some(5, 9)]);
+        let want = "    0. initial state: x = 4, y = 0\n    1. Up: x = 5\n    2. Set: y = 9\n";
+        assert_eq!(text.as_deref(), Some(want));
+        // The end is fine, there is no such start or step, or it goes on from
+        // where the model says to stop.
+        assert_eq!(follow("r", &[some(4, 0), some(5, 0), some(5, 8)]), None);
+        assert_eq!(follow("r", &[some(5, 9)]), None);
+        assert_eq!(follow("r", &[some(4, 0), some(5, 9)]), None);
+        assert_eq!(follow("r", &[some(5, 0), some(6, 0), some(6, 9)]), None);
+        assert!(follow("r", &[some(5, 0), some(5, 9)]).is_some());
+        // Only one of the states for the hidden parts goes on to the end.
+        let hidden = [(None, Some(0)), (Some(5), None), some(5, 9)];
+        assert_eq!(follow("r", &hidden).as_deref(), Some(want));
+        // A rule with an error is broken, and the text has the reason.
+        let text = follow("error", &[some(3, 0), some(3, 4)]).expect("a run");
+        assert!(
+            text.ends_with("1. Set: y = 4\n    division by zero\n"),
+            "{text}"
+        );
+        assert_eq!(follow("error", &[some(3, 0), some(3, 5)]), None);
+        // A rule about the start says nothing about the others.
+        assert!(follow("start", &[some(5, 0)]).is_some());
+        assert_eq!(follow("start", &[some(5, 0), some(5, 1)]), None);
+    }
+
+    #[test]
+    fn steps_that_lead_to_the_same_state() {
+        let src = "var x: 0..9 = 0\nvar y: 0..3 = 0\naction One:\n    x = 1\n\
+                   action Other:\n    x = 1\naction Pick:\n    pick n from 1..3\n    \
+                   y = n\naction Last:\n    when y == 3\n    x = 9\n\
+                   expect \"one\": always x != 1\nexpect \"nine\": always x != 9\n";
+        let parsed = qedo_core::parse(src);
+        assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+        let mut starts = Starts::new(src, &parsed.model);
+        let mut follow = |rule: &str, steps: &[(&str, Option<i128>)]| {
+            let held = |name: &str, value| Held {
+                part: Part::Variable(name.into()),
+                copy: None,
+                value,
+            };
+            let step = |&(name, x): &(&str, Option<i128>)| Step {
+                name: name.into(),
+                by: None,
+                choices: vec![],
+                after: Vec::from_iter(x.map(|n| held("x", Found::Int(n)))),
+            };
+            let run = Run {
+                sizes: BTreeMap::new(),
+                start: vec![held("x", Found::Int(0)), held("y", Found::Int(0))],
+                steps: steps.iter().map(step).collect(),
+            };
+            starts.run(rule, &run).map(|(_, text)| text)
+        };
+        // The action that the prover used is the one in the text.
+        for name in ["One", "Other"] {
+            let text = follow("one", &[(name, Some(1))]).expect("a run");
+            assert!(text.contains(&format!("1. {name}: x = 1")), "{text}");
+        }
+        // The first two choices fit too, but do not go on to the end.
+        let text = follow("nine", &[("Pick", None), ("Last", Some(9))]).expect("a run");
+        assert!(text.contains("1. Pick: y = 3\n"), "{text}");
+    }
+
+    #[test]
+    fn how_long_a_step_goes_on() {
+        let later = Instant::now() + LONGEST;
+        assert!(go_on_with(MOST_RESULTS - 1, later));
+        assert!(!go_on_with(MOST_RESULTS, later));
+        let now = Instant::now();
+        std::thread::sleep(Duration::from_millis(1));
+        assert!(!go_on_with(0, now));
+    }
+
+    #[test]
+    fn steps_with_many_choices() {
+        let src = "var x: 0..40000 = 0\nvar y: 0..40000 = 0\naction Add:\n    \
+                   pick n from 1..20000\n    pick k from 1..20000\n    x = x + n\n    \
+                   y = y + k\nexpect \"r\": always x + y != 12345\n";
+        let parsed = qedo_core::parse(src);
+        assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+        let state = |x: i128, y: i128| {
+            let held = |name: &str, n| Held {
+                part: Part::Variable(name.into()),
+                copy: None,
+                value: Found::Int(n),
+            };
+            vec![held("x", x), held("y", y)]
+        };
+        let mut starts = Starts::new(src, &parsed.model);
+        let mut follow = |choices: &[i128], x, y| {
+            let choices = choices.iter().map(|n| choice("n", *n));
+            let step = Step {
+                name: "Add".into(),
+                by: None,
+                choices: choices.collect(),
+                after: state(x, y),
+            };
+            let run = Run {
+                sizes: BTreeMap::new(),
+                start: state(0, 0),
+                steps: vec![step],
+            };
+            starts.run("r", &run).is_some()
+        };
+        // Together there are 400 million.
+        assert!(follow(&[12000, 345], 12000, 345));
+        // One that is not shown is among the first of all.
+        assert!(follow(&[1], 1, 12344));
+        assert!(!follow(&[12000, 344], 12000, 345));
+    }
+
+    #[test]
+    fn each_choice_is_tried_in_its_place() {
+        let names = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+        let mut src = "var x: 0..999999999 = 0\naction Set:\n".to_owned();
+        for name in names {
+            src += &format!("    pick {name} from 1..9\n");
+        }
+        // The first choice is the first digit.
+        let sum = names
+            .iter()
+            .skip(1)
+            .fold("a".to_owned(), |sum, name| format!("({sum}) * 10 + {name}"));
+        src += &format!("    x = {sum}\nexpect \"r\": always x == 0\n");
+        let parsed = qedo_core::parse(&src);
+        assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+        let state = |n| {
+            vec![Held {
+                part: Part::Variable("x".into()),
+                copy: None,
+                value: Found::Int(n),
+            }]
+        };
+        // In any other order these are 387 million.
+        let choices = names.iter().zip((1..=9).rev());
+        let step = Step {
+            name: "Set".into(),
+            by: None,
+            choices: choices.map(|(name, n)| choice(name, n)).collect(),
+            after: state(987654321),
+        };
+        let run = Run {
+            sizes: BTreeMap::new(),
+            start: state(0),
+            steps: vec![step],
+        };
+        assert!(Starts::new(&src, &parsed.model).run("r", &run).is_some());
+    }
+
+    #[test]
+    fn the_first_state_that_breaks_a_rule() {
+        let src = "actor P count 3:\n    var n: 0..9 = 0\n    action Up:\n        \
+                   pick k from 1..2\n        n = min(n + k, 9)\n\
+                   expect \"r\": always (sum p in P: p.n) < 2\n";
+        let parsed = qedo_core::parse(src);
+        assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+        let step = |by: i128, k: i128| Step {
+            name: "Up".into(),
+            by: Some(copy("P", Some(Found::Int(by)))),
+            choices: vec![choice("k", k)],
+            after: vec![],
+        };
+        let mut starts = Starts::new(src, &parsed.model);
+        let mut run = |steps: &[(i128, i128)]| {
+            let steps = steps.iter().map(|(by, k)| step(*by, *k)).collect();
+            let run = Run {
+                sizes: BTreeMap::new(),
+                start: vec![],
+                steps,
+            };
+            starts.run("r", &run)
+        };
+        let start = "    0. initial state: P[1].n = 0, P[2].n = 0, P[3].n = 0\n";
+        let (steps, text) = run(&[(2, 1), (3, 1), (3, 1)]).unwrap();
+        let want = format!("{start}    1. P[2].Up: P[2].n = 1\n    2. P[3].Up: P[3].n = 1\n");
+        assert_eq!((steps, text), (2, want));
+        let (steps, text) = run(&[(3, 2)]).unwrap();
+        assert_eq!(
+            (steps, text),
+            (1, format!("{start}    1. P[3].Up: P[3].n = 2\n"))
+        );
+        assert_eq!(run(&[]), None);
     }
 
     #[test]

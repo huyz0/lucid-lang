@@ -17,11 +17,13 @@ mod example;
 mod expr;
 mod model;
 mod query;
+mod run;
 mod smt;
 mod step;
 mod value;
 mod z3;
 
-pub use data::{Example, Held, Named, Part, Step, Value};
+pub use data::{Choice, Example, Held, Named, Part, Run, Step, Value};
 pub use query::{prove, Answer, Limits, Outcome, Report, Verdict};
+pub use run::{find, Ask, Bounds, Found, Searched, Setting};
 pub use z3::Z3;

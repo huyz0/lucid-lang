@@ -1,0 +1,252 @@
+---
+slug: /connect/prove
+sidebar_label: 5. Prove a method
+---
+
+import Tabs from "@theme/Tabs";
+import TabItem from "@theme/TabItem";
+
+# Prove a method
+
+Somewhere in the jar’s code, a grumpy programmer has hidden a line: kid number 7 never gets a cookie. Would you find it?
+
+The [tests](generate-tests.mdx) have two kids, so they never try number 7. The [diary](logs.mdx) has no line for a kid who got nothing. But Qedo can also read the code itself, and think about **every** kid and **every** jar at once.
+
+## What you need
+
+The `qedo` command and Z3, a free program that solves logic puzzles. [Install them](../command-line.md#install) if you haven’t yet. Then go to the folder of the [example](bind.mdx#get-the-example). Your language may need a little more:
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+Go 1.25 or newer.
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+Nothing more.
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+The package `typescript`, version 5 or 6. The example has it. In your own project, run `npm install --save-dev typescript@5` if it is missing or newer, and set `"strict": true` in `tsconfig.json`.
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+Nothing more. In your own project, it is different if the class uses a library. Then build the project first, and tell Qedo where the compiled classes are. Build again after every change, or Qedo reads the old code:
+
+```sh
+gradle classes
+export QEDO_JVM_CLASSPATH=build/classes/java/main
+```
+
+[More about it](../generated/flow-format.md#java-and-kotlin)
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+Nothing more.
+
+</TabItem>
+</Tabs>
+
+## Prove the good jar
+
+First take the jar as it is, without the grumpy line:
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+qedo prove cookie-jar.qed --lower --action Kid.take
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+qedo prove cookie-jar.qed --lower --action Kid.take
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```sh
+qedo prove cookie-jar.qed --lower --action Kid.take
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```sh
+qedo prove cookie-jar.qed --lower --action Kid.take
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```sh
+gradle classes
+qedo prove cookie-jar.qed --lower --action Kid.take
+```
+
+Qedo reads what the Kotlin compiler made, so build first.
+
+</TabItem>
+</Tabs>
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```text
+Jar Kid.take from compiler output, using z3
+PROVED Jar Kid.take (8 checks)
+  one call at a time: concurrent calls may interleave
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```text
+Jar Kid.take from compiler output, using z3
+PROVED Jar Kid.take (20 checks)
+  calls of this method cannot interleave: it needs &mut self
+  other code that writes these fields is not checked
+  assumes a call the model refuses may fail (overflow)
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```text
+Jar Kid.take from compiler output, using z3
+PROVED Jar Kid.take (9 checks)
+  calls of this method cannot interleave: JavaScript runs it to the end, since it never waits
+  other code that writes these fields is not checked
+  assumes cookies starts as a whole number within 2^53
+  assumes eaten starts as a whole number within 2^53
+  assumes kid is a whole number within 2^53
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```text
+Jar Kid.take from compiler output, using z3
+PROVED Jar Kid.take (8 checks)
+  one call at a time: concurrent calls may interleave
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```text
+Jar Kid.take from compiler output, using z3
+PROVED Jar Kid.take (8 checks)
+  one call at a time: concurrent calls may interleave
+```
+
+</TabItem>
+</Tabs>
+
+`--action` names the action to prove. `--lower` tells Qedo to read the code as the compiler understands it.
+
+**PROVED** means that the method `take` does what the action `take` says: with any number of cookies that the model allows, and for any kid. It says yes when the model says yes, and no when the model says no. And afterwards, both have the same number of cookies.
+
+The code never ran. Qedo followed every way through it, like following every path in a maze with your finger.
+
+The lines below say what the proof relies on. [They matter](#what-a-proof-cant-tell-you), so read them.
+
+## Add the grumpy line
+
+Put this at the start of `take`:
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```go
+if kid == 7 {
+	return false
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust
+if _kid == 7 {
+    return false;
+}
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```ts
+if (kid === 7) return false;
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+if (kid == 7) return false;
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```kotlin
+if (kid == 7) return false
+```
+
+</TabItem>
+</Tabs>
+
+[Run the tests](generate-tests.mdx#run-them) if you like. They still pass! Now try the proof again, with the same command. In Go it says this, and the other languages say nearly the same:
+
+```text
+Jar Kid.take from compiler output, using z3
+COUNTEREXAMPLE guard-1 ((pre_cookies 3)
+ (pre_eaten 0)
+ (arg_kid 7))
+  at …/jar.go:11
+```
+
+Caught! A **counterexample** is one case where the code and the model disagree:
+
+- `pre_` is the jar before the call: 3 cookies, and none eaten.
+- `arg_` is what the method was given: `kid` is 7.
+- `guard` is what they disagree about. The guard is the `when` of the action. The model says yes, and the code says no.
+- The last line says where to look in the code.
+
+Remove the line again, and the jar is proved.
+
+## What a proof can’t tell you
+
+- **It is about one method.** Another method could still steal cookies. Prove or test each one that changes the jar.
+- **Calls can get in between.** If the answer says `concurrent calls may interleave`, the proof is only for kids who take turns. With a lock around everything the method does, the line changes to `calls of this method cannot interleave`.
+- **It takes some things for granted.** Each line that starts with `assumes` is one of them.
+- **It can’t follow everything.** If a method is too complicated, Qedo says `UNSUPPORTED` and why. It never guesses. A small method that only does the counting is easier to prove than a big one that also talks to a database.
+
+So a proof doesn’t replace the tests. Use it for the few methods where a mistake would really hurt.
+
+## Try it yourself
+
+1. Make the jar count wrong: change the line that adds 1 to `eaten`, so that it adds 2. What does the proof say now?
+2. Make a **harmless** change: put `cookies` in a variable first, and use that variable in the check. Is the jar still proved?
+
+<details>
+<summary>Answers</summary>
+
+1. It says `update` instead of `guard`. Both the model and the code give the kid a cookie, but afterwards the jars look different: `expected_eaten` is 1 and `actual_eaten` is 2. The number of the kid may look odd. Qedo picked any number, because it goes wrong for every kid.
+2. Yes. Qedo compares what the method does, and not how it is written. You can tidy up the code and prove it again.
+
+</details>
+
+## Next
+
+You now know all three ways to compare a model with code. [How a model meets your code](how.mdx#which-one-do-i-need) helps you choose.
+
+Full details: [what a proof shows](../generated/flow-format.md#what-a-proof-shows), and [names that differ, and more about each language](../generated/native-annotations.md#proofs-from-compiler-output).
