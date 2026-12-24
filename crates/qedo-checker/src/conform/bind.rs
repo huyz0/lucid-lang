@@ -246,7 +246,7 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
             .expect("validated state name");
         init.push(if matches!(slot.ty, Ty::Bool) {
             match lang {
-                "java" => format!("(Boolean) s.state().get({k})"),
+                "java" => format!("(boolean) s.state().get({k})"),
                 "kt" => format!("s.state()[{k}] as Boolean"),
                 "rs" => format!("s.state[{k}].as_bool().unwrap()"),
                 "go" => format!("s.State[{k}].(bool)"),
@@ -525,7 +525,7 @@ fn arguments(m: &Model, key: &str) -> Result<Vec<(String, Kind)>, String> {
 fn argument(lang: &str, name: &str, kind: Kind) -> String {
     let k = format!("{name:?}");
     match (lang, kind) {
-        ("java", Kind::Bool) => format!("(Boolean) s.arg({k})"),
+        ("java", Kind::Bool) => format!("(boolean) s.arg({k})"),
         ("java", Kind::Int) => format!("Math.toIntExact((Long) s.arg({k}))"),
         ("kt", Kind::Bool) => format!("s.arg({k}) as Boolean"),
         ("kt", Kind::Int) => format!("Math.toIntExact(s.arg({k}) as Long)"),

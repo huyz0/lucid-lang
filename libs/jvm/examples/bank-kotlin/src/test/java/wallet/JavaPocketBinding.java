@@ -10,13 +10,13 @@ final class JavaPocketBinding implements Adapter {
   JavaPocketBinding(Pocket target) { this.target = target; }
 
   public void reset(Step s) {
-    target.reset(Math.toIntExact((Long) s.state().get("coins")), (Boolean) s.state().get("unlocked"));
+    target.reset(Math.toIntExact((Long) s.state().get("coins")), (boolean) s.state().get("unlocked"));
   }
 
   public void run(Step s) {
     String key = s.actor() == null ? s.step() : s.actor() + "." + s.step();
     boolean accepted = switch (key) {
-      case "earn" -> target.earn(Math.toIntExact((Long) s.arg("n")), (Boolean) s.arg("lucky"));
+      case "earn" -> target.earn(Math.toIntExact((Long) s.arg("n")), (boolean) s.arg("lucky"));
       case "flip" -> target.flip();
       case "spend" -> target.spend(Math.toIntExact((Long) s.arg("n")));
       default -> throw new IllegalArgumentException(key);

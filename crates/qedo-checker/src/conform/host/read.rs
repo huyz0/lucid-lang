@@ -537,12 +537,10 @@ fn params(lang: &str, n: Node, src: &str, names: &Names) -> (Vec<Param>, bool) {
 /// the one that the adapter gives.
 fn fits(lang: &str, ty: &str) -> (Vec<Kind>, bool) {
     let ty = short(ty);
-    let (boolean, int) = match lang {
-        "go" => ("bool", "int"),
-        "rs" => ("bool", "i64"),
-        "java" => ("boolean", "int"),
-        "kt" => ("Boolean", "Int"),
-        _ => ("boolean", "number"),
+    let boolean = match lang {
+        "go" | "rs" => "bool",
+        "kt" => "Boolean",
+        _ => "boolean",
     };
     let text = matches!(ty, "string" | "String" | "&str") || character(ty);
     let kinds = if text {
@@ -554,7 +552,14 @@ fn fits(lang: &str, ty: &str) -> (Vec<Kind>, bool) {
     } else {
         vec![Kind::Bool, Kind::Int]
     };
-    (kinds, ty == boolean || ty == int)
+    // TypeScript takes the first declaration that fits, not the closest one.
+    // Go and Rust have only one method of a name.
+    let exact = match lang {
+        "java" => matches!(ty, "boolean" | "int"),
+        "kt" => matches!(ty, "Boolean" | "Int"),
+        _ => false,
+    };
+    (kinds, exact)
 }
 
 /// The type that a method belongs to, without its type parameters.
@@ -1227,11 +1232,24 @@ mod tests {
             ("java", "class A { boolean f(int n) { return true; } void f(Coin c) {} void f(int... n) {} }"),
             ("java", "class A { void f(long n) {} void f(Object n) throws Full {} boolean f(int n) {} }"),
             ("kt", "class A { fun f(c: Coin) {}\n fun f(n: kotlin.Int): Boolean = true }"),
-            ("ts", "interface A { f(n: any): void; f(n: number): boolean }"),
+            ("java", "class A { void f(boolean b) {} boolean f(int n) {} void f(Object b) {} }"),
         ] {
             let host = find(lang, src);
             let gives = &host.method("f", &[Int]).unwrap().unwrap().gives;
             assert_eq!(*gives, Gives::Bool, "{src}");
+        }
+        let java = "class A { boolean f(boolean b) {} void f(Object b) {} void f(Boolean b) {} }";
+        let host = find("java", java);
+        assert_eq!(
+            host.method("f", &[Bool]).unwrap().unwrap().gives,
+            Gives::Bool
+        );
+        // TypeScript prefers the first one that fits, whatever its type.
+        for ts in [
+            "interface A { f(n: any): void; f(n: number): boolean }",
+            "interface A { f(n: number | string): boolean; f(n: number): void }",
+        ] {
+            assert!(find("ts", ts).method("f", &[Int]).is_err(), "{ts}");
         }
         // Callers do not see the declaration that has the body.
         let ts = "class A { m(a: number): boolean; m(a: string): void; m(a: any): any {} }";

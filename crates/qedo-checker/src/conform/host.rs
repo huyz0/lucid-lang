@@ -50,7 +50,7 @@ struct Param {
     /// The kinds of arguments that can go here. Only types that surely do not
     /// fit are left out: they show that a call means another method.
     fits: Vec<Kind>,
-    /// It has the very type that the adapter gives.
+    /// Java and Kotlin: it has the very type that the adapter gives.
     exact: bool,
     /// A call can leave it out.
     optional: bool,

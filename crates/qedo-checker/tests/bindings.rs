@@ -158,7 +158,7 @@ fn rejects_bad_contracts_before_emitting_source() {
     for (lang, cast) in [
         ("rs", "as_bool()"),
         ("kt", "as Boolean"),
-        ("java", "(Boolean)"),
+        ("java", "(boolean)"),
         ("ts", "as boolean"),
         ("go", ".(bool)"),
     ] {
@@ -532,7 +532,7 @@ fn arguments_follow_the_actor_id_in_the_order_of_the_model() {
         ),
         (
             "java",
-            r#"put(s.intId(), Math.toIntExact((Long) s.arg("b")), (Boolean) s.arg("a"))"#,
+            r#"put(s.intId(), Math.toIntExact((Long) s.arg("b")), (boolean) s.arg("a"))"#,
         ),
         (
             "kt",

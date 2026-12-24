@@ -100,7 +100,8 @@ In TypeScript the adapter waits for its promise.
 
 If a type has several methods of one name, the number and types of the arguments
 decide which one is meant. The command stops if several could take them and have
-different results.
+different results. In TypeScript that includes one whose type the command cannot tell:
+the compiler takes the first one that fits.
 
 A method can be missing in the files that the command reads, for example an inherited
 one, or a function of TypeScript whose type is in another file. In Kotlin and TypeScript the
