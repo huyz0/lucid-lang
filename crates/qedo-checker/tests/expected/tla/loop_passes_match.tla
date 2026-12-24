@@ -19,19 +19,39 @@ TypeOK ==
 Init ==
     /\ op = "up"
     /\ msg = [type |-> "Got", n |-> 0]
-    /\ All_pc = "b"
-    /\ Rest_pc = "b"
+    /\ All_pc = "start"
+    /\ Rest_pc = "start"
     /\ Some__pc = "start"
     /\ skip_ = FALSE
     /\ First_pc = "start"
-    /\ Fields_pc = "b"
+    /\ Fields_pc = "start"
     /\ OneField_pc = "start"
     /\ Later_pc = "b"
+
+All_start ==
+    /\ All_pc = "start"
+    /\ IF op = "up"
+       THEN /\ All_pc' = "a"
+            /\ UNCHANGED <<op, msg, Rest_pc, Some__pc, skip_, First_pc, Fields_pc, OneField_pc, Later_pc>>
+       ELSE /\ IF op = "down"
+               THEN /\ All_pc' = "b"
+                    /\ UNCHANGED <<op, msg, Rest_pc, Some__pc, skip_, First_pc, Fields_pc, OneField_pc, Later_pc>>
+               ELSE /\ FALSE
 
 All_b ==
     /\ All_pc = "b"
     /\ IF op = "up"
-       THEN /\ All_pc' = "b"
+       THEN /\ All_pc' = "a"
+            /\ UNCHANGED <<op, msg, Rest_pc, Some__pc, skip_, First_pc, Fields_pc, OneField_pc, Later_pc>>
+       ELSE /\ IF op = "down"
+               THEN /\ All_pc' = "b"
+                    /\ UNCHANGED <<op, msg, Rest_pc, Some__pc, skip_, First_pc, Fields_pc, OneField_pc, Later_pc>>
+               ELSE /\ FALSE
+
+All_a ==
+    /\ All_pc = "a"
+    /\ IF op = "up"
+       THEN /\ All_pc' = "a"
             /\ UNCHANGED <<op, msg, Rest_pc, Some__pc, skip_, First_pc, Fields_pc, OneField_pc, Later_pc>>
        ELSE /\ IF op = "down"
                THEN /\ All_pc' = "b"
@@ -39,12 +59,34 @@ All_b ==
                ELSE /\ FALSE
 
 All_process ==
+    \/ All_start
     \/ All_b
+    \/ All_a
+
+Rest_start ==
+    /\ Rest_pc = "start"
+    /\ IF op = "down"
+       THEN /\ Rest_pc' = "a"
+            /\ UNCHANGED <<op, msg, All_pc, Some__pc, skip_, First_pc, Fields_pc, OneField_pc, Later_pc>>
+       ELSE /\ IF TRUE
+               THEN /\ Rest_pc' = "b"
+                    /\ UNCHANGED <<op, msg, All_pc, Some__pc, skip_, First_pc, Fields_pc, OneField_pc, Later_pc>>
+               ELSE /\ FALSE
 
 Rest_b ==
     /\ Rest_pc = "b"
     /\ IF op = "down"
-       THEN /\ Rest_pc' = "b"
+       THEN /\ Rest_pc' = "a"
+            /\ UNCHANGED <<op, msg, All_pc, Some__pc, skip_, First_pc, Fields_pc, OneField_pc, Later_pc>>
+       ELSE /\ IF TRUE
+               THEN /\ Rest_pc' = "b"
+                    /\ UNCHANGED <<op, msg, All_pc, Some__pc, skip_, First_pc, Fields_pc, OneField_pc, Later_pc>>
+               ELSE /\ FALSE
+
+Rest_a ==
+    /\ Rest_pc = "a"
+    /\ IF op = "down"
+       THEN /\ Rest_pc' = "a"
             /\ UNCHANGED <<op, msg, All_pc, Some__pc, skip_, First_pc, Fields_pc, OneField_pc, Later_pc>>
        ELSE /\ IF TRUE
                THEN /\ Rest_pc' = "b"
@@ -52,7 +94,9 @@ Rest_b ==
                ELSE /\ FALSE
 
 Rest_process ==
+    \/ Rest_start
     \/ Rest_b
+    \/ Rest_a
 
 Some__start ==
     /\ Some__pc = "start"
@@ -92,10 +136,30 @@ First_process ==
     \/ First_start
     \/ First_b
 
+Fields_start ==
+    /\ Fields_pc = "start"
+    /\ IF msg.type = "Got"
+       THEN /\ Fields_pc' = "a"
+            /\ UNCHANGED <<op, msg, All_pc, Rest_pc, Some__pc, skip_, First_pc, OneField_pc, Later_pc>>
+       ELSE /\ IF msg.type = "Lost"
+               THEN /\ Fields_pc' = "b"
+                    /\ UNCHANGED <<op, msg, All_pc, Rest_pc, Some__pc, skip_, First_pc, OneField_pc, Later_pc>>
+               ELSE /\ FALSE
+
 Fields_b ==
     /\ Fields_pc = "b"
     /\ IF msg.type = "Got"
-       THEN /\ Fields_pc' = "b"
+       THEN /\ Fields_pc' = "a"
+            /\ UNCHANGED <<op, msg, All_pc, Rest_pc, Some__pc, skip_, First_pc, OneField_pc, Later_pc>>
+       ELSE /\ IF msg.type = "Lost"
+               THEN /\ Fields_pc' = "b"
+                    /\ UNCHANGED <<op, msg, All_pc, Rest_pc, Some__pc, skip_, First_pc, OneField_pc, Later_pc>>
+               ELSE /\ FALSE
+
+Fields_a ==
+    /\ Fields_pc = "a"
+    /\ IF msg.type = "Got"
+       THEN /\ Fields_pc' = "a"
             /\ UNCHANGED <<op, msg, All_pc, Rest_pc, Some__pc, skip_, First_pc, OneField_pc, Later_pc>>
        ELSE /\ IF msg.type = "Lost"
                THEN /\ Fields_pc' = "b"
@@ -103,12 +167,14 @@ Fields_b ==
                ELSE /\ FALSE
 
 Fields_process ==
+    \/ Fields_start
     \/ Fields_b
+    \/ Fields_a
 
 OneField_start ==
     /\ OneField_pc = "start"
     /\ IF msg.type = "Got" /\ msg.n = 1
-       THEN /\ OneField_pc' = "b"
+       THEN /\ OneField_pc' = "a"
             /\ UNCHANGED <<op, msg, All_pc, Rest_pc, Some__pc, skip_, First_pc, Fields_pc, Later_pc>>
        ELSE /\ IF msg.type = "Lost"
                THEN /\ OneField_pc' = "b"
@@ -121,9 +187,15 @@ OneField_b ==
     /\ OneField_pc' = "start"
     /\ UNCHANGED <<op, msg, All_pc, Rest_pc, Some__pc, skip_, First_pc, Fields_pc, Later_pc>>
 
+OneField_a ==
+    /\ OneField_pc = "a"
+    /\ OneField_pc' = "start"
+    /\ UNCHANGED <<op, msg, All_pc, Rest_pc, Some__pc, skip_, First_pc, Fields_pc, Later_pc>>
+
 OneField_process ==
     \/ OneField_start
     \/ OneField_b
+    \/ OneField_a
 
 Later_b ==
     /\ Later_pc = "b"

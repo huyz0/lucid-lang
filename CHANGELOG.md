@@ -41,6 +41,7 @@ If you used the repository before this release, these names, results and rules c
 - `ignore x` together with `engine simulate` no longer crashes. Simulated runs now tell states apart by every variable, so each run shown is real.
 - A `then` in one branch of an `if` or `match` no longer ends the names of the other branches. Using such a name there was an error.
 - A `when` after an `if` or `match` whose branches all end their step is no longer an error.
+- When both branches of an `if` end with a `then` of a different name and the same step follows, a process is now only at the name that it came by. It used to be at both, so a rule about one of them saw the other's states too, and `(progress)` on one counted for both.
 
 ### Mistakes that are now errors
 
