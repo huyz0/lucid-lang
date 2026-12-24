@@ -32,7 +32,9 @@ const BROKEN: &str = "crates/qedo-induct/tests/models/broken.qed";
 #[test]
 fn a_proof_for_every_size() {
     let want = "examples/lock.qed, for every N\nPROVED one at a time\n\
-        PROVED the holder works\nPROVED no step fails\nPROVED a step is always possible\n";
+        PROVED the holder works\nPROVED no step fails\nPROVED a step is always possible\n\n\
+        Summary\n  Checked for every N: is each rule true at the start, and still true after any \
+        step?\n  Proved: 4 rules, for runs of any length.\n";
     assert_eq!(induct(&[LOCK]), (Some(0), want.into(), String::new()));
     let bank = induct(&["examples/bank.qed"]);
     assert_eq!(bank.0, Some(0));
@@ -43,6 +45,7 @@ fn a_proof_for_every_size() {
         "\nnot covered: Bob can get everything: \
          a proof by induction does not cover what is possible\n"
     ));
+    assert!(bank.1.contains("\n  Not covered: 1 rule. "), "{}", bank.1);
 }
 
 #[test]
@@ -54,7 +57,13 @@ fn a_rule_without_a_proof() {
         "{out}"
     );
     assert!(out.contains("\n    step:   Worker["), "{out}");
-    assert!(out.contains("A state shown under NOT PROVED"), "{out}");
+    assert!(out.contains("\n  Not sure: 2 rules. "), "{out}");
+    let next = format!("\n  - `qedo check {ALONE}` tries every state for N in 1..3. ");
+    assert!(out.contains(&next), "{out}");
+    assert!(
+        out.contains(" --timeout-ms 20000 ") == out.contains("\nUNKNOWN"),
+        "{out}"
+    );
     // Two workers are needed to break the rule.
     let (code, out, _) = induct(&[ALONE, "--max-size", "1"]);
     assert_eq!(code, Some(2));
@@ -62,6 +71,7 @@ fn a_rule_without_a_proof() {
         out.contains("UNKNOWN one at a time: it may fail, but no example at a small size does\n"),
         "{out}"
     );
+    assert!(out.contains("`qedo induct --max-size 3 "), "{out}");
 }
 
 #[test]
@@ -72,6 +82,7 @@ fn a_rule_that_starts_broken() {
         out.contains("BROKEN starts busy: not true at the start\n    with N = 1\n"),
         "{out}"
     );
+    assert!(out.contains("\n  Broken: 1 rule. "), "{out}");
 }
 
 #[test]
@@ -108,7 +119,11 @@ fn mistakes_are_reported() {
     let (code, _, err) = induct(&[pools]);
     let line = std::fs::read_to_string(format!("../../{pools}")).unwrap();
     let line = 1 + line.lines().position(|l| l.contains(" pool ")).unwrap();
-    let why = format!("UNSUPPORTED {pools}:{line}: induction does not support pools yet\n");
+    let why = format!(
+        "UNSUPPORTED {pools}:{line}: induction does not support pools yet\n\
+        Nothing was checked, so this says nothing about the rules.\n\
+        `qedo check {pools}` tries every state of this size, and covers more kinds of models.\n"
+    );
     assert_eq!((code, err), (Some(2), why));
     let (code, _, err) = induct(&["examples/none.qed"]);
     assert_eq!(code, Some(2));
@@ -242,6 +257,20 @@ fn an_example_at_a_size_of_the_check() {
     assert!(err.contains("no initial state at a small size"), "{err}");
 }
 
+#[test]
+fn a_constant_to_sweep() {
+    let src = "const Names = {1, 2}\nconst N = 4\nconst M = 5\nvar n: 0..N = 0\naction Go:\n    \
+               n = 0\nexpect \"r\": always n <= M\n";
+    let (code, out, _) = induct_text("constant", src, &[]);
+    assert_eq!(code, Some(0));
+    assert!(out.contains("such as `N in 1..3`. "), "{out}");
+    // `check:` names it already.
+    let src = format!("{src}check:\n    N in 4..5\n");
+    let (code, out, _) = induct_text("constant", &src, &[]);
+    assert_eq!(code, Some(0));
+    assert!(out.ends_with("for runs of any length.\n"), "{out}");
+}
+
 /// Only one start breaks the rule, and the checker must read all of it.
 const FREE_START: &str = r#"type Color = red | green
 type Msg = Hi(n: 0..2, who: Color) | Bye
@@ -309,7 +338,12 @@ fn runs_with_parts_that_are_not_shown() {
     let run = |src: &str| {
         let (code, out, _) = induct(&["--steps", "3", &at("hidden.qed", src)]);
         assert_eq!(code, Some(1), "{out}");
-        out.lines().skip(1).map(str::to_owned).collect::<Vec<_>>()
+        let results = out.split("\n\nSummary\n").next().unwrap();
+        results
+            .lines()
+            .skip(1)
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
     };
     // The solver does not show `s`, so the checker looks for its value.
     let lines = run(
@@ -378,7 +412,7 @@ fn runs_that_break_a_rule() {
     let path = at("money.qed", MONEY);
     let (code, out, _) = induct(&["--steps", "2", &path]);
     assert_eq!(code, Some(1));
-    let lines: Vec<_> = out.lines().collect();
+    let lines: Vec<_> = out.lines().take_while(|l| !l.is_empty()).collect();
     // One step is enough, so there is no second one.
     let want = [
         &format!("{path}, runs of at most 2 steps"),
@@ -389,6 +423,9 @@ fn runs_that_break_a_rule() {
         "not covered: was: the search does not cover rules about a step",
     ];
     assert_eq!(lines, want);
+    let summary = "\n\nSummary\n  Checked for this size: does a run of at most 2 steps break a \
+                   rule?\n  Broken: 1 rule. ";
+    assert!(out.contains(summary), "{out}");
     let path = at("low.qed", &MONEY.replace("b != 111", "b < 1001"));
     let (code, out, _) = induct(&[&path, "--steps", "1"]);
     assert_eq!(code, Some(3));
@@ -402,6 +439,8 @@ fn runs_that_break_a_rule() {
         out.contains("UNKNOWN r: there was no time for longer runs\n"),
         "{out}"
     );
+    let more = "`qedo induct --steps 2 --time-limit 60s --timeout-ms 40000 ";
+    assert!(out.contains(more), "{out}");
     let only = MONEY.replace(
         "expect \"r\": always b != 111\nexpect \"a\": always a >= 0\n",
         "",

@@ -1,9 +1,11 @@
 //! `qedo induct`: proves the rules of a model for every size.
 
+use super::summary::{self, count_steps};
 use super::{loader, parse_args, read, usage};
 use qedo_checker::cli::parse_duration;
 use qedo_checker::value::Value;
 use qedo_checker::witness::Starts;
+use qedo_core::ast::{ExprKind, ItemKind};
 use qedo_induct::{
     find, prove, Ask, Bounds, Example, Found, Limits, Named, Run, Searched, Setting, Verdict, Z3,
 };
@@ -63,7 +65,8 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
     }
     let ms = args.value("--timeout-ms").unwrap_or("10000").parse::<u32>();
     let size = args.value("--max-size").unwrap_or("3").parse::<i64>();
-    let ([path], Ok(ms @ 1..), Ok(size @ 1..=8)) = (args.files.as_slice(), ms, size) else {
+    let ([path], Ok(ms @ 1..), Ok(size @ 1..=summary::LARGEST)) = (args.files.as_slice(), ms, size)
+    else {
         return usage();
     };
     let src = match read(path) {
@@ -91,12 +94,17 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
         program: "z3".into(),
         timeout: ms,
     };
-    let mut asked = 0;
+    let asked = summary::Asked {
+        path,
+        sizes: summary::sizes(&src, &parsed.model),
+        timeout: ms,
+    };
+    let mut sent = 0;
     let mut ask = |scripts: &[String], time: Duration| {
         if let Some(dir) = args.value("--smt-out") {
-            export(Path::new(dir), asked, scripts)?;
+            export(Path::new(dir), sent, scripts)?;
         }
-        asked += scripts.len();
+        sent += scripts.len();
         z3.ask_within(scripts, time)
     };
     let mut starts = Starts::new(&src, &parsed.model);
@@ -106,7 +114,7 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
             sizes: models.iter().map(setting).collect(),
             time,
         };
-        return search(path, &src, &parsed.model, &bounds, &mut ask, &mut starts);
+        return search(&asked, &src, &parsed.model, &bounds, &mut ask, &mut starts);
     }
     let limits = Limits {
         size,
@@ -124,11 +132,14 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
     let report = match prove(&src, &parsed.model, limits, &mut ask, &mut confirm) {
         Ok(Ok(report)) => report,
         Ok(Err((why, line))) => {
-            eprintln!("UNSUPPORTED {path}:{line}: {why}");
+            eprintln!(
+                "UNSUPPORTED {path}:{line}: {why}\n{}",
+                summary::nothing(&asked)
+            );
             return err;
         }
         Err(e) => {
-            eprintln!("ERROR {e}");
+            eprintln!("{}", summary::failed(&e));
             return err;
         }
     };
@@ -136,7 +147,6 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
         [] => println!("{path}, for this size"),
         swept => println!("{path}, for every {}", swept.join(" and ")),
     }
-    let mut stuck = false;
     let mut broken = false;
     for rule in &report.rules {
         let name = &rule.name;
@@ -148,19 +158,20 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
                 println!("BROKEN {name}: not true at the start\n    {}", more(state));
             }
             Verdict::NotInductive(step) => {
-                stuck = true;
                 println!("NOT PROVED {name}\n    {}", more(step));
             }
             Verdict::Unknown(why) => println!("UNKNOWN {name}: {why}"),
             Verdict::Skipped(why) => println!("not covered: {name}: {why}"),
         }
     }
-    if stuck {
-        println!(
-            "\nA state shown under NOT PROVED follows every rule that is proved, but may never\n\
-             occur. Then add a rule that excludes it. `qedo check` finds states that do occur."
-        );
-    }
+    let constant = parsed.model.items.iter().find_map(|item| match &item.kind {
+        ItemKind::Const { name, value } if matches!(value.kind, ExprKind::Int(_)) => {
+            Some(name.name.as_str())
+        }
+        _ => None,
+    });
+    let (rules, swept) = (&report.rules, &report.swept);
+    print!("{}", summary::proof(&asked, rules, swept, size, constant));
     if report.proved() {
         ExitCode::SUCCESS
     } else if broken {
@@ -172,13 +183,14 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
 
 /// Looks for short runs that break a rule.
 fn search(
-    path: &str,
+    asked: &summary::Asked,
     src: &str,
     ast: &qedo_core::ast::Model,
     bounds: &Bounds,
     ask: Ask,
     starts: &mut Starts,
 ) -> ExitCode {
+    let path = asked.path;
     let err = ExitCode::from(2);
     // The runs as the checker makes them.
     let mut runs = vec![];
@@ -191,19 +203,18 @@ fn search(
     let rules = match find(src, ast, bounds, ask, &mut confirm) {
         Ok(Ok(rules)) => rules,
         Ok(Err((why, line))) => {
-            eprintln!("UNSUPPORTED {path}:{line}: {why}");
+            eprintln!(
+                "UNSUPPORTED {path}:{line}: {why}\n{}",
+                summary::nothing(asked)
+            );
             return err;
         }
         Err(e) => {
-            eprintln!("ERROR {e}");
+            eprintln!("{}", summary::failed(&e));
             return err;
         }
     };
-    let count = |n: usize| match n {
-        1 => "1 step".to_owned(),
-        n => format!("{n} steps"),
-    };
-    println!("{path}, runs of at most {}", count(bounds.steps));
+    println!("{path}, runs of at most {}", count_steps(bounds.steps));
     let (mut broken, mut held, mut unknown) = (false, false, false);
     for Searched { name, span, found } in &rules {
         match found {
@@ -213,7 +224,7 @@ fn search(
                 let Some((_, (steps, text))) = shown else {
                     continue;
                 };
-                println!("BROKEN {name}: not true after {}", count(*steps));
+                println!("BROKEN {name}: not true after {}", count_steps(*steps));
                 if !run.sizes.is_empty() {
                     let sizes = run.sizes.iter().map(|(name, n)| format!("{name} = {n}"));
                     println!("    with {}", sizes.collect::<Vec<_>>().join(", "));
@@ -225,16 +236,21 @@ fn search(
             }
             Found::Nothing => {
                 held = true;
-                println!("HOLDS for {}: {name}", count(bounds.steps));
+                println!("HOLDS for {}: {name}", count_steps(bounds.steps));
             }
             Found::Unknown { steps, why } => {
                 unknown = true;
-                let known = steps.map(|n| format!("; no run of at most {} breaks it", count(n)));
+                let known =
+                    steps.map(|n| format!("; no run of at most {} breaks it", count_steps(n)));
                 println!("UNKNOWN {name}: {why}{}", known.unwrap_or_default());
             }
             Found::Skipped(why) => println!("not covered: {name}: {why}"),
         }
     }
+    print!(
+        "{}",
+        summary::search(asked, &rules, bounds.steps, bounds.time)
+    );
     match (broken, unknown, held) {
         (true, ..) => ExitCode::FAILURE,
         (_, false, true) => ExitCode::from(3),

@@ -24,6 +24,8 @@ mod value;
 mod z3;
 
 pub use data::{Choice, Example, Held, Named, Part, Run, Step, Value};
-pub use query::{prove, Answer, Limits, Outcome, Report, Together, Verdict};
+pub use query::{
+    prove, Answer, Limits, Outcome, Report, Together, Verdict, NO_DEADLOCK, NO_FAILURE,
+};
 pub use run::{find, Ask, Bounds, Found, Searched, Setting};
 pub use z3::Z3;
