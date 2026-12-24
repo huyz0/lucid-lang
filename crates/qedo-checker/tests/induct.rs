@@ -217,23 +217,74 @@ fn the_checker_agrees_with_each_proof() {
     assert!(proofs.into_inner() > 150);
 }
 
+/// Runs a model that is not in a file yet.
+fn induct_text(name: &str, src: &str, args: &[&str]) -> (Option<i32>, String, String) {
+    let file = format!("qedo-induct-{name}-{}.qed", std::process::id());
+    let path = std::env::temp_dir().join(file);
+    std::fs::write(&path, src).unwrap();
+    let out = induct(&[&[path.to_str().unwrap()], args].concat());
+    std::fs::remove_file(&path).unwrap();
+    out
+}
+
 #[test]
 fn an_example_at_a_size_of_the_check() {
-    let dir = std::env::temp_dir().join(format!("qedo-induct-sizes-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("four.qed");
     let src =
         "const N = 4\nassume N >= 4\nvar n: 0..9 = 0\nactor W count N:\n    action Go:\n        \
                when n < 9\n        n = n + 1\nexpect \"r\": always n < 5\n\
                check:\n    N in 4..5\n    deadlock off\n";
-    std::fs::write(&path, src).unwrap();
-    let path = path.to_str().unwrap();
-    let (code, out, _) = induct(&[path]);
+    let (code, out, _) = induct_text("sizes", src, &[]);
     assert_eq!(code, Some(2));
     assert!(out.contains("NOT PROVED r\n    with N = 4\n"), "{out}");
     // An explicit limit stays the limit.
-    let (code, _, err) = induct(&[path, "--max-size", "3"]);
+    let (code, _, err) = induct_text("sizes", src, &["--max-size", "3"]);
     assert_eq!(code, Some(2));
     assert!(err.contains("no initial state at a small size"), "{err}");
-    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Only one start breaks the rule, and the checker must read all of it.
+const FREE_START: &str = r#"type Color = red | green
+type Msg = Hi(n: 0..2, who: Color) | Bye
+type R = {b: 0..1, a: Color}
+const N = 2
+actor Keyed in {red, green}:
+    var k: 0..1 = any
+actor Alone:
+    var o: Keyed = any
+actor P count N (may crash):
+    var n: 0..2 = any
+    process:
+        then first
+        n = 1
+channel box per P: Msg max 1
+channel net: Msg max 2
+var c: Color or none = any
+var m: Msg = any
+var r: R = any
+var t: (0..1, Color) = any
+var s: set of 0..2 = any
+var f: map Color to 0..1 = any
+var l: list of 0..1 max 2 = any
+var p: P = any
+assume c != green and N >= 2
+expect "rule": always not (c == red and m == Hi(n: 2, who: green) and r.a == green and r.b == 1 and t == (1, green) and s == {0, 2} and f == {red: 0, green: 1} and l == [1, 0] and p == P[2] and P[2].n == 2 and Keyed[green].k == 1 and Alone.o == Keyed[green])
+check:
+    N in 1..2
+"#;
+
+#[test]
+fn a_broken_start_is_confirmed() {
+    let (code, out, _) = induct_text("free", FREE_START, &[]);
+    assert_eq!(code, Some(1), "{out}");
+    let start = "BROKEN rule: not true at the start\n    with N = 2\n    state: c = red, ";
+    assert!(out.contains(start), "{out}");
+    // The formulas allow this start, but the checker has an error there.
+    let src = "var x: 0..2 = any\naction A:\n    x = x\n\
+               assume x == 1 or (some i in {1, 2}: i / x > 5)\nexpect \"r\": always x == 1\n";
+    let (code, out, _) = induct_text("error", src, &[]);
+    assert_eq!(code, Some(2), "{out}");
+    assert!(
+        out.contains("UNKNOWN r: the checker does not confirm the example"),
+        "{out}"
+    );
 }

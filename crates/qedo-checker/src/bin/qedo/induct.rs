@@ -2,7 +2,8 @@
 
 use super::{loader, parse_args, read, usage};
 use qedo_checker::value::Value;
-use qedo_induct::{prove, Example, Limits, Verdict, Z3};
+use qedo_checker::witness::Starts;
+use qedo_induct::{prove, Example, Limits, Named, Verdict, Z3};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
@@ -77,7 +78,9 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
         asked += scripts.len();
         z3.ask(scripts)
     };
-    let report = match prove(&src, &parsed.model, limits, &mut ask) {
+    let mut starts = Starts::new(&src, &parsed.model);
+    let mut confirm = |rule: Named, found: &Example| starts.break_rule(rule, found);
+    let report = match prove(&src, &parsed.model, limits, &mut ask, &mut confirm) {
         Ok(Ok(report)) => report,
         Ok(Err((why, line))) => {
             eprintln!("UNSUPPORTED {path}:{line}: {why}");
