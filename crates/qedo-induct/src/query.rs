@@ -34,6 +34,22 @@ pub struct Limits {
     /// A question about an example with more bytes than this stays without an
     /// answer. The solver has no time limit while it reads one.
     pub text: usize,
+    /// Asks about each rule whether it holds at the start, and whether steps keep
+    /// it if all rules about single states hold before them, also those that are
+    /// not proved. So the rules are proved only if the report says that of every
+    /// one of them. A rule that is skipped does not help the others. Nothing is
+    /// said about errors in steps and about steps that are always possible.
+    pub together: Option<Together>,
+}
+
+/// Which rules a question about all of them together is about, by name.
+#[derive(Clone, Debug, Default)]
+pub struct Together {
+    /// Rules that are left out, so the others cannot need them.
+    pub without: BTreeSet<String>,
+    /// Rules that need no question, because they were proved with the same other
+    /// rules before. The report says that they are proved, if they are covered.
+    pub proved: BTreeSet<String>,
 }
 
 impl Default for Limits {
@@ -43,6 +59,7 @@ impl Default for Limits {
             named: vec![],
             writing: Duration::from_secs(10),
             text: 16 << 20,
+            together: None,
         }
     }
 }
@@ -765,12 +782,19 @@ impl<'a> Search<'_, 'a> {
     fn run(&mut self) -> R<Report> {
         let mut proof = Proof::new(self.m, BTreeMap::new())?;
         self.can_start()?;
+        let together = self.limits.together.clone();
         // Two rules can have the same name, so a rule is known by its position.
         let mut verdicts: Vec<(String, Option<Verdict>)> = vec![];
         let mut rules = vec![];
         for (name, source) in &self.m.rules {
             let skip = |why: String| Some(Verdict::Skipped(why));
             let verdict = match condition(source) {
+                _ if together
+                    .as_ref()
+                    .is_some_and(|of| of.without.contains(*name)) =>
+                {
+                    skip("it is left out".into())
+                }
                 Err(what) => skip(format!("a proof by induction does not cover {what}")),
                 Ok(formula) => {
                     proof.cx.was = false;
@@ -803,24 +827,47 @@ impl<'a> Search<'_, 'a> {
             let why = "a proof by induction does not cover monitors".into();
             verdicts.push(((*name).into(), Some(Verdict::Skipped(why))));
         }
-        // The rules that hold at the start and may be inductive together.
-        let (mut kept, first): (Vec<&Rule>, Vec<_>) = rules.iter().partition(|r| r.conserved);
+        // The rules that need no question any more.
+        let mut settled = BTreeSet::new();
+        for rule in &rules {
+            let name = rule.name.name;
+            if together.as_ref().is_some_and(|of| of.proved.contains(name)) {
+                verdicts[rule.at].1 = Some(Verdict::Proved);
+                settled.insert(rule.at);
+            }
+        }
+        // Whether the others can use a rule with this verdict.
+        let helps = |verdict: &Verdict| match verdict {
+            Verdict::Proved => true,
+            Verdict::Skipped(_) => false,
+            _ => together.is_some(),
+        };
+        // The rules that may be inductive together: those that hold at the start,
+        // and with `together` also the others. Rules about the start are here too,
+        // but are not used for anything.
+        let first = |r: &&Rule| !r.conserved && !settled.contains(&r.at);
+        let (first, mut kept): (Vec<&Rule>, Vec<_>) = rules.iter().partition(first);
         let starts: Vec<_> = first.iter().map(|r| Part::Start(r)).collect();
         for (rule, verdict) in first.iter().zip(self.check(&mut proof, &starts, &[])?) {
-            match verdict {
-                Verdict::Proved if rule.kind != Kind::Start => kept.push(rule),
-                other => verdicts[rule.at].1 = Some(other),
+            if helps(&verdict) {
+                kept.push(rule);
+            }
+            if rule.kind == Kind::Start || verdict != Verdict::Proved {
+                verdicts[rule.at].1 = Some(verdict);
+                settled.insert(rule.at);
             }
         }
         kept.sort_by_key(|r| r.at);
         loop {
             let states = kept.iter().filter(|r| r.kind == Kind::State);
             let states: Vec<&Rule> = states.copied().collect();
-            let steps: Vec<_> = states.iter().map(|r| Part::Step(r)).collect();
+            let asked = states.iter().filter(|r| !settled.contains(&r.at));
+            let asked: Vec<&Rule> = asked.copied().collect();
+            let steps: Vec<_> = asked.iter().map(|r| Part::Step(r)).collect();
             let checked = self.check(&mut proof, &steps, &states)?;
             let mut failed = false;
-            for (rule, verdict) in states.iter().zip(checked) {
-                if verdict != Verdict::Proved {
+            for (rule, verdict) in asked.iter().zip(checked) {
+                if !helps(&verdict) {
                     failed = true;
                     kept.retain(|r| r.at != rule.at);
                 }
@@ -831,21 +878,24 @@ impl<'a> Search<'_, 'a> {
             }
         }
         let steps = kept.iter().filter(|r| r.kind == Kind::Step);
+        let steps = steps.filter(|r| !settled.contains(&r.at));
         let mut rest: Vec<_> = steps.map(|r| (r.at, Part::Step(r))).collect();
         let mut add = |name: &str, verdict| {
             verdicts.push((name.into(), verdict));
             verdicts.len() - 1
         };
-        // A monitor runs with every step, and can fail there.
-        match self.m.monitors.is_empty() {
-            true => rest.push((add(NO_FAILURE, None), Part::Failure)),
-            false => {
-                let why = "a proof by induction does not cover monitors, which can fail";
-                add(NO_FAILURE, Some(Verdict::Skipped(why.into())));
+        if together.is_none() {
+            // A monitor runs with every step, and can fail there.
+            match self.m.monitors.is_empty() {
+                true => rest.push((add(NO_FAILURE, None), Part::Failure)),
+                false => {
+                    let why = "a proof by induction does not cover monitors, which can fail";
+                    add(NO_FAILURE, Some(Verdict::Skipped(why.into())));
+                }
             }
-        }
-        if self.m.deadlock {
-            rest.push((add(NO_DEADLOCK, None), Part::Deadlock));
+            if self.m.deadlock {
+                rest.push((add(NO_DEADLOCK, None), Part::Deadlock));
+            }
         }
         let parts: Vec<_> = rest.iter().map(|(_, part)| *part).collect();
         let checked = self.check(&mut proof, &parts, &kept)?;
