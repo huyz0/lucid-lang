@@ -11,14 +11,13 @@ import {
 } from "node:fs";
 import { dirname, join, normalize, posix } from "node:path";
 import { fileURLToPath } from "node:url";
-import { examples, groups } from "./pages.ts";
+import { examples, menu, pages } from "./pages.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "../..");
 const out = join(here, "docs/generated");
 const github = "https://github.com/huyz0/qedo";
 const read = (path: string) => readFileSync(join(repo, path), "utf8").replaceAll("\r\n", "\n");
-const pages = groups.flatMap((group) => group.pages);
 
 /** GitHub's anchor for a heading. Docusaurus makes the same one. */
 const anchor = (title: string) =>
@@ -27,6 +26,10 @@ const anchor = (title: string) =>
     .replace(/[^\p{L}\p{N}\s_-]/gu, "")
     .trim()
     .replace(/\s/g, "-");
+
+const listed = new Set(menu.flatMap(({ items }) => items));
+for (const { to } of [...pages, ...examples])
+  if (!listed.has(`generated/${to}`)) throw Error(`The menu does not have ${to}`);
 
 const targets = new Map<string, string>(pages.map((page) => [page.from, page.to + ".md"]));
 for (const page of examples)
