@@ -881,7 +881,7 @@ impl<'a> Search<'_, 'a> {
             return Ok(verdicts);
         }
         for mut size in self.named() {
-            let late = self.writing > self.limits.writing;
+            let late = self.limits.writing.checked_sub(self.writing).is_none();
             if late || open.is_empty() || self.error.is_some() {
                 break;
             }
