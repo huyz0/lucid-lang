@@ -6,7 +6,14 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 qedo=${QEDO:-qedo}
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+source=
+# Also puts back the source, in case the script stops while the jar is broken.
+clean() {
+    if [ -f "$work/source" ]; then cp "$work/source" "$source"; fi
+    rm -rf "$work"
+}
+trap clean EXIT
+trap 'exit 130' INT TERM
 
 try() { # source file, pattern of the check for an empty jar, adapter, cases, test command
     source=$1 guard=$2 adapter=$3 cases=$4
@@ -30,6 +37,7 @@ try() { # source file, pattern of the check for an empty jar, adapter, cases, te
     status=0
     "$@" >"$work/out" 2>&1 || status=$?
     cp "$work/source" "$source"
+    rm "$work/source"
     if [ $status != 1 ] || ! grep -q "accepted disabled action" "$work/out"; then
         cat "$work/out"
         echo "The broken jar must fail"

@@ -22,7 +22,7 @@ Today, `qedo bind` needs code that can answer three questions. Your class rarely
 | “How do you look now?”     | A method that tells its state, such as `observe()`                                       |
 | “Can this happen? Do it.”  | A method for each action. It returns `true` when it did it, and `false` when it refused. |
 
-The model has limits too. Its variables must be numbers or `true` and `false`, and what happens must be an `action`, not a `process`. An action can have parameters, such as `take(n: 1..2)` to take one or two cookies at once. Your method gets them after the number of the kid. The code can be in Go, Rust, TypeScript, Java or Kotlin.
+The model has a limit too: its variables must be numbers or `true` and `false`. The code can be in Go, Rust, TypeScript, Java or Kotlin.
 
 If your code does not fit, you can still [write the adapter by hand](../generated/real-code.md#generated-tests), or [check its logs](../generated/real-code.md) instead.
 
@@ -34,7 +34,7 @@ You need the [`qedo` command](../command-line.md#install). The jar is in Qedo’
 git clone https://github.com/huyz0/qedo
 ```
 
-Choose your language here. The other examples on the site will follow.
+Choose your language here. All the other code on these pages then switches to that language too.
 
 <Tabs groupId="language">
 <TabItem value="go" label="Go">
@@ -43,12 +43,16 @@ Choose your language here. The other examples on the site will follow.
 cd qedo/examples/cookie-jar/go
 ```
 
+You need [Go](https://go.dev) 1.22 or newer.
+
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```sh
 cd qedo/examples/cookie-jar/rust
 ```
+
+You already have Rust if you installed `qedo` with it.
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
@@ -57,7 +61,7 @@ cd qedo/examples/cookie-jar/rust
 cd qedo/examples/cookie-jar/typescript
 ```
 
-The example uses Qedo’s TypeScript library from the same repository, so build that once. It needs [Node.js](https://nodejs.org) 20.16, 22.3 or newer:
+The example uses Qedo’s TypeScript library from the same repository, so build that once. It needs [Node.js](https://nodejs.org) 22.12 or newer:
 
 ```sh
 (cd ../../../web && npm ci && npm run build -w qedo-trace)
@@ -71,12 +75,16 @@ npm install --no-package-lock
 cd qedo/examples/cookie-jar/java
 ```
 
+You need Java 17 or newer and [Gradle](https://gradle.org/install/) 8.
+
 </TabItem>
 <TabItem value="kotlin" label="Kotlin">
 
 ```sh
 cd qedo/examples/cookie-jar/kotlin
 ```
+
+You need Java 17 or newer and [Gradle](https://gradle.org/install/) 8.
 
 </TabItem>
 </Tabs>
@@ -106,6 +114,8 @@ You know most of this from [the shape of a model](../learn/shape.mdx). These par
 - `actor Kid count 2` means that there are two kids, `Kid[1]` and `Kid[2]`. Both can `take`.
 - `done when` says that an empty jar is a fine way to end, so it is not a deadlock.
 - `@location` on the first line says where the real code is. The path starts at the folder of the model. In the other languages only this line is different.
+
+An action can also have parameters, such as `take(n: 1..2)` to take one or two cookies at once. Your method gets them after the number of the kid. Two things do not work with `qedo bind` yet: a [`process`](../generated/language.md#processes), and an actor that has names instead of numbers, such as `actor Kid in Kids`.
 
 A line that starts with `@` is an **annotation**. It tells Qedo about the code, and changes nothing about the model.
 
@@ -348,6 +358,8 @@ Real code has its own names. Say them with annotations in the model:
 
 - `@bind("Shelf")` before `model` names the type. Before an action, it names the method, as in `@bind("Grab")`.
 - `@reset` and `@observe` name the other two methods.
+
+The adapter is named after the type, so it is now called `ShelfBinding`. Use that name in your test too.
 
 [Native annotations](../generated/native-annotations.md#syntax) lists them all.
 

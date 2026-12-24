@@ -196,7 +196,7 @@ export const examples: { to: string; title: string; intro: string; models: Examp
 /** The menu. It follows the reader: learn the idea, connect it to code, use it
  * every day, then look things up. The pages above are under generated/. */
 export const menu = [
-  { label: "Start here", items: ["getting-started", "generated/examples"] },
+  { label: "Start here", items: ["getting-started"] },
   {
     label: "Learn the basics",
     items: ["learn/first-file", "learn/shape", "learn/prove"],
@@ -208,6 +208,7 @@ export const menu = [
   {
     label: "Guides",
     items: [
+      "generated/examples",
       "generated/studio-guide",
       "local-studio",
       "vscode",

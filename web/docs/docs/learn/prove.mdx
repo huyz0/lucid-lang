@@ -13,6 +13,8 @@ Qedo has two ways to answer. `qedo check` **tries** everything that can happen i
 
 The proof does not run in Studio, so you need the `qedo` command, and a free program called Z3 that solves logic puzzles. [Install them](../command-line.md#install) first.
 
+You don’t want to install anything yet? Just read on. This page shows what the commands print.
+
 ## A jar of any size
 
 Save this file as `any-jar.qed`:
@@ -51,7 +53,11 @@ It is the jar that [Ana and Ben share](shape.mdx), with two new things:
 - `const Size = 3` is a number that never changes while the world runs. Here it is the size of the jar.
 - `check:` tells Qedo which sizes to try: 1, 2, 3 and 4.
 
+Studio tries the four sizes too, but shows one at a time. To see another one, open **State graph** and choose it from the list that starts with `Size=1`.
+
 ## Check: try everything
+
+Open a terminal in the folder where you saved the file, and type:
 
 ```sh
 qedo check any-jar.qed
@@ -128,6 +134,12 @@ PROVED a step is always possible
 
 Now it is true for a jar of ten, a jar of a thousand, and every other jar.
 
+:::note
+
+There is also a command called `qedo prove`. It does a different job: it proves that a method in your code does what the model says. To prove the model itself, use `qedo induct`.
+
+:::
+
 ## Which one do I use?
 
 Start with `qedo check`. If it finds a problem, the problem is real, and you see how it happens. When everything passes and you want to be sure about every size, use `qedo induct`.
@@ -146,7 +158,7 @@ Start with `qedo check`. If it finds a problem, the problem is real, and you see
 <details>
 <summary>Answers</summary>
 
-1. In a jar of two, `check` shows how it breaks in one step: Ana takes one cookie and suddenly has two. `induct` says `NOT PROVED`. This time the problem is real, which is why it helps to run `check` first.
+1. In a jar of one, Ana’s two cookies don’t even fit, so `check` reports a runtime error. In a jar of two, it shows how the rule breaks in one step: Ana takes one cookie and suddenly has two. `induct` says `NOT PROVED`. This time the problem is real, which is why it helps to run `check` first.
 2. Only `check`, which now tries two more jars. `induct` had already covered them.
 
 </details>

@@ -4,7 +4,7 @@ slug: /getting-started
 
 # Get started
 
-In a few minutes you will read a small model, find its bug and fix it. You can do all of it in the browser.
+In a few minutes you will read a small model, find its bug and fix it. You can do all of it in the browser. Is this your first model ever? [Your first file](learn/first-file.mdx) starts even simpler, with a jar of cookies.
 
 ## Read a model
 
