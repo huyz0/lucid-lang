@@ -6,6 +6,8 @@ use super::{Holds, Host, Kind, Method, Param};
 pub(in crate::conform) struct Call<'a> {
     /// The actor, if it has several copies: then the number of the copy.
     pub actor: Option<&'a str>,
+    /// What tells its copies apart: a number, or a name of the model.
+    pub copy: Kind,
     pub args: &'a [(String, Kind)],
 }
 
@@ -35,6 +37,7 @@ impl Kind {
         match self {
             Self::Bool => "true or false",
             Self::Int => "a whole number",
+            Self::Name => "text",
         }
     }
 }
@@ -84,34 +87,45 @@ impl Call<'_> {
     fn kind(&self, from: From) -> Option<Kind> {
         match from {
             From::Context => None,
-            From::Actor => Some(Kind::Int),
+            From::Actor => Some(self.copy),
             From::Argument(i) => Some(self.args[i].1),
         }
+    }
+
+    /// What tells the copies of the actor apart, for a message.
+    pub fn number(&self) -> String {
+        let what = match self.copy {
+            Kind::Name => "name",
+            _ => "number",
+        };
+        format!("the {what} of the {}", self.actor.unwrap_or_default())
     }
 
     /// Whether a parameter is called like the actor, or the number of any copy.
     fn names_actor(&self, param: &Param) -> (bool, bool) {
         let name = plain(&param.name);
         let actor = plain(self.actor.unwrap_or_default());
-        let own = name == actor || name == format!("{actor}id");
-        (own, own || name == "id" || name == "actor")
+        let named = self.copy == Kind::Name;
+        let own = name == actor
+            || name == format!("{actor}id")
+            || named && name == format!("{actor}name");
+        (
+            own,
+            own || name == "id" || name == "actor" || named && name == "name",
+        )
     }
 
     /// Says what goes into a parameter if its name does not say that.
     pub fn guess(&self, from: From, param: &Param) -> Option<String> {
         match from {
             // Go: the body cannot read `_`.
-            From::Actor if param.name == "_" => Some(format!(
-                "The method does not use the number of the {}.",
-                self.actor.unwrap_or_default()
-            )),
+            From::Actor if param.name == "_" => {
+                Some(format!("The method does not use {}.", self.number()))
+            }
             From::Context => None,
             _ if param.blank() => None,
-            From::Actor => {
-                let actor = self.actor.unwrap_or_default();
-                (!self.names_actor(param).1)
-                    .then(|| format!("{} is the number of the {actor}.", param.name))
-            }
+            From::Actor => (!self.names_actor(param).1)
+                .then(|| format!("{} is {}.", param.name, self.number())),
             From::Argument(i) => {
                 let name = &self.args[i].0;
                 (plain(name) != plain(&param.name))
@@ -167,8 +181,11 @@ impl Call<'_> {
                     let param = &params[*i];
                     let (actor, any) = self.names_actor(param);
                     // `id?: string` can be the id of something else.
-                    let number = matches!(param.holds, Holds::Number(_));
-                    let any = any && !own && (param.required() || number);
+                    let sure = match self.copy {
+                        Kind::Name => param.holds != Holds::Other && param.holds.takes(Kind::Name),
+                        _ => param.holds.number().is_some(),
+                    };
+                    let any = any && !own && (param.required() || sure);
                     given[*i].is_none() && (actor || any)
                 })
             };
@@ -234,7 +251,8 @@ impl Call<'_> {
             let hint = match self.actor {
                 Some(actor) if left.len() == 1 && !given.contains(&Some(From::Actor)) => {
                     format!(
-                        "If that is the number of the {actor}, call it {}. Otherwise bind",
+                        "If that is {}, call it {}. Otherwise bind",
+                        self.number(),
                         actor.to_lowercase()
                     )
                 }
@@ -262,7 +280,7 @@ impl Call<'_> {
                 let wanted = kind.shown();
                 let what = match from {
                     From::Argument(i) => format!("the parameter {} of the action", self.args[i].0),
-                    _ => format!("the number of the {}", self.actor.unwrap_or_default()),
+                    _ => self.number(),
                 };
                 let name = if param.blank() {
                     "a parameter"

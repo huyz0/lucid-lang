@@ -24,6 +24,6 @@ describe.skipIf(!qedo)("the desk example", () => {
 
   it("generated tests find the forgetful desk", async () => {
     const r = await runTests(tests(), () => new DeskBinding(new Forgetful()));
-    expect(r.summary).toContain("(finish): expected helped = [1], the code has []");
+    expect(r.summary).toContain('(finish): expected helped = ["ana"], the code has []');
   });
 });

@@ -92,6 +92,7 @@ impl Attachment {
         if let Some(key) = self.0.keys().find(only_tests) {
             return Err(format!("only generated tests can use {key}"));
         }
+        bind::action_ids(m)?;
         let bindings = self.directives(lang, &source, false)?;
         bind::generate(m, lang, &bindings)?;
         Ok(project::Project::attached(path, source, model, bindings))
@@ -277,7 +278,7 @@ pub fn discover(m: &Model, go: bool, base: &str) -> Result<String, String> {
             .join(" ")
     );
     let mut used = std::collections::BTreeSet::new();
-    for key in bind::action_ids(m)?.keys() {
+    for key in bind::action_keys(m)? {
         let mut name = key.rsplit('.').next().unwrap().to_owned();
         if go {
             name.get_mut(..1)

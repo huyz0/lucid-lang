@@ -764,7 +764,7 @@ fn numbers_that_a_type_cannot_hold_are_refused() {
     assert_eq!(
         refused("java", 128, "1..2", &java("byte")).unwrap(),
         "Kid.put: Jar.put takes byte, which cannot hold every value of the number of the \
-         actor, from 1 to 128. \
+         Kid, from 1 to 128. \
                  Give it a smaller range in the model, or bind a small method that takes a larger type"
     );
 }
@@ -820,15 +820,15 @@ fn arguments_of_other_kinds_are_refused_by_name() {
              // @qedo.observe see\n// @qedo.action put put",
         )
     };
-    for ty in ["bool", "-2147483648..-2147483647", "2147483646..2147483647"] {
+    for ty in [
+        "bool",
+        "Mood",
+        "-2147483648..-2147483647",
+        "2147483646..2147483647",
+    ] {
         assert!(generate(ty).is_ok(), "{ty}");
     }
-    for ty in [
-        "Mood",
-        "2147483647..2147483648",
-        "(bool, bool)",
-        "0..1 or none",
-    ] {
+    for ty in ["2147483647..2147483648", "(bool, bool)", "0..1 or none"] {
         let error = generate(ty).unwrap_err();
         assert!(
             error.starts_with("put: the parameter k must be"),
@@ -2015,4 +2015,370 @@ fn reset_knows_names_that_differ_only_in_style() {
     let code = bind::generate(&m, "java", source).unwrap();
     let call = &code[code.find("target.r(").unwrap()..];
     assert!(call.find("\"n\"") < call.find("\"the_cap\""), "{code}");
+}
+
+const NAMES: &str = "model \"Jar\"
+type Name = ana | ben
+var n: 0..3 = 3
+var last: Name = any
+actor Kid in Name:
+    action take(to: Name):
+        when n > 0
+        last = to
+actor Seat in {3, -1}:
+    action sit:
+        n = 0
+";
+
+/// The adapter for [`NAMES`] and a type with these members.
+fn names(lang: &str, members: &str) -> Result<String, String> {
+    let [reset, take, sit] = match lang {
+        "go" => ["Reset", "Take", "Sit"],
+        _ => ["reset", "take", "sit"],
+    };
+    let source = format!(
+        "// @qedo.model Jar Jar\n// @qedo.package jar\n// @qedo.reset {reset}\n\
+         // @qedo.action Kid.take {take}\n// @qedo.action Seat.sit {sit}\n{members}"
+    );
+    bind::generate(&model(NAMES), lang, &source)
+}
+
+#[test]
+fn names_go_into_text_and_enums() {
+    for (lang, members, lines) in [
+        (
+            "java",
+            "class Jar { int n; String last; void reset(int n, String last) {}
+             boolean take(String to, CharSequence kid) { return true; } boolean sit(int id) { return true; } }",
+            [
+                "target.reset(Math.toIntExact((Long) s.state().get(\"n\")), (String) s.state().get(\"last\"));",
+                "target.take((String) s.arg(\"to\"), (String) s.id());",
+                "target.sit(Math.toIntExact((Long) s.id()));",
+            ],
+        ),
+        (
+            "java",
+            "class Jar { enum Name { ana, ben } int n; Name last; void reset(int n, Name last) {}
+             boolean take(Jar.Name kid, Other to) { return true; } boolean sit(long seat) { return true; } }",
+            [
+                "Jar.Name.valueOf((String) s.state().get(\"last\")));",
+                "target.take(Jar.Name.valueOf((String) s.id()), Other.valueOf((String) s.arg(\"to\")));",
+                "target.sit((long) s.id());",
+            ],
+        ),
+        (
+            "kt",
+            "enum class Name { ana, ben }
+             class Jar(var n: Int, var last: Name) { fun reset(n: Int, last: Name?) {}
+             fun take(kid: String?, to: Name): Boolean = true\n fun sit(seat: Int): Boolean = true }",
+            [
+                " Name.valueOf(s.state()[\"last\"] as String))",
+                "target.take(s.id() as String, Name.valueOf(s.arg(\"to\") as String))",
+                "target.sit(Math.toIntExact(s.id() as Long))",
+            ],
+        ),
+        (
+            "ts",
+            "type Name = \"ana\" | 'ben';
+             class Jar { n = 1; last = \"\"; reset(n: number, last: Name) {}
+             take(kid: string, to?: Name | undefined): boolean { return true } sit(seat: number): boolean { return true } }",
+            [
+                "s.state[\"last\"] as \"ana\" | \"ben\");",
+                "take(s.id as \"ana\" | \"ben\", arg(s, \"to\") as \"ana\" | \"ben\");",
+                "sit(s.id as number);",
+            ],
+        ),
+        (
+            "go",
+            "type Name string\ntype Jar struct { n int; last Name }\nfunc (j *Jar) Reset(n int, last Name) {}
+             func (j *Jar) Take(name string, to Name) bool { return true }\nfunc (j *Jar) Sit(seat int8) bool { return true }",
+            [
+                " Name(s.State[\"last\"].(string)))",
+                "Take(s.ID.(string), Name(s.Arg(\"to\").(string)))",
+                "Sit(int8(s.ID.(float64)))",
+            ],
+        ),
+        (
+            "rs",
+            "struct Jar { n: i64, last: String }\nimpl Jar { fn reset(&mut self, n: i64, last: &str) {}
+             fn take<'a>(&mut self, kid: &'a str, to: String) -> bool { true } fn sit(&mut self, seat: i8) -> bool { true } }",
+            [
+                "s.state[\"last\"].as_str().unwrap());",
+                "take(s.id.as_ref().ok_or(\"missing ID\")?.as_str().ok_or(\"expected a name\")?, \
+                 s.arg(\"to\")?.as_str().ok_or(\"expected a name\")?.to_owned())",
+                "ok_or(\"expected a number\")? as i8)",
+            ],
+        ),
+    ] {
+        let code = names(lang, members).unwrap();
+        for line in lines {
+            assert!(code.contains(line), "{line}\n{code}");
+        }
+        assert!(!code.contains(" is the name of"), "{code}");
+    }
+}
+
+#[test]
+fn a_union_with_text_still_takes_numbers() {
+    for (ty, id, k) in [
+        (
+            "string | number",
+            "s.id as number",
+            "arg(s, \"k\") as number",
+        ),
+        (
+            "bigint | \"all\"",
+            "BigInt(s.id as number)",
+            "BigInt(arg(s, \"k\") as number)",
+        ),
+    ] {
+        let jar = format!("export class Jar {{ put(id?: {ty}, k: {ty}, big: 'x' | boolean): void {{}} shake() {{}} }}");
+        let code = kids("ts", 2, "1..2", &jar).unwrap();
+        assert!(
+            code.contains(&format!("const a0 = {id}; const a1 = {k};")),
+            "{code}"
+        );
+    }
+    // An optional one takes a name too, but not a type that nobody knows.
+    let take = |id: &str| {
+        let jar = format!("class Jar {{ n = 1; last = \"\"; reset(n: number, last: string) {{}} take(to: string, id?: {id}): boolean {{ return true }} sit(id: number): boolean {{ return true }} }}");
+        names("ts", &jar).unwrap()
+    };
+    for id in [
+        "string | number",
+        "\"ana\" | \"ben\" | 3",
+        "boolean | string",
+        "string",
+    ] {
+        assert!(take(id).contains(", s.id as "), "{id}");
+    }
+    for id in ["number", "Key"] {
+        assert!(
+            take(id).contains("// take does not take the name of the Kid."),
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn an_enum_is_found_where_the_code_finds_it() {
+    let java = |around: &str, within: &str, ty: &str| {
+        let jar = format!("{around} class Jar {{ {within} int n; String last; void reset(int n, String last) {{}} boolean take({ty} kid, String to) {{ return true; }} boolean sit(int id) {{ return true; }} }}");
+        names("java", &jar)
+    };
+    let (kid, zoo) = ("enum Kid { ana, ben }", "class Zoo { enum Kid { cem } }");
+    for (around, within, ty, path) in [
+        (format!("{kid} {zoo}"), "", "Kid", "Kid.valueOf("),
+        (format!("{kid} {zoo}"), "", "Zoo.Kid", "Zoo.Kid.valueOf("),
+        (format!("{kid} {zoo}"), kid, "Kid", "Jar.Kid.valueOf("),
+        (zoo.to_owned(), "", "Kid", "Zoo.Kid.valueOf("),
+        (String::new(), "", "KID", "(String)"),
+        (String::new(), "", "java.lang.Object", "(String)"),
+        (String::new(), "", "java.io.Serializable", "(String)"),
+    ] {
+        let code = java(&around, within, ty).unwrap();
+        assert!(
+            code.contains(&format!("target.take({path}")),
+            "{path} {code}"
+        );
+    }
+    let two = format!("{zoo} class Farm {{ enum Kid {{ dana }} }}");
+    assert!(java(&two, "", "Kid")
+        .unwrap_err()
+        .contains("takes kid as Kid"));
+    for (companion, path) in [
+        ("", "Jar.Companion.Kid.valueOf"),
+        (" Kids", "Jar.Kids.Kid.valueOf"),
+    ] {
+        let code = names("kt", &format!(
+            "class Jar(var n: Int, var last: String) {{ companion object{companion} {{ enum class Kid {{ ana, ben }} }}
+             fun reset(n: Int, last: String) {{}}
+             fun take(kid: Kid, to: String): Boolean = true
+             fun sit(seat: Int): Boolean = true\n}}"
+        ));
+        assert!(code.as_ref().unwrap().contains(path), "{code:?}");
+    }
+    let alias = "type Name = String;\nstruct Jar { n: i64, last: String }\nimpl Jar { fn reset(&mut self, n: i64, last: &str) {}
+                 fn take(&mut self, kid: Name, to: &str) -> bool { true } fn sit(&mut self, seat: i8) -> bool { true } }";
+    let code = names("rs", alias).unwrap();
+    assert!(
+        code.contains("ok_or(\"expected a name\")?.to_owned(), s.arg"),
+        "{code}"
+    );
+}
+
+#[test]
+fn names_do_not_go_into_other_types() {
+    let java = |take: &str| {
+        format!("class Jar {{ int n; String last; void reset(int n, String last) {{}} {take} boolean sit(int id) {{ return true; }} }}")
+    };
+    let go = |take: &str| {
+        format!(
+            "type Name int\ntype Jar struct {{ n int; last string }}
+             func (j *Jar) Reset(n int, last string) {{}}
+             func (j *Jar) Take({take}) bool {{ return true }}
+             func (j *Jar) Sit(seat int) bool {{ return true }}"
+        )
+    };
+    let that = "Bind a small method that takes that";
+    for (lang, code, wanted, advice) in [
+        (
+            "java",
+            java("boolean take(int kid, String to) { return true; }"),
+            "takes kid as int, but the name of the Kid is text",
+            that,
+        ),
+        (
+            "java",
+            java("boolean take(String kid, char to) { return true; }"),
+            "takes to as char, but the parameter to of the action is text",
+            that,
+        ),
+        (
+            "go",
+            go("kid, to Name"),
+            "takes kid as Name, but the name of the Kid is text",
+            that,
+        ),
+        (
+            "go",
+            go("kid model.Name, to string"),
+            "takes model.Name, but the name of the Kid is text",
+            "Bind a small method that takes a string",
+        ),
+        (
+            "java",
+            java("boolean take(String who, String to) { return true; }"),
+            "also takes who, which the action does not have",
+            "If that is the name of the Kid, call it kid. Otherwise bind a small method without it",
+        ),
+    ] {
+        let method = if lang == "go" { "Take" } else { "take" };
+        let error = names(lang, &code).unwrap_err();
+        assert_eq!(error, format!("Kid.take: Jar.{method} {wanted}. {advice}"));
+    }
+    for string in ["std::string::String", "impl ToString"] {
+        let code = format!(
+            "struct Jar {{ n: i64, last: String }} impl Jar {{
+             fn reset(&mut self, n: i64, last: String) {{}}
+             fn take(&mut self, kid: {string}, to: &str) -> bool {{ true }}
+             fn sit(&mut self, seat: i64) -> bool {{ true }} }}"
+        );
+        let code = names("rs", &code).unwrap();
+        assert!(!code.contains("does not take"), "{code}");
+    }
+    for no_text in ["&i64", "&mut str", "&mut String", "Box<str>"] {
+        let code = format!(
+            "struct Jar {{ n: i64, last: String }} impl Jar {{
+             fn reset(&mut self, n: i64, last: String) {{}}
+             fn take(&mut self, kid: {no_text}, to: &str) -> bool {{ true }}
+             fn sit(&mut self, seat: i64) -> bool {{ true }} }}"
+        );
+        assert!(names("rs", &code).is_err(), "{no_text}");
+    }
+    // Only an enum has a constant for each name.
+    for (declared, constant) in [
+        ("enum Name { ana, ben }", true),
+        ("@Deprecated enum Name { ana, ben }", true),
+        ("class Name {}", false),
+        ("final class Name {}", false),
+        ("interface Name {}", false),
+    ] {
+        let code = java("boolean take(Name kid, String to) { return true; }");
+        let found = names("java", &format!("{declared} {code}"));
+        assert_eq!(found.is_ok(), constant, "{declared} {found:?}");
+        assert!(!constant || found.unwrap().contains("Name.valueOf("));
+    }
+    for (declared, constant) in [
+        ("enum class Name { ana, ben }", true),
+        ("internal enum class Name { ana, ben }", true),
+        ("class Name", false),
+        ("data class Name(val text: String)", false),
+        ("interface Name", false),
+    ] {
+        let code = "class Jar { var n = 3; var last = \"\"\n fun reset(n: Int, last: String) {}\n\
+                    fun take(kid: Name, to: String): Boolean = true\n\
+                    fun sit(id: Int): Boolean = true\n}";
+        let found = names("kt", &format!("{declared}\n{code}"));
+        assert_eq!(found.is_ok(), constant, "{declared} {found:?}");
+        assert!(!constant || found.unwrap().contains("Name.valueOf("));
+    }
+    // It takes numbers too, and a `String` object of TypeScript does not.
+    let take = |lang: &str, code: &str| {
+        let m = model(
+            "model \"Jar\"\nvar n: 0..3 = 3\nactor Kid count 2:\n    action take:\n        n = 1\n",
+        );
+        let source =
+            "// @qedo.package jar\n// @qedo.model Jar Jar\n// @qedo.action Kid.take take\n";
+        bind::generate(&m, lang, &format!("{source}{code}"))
+    };
+    // Nothing tells one actor apart from others.
+    let one =
+        model("model \"Jar\"\nvar n: 0..3 = 3\nactor Kid:\n    action take:\n        n = 1\n");
+    let source = "// @qedo.model Jar Jar\n// @qedo.action Kid.take take\n";
+    let bind = |take: &str| {
+        bind::generate(
+            &one,
+            "java",
+            &format!("{source}class Jar {{ int n; void take({take}) {{}} }}"),
+        )
+    };
+    let code = bind("").unwrap();
+    assert!(!code.contains("does not take"), "{code}");
+    assert!(bind("int kid").is_err());
+    let rust = "struct Jar { n: i64 } impl Jar { fn take(&mut self, kid: impl ToString) {} }";
+    let code = take("rs", rust).unwrap();
+    assert!(code.contains("self.0.take(u32::"), "{code}");
+    let error = take("ts", "class Jar { n = 3; take(kid: String) {} }").unwrap_err();
+    assert!(error.contains("takes kid as String"), "{error}");
+    let code = names("java", &java("boolean take(String to) { return true; }")).unwrap();
+    assert!(
+        code.contains("// take does not take the name of the Kid.\n"),
+        "{code}"
+    );
+    let code = names("go", &go("kid any, to string")).unwrap();
+    assert!(code.contains("Take(s.ID.(string), "), "{code}");
+}
+
+#[test]
+fn models_that_a_test_cannot_follow_are_refused_with_advice() {
+    let error = |src: &str| {
+        let m = model(&format!("model \"Jar\"\nvar n: 0..3 = 3\n{src}"));
+        let source = "// @qedo.model Jar Jar\n// @qedo.action Kid.take take\n\
+                      class Jar { int n; boolean take(int id) { return true; } }";
+        bind::generate(&m, "java", source).unwrap_err()
+    };
+    let handler = "type Msg = Hello | Bye\nchannel net: Msg max 1\nactor Kid count 2:\n    \
+                   action take:\n        send Hello on net\n    on Hello from net:\n        n = 1\n";
+    for (src, start, end) in [
+        (
+            "actor Kid count 2:\n    process:\n        n = 1\n",
+            "Kid has a process, whose steps other actors can come between. ",
+            " with `qedo verify`",
+        ),
+        (
+            handler,
+            "Kid has steps for messages, crashes or time. ",
+            " with `qedo verify`",
+        ),
+        (
+            "actor Kid count 2:\n    var had: 0..1 = 0\n    action take:\n        had = 1\n",
+            "code cannot be bound to Kid[1].had, a variable of an actor: ",
+            "as a map if the actor has several copies",
+        ),
+        (
+            "actor Kid in {(1, 2), (2, 1)}:\n    action take:\n        n = 0\n",
+            "the copies of Kid are neither names nor whole numbers of 32 bits",
+            "or write the adapter by hand",
+        ),
+        (
+            "actor Kid in {true, false}:\n    action take:\n        n = 0\n",
+            "the copies of Kid are neither names",
+            "by hand",
+        ),
+    ] {
+        let error = error(src);
+        assert!(error.starts_with(start), "{error}");
+        assert!(error.ends_with(end), "{error}");
+    }
 }

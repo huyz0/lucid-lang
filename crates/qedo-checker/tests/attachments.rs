@@ -349,3 +349,40 @@ fn discovery_leaves_out_a_reset_with_overloads() {
         }
     }
 }
+
+#[test]
+fn names_of_a_module_come_from_the_main_model() {
+    let p = Project::new("module-names");
+    p.write(
+        "lib.qed",
+        "model \"Lib\"\ntype Kid = ana | ben\nvar n: 0..3 = 3\naction give(to: Kid):\n    n = 2\n\
+         actor Child in Kid:\n    action take:\n        n = 1\n",
+    );
+    let code = "// @qedo.model Jar Jar\n// @qedo.action KEY\n\
+                class Jar { int n; void take(String child) {} void give(String to) {} }";
+    let bind = ["bind", "main.qed", "Jar.java"];
+    let main = |kid: &str| {
+        let text = format!("model \"Jar\"\n{kid}\nvar n: 0..3 = 3\n");
+        p.write("main.qed", &text);
+    };
+    let advice = "is a name of a module, which code does not know. Declare the type in this \
+                  model and give it to the module using `with`";
+    main("use \"lib.qed\" as L with n = n");
+    for key in ["L.Child.take take", "L.give give"] {
+        p.write("Jar.java", &code.replace("KEY", key));
+        let error = p.cli(&bind, false);
+        assert!(error.contains(&format!("L.ana {advice}")), "{error}");
+    }
+    main("type Name = ana | ben\nuse \"lib.qed\" as L with n = n, Kid = Name");
+    p.write(
+        "Jar.java",
+        &code.replace("KEY", "L.Child.take take\n// @qedo.action L.give give"),
+    );
+    let adapter = p.cli(&bind, true);
+    for call in [
+        "var a0 = (String) s.id()",
+        "var a0 = (String) s.arg(\"L.to\")",
+    ] {
+        assert!(adapter.contains(call), "{adapter}");
+    }
+}

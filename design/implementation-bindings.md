@@ -52,7 +52,7 @@ The generated adapter shows the result:
 | Parameter of the method | What it takes |
 | --- | --- |
 | Called like a parameter of the action | that argument |
-| Called like the actor (`kid`, `kidId`), or else `id` or `actor` | the number of the copy, from 1, if the actor is declared with `count`. An optional `id` or `actor` takes it only if its type is a number. |
+| Called like the actor (`kid`, `kidId`), or else `id` or `actor` | the number of the copy, from 1, if the actor is declared with `count`. For `actor Kid in Name`, with `type Name = ana \| ben`, it is the name of the copy, and `name` and `kidName` take it too. An optional parameter called `id`, `actor` or `name` takes it only if its type fits. |
 | The only one left | the only argument left. If the actor has a number, that must have its place already. The adapter has a comment that says so. |
 | The only one of a method for an action without parameters | the number of the copy. The adapter has a comment that says so. |
 | `context.Context` in Go | `context.Background()`. This works for the methods of reset and observe too. |
@@ -71,6 +71,17 @@ says so, and all copies call the method in the same way.
 Whole numbers are converted to the declared type of number, such as `uint8` or a type made from it
 in Go, `long` in Java, `bigint` in TypeScript and `usize` in Rust. The command stops if that type
 cannot hold every value of the model, or if it is no number, such as a string or a list.
+
+Names of the model, such as `ana` of `type Name = ana | ben`, go into parameters of these types:
+
+| Language | Types for a name |
+| --- | --- |
+| Go | `string`, or a type made from it, such as `type Kid string` |
+| Rust | `&str`, `String` |
+| TypeScript | `string`, or a union such as `"ana" \| "ben"` that has every name of the model |
+| Java, Kotlin | `String`, or an enum whose constants have the very names of the model. One of another package needs its package at the parameter, such as `people.Kid`. |
+
+For an enum of Go or Rust, bind a small method that takes a string.
 
 The method of reset takes every variable of the model, and nothing else that has no default.
 If every variable has a parameter of its name, the names decide. Otherwise the parameters take the
@@ -130,10 +141,10 @@ starts with a new object, and the test compares its state before the first step,
 A `reset` without parameters is called for its effect only. It can hide that a new object starts in
 a wrong state. So [annotations in the model](native-annotations.md#discovery) and `qedo attach` find a method
 by the name `reset` only if its parameters have the names of the variables, or no names, as an interface of Go allows. Otherwise name it. If the model has several initial states, the code must
-take them: name a method with a parameter for each variable, all of them true or false or
-whole numbers. `qedo bind` stops if a variable has several initial values and nothing sets it.
+take them: name a method with a parameter for each variable, all of them true or false,
+whole numbers or names. `qedo bind` stops if a variable has several initial values and nothing sets it.
 
-[`examples/desk.qed`](../examples/desk.qed) has a list, a set and `none`, and types without methods for tests in
+[`examples/desk.qed`](../examples/desk.qed) has actors with names, a list, a set and `none`, and types without methods for tests in
 [Go](../libs/go/examples/desk/desk.go), [Rust](../crates/qedo-trace/desk/desk.rs),
 [TypeScript](../web/qedo-trace/desk/desk.ts),
 [Kotlin](../libs/jvm/examples/bank-kotlin/src/main/kotlin/desk/Desk.kt) and
@@ -232,12 +243,23 @@ names. Resolve action identity by actor type and action name, then dispatch the
 copy ID at runtime. The compiler of the target project checks method visibility,
 arity and types. No reflection or changes to production bytecode are needed.
 
-The first version targets deterministic action models with numeric actor copies and
-synchronous snapshots. Variables that a method of reset takes must be Boolean or integers, and
+Models can have actions, and actors whose copies have numbers or names.
+Variables that a method of reset takes, and parameters of actions, must be Boolean, names or integers, and
 their ranges and the configured bounds for plain integers
-must fit signed 32-bit values for portability. Process labels, channels, keyed actors,
-and nondeterministic outcomes need explicit adapters or further design. Parameters of
-actions are Boolean or whole numbers of 32 bits.
+must fit signed 32-bit values for portability.
+
+`qedo bind` stops at a model that a test with one method call at a time cannot follow, and says why.
+
+| In the model | What to do |
+| --- | --- |
+| A process, whose steps other actors can come between | Write what one method does as one action. To check the steps of real runs, [log them](../skills/qedo/references/conformance.md) and use `qedo verify`. |
+| Messages, crashes and time | The same |
+| A variable in an actor | Declare it at the top of the model, as a map if the actor has several copies |
+| An argument, or a variable that a method of reset takes, with names of a type that a module declares | Declare the type in the model, and give it to the module using `with` |
+| Copies or parameters that are tuples, records or other values | Use names or numbers, or write the adapter by hand |
+
+A test that only compares a variable with names of a module expects them as the module has them, such as `L.ana`.
+
 The existing handwritten Adapter API remains available.
 
 ### Host conventions
