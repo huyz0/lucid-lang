@@ -209,6 +209,7 @@ export const menu = [
     label: "Guides",
     items: [
       "generated/studio-guide",
+      "local-studio",
       "vscode",
       "debug",
       "ai",

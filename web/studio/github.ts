@@ -1,20 +1,19 @@
 // Reads public repositories straight from GitHub. Nothing is sent but the
-// name of the repository and of the files that are read.
+// name of the repository and of the files that are read. In a local Studio the
+// server reads instead, since only it may use a sign-in.
 import * as v from "valibot";
+import type { Address } from "./address.ts";
+import { local } from "./site.ts";
+
+export { parseAddress, type Address } from "./address.ts";
 
 /** GitHub allows few requests without signing in, so opening takes two. */
 const api = "https://api.github.com/repos/";
 const raw = "https://raw.githubusercontent.com/";
 const largest = 1_000_000;
-const wait = 20_000;
+// The local server has limits of its own, and gh may wait for the reader.
+const wait = local ? 3_600_000 : 20_000;
 
-/** What a reader asks for. `rest` can start with a branch that contains `/`. */
-export interface Address {
-  owner: string;
-  name: string;
-  ref?: string;
-  rest?: string[];
-}
 export interface Repo {
   owner: string;
   name: string;
@@ -37,46 +36,15 @@ export interface Origin {
 /** A file that no later attempt can read, unlike a lost connection. */
 export class Unreadable extends Error {}
 
-const plain = /^[\w.-]+$/;
-export function parseAddress(text: string): Address | null {
-  const trimmed = text.trim();
-  const short = /^([\w.-]+)\/([\w.-]+)(?:@(\S+))?$/.exec(trimmed);
-  if (short && !/^(www\.)?github\.com$/i.test(short[1] ?? ""))
-    return address(short[1], short[2], short[3]);
-  let url: URL;
-  try {
-    url = new URL(
-      /^https?:\/\//i.test(trimmed) ? trimmed : "https://" + trimmed,
-    );
-  } catch {
-    return null;
-  }
-  if (!/^(www\.)?github\.com$/i.test(url.hostname)) return null;
-  let parts: string[];
-  try {
-    parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
-  } catch {
-    return null;
-  }
-  const [owner, name, view, ...rest] = parts;
-  const found = address(owner, name);
-  if (found && (view === "tree" || view === "blob") && rest.length)
-    found.rest = rest;
-  return found;
-}
-function address(owner?: string, name?: string, ref?: string): Address | null {
-  const repo = name?.replace(/\.git$/i, "");
-  if (!owner || !repo || !plain.test(owner) || !plain.test(repo)) return null;
-  // Dots alone would climb out of the API path.
-  if (/^\.+$/.test(owner) || /^\.+$/.test(repo)) return null;
-  return { owner, name: repo, ...(ref ? { ref } : {}) };
-}
-
 const encoded = (path: string) =>
   path.split("/").map(encodeURIComponent).join("/");
 
+const stopped =
+  "Studio has stopped on your computer. Save your models, run npm start again if no newer one runs, and open the address in the terminal.";
+
 async function request(url: string, signal?: AbortSignal, accept?: string) {
   const limit = AbortSignal.timeout(wait);
+  let reply: Reply;
   try {
     const response = await fetch(url, {
       signal: signal ? AbortSignal.any([signal, limit]) : limit,
@@ -85,19 +53,31 @@ async function request(url: string, signal?: AbortSignal, accept?: string) {
       ...(accept ? { headers: { accept } } : {}),
     });
     // A connection can also drop while the body arrives.
-    return { response, body: await response.arrayBuffer() };
+    reply = { response, body: await response.arrayBuffer() };
   } catch (error) {
     if (signal?.aborted) throw error;
     throw Error(
-      limit.aborted
-        ? "GitHub took too long to answer. Try again."
-        : "Cannot reach GitHub. Check your connection.",
+      local
+        ? stopped
+        : limit.aborted
+          ? "GitHub took too long to answer. Try again."
+          : "Cannot reach GitHub. Check your connection.",
     );
   }
+  // A newer Studio at the same port does not know the key of this page.
+  if (local && !reply.response.headers.has("x-qedo-studio"))
+    throw Error(stopped);
+  return reply;
 }
 
-function refusal(response: Response) {
+interface Reply {
+  response: Response;
+  body: ArrayBuffer;
+}
+function refusal({ response, body }: Reply) {
   const { status, headers } = response;
+  // The local server knows more, such as who is signed in.
+  if (local) return Error(new TextDecoder().decode(body));
   if (status !== 403 && status !== 429)
     return Error("GitHub answered with error " + status + ". Try again later.");
   const reset = Number(headers.get("x-ratelimit-reset"));
@@ -116,33 +96,54 @@ function refusal(response: Response) {
   );
 }
 
+/** The same question for the local server, or for GitHub. */
+const where = (
+  question: "commit" | "tree" | "file",
+  { owner, name }: Address,
+  asked: Record<string, string>,
+  direct: string,
+) =>
+  local
+    ? "github/" +
+      question +
+      "?" +
+      new URLSearchParams({ owner, name, ...asked }).toString()
+    : direct;
+
 const sha = /^[0-9a-f]{40}$/;
 /** The commit that a branch, tag or commit names, or null if none has it. */
 async function commitOf(at: Address, ref: string, signal?: AbortSignal) {
   if (sha.test(ref)) return ref;
   // The slashes of a branch are escaped too. Otherwise `feature/status` would
   // ask for the status of `feature`.
-  const { response, body } = await request(
-    api + at.owner + "/" + at.name + "/commits/" + encodeURIComponent(ref),
+  const reply = await request(
+    where(
+      "commit",
+      at,
+      { ref },
+      api + at.owner + "/" + at.name + "/commits/" + encodeURIComponent(ref),
+    ),
     signal,
     "application/vnd.github.sha",
   );
+  const { response, body } = reply;
   if (response.ok) {
     const commit = new TextDecoder().decode(body).trim();
     if (sha.test(commit)) return commit;
     throw Error("GitHub gave an answer that Studio does not understand.");
   }
+  if (response.status === 422) return null;
+  if (local) throw refusal(reply);
   if (response.status === 404)
     throw Error(
       "No public repository " +
         at.owner +
         "/" +
         at.name +
-        ". Studio cannot open private ones.",
+        ". Studio cannot open private ones here.",
     );
   if (response.status === 409) throw Error("This repository is empty.");
-  if (response.status === 422) return null;
-  throw refusal(response);
+  throw refusal(reply);
 }
 
 const treeSchema = v.object({
@@ -178,13 +179,19 @@ export async function openRepo(
   if (!commit)
     throw Error("There is no branch, tag or commit " + ref + " there.");
 
-  const { response, body } = await request(
-    api + at.owner + "/" + at.name + "/git/trees/" + commit + "?recursive=1",
+  const reply = await request(
+    where(
+      "tree",
+      at,
+      { commit },
+      api + at.owner + "/" + at.name + "/git/trees/" + commit + "?recursive=1",
+    ),
     signal,
   );
-  if (response.status === 404)
+  const { response, body } = reply;
+  if (response.status === 404 && !local)
     throw Error("GitHub cannot find this repository at " + ref + ".");
-  if (!response.ok) throw refusal(response);
+  if (!response.ok) throw refusal(reply);
   const data: unknown = JSON.parse(new TextDecoder().decode(body));
   if (!v.is(treeSchema, data))
     throw Error("GitHub gave an answer that Studio does not understand.");
@@ -232,11 +239,30 @@ async function download(repo: Repo, path: string) {
   if (size === undefined && (odd || !repo.partial))
     throw new Unreadable(missing);
   if (size !== undefined && size > largest) throw new Unreadable(large);
-  const { response, body } = await request(
-    raw + [repo.owner, repo.name, repo.commit].join("/") + "/" + encoded(path),
+  const reply = await request(
+    where(
+      "file",
+      repo,
+      { commit: repo.commit, path },
+      raw +
+        [repo.owner, repo.name, repo.commit].join("/") +
+        "/" +
+        encoded(path),
+    ),
   );
-  if (response.status === 404) throw new Unreadable(missing);
-  if (!response.ok) throw refusal(response);
+  const { response, body } = reply;
+  if (response.status === 404) {
+    // It was in the list, so the sign-in must have changed since.
+    if (local && size !== undefined)
+      throw Error(
+        "GitHub does not show " +
+          path +
+          " to you any more. Check your sign-in.",
+      );
+    throw new Unreadable(missing);
+  }
+  if (response.status === 413) throw new Unreadable(large);
+  if (!response.ok) throw refusal(reply);
   if (body.byteLength > largest) throw new Unreadable(large);
   let text: string;
   try {
@@ -307,3 +333,17 @@ export const linkTo = ({ repo, path }: Origin) =>
     ref: repo.commit,
     model: path,
   }).toString();
+
+const accountSchema = v.object({
+  state: v.picklist(["ready", "missing", "outdated", "signed out"]),
+  login: v.exactOptional(v.string()),
+});
+/** Whether the local server is signed in to GitHub. */
+export async function account(signal: AbortSignal) {
+  const reply = await request("github/account", signal);
+  if (!reply.response.ok) throw refusal(reply);
+  return v.parse(
+    accountSchema,
+    JSON.parse(new TextDecoder().decode(reply.body)),
+  );
+}

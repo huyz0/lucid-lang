@@ -15,6 +15,8 @@ const tracer = new Tracer(sinks.pino(pino()));
 tracer.step("transfer").actor("Teller", 1).set("alice", alice).set("bob", bob).emit();
 ```
 
+Emit the event after the step's last write and before the next `await`. Later, two events can swap: a correct run may fail, and a mistake may pass. Create one tracer per run and share it: two tracers give equal numbers, which `qedo verify` refuses.
+
 Sinks: `pino`, `winston`, `consoleJson`, `otel` (span events, read back from OTLP JSON), `jsonLines`, and `memory` for tests. Each puts the event under a `qedo` key, so `qedo verify` finds it among your other logs. `Set`s become arrays and `Map`s objects.
 
 ## Running generated tests
@@ -33,6 +35,12 @@ class BankAdapter implements Adapter {
 describe("bank model", () => {
   forEachTest(parseTests(readFileSync("tests.json", "utf8")), () => new BankAdapter(new Bank()), it);
 });
+```
+
+One command writes the cases and the adapter, then runs the tests ([how it works](../../skills/qedo/references/conformance.md#one-command-from-model-to-result)):
+
+```sh
+qedo tests --negative bank.ts -o tests.json --bind binding.ts -- npx vitest run
 ```
 
 `examples/bank.ts` has a correct bank, one with a lost update (trace checking finds it) and one with an off-by-one guard (the generated tests find it). Its tests need the `qedo` command in `QEDO`.

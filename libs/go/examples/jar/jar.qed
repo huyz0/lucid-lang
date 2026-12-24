@@ -1,0 +1,12 @@
+# Two kids share a jar of cookies.
+@bind("jar.go", "Cookies")
+model "Cookies"
+
+var cookies: 0..3 = 3
+
+actor Kid count 2:
+    action take:
+        when cookies > 0
+        cookies -= 1
+
+done when cookies == 0

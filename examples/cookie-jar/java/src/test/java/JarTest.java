@@ -8,7 +8,7 @@ import org.junit.jupiter.api.TestFactory;
 class JarTest {
   @TestFactory
   Stream<DynamicTest> theJarFollowsTheModel() throws Exception {
-    var file = TestFile.load(Path.of("tests.json"));
+    var file = TestFile.load(Path.of("src/test/resources/tests.json"));
     return QedoTests.dynamicTests(file, () -> new JavaJarBinding(new Jar()));
   }
 }

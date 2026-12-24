@@ -6,9 +6,14 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
+import { Refusal, type Api } from "./local-api.ts";
+import { protocol } from "./site.ts";
 
-/** Where the page may send requests. Without sign-in it reads GitHub itself. */
+/** Where a page sends requests that does not know this server's questions. */
 const reads = "https://api.github.com https://raw.githubusercontent.com";
+
+export const knows = (page: string) =>
+  page.includes('<meta name="qedo-local" content="' + protocol + '" />');
 
 const digest = (text: string) => createHash("sha256").update(text).digest();
 
@@ -27,7 +32,7 @@ export function policyFor(page: string) {
     "style-src 'unsafe-inline'",
     "img-src data:",
     "font-src data:",
-    "connect-src " + reads,
+    "connect-src " + (knows(page) ? "'self'" : reads),
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'none'",
@@ -44,12 +49,16 @@ export interface Local {
  * Other programs and web sites can reach a local port as well. They would need
  * the key, which is new each time and is the first part of every address.
  */
-export async function serve(page: string, port: number): Promise<Local> {
+export async function serve(
+  page: string,
+  port: number,
+  api: Api,
+): Promise<Local> {
   // A browser reads line ends as \n before it compares the script.
   const text = page
     .replace(/\r\n?/g, "\n")
     // Tells the page that its address is of no use to others.
-    .replace("<html ", "<html data-local ");
+    .replace("<html ", '<html data-local="' + protocol + '" ');
   const body = Buffer.from(text);
   const headers = {
     "content-security-policy": policyFor(text),
@@ -64,13 +73,14 @@ export async function serve(page: string, port: number): Promise<Local> {
   let hosts: string[] = [];
 
   function answer(request: IncomingMessage, response: ServerResponse) {
-    const [path = ""] = (request.url ?? "").split("?");
+    const [path = "", ...query] = (request.url ?? "").split("?");
     const [, given = "", ...rest] = path.split("/");
     // A site can point its own name at this computer. `Host` still shows it.
     const known =
       hosts.includes(request.headers.host ?? "") &&
       timingSafeEqual(digest(given), expected);
-    if (!known || rest.join("/") !== "") {
+    const question = rest.join("/");
+    if (!known) {
       // Not even the policy, which would tell that Studio runs here.
       response.writeHead(404, { "cache-control": "no-store" }).end();
       return;
@@ -84,12 +94,43 @@ export async function serve(page: string, port: number): Promise<Local> {
       response.writeHead(405, { ...headers, allow: "GET, HEAD" }).end();
       return;
     }
+    if (question) {
+      void reply(question, new URLSearchParams(query.join("?")), response);
+      return;
+    }
     response.writeHead(200, {
       ...headers,
       "content-type": "text/html; charset=utf-8",
       "content-length": body.byteLength,
     });
     response.end(request.method === "HEAD" ? undefined : body);
+  }
+
+  async function reply(
+    question: string,
+    asked: URLSearchParams,
+    response: ServerResponse,
+  ) {
+    const gone = new AbortController();
+    response.on("close", () => {
+      gone.abort();
+    });
+    const { status, body } = await api(question, asked, gone.signal).catch(
+      (error: unknown) =>
+        error instanceof Refusal
+          ? { status: error.status, body: error.message }
+          : { status: 500, body: "Studio could not do this." },
+    );
+    response.writeHead(status, {
+      ...headers,
+      // Whatever a file holds, a browser that opens it here runs none of it.
+      "content-security-policy": "default-src 'none'; sandbox",
+      "content-type": "text/plain; charset=utf-8",
+      // Another Studio may run here by now, which does not know the old key.
+      "x-qedo-studio": protocol,
+      "content-length": Buffer.byteLength(body),
+    });
+    response.end(body);
   }
 
   const server = createServer(answer);

@@ -24,7 +24,7 @@ fn model(path: &str) -> Model {
 
 fn results(m: &Model, log: &str, opts: &Options) -> Vec<RunResult> {
     let found = events::scan(0, log).unwrap();
-    verify::verify(m, events::runs(found), opts).unwrap()
+    verify::verify(m, events::runs(found).unwrap(), opts).unwrap()
 }
 
 /// The plain-language result of checking `log` against a model.
@@ -83,6 +83,33 @@ fn a_lost_update_does_not_conform() {
     then the log has Teller[2] transfer, but after this step the model has alice = 10, the log has 20; the model has bob = 20, the log has 10
 "
     );
+}
+
+/// Why the documents say to log before the lock is released: the order of the
+/// numbers is the order of the steps, whatever the order of the lines.
+#[test]
+fn events_must_be_numbered_in_the_order_of_the_steps() {
+    let numbered =
+        |event: String, seq: usize| event.replace("}}\n", &format!(",\"seq\":{seq}}}}}\n"));
+    let first = ev("transfer", "Teller", "1", "\"alice\":20,\"bob\":10");
+    let second = ev("transfer", "Teller", "2", "\"alice\":10,\"bob\":20");
+    // Numbered inside the lock: the lines may be swapped.
+    let log = numbered(second.clone(), 1) + &numbered(first.clone(), 0);
+    assert!(text(BANK, &log).contains("✓ the run conforms (2 events)"));
+    // Numbered after the release: a correct run, with its lines in the true
+    // order, fails because of its numbers.
+    let log = numbered(first, 1) + &numbered(second, 0);
+    assert!(text(BANK, &log).contains("✗ the run does not conform at run.log line 2"));
+    // And a mistake passes: the reader took the note before it was sent.
+    let run = |note: usize, write: usize| {
+        numbered(ev("start", "Worker", "", ""), 0)
+            + &numbered(ev("Note", "Reader", "", ""), note)
+            + &numbered(ev("write", "Worker", "", ""), write)
+    };
+    let out = text("process.qed", &run(1, 2));
+    assert!(out.contains("✗ the run does not conform at run.log line 2"));
+    let out = text("process.qed", &run(2, 1));
+    assert!(out.contains("✓ the run conforms (3 events)"));
 }
 
 #[test]
@@ -367,7 +394,12 @@ fn runs_are_reported_separately() {
 fn the_model_must_have_an_initial_state() {
     let m = model("crates/qedo-checker/tests/cases/bad_init.qed");
     let found = events::scan(0, "{\"qedo\":{\"step\":\"x\"}}").unwrap();
-    let err = verify::verify(&m, events::runs(found.clone()), &Options::default()).unwrap_err();
+    let err = verify::verify(
+        &m,
+        events::runs(found.clone()).unwrap(),
+        &Options::default(),
+    )
+    .unwrap_err();
     assert!(err.contains("is 5"), "{err}");
     assert!(testgen::generate(&m, Cover::Steps, 10)
         .unwrap_err()
@@ -765,7 +797,7 @@ fn files_are_named_in_results() {
     let m = model(BANK);
     let mut found = events::scan(0, &ev("transfer", "Teller", "1", "")).unwrap();
     found.extend(events::scan(1, &ev("transfer", "Teller", "1", "\"bob\":0")).unwrap());
-    let rs = verify::verify(&m, events::runs(found), &Options::default()).unwrap();
+    let rs = verify::verify(&m, events::runs(found).unwrap(), &Options::default()).unwrap();
     let out = verify::render(&m, &["a.log".into(), "b.log".into()], &rs);
     assert!(out.contains("at b.log line 1: Teller[1] transfer"), "{out}");
     let out = verify::render(&m, &[], &rs);

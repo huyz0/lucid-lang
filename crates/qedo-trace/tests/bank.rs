@@ -250,8 +250,12 @@ fn execute(token: &str, buggy: bool) -> (String, verify::Conformance) {
         assert_eq!(event.run.as_deref(), Some(token));
         assert_eq!(event.actor.as_deref(), Some("Teller"));
     }
-    let mut reports =
-        verify::verify(&model(), events::runs(found), &verify::Options::default()).unwrap();
+    let mut reports = verify::verify(
+        &model(),
+        events::runs(found).unwrap(),
+        &verify::Options::default(),
+    )
+    .unwrap();
     (log, reports.remove(0).outcome)
 }
 
@@ -309,7 +313,12 @@ fn recorded_runs_conform() {
     );
     report.assert_passed();
     let found = events::scan(0, &log.lines()).unwrap();
-    let rs = verify::verify(&model(), events::runs(found), &verify::Options::default()).unwrap();
+    let rs = verify::verify(
+        &model(),
+        events::runs(found).unwrap(),
+        &verify::Options::default(),
+    )
+    .unwrap();
     assert_eq!(rs.len(), 6);
     assert!(rs
         .iter()

@@ -330,7 +330,7 @@ qedo bind cookie-jar.qed -o src/test/kotlin/KotlinJarBinding.kt
 </TabItem>
 </Tabs>
 
-Open the new file if you are curious. It turns “`Kid[1]` takes” into a call of your method. You never edit it. When the model changes, delete it and make it again, because `qedo bind` does not write over a file.
+Open the new file if you are curious. It turns “`Kid[1]` takes” into a call of your method. You never edit it. When the model changes, run the same command again. `qedo bind` replaces only files that it wrote itself, never one of yours.
 
 That is all. Your jar and your model are now connected, and Qedo can [write tests](generate-tests.mdx) for it.
 

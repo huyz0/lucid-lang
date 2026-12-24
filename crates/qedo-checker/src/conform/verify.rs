@@ -4,7 +4,7 @@
 //! far, so steps the model leaves open, variables the log leaves out, and
 //! message loss or clock ticks between events need no special handling.
 
-use super::events::Event;
+use super::events::{Event, Runs};
 use super::jsonv::Json;
 use super::values::decode;
 use crate::exec::{successors, Outcome};
@@ -66,11 +66,7 @@ pub struct RunResult {
 }
 
 /// Checks each run of a log. Fails only if the model has no initial state.
-pub fn verify(
-    m: &Model,
-    runs: Vec<(Option<String>, Vec<Event>)>,
-    opts: &Options,
-) -> Result<Vec<RunResult>, String> {
+pub fn verify(m: &Model, runs: Runs, opts: &Options) -> Result<Vec<RunResult>, String> {
     let init = explore::initial_states(m).map_err(|e| e.0.message.clone())?;
     Ok(runs
         .into_iter()

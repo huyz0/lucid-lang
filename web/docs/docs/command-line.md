@@ -84,7 +84,7 @@ Each command links to the page that explains it.
 | Command                                                               | What it does                                                                                  |
 | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | [`qedo verify`](generated/real-code.md)                               | Reads a log of what your program did, and checks that the model allows it.                    |
-| [`qedo tests`](generated/real-code.md#generated-tests)                | Writes test cases that your test suite can replay.                                            |
+| [`qedo tests`](generated/real-code.md#generated-tests)                | Writes test cases from the model, and can run them on your code in the same command.          |
 | [`qedo prove`](generated/flow-format.md#what-a-proof-shows)           | Proves that a method does what an action says. Needs Z3 or cvc5.                              |
 | [`qedo service`](generated/attached-models.md#external-http-services) | Sends test requests to an HTTP service. It resets the data there, so use only a test service. |
 

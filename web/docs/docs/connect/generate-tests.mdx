@@ -39,14 +39,16 @@ qedo tests --negative cookie-jar.qed -o tests.json
 <TabItem value="java" label="Java">
 
 ```sh
-qedo tests --negative cookie-jar.qed -o tests.json
+mkdir -p src/test/resources
+qedo tests --negative cookie-jar.qed -o src/test/resources/tests.json
 ```
 
 </TabItem>
 <TabItem value="kotlin" label="Kotlin">
 
 ```sh
-qedo tests --negative cookie-jar.qed -o tests.json
+mkdir -p src/test/resources
+qedo tests --negative cookie-jar.qed -o src/test/resources/tests.json
 ```
 
 </TabItem>
@@ -136,7 +138,7 @@ import org.junit.jupiter.api.TestFactory;
 class JarTest {
   @TestFactory
   Stream<DynamicTest> theJarFollowsTheModel() throws Exception {
-    var file = TestFile.load(Path.of("tests.json"));
+    var file = TestFile.load(Path.of("src/test/resources/tests.json"));
     return QedoTests.dynamicTests(file, () -> new JavaJarBinding(new Jar()));
   }
 }
@@ -154,7 +156,9 @@ import java.nio.file.Path
 class JarTest {
     @TestFactory
     fun theJarFollowsTheModel() =
-        QedoTests.dynamicTests(TestFile.load(Path.of("tests.json"))) { KotlinJarBinding(Jar()) }
+        QedoTests.dynamicTests(TestFile.load(Path.of("src/test/resources/tests.json"))) {
+            KotlinJarBinding(Jar())
+        }
 }
 ```
 
@@ -165,7 +169,7 @@ class JarTest {
 <TabItem value="go" label="Go">
 
 ```sh
-go test .
+go test -count=1 .
 ```
 
 </TabItem>
@@ -258,6 +262,57 @@ Read it like this: three cookies were taken, and at step 4 kid 1 took another. T
 
 Put the check back, and everything passes again.
 
+## All in one command
+
+You have now done every step by hand. This command does them all: it writes the tests and the adapter, and then runs what comes after `--`.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+qedo tests --negative cookie-jar.qed -o tests.json \
+  --bind binding_test.go -- go test -count=1 .
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+qedo tests --negative cookie-jar.qed -o tests/generated/tests.json \
+  --bind tests/generated/binding.rs -- cargo test
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```sh
+qedo tests --negative cookie-jar.qed -o tests.json \
+  --bind binding.ts -- npx vitest run
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```sh
+qedo tests --negative cookie-jar.qed -o src/test/resources/tests.json \
+  --bind src/test/java/JavaJarBinding.java -- gradle test
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```sh
+qedo tests --negative cookie-jar.qed -o src/test/resources/tests.json \
+  --bind src/test/kotlin/KotlinJarBinding.kt -- gradle test
+```
+
+</TabItem>
+</Tabs>
+
+Use it whenever the model or the code changes.
+
+To let your build server watch over the jar, commit both files and add `--check` before `--`. Then Qedo writes nothing. It fails if the model has changed and somebody forgot to make the files again. [One command from model to result](../generated/real-code.md#one-command-from-model-to-result) has the details.
+
 ## What the tests can’t tell you
 
 - They play one step at a time. Two kids who reach into the jar **at the same moment** are a different kind of problem. To find those, [check the logs of real runs](../generated/real-code.md).
@@ -339,7 +394,7 @@ testImplementation("io.github.huyz0.qedo:qedo-trace")
 </TabItem>
 </Tabs>
 
-When the model changes, make the adapter and the tests again. A large model can have very many stories: `--cover steps` writes fewer, and `--max` sets a limit.
+A large model can have very many stories: `--cover steps` writes fewer, and `--max` sets a limit.
 
 A web service can be tested without an adapter: [`qedo service`](../generated/attached-models.md#external-http-services) sends it the same stories over HTTP.
 

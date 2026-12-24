@@ -282,19 +282,23 @@ export async function testDebugger(page: Page) {
       );
     });
   };
+  const shown = async () => {
+    await placed();
+    return await dots.count();
+  };
   await gutter(14);
-  assert.equal(await dots.count(), 2);
+  assert.equal(await shown(), 2);
   await page.locator("#editor .cm-line").nth(13).click({ clickCount: 3 });
   await page.keyboard.press("Delete");
-  assert.equal(await dots.count(), 1);
+  assert.equal(await shown(), 1);
   // Undo brings it back, also after everything is deleted.
   await page.keyboard.press("Control+z");
-  assert.equal(await dots.count(), 2);
+  assert.equal(await shown(), 2);
   await page.keyboard.press("Control+a");
   await page.keyboard.press("Delete");
-  assert.equal(await dots.count(), 0);
+  assert.equal(await shown(), 0);
   await page.keyboard.press("Control+z");
-  assert.equal(await dots.count(), 2);
+  assert.equal(await shown(), 2);
   // Undo of two quick edits brings back only what they deleted.
   const [kept] = await placed();
   // So does undo of a line that was joined with the one above.

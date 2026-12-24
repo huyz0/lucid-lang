@@ -99,6 +99,16 @@ qedo verify examples/bank.qed app.log
 qedo tests examples/bank.qed -o bank-tests.json
 ```
 
+One command can write the test cases and the code that connects them, then run
+your own tests. Use the same line in CI with `--check`, which fails if the model
+has changed and the generated files have not:
+
+```sh
+cd libs/go
+qedo tests --negative examples/jar/jar.qed -o examples/jar/tests.json \
+  --bind examples/jar/binding_test.go -- go test -count=1 ./examples/jar
+```
+
 To prove rules for any number of actors instead of one size, use
 [`qedo induct examples/lock.qed`](design/induction.md). To check a detailed
 design against a simpler one, write

@@ -51,6 +51,9 @@ pub struct Generated {
     pub truncated: bool,
     /// The model's state space was not fully explored (a bound was hit).
     pub incomplete: bool,
+    /// A step that hits an error in the model, such as a failed `assert`, and
+    /// the error. No test takes such a step.
+    pub error: Option<String>,
 }
 
 type Path = Vec<(u32, Option<(u32, u32)>)>;
@@ -159,6 +162,10 @@ pub fn generate_cases(
         tests: count,
         truncated,
         incomplete: ex.limits.any(),
+        error: ex
+            .runtime_error
+            .as_ref()
+            .map(|(_, u, e)| format!("{}: {}", m.units[*u as usize].name, e.message)),
     })
 }
 

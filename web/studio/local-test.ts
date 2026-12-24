@@ -13,9 +13,11 @@ import {
 import { createServer, request, type RequestListener } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Refusal, type Api } from "./local-api.ts";
+import { testGitHub } from "./local-github-test.ts";
 import { findPage } from "./local-page.ts";
-import { policyFor, serve } from "./local-server.ts";
-import { site } from "./site.ts";
+import { knows, policyFor, serve } from "./local-server.ts";
+import { protocol, site } from "./site.ts";
 
 const html = (script: string) =>
   '<!doctype html><html lang="en"><title>Qedo Studio</title><script>' +
@@ -54,10 +56,27 @@ function ask(url: string, { method = "GET", host }: Asked = {}) {
   });
 }
 
+/** Answers with what it was asked, to show that a question arrived. */
+const api: Api = (path, asked, signal) => {
+  if (path === "refused") return Promise.reject(new Refusal(418, "Käse"));
+  if (path === "broken") return Promise.reject(Error("secret"));
+  if (path === "waits")
+    return new Promise((_, reject) => {
+      signal.addEventListener("abort", () => {
+        left = true;
+        reject(Error("secret"));
+      });
+      arrived();
+    });
+  return Promise.resolve({ status: 200, body: path + " " + asked.toString() });
+};
+let left = false;
+let arrived = () => {};
+
 async function testServer() {
   // SHA-256 of "a\nb", the script as a browser reads it.
   const hash = "fhj3NzEbLcOy8mndeDlrA1HxT7Zu+oefdoyyMYGIPHg=";
-  const { server, address } = await serve(html("a\r\nb"), 0);
+  const { server, address } = await serve(html("a\r\nb"), 0, api);
   try {
     const { origin, port, pathname } = new URL(address);
     assert.match(address, /^http:\/\/127\.0\.0\.1:\d+\/[\w-]{43}\/$/);
@@ -66,7 +85,10 @@ async function testServer() {
 
     const page = await ask(address);
     assert.equal(page.status, 200);
-    assert.equal(page.text, html("a\nb").replace("<html", "<html data-local"));
+    assert.equal(
+      page.text,
+      html("a\nb").replace("<html", '<html data-local="' + protocol + '"'),
+    );
     const { date, connection, ...sent } = page.headers;
     assert.ok(date && connection);
     delete sent["keep-alive"];
@@ -107,8 +129,6 @@ async function testServer() {
       "/x/" + key + "/",
       "/?" + key,
       "/favicon.ico",
-      "/" + key + "/other",
-      "/" + key + "//",
     ]) {
       const { status, text, headers } = await ask(origin + path);
       assert.deepEqual([path, status, text], [path, 404, ""]);
@@ -123,10 +143,60 @@ async function testServer() {
     for (const method of ["POST", "PUT", "DELETE", "OPTIONS"])
       assert.equal((await ask(address, { method })).status, 405, method);
 
-    const second = await serve(html(""), 0);
+    // Questions need the key as well, and their answers never run.
+    const { status, text, headers } = await ask(address + "x/y?a=%2F?&b=1");
+    assert.deepEqual([status, text], [200, "x/y a=%2F%3F&b=1"]);
+    assert.equal(
+      headers["content-security-policy"],
+      "default-src 'none'; sandbox",
+    );
+    assert.equal(headers["content-type"], "text/plain; charset=utf-8");
+    assert.equal(headers["x-content-type-options"], "nosniff");
+    assert.equal(headers["x-qedo-studio"], protocol);
+    assert.equal(headers["cache-control"], "no-store");
+    assert.equal(headers["access-control-allow-origin"], undefined);
+    assert.equal((await ask(origin + "/x/y")).status, 404);
+    assert.equal((await ask(address + "x", { method: "POST" })).status, 405);
+    assert.equal(
+      (await ask(address + "x", { host: "evil.test:" + port })).status,
+      404,
+    );
+    const refused = await ask(address + "refused");
+    assert.deepEqual([refused.status, refused.text], [418, "Käse"]);
+    const broken = await ask(address + "broken");
+    assert.deepEqual(
+      [broken.status, broken.text],
+      [500, "Studio could not do this."],
+    );
+    // A page that is closed no longer waits for an answer.
+    const waits = new Promise<void>((resolve) => (arrived = resolve));
+    const leaving = request(address + "waits");
+    leaving.on("error", () => undefined);
+    leaving.end();
+    await waits;
+    leaving.destroy();
+    for (let i = 0; !left && i < 100; i++)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.ok(left);
+
+    // Only a page that knows these questions is kept away from GitHub.
+    const newer = html("").replace(
+      "<title>",
+      '<meta name="qedo-local" content="' + protocol + '" /><title>',
+    );
+    assert.match(policyFor(newer), /connect-src 'self';/);
+    const index = await readFile(
+      join(import.meta.dirname, "index.html"),
+      "utf8",
+    );
+    assert.ok(knows(index));
+
+    const second = await serve(html(""), 0, api);
     second.server.close();
     assert.notEqual(new URL(second.address).pathname, pathname);
-    await assert.rejects(serve(html(""), Number(port)), { code: "EADDRINUSE" });
+    await assert.rejects(serve(html(""), Number(port), api), {
+      code: "EADDRINUSE",
+    });
   } finally {
     server.close();
   }
@@ -189,7 +259,7 @@ async function testPage() {
       closed = url;
       const { text, from } = await findPage(folder, url);
       assert.equal(text, page);
-      assert.ok(from.startsWith(url + " (older than this server"), from);
+      assert.ok(from.startsWith(url + " (of another version"), from);
     });
     assert.deepEqual(await readdir(join(folder, ".page")), ["copy"]);
 
@@ -210,7 +280,7 @@ async function testPage() {
     // Slow is not silent: all of it takes longer than the limit.
     const newest = html("2").replace(
       "<title>",
-      '<meta name="qedo-local"><title>',
+      '<meta name="qedo-local" content="' + protocol + '" /><title>',
     );
     const slow: RequestListener = (_, response) => {
       const parts = newest.match(/[^]{1,12}/g) ?? [];
@@ -342,6 +412,8 @@ async function testProgram() {
   for (const port of ["80", "65536", "1e3", "x"])
     assert.match(await run(["--port", port]).ended, /1024 to 65535\.\nexit 1$/);
   assert.match(await run(["--port", "6000"]).ended, /do not open port 6000/);
+  for (const repos of [["gitlab.com/a/b"], ["a/b", "c/d"]])
+    assert.match(await run(repos).ended, /Name one repository[^]*exit 1$/);
   assert.match(await run(["--prot", "1"]).ended, /--prot[^]*exit 1$/);
 }
 
@@ -375,6 +447,12 @@ async function testStart() {
         other.child.kill();
       }
     }
+    const direct = run(["--no-open", "a/b@x"]);
+    try {
+      assert.match(await direct.ended, /at http\S+\/#repo=a%2Fb%40x\n/);
+    } finally {
+      direct.child.kill();
+    }
     // Without a wish for a port, a second Studio finds one.
     const second = run(["--no-open"]);
     try {
@@ -389,6 +467,7 @@ async function testStart() {
 
 assert.match(site, /^https:/);
 await testServer();
+await testGitHub();
 await testPage();
 await testProgram();
 if (process.argv.includes("--site")) await testStart();

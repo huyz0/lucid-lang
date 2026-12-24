@@ -6,5 +6,7 @@ import java.nio.file.Path
 class JarTest {
     @TestFactory
     fun theJarFollowsTheModel() =
-        QedoTests.dynamicTests(TestFile.load(Path.of("tests.json"))) { KotlinJarBinding(Jar()) }
+        QedoTests.dynamicTests(TestFile.load(Path.of("src/test/resources/tests.json"))) {
+            KotlinJarBinding(Jar())
+        }
 }
