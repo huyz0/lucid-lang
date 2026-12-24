@@ -48,6 +48,8 @@ mod vacuity;
 pub mod value;
 pub mod visit;
 pub mod walk;
+#[cfg(not(target_family = "wasm"))]
+pub mod witness;
 mod workers;
 
 pub use explore::{PropResult, Trace, Verdict};

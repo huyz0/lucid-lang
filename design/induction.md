@@ -112,9 +112,9 @@ with one queue for each copy needs the copy, as in `back[c]`.
 | Line | Meaning |
 |---|---|
 | `PROVED` | True in every state that any run can reach, for every size. |
-| `BROKEN` | False in the initial state that is shown. |
+| `BROKEN` | False in the initial state that is shown, or has an error there. The checker confirms each of these, also where a value is `(not shown)`. That takes long if the checker needs long for one state, for example for an `assume` about many copies. It looks at that state only, so `qedo check` can still stop before it, at an error in `assume` for another state or at too many initial states. |
 | `NOT PROVED` | A step from the state that is shown breaks the rule. That state follows the proved rules but may never occur. Use `qedo check` to look for a run that breaks the rule, or add a rule that excludes the state. |
-| `UNKNOWN` | No answer in time, or a possible failure without an example at a small size. The line says which. Try `--timeout-ms` or `--max-size`. |
+| `UNKNOWN` | No answer in time, or a possible failure without an example at a small size. The line says which. Try `--timeout-ms` or `--max-size`. The line can also say that the checker does not confirm the example. Either the checker refuses that size or stops at an error in an initial value there, such as a number outside of `int`, or values that are not shown leave too many states to try or are too large to list. Then run `qedo check`, at a smaller size if needed. |
 | `not covered` | The proof leaves the rule out, with the reason. |
 
 Two results come without a rule. `no step fails` covers values outside their

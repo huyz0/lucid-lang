@@ -17,7 +17,7 @@ use crate::value::{Names, Sym, Value};
 use qedo_core::ast::{self, ExprKind, ItemKind, Multiplicity, TypeDef, TypeKind};
 use qedo_core::modules::can_list;
 use qedo_core::{Diagnostic, LineIndex, Span};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -234,39 +234,68 @@ fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
         }
         combos = next;
     }
-    let mut out = Vec::new();
-    for combo in combos {
-        let mut c = Compiler::new(src, model, combo);
-        c.run();
-        let mut errors: Vec<Diagnostic> = c
-            .diags
-            .iter()
-            .filter(|d| d.severity == qedo_core::Severity::Error)
-            .cloned()
-            .collect();
-        if c.lost {
-            // The errors after the first one only follow from it.
-            errors.truncate(1);
-        }
-        if !errors.is_empty() {
-            return Err(dedup(errors));
-        }
-        let values = sweeps.iter().map(|(name, _)| {
-            let Some(G::Const(i)) = c.globals.get(&name.name).cloned() else {
-                unreachable!("only constants are swept")
-            };
-            let value = c.const_value(i, name.span);
-            (
-                name.name.clone(),
-                value.expect("a constant without an error"),
-            )
-        });
-        let sweep = values.collect();
-        let mut m = c.finish();
-        m.sweep = sweep;
-        out.push(m);
+    let names: Vec<_> = sweeps.into_iter().map(|(name, _)| name).collect();
+    let compiled = combos
+        .into_iter()
+        .map(|c| compile_one(src, model, &names, c));
+    compiled.collect()
+}
+
+/// Compiles a model with these values of its constants, which `check:` need not
+/// name.
+pub fn compile_at(
+    src: &str,
+    model: &ast::Model,
+    sizes: &BTreeMap<String, i64>,
+) -> Result<Model, Vec<Diagnostic>> {
+    let span = Span::default();
+    let from = Rc::new(Compiler::new(src, model, HashMap::new()));
+    let names = sizes.keys().map(|name| ast::Ident {
+        name: name.clone(),
+        span,
+    });
+    let values = sizes.iter().map(|(name, n)| {
+        let (value, from) = (Value::Int(*n), from.clone());
+        (name.clone(), Swept { value, span, from })
+    });
+    compile_one(src, model, &names.collect::<Vec<_>>(), values.collect())
+}
+
+fn compile_one(
+    src: &str,
+    model: &ast::Model,
+    names: &[ast::Ident],
+    values: HashMap<String, Swept>,
+) -> Result<Model, Vec<Diagnostic>> {
+    let mut c = Compiler::new(src, model, values);
+    c.run();
+    let mut errors: Vec<Diagnostic> = c
+        .diags
+        .iter()
+        .filter(|d| d.severity == qedo_core::Severity::Error)
+        .cloned()
+        .collect();
+    if c.lost {
+        // The errors after the first one only follow from it.
+        errors.truncate(1);
     }
-    Ok(out)
+    if !errors.is_empty() {
+        return Err(dedup(errors));
+    }
+    let values = names.iter().map(|name| {
+        let Some(G::Const(i)) = c.globals.get(&name.name).cloned() else {
+            unreachable!("only constants are swept")
+        };
+        let value = c.const_value(i, name.span);
+        (
+            name.name.clone(),
+            value.expect("a constant without an error"),
+        )
+    });
+    let sweep = values.collect();
+    let mut m = c.finish();
+    m.sweep = sweep;
+    Ok(m)
 }
 
 /// A value that a sweep gives to a constant.
@@ -1482,7 +1511,7 @@ impl<'a> Compiler<'a> {
                 Init::Any
             }
             Some(ast::Init::Any(span)) => {
-                if let Err(e) = ty.values() {
+                if let Err(e) = ty.count() {
                     self.error(*span, format!("`any` needs a type with a small, fixed set of values, but this type {e}"));
                 }
                 Init::Any

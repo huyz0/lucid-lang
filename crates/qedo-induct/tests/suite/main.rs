@@ -1,7 +1,7 @@
 //! Proofs of whole models with Z3, from its directory in `QEDO_TEST_SOLVER`
 //! or from `PATH`.
 
-use qedo_induct::{prove, Answer, Limits, Report, Verdict, Z3};
+use qedo_induct::{prove, Answer, Example, Limits, Named, Report, Verdict, Z3};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -27,7 +27,14 @@ fn report(src: &str) -> Result<Report, (String, usize)> {
     let parsed = qedo_core::parse(src);
     assert!(!parsed.has_errors(), "{:?}\n{src}", parsed.diagnostics);
     let mut ask = |scripts: &[String]| z3().ask(scripts);
-    prove(src, &parsed.model, Limits::default(), &mut ask).unwrap()
+    prove(
+        src,
+        &parsed.model,
+        Limits::default(),
+        &mut ask,
+        &mut |_, _| true,
+    )
+    .unwrap()
 }
 
 fn models() -> PathBuf {
@@ -627,7 +634,7 @@ fn the_answer_of_the_solver_is_shown() {
         };
         Ok(vec![answer; scripts.len()])
     };
-    let report = prove(src, &parsed.model, at_most(1), &mut ask);
+    let report = prove(src, &parsed.model, at_most(1), &mut ask, &mut |_, _| true);
     let report = report.unwrap().unwrap();
     assert_eq!(report.rules[0].verdict, Verdict::Unknown("too hard".into()));
 }
@@ -1553,7 +1560,14 @@ actor P count N:
         let parsed = qedo_core::refine::parse(src, Some(&load));
         assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
         let mut ask = |scripts: &[String]| z3().ask(scripts);
-        prove(src, &parsed.model, Limits::default(), &mut ask).unwrap()
+        prove(
+            src,
+            &parsed.model,
+            Limits::default(),
+            &mut ask,
+            &mut |_, _| true,
+        )
+        .unwrap()
     };
     let examples = |src: &str, module| -> Vec<String> {
         let rules = read(src, module).unwrap().rules.into_iter();
@@ -2634,7 +2648,7 @@ fn a_deadlock_question_without_and_with_lists() {
             })
         };
         let parsed = qedo_core::parse(src);
-        let report = prove(src, &parsed.model, at_most(0), &mut ask);
+        let report = prove(src, &parsed.model, at_most(0), &mut ask, &mut |_, _| true);
         let rules = report.unwrap().unwrap().rules;
         (rules.last().unwrap().verdict == Verdict::Proved, asked)
     };
@@ -2674,7 +2688,7 @@ fn only_a_question_without_an_answer_is_asked_with_lists() {
             })
         };
         let parsed = qedo_core::parse(src);
-        let report = prove(src, &parsed.model, at_most(0), &mut ask);
+        let report = prove(src, &parsed.model, at_most(0), &mut ask, &mut |_, _| true);
         let rules = report.unwrap().unwrap().rules;
         let proved: Vec<_> = rules.iter().map(|r| r.verdict == Verdict::Proved).collect();
         (proved, asked)
@@ -2756,6 +2770,7 @@ fn sizes_that_the_check_names() {
                 ..at_most(1)
             },
             &mut ask,
+            &mut |_, _| true,
         )
         .unwrap();
         (report.map(|r| r.rules[0].verdict.clone()), asked)
@@ -2817,6 +2832,7 @@ fn an_example_at_the_second_named_size() {
             ..at_most(1)
         },
         &mut ask,
+        &mut |_, _| true,
     )
     .unwrap();
     let verdict = &report.unwrap().rules[0].verdict;
@@ -2858,7 +2874,7 @@ fn when_the_search_at_named_sizes_ends() {
             writing,
             ..Limits::default()
         };
-        let rules = prove(src, &parsed.model, limits, &mut ask).unwrap();
+        let rules = prove(src, &parsed.model, limits, &mut ask, &mut |_, _| true).unwrap();
         (rules.unwrap().rules[0].verdict.clone(), asked)
     };
     let long = Duration::MAX;
@@ -2888,7 +2904,8 @@ fn choosing_among_named_sizes_ends() {
             writing,
             ..Limits::default()
         };
-        prove(src, &ast, limits, &mut |scripts| z3().ask(scripts)).unwrap()
+        let mut ask = |scripts: &[String]| z3().ask(scripts);
+        prove(src, &ast, limits, &mut ask, &mut |_, _| true).unwrap()
     };
     let report = run(&[4, 5], Duration::MAX).unwrap();
     assert_eq!(report.rules[0].verdict, Verdict::Proved);
@@ -2911,7 +2928,13 @@ fn why_there_is_no_example() {
             writing,
             ..Limits::default()
         };
-        let report = prove(src, &ast, limits, &mut |scripts| z3().ask(scripts));
+        let report = prove(
+            src,
+            &ast,
+            limits,
+            &mut |scripts| z3().ask(scripts),
+            &mut |_, _| true,
+        );
         report.unwrap().unwrap().rules[0].verdict.clone()
     };
     let unknown = |why: &str| Verdict::Unknown(format!("it may fail, but {why}"));
@@ -2935,7 +2958,13 @@ fn a_rule_that_may_fail_at_the_start() {
                expect \"r\": always z <= N\ncheck:\n    N in 5..7\n    deadlock off\n";
     let ast = qedo_core::parse(src).model;
     let limits = Limits::default();
-    let report = prove(src, &ast, limits, &mut |scripts| z3().ask(scripts));
+    let report = prove(
+        src,
+        &ast,
+        limits,
+        &mut |scripts| z3().ask(scripts),
+        &mut |_, _| true,
+    );
     let why = "it may fail at the start, but no example at a small size does";
     let rules = report.unwrap().unwrap().rules;
     assert_eq!(rules[0].verdict, Verdict::Unknown(why.into()));
@@ -2953,7 +2982,13 @@ fn a_named_size_without_a_question() {
             named: vec![[("N".to_owned(), size)].into()],
             ..Limits::default()
         };
-        let report = prove(&src, &ast, limits, &mut |scripts| z3().ask(scripts));
+        let report = prove(
+            &src,
+            &ast,
+            limits,
+            &mut |scripts| z3().ask(scripts),
+            &mut |_, _| true,
+        );
         report.unwrap().unwrap().rules[0].verdict.clone()
     };
     let unknown = |why: &str| Verdict::Unknown(why.into());
@@ -2988,7 +3023,13 @@ fn a_size_that_is_too_much_to_write_out() {
         writing: Duration::MAX,
         ..Limits::default()
     };
-    let report = prove(&src, &ast, limits, &mut |scripts| z3().ask(scripts));
+    let report = prove(
+        &src,
+        &ast,
+        limits,
+        &mut |scripts| z3().ask(scripts),
+        &mut |_, _| true,
+    );
     let verdict = &report.unwrap().unwrap().rules[0].verdict;
     // The size after it has an example.
     let Verdict::NotInductive(shown) = verdict else {
@@ -3016,7 +3057,9 @@ fn a_count_is_not_to_blame_without_an_answer() {
         });
         Ok(answers.collect())
     };
-    let report = prove(src, &ast, limits, &mut ask).unwrap().unwrap();
+    let report = prove(src, &ast, limits, &mut ask, &mut |_, _| true)
+        .unwrap()
+        .unwrap();
     assert_eq!(report.rules[0].verdict, Verdict::Unknown("why".into()));
 }
 
@@ -3032,7 +3075,13 @@ fn a_start_at_a_size_that_is_left_out() {
             named: sizes.map(|n| [("N".to_owned(), n)].into()).collect(),
             ..Limits::default()
         };
-        let report = prove(src, &ast, limits, &mut |scripts| z3().ask(scripts));
+        let report = prove(
+            src,
+            &ast,
+            limits,
+            &mut |scripts| z3().ask(scripts),
+            &mut |_, _| true,
+        );
         report
             .unwrap()
             .map(|report| report.rules[0].verdict.clone())
@@ -3058,7 +3107,13 @@ fn no_more_than_a_hundred_sizes() {
             writing: Duration::MAX,
             ..Limits::default()
         };
-        let report = prove(src, &ast, limits, &mut |scripts| z3().ask(scripts));
+        let report = prove(
+            src,
+            &ast,
+            limits,
+            &mut |scripts| z3().ask(scripts),
+            &mut |_, _| true,
+        );
         report.unwrap().unwrap().rules[0].verdict.clone()
     };
     // Only the largest one is allowed.
@@ -3081,7 +3136,10 @@ fn questions_that_are_too_long() {
             lens.extend(shown.map(|script| script.len()));
             z3().ask(scripts)
         };
-        let rules = prove(src, &ast, limits, &mut ask).unwrap().unwrap().rules;
+        let rules = prove(src, &ast, limits, &mut ask, &mut |_, _| true)
+            .unwrap()
+            .unwrap()
+            .rules;
         let found = |i: usize| matches!(rules[i].verdict, Verdict::NotInductive(_));
         ((found(0), found(1)), lens, rules[1].verdict.clone())
     };
@@ -3098,4 +3156,38 @@ fn questions_that_are_too_long() {
     // The questions about a start have the same limit.
     let (found, lens, _) = run(0);
     assert_eq!((found, lens), ((false, false), vec![]));
+}
+
+#[test]
+fn a_start_that_is_not_confirmed() {
+    let src = "const N = 1\nvar x: 0..9 = any\naction A:\n    x = x\n\
+               expect \"low\": always x < N\nexpect \"high\": always x > N\n\
+               check:\n    N in 1..3\n";
+    let parsed = qedo_core::parse(src);
+    let run = |real: &dyn Fn(&str, &Example) -> bool| {
+        let mut seen = vec![];
+        let mut confirm = |rule: Named, example: &Example| {
+            let rule = rule.name;
+            seen.push((rule.to_owned(), example.sizes["N"]));
+            real(rule, example)
+        };
+        let mut ask = |scripts: &[String]| z3().ask(scripts);
+        let report = prove(src, &parsed.model, at_most(2), &mut ask, &mut confirm);
+        let rules = report.unwrap().unwrap().rules;
+        (rules[0].verdict.clone(), rules[1].verdict.clone(), seen)
+    };
+    let (low, high, seen) = run(&|rule, example| rule == "low" && example.sizes["N"] == 1);
+    assert!(
+        matches!(&low, Verdict::Broken(e) if e.sizes["N"] == 1),
+        "{low:?}"
+    );
+    let why = "the checker does not confirm the example that was found";
+    assert_eq!(high, Verdict::Unknown(why.into()));
+    // The search goes on until one is real.
+    let of = |rule: &str| {
+        let seen = seen.iter().filter(|(name, _)| name == rule);
+        seen.map(|(_, n)| *n).collect::<Vec<_>>()
+    };
+    assert_eq!(of("low"), [0, 1]);
+    assert_eq!(of("high"), [0, 1, 2]);
 }

@@ -347,64 +347,70 @@ pub struct Exploration {
 #[derive(Clone, Debug)]
 pub struct InitError(pub EvalError);
 
+/// Every value that a part of the state can start with.
+pub fn initial_values(m: &Model, slot: &SlotInfo) -> Result<Vec<Value>, InitError> {
+    let (init, me) = match &slot.init {
+        SlotInit::Fixed(v) => return Ok(vec![v.clone()]),
+        SlotInit::Var(init, me) => (init, me),
+    };
+    let env = Env {
+        me: *me,
+        ..Env::new(m, &[])
+    };
+    let mut frame = Vec::new();
+    let raw = match init {
+        Init::Value(e) => vec![eval(&env, e, &mut frame).map_err(InitError)?],
+        Init::Any => slot.ty.values().map_err(|e| {
+            InitError(EvalError::new(
+                Default::default(),
+                format!("`{}` = any: its type {e}", slot.name),
+            ))
+        })?,
+        Init::AnyOf(e) => {
+            let v = eval(&env, e, &mut frame).map_err(InitError)?;
+            eval::elements(&env, &v, e.span).map_err(InitError)?
+        }
+    };
+    let key = |a: u32, c: u32| {
+        m.actors[a as usize]
+            .keys
+            .as_ref()
+            .map(|k| k[c as usize].clone())
+    };
+    let mut out = Vec::with_capacity(raw.len());
+    for v in raw {
+        let v = slot.ty.coerce(v, &key);
+        if slot.ty.check(&v, m.settings.int_bound).is_err() {
+            let span = match init {
+                Init::Value(e) | Init::AnyOf(e) => e.span,
+                Init::Any => Default::default(),
+            };
+            return Err(InitError(EvalError::new(
+                span,
+                format!(
+                    "the initial value of `{}` is {}, outside its type {}",
+                    slot.name,
+                    m.show(&v),
+                    slot.ty.show(m)
+                ),
+            )));
+        }
+        out.push(v);
+    }
+    Ok(out)
+}
+
 /// Every initial state.
 pub fn initial_states(m: &Model) -> Result<Vec<Vec<Value>>, InitError> {
-    let mut choices: Vec<Vec<Value>> = Vec::with_capacity(m.slots.len());
-    for slot in &m.slots {
-        let vals = match &slot.init {
-            SlotInit::Fixed(v) => vec![v.clone()],
-            SlotInit::Var(init, me) => {
-                let env = Env {
-                    me: *me,
-                    ..Env::new(m, &[])
-                };
-                let mut frame = Vec::new();
-                let raw = match init {
-                    Init::Value(e) => vec![eval(&env, e, &mut frame).map_err(InitError)?],
-                    Init::Any => slot.ty.values().map_err(|e| {
-                        InitError(EvalError::new(
-                            Default::default(),
-                            format!("`{}` = any: its type {e}", slot.name),
-                        ))
-                    })?,
-                    Init::AnyOf(e) => {
-                        let v = eval(&env, e, &mut frame).map_err(InitError)?;
-                        eval::elements(&env, &v, e.span).map_err(InitError)?
-                    }
-                };
-                let key = |a: u32, c: u32| {
-                    m.actors[a as usize]
-                        .keys
-                        .as_ref()
-                        .map(|k| k[c as usize].clone())
-                };
-                let mut out = Vec::with_capacity(raw.len());
-                for v in raw {
-                    let v = slot.ty.coerce(v, &key);
-                    if slot.ty.check(&v, m.settings.int_bound).is_err() {
-                        let span = match init {
-                            Init::Value(e) | Init::AnyOf(e) => e.span,
-                            Init::Any => Default::default(),
-                        };
-                        return Err(InitError(EvalError::new(
-                            span,
-                            format!(
-                                "the initial value of `{}` is {}, outside its type {}",
-                                slot.name,
-                                m.show(&v),
-                                slot.ty.show(m)
-                            ),
-                        )));
-                    }
-                    out.push(v);
-                }
-                out
-            }
-        };
-        choices.push(vals);
-    }
-    let total: u128 = choices.iter().map(|c| c.len() as u128).product();
-    if total > m.settings.max_states as u128 {
+    let choices = m.slots.iter().map(|slot| initial_values(m, slot));
+    let choices = choices.collect::<Result<Vec<_>, _>>()?;
+    let mut counts = choices.iter().map(|c| c.len() as u128);
+    let total = match choices.iter().any(|c| c.is_empty()) {
+        true => Some(0),
+        false => counts.try_fold(1u128, |total, n| total.checked_mul(n)),
+    };
+    if total.is_none_or(|total| total > m.settings.max_states as u128) {
+        let total = total.map_or("over 10^38".into(), |total| total.to_string());
         return Err(InitError(EvalError::new(
             Default::default(),
             format!(
@@ -414,43 +420,45 @@ pub fn initial_states(m: &Model) -> Result<Vec<Vec<Value>>, InitError> {
         )));
     }
     let mut out = Vec::new();
-    let mut idx = vec![0usize; choices.len()];
-    if choices.iter().any(|c| c.is_empty()) {
-        return Ok(out);
+    for state in combinations(&choices) {
+        if assumed(m, &state).map_err(InitError)? {
+            out.push(state);
+        }
     }
-    loop {
-        let s: Vec<Value> = idx
-            .iter()
-            .enumerate()
-            .map(|(i, &j)| choices[i][j].clone())
-            .collect();
-        let mut ok = true;
-        for a in &m.assumes {
-            let env = Env::new(m, &s);
-            let mut frame = Vec::new();
-            let v = eval(&env, a, &mut frame).map_err(InitError)?;
-            if !as_bool(&env, &v, a.span).map_err(InitError)? {
-                ok = false;
-                break;
-            }
-        }
-        if ok {
-            out.push(s);
-        }
-        // Next combination.
-        let mut k = choices.len();
-        loop {
-            if k == 0 {
-                return Ok(out);
-            }
-            k -= 1;
+    Ok(out)
+}
+
+/// Every state with one of these values for each part, the last part first to
+/// change.
+pub fn combinations<C: AsRef<Vec<Value>>>(choices: &[C]) -> impl Iterator<Item = Vec<Value>> + '_ {
+    let mut next = Some(vec![0usize; choices.len()]);
+    if choices.iter().any(|c| c.as_ref().is_empty()) {
+        next = None;
+    }
+    std::iter::from_fn(move || {
+        let mut idx = next.take()?;
+        let state = idx.iter().zip(choices).map(|(&j, c)| c.as_ref()[j].clone());
+        let state = state.collect();
+        for k in (0..choices.len()).rev() {
             idx[k] += 1;
-            if idx[k] < choices[k].len() {
+            if idx[k] < choices[k].as_ref().len() {
+                next = Some(idx);
                 break;
             }
             idx[k] = 0;
         }
+        Some(state)
+    })
+}
+
+/// Whether a state follows every `assume`.
+pub fn assumed(m: &Model, state: &[Value]) -> Result<bool, EvalError> {
+    for e in &m.assumes {
+        if !holds(m, e, 0, state, state, &[], false)? {
+            return Ok(false);
+        }
     }
+    Ok(true)
 }
 
 /// Whether a state with no successors is a legitimate end.
@@ -2603,6 +2611,30 @@ mod tests {
     }
     fn b(x: E) -> Box<E> {
         Box::new(x)
+    }
+
+    #[test]
+    fn too_many_initial_states() {
+        let count = |copies: usize, more: &str| {
+            let src = format!("actor P count {copies}:\n    var v: 0..3 = any\n{more}");
+            let ast = qedo_core::parse(&src).model;
+            let m = crate::compile::compile(&src, &ast);
+            initial_states(&m.expect("a model")[0])
+                .map(|states| states.len())
+                .map_err(|e| e.0.message)
+        };
+        let error = |n: &str| {
+            let error = "initial states, more than the limit of 5000000";
+            Err(format!("there are {n} {error}"))
+        };
+        assert_eq!(count(3, ""), Ok(64));
+        assert_eq!(count(12, ""), error("16777216"));
+        // As many as the limit are fine.
+        let limit = "check:\n    max states 64\n";
+        assert_eq!(count(3, limit), Ok(64));
+        // 2 to the power of 128, which is one more than the largest number.
+        assert_eq!(count(64, ""), error("over 10^38"));
+        assert_eq!(count(64, "var gone: 0..1 = any of {}\n"), Ok(0));
     }
 
     /// Each form is step-sensitive exactly when one of its parts is, wherever

@@ -22,6 +22,6 @@ mod step;
 mod value;
 mod z3;
 
-pub use data::{Example, Held, Part, Step, Value};
+pub use data::{Example, Held, Named, Part, Step, Value};
 pub use query::{prove, Answer, Limits, Outcome, Report, Verdict};
 pub use z3::Z3;
