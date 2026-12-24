@@ -521,6 +521,40 @@ check:
     assert_eq!(last[..2], [Value::Int(2), Value::Int(3)]);
 }
 
+/// A state that stands for others can itself have another one that stands for
+/// it, here since each of two actors renames what the other refers to. Runs
+/// must start from the states that the search stored.
+#[test]
+fn simulated_runs_start_from_stored_states() {
+    let src = "var f: map P to Q = any
+var g: map Q to P = any
+actor P count 3:
+    action Go:
+        pick q from Q
+        f[me] = q
+actor Q count 3
+expect \"round\": always (some p in P: g[f[p]] != p)
+check:
+    deadlock off
+    engine simulate
+    runs 300
+";
+    for seed in 0..5 {
+        let opts = Options {
+            seed: Some(seed),
+            ..Options::default()
+        };
+        let r = &check_with(src, &opts).unwrap()[0];
+        assert_eq!(r.error, None);
+        assert!(r.model.symmetry.is_some());
+        let Verdict::Fails(t) = &r.result("round").unwrap().verdict else {
+            panic!("no failure found");
+        };
+        // The rule already fails in some initial state.
+        assert_eq!(t.steps.len(), 1);
+    }
+}
+
 /// Rules count their names from 0 again, so what steps know of theirs must not
 /// count for a rule.
 #[test]

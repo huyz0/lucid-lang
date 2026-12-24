@@ -2142,6 +2142,11 @@ struct RunStep {
 fn walk(m: &Model, init: &[State], cx: &Ctx, seed: u64, r: usize, depth: usize) -> Vec<RunStep> {
     let mut rng = Rng::new(seed ^ (r as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93));
     let mut s: Vec<Value> = init[rng.below(init.len())].to_vec();
+    // The same representative as `Builder::new` stored. That of a
+    // representative can be another one, so `init` may hold others.
+    if let Some(sym) = &m.symmetry {
+        s = sym.canon(s);
+    }
     let mut out = Vec::new();
     for d in 0..=depth {
         let mut bytes = Vec::new();
