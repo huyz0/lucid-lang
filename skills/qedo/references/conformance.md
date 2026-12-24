@@ -76,9 +76,9 @@ A log only shows the order that happened. To look for a race, run the same calls
 qedo.Explore(t, "bank.qed", func(tr *qedo.Tracer) qedo.System {
 	b := NewBank(tr) // logs its steps with tr
 	return qedo.System{
-		Calls: []func() bool{
-			func() bool { return b.Transfer(1) },
-			func() bool { return b.Transfer(2) },
+		Calls: []qedo.Call{
+			qedo.OneStep("Teller 1", func() bool { return b.Transfer(1) }),
+			qedo.OneStep("Teller 2", func() bool { return b.Transfer(2) }),
 		},
 		State: func() map[string]any {
 			return map[string]any{"alice": b.Alice(), "bob": b.Bob()}
@@ -89,13 +89,18 @@ qedo.Explore(t, "bank.qed", func(tr *qedo.Tracer) qedo.System {
 
 1. Log each step as above, with the tracer that the function gets.
 2. Call `tr.Checkpoint(id)` in the code where another thread may come in between: between a read and the write that relies on it, before taking a lock, around a slow call. Never inside a lock. Other tracers ignore it.
-3. Each call returns `true` if it took its step and `false` if the code refused.
+3. A `OneStep` call returns `true` if it took its step and `false` if the code refused. For a call that takes several steps, write `qedo.Call{Name: "…", Run: …}`, where `Run` returns how many it took.
+4. `State` returns the model's variables from the code. Without the values, a lost update would look right.
+
+The model needs a copy of the actor for every call. If it checks several sizes, the first one counts: with `check: N in 1..3` only one teller is allowed.
 
 Only one call runs at a time, up to its next checkpoint, so every order can be repeated (`Only: "1,2,2,1"`). The test fails with the simplest order that does not follow the model:
 
 ```
 explore: 4 of 6 orders do not follow the model.
 In the order 1,2,2,1, where each number is a call that runs up to its next checkpoint or its end:
+  1 is Teller 1
+  2 is Teller 2
 Bank: 1 run checked, 1 failed
   ✗ run "1,2,2,1" does not conform at the log line 3: Teller[1] transfer
     How the model explains the run up to there:
@@ -104,7 +109,9 @@ Bank: 1 run checked, 1 failed
     then the log has Teller[1] transfer, but after this step the model has alice = 10, the log has 20; the model has bob = 20, the log has 10
 ```
 
-It also fails when a pass would mean nothing: a call succeeded without logging its step, no call reached a checkpoint, the code refused every call, or there are more than `Max` orders (1000; `Sample: 200` tries random ones instead). A pass covers these calls and these checkpoints only. A race in code between two checkpoints does not show, and neither does a call that was refused although the model allows it.
+It also fails when it could not try the orders or trust the logs: a call succeeded without logging its step, no call reached a checkpoint, the code refused every call, or there are more than `Max` orders (1000; `Sample: 200` tries random ones instead). A pass covers these calls and these checkpoints only. A race in code between two checkpoints does not show, and neither does a call that was refused although the model allows it.
+
+Calls that wait for each other, such as a sender and a receiver on a channel, cannot be explored: one of them never gets to run. Threads that the code starts itself must not reach a checkpoint, because only the calls are put in order. The test fails with a message in both cases.
 
 In Rust, Java, Kotlin and TypeScript, `qedo schedules` lists the orders and `replay` runs one ([how](https://github.com/huyz0/qedo/blob/main/design/implementation-bindings.md#phase-6--controlled-concurrency-exploration)).
 

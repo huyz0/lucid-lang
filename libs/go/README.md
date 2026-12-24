@@ -27,9 +27,9 @@ func TestNoRace(t *testing.T) {
 	qedo.Explore(t, "bank.qed", func(tr *qedo.Tracer) qedo.System {
 		b := NewBank(tr) // logs its steps with tr
 		return qedo.System{
-			Calls: []func() bool{
-				func() bool { return b.Transfer(1) },
-				func() bool { return b.Transfer(2) },
+			Calls: []qedo.Call{
+				qedo.OneStep("Teller 1", func() bool { return b.Transfer(1) }),
+				qedo.OneStep("Teller 2", func() bool { return b.Transfer(2) }),
 			},
 			State: func() map[string]any {
 				return map[string]any{"alice": b.Alice(), "bob": b.Bob()}
@@ -41,7 +41,11 @@ func TestNoRace(t *testing.T) {
 
 In the code, call `tr.Checkpoint(id)` where another goroutine may come in between, outside any lock. Between two checkpoints a call runs alone, so a race shows only if a checkpoint is where it happens. With another tracer a checkpoint does nothing.
 
-The test fails with one order that breaks the model and the steps up to there. It also fails if it could not tell: a call that succeeded without logging its step, a checkpoint inside a lock, more than `Max` orders (1000), no checkpoint at all. It does not check whether a call that was refused should have been allowed. It needs the `qedo` command on the `PATH` or in `QEDO`.
+`OneStep` is a call that takes one step of the model if it returns true, and none if it returns false. For a call that takes several, write `qedo.Call{Name: "…", Run: …}`, where `Run` returns how many it took. `State` returns the model's variables.
+
+The test fails with one order that breaks the model and the steps up to there. It also fails if it could not try the orders or trust the logs: a call that succeeded without logging its step, a checkpoint inside a lock, more than `Max` orders (1000), no checkpoint at all. It does not check whether a call that was refused should have been allowed.
+
+Calls that wait for each other, such as a sender and a receiver on a channel, cannot be explored, and goroutines that the code starts itself must not reach a checkpoint. Both fail the test with a message. It needs the `qedo` command on the `PATH` or in `QEDO`.
 
 ## Running generated tests
 

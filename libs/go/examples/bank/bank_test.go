@@ -71,9 +71,9 @@ func both(newBank func(*qedo.Tracer) Bank) func(*qedo.Tracer) qedo.System {
 	return func(tr *qedo.Tracer) qedo.System {
 		b := newBank(tr)
 		return qedo.System{
-			Calls: []func() bool{
-				func() bool { return b.Transfer(1) },
-				func() bool { return b.Transfer(2) },
+			Calls: []qedo.Call{
+				qedo.OneStep("Teller 1", func() bool { return b.Transfer(1) }),
+				qedo.OneStep("Teller 2", func() bool { return b.Transfer(2) }),
 			},
 			State: func() map[string]any {
 				alice, bob := b.Balances()
@@ -101,7 +101,7 @@ func TestExploreFindsTheLostUpdate(t *testing.T) {
 	qedoCmd(t)
 	f := &failure{TB: t}
 	qedo.Explore(f, model, both(func(tr *qedo.Tracer) Bank { return NewRacy(tr) }), qedo.ExploreOptions{})
-	for _, want := range []string{"4 of 6 orders do not follow the model", "In the order 1,2,2,1", "the log has 20"} {
+	for _, want := range []string{"4 of 6 orders do not follow the model", "In the order 1,2,2,1", "  1 is Teller 1\n", "the log has 20"} {
 		if !strings.Contains(f.text, want) {
 			t.Errorf("no %q in %s", want, f.text)
 		}

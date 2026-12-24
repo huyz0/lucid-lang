@@ -3,6 +3,7 @@ package qedo
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -58,7 +59,7 @@ func bank(safe bool, alice int, tellers ...int) func(*Tracer) System {
 			return map[string]any{"alice": b.alice, "bob": b.bob}
 		}}
 		for _, teller := range tellers {
-			s.Calls = append(s.Calls, func() bool { return b.transfer(teller) })
+			s.Calls = append(s.Calls, OneStep(fmt.Sprintf("Teller %d", teller), func() bool { return b.transfer(teller) }))
 		}
 		return s
 	}
@@ -76,7 +77,7 @@ func TestExploreFindsTheRace(t *testing.T) {
 		t.Fatal("no race found")
 	}
 	for _, want := range []string{
-		"explore: 4 of 6 orders do not follow the model.\nIn the order 1,2,2,1, where",
+		"explore: 4 of 6 orders do not follow the model.\nIn the order 1,2,2,1, where each number is a call that runs up to its next checkpoint or its end:\n  1 is Teller 1\n  2 is Teller 2\nBank: 1 run",
 		"✗ run \"1,2,2,1\" does not conform at the log line 3: Teller[1] transfer\n",
 		"then the log has Teller[1] transfer, but after this step the model has alice = 10, the log has 20",
 		"set Only: \"1,2,2,1\".\nOther orders that fail: 1,2,1,2  2,1,1,2  2,1,2,1",
@@ -117,24 +118,31 @@ func TestExplorePassesTheLockedBank(t *testing.T) {
 	}
 }
 
+func fine(string) (string, []string, error) { return "", nil, nil }
+
+// some is a State for code whose values do not matter.
+func some() map[string]any { return map[string]any{"x": 1} }
+
 // A test that cannot tell anything fails.
 func TestExploreNeedsSomethingToCheck(t *testing.T) {
-	fine := func(string) (string, []string, error) { return "", nil, nil }
 	race := func(string) (string, []string, error) { return "report\n", []string{"1,1,2,2"}, nil }
-	logs := func(tr *Tracer, n int) func() bool {
-		return func() bool {
+	logs := func(tr *Tracer, n, says int) Call {
+		return Call{Name: "a", Run: func() int {
 			for range n {
 				tr.Step("s").Emit()
 			}
 			tr.Checkpoint(0)
-			return true
-		}
+			return says
+		}}
 	}
-	system := func(calls func(tr *Tracer) []func() bool) func(*Tracer) System {
-		return func(tr *Tracer) System { return System{Calls: calls(tr)} }
+	system := func(calls func(tr *Tracer) []Call) func(*Tracer) System {
+		return func(tr *Tracer) System { return System{Calls: calls(tr), State: some} }
 	}
-	one := func(n int) func(*Tracer) System {
-		return system(func(tr *Tracer) []func() bool { return []func() bool{logs(tr, n), logs(tr, n)} })
+	two := func(n, says int) func(*Tracer) System {
+		return system(func(tr *Tracer) []Call { return []Call{logs(tr, n, says), logs(tr, n, says)} })
+	}
+	only := func(run func(tr *Tracer) int) func(*Tracer) System {
+		return system(func(tr *Tracer) []Call { return []Call{{Run: func() int { return run(tr) }}} })
 	}
 	round := 0
 	cases := []struct {
@@ -143,47 +151,51 @@ func TestExploreNeedsSomethingToCheck(t *testing.T) {
 		verify func(string) (string, []string, error)
 		want   string
 	}{
-		{one(1), ExploreOptions{Max: 5}, fine, "more than 5 orders; the first 5 follow the model"},
-		{one(1), ExploreOptions{Max: 5}, race, "explore: 1 of 5 orders do not follow the model.\nIn the order 1,1,2,2, where each number is a call that runs up to its next checkpoint or its end:\nreport\nTo run only"},
-		{one(1), ExploreOptions{Max: -1}, fine, "may not be negative"},
-		{one(1), ExploreOptions{Sample: -1}, fine, "may not be negative"},
-		{one(1), ExploreOptions{Steps: -1}, fine, "may not be negative"},
-		{one(1), ExploreOptions{Timeout: -1}, fine, "may not be negative"},
-		{one(1), ExploreOptions{Only: "1,1,2,2", Sample: 1}, fine, "only one of Only and Sample"},
-		{one(1), ExploreOptions{Only: "1,x"}, fine, `"1,x" is not an order of calls`},
-		{one(1), ExploreOptions{Only: "0,1"}, fine, `"0,1" is not an order of calls`},
-		{one(1), ExploreOptions{Only: "1,1,1,2,2"}, fine, "the calls cannot run in the order 1,1,1,2,2"},
-		{one(1), ExploreOptions{Only: "1,1,2"}, fine, "the calls cannot run in the order 1,1,2"},
-		{one(1), ExploreOptions{Only: "1,1,2,2,1"}, fine, "the calls ended before the order 1,1,2,2,1 did"},
-		{one(1), ExploreOptions{}, func(string) (string, []string, error) { return "", nil, errors.New("no command") }, "explore: no command"},
-		{one(0), ExploreOptions{}, fine, "in the order 1,1, call 1 was accepted, so it should log 1 step, but it logged 0"},
-		{one(3), ExploreOptions{Steps: 2}, fine, "so it should log 2 steps, but it logged 3"},
-		{system(func(tr *Tracer) []func() bool {
-			return []func() bool{func() bool { tr.Step("s").Emit(); return false }}
-		}), ExploreOptions{}, fine, "call 1 was refused, so it should log 0 steps, but it logged 1"},
-		{system(func(tr *Tracer) []func() bool {
-			return []func() bool{func() bool { tr.Checkpoint(0); return false }}
-		}), ExploreOptions{}, fine, "the code refused every call in every order"},
-		{system(func(tr *Tracer) []func() bool {
-			return []func() bool{func() bool { tr.Step("s").Emit(); return true }}
-		}), ExploreOptions{}, fine, "no call reached a checkpoint"},
-		{system(func(tr *Tracer) []func() bool { return nil }), ExploreOptions{}, fine, "the system has no calls"},
-		{system(func(tr *Tracer) []func() bool {
+		{two(1, 1), ExploreOptions{Max: 5}, fine, "more than 5 orders; the first 5 follow the model"},
+		{two(1, 1), ExploreOptions{Max: 5}, race, "explore: 1 of 5 orders do not follow the model.\nIn the order 1,1,2,2, where each number is a call that runs up to its next checkpoint or its end:\n  1 is a\n  2 is a\nreport\nTo run only"},
+		{two(1, 1), ExploreOptions{Max: -1}, fine, "may not be negative"},
+		{two(1, 1), ExploreOptions{Sample: -1}, fine, "may not be negative"},
+		{two(1, 1), ExploreOptions{Timeout: -1}, fine, "may not be negative"},
+		{two(1, 1), ExploreOptions{Only: "1,1,2,2", Sample: 1}, fine, "only one of Only and Sample"},
+		{two(1, 1), ExploreOptions{Only: "1,x"}, fine, `"1,x" is not an order of calls`},
+		{two(1, 1), ExploreOptions{Only: "0,1"}, fine, `"0,1" is not an order of calls`},
+		{two(1, 1), ExploreOptions{Only: "1,1,1,2,2"}, fine, "the calls cannot run in the order 1,1,1,2,2"},
+		{two(1, 1), ExploreOptions{Only: "1,1,2"}, fine, "the calls cannot run in the order 1,1,2"},
+		{two(1, 1), ExploreOptions{Only: "1,1,2,2,1"}, fine, "the calls ended before the order 1,1,2,2,1 did"},
+		{two(1, 1), ExploreOptions{}, func(string) (string, []string, error) { return "", nil, errors.New("no command") }, "explore: no command"},
+		{two(0, 1), ExploreOptions{}, fine, "in the order 1,1, call 1 (a) took 1 step, but it logged 0"},
+		{two(3, 2), ExploreOptions{}, fine, "call 1 (a) took 2 steps, but it logged 3"},
+		{two(1, 0), ExploreOptions{}, fine, "call 1 (a) took 0 steps, but it logged 1"},
+		{two(0, 0), ExploreOptions{}, fine, "the code refused every call in every order"},
+		{only(func(tr *Tracer) int { tr.Step("s").Emit(); return 1 }), ExploreOptions{}, fine, "no call reached a checkpoint"},
+		{system(func(*Tracer) []Call { return nil }), ExploreOptions{}, fine, "the system has no Calls"},
+		{func(tr *Tracer) System { return System{Calls: []Call{logs(tr, 1, 1)}} }, ExploreOptions{}, fine, "the system has no State"},
+		{func(tr *Tracer) System {
+			return System{Calls: []Call{logs(tr, 1, 1)}, State: func() map[string]any { return nil }}
+		}, ExploreOptions{}, fine, "State returned no variables"},
+		{func(tr *Tracer) System {
+			reads := 0
+			return System{Calls: []Call{logs(tr, 1, 1)}, State: func() map[string]any {
+				if reads++; reads > 1 {
+					return nil
+				}
+				return some()
+			}}
+		}, ExploreOptions{}, fine, "State returned no variables"},
+		{system(func(tr *Tracer) []Call {
 			tr.Init().Emit()
-			return []func() bool{logs(tr, 1)}
+			return []Call{logs(tr, 1, 1)}
 		}), ExploreOptions{}, fine, "logged an event before its first call"},
-		{system(func(tr *Tracer) []func() bool {
-			return []func() bool{logs(tr, 1), func() bool { panic("ouch") }}
+		{system(func(tr *Tracer) []Call {
+			return []Call{logs(tr, 1, 1), {Run: func() int { panic("ouch") }}}
 		}), ExploreOptions{}, fine, "in the order 1,1,2, call 2 panicked: ouch"},
-		{system(func(tr *Tracer) []func() bool {
-			return []func() bool{func() bool { runtime.Goexit(); return true }}
-		}), ExploreOptions{}, fine, "in the order 1, call 1 ended its goroutine"},
-		{system(func(tr *Tracer) []func() bool {
+		{only(func(*Tracer) int { runtime.Goexit(); return 1 }), ExploreOptions{}, fine, "in the order 1, call 1 ended its goroutine"},
+		{system(func(tr *Tracer) []Call {
 			round++
 			if round > 1 {
-				return []func() bool{func() bool { return false }, logs(tr, 1)}
+				return []Call{{Run: func() int { return 0 }}, logs(tr, 1, 1)}
 			}
-			return []func() bool{logs(tr, 1), logs(tr, 1)}
+			return []Call{logs(tr, 1, 1), logs(tr, 1, 1)}
 		}), ExploreOptions{}, fine, "did not end or stop at the same places twice"},
 	}
 	for _, c := range cases {
@@ -206,14 +218,14 @@ func TestExploreSeesALockAroundACheckpoint(t *testing.T) {
 			tr.Step("s").Emit()
 			return true
 		}
-		return System{Calls: []func() bool{
-			func() bool { defer released.Done(); return call() },
-			call,
+		return System{State: some, Calls: []Call{
+			OneStep("", func() bool { defer released.Done(); return call() }),
+			OneStep("", call),
 		}}
 	}
 	start := time.Now()
 	_, err := explore(system, ExploreOptions{Only: "1,2,1,2", Timeout: 50 * time.Millisecond}, nil)
-	want := "in the order 1,2, call 2 did not go on within 50ms. It may wait for a lock"
+	want := "in the order 1,2, call 2 did not go on within 50ms. It waits for something that only another call can do"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Error(err)
 	}
@@ -224,6 +236,109 @@ func TestExploreSeesALockAroundACheckpoint(t *testing.T) {
 	released.Wait()
 }
 
+// Code that catches every panic must not carry on when an order is given up.
+func TestExploreEndsCallsThatCatchPanics(t *testing.T) {
+	ended := make(chan bool, 1)
+	_, err := explore(func(tr *Tracer) System {
+		return System{State: some, Calls: []Call{
+			{Run: func() int {
+				carriedOn := false
+				defer func() { ended <- carriedOn }()
+				func() {
+					defer func() { _ = recover() }()
+					tr.Checkpoint(1)
+				}()
+				carriedOn = true
+				return 0
+			}},
+			{Run: func() int { panic("ouch") }},
+		}}
+	}, ExploreOptions{Only: "1,2"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "call 2 panicked: ouch") {
+		t.Error(err)
+	}
+	if <-ended {
+		t.Error("the call carried on")
+	}
+}
+
+// Goroutines that the code starts itself cannot be put in order. They are
+// refused, wherever they reach a checkpoint, and nothing hangs.
+func TestExploreRefusesOtherGoroutines(t *testing.T) {
+	for name, calls := range map[string]func(*Tracer) []Call{
+		"two at once": func(tr *Tracer) []Call {
+			return []Call{{Run: func() int {
+				var both sync.WaitGroup
+				for range 2 {
+					both.Add(1)
+					go func() { defer both.Done(); tr.Checkpoint(1) }()
+				}
+				both.Wait()
+				return 0
+			}}}
+		},
+		"while its call waits for it": func(tr *Tracer) []Call {
+			return []Call{{Run: func() int {
+				reached := make(chan struct{})
+				go func() { tr.Checkpoint(1); close(reached) }()
+				<-reached
+				return 0
+			}}}
+		},
+		"while its call is at a checkpoint": func(tr *Tracer) []Call {
+			return []Call{{Run: func() int {
+				go tr.Checkpoint(1)
+				tr.Checkpoint(1)
+				time.Sleep(time.Second)
+				return 0
+			}}}
+		},
+		"after its call returned": func(tr *Tracer) []Call {
+			ready := make(chan struct{})
+			return []Call{
+				{Run: func() int { go func() { <-ready; tr.Checkpoint(1) }(); return 0 }},
+				{Run: func() int { close(ready); time.Sleep(time.Second); return 0 }},
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := explore(func(tr *Tracer) System {
+				return System{State: some, Calls: calls(tr)}
+			}, ExploreOptions{Timeout: 30 * time.Second}, fine)
+			if err == nil || !strings.Contains(err.Error(), "is not alone: a goroutine that the code started reached a checkpoint") {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+// What the orders before found is told, also when a later one stops.
+func TestExploreTellsWhatItFoundBefore(t *testing.T) {
+	system := func(tr *Tracer) System {
+		stopped := false
+		return System{State: some, Calls: []Call{
+			OneStep("", func() bool {
+				tr.Checkpoint(1)
+				if stopped {
+					panic("ouch")
+				}
+				tr.Step("s").Emit()
+				return true
+			}),
+			OneStep("", func() bool { stopped = true; tr.Step("s").Emit(); return true }),
+		}}
+	}
+	_, err := explore(system, ExploreOptions{}, func(string) (string, []string, error) { return "report\n", []string{"1,1,2"}, nil })
+	if err == nil || !strings.HasPrefix(err.Error(), "explore: 1 of 1 orders do not follow the model.\nIn the order 1,1,2, where") ||
+		strings.Contains(err.Error(), " is \n") ||
+		!strings.HasSuffix(err.Error(), "set Only: \"1,1,2\".\nThe next order was not tried to its end: in the order 1,2,1, call 1 panicked: ouch") {
+		t.Error(err)
+	}
+	if _, err = explore(system, ExploreOptions{}, fine); err == nil || err.Error() != "explore: in the order 1,2,1, call 1 panicked: ouch" {
+		t.Error(err)
+	}
+}
+
 // The orders of calls that take different ways, one of them only after
 // another call.
 func TestExploreTriesEveryOrder(t *testing.T) {
@@ -231,21 +346,22 @@ func TestExploreTriesEveryOrder(t *testing.T) {
 	var logs string
 	summary, err := explore(func(tr *Tracer) System {
 		opened := false
-		return System{Calls: []func() bool{
-			func() bool {
+		return System{State: some, Calls: []Call{
+			{Run: func() int {
 				tr.Checkpoint(7)
 				opened = true
 				tr.Step("open").Emit()
-				return true
-			},
-			func() bool {
+				tr.Step("prop").Emit()
+				return 2
+			}},
+			OneStep("", func() bool {
 				if !opened {
 					return false
 				}
 				tr.Checkpoint(7)
 				tr.Step("enter").Emit()
 				return true
-			},
+			}),
 		}}
 	}, ExploreOptions{}, func(log string) (string, []string, error) {
 		logs = log
@@ -266,11 +382,12 @@ func TestExploreTriesEveryOrder(t *testing.T) {
 	if want := []string{"1,1,2,2", "1,2,1", "2,1,1"}; !reflect.DeepEqual(orders, want) {
 		t.Error(orders)
 	}
-	want := `{"qedo":{"init":true,"run":"1,1,2,2","seq":0}}
+	want := `{"qedo":{"init":true,"run":"1,1,2,2","seq":0,"state":{"x":1}}}
 {"qedo":{"run":"1,1,2,2","seq":1,"step":"open"}}
-{"qedo":{"run":"1,1,2,2","seq":2,"step":"enter"}}
-{"qedo":{"end":true,"run":"1,1,2,2","seq":3}}
-{"qedo":{"init":true,"run":"1,2,1","seq":0}}
+{"qedo":{"run":"1,1,2,2","seq":2,"step":"prop"}}
+{"qedo":{"run":"1,1,2,2","seq":3,"step":"enter"}}
+{"qedo":{"end":true,"run":"1,1,2,2","seq":4,"state":{"x":1}}}
+{"qedo":{"init":true,"run":"1,2,1","seq":0,"state":{"x":1}}}
 `
 	if !strings.HasPrefix(logs, want) {
 		t.Error(logs)
@@ -278,21 +395,20 @@ func TestExploreTriesEveryOrder(t *testing.T) {
 }
 
 func TestExploreCountsWhatItRuns(t *testing.T) {
-	fine := func(string) (string, []string, error) { return "", nil, nil }
 	systems := 0
 	system := func(tr *Tracer) System {
 		systems++
 		seen := false
 		// The last order, 2,1, has no checkpoint. The others do.
-		return System{Calls: []func() bool{
-			func() bool {
+		return System{State: some, Calls: []Call{
+			OneStep("", func() bool {
 				if !seen {
 					tr.Checkpoint(1)
 				}
 				tr.Step("a").Emit()
 				return true
-			},
-			func() bool { seen = true; tr.Step("b").Emit(); return true },
+			}),
+			OneStep("", func() bool { seen = true; tr.Step("b").Emit(); return true }),
 		}}
 	}
 	if got, err := explore(system, ExploreOptions{}, fine); err != nil || !strings.HasSuffix(got, ": 3") || systems != 3 {
