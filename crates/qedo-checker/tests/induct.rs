@@ -288,3 +288,147 @@ fn a_broken_start_is_confirmed() {
         "{out}"
     );
 }
+
+/// A model with more states than the checker can visit.
+const MONEY: &str = "var a: 0..100000 = 1000\nvar b: 0..100000 = 0\n\
+    action Move(n: 1..100000):\n    when n <= a\n    a -= n\n    b += n\n\
+    action Back:\n    when b > 10\n    b = b / 7\n\
+    expect \"r\": always b != 111\nexpect \"a\": always a >= 0\n\
+    expect \"was\": always a <= was a\n";
+
+fn at(name: &str, src: &str) -> String {
+    let dir = std::env::temp_dir().join(format!("qedo-induct-steps-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    std::fs::write(&path, src).unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
+#[test]
+fn runs_with_parts_that_are_not_shown() {
+    let run = |src: &str| {
+        let (code, out, _) = induct(&["--steps", "3", &at("hidden.qed", src)]);
+        assert_eq!(code, Some(1), "{out}");
+        out.lines().skip(1).map(str::to_owned).collect::<Vec<_>>()
+    };
+    // The same to the solver, which does not show `s`.
+    let lines = run(
+        "var s: set of 0..99 = any of {{1}, {3, 4}}\naction Go:\n    s = s\n\
+                     expect \"one\": always 1 not in s\nexpect \"len\": always len(s) == 1\n",
+    );
+    let want = [
+        "BROKEN one: not true after 0 steps",
+        "    0. initial state: s = {1}",
+        "BROKEN len: not true after 0 steps",
+        "    0. initial state: s = {3, 4}",
+    ];
+    assert_eq!(lines, want);
+    // The solver does not know the count, so it finds more steps than needed.
+    let lines = run(
+        "var s: set of 0..99 = {}\nvar x: 0..100 = 0\naction Go:\n    \
+                     s = with(s, len(s))\n    x = len(s)\naction Stay:\n    x = max(x, 0)\n\
+                     expect \"r\": always x < 2\n",
+    );
+    assert!(
+        lines[0].starts_with("BROKEN r: not true after 2 steps"),
+        "{lines:?}"
+    );
+    let last = lines.last().unwrap();
+    let why = "    A shorter run may break it too: a count or sum over a large set";
+    assert_eq!(last, why);
+    // Two rules with the same name.
+    let lines = run(
+        "var x: 0..5 = 0\naction T:\n    when x < 5\n    x = x + 1\n\
+                     expect \"r\": always x < 1\nexpect \"r\": always x < 3\n",
+    );
+    assert_eq!(lines[0], "BROKEN r: not true after 1 step");
+    assert_eq!(lines[3], "BROKEN r: not true after 3 steps");
+    // An action with too many choices to try comes before the one that counts.
+    let lines = run("var x: 0..100000 = 50000\nvar y: 0..100000 = 0\n\
+                     action Split(a: 1..50000, b: 1..50000):\n    \
+                     when a * 3 + b * 7 == x + 390000\n    y = a\n\
+                     action Take(n: 50001..100000):\n    x = 100000 - n\n\
+                     expect \"r\": always x != 1234\n");
+    assert_eq!(lines[0], "BROKEN r: not true after 1 step");
+    // A choice that is not shown next to one with many values.
+    let lines = run(
+        "var f: map 0..1 to set of 0..99 = {0: {1}, 1: {4}}\nvar x: 0..500 = 0\n\
+                     action Go:\n    pick q from {f[0], f[1]}\n    pick n from 0..500\n    \
+                     pick m from 0..500\n    x = n if m == 123 else 0\n\
+                     expect \"r\": always x != 456\n",
+    );
+    assert_eq!(lines[0], "BROKEN r: not true after 1 step");
+}
+
+#[test]
+fn runs_that_break_a_rule() {
+    let path = at("money.qed", MONEY);
+    let (code, out, _) = induct(&["--steps", "2", &path]);
+    assert_eq!(code, Some(1));
+    let lines: Vec<_> = out.lines().collect();
+    // One step is enough, so there is no second one.
+    let want = [
+        &format!("{path}, runs of at most 2 steps"),
+        "BROKEN r: not true after 1 step",
+        "    0. initial state: a = 1000, b = 0",
+        "    1. Move: a = 889, b = 111",
+        "HOLDS for 2 steps: a",
+        "not covered: was: the search does not cover rules about a step",
+    ];
+    assert_eq!(lines, want);
+    let path = at("low.qed", &MONEY.replace("b != 111", "b < 1001"));
+    let (code, out, _) = induct(&[&path, "--steps", "1"]);
+    assert_eq!(code, Some(3));
+    assert!(
+        out.contains(", runs of at most 1 step\nHOLDS for 1 step: r\n"),
+        "{out}"
+    );
+    let (code, out, _) = induct(&[&path, "--steps", "2", "--time-limit", "0s"]);
+    assert_eq!(code, Some(2));
+    assert!(
+        out.contains("UNKNOWN r: there was no time for longer runs\n"),
+        "{out}"
+    );
+    let only = MONEY.replace(
+        "expect \"r\": always b != 111\nexpect \"a\": always a >= 0\n",
+        "",
+    );
+    let path = at("was.qed", &only);
+    assert_eq!(induct(&[&path, "--steps", "2"]).0, Some(2));
+    let path = at(
+        "sizes.qed",
+        "const N = 1\nconst M = 0\nvar x: 0..9 = N\nexpect \"r\": x + M < 3\n\
+        check:\n    N in 1..2\n    M in 0..1\n",
+    );
+    let (code, out, _) = induct(&[&path, "--steps", "0"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        out.contains("not true after 0 steps\n    with M = 1, N = 2\n    0. "),
+        "{out}"
+    );
+}
+
+#[test]
+fn options_that_do_not_go_together() {
+    for args in [
+        &["--steps", "2", "--max-size", "2", LOCK][..],
+        &["--time-limit", "2s", LOCK],
+        &["--steps", "x", LOCK],
+        &["--steps", "2", "--time-limit", "x", LOCK],
+        &["--steps", "2"],
+    ] {
+        let (code, _, err) = induct(args);
+        assert_eq!(code, Some(2), "{args:?}");
+        assert!(err.contains("usage"), "{args:?} {err}");
+    }
+    let path = at(
+        "no.qed",
+        "var x: 0..1 = any\nassume x > 1\nexpect \"r\": x == 0\n",
+    );
+    let (code, _, err) = induct(&[&path, "--steps", "1"]);
+    assert_eq!(code, Some(2));
+    assert!(
+        err.contains("no.qed:1: the model has no initial state"),
+        "{err}"
+    );
+}
