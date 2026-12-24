@@ -41,6 +41,7 @@ If you used the repository before this release, these names, results and rules c
 - A constant can go through copies of an actor, as in `K in {A[1], A[2]}`. It used to crash the checker. Records in such values keep their fields. A check could mix them up.
 - The order of records in a set, as `first` and `choose` go through them, no longer depends on what the model uses first. Records are compared field by field, in the order in which the names of fields first appear in the types. A name that is an enum value too comes before the others.
 - `ignore x` together with `engine simulate` no longer crashes. Simulated runs now tell states apart by every variable, so each run shown is real.
+- `engine simulate` (`--simulate`) no longer crashes on some models whose interchangeable copies of actors start with `any` values.
 - A `then` in one branch of an `if` or `match` no longer ends the names of the other branches. Using such a name there was an error.
 - A `when` after an `if` or `match` whose branches all end their step is no longer an error.
 - When both branches of an `if` end with a `then` of a different name and the same step follows, a process is now only at the name that it came by. It used to be at both, so a rule about one of them saw the other's states too, and `(progress)` on one counted for both.
