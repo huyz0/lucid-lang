@@ -59,6 +59,8 @@ tasks.test {
 }
 ```
 
+Gradle still sees no change after a new `qedo`, or in a model that yours imports: then run `./gradlew test --rerun`.
+
 ## Running generated tests
 
 ```kotlin

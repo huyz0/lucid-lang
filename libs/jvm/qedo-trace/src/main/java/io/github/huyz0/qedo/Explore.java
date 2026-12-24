@@ -1,7 +1,6 @@
 package io.github.huyz0.qedo;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -181,8 +180,9 @@ public final class Explore {
     try {
       // Not returned: JUnit skips a test that returns something, which a
       // Kotlin test of one expression would do.
-      System.out.println(
-          check(newCalls, options, log -> verify(qedo, model, options.model, log)));
+      String summary = check(newCalls, options, log -> verify(qedo, model, options.model, log));
+      // The name, since tests that run at the same time print into each other.
+      System.out.println("explore " + model + ": " + summary);
     } catch (Problem why) {
       throw new AssertionError("explore: " + why.getMessage(), why.getCause());
     }
@@ -499,6 +499,11 @@ public final class Explore {
     }
   }
 
+  private static IllegalStateException interrupted(InterruptedException why) {
+    Thread.currentThread().interrupt();
+    return new IllegalStateException("interrupted while exploring", why);
+  }
+
   private static Thread start(Runnable run) {
     Thread thread = new Thread(run, "qedo-explore");
     // Those of an order that is given up stay for ever.
@@ -628,8 +633,7 @@ public final class Explore {
         long nanos = endless ? Long.MAX_VALUE : timeout.toNanos();
         return queue.poll(nanos, TimeUnit.NANOSECONDS);
       } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-        throw new IllegalStateException("interrupted while exploring", e);
+        throw interrupted(e);
       }
     }
 
@@ -742,22 +746,32 @@ public final class Explore {
     try {
       dir = Files.createTempDirectory("qedo-explore");
       Path path = Files.writeString(dir.resolve("explore.log"), log);
+      Path result = dir.resolve("result");
       Path mistakes = dir.resolve("mistakes");
       List<String> command =
           new ArrayList<>(List.of(qedo, "verify", "--complete", file, path.toString()));
       if (model != null) Collections.addAll(command, "--model", model);
       Process process;
       try {
-        process = new ProcessBuilder(command).redirectError(mistakes.toFile()).start();
+        process =
+            new ProcessBuilder(command)
+                .redirectOutput(result.toFile())
+                .redirectError(mistakes.toFile())
+                .start();
       } catch (IOException why) {
         throw new Problem("the qedo command is needed to check the runs: put it on the PATH, or"
             + " name it in the environment variable QEDO", why);
       }
       process.getOutputStream().close();
-      byte[] out = process.getInputStream().readAllBytes();
-      int code = process.onExit().join().exitValue();
+      int code;
+      try {
+        code = process.waitFor();
+      } catch (InterruptedException e) {
+        process.destroy();
+        throw interrupted(e);
+      }
       // The file is gone when the text is read.
-      String text = new String(out, StandardCharsets.UTF_8).replace(path.toString(), "the log");
+      String text = Files.readString(result).replace(path.toString(), "the log");
       List<String> wrong = new ArrayList<>();
       List<String> unknown = new ArrayList<>();
       Matcher run = FAILED.matcher(text);
@@ -767,8 +781,8 @@ public final class Explore {
       List<String> failed = wrong.isEmpty() ? unknown : wrong;
       if (code != (failed.isEmpty() ? 0 : 1)) {
         String why = Files.readString(mistakes).replace(path.toString(), "the log");
-        String result = "%s verify could not check the runs (exit code %d): %s%s";
-        throw new Problem(result.formatted(qedo, code, text, why));
+        String message = "%s verify could not check the runs (exit code %d): %s%s";
+        throw new Problem(message.formatted(qedo, code, text, why));
       }
       return new Verdict(text, failed);
     } catch (IOException why) {
@@ -780,7 +794,7 @@ public final class Explore {
 
   private static void delete(Path dir) {
     if (dir == null) return;
-    for (String name : List.of("explore.log", "mistakes", "")) {
+    for (String name : List.of("explore.log", "result", "mistakes", "")) {
       // One that cannot be deleted is left to the system.
       dir.resolve(name).toFile().delete();
     }

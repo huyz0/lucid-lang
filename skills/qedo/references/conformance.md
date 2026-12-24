@@ -135,7 +135,7 @@ Calls that wait for each other, such as a sender and a receiver on a channel, ca
 
 Only one call runs at a time, so this cannot find data races, such as two threads that write a map without a lock. For those, also run the calls at the same time in a normal test with `go test -race`. In Rust, the compiler refuses them outside `unsafe`, but not an atomic `Ordering` that is too weak. For that, use a tool such as `loom`, and `jcstress` on the JVM.
 
-Remove `Only` when the race is fixed. `go test -v`, `cargo test -- --nocapture` and `gradle test -i` show how many orders ran and which calls were refused. Go repeats an old pass (`cached`) if it sees no change: after a new `qedo`, or a change to a model outside the Go module or to one that your model imports, run `go test -count=1`. Gradle does the same with every model that is not an input of the `test` task ([how](https://github.com/huyz0/qedo/blob/main/libs/jvm/README.md#finding-a-race)).
+Remove `Only` when the race is fixed. `go test -v`, `cargo test -- --nocapture` and `gradle test -i` show how many orders ran and which calls were refused. Go repeats an old pass (`cached`) if it sees no change: after a new `qedo`, or a change to a model outside the Go module or to one that your model imports, run `go test -count=1`. For Gradle a model is also outside unless it is an input of the `test` task, and the command is `gradle test --rerun` ([how](https://github.com/huyz0/qedo/blob/main/libs/jvm/README.md#finding-a-race)).
 
 In TypeScript, `qedo schedules` lists the orders and `replay` runs one ([how](https://github.com/huyz0/qedo/blob/main/design/implementation-bindings.md#phase-6--controlled-concurrency-exploration)).
 

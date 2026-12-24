@@ -498,10 +498,16 @@ class ExploreTest {
   }
 
   @Test
-  void stopsWhenItIsInterrupted() {
+  void stopsWhenItIsInterrupted(@TempDir Path dir) {
     Thread.currentThread().interrupt();
     assertThrows(IllegalStateException.class, () -> Explore.check(two(1, 1), new Options(), FINE));
     assertTrue(Thread.interrupted());
+    // Also while it waits for the command.
+    Thread.currentThread().interrupt();
+    long began = System.nanoTime();
+    assertThrows(IllegalStateException.class, () -> run(dir, "exec sleep 5"));
+    assertTrue(Thread.interrupted());
+    assertTrue(System.nanoTime() - began < 4e9);
   }
 
   /** Alice's and Bob's money. A transfer reads both, lets others in and writes what it read. */
@@ -554,7 +560,7 @@ class ExploreTest {
     } finally {
       System.setOut(out);
     }
-    assertEquals("orders of 2 calls that follow the model: 6", printed.toString().strip());
+    assertEquals("explore " + BANK + ": orders of 2 calls that follow the model: 6", printed.toString().strip());
     var why = assertThrows(AssertionError.class, () -> Explore.explore(BANK, Bank.tellers(false))).getMessage();
     assertTrue(why.startsWith("""
         explore: 4 of 6 orders fail.
