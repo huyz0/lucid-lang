@@ -30,6 +30,15 @@ class BankAdapter(private val bank: Bank) : Adapter {
 fun model() = QedoTests.dynamicTests(TestFile.load(Path.of("tests.json"))) { BankAdapter(Bank()) }
 ```
 
+One command writes the cases and the adapter, then runs the tests ([how it works](../../skills/qedo/references/conformance.md#one-command-from-model-to-result)):
+
+```sh
+qedo tests --negative src/main/java/bank/Bank.java -o src/test/resources/tests.json \
+  --bind src/test/java/bank/JavaBankBinding.java -- ./gradlew test
+```
+
+Load the cases from `src/test/resources`: Gradle skips tests when no file that it knows has changed.
+
 `Runner.run(file) { ... }` returns a `Report` instead, for other test frameworks.
 
 `examples/bank-kotlin` checks a correct bank, one with a lost update and one with an off-by-one guard. Build with `gradle check` (needs Gradle 8); the example's tests need the `qedo` command in `QEDO`.

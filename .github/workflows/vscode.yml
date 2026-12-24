@@ -85,6 +85,11 @@ jobs:
           else
             cargo build --release --locked -p qedo-checker --target ${{ matrix.rust }}
           fi
+      - name: Run a test command that is a script
+        if: matrix.target == 'win32-x64'
+        run: |
+          ../../target/${{ matrix.rust }}/release/qedo.exe tests ../../examples/bank.qed \
+            -o "$RUNNER_TEMP/bank.json" -- npm --version
       - name: Package
         run: |
           command=../../target/${{ matrix.rust }}/release/qedo

@@ -3,7 +3,7 @@
 Two commands check that an implementation follows a model, in any language:
 
 - `qedo verify model.qed app.log [more.log …] [--gap N] [--json]`: trace checking. The code logs a small JSON event at each step it takes; `verify` checks every logged run is a run of the model. Finds bad interleavings under real concurrency. Exit 0 all runs conform, 1 one does not, 2 model or log error.
-- `qedo tests model.qed -o tests.json [--cover steps|states|transitions] [--max N]`: test generation. Writes paths through the model; an adapter in the code's test suite replays them and compares state. Finds missing behaviour and wrong results. Use both.
+- `qedo tests model.qed -o tests.json [--cover steps|states|transitions] [--max N] [--bind FILE] [-- COMMAND]`: test generation. Writes paths through the model; an adapter in the code's test suite replays them and compares state. Finds missing behaviour and wrong results. Use both.
 
 Both use the model's first sweep combination.
 
@@ -72,6 +72,41 @@ Other reasons: unknown actor, copy or step; the step is not allowed there (guard
 `--cover transitions` (default) reaches every step from every reachable state; `states` every state; `steps` every step of every copy (fewest tests). `--max` caps tests (default 1000). Each `state` is the whole state after the step, without process positions and locals. A step with `"open": true` has several possible outcomes in the model; make the code take the one in the test, or record that run and use `verify`.
 
 An adapter has three operations: `reset(initial step)` puts the code in the initial state, `run(step)` makes the code take the step (fail or throw if the code refuses it), `observe()` returns variables by model name. Variables not observed are not compared.
+
+## One command from model to result
+
+`qedo tests` can also write the adapter and run the project's own tests:
+
+```sh
+qedo tests --negative jar.qed -o tests.json --bind binding_test.go -- go test -count=1 ./...
+```
+
+1. `-o` writes the cases. `--negative` also tries each action where the model does not allow it, and wants the code to refuse.
+2. `--bind` writes the adapter, as `qedo bind` does. It takes the same inputs: a model with `@bind` or `@location`, `--attach file.yaml`, or `model.qed source.go` for a source file with `// @qedo.` comments. Leave it out if you wrote the adapter by hand.
+3. What follows `--` runs as it is, without a shell. Only this part differs between languages.
+
+Exit 0: the command passed. 1: it failed. 2: nothing was tested, because of a mistake in the model, a method that `--bind` cannot find, a command that does not start, or a `--max` that leaves cases out.
+
+One small test, written once, joins the two files. `Jar` is the code to test, and `CookiesBinding` comes from the adapter:
+
+```go
+func TestJarFollowsTheModel(t *testing.T) {
+	file, err := qedo.LoadTests("tests.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	qedo.ForEach(t, file, func() qedo.Adapter { return CookiesBinding{&Jar{}} }, qedo.Options{})
+}
+```
+
+Qedo cannot see which tests the command ran, so after a pass it reminds you. Break the code once on purpose and see the test fail. Two tools need care, because they reuse old results when they see no change:
+
+- Go: add `-count=1`, and keep the cases inside the module.
+- Gradle: keep the cases in `src/test/resources`.
+
+**In CI**, commit both files and add `--check` before `--`. If the model has changed and a file has not, the command exits 1 and names the file. Otherwise the tests run. Exclude both files from formatters. `qedo tests` and `qedo bind` replace only files that they generated, so they never overwrite your own.
+
+The complete example is `libs/go/examples/jar` in the qedo repo.
 
 ## Libraries
 
