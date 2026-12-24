@@ -140,7 +140,7 @@ async function commitOf(at: Address, ref: string, signal?: AbortSignal) {
         at.owner +
         "/" +
         at.name +
-        ". Studio cannot open private ones.",
+        ". Studio cannot open private ones here.",
     );
   if (response.status === 409) throw Error("This repository is empty.");
   throw refusal(reply);

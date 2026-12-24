@@ -91,6 +91,7 @@ try {
       "docs/language/",
       "docs/views/",
       "docs/studio-guide/",
+      "docs/local-studio/",
       "docs/implementation-bindings/",
     ]) {
       await page.goto(home + path, { waitUntil: "networkidle" });

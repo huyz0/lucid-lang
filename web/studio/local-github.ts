@@ -20,7 +20,9 @@ interface Reply {
 
 const signIn = "run gh auth login in a terminal";
 const advice = {
-  missing: "install gh from cli.github.com and " + signIn,
+  // Windows tells only new terminals where a new program is.
+  missing:
+    "install gh from cli.github.com, run gh auth login, and start Studio again from a new terminal window",
   outdated: "update gh, which is too old for Studio, and " + signIn,
   "signed out": signIn,
 };
@@ -174,7 +176,7 @@ export function createGitHub(
             : "later") +
           (known.value
             ? "."
-            : ", or " + adviceFor(known) + " for a higher limit."),
+            : ". For a higher limit, " + adviceFor(known) + "."),
       );
     if (status === 403) {
       const why = field(body, "message");
