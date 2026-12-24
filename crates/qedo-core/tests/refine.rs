@@ -5,6 +5,7 @@
 //! [`qedo_core::refine::parse`] makes of it. `UPDATE_GOLDEN=1` writes the
 //! last part.
 
+use qedo_core::ast::ItemKind;
 use std::path::Path;
 
 const LINE: &str = "=====\n";
@@ -375,104 +376,241 @@ fn rules_that_refines_made() {
     }
 }
 
-/// The rules for a `refines` go by the kinds of values. So a module with one
-/// cannot be given others, and `check` cannot try others.
+/// The rules for a `refines` in a module are those that the whole model would
+/// get if it said the same itself, whatever `with` and `is` replace.
 #[test]
-fn values_stay_of_their_kind() {
-    let module = "const Boss = 1
+fn refines_in_a_module() {
+    let simple = "const Boss = 1
 const Names = {ana, ben}
-const Odd = {1, true}
-const Deep = (fold x from {} for i in 1..2: {x})
-const Owner = Boss
 type Slot = 0..2
 type Rec = {a: Slot}
+type Col = red | green
+type Seen = {who: Client, all: list of set of Client max 2, by: map Client to Slot, two: (Client or none, Slot)}
 var held: Slot = 0
 var one: Rec = Rec {a: 0}
 actor Client count 2:
     var got: Slot = 0
-    action Go:
+    action Go(n: Slot):
+        when n <= Boss and len([n]) == 1
+        held = n
+        got = n
+actor Other count 2:
+    action Same(c: Client):
+        when c != me
+        held = 0
+actor Named in Names:
+    process:
         held = 1
-actor Named in Names
-actor Alone
-refines \"simple.qed\"
+        then rest
+        held = 0
+expect \"small\": always held <= 2
+expect \"M.low\": always held <= 2
+expect \"can\": possible held == 2
 ";
+    let module = format!("{simple}refines \"simple.qed\" (progress)\n");
     let load = |path: &str| match path {
-        "module.qed" => Ok(module.to_owned()),
-        "outer.qed" => Ok("const Top = 1\nuse \"module.qed\" as In with Boss = Top\n".into()),
-        "plain.qed" => Ok("const Boss = 1\n".into()),
-        _ => Ok("var held: 0..2 = 0\naction Go:\n    held = 1\n".to_owned()),
+        "dir/module.qed" => Ok(module.clone()),
+        "dir/simple.qed" => Ok(simple.to_owned()),
+        "outer.qed" => {
+            Ok("const Top = 1\nuse \"dir/module.qed\" as In with Boss = Top\n".to_owned())
+        }
+        "more.qed" => Ok("var held: 0..2 = 0
+var other: 0..2 = 0
+var extra: 0..2 = 0
+actor P in {ana, ben}
+refines \"few.qed\" where held means other
+"
+        .into()),
+        "few.qed" => Ok("var held: 0..2 = 0\n".into()),
+        "lost.qed" => Ok("var x: 0..2 = 0\nrefines \"few.qed\"\n".into()),
+        "wrong.qed" => Ok("refines \"none.qed\"\n".into()),
+        "far.qed" => Ok("use \"wrong.qed\" as W\n".into()),
+        _ => Err("no such file".into()),
     };
     let outside = "const Kids = {cy, dan}
-const Two = {1, 2}
 type Kid = cy | dan
-type Pair = {a: 0..2}
-type Other = {a: bool}
-actor Server count 2
+type Pair = {a: M.Slot}
+type Same = Pair
+type Level = 0..2
+type Short = {a: bool}
+actor Server count 2:
+    var got: 0..2 = 0
 var taken: 0..2 = 0
-var name: Kid = cy
-var other: Other = Other {a: true}
 ";
-    let used = |file: &str, with: &str| (format!("use \"{file}.qed\" as M{with}\n{outside}"), 0);
-    let checked = |values: &str| (format!("{module}check:\n    {values}\n"), 1);
-    let given = |with: &str| used("module", &format!(" with {with}"));
-    let is = |actor: &str| used("module", &format!("\n{actor}"));
-    let cases = [
-        // The same values, or others of the same kind.
-        (used("module", ""), None),
-        (given("Boss = 2"), None),
-        (given("Boss = 2, Names = Kids"), None),
-        (given("Names = {}"), None),
-        (given("Slot = 0..1, held = taken"), None),
-        (given("Rec = Pair"), None),
-        (is("actor P is M.Client"), None),
-        (is("actor P count 3 is M.Client"), None),
-        (is("actor P in {cy, dan} is M.Named"), None),
-        (is("actor P is M.Alone"), None),
-        (used("outer", " with Top = 2"), None),
-        (used("plain", " with Boss = Server[1]"), None),
-        // Copies in place of numbers, and so on.
-        (given("Boss = Server[1]"), Some("Boss")),
-        (given("Names = {1, 2}"), Some("Names")),
-        (given("Slot = Kid"), Some("Slot")),
-        (given("held = name"), Some("held")),
-        (given("Rec = Other"), Some("Rec")),
-        (used("outer", " with Top = Server[1]"), Some("Top")),
-        (given("Odd = {2}"), None),
-        // It is not clear what they are.
-        (given("Odd = what(1)"), Some("Odd")),
-        (
-            given("Deep = (fold x from {} for i in 1..3: {x})"),
-            Some("Deep"),
-        ),
-        // Copies with other ids, or one in place of several.
-        (is("actor P in {1, 2} is M.Client"), Some("Client")),
-        (is("actor P in {cy, dan} is M.Client"), Some("Client")),
-        (is("actor P in {1, 2} is M.Named"), Some("Named")),
-        (is("actor P count 2 is M.Alone"), Some("Alone")),
-        (checked("Boss in 1..3"), None),
-        (checked("Names in {{ana}, {ben}, {}}"), None),
-        (checked("int in 0..3"), None),
-        (checked("Boss in {Client[1], Client[2]}"), Some("Boss")),
-        (checked("Boss in {1, ana}"), Some("Boss")),
-        (checked("Names in {{1, 2}}"), Some("Names")),
-        (checked("Odd in {{1, false}}"), None),
-        (checked("Odd in {{1, ana}}"), Some("Odd")),
-    ];
-    for ((model, check), refused) in &cases {
-        let parsed = qedo_core::refine::parse(model, Some(&load));
-        let found: Vec<_> = parsed.diagnostics.iter().map(|d| &d.message).collect();
-        let name = |name: &str| match check {
-            1 => format!("with `refines`, `{name}` must have the same kind of values here"),
-            _ => format!("has a `refines`, so its `{name}` must have the same kind of values here"),
-        };
-        match (refused, found.as_slice()) {
-            (None, []) => {}
-            (Some(n), [message]) if message.contains(&name(n)) => {}
-            _ => panic!("{refused:?} {found:?}\n{model}"),
+    let model = |with: &str| format!("use \"dir/module.qed\" as M{with}\n{outside}");
+    let rules = |src: &str| {
+        let parsed = qedo_core::refine::parse(src, Some(&load));
+        let mut names = vec![];
+        for item in &parsed.model.items {
+            if let ItemKind::Expect { name, .. } = &item.kind {
+                names.push(name.value.clone());
+            }
         }
+        let errors = parsed.diagnostics.iter();
+        let errors = errors.map(|d| (d.message.clone(), d.help.clone()));
+        (names, errors.collect::<Vec<_>>())
+    };
+    let (names, errors) = rules(&model(""));
+    assert_eq!(errors, []);
+    let all = [
+        "small (M)",
+        "M.low (M)",
+        "starts like simple.qed (M)",
+        "each step is a step of simple.qed (M)",
+        "Client.Go happens as in simple.qed (M)",
+        "Other.Same happens as in simple.qed (M)",
+        "Named happens as in simple.qed (M)",
+        "small (simple.qed) (M)",
+        "M.low (simple.qed) (M)",
+    ];
+    assert_eq!(names, all);
+    let (names, errors) = rules("use \"outer.qed\" as Out with Top = 2\n");
+    assert_eq!(errors, []);
+    let inside = all.map(|name| name.replace("(M)", "(In) (Out)"));
+    assert_eq!(names, inside);
+
+    let fine = [
+        " with Boss = 2",
+        " with Boss = Server[1]",
+        " with held = taken",
+        " with Slot = Level",
+        " with Rec = Pair",
+        " with Rec = Same",
+        "\nactor P is M.Client",
+        "\nactor P count 3 is M.Client",
+        "\nactor P is M.Named",
+        "\nactor P in {1, 2} is M.Client",
+        " with Other = Server\nactor P is M.Client",
+        " with Client = Server",
+    ];
+    for with in fine {
+        let (names, errors) = rules(&model(with));
+        assert_eq!((names.len(), errors), (all.len(), vec![]), "{with}");
     }
-    // Without `refines`, all kinds will do.
-    let src = "const Boss = 1\nactor P count 2\ncheck:\n    Boss in {P[1], P[2]}\n";
-    let parsed = qedo_core::refine::parse(src, Some(&load));
+    let copies = "`refines` does not support a comparison of copies of an actor with ids that \
+                  they do not equal";
+    let refused = [
+        (" with Client = Server, Other = Server", copies),
+        (" with Other = P\nactor P is M.Client", copies),
+        (" with Col = Kid", "simple.qed declares `M.Col` differently"),
+        (
+            " with Rec = Short",
+            "simple.qed declares `M.Rec` differently",
+        ),
+        ("\ndef len(x: int) = x", "`len` is built in here"),
+    ];
+    for (with, message) in refused {
+        let (_, errors) = rules(&model(with));
+        let found = errors.iter().any(|(m, _)| m.contains(message));
+        assert!(found, "{with}: {errors:?}");
+    }
+    let (_, errors) = rules(&model(" with Col = Kid"));
+    let help = "the file is fine alone, but not with what `M` is given here";
+    assert_eq!(errors[0].1.as_deref(), Some(help));
+    // A meaning that the module gives itself, and a variable that only it has.
+    let more = "use \"more.qed\" as M with held = a, extra = b\nvar a: 0..2 = 0\nvar b: 0..2 = 0\n";
+    let parsed = qedo_core::refine::parse(more, Some(&load));
     assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+    let text = qedo_core::outline(&parsed.model);
+    assert!(text.contains("(== M.other 0)"), "{text}");
+    // A mistake in a module is reported in the words of the module.
+    let (_, errors) = rules("use \"lost.qed\" as M\n");
+    let message =
+        "lost.qed, line 2: `refines` does not say what the variable `held` of few.qed means";
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].0, message);
+    // What a file that cannot be read declares is not known.
+    let given = "use \"no.qed\" as X\nuse \"more.qed\" as M with P = X.P\n";
+    let (_, errors) = rules(given);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    // It is reported once.
+    let (_, errors) = rules("use \"far.qed\" as F\n");
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].0.contains("no such file"), "{errors:?}");
+}
+
+/// The rules hold for each value that `check` tries.
+#[test]
+fn refines_with_values_to_check() {
+    let load = |_: &str| {
+        Ok("const Boss = 1
+var held: 0..2 = 0
+actor Client count 2:
+    action Go:
+        when Boss == 1 or me == Client[1]
+        held = 1
+"
+        .to_owned())
+    };
+    let rules = |value: &str, check: &str| {
+        let src = format!(
+            "const Boss = {value}
+const Few = {{Server[1], Server[2]}}
+var held: 0..2 = 0
+actor Server count 2:
+    action Go:
+        held = 1
+refines \"simple.qed\" where Client means Few
+check:
+    {check}
+"
+        );
+        let parsed = qedo_core::refine::parse(&src, Some(&load));
+        let error = parsed.diagnostics.first().map(|d| d.message.clone());
+        let ItemKind::Expect { formula, name } = &parsed.model.items.last().unwrap().kind else {
+            return (error, false);
+        };
+        // A check of the kinds is at the empty place before the name.
+        let empty = name.span.start;
+        let kinds = format!("{formula:?}").contains(&format!("{empty}..{empty}"));
+        (error, kinds)
+    };
+    assert_eq!(rules("1", "int in 0..3"), (None, false));
+    assert_eq!(rules("1", "Boss in 1..3"), (None, false));
+    assert_eq!(rules("1", "Boss in {1, 2}"), (None, false));
+    assert_eq!(rules("1", "Boss in {1, ana}"), (None, true));
+    assert_eq!(rules("1", "Boss in {x | x in {ana}}"), (None, true));
+    assert_eq!(rules("1", "Other in {ana}"), (None, false));
+    // Another number, and what has no kind.
+    assert_eq!(rules("1", "Boss in {2, none}"), (None, true));
+    assert_eq!(rules("none", "Boss in {1, 2}"), (None, true));
+    // The same copies, in another order, and other ones.
+    let many = "Few in {{Server[2], Server[1]}, {Server[1]}}";
+    assert_eq!(rules("1", many), (None, false));
+    let (error, _) = rules("1", "Few in {{1, 2}}");
+    let message = "it is not clear which copies of `Server` `Client` means";
+    assert_eq!(error.as_deref(), Some(message));
+}
+
+/// A type with an actor in it is the same if the actor only has another name.
+#[test]
+fn types_with_actors_of_other_names() {
+    let load = |_: &str| {
+        Ok(
+            "actor Client count 2\ntype Seen = {who: Client}\nvar seen: Seen or none = none\n"
+                .into(),
+        )
+    };
+    let differs = |means: &str| {
+        let src = format!(
+            "const Names = {{ana, ben}}
+actor Server count 2
+type Seen = {{who: {means}}}
+var seen: Seen or none = none
+refines \"simple.qed\" where Client means {means}
+"
+        );
+        let parsed = qedo_core::refine::parse(&src, Some(&load));
+        let found: Vec<_> = parsed.diagnostics.iter().map(|d| &d.message).collect();
+        match found.as_slice() {
+            [] => false,
+            [one] => {
+                assert_eq!(*one, "simple.qed declares `Seen` differently");
+                true
+            }
+            _ => panic!("{found:?}"),
+        }
+    };
+    assert!(!differs("Server"));
+    assert!(differs("Names"));
 }

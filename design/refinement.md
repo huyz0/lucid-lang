@@ -69,8 +69,9 @@ A path like `patterns/lock` names a [built-in model](patterns.md).
   as `me if n == 1 else me.id`, or where it is not clear what a value is. A
   variable that can have ids and other values cannot mean copies in place of
   the ids. A set, or the keys of a map, with both a copy and its id fails too.
-- If `check` tries several values for a constant of the detailed model, they must
-  be of the same kind as the value where it is declared.
+- `check` can try values of several kinds for a constant. The rules are the same
+  for all of them, so if one is of another kind than in the simpler model, a
+  comparison with `{}` or `none` can fail for the others too.
 - If the copies of an actor are plain values in the detailed model, a comparison
   that this would change is refused, and a rule with one is left out. An example
   is `holder == me` for `actor Client count 2` and `holder: 0..2`: it is never
@@ -86,9 +87,10 @@ A path like `patterns/lock` names a [built-in model](patterns.md).
   `busy means {c.id for c in busy}` has the members instead.
 - The simpler model's records, unions and named values must be declared in the
   detailed model with the same text. A name for another type, such as
-  `type Small = 0..3`, may differ if none of these uses it. An actor or
-  constant that one of these uses needs the same name in both, and no other
-  meaning.
+  `type Small = 0..3`, may differ if none of these uses it. A constant that one
+  of these uses needs the same name in both, and no other meaning. An actor that
+  one uses can have another name: with `Client means Server`, `{who: Client}` is
+  the same as `{who: Server}`.
 
 ## Actors and processes
 

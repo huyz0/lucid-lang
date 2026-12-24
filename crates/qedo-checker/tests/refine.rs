@@ -2120,3 +2120,35 @@ fn a_set_of_several_kinds_with_none() {
         assert_eq!(failures(&simple, &detailed), [""; 0], "{simple}");
     }
 }
+
+/// `check` can try values of other kinds than the one that is declared.
+#[test]
+fn values_to_check_of_any_kind() {
+    let simple = "var x: 0..3 = 0\naction Go(n: 0..3):\n    x = n\n";
+    let detailed = |value: &str, check: &str| {
+        format!(
+            "const Bad = {value}\nvar x: 0..3 = 0\naction Go(n: 0..3):\n    when n != Bad\n    \
+             x = n\nrefines \"simple.qed\"\ncheck:\n    Bad in {check}\n"
+        )
+    };
+    for (value, check) in [
+        ("none", "{none, 1}"),
+        ("{}", "{{}, {1}}"),
+        ("1", "{1, true}"),
+    ] {
+        let src = detailed(value, check);
+        assert_eq!(failures(simple, &src), [""; 0], "{src}");
+    }
+    let unknown = reports(simple, &detailed("1", "{1, Tpyo}")).map(|_| ());
+    assert_eq!(unknown, Err("`Tpyo` is not defined".into()));
+
+    // Values that the rules compare: another kind is an error there.
+    let simple =
+        "const Top = 1\nvar x: 0..3 = 0\naction Go:\n    when x < 3 and x != Top\n    x += 1\n";
+    let detailed = |check: &str| {
+        format!("{simple}refines \"simple.qed\"\ndone when true\ncheck:\n    Top in {check}\n")
+    };
+    assert_eq!(failures(simple, &detailed("{1, 2}")), [""; 0]);
+    let step = "each step is a step of simple.qed";
+    assert_eq!(failures(simple, &detailed("{1, true}")), [step]);
+}

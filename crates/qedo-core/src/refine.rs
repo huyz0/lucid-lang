@@ -45,7 +45,6 @@ pub fn parse(source: &str, load: Option<Load>) -> crate::ParseResult {
         if errors.is_empty() {
             errors = expand(model, load);
         }
-        errors.extend(swept(model));
         let placed = errors.into_iter().map(|e| model.place(e));
         parsed.diagnostics.extend(placed);
     }
@@ -62,19 +61,35 @@ pub fn expand(model: &mut Model, load: Option<Load>) -> Vec<Diagnostic> {
             path,
             progress,
             means,
+            within,
         } = &item.kind
         else {
             continue;
         };
+        let file = match within {
+            Some(within) => crate::modules::join(&within.file, &path.value),
+            None => path.value.clone(),
+        };
+        let within = within.as_ref().filter(|w| !w.module.is_empty());
         let source = match (path.value.strip_prefix("patterns/"), load) {
             (Some(name), _) => pattern(name),
             (None, Some(load)) => {
-                load(&path.value).map_err(|why| (format!("cannot read this file: {why}"), None))
+                load(&file).map_err(|why| (format!("cannot read this file: {why}"), None))
             }
             (None, None) => continue,
         };
         let properties = match source {
-            Ok(source) => refines(model, path, *progress, means, &source),
+            Ok(source) => match within {
+                None => refines(
+                    model,
+                    path,
+                    *progress,
+                    means,
+                    crate::parse(&source),
+                    &source,
+                ),
+                Some(within) => refines_within(within, model, path, *progress, means, &source),
+            },
             Err((message, help)) => {
                 let error = Diagnostic::error(path.span, message);
                 Err(match help {
@@ -106,69 +121,6 @@ pub fn expand(model: &mut Model, load: Option<Load>) -> Vec<Diagnostic> {
     errors
 }
 
-/// Whether some rule was made for a `refines`.
-fn refined(items: &[Item]) -> bool {
-    items.iter().any(|item| match &item.kind {
-        ItemKind::Expect { name, formula } => made(name.span, formula.span),
-        _ => false,
-    })
-}
-
-/// What a file with a `refines` declares. The rules that were made for it go
-/// by the kinds of the values there, so these must stay the same.
-pub(crate) struct Refined(Detailed);
-
-impl Refined {
-    /// Nothing if no rule was made for a `refines`.
-    pub fn new(model: &Model) -> Option<Refined> {
-        refined(&model.items).then(|| Refined(Detailed::new(model)))
-    }
-
-    /// A name whose values are of another kind in `model`, where it is `place`
-    /// of the name. Others than those that are `given` have the same values.
-    pub fn other_kind(
-        &self,
-        model: &Model,
-        place: &dyn Fn(&str) -> String,
-        given: &dyn Fn(&str) -> bool,
-    ) -> Option<String> {
-        self.0.other_kind(&Detailed::new(model), place, given)
-    }
-}
-
-/// An error for each constant that `check` gives another kind of values than
-/// the model does, if that has a `refines`.
-fn swept(model: &Model) -> Vec<Diagnostic> {
-    let mut errors = vec![];
-    if !refined(&model.items) {
-        return errors;
-    }
-    let names = Detailed::new(model);
-    let items = model.items.iter().flat_map(|item| match &item.kind {
-        ItemKind::Check(items) => items.as_slice(),
-        _ => &[],
-    });
-    for item in items {
-        let CheckItem::Sweep { name, domain, .. } = item else {
-            continue;
-        };
-        let Some(value) = names.constant(&name.name) else {
-            continue;
-        };
-        let kinds = (names.kind(value), names.kind(domain).and_then(Kind::inside));
-        if !matches!(&kinds, (Some(a), Some(b)) if a.takes(b) && !b.unknown()) {
-            let message = format!(
-                "with `refines`, `{}` must have the same kind of values here as where it is \
-                 declared",
-                name.name
-            );
-            let help = "declare it with one of these values";
-            errors.push(Diagnostic::error(domain.span, message).with_help(help));
-        }
-    }
-    errors
-}
-
 /// A pattern, or a message and help.
 fn pattern(name: &str) -> Result<String, (String, Option<String>)> {
     crate::patterns::source(name)
@@ -182,22 +134,76 @@ fn pattern(name: &str) -> Result<String, (String, Option<String>)> {
 
 type Res<T> = Result<T, Diagnostic>;
 
-fn refines(
-    detailed: &Model,
+/// [`refines`] for one that comes from a module. What `with` and `is` replaced
+/// there gets a meaning, so it is as if the model said all of it itself.
+fn refines_within(
+    within: &Within,
+    model: &Model,
     path: &StrLit,
     progress: bool,
     means: &[(Ident, Expr)],
     source: &str,
 ) -> Res<Vec<(String, Expr)>> {
-    let parsed = crate::parse(source);
+    let mut parsed = crate::parse(source);
+    let errors = crate::modules::rename_as_in(&within.module, &mut parsed.model, model);
+    if let Some(error) = errors.into_iter().next() {
+        let message = format!("{}: {}", path.value, error.message);
+        return Err(Diagnostic::error(path.span, message));
+    }
+    let known = declared(&parsed.model);
+    let mut all = means.to_vec();
+    for (name, _) in &mut all {
+        name.name = format!("{}.{}", within.module, name.name);
+    }
+    for (name, now) in &within.names {
+        if *name != now.name && known.contains(name) && given(&all, name).is_none() {
+            let name = Ident {
+                name: name.clone(),
+                span: path.span,
+            };
+            let now = Expr::new(ExprKind::Name(now.clone()), path.span);
+            all.push((name, now));
+        }
+    }
+    let rules = refines(model, path, progress, &all, parsed, source).map_err(|error| {
+        let module = &within.module;
+        let help = format!("the file is fine alone, but not with what `{module}` is given here");
+        match error.help {
+            Some(_) => error,
+            None => error.with_help(help),
+        }
+    })?;
+    // What can happen is about the module alone.
+    let stays = |(_, rule): &(String, Expr)| !crate::modules::asks_possible(rule);
+    let modules = within.module.rsplit('.');
+    let place: String = modules.map(|name| format!(" ({name})")).collect();
+    let rules = rules.into_iter().filter(stays);
+    // `Lock.Take happens as in simple.qed` already says `(Lock)` at its end.
+    let inner = format!("{}.", within.module);
+    let end = progress::ends(path);
+    let named = |name: String| match name.strip_prefix(&inner) {
+        Some(short) if name.ends_with(&end) => short.to_owned() + &place,
+        _ => name + &place,
+    };
+    Ok(rules.map(|(name, rule)| (named(name), rule)).collect())
+}
+
+fn refines(
+    detailed: &Model,
+    path: &StrLit,
+    progress: bool,
+    means: &[(Ident, Expr)],
+    parsed: crate::ParseResult,
+    source: &str,
+) -> Res<Vec<(String, Expr)>> {
     let mut simple = Simple {
         file: path,
         lines: LineIndex::new(source),
         source,
         declared: declared(detailed),
-        detailed: Detailed::new(detailed),
+        detailed: Detailed::checked(detailed),
         own: Detailed::new(&parsed.model),
-        same: types(detailed),
+        same: types(detailed, &BTreeMap::new()),
         real: actors(detailed),
         actors: BTreeMap::new(),
         other: BTreeSet::new(),
@@ -338,20 +344,80 @@ fn in_order<'m>(model: &'m Model, names: &Detailed) -> Vec<&'m Item> {
     all
 }
 
-/// The types of a model as text.
-fn types(model: &Model) -> BTreeMap<String, String> {
-    let items = model.items.iter();
-    let types = items.filter_map(|item| match &item.kind {
-        ItemKind::Type { name, .. } => {
-            let alone = Model {
-                items: vec![item.clone()],
-                ..Model::default()
-            };
-            Some((name.name.clone(), crate::outline(&alone)))
-        }
+/// The types of a model as text. A type that is another name for one is as that
+/// one, and a name in `now` is what it says there.
+fn types(model: &Model, now: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let defs = model.items.iter().filter_map(|item| match &item.kind {
+        ItemKind::Type { name, def } => Some((&name.name, def)),
         _ => None,
     });
-    types.collect()
+    let defs: BTreeMap<_, _> = defs.collect();
+    let text = |item: &Item| {
+        let ItemKind::Type { name, def } = &item.kind else {
+            return None;
+        };
+        let mut found = def;
+        for _ in 0..defs.len() {
+            if let TypeDef::Alias(TypeExpr {
+                kind: TypeKind::Named(n),
+                ..
+            }) = found
+            {
+                found = defs.get(&n.name).unwrap_or(&found);
+            }
+        }
+        let mut def = found.clone();
+        for ty in types_inside(&mut def) {
+            rename_types(ty, now);
+        }
+        let kind = ItemKind::Type {
+            name: name.clone(),
+            def,
+        };
+        let span = item.span;
+        let alone = Model {
+            items: vec![Item { kind, span }],
+            ..Model::default()
+        };
+        Some((name.name.clone(), crate::outline(&alone)))
+    };
+    model.items.iter().filter_map(text).collect()
+}
+
+/// The types that the definition of a type is made of.
+fn types_inside(def: &mut TypeDef) -> Vec<&mut TypeExpr> {
+    match def {
+        TypeDef::Alias(t) => vec![t],
+        TypeDef::Record(fs) => fs.iter_mut().map(|f| &mut f.ty).collect(),
+        TypeDef::Union(vs) => {
+            let fields = vs.iter_mut().flat_map(|v| &mut v.fields);
+            fields.map(|f| &mut f.ty).collect()
+        }
+    }
+}
+
+/// Gives the names in a type that `now` has the names there.
+fn rename_types(ty: &mut TypeExpr, now: &BTreeMap<String, String>) {
+    match &mut ty.kind {
+        TypeKind::Named(n) => {
+            if let Some(name) = now.get(&n.name) {
+                n.name.clone_from(name);
+            }
+        }
+        TypeKind::Range { .. } => {}
+        TypeKind::Tuple(ts) => {
+            for t in ts {
+                rename_types(t, now);
+            }
+        }
+        TypeKind::Set(t) | TypeKind::Optional(t) | TypeKind::List { elem: t, .. } => {
+            rename_types(t, now);
+        }
+        TypeKind::Map { key, value } => {
+            rename_types(key, now);
+            rename_types(value, now);
+        }
+    }
 }
 
 /// The names in a type.
@@ -857,8 +923,8 @@ impl Simple<'_> {
                 own(self.own.kind(&self.name(name))),
                 self.detailed.kind(&meaning),
             ];
-            if let [Some(own), Some(kind)] = kinds {
-                return own != kind;
+            if let [Some(own), Some(_)] = &kinds {
+                return !self.detailed.always(&meaning, own);
             }
             let text = |of: &Detailed| of.constant(name).map(|e| self.text(e));
             let text = text(&self.own).filter(|t| text(&self.detailed).as_ref() == Some(t));
@@ -1077,7 +1143,17 @@ impl Simple<'_> {
             _ => None,
         };
         self.other = model.items.iter().filter_map(other).collect();
-        let types = types(model);
+        // An actor can have another name in the detailed model.
+        let actors = model.items.iter().filter_map(|i| match &i.kind {
+            ItemKind::Actor(a) => match given(means, &a.name.name)?.kind {
+                ExprKind::Name(n) if self.real.contains_key(&n.name) => {
+                    Some((a.name.name.clone(), n.name))
+                }
+                _ => None,
+            },
+            _ => None,
+        });
+        let types = types(model, &actors.collect());
         loop {
             let before = self.other.len();
             for (name, text) in &types {
@@ -1864,7 +1940,11 @@ impl Simple<'_> {
         if self.types.values().any(record) {
             return None;
         }
-        let has = |v: &&Var| v.key.split_once('.').is_some_and(|(_, name)| name == field);
+        let has = |v: &&Var| {
+            v.key
+                .rsplit_once('.')
+                .is_some_and(|(_, name)| name == field)
+        };
         let mut owners = self.vars.iter().filter(has).filter_map(|v| v.actor.clone());
         owners.next().filter(|_| owners.next().is_none())
     }
@@ -2595,7 +2675,10 @@ impl Simple<'_> {
 
     /// Whether the detailed model means something else with a name in a text.
     fn means_other(&self, text: &str) -> bool {
-        let mut words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
+        // The dot of `Lock.N`, but not those of `0..Lock.N`.
+        let mut words = text
+            .split("..")
+            .flat_map(|part| part.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '.'));
         words.any(|w| self.other.contains(w))
     }
 

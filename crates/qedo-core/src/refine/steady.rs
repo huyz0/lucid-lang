@@ -39,6 +39,8 @@ pub(super) struct Detailed {
     actors: BTreeMap<String, bool>,
     /// What the copies of `actor A in S` belong to.
     pub members: BTreeMap<String, Expr>,
+    /// The values that `check` tries for a constant.
+    tried: Vec<(String, Expr)>,
 }
 
 /// A name that an expression binds, and whether it has nothing to do with
@@ -155,42 +157,24 @@ impl Kind {
 
     /// The same with other kinds for the copies of actors.
     pub fn copies(self, of: &dyn Fn(&str) -> Option<Kind>) -> Option<Kind> {
-        self.each(&|kind| match kind {
-            Kind::Copy(actor) => of(&actor),
-            other => Some(other),
-        })
-    }
-
-    /// The same with other names for actors and records.
-    fn renamed(self, name: &dyn Fn(&str) -> String) -> Option<Kind> {
-        self.each(&|kind| {
-            Some(match kind {
-                Kind::Copy(actor) => Kind::Copy(name(&actor)),
-                Kind::Record(record) => Kind::Record(name(&record)),
-                other => other,
-            })
-        })
-    }
-
-    /// The same with other kinds for those that have no kinds in them.
-    fn each(self, of: &dyn Fn(Kind) -> Option<Kind>) -> Option<Kind> {
-        let inner = |k: Box<Kind>| k.each(of).map(Box::new);
+        let inner = |k: Box<Kind>| k.copies(of).map(Box::new);
         Some(match self {
+            Kind::Copy(actor) => of(&actor)?,
             Kind::Tuple(parts) => {
-                let parts = parts.into_iter().map(|k| k.each(of));
+                let parts = parts.into_iter().map(|k| k.copies(of));
                 Kind::Tuple(parts.collect::<Option<_>>()?)
             }
             Kind::Set(one) => Kind::Set(inner(one)?),
             Kind::List(one) => Kind::List(inner(one)?),
             Kind::Map(both) => {
                 let (key, value) = *both;
-                Kind::Map(Box::new((key.each(of)?, value.each(of)?)))
+                Kind::Map(Box::new((key.copies(of)?, value.copies(of)?)))
             }
             Kind::Mixed(all) => {
-                let all = all.into_iter().map(|k| k.each(of));
+                let all = all.into_iter().map(|k| k.copies(of));
                 Kind::Mixed(all.collect::<Option<_>>()?)
             }
-            other => of(other)?,
+            other => other,
         })
     }
 
@@ -285,81 +269,52 @@ impl Detailed {
         all
     }
 
-    /// What the kinds of values say that [`super::refines`] goes by: of each
-    /// name, the fields of records and actors, and the ids of copies.
-    fn facts(&self) -> BTreeMap<(&str, &str), Option<Kind>> {
-        let mut all = BTreeMap::new();
-        for name in self.consts.keys().chain(self.types.keys()) {
-            all.insert(
-                (name.as_str(), ""),
-                self.kind_of_name(name, &mut Kinds::new()),
-            );
-        }
-        for (name, ty) in &self.vars {
-            all.insert((name, ""), self.typed(ty));
-        }
-        for ((actor, name), ty) in &self.field_types {
-            all.insert((actor, name), self.typed(ty));
-        }
-        for (name, def) in &self.types {
-            if let TypeDef::Record(fields) = def {
-                all.extend(
-                    fields
-                        .iter()
-                        .map(|f| ((name.as_str(), f.name.name.as_str()), self.typed(&f.ty))),
-                );
-            }
-        }
-        for name in self.actors.keys() {
-            all.insert((name, ""), self.ids(name));
+    /// The same for a model that is checked, where a constant can have each of
+    /// the values that `check` tries.
+    pub fn checked(model: &Model) -> Detailed {
+        let mut all = Detailed::new(model);
+        let checks = model.items.iter().flat_map(|item| match &item.kind {
+            ItemKind::Check(items) => items.as_slice(),
+            _ => &[],
+        });
+        for item in checks {
+            let CheckItem::Sweep { name, domain, span } = item else {
+                continue;
+            };
+            let Some(value) = all.consts.get_mut(&name.name) else {
+                continue;
+            };
+            let values = match &domain.kind {
+                ExprKind::Set(es) => es.as_slice(),
+                _ => &[],
+            };
+            let tried = values.iter().map(|e| (name.name.clone(), e.clone()));
+            all.tried
+                .extend(tried.chain([(name.name.clone(), value.clone())]));
+            let part = |kind| Box::new(Expr::new(kind, *span));
+            let other = part(ExprKind::Quantifier {
+                kind: QuantKind::Choose,
+                names: vec![],
+                domain: Box::new(domain.clone()),
+                filter: None,
+                body: part(ExprKind::Bool(true)),
+            });
+            *value = *part(ExprKind::Cond {
+                then: Box::new(value.clone()),
+                cond: part(ExprKind::Bool(true)),
+                otherwise: other,
+            });
         }
         all
     }
 
-    /// A name whose values are of another kind in `after`, where it can have
-    /// another name. Those for which `given` is true have another value
-    /// there, so their kind must be plain to see.
-    pub fn other_kind(
-        &self,
-        after: &Detailed,
-        place: &dyn Fn(&str) -> String,
-        given: &dyn Fn(&str) -> bool,
-    ) -> Option<String> {
-        // A record type can stand for another one there.
-        let name = |name: &str| {
-            let name = place(name);
-            match after.kind_of_name(&name, &mut Kinds::new()) {
-                Some(Kind::Set(one)) => match *one {
-                    Kind::Record(record) => record,
-                    _ => name,
-                },
-                _ => name,
-            }
-        };
-        let there = after.facts();
-        let same = |of: &str, field: &str, kind: Option<Kind>| {
-            let place = name(of);
-            let there = there.get(&(place.as_str(), field)).cloned().flatten();
-            match (kind.and_then(|k| k.renamed(&name)), there) {
-                (Some(kind), Some(there)) => kind.takes(&there) && !there.unknown(),
-                (None, None) => !given(of),
-                _ => false,
-            }
-        };
-        let copies = |name: &str, one: bool| {
-            let there = place(name);
-            after.actors.get(&there) == Some(&one)
-                && after.members.contains_key(&there) == self.members.contains_key(name)
-        };
-        let kinds = self.facts().into_iter();
-        let kinds = kinds.filter(|((of, field), kind)| !same(of, field, kind.clone()));
-        let actors = self.actors.iter();
-        let actors = actors.filter(|(name, one)| !copies(name, **one));
-        let others = kinds.map(|((of, _), _)| of.to_owned());
-        let others: Vec<_> = others.chain(actors.map(|(name, _)| name.clone())).collect();
-        // One that is given is the reason for the others.
-        let first = others.iter().find(|name| given(name));
-        first.or(others.first()).cloned()
+    /// Whether all values of `e` have this kind. `check` can try `{}` or `none`,
+    /// which are of no kind, among others.
+    pub fn always(&self, e: &Expr, kind: &Kind) -> bool {
+        let named = |name: &str| matches!(&e.kind, ExprKind::Name(n) if n.name == name);
+        let mut tried = self.tried.iter().filter(|(name, _)| named(name));
+        self.kind(e).as_ref() == Some(kind)
+            && tried.all(|(_, e)| self.kind(e).as_ref() == Some(kind))
     }
 
     /// What `e` is as the meaning of an actor.
@@ -815,27 +770,36 @@ impl Detailed {
                 From::Actor { name, one: false } => Some(From::Actor { name, one: true }),
                 _ => None,
             },
-            ExprKind::Set(es) => {
-                let mut all = es.iter().map(|e| self.from(e, depth));
-                let first = all.next();
-                match first {
-                    Some(From::Actor { name, one: true }) => {
-                        let one = From::Actor { name, one: true };
-                        let same = all.all(|e| e == one);
-                        same.then_some(one).map(|one| match one {
-                            From::Actor { name, .. } => From::Actor { name, one: false },
-                            other => other,
-                        })
-                    }
-                    _ => None,
-                }
-            }
+            ExprKind::Set(es) => match self.each_from(es, depth) {
+                Some(From::Actor { name, one: true }) => Some(From::Actor { name, one: false }),
+                _ => None,
+            },
+            ExprKind::Cond {
+                then, otherwise, ..
+            } => self.each_from([&**then, otherwise], depth),
+            ExprKind::Quantifier {
+                kind: QuantKind::Choose,
+                domain,
+                ..
+            } => match &domain.kind {
+                ExprKind::Set(es) => self.each_from(es, depth),
+                _ => None,
+            },
             _ => None,
         };
         all.unwrap_or_else(|| match self.about(e) {
             Some(name) => From::Unclear(name),
             None => From::Values,
         })
+    }
+
+    /// The same for several expressions that all say the same copies of one actor,
+    /// or one of them each.
+    fn each_from<'e>(&self, es: impl IntoIterator<Item = &'e Expr>, depth: usize) -> Option<From> {
+        let mut all = es.into_iter().map(|e| self.from(e, depth));
+        let first = all.next()?;
+        let same = matches!(first, From::Actor { .. }) && all.all(|e| e == first);
+        same.then_some(first)
     }
 
     /// What a definition or constant stands for.

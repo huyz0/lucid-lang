@@ -117,7 +117,7 @@ impl Simple<'_> {
             Some((me, set)) => self.over(QuantKind::ForEach, me, set, formula),
             None => formula,
         };
-        let name = format!("{name} happens as in {}", self.file.value);
+        let name = name.to_string() + &ends(self.file);
         Ok(Some((name, formula)))
     }
 
@@ -173,4 +173,9 @@ impl Simple<'_> {
             _ => self.unsupported(e.span, "this rule"),
         }
     }
+}
+
+/// How the names of the rules about progress end.
+pub(super) fn ends(file: &StrLit) -> String {
+    format!(" happens as in {}", file.value)
 }

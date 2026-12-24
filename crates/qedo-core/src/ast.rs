@@ -105,7 +105,21 @@ pub enum ItemKind {
         /// `money`, `Client.money`, `Client is at pay` or `Client is done`,
         /// and what it means.
         means: Vec<(Ident, Expr)>,
+        /// Nothing if it is written in the model itself.
+        within: Option<Within>,
     },
+}
+
+/// Where a `refines` that comes from a module is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Within {
+    /// The file that it is written in.
+    pub file: String,
+    /// The name of the module in the model, such as `Lock` or `Lock.Queue`.
+    pub module: String,
+    /// The names that the file declares, such as `Lock.held`, and what each is
+    /// in the model. That is another one if `with` or `is` replaced it.
+    pub names: Vec<(String, Ident)>,
 }
 
 /// A word list in parentheses after a declaration: `(unfair)`, `(strongly fair)`,

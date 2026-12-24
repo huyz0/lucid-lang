@@ -254,6 +254,7 @@ impl Outline {
                 path,
                 progress,
                 means,
+                ..
             } => {
                 let progress = if *progress { " (progress)" } else { "" };
                 self.line(format!("refines {:?}{progress}", path.value));
