@@ -58,8 +58,16 @@ impl Attachment {
             .ok_or_else(|| format!("missing attachment field {key}"))
     }
 
-    pub fn generate(&self, m: &Model, lang: &str, source: &str) -> Result<String, String> {
-        bind::generate(m, lang, &self.directives(lang, source)?)
+    /// The adapter for a type in `source`, one of the files in `code`.
+    pub fn generate(
+        &self,
+        m: &Model,
+        lang: &str,
+        source: &str,
+        code: &[&str],
+    ) -> Result<String, String> {
+        let directives = self.directives(lang, source, true)?;
+        bind::generate_for(m, lang, &directives, code)
     }
 
     pub fn project(
@@ -70,15 +78,28 @@ impl Attachment {
         source: String,
     ) -> Result<project::Project, String> {
         let lang = path.extension().and_then(|x| x.to_str()).unwrap_or("");
-        let bindings = self.directives(lang, &source)?;
+        // Proofs and checkpoints need an interface or a trait.
+        let bindings = self.directives(lang, &source, false)?;
         bind::generate(m, lang, &bindings)?;
         Ok(project::Project::attached(path, source, model, bindings))
     }
 
-    fn directives(&self, lang: &str, source: &str) -> Result<String, String> {
+    fn directives(&self, lang: &str, source: &str, structs: bool) -> Result<String, String> {
         let host = self.get("host")?;
-        let methods =
-            declarations(lang, source, host)?.ok_or_else(|| format!("missing host {host}"))?;
+        let mut methods = declarations(lang, source, host)?;
+        if methods.is_none() && structs {
+            methods = struct_methods(lang, source, host)?;
+        }
+        let methods = match methods {
+            Some(methods) => methods,
+            None if struct_methods(lang, source, host)?.is_some() => {
+                return Err(format!(
+                    "{host} is not an interface or a trait, which this command needs with an \
+                     attachment"
+                ))
+            }
+            None => return Err(format!("missing host {host}")),
+        };
         let mut directives = format!("// @qedo.model {} {host}\n", self.get("model")?);
         for (key, value) in &self.0 {
             match key.as_str() {
@@ -174,6 +195,15 @@ pub(super) fn declarations<'a>(
     Ok(found.then_some(methods))
 }
 
+/// `Host` in the Go method `func (s *Host) name()`.
+pub(super) fn receiver<'a>(method: tree_sitter::Node, src: &'a str) -> Option<&'a str> {
+    let ty = method
+        .child_by_field_name("receiver")?
+        .named_child(0)?
+        .child_by_field_name("type")?;
+    Some(src[ty.byte_range()].trim_start_matches('*'))
+}
+
 /// Methods declared for a Go or Rust struct, which are outside its declaration.
 pub(super) fn struct_methods<'a>(
     lang: &str,
@@ -188,16 +218,11 @@ pub(super) fn struct_methods<'a>(
         stack.extend(n.named_children(&mut n.walk()));
         let name = n.child_by_field_name("name");
         let owner = match (lang, n.kind()) {
-            ("go", "type_spec") | ("rs", "struct_item") => {
+            ("go", "type_spec") | ("rs", "struct_item" | "enum_item" | "union_item") => {
                 found |= name.is_some_and(|id| &src[id.byte_range()] == host);
                 continue;
             }
-            // `func (s *Host) name()`
-            ("go", "method_declaration") => n
-                .child_by_field_name("receiver")
-                .and_then(|r| r.named_child(0))
-                .and_then(|r| r.child_by_field_name("type"))
-                .map(|t| src[t.byte_range()].trim_start_matches('*')),
+            ("go", "method_declaration") => receiver(n, src),
             ("rs", "function_item") => n
                 .parent()
                 .and_then(|body| body.parent())
@@ -217,12 +242,9 @@ pub(super) fn struct_methods<'a>(
 }
 
 pub fn discover(m: &Model, go: bool, base: &str) -> Result<String, String> {
-    if !bind::ident(&m.name) {
-        return Err("attachment requires an identifier as the model name".into());
-    }
     let mut text = format!(
         "model: {}\n{base}state: {}\n",
-        m.name,
+        bind::word(&m.name),
         m.slots
             .iter()
             .map(|s| s.name.as_str())

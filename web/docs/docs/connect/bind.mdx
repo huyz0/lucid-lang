@@ -16,11 +16,11 @@ To find out, Qedo must know which part of the code belongs to which part of the 
 
 Today, `qedo bind` needs code that can answer three questions. Your class rarely looks like this already, so you may have to write a small **wrapper** around it, for tests only.
 
-| Qedo asks                  | Your code needs                                                                          |
-| -------------------------- | ---------------------------------------------------------------------------------------- |
-| “Can you start from here?” | A method that puts it in a given state, such as `reset(cookies, eaten)`                  |
-| “How do you look now?”     | A method that tells its state, such as `observe()`                                       |
-| “Can this happen? Do it.”  | A method for each action. It returns `true` when it did it, and `false` when it refused. |
+| Qedo asks                  | Your code needs                                                                                                |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| “Can you start from here?” | A method that puts it in a given state, such as `reset(cookies, eaten)`                                        |
+| “How do you look now?”     | A method that tells its state, such as `observe()`                                                             |
+| “Can this happen? Do it.”  | A method for each action. When it refuses, it says so: it returns `false` or an error, or throws an exception. |
 
 The model has a limit too: its variables must be numbers or `true` and `false`. The code can be in Go, Rust, TypeScript, Java or Kotlin.
 
@@ -134,13 +134,13 @@ A line that starts with `@` is an **annotation**. It tells Qedo about the code, 
 ```go title="jar.go"
 package jar
 
-// CookieJar is the real jar.
-type CookieJar struct {
+// Jar is the real jar.
+type Jar struct {
 	cookies, eaten int
 }
 
 // Take gives a kid one cookie, or says no when the jar is empty.
-func (j *CookieJar) Take(kid int) bool {
+func (j *Jar) Take(kid int) bool {
 	if j.cookies == 0 {
 		return false
 	}
@@ -149,37 +149,28 @@ func (j *CookieJar) Take(kid int) bool {
 	return true
 }
 
-func (j *CookieJar) Reset(cookies, eaten int) {
+func (j *Jar) Reset(cookies, eaten int) {
 	j.cookies, j.eaten = cookies, eaten
 }
 
-func (j *CookieJar) Observe() (int, int) {
+func (j *Jar) Observe() (int, int) {
 	return j.cookies, j.eaten
 }
-
-// Jar lists the methods that Qedo needs.
-type Jar interface {
-	Take(kid int) bool
-	Reset(cookies, eaten int)
-	Observe() (cookies, eaten int)
-}
 ```
-
-Go needs the `interface` at the end. It lists what Qedo may call, and the test decides which jar to use.
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```rust title="src/lib.rs"
 /// The real jar.
-pub struct CookieJar {
+pub struct Jar {
     pub cookies: i64,
     pub eaten: i64,
 }
 
-impl Jar for CookieJar {
+impl Jar {
     /// Gives a kid one cookie, or says no when the jar is empty.
-    fn take(&mut self, _kid: u32) -> bool {
+    pub fn take(&mut self, _kid: u32) -> bool {
         if self.cookies == 0 {
             return false;
         }
@@ -188,25 +179,16 @@ impl Jar for CookieJar {
         true
     }
 
-    fn reset(&mut self, cookies: i64, eaten: i64) {
+    pub fn reset(&mut self, cookies: i64, eaten: i64) {
         self.cookies = cookies;
         self.eaten = eaten;
     }
 
-    fn observe(&self) -> (i64, i64) {
+    pub fn observe(&self) -> (i64, i64) {
         (self.cookies, self.eaten)
     }
 }
-
-/// The methods that Qedo needs.
-pub trait Jar {
-    fn take(&mut self, kid: u32) -> bool;
-    fn reset(&mut self, cookies: i64, eaten: i64);
-    fn observe(&self) -> (i64, i64);
-}
 ```
-
-Rust needs the `trait` at the end. It lists what Qedo may call, and the test decides which jar to use.
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
@@ -291,6 +273,8 @@ class Jar {
 </Tabs>
 
 `take` gets the number of the kid who asks. This jar treats all kids alike, so it does not use it.
+
+This `take` answers `true` or `false`. Other ways to say no work too, such as an `error` in Go, a `Result` in Rust or an exception. [Refusals](../generated/implementation-bindings.md#refusals) lists them all.
 
 ## Bind them
 

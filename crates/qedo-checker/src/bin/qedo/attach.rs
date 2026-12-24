@@ -247,7 +247,12 @@ fn generate(
     let config = if discover {
         let source = args.value("--to").unwrap();
         let go = source.ends_with(".go");
-        let host = args.value("--host").unwrap_or(&m.name);
+        let one_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        let host = match args.value("--host") {
+            Some(host) => host,
+            None if m.name.chars().all(one_word) => &m.name,
+            None => return Err("name the type with --host, as the model has another name".into()),
+        };
         let reset = args
             .value("--reset")
             .unwrap_or(if go { "Reset" } else { "reset" });
@@ -277,7 +282,9 @@ fn generate(
     };
     let (mapping, source, src) = load(path, &config)?;
     let lang = source.extension().and_then(|x| x.to_str()).unwrap_or("");
-    let adapter = mapping.generate(m, lang, &src)?;
+    let code = native::with_package(&source, &src, vec![src.clone()]);
+    let code: Vec<_> = code.iter().map(String::as_str).collect();
+    let adapter = mapping.generate(m, lang, &src, &code)?;
     Ok(if discover && args.flag("--inline") {
         format!(
             "# @qedo.attach\n# {}# @qedo.end\n",

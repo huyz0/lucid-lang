@@ -6,6 +6,7 @@ pub mod attach;
 pub mod bind;
 pub mod contracts;
 pub mod events;
+mod host;
 pub mod instrument;
 pub mod jsonv;
 #[cfg(any(not(target_family = "wasm"), feature = "sources"))]

@@ -1,0 +1,25 @@
+    // These methods do not declare a Boolean result. An exception is a refusal, and
+    // otherwise only the state is compared. Mistakes in the code are not refusals.
+    // With `value`, the method is declared to return a number or string.
+    private fun attempt(s: Step, value: Boolean, call: () -> Any?): Boolean {
+        val result = try {
+            call()
+        } catch (e: Exception) {
+            val mistake = e is NullPointerException || e is ClassCastException || e is ArithmeticException ||
+                e is IndexOutOfBoundsException || e is ArrayStoreException || e is NegativeArraySizeException ||
+                e is ConcurrentModificationException || e is UninitializedPropertyAccessException ||
+                e is NoWhenBranchMatchedException
+            if (mistake || !s.refuse()) throw e
+            return false
+        }
+        return when (result) {
+            is Boolean -> result
+            is Unit -> !s.refuse()
+            is Number, is String, is Char -> {
+                if (!value) error("${s.step()} returned $result, but qedo bind found no declared result for it. Declare one, or return true or false")
+                !s.refuse()
+            }
+            else -> error("${s.step()} returned $result, which does not say if the code refused. Return true or false")
+        }
+    }
+
