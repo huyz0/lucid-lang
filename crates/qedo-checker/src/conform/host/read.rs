@@ -1,5 +1,5 @@
 //! Reads declarations with the parser of each language.
-use super::{Gives, Host, Kind, Method, Param};
+use super::{Gives, Holds, Host, Method, Param};
 use crate::conform::{attach::receiver, native::package, project};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -180,9 +180,11 @@ fn generic(ty: &str) -> (&str, Vec<&str>) {
     }
 }
 
-/// Types that the files declare by naming other types.
+/// Types that the files declare.
 #[derive(Default)]
 struct Names {
+    /// Classes, structs, enums and the like: no number is one of them.
+    own: BTreeSet<String>,
     go: bool,
     /// Other names for a type. `None` if one name stands for several.
     same: BTreeMap<String, Option<String>>,
@@ -193,10 +195,33 @@ struct Names {
     /// is made from, or the types that an interface of Go embeds. Fields of
     /// structs are data and not here.
     inside: BTreeMap<String, Vec<String>>,
+    /// Go: types that hold any value with their methods.
+    interfaces: BTreeSet<String>,
 }
 
 impl Names {
     fn add(&mut self, n: Node, src: &str) {
+        let own = match n.kind() {
+            "struct_item"
+            | "enum_item"
+            | "union_item"
+            | "class_declaration"
+            | "abstract_class_declaration"
+            | "enum_declaration"
+            | "record_declaration"
+            | "object_declaration"
+            | "interface_declaration" => true,
+            "type_spec" => n.child_by_field_name("type").is_some_and(|ty| {
+                let method = |c: Node| c.kind() == "method_elem";
+                ty.kind() == "struct_type"
+                    || ty.kind() == "interface_type" && children(ty).into_iter().any(method)
+            }),
+            _ => false,
+        };
+        if own {
+            let name = field(n, "name", src).unwrap_or_default();
+            self.own.insert(name.to_owned());
+        }
         let target = match n.kind() {
             "type_alias" => n
                 .child_by_field_name("type")
@@ -223,12 +248,15 @@ impl Names {
         let inside = self.inside.entry(name.to_owned()).or_default();
         match target.kind() {
             "struct_type" => {}
-            "interface_type" => inside.extend(
-                children(target)
-                    .into_iter()
-                    .filter(|c| c.kind() == "type_elem")
-                    .map(|c| text(c, src)),
-            ),
+            "interface_type" => {
+                self.interfaces.insert(name.to_owned());
+                inside.extend(
+                    children(target)
+                        .into_iter()
+                        .filter(|c| c.kind() == "type_elem")
+                        .map(|c| text(c, src)),
+                );
+            }
             _ => inside.push(text(target, src)),
         }
         // `type Output = i64;` in an `impl` names nothing outside.
@@ -280,6 +308,18 @@ impl Names {
         for _ in 0..9 {
             match self.same.get(local(&ty)) {
                 Some(Some(target)) => ty = bare(target).to_owned(),
+                _ => break,
+            }
+        }
+        ty
+    }
+
+    /// Go: the type that a type of the files is made from.
+    fn base(&self, ty: &str) -> String {
+        let mut ty = ty.to_owned();
+        for _ in 0..9 {
+            match self.inside.get(&ty).map(Vec::as_slice) {
+                Some([below]) if !self.interfaces.contains(&ty) => ty = self.resolve(below),
                 _ => break,
             }
         }
@@ -438,7 +478,7 @@ fn method(lang: &str, n: Node, src: &str, host: &str, names: &Names) -> Option<(
     };
     let (params, changes) = match function {
         Some(function) => params(lang, function, src, names),
-        None => (vec![Param::any()], false),
+        None => (None, false),
     };
     let fails = match lang {
         "go" => n.child_by_field_name("result").and_then(|result| {
@@ -466,12 +506,22 @@ fn held(property: Node) -> Option<Node> {
         Some(ty) => ty.named_child(0).filter(|ty| ty.kind() == "function_type"),
         None => property
             .child_by_field_name("value")
+            .map(|value| {
+                let mut value = value;
+                while value.kind() == "parenthesized_expression" {
+                    match value.named_child(0) {
+                        Some(inner) => value = inner,
+                        None => break,
+                    }
+                }
+                value
+            })
             .filter(|f| matches!(f.kind(), "arrow_function" | "function_expression")),
     }
 }
 
 /// The parameters without the object itself, and whether Rust changes that.
-fn params(lang: &str, n: Node, src: &str, names: &Names) -> (Vec<Param>, bool) {
+fn params(lang: &str, n: Node, src: &str, names: &Names) -> (Option<Vec<Param>>, bool) {
     let mut found: Vec<Param> = Vec::new();
     let mut changes = false;
     let list = n.child_by_field_name("parameters").or_else(|| {
@@ -479,8 +529,23 @@ fn params(lang: &str, n: Node, src: &str, names: &Names) -> (Vec<Param>, bool) {
             .into_iter()
             .find(|c| c.kind() == "function_value_parameters")
     });
+    // TypeScript: `n => …`
+    if let Some(name) = n.child_by_field_name("parameter") {
+        let param = Param {
+            name: text(name, src),
+            ty: String::new(),
+            holds: Holds::Other,
+            exact: false,
+            optional: false,
+            rest: false,
+        };
+        return (Some(vec![param]), false);
+    }
+    let Some(list) = list else {
+        return (None, false);
+    };
     let mut rest = false;
-    for p in list.map(children).unwrap_or_default() {
+    for p in children(list) {
         let ty = p.child_by_field_name("type").or_else(|| {
             let mut parts = children(p).into_iter().filter(|c| c.is_named());
             match p.kind() {
@@ -490,11 +555,21 @@ fn params(lang: &str, n: Node, src: &str, names: &Names) -> (Vec<Param>, bool) {
             }
         });
         let mut ty = ty.map_or_else(String::new, |ty| text(ty, src));
-        // Java: `int k[]`
-        if let Some(brackets) = p.child_by_field_name("dimensions") {
-            ty += &text(brackets, src);
+        // Java: `int n[]`
+        if let Some(after) = p.child_by_field_name("dimensions") {
+            ty += &text(after, src);
         }
-        let ty = names.resolve(ty.trim_start_matches(':'));
+        // TypeScript: `n = 1` has the type of the value.
+        let default = p.child_by_field_name("value").filter(|_| ty.is_empty());
+        let guessed = default.map(|value| match value.kind() {
+            "true" | "false" => "boolean",
+            "number" if src[value.byte_range()].ends_with('n') => "bigint",
+            "number" => "number",
+            "string" | "template_string" => "string",
+            "array" | "object" => "object",
+            _ => "",
+        });
+        let ty = guessed.unwrap_or(ty.trim_start_matches(':'));
         let pattern = p.child_by_field_name("pattern").map(|c| c.kind());
         match p.kind() {
             "self_parameter" => {
@@ -518,9 +593,19 @@ fn params(lang: &str, n: Node, src: &str, names: &Names) -> (Vec<Param>, bool) {
             | "variadic_parameter_declaration"
                 if !matches!(pattern, Some("self" | "this")) =>
             {
-                let (fits, exact) = fits(lang, &ty);
+                // TypeScript: `...n: number[]`
+                let one = match (lang, pattern) {
+                    ("ts", Some("rest_pattern")) => ty.strip_suffix("[]").unwrap_or(ty),
+                    _ => ty,
+                };
+                let (mut holds, exact) = holds(lang, one, names);
+                if matches!(pattern, Some("object_pattern" | "array_pattern")) {
+                    holds = Holds::Never;
+                }
                 let param = Param {
-                    fits,
+                    name: String::new(),
+                    ty: ty.to_owned(),
+                    holds,
                     exact,
                     optional: p.kind() == "optional_parameter"
                         || p.child_by_field_name("value").is_some(),
@@ -531,40 +616,150 @@ fn params(lang: &str, n: Node, src: &str, names: &Names) -> (Vec<Param>, bool) {
                             "spread_parameter" | "variadic_parameter_declaration"
                         ),
                 };
-                let count = if lang == "go" {
-                    p.children_by_field_name("name", &mut p.walk()).count()
-                } else {
-                    1
-                };
-                found.extend(vec![param; count.max(1)]);
+                let called = param_names(lang, p, src);
+                if called.is_empty() {
+                    found.push(param.clone());
+                }
+                found.extend(called.into_iter().map(|name| Param {
+                    name,
+                    ..param.clone()
+                }));
             }
             _ => {}
         }
     }
-    (found, changes)
+    (Some(found), changes)
 }
 
-/// The kinds of arguments that a parameter can take, and whether its type is
-/// the one that the adapter gives.
-fn fits(lang: &str, ty: &str) -> (Vec<Kind>, bool) {
-    let ty = short(ty);
-    let boolean = match lang {
-        "go" | "rs" => "bool",
-        "kt" => "Boolean",
-        _ => "boolean",
+/// The names of one declaration, which in Go can hold several parameters.
+fn param_names(lang: &str, p: Node, src: &str) -> Vec<String> {
+    let mut names: Vec<_> = match lang {
+        "go" => p.children_by_field_name("name", &mut p.walk()).collect(),
+        "java" => {
+            let within = children(p)
+                .into_iter()
+                .find(|c| c.kind() == "variable_declarator");
+            let name = within.unwrap_or(p).child_by_field_name("name");
+            name.into_iter().collect()
+        }
+        "kt" => children(p).into_iter().filter(|c| c.is_named()).collect(),
+        _ => p.child_by_field_name("pattern").into_iter().collect(),
     };
-    let text = matches!(ty, "string" | "String" | "&str") || character(ty);
-    let kinds = if text {
-        vec![]
-    } else if ty == boolean || ty == "Boolean" {
-        vec![Kind::Bool]
+    if lang == "kt" {
+        names.truncate(1);
+    }
+    let name = |n: Node| {
+        let name = text(n, src);
+        let name = name.trim_start_matches("...");
+        name.strip_prefix("mut ").unwrap_or(name).to_owned()
+    };
+    names.into_iter().map(name).collect()
+}
+
+/// What a parameter of this type can take, and whether it is the very type that
+/// the adapter gives.
+fn holds(lang: &str, written: &str, names: &Names) -> (Holds, bool) {
+    let (boolean, int) = match lang {
+        "java" => ("boolean", "int"),
+        "kt" => ("Boolean", "Int"),
+        // Go and Rust have one method of a name, so there it does not matter.
+        _ => ("boolean", "number"),
+    };
+    let exact = short(written) == boolean || short(written) == int;
+    if lang != "ts" {
+        return (one(lang, written, names), exact);
+    }
+    // A union takes what one of its types takes.
+    let mut kinds: Vec<Holds> = Vec::new();
+    for part in split(names.resolve(written).trim_start_matches('|'), '|') {
+        let part = bare(part);
+        if !matches!(part, "undefined" | "null") {
+            let part = names.resolve(part);
+            let inner = split(part.trim_start_matches('|'), '|');
+            kinds.extend(inner.into_iter().map(bare).map(|ty| one(lang, ty, names)));
+        }
+    }
+    let first = |wanted: fn(&Holds) -> bool| kinds.iter().find(|kind| wanted(kind)).cloned();
+    let boolean = first(|kind| *kind == Holds::Bool);
+    let number = first(|kind| *kind == Holds::Number("number".to_owned()))
+        .or_else(|| first(|kind| matches!(kind, Holds::Number(_))));
+    let holds = match (first(|kind| *kind == Holds::Other), boolean, number) {
+        (Some(other), ..) => other,
+        (None, Some(_), Some(_)) => Holds::Other,
+        (None, boolean, number) => boolean.or(number).unwrap_or(Holds::Never),
+    };
+    (holds, exact)
+}
+
+/// The same for a type that is not a union.
+fn one(lang: &str, written: &str, names: &Names) -> Holds {
+    let mut resolved = names.resolve(written);
+    match lang {
+        "go" => resolved = names.base(&resolved),
+        // Kotlin: `Long?`
+        "kt" => resolved = names.resolve(resolved.trim_end_matches('?')),
+        _ => {}
+    }
+    let ty = short(&resolved);
+    let starts = |all: &[&str]| all.iter().any(|start| ty.starts_with(start));
+    let never = match lang {
+        "go" => starts(&["*", "[", "map[", "func(", "chan", "<-", "struct{"]),
+        "rs" => {
+            let into = ["impl Into<i64>", "impl Into<bool>"];
+            starts(&["&", "(", "[", "fn(", "*"]) || ty.ends_with('>') && !into.contains(&ty)
+        }
+        "java" | "kt" => {
+            starts(&["("])
+                || ty.ends_with(['>', ']'])
+                || lang == "kt" && ty.ends_with("Array")
+                || matches!(
+                    last_part(ty),
+                    "BigDecimal"
+                        | "BigInteger"
+                        | "OptionalInt"
+                        | "OptionalLong"
+                        | "UInt"
+                        | "ULong"
+                        | "UByte"
+                        | "UShort"
+                )
+        }
+        _ => {
+            starts(&["{", "[", "\"", "'", "`"])
+                || ty.ends_with("[]")
+                || ty.contains("=>")
+                // Branded: `number & { readonly brand: "Coins" }`
+                || split(ty, '&').len() > 1
+                || ty.ends_with('>')
+                    && matches!(
+                        generic(ty).0,
+                        "Array" | "ReadonlyArray" | "Set" | "ReadonlySet" | "Map" | "ReadonlyMap"
+                            | "Record" | "Promise"
+                    )
+                || matches!(ty, "Date" | "symbol" | "object" | "never" | "void")
+                || ty.parse::<f64>().is_ok()
+        }
+    };
+    if matches!(ty, "bool" | "boolean" | "Boolean") {
+        Holds::Bool
     } else if number(lang, ty) {
-        vec![Kind::Int]
+        Holds::Number(ty.to_owned())
+    } else if lang == "go" && ty == "context.Context" {
+        Holds::Context
+    } else if never
+        || matches!(ty, "string" | "String")
+        || character(ty)
+        || names.own.contains(local(ty))
+    {
+        Holds::Never
     } else {
-        vec![Kind::Bool, Kind::Int]
-    };
-    let int = if lang == "kt" { "Int" } else { "int" };
-    (kinds, ty == boolean || ty == int)
+        Holds::Other
+    }
+}
+
+/// The last part of a path in Java and Kotlin.
+fn last_part(path: &str) -> &str {
+    path.rsplit('.').next().unwrap_or_default()
 }
 
 /// The type that a method belongs to, without its type parameters.
@@ -783,6 +978,7 @@ fn typescript(ty: &str, names: &Names) -> Gives {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{Call, From, Kind};
     use super::*;
 
     fn gives(lang: &str, src: &str) -> Vec<(String, Gives)> {
@@ -1091,7 +1287,11 @@ mod tests {
         .unwrap();
         assert!(host.is_struct && !host.generic);
         assert_eq!(host.package.as_deref(), Some("jar"));
-        let gives = |name: &str| host.method(name, &[]).unwrap().map(|m| m.gives.clone());
+        let gives = |name: &str| {
+            host.method(name, &NOTHING, &|_, _| true)
+                .unwrap()
+                .map(|m| m.0.gives.clone())
+        };
         assert_eq!(gives("Take"), None);
         assert_eq!(gives("Put"), Some(Gives::Nothing));
         assert_eq!(gives("Get"), Some(Gives::Bool));
@@ -1153,86 +1353,427 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_call_means_the_method_that_takes_its_arguments() {
-        use Kind::*;
-        let find = |lang: &str, src: &str| Host::find(lang, &[src], "A").unwrap().unwrap();
-        let takes = |lang: &str, params: &str, args: &[Kind]| {
-            let src = match lang {
-                "go" => format!("type A interface {{ m({params}) }}"),
-                "rs" => format!("trait A {{ fn m(&self, {params}); }}"),
-                "java" => format!("interface A {{ void m({params}); }}"),
-                "kt" => format!("interface A {{ fun m({params}) }}"),
-                _ => format!("interface A {{ m({params}): void }}"),
-            };
-            let host = find(lang, &src);
-            host.method("m", args).unwrap().is_some()
+    const NOTHING: Call = Call {
+        actor: None,
+        args: &[],
+    };
+
+    /// What goes into the parameters of the method `m`: `a` and `b` are arguments
+    /// of the action (`!` for a Boolean), and `Kid` is its actor.
+    fn passed(lang: &str, params: &str, call: &str) -> Result<String, String> {
+        let src = match lang {
+            "go" => {
+                format!("type A interface {{ m({params}) }}; type Coins int; type Box struct{{}}; type Clock interface {{ Now() int }}; type Named interface {{ fmt.Stringer; Now() int }}; type Any interface {{}}; type Same interface {{ any }}")
+            }
+            "rs" => format!("trait A {{ fn m(&self, {params}); }}"),
+            "java" => format!("interface A {{ void m({params}); }}"),
+            "kt" => format!("interface A {{ fun m({params}) }}"),
+            _ => format!("class A {{ m({params}): void {{}} }}"),
         };
-        for (lang, params, args, fits) in [
-            ("go", "", &[][..], true),
-            ("go", "", &[Int], false),
-            ("go", "a, b int", &[Int, Int], true),
-            ("go", "a, b int", &[Int], false),
-            ("go", "int, bool", &[Int, Bool], true),
-            ("go", "int, bool", &[Bool, Int], false),
-            ("go", "string", &[Int], false),
-            ("go", "a ...int", &[], true),
-            ("go", "a ...int", &[Int, Int], true),
-            ("go", "a ...int", &[Int, Bool], false),
-            ("go", "a Coin", &[Int], true),
-            ("go", "a bool", &[Int], false),
-            ("go", "a int", &[Bool], false),
-            ("rs", "a: bool", &[Int], false),
-            ("rs", "a: i64", &[Bool], false),
-            ("java", "boolean a", &[Int], false),
-            ("java", "Boolean a", &[Int], false),
-            ("java", "Boolean a", &[Bool], true),
-            ("java", "int... a", &[Bool], false),
-            ("java", "final int... a", &[Bool], false),
-            ("java", "final int... a", &[Int, Int], true),
-            ("ts", "this: A, a: number", &[Int], true),
-            ("rs", "a: i64, b: bool", &[Int, Bool], true),
-            ("rs", "a: &str", &[Bool], false),
+        let host = Host::find(lang, &[&src], "A").unwrap().unwrap();
+        let args: Vec<_> = call
+            .split_whitespace()
+            .filter(|word| *word != "Kid")
+            .map(|word| match word.strip_suffix('!') {
+                Some(name) => (name.to_owned(), Kind::Bool),
+                None => (word.to_owned(), Kind::Int),
+            })
+            .collect();
+        let call = Call {
+            actor: call.starts_with("Kid").then_some("Kid"),
+            args: &args,
+        };
+        let (_, passed) = host
+            .method("m", &call, &|_, _| true)?
+            .expect("a method in the file");
+        let shown = passed.iter().map(|(from, param)| {
+            assert!(param.is_some());
+            match from {
+                From::Context => "context",
+                From::Actor => "Kid",
+                From::Argument(i) => &args[*i].0,
+            }
+        });
+        Ok(shown.collect::<Vec<_>>().join(" "))
+    }
+
+    #[test]
+    fn names_decide_where_arguments_go() {
+        for (lang, params, call, expected) in [
+            // By name, in any order and spelling.
+            ("go", "", "", ""),
+            ("go", "a, b int", "a b", "a b"),
+            ("go", "b, a int", "a b", "b a"),
+            ("java", "int theCoins, int b", "b the_coins", "the_coins b"),
+            ("rs", "mut the_coins: i64", "theCoins", "theCoins"),
+            // One place for one argument.
+            ("go", "n int", "a", "a"),
+            ("go", "n int, b bool", "a b!", "a b"),
+            ("ts", "n: number", "a", "a"),
+            // The number of the copy: by its name, or in the last free place.
+            ("go", "kid, a int", "Kid a", "Kid a"),
+            ("go", "a, kid int", "Kid a", "a Kid"),
+            ("go", "a, kidID int", "Kid a", "a Kid"),
+            ("ts", "a: number, id?: string", "Kid a", "a"),
+            ("kt", "a: Int, id: UUID = next()", "Kid a", "a"),
+            ("ts", "a: number, id?: number", "Kid a", "a Kid"),
+            ("go", "a, id int", "Kid n", "n Kid"),
+            ("kt", "a: Int, actor: Int", "Kid a", "a Kid"),
+            ("go", "n int", "Kid", "Kid"),
+            // The very name of the actor comes before `id`.
+            ("go", "id, kidID int", "Kid item", "item Kid"),
+            ("go", "actor, kid int", "Kid item", "item Kid"),
+            // Two parameters whose names are nearly the same.
+            ("go", "ab, a_b int", "a_b ab", "ab a_b"),
+            ("go", "eF, cD, aB int", "a_b c_d e_f", "e_f c_d a_b"),
+            ("go", "int, int", "Kid a b", "a b"),
+            ("go", "N, n int", "n N", "N n"),
+            // It may have no place.
+            ("go", "", "Kid", ""),
+            ("go", "a int", "Kid a", "a"),
+            ("ts", "a: number, force = false", "Kid a", "a"),
+            // Go: a method of an interface may name nothing.
+            ("go", "int, bool", "a b!", "a b"),
+            ("go", "int, int, bool", "Kid a b!", "Kid a b"),
+            ("go", "_ int, _ bool", "a b!", "a b"),
+            ("go", "ctx context.Context, a int", "a", "context a"),
+            ("go", "context.Context, int", "Kid", "context Kid"),
+            // Parameters that a call can leave out.
+            ("go", "a int, more ...string", "a", "a"),
+            ("go", "a ...int", "a", "a"),
+            ("java", "final int a, boolean... b", "a b!", "a b"),
+            ("kt", "a: Int, b: Boolean = true", "a", "a"),
+            ("kt", "vararg a: Int, b: Boolean = true", "a b!", "a b"),
+            ("kt", "@X(\"no vararg\") n: Int", "a", "a"),
+            ("ts", "a: number, b?: boolean", "a", "a"),
+            ("ts", "this: A, ...a: any", "a", "a"),
+            // Types that can hold them.
+            ("go", "a Coins", "a", "a"),
+            ("go", "a Any", "a", "a"),
+            ("go", "a Same", "a", "a"),
+            ("java", "/* c */ long a", "a", "a"),
+            ("java", "T a", "a!", "a"),
+            ("java", "Object a", "a!", "a"),
+            ("kt", "a: Long?", "a", "a"),
+            ("kt", "a: Boolean?", "a!", "a"),
+            ("rs", "a: impl Into<i64>", "a", "a"),
+            ("ts", "a: number | null", "a", "a"),
+            ("ts", "...a: number[]", "a", "a"),
+            ("rs", "a: impl Into<bool>", "a!", "a"),
+            ("ts", "a: string | bigint", "a", "a"),
+            ("ts", "a: Id<Coins>", "a", "a"),
+            ("ts", "a: 'x' | unknown", "a!", "a"),
+            ("ts", "a: | number | boolean", "a!", "a"),
+            ("ts", "a: (boolean | undefined)", "a!", "a"),
+        ] {
+            let found = passed(lang, params, call);
+            assert_eq!(found.as_deref(), Ok(expected), "{lang} {params}: {call}");
+        }
+        let unclear = |takes: &str, name: &str| {
+            format!(
+                ".m takes {takes}, so it is not clear where the parameter {name} of the action \
+                 goes. Give both the same name"
+            )
+        };
+        let more = |names: &str| {
+            format!(
+                ".m also takes {names}, which the action does not have. \
+                 Bind a small method without it"
+            )
+        };
+        let optional = |name: &str| {
+            format!(
+                ".m takes {name}, but not the parameter a of the action. \
+                 Give both the same name, or bind a small method that takes it"
+            )
+        };
+        let unfit = |name: &str, ty: &str| {
+            format!(
+                ".m takes {name} as {ty}, but the parameter a of the action is a whole number. \
+                 Bind a small method that takes that"
+            )
+        };
+        let not_bool =
+            |name: &str, ty: &str| unfit(name, ty).replace("a whole number", "true or false");
+        for (lang, params, call, expected) in [
+            ("go", "", "a", ".m takes nothing, but not the parameter a of the action. Bind a small method that takes it".to_owned()),
+            ("go", "x, y int", "a b", unclear("x, y", "a")),
+            ("go", "x, y int", "Kid a", unclear("x, y", "a")),
+            ("go", "n int", "Kid a", unclear("n", "a")),
+            (
+                "go",
+                "kid int",
+                "Kid a",
+                ".m takes kid, but not the parameter a of the action. \
+                 Bind a small method that takes it"
+                    .to_owned(),
+            ),
+            (
+                "go",
+                "ctx context.Context, x, y int",
+                "a b",
+                unclear("x, y", "a"),
+            ),
+            ("java", "int a, int c, int d", "a", more("c, d")),
+            ("java", "int c, int d", "Kid", more("c, d")),
+            ("go", "a string", "a", unfit("a", "string")),
+            ("go", "a bool", "a", unfit("a", "bool")),
+            ("go", "a *int", "a", unfit("a", "*int")),
+            ("go", "a []int", "a", unfit("a", "[]int")),
+            ("go", "a [2]int", "a", unfit("a", "[2]int")),
+            ("go", "a map[int]int", "a", unfit("a", "map[int]int")),
+            ("go", "a func(int)", "a", unfit("a", "func(int)")),
+            ("go", "a chan int", "a", unfit("a", "chan int")),
+            ("go", "a Box", "a", unfit("a", "Box")),
+            ("go", "a Clock", "a", unfit("a", "Clock")),
+            ("go", "a Named", "a", unfit("a", "Named")),
+            ("rs", "a: &str", "a", unfit("a", "&str")),
+            ("rs", "a: &i64", "a", unfit("a", "&i64")),
+            ("rs", "a: Option<i64>", "a", unfit("a", "Option<i64>")),
+            ("rs", "a: Vec<i64>", "a", unfit("a", "Vec<i64>")),
+            ("rs", "a: (i64,)", "a", unfit("a", "(i64,)")),
+            ("rs", "a: [i64;1]", "a", unfit("a", "[i64;1]")),
+            ("rs", "a: String", "a", unfit("a", "String")),
+            ("rs", "a: fn(i64)", "a", unfit("a", "fn(i64)")),
+            ("java", "int[] a", "a", unfit("a", "int[]")),
+            ("java", "List<Integer> a", "a", unfit("a", "List<Integer>")),
+            ("java", "BigDecimal a", "a", unfit("a", "BigDecimal")),
             (
                 "java",
-                "final int a, boolean... b",
-                &[Int, Bool, Bool],
-                true,
+                "java.math.BigInteger a",
+                "a",
+                unfit("a", "java.math.BigInteger"),
             ),
-            ("java", "String a", &[Int], false),
-            ("java", "/* c */ long a", &[Int], true),
-            ("java", "T a", &[Bool], true),
-            ("kt", "a: Int, b: Boolean = true", &[Int], true),
-            ("kt", "a: Int, b: Boolean = true", &[Int, Bool], true),
-            ("kt", "a: Int, b: Boolean = true", &[], false),
-            ("kt", "vararg a: Int, b: Boolean = true", &[Int, Int], true),
-            ("kt", "@X(\"no vararg\") a: Int", &[Int, Int], false),
-            ("kt", "@X vararg a: Int", &[Int, Int], true),
-            ("kt", "a: Char", &[Int], false),
-            ("ts", "a: number, b?: boolean", &[Int], true),
-            ("ts", "a: number, b?: boolean", &[Int, Bool, Int], false),
-            ("ts", "this: A, ...a: any", &[Int, Bool], true),
-            ("ts", "a: string", &[Bool], false),
+            ("java", "OptionalInt a", "a", unfit("a", "OptionalInt")),
+            ("java", "String a", "a", unfit("a", "String")),
+            ("java", "char a", "a", unfit("a", "char")),
+            ("kt", "a: Char", "a", unfit("a", "Char")),
+            ("kt", "a: String?", "a", unfit("a", "String?")),
+            ("kt", "a: List<Int>", "a", unfit("a", "List<Int>")),
+            ("kt", "a: (Int)->Unit", "a", unfit("a", "(Int)->Unit")),
+            ("kt", "a: UInt", "a", unfit("a", "UInt")),
+            ("ts", "a: string|null", "a", unfit("a", "string|null")),
+            ("ts", "a: 'x'|'y'", "a", unfit("a", "'x'|'y'")),
+            ("ts", "a: number[]", "a", unfit("a", "number[]")),
+            ("ts", "a: [number]", "a", unfit("a", "[number]")),
+            ("ts", "a: {a:number}", "a", unfit("a", "{a:number}")),
+            ("ts", "a: Date", "a", unfit("a", "Date")),
+            (
+                "ts",
+                "a: (number|null)[]",
+                "a",
+                unfit("a", "(number|null)[]"),
+            ),
+            ("ts", "a: Array<number>", "a", unfit("a", "Array<number>")),
+            ("ts", "a: number&{b:1}", "a", unfit("a", "number&{b:1}")),
+            ("ts", "a: {b:1|number}", "a", unfit("a", "{b:1|number}")),
+            ("kt", "a: IntArray", "a", unfit("a", "IntArray")),
+            ("rs", "a: impl Into<u64>", "a", unfit("a", "impl Into<u64>")),
+            ("go", "a Clock", "a", unfit("a", "Clock")),
+            (
+                "ts",
+                "{ a, b }: any",
+                "a b",
+                unclear("{a,b}", "a").replace(
+                    "Give both the same name",
+                    "Bind a small method that takes each value as a parameter",
+                ),
+            ),
+            ("ts", "a: 1|2", "a", unfit("a", "1|2")),
+            (
+                "ts",
+                "a: (a:number)=>void",
+                "a",
+                unfit("a", "(a:number)=>void"),
+            ),
+            ("ts", "a: A", "a", unfit("a", "A")),
+            ("ts", "a: null", "a", unfit("a", "null")),
+            ("ts", "a: \"x\"", "a", unfit("a", "\"x\"")),
+            ("java", "int a[]", "a", unfit("a", "int[]")),
+            ("go", "string", "a", unfit("a parameter", "string")),
+            ("ts", "{ a }", "a", unfit("{a}", "an object")),
+            ("go", "a Coins", "a!", not_bool("a", "Coins")),
+            ("rs", "a: &str", "a!", not_bool("a", "&str")),
+            (
+                "ts",
+                "kid: string",
+                "Kid",
+                ".m takes kid as string, but the number of the Kid is a whole number. \
+                 Bind a small method that takes that"
+                    .to_owned(),
+            ),
+            ("go", "int, int", "a", unclear("int, int", "a")),
+            ("go", "int, int, int", "a b", unclear("int, int, int", "a")),
+            ("go", "id, kid_id int", "Kid", more("id")),
+            (
+                "go",
+                "b bool",
+                "a b!",
+                ".m takes b, but not the parameter a of the action. \
+                 Bind a small method that takes it"
+                    .to_owned(),
+            ),
+            (
+                "go",
+                "args Box",
+                "a b",
+                unclear("args", "a").replace(
+                    "Give both the same name",
+                    "Bind a small method that takes each value as a parameter",
+                ),
+            ),
+            ("go", "x, y string", "a b", unclear("x, y", "a")),
+            ("ts", "n = 1", "a", optional("n")),
+            ("kt", "n: Int = 1", "a", optional("n")),
+            ("ts", "...n: number[]", "a", optional("n")),
+            (
+                "ts",
+                "n = 'x'",
+                "a",
+                optional("n").replace("Give both the same name, or bind", "Bind"),
+            ),
+            ("ts", "a = 'x'", "a", unfit("a", "string")),
+            ("ts", "a = []", "a", unfit("a", "object")),
+            ("ts", "a = 1", "a!", not_bool("a", "number")),
+            ("ts", "a = false", "a", unfit("a", "boolean")),
+            ("go", "a, n int", "Kid a", {
+                let hint = "If that is the number of the Kid, call it kid. Otherwise bind";
+                more("n").replace("Bind", hint)
+            }),
+            ("go", "ab, x int", "a_b AB", unclear("ab, x", "a_b")),
+            (
+                "ts",
+                "a = 1, b?: number, c?: number",
+                "c",
+                ".m takes a before c. Bind a small method without it".to_owned(),
+            ),
         ] {
-            assert_eq!(takes(lang, params, args), fits, "{lang} {params} {args:?}");
+            let found = passed(lang, params, call);
+            assert_eq!(found, Err(expected), "{lang} {params}: {call}");
         }
-        let ts = "class A { m(a: number, b = 3): void {} }";
-        assert!(find("ts", ts).method("m", &[Int]).unwrap().is_some());
+    }
 
+    #[test]
+    fn reset_takes_the_state_in_order_or_by_name() {
+        let state = ["n", "the_cap"].map(|name| (name.to_owned(), Kind::Int));
+        let start = |lang: &str, src: &str| {
+            let host = Host::find(lang, &[src], "A").unwrap().unwrap();
+            let large = |_: usize, param: &Param| param.ty != "byte";
+            host.start("r", &state, &large).map(|(methods, passed)| {
+                let shown = passed.iter().map(|(i, param)| {
+                    let ty = param.map_or("?", |param| param.ty.as_str());
+                    format!("{i} {ty}")
+                });
+                (methods.len(), shown.collect::<Vec<_>>().join(", "))
+            })
+        };
+        for (lang, src, count, expected) in [
+            ("rs", "trait A { fn r(&mut self, n: u8, the_cap: u16); }", 1, "0 u8, 1 u16"),
+            ("rs", "trait A { fn r(&mut self, the_cap: u8, n: u16); }", 1, "1 u8, 0 u16"),
+            ("rs", "trait A { fn r(&mut self, a: u8, b: u16); }", 1, "0 u8, 1 u16"),
+            ("rs", "trait A { fn r(&mut self, a: u8, the_cap: u16); }", 1, "0 u8, 1 u16"),
+            ("rs", "trait A { }", 0, "0 ?, 1 ?"),
+            ("go", "type A interface { r(ctx context.Context, theCap, n int) }", 1, "1 int, 0 int"),
+            ("go", "type A interface { r(int, int8) }", 1, "0 int, 1 int8"),
+            ("java", "class A { void r(int... all) {} }", 1, "0 int, 1 int"),
+            ("java", "class A { void r(int a, int b, int... more) {} }", 1, "0 int, 1 int"),
+            ("java", "class A { void r(long n, int theCap) {} void r(int n, int theCap) {} }", 1, "0 int, 1 int"),
+            ("java", "class A { void r(byte n, int c) {} void r(long n, long c) {} }", 1, "0 long, 1 long"),
+            ("ts", "interface A { r(n: bigint, the_cap: number): void; r(n: number, the_cap: number): void }", 2, "0 number, 1 number"),
+            ("ts", "interface A { r(n?: number, the_cap?: number, seed?: number): void }", 1, "0 number, 1 number"),
+            ("ts", "interface A { r: Reset }", 1, "0 ?, 1 ?"),
+        ] {
+            let found = start(lang, src).unwrap();
+            assert_eq!(found, (count, expected.to_owned()), "{src}");
+        }
+        let name = "takes the_cap, but no parameter has the name of the variable n. \
+                    Bind a small method whose parameters have the names of all variables";
+        let each = "Bind a small method with a parameter for each variable";
+        let only = "Bind a small method that takes only the state";
+        for (lang, src, expected) in [
+            ("rs", "trait A { fn r(&mut self, the_cap: u8, x: u16); }", name.to_owned()),
+            ("kt", "class A { fun r(theCap: Int) {} }", name.to_owned()),
+            ("kt", "class A { fun r(x: Int = 1, y: Int = 1, theCap: Int = 1) {} }", name.to_owned()),
+            ("java", "class A { void r() {} }", format!("has no parameter for the variable n. {each}")),
+            ("ts", "class A { r({ n, the_cap }) {} }", format!("has no parameter for the variable the_cap. {each}")),
+            ("kt", "class A { fun r(n: Int = 0, seed: Int = 1, theCap: Int = 5) {} }", format!("takes seed before theCap. {only}")),
+            ("kt", "class A { fun r(seed: Int = 1, n: Int = 0, theCap: Int = 5) {} }", format!("takes seed before n. {only}")),
+            ("go", "type A interface { r(n, theCap, seed int) }", format!("also takes seed, which is no variable of the model. {only}")),
+            ("go", "type A interface { r(n, seed, theCap int) }", format!("also takes seed, which is no variable of the model. {only}")),
+            ("go", "type A interface { r(a, b, c int) }", format!("also takes c, which is no variable of the model. {only}")),
+            ("go", "type A interface { r(n string, theCap int) }", "takes n as string, but the variable n is a whole number. Bind a small method that takes that".to_owned()),
+        ] {
+            assert_eq!(start(lang, src), Err(expected), "{src}");
+        }
+        for (lang, src, expected) in [
+            (
+                "java",
+                "class A { void r(int theCap) {} void r(int n, int theCap) {} }",
+                Some("0 int, 1 int"),
+            ),
+            (
+                "java",
+                "class A { void r(long n, long theCap) {} void r(int a, int b) {} }",
+                Some("0 long, 1 long"),
+            ),
+            (
+                "java",
+                "class A { void r(int a, int b) {} void r(long theCap, long n) {} }",
+                Some("1 long, 0 long"),
+            ),
+            (
+                "java",
+                "class A { void r(long n, long theCap) {} void r(long theCap, short n) {} }",
+                None,
+            ),
+            (
+                "java",
+                "class A { void r(Object n, Object theCap) {} void r(int a, int b) {} }",
+                None,
+            ),
+            (
+                "kt",
+                "class A { fun r(n: Int, theCap: Int, z: Int = 1) {}\n fun r(a: Int, b: Int) {} }",
+                None,
+            ),
+        ] {
+            let found = start(lang, src);
+            match expected {
+                Some(expected) => assert_eq!(found, Ok((1, expected.to_owned())), "{src}"),
+                None => assert!(found.unwrap_err().contains("several methods"), "{src}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_call_means_the_method_that_takes_its_arguments() {
+        let find = |lang: &str, src: &str| Host::find(lang, &[src], "A").unwrap().unwrap();
+        let one = [("n".to_owned(), Kind::Int)];
+        let one = Call {
+            actor: None,
+            args: &one,
+        };
         let java = "class A { void a() throws Full {} void b() {} boolean b(int n) { return true; }
                     void c(int n) {} void c(long n) {} int d(int n) { return 1; } void d(long n) {}
                     boolean e(Coin c) { return true; } boolean e(T c) throws Full { return true; } }";
         let host = find("java", java);
-        let gives = |name: &str, args: &[Kind]| host.method(name, args).unwrap().unwrap();
-        assert!(gives("a", &[]).throws && !gives("b", &[]).throws);
-        assert_eq!(gives("b", &[]).gives, Gives::Nothing);
-        assert_eq!(gives("b", &[Int]).gives, Gives::Bool);
-        assert_eq!(gives("c", &[Int]).gives, Gives::Nothing);
-        assert_eq!(gives("d", &[Int]).gives, Gives::Value(all(&["int"])));
+        let of = |name: &str, call: &Call| {
+            host.method(name, call, &|_, _| true)
+                .unwrap()
+                .unwrap()
+                .0
+                .clone()
+        };
+        assert!(of("a", &NOTHING).throws && !of("b", &NOTHING).throws);
+        assert_eq!(of("b", &NOTHING).gives, Gives::Nothing);
+        assert_eq!(of("b", &one).gives, Gives::Bool);
+        assert_eq!(of("c", &one).gives, Gives::Nothing);
+        assert_eq!(of("d", &one).gives, Gives::Value(all(&["int"])));
+        assert!(host.method("f", &one, &|_, _| true).unwrap().is_none());
         assert_eq!(
-            host.method("e", &[Int]).unwrap_err(),
-            "has several methods called e with different results that could take \
-             these arguments. Bind a small method with a name of its own"
+            host.method("e", &one, &|_, _| true).unwrap_err(),
+            " has several methods called e that could take these arguments, and they \
+             differ. Bind a small method with a name of its own"
         );
         // The compiler prefers the very type of the argument.
         for (lang, src) in [
@@ -1247,9 +1788,146 @@ mod tests {
             ("java", "class A { void f(Object n) {} protected boolean f(int n) {} }"),
         ] {
             let host = find(lang, src);
-            let gives = &host.method("f", &[Int]).unwrap().unwrap().gives;
+            let gives = &host.method("f", &one, &|_, _| true).unwrap().unwrap().0.gives;
             assert_eq!(*gives, Gives::Bool, "{src}");
         }
+        // The names decide first, then the types.
+        for java in [
+            "class A { boolean f(long n) {} void f(int boxes) {} }",
+            "class A { void f(int boxes) {} boolean f(long n) {} }",
+            "class A { void f(Object other) {} boolean f(long n) {} }",
+            "class A { boolean f(long n) {} void f(double boxes) {} }",
+            "class A { void f(long boxes) {} boolean f(int kids) {} }",
+        ] {
+            assert_eq!(
+                find("java", java)
+                    .method("f", &one, &|_, _| true)
+                    .unwrap()
+                    .unwrap()
+                    .0
+                    .gives,
+                Gives::Bool,
+                "{java}"
+            );
+        }
+        // The compiler would not take the one with the name.
+        for (lang, src) in [
+            (
+                "java",
+                "class A { boolean f(Object n) {} void f(int boxes) {} }",
+            ),
+            (
+                "java",
+                "class A { boolean f(int... n) {} void f(int boxes) {} }",
+            ),
+            (
+                "kt",
+                "class A { fun f(n: Int?) = true\n fun f(boxes: Int) {} }",
+            ),
+            (
+                "kt",
+                "class A { fun f(n: Int, z: Int = 1) = true\n fun f(boxes: Int) {} }",
+            ),
+            (
+                "ts",
+                "interface A { f(boxes: number): void; f(n: number | string): boolean }",
+            ),
+            (
+                "kt",
+                "class A { fun f(n: Int, z: Int = 1) = true\n fun f(boxes: Int) = true }",
+            ),
+            (
+                "java",
+                "class A { boolean f(Object n) {} boolean f(int a, int... b) {} }",
+            ),
+        ] {
+            assert!(
+                find(lang, src).method("f", &one, &|_, _| true).is_err(),
+                "{src}"
+            );
+        }
+        let two = "class A { void f(long boxes) {} void f(double kids) {} }";
+        assert!(find("java", two).method("f", &one, &|_, _| true).is_err());
+        let two = "class A { void f(long boxes) {} void f(double boxes) {} }";
+        assert!(find("java", two).method("f", &one, &|_, _| true).is_ok());
+        // The same for the number of a copy.
+        let quit = Call {
+            actor: Some("Kid"),
+            args: &[],
+        };
+        for (java, fine) in [
+            (
+                "class A { boolean f(Object kid) {} boolean f(int seconds) {} }",
+                false,
+            ),
+            (
+                "class A { boolean f(int kid) {} boolean f(int seconds, int... more) {} }",
+                true,
+            ),
+            (
+                "class A { boolean f(Object kid) {} boolean f(String name) {} }",
+                true,
+            ),
+        ] {
+            let found = find("java", java).method("f", &quit, &|_, _| true).is_ok();
+            assert_eq!(found, fine, "{java}");
+        }
+        // One without the number of the copy calls the other.
+        let kid = Call {
+            actor: Some("Kid"),
+            args: &[("n".to_owned(), Kind::Int)],
+        };
+        for java in [
+            "class A { void f(int n) {} boolean f(int kid, int n) { return true; } }",
+            "class A { boolean f(int kid, int n) { return true; } void f(int n) {} }",
+        ] {
+            let host = find("java", java);
+            let (method, passed) = host.method("f", &kid, &|_, _| true).unwrap().unwrap();
+            assert_eq!((&method.gives, passed.len()), (&Gives::Bool, 2));
+        }
+        // But an unnamed or unclear parameter is only taken for it if it must be.
+        let nothing = Call {
+            actor: Some("Kid"),
+            args: &[],
+        };
+        for (java, count) in [
+            ("class A { void f() {} void f(int times) {} }", 0),
+            ("class A { void f(int kid) {} void f() {} }", 1),
+            ("class A { void f(int times) {} }", 1),
+        ] {
+            let host = find("java", java);
+            let (_, passed) = host.method("f", &nothing, &|_, _| true).unwrap().unwrap();
+            assert_eq!(passed.len(), count, "{java}");
+        }
+        // One that can hold all values comes before one that cannot.
+        for java in [
+            "class A { void f(long n) {} boolean f(byte n) {} }",
+            "class A { boolean f(byte n) {} void f(long n) {} }",
+        ] {
+            let host = find("java", java);
+            let large = |_: From, param: &Param| param.ty == "long";
+            let (method, _) = host.method("f", &one, &large).unwrap().unwrap();
+            assert_eq!(method.gives, Gives::Nothing);
+            assert!(host.method("f", &one, &|_, _| true).is_err());
+        }
+        let host = find(
+            "ts",
+            "class A { f = n => n; g = (n) => n; h = ((n) => n); }",
+        );
+        for name in ["f", "g", "h"] {
+            assert_eq!(
+                host.method(name, &one, &|_, _| true)
+                    .unwrap()
+                    .unwrap()
+                    .1
+                    .len(),
+                1
+            );
+        }
+        let yes = Call {
+            actor: None,
+            args: &[("b".to_owned(), Kind::Bool)],
+        };
         for (lang, src) in [
             (
                 "java",
@@ -1261,15 +1939,18 @@ mod tests {
             ),
         ] {
             let host = find(lang, src);
-            let gives = &host.method("f", &[Bool]).unwrap().unwrap().gives;
-            assert_eq!(*gives, Gives::Bool, "{src}");
+            let (method, _) = host.method("f", &yes, &|_, _| true).unwrap().unwrap();
+            assert_eq!(method.gives, Gives::Bool, "{src}");
         }
         // TypeScript prefers the first one that fits, whatever its type.
         for ts in [
             "interface A { f(n: any): void; f(n: number): boolean }",
             "interface A { f(n: number | string): boolean; f(n: number): void }",
         ] {
-            assert!(find("ts", ts).method("f", &[Int]).is_err(), "{ts}");
+            assert!(
+                find("ts", ts).method("f", &one, &|_, _| true).is_err(),
+                "{ts}"
+            );
         }
         // Annotations and comments are not modifiers.
         for (lang, src) in [
@@ -1283,19 +1964,25 @@ mod tests {
             ),
         ] {
             let host = find(lang, src);
-            let method = host.method("f", &[Int]).unwrap().expect(src);
+            let method = host.method("f", &one, &|_, _| true).unwrap().expect(src).0;
             assert!(matches!(method.gives, Gives::Value(_)), "{src}");
         }
         let ts = "interface A { f(n?: number): void; f(): boolean }";
-        assert!(find("ts", ts).method("f", &[]).is_err());
+        assert!(find("ts", ts).method("f", &NOTHING, &|_, _| true).is_err());
         let java = "class A { boolean f(int n[]) {} void f(Object n) {} }";
-        assert!(find("java", java).method("f", &[Int]).is_err());
+        let host = find("java", java);
+        let (method, _) = host.method("f", &one, &|_, _| true).unwrap().unwrap();
+        assert_eq!(method.gives, Gives::Nothing);
         // Callers do not see the declaration that has the body.
         let ts = "class A { m(a: number): boolean; m(a: string): void; m(a: any): any {} }";
         let host = find("ts", ts);
         assert_eq!(host.methods("m").len(), 2);
         assert_eq!(
-            host.method("m", &[Int]).unwrap().unwrap().gives,
+            host.method("m", &one, &|_, _| true)
+                .unwrap()
+                .unwrap()
+                .0
+                .gives,
             Gives::Bool
         );
     }
@@ -1474,7 +2161,7 @@ mod tests {
         let gives = |member: &str| {
             let host = Host::find("ts", &[&format!("class A {{ {member} }}")], "A");
             let method = host.unwrap().unwrap().methods("m")[0].clone();
-            assert!(method.takes(&[]) && method.takes(&[Kind::Int, Kind::Bool]));
+            assert_eq!(method.params, None);
             method.gives
         };
         assert_eq!(gives("m = later(f);"), Gives::Undeclared);

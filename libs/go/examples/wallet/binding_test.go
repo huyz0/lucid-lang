@@ -2,6 +2,7 @@
 package wallet
 
 import (
+	"context"
 	"fmt"
 
 	qedo "github.com/huyz0/qedo/libs/go"
@@ -10,7 +11,7 @@ import (
 type WalletBinding struct{ target Wallet }
 
 func (a WalletBinding) Reset(s qedo.Step) {
-	a.target.Reset(int(s.State["coins"].(float64)), s.State["unlocked"].(bool))
+	a.target.Reset(context.Background(), int(s.State["coins"].(float64)), s.State["unlocked"].(bool))
 }
 
 func (a WalletBinding) Run(s qedo.Step) error {
@@ -21,11 +22,11 @@ func (a WalletBinding) Run(s qedo.Step) error {
 	var accepted bool
 	switch key {
 	case "earn":
-		accepted = a.target.Earn(int(s.Arg("n").(float64)), s.Arg("lucky").(bool))
+		accepted = a.target.Earn(context.Background(), s.Arg("lucky").(bool), Coins(s.Arg("n").(float64)))
 	case "flip":
 		accepted = a.target.Flip()
 	case "spend":
-		accepted = a.target.Spend(int(s.Arg("n").(float64)))
+		accepted = a.target.Spend(context.Background(), Coins(s.Arg("n").(float64)))
 	default:
 		return fmt.Errorf("unknown action %s", key)
 	}
@@ -39,6 +40,6 @@ func (a WalletBinding) Run(s qedo.Step) error {
 }
 
 func (a WalletBinding) Observe() map[string]any {
-	v0, v1 := a.target.Observe()
+	v0, v1 := a.target.Observe(context.Background())
 	return map[string]any{"coins": v0, "unlocked": v1}
 }

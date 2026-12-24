@@ -559,6 +559,231 @@ fn arguments_follow_the_actor_id_in_the_order_of_the_model() {
     assert!(!code.contains("attempt("), "{code}");
 }
 
+/// The adapter for a type `Jar` with a counted actor.
+fn kids(lang: &str, copies: u32, range: &str, declaration: &str) -> Result<String, String> {
+    let m = model(&format!(
+        "model \"Jar\"\nvar n: int = 0\nactor Kid count {copies}:\n    \
+         action put(k: {range}, big: bool):\n        n = k if big else 0\n    \
+         action shake:\n        n = 0\n"
+    ));
+    let source = "// @qedo.package jar\n// @qedo.model Jar Jar\n// @qedo.state n\n\
+                  // @qedo.reset reset\n// @qedo.observe see\n\
+                  // @qedo.action Kid.put put\n// @qedo.action Kid.shake shake\n";
+    bind::generate(&m, lang, &format!("{source}{declaration}"))
+}
+
+#[test]
+fn arguments_go_where_their_names_are_in_the_declared_types() {
+    let int = |lang: &str| match lang {
+        "java" => r#"Math.toIntExact((Long) s.arg("k"))"#,
+        "kt" => r#"Math.toIntExact(s.arg("k") as Long)"#,
+        "rs" => r#"s.arg("k")?.as_i64().ok_or("expected a number")?"#,
+        _ => r#"arg(s, "k") as number"#,
+    };
+    for (lang, ty, k, id) in [
+        ("go", "int", r#"int(s.Arg("k").(float64))"#, "s.IntID()"),
+        ("go", "any", r#"int(s.Arg("k").(float64))"#, "s.IntID()"),
+        (
+            "go",
+            "uint8",
+            r#"uint8(s.Arg("k").(float64))"#,
+            "uint8(s.IntID())",
+        ),
+        (
+            "go",
+            "Coins",
+            r#"Coins(s.Arg("k").(float64))"#,
+            "Coins(s.IntID())",
+        ),
+        ("java", "int", "INT", "s.intId()"),
+        ("java", "Integer", "(Integer) INT", "(Integer) s.intId()"),
+        ("java", "Object", "INT", "s.intId()"),
+        ("java", "long", r#"(long) s.arg("k")"#, "(long) s.intId()"),
+        (
+            "java",
+            "Long",
+            r#"(Long) s.arg("k")"#,
+            "(Long) (long) s.intId()",
+        ),
+        (
+            "java",
+            "Short",
+            "(Short) (short) INT",
+            "(Short) (short) s.intId()",
+        ),
+        (
+            "java",
+            "Byte",
+            "(Byte) (byte) INT",
+            "(Byte) (byte) s.intId()",
+        ),
+        (
+            "java",
+            "Double",
+            "(Double) (double) INT",
+            "(Double) (double) s.intId()",
+        ),
+        (
+            "java",
+            "Float",
+            "(Float) (float) INT",
+            "(Float) (float) s.intId()",
+        ),
+        ("java", "double", "(double) INT", "(double) s.intId()"),
+        ("kt", "Int", "INT", "s.intId()"),
+        ("kt", "Any", "INT", "s.intId()"),
+        (
+            "kt",
+            "Long",
+            r#"s.arg("k") as Long"#,
+            "(s.intId()).toLong()",
+        ),
+        ("kt", "Short", "(INT).toShort()", "(s.intId()).toShort()"),
+        ("ts", "number", "INT", "s.id as number"),
+        ("ts", "unknown", "INT", "s.id as number"),
+        ("ts", "bigint", "BigInt(INT)", "BigInt(s.id as number)"),
+        ("rs", "i64", "INT", r#"map_err(|_| "invalid ID")? as i64"#),
+        ("rs", "u32", "INT as u32", r#"map_err(|_| "invalid ID")?"#),
+        (
+            "rs",
+            "Coins",
+            "INT as u16",
+            r#"map_err(|_| "invalid ID")? as u16"#,
+        ),
+    ] {
+        let declaration = match lang {
+            "go" => format!("type Coins int32\ntype Jar interface {{ put(big bool, kid, k {ty}) bool; shake() bool }}"),
+            "java" => format!("interface Jar {{ boolean put(boolean big, {ty} kidId, {ty} k); boolean shake(); }}"),
+            "kt" => format!("interface Jar {{\n fun put(big: Boolean, kid: {ty}, k: {ty}): Boolean\n fun shake(): Boolean\n}}"),
+            "ts" => format!("export interface Jar {{ put(big: boolean, id: {ty}, k: {ty}): boolean; shake(): boolean }}"),
+            _ => format!("type Coins = u16;\ntrait Jar {{ fn put(&mut self, big: bool, kid: {ty}, k: {ty}) -> bool; fn shake(&mut self) -> bool; }}"),
+        };
+        let code = kids(lang, 2, "1..2", &declaration).unwrap();
+        let start = code.find("put(").expect(&code);
+        let line = code[start..].lines().next().unwrap();
+        let k = k.replace("INT", int(lang));
+        assert!(line.contains(&format!("{id}, {k})")), "{lang} {ty}: {line}");
+        let big = line.find("\"big\"").unwrap();
+        assert!(big < line.find("\"k\"").unwrap(), "{line}");
+        assert!(code.contains("shake()"), "{code}");
+        assert!(
+            code.contains("// shake does not take the number of the Kid."),
+            "{code}"
+        );
+        assert!(!code.contains("// put does not"), "{code}");
+        assert!(!code.contains("context"), "{code}");
+    }
+}
+
+#[test]
+fn a_boolean_object_of_java_is_not_unboxed() {
+    // Of several methods, Java prefers one for `boolean`.
+    for ty in ["boolean", "Boolean"] {
+        let jar = format!("interface Jar {{ void put(int k, {ty} big); void shake(); }}");
+        let code = kids("java", 2, "1..2", &jar).unwrap();
+        assert!(code.contains(&format!("({ty}) s.arg(\"big\")")), "{code}");
+    }
+}
+
+#[test]
+fn numbers_that_a_type_cannot_hold_are_refused() {
+    let go = |ty: &str| format!("type Jar interface {{ put(kid, k {ty}, big bool); shake() }}");
+    let java = |ty: &str| {
+        format!("interface Jar {{ void put({ty} id, {ty} k, boolean big); void shake(); }}")
+    };
+    let rust = |ty: &str| {
+        format!(
+            "trait Jar {{ fn put(&mut self, id: {ty}, k: {ty}, big: bool); fn shake(&mut self); }}"
+        )
+    };
+    let refused = |lang: &str, copies: u32, range: &str, declaration: &str| {
+        kids(lang, copies, range, declaration).err()
+    };
+    for (lang, ty, fits, over) in [
+        ("go", "uint8", "0..255", "0..256"),
+        ("go", "byte", "0..255", "-1..1"),
+        ("go", "uint16", "0..65535", "0..65536"),
+        ("go", "uint", "0..99999", "-1..1"),
+        ("go", "int8", "-128..127", "-129..1"),
+        ("go", "int16", "-32768..32767", "0..32768"),
+        ("go", "float32", "16777215..16777216", "16777216..16777217"),
+        ("java", "byte", "-128..127", "0..128"),
+        ("java", "Short", "-3..32767", "0..32768"),
+        (
+            "java",
+            "float",
+            "-16777216..-16777215",
+            "-16777217..-16777216",
+        ),
+        ("rs", "u8", "0..255", "0..256"),
+        ("rs", "u16", "0..65535", "0..65536"),
+        ("rs", "usize", "0..99999", "-1..1"),
+        ("rs", "i8", "-128..127", "0..128"),
+        ("rs", "i16", "-32768..1", "-32769..1"),
+        ("rs", "f32", "16777215..16777216", "16777216..16777217"),
+    ] {
+        let declaration = match lang {
+            "go" => go(ty),
+            "java" => java(ty),
+            _ => rust(ty),
+        };
+        assert_eq!(refused(lang, 2, fits, &declaration), None, "{lang} {ty}");
+        let (from, to) = over.split_once("..").unwrap();
+        assert_eq!(
+            refused(lang, 2, over, &declaration).unwrap(),
+            format!(
+                "Kid.put: Jar.put takes {ty}, which cannot hold every value of k, from {from} to {to}. \
+                 Give it a smaller range in the model, or bind a small method that takes a larger type"
+            )
+        );
+    }
+    assert_eq!(refused("java", 127, "1..2", &java("byte")), None);
+    assert_eq!(
+        refused("java", 128, "1..2", &java("byte")).unwrap(),
+        "Kid.put: Jar.put takes byte, which cannot hold every value of the number of the \
+         actor, from 1 to 128. \
+                 Give it a smaller range in the model, or bind a small method that takes a larger type"
+    );
+}
+
+#[test]
+fn go_methods_can_take_a_context() {
+    let jar = |reset: &str, see: &str, put: &str| {
+        let declaration = format!(
+            "type Jar struct{{}}\nfunc (j *Jar) reset({reset}n int) {{}}\n\
+             func (j *Jar) see({see}) int {{ return 0 }}\n\
+             func (j *Jar) put({put}id, k int, big bool) {{}}\nfunc (j *Jar) shake() {{}}\n"
+        );
+        kids("go", 2, "1..2", &declaration).unwrap()
+    };
+    let import = "import (\n\t\"context\"\n\t\"fmt\"\n";
+    assert!(!jar("", "", "").contains("context"));
+    let ctx = "ctx context.Context, ";
+    for (code, call) in [
+        (jar(ctx, "", ""), "reset(context.Background(), int(s.State"),
+        (jar("", ctx, ""), "see(context.Background())"),
+        (jar("", "", ctx), "put(context.Background(), s.IntID(), "),
+    ] {
+        assert!(code.contains(import) && code.contains(call), "{code}");
+        assert_eq!(code.matches("context.Background()").count(), 1, "{code}");
+    }
+}
+
+#[test]
+fn arguments_without_a_clear_place_are_refused_with_advice() {
+    let error = |declaration: &str| kids("ts", 2, "1..2", declaration).unwrap_err();
+    assert_eq!(
+        error("export class Jar { put(kid: number, x: number, y: boolean): void {} shake() {} }"),
+        "Kid.put: Jar.put takes kid, x, y, so it is not clear where the parameter k of the \
+         action goes. Give both the same name"
+    );
+    assert_eq!(
+        error("export class Jar { put(k: number, big: boolean, a: Date, b: Date): void {} shake() {} }"),
+        "Kid.put: Jar.put also takes a, b, which the action does not have. \
+         Bind a small method without it"
+    );
+}
+
 #[test]
 fn arguments_of_other_kinds_are_refused_by_name() {
     let generate = |ty: &str| {
@@ -840,7 +1065,7 @@ fn types_and_methods_that_do_not_fit_are_refused_with_advice() {
         (
             "kt",
             "class Jar { fun put(k: Coin): Boolean = true\n fun put(k: Any) {} }",
-            "put: Jar has several methods called put with different results that could take",
+            "put: Jar has several methods called put that could take these arguments, and they differ",
         ),
     ] {
         let error = put(lang, declaration).unwrap_err();
@@ -878,6 +1103,63 @@ fn adapters_of_java_wrap_checked_exceptions_of_reset_and_observe() {
     let observe = jar(["", "throws Full"]);
     assert!(observe.contains("var snapshot = checked(() -> target.see());"));
     assert!(observe.contains(helper) && observe.contains(&format!("\n    target.reset({state});")));
+}
+
+#[test]
+fn reset_takes_numbers_of_the_types_that_it_declares() {
+    for (lang, declaration, expected) in [
+        (
+            "go",
+            "type N uint8\ntype Jar struct{}\nfunc (j *Jar) reset(n N) {}",
+            "a.target.reset(N(s.State[\"n\"].(float64)))",
+        ),
+        (
+            "rs",
+            "struct Jar; impl Jar { fn reset(&mut self, n: u32) {} }",
+            "self.0.reset(s.state[\"n\"].as_i64().unwrap() as u32)",
+        ),
+        (
+            "java",
+            "class Jar { void reset(short n) {} }",
+            "target.reset((short) Math.toIntExact((Long) s.state().get(\"n\")))",
+        ),
+        (
+            "kt",
+            "class Jar { fun reset(n: Long) {} }",
+            "target.reset(s.state()[\"n\"] as Long)",
+        ),
+        (
+            "ts",
+            "class Jar { reset(n: bigint) {} }",
+            "this.target.reset(BigInt(s.state[\"n\"] as number))",
+        ),
+    ] {
+        let code = put(lang, declaration).unwrap();
+        assert!(code.contains(expected), "{code}");
+    }
+    let m = model(
+        "model \"Jar\"\nvar n: 0..300 = 0\nvar lid: bool = true\naction shut:\n    lid = false\n",
+    );
+    let bind = |reset: &str| {
+        let source = format!(
+            "// @qedo.model Jar Jar\n// @qedo.state n lid\n// @qedo.reset reset\n\
+             // @qedo.observe see\n// @qedo.action shut shut\n\
+             struct Jar; impl Jar {{ fn reset(&mut self, {reset}) {{}} }}"
+        );
+        bind::generate(&m, "rs", &source)
+    };
+    let code = bind("lid: bool, n: i64").unwrap();
+    let expected =
+        "self.0.reset(s.state[\"lid\"].as_bool().unwrap(), s.state[\"n\"].as_i64().unwrap())";
+    assert!(code.contains(expected), "{code}");
+    assert_eq!(
+        bind("n: u8, lid: bool").unwrap_err(),
+        "Jar.reset takes u8, which cannot hold every value of n, from 0 to 300. \
+                 Give it a smaller range in the model, or bind a small method that takes a larger type"
+    );
+    assert!(bind("lid: bool, x: i64")
+        .unwrap_err()
+        .starts_with("Jar.reset takes lid, but no parameter has the name of the variable n"));
 }
 
 #[test]
@@ -1029,4 +1311,101 @@ fn a_method_of_kotlin_that_the_files_do_not_show_is_judged_by_its_result() {
         "{code}"
     );
     assert!(code.contains("private fun attempt("), "{code}");
+}
+
+#[test]
+fn what_the_names_do_not_say_is_in_the_adapter() {
+    let shake = |lang: &str, declaration: &str| kids(lang, 2, "1..2", declaration).unwrap();
+    let guess = "// child is the number of the Kid.\n";
+    let code = shake(
+        "go",
+        "type Jar interface { put(kid, k int, big bool); shake(child int) }",
+    );
+    assert!(
+        code.contains(&format!("\n\t{guess}\tcase \"Kid.shake\"")),
+        "{code}"
+    );
+    for lang in ["java", "ts"] {
+        let params = if lang == "java" {
+            ("int child", "void ")
+        } else {
+            ("child: number", "")
+        };
+        let code = shake(
+            lang,
+            &format!("class Jar {{ {}shake({}) {{}} }}", params.1, params.0),
+        );
+        assert!(
+            code.contains(&format!("\n      {guess}      case \"Kid.shake\"")),
+            "{code}"
+        );
+        // `put` is inherited.
+        let order = "\n      // The parameters of put were not found, so its arguments are in the order of the model.\n";
+        assert!(code.contains(order), "{code}");
+    }
+    let id = shake(
+        "ts",
+        "class Jar { put(id: number, k: number, big: boolean) {} shake(id: number) {} }",
+    );
+    assert!(
+        !id.contains("is the number") && !id.contains("in the order"),
+        "{id}"
+    );
+}
+
+#[test]
+fn go_types_made_from_bool_are_converted() {
+    let code = kids(
+        "go",
+        2,
+        "1..2",
+        "type Flag bool\ntype Jar interface { put(id, k int, big Flag); shake() }",
+    )
+    .unwrap();
+    assert!(code.contains("Flag(s.Arg(\"big\").(bool)))"), "{code}");
+}
+
+#[test]
+fn an_order_that_the_names_do_not_confirm_is_in_the_adapter() {
+    let kids = |lang: &str, declaration: &str| kids(lang, 2, "199..200", declaration).unwrap();
+    let seen = "export class Jar { put = locked((id: number, k: number) => true); shake() {} }";
+    assert!(kids("ts", seen).contains("// The parameters of put were not found, so its"));
+    let nameless = kids(
+        "go",
+        "type Jar interface { put(int, int, bool); shake(int) }",
+    );
+    let order = "\n\t// The parameters of put have no names, so its arguments are in the order of the model.\n";
+    assert!(nameless.contains(order), "{nameless}");
+    assert!(!nameless.contains("of shake"), "{nameless}");
+    let context = kids(
+        "go",
+        "type Jar interface { put(id, k int, big bool); shake(context.Context, int) }",
+    );
+    assert!(!context.contains("in the order"), "{context}");
+    let other = kids(
+        "go",
+        "type Jar interface { put(id, k int, force bool); shake() }",
+    );
+    assert!(
+        other.contains("\n\t// force is big of the action.\n"),
+        "{other}"
+    );
+    let overloads = "interface Jar { void put(byte k, int id, boolean big); \
+                     void put(long k, int id, boolean big); void shake(); }";
+    let code = kids("java", overloads);
+    assert!(code.contains("(long) s.arg(\"k\")"), "{code}");
+}
+
+#[test]
+fn a_parameter_without_a_use_or_with_a_default_is_understood() {
+    let blank =
+        "type Jar struct{}\nfunc (j *Jar) put(_ int, k int, big bool) {}\nfunc (j *Jar) shake() {}";
+    let code = kids("go", 2, "1..2", blank).unwrap();
+    assert!(
+        code.contains("\n\t// The method does not use the number of the Kid.\n\tcase \"Kid.put\""),
+        "{code}"
+    );
+    let big = "class Jar { put(id: number, k = 1n, big = false) {} shake() {} }";
+    let code = kids("ts", 2, "1..2", big).unwrap();
+    assert!(code.contains("BigInt(arg(s, \"k\") as number)"), "{code}");
 }

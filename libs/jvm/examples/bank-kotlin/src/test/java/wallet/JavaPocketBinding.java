@@ -16,9 +16,9 @@ final class JavaPocketBinding implements Adapter {
   public void run(Step s) {
     String key = s.actor() == null ? s.step() : s.actor() + "." + s.step();
     boolean accepted = switch (key) {
-      case "earn" -> target.earn(Math.toIntExact((Long) s.arg("n")), (boolean) s.arg("lucky"));
+      case "earn" -> target.earn((boolean) s.arg("lucky"), Math.toIntExact((Long) s.arg("n")));
       case "flip" -> target.flip();
-      case "spend" -> target.spend(Math.toIntExact((Long) s.arg("n")));
+      case "spend" -> target.spend((long) s.arg("n"));
       default -> throw new IllegalArgumentException(key);
     };
     if (accepted == s.refuse()) {
