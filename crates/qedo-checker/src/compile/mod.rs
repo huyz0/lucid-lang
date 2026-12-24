@@ -1481,7 +1481,7 @@ impl<'a> Compiler<'a> {
                 Init::Any
             }
             Some(ast::Init::Any(span)) => {
-                if let Err(e) = ty.values() {
+                if let Err(e) = ty.count() {
                     self.error(*span, format!("`any` needs a type with a small, fixed set of values, but this type {e}"));
                 }
                 Init::Any
