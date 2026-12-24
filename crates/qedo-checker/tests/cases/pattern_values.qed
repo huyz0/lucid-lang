@@ -15,6 +15,12 @@ actor P:
         x = 1
     on red from d:
         x = 0
+# The `p` of `A[p]` has a value before the event here.
+monitor "its number again":
+    var q: 1..2 = 2
+    on A[p] receives _:
+        assert not (last step is A[p] receives Hi(n: p)) or p == 1
+        assert not (last step is A[q] receives Hi(n: q))
 def came(k: 0..1) = last step is A receives Hi(n: k)
 # In a rule `for each v`, a message with `v` is one with this value.
 expect "it comes": for each v in 0..1: never (A receives Hi(n: v))

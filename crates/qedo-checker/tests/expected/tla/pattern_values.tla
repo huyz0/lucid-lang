@@ -11,18 +11,20 @@ CONSTANT none
 Elems(s) == {s[i]: i \in DOMAIN s}
 A == 1..2
 
-VARIABLES x, d, c, last, matched, matched_2, matched_3, matched_4, matched_5, matched_6, matched_7, matched_8, matched_9, matched_10, matched_11, matched_12
-vars == <<x, d, c, last, matched, matched_2, matched_3, matched_4, matched_5, matched_6, matched_7, matched_8, matched_9, matched_10, matched_11, matched_12>>
+VARIABLES x, d, c, q, last, matched, matched_2, matched_3, matched_4, matched_5, matched_6, matched_7, matched_8, matched_9, matched_10, matched_11, matched_12
+vars == <<x, d, c, q, last, matched, matched_2, matched_3, matched_4, matched_5, matched_6, matched_7, matched_8, matched_9, matched_10, matched_11, matched_12>>
 
 TypeOK ==
     /\ x \in 0..1
     /\ Len(d) <= 1 /\ d \in Seq({"red", "green"})
     /\ Len(c) <= 1 /\ c \in Seq([type: {"Hi"}, n: 0..1])
+    /\ q \in 1..2
 
 Init ==
     /\ x = 1
     /\ d = <<>>
     /\ c = <<>>
+    /\ q = 2
     /\ last = [events |-> <<>>]
     /\ matched = {}
     /\ matched_2 = {}
@@ -57,41 +59,53 @@ Record(events, progress) ==
 Paint ==
     /\ Len(d) < 1
     /\ d' = Append(d, "green")
-    /\ UNCHANGED <<x, c>>
+    /\ UNCHANGED <<x, c, q>>
     /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "Paint"], [kind |-> "send", actor |-> none, id |-> none, channel |-> "d", msg |-> "green"]>>, FALSE)
 
 Send(self) ==
     /\ Len(c) < 1
     /\ c' = Append(c, [type |-> "Hi", n |-> 1])
-    /\ UNCHANGED <<x, d>>
+    /\ UNCHANGED <<x, d, q>>
     /\ Record(<<[kind |-> "step", actor |-> "A", id |-> self, name |-> "Send"], [kind |-> "send", actor |-> "A", id |-> self, channel |-> "c", msg |-> [type |-> "Hi", n |-> 1]]>>, FALSE)
 
 On_Hi(self) ==
     /\ c # <<>>
     /\ LET msg == Head(c)
        IN  /\ msg.type = "Hi"
-           /\ x' = msg.n
-           /\ c' = Tail(c)
-           /\ UNCHANGED d
-           /\ Record(<<[kind |-> "receive", actor |-> "A", id |-> self, channel |-> "c", msg |-> msg]>>, FALSE)
+           /\ LET event == [kind |-> "receive", actor |-> "A", id |-> self, channel |-> "c", msg |-> msg]
+                  test == event.kind = "receive" /\ event.actor = "A"
+              IN  /\ (test => Assert(~(\E e \in Elems(<<event>>): e.kind = "receive" /\ e.actor = "A" /\ e.id = event.id /\ e.channel \in {"c"} /\ e.msg.type = "Hi" /\ e.msg.n = event.id) \/ event.id = 1, "assertion on line 22 failed")) = TRUE
+                  /\ (test => Assert(~(\E e \in Elems(<<event>>): e.kind = "receive" /\ e.actor = "A" /\ e.id = q /\ e.channel \in {"c"} /\ e.msg.type = "Hi" /\ e.msg.n = q), "assertion on line 23 failed")) = TRUE
+                  /\ x' = msg.n
+                  /\ c' = Tail(c)
+                  /\ UNCHANGED <<d, q>>
+                  /\ Record(<<event>>, FALSE)
 
 On_green ==
     /\ d # <<>>
     /\ LET msg == Head(d)
        IN  /\ msg = "green"
-           /\ x' = 1
-           /\ d' = Tail(d)
-           /\ UNCHANGED c
-           /\ Record(<<[kind |-> "receive", actor |-> "P", id |-> 1, channel |-> "d", msg |-> msg]>>, FALSE)
+           /\ LET event == [kind |-> "receive", actor |-> "P", id |-> 1, channel |-> "d", msg |-> msg]
+                  test == event.kind = "receive" /\ event.actor = "A"
+              IN  /\ (test => Assert(~(\E e \in Elems(<<event>>): e.kind = "receive" /\ e.actor = "A" /\ e.id = event.id /\ e.channel \in {"c"} /\ e.msg.type = "Hi" /\ e.msg.n = event.id) \/ event.id = 1, "assertion on line 22 failed")) = TRUE
+                  /\ (test => Assert(~(\E e \in Elems(<<event>>): e.kind = "receive" /\ e.actor = "A" /\ e.id = q /\ e.channel \in {"c"} /\ e.msg.type = "Hi" /\ e.msg.n = q), "assertion on line 23 failed")) = TRUE
+                  /\ x' = 1
+                  /\ d' = Tail(d)
+                  /\ UNCHANGED <<c, q>>
+                  /\ Record(<<event>>, FALSE)
 
 On_red ==
     /\ d # <<>>
     /\ LET msg == Head(d)
        IN  /\ msg = "red"
-           /\ x' = 0
-           /\ d' = Tail(d)
-           /\ UNCHANGED c
-           /\ Record(<<[kind |-> "receive", actor |-> "P", id |-> 1, channel |-> "d", msg |-> msg]>>, FALSE)
+           /\ LET event == [kind |-> "receive", actor |-> "P", id |-> 1, channel |-> "d", msg |-> msg]
+                  test == event.kind = "receive" /\ event.actor = "A"
+              IN  /\ (test => Assert(~(\E e \in Elems(<<event>>): e.kind = "receive" /\ e.actor = "A" /\ e.id = event.id /\ e.channel \in {"c"} /\ e.msg.type = "Hi" /\ e.msg.n = event.id) \/ event.id = 1, "assertion on line 22 failed")) = TRUE
+                  /\ (test => Assert(~(\E e \in Elems(<<event>>): e.kind = "receive" /\ e.actor = "A" /\ e.id = q /\ e.channel \in {"c"} /\ e.msg.type = "Hi" /\ e.msg.n = q), "assertion on line 23 failed")) = TRUE
+                  /\ x' = 0
+                  /\ d' = Tail(d)
+                  /\ UNCHANGED <<c, q>>
+                  /\ Record(<<event>>, FALSE)
 
 Next ==
     \/ Paint

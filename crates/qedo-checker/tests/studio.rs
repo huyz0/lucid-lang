@@ -409,10 +409,12 @@ expect "own": always not (last step is A receives Hi(n: k) and k == 0)
 
 #[test]
 fn the_copy_of_an_event_is_a_name_for_its_message() {
-    let source = r#"type M = Hi(n: 0..1)
+    let source = r#"use "lock.qed" as Lock
+type M = Hi(n: 0..1)
 channel c: M max 1
 const one = 1
 actor A count 2:
+    var k: 0..1 = 0
     action Send:
         send Hi(n: 1) on c
     on Hi(n: v) from c:
@@ -425,6 +427,10 @@ monitor "w":
         s = r
     on A[s] receives Hi(n: s):
         assert s == 1
+    on [A[s].k == 0]:
+        s = 2
+    on Lock.A[l] receives Hi(n: l):
+        assert l == 1
 "#;
     let groups = resolve(source).unwrap();
     let uses = |at: usize| {
@@ -439,6 +445,11 @@ monitor "w":
     // A new name, also where a variable has it.
     let own = vec![find("(n: s") + 4, find("s == 1")];
     assert_eq!(uses(find("A[s]") + 2), Some(own));
+    // A condition reads the variable.
+    let read = vec![find("s = r"), find("A[s].k") + 2, find("s = 2")];
+    assert_eq!(uses(find("s: 0..2")), Some(read));
+    let own = vec![find("(n: l") + 4, find("l == 1")];
+    assert_eq!(uses(find("A[l]") + 2), Some(own));
     assert_eq!(uses(find("A[r]") + 2), Some(vec![find("s = r") + 4]));
 }
 

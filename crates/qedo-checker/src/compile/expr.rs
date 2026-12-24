@@ -595,8 +595,7 @@ impl Compiler<'_> {
                 if cx.message
                     && match cx.lookup(&n.name) {
                         Some(Bind::Value(_) | Bind::Local(_, BindKind::Scoped)) => true,
-                        Some(Bind::Local(l, _)) => cx.copy == Some(*l),
-                        None => false,
+                        _ => cx.copy.as_ref() == Some(&n.name),
                     } =>
             {
                 Pat::Eq(self.expr(cx, e))
@@ -1084,14 +1083,13 @@ impl Compiler<'_> {
                 message,
             } => {
                 let who = self.who(cx, subject);
-                let copy = match who {
-                    Who::Bind(_, l) => Some(l),
-                    _ => None,
-                };
-                let was = (cx.pattern, cx.message, cx.copy);
-                (cx.pattern, cx.message, cx.copy) = (true, true, copy);
+                let copy = self.copy_of(cx, subject).map(|(_, i)| i.name.clone());
+                let copy = std::mem::replace(&mut cx.copy, copy);
+                let was = (cx.pattern, cx.message);
+                (cx.pattern, cx.message) = (true, true);
                 let pat = self.pattern(cx, message);
-                (cx.pattern, cx.message, cx.copy) = was;
+                (cx.pattern, cx.message) = was;
+                cx.copy = copy;
                 if let (ExprKind::Name(n), Pat::Eq(v)) = (&message.kind, &pat) {
                     let carried = self.m.channels.iter().map(|c| c.msg_ty.clone());
                     let carried: Vec<Ty> = carried.collect();
@@ -1147,6 +1145,17 @@ impl Compiler<'_> {
         }
     }
 
+    /// The actor and the name in `A[p]`.
+    fn copy_of<'e>(&self, cx: &Cx, e: &'e ast::Expr) -> Option<(u32, &'e ast::Ident)> {
+        let ExprKind::Index { base, index } = &e.kind else {
+            return None;
+        };
+        match (&base.kind, &index.kind) {
+            (ExprKind::Name(b), ExprKind::Name(i)) => Some((self.actor_named(cx, &b.name)?, i)),
+            _ => None,
+        }
+    }
+
     fn who(&mut self, cx: &mut Cx, e: &ast::Expr) -> Who {
         if let ExprKind::Name(n) = &e.kind {
             if let Some(a) = self.actor_named(cx, &n.name) {
@@ -1157,23 +1166,19 @@ impl Compiler<'_> {
                 };
             }
         }
-        if let ExprKind::Index { base, index } = &e.kind {
-            if let (ExprKind::Name(b), ExprKind::Name(i)) = (&base.kind, &index.kind) {
-                if let Some(a) = self.actor_named(cx, &b.name) {
-                    let unbound = match cx.lookup(&i.name) {
-                        // A condition may set the name again for itself.
-                        Some(Bind::Local(_, BindKind::OtherEvent)) => !cx.event,
-                        Some(_) => false,
-                        None => !self.globals.contains_key(&i.name),
-                    };
-                    if cx.pattern && unbound {
-                        let l = cx.local(&i.name, BindKind::Step);
-                        if self.m.actors[a as usize].keys.is_none() {
-                            cx.local_tys.insert(l, Ty::Int);
-                        }
-                        return Who::Bind(a, l);
-                    }
+        if let Some((a, i)) = self.copy_of(cx, e) {
+            let unbound = match cx.lookup(&i.name) {
+                // A condition may set the name again for itself.
+                Some(Bind::Local(_, BindKind::OtherEvent)) => !cx.event,
+                Some(_) => false,
+                None => !self.globals.contains_key(&i.name),
+            };
+            if cx.pattern && unbound {
+                let l = cx.local(&i.name, BindKind::Step);
+                if self.m.actors[a as usize].keys.is_none() {
+                    cx.local_tys.insert(l, Ty::Int);
                 }
+                return Who::Bind(a, l);
             }
         }
         Who::Expr(self.expr(cx, e))

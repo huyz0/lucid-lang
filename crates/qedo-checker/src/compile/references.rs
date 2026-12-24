@@ -1,7 +1,6 @@
 //! Editor reference index. Run the declaration pass, then visit the original
 //! AST with compiler scopes. No lowering, sweep expansion or state exploration.
 use super::{stmt::ends_step, Bind, BindKind, Compiler, Cx, G};
-use crate::ir::Local;
 use qedo_core::{ast::*, Span};
 use std::collections::{HashMap, HashSet};
 
@@ -29,8 +28,8 @@ struct Index {
     asks: bool,
     /// Inside the message of `A receives M` or `A sends M`.
     message: bool,
-    /// The `p` that the event around this message sets, in `A[p] receives M`.
-    copy: Option<Local>,
+    /// The name `p` of the event around this message, `A[p] receives M`.
+    copy: Option<String>,
     /// Inside the event of a monitor's `on`.
     on: bool,
     locals: Vec<Id>,
@@ -267,24 +266,51 @@ impl Index {
         }
         self.hit(self.get(&self.owner, n).or_else(|| self.get("", n)), n)
     }
+    /// The actor and the name in `A[p]`.
+    fn copy_of<'e>(&self, cx: &Cx, e: &'e Expr) -> Option<(&'e Expr, &'e Ident)> {
+        let ExprKind::Index { base, index } = &e.kind else {
+            return None;
+        };
+        let ExprKind::Name(i) = &index.kind else {
+            return None;
+        };
+        let (b, kind) = match &base.kind {
+            ExprKind::Name(b) => (b, "actor"),
+            // What a module has is not known here: `Lock.A[p]`.
+            ExprKind::Field { base, .. } => match &base.kind {
+                ExprKind::Name(b) => (b, "module"),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let is = self.symbols[self.get("", b)?].kind == kind;
+        (is && cx.lookup(&b.name).is_none()).then_some((base, i))
+    }
     /// The actor of an event. In `A[p]`, an unknown `p` is set by the event.
-    fn who(&mut self, cx: &mut Cx, e: &Expr) -> (Ty, Option<Local>) {
-        if let ExprKind::Index { base, index } = &e.kind {
-            if let ExprKind::Name(n) = &index.kind {
-                let known = cx.lookup(&n.name).is_some()
-                    // `on A[p]` sets a new name, also where a variable has it.
-                    || !self.on && self.get(&self.owner, n).is_some()
-                    || self.get("", n).is_some()
-                    || n.name == "me"
-                    || self.literals.contains(&n.name);
-                if !self.asks && !known {
-                    let copy = cx.frame;
-                    self.bind(cx, n, None, BindKind::Step);
-                    return (self.expr(cx, base), Some(copy));
-                }
+    fn who(&mut self, cx: &mut Cx, e: &Expr) -> Ty {
+        if let Some((actor, n)) = self.copy_of(cx, e) {
+            let known = cx.lookup(&n.name).is_some()
+                // `on A[p]` sets a new name, also where a variable has it.
+                || !self.on && self.get(&self.owner, n).is_some()
+                || self.get("", n).is_some()
+                || self.literals.contains(&n.name);
+            if !self.asks && !known {
+                self.bind(cx, n, None, BindKind::Step);
+                return self.expr(cx, actor);
             }
         }
-        (self.expr(cx, e), None)
+        self.expr(cx, e)
+    }
+    /// `A.Step` or `A[p].Step` as an event, or any other event.
+    fn event(&mut self, cx: &mut Cx, e: &Expr) {
+        match &e.kind {
+            ExprKind::Field { base, field } => {
+                let t = self.who(cx, base);
+                self.capture(cx, field, t.clone());
+                self.member(t, field);
+            }
+            _ => drop(self.expr(cx, e)),
+        }
     }
     fn pattern(&mut self, cx: &mut Cx, e: &Expr, t: Ty) {
         match &e.kind {
@@ -293,10 +319,8 @@ impl Index {
             // The message is compared with the value of `v` in `for each v`.
             ExprKind::Name(n)
                 if self.message
-                    && match cx.lookup(&n.name) {
-                        Some(Bind::Local(l, k)) => *k == BindKind::Scoped || self.copy == Some(*l),
-                        _ => false,
-                    } =>
+                    && (matches!(cx.lookup(&n.name), Some(Bind::Local(_, BindKind::Scoped)))
+                        || self.copy.as_ref() == Some(&n.name)) =>
             {
                 drop(self.name(cx, n))
             }
@@ -343,7 +367,7 @@ impl Index {
                 subject: base,
                 step: field,
             } => {
-                let (t, _) = self.who(cx, base);
+                let t = self.expr(cx, base);
                 self.capture(cx, field, t.clone());
                 return self.member(t, field);
             }
@@ -431,10 +455,8 @@ impl Index {
                 self.expr(cx, operand);
                 self.asks = asks;
             }
-            E::Unary { operand, .. }
-            | E::LastStep(operand)
-            | E::Expired(operand)
-            | E::IsDone(operand) => {
+            E::LastStep(event) => self.event(cx, event),
+            E::Unary { operand, .. } | E::Expired(operand) | E::IsDone(operand) => {
                 self.expr(cx, operand);
             }
             E::Seq { kind, lhs, rhs } => {
@@ -445,7 +467,7 @@ impl Index {
                 // Names in one event are not for the others.
                 for event in [Some(&**lhs), without, Some(&**rhs)].into_iter().flatten() {
                     cx.push();
-                    self.expr(cx, event);
+                    self.event(cx, event);
                     cx.pop();
                 }
             }
@@ -487,11 +509,12 @@ impl Index {
             E::Message {
                 subject, message, ..
             } => {
-                let (_, copy) = self.who(cx, subject);
-                let was = (self.message, self.copy);
-                (self.message, self.copy) = (true, copy);
+                self.who(cx, subject);
+                let copy = self.copy_of(cx, subject).map(|(_, n)| n.name.clone());
+                let copy = std::mem::replace(&mut self.copy, copy);
+                let was = std::mem::replace(&mut self.message, true);
                 self.pattern(cx, message, None);
-                (self.message, self.copy) = was;
+                (self.message, self.copy) = (was, copy);
             }
             E::EmptyBraces | E::Int(_) | E::Bool(_) | E::None | E::Str(_) => {}
         }
@@ -649,7 +672,7 @@ impl Index {
             self.pattern(cx, &h.event, None);
         } else {
             self.on = true;
-            self.expr(cx, &h.event);
+            self.event(cx, &h.event);
             self.on = false;
         }
         self.block(cx, &h.body);
@@ -661,11 +684,11 @@ impl Index {
             I::Model(_) => {}
             I::Const { value, .. }
             | I::Expect { formula: value, .. }
-            | I::Scenario { pattern: value, .. }
             | I::DoneWhen(value)
             | I::Assume(value) => {
                 self.expr(cx, value);
             }
+            I::Scenario { pattern, .. } => self.event(cx, pattern),
             I::Type { def, .. } => match def {
                 TypeDef::Alias(t) => self.ty(cx, t),
                 TypeDef::Record(fs) => {
