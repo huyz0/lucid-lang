@@ -10,6 +10,7 @@ use crate::ir::*;
 use crate::symmetry::found;
 use crate::value::Value;
 use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 /// At most this many real states are followed for each step.
 const WIDTH: usize = 1_000;
@@ -19,8 +20,11 @@ const ROUNDS: usize = 1_000;
 /// Once steps have made this many values, only one more state is followed for
 /// each step, and no more rounds.
 const WORK: usize = 500_000;
-/// A state takes as much time and memory as this many values.
+/// A state takes as much memory as this many values, besides its variables.
 const STATE: usize = 10;
+/// The same happens after this time: choices that no step takes, for example,
+/// take time but make no values.
+const TIME: Duration = Duration::from_secs(1);
 
 /// A step of a real run.
 struct Real {
@@ -41,6 +45,7 @@ pub fn real_run(m: &Model, t: &Trace, rule: Option<&Instance>) -> Result<Trace, 
     let mut free = m.clone();
     free.settings.int_bound = (i64::MIN, i64::MAX);
     // Most often the first choice will do, which takes much less time.
+    let start = Instant::now();
     let run = |width| {
         let work = Work {
             m,
@@ -48,6 +53,7 @@ pub fn real_run(m: &Model, t: &Trace, rule: Option<&Instance>) -> Result<Trace, 
             t,
             width,
             left: WORK,
+            start,
             cut: false,
         };
         work.run(rule)
@@ -65,6 +71,7 @@ struct Work<'a> {
     width: usize,
     /// What is left of [`WORK`].
     left: usize,
+    start: Instant,
     /// Whether some real states were not followed.
     cut: bool,
 }
@@ -175,6 +182,9 @@ impl Work<'_> {
                 self.cut = true;
                 break;
             }
+            if TIME.checked_sub(self.start.elapsed()).is_none() {
+                self.left = 0;
+            }
             let here = &real.step.state;
             let Some(unit) = step.unit else {
                 // Nothing more happens.
@@ -192,15 +202,26 @@ impl Work<'_> {
             };
             for o in successors(free, here, unit as usize) {
                 let Outcome::Next {
-                    state,
+                    mut state,
                     events,
                     progress,
                 } = o
                 else {
                     continue;
                 };
-                let new = here.iter().zip(&state).filter(|(x, y)| x != y);
-                let made: usize = new.map(|(_, y)| size(y)).sum();
+                let made: usize = here
+                    .iter()
+                    .zip(&mut state)
+                    .map(|(old, new)| {
+                        if old == new {
+                            // The same value again takes no more memory.
+                            *new = old.clone();
+                            1
+                        } else {
+                            size(new)
+                        }
+                    })
+                    .sum();
                 self.left = self.left.saturating_sub(STATE).saturating_sub(made);
                 if events != step.events || !same(m, &state, &step.state) {
                     continue;
@@ -211,9 +232,8 @@ impl Work<'_> {
                 let state: State = state.into();
                 if seen.insert(state.clone()) {
                     let step = TraceStep {
-                        unit: step.unit,
-                        events,
                         state,
+                        ..step.clone()
                     };
                     next.push(Real { step, before, why });
                 }

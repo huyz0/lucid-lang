@@ -1041,3 +1041,26 @@ check:
         assert_eq!(text.contains("`log` would become"), shown, "{text}");
     }
 }
+
+/// Choices that no step takes make no values, but take time.
+#[test]
+fn ignored_variables_with_many_choices_to_try() {
+    let start = std::time::Instant::now();
+    let src = "var n: 0..9 = 0
+var turns: int = 0
+action Go:
+    pick a from 0..300
+    pick b from 0..300
+    when a == 300 and b == 300
+    n = (n + 1) mod 10
+    turns += 1
+expect \"rule\": eventually always n == 5
+check:
+    ignore turns
+    int in 0..20
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    assert!(text.contains("\"rule\" fails after 10 steps"), "{text}");
+    assert!(!text.contains("Note: `ignore`"), "{text}");
+    assert!(start.elapsed().as_secs() < 60);
+}
