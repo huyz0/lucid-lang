@@ -605,6 +605,11 @@ impl<'l, 'a> Body<'l, 'a> {
                         access.owned = true;
                         continue;
                     }
+                    // Both count as references, which have no fields.
+                    let name = base(&access.ty);
+                    if name == "Box" || name == "NonNull" {
+                        return Err(format!("cannot look into this {name}"));
+                    }
                     let name = match variant.take() {
                         Some(variant) => format!("{variant}.{index}"),
                         None => self.low.source.field(&access.ty, *index)?,

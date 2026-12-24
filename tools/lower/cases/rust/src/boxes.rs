@@ -121,7 +121,7 @@ impl Boxes {
         true
     }
 
-    // expect: wrong update
+    // expect: unsupported cannot look into this NonNull
     fn non_null_other(&mut self) -> bool {
         if self.n < 10 {
             return false;
@@ -129,7 +129,7 @@ impl Boxes {
         let mut pair = NonNull { a: 1, b: 2 };
         pair.a = 8;
         pair.b = 10;
-        self.n -= pair.a; // here
+        self.n -= pair.a;
         true
     }
 
@@ -157,7 +157,7 @@ impl Boxes {
         true
     }
 
-    // expect: wrong update
+    // expect: unsupported cannot look into this Box
     fn own_box(&mut self) -> bool {
         if self.n < 10 {
             return false;
@@ -166,7 +166,20 @@ impl Boxes {
         let two = Two { x: &less, y: &less };
         let mut pair = own::Box { a: two, b: two };
         pair.a.y = &more;
-        self.n -= *pair.a.x; // here
+        self.n -= *pair.a.x;
         true
     }
+
+    // expect: unsupported cannot look into this Box
+    fn own_box_given(&mut self) -> bool {
+        if self.n < 10 {
+            return false;
+        }
+        self.n -= 10 + first(own::Box { a: 5, b: 3 });
+        true
+    }
+}
+
+fn first(pair: own::Box<i32>) -> i32 {
+    pair.a
 }
