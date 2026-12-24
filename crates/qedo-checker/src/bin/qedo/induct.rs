@@ -116,7 +116,8 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
             None => named,
         },
         writing: Duration::from_millis(ms.into()),
-        ..Limits::default()
+        text: Limits::default().text,
+        together: None,
     };
     let mut ask = |scripts: &[String]| ask(scripts, Duration::MAX);
     let mut confirm = |rule: Named, found: &Example| starts.break_rule(rule, found);
