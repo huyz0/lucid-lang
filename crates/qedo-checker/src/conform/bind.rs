@@ -125,7 +125,7 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
     let host = Host::find(lang, code, c.host)?.unwrap_or_default();
     if host.generic && matches!(lang, "go" | "rs" | "kt") {
         return Err(format!(
-            "{} has type parameters. Bind a type without them, such as a small one that holds it",
+            "{} has type or lifetime parameters. Bind a type without them, such as a small one that holds it",
             c.host
         ));
     }
@@ -186,11 +186,16 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
         }
         takes_arguments |= args.len() > usize::from(counted);
         let method = c.actions[key.as_str()];
-        // The compiler checks a method that the files do not show.
+        // The files do not show every method. Compilers find a wrong guess, but
+        // TypeScript often runs without a check.
+        let unknown = match lang {
+            "ts" => Gives::Undeclared,
+            _ => Gives::Bool,
+        };
         let declared = host
             .method(method, &kinds)
             .map_err(|e| format!("{key}: {} {e}", c.host))?;
-        let gives = declared.map_or(Gives::Bool, |method| method.gives.clone());
+        let gives = declared.map_or(unknown, |method| method.gives.clone());
         let problem = match &gives {
             Gives::Other(ty) => format!(
                 "returns {ty}, which does not say whether the code refused. \
@@ -271,6 +276,16 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
         ("rs", false) => format!("Box<dyn {}>", c.host),
         _ => c.host.to_owned(),
     };
+    // Java: `reset` and `observe` of an adapter cannot throw every exception.
+    let checked = |method: &str| host.methods(method).iter().any(|m| m.throws);
+    let mut start = format!("target.{}({})", c.reset, init.join(", "));
+    if checked(c.reset) {
+        start = format!("checked(() -> {{ {start}; return true; }})");
+    }
+    let mut look = format!("target.{}()", c.observe);
+    if checked(c.observe) {
+        look = format!("checked(() -> {look})");
+    }
     let sep = match lang {
         "rs" => "\n        ",
         "java" => "\n    ",
@@ -297,6 +312,16 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
                 }
             )
             .replace("$attempt", if attempts { attempt(lang) } else { "" })
+            .replace(
+                "$checked",
+                if checked(c.reset) || checked(c.observe) {
+                    include_str!("bind/checked.java.txt")
+                } else {
+                    ""
+                }
+            )
+            .replace("$start", &start)
+            .replace("$look", &look)
             .replace("$module", c.package)
             .replace("$Host", c.host)
             .replace("$reset", c.reset)
@@ -328,18 +353,18 @@ fn take(lang: &str, gives: &Gives, k: &str, method: &str, args: &[String]) -> St
     let failed = "if err != nil && !s.Refuse {\n\t\t\t\
                   return fmt.Errorf(\"refused enabled action: %w\", err)\n\t\t}";
     let silent = "// The method does not say if it refused: only the state is compared.";
-    let unseen = |tabs: &str, values: bool| {
-        if values {
-            format!("{tabs}// The other result is not looked at.\n")
-        } else {
+    let unseen = |tabs: &str, types: &[String]| {
+        if types.is_empty() {
             String::new()
+        } else {
+            format!("{tabs}// The model does not check: {}.\n", types.join(", "))
         }
     };
-    let go = |n: &usize| {
+    let go = |types: &[String]| {
         format!(
             "\tcase {k}:\n{}\t\t{}",
-            unseen("\t\t", *n > 0),
-            "_, ".repeat(*n)
+            unseen("\t\t", types),
+            "_, ".repeat(types.len())
         )
     };
     match (lang, gives) {
@@ -360,14 +385,14 @@ fn take(lang: &str, gives: &Gives, k: &str, method: &str, args: &[String]) -> St
         ("rs", Gives::Bool) => format!("            {k} => self.0.{call},"),
         ("rs", Gives::Result(value)) => format!(
             "{}            {k} => self.0.{call}.is_ok(),",
-            unseen("            ", *value)
+            unseen("            ", value.as_slice())
         ),
         ("rs", Gives::ResultBool) => {
             format!("            {k} => matches!(self.0.{call}, Ok(true)),")
         }
-        ("rs", Gives::Option) => format!(
+        ("rs", Gives::Option(value)) => format!(
             "{}            {k} => self.0.{call}.is_some(),",
-            unseen("            ", true)
+            unseen("            ", std::slice::from_ref(value))
         ),
         ("rs", _) => format!(
             "            {silent}\n            {k} => {{\n                \

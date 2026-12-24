@@ -43,6 +43,8 @@ Use a small typed facade for domain conversions or nonstandard signatures.
 
 A generated test also takes steps that the model does not allow, and the code
 must refuse those. `qedo bind` reads from the declaration of a method how it says no.
+It looks for the type and its methods in the file that you name, or in the files that
+the annotations of the model name. In Go it reads every file of the package.
 
 | Language | Result of the method | The code refused if |
 | --- | --- | --- |
@@ -59,7 +61,9 @@ must refuse those. `qedo bind` reads from the declaration of a method how it say
 A method that returns nothing, a number or a string and does not throw does not say
 whether it refused. Then only the state is compared: it must be as before. A value
 beside the answer, such as the one in `Ok` or `Some`, is not compared either. In Go
-and Rust the adapter has a comment at each such method.
+and Rust the adapter has a comment at each such method, which names the type of the
+value. Read these comments: if such a type does say yes or no, bind a small method
+that returns true or false.
 
 These fail a test and never count as a refusal:
 
@@ -71,18 +75,26 @@ These fail a test and never count as a refusal:
   `UninitializedPropertyAccessException` and `NoWhenBranchMatchedException`.
 - `TypeError`, `ReferenceError` and `RangeError` in TypeScript
 - a panic in Go or Rust
+- null from a method in Java that is declared to return a boxed number or a string
 - an object or null from a method in Kotlin or TypeScript without a declared result
+
+In TypeScript a method without a declared result can return `undefined` in one case and
+true in another. The adapter takes `undefined` as "it does not say". Declare the result
+as `boolean` so that the compiler finds the missing answer.
 
 `qedo bind` stops with a message at other results, because it cannot tell which
 values are refusals. Examples are an object of your own, two `bool` results in Go,
 an `Option` in a `Result` in Rust, and `boolean | undefined` in TypeScript. Bind a
 small method that returns true or false instead. The command also stops at methods
 that are `async` in Rust or `suspend` in Kotlin.
+
 If a type has several methods of one name, the number and types of the arguments
-decide which one is meant.
-If a method is not in the files that it reads, for example an inherited one, the
-adapter expects true or false. With another result the adapter does not compile, or
-in TypeScript without a type check, the test fails.
+decide which one is meant. The command stops if several could take them and have
+different results.
+
+A method can be missing in the files that the command reads, for example an inherited
+one. In TypeScript the adapter then treats it as one without a declared result. In the other
+languages it expects true or false, and does not compile if the method returns something else.
 
 [`examples/stand.qed`](../examples/stand.qed) has a method of each kind in
 [Go](../libs/go/examples/stand/stand.go), [Rust](../crates/qedo-trace/stand/stand.rs),

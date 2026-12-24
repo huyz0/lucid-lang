@@ -39,6 +39,11 @@ pub(super) fn adapter(args: &Args, path: &str, source: &str) -> Result<String, E
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or_default();
+    #[cfg(not(target_family = "wasm"))]
+    let code = {
+        let main = std::fs::read_to_string(&host).unwrap_or_default();
+        qedo_checker::conform::native::with_package(&host, &main, code)
+    };
     let code: Vec<_> = code.iter().map(String::as_str).collect();
     qedo_checker::conform::bind::generate_for(&m, ext, &text, &code).map_err(|e| {
         eprintln!("{source}: {e}");

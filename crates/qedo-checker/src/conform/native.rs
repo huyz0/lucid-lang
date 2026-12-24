@@ -55,6 +55,33 @@ pub fn package(file: &Path, src: &str) -> Result<Option<String>, String> {
     Ok(None)
 }
 
+/// Adds the other files of a Go package, which can declare the type or what its
+/// methods return.
+pub fn with_package(path: &Path, source: &str, mut code: Vec<String>) -> Vec<String> {
+    let name = |src: &str| package(path, src).ok().flatten();
+    if path.extension().is_none_or(|ext| ext != "go") {
+        return code;
+    }
+    let folder = path.parent().filter(|p| !p.as_os_str().is_empty());
+    let Ok(files) = std::fs::read_dir(folder.unwrap_or(Path::new("."))) else {
+        return code;
+    };
+    let mut files: Vec<_> = files.flatten().map(|file| file.path()).collect();
+    files.sort();
+    for file in files {
+        if file.extension().is_none_or(|ext| ext != "go") {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(file) else {
+            continue;
+        };
+        if name(&text) == name(source) && !code.contains(&text) {
+            code.push(text);
+        }
+    }
+    code
+}
+
 /// Whether the folder of a file is that package, for languages where it decides.
 fn folder_matches(file: &Path, expected: &str) -> Option<bool> {
     matches!(ext(file), "rs" | "ts").then(|| {

@@ -540,7 +540,7 @@ fn arguments_follow_the_actor_id_in_the_order_of_the_model() {
         ),
         (
             "ts",
-            r#"put(s.id as number, arg(s, "b") as number, arg(s, "a") as boolean)"#,
+            r#"const a0 = s.id as number; const a1 = arg(s, "b") as number; const a2 = arg(s, "a") as boolean; "#,
         ),
         (
             "rs",
@@ -551,6 +551,12 @@ fn arguments_follow_the_actor_id_in_the_order_of_the_model() {
         assert!(code.contains(call), "{lang}: {code}");
         assert!(code.contains("shake()"), "{lang}: {code}");
     }
+    // TypeScript often runs without a check of the types, so what a method
+    // returns is looked at if its declaration was not found.
+    let declared = format!("{source}\ninterface Jar {{ put(id: number, b: number, a: boolean): boolean; shake(): boolean }}");
+    let code = bind::generate(&m, "ts", &declared).unwrap();
+    assert!(code.contains(r#"put(s.id as number, arg(s, "b") as number, arg(s, "a") as boolean)"#));
+    assert!(!code.contains("attempt("), "{code}");
 }
 
 #[test]
@@ -621,9 +627,11 @@ fn refusals_follow_the_declared_result() {
     assert!(error.contains("\n\t\taccepted = err == nil\n"), "{error}");
     assert!(!error.contains("ok"), "{error}");
     assert!(go("(int, Coin, error)").contains("\n\t\t_, _, err := a.target.put("));
-    let unseen = "// The other result is not looked at.\n";
+    let unseen = "// The model does not check: ";
     let value = go("(int, bool)");
-    assert!(value.contains(&format!("\n\t\t{unseen}\t\t_, accepted = a.target.put(")));
+    assert!(value.contains(&format!(
+        "\n\t\t{unseen}int.\n\t\t_, accepted = a.target.put("
+    )));
     assert!(!go("bool").contains(unseen) && !error.contains(unseen));
     let both = go("(bool, error)");
     assert!(both.contains("\n\t\tok, err := a.target.put("), "{both}");
@@ -746,10 +754,10 @@ fn types_and_methods_that_do_not_fit_are_refused_with_advice() {
         (
             "go",
             "type Jar[T any] struct{}",
-            "Jar has type parameters. Bind a type without them, such as a small one that holds it",
+            "Jar has type or lifetime parameters. Bind a type without them, such as a small one that holds it",
         ),
-        ("rs", "struct Jar<'a>(&'a str);", "Jar has type parameters"),
-        ("kt", "class Jar<T>", "Jar has type parameters"),
+        ("rs", "struct Jar<'a>(&'a str);", "Jar has type or lifetime parameters"),
+        ("kt", "class Jar<T>", "Jar has type or lifetime parameters"),
         (
             "go",
             "type Jar struct{}\nfunc (j *Jar) put(k int) Coin { panic(0) }",
@@ -779,8 +787,8 @@ fn types_and_methods_that_do_not_fit_are_refused_with_advice() {
         ),
         (
             "kt",
-            "class Jar { fun put(k: Coin): Boolean = true\n fun put(k: Int) {} }",
-            "put: Jar has several methods called put with different results",
+            "class Jar { fun put(k: Coin): Boolean = true\n fun put(k: Any) {} }",
+            "put: Jar has several methods called put with different results that could take",
         ),
     ] {
         let error = put(lang, declaration).unwrap_err();
@@ -792,6 +800,32 @@ fn types_and_methods_that_do_not_fit_are_refused_with_advice() {
     // TypeScript and Java have defaults for type parameters.
     assert!(put("java", "class Jar<T> {}").is_ok());
     assert!(put("ts", "class Jar<T = string> {}").is_ok());
+}
+
+#[test]
+fn adapters_of_java_wrap_checked_exceptions_of_reset_and_observe() {
+    let jar = |throws: [&str; 2]| {
+        let source = format!(
+            "class Jar {{ void reset(int n) {} {{}} int[] see() {} {{ return null; }} \
+             boolean put(int k) {{ return true; }} }}",
+            throws[0], throws[1]
+        );
+        put("java", &source).unwrap()
+    };
+    let state = "Math.toIntExact((Long) s.state().get(\"n\"))";
+    let plain = jar(["", ""]);
+    assert!(plain.contains(&format!("\n    target.reset({state});\n")));
+    assert!(plain.contains("\n    var snapshot = target.see();\n"));
+    assert!(!plain.contains("checked("), "{plain}");
+    let helper = "private static <T> T checked(";
+    let reset = jar(["throws Full", ""]);
+    assert!(reset.contains(&format!(
+        "\n    checked(() -> {{ target.reset({state}); return true; }});\n"
+    )));
+    assert!(reset.contains(helper) && reset.contains("snapshot = target.see();"));
+    let observe = jar(["", "throws Full"]);
+    assert!(observe.contains("var snapshot = checked(() -> target.see());"));
+    assert!(observe.contains(helper) && observe.contains(&format!("\n    target.reset({state});")));
 }
 
 #[test]

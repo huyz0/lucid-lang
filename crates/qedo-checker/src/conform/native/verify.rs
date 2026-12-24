@@ -80,7 +80,9 @@ pub fn adapter(path: &Path, model: &Model, m: &Ir) -> Result<String, String> {
         }
         text.push_str(&directive(key, t)?);
     }
-    bind::generate_for(m, lang, &text, &[&source])
+    let code = super::with_package(file, &source, vec![source.clone()]);
+    let code: Vec<_> = code.iter().map(String::as_str).collect();
+    bind::generate_for(m, lang, &text, &code)
 }
 
 pub fn direct_project(

@@ -282,7 +282,9 @@ fn generate(
     };
     let (mapping, source, src) = load(path, &config)?;
     let lang = source.extension().and_then(|x| x.to_str()).unwrap_or("");
-    let adapter = mapping.generate(m, lang, &src)?;
+    let code = native::with_package(&source, &src, vec![src.clone()]);
+    let code: Vec<_> = code.iter().map(String::as_str).collect();
+    let adapter = mapping.generate(m, lang, &src, &code)?;
     Ok(if discover && args.flag("--inline") {
         format!(
             "# @qedo.attach\n# {}# @qedo.end\n",

@@ -1,0 +1,10 @@
+  private static <T> T checked(java.util.concurrent.Callable<T> call) {
+    try {
+      return call.call();
+    } catch (RuntimeException e) {
+      throw e;
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+  }
+

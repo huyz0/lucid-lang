@@ -36,7 +36,7 @@ func (a StandBinding) Run(s qedo.Step) error {
 		}
 		accepted = err == nil
 	case "sell":
-		// The other result is not looked at.
+		// The model does not check: int.
 		_, accepted = a.target.Sell()
 	case "spill":
 		// The method does not say if it refused: only the state is compared.
