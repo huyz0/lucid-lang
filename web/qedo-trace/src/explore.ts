@@ -327,8 +327,8 @@ class Conductor {
   readonly events: StepEvent[] = [];
   /** What code did first that should not have run. */
   wrong: string | undefined;
-  /** The call that was let on last. None runs before the first one, and after one has ended. */
-  private running: number | "before" | "none" = "before";
+  /** The part whose turn it is. */
+  private turn: Part["call"] | "none" = "system";
   /** What lets on the calls that are at a checkpoint. */
   private readonly gates = new Map<number, () => void>();
   private stop: (why: Stop) => void = () => {};
@@ -342,10 +342,11 @@ class Conductor {
    */
   readonly checkpoint = (): Promise<void> => {
     const me = this.part();
-    if (this.running === "before" || me === "state") return Promise.resolve();
     if (typeof me !== "number") {
+      // Not by `me`: what reads the state may start a connection that calls use later.
+      if (this.turn === "system" || this.turn === "state") return Promise.resolve();
       this.disturb(
-        "code that no call started reached a checkpoint, such as a callback, or a loop that began when the system was made. Only the calls themselves may",
+        "code that no call started reached a checkpoint, such as a callback of a connection, or a loop that began when the system was made. Only the calls themselves may",
       );
       return Promise.resolve();
     }
@@ -364,7 +365,7 @@ class Conductor {
 
   /** Lets a call run up to its next checkpoint or its end. */
   let(call: number, run: () => unknown): Promise<Stop> {
-    this.running = call;
+    this.turn = call;
     return new Promise((resolve) => {
       this.stop = resolve;
       const resume = this.gates.get(call);
@@ -374,7 +375,7 @@ class Conductor {
       }
       const end = (stop: Stop) => {
         if (!this.mayRun(call)) return;
-        this.running = "none";
+        this.turn = "none";
         this.stop(stop);
       };
       this.as(call, async () => run()).then(
@@ -382,6 +383,16 @@ class Conductor {
         (why) => end({ problem: `threw ${describe(why)}`, cause: why }),
       );
     });
+  }
+
+  /** Reads the state. */
+  async read(state: () => Promise<Json>): Promise<Json> {
+    this.turn = "state";
+    try {
+      return await this.as("state", state);
+    } finally {
+      this.turn = "none";
+    }
   }
 
   /** Runs code as this part. */
@@ -396,11 +407,12 @@ class Conductor {
 
   /** Whether it is the turn of a call, and it is not at a checkpoint. */
   private mayRun(call: number): boolean {
-    const may = call === this.running && !this.gates.has(call);
+    const may = call === this.turn && !this.gates.has(call);
     if (!may) {
       this.disturb(
         `call ${call + 1} went on while it was not its turn. Write \`await\` before every \`checkpoint\` and before everything that a call starts.` +
-          " Parts of a call that run at the same time, such as in a `Promise.all`, must not reach a checkpoint",
+          " Parts of a call that run at the same time, such as in a `Promise.all`, must not reach a checkpoint." +
+          " A connection or worker that a call opens stays a part of it, also when other calls use it: open it when the system is made",
       );
     }
     return may;
@@ -424,7 +436,7 @@ async function runOrder(newSystem: NewSystem, timeout: number, choose: Chooser):
   if (!system?.calls || !system.state) throw new Problem("the system needs `calls` and `state`");
   const readState = async () => {
     const read = async () => toJson(await system.state());
-    const state = await guard(timeout, "reading the state", () => conductor.as("state", read));
+    const state = await guard(timeout, "reading the state", () => conductor.read(read));
     await settle();
     if (state === null || typeof state !== "object" || Array.isArray(state)) {
       throw new Problem(`the state must be an object with the variables by name, not ${JSON.stringify(state)}`);
@@ -455,7 +467,7 @@ async function runOrder(newSystem: NewSystem, timeout: number, choose: Chooser):
     live.push(left);
     const name = who(names[call], call);
     const wrong = `in the order ${token(order)}, ${name} `;
-    const late = `${wrong}did not go on within ${timeout} ms. It may wait for a lock that another call holds at a checkpoint (move that checkpoint out of the lock), or for something else that another call does, which cannot be explored. If it is only slow, raise \`timeout\``;
+    const late = `${wrong}did not go on within ${timeout} ms. It may wait for a lock that another call holds at a checkpoint (move that checkpoint out of the lock), for a fake timer, or for something else that another call does, which cannot be explored. If it is only slow, raise \`timeout\``;
     const stop = await limit(timeout, late, conductor.let(call, calls[call]));
     await settle();
     if (conductor.wrong) throw new Problem(`in the order ${token(order)}, ${conductor.wrong}`);

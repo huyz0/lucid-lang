@@ -336,6 +336,23 @@ it("refuses code that no call started", async () => {
     return { calls: { a: wake, b: wake }, state };
   };
   await refuses(make, "in the order 1, code that no call started reached a checkpoint, such as");
+  // The connection is opened to read the state, and used by the calls.
+  const lazy: Make = (t) => {
+    let queue: (() => void)[] = [];
+    const open = async () => {
+      for (;;) {
+        await new Promise<void>((resolve) => (queue = [resolve]));
+        await t.checkpoint(1);
+      }
+    };
+    const call: Call = async () => {
+      queue.forEach((go) => go());
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      return true;
+    };
+    return { calls: { a: call, b: call }, state: () => (void open(), { x: 1 }) };
+  };
+  await refuses(lazy, "in the order 1, code that no call started reached a checkpoint, such as");
   // One before the first call or in the state does nothing.
   const quiet: Make = async (t) => {
     await t.checkpoint(1);

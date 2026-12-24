@@ -41,6 +41,8 @@ it("no order loses a transfer", async () => {
 });
 ```
 
+Always `await` it (or return it): without that, the test passes before the orders ran.
+
 In the code, write `await tracer.checkpoint(id)` next to each `await` where another call may come in between, but not while the call holds a lock. Between two checkpoints a call runs alone, so a race shows only if a checkpoint is where it happens. `explore` ignores the number. With any other tracer a checkpoint does nothing but yield for a moment.
 
 A call returns `true` (or nothing) if it took its step, and `false` if the code refused. If it takes several steps, it returns how many. It must have logged that many. An error that a call throws fails the test, so catch the ones that mean "refused". The state returns every variable of the model, read from the code: without one, a lost update could look right.
@@ -49,9 +51,9 @@ The test fails with one order that breaks the model and the steps up to there. I
 
 The code must do the same each time: it cannot depend on clocks, random numbers or anything that outlives one order, such as a variable of a module or a row in a database. Make those new for each order: the function that makes the system may be `async`.
 
-Calls that wait for each other, such as a producer and a consumer of a queue, cannot be explored. A call must await everything that it starts, and its parts that run at the same time, such as in a `Promise.all`, must not reach a checkpoint. The test fails with a message when they do.
+Calls that wait for each other, such as a producer and a consumer of a queue, cannot be explored. A call must await everything that it starts, and its parts that run at the same time, such as in a `Promise.all`, must not reach a checkpoint. The test fails with a message when they do. A connection or worker that a call opens stays a part of that call, also when other calls use it, so open it when the system is made.
 
-A failure names an order to run alone: pass `{ only: "1,2,2,1" }` as the last argument. Remove it when the race is fixed. Other options are `max`, `sample` (this many random orders), `seed`, `model` and `timeout` (2000 ms between two checkpoints). `explore` prints how many orders ran and which calls were refused. It needs Node, and the `qedo` command on the `PATH` or in `QEDO`. If a test with many orders takes longer than your test runner allows, raise that limit.
+A failure names an order to run alone: pass `{ only: "1,2,2,1" }` as the last argument. Remove it when the race is fixed. Other options are `max`, `sample` (this many random orders), `seed`, `model` and `timeout` (2000 ms between two checkpoints). `explore` prints how many orders ran and which calls were refused. Vitest hides this from coding agents, unless they add `--reporter=default`. `explore` needs Node, and the `qedo` command on the `PATH` or in `QEDO`. If a test with many orders takes longer than your test runner allows, raise that limit.
 
 ## Running generated tests
 
