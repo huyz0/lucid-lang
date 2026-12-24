@@ -1,0 +1,11 @@
+Checking "Every case of a name"
+  ✗ "z" fails after 2 steps:
+    0. initial state: x = 0, P[1].v = 0, P[2].v = 0, R.seen = 0, Q is at start, T is at start, c = []
+    1. T ran step start: x = 1, T is at line 37
+    2. T ran step line 37: x = 4
+  ✓ "g" holds; it is reached in 2 steps:
+    0. initial state: x = 0, P[1].v = 0, P[2].v = 0, R.seen = 0, Q is at start, T is at start, c = []
+    1. S, sent Hi(from: P[1], n: 2): c = [Hi(from: P[1], n: 2)]
+    2. R received Hi(from: P[1], n: 2): R.seen = 2, c = []
+  ✓ no runtime errors
+66 reachable states, 268 steps, longest shortest path 8.
