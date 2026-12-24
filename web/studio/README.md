@@ -12,7 +12,7 @@ Studio checks the model shortly after each edit. **Validation** lists every rule
 
 - Choose **Replay** beside a failed rule to walk through the run that breaks it. Each step names what ran and shows every value after it. If the step is an action, Studio also marks it in the code.
 - Click an error or a failed rule to go to its line and to its place in the picture.
-- When `check:` names several sizes, Studio checks them all and shows the first. Choose another one from the list at the top of **State graph**.
+- When `check:` names several sizes, Studio checks them all, and shows one that fails if there is one. Choose another one from the list at the top of **State graph**.
 - **Fix** offers a correction for common mistakes, such as a misspelled name or a range written backwards. **Fix all** lets you review all of them first. A mistake that needs a decision about the design has no fix.
 - Open **State graph** to see every state that the model can reach. In **Inspector**, choose any next step to follow a run of your own.
 

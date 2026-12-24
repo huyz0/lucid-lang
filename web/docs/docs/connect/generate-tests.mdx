@@ -360,7 +360,7 @@ npm install --save-dev ../qedo/web/qedo-trace vitest
 </TabItem>
 <TabItem value="java" label="Java">
 
-Clone the repository beside your project:
+This needs Java 17 or 21, and Gradle 8. Clone the repository beside your project:
 
 ```sh
 git clone https://github.com/huyz0/qedo ../qedo
@@ -381,7 +381,7 @@ testImplementation("io.github.huyz0.qedo:qedo-trace")
 </TabItem>
 <TabItem value="kotlin" label="Kotlin">
 
-Clone the repository beside your project:
+This needs Java 17 or 21, and Gradle 8. Clone the repository beside your project:
 
 ```sh
 git clone https://github.com/huyz0/qedo ../qedo
@@ -402,7 +402,7 @@ testImplementation("io.github.huyz0.qedo:qedo-trace")
 </TabItem>
 </Tabs>
 
-A large model can have very many stories: `--cover steps` writes fewer, and `--max` sets a limit.
+A large model can have very many stories. `--cover steps` writes fewer. Qedo writes at most 1000; if your model needs more, raise the limit with `--max`.
 
 A web service can be tested without an adapter: [`qedo service`](../generated/attached-models.md#external-http-services) sends it the same stories over HTTP.
 

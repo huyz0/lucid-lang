@@ -75,7 +75,7 @@ npm install --no-package-lock
 cd qedo/examples/cookie-jar/java
 ```
 
-You need Java 17 or newer and [Gradle](https://gradle.org/install/) 8.
+You need Java 17 or 21, and [Gradle](https://gradle.org/install/) 8. Newer versions do not work yet.
 
 </TabItem>
 <TabItem value="kotlin" label="Kotlin">
@@ -84,7 +84,7 @@ You need Java 17 or newer and [Gradle](https://gradle.org/install/) 8.
 cd qedo/examples/cookie-jar/kotlin
 ```
 
-You need Java 17 or newer and [Gradle](https://gradle.org/install/) 8.
+You need Java 17 or 21, and [Gradle](https://gradle.org/install/) 8. Newer versions do not work yet.
 
 </TabItem>
 </Tabs>
@@ -115,7 +115,14 @@ You know most of this from [the shape of a model](../learn/shape.mdx). These par
 - `done when` says that an empty jar is a fine way to end, so it is not a deadlock.
 - `@location` on the first line says where the real code is. The path starts at the folder of the model. In the other languages only this line is different.
 
-An action can also have parameters, such as `take(n: 1..2)` to take one or two cookies at once. Your method gets them after the number of the kid. Two things do not work with `qedo bind` yet: a [`process`](../generated/language.md#processes), and an actor that has names instead of numbers, such as `actor Kid in Kids`.
+An action can also have parameters, such as `take(n: 1..2)` to take one or two cookies at once. Your method gets them after the number of the kid.
+
+Some parts of the language do not work with `qedo bind` yet:
+
+- a `var` inside an actor (put it at the top of the model instead)
+- an actor that has names instead of numbers, such as `actor Kid in Kids`
+- a [`process`](../generated/language.md#processes) or a [channel](../generated/messaging.md)
+- a parameter that is not a number, `true` or `false`
 
 A line that starts with `@` is an **annotation**. It tells Qedo about the code, and changes nothing about the model.
 
