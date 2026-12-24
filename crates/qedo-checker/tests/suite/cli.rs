@@ -427,22 +427,55 @@ fn verify_exit_codes() {
 fn verify_tells_about_steps_without_values() {
     let model = TempFile::new(
         "blind.qed",
-        "model \"Blind\"\nvar x: 0..9 = 0\naction add:\n  x = x + 1\naction pass:\n  x = x\naction reset:\n  x = 0\n",
+        r#"model "Blind"
+var x: 0..9 = 0
+var limit: 0..9 = 0
+type Msg = Ping | Pong
+channel net: Msg max 5
+action add:
+  x = x + 1
+action same:
+  x = x
+actor Worker count 2:
+  var own: 0..9 = 0
+  action mine:
+    own = own + 1
+    send Ping on net
+  action both:
+    own = own + 1
+    x = x + 1
+    limit = 5
+monitor "pings":
+  var pings: 0..9 = 0
+  on Worker.mine:
+    pings = pings + 1
+"#,
     );
-    let line = |fields: &str| format!("{{\"qedo\":{{{fields}}}}}\n");
-    let step = |name: &str, run: u8| line(&format!("\"step\":\"{name}\",\"run\":\"{run}\""));
-    let shown = line("\"step\":\"add\",\"run\":\"1\",\"state\":{\"x\":1}");
-    let notes = |name: &str, log: &str| {
-        let log = TempFile::new(name, log);
+    let notes = |name: &str, steps: &[&str]| {
+        let line = |fields: &&str| format!("{{\"qedo\":{{\"step\":{fields}}}}}\n");
+        let log = TempFile::new(name, &steps.iter().map(line).collect::<String>());
         let (code, out, err) = qedo(&["verify", model.path(), log.path()]);
         assert_eq!(code, 0, "{out}{err}");
         err
     };
-    // A step that shows a value, or that changes nothing, is fine.
-    let fine = shown.clone() + &step("pass", 1) + &step("reset", 2);
+    let mine = r#""mine","actor":"Worker","id":1"#;
+    let both =
+        |state: &str| format!(r#""both","actor":"Worker","id":1,"run":"2","state":{{{state}}}"#);
+    // It shows a value that it changes, or changes only what no other actor can.
+    let fine = [
+        r#""add","state":{"x":1}"#,
+        r#""same""#,
+        mine,
+        &both(r#""limit":5"#),
+    ];
     assert_eq!(notes("fine.log", &fine), "");
-    let log = shown + &step("reset", 1) + &step("add", 1) + &step("add", 2) + &step("pass", 2);
-    assert_eq!(notes("blind.log", &log), "note: `add` was logged 2 times and `reset` was logged once without any variable, though the model changes some there, so a mistake may not show. Log the values that the step leaves\n");
+    let blind = [
+        r#""add""#,
+        r#""add","run":"2""#,
+        r#""add","state":{"limit":0}"#,
+        &both(r#""own":1"#),
+    ];
+    assert_eq!(notes("blind.log", &blind), "note: `add` was logged 3 times and `both` was logged once without any of the shared variables that the step changes, so a lost update may not show. Log their values with the step\n");
 }
 
 #[test]

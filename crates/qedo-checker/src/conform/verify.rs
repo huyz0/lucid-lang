@@ -69,7 +69,8 @@ pub struct RunResult {
     pub outcome: Conformance,
     /// One way the model explains the run, up to where it stopped fitting.
     pub trace: Trace,
-    /// Steps that change variables of the model, but were logged without any.
+    /// Steps that changed shared variables of the model, but were logged
+    /// without any of these.
     pub blind: Vec<String>,
 }
 
@@ -102,6 +103,7 @@ struct Checker<'a> {
     m: &'a Model,
     opts: &'a Options,
     nodes: Vec<Node>,
+    blind: Vec<String>,
 }
 
 /// Units that code never logs: message loss and duplication, ignored
@@ -127,6 +129,7 @@ impl<'a> Checker<'a> {
             m,
             opts,
             nodes: Vec::new(),
+            blind: Vec::new(),
         }
     }
 
@@ -137,18 +140,10 @@ impl<'a> Checker<'a> {
             .collect();
         let mut checked = 0;
         let mut outcome = Conformance::Conforms;
-        let mut blind = Vec::new();
         for (i, e) in events.iter().enumerate() {
             checked = i + 1;
             match self.event(&layer, e, i.checked_sub(1).map(|p| &events[p])) {
-                Ok(next) => {
-                    layer = next;
-                    if let Some(step) = e.step().filter(|_| e.state.is_empty()) {
-                        if layer.iter().any(|n| self.changed(*n)) {
-                            blind.push(step.to_string());
-                        }
-                    }
-                }
+                Ok(next) => layer = next,
                 Err(o) => {
                     outcome = o;
                     break;
@@ -176,15 +171,22 @@ impl<'a> Checker<'a> {
             events: checked,
             outcome,
             trace,
-            blind,
+            blind: self.blind,
         }
     }
 
-    /// Whether the step to a state changed a variable.
-    fn changed(&self, node: usize) -> bool {
+    /// Whether the step to a state changed shared variables of the model, and
+    /// none of them was logged. Threads can overwrite each other's work there.
+    fn hides_change(&self, node: usize, observed: &[(usize, Value, Json)]) -> bool {
         let node = &self.nodes[node];
-        node.parent
-            .is_some_and(|p| self.nodes[p].state != node.state)
+        let Some(parent) = node.parent else {
+            return false;
+        };
+        let before = &self.nodes[parent].state;
+        let mut changed = (0..self.m.slots.len())
+            .filter(|&i| self.m.slots[i].is_shared() && before[i] != node.state[i])
+            .peekable();
+        changed.peek().is_some() && changed.all(|i| observed.iter().all(|(slot, ..)| *slot != i))
     }
 
     fn push(
@@ -341,6 +343,11 @@ impl<'a> Checker<'a> {
         if kept.is_empty() {
             let diff = self.differences(&next, &t.observed);
             return Err(deviate(&t.what, format!("after this step {diff}")));
+        }
+        if let Some(step) = e.step() {
+            if kept.iter().all(|n| self.hides_change(*n, &t.observed)) {
+                self.blind.push(step.to_string());
+            }
         }
         Ok(self.dedupe(kept))
     }

@@ -490,7 +490,7 @@ fn verify_cmd(rest: &[String]) -> ExitCode {
         }
     };
     if let Some(steps) = verify::blind_steps(&results) {
-        eprintln!("note: {steps} without any variable, though the model changes some there, so a mistake may not show. Log the values that the step leaves");
+        eprintln!("note: {steps} without any of the shared variables that the step changes, so a lost update may not show. Log their values with the step");
     }
     #[cfg(not(target_family = "wasm"))]
     if let (Some((out, events)), Some(source)) = (export, snapshot) {
