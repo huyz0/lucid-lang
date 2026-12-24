@@ -328,6 +328,10 @@ fn random_runs_keep_the_checkpoints_of_a_sweep() {
         ..disk(&dir, false, hour)
     };
     render(SWEEP, &random);
+    // The same when the model itself asks for random runs.
+    let source = format!("{SWEEP}    engine simulate\n");
+    let r = render(&source, &disk(&dir, false, hour));
+    assert!(r.contains("✓ \"small\""), "{r}");
     let r = render(SWEEP, &disk(&dir, true, hour));
     assert_eq!(without_resume_note(&r), whole);
     std::fs::remove_dir_all(&dir).unwrap();
@@ -355,5 +359,25 @@ fn a_sweep_in_use_is_left_alone() {
     let r = render(&other, &disk(&dir, false, hour));
     assert_eq!(r.matches("another run is using").count(), 1, "{r}");
     assert_eq!(saved()[1], before[1]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A sweep holds the whole directory from its start to its end, also when it
+/// has to make it first.
+#[test]
+fn a_sweep_holds_its_directory() {
+    let dir = temp_dir("sweep-holds");
+    let (calls, inside) = (Arc::new(AtomicUsize::new(0)), dir.clone());
+    let seen = calls.clone();
+    let opts = Options {
+        progress: Some(Arc::new(move |_| {
+            assert!(qedo_checker::disk::claim(&inside).is_err());
+            seen.fetch_add(1, Ordering::Relaxed);
+        })),
+        ..disk(&dir, false, Duration::from_secs(3600))
+    };
+    assert_eq!(render(SWEEP, &opts), render(SWEEP, &Options::default()));
+    assert!(calls.load(Ordering::Relaxed) >= 2);
+    qedo_checker::disk::claim(&dir).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }
