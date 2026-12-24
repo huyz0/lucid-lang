@@ -51,6 +51,9 @@ NOT PROVED one at a time
     after:  holder = Worker[2], Worker[2] is at critical
 ```
 
+The output ends with a [summary](#the-summary) that says how sure the result is
+and what to try next.
+
 A worker in the critical step without the lock never occurs, but no rule says
 so. Add that rule, and the command proves both for any number of workers:
 
@@ -117,6 +120,29 @@ with one queue for each copy needs the copy, as in `back[c]`.
 | `UNKNOWN` | No answer in time, or a possible failure without an example at a small size. The line says which. Try `--timeout-ms` or `--max-size`. The line can also say that the checker does not confirm the example. Either the checker refuses that size or stops at an error in an initial value there, such as a number outside of `int`, or values that are not shown leave too many states to try or are too large to list. Then run `qedo check`, at a smaller size if needed. |
 | `not covered` | The proof leaves the rule out, with the reason. |
 
+### The summary
+
+The last lines say what was checked, how sure the result is, and which command
+to try next:
+
+```text
+Summary
+  The question for every N: is each rule true at the start, and still true after any step?
+  Proved: `no step fails`, for runs of any length.
+  Not sure: 1 rule and `a step is always possible`. There is no proof, but also no run that the checker confirms.
+Next steps
+  - `qedo check lock.qed` tries the model for N in 1..3 and shows a run that goes wrong, if it finds one. It has not seen every state if it says `Incomplete`. For more sizes, make the range under `check:` larger.
+  - The state that is shown under `NOT PROVED` may never occur in a run. If so, add a rule that excludes it, and run this command again.
+  - If only a size that does not matter has the problem, such as 0, exclude that size with an `assume` right after the constants.
+```
+
+`Not sure` counts `NOT PROVED` and `UNKNOWN`. Neither says that a rule is wrong.
+When there is no proof for every size, a check of a range of sizes is often
+enough. The rules of the model are counted, and the two results that come
+without a rule are named.
+
+### Other lines
+
 Two results come without a rule. `no step fails` covers values outside their
 type, failed assertions, division by zero, missing keys and similar errors.
 Rules are proved for runs without such an error, so look at this line too.
@@ -160,7 +186,8 @@ what make it slow.
 The search stops after 60 seconds. `--time-limit 10m` changes that, and
 `--timeout-ms` is the time for one question. The exit code is 1 when a rule is
 broken, 3 when every covered rule holds for that many steps, and 2 otherwise. It
-is never 0, because longer runs are not covered.
+is never 0, because longer runs are not covered. A summary at the end says the
+same in words, with the commands to try next.
 
 The limits of the checker still count when it repeats a run. `int` goes from -8
 to 8 unless `check:` says more, and the result is `UNKNOWN` if only runs with a

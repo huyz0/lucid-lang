@@ -77,6 +77,8 @@ Run `qedo check` first. Then read the answer of `induct` like this:
 | `UNKNOWN`     | No answer.                                                                                    | Give it more time with `--timeout-ms`, or larger examples with `--max-size`. |
 | `not covered` | This kind of rule cannot be proved this way, for example one with `possible` or `eventually`. | Rely on `check`.                                                             |
 
+The answer ends with a summary: what was checked, which rules it is not sure about, and which command to try next. “Not sure” does not mean that a rule is wrong.
+
 [Proofs for every size](generated/induction.md) explains how it works and what it covers.
 
 **Large numbers,** such as amounts of money, can be too much for `check`. Then try this:

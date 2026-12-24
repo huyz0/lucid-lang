@@ -126,8 +126,10 @@ const BATCH: usize = 32;
 const LARGEST: u64 = 12;
 /// How many of these sizes are compared with `assume`.
 const MOST_NAMED: usize = 100;
-const NO_FAILURE: &str = "no step fails";
-const NO_DEADLOCK: &str = "a step is always possible";
+/// The result about runtime errors.
+pub const NO_FAILURE: &str = "no step fails";
+/// The result about deadlocks.
+pub const NO_DEADLOCK: &str = "a step is always possible";
 
 fn conserved(e: &Expr) -> bool {
     match &e.kind {
