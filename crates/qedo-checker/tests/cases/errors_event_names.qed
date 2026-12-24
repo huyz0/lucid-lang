@@ -1,4 +1,4 @@
-type M = Hi(n: 0..1) | Two(a: 0..1, b: 0..1) | Who(w: A or none)
+type M = Hi(n: 0..1) | Two(a: 0..1, b: 0..1) | Who(w: A or none) | Its(b: B)
 type Colour = red | green
 channel c: M max 1
 channel d: A max 1
@@ -8,6 +8,8 @@ actor A count 2:
         send Hi(n: 1) on c
     on Hi(n: i) from c:
         x = i
+actor B:
+    var y: 0..1 = 0
 # The events of a pattern happen in different steps.
 expect "condition": never (A receives Hi(n: k) then immediately [x != k])
 expect "same name": never (A receives Hi(n: k) then A receives Hi(n: k))
@@ -21,4 +23,5 @@ expect "twice in one": never (A receives Two(a: k, b: k))
 expect "number for a copy": never (A[p] receives Who(w: p))
 expect "each number for a copy": for each p in {1}: never (A receives Who(w: p))
 expect "number for a whole message": never (A[p] receives p)
+expect "number for the only copy": never (A[p] receives Its(b: p))
 expect "copy for a number": for each p in A: never (p receives Hi(n: p))

@@ -423,6 +423,8 @@ monitor "w":
     var s: 0..2 = 0
     on A[r] receives _:
         s = r
+    on A[s] receives Hi(n: s):
+        assert s == 1
 "#;
     let groups = resolve(source).unwrap();
     let uses = |at: usize| {
@@ -434,6 +436,9 @@ monitor "w":
     assert_eq!(uses(find("A[q]") + 2), Some(vec![]));
     assert_eq!(uses(find("A[one]") + 2), None);
     assert_eq!(uses(find("one =")), Some(vec![find("A[one]") + 2]));
+    // A new name, also where a variable has it.
+    let own = vec![find("(n: s") + 4, find("s == 1")];
+    assert_eq!(uses(find("A[s]") + 2), Some(own));
     assert_eq!(uses(find("A[r]") + 2), Some(vec![find("s = r") + 4]));
 }
 

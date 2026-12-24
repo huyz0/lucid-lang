@@ -589,14 +589,15 @@ impl Compiler<'_> {
         match &e.kind {
             ExprKind::Name(n) if n.name == "_" => Pat::Any,
             ExprKind::Name(n) if cx.asks && self.hides(cx, &n.name) => Pat::Eq(self.expr(cx, e)),
-            // `for each v`, `all v`, a parameter of a `def`: a message with `v`
-            // is one with this value.
+            // `for each v`, `all v`, a parameter of a `def`, `A[v] receives`: a
+            // message with `v` is one with this value.
             ExprKind::Name(n)
                 if cx.message
-                    && matches!(
-                        cx.lookup(&n.name),
-                        Some(Bind::Value(_) | Bind::Local(_, BindKind::Scoped))
-                    ) =>
+                    && match cx.lookup(&n.name) {
+                        Some(Bind::Value(_) | Bind::Local(_, BindKind::Scoped)) => true,
+                        Some(Bind::Local(l, _)) => cx.copy == Some(*l),
+                        None => false,
+                    } =>
             {
                 Pat::Eq(self.expr(cx, e))
             }
@@ -737,12 +738,17 @@ impl Compiler<'_> {
         let value = infer::present(value);
         let n = name.name.rsplit('.').next().unwrap_or(&name.name);
         let copy = |a: u32| &self.m.actors[a as usize].name;
+        let one = |a: u32| match self.m.actors[a as usize].single {
+            true => copy(a).clone(),
+            false => format!("{}[{n}]", copy(a)),
+        };
         let what = types.iter().find_map(|t| {
             let t = infer::present(t.clone());
             match (copies_of(t.clone()), copies_of(value.clone())) {
                 (Some(a), None) if is_number(&value) => Some(format!(
-                    "{field} is a copy of `{0}`, and `{n}` is a number; did you mean `{0}[{n}]`?",
-                    copy(a)
+                    "{field} is a copy of `{}`, and `{n}` is a number; did you mean `{}`?",
+                    copy(a),
+                    one(a)
                 )),
                 (None, Some(a)) if is_number(&t) => Some(format!(
                     "{field} is a number, and `{n}` is a copy of `{}`; did you mean `{n}.id`?",
@@ -1078,10 +1084,14 @@ impl Compiler<'_> {
                 message,
             } => {
                 let who = self.who(cx, subject);
-                let was = (cx.pattern, cx.message);
-                (cx.pattern, cx.message) = (true, true);
+                let copy = match who {
+                    Who::Bind(_, l) => Some(l),
+                    _ => None,
+                };
+                let was = (cx.pattern, cx.message, cx.copy);
+                (cx.pattern, cx.message, cx.copy) = (true, true, copy);
                 let pat = self.pattern(cx, message);
-                (cx.pattern, cx.message) = was;
+                (cx.pattern, cx.message, cx.copy) = was;
                 if let (ExprKind::Name(n), Pat::Eq(v)) = (&message.kind, &pat) {
                     let carried = self.m.channels.iter().map(|c| c.msg_ty.clone());
                     let carried: Vec<Ty> = carried.collect();
@@ -1157,7 +1167,7 @@ impl Compiler<'_> {
                         None => !self.globals.contains_key(&i.name),
                     };
                     if cx.pattern && unbound {
-                        let l = cx.local(&i.name, BindKind::Scoped);
+                        let l = cx.local(&i.name, BindKind::Step);
                         if self.m.actors[a as usize].keys.is_none() {
                             cx.local_tys.insert(l, Ty::Int);
                         }

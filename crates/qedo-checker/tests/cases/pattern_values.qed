@@ -22,6 +22,7 @@ expect "it is set": for each v in 0..1: never (A receives Hi(n: v) then immediat
 expect "twice": for each p in A: never (p receives Hi(n: 1) then p receives Hi(n: _))
 expect "names of their own": never (A receives Hi(n: j) then A receives Hi(n: k))
 expect "its number": never (A[p] receives Hi(n: p))
+expect "its number elsewhere": never (Paint then [last step is A[p] sends _ and x == 0 or last step is A receives Hi(n: p)])
 expect "its number of a copy": for each p in A: never (p receives Hi(n: p.id))
 # So is one with the value of `all`, `some` or a parameter.
 expect "all": always (all k in {0}: not (last step is A receives Hi(n: k)))

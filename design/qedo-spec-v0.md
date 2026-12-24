@@ -326,7 +326,7 @@ expect "no stale write": for each t, u in Transfer where t != u:
     never (t.start then u.write then t.write)
 ```
 
-`never (pattern)` is a safety property: no run contains the pattern. Each pattern compiles to a small monitor automaton checked alongside the model. A name in one event (`A receives Hi(n: k)`) has no value in the others: a rule about the same value in several events goes through the values with `for each k in …`, and a message with that `k` is then one with this value. The same is true of a name from `all`, `some`, a set, a `for` or a parameter of a `def` around `last step is A receives Hi(n: k)`.
+`never (pattern)` is a safety property: no run contains the pattern. Each pattern compiles to a small monitor automaton checked alongside the model. A name in one event (`A receives Hi(n: k)`) has no value in the others: a rule about the same value in several events goes through the values with `for each k in …`, and a message with that `k` is then one with this value. The same is true of a name from `all`, `some`, a set, a `for` or a parameter of a `def` around `last step is A receives Hi(n: k)`, and of the `p` in `A[p] receives Hi(n: p)`, which is the number or key of the copy.
 
 ### 4.10 Scenarios
 

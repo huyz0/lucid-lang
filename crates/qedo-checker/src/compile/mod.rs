@@ -322,6 +322,8 @@ pub(crate) struct Cx {
     pub event: bool,
     /// Inside the message of `A receives M` or `A sends M`.
     pub message: bool,
+    /// The `p` that the event around this message sets, in `A[p] receives M`.
+    pub copy: Option<Local>,
     /// Inside `enabled`, where names in patterns are values.
     pub asks: bool,
     /// Nothing has run yet in the current process step.
@@ -346,6 +348,7 @@ impl Cx {
             pattern: false,
             event: false,
             message: false,
+            copy: None,
             asks: false,
             fresh: true,
             local_tys: HashMap::new(),

@@ -1,6 +1,7 @@
 //! Editor reference index. Run the declaration pass, then visit the original
 //! AST with compiler scopes. No lowering, sweep expansion or state exploration.
 use super::{stmt::ends_step, Bind, BindKind, Compiler, Cx, G};
+use crate::ir::Local;
 use qedo_core::{ast::*, Span};
 use std::collections::{HashMap, HashSet};
 
@@ -28,6 +29,10 @@ struct Index {
     asks: bool,
     /// Inside the message of `A receives M` or `A sends M`.
     message: bool,
+    /// The `p` that the event around this message sets, in `A[p] receives M`.
+    copy: Option<Local>,
+    /// Inside the event of a monitor's `on`.
+    on: bool,
     locals: Vec<Id>,
     owner: String,
     unknown: HashSet<String>,
@@ -263,21 +268,23 @@ impl Index {
         self.hit(self.get(&self.owner, n).or_else(|| self.get("", n)), n)
     }
     /// The actor of an event. In `A[p]`, an unknown `p` is set by the event.
-    fn copy(&mut self, cx: &mut Cx, e: &Expr) -> Ty {
+    fn who(&mut self, cx: &mut Cx, e: &Expr) -> (Ty, Option<Local>) {
         if let ExprKind::Index { base, index } = &e.kind {
             if let ExprKind::Name(n) = &index.kind {
                 let known = cx.lookup(&n.name).is_some()
-                    || self.get(&self.owner, n).is_some()
+                    // `on A[p]` sets a new name, also where a variable has it.
+                    || !self.on && self.get(&self.owner, n).is_some()
                     || self.get("", n).is_some()
                     || n.name == "me"
                     || self.literals.contains(&n.name);
                 if !self.asks && !known {
-                    self.bind(cx, n, None, BindKind::Scoped);
-                    return self.expr(cx, base);
+                    let copy = cx.frame;
+                    self.bind(cx, n, None, BindKind::Step);
+                    return (self.expr(cx, base), Some(copy));
                 }
             }
         }
-        self.expr(cx, e)
+        (self.expr(cx, e), None)
     }
     fn pattern(&mut self, cx: &mut Cx, e: &Expr, t: Ty) {
         match &e.kind {
@@ -286,7 +293,10 @@ impl Index {
             // The message is compared with the value of `v` in `for each v`.
             ExprKind::Name(n)
                 if self.message
-                    && matches!(cx.lookup(&n.name), Some(Bind::Local(_, BindKind::Scoped))) =>
+                    && match cx.lookup(&n.name) {
+                        Some(Bind::Local(l, k)) => *k == BindKind::Scoped || self.copy == Some(*l),
+                        _ => false,
+                    } =>
             {
                 drop(self.name(cx, n))
             }
@@ -333,7 +343,7 @@ impl Index {
                 subject: base,
                 step: field,
             } => {
-                let t = self.copy(cx, base);
+                let (t, _) = self.who(cx, base);
                 self.capture(cx, field, t.clone());
                 return self.member(t, field);
             }
@@ -477,10 +487,11 @@ impl Index {
             E::Message {
                 subject, message, ..
             } => {
-                self.copy(cx, subject);
-                let was = std::mem::replace(&mut self.message, true);
+                let (_, copy) = self.who(cx, subject);
+                let was = (self.message, self.copy);
+                (self.message, self.copy) = (true, copy);
                 self.pattern(cx, message, None);
-                self.message = was;
+                (self.message, self.copy) = was;
             }
             E::EmptyBraces | E::Int(_) | E::Bool(_) | E::None | E::Str(_) => {}
         }
@@ -637,7 +648,9 @@ impl Index {
             self.expr(cx, c);
             self.pattern(cx, &h.event, None);
         } else {
+            self.on = true;
             self.expr(cx, &h.event);
+            self.on = false;
         }
         self.block(cx, &h.body);
         cx.pop();

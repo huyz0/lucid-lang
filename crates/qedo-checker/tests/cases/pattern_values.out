@@ -24,6 +24,12 @@ Checking model
     1. A[1].Send, sent Hi(n: 1): c = [Hi(n: 1)]
     2. A[1] received Hi(n: 1): c = []
     the pattern is complete here
+  ✗ "its number elsewhere" fails after 3 steps:
+    0. initial state: x = 1, d = [], c = []
+    1. Paint, sent green: d = [green]
+    2. A[1].Send, sent Hi(n: 1): c = [Hi(n: 1)]
+    3. A[1] received Hi(n: 1): c = []
+    the pattern is complete here
   ✗ "its number of a copy" (for p = A[1]) fails after 2 steps:
     0. initial state: x = 1, d = [], c = []
     1. A[1].Send, sent Hi(n: 1): c = [Hi(n: 1)]
