@@ -101,6 +101,9 @@ fn other_values_are_not() {
             "(map n in Names: Client[1])",
         ),
         ("{ana: 1}", "Boss != {ana: 1}", "{Client[1]: 1}"),
+        ("1", "[2, Boss] != [2]", "Client[1]"),
+        ("1", "([2, Boss], 1) != ([2], 1)", "Client[1]"),
+        ("1", "[2] != [2, Boss]", "Client[1]"),
         ("(1, ana)", "(x, ana) != Boss", "(Client[1], ben)"),
         ("(1, ana)", "(x, ana) != Boss", "(1, ben, 1)"),
         ("Client[1]", "Client[1] != Boss", "Server[1]"),
@@ -113,7 +116,12 @@ fn other_values_are_not() {
         ("Client[1]", "Client[1] not in {Boss}", "Helper[Client[1]]"),
     ] {
         let why = skipped(own, when, boss).unwrap_or_default();
-        let kinds = ["different kinds of values", "sets of different types"];
+        let kinds = [
+            "different kinds of values",
+            "sets of different types",
+            "values of these two types together",
+            "the type of this value",
+        ];
         let kinds = kinds.iter().any(|kind| why.contains(kind));
         assert!(kinds, "{own}, {when}, {boss}: {why}");
     }

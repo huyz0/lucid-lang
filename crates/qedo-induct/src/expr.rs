@@ -2538,8 +2538,14 @@ impl<'a> Cx<'a> {
     /// Stops at a comparison of different kinds of values in a rule that
     /// `refines` stands for, which fails in the checker too.
     fn same_kinds(&mut self, op: B, a: &Val, b: &Val, span: Span) -> R<()> {
-        // A map to `{}` has no type yet.
-        let mut kinds = [a, b].map(|v| self.type_of_all(&[v], span).unwrap_or_default());
+        let mut kinds = [None, None];
+        for (kind, v) in kinds.iter_mut().zip([a, b]) {
+            *kind = match self.type_of_all(&[v], span) {
+                // A map to `{}` has no type yet.
+                Err(_) if matches!(v, Val::Map { .. }) => None,
+                kind => kind?,
+            };
+        }
         let member = matches!(op, B::In | B::NotIn);
         if member {
             kinds[1] = match kinds[1].take() {

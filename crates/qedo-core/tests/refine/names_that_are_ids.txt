@@ -1,6 +1,6 @@
 const Pals = {ana, ben}
 type Reply = Yes(n: 0..1) | No
-def same(x: 0..1) = x
+def same(x: 0..1) = fold s from x for i in {}: {s}
 actor Client in {ana, ben}:
     def d = 1
 var n: 0..1 = 0
@@ -12,7 +12,7 @@ action Go:
 -----
 const Pals = {ana, ben}
 type Reply = Yes(n: 0..1) | No
-def same(x: 0..1) = x
+def same(x: 0..1) = fold s from x for i in {}: {s}
 actor Client in {No, ana}:
     def d = 1
 var n: 0..1 = 0
@@ -24,7 +24,7 @@ action Go:
 -----
 const Pals = {ana, ben}
 type Reply = Yes(n: 0..1) | No
-def same(x: 0..1) = x
+def same(x: 0..1) = fold s from x for i in {}: {s}
 actor Client in (1..2):
     def d = 1
 var n: 0..1 = 0
@@ -37,7 +37,7 @@ action Go:
 const Pals = {ana, ben}
 type Reply = Yes(n: 0..1) | No
 const Names = Pals
-def same(x: 0..1) = x
+def same(x: 0..1) = fold s from x for i in {}: {s}
 actor Client in Names:
     def d = 1
 var n: 0..1 = 0
@@ -50,7 +50,7 @@ action Go:
 const Pals = {ana, ben}
 type Reply = Yes(n: 0..1) | No
 const Names = {No, ana}
-def same(x: 0..1) = x
+def same(x: 0..1) = fold s from x for i in {}: {s}
 actor Client in Names:
     def d = 1
 var n: 0..1 = 0
@@ -62,7 +62,7 @@ action Go:
 -----
 const Pals = {ana, ben}
 type Reply = Yes(n: 0..1) | No
-def same(x: 0..1) = x
+def same(x: 0..1) = fold s from x for i in {}: {s}
 actor Client in {1, 2}:
     def d = 1
 var n: 0..1 = 0
@@ -74,7 +74,7 @@ action Go:
 -----
 const Pals = {ana, ben}
 type Reply = Yes(n: 0..1) | No
-def same(x: 0..1) = x
+def same(x: 0..1) = fold s from x for i in {}: {s}
 actor Client in {(1, 2), (2, 1)}:
     def d = 1
 var n: 0..1 = 0
@@ -87,7 +87,7 @@ action Go:
 const Pals = {ana, ben}
 type Reply = Yes(n: 0..1) | No
 const Same = No
-def same(x: 0..1) = x
+def same(x: 0..1) = fold s from x for i in {}: {s}
 actor Client in {Same}:
     def d = 1
 var n: 0..1 = 0
@@ -99,7 +99,7 @@ action Go:
 -----
 const Pals = {ana, ben}
 type Reply = Yes(n: 0..1) | No
-def same(x: 0..1) = x
+def same(x: 0..1) = fold s from x for i in {}: {s}
 actor Client in {x for x in {ana, No}}:
     def d = 1
 var n: 0..1 = 0
@@ -113,7 +113,7 @@ const Pals = {ana, ben}
 type Reply = Yes(n: 0..1) | No
 actor Early in {ana, ben}:
     def d = 1
-def same(x: 0..1) = x
+def same(x: 0..1) = fold s from x for i in {}: {s}
 actor Client in Early:
     def d = 1
 var n: 0..1 = 0
@@ -125,7 +125,7 @@ action Go:
 -----
 const Pals = {ana, ben}
 type Reply = Yes(n: 0..1) | No
-def same(x: 0..1) = x
+def same(x: 0..1) = fold s from x for i in {}: {s}
 actor Client in {No, ana}:
     def d = 1
 var n: 0..1 = 0
@@ -138,7 +138,7 @@ action Go:
 const Pals = {ana, ben}
 type Other = Red | Blue
 type Reply = Yes(n: 0..1) | No
-def same(x: 0..1) = x
+def same(x: 0..1) = fold s from x for i in {}: {s}
 actor Client in {No, ana}:
     def d = 1
 var n: 0..1 = 0
@@ -177,7 +177,7 @@ var n: 0..1 = 0
 actor Client in Pals:
   def d = 1
 expect "starts like simple.qed": (== n 0)
-expect "each step is a step of simple.qed": (always (or (or (== n (was n)) (and (== No No) (and (in 1 (.. 0 1)) (== n 1)))) (and (not (and (== No No) true)) (== n (was n)))))
+expect "each step is a step of simple.qed": (always (or (or (== n (was n)) (and (== (fold s'2 No [i'3 in {}] (set s'2)) No) (and (in 1 (.. 0 1)) (== n 1)))) (and (not (and (== (fold s'2 No [i'3 in {}] (set s'2)) No) true)) (== n (was n)))))
 -----
 error: simple.qed, line 10: `refines` does not support a name here: the value may be a copy of an actor
  --> 8:9
@@ -193,8 +193,8 @@ var n: 0..1 = 0
 actor Client in Pals:
   def d = 1
 expect "starts like simple.qed": (== n 0)
-expect "each step is a step of simple.qed": (always (or (or (== n (was n)) (and (== No No) (and (in 1 (.. 0 1)) (== n 1)))) (and (not (and (== No No) true)) (== n (was n)))))
-looks at the kinds of values 3 times
+expect "each step is a step of simple.qed": (always (or (or (== n (was n)) (and (== (fold s'2 No [i'3 in {}] (set s'2)) No) (and (in 1 (.. 0 1)) (== n 1)))) (and (not (and (== (fold s'2 No [i'3 in {}] (set s'2)) No) true)) (== n (was n)))))
+looks at the kinds of values 5 times
 -----
 const Base = (set ana ben)
 const Pals = (set ana ben)
@@ -204,7 +204,7 @@ var n: 0..1 = 0
 actor Client in Pals:
   def d = 1
 expect "starts like simple.qed": (== n 0)
-expect "each step is a step of simple.qed": (always (or (or (== n (was n)) (and (== No No) (and (in 1 (.. 0 1)) (== n 1)))) (and (not (and (== No No) true)) (== n (was n)))))
+expect "each step is a step of simple.qed": (always (or (or (== n (was n)) (and (== (fold s'2 No [i'3 in {}] (set s'2)) No) (and (in 1 (.. 0 1)) (== n 1)))) (and (not (and (== (fold s'2 No [i'3 in {}] (set s'2)) No) true)) (== n (was n)))))
 -----
 error: simple.qed, line 11: `refines` does not support a name here: the value may be a copy of an actor
  --> 8:9
@@ -220,8 +220,8 @@ var n: 0..1 = 0
 actor Client in Pals:
   def d = 1
 expect "starts like simple.qed": (== n 0)
-expect "each step is a step of simple.qed": (always (or (or (== n (was n)) (and (== No No) (and (in 1 (.. 0 1)) (== n 1)))) (and (not (and (== No No) true)) (== n (was n)))))
-looks at the kinds of values 3 times
+expect "each step is a step of simple.qed": (always (or (or (== n (was n)) (and (== (fold s'2 No [i'3 in {}] (set s'2)) No) (and (in 1 (.. 0 1)) (== n 1)))) (and (not (and (== (fold s'2 No [i'3 in {}] (set s'2)) No) true)) (== n (was n)))))
+looks at the kinds of values 5 times
 -----
 const Base = (set ana ben)
 const Pals = (set ana ben)
@@ -231,8 +231,8 @@ var n: 0..1 = 0
 actor Client in Pals:
   def d = 1
 expect "starts like simple.qed": (== n 0)
-expect "each step is a step of simple.qed": (always (or (or (== n (was n)) (and (== No No) (and (in 1 (.. 0 1)) (== n 1)))) (and (not (and (== No No) true)) (== n (was n)))))
-looks at the kinds of values 3 times
+expect "each step is a step of simple.qed": (always (or (or (== n (was n)) (and (== (fold s'2 No [i'3 in {}] (set s'2)) No) (and (in 1 (.. 0 1)) (== n 1)))) (and (not (and (== (fold s'2 No [i'3 in {}] (set s'2)) No) true)) (== n (was n)))))
+looks at the kinds of values 5 times
 -----
 error: simple.qed, line 11: `refines` does not support a name here: the value may be a copy of an actor
  --> 8:9
@@ -254,7 +254,7 @@ var n: 0..1 = 0
 actor Client in Pals:
   def d = 1
 expect "starts like simple.qed": (== n 0)
-expect "each step is a step of simple.qed": (always (or (or (== n (was n)) (and (== No No) (and (in 1 (.. 0 1)) (== n 1)))) (and (not (and (== No No) true)) (== n (was n)))))
+expect "each step is a step of simple.qed": (always (or (or (== n (was n)) (and (== (fold s'3 No [i'4 in {}] (set s'3)) No) (and (in 1 (.. 0 1)) (== n 1)))) (and (not (and (== (fold s'3 No [i'4 in {}] (set s'3)) No) true)) (== n (was n)))))
 -----
 const Base = (set ana ben)
 const Pals = (set ana ben)

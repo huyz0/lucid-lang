@@ -260,6 +260,11 @@ actor Client count 2:
         ("{1: me, 0: s} == held", 1),
         ("{me: 1, s: 0} == {}", 0),
         ("{me: 1, me: 0} == {}", 2),
+        ("{held[0]} == {}", 0),
+        ("{[], [me]} == {}", 2),
+        ("{me, none, s} == {}", 0),
+        ("len(map x in [me, me]: 1) == 1", 2),
+        ("len(map x in [me, s]: 1) == 1", 1),
         // A set and the keys of a map count equal values once.
         ("len({x for x in Client}) == 1", 2),
         ("len({x for x in Nodes}) == 1", 1),

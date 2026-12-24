@@ -321,26 +321,44 @@ where
     if !env.m.looks_at(span) || same_kind(values.clone()) {
         return Ok(());
     }
-    let mut values = values.into_iter();
-    let first = values.next().unwrap_or(&Value::None);
-    let other = values.find(|v| !same_kind([first, v]));
-    differ(env, first, other.unwrap_or(first), span)
+    // `none` and `{}` are like the others, so the first value may be.
+    let all: Vec<_> = values.into_iter().collect();
+    let mut pairs = all.iter().enumerate().flat_map(|(i, a)| {
+        let later = all[i..].iter();
+        later.map(move |b| (*a, *b))
+    });
+    match pairs.find(|(a, b)| !same_kind([*a, *b])) {
+        Some((a, b)) => differ(env, a, b, span),
+        None => Ok(()),
+    }
 }
 
-/// Fails if a variable of the simpler model means a set with both a copy and
-/// the element that it becomes there: they would count as two.
+/// Fails if a variable of the simpler model means a set, or the keys of a map,
+/// with both a copy and the element that it becomes there: they would count as
+/// two.
 fn once(env: &Env, v: &Value, span: Span) -> R<()> {
+    let one = |vs: &[&Value]| {
+        if same_kind(vs.iter().copied()) {
+            return Ok(());
+        }
+        for (i, a) in vs.iter().enumerate() {
+            if let Some(b) = vs[i + 1..].iter().find(|b| settled(env, a, b)) {
+                differ(env, a, b, span)?;
+            }
+        }
+        Ok(())
+    };
     match v {
         Value::Tuple(vs) | Value::List(vs) => vs.iter().try_for_each(|v| once(env, v, span)),
-        Value::Map(vs) => vs.values().try_for_each(|v| once(env, v, span)),
+        Value::Map(vs) => {
+            one(&vs.keys().collect::<Vec<_>>())?;
+            vs.iter().try_for_each(|(k, v)| {
+                once(env, k, span)?;
+                once(env, v, span)
+            })
+        }
         Value::Set(vs) => {
-            if !same_kind(vs.iter()) {
-                for (i, a) in vs.iter().enumerate() {
-                    if let Some(b) = vs.iter().skip(i + 1).find(|b| settled(env, a, b)) {
-                        differ(env, a, b, span)?;
-                    }
-                }
-            }
+            one(&vs.iter().collect::<Vec<_>>())?;
             vs.iter().try_for_each(|v| once(env, v, span))
         }
         _ => Ok(()),
@@ -1117,6 +1135,7 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             if let Some(error) = error {
                 return Err(error);
             }
+            one_kind(env, map.keys(), span)?;
             Ok(match kind {
                 QuantKind::Choose => return err(span, "`choose` found no value that fits"),
                 QuantKind::All => Value::Bool(true),
@@ -1461,10 +1480,13 @@ fn builtin(env: &Env, b: Builtin, mut args: Vec<Value>, span: Span) -> R<Value> 
         }
         With | Without => {
             let x = args.pop().unwrap_or(Value::None);
-            if env.m.looks_at(span) {
+            if b == Without && env.m.looks_at(span) {
                 alike(env, BinaryOp::In, &x, &a0, span)?;
             }
             let s = set_of(env, a0, span)?;
+            if b == With {
+                one_kind(env, s.iter().chain([&x]), span)?;
+            }
             let mut s = s.as_ref().clone();
             if b == With {
                 s.insert(x);
@@ -1553,11 +1575,8 @@ fn builtin(env: &Env, b: Builtin, mut args: Vec<Value>, span: Span) -> R<Value> 
                 let from = args[1].clone();
                 let to = args[2].clone();
                 let ends = edges.iter().flat_map(|(a, b)| [a, b]);
-                let ends = ends.chain([&from, &to]);
-                if env.m.looks_at(span) && !same_kind(ends.clone()) {
-                    let other = ends.clone().find(|end| !same_kind([&from, end]));
-                    differ(env, &from, other.unwrap_or(&to), span)?;
-                }
+                let ends = [&from].into_iter().chain(ends).chain([&to]);
+                one_kind(env, ends, span)?;
                 Ok(Value::Bool(edges.contains(&(from.clone(), to.clone()))))
             }
         }

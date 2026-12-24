@@ -120,3 +120,4 @@ action Go:
   n = 2
 expect "starts like simple.qed": (and (and (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 v)) me'2) 0)) (== n 0)) (== i 0))
 expect "each step is a step of simple.qed": (always (or (and (and (== (map-of [c'1 in Client] (. c'1 v)) (was (map-of [c'1 in Client] (. c'1 v)))) (== n (was n))) (== i (was i))) (and (!= (was n) 1) (and (in 2 (.. 0 3)) (and (and (== (map-of [c'1 in Client] (. c'1 v)) (was (map-of [c'1 in Client] (. c'1 v)))) (== n 2)) (== i (was i)))))))
+looks at the kinds of values 2 times

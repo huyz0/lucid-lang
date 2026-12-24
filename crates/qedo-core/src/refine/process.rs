@@ -537,7 +537,7 @@ impl Simple<'_> {
             if out.len() == MOST_PATHS || self.failed == MOST_FAILED {
                 let me = path.env.me.as_ref().expect("a copy");
                 let (actor, file) = (&me.actor, &self.file.value);
-                let message = format!("a step of `{actor}` in {file} has too many paths");
+                let message = format!("the process of `{actor}` in {file} has too many paths");
                 return Err(crate::Diagnostic::error(self.file.span, message));
             }
             match &code[at] {

@@ -55,7 +55,7 @@ pub(super) enum From {
 }
 
 /// What sort of value something is.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Kind {
     /// `none`, `{}` and what an empty list holds, which fit any kind.
     Any,
@@ -70,8 +70,8 @@ pub(super) enum Kind {
     Set(Box<Kind>),
     List(Box<Kind>),
     Map(Box<(Kind, Kind)>),
-    /// One of several kinds.
-    Mixed,
+    /// One of several kinds. These are the ones that are plain to see.
+    Mixed(BTreeSet<Kind>),
 }
 
 impl std::fmt::Display for Kind {
@@ -90,7 +90,7 @@ impl std::fmt::Display for Kind {
             Kind::Set(one) => write!(f, "sets of {one}"),
             Kind::List(one) => write!(f, "lists of {one}"),
             Kind::Map(both) => write!(f, "maps from {} to {}", both.0, both.1),
-            Kind::Mixed => write!(f, "several kinds of values"),
+            Kind::Mixed(_) => write!(f, "several kinds of values"),
         }
     }
 }
@@ -101,6 +101,7 @@ impl Kind {
         match self {
             Kind::Set(one) | Kind::List(one) => Some(*one),
             Kind::Map(both) => Some(both.0),
+            Kind::Any => Some(Kind::Any),
             _ => None,
         }
     }
@@ -118,6 +119,7 @@ impl Kind {
             (Kind::Tuple(a), Kind::Tuple(b)) => {
                 a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.fits(b))
             }
+            (Kind::Mixed(_), Kind::Mixed(_)) => true,
             (a, b) => a == b,
         }
     }
@@ -137,6 +139,10 @@ impl Kind {
                 let (key, value) = *both;
                 Kind::Map(Box::new((key.copies(of)?, value.copies(of)?)))
             }
+            Kind::Mixed(all) => {
+                let all = all.into_iter().map(|k| k.copies(of));
+                Kind::Mixed(all.collect::<Option<_>>()?)
+            }
             other => other,
         })
     }
@@ -153,14 +159,22 @@ impl Kind {
             (Kind::Tuple(a), Kind::Tuple(b)) if a.len() == b.len() => {
                 Kind::Tuple(a.into_iter().zip(b).map(|(a, b)| a.join(b)).collect())
             }
-            _ => Kind::Mixed,
+            (a, b) => Kind::Mixed(a.parts().into_iter().chain(b.parts()).collect()),
+        }
+    }
+
+    /// The kinds that values of a mixed one have.
+    pub fn parts(self) -> BTreeSet<Kind> {
+        match self {
+            Kind::Mixed(all) => all,
+            one => BTreeSet::from([one]),
         }
     }
 
     /// Nothing for a kind that takes much text to say. It can double with each
     /// name that it goes through.
     fn small(self) -> Option<Kind> {
-        let long = self.to_string().get(MOST_TEXT..).is_some();
+        let long = format!("{self:?}").get(MOST_TEXT..).is_some();
         (!long).then_some(self)
     }
 }
@@ -252,9 +266,25 @@ impl Detailed {
         let mut kind = kind;
         // The ids can be copies too, of an actor before this one.
         for _ in 0..=self.members.len() {
-            kind = kind.copies(&keep).unwrap_or(Kind::Mixed);
+            kind = kind.copies(&keep).unwrap_or(Kind::Mixed(BTreeSet::new()));
         }
         kind
+    }
+
+    /// Whether a value of one kind may have a copy of `actor A in S` where one
+    /// of the other kind has a member of `S`. It may where not all is known.
+    pub fn confuses(&self, a: &Kind, b: &Kind) -> bool {
+        match (a, b) {
+            (Kind::Mixed(all), other) | (other, Kind::Mixed(all)) => {
+                all.is_empty() || all.iter().any(|one| self.confuses(one, other))
+            }
+            (Kind::Set(a), Kind::Set(b)) | (Kind::List(a), Kind::List(b)) => self.confuses(a, b),
+            (Kind::Map(a), Kind::Map(b)) => self.confuses(&a.0, &b.0) || self.confuses(&a.1, &b.1),
+            (Kind::Tuple(a), Kind::Tuple(b)) if a.len() == b.len() => {
+                a.iter().zip(b).any(|(a, b)| self.confuses(a, b))
+            }
+            _ => !a.fits(b) && self.ids_in(a.clone()).fits(&self.ids_in(b.clone())),
+        }
     }
 
     /// What a value is, if it is plain to see.
@@ -290,7 +320,7 @@ impl Detailed {
             Kind::Tuple(parts) => parts.iter().any(|kind| self.has_mixed(kind, seen)),
             Kind::Set(one) | Kind::List(one) => self.has_mixed(one, seen),
             Kind::Map(both) => self.has_mixed(&both.0, seen) || self.has_mixed(&both.1, seen),
-            other => *other == Kind::Mixed,
+            other => matches!(other, Kind::Mixed(_)),
         }
     }
 
@@ -315,12 +345,17 @@ impl Detailed {
             }
             ExprKind::None | ExprKind::EmptyBraces => Kind::Any,
             ExprKind::Int(_) => Kind::Number,
-            ExprKind::Bool(_) | ExprKind::IsAt { .. } | ExprKind::IsDone(_) => Kind::Bool,
+            ExprKind::Bool(_)
+            | ExprKind::IsAt { .. }
+            | ExprKind::IsDone(_)
+            | ExprKind::Expired(_)
+            | ExprKind::Message { .. }
+            | ExprKind::LastStep(_)
+            | ExprKind::Seq { .. } => Kind::Bool,
             ExprKind::Unary { op, operand } => match op {
                 UnaryOp::Neg => Kind::Number,
-                UnaryOp::Not => Kind::Bool,
                 UnaryOp::Was => self.kind_of(operand, bound, seen)?,
-                _ => return None,
+                _ => Kind::Bool,
             },
             ExprKind::Binary { op, lhs, rhs } => match op {
                 BinaryOp::Range => Kind::Number.set(),
@@ -354,8 +389,12 @@ impl Detailed {
                 Kind::Set(one) | Kind::List(one) => *one,
                 Kind::Map(both) => both.1,
                 Kind::Tuple(parts) => match index.kind {
-                    ExprKind::Int(i) => parts.into_iter().nth(usize::try_from(i).ok()?)?,
-                    _ => return None,
+                    // No value is at another place.
+                    ExprKind::Int(i) => {
+                        let at = usize::try_from(i).unwrap_or(usize::MAX);
+                        parts.into_iter().nth(at).unwrap_or(Kind::Any)
+                    }
+                    _ => common(parts.into_iter().map(Some))?,
                 },
                 _ => return None,
             },
@@ -434,7 +473,7 @@ impl Detailed {
                 let once = next(&start)?;
                 next(&once).filter(|twice| *twice == once)?
             }
-            _ => return None,
+            ExprKind::Str(_) => return None,
         };
         kind.small()
     }
@@ -456,24 +495,50 @@ impl Detailed {
         let kinds = args.iter().map(|a| self.kind_of(&a.value, bound, seen));
         let kinds: Vec<_> = kinds.collect();
         match self.defs.get(&f.name) {
-            // It can give a copy where the type says a name.
-            Some(def) if !self.takes(def, args, &kinds, seen) => None,
-            Some(_) => self.kind_of_call(&f.name, seen),
-            None => self.kind_of_function(&f.name, &kinds),
+            Some(def) => self.kind_of_call(def, args, &kinds, seen),
+            None => match self.union_of(&f.name) {
+                Some(union) => self.kind_of_name(union, seen)?.inside(),
+                None => self.kind_of_function(&f.name, &kinds),
+            },
         }
     }
 
-    /// Whether these values are of the kinds that the types of a function say.
-    fn takes(&self, def: &DefDecl, args: &[Arg], kinds: &[Option<Kind>], seen: &mut Kinds) -> bool {
-        args.iter().zip(kinds).enumerate().all(|(i, (arg, kind))| {
-            let param = match &arg.name {
-                Some(n) => def.params.iter().find(|p| p.name.name == n.name),
-                None => def.params.get(i),
-            };
-            let ty = param.and_then(|p| self.kind_of_type(&p.ty, seen));
-            ty.zip(kind.as_ref())
-                .is_some_and(|(ty, kind)| self.mixed(&ty) || kind.fits(&ty) && !self.mixed(kind))
-        })
+    /// The type that has this variant.
+    fn union_of(&self, variant: &str) -> Option<&str> {
+        let has = |ty: &TypeDef| match ty {
+            TypeDef::Union(vs) => vs.iter().any(|v| v.name.name == variant),
+            _ => false,
+        };
+        let mut types = self.types.iter();
+        types.find_map(|(name, ty)| has(ty).then_some(name.as_str()))
+    }
+
+    /// The kind of what a definition gives for these values. It can give a copy
+    /// where the types of its parameters say an id.
+    fn kind_of_call(
+        &self,
+        def: &DefDecl,
+        args: &[Arg],
+        kinds: &[Option<Kind>],
+        seen: &mut Kinds,
+    ) -> Option<Kind> {
+        // A function that uses itself could go on with new kinds.
+        let open = format!("{}(..)", def.name.name);
+        let key = format!("{}({kinds:?})", def.name.name);
+        if let Some(kind) = seen.get(&open).or_else(|| seen.get(&key)) {
+            return kind.clone();
+        }
+        seen.insert(open.clone(), None);
+        let given = args.iter().zip(kinds).enumerate();
+        let given = given.filter_map(|(i, (arg, kind))| {
+            let name = arg.name.as_ref().or(def.params.get(i).map(|p| &p.name))?;
+            Some((name.name.clone(), kind.clone()))
+        });
+        let given: Vec<_> = given.collect();
+        let kind = self.kind_of(&def.body, &given, seen);
+        seen.remove(&open);
+        seen.insert(key, kind.clone());
+        kind
     }
 
     /// The kind of what a function of the language gives.
@@ -526,22 +591,6 @@ impl Detailed {
         }
     }
 
-    /// The kind of what a definition gives.
-    fn kind_of_call(&self, name: &str, seen: &mut Kinds) -> Option<Kind> {
-        let def = self.defs.get(name)?;
-        // Apart from the names, so a definition that uses itself ends.
-        let key = format!("{name}()");
-        if let Some(kind) = seen.get(&key) {
-            return kind.clone();
-        }
-        seen.insert(key.clone(), None);
-        let param = |p: &Param| (p.name.name.clone(), self.typed(&p.ty));
-        let params: Vec<_> = def.params.iter().map(param).collect();
-        let kind = self.kind_of(&def.body, &params, seen);
-        seen.insert(key, kind.clone());
-        kind
-    }
-
     /// The kind of what a name stands for. A type is the set of its values.
     fn kind_of_name(&self, name: &str, seen: &mut Kinds) -> Option<Kind> {
         if let Some(&one) = self.actors.get(name) {
@@ -558,7 +607,14 @@ impl Detailed {
                 let mut fields = vs.iter().flat_map(|v| &v.fields);
                 let mixed = |kind| self.has_mixed(&kind, &mut BTreeSet::new());
                 let mixed = fields.any(|f| self.kind_of_type(&f.ty, seen).is_some_and(mixed));
-                Some(if mixed { Kind::Mixed } else { Kind::Name }.set())
+                Some(
+                    if mixed {
+                        Kind::Mixed(BTreeSet::new())
+                    } else {
+                        Kind::Name
+                    }
+                    .set(),
+                )
             }
             (_, Some(TypeDef::Record(_))) => Some(Kind::Record(name.into()).set()),
             (_, Some(TypeDef::Alias(t))) => self.kind_of_type(t, seen).map(Kind::set),

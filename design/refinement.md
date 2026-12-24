@@ -65,7 +65,8 @@ A path like `patterns/lock` names a [built-in model](patterns.md).
   in the simpler model itself, such as `Limit != unlimited` for a number
   `Limit`, or a value that can be a client or a server, stays as it is. Only one
   of copies in a collection with ids, such as `busy == {me}` for `busy: set of
-  Ids`, is refused then.
+  Ids`, is refused then. So is one where a value may be a copy or its id, such
+  as `me if n == 1 else me.id`, or where it is not clear what a value is.
 - Names are in the order in which the detailed model first writes them. If that
   is another order than in the simpler model, `first`, `last`, `choose` and
   `fold` may give another value than they do in the simpler model alone.

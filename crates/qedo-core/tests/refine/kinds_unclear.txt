@@ -1,0 +1,536 @@
+const Names = {ana, ben}
+const Two = (3, ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2
+actor Named in Names
+var x: 0..1 = 0
+var t: Names = ana
+action Go:
+    when (fold s from t for i in 1..1: {s}) != t
+    x = 1
+-----
+const Names = {ana, ben}
+const Two = (3, ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2
+actor Named in Names
+var x: 0..1 = 0
+var t: Names = ana
+action Go:
+    when len({t, (fold s from t for i in 1..1: {s})}) == 2
+    x = 1
+-----
+const Names = {ana, ben}
+const Two = (3, ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2
+actor Named in Names
+var x: 0..1 = 0
+var t: Names = ana
+action Go:
+    when {(fold s from t for i in 1..1: {s}) for q in Names} != {}
+    x = 1
+-----
+const Names = {ana, ben}
+const Two = (3, ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2
+actor Named in Names
+var x: 0..1 = 0
+var t: Names = ana
+action Go:
+    when closure({(fold s from t for i in 1..1: {s}) for q in Names}) != {}
+    x = 1
+-----
+const Names = {ana, ben}
+const Two = (3, ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2
+actor Named in Names
+var x: 0..1 = 0
+var t: Names = ana
+action Go:
+    when Two.a != 1
+    x = 1
+-----
+const Names = {ana, ben}
+const Two = (3, ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2
+actor Named in Names
+var x: 0..1 = 0
+var t: Names = ana
+action Go:
+    when 1[1] != 1
+    x = 1
+-----
+const Names = {ana, ben}
+const Two = (3, ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2
+actor Named in Names
+var x: 0..1 = 0
+var t: Names = ana
+action Go:
+    when len({q for q in first(Names)}) == 1
+    x = 1
+-----
+const Names = {ana, ben}
+const Two = (3, ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2
+actor Named in Names
+var x: 0..1 = 0
+var t: Names = ana
+action Go:
+    when closure({(t, Named[t])}) != {}
+    x = 1
+-----
+const Names = {ana, ben}
+const Two = (3, ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2
+actor Named in Names
+var x: 0..1 = 0
+var t: Names = ana
+action Go:
+    when len(closure({(t, 1)})) == 1
+    x = 1
+-----
+const Names = {ana, ben}
+const Two = (3, ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2
+actor Named in Names
+var x: 0..1 = 0
+var t: Names = ana
+action Go:
+    when reachable({(t, 1)}, Named[t], 1)
+    x = 1
+-----
+const Names = {ana, ben}
+const Two = (3, ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2
+var x: 0..1 = 0
+var t: Names = ana
+action Go:
+    when (fold s from t for i in 1..1: {s}) != t
+    x = 1
+-----
+const Names = {ana, ben}
+const Two = (3, ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2
+actor Named in Names
+var x: 0..1 = 0
+var t: Names = ana
+action Go:
+    when {1: (t if x == 0 else Named[t])} != {1: t}
+    x = 1
+-----
+const Names = {ana, ben}
+const Two = (3, ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2
+actor Named in Names
+var x: 0..1 = 0
+var t: Names = ana
+action Go:
+    when (1, (t if x == 0 else Named[t])) != (1, t)
+    x = 1
+-----
+const Names = {ana, ben}
+const Two = (3, ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2
+actor Named in Names
+var x: 0..1 = 0
+var t: Names = ana
+action Go:
+    when ((t if x == 0 else Named[t]), 1) != (t, 1, 1)
+    x = 1
+-----
+const Names = {ana, ben}
+const Two = (3, ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2
+actor Named in Names
+var x: 0..1 = 0
+var t: Names = ana
+action Go:
+    when -x != 1
+    x = 1
+-----
+const Names = {ana, ben}
+const Two = (3, ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2
+actor Named in Names
+var x: 0..1 = 0
+var t: Names = ana
+action Go:
+    when len(with({}, t)) == 1
+    x = 1
+-----
+const Names = {ana, ben}
+const Two = (3, ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2
+actor Named in Names
+var x: 0..1 = 0
+var t: Names = ana
+action Go:
+    when Yes(n: x) != No
+    x = 1
+-----
+const Names = {ana, ben}
+const Two = (3, ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2
+var x: 0..1 = 0
+var t: Names = ana
+action Go:
+    when (1 if x == 0 else ana) != Two.a
+    x = 1
+=====
+const Names = {ana, ben}
+const Two = (3, ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2
+actor Named in Names
+var x: 0..1 = 0
+var t: Names = ana
+refines "simple.qed"
+-----
+const Names = {ana, ben}
+const Two = (3, ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2
+actor Named in Names
+var x: 0..1 = 0
+var t: Names = ana
+refines "simple.qed" where t means Named[t]
+=====
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== t ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== t (was t))) (and (!= (fold s'3 (was t) [i'4 in (.. 1 1)] (set s'3)) (was t)) (and (in 1 (.. 0 1)) (and (== x 1) (== t (was t)))))))
+-----
+error: simple.qed, line 9: `refines` does not support a value here that may be a copy of an actor
+ --> 8:9
+  |
+8 | refines "simple.qed" where t means Named[t]
+  |         ^^^^^^^^^^^^
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== t ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== t (was t))) (and (== (call len (set (was t) (fold s'3 (was t) [i'4 in (.. 1 1)] (set s'3)))) 2) (and (in 1 (.. 0 1)) (and (== x 1) (== t (was t)))))))
+-----
+error: simple.qed, line 9: `refines` does not support a value here that may be a copy of an actor
+ --> 8:9
+  |
+8 | refines "simple.qed" where t means Named[t]
+  |         ^^^^^^^^^^^^
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== t ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== t (was t))) (and (!= (set-for (fold s'4 (was t) [i'5 in (.. 1 1)] (set s'4)) [q'3 in Names]) {}) (and (in 1 (.. 0 1)) (and (== x 1) (== t (was t)))))))
+-----
+error: simple.qed, line 9: `refines` does not support a value here that may be a copy of an actor
+ --> 8:9
+  |
+8 | refines "simple.qed" where t means Named[t]
+  |         ^^^^^^^^^^^^
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== t ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== t (was t))) (and (!= (call closure (set-for (fold s'4 (was t) [i'5 in (.. 1 1)] (set s'4)) [q'3 in Names])) {}) (and (in 1 (.. 0 1)) (and (== x 1) (== t (was t)))))))
+-----
+error: simple.qed, line 9: `refines` does not support a value here that may be a copy of an actor
+ --> 8:9
+  |
+8 | refines "simple.qed" where t means Named[t]
+  |         ^^^^^^^^^^^^
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== t ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== t (was t))) (and (!= (. Two a) 1) (and (in 1 (.. 0 1)) (and (== x 1) (== t (was t)))))))
+-----
+error: simple.qed, line 9: `refines` does not support a value here that may be a copy of an actor
+ --> 8:9
+  |
+8 | refines "simple.qed" where t means Named[t]
+  |         ^^^^^^^^^^^^
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== t ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== t (was t))) (and (!= ([] 1 1) 1) (and (in 1 (.. 0 1)) (and (== x 1) (== t (was t)))))))
+-----
+error: simple.qed, line 9: `refines` does not support a value here that may be a copy of an actor
+ --> 8:9
+  |
+8 | refines "simple.qed" where t means Named[t]
+  |         ^^^^^^^^^^^^
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== t ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== t (was t))) (and (== (call len (set-for q'3 [q'3 in (call first Names)])) 1) (and (in 1 (.. 0 1)) (and (== x 1) (== t (was t)))))))
+-----
+error: simple.qed, line 9: `refines` does not support a value here that may be a copy of an actor
+ --> 8:9
+  |
+8 | refines "simple.qed" where t means Named[t]
+  |         ^^^^^^^^^^^^
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== t ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== t (was t))) (and (!= (call closure (set (tuple (was t) ([] Named (was t))))) {}) (and (in 1 (.. 0 1)) (and (== x 1) (== t (was t)))))))
+-----
+error: simple.qed, line 9: `refines` does not support copies of an actor in a set with their ids
+ --> 8:9
+  |
+8 | refines "simple.qed" where t means Named[t]
+  |         ^^^^^^^^^^^^
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== t ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== t (was t))) (and (== (call len (call closure (set (tuple (was t) 1)))) 1) (and (in 1 (.. 0 1)) (and (== x 1) (== t (was t)))))))
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== ([] Named t) ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== ([] Named t) (was ([] Named t)))) (and (== (call len (call closure (set (tuple (was ([] Named t)) 1)))) 1) (and (in 1 (.. 0 1)) (and (== x 1) (== ([] Named t) (was ([] Named t))))))))
+looks at the kinds of values 3 times
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== t ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== t (was t))) (and (call reachable (set (tuple (was t) 1)) ([] Named (was t)) 1) (and (in 1 (.. 0 1)) (and (== x 1) (== t (was t)))))))
+-----
+error: simple.qed, line 9: `refines` does not support copies of an actor in a set with their ids
+ --> 8:9
+  |
+8 | refines "simple.qed" where t means Named[t]
+  |         ^^^^^^^^^^^^
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== t ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== t (was t))) (and (!= (fold s'2 (was t) [i'3 in (.. 1 1)] (set s'2)) (was t)) (and (in 1 (.. 0 1)) (and (== x 1) (== t (was t)))))))
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== ([] Named t) ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== ([] Named t) (was ([] Named t)))) (and (!= (fold s'2 (was ([] Named t)) [i'3 in (.. 1 1)] (set s'2)) (was ([] Named t))) (and (in 1 (.. 0 1)) (and (== x 1) (== ([] Named t) (was ([] Named t))))))))
+looks at the kinds of values 4 times
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== t ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== t (was t))) (and (!= (map 1: (if (== (was x) 0) (was t) ([] Named (was t)))) (map 1: (was t))) (and (in 1 (.. 0 1)) (and (== x 1) (== t (was t)))))))
+-----
+error: simple.qed, line 9: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 8:9
+  |
+8 | refines "simple.qed" where t means Named[t]
+  |         ^^^^^^^^^^^^
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== t ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== t (was t))) (and (!= (tuple 1 (if (== (was x) 0) (was t) ([] Named (was t)))) (tuple 1 (was t))) (and (in 1 (.. 0 1)) (and (== x 1) (== t (was t)))))))
+-----
+error: simple.qed, line 9: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 8:9
+  |
+8 | refines "simple.qed" where t means Named[t]
+  |         ^^^^^^^^^^^^
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== t ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== t (was t))) (and (!= (tuple (if (== (was x) 0) (was t) ([] Named (was t))) 1) (tuple (was t) 1 1)) (and (in 1 (.. 0 1)) (and (== x 1) (== t (was t)))))))
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== ([] Named t) ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== ([] Named t) (was ([] Named t)))) (and (!= (tuple (if (== (was x) 0) (was ([] Named t)) ([] Named (was ([] Named t)))) 1) (tuple (was ([] Named t)) 1 1)) (and (in 1 (.. 0 1)) (and (== x 1) (== ([] Named t) (was ([] Named t))))))))
+looks at the kinds of values 2 times
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== t ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== t (was t))) (and (!= (neg (was x)) 1) (and (in 1 (.. 0 1)) (and (== x 1) (== t (was t)))))))
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== ([] Named t) ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== ([] Named t) (was ([] Named t)))) (and (!= (neg (was x)) 1) (and (in 1 (.. 0 1)) (and (== x 1) (== ([] Named t) (was ([] Named t))))))))
+looks at the kinds of values 2 times
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== t ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== t (was t))) (and (== (call len (call with {} (was t))) 1) (and (in 1 (.. 0 1)) (and (== x 1) (== t (was t)))))))
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== ([] Named t) ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== ([] Named t) (was ([] Named t)))) (and (== (call len (call with {} (was ([] Named t)))) 1) (and (in 1 (.. 0 1)) (and (== x 1) (== ([] Named t) (was ([] Named t))))))))
+looks at the kinds of values 3 times
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== t ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== t (was t))) (and (!= (call Yes n: (was x)) No) (and (in 1 (.. 0 1)) (and (== x 1) (== t (was t)))))))
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== ([] Named t) ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== ([] Named t) (was ([] Named t)))) (and (!= (call Yes n: (was x)) No) (and (in 1 (.. 0 1)) (and (== x 1) (== ([] Named t) (was ([] Named t))))))))
+looks at the kinds of values 2 times
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== t ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== t (was t))) (and (!= (if (== (was x) 0) 1 ana) (. Two a)) (and (in 1 (.. 0 1)) (and (== x 1) (== t (was t)))))))
+-----
+const Names = (set ana ben)
+const Two = (tuple 3 ana)
+type Reply = Yes(n: 0..1) | No
+actor Client count 2:
+actor Named in Names:
+var x: 0..1 = 0
+var t: Names = ana
+expect "starts like simple.qed": (and (== x 0) (== ([] Named t) ana))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== ([] Named t) (was ([] Named t)))) (and (!= (if (== (was x) 0) 1 ana) (. Two a)) (and (in 1 (.. 0 1)) (and (== x 1) (== ([] Named t) (was ([] Named t))))))))
+looks at the kinds of values 2 times

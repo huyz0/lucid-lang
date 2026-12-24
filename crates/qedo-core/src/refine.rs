@@ -589,6 +589,9 @@ impl Simple<'_> {
         if !self.strict && self.own.members.is_empty() {
             return None;
         }
+        if self.strict {
+            return self.sure(e, env);
+        }
         let whole = || self.own.typed(&self.ty_of(e, env)?);
         self.own.seeing(e, &self.seen(env, true)).or_else(whole)
     }
@@ -644,16 +647,13 @@ impl Simple<'_> {
     /// Copies in a set are not equal to their ids. That may be different for
     /// what a variable means, so a comparison like that is refused.
     fn odd(&self, op: BinaryOp, lhs: &Expr, rhs: &Expr, env: &Env) -> Res<bool> {
-        let kinds = [lhs, rhs].map(|e| self.kind(e, env));
-        if kinds.iter().flatten().any(|kind| self.own.mixed(kind)) {
-            return Ok(true);
-        }
         let member = matches!(op, BinaryOp::In | BinaryOp::NotIn);
-        let [Some(a), Some(b)] = kinds else {
-            return Ok(false);
+        let [Some(a), Some(b)] = [lhs, rhs].map(|e| self.kind(e, env)) else {
+            self.clear(None, lhs.span)?;
+            return Ok(self.varies(lhs, env) || self.varies(rhs, env));
         };
         let Some(b) = (if member { b.inside() } else { Some(b) }) else {
-            return Ok(false);
+            return Ok(true);
         };
         // A copy of `actor A in S` equals its member of `S`.
         let is = |k: &Kind, other| match k {
@@ -662,26 +662,71 @@ impl Simple<'_> {
             }
             _ => false,
         };
-        if a.fits(&b) || is(&a, &b) || !member && is(&b, &a) {
-            return Ok(false);
+        let (a, b) = (a.parts(), b.parts());
+        let mut fine = !a.is_empty() && !b.is_empty();
+        for a in &a {
+            for b in &b {
+                if !is(a, b) && (member || !is(b, a)) {
+                    fine &= a.fits(b) && ![a, b].iter().any(|k| self.own.mixed(k));
+                    if self.strict && self.own.confuses(a, b) {
+                        let what =
+                            "a comparison of copies of an actor with ids that they do not equal";
+                        return self.unsupported(lhs.span, what);
+                    }
+                }
+            }
         }
-        if self.strict && self.own.ids_in(a).fits(&self.own.ids_in(b)) {
-            let what = "a comparison of copies of an actor with ids that they do not equal";
-            return self.unsupported(lhs.span, what);
+        Ok(!fine)
+    }
+
+    /// The same for values that the simpler model puts in one set, where a copy
+    /// is never equal to its id.
+    fn apart(&self, kinds: impl IntoIterator<Item = Option<Kind>>, span: Span) -> Res<bool> {
+        let mut known: Vec<Kind> = vec![];
+        let mut odd = false;
+        for kind in kinds {
+            self.clear(kind.as_ref(), span)?;
+            let Some(kind) = kind else { continue };
+            odd |= self.own.mixed(&kind) || known.iter().any(|k| !kind.fits(k));
+            if self.strict && known.iter().any(|k| self.own.confuses(&kind, k)) {
+                return self.unsupported(span, "copies of an actor in a set with their ids");
+            }
+            if !known.contains(&kind) {
+                known.push(kind);
+            }
         }
-        Ok(true)
+        Ok(odd)
+    }
+
+    /// An error if a value may be a copy of an actor or its id where these
+    /// differ, and nothing says which one it is.
+    fn clear(&self, kind: Option<&Kind>, span: Span) -> Res<()> {
+        if kind.is_none() && self.strict && !self.own.members.is_empty() {
+            return self.unsupported(span, "a value here that may be a copy of an actor");
+        }
+        Ok(())
+    }
+
+    /// The same for a set of many values of one kind.
+    fn many(&self, kind: Option<Kind>, span: Span) -> Res<bool> {
+        self.apart([kind.clone(), kind], span)
+    }
+
+    /// The same for the ends of the pairs in a relation, and `others`.
+    fn pairs(&self, edges: &Expr, env: &Env, others: &[&Expr]) -> Res<bool> {
+        let mut kinds: Vec<_> = others.iter().map(|e| self.kind(e, env)).collect();
+        match self.kind(edges, env).and_then(Kind::inside) {
+            Some(Kind::Tuple(ends)) => {
+                kinds.extend(ends.iter().chain(&ends).cloned().map(Some));
+            }
+            other => kinds.push(other),
+        }
+        self.apart(kinds, edges.span)
     }
 
     /// Whether the simpler model itself has values of several kinds here.
     fn varies(&self, e: &Expr, env: &Env) -> bool {
         self.kind(e, env).is_some_and(|kind| self.own.mixed(&kind))
-    }
-
-    /// The same for both ends of the pairs of a relation.
-    fn ends_vary(&self, edges: &Expr, env: &Env) -> bool {
-        let differ = |ends: &[Kind]| matches!(ends, [a, b] if !a.fits(b) && !b.fits(a));
-        let kind = self.kind(edges, env).and_then(Kind::inside);
-        self.varies(edges, env) || matches!(kind, Some(Kind::Tuple(ends)) if differ(&ends))
     }
 
     /// Whether some constant or variable is of another kind in the detailed
@@ -2180,7 +2225,7 @@ impl Simple<'_> {
         let to = self.own.typed(ty);
         let may_be = |actor: &String| match kind {
             Some(Kind::Copy(own)) => own == actor,
-            Some(Kind::Mixed) | None => {
+            Some(Kind::Mixed(_)) | None => {
                 let ids = self.own.ids(actor).zip(to.as_ref());
                 ids.is_none_or(|(ids, to)| ids.fits(to) || self.own.mixed(to))
             }
@@ -2559,20 +2604,25 @@ impl Simple<'_> {
             },
             ExprKind::Tuple(es) => ExprKind::Tuple(self.exprs(es, env)?),
             ExprKind::List(es) => ExprKind::List(self.exprs(es, env)?),
+            _ => return self.collection(e, env),
+        };
+        Ok(self.mk(kind))
+    }
+
+    /// The same for expressions that go through a collection or make one. This
+    /// is apart because each level of an expression takes space on the stack.
+    #[inline(never)]
+    fn collection(&mut self, e: &Expr, env: &Env) -> Res<Expr> {
+        let kind = match &e.kind {
             ExprKind::Set(es) => {
-                let mut odd = false;
-                for pair in es.windows(2) {
-                    odd |= self.odd(BinaryOp::Eq, &pair[0], &pair[1], env)?;
-                }
+                let odd = self.apart(es.iter().map(|e| self.kind(e, env)), e.span)?;
                 let es = self.exprs(es, env)?;
                 let set = self.mk(ExprKind::Set(es));
                 return Ok(if odd { set } else { self.looked(set) });
             }
             ExprKind::MapLit(pairs) => {
-                let mut odd = pairs.len() < 2;
-                for pair in pairs.windows(2) {
-                    odd |= self.odd(BinaryOp::Eq, &pair[0].0, &pair[1].0, env)?;
-                }
+                let keys = pairs.iter().map(|(k, _)| self.kind(k, env));
+                let odd = self.apart(keys, e.span)? || pairs.len() < 2;
                 let mut new = vec![];
                 for (k, v) in pairs {
                     new.push((self.expr(k, env)?, self.expr(v, env)?));
@@ -2596,7 +2646,8 @@ impl Simple<'_> {
                     e.transpose()
                 };
                 let (value, filter) = (inside(value)?, inside(filter)?);
-                let odd = *kind == CollectionKind::List || self.varies(element, &inner);
+                let odd = *kind == CollectionKind::List
+                    || self.many(self.kind(element, &inner), element.span)?;
                 let all = ExprKind::Comprehension {
                     kind: *kind,
                     element: self.boxed(element, &inner)?,
@@ -2615,17 +2666,23 @@ impl Simple<'_> {
                 filter,
                 body,
             } if *kind != QuantKind::ForEach => {
+                // A list can hold what is one key of a map twice.
+                let list = !matches!(self.kind(domain, env), Some(Kind::Set(_)));
+                let one = self.kind(domain, env).and_then(Kind::inside);
+                let odd = *kind != QuantKind::Map || !list || self.many(one, domain.span)?;
                 let item = self.item(domain, env);
                 let domain = self.boxed(domain, env)?;
                 let (names, inner) = self.bind(names, item, env);
                 let filter = filter.as_ref().map(|e| self.boxed(e, &inner));
-                ExprKind::Quantifier {
+                let all = ExprKind::Quantifier {
                     kind: *kind,
                     names,
                     domain,
                     filter: filter.transpose()?,
                     body: self.boxed(body, &inner)?,
-                }
+                };
+                let all = self.mk(all);
+                return Ok(if odd { all } else { self.looked(all) });
             }
             ExprKind::Fold {
                 result,
@@ -2797,11 +2854,14 @@ impl Simple<'_> {
         };
         // `with(s, e)` looks for `e` in `s`.
         let odd = match (f.name.as_str(), args) {
-            ("with" | "without", [s, e]) => self.odd(BinaryOp::In, &e.value, &s.value, env)?,
-            ("closure", [edges]) => self.ends_vary(&edges.value, env),
+            ("with", [s, one]) => {
+                let held = self.kind(&s.value, env).and_then(Kind::inside);
+                self.apart([held, self.kind(&one.value, env)], e.span)?
+            }
+            ("without", [s, e]) => self.odd(BinaryOp::In, &e.value, &s.value, env)?,
+            ("closure", [edges]) => self.pairs(&edges.value, env, &[])?,
             ("reachable", [edges, from, to]) => {
-                self.ends_vary(&edges.value, env)
-                    || self.odd(BinaryOp::Eq, &from.value, &to.value, env)?
+                self.pairs(&edges.value, env, &[&from.value, &to.value])?
             }
             _ => true,
         };

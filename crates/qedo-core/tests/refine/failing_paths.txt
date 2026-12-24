@@ -32,7 +32,7 @@ actor P:
 var x: 0..30 = 0
 refines "simple.qed" where P is at start means true
 =====
-error: a step of `P` in simple.qed has too many paths
+error: the process of `P` in simple.qed has too many paths
  --> 2:9
   |
 2 | refines "simple.qed" where P is at start means true

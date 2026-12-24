@@ -1409,6 +1409,16 @@ refines \"simple.qed\" where Boss means {boss}
     }
 }
 
+/// `without` looks for a value of another kind.
+#[test]
+fn a_set_without_another_kind() {
+    let simple = "const Boss = 1\nexpect \"r\": always without({1, 2}, Boss) == {2}\n";
+    let detailed = "actor Client count 2\nrefines \"simple.qed\" where Boss means Client[1]\n";
+    let reports = format!("{:?}", reports(simple, detailed));
+    let message = "the simpler model compares Client[1] with {1, 2} here";
+    assert!(reports.contains(message), "{reports}");
+}
+
 /// `reachable` names two values of different kinds.
 #[test]
 fn a_path_from_another_kind() {
@@ -1845,9 +1855,9 @@ fn a_match_on_a_value_that_may_be_a_copy() {
         )
     };
     for value in [
-        "same(me)",
-        "(same(me), 1)[0]",
-        "(choose c in {same(me)}: true)",
+        "(me if n == 0 else me.id)",
+        "((me if n == 0 else me.id), 1)[0]",
+        "(choose c in {me, me.id}: true)",
         "(fold t from me for x in Names: x)",
         "(fold t from me.id for x in Client: x)",
     ] {
@@ -1855,8 +1865,68 @@ fn a_match_on_a_value_that_may_be_a_copy() {
         let error = refines(&simple, &simple).unwrap_err();
         assert!(error.contains("may be a copy of an actor"), "{error}");
     }
-    for value in ["me", "same(me.id)", "(fold t from ana for x in Names: x)"] {
+    for value in [
+        "me",
+        "same(me)",
+        "(same(me), 1)[0]",
+        "(choose c in {same(me)}: true)",
+        "same(me.id)",
+        "(fold t from ana for x in Names: x)",
+    ] {
         let simple = model(value);
         assert_eq!(refines(&simple, &simple), Ok([true, true]), "{simple}");
+    }
+}
+
+/// A variable with ids may mean one with copies. No rule can tell then what a
+/// value that may be either is in the simpler model.
+#[test]
+fn a_value_that_may_be_a_copy_or_its_id() {
+    let refined = |value: &str| {
+        let head = "const Names = {ana, ben}\nvar n: 0..1 = 0\nvar m: map Names to Names = \
+             (map k in Names: ana)\ndef same(x: Names) = x\nactor Client in Names:\n    \
+             action Go:\n        ";
+        let simple = format!("{head}n = 1 if {value} else 0\n");
+        assert_eq!(refines(&simple, &simple), Ok([true, true]), "{simple}");
+        let detailed = simple.clone()
+            + "refines \"simple.qed\" where m means (map k in Names: Client[m[k]])\n";
+        reports(&simple, &detailed)
+    };
+    for value in [
+        "m == (map k in Names: same(me))",
+        "m == (map k in Names: me)",
+        "m == (map k in Names: (me if n == 0 else me.id))",
+        "m == {ana: (me if n == 0 else me.id), ben: m[ben]}",
+        "len({m[ana], (me if n == 0 else me.id)}) == 1",
+        "len({m[ana], me}) == 1",
+        "len(with({m[ana]}, same(me))) == 1",
+    ] {
+        let error = refined(value).unwrap_err();
+        assert!(error.contains("copies of an actor"), "{value}: {error}");
+    }
+    let all = refined("(me if n == 1 else me.id) in {m[ana]}").unwrap();
+    let failed = format!("{:?}", all[0].results);
+    assert!(failed.contains("which are different kinds"), "{failed}");
+}
+
+/// What the simpler model itself puts in one set stays as it is.
+#[test]
+fn a_set_of_several_kinds_with_none() {
+    let head =
+        "actor Client count 2\nconst Names = {ana, ben}\nactor Named in Names\nvar x: 0..1 = 0\n";
+    for set in [
+        "{1, none, Client[1]}",
+        "{1: 1, none: 1, Client[1]: 1}",
+        "{q for q in {1, none, Client[1]}}",
+        "{1, none, true}",
+        "with({1, none}, Client[1])",
+        "(map q in [1, none, Client[1]]: 1)",
+    ] {
+        let simple =
+            format!("{head}const Boss = ana\naction Go:\n    when len({set}) == 3\n    x = 1\n");
+        let detailed = format!(
+            "{head}action Go:\n    x = 1\nrefines \"simple.qed\" where Boss means Named[ana]\n"
+        );
+        assert_eq!(failures(&simple, &detailed), [""; 0], "{simple}");
     }
 }

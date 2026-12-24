@@ -614,6 +614,7 @@ action Go:
   n = 2
 expect "starts like simple.qed": (and (and (all [me'2 in Worker] (== ([] (map-of [c'1 in Worker] (. c'1 v)) me'2) 0)) (== n 0)) (== 0 0))
 expect "each step is a step of simple.qed": (always (or (and (and (and (== (map-of [c'1 in Worker] (. c'1 v)) (was (map-of [c'1 in Worker] (. c'1 v)))) (== n (was n))) (== 0 (was 0))) (== 1 (was 1))) (and (!= (was n) 1) (and (in 2 (.. 0 3)) (and (and (and (== (map-of [c'1 in Worker] (. c'1 v)) (was (map-of [c'1 in Worker] (. c'1 v)))) (== n 2)) (== 0 (was 0))) (== 1 (was 1)))))))
+looks at the kinds of values 2 times
 -----
 const Names = (set ana ben)
 actor Client count 2:
