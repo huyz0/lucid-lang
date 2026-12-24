@@ -203,6 +203,50 @@ export async function testDebugger(page: Page) {
   await at("2. Transfer[1] ran step read_bob");
   await press("stop");
 
+  // Another tab shows its own step, and F10 is for the debugger alone.
+  await own.getByRole("button").click();
+  await at("0. initial state");
+  await press("next");
+  await at("1. Transfer[1] ran step start");
+  assert.equal(await marked.count(), 1);
+  await page.click("#inspect");
+  assert.equal(await marked.count(), 0);
+  await page.keyboard.press("F10");
+  await page.click("#debugTab");
+  await at("1. Transfer[1] ran step start");
+  assert.match(await marked.innerText(), /a = alice/);
+
+  // On a phone a step does not scroll the page. The code scrolls to it.
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.locator("#debugTab").scrollIntoViewIfNeeded();
+  const main = page.locator("main");
+  await main.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+  });
+  const before = await main.evaluate((node) => node.scrollTop);
+  assert.ok(before > 0);
+  await press("stepBack");
+  await at("0. initial state");
+  await press("next");
+  await at("1. Transfer[1] ran step start");
+  assert.equal(await main.evaluate((node) => node.scrollTop), before);
+  if (size) await page.setViewportSize({ width: size.width, height: 420 });
+  await page.locator("#editor .cm-scroller").evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+  });
+  await press("stepBack");
+  await press("next");
+  await at("1. Transfer[1] ran step start");
+  const [code, line] = [
+    await page.locator("#editor .cm-scroller").boundingBox(),
+    await marked.boundingBox(),
+  ];
+  assert.ok(code && line);
+  assert.ok(line.y >= code.y && line.y + line.height <= code.y + code.height);
+  if (size) await page.setViewportSize(size);
+  await press("stop");
+
   // The line of a step is never folded, and its mark does not stay behind.
   await own.getByRole("button").click();
   await at("0. initial state");

@@ -147,6 +147,9 @@ export function placeBreakpoints(view: EditorView, items: Breakpoint[]) {
   view.dispatch({ effects: replace.of(items) });
 }
 
+/** How much of the code stays visible around a step. */
+const MARGIN = 60;
+
 /** Marks the line of a step, or none. */
 export function markStep(view: EditorView, line: number | null) {
   const { doc } = view.state;
@@ -155,14 +158,19 @@ export function markStep(view: EditorView, line: number | null) {
     return;
   }
   const { from } = doc.line(line);
-  const effects: StateEffect<unknown>[] = [
-    follow.of(line),
-    EditorView.scrollIntoView(from, { y: "nearest", yMargin: 60 }),
-  ];
+  const effects: StateEffect<unknown>[] = [follow.of(line)];
   foldedRanges(view.state).between(from, from, (a, b) => {
     if (a < from) effects.push(unfoldEffect.of({ from: a, to: b }));
   });
   view.dispatch({ effects });
+  // Only the code scrolls. On a phone the page would scroll away from the
+  // debugger too.
+  const { scrollDOM } = view;
+  const block = view.lineBlockAt(from);
+  const top = block.top + view.documentPadding.top;
+  const least = top + block.height + MARGIN - scrollDOM.clientHeight;
+  if (top - MARGIN < scrollDOM.scrollTop) scrollDOM.scrollTop = top - MARGIN;
+  else if (least > scrollDOM.scrollTop) scrollDOM.scrollTop = least;
 }
 
 /** `changed` runs when the person sets or removes a breakpoint. */

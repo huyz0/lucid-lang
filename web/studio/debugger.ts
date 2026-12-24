@@ -434,6 +434,14 @@ export function createDebugger(options: Options) {
     await draw();
   }
 
+  const visible = () => $("preview").classList.contains("debugging");
+
+  /** Marks the line of the step, unless another tab shows something else. */
+  function mark() {
+    const line = running && visible() ? frames[frame]?.line : 0;
+    options.mark(line || null);
+  }
+
   async function draw() {
     const mine = ++turn;
     const shown = frames[frame];
@@ -479,7 +487,7 @@ export function createDebugger(options: Options) {
       if (same && same === input)
         input.setSelectionRange(selectionStart ?? null, selectionEnd ?? null);
     }
-    options.mark(shown.line || null);
+    mark();
     $("debugStatus").textContent = [shown.name, notice].join(". ");
   }
 
@@ -848,7 +856,14 @@ export function createDebugger(options: Options) {
   document.addEventListener(
     "keydown",
     (e) => {
-      if (!running || e.key !== "F10" || e.ctrlKey || e.metaKey || e.shiftKey)
+      if (
+        !running ||
+        !visible() ||
+        e.key !== "F10" ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.shiftKey
+      )
         return;
       if (document.querySelector("dialog[open]")) return;
       e.preventDefault();
@@ -862,7 +877,14 @@ export function createDebugger(options: Options) {
     sync,
     end,
     /** The tab was opened. */
-    shown: render,
+    shown() {
+      if (running) mark();
+      else render();
+    },
+    /** Another tab was opened. The run stays where it is. */
+    hidden() {
+      if (running) mark();
+    },
     get running() {
       return running;
     },

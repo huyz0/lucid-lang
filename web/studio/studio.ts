@@ -394,8 +394,11 @@ const builder = createBuilder({
   },
 });
 function building(on: boolean) {
-  $("preview").classList.remove("debugging");
-  $("debugTab").classList.remove("active");
+  if ($("preview").classList.contains("debugging")) {
+    $("preview").classList.remove("debugging");
+    $("debugTab").classList.remove("active");
+    debug.hidden();
+  }
   $("preview").classList.toggle("building", on);
   $("buildTab").classList.toggle("active", on);
   if (on) {
