@@ -74,8 +74,19 @@ to the workspace source for testing before a package build.
 ### Build integration and diagnostics
 
 Run the generator once per annotated file. Without `-o` it prints the adapter.
-Keep generated files separate from the annotated input. Run generation before
-compiling tests, or check in the outputs with a freshness test. This repository
+Keep generated files separate from the annotated input. Run `qedo bind` with
+`-o` again after each change of the model. It replaces an empty file or an
+adapter that it wrote before, and refuses to replace any other file. Run
+generation before compiling tests, or check in the outputs and let CI find old
+ones:
+
+```sh
+qedo bind jar.qed -o binding_test.go --check
+```
+
+With `--check` nothing is written. The command exits with 0 when the file is up
+to date and 1 when it is missing or old. Line endings don't matter, but other
+changes do, so exclude adapters from your formatter. This repository
 takes the second approach. The checker integration test invokes the executable
 and compares every generated bank file, normalizing platform line endings.
 

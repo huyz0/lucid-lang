@@ -15,9 +15,9 @@ usage: qedo check [--json] [--workers N] [--time-limit T] [--progress]
        qedo extract <source> [--model NAME] [-o <model.qed>]
        qedo instrument <model.qed> [--attach file.attach.yaml] --impl TYPE --action KEY [--actor-id NAME] -o NEW_FILE
        qedo instrument [model] <source> [--model NAME] [--impl <type> --action <Actor.action>] [--write|--check]
-       qedo bind [model] <source> [--model NAME] [-o <file>]
+       qedo bind [model] <source> [--model NAME] [-o <file> [--check]]
        qedo attach <model.qed> --to <source> [--host TYPE] [--reset NAME] [--observe NAME] [--package NAME] [--inline] [-o file]
-       qedo bind <model.qed> [--attach file.attach.yaml] [-o file]
+       qedo bind <model.qed> [--attach file.attach.yaml] [-o file [--check]]
        qedo locations <model.qed>
        qedo lsp
        qedo dap

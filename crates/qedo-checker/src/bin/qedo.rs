@@ -22,7 +22,8 @@
 //! - `qedo schedules model --action Actor.action` emits bounded actor schedules.
 //! - `qedo extract source [-o model.qed]` emits a model from inline contracts.
 //! - `qedo instrument [model.qed] source [--write|--check]` refreshes commit events.
-//! - `qedo bind [model.qed] source [-o file]` generates a typed test adapter.
+//! - `qedo bind [model.qed] source [-o file [--check]]` generates a typed test
+//!   adapter, or checks that the one in the file is up to date.
 //! - `qedo tests [--negative] [--cover steps|states|transitions] [--max N] [-o file]
 //!   model.qed` writes test cases generated from a model.
 
@@ -527,26 +528,44 @@ fn tests_cmd(rest: &[String]) -> ExitCode {
 
 #[path = "qedo/bind.rs"]
 mod bind;
+#[path = "qedo/output.rs"]
+mod output;
 
 fn bind_cmd(rest: &[String]) -> ExitCode {
-    let Some(args) = parse_args(rest, &[], &["-o", "--model", "--attach"]) else {
+    let Some(args) = parse_args(rest, &["--check"], &["-o", "--model", "--attach"]) else {
         return usage();
     };
+    let out = args.value("-o");
+    if args.flag("--check") && out.is_none() {
+        return usage();
+    }
+    let text = match adapter(&args) {
+        Ok(text) => text,
+        Err(code) => return code,
+    };
+    match out {
+        Some(path) => output::Output { path, text: &text }.finish(args.flag("--check")),
+        None => {
+            print!("{text}");
+            ExitCode::SUCCESS
+        }
+    }
+}
+
+/// The adapter between generated tests and the code of a model.
+fn adapter(args: &Args) -> Result<String, ExitCode> {
     #[cfg(not(target_family = "wasm"))]
     if args.model_path().is_some() {
-        return attach::run(args, false);
+        return attach::generated(args, false);
     }
     if args.value("--attach").is_some() {
-        return usage();
+        return Err(usage());
     }
-    let (path, source) = match args.files.as_slice() {
-        [path] => (path, path),
-        [path, source] => (path, source),
-        _ => return usage(),
-    };
-    bind::generate(&args, path, source)
-        .err()
-        .unwrap_or(ExitCode::SUCCESS)
+    match args.files.as_slice() {
+        [path] => bind::adapter(args, path, path),
+        [path, source] => bind::adapter(args, path, source),
+        _ => Err(usage()),
+    }
 }
 
 fn instrument_cmd(rest: &[String]) -> ExitCode {

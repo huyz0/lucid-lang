@@ -81,26 +81,37 @@ pub fn discover(rest: &[String]) -> ExitCode {
     if args.value("--to").is_none() {
         return usage();
     }
-    run(args, true)
-}
-
-pub fn run(args: Args, discover: bool) -> ExitCode {
-    let [path] = args.files.as_slice() else {
-        return usage();
+    let config = match generated(&args, true) {
+        Ok(text) => text,
+        Err(code) => return code,
     };
-    if !path.ends_with(".qed") || args.value("--model").is_some() {
-        return usage();
-    }
-    let Ok((text, m)) = super::model(path, None) else {
-        return ExitCode::from(2);
+    // People edit the mapping, so it is never replaced.
+    let Some(out) = args.value("-o") else {
+        print!("{config}");
+        return ExitCode::SUCCESS;
     };
-    match generate(&args, path, &text, &m, discover) {
+    match fs::File::create_new(out).and_then(|mut f| f.write_all(config.as_bytes())) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("{path}: {e}");
+            eprintln!("{out}: {e}");
             ExitCode::from(2)
         }
     }
+}
+
+/// The adapter for a `.qed` model, or with `discover` its mapping.
+pub(super) fn generated(args: &Args, discover: bool) -> Result<String, ExitCode> {
+    let [path] = args.files.as_slice() else {
+        return Err(usage());
+    };
+    if !path.ends_with(".qed") || args.value("--model").is_some() {
+        return Err(usage());
+    }
+    let (text, m) = super::model(path, None)?;
+    generate(args, path, &text, &m, discover).map_err(|e| {
+        eprintln!("{path}: {e}");
+        ExitCode::from(2)
+    })
 }
 
 fn header(text: &str) -> Result<Option<String>, String> {
@@ -226,12 +237,12 @@ fn generate(
     text: &str,
     m: &qedo_checker::ir::Model,
     discover: bool,
-) -> Result<(), String> {
+) -> Result<String, String> {
     if let Some(ast) = annotated(text, args)? {
         if discover {
             return Err("use bindings --resolve for native annotations".into());
         }
-        return write_output(args, &native::adapter(Path::new(path), &ast, m)?);
+        return native::adapter(Path::new(path), &ast, m);
     }
     let config = if discover {
         let source = args.value("--to").unwrap();
@@ -267,7 +278,7 @@ fn generate(
     let (mapping, source, src) = load(path, &config)?;
     let lang = source.extension().and_then(|x| x.to_str()).unwrap_or("");
     let adapter = mapping.generate(m, lang, &src)?;
-    let output = if discover && args.flag("--inline") {
+    Ok(if discover && args.flag("--inline") {
         format!(
             "# @qedo.attach\n# {}# @qedo.end\n",
             config.replace('\n', "\n# ").trim_end_matches("# ")
@@ -276,16 +287,5 @@ fn generate(
         config
     } else {
         adapter
-    };
-    write_output(args, &output)
-}
-fn write_output(args: &Args, output: &str) -> Result<(), String> {
-    if let Some(out) = args.value("-o") {
-        fs::File::create_new(out)
-            .and_then(|mut f| f.write_all(output.as_bytes()))
-            .map_err(|e| format!("{out}: {e}"))?;
-    } else {
-        print!("{output}");
-    }
-    Ok(())
+    })
 }
