@@ -34,12 +34,12 @@ This is the debugger that [`qedo dap`](https://huyz0.github.io/qedo/docs/debug) 
 
 **Builder** draws the model and lets you change it there. The picture and the code are two views of one document: an edit in one shows in the other, and undo works across both. Click something in the picture to find its code, or a line of code to find its picture.
 
-| View | Shows | Use it to |
-| --- | --- | --- |
-| **State machine** | the values of one variable and the actions between them | add states, and draw an arrow to add an action |
-| **System** | actors and the channels between them | add actors and channels, and connect them to send and receive |
-| **Flow** | the steps of one process | add, move and nest steps, conditions and loops |
-| **Expressions** | a condition or rule as a tree | change one part without breaking the rest |
+| View              | Shows                                                   | Use it to                                                     |
+| ----------------- | ------------------------------------------------------- | ------------------------------------------------------------- |
+| **State machine** | the values of one variable and the actions between them | add states, and draw an arrow to add an action                |
+| **System**        | actors and the channels between them                    | add actors and channels, and connect them to send and receive |
+| **Flow**          | the steps of one process                                | add, move and nest steps, conditions and loops                |
+| **Expressions**   | a condition or rule as a tree                           | change one part without breaking the rest                     |
 
 Try `traffic-light.qed` for a state machine, `pipeline.qed` or `request-reply.qed` for a system, and the **Majority vote** lesson for expressions.
 
@@ -124,8 +124,10 @@ and so does `owner/name@branch`.
 - The link that Studio copies names a commit. GitHub also finds commits of
   forks under the address of the original, so such a link can show a version
   that the owners of the repository never had.
-- Only public repositories work. GitHub allows 60 requests an hour from one
-  address without signing in, and opening a repository takes about two.
+- On the site only public repositories work. A
+  [local Studio](#run-studio-on-your-own-computer) opens private ones too.
+  Without signing in, GitHub allows 60 requests an hour from one address, and
+  opening a repository takes about two.
 - Files over 1 MB, symbolic links, submodules and Git LFS files are not read.
   GitHub shortens the list of very large repositories, and Studio says so.
 
@@ -188,6 +190,11 @@ Studio opens in your browser. Press `Ctrl C` in the terminal to stop it.
 - The address contains a key that is new at each start. Do not share the
   address, and use the one that the terminal shows.
 - Only programs on your computer can reach Studio, and only with the key.
+- The local Studio also opens private GitHub repositories. Install
+  [`gh`](https://cli.github.com) and run `gh auth login` once. Studio asks `gh`
+  for its token when it needs it, only reads with it, and never shows it to the
+  page or saves it. The site opens only public repositories.
+- `npm start -- owner/name` opens a repository at once.
 - `npm start -- --port 8000` uses another port, from 1024 up, and `npm start -- --no-open`
   leaves the browser alone.
 

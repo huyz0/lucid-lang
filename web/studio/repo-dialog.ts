@@ -1,4 +1,5 @@
 import {
+  account,
   addressOf,
   modelFolders,
   openRepo,
@@ -10,6 +11,7 @@ import {
 } from "./github.ts";
 import type * as T from "./types.ts";
 import { elementOf } from "./guards.ts";
+import { local } from "./site.ts";
 
 const shown = 200;
 
@@ -34,8 +36,13 @@ export function installRepos({
   function show(start?: { at: Address; model?: string }) {
     modal(
       "Open a GitHub repository",
-      '<div id="repo"><label>Public repository<input id="repoAddress" required placeholder="owner/name or a GitHub address" autocomplete="off" spellcheck="false"></label>' +
-        '<small>Studio reads it straight from GitHub, which sees your IP address and what you open.</small><button class="primary" id="repoOpen">Open</button>' +
+      '<div id="repo"><label>' +
+        (local ? "Repository" : "Public repository") +
+        '<input id="repoAddress" required placeholder="owner/name or a GitHub address" autocomplete="off" spellcheck="false"></label>' +
+        (local
+          ? '<div id="account" role="status"></div><small>Studio only reads. It asks gh for your sign-in, and does not save it.</small>'
+          : "<small>Studio reads it straight from GitHub, which sees your IP address and what you open.</small>") +
+        '<button class="primary" id="repoOpen">Open</button>' +
         '<p id="repoStatus" role="status"></p><div id="repoModels" hidden><input id="repoFilter" type="search" placeholder="Filter by path" aria-label="Filter by path"><div id="repoList"></div></div></div>',
       () => {
         // Trying a link again still opens all that it names.
@@ -56,7 +63,16 @@ export function installRepos({
     const status = $("repoStatus");
     request.abort();
     function report(message: string, bad = false) {
-      status.textContent = message;
+      // GitHub can ask for an approval, on a page of its own.
+      const page = /^(.* )(https:\/\/github\.com\/\S+)$/.exec(message);
+      status.textContent = page?.[1] ?? message;
+      if (page?.[2]) {
+        const link = document.createElement("a");
+        link.href = link.textContent = page[2];
+        link.target = "_blank";
+        link.rel = "noopener";
+        status.append(link);
+      }
       status.classList.toggle("bad", bad);
     }
 
@@ -172,11 +188,57 @@ export function installRepos({
       return item;
     }
 
+    if (local) void showAccount($("account"));
     input.value = address;
     if (start) void open(start.at, start.model);
     else if (last) list(last, "");
   }
 
+  async function showAccount(place: HTMLElement) {
+    place.textContent = "Asking gh who is signed in…";
+    const again = document.createElement("button");
+    again.type = "button";
+    again.className = "border";
+    again.textContent = "Check again";
+    again.onclick = () => {
+      void showAccount(place);
+      // The button that had the focus is gone.
+      elementOf($("repoAddress"), HTMLInputElement).focus();
+    };
+    const closed = new AbortController();
+    dialog.addEventListener(
+      "close",
+      () => {
+        closed.abort();
+      },
+      { once: true },
+    );
+    let text: string;
+    try {
+      const { state, login } = await account(closed.signal);
+      if (state === "ready") {
+        place.textContent =
+          "Signed in" + (login ? " as " + login : "") + " with gh.";
+        return;
+      }
+      text =
+        state === "missing"
+          ? "To open private repositories, install gh from cli.github.com and run gh auth login in a terminal."
+          : "To open private repositories, run gh auth login in a terminal.";
+    } catch (error) {
+      if (closed.signal.aborted) return;
+      text = message(error);
+    }
+    const note = document.createElement("span");
+    note.textContent = text;
+    place.replaceChildren(note, again);
+  }
+
+  if (local) {
+    const label = "Open a GitHub repository";
+    $("openRepo").title = label;
+    $("openRepo").ariaLabel = label;
+  }
   $("openRepo").onclick = () => {
     show();
   };
