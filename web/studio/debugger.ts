@@ -1,18 +1,19 @@
-// Stepping through runs with the debugger of the `qedo` command, which runs in
-// the worker beside the checker. They talk in the Debug Adapter Protocol.
+// Stepping through runs with the debugger of the `qedo` command. It has a worker
+// of its own, which can be stopped without losing the results of the check. They talk in the Debug Adapter Protocol.
 import * as v from "valibot";
 import type { Breakpoint } from "./breakpoints.ts";
 import { required } from "./guards.ts";
 import { keys } from "./shortcuts.ts";
 import type * as T from "./types.ts";
+import type { Files } from "./worker.ts";
 
 /** A request to the debugger in the worker. */
 export interface DebugRequest {
   debug: number;
   command: string;
   arguments: Record<string, unknown>;
-  /** The model to debug, for the request that begins. */
-  source?: string;
+  /** For the request that begins, and whether it needs a check. */
+  model?: { source: string; files: Files; check: boolean };
 }
 /** Its messages, or why it broke down. */
 export type DebugAnswer =
@@ -79,13 +80,14 @@ type Frame = v.InferOutput<typeof answers.frames>["stackFrames"][number];
 
 /** How long the debugger may think, as long as a check. */
 const LIMIT = 15000;
-/** How long something new waits for it. */
+/** A watched expression that takes longer is given up with the session. */
 const PATIENCE = 1000;
 /** How many steps of a run and possible next steps are listed. */
 const MOST = 200;
 
 interface Question {
-  session: number;
+  /** How long the worker may take for it. */
+  most: number;
   /** The watched expression that it is about. */
   watch: string | undefined;
   resolve: (body: unknown) => void;
@@ -96,12 +98,9 @@ interface Options {
   $: (id: string) => HTMLElement;
   icon: T.Icon;
   source: () => string;
-  /** Sends to the worker of the last check, or to a new one. */
-  send: (request: DebugRequest) => void;
-  /** Gives up what the worker still does. The results stay or come back. */
-  interrupt: () => void;
-  /** The debugger cannot go on, and its worker is of no more use. */
-  broken: (why: string) => void;
+  /** The files that the last check read. */
+  files: () => Files;
+  createWorker: () => Worker;
   /** Shows the tab of the debugger. */
   show: () => void;
   breakpoints: () => Breakpoint[];
@@ -125,8 +124,9 @@ function el<K extends keyof HTMLElementTagNameMap>(
 export function createDebugger(options: Options) {
   const { $, icon } = options;
   const panel = $("debugger");
+  let worker: Worker | null = null;
   // What the worker has not answered, oldest first. It does one after the
-  // other, also for a session that is over.
+  // other.
   const waiting = new Map<number, Question>();
   let last = 0,
     timer = 0,
@@ -146,11 +146,6 @@ export function createDebugger(options: Options) {
   // A check is running, or it is over, or the debugger broke down after it.
   let state: "checking" | "ready" | "broken" = "checking";
   let choice: { models: T.Model[]; index: number } | null = null;
-  // What to begin with after the check that runs, and what to say then.
-  let next: Begin | null = null,
-    lasting = "";
-  // What the last session began with.
-  let begun: Begin | null = null;
   let about = "",
     notice = "",
     trouble = false,
@@ -165,38 +160,51 @@ export function createDebugger(options: Options) {
   function ask(
     command: string,
     args: Record<string, unknown> = {},
-    { source, watch }: { source?: string; watch?: string | undefined } = {},
+    {
+      model,
+      watch,
+    }: { model?: DebugRequest["model"]; watch?: string | undefined } = {},
   ): Promise<unknown> {
     const debug = ++last;
+    if (!worker) {
+      const created = options.createWorker();
+      created.onmessage = ({ data }: MessageEvent<DebugAnswer>) => {
+        if (worker === created) receive(data);
+      };
+      created.onerror = () => {
+        if (worker === created) fail("stopped unexpectedly");
+      };
+      worker = created;
+    }
+    const active = worker;
     return new Promise((resolve, reject) => {
-      waiting.set(debug, { session, watch, resolve, reject });
+      const most = model?.check ? 2 * LIMIT : LIMIT;
+      waiting.set(debug, { most, watch, resolve, reject });
       if (waiting.size === 1) limit();
-      options.send({
-        debug,
-        command,
-        arguments: args,
-        ...(source == null ? {} : { source }),
-      });
+      const request: DebugRequest = { debug, command, arguments: args };
+      if (model) request.model = model;
+      active.postMessage(request);
     });
   }
 
   /** Limits the time of the oldest question. The others only wait. */
   function limit() {
     clearTimeout(timer);
-    if (!waiting.size) return;
+    const [oldest] = waiting.values();
+    if (!oldest) return;
+    const { most } = oldest;
     since = performance.now();
     timer = window.setTimeout(() => {
       fail(
-        "took longer than 15 seconds",
-        "Reduce the model bounds, then validate again.",
+        `took longer than ${most / 1000} seconds`,
+        "Reduce the model bounds.",
       );
-    }, LIMIT);
+    }, most);
   }
 
   /** Takes what the worker says. */
   function receive(data: DebugAnswer) {
     const asked = waiting.get(data.debug);
-    // Asked before the worker was replaced.
     if (!asked) return;
     if ("crash" in data) {
       fail("stopped unexpectedly");
@@ -204,7 +212,6 @@ export function createDebugger(options: Options) {
     }
     waiting.delete(data.debug);
     limit();
-    if (asked.session !== session) return;
     let answer = () => {
       asked.reject(Error("The debugger gave no answer."));
     };
@@ -220,19 +227,24 @@ export function createDebugger(options: Options) {
     answer();
   }
 
-  function fail(what: string, advice = "Validate again.") {
-    const watch = giveUp();
-    if (watch != null) {
-      // The model is not to blame, so its results come back.
-      options.interrupt();
-      lasting = `The watched expression "${watch}" ${what}, so it is no longer watched.`;
-      end(lasting, true);
-      return;
-    }
-    const reason = `The debugger ${what}. ${advice}`;
-    state = "broken";
-    options.broken(reason);
-    end(reason, true);
+  /** The worker is of no more use. What it knew is asked again if needed. */
+  function dismiss() {
+    worker?.terminate();
+    worker = null;
+    clearTimeout(timer);
+    waiting.clear();
+  }
+
+  /** The oldest question is the one that the worker did not get over. */
+  function fail(what: string, advice = "") {
+    const watch = dropWatch();
+    dismiss();
+    if (watch == null) state = "broken";
+    const reason =
+      watch == null
+        ? `The debugger ${what}. ${advice}`
+        : `The watched expression "${watch}" ${what}, so it is no longer watched.`;
+    end(reason.trim(), true);
   }
 
   function unwatch(expression: string) {
@@ -240,51 +252,18 @@ export function createDebugger(options: Options) {
     if (at >= 0) watched.splice(at, 1);
   }
 
-  /** The worker is gone, and so are its answers. */
-  function abandon() {
-    clearTimeout(timer);
-    waiting.clear();
-  }
-
   /**
-   * Leaves the question that the worker does not get over, the oldest one. If
-   * it is about a watched expression, returns that and leaves it to be
-   * corrected. Otherwise each later session would hang in the same way.
+   * If the worker is at a watched expression, leaves that to be corrected.
+   * Otherwise each later session would hang in the same way.
    */
-  function giveUp() {
-    const [stuck] = waiting.values();
-    abandon();
-    const watch = stuck?.watch;
+  function dropWatch() {
+    const [oldest] = waiting.values();
+    const watch = oldest?.watch;
     if (watch != null) {
       unwatch(watch);
       typed ||= watch;
     }
     return watch;
-  }
-
-  /**
-   * Whether the worker is stuck with an old question. Something new then
-   * begins with another worker.
-   */
-  function busy() {
-    return waiting.size > 0 && performance.now() - since > PATIENCE;
-  }
-
-  /** Ends the session. A question that stays open is given up. */
-  function leave() {
-    const [open] = waiting.keys();
-    end();
-    if (open == null) return;
-    const rest = Math.max(0, since + PATIENCE - performance.now());
-    window.setTimeout(() => {
-      if (!waiting.has(open)) return;
-      const how = starting ? begun : null;
-      giveUp();
-      options.interrupt();
-      if (state === "checking") next = how;
-      else if (how) void begin(how);
-      else end();
-    }, rest);
   }
 
   /** Does one thing after the other. */
@@ -305,6 +284,8 @@ export function createDebugger(options: Options) {
 
   /** Forgets the session and everything that it was asked. */
   function forget() {
+    // Nothing new waits for an old question.
+    if (waiting.size) dismiss();
     turn++;
     session++;
     queue = Promise.resolve();
@@ -326,28 +307,17 @@ export function createDebugger(options: Options) {
 
   /** Takes the results of a check, or null while it runs. */
   function sync(models: T.Model[] | null, index = 0) {
-    // Its worker has been replaced, or it ended without results.
-    if (!models?.length) abandon();
-    else if (busy()) {
-      options.interrupt();
-      return;
-    }
+    if (!models) dismiss();
     choice = models?.length ? { models, index } : null;
-    // A debugger that broke down is not tried again on the same model.
-    if (state === "broken" && models) return;
     state = models ? "ready" : "checking";
-    const how = next;
-    const last = lasting;
-    next = null;
-    lasting = "";
-    if (models?.length && how) void begin(how);
-    else end(models ? last : "", !!models && !!last);
+    end();
   }
 
-  async function open(args: Record<string, unknown>) {
-    await ask("initialize", {}, { source: options.source() });
-    return ask("launch", { program: "model.qed", ...args });
-  }
+  const model = (check: boolean) => ({
+    source: options.source(),
+    files: options.files(),
+    check,
+  });
 
   const outdated = () => changed;
 
@@ -383,21 +353,13 @@ export function createDebugger(options: Options) {
     notice = "";
     trouble = false;
     starting = true;
-    begun = how;
+    if (state === "broken") state = "ready";
     const mine = turn;
     options.show();
     panel.replaceChildren(el("small", "Starting…", "debugNote"), stopButton());
-    if (busy()) {
-      abandon();
-      options.interrupt();
-      // The results are on their way again.
-      if (state === "checking") {
-        next = how;
-        return;
-      }
-    }
     try {
-      await open({ ...how });
+      await ask("initialize", {}, { model: model("result" in how) });
+      await ask("launch", { program: "model.qed", ...how });
       await sendBreakpoints();
       await ask("configurationDone");
       while (outdated()) await sendBreakpoints();
@@ -546,7 +508,8 @@ export function createDebugger(options: Options) {
 
   function stopButton() {
     const stop = button("X", "Stop debugging", () => {
-      leave();
+      if (performance.now() - since > PATIENCE) dropWatch();
+      end();
       (panel.querySelector("button") ?? $("debugTab")).focus();
     });
     stop.dataset.command = "stop";
@@ -811,7 +774,7 @@ export function createDebugger(options: Options) {
     own.append(el("small", "Loading…"));
     const title = required(own.firstElementChild, "title");
     try {
-      await ask("initialize", {}, { source: options.source() });
+      await ask("initialize", {}, { model: model(false) });
       const body = await ask("qedo/starts", { program: "model.qed" });
       if (mine !== turn || !own.isConnected) return;
       const { models } = v.parse(answers.starts, body);
@@ -871,7 +834,6 @@ export function createDebugger(options: Options) {
   );
 
   return {
-    receive,
     begin,
     sync,
     end,

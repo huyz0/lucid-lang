@@ -216,6 +216,14 @@ export async function testDebugger(page: Page) {
   assert.equal(await dots.count(), 2);
   // Undo of two quick edits brings back only what they deleted.
   const [kept] = await placed();
+  // So does undo of a line that was joined with the one above.
+  await page.locator("#editor .cm-line").nth(13).click();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Backspace");
+  assert.deepEqual(await placed(), [kept]);
+  await page.keyboard.press("Control+z");
+  assert.deepEqual(await placed(), [kept, 14]);
   await gutter(15);
   await page.locator("#editor .cm-line").nth(13).click();
   await page.keyboard.press("Control+Shift+k");
@@ -434,15 +442,6 @@ export async function testDebugger(page: Page) {
   });
   await own.getByRole("button").waitFor();
   assert.equal(await page.locator("#duration").innerText(), took);
-  await own.getByRole("button").click();
-  await watch.fill(slow);
-  await watch.press("Enter");
-  await section("Watch").locator("p", { hasText: slow }).waitFor();
-  await press("stop");
-  await panel.getByText("Loading…").waitFor();
-  await own.getByRole("button").waitFor();
-  assert.equal(await watch.count(), 0);
-
   // Nor does another model or another start. The page does not wait either.
   await own.getByRole("button").click();
   await panel.getByText("with N = 3 is yours").waitFor();

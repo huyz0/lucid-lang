@@ -51,7 +51,9 @@ function carried(items: Placed[], tr: Transaction) {
     const cut = cuts.some(([from, to]) => from <= at && at < to && to >= next);
     const moved = cut ? null : tr.changes.mapPos(at, 1, MapMode.TrackDel);
     const start = moved == null ? null : tr.newDoc.lineAt(moved).from;
-    if (start == null || lines.has(start)) lost.push(at);
+    // Without the line break before it, the line is part of the one above.
+    const joined = start != null && start < tr.changes.mapPos(at, -1);
+    if (start == null || joined || lines.has(start)) lost.push(at);
     // The debugger has not seen the new text yet.
     else lines.set(start, { at: start, refused: false });
   }

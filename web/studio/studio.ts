@@ -86,12 +86,7 @@ import {
 } from "./github.ts";
 import { installRepos } from "./repo-dialog.ts";
 import { installBindings } from "./bindings.ts";
-import {
-  createDebugger,
-  hasRun,
-  type DebugAnswer,
-  type DebugRequest,
-} from "./debugger.ts";
+import { createDebugger, hasRun } from "./debugger.ts";
 import type { Files } from "./worker.ts";
 import bytes from "./pkg/qedo_wasm_viz_bg.wasm?binary";
 const checkerModule = new WebAssembly.Module(bytes);
@@ -462,6 +457,9 @@ function open(file: Draft) {
 }
 function activate(file: Draft) {
   current = file;
+  // A replay shows itself.
+  if (file.report && $("preview").classList.contains("debugging"))
+    building(false);
   editor.set(file.source, file.state ?? undefined);
   list();
   validate();
@@ -1075,39 +1073,14 @@ const sourceBindings = installBindings({
     editor.revealLine(line);
   },
 });
-// What the last check read, for a worker that has to start again.
+// What the last check read, for the debugger.
 let checkedFiles: Files = {};
 const debug = createDebugger({
   $,
   icon,
   source: () => current.source,
-  send(request: DebugRequest) {
-    if (worker) {
-      worker.postMessage(request);
-      return;
-    }
-    // The check ran out of time, so its worker is gone.
-    listen(createWorker()).postMessage({ ...request, files: checkedFiles });
-  },
-  broken(why) {
-    worker?.terminate();
-    worker = null;
-    large = null;
-    model = null;
-    models = [];
-    $("model").hidden = true;
-    $("controls").replaceChildren();
-    $("results").replaceChildren();
-    errors([{ message: why }]);
-  },
-  interrupt() {
-    if (model) {
-      validate({ layout: shownGraph(model) });
-      return;
-    }
-    worker?.terminate();
-    worker = null;
-  },
+  files: () => checkedFiles,
+  createWorker,
   show: debugging,
   breakpoints: () => editor.breakpoints,
   place: (items) => {
@@ -1141,11 +1114,7 @@ function invalidate() {
 }
 function finish(label: string, kind: string) {
   clearTimeout(timeout);
-  // The worker of a check answers for its graph and its debugger.
-  if (!models.length) {
-    worker?.terminate();
-    worker = null;
-  }
+  if (!models.some((m) => m.check.explorer)) worker?.terminate();
   $("duration").textContent = Math.round(performance.now() - started) + " ms";
   $("badge").className = $("status").className = kind;
   $("badge").textContent = label;
@@ -1192,17 +1161,6 @@ function addDiagnostics(container: HTMLElement, items: T.Diagnostic[]) {
   }
 }
 let started: number;
-/** What the graph shows, for a check that comes back to it. */
-function shownGraph(model: T.Model): Resume {
-  return {
-    grouping,
-    zoom,
-    showLabels,
-    selected,
-    index: models.indexOf(model),
-    ...(large ? { explorer: large.snapshot() } : {}),
-  };
-}
 function saveLayout(
   remove = false,
   origin?: DOMMatrix,
@@ -1222,7 +1180,15 @@ function saveLayout(
     toast("Layout already saved in view");
     return;
   }
-  const resume = { ...shownGraph(model), ...(origin ? { origin } : {}) };
+  const resume = {
+    grouping,
+    zoom,
+    showLabels,
+    selected,
+    index: models.indexOf(model),
+    ...(large ? { explorer: large.snapshot() } : {}),
+    ...(origin ? { origin } : {}),
+  };
   current.layoutGroup = grouping;
   editor.apply(source);
   validate({ layout: resume });
@@ -1241,44 +1207,15 @@ function validate({ layout }: { layout?: Resume } = {}) {
     errors([{ message: "Enter a Qedo specification." }]);
     return;
   }
-  const active = listen(createWorker(), layout);
-  const run = (message: string | { source: string; files: Files }) => {
-    timeout = window.setTimeout(() => {
-      errors([
-        { message: "Check exceeded 15 seconds. Reduce the model bounds." },
-      ]);
-    }, 15000);
-    active.postMessage(message);
-  };
-  const { source, origin } = current;
-  if (origin) void sourceBindings.check(origin, source);
-  if (!origin || !missing(source, [], []).length) {
-    run(source);
-    return;
-  }
-  void modelFiles(origin, source).then((files) => {
-    if (worker !== active) return;
-    checkedFiles = files;
-    run({ source, files });
-  });
-}
-/** Takes the answers of a worker, as long as it is the latest. */
-function listen(active: Worker, layout?: Resume) {
-  worker = active;
-  active.onerror = () => {
-    if (worker !== active) return;
+  worker = createWorker();
+  worker.onerror = () => {
     errors([{ message: "Checker stopped unexpectedly. Try a smaller model." }]);
   };
-  active.onmessage = ({
+  const active = worker;
+  worker.onmessage = ({
     data,
-  }: MessageEvent<
-    T.CheckResult | import("./worker.ts").Projection | DebugAnswer
-  >) => {
+  }: MessageEvent<T.CheckResult | import("./worker.ts").Projection>) => {
     if (worker !== active) return;
-    if ("debug" in data) {
-      debug.receive(data);
-      return;
-    }
     if ("query" in data) return large?.receive(data);
     if (data.errors?.length) {
       errors(data.errors);
@@ -1328,7 +1265,25 @@ function listen(active: Worker, layout?: Resume) {
       layout,
     );
   };
-  return active;
+  const run = (message: string | { source: string; files: Files }) => {
+    timeout = window.setTimeout(() => {
+      errors([
+        { message: "Check exceeded 15 seconds. Reduce the model bounds." },
+      ]);
+    }, 15000);
+    active.postMessage(message);
+  };
+  const { source, origin } = current;
+  if (origin) void sourceBindings.check(origin, source);
+  if (!origin || !missing(source, [], []).length) {
+    run(source);
+    return;
+  }
+  void modelFiles(origin, source).then((files) => {
+    if (worker !== active) return;
+    checkedFiles = files;
+    run({ source, files });
+  });
 }
 /** Reads the files that `use` and `refines` name from the repository. */
 async function modelFiles(origin: Origin, source: string): Promise<Files> {
@@ -1566,9 +1521,8 @@ function showModel(m: T.Model, resume?: Resume) {
       return row;
     });
     $("results").prepend(...buttons);
-    // A check that comes back does not leave the tab that is open.
-    if (resume || $("preview").classList.contains("debugging"))
-      reset(null, resume ?? {});
+    // Another check of the same model does not leave the debugger.
+    if ($("preview").classList.contains("debugging")) reset(null, resume ?? {});
     else atIndex(buttons, 0).click();
   } else reset(null, resume ?? {});
   debug.sync(models, models.indexOf(m));
