@@ -17,6 +17,38 @@ Emit the event after the step's last write and before releasing the lock that pr
 
 The SLF4J sink logs each event with a `qedo` key-value pair; with a JSON encoder (logstash-logback-encoder, Log4j2 JsonTemplateLayout) it lands in your normal logs. `Sinks.jsonLines(out)` and `Sinks.memory()` need no logger. Sets, maps, lists, records and enums encode as the model's values. SLF4J and JUnit are optional dependencies.
 
+## Finding a race
+
+`Explore` runs calls that happen at the same time in every order, and checks each run against the model:
+
+```kotlin
+@Test
+fun noRace() {
+    Explore.explore("bank.qed") { tracer ->
+        val bank = Bank(tracer) // logs its steps with the tracer
+        Explore.Calls { mapOf("alice" to bank.alice, "bob" to bank.bob) }
+            .call("Teller 1") { bank.transfer(1) }
+            .call("Teller 2") { bank.transfer(2) }
+    }
+}
+```
+
+In the code, call `tracer.checkpoint(id)` where another thread may come in between, outside any lock. Between two checkpoints a call runs alone, so a race shows only if a checkpoint is where it happens. `Explore` ignores the number, so any will do. With another tracer a checkpoint does nothing.
+
+A `call` takes one step of the model if it returns `true`, and none if it returns `false`. For a call that takes several, use `steps` and return how many. The function given to `Calls` returns every variable of the model. One that it leaves out is checked only where a step logs it.
+
+The test fails with one order that breaks the model and the steps up to there. It also fails if it could not try the orders or trust the logs: a call that succeeded without logging its step, a checkpoint inside a lock, more than `max` orders (1000), no checkpoint at all. It does not check whether a call that was refused should have been allowed.
+
+The code must do the same each time: it cannot depend on clocks, random numbers or anything that outlives one order, such as a static field.
+
+Calls that wait for each other, such as a producer and a consumer of a queue, cannot be explored, and threads that the code starts itself must not reach a checkpoint. This includes coroutines that change to another thread. Both fail the test with a message. A call must wait for the threads it starts: one that goes on after the calls returned may be missed.
+
+Only one call runs at a time, so `Explore` cannot find a data race, such as a missing `volatile`. Test for those with a tool such as [jcstress](https://github.com/openjdk/jcstress).
+
+A failure names an order to run alone: `Explore.explore("bank.qed", Explore.Options().only("1,2,2,1")) { … }`. Remove `only` when the race is fixed. `explore` returns how many orders ran and which calls were refused. It needs the `qedo` command on the `PATH` or in `QEDO`.
+
+Gradle skips tests when no file that it knows has changed. So that it sees a change of the model, add `inputs.file("bank.qed")` to `tasks.test`, or run `./gradlew test --rerun`.
+
 ## Running generated tests
 
 ```kotlin
