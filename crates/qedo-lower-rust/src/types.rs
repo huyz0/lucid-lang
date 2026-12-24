@@ -106,6 +106,10 @@ pub fn arguments(ty: &str) -> Vec<&str> {
     parts
 }
 
+/// `Box` and what is inside of it. Rust 1.101 replaced `Unique` and `NonNull`
+/// there with `BoxRaw`.
+pub const OWNERS: [&str; 4] = ["Box", "BoxRaw", "Unique", "NonNull"];
+
 /// The type behind a reference or a pointer.
 pub fn target(ty: &str) -> Option<&str> {
     let ty = ty.trim();
@@ -119,7 +123,7 @@ pub fn target(ty: &str) -> Option<&str> {
     ty.strip_prefix("*const ")
         .or_else(|| ty.strip_prefix("*mut "))
         .or_else(|| {
-            let pointer = ["Box", "Unique", "NonNull"].contains(&base(ty));
+            let pointer = OWNERS.contains(&base(ty));
             pointer.then(|| arguments(ty).first().copied().unwrap_or(""))
         })
 }

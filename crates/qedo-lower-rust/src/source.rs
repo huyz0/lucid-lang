@@ -46,10 +46,11 @@ pub struct Source {
 type Site = (PathBuf, u32, u32);
 
 /// Types that the translation treats in a special way.
-const RESERVED: [&str; 19] = [
+const RESERVED: [&str; 20] = [
     "Arc",
     "Atomic",
     "Box",
+    "BoxRaw",
     "Cell",
     "ControlFlow",
     "ManuallyDrop",
