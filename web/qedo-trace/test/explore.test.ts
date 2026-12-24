@@ -342,6 +342,13 @@ it("refuses the tracer of an earlier order", async () => {
     const once: Make = (t) => (kept ? make(t) : ((kept = t), good(t)));
     await refuses(once, `in the order 1,2,1, ${told}`);
   }
+  let old: Tracer | undefined;
+  const made = why(async (t) => {
+    await old?.checkpoint(1);
+    old = t;
+    return good(t);
+  });
+  expect((await made).message).toMatch(/^the code used the tracer of an earlier order/);
 });
 
 it("refuses code that no call started", async () => {

@@ -321,8 +321,11 @@ function describe(why: unknown): string {
 /** Why a call stopped: at a checkpoint, at its end, or for a problem. */
 type Stop = "checkpoint" | { steps: unknown } | { problem: string; cause?: unknown };
 
-/** The part of an order that some code belongs to: this call, or what makes the system or reads the state. */
-type Part = { conductor: Conductor; call: number | "system" | "first state" | "last state" };
+/** What is no call: it makes the system or reads the state. */
+type Around = "system" | "first state" | "last state";
+
+/** The part of an order that some code belongs to. */
+type Part = { conductor: Conductor; call: number | Around };
 
 /** Follows every `await`, timer and callback that a part starts. */
 const part = new AsyncLocalStorage<Part>();
@@ -333,7 +336,7 @@ class Conductor {
   /** What code did first that should not have run. */
   wrong: string | undefined;
   /** The part whose turn it is. */
-  private turn: Part["call"] | "none" = "system";
+  private turn: Part["call"] | "none" = "none";
   /** What lets on the calls that are at a checkpoint. */
   private readonly gates = new Map<number, () => void>();
   private stop: (why: Stop) => void = () => {};
@@ -394,18 +397,23 @@ class Conductor {
     });
   }
 
-  /** Reads the state. Ends at once when other code goes on, since the state may wait for it. */
-  read(part: "first state" | "last state", state: () => Promise<Json>): Promise<Json> {
+  /**
+   * Runs code that is no call; `what` names it. Ends at once when other code
+   * goes on, since this one may wait for it.
+   */
+  async around<T>(part: Around, what: string, timeout: number, run: () => T | Promise<T>): Promise<T> {
     this.turn = part;
-    const read = new Promise<Json>((resolve, reject) => {
-      this.stop = reject;
-      this.as(part, state).then(resolve, reject);
-    });
-    return read.finally(() => (this.turn = "none"));
+    const disturbed = new Promise<never>((_, reject) => (this.stop = reject));
+    try {
+      return await guard(timeout, what, () => Promise.race([disturbed, this.as(part, async () => run())]));
+    } catch (why) {
+      throw this.wrong ? new Problem(this.wrong) : why;
+    } finally {
+      this.turn = "none";
+    }
   }
 
-  /** Runs code as this part. */
-  as<T>(call: Part["call"], run: () => T): T {
+  private as<T>(call: Part["call"], run: () => T): T {
     return part.run({ conductor: this, call }, run);
   }
 
@@ -448,14 +456,11 @@ async function runOrder(newSystem: NewSystem, timeout: number, choose: Chooser):
   const conductor = new Conductor();
   const { events } = conductor;
   const tracer = new Tracer(conductor.log, { checkpoint: conductor.checkpoint });
-  const system = await guard(timeout, "making the system", () => conductor.as("system", () => newSystem(tracer)));
+  const system = await conductor.around("system", "making the system", timeout, () => newSystem(tracer));
   if (!system?.calls || !system.state) throw new Problem("the system needs `calls` and `state`");
-  const readState = async (part: "first state" | "last state") => {
+  const readState = async (part: Around) => {
     const read = async () => toJson(await system.state());
-    const reading = guard(timeout, "reading the state", () => conductor.read(part, read));
-    const state = await reading.catch((why) => {
-      throw conductor.wrong ? new Problem(conductor.wrong) : why;
-    });
+    const state = await conductor.around(part, "reading the state", timeout, read);
     await settle();
     if (conductor.wrong) throw new Problem(conductor.wrong);
     if (state === null || typeof state !== "object" || Array.isArray(state)) {
