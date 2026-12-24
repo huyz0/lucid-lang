@@ -16,6 +16,8 @@ pub(super) struct Process {
     pub entry: usize,
     /// The positions where steps start, with their names.
     steps: BTreeMap<usize, Vec<String>>,
+    /// All these names, also of the steps that no way leads to.
+    labels: BTreeSet<String>,
 }
 
 #[derive(Clone)]
@@ -349,7 +351,14 @@ impl Simple<'_> {
                 steps.entry(*next).or_default().extend(label);
             }
         }
-        Ok(Process { code, entry, steps })
+        let mut names = BTreeSet::from(["start".to_owned()]);
+        labels(body, &mut names);
+        Ok(Process {
+            code,
+            entry,
+            steps,
+            labels: names,
+        })
     }
 
     /// The number of a position, or of the end.
@@ -370,10 +379,16 @@ impl Simple<'_> {
     ) -> Res<Expr> {
         let end = format!("{name} is done");
         known.insert(end.clone());
+        // No copy is ever at the others, so a meaning says nothing new.
+        known.extend(
+            process
+                .labels
+                .iter()
+                .map(|step| format!("{name} is at {step}")),
+        );
         let mut tests = vec![];
         for (&at, names) in &process.steps {
             let what = |step: &String| format!("{name} is at {step}");
-            known.extend(names.iter().map(what));
             let mut twice = names.iter().filter(|s| given(means, &what(s)).is_some());
             if let (Some(first), Some(second)) = (twice.next(), twice.next()) {
                 let message = format!(
@@ -467,6 +482,13 @@ impl Simple<'_> {
                 steps.map(|(at, _)| Some(*at)).collect()
             }
         };
+        if let Some(step) = step.filter(|_| places.is_empty()) {
+            if !process.labels.contains(&step.name) {
+                return self.stop(copy.span, &format!("no step is named `{}`", step.name));
+            }
+            // No way leads to it.
+            return Ok(self.mk(ExprKind::Bool(false)));
+        }
         let many = copies.set.is_some();
         let Some(all) = env.vars.get(&format!("{name}@")).cloned() else {
             return self.unsupported(copy.span, "the step of an actor here");
@@ -483,13 +505,7 @@ impl Simple<'_> {
             self.eq(at.clone(), place)
         });
         let any = any.reduce(|a, b| self.binary(BinaryOp::Or, a, b));
-        match (any, step) {
-            (Some(any), _) => Ok(any),
-            (None, step) => {
-                let step = step.map_or("", |s| &s.name);
-                self.stop(copy.span, &format!("no step is named `{step}`"))
-            }
-        }
+        Ok(any.expect("a step has a place"))
     }
 
     /// The conditions for a step of a process, one for each way through one.

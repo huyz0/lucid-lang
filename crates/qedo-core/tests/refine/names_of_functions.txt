@@ -1,0 +1,478 @@
+const max = max(1, 2)
+var x: 0..5 = 0
+action Up:
+    when x < max(1, 2)
+    x += 1
+-----
+type max = 0..max(1, 2)
+var x: 0..5 = 0
+action Up:
+    when x < max(1, 2)
+    x += 1
+-----
+const Top = max(1, 2)
+type T = 0..Top
+const max = len(T)
+var x: 0..5 = 0
+action Up:
+    when x < max(1, 2)
+    x += 1
+-----
+def max(a: 0..5, b: 0..5) = a + b
+var x: 0..5 = 0
+action Up:
+    when x < max(1, 2)
+    x += 1
+-----
+actor max
+var x: 0..5 = 0
+action Up:
+    when x < max(1, 2)
+    x += 1
+-----
+var x: 0..5 = 0
+action Up:
+    when x < max(1, 2)
+    x += 1
+-----
+const N = 1
+var x: 0..5 = N(1)
+-----
+type U = yes(q: 0..1) | no
+var x: 0..5 = 0 if yes(1) == no else 1
+=====
+var x: 0..5 = 0
+action Up:
+    when x < 2
+    x += 1
+refines "simple.qed"
+-----
+const max = 3
+var x: 0..5 = 0
+action Up:
+    when x < 2
+    x += 1
+refines "simple.qed"
+-----
+type max = 0..3
+var x: 0..5 = 0
+action Up:
+    when x < 2
+    x += 1
+refines "simple.qed"
+-----
+actor max
+var x: 0..5 = 0
+action Up:
+    when x < 2
+    x += 1
+refines "simple.qed"
+-----
+def max(a: 0..5, b: 0..5) = a + b
+var x: 0..5 = 0
+action Up:
+    when x < 2
+    x += 1
+refines "simple.qed"
+-----
+const Names = {max, min}
+var x: 0..5 = 0
+action Up:
+    when x < 2
+    x += 1
+refines "simple.qed"
+-----
+type U = max(a: 0..5, b: 0..5) | no
+var x: 0..5 = 0
+action Up:
+    when x < 2
+    x += 1
+refines "simple.qed"
+=====
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (call max 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+const max = 3
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (call max 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+type max = 0..3
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (call max 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+looks at the kinds of values 2 times
+-----
+actor max:
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (call max 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+looks at the kinds of values 2 times
+-----
+error: simple.qed, line 4: `refines` does not support `max` where the detailed model declares its own
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 4: `refines` does not support `max` where the detailed model declares its own
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 4: `refines` does not support `max` where the detailed model declares its own
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (call max 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+const max = 3
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (call max 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+type max = 0..3
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (call max 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+actor max:
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (call max 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+error: simple.qed, line 4: `refines` does not support `max` where the detailed model declares its own
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 4: `refines` does not support `max` where the detailed model declares its own
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 4: `refines` does not support `max` where the detailed model declares its own
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (call max 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+const max = 3
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (call max 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+type max = 0..3
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (call max 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+looks at the kinds of values 2 times
+-----
+actor max:
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (call max 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+looks at the kinds of values 2 times
+-----
+error: simple.qed, line 6: `refines` does not support `max` where the detailed model declares its own
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 6: `refines` does not support `max` where the detailed model declares its own
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 6: `refines` does not support `max` where the detailed model declares its own
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (+ 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+const max = 3
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (+ 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+type max = 0..3
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (+ 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+actor max:
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (+ 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+def max(a: 0..5, b: 0..5) = (+ a b)
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (+ 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+const Names = (set max min)
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (+ 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+type U = max(a: 0..5, b: 0..5) | no
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (+ 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (call max 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+const max = 3
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (call max 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+type max = 0..3
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (call max 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+actor max:
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (call max 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+error: simple.qed, line 4: `refines` does not support `max` where the detailed model declares its own
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 4: `refines` does not support `max` where the detailed model declares its own
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 4: `refines` does not support `max` where the detailed model declares its own
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (call max 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+const max = 3
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (call max 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+type max = 0..3
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (call max 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+actor max:
+var x: 0..5 = 0
+action Up:
+  when (< x 2)
+  x += 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (< (was x) (call max 1 2)) (and (in (+ (was x) 1) (.. 0 5)) (== x (+ (was x) 1))))))
+-----
+error: simple.qed, line 3: `refines` does not support `max` where the detailed model declares its own
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 3: `refines` does not support `max` where the detailed model declares its own
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 3: `refines` does not support `max` where the detailed model declares its own
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 2: `N` cannot be called
+ --> 5:9
+  |
+5 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 2: `N` cannot be called
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 2: `N` cannot be called
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 2: `N` cannot be called
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 2: `N` cannot be called
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 2: `N` cannot be called
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 2: `N` cannot be called
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 2: this model needs the same declaration of `yes`
+ --> 5:9
+  |
+5 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 2: this model needs the same declaration of `yes`
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 2: this model needs the same declaration of `yes`
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 2: this model needs the same declaration of `yes`
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 2: this model needs the same declaration of `yes`
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 2: this model needs the same declaration of `yes`
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed declares `U` differently
+ --> 6:9
+  |
+6 | refines "simple.qed"
+  |         ^^^^^^^^^^^^

@@ -850,3 +850,31 @@ fn an_actor_for_a_constant_in_a_module() {
     assert!(alone.contains("in M.Few]"), "{alone}");
     assert_eq!(given, alone.replace("M.Few", "Server"));
 }
+
+/// A value gets deeper with each assignment that uses it.
+#[test]
+fn values_that_get_deep() {
+    let errors = |parts: usize| {
+        let line = |parts| format!("    x = x{}\n", " + 1".repeat(parts));
+        let simple = format!(
+            "var x: int = 0\naction Up:\n    when x == 0\n{}{}",
+            line(500),
+            line(parts)
+        );
+        let src = "var x: int = 0\nrefines \"simple.qed\"\n";
+        let parsed = qedo_core::refine::parse(src, Some(&load(&simple)));
+        let all = parsed.diagnostics.into_iter().map(|d| d.message);
+        all.collect::<Vec<_>>()
+    };
+    // Code that is not optimized needs more room than a test has.
+    let work = move || {
+        // The variable itself, before the step, is two more levels.
+        assert_eq!(errors(598), [""; 0]);
+        assert_eq!(
+            errors(599),
+            ["simple.qed, line 5: `refines` does not support values that grow this deep"]
+        );
+    };
+    let thread = std::thread::Builder::new().stack_size(256 << 20);
+    thread.spawn(work).unwrap().join().unwrap();
+}

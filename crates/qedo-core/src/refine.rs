@@ -236,6 +236,8 @@ fn refines(
         defs: BTreeMap::new(),
         vars: vec![],
         names: declared(&parsed.model),
+        calls: callable(&parsed.model),
+        hidden: callable(detailed),
         values: parsed.model.items.iter().flat_map(fixed).collect(),
         fresh: 0,
         before: false,
@@ -351,6 +353,21 @@ fn can_mean(model: &Model) -> BTreeMap<&str, bool> {
     names.map(|(n, actor)| (n.name.as_str(), actor)).collect()
 }
 
+/// The names that hide a function of the language where they are called:
+/// definitions, variants and other listed values.
+fn callable(model: &Model) -> BTreeSet<String> {
+    let of = |item: &Item| match &item.kind {
+        ItemKind::Def(d) => vec![d.name.name.clone()],
+        ItemKind::Const { name, .. } => {
+            let mut listed = fixed(item);
+            listed.retain(|n| *n != name.name);
+            listed
+        }
+        _ => fixed(item),
+    };
+    model.items.iter().flat_map(of).collect()
+}
+
 /// Every name that expressions of a model can use.
 fn declared(model: &Model) -> BTreeSet<String> {
     let mut names: BTreeSet<_> = model.items.iter().flat_map(fixed).collect();
@@ -460,6 +477,11 @@ struct Simple<'a> {
     real: BTreeMap<String, Real>,
     /// The names of the simpler model.
     names: BTreeSet<String>,
+    /// Those of them that can be called.
+    calls: BTreeSet<String>,
+    /// The functions of the language, and others, that a call in the detailed
+    /// model does not mean.
+    hidden: BTreeSet<String>,
     /// Those that a pattern compares with. It binds any other name.
     values: BTreeSet<String>,
     actors: BTreeMap<String, Copies>,
@@ -1954,7 +1976,8 @@ impl Simple<'_> {
     /// Values stand in place of names, so they can grow with each use.
     fn small(&self, value: &Expr, span: Span) -> Res<()> {
         match room(value, MOST_PARTS) {
-            Some(_) => Ok(()),
+            Some(_) if steady::shallow(value, MOST_DEPTH) => Ok(()),
+            Some(_) => self.unsupported(span, "values that grow this deep"),
             None => self.unsupported(span, "values that grow this large"),
         }
     }
@@ -2733,7 +2756,7 @@ impl Simple<'_> {
                 Some(self.binary(BinaryOp::And, known, has))
             }
             TypeKind::List { elem, max } => {
-                if self.declared.contains("len") {
+                if self.hidden.contains("len") {
                     let what = "a list where the detailed model declares its own `len`";
                     return self.unsupported(ty.span, what);
                 }
@@ -3226,18 +3249,19 @@ impl Simple<'_> {
             let kinds: Vec<_> = args.iter().map(|a| self.sure(&a.value, env)).collect();
             return self.inline(&d, new, &kinds, e.span, env);
         }
-        // A function of the language stays as it is.
-        match (
-            self.names.contains(&f.name),
-            self.declared.contains(&f.name),
-        ) {
-            (true, _) => drop(self.known(f, f.span)?),
-            (false, true) if crate::modules::FUNCTIONS.contains(&f.name.as_str()) => {
+        if self.calls.contains(&f.name) {
+            self.known(f, f.span)?;
+        } else if crate::modules::FUNCTIONS.contains(&f.name.as_str()) {
+            // A function of the language stays as it is, also next to a constant
+            // of that name.
+            if self.hidden.contains(&f.name) {
                 let what = format!("`{}` where the detailed model declares its own", f.name);
                 return self.unsupported(f.span, &what);
             }
-            (false, true) => return self.undeclared(f),
-            _ => {}
+        } else if self.names.contains(&f.name) {
+            return self.stop(f.span, &format!("`{}` cannot be called", f.name));
+        } else if self.declared.contains(&f.name) {
+            return self.undeclared(f);
         }
         let call = ExprKind::Call {
             callee: Box::new(self.name(&f.name)),

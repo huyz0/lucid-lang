@@ -954,13 +954,18 @@ pub(super) fn names(e: &Expr) -> Vec<&str> {
     all
 }
 
-/// The names in `e` that it does not bind itself.
+/// The names in `e` that it does not bind itself, without those that it calls:
+/// no call uses a constant, type or actor, also not `max(1, 2)` where there is a
+/// constant `max`.
 pub(super) fn free(e: &Expr) -> Vec<&str> {
     let mut all = match &e.kind {
         ExprKind::Name(n) | ExprKind::Record { name: n, .. } => vec![n.name.as_str()],
         _ => vec![],
     };
-    let (outside, own, inside) = parts(e);
+    let (mut outside, own, inside) = parts(e);
+    if let ExprKind::Call { callee, .. } = &e.kind {
+        outside.retain(|part| !std::ptr::eq(*part, &**callee));
+    }
     all.extend(outside.into_iter().flat_map(free));
     let hidden = |name: &&str| own.iter().any(|own| own == name);
     all.extend(inside.into_iter().flat_map(free).filter(|n| !hidden(n)));
@@ -972,6 +977,13 @@ pub(super) fn room(e: &Expr, most: usize) -> Option<usize> {
     let (outside, _, inside) = parts(e);
     let mut parts = outside.into_iter().chain(inside);
     parts.try_fold(most.checked_sub(1)?, |left, part| room(part, left))
+}
+
+/// Whether nothing in `e` is this many levels deep.
+pub(super) fn shallow(e: &Expr, most: usize) -> bool {
+    let (outside, _, inside) = parts(e);
+    let mut parts = outside.into_iter().chain(inside);
+    most > 0 && parts.all(|part| shallow(part, most - 1))
 }
 
 /// The parts of an expression: those that see the same names as the whole,
