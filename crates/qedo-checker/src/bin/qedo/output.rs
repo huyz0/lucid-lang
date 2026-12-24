@@ -16,6 +16,9 @@ impl Output<'_> {
     /// Whether the file is up to date. If not, it may be replaced: a file
     /// that holds something else is an error.
     fn current(&self) -> Result<bool, String> {
+        if fs::metadata(self.path).is_ok_and(|m| m.is_dir()) {
+            return Err(format!("{}: this is a folder", self.path));
+        }
         // Reading `/dev/stdout` or a pipe could wait forever.
         if !fs::metadata(self.path).is_ok_and(|m| m.is_file()) {
             return Ok(false);

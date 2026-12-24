@@ -150,9 +150,10 @@ fn bind_says_what_it_cannot_do() {
         .error(&["bind", "jar.qed", "-o", "no/a_test.go"], 2)
         .starts_with("no/a_test.go: "));
     fs::create_dir(p.0.join("dir")).unwrap();
-    assert!(p
-        .error(&["bind", "jar.qed", "-o", "dir"], 2)
-        .starts_with("dir: "));
+    for check in [&[][..], &["--check"]] {
+        let args = [&["bind", "jar.qed", "-o", "dir"], check].concat();
+        assert_eq!(p.error(&args, 2), "dir: this is a folder\n");
+    }
     assert!(p
         .error(&["bind", "jar.qed", "--check"], 2)
         .starts_with("usage:"));
