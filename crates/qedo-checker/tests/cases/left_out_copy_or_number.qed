@@ -24,7 +24,7 @@ expect "for each message": for each v in {0, A[1]}: never (A receives v)
 expect "for each number": for each v in {1, A[1]}: never (A receives Hi(n: v))
 expect "all": always all v in {1, A[1]}: not (last step is A receives Who(w: v))
 expect "a name": always all v in {red}: not (last step is A receives Who(w: v))
-expect "not a name": always all v in {A[1]}: not (last step is A receives Paint(c: v))
+expect "not a name": always all v in A: not (last step is A receives Paint(c: v))
 expect "the copy": never (A[p] receives A[p])
 expect "again": never (A[p] receives Hi(n: _) then [last step is A[p] receives Hi(n: _)])
 check:

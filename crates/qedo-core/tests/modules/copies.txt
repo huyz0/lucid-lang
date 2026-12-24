@@ -1,0 +1,31 @@
+use "p.qed" as P
+===== p.qed
+type M = Hi(n: 0..2)
+channel c: M max 1
+actor A count 2:
+    var k: 0..1 = 0
+monitor "m":
+    var p: 1..2 = 1
+    var q: map 1..2 to A = {i: A[i] for i in 1..2}
+    on A[r] receives _:
+        # Twice the same name, whatever it is.
+        assert last step is A[r] receives Hi(n: r)
+        assert last step is A[p] receives Hi(n: p)
+        # Only a copy of an actor gives its name to the message.
+        assert last step is q[p] receives Hi(n: p)
+        assert last step is A receives Hi(n: p)
+expect "e": never (A[s] receives Hi(n: s) then A receives Hi(n: s))
+=====>
+type P.M = P.Hi(n: 0..2)
+channel P.c: P.M max 1
+actor P.A count 2:
+  var k: 0..1 = 0
+monitor "m (P)":
+  var p: 1..2 = 1
+  var q: map (1..2) to (P.A) = (map-for P.i: ([] P.A P.i) [P.i in (.. 1 2)])
+  on (receives ([] P.A P.r) _):
+    assert (last-step (receives ([] P.A P.r) (call P.Hi n: P.r)))
+    assert (last-step (receives ([] P.A p) (call P.Hi n: p)))
+    assert (last-step (receives ([] q p) (call P.Hi n: P.p)))
+    assert (last-step (receives P.A (call P.Hi n: P.p)))
+expect "e (P)": (never (then (receives ([] P.A P.s) (call P.Hi n: P.s)) (receives P.A (call P.Hi n: P.s))))

@@ -810,6 +810,8 @@ struct Names<'n> {
     binds: bool,
     /// Inside `enabled`, where names in patterns are values.
     asks: bool,
+    /// The name `p` of the event around this message, `A[p] receives M`.
+    copy: Option<String>,
     /// Collects what an actor uses.
     uses: Option<&'n mut Uses>,
     /// Names of modules in patterns, and whether they are matched.
@@ -826,6 +828,7 @@ impl<'n> Names<'n> {
             own: Kinds::new(),
             binds: false,
             asks: false,
+            copy: None,
             uses: None,
             dotted: vec![],
             errors: vec![],
@@ -1281,6 +1284,7 @@ impl<'n> Names<'n> {
         self.expect_dotted(e, !self.asks);
         match &mut e.kind {
             ExprKind::Name(n) if self.asks && n.name != "_" => self.name(n),
+            ExprKind::Name(n) if self.copy.as_ref() == Some(&n.name) => self.name(n),
             ExprKind::Name(n) => {
                 self.uses(|uses| {
                     uses.matched.insert(n.name.clone());
@@ -1323,8 +1327,10 @@ impl<'n> Names<'n> {
             ExprKind::Message {
                 subject, message, ..
             } => {
-                self.who(subject);
+                let copy = self.who(subject);
+                let copy = std::mem::replace(&mut self.copy, copy);
                 self.pattern(message);
+                self.copy = copy;
             }
             ExprKind::Seq { kind, lhs, rhs } => {
                 self.event(lhs);
@@ -1343,20 +1349,28 @@ impl<'n> Names<'n> {
     }
 
     /// Who does something: `Client`, `Client[1]`, or `Client[c]`, which can
-    /// bind `c`.
-    fn who(&mut self, e: &mut Expr) {
+    /// bind `c`. Returns that `c`.
+    fn who(&mut self, e: &mut Expr) -> Option<String> {
         match &mut e.kind {
             ExprKind::Index { base, index } => {
                 let other =
                     matches!(&base.kind, ExprKind::Name(n) if self.owned(n) || self.local(n));
+                let copy = match &index.kind {
+                    ExprKind::Name(n) if !other => Some(n.name.clone()),
+                    _ => None,
+                };
                 self.expr(base);
                 if self.binds && !other {
                     self.copy(index);
                 } else {
                     self.expr(index);
                 }
+                copy
             }
-            _ => self.expr(e),
+            _ => {
+                self.expr(e);
+                None
+            }
         }
     }
 
