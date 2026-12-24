@@ -85,6 +85,33 @@ fn a_lost_update_does_not_conform() {
     );
 }
 
+/// Why the documents say to log before the lock is released: the order of the
+/// numbers is the order of the steps, whatever the order of the lines.
+#[test]
+fn events_must_be_numbered_in_the_order_of_the_steps() {
+    let numbered =
+        |event: String, seq: usize| event.replace("}}\n", &format!(",\"seq\":{seq}}}}}\n"));
+    let first = ev("transfer", "Teller", "1", "\"alice\":20,\"bob\":10");
+    let second = ev("transfer", "Teller", "2", "\"alice\":10,\"bob\":20");
+    // Numbered inside the lock: the lines may be swapped.
+    let log = numbered(second.clone(), 1) + &numbered(first.clone(), 0);
+    assert!(text(BANK, &log).contains("✓ the run conforms (2 events)"));
+    // Numbered after the release: a correct run, with its lines in the true
+    // order, fails because of its numbers.
+    let log = numbered(first, 1) + &numbered(second, 0);
+    assert!(text(BANK, &log).contains("✗ the run does not conform at run.log line 2"));
+    // And a mistake passes: the reader took the note before it was sent.
+    let run = |note: usize, write: usize| {
+        numbered(ev("start", "Worker", "", ""), 0)
+            + &numbered(ev("Note", "Reader", "", ""), note)
+            + &numbered(ev("write", "Worker", "", ""), write)
+    };
+    let out = text("process.qed", &run(1, 2));
+    assert!(out.contains("✗ the run does not conform at run.log line 2"));
+    let out = text("process.qed", &run(2, 1));
+    assert!(out.contains("✓ the run conforms (3 events)"));
+}
+
 #[test]
 fn a_step_the_model_does_not_allow() {
     let three = ev("transfer", "Teller", "1", "").repeat(3);

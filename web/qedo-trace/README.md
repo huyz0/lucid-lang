@@ -15,6 +15,8 @@ const tracer = new Tracer(sinks.pino(pino()));
 tracer.step("transfer").actor("Teller", 1).set("alice", alice).set("bob", bob).emit();
 ```
 
+Emit the event after the step's last write and before the next `await`. Later, two events can swap: a correct run may fail, and a mistake may pass.
+
 Sinks: `pino`, `winston`, `consoleJson`, `otel` (span events, read back from OTLP JSON), `jsonLines`, and `memory` for tests. Each puts the event under a `qedo` key, so `qedo verify` finds it among your other logs. `Set`s become arrays and `Map`s objects.
 
 ## Running generated tests
