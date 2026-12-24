@@ -659,6 +659,7 @@ pub fn prove(
         error: None,
         writing: Duration::ZERO,
         named: None,
+        cut: false,
     };
     let result = search.run();
     if let Some(e) = search.error {
@@ -677,6 +678,8 @@ struct Search<'s, 'a> {
     writing: Duration,
     /// The result of [`Search::named`], which can take long.
     named: Option<Vec<BTreeMap<String, i64>>>,
+    /// Whether there was no time to choose all of them.
+    cut: bool,
 }
 
 /// What a rule is checked against.
@@ -687,6 +690,12 @@ enum Part<'r> {
     Failure,
     Deadlock,
 }
+
+/// Why a rule has no proof, if the solver found no example.
+const NO_EXAMPLE: &str = "it may fail, but no example at a small size does";
+
+/// The same if the solver was not asked about every size or had no answer.
+const NO_ANSWER: &str = "it may fail, but the search for an example has no answer at some sizes";
 
 impl<'a> Search<'_, 'a> {
     fn ask(&mut self, scripts: &[String]) -> Vec<Answer> {
@@ -818,12 +827,18 @@ impl<'a> Search<'_, 'a> {
         Ok(proof.script(&Question::about(vec![start]), true))
     }
 
+    /// Whether one of the questions about a start is not answered with no.
+    fn may_start(&mut self, scripts: Vec<String>) -> bool {
+        let answers = self.ask_short(scripts, self.limits.text);
+        answers.iter().any(|a| *a != Answer::Unsat)
+    }
+
     /// A model without initial states would follow every rule.
     fn can_start(&mut self) -> R<()> {
         let sizes = small(&self.m.swept, self.limits.size);
         let scripts = sizes.iter().map(|fixed| self.start(fixed));
         let scripts = scripts.collect::<R<Vec<_>>>()?;
-        if self.ask(&scripts).iter().any(|a| *a != Answer::Unsat) {
+        if self.may_start(scripts) {
             return Ok(());
         }
         let mut scripts = vec![];
@@ -833,7 +848,7 @@ impl<'a> Search<'_, 'a> {
                 break;
             }
         }
-        if self.ask(&scripts).iter().any(|a| *a != Answer::Unsat) {
+        if self.may_start(scripts) {
             return Ok(());
         }
         Err(Stop {
@@ -859,13 +874,14 @@ impl<'a> Search<'_, 'a> {
         all.sort_by_key(|sizes| sizes.values().map(|n| n.unsigned_abs()).sum::<u64>());
         let mut named = vec![];
         for sizes in all.into_iter().take(MOST_NAMED) {
+            self.cut = self.late();
+            if named.len() == 8 || self.cut {
+                break;
+            }
             let proof = self.at(&sizes);
             // With numbers for the constants, a condition on them is only a value.
             if proof.is_ok_and(|proof| proof.facts.iter().all(|fact| fact != "false")) {
                 named.push(sizes);
-            }
-            if named.len() == 8 || self.late() {
-                break;
             }
         }
         self.named = Some(named.clone());
@@ -912,16 +928,19 @@ impl<'a> Search<'_, 'a> {
             }
             verdicts[i] = Verdict::Unknown(match answer {
                 Answer::Unknown(why) => why,
-                _ => "it may fail, but no example at a small size does".into(),
+                _ => NO_EXAMPLE.into(),
             });
             open.entry(i).or_default().insert(step(&q).to_owned());
         }
+        // The parts with a size that has no answer.
+        let mut unanswered = BTreeSet::new();
         for fixed in small(&self.m.swept, self.limits.size) {
             if open.is_empty() || self.error.is_some() {
                 return Ok(verdicts);
             }
             let mut size = Proof::new(self.m, fixed)?;
-            let (_, inexact) = self.look(&mut size, parts, known, &mut open, &mut verdicts);
+            let (unknown, inexact) = self.look(&mut size, parts, known, &mut open, &mut verdicts);
+            unanswered.extend(unknown);
             for i in inexact.into_iter().filter(|i| open.contains_key(i)) {
                 verdicts[i] = Verdict::Unknown(
                     "it can fail for some counts of a large set, perhaps not for its real count"
@@ -932,7 +951,14 @@ impl<'a> Search<'_, 'a> {
         if open.is_empty() {
             return Ok(verdicts);
         }
-        for fixed in self.named() {
+        let named = self.named();
+        if self.cut {
+            unanswered.extend(open.keys());
+        }
+        for fixed in named {
+            if self.late() {
+                unanswered.extend(open.keys());
+            }
             if self.late() || open.is_empty() || self.error.is_some() {
                 break;
             }
@@ -940,6 +966,12 @@ impl<'a> Search<'_, 'a> {
             let (unknown, _) = self.look(&mut size, parts, known, &mut open, &mut verdicts);
             // One that takes all of its time does so once, not at each size.
             open.retain(|i, _| !unknown.contains(i));
+            unanswered.extend(unknown);
+        }
+        for i in unanswered {
+            if verdicts[i] == Verdict::Unknown(NO_EXAMPLE.into()) {
+                verdicts[i] = Verdict::Unknown(NO_ANSWER.into());
+            }
         }
         Ok(verdicts)
     }
@@ -1008,7 +1040,12 @@ impl<'a> Search<'_, 'a> {
         let open: BTreeSet<_> = open.map(|a| (a.0, a.1.place)).collect();
         let mut again = vec![];
         for i in open.iter().map(|(i, _)| *i).collect::<BTreeSet<_>>() {
-            let questions = with_lists(proof, parts[i], known, find).unwrap_or_default();
+            let write = |proof: &mut _| with_lists(proof, parts[i], known, find);
+            let questions = match find {
+                true => self.timed(|_| write(proof)),
+                false => write(proof),
+            };
+            let questions = questions.unwrap_or_default();
             let questions = questions.into_iter().map(|q| (i, q));
             again.extend(questions.filter(|(i, q)| open.contains(&(*i, q.place))));
         }

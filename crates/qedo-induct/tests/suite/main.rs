@@ -2824,6 +2824,34 @@ fn choosing_among_named_sizes_ends() {
 }
 
 #[test]
+fn why_there_is_no_example() {
+    let src = "const N = 5\nvar n: 0..9 = 0\naction Go:\n    when n < 9\n    n = n + 1\n\
+               expect \"r\": always n < 5 or N < 9\ncheck:\n    N in 1..5\n    deadlock off\n";
+    let ast = qedo_core::parse(src).model;
+    let run = |named: &[i64], writing| {
+        let named = named.iter().map(|n| [("N".to_owned(), *n)].into());
+        let limits = Limits {
+            named: named.collect(),
+            writing,
+            ..Limits::default()
+        };
+        let report = prove(src, &ast, limits, &mut |scripts| z3().ask(scripts));
+        report.unwrap().unwrap().rules[0].verdict.clone()
+    };
+    let unknown = |why: &str| Verdict::Unknown(format!("it may fail, but {why}"));
+    let none = unknown("no example at a small size does");
+    assert!(matches!(
+        run(&[10], Duration::MAX),
+        Verdict::NotInductive(_)
+    ));
+    assert_eq!(run(&[4, 5], Duration::MAX), none);
+    // There is no time for the sizes that are named, if there are any.
+    let no_answer = unknown("the search for an example has no answer at some sizes");
+    assert_eq!(run(&[10], Duration::ZERO), no_answer);
+    assert_eq!(run(&[], Duration::ZERO), none);
+}
+
+#[test]
 fn questions_that_are_too_long() {
     // More members make the second question longer.
     let src = "var n: 0..9 = 0\naction Go:\n    when n < 9\n    n = n + 1\n\
@@ -2839,14 +2867,19 @@ fn questions_that_are_too_long() {
         };
         let rules = prove(src, &ast, limits, &mut ask).unwrap().unwrap().rules;
         let found = |i: usize| matches!(rules[i].verdict, Verdict::NotInductive(_));
-        ((found(0), found(1)), lens)
+        ((found(0), found(1)), lens, rules[1].verdict.clone())
     };
-    let (found, lens) = run(usize::MAX);
+    let (found, lens, _) = run(usize::MAX);
     assert_eq!(found, (true, true));
     let (short, long) = (*lens.iter().min().unwrap(), *lens.iter().max().unwrap());
     assert!(short < long);
     assert_eq!(run(long).0, (true, true));
-    let (found, lens) = run(long - 1);
+    let (found, lens, long_one) = run(long - 1);
     assert_eq!(found, (true, false));
     assert!(lens.iter().all(|len| *len < long));
+    let why = "it may fail, but the search for an example has no answer at some sizes";
+    assert_eq!(long_one, Verdict::Unknown(why.into()));
+    // The questions about a start have the same limit.
+    let (found, lens, _) = run(0);
+    assert_eq!((found, lens), ((false, false), vec![]));
 }
