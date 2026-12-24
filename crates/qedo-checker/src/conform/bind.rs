@@ -304,7 +304,15 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
     let checked = |method: &str| host.methods(method).iter().any(|m| m.throws);
     let mut start = format!("target.{}({})", c.reset, init.join(", "));
     // An error of `reset` must not get lost.
-    let fails = host.methods(c.reset).iter().find_map(|m| m.fails);
+    let resets = host.methods(c.reset);
+    let fails = resets.first().and_then(|m| m.fails);
+    if resets.iter().any(|m| m.fails != fails) {
+        return Err(format!(
+            "{} has several methods called {} with different results. \
+             Bind a small method with a name of its own",
+            c.host, c.reset
+        ));
+    }
     match (lang, fails) {
         ("go", Some(values)) => {
             let unused = "_, ".repeat(values);

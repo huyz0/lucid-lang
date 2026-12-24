@@ -94,7 +94,8 @@ an `Option` in a `Result` in Rust, and `boolean | undefined` in TypeScript. Bind
 small method that returns true or false instead. The command also stops at methods
 that are `async` in Rust or `suspend` in Kotlin.
 
-If the method of reset returns an error or an `Err`, or throws, the test stops with it.
+The test stops if the method of reset throws, or if its last result in Go is an `error` or its
+result in Rust a `Result`, and it fails.
 In TypeScript the adapter waits for its promise.
 
 If a type has several methods of one name, the number and types of the arguments

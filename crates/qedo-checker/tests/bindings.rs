@@ -934,6 +934,14 @@ fn a_reset_is_waited_for_and_cannot_fail_silently() {
         .unwrap_err(),
         "Jar.see is asynchronous. Bind a small method that waits for its result"
     );
+    let two = "struct Jar;\ntrait Reset { fn reset(&mut self, n: i64) -> Result<(), Full>; }\n\
+               impl Jar { fn reset(&mut self, n: i64) {} }\n\
+               impl Reset for Jar { fn reset(&mut self, n: i64) -> Result<(), Full> { Ok(()) } }";
+    assert_eq!(
+        put("rs", two).unwrap_err(),
+        "Jar has several methods called reset with different results. \
+         Bind a small method with a name of its own"
+    );
     let ts = put(
         "ts",
         "export class Jar { async reset(n: number): Promise<void> {} }",
