@@ -2799,3 +2799,24 @@ fn when_the_search_at_named_sizes_ends() {
     assert!(none < one);
     assert_eq!(run(&[2, 3], true, Duration::ZERO).1, none);
 }
+
+#[test]
+fn choosing_among_named_sizes_ends() {
+    let src = "const N = 5\nvar n: 0..9 = 0\naction Go:\n    n = n\nassume N > 4\n\
+               expect \"r\": always n < N\ncheck:\n    N in 4..5\n    deadlock off\n";
+    let ast = qedo_core::parse(src).model;
+    let run = |writing| {
+        let named = [4, 5].map(|n| [("N".to_owned(), n)].into()).to_vec();
+        let limits = Limits {
+            size: 3,
+            named,
+            writing,
+        };
+        prove(src, &ast, limits, &mut |scripts| z3().ask(scripts)).unwrap()
+    };
+    let report = run(Duration::MAX).unwrap();
+    assert_eq!(report.rules[0].verdict, Verdict::Proved);
+    // Finding out that 4 is excluded has taken more than no time.
+    let (why, _) = run(Duration::ZERO).unwrap_err();
+    assert_eq!(why, "the model has no initial state at a small size");
+}

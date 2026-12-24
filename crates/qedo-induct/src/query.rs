@@ -27,8 +27,8 @@ pub struct Limits {
     pub size: i64,
     /// Values of constants to search too, such as those that `check:` names.
     pub named: Vec<BTreeMap<String, i64>>,
-    /// Once writing the questions about examples has taken this long, the rest
-    /// of `named` is left out.
+    /// Once choosing from `named` and writing the questions about examples have
+    /// taken this long together, the rest of `named` is left out.
     pub writing: Duration,
 }
 
@@ -654,6 +654,7 @@ pub fn prove(
         ask,
         error: None,
         writing: Duration::ZERO,
+        named: None,
     };
     let result = search.run();
     if let Some(e) = search.error {
@@ -667,8 +668,11 @@ struct Search<'s, 'a> {
     limits: Limits,
     ask: &'s mut dyn FnMut(&[String]) -> std::io::Result<Vec<Answer>>,
     error: Option<std::io::Error>,
-    /// How long writing the questions about examples has taken.
+    /// How long choosing sizes and writing the questions about examples has
+    /// taken.
     writing: Duration,
+    /// The result of [`Search::named`], which can take long.
+    named: Option<Vec<BTreeMap<String, i64>>>,
 }
 
 /// What a rule is checked against.
@@ -806,9 +810,7 @@ impl<'a> Search<'_, 'a> {
             return Ok(());
         }
         let sizes = self.named();
-        let scripts = sizes
-            .iter()
-            .filter_map(|size| self.start(&size.cx.fixed).ok());
+        let scripts = sizes.iter().filter_map(|size| self.start(size).ok());
         let scripts: Vec<_> = scripts.collect();
         if self.ask(&scripts).iter().any(|a| *a != Answer::Unsat) {
             return Ok(());
@@ -821,21 +823,45 @@ impl<'a> Search<'_, 'a> {
 
     /// The smallest combinations that the limits name and that [`small`] does not
     /// have, without those that an `assume` excludes.
-    fn named(&self) -> Vec<Proof<'a>> {
+    fn named(&mut self) -> Vec<BTreeMap<String, i64>> {
+        if let Some(named) = &self.named {
+            return named.clone();
+        }
         let names = &self.m.swept;
         let small = small(names, self.limits.size);
         let fits = |sizes: &&BTreeMap<_, i64>| {
             let whole = names.iter().all(|name| sizes.contains_key(*name));
             whole && sizes.values().all(|n| n.unsigned_abs() <= LARGEST)
         };
-        let all: BTreeSet<_> = self.limits.named.iter().filter(fits).collect();
+        let all: BTreeSet<_> = self.limits.named.iter().filter(fits).cloned().collect();
         let mut all: Vec<_> = all.into_iter().filter(|s| !small.contains(s)).collect();
         all.sort_by_key(|sizes| sizes.values().map(|n| n.unsigned_abs()).sum::<u64>());
-        let proofs = all.into_iter().take(MOST_NAMED);
-        let proofs = proofs.filter_map(|sizes| Proof::new(self.m, sizes.clone()).ok());
-        // With numbers for the constants, a condition on them is only a value.
-        let allowed = proofs.filter(|proof| proof.facts.iter().all(|fact| fact != "false"));
-        allowed.take(8).collect()
+        let mut named = vec![];
+        for sizes in all.into_iter().take(MOST_NAMED) {
+            let proof = self.at(&sizes);
+            // With numbers for the constants, a condition on them is only a value.
+            if proof.is_ok_and(|proof| proof.facts.iter().all(|fact| fact != "false")) {
+                named.push(sizes);
+            }
+            if named.len() == 8 || self.late() {
+                break;
+            }
+        }
+        self.named = Some(named.clone());
+        named
+    }
+
+    /// The start of the proof at a size that the limits name.
+    fn at(&mut self, sizes: &BTreeMap<String, i64>) -> R<Proof<'a>> {
+        let start = Instant::now();
+        let proof = Proof::new(self.m, sizes.clone());
+        self.writing += start.elapsed();
+        proof
+    }
+
+    /// Whether there is no time for more of the sizes that the limits name.
+    fn late(&self) -> bool {
+        self.limits.writing.checked_sub(self.writing).is_none()
     }
 
     /// Checks parts of the proof for every size, and looks for an example at
@@ -880,11 +906,11 @@ impl<'a> Search<'_, 'a> {
         if open.is_empty() {
             return Ok(verdicts);
         }
-        for mut size in self.named() {
-            let late = self.limits.writing.checked_sub(self.writing).is_none();
-            if late || open.is_empty() || self.error.is_some() {
+        for fixed in self.named() {
+            if self.late() || open.is_empty() || self.error.is_some() {
                 break;
             }
+            let mut size = self.at(&fixed)?;
             let (unknown, _) = self.look(&mut size, parts, known, &mut open, &mut verdicts);
             // One that takes all of its time does so once, not at each size.
             open.retain(|i, _| !unknown.contains(i));

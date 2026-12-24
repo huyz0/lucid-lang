@@ -125,7 +125,8 @@ Rules are proved for runs without such an error, so look at this line too.
 Examples come from sizes of 0 to 3 and from the eight smallest others up to 12
 that `check:` names and `assume` allows, among the hundred smallest. A rule that
 runs into the time limit at one of these eight is not tried at the next, and the
-rest are left out once writing the questions has taken that long. With
+rest are left out once choosing them and writing the questions have taken that
+long together. With
 `--max-size`, examples come from sizes up to that number only. The exit code is
 0 when every covered rule is proved, 1 when an initial state breaks a rule, and
 2 otherwise.
