@@ -9,6 +9,10 @@ actor A count N:
     action F:
         when me == K
         y = 1
+# The copies of `C` are named after those of `B`.
+const V = C[B[ana]]
+actor C in B:
+    var z: 0..1 = 0
 actor B in Who:
     action F:
         when me == L
@@ -20,4 +24,5 @@ check:
     N in 2..3
     K in {A[1], A[2]}
     L in B
+    V in {C[B[ben]]}
     deadlock off

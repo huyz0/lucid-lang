@@ -1,5 +1,5 @@
-error: a value of `K` is a copy of `A` that is not there for every value of the other constants
-  --> 11:10
+error: a value of `K` has a copy of `A` that is not there for every value of the other constants
+  --> 14:10
    |
-11 |     K in {A[1], A[2]}
+14 |     K in {A[1], A[2]}
    |          ^^^^^^^^^^^^

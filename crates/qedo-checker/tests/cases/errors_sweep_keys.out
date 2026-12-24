@@ -1,0 +1,5 @@
+error: a value of `Bad` has a copy of `User` that is not there for every value of the other constants
+  --> 14:12
+   |
+14 |     Bad in {Box[User[ana]]}
+   |            ^^^^^^^^^^^^^^^^

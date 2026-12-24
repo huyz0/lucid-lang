@@ -214,16 +214,7 @@ fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
                 format!("there are no values of `{}` to check", name.name),
             )]);
         }
-        // Which copies the values are, by the keys of their actor.
-        let mut copies = Vec::new();
-        for v in &values {
-            crate::symmetry::copies_in(v, &mut |a, copy| {
-                let keys = &c.m.actors[a as usize].keys;
-                let key = keys.as_ref().map(|k| k[copy as usize].clone());
-                copies.push((v.clone(), a, copy, key));
-            });
-        }
-        meant.push((domain.span, copies));
+        meant.push((domain.span, c));
         let mut next = Vec::new();
         for combo in &combos {
             for v in &values {
@@ -237,6 +228,19 @@ fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
     let mut out = Vec::new();
     for combo in combos {
         let overrides: HashMap<String, Value> = combo.iter().cloned().collect();
+        // Another constant may change the copies that there are.
+        let mut now = Compiler::new(src, model, overrides.clone());
+        now.collect();
+        now.declare_actors();
+        for ((name, value), (span, then)) in combo.iter().zip(&meant) {
+            if let Some(a) = now.lost_copy(then, value) {
+                let message = format!(
+                    "a value of `{name}` has a copy of `{}` that is not there for every value of the other constants",
+                    now.m.actors[a as usize].name
+                );
+                return Err(vec![Diagnostic::error(*span, message)]);
+            }
+        }
         let mut c = Compiler::new(src, model, overrides);
         c.run();
         let errors: Vec<Diagnostic> = c
@@ -247,23 +251,6 @@ fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
             .collect();
         if !errors.is_empty() {
             return Err(dedup(errors));
-        }
-        // Another constant may change the copies that there are.
-        for ((name, value), (span, copies)) in combo.iter().zip(&meant) {
-            for (_, a, copy, key) in copies.iter().filter(|(v, ..)| v == value) {
-                let actor = &c.m.actors[*a as usize];
-                let same = match (&actor.keys, key) {
-                    (Some(keys), Some(key)) => keys.get(*copy as usize) == Some(key),
-                    _ => *copy < actor.copies,
-                };
-                if !same {
-                    let message = format!(
-                        "a value of `{name}` is a copy of `{}` that is not there for every value of the other constants",
-                        actor.name
-                    );
-                    return Err(vec![Diagnostic::error(*span, message)]);
-                }
-            }
         }
         let mut m = c.finish();
         m.sweep = combo;
@@ -1146,6 +1133,27 @@ impl<'a> Compiler<'a> {
         let actor = &mut self.m.actors[id as usize];
         (actor.copies, actor.keys) = (copies, keys);
         self.sized.insert(id, true);
+    }
+
+    /// The actor of a copy in `v` that is missing here, or another one than it
+    /// was in `then`, if any.
+    fn lost_copy(&mut self, then: &Compiler, v: &Value) -> Option<u32> {
+        let mut copies = Vec::new();
+        crate::symmetry::copies_in(v, &mut |a, copy| copies.push((a as usize, copy)));
+        copies.into_iter().find_map(|(a, copy)| {
+            self.size_actor(a as u32);
+            let now = &self.m.actors[a];
+            if copy >= now.copies {
+                return Some(a as u32);
+            }
+            let key = |actor: &Actor| Some(actor.keys.as_ref()?[copy as usize].clone());
+            let (key, was) = (key(now)?, key(&then.m.actors[a])?);
+            // The key may be a copy, too.
+            match key == was {
+                true => self.lost_copy(then, &key),
+                false => Some(a as u32),
+            }
+        })
     }
 
     /// Every actor, before its copies and variables are known.
