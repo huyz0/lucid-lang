@@ -96,13 +96,20 @@ fn events_must_be_numbered_in_the_order_of_the_steps() {
     // Numbered inside the lock: the lines may be swapped.
     let log = numbered(second.clone(), 1) + &numbered(first.clone(), 0);
     assert!(text(BANK, &log).contains("✓ the run conforms (2 events)"));
-    // Numbered after the release: a correct run fails.
-    let log = numbered(second, 0) + &numbered(first, 1);
-    assert!(text(BANK, &log).contains("✗ the run does not conform at run.log line 1"));
-    // And a step taken too early passes, though its true order does not.
-    let (start, write) = (ev("start", "Worker", "", ""), ev("write", "Worker", "", ""));
-    assert!(text("process.qed", &format!("{write}{start}")).contains("✗ the run does not conform"));
-    assert!(text("process.qed", &format!("{start}{write}")).contains("✓ the run conforms"));
+    // Numbered after the release: a correct run, with its lines in the true
+    // order, fails because of its numbers.
+    let log = numbered(first, 1) + &numbered(second, 0);
+    assert!(text(BANK, &log).contains("✗ the run does not conform at run.log line 2"));
+    // And a mistake passes: the reader took the note before it was sent.
+    let run = |note: usize, write: usize| {
+        numbered(ev("start", "Worker", "", ""), 0)
+            + &numbered(ev("Note", "Reader", "", ""), note)
+            + &numbered(ev("write", "Worker", "", ""), write)
+    };
+    let out = text("process.qed", &run(1, 2));
+    assert!(out.contains("✗ the run does not conform at run.log line 2"));
+    let out = text("process.qed", &run(2, 1));
+    assert!(out.contains("✓ the run conforms (3 events)"));
 }
 
 #[test]

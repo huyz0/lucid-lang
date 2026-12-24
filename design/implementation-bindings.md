@@ -164,8 +164,10 @@ as the application events, which would double-count transitions.
 ### Placing the marker
 
 Put one standalone marker after all writes in each successful branch, before
-releasing the lock or yielding. Place it after the last operation that can abort
-the transaction. For a failed guard, return before the marker. A scheduling
+releasing the lock or yielding. Place it after the last operation that can fail.
+A marker does not fit a step that ends with the commit of a database transaction:
+[write that event by hand](../skills/qedo/references/conformance.md#when-to-log).
+For a failed guard, return before the marker. A scheduling
 point between the writes and the event can record a different thread's state.
 It can also swap the numbers of two events, since the tracer numbers an event when
 it is emitted. A correct run may then fail and a step taken too early may pass.

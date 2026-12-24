@@ -156,7 +156,7 @@ impl Tracer {
     }
 
     /// Starts an event for step `name`: an action, a process step's label or
-    /// a message handler (`on Reply`). Call it while still holding any lock
+    /// a message handler (`on Reply`). Emit it while still holding any lock
     /// that protects the state it reports, so events come out in the order
     /// the steps happened.
     pub fn step(&self, name: &str) -> Event<'_> {
