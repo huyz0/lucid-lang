@@ -47,7 +47,9 @@ The test fails with one order that breaks the model and the steps up to there. I
 
 Calls that wait for each other, such as a sender and a receiver on a channel, cannot be explored, and goroutines that the code starts itself must not reach a checkpoint. Both fail the test with a message. A call must wait for the goroutines it starts: one that goes on after the calls returned may be missed.
 
-`Explore` runs one call at a time, so it cannot find data races, such as two goroutines that write a map without a lock. For those, also run the calls at the same time in a normal test with `go test -race`. It needs the `qedo` command on the `PATH` or in `QEDO`.
+`Explore` runs one call at a time, so it cannot find data races, such as two goroutines that write a map without a lock. For those, also run the calls at the same time in a normal test with `go test -race`.
+
+Remove `Only` when the race is fixed. `go test -v` shows how many orders ran and which calls were refused. Go repeats an old pass (`cached`) if it sees no change: after a new `qedo`, or a change to a model outside the Go module or to one that your model imports, run `go test -count=1`. It needs the `qedo` command on the `PATH` or in `QEDO`.
 
 ## Running generated tests
 

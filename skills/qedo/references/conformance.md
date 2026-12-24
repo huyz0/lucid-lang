@@ -97,7 +97,7 @@ The model needs a copy of the actor for every call. If it checks several sizes, 
 Only one call runs at a time, up to its next checkpoint, so every order can be repeated (`Only: "1,2,2,1"`). The test fails with the simplest order that does not follow the model:
 
 ```
-explore: 4 of 6 orders do not follow the model.
+explore: 4 of 6 orders fail.
 In the order 1,2,2,1, where each number is a call that runs up to its next checkpoint or its end:
   1 is Teller 1
   2 is Teller 2
@@ -114,6 +114,8 @@ It also fails when it could not try the orders or trust the logs: a call succeed
 Calls that wait for each other, such as a sender and a receiver on a channel, cannot be explored: one of them never gets to run. Threads that the code starts itself must not reach a checkpoint, because only the calls are put in order. The test fails with a message in both cases. A call must wait for the threads it starts: one that goes on after the calls returned may be missed.
 
 Only one call runs at a time, so this cannot find data races, such as two threads that write a map without a lock. For those, also run the calls at the same time in a normal test with `go test -race`.
+
+Remove `Only` when the race is fixed. `go test -v` shows how many orders ran and which calls were refused. Go repeats an old pass (`cached`) if it sees no change: after a new `qedo`, or a change to a model outside the Go module or to one that your model imports, run `go test -count=1`.
 
 In Rust, Java, Kotlin and TypeScript, `qedo schedules` lists the orders and `replay` runs one ([how](https://github.com/huyz0/qedo/blob/main/design/implementation-bindings.md#phase-6--controlled-concurrency-exploration)).
 

@@ -61,8 +61,8 @@ type ExploreOptions struct {
 	Seed int64
 	// Only tries a single order, as a failure names it.
 	Only string
-	// Timeout is how long a call may take between two checkpoints: 10
-	// seconds if 0.
+	// Timeout is how long a call may take between two checkpoints, and how
+	// long State may take: 10 seconds if 0.
 	Timeout time.Duration
 	// Model names the model, if the file has several.
 	Model string
@@ -228,7 +228,7 @@ func describeFailure(runs []orderRun, failed []string, logs map[string]string, v
 		return fmt.Errorf("explore: %w", err)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "explore: %d of %d orders do not follow the model.\n", len(failed), len(runs))
+	fmt.Fprintf(&b, "explore: %d of %d orders fail.\n", len(failed), len(runs))
 	fmt.Fprintf(&b, "In the order %s, where each number is a call that runs up to its next checkpoint or its end:\n", order)
 	for i, name := range best.names {
 		if name != "" {
@@ -246,6 +246,8 @@ func describeFailure(runs []orderRun, failed []string, logs map[string]string, v
 	}
 	return errors.New(b.String())
 }
+
+const mustRepeat = "The code must do the same each time, so it cannot depend on clocks, random numbers or goroutines of its own"
 
 // walk runs the orders that the options ask for. whole tells whether they
 // were all tried.
@@ -271,7 +273,7 @@ func walk(newSystem func(*Tracer) System, opts ExploreOptions) (runs []orderRun,
 	}
 	if opts.Sample > 0 {
 		draw := rand.New(rand.NewSource(opts.Seed))
-		seen := map[string]bool{}
+		seen := map[string]string{}
 		for i := 0; i < opts.Sample; i++ {
 			r, err := runOrder(newSystem, opts, func(_ int, live []int) (int, error) {
 				return live[draw.Intn(len(live))], nil
@@ -279,9 +281,14 @@ func walk(newSystem func(*Tracer) System, opts ExploreOptions) (runs []orderRun,
 			if err != nil {
 				return runs, false, err
 			}
-			if name := token(r.order); !seen[name] {
-				seen[name] = true
+			name := token(r.order)
+			log, again := seen[name]
+			switch {
+			case !again:
+				seen[name] = r.log
 				runs = append(runs, r)
+			case log != r.log:
+				return runs, false, fmt.Errorf("the order %s gave other events the second time. %s", name, mustRepeat)
 			}
 		}
 		return runs, true, nil
@@ -293,7 +300,7 @@ func walk(newSystem func(*Tracer) System, opts ExploreOptions) (runs []orderRun,
 	for len(runs) < opts.Max {
 		r, err := runOrder(newSystem, opts, func(at int, live []int) (int, error) {
 			if at < len(known) && !slices.Equal(known[at], live) {
-				return 0, errors.New("the same order of calls did not end or stop at the same places twice. The code must do the same each time, so it cannot depend on clocks, random numbers or goroutines of its own")
+				return 0, errors.New("the same order of calls did not end or stop at the same places twice. " + mustRepeat)
 			}
 			if at < len(prefix) {
 				return prefix[at], nil
@@ -380,9 +387,9 @@ type conductor struct {
 	running int
 	// stray is set when a goroutine that is not ours reached a checkpoint.
 	stray bool
-	// explorer is the goroutine that lets the calls on and reads State, and
-	// goroutines holds the one of each call.
-	explorer   string
+	// reader is the goroutine that reads State, and goroutines holds the one
+	// of each call.
+	reader     string
 	goroutines []string
 	gates      []chan struct{}
 	signals    chan signal
@@ -414,7 +421,7 @@ func (c *conductor) checkpoint(int) {
 	me := goroutine()
 	c.mu.Lock()
 	call := c.running
-	stray := call >= 0 && me != c.goroutines[call] || call == after && me != c.explorer
+	stray := call >= 0 && me != c.goroutines[call] || call == after && me != c.reader
 	c.stray = c.stray || stray
 	c.mu.Unlock()
 	if call < 0 {
@@ -449,25 +456,57 @@ func (c *conductor) let(call int, timeout time.Duration) signal {
 		}
 		return s
 	case <-timer.C:
-		return signal{problem: fmt.Sprintf("did not go on within %v. It waits for something that only another call can do, such as releasing a lock that is held at a checkpoint: move that checkpoint out of the lock. Calls that wait for each other cannot be explored", timeout)}
+		return signal{problem: fmt.Sprintf("did not go on within %v. It may wait for a lock that another call holds at a checkpoint (move that checkpoint out of the lock), for a lock that a call never released, or for something else that another call does, which cannot be explored. If it is only slow, raise Timeout", timeout)}
 	}
 }
 
 // start prepares the goroutine of a call, which waits to be let on.
 func (c *conductor) start(i int, run func() int) {
 	go func() {
+		c.mu.Lock()
 		c.goroutines[i] = goroutine()
+		c.mu.Unlock()
 		<-c.gates[i]
-		end := signal{problem: "ended its goroutine"}
-		defer func() {
-			if cause := recover(); cause != nil {
-				end.problem = fmt.Sprintf("panicked: %v\n%s", cause, debug.Stack())
-			}
-			c.tell(end)
-		}()
-		n := run()
-		end = signal{done: true, steps: n}
+		guard(run, c.tell)
 	}()
+}
+
+// guard runs code of the user and tells how it ended.
+func guard(run func() int, tell func(signal)) {
+	end := signal{problem: "ended its goroutine"}
+	defer func() {
+		if cause := recover(); cause != nil {
+			end.problem = fmt.Sprintf("panicked: %v\n%s", cause, debug.Stack())
+		}
+		tell(end)
+	}()
+	n := run()
+	end = signal{done: true, steps: n}
+}
+
+// read calls State, which may wait for a lock that a call never released.
+func (c *conductor) read(state func() map[string]any, timeout time.Duration) (values map[string]any, err error) {
+	ended := make(chan signal, 1)
+	go func() {
+		c.mu.Lock()
+		c.reader = goroutine()
+		c.mu.Unlock()
+		guard(func() int { values = state(); return 0 }, func(s signal) { ended <- s })
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case s := <-ended:
+		if s.problem != "" {
+			return nil, fmt.Errorf("State %s", s.problem)
+		}
+	case <-timer.C:
+		return nil, fmt.Errorf("State did not return within %v. It may wait for a lock that a call never released", timeout)
+	}
+	if len(values) == 0 {
+		return nil, errors.New("State returned no variables. Without the values, a lost update would look right")
+	}
+	return values, nil
 }
 
 // runOrder makes a new system and runs its calls, one at a time. choose picks
@@ -476,10 +515,9 @@ func runOrder(newSystem func(*Tracer) System, opts ExploreOptions, choose func(a
 	log := &tally{}
 	tracer := NewTracer(log)
 	c := &conductor{
-		running:  before,
-		explorer: goroutine(),
-		signals:  make(chan signal),
-		stop:     make(chan struct{}),
+		running: before,
+		signals: make(chan signal),
+		stop:    make(chan struct{}),
 	}
 	defer close(c.stop)
 	// Set first, for tracers that the system makes with WithRun.
@@ -492,9 +530,9 @@ func runOrder(newSystem func(*Tracer) System, opts ExploreOptions, choose func(a
 		return r, errors.New("the system has no State. Without the values, a lost update would look right")
 	}
 	boundary := func(e *Event) error {
-		state := system.State()
-		if len(state) == 0 {
-			return errors.New("State returned no variables. Without the values, a lost update would look right")
+		state, err := c.read(system.State, opts.Timeout)
+		if err != nil {
+			return err
 		}
 		for name, value := range state {
 			e.Set(name, value)
@@ -552,7 +590,7 @@ func runOrder(newSystem func(*Tracer) System, opts ExploreOptions, choose func(a
 	}
 	c.enter(after)
 	if err := boundary(tracer.End()); err != nil {
-		return r, err
+		return r, fmt.Errorf("in the order %s, %w", token(r.order), err)
 	}
 	switch {
 	case c.enter(after):
@@ -597,10 +635,11 @@ func named(events []json.RawMessage, run string) (string, error) {
 	return b.String(), nil
 }
 
-var failedRun = regexp.MustCompile(`(?m)^  [✗?] run "([0-9,]+)" `)
+var failedRun = regexp.MustCompile(`(?m)^  (✗|\?) run "([0-9,]+)" `)
 
 // verifyRuns checks a log with the qedo command. It returns the text of the
-// result and the names of the runs that fail.
+// result and the names of the runs that fail. Runs that could not be checked
+// (?) are named only if no run is wrong (✗).
 func verifyRuns(file, model, log string) (text string, failed []string, err error) {
 	command := os.Getenv("QEDO")
 	if command == "" {
@@ -619,6 +658,12 @@ func verifyRuns(file, model, log string) (text string, failed []string, err erro
 	}
 	// The file is gone when the text is read.
 	readable := func(text string) string { return strings.ReplaceAll(text, path, "the log") }
+	// go test repeats an old pass until a file changes that this process has
+	// opened. A model that is missing is reported by the command.
+	if f, err := os.Open(file); err == nil {
+		f.Close()
+	}
+	var unknown []string
 	var mistakes strings.Builder
 	args := []string{"verify", "--complete", file, path}
 	if model != "" {
@@ -628,7 +673,14 @@ func verifyRuns(file, model, log string) (text string, failed []string, err erro
 	cmd.Stderr = &mistakes
 	out, err := cmd.Output()
 	for _, m := range failedRun.FindAllStringSubmatch(string(out), -1) {
-		failed = append(failed, m[1])
+		if m[1] == "✗" {
+			failed = append(failed, m[2])
+		} else {
+			unknown = append(unknown, m[2])
+		}
+	}
+	if len(failed) == 0 {
+		failed = unknown
 	}
 	var exit *exec.ExitError
 	switch {

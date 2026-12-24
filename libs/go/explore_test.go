@@ -77,7 +77,7 @@ func TestExploreFindsTheRace(t *testing.T) {
 		t.Fatal("no race found")
 	}
 	for _, want := range []string{
-		"explore: 4 of 6 orders do not follow the model.\nIn the order 1,2,2,1, where each number is a call that runs up to its next checkpoint or its end:\n  1 is Teller 1\n  2 is Teller 2\nBank: 1 run",
+		"explore: 4 of 6 orders fail.\nIn the order 1,2,2,1, where each number is a call that runs up to its next checkpoint or its end:\n  1 is Teller 1\n  2 is Teller 2\nBank: 1 run",
 		"✗ run \"1,2,2,1\" does not conform at the log line 3: Teller[1] transfer\n",
 		"then the log has Teller[1] transfer, but after this step the model has alice = 10, the log has 20",
 		"set Only: \"1,2,2,1\".\nOther orders that fail: 1,2,1,2  2,1,1,2  2,1,2,1",
@@ -155,7 +155,7 @@ func TestExploreNeedsSomethingToCheck(t *testing.T) {
 		want   string
 	}{
 		{two(1, 1), ExploreOptions{Max: 5}, fine, "more than 5 orders; the first 5 follow the model"},
-		{two(1, 1), ExploreOptions{Max: 5}, race, "explore: 1 of 5 orders do not follow the model.\nIn the order 1,1,2,2, where each number is a call that runs up to its next checkpoint or its end:\n  1 is a\n  2 is a\nreport\nTo run only"},
+		{two(1, 1), ExploreOptions{Max: 5}, race, "explore: 1 of 5 orders fail.\nIn the order 1,1,2,2, where each number is a call that runs up to its next checkpoint or its end:\n  1 is a\n  2 is a\nreport\nTo run only"},
 		{two(1, 1), ExploreOptions{Max: -1}, fine, "may not be negative"},
 		{two(1, 1), ExploreOptions{Sample: -1}, fine, "may not be negative"},
 		{two(1, 1), ExploreOptions{Timeout: -1}, fine, "may not be negative"},
@@ -242,12 +242,38 @@ func TestExploreSeesALockAroundACheckpoint(t *testing.T) {
 	}
 	start := time.Now()
 	_, err := explore(system, ExploreOptions{Only: "1,2,1,2", Timeout: 50 * time.Millisecond}, nil)
-	want := "in the order 1,2, call 2 did not go on within 50ms. It waits for something that only another call can do"
+	want := "in the order 1,2, call 2 did not go on within 50ms. It may wait for a lock that another call holds at a checkpoint"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Error(err)
 	}
 	if took := time.Since(start); took < 50*time.Millisecond || took > 5*time.Second {
 		t.Error(took)
+	}
+}
+
+// A call that returns with the lock held leaves State waiting.
+func TestExploreSeesAStateThatCannotBeRead(t *testing.T) {
+	for want, state := range map[string]func(wait func()) map[string]any{
+		"State did not return within 50ms. It may wait for a lock that a call never released": func(wait func()) map[string]any { wait(); return some() },
+		"State panicked: ouch\ngoroutine ": func(func()) map[string]any { panic("ouch") },
+		"State ended its goroutine":        func(func()) map[string]any { runtime.Goexit(); return nil },
+	} {
+		_, err := explore(func(tr *Tracer) System {
+			var mu sync.Mutex
+			reads := 0
+			return System{
+				State: func() map[string]any {
+					if reads++; reads == 1 {
+						return some()
+					}
+					return state(mu.Lock)
+				},
+				Calls: []Call{idle, OneStep("", func() bool { mu.Lock(); return false })},
+			}
+		}, ExploreOptions{Timeout: 50 * time.Millisecond}, fine)
+		if err == nil || !strings.HasPrefix(err.Error(), "explore: in the order 1,2, "+want) {
+			t.Error(err)
+		}
 	}
 }
 
@@ -385,7 +411,7 @@ func TestExploreTellsWhatItFoundBefore(t *testing.T) {
 		}}
 	}
 	_, err := explore(system, ExploreOptions{}, func(string) (string, []string, error) { return "report\n", []string{"1,1,2"}, nil })
-	if err == nil || !strings.HasPrefix(err.Error(), "explore: 1 of 1 orders do not follow the model.\nIn the order 1,1,2, where") ||
+	if err == nil || !strings.HasPrefix(err.Error(), "explore: 1 of 1 orders fail.\nIn the order 1,1,2, where") ||
 		strings.Contains(err.Error(), " is \n") ||
 		!strings.Contains(err.Error(), "set Only: \"1,1,2\".\nThe next order was not tried to its end: in the order 1,2,1, call 1 panicked: ouch\n") {
 		t.Error(err)
@@ -487,6 +513,16 @@ func TestExploreCountsWhatItRuns(t *testing.T) {
 	if _, err := explore(system, ExploreOptions{Sample: 5}, fine); err != nil || systems != 5 {
 		t.Error(systems, err)
 	}
+	runs := 0
+	changes := func(tr *Tracer) System {
+		runs++
+		step := fmt.Sprint("run", runs)
+		call := OneStep("", func() bool { tr.Checkpoint(1); tr.Step(step).Emit(); return true })
+		return System{State: some, Calls: []Call{call, call}}
+	}
+	if _, err := explore(changes, ExploreOptions{Sample: 50}, fine); err == nil || !strings.Contains(err.Error(), " gave other events the second time. The code must do the same each time") {
+		t.Error(err)
+	}
 	// Ten other orders are all named.
 	failed := []string{"1,1,2"}
 	for i := range 10 {
@@ -513,6 +549,8 @@ func TestVerifyRunsDoubtsTheCommand(t *testing.T) {
 		"kill -9 $$; sleep 1":  "(signal: killed)",
 		wrong + "kill -9 $$":   "(signal: killed)",
 		"echo '  ✓ run \"1\"'": "",
+		`echo '  ? run "2" could not be checked'; ` + wrong + "exit 1": "",
+		`echo '  ? run "1,2" could not be checked'; exit 1`:            "",
 	} {
 		command := filepath.Join(t.TempDir(), "qedo")
 		if err := os.WriteFile(command, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
@@ -520,7 +558,7 @@ func TestVerifyRunsDoubtsTheCommand(t *testing.T) {
 		}
 		t.Setenv("QEDO", command)
 		_, failed, err := verifyRuns("m.qed", "", "")
-		if want == "" && (err != nil || (len(failed) == 1) != strings.HasSuffix(script, "exit 1")) {
+		if want == "" && (err != nil || (len(failed) == 1 && failed[0] == "1,2") != strings.HasSuffix(script, "exit 1")) {
 			t.Error(script, failed, err)
 		}
 		if want != "" && (err == nil || !strings.Contains(err.Error(), want)) {

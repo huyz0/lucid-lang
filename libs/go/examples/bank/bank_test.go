@@ -101,7 +101,7 @@ func TestExploreFindsTheLostUpdate(t *testing.T) {
 	qedoCmd(t)
 	f := &failure{TB: t}
 	qedo.Explore(f, model, both(func(tr *qedo.Tracer) Bank { return NewRacy(tr) }), qedo.ExploreOptions{})
-	for _, want := range []string{"4 of 6 orders do not follow the model", "In the order 1,2,2,1", "  1 is Teller 1\n", "the log has 20"} {
+	for _, want := range []string{"4 of 6 orders fail", "In the order 1,2,2,1", "  1 is Teller 1\n", "the log has 20"} {
 		if !strings.Contains(f.text, want) {
 			t.Errorf("no %q in %s", want, f.text)
 		}
