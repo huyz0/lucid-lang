@@ -106,6 +106,8 @@ Generated tests can do without `state`, `reset` and `observe`: see [State](#stat
 | `qedo instrument` | every variable | `@qedo.commit` lines need none of them | all three, and every variable |
 
 "Every variable" means that you cannot ignore one, and "all three" are `state`, `reset` and `observe`.
+A `field` line in a comment or a mapping file works for tests only. Give the field the name of the variable
+there, or use the annotation `@field`, which works for proofs too.
 
 ## Finding the code
 
