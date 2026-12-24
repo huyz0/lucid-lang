@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,8 +23,9 @@ import (
 // happen at the same time.
 type System struct {
 	Calls []Call
-	// State returns the model's variables by name. It is read before the
-	// first call and after the last one.
+	// State returns every variable of the model by name. It is read before
+	// the first call and after the last one. A variable that it leaves out is
+	// checked only where a step logs it.
 	State func() map[string]any
 }
 
@@ -62,6 +64,8 @@ type ExploreOptions struct {
 	// Timeout is how long a call may take between two checkpoints: 10
 	// seconds if 0.
 	Timeout time.Duration
+	// Model names the model, if the file has several.
+	Model string
 }
 
 // Explore looks for a race. It runs the calls of a system in every order that
@@ -76,12 +80,16 @@ type ExploreOptions struct {
 // that only another call does, and goroutines that the code starts itself must
 // not reach a checkpoint.
 //
+// Explore finds orders of steps that the model does not allow, not data races:
+// to the race detector, calls that run one at a time are always in order. Test
+// for those with calls that really run at the same time, under `go test -race`.
+//
 // Explore needs the qedo command: the one that the environment variable QEDO
 // names, or qedo on the PATH.
 func Explore(t testing.TB, model string, newSystem func(*Tracer) System, opts ExploreOptions) {
 	t.Helper()
 	summary, err := explore(newSystem, opts, func(log string) (string, []string, error) {
-		return verifyRuns(model, log)
+		return verifyRuns(model, opts.Model, log)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -95,9 +103,10 @@ type orderRun struct {
 	order []int
 	names []string
 	// live holds the calls that could have been let on at each place.
-	live     [][]int
-	accepted int
-	log      string
+	live [][]int
+	// steps holds how many steps each call took.
+	steps []int
+	log   string
 }
 
 // token names an order by the numbers of its calls, from 1.
@@ -138,13 +147,16 @@ func explore(newSystem func(*Tracer) System, opts ExploreOptions, verify func(lo
 		return "", fmt.Errorf("explore: %w", stopped)
 	}
 	logs := map[string]string{}
-	accepted, refused, checkpoints := 0, 0, 0
+	accepted := make([]int, len(runs[0].steps))
+	checkpoints := 0
 	var all strings.Builder
 	for _, r := range runs {
-		calls := len(r.live[0])
-		accepted += r.accepted
-		refused += calls - r.accepted
-		checkpoints += len(r.order) - calls
+		for i, n := range r.steps {
+			if n > 0 {
+				accepted[i]++
+			}
+		}
+		checkpoints += len(r.order) - len(r.steps)
 		logs[token(r.order)] = r.log
 		all.WriteString(r.log)
 	}
@@ -166,17 +178,27 @@ func explore(newSystem func(*Tracer) System, opts ExploreOptions, verify func(lo
 	switch {
 	case !whole:
 		return "", fmt.Errorf("explore: there are more than %d orders; the first %d follow the model. Raise Max, make fewer calls, or set Sample", opts.Max, opts.Max)
-	case accepted == 0:
+	case slices.Max(accepted) == 0:
 		return "", errors.New("explore: the code refused every call in every order, so nothing was checked")
 	case checkpoints == 0:
 		return "", errors.New("explore: no call reached a checkpoint, so each ran as a whole and no race could show. Call Checkpoint where another goroutine may come in between")
 	}
-	summary := fmt.Sprintf("orders of %d calls that follow the model: %d", len(runs[0].live[0]), len(runs))
-	if opts.Sample > 0 {
+	summary := fmt.Sprintf("orders of %d calls that follow the model: %d", len(accepted), len(runs))
+	switch {
+	case opts.Sample > 0:
 		summary += fmt.Sprintf(", from %d random draws, not all that are possible", opts.Sample)
+	case opts.Only != "":
+		summary += ", because Only is set. The others were not tried"
+	}
+	refused := 0
+	for i, n := range accepted {
+		refused += len(runs) - n
+		if n == 0 {
+			summary += fmt.Sprintf("; the code refused %s in every order", who(runs[0].names, i))
+		}
 	}
 	if refused > 0 {
-		summary += fmt.Sprintf("; the code refused %d of %d calls, and whether the model allows them was not checked", refused, refused+accepted)
+		summary += fmt.Sprintf("; the code refused %d of %d calls, and whether the model allows them was not checked", refused, len(runs)*len(accepted))
 	}
 	return summary, nil
 }
@@ -339,17 +361,28 @@ type signal struct {
 	problem string
 }
 
-const notAlone = "is not alone: a goroutine that the code started reached a checkpoint. Only the goroutine of the call itself may"
+const notAlone = "is not alone: a goroutine that the code started reached a checkpoint. Only the goroutine of the call itself may, and it must wait for those that it starts"
+
+// maxCheckpoints is how many a call may reach. One that waits for another in
+// a loop would reach them for ever.
+const maxCheckpoints = 100
+
+// The phases of a run in which no call is running.
+const (
+	before = -1
+	after  = -2
+)
 
 // A conductor lets one call run at a time.
 type conductor struct {
 	mu sync.Mutex
-	// running is the call that was let on last, or -1 between the calls.
+	// running is the call that was let on last, or before or after.
 	running int
-	// stray is set when another goroutine than that of the call that is
-	// running reached a checkpoint.
+	// stray is set when a goroutine that is not ours reached a checkpoint.
 	stray bool
-	// goroutines holds the goroutine of each call.
+	// explorer is the goroutine that lets the calls on and reads State, and
+	// goroutines holds the one of each call.
+	explorer   string
 	goroutines []string
 	gates      []chan struct{}
 	signals    chan signal
@@ -371,48 +404,47 @@ func (c *conductor) tell(s signal) {
 	}
 }
 
-// wait returns when the call is let on. When the order is given up, it ends
-// the goroutine: a panic could be caught by the code, which would carry on.
-func (c *conductor) wait(call int) {
-	select {
-	case <-c.gates[call]:
-	case <-c.stop:
-		runtime.Goexit()
-	}
-}
-
 // checkpoint stops the call that is running. The number that the code gives
 // is not needed: no other call can be here.
+//
+// When the order is given up, the calls that are stopped stay so for ever.
+// Ending their goroutines would run their deferred functions, and unlocking a
+// mutex that is not locked ends the whole test program.
 func (c *conductor) checkpoint(int) {
+	me := goroutine()
 	c.mu.Lock()
 	call := c.running
-	stray := call >= 0 && c.goroutines[call] != goroutine()
+	stray := call >= 0 && me != c.goroutines[call] || call == after && me != c.explorer
 	c.stray = c.stray || stray
 	c.mu.Unlock()
-	switch {
-	case call < 0: // State is being read.
-	case stray:
-		c.tell(signal{})
-		runtime.Goexit()
-	default:
-		c.tell(signal{})
-		c.wait(call)
+	if call < 0 {
+		return
 	}
+	c.tell(signal{})
+	if stray {
+		select {}
+	}
+	<-c.gates[call]
+}
+
+// enter begins a phase, and tells whether another goroutine reached a
+// checkpoint until now.
+func (c *conductor) enter(running int) (stray bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.running = running
+	return c.stray
 }
 
 // let lets a call run up to its next checkpoint or its end.
 func (c *conductor) let(call int, timeout time.Duration) signal {
-	c.mu.Lock()
-	c.running = call
-	c.mu.Unlock()
+	c.enter(call)
 	c.gates[call] <- struct{}{}
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
 	case s := <-c.signals:
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if c.stray {
+		if c.enter(call) {
 			s.problem = notAlone
 		}
 		return s
@@ -425,11 +457,11 @@ func (c *conductor) let(call int, timeout time.Duration) signal {
 func (c *conductor) start(i int, run func() int) {
 	go func() {
 		c.goroutines[i] = goroutine()
-		c.wait(i)
+		<-c.gates[i]
 		end := signal{problem: "ended its goroutine"}
 		defer func() {
 			if cause := recover(); cause != nil {
-				end.problem = fmt.Sprintf("panicked: %v", cause)
+				end.problem = fmt.Sprintf("panicked: %v\n%s", cause, debug.Stack())
 			}
 			c.tell(end)
 		}()
@@ -443,9 +475,18 @@ func (c *conductor) start(i int, run func() int) {
 func runOrder(newSystem func(*Tracer) System, opts ExploreOptions, choose func(at int, live []int) (int, error)) (r orderRun, err error) {
 	log := &tally{}
 	tracer := NewTracer(log)
+	c := &conductor{
+		running:  before,
+		explorer: goroutine(),
+		signals:  make(chan signal),
+		stop:     make(chan struct{}),
+	}
+	defer close(c.stop)
+	// Set first, for tracers that the system makes with WithRun.
+	tracer.checkpoint = c.checkpoint
 	system := newSystem(tracer)
-	if len(system.Calls) == 0 {
-		return r, errors.New("the system has no Calls")
+	if len(system.Calls) < 2 {
+		return r, errors.New("the system needs two Calls or more: a call on its own has no race")
 	}
 	if system.State == nil {
 		return r, errors.New("the system has no State. Without the values, a lost update would look right")
@@ -468,25 +509,20 @@ func runOrder(newSystem func(*Tracer) System, opts ExploreOptions, choose func(a
 		return r, errors.New("the system logged an event before its first call; Explore logs the initial and the final state itself")
 	}
 
-	c := &conductor{
-		running:    -1,
-		goroutines: make([]string, len(system.Calls)),
-		signals:    make(chan signal),
-		stop:       make(chan struct{}),
-	}
-	defer close(c.stop)
 	var live []int
 	for i, call := range system.Calls {
 		live = append(live, i)
 		r.names = append(r.names, call.Name)
 		c.gates = append(c.gates, make(chan struct{}))
 	}
-	tracer.checkpoint = c.checkpoint
+	c.goroutines = make([]string, len(system.Calls))
 	for i, call := range system.Calls {
 		c.start(i, call.Run)
 	}
 
 	logged := make([]int, len(system.Calls))
+	checkpoints := make([]int, len(system.Calls))
+	r.steps = make([]int, len(system.Calls))
 	for len(live) > 0 {
 		call, err := choose(len(r.order), slices.Clone(live))
 		if err != nil {
@@ -495,11 +531,7 @@ func runOrder(newSystem func(*Tracer) System, opts ExploreOptions, choose func(a
 		r.live = append(r.live, slices.Clone(live))
 		r.order = append(r.order, call)
 		wrong := func(format string, args ...any) error {
-			who := fmt.Sprintf("call %d", call+1)
-			if name := r.names[call]; name != "" {
-				who += " (" + name + ")"
-			}
-			return fmt.Errorf("in the order %s, %s %s", token(r.order), who, fmt.Sprintf(format, args...))
+			return fmt.Errorf("in the order %s, %s %s", token(r.order), who(r.names, call), fmt.Sprintf(format, args...))
 		}
 		got := c.let(call, opts.Timeout)
 		logged[call] += log.take()
@@ -507,24 +539,37 @@ func runOrder(newSystem func(*Tracer) System, opts ExploreOptions, choose func(a
 			return r, wrong("%s", got.problem)
 		}
 		if !got.done {
+			if checkpoints[call]++; checkpoints[call] > maxCheckpoints {
+				return r, fmt.Errorf("%s reached more than %d checkpoints. If it waits for another call in a loop, it cannot be explored", who(r.names, call), maxCheckpoints)
+			}
 			continue
 		}
 		live = slices.DeleteFunc(live, func(c int) bool { return c == call })
-		if got.steps > 0 {
-			r.accepted++
-		}
+		r.steps[call] = got.steps
 		if logged[call] != got.steps {
 			return r, wrong("took %s, but it logged %d", steps(got.steps), logged[call])
 		}
 	}
-	c.mu.Lock()
-	c.running = -1
-	c.mu.Unlock()
+	c.enter(after)
 	if err := boundary(tracer.End()); err != nil {
 		return r, err
 	}
+	switch {
+	case c.enter(after):
+		return r, fmt.Errorf("in the order %s, a goroutine that the code started reached a checkpoint after the calls had returned. A call must wait for the goroutines that it starts", token(r.order))
+	case log.take() != 1:
+		return r, fmt.Errorf("in the order %s, an event was logged after the calls had returned. A call must log its steps before it returns, and State must log none", token(r.order))
+	}
 	r.log, err = named(log.Events(), token(r.order))
 	return r, err
+}
+
+// who names a call in a message.
+func who(names []string, call int) string {
+	if name := names[call]; name != "" {
+		return fmt.Sprintf("call %d (%s)", call+1, name)
+	}
+	return fmt.Sprintf("call %d", call+1)
 }
 
 func steps(n int) string {
@@ -543,6 +588,9 @@ func named(events []json.RawMessage, run string) (string, error) {
 		if err := json.Unmarshal(raw, &e); err != nil {
 			return "", err
 		}
+		if e["run"] != nil {
+			return "", errors.New("an event has a `run` of its own. Log with the tracer that Explore gives, not with one from WithRun")
+		}
 		e["run"] = marshal(run)
 		b.Write(record(marshal(e)))
 	}
@@ -553,7 +601,7 @@ var failedRun = regexp.MustCompile(`(?m)^  [✗?] run "([0-9,]+)" `)
 
 // verifyRuns checks a log with the qedo command. It returns the text of the
 // result and the names of the runs that fail.
-func verifyRuns(model, log string) (text string, failed []string, err error) {
+func verifyRuns(file, model, log string) (text string, failed []string, err error) {
 	command := os.Getenv("QEDO")
 	if command == "" {
 		if command, err = exec.LookPath("qedo"); err != nil {
@@ -569,8 +617,14 @@ func verifyRuns(model, log string) (text string, failed []string, err error) {
 	if err := os.WriteFile(path, []byte(log), 0o600); err != nil {
 		return "", nil, err
 	}
+	// The file is gone when the text is read.
+	readable := func(text string) string { return strings.ReplaceAll(text, path, "the log") }
 	var mistakes strings.Builder
-	cmd := exec.Command(command, "verify", "--complete", model, path)
+	args := []string{"verify", "--complete", file, path}
+	if model != "" {
+		args = append(args, "--model", model)
+	}
+	cmd := exec.Command(command, args...)
 	cmd.Stderr = &mistakes
 	out, err := cmd.Output()
 	for _, m := range failedRun.FindAllStringSubmatch(string(out), -1) {
@@ -581,8 +635,7 @@ func verifyRuns(model, log string) (text string, failed []string, err error) {
 	case err == nil && len(failed) == 0:
 		return string(out), nil, nil
 	case errors.As(err, &exit) && exit.ExitCode() == 1 && len(failed) > 0:
-		// The file is gone when the text is read.
-		return strings.ReplaceAll(string(out), path, "the log"), failed, nil
+		return readable(string(out)), failed, nil
 	}
-	return "", nil, fmt.Errorf("%s verify could not check the runs (%v): %s%s", command, err, out, mistakes.String())
+	return "", nil, fmt.Errorf("%s verify could not check the runs (%v): %s", command, err, readable(string(out)+mistakes.String()))
 }

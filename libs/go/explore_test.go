@@ -67,7 +67,7 @@ func bank(safe bool, alice int, tellers ...int) func(*Tracer) System {
 
 // check explores with the real command.
 func check(model string, newSystem func(*Tracer) System, opts ExploreOptions) (string, error) {
-	return explore(newSystem, opts, func(log string) (string, []string, error) { return verifyRuns(model, log) })
+	return explore(newSystem, opts, func(log string) (string, []string, error) { return verifyRuns(model, opts.Model, log) })
 }
 
 func TestExploreFindsTheRace(t *testing.T) {
@@ -123,6 +123,9 @@ func fine(string) (string, []string, error) { return "", nil, nil }
 // some is a State for code whose values do not matter.
 func some() map[string]any { return map[string]any{"x": 1} }
 
+// idle is a call that the code refuses.
+var idle = OneStep("", func() bool { return false })
+
 // A test that cannot tell anything fails.
 func TestExploreNeedsSomethingToCheck(t *testing.T) {
 	race := func(string) (string, []string, error) { return "report\n", []string{"1,1,2,2"}, nil }
@@ -142,7 +145,7 @@ func TestExploreNeedsSomethingToCheck(t *testing.T) {
 		return system(func(tr *Tracer) []Call { return []Call{logs(tr, n, says), logs(tr, n, says)} })
 	}
 	only := func(run func(tr *Tracer) int) func(*Tracer) System {
-		return system(func(tr *Tracer) []Call { return []Call{{Run: func() int { return run(tr) }}} })
+		return system(func(tr *Tracer) []Call { return []Call{{Run: func() int { return run(tr) }}, idle} })
 	}
 	round := 0
 	cases := []struct {
@@ -168,14 +171,15 @@ func TestExploreNeedsSomethingToCheck(t *testing.T) {
 		{two(1, 0), ExploreOptions{}, fine, "call 1 (a) took 0 steps, but it logged 1"},
 		{two(0, 0), ExploreOptions{}, fine, "the code refused every call in every order"},
 		{only(func(tr *Tracer) int { tr.Step("s").Emit(); return 1 }), ExploreOptions{}, fine, "no call reached a checkpoint"},
-		{system(func(*Tracer) []Call { return nil }), ExploreOptions{}, fine, "the system has no Calls"},
-		{func(tr *Tracer) System { return System{Calls: []Call{logs(tr, 1, 1)}} }, ExploreOptions{}, fine, "the system has no State"},
+		{system(func(*Tracer) []Call { return nil }), ExploreOptions{}, fine, "the system needs two Calls or more"},
+		{system(func(tr *Tracer) []Call { return []Call{logs(tr, 1, 1)} }), ExploreOptions{}, fine, "the system needs two Calls or more"},
+		{func(tr *Tracer) System { return System{Calls: []Call{logs(tr, 1, 1), idle}} }, ExploreOptions{}, fine, "the system has no State"},
 		{func(tr *Tracer) System {
-			return System{Calls: []Call{logs(tr, 1, 1)}, State: func() map[string]any { return nil }}
+			return System{Calls: []Call{logs(tr, 1, 1), idle}, State: func() map[string]any { return nil }}
 		}, ExploreOptions{}, fine, "State returned no variables"},
 		{func(tr *Tracer) System {
 			reads := 0
-			return System{Calls: []Call{logs(tr, 1, 1)}, State: func() map[string]any {
+			return System{Calls: []Call{logs(tr, 1, 1), idle}, State: func() map[string]any {
 				if reads++; reads > 1 {
 					return nil
 				}
@@ -184,16 +188,34 @@ func TestExploreNeedsSomethingToCheck(t *testing.T) {
 		}, ExploreOptions{}, fine, "State returned no variables"},
 		{system(func(tr *Tracer) []Call {
 			tr.Init().Emit()
-			return []Call{logs(tr, 1, 1)}
+			return []Call{logs(tr, 1, 1), idle}
 		}), ExploreOptions{}, fine, "logged an event before its first call"},
+		{func(tr *Tracer) System {
+			reads := 0
+			return System{Calls: []Call{logs(tr, 1, 1), idle}, State: func() map[string]any {
+				if reads++; reads > 1 {
+					tr.Step("late").Emit()
+				}
+				return some()
+			}}
+		}, ExploreOptions{}, fine, "in the order 1,1,2, an event was logged after the calls had returned"},
+		{system(func(tr *Tracer) []Call {
+			return []Call{logs(tr.WithRun("mine"), 1, 1), idle}
+		}), ExploreOptions{}, fine, "an event has a `run` of its own. Log with the tracer that Explore gives"},
+		{only(func(tr *Tracer) int {
+			for range maxCheckpoints + 1 {
+				tr.Checkpoint(1)
+			}
+			return 0
+		}), ExploreOptions{}, fine, "explore: call 1 reached more than 100 checkpoints. If it waits for another call in a loop"},
 		{system(func(tr *Tracer) []Call {
 			return []Call{logs(tr, 1, 1), {Run: func() int { panic("ouch") }}}
-		}), ExploreOptions{}, fine, "in the order 1,1,2, call 2 panicked: ouch"},
+		}), ExploreOptions{}, fine, "in the order 1,1,2, call 2 panicked: ouch\ngoroutine "},
 		{only(func(*Tracer) int { runtime.Goexit(); return 1 }), ExploreOptions{}, fine, "in the order 1, call 1 ended its goroutine"},
 		{system(func(tr *Tracer) []Call {
 			round++
 			if round > 1 {
-				return []Call{{Run: func() int { return 0 }}, logs(tr, 1, 1)}
+				return []Call{idle, logs(tr, 1, 1)}
 			}
 			return []Call{logs(tr, 1, 1), logs(tr, 1, 1)}
 		}), ExploreOptions{}, fine, "did not end or stop at the same places twice"},
@@ -207,21 +229,16 @@ func TestExploreNeedsSomethingToCheck(t *testing.T) {
 }
 
 func TestExploreSeesALockAroundACheckpoint(t *testing.T) {
-	var released sync.WaitGroup
-	released.Add(1)
 	system := func(tr *Tracer) System {
 		var mu sync.Mutex
-		call := func() bool {
+		call := OneStep("", func() bool {
 			mu.Lock()
 			defer mu.Unlock()
 			tr.Checkpoint(1)
 			tr.Step("s").Emit()
 			return true
-		}
-		return System{State: some, Calls: []Call{
-			OneStep("", func() bool { defer released.Done(); return call() }),
-			OneStep("", call),
-		}}
+		})
+		return System{State: some, Calls: []Call{call, call}}
 	}
 	start := time.Now()
 	_, err := explore(system, ExploreOptions{Only: "1,2,1,2", Timeout: 50 * time.Millisecond}, nil)
@@ -232,33 +249,35 @@ func TestExploreSeesALockAroundACheckpoint(t *testing.T) {
 	if took := time.Since(start); took < 50*time.Millisecond || took > 5*time.Second {
 		t.Error(took)
 	}
-	// The calls that wait at a checkpoint are let go.
-	released.Wait()
 }
 
-// Code that catches every panic must not carry on when an order is given up.
-func TestExploreEndsCallsThatCatchPanics(t *testing.T) {
-	ended := make(chan bool, 1)
+// When an order is given up, the calls that wait at a checkpoint do nothing
+// more. Their deferred functions would unlock what is not locked, which ends
+// the test program.
+func TestExploreLeavesStoppedCallsAlone(t *testing.T) {
+	wentOn := make(chan struct{}, 1)
 	_, err := explore(func(tr *Tracer) System {
+		var mu sync.Mutex
 		return System{State: some, Calls: []Call{
-			{Run: func() int {
-				carriedOn := false
-				defer func() { ended <- carriedOn }()
-				func() {
-					defer func() { _ = recover() }()
-					tr.Checkpoint(1)
-				}()
-				carriedOn = true
-				return 0
-			}},
-			{Run: func() int { panic("ouch") }},
+			OneStep("", func() bool {
+				mu.Lock()
+				defer mu.Unlock()
+				defer func() { wentOn <- struct{}{} }()
+				mu.Unlock()
+				tr.Checkpoint(1)
+				mu.Lock()
+				return false
+			}),
+			OneStep("", func() bool { panic("ouch") }),
 		}}
 	}, ExploreOptions{Only: "1,2"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "call 2 panicked: ouch") {
 		t.Error(err)
 	}
-	if <-ended {
-		t.Error("the call carried on")
+	select {
+	case <-wentOn:
+		t.Error("the call went on")
+	case <-time.After(50 * time.Millisecond):
 	}
 }
 
@@ -275,7 +294,7 @@ func TestExploreRefusesOtherGoroutines(t *testing.T) {
 				}
 				both.Wait()
 				return 0
-			}}}
+			}}, idle}
 		},
 		"while its call waits for it": func(tr *Tracer) []Call {
 			return []Call{{Run: func() int {
@@ -283,7 +302,7 @@ func TestExploreRefusesOtherGoroutines(t *testing.T) {
 				go func() { tr.Checkpoint(1); close(reached) }()
 				<-reached
 				return 0
-			}}}
+			}}, idle}
 		},
 		"while its call is at a checkpoint": func(tr *Tracer) []Call {
 			return []Call{{Run: func() int {
@@ -291,7 +310,7 @@ func TestExploreRefusesOtherGoroutines(t *testing.T) {
 				tr.Checkpoint(1)
 				time.Sleep(time.Second)
 				return 0
-			}}}
+			}}, idle}
 		},
 		"after its call returned": func(tr *Tracer) []Call {
 			ready := make(chan struct{})
@@ -309,6 +328,43 @@ func TestExploreRefusesOtherGoroutines(t *testing.T) {
 				t.Error(err)
 			}
 		})
+	}
+}
+
+// A goroutine that outlives the last call is seen while State is read.
+func TestExploreRefusesAGoroutineLeftBehind(t *testing.T) {
+	_, err := explore(func(tr *Tracer) System {
+		over, reached := make(chan struct{}), make(chan struct{})
+		reads := 0
+		return System{
+			State: func() map[string]any {
+				tr.Checkpoint(1) // Does nothing outside a call.
+				if reads++; reads > 1 {
+					close(over)
+					<-reached
+				}
+				return some()
+			},
+			Calls: []Call{idle, {Run: func() int {
+				go func() { <-over; tr.Checkpoint(1); close(reached) }()
+				return 0
+			}}},
+		}
+	}, ExploreOptions{}, fine)
+	if err == nil || !strings.HasPrefix(err.Error(), "explore: in the order 1,2, a goroutine that the code started reached a checkpoint after the calls had returned") {
+		t.Error(err)
+	}
+}
+
+// Checkpoints count also with a tracer that the system made for itself.
+func TestExploreStopsAtCheckpointsOfOtherTracers(t *testing.T) {
+	got, err := explore(func(tr *Tracer) System {
+		mine := tr.WithRun("mine")
+		call := OneStep("", func() bool { mine.Checkpoint(1); tr.Step("s").Emit(); return true })
+		return System{State: some, Calls: []Call{call, call}}
+	}, ExploreOptions{}, fine)
+	if err != nil || got != "orders of 2 calls that follow the model: 6" {
+		t.Error(got, err)
 	}
 }
 
@@ -331,10 +387,10 @@ func TestExploreTellsWhatItFoundBefore(t *testing.T) {
 	_, err := explore(system, ExploreOptions{}, func(string) (string, []string, error) { return "report\n", []string{"1,1,2"}, nil })
 	if err == nil || !strings.HasPrefix(err.Error(), "explore: 1 of 1 orders do not follow the model.\nIn the order 1,1,2, where") ||
 		strings.Contains(err.Error(), " is \n") ||
-		!strings.HasSuffix(err.Error(), "set Only: \"1,1,2\".\nThe next order was not tried to its end: in the order 1,2,1, call 1 panicked: ouch") {
+		!strings.Contains(err.Error(), "set Only: \"1,1,2\".\nThe next order was not tried to its end: in the order 1,2,1, call 1 panicked: ouch\n") {
 		t.Error(err)
 	}
-	if _, err = explore(system, ExploreOptions{}, fine); err == nil || err.Error() != "explore: in the order 1,2,1, call 1 panicked: ouch" {
+	if _, err = explore(system, ExploreOptions{}, fine); err == nil || !strings.HasPrefix(err.Error(), "explore: in the order 1,2,1, call 1 panicked: ouch\n") {
 		t.Error(err)
 	}
 }
@@ -414,6 +470,19 @@ func TestExploreCountsWhatItRuns(t *testing.T) {
 	if got, err := explore(system, ExploreOptions{}, fine); err != nil || !strings.HasSuffix(got, ": 3") || systems != 3 {
 		t.Error(got, systems, err)
 	}
+	if got, err := explore(system, ExploreOptions{Only: "1,2,1"}, fine); err != nil || got != "orders of 2 calls that follow the model: 1, because Only is set. The others were not tried" {
+		t.Error(got, err)
+	}
+	refused := func(tr *Tracer) System {
+		return System{State: some, Calls: []Call{
+			OneStep("a", func() bool { tr.Checkpoint(1); tr.Step("a").Emit(); return true }),
+			{Name: "b", Run: idle.Run},
+		}}
+	}
+	if got, err := explore(refused, ExploreOptions{}, fine); err != nil ||
+		got != "orders of 2 calls that follow the model: 3; the code refused call 2 (b) in every order; the code refused 3 of 6 calls, and whether the model allows them was not checked" {
+		t.Error(got, err)
+	}
 	systems = 0
 	if _, err := explore(system, ExploreOptions{Sample: 5}, fine); err != nil || systems != 5 {
 		t.Error(systems, err)
@@ -450,7 +519,7 @@ func TestVerifyRunsDoubtsTheCommand(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Setenv("QEDO", command)
-		_, failed, err := verifyRuns("m.qed", "")
+		_, failed, err := verifyRuns("m.qed", "", "")
 		if want == "" && (err != nil || (len(failed) == 1) != strings.HasSuffix(script, "exit 1")) {
 			t.Error(script, failed, err)
 		}
@@ -459,21 +528,21 @@ func TestVerifyRunsDoubtsTheCommand(t *testing.T) {
 		}
 	}
 	t.Setenv("QEDO", filepath.Join(t.TempDir(), "none"))
-	if _, _, err := verifyRuns("m.qed", ""); err == nil {
+	if _, _, err := verifyRuns("m.qed", "", ""); err == nil {
 		t.Error("no command, no error")
 	}
 }
 
 func TestVerifyRunsNeedsAnAnswer(t *testing.T) {
 	needQedo(t)
-	_, _, err := verifyRuns("no-such.qed", "")
+	_, _, err := verifyRuns("no-such.qed", "", "")
 	if err == nil || !strings.Contains(err.Error(), "verify could not check the runs (exit status 2): no-such.qed: ") {
 		t.Error(err)
 	}
 	command := os.Getenv("QEDO")
 	t.Setenv("QEDO", "")
 	t.Setenv("PATH", "")
-	if _, _, err = verifyRuns(bankModel, ""); err == nil || !strings.Contains(err.Error(), "put it on the PATH") {
+	if _, _, err = verifyRuns(bankModel, "", ""); err == nil || !strings.Contains(err.Error(), "put it on the PATH") {
 		t.Error(err)
 	}
 	// Found on the PATH.
@@ -487,13 +556,21 @@ func TestVerifyRunsNeedsAnAnswer(t *testing.T) {
 	}
 	t.Setenv("PATH", dir)
 	log := `{"qedo":{"init":true,"seq":0,"run":"1"}}` + "\n"
-	text, failed, err := verifyRuns(bankModel, log)
+	text, failed, err := verifyRuns(bankModel, "", log)
 	if err != nil || !reflect.DeepEqual(failed, []string{"1"}) || !strings.Contains(text, "may lack events") {
 		t.Error(text, failed, err)
 	}
+	// One of several models in a file.
+	log = `{"qedo":{"init":true,"seq":0,"run":"1","state":{"remaining":2}}}` + "\n" + `{"qedo":{"end":true,"seq":1,"run":"1","state":{"remaining":2}}}` + "\n"
+	if _, failed, err := verifyRuns("examples/bank/bank.go", "BankLimit", log); err != nil || failed != nil {
+		t.Error(failed, err)
+	}
+	if _, failed, err := verifyRuns("examples/bank/bank.go", "", log); err == nil && failed == nil {
+		t.Error("the default model accepts it")
+	}
 	// A folder for the log that cannot be made.
 	t.Setenv("TMPDIR", filepath.Join(dir, "none"))
-	if _, _, err := verifyRuns(bankModel, log); err == nil && runtime.GOOS != "windows" {
+	if _, _, err := verifyRuns(bankModel, "", log); err == nil && runtime.GOOS != "windows" {
 		t.Error("no error")
 	}
 }
