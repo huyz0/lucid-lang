@@ -1508,30 +1508,6 @@ impl Simple<'_> {
         Ok(vec![path])
     }
 
-    /// Whether a value that is compared with a name in a pattern is a copy of
-    /// an actor.
-    fn is_copy(&self, of: &Of, name: &Ident) -> Res<bool> {
-        // A constant in a pattern is an ordinary value, and another name than
-        // the ids of the copies fits none of them.
-        if self.consts.contains_key(&name.name) || !self.own.is_id(&name.name) {
-            return Ok(false);
-        }
-        // A value of a union or a record type is no copy.
-        let present = of.ty.as_ref().and_then(|ty| self.present(ty));
-        if present.is_some_and(|ty| self.resolve(&ty).1.is_some()) {
-            return Ok(false);
-        }
-        let typed = || self.own.typed(of.ty.as_ref()?);
-        match of.kind.clone().or_else(typed).filter(|_| !of.guess) {
-            Some(Kind::Copy(_)) => Ok(true),
-            Some(kind) if !self.own.mixed(&kind) => Ok(false),
-            _ => self.unsupported(
-                name.span,
-                "a name here: the value may be a copy of an actor",
-            ),
-        }
-    }
-
     fn pattern(&mut self, pattern: &Expr, value: Expr, of: Of, path: &mut Path) -> Res<()> {
         let bare = |t: &TypeDef, n: &Ident| match t {
             TypeDef::Union(variants) => variants
@@ -1542,12 +1518,6 @@ impl Simple<'_> {
         let (name, args) = match &pattern.kind {
             // `case Dot:` fits every `Dot`.
             ExprKind::Name(n) if self.types.values().any(|t| bare(t, n)) => (n, &vec![]),
-            // A copy of `actor A in Names` equals its name, but `case` with
-            // the name does not take it.
-            ExprKind::Name(n) if self.values.contains(&n.name) && self.is_copy(&of, n)? => {
-                path.parts.push(Part::Holds(self.mk(ExprKind::Bool(false))));
-                return Ok(());
-            }
             ExprKind::Name(n) if !self.values.contains(&n.name) => {
                 path.env.local(&n.name, value, of);
                 return Ok(());
@@ -1586,16 +1556,12 @@ impl Simple<'_> {
             let domain = self.values_of(&f.ty, pattern.span, &what)?;
             path.parts.push(Part::Some(new, domain));
         }
-        let never = self.is_copy(&of, name)?;
         let whole = self.known(name, pattern.span)?;
         let ExprKind::Name(whole) = whole.kind else {
             return self.unsupported(pattern.span, "this pattern");
         };
         let whole = self.call(&whole.name, fields.clone());
-        path.parts.push(Part::Holds(match never {
-            true => self.mk(ExprKind::Bool(false)),
-            false => self.eq(value, whole),
-        }));
+        path.parts.push(Part::Holds(self.eq(value, whole)));
         for (i, arg) in args.iter().enumerate() {
             let at = match &arg.name {
                 Some(n) => variant.fields.iter().position(|f| f.name.name == n.name),

@@ -58,7 +58,8 @@ Spec == Init /\ [][Next]_vars
 \* Possible if TLC finds this violated.
 both_count == TypeOK => ~(n["red"] = 1 /\ n["blue"] = 1)
 
-\* Left out: "in the sets": this mixes copies of an actor with other values that are written the same in TLA+.
+\* in the sets
+in_the_sets == x \in {<<"red", 1>>, <<"blue", 1>>} /\ y \in {<<"red", 1>>, <<"blue", 1>>} /\ z \in A
 ======================================================================
 
 ---- left_out_copies_in_set.cfg
@@ -66,6 +67,7 @@ SPECIFICATION Spec
 CONSTANT none = none
 CHECK_DEADLOCK FALSE
 INVARIANT TypeOK
+INVARIANT in_the_sets
 
 ---- left_out_copies_in_set_both_count.cfg: both count
 SPECIFICATION Spec
@@ -73,5 +75,3 @@ CONSTANT none = none
 CHECK_DEADLOCK FALSE
 CONSTRAINT TypeOK
 INVARIANT both_count
-
----- left out: in the sets: this mixes copies of an actor with other values that are written the same in TLA+

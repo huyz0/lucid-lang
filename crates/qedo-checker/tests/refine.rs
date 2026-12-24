@@ -1511,10 +1511,10 @@ fn a_match_at_the_end_of_a_loop() {
 
 const COPIES: &str = "const Ids = {ana, ben}\nactor Client in Ids:\n    def d = 1\n";
 
-/// `case ana` takes no copy of `actor Client in {ana, ben}`, though it equals
+/// `case ana` takes `Client[ana]` of `actor Client in {ana, ben}`, which equals
 /// `ana`.
 #[test]
-fn names_in_patterns_are_no_copies() {
+fn names_in_patterns_take_copies() {
     let model = |body: &str| {
         format!(
             "{COPIES}type Msg = To(who: Client) | Say(who: Ids) | No\nconst Ana = ana\n\
@@ -1530,9 +1530,14 @@ fn names_in_patterns_are_no_copies() {
     };
     let hit = model("    if true:\n");
     for (value, pattern, takes) in [
-        ("v", "ana", false),
-        ("o", "ana", false),
-        ("m", "To(ana)", false),
+        ("v", "ana", true),
+        ("v", "ben", false),
+        ("o", "ana", true),
+        ("m", "To(ana)", true),
+        ("m", "To(ben)", false),
+        ("(v if hit else i)", "ana", true),
+        ("(i if hit else v)", "ana", true),
+        ("(i if hit else v)", "ben", false),
         ("v", "Ana", true),
         ("i", "ana", true),
         ("n", "Say(ana)", true),
@@ -1543,14 +1548,6 @@ fn names_in_patterns_are_no_copies() {
         assert_eq!(refines(&simple, &simple), Ok([true, true]), "{simple}");
         assert_eq!(refines(&simple, &hit), Ok([true, takes]), "{simple}");
     }
-    // It is not clear that this is no copy.
-    let either = case("(v if hit else i)", "ana");
-    let error = refines(&either, &either).unwrap_err();
-    assert!(error.contains("the value may be a copy"), "{error}");
-    let same = either
-        .replace("actor Client in Ids", "actor Client count 2")
-        .replace("Client[ana]", "Client[1]");
-    assert_eq!(refines(&same, &same), Ok([true, true]), "{same}");
 }
 
 /// A variable takes the names for copies, also as the keys of a map and at the
@@ -1736,9 +1733,9 @@ fn copies_that_a_step_reads_again() {
     );
 }
 
-/// A name of a union is no name of a copy.
+/// The names of a union in patterns, next to the copies that names stand for.
 #[test]
-fn variants_are_no_copies() {
+fn names_in_patterns_of_several_kinds() {
     let model = |next: &str| {
         format!(
             "const Names = {{ana, ben}}\ntype Reply = Yes(n: 0..1) | No\n\
@@ -1763,8 +1760,7 @@ fn variants_are_no_copies() {
                  actor Helper in Client:\n    action Do:\n        \
                  pick z from {Helper[Client[ben]], Client[ana]}\n        match z.id:\n            \
                  case ana:\n                hits = 1\nvar hits: 0..1 = 0\n";
-    let error = refines(mixed, mixed).unwrap_err();
-    assert!(error.contains("may be a copy"), "{error}");
+    assert_eq!(refines(mixed, mixed), Ok([true, true]));
 }
 
 /// The rules use `len`, which the detailed model may not declare.
@@ -1844,7 +1840,7 @@ fn a_copy_and_its_member_in_one_collection() {
     }
 }
 
-/// The type of a value does not say if it is a copy that was given for a name.
+/// A name in a pattern takes a copy also where nothing says that it is one.
 #[test]
 fn a_match_on_a_value_that_may_be_a_copy() {
     let model = |value: &str| {
@@ -1860,12 +1856,6 @@ fn a_match_on_a_value_that_may_be_a_copy() {
         "(choose c in {me, me.id}: true)",
         "(fold t from me for x in Names: x)",
         "(fold t from me.id for x in Client: x)",
-    ] {
-        let simple = model(value);
-        let error = refines(&simple, &simple).unwrap_err();
-        assert!(error.contains("may be a copy of an actor"), "{error}");
-    }
-    for value in [
         "me",
         "same(me)",
         "(same(me), 1)[0]",

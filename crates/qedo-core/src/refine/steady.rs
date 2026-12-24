@@ -560,37 +560,6 @@ impl Detailed {
         })
     }
 
-    /// Whether a name may be an id of a copy of some `actor A in S`.
-    pub fn is_id(&self, name: &str) -> bool {
-        self.members.values().any(|e| self.has_name(e, name))
-    }
-
-    fn has_name<'e>(&'e self, mut e: &'e Expr, name: &str) -> bool {
-        // A constant that means itself is an error that the checker reports.
-        for _ in 0..MOST_CALLS {
-            match &e.kind {
-                ExprKind::Name(n) if self.members.contains_key(&n.name) => return false,
-                ExprKind::Name(n) => match self.stands_for(&n.name, 0) {
-                    Some(meaning) => e = meaning,
-                    None => return true,
-                },
-                _ => break,
-            }
-        }
-        match &e.kind {
-            ExprKind::Set(es) => es.iter().any(|e| match &e.kind {
-                ExprKind::Name(n) if self.stands_for(&n.name, 0).is_none() => n.name == name,
-                ExprKind::Int(_) | ExprKind::Tuple(_) => false,
-                _ => true,
-            }),
-            ExprKind::Binary {
-                op: BinaryOp::Range,
-                ..
-            } => false,
-            _ => true,
-        }
-    }
-
     /// The kind of what a name stands for. A type is the set of its values.
     fn kind_of_name(&self, name: &str, seen: &mut Kinds) -> Option<Kind> {
         if let Some(&one) = self.actors.get(name) {
