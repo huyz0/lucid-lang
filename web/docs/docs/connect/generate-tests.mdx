@@ -1,6 +1,6 @@
 ---
 slug: /connect/generate-tests
-sidebar_label: 2. Generate tests
+sidebar_label: 3. Generate tests
 ---
 
 import Tabs from "@theme/Tabs";
@@ -323,7 +323,7 @@ To let your build server watch over the jar, commit both files and add `--check`
 
 ## What the tests can’t tell you
 
-- They play one step at a time. Two kids who reach into the jar **at the same moment** are a different kind of problem. [Finding a race](../generated/real-code.md#finding-a-race) shows how to catch those.
+- They play one step at a time. Two kids who reach into the jar **at the same moment** are a different kind of problem. The [next lesson](logs.mdx) shows how to catch those.
 - They try what the model knows about. If the model forgets the dog, so do the tests.
 - They cover the size of the model: here two kids and three cookies.
 
@@ -407,5 +407,7 @@ A large model can have very many stories. `--cover steps` writes fewer. Qedo wri
 A web service can be tested without an adapter: [`qedo service`](../generated/attached-models.md#external-http-services) sends it the same stories over HTTP.
 
 ## Next
+
+These kids took turns. [Check real runs from logs](logs.mdx) lets them all reach in at once.
 
 Full details: [the format of the tests and how much they cover](../generated/real-code.md#generated-tests), and [the command line](../command-line.md#check-real-code).

@@ -1,15 +1,17 @@
 plugins {
-    java
+    application
 }
 
 repositories { mavenCentral() }
 
 dependencies {
-    testImplementation("io.github.huyz0.qedo:qedo-trace")
+    implementation("io.github.huyz0.qedo:qedo-trace")
     testImplementation(platform("org.junit:junit-bom:5.11.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
+
+application { mainClass = "Party" }
 
 tasks.test {
     useJUnitPlatform()

@@ -408,6 +408,8 @@ jobs:
           gradle-version: "8.14.3"
       - name: Build the checker
         run: cargo build --release -p qedo-checker
+      - name: Install Z3 for the proof of the lessons
+        run: sudo apt-get update && sudo apt-get install -y z3
       - name: Run the code of the lessons
         run: sh ../../examples/cookie-jar/test.sh java kotlin
       - name: Tests and coverage
