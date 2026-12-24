@@ -436,6 +436,9 @@ action add:
   x = x + 1
 action same:
   x = x
+action maybe:
+  pick v from 0..1
+  x = x + v
 actor Worker count 2:
   var own: 0..9 = 0
   action mine:
@@ -461,10 +464,11 @@ monitor "pings":
     let mine = r#""mine","actor":"Worker","id":1"#;
     let both =
         |state: &str| format!(r#""both","actor":"Worker","id":1,"run":"2","state":{{{state}}}"#);
-    // It shows a value that it changes, or changes only what no other actor can.
+    // It shows a value that it changes, may change none, or changes only what no other actor can.
     let fine = [
         r#""add","state":{"x":1}"#,
         r#""same""#,
+        r#""maybe""#,
         mine,
         &both(r#""limit":5"#),
     ];
