@@ -62,7 +62,8 @@ A path like `patterns/lock` names a [built-in model](patterns.md).
   with `Boss` where `Boss` means `Server[1]`: it did not mean a comparison that
   can never be true. A comparison that mixes kinds in the simpler model itself,
   such as `Limit != unlimited` for a number `Limit`, or a value that can be a
-  client or a server, stays as it is.
+  client or a server, stays as it is. Only one of copies in a collection with
+  ids, such as `busy == {me}` for `busy: set of Ids`, is refused then.
 - Only two values that are compared directly are equal like that. A collection is
   not looked through for the member of `Ids` that a copy equals. If the simpler
   model has `busy: set of Ids` and the detailed one a `set of Client`, a rule
