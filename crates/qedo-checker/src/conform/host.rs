@@ -66,6 +66,19 @@ pub(super) struct Method {
     params: Vec<Param>,
 }
 
+#[cfg(any(not(target_family = "wasm"), feature = "sources"))]
+impl Param {
+    /// Any arguments, if the files do not show the parameters.
+    fn any() -> Self {
+        Self {
+            fits: vec![Kind::Bool, Kind::Int],
+            exact: false,
+            optional: true,
+            rest: true,
+        }
+    }
+}
+
 impl Method {
     fn takes(&self, args: &[Kind]) -> bool {
         let needed = self

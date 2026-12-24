@@ -93,10 +93,11 @@ decide which one is meant. The command stops if several could take them and have
 different results.
 
 A method can be missing in the files that the command reads, for example an inherited
-one. In TypeScript the adapter then treats it as one without a declared result. In the other
+one. In TypeScript the adapter then treats it as one without a declared result, so a
+string or number that it returns is not looked at. In the other
 languages it expects true or false, and does not compile if the method returns something else.
 
-[`examples/stand.qed`](../examples/stand.qed) has a method of each kind in
+[`examples/stand.qed`](../examples/stand.qed) has methods that say no in other ways than false in
 [Go](../libs/go/examples/stand/stand.go), [Rust](../crates/qedo-trace/stand/stand.rs),
 [TypeScript](../web/qedo-trace/stand/stand.ts),
 [Kotlin](../libs/jvm/examples/bank-kotlin/src/main/kotlin/stand/Stand.kt) and

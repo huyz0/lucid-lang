@@ -656,6 +656,11 @@ fn refusals_follow_the_declared_result() {
         call("rs", &source).replace("s.arg(\"k\")?.as_i64().ok_or(\"expected a number\")?", "k")
     };
     assert!(rust("-> bool").starts_with("\"put\" => self.0.put(k),\n"));
+    // The code can have a `Result` of its own, which hides the usual one.
+    let own = "type Result<T> = std::io::Result<T>; struct Jar;";
+    assert!(put("rs", own)
+        .unwrap()
+        .contains(" -> std::result::Result<(), String> {"));
     assert!(rust("-> Result<(), Full>").starts_with("\"put\" => self.0.put(k).is_ok(),\n"));
     assert!(rust("-> Option<i64>").starts_with("\"put\" => self.0.put(k).is_some(),\n"));
     for (result, seen) in [

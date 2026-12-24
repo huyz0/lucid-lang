@@ -1,12 +1,14 @@
 //! Reads declarations with the parser of each language.
 use super::{Gives, Host, Kind, Method, Param};
 use crate::conform::{attach::receiver, native::package, project};
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 use tree_sitter::Node;
 
 impl Host {
-    /// Reads a type from the files that can declare it. `None` if they do not,
-    /// or more than once.
+    /// Reads a type from the files that can declare it. `None` if they do not.
     pub fn find(lang: &str, code: &[&str], name: &str) -> Result<Option<Self>, String> {
         let mut files = Vec::new();
         let mut names = Names::default();
@@ -16,23 +18,29 @@ impl Host {
             files.push((*src, tree));
         }
         let mut host = Self::default();
-        let mut found = 0;
-        // Go: a type that is defined by another one, which may be an interface.
-        let mut derived = false;
+        // Several declarations are together one type, such as those for several
+        // systems, or an interface and a class of TypeScript.
+        let mut structs = Vec::new();
+        let mut packages = BTreeSet::new();
         for (src, tree) in &files {
             each(tree.root_node(), &mut |n| {
+                // `None` for a type of Go made from another one, which may be
+                // an interface.
                 let is_struct = match n.kind() {
-                    "struct_item" | "enum_item" | "union_item" => true,
-                    "type_spec" => n
-                        .child_by_field_name("type")
-                        .is_some_and(|t| t.kind() == "struct_type"),
+                    "struct_item" | "enum_item" | "union_item" => Some(true),
+                    "type_spec" => match n.child_by_field_name("type").map(|ty| ty.kind()) {
+                        Some("struct_type") => Some(true),
+                        Some("interface_type") => Some(false),
+                        _ => None,
+                    },
                     "trait_item"
                     | "class_declaration"
                     | "abstract_class_declaration"
                     | "enum_declaration"
                     | "record_declaration"
                     | "object_declaration"
-                    | "interface_declaration" => false,
+                    | "type_alias_declaration"
+                    | "interface_declaration" => Some(false),
                     _ => {
                         if let Some((called, method)) = method(lang, n, src, name, &names) {
                             host.methods.entry(called).or_default().push(method);
@@ -43,27 +51,30 @@ impl Host {
                 if field(n, "name", src) != Some(name) {
                     return;
                 }
-                found += 1;
-                host.is_struct = is_struct;
-                derived = n
-                    .child_by_field_name("type")
-                    .is_some_and(|t| t.kind() != "interface_type");
-                host.generic = children(n)
+                structs.push(is_struct);
+                host.generic |= children(n)
                     .into_iter()
                     .filter(|child| {
                         matches!(child.kind(), "type_parameters" | "type_parameter_list")
                     })
                     .flat_map(children)
                     .any(|p| p.is_named() && !comment(p) && !src[p.byte_range()].contains('='));
-                host.package = package(Path::new(&format!("_.{lang}")), src).unwrap_or_default();
+                packages.insert(package(Path::new(&format!("_.{lang}")), src).unwrap_or_default());
             });
         }
+        let is = |kind| structs.contains(&kind);
+        if is(Some(true)) && is(Some(false)) {
+            return Err(format!(
+                "{name} is declared several times, as different kinds of types"
+            ));
+        }
         // Interfaces have no methods outside the declaration.
-        host.is_struct |= (derived || found == 0) && !host.methods.is_empty();
-        // The files of a Go package can declare a type for several systems, or
-        // only its methods.
-        let seen = found == 1 || lang == "go" && (found > 1 || host.is_struct);
-        Ok(seen.then_some(host))
+        let has_methods = !host.methods.is_empty() && !is(Some(false));
+        host.is_struct = is(Some(true)) || has_methods;
+        if packages.len() == 1 {
+            host.package = packages.pop_first().flatten();
+        }
+        Ok((!structs.is_empty() || has_methods).then_some(host))
     }
 }
 
@@ -133,11 +144,36 @@ fn text(n: Node, src: &str) -> String {
     out
 }
 
+/// The last part of a path in Rust.
+fn last(path: &str) -> &str {
+    path.rsplit("::").next().unwrap_or_default()
+}
+
+/// The name of a type that the files can declare, without its path in Rust.
+fn local(path: &str) -> &str {
+    let own = ["self::", "crate::", "super::"];
+    if own.iter().any(|start| path.starts_with(start)) {
+        return last(path);
+    }
+    path
+}
+
+/// The name of a generic type of Rust and its arguments.
+fn generic(ty: &str) -> (&str, Vec<&str>) {
+    match ty.split_once('<') {
+        Some((name, args)) => (name, split(args.strip_suffix('>').unwrap_or(args), ',')),
+        None => (ty, Vec::new()),
+    }
+}
+
 /// Types that the files declare by naming other types.
 #[derive(Default)]
 struct Names {
     /// Other names for a type. `None` if one name stands for several.
     same: BTreeMap<String, Option<String>>,
+    /// Rust: names for `Result<T, …>` and `Option<T>` whose first parameter is
+    /// that `T`.
+    wraps: BTreeMap<String, String>,
     /// What a type can hold: the target of an alias, the type that a type of Go
     /// is made from, or the types that an interface of Go embeds. Fields of
     /// structs are data and not here.
@@ -187,11 +223,12 @@ impl Names {
             .find(|c| c.kind() == "type_parameters")
             .map(|c| text(c, src));
         if let Some(list) = &parameters {
-            // `type Result<T> = std::result::Result<T, Full>` is a usual `Result`.
+            // `type Result<T> = std::result::Result<T, Full>`
             let first = split(&list[1..list.len() - 1], ',')[0];
             let first = first.split([':', '=']).next().unwrap_or_default();
-            if name == "Result" && target.contains(&format!("Result<{first},")) {
-                self.inside.remove(name);
+            let (wrapper, args) = generic(&target);
+            if args.first() == Some(&first) && matches!(last(wrapper), "Result" | "Option") {
+                self.wraps.insert(name.to_owned(), last(wrapper).to_owned());
                 return;
             }
         }
@@ -212,12 +249,7 @@ impl Names {
         let mut ty = bare(ty).to_owned();
         // Names can go round in circles only in code that does not compile.
         for _ in 0..9 {
-            let local = ["self::", "crate::", "super::"]
-                .iter()
-                .find_map(|path| ty.strip_prefix(path))
-                .and_then(|path| path.rsplit("::").next())
-                .unwrap_or(&ty);
-            match self.same.get(local) {
+            match self.same.get(local(&ty)) {
                 Some(Some(target)) => ty = bare(target).to_owned(),
                 _ => break,
             }
@@ -273,6 +305,8 @@ fn method(lang: &str, n: Node, src: &str, host: &str, names: &Names) -> Option<(
             | "function_item"
             | "function_signature_item"
             | "method_elem"
+            | "public_field_definition"
+            | "property_signature"
     ) || owner(lang, n, src)? != host
     {
         return None;
@@ -290,7 +324,10 @@ fn method(lang: &str, n: Node, src: &str, host: &str, names: &Names) -> Option<(
                     .any(|w| w == word)
             })
     };
-    let result = n.child_by_field_name("return_type");
+    // TypeScript: a property that holds a function.
+    let property = matches!(n.kind(), "public_field_definition" | "property_signature");
+    let function = if property { held(n) } else { Some(n) };
+    let result = function.and_then(|f| f.child_by_field_name("return_type"));
     let gives = match lang {
         "go" => go(n.child_by_field_name("result"), src, names),
         "rs" if modifiers("async") => Gives::Async,
@@ -336,6 +373,8 @@ fn method(lang: &str, n: Node, src: &str, host: &str, names: &Names) -> Option<(
             }
             if has("*") {
                 Gives::Other("a generator".to_owned())
+            } else if let (None, Some(ty)) = (function, n.child_by_field_name("type")) {
+                Gives::Other(text(ty, src).trim_start_matches(':').to_owned())
             } else {
                 result.map_or(Gives::Undeclared, |ty| {
                     typescript(text(ty, src).trim_start_matches(':'), names)
@@ -343,7 +382,10 @@ fn method(lang: &str, n: Node, src: &str, host: &str, names: &Names) -> Option<(
             }
         }
     };
-    let (params, changes) = params(lang, n, src, names);
+    let (params, changes) = match function {
+        Some(function) => params(lang, function, src, names),
+        None => (vec![Param::any()], false),
+    };
     let method = Method {
         gives,
         changes,
@@ -351,6 +393,16 @@ fn method(lang: &str, n: Node, src: &str, host: &str, names: &Names) -> Option<(
         params,
     };
     Some((called.to_owned(), method))
+}
+
+/// The function in a property of TypeScript, as far as the files show it.
+fn held(property: Node) -> Option<Node> {
+    match property.child_by_field_name("type") {
+        Some(ty) => ty.named_child(0).filter(|ty| ty.kind() == "function_type"),
+        None => property
+            .child_by_field_name("value")
+            .filter(|f| matches!(f.kind(), "arrow_function" | "function_expression")),
+    }
 }
 
 /// The parameters without the object itself, and whether Rust changes that.
@@ -454,14 +506,28 @@ fn owner<'a>(lang: &str, n: Node, src: &'a str) -> Option<&'a str> {
         return receiver(n, src);
     }
     let mut parent = n.parent()?;
-    // The parser takes the end of a line in Kotlin for a part of the language.
-    while matches!(parent.kind(), "enum_body_declarations" | "ERROR") {
+    while matches!(
+        parent.kind(),
+        "class_body"
+            | "enum_class_body"
+            | "enum_body"
+            | "enum_body_declarations"
+            | "interface_body"
+            | "interface_type"
+            | "object_type"
+            | "intersection_type"
+            | "declaration_list"
+            // The parser takes the end of a line in Kotlin for a part of the
+            // language, and the body in `class A : B by c {` for a lambda.
+            | "ERROR"
+            | "lambda_literal"
+            | "annotated_lambda"
+            | "call_expression"
+            | "explicit_delegation"
+            | "delegation_specifier"
+            | "delegation_specifiers"
+    ) {
         parent = parent.parent()?;
-    }
-    if parent.kind() != "interface_type" {
-        parent = parent.parent()?;
-    } else {
-        parent = parent.parent().filter(|spec| spec.kind() == "type_spec")?;
     }
     let name = match parent.kind() {
         "impl_item" => "type",
@@ -472,6 +538,7 @@ fn owner<'a>(lang: &str, n: Node, src: &'a str) -> Option<&'a str> {
         | "enum_declaration"
         | "record_declaration"
         | "object_declaration"
+        | "type_alias_declaration"
         | "interface_declaration" => "name",
         _ => return None,
     };
@@ -545,15 +612,12 @@ fn bare(mut ty: &str) -> &str {
 fn rust(ty: &str, names: &Names) -> Gives {
     let other = || Gives::Other(ty.to_owned());
     let resolved = names.resolve(ty);
-    let (name, args) = match resolved.split_once('<') {
-        Some((name, args)) => (name, args.strip_suffix('>').unwrap_or(args)),
-        None => (resolved.as_str(), ""),
-    };
-    let value = names.resolve(split(args, ',')[0]);
-    let last = name.rsplit("::").next().unwrap_or_default();
-    match last {
-        // One that the files declare with type parameters can hold anything.
-        "Result" | "Option" if names.same.contains_key(last) => other(),
+    let (name, args) = generic(&resolved);
+    let value = args.first().map_or(String::new(), |ty| names.resolve(ty));
+    let wrapper = names.wraps.get(local(name)).map(String::as_str);
+    match wrapper.unwrap_or(last(name)) {
+        // One that the files declare in another way can hold anything.
+        "Result" | "Option" if wrapper.is_none() && names.same.contains_key(local(name)) => other(),
         "Result" if value == "bool" => Gives::ResultBool,
         "Result" | "Option" if names.answers(&value) => other(),
         "Result" if value == "()" || name.ends_with("fmt::Result") => Gives::Result(None),
@@ -875,7 +939,16 @@ mod tests {
             );
         }
         assert!(find("go", &["type B struct{}"]).is_none());
-        assert!(find("rs", &["struct A;", "struct A;"]).is_none());
+        let twice = find("rs", &["struct A;", "struct A<T>(T);"]).unwrap();
+        assert!(twice.is_struct && twice.generic);
+        assert_eq!(
+            Host::find("rs", &["struct A;", "trait A {}"], "A").unwrap_err(),
+            "A is declared several times, as different kinds of types"
+        );
+        let packages = |code: &[&str]| find("java", code).unwrap().package;
+        let (one, two) = ("package a; class A {}", "package b; class A {}");
+        assert_eq!(packages(&[one, one]).as_deref(), Some("a"));
+        assert_eq!(packages(&[one, two]), None);
 
         let rust = "struct A; impl A { fn a(&mut self) {} fn b(&self) {} fn c(self) {} }";
         let host = find("rs", &[rust]).unwrap();
@@ -986,6 +1059,37 @@ mod tests {
         assert_eq!(rust(own, "Result<()>"), Gives::Result(None));
         let odd = "type Result<E> = std::result::Result<bool, E>;";
         assert_eq!(rust(odd, "Result<Full>"), other("Result<Full>"));
+        for (types, result, expected) in [
+            (
+                "type Result<T> = std::io::Result<T>;",
+                "Result<()>",
+                Gives::Result(None),
+            ),
+            (
+                "type Result<T> = anyhow::Result<T>;",
+                "self::Result<bool>",
+                Gives::ResultBool,
+            ),
+            (
+                "type Result = std::result::Result<(), Full>;",
+                "Result",
+                Gives::Result(None),
+            ),
+            (
+                "type Put<T: Copy, E = Full> = Result<T, E>;",
+                "Put<()>",
+                Gives::Result(None),
+            ),
+            (
+                "type Maybe<T> = Option<T>;",
+                "Maybe<u8>",
+                Gives::Option("u8".into()),
+            ),
+            // Not the one that the files declare.
+            (odd, "std::result::Result<(), Full>", Gives::Result(None)),
+        ] {
+            assert_eq!(rust(types, result), expected, "{types}");
+        }
         let whole = "type Answer = Result<bool, Full>;";
         assert_eq!(rust(whole, "Answer"), Gives::ResultBool);
         assert_eq!(rust("", "Result"), other("Result"));
@@ -1016,7 +1120,7 @@ mod tests {
             "Result<d::Inner,Full>",
             "Option<Box<Added>>",
             "Option<Flag<u8>>",
-            "Maybe<u8>",
+            "Flag<u8>",
             // Associated types and types of other languages.
             "Output",
             "Count",
@@ -1060,12 +1164,37 @@ mod tests {
             ("java", "record A(int n) { void m() {} }", false),
             ("kt", "object A { fun m() {} }", false),
             ("kt", "enum class A { B; fun m() {} }", false),
+            (
+                "kt",
+                "class A(b: B) : B by b {\n val n = 0\n fun m() {}\n}",
+                false,
+            ),
+            ("kt", "class A : B by C() {\n fun m() {}\n}", false),
+            ("ts", "class A { m = (n: number): void => {} }", false),
+            ("ts", "class A { m = function (): void {} }", false),
+            ("ts", "class A { m: () => void = f; }", false),
+            ("ts", "interface A { m: (n: number) => void }", false),
+            ("ts", "type A = { m(): void }", false),
+            ("ts", "type A = B & { m: () => void }", false),
+            ("ts", "class A {} interface A { m(): void }", false),
         ] {
             let host = Host::find(lang, &[src], "A").unwrap().expect(src);
             assert_eq!(host.is_struct, is_struct, "{src}");
             let gives: Vec<_> = host.methods("m").iter().map(|m| &m.gives).collect();
             assert_eq!(gives, [&Gives::Nothing], "{src}");
         }
+    }
+
+    #[test]
+    fn properties_of_typescript_without_a_visible_function() {
+        let gives = |member: &str| {
+            let host = Host::find("ts", &[&format!("class A {{ {member} }}")], "A");
+            let method = host.unwrap().unwrap().methods("m")[0].clone();
+            assert!(method.takes(&[]) && method.takes(&[Kind::Int, Kind::Bool]));
+            method.gives
+        };
+        assert_eq!(gives("m = later(f);"), Gives::Undeclared);
+        assert_eq!(gives("m: Put = f;"), other("Put"));
     }
 
     #[test]

@@ -6,7 +6,7 @@ impl qedo_trace::testing::Adapter for StandBinding {
         self.0.reset(s.state["cups"].as_i64().unwrap());
     }
 
-    fn run(&mut self, s: &qedo_trace::testing::Step) -> Result<(), String> {
+    fn run(&mut self, s: &qedo_trace::testing::Step) -> std::result::Result<(), String> {
         let name = s.step.as_deref().ok_or("missing action")?;
         let key = s.actor.as_ref().map_or_else(|| name.to_owned(), |a| format!("{a}.{name}"));
         let accepted = match key.as_str() {
