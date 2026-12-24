@@ -1,3 +1,20 @@
+/* The names of four tabs stay readable beside a list of constants. */
+#preview {
+  container-type: inline-size;
+}
+#preview .tab {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+#model {
+  min-width: 0;
+  flex-shrink: 1;
+}
+@container (max-width: 560px) {
+  #preview .tab .icon {
+    display: none;
+  }
+}
 #preview:not(.debugging) #debugger,
 .debugging #builder,
 .debugging #canvas,
