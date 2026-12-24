@@ -30,7 +30,7 @@ class DeskTest {
     @Test
     fun generatedTestsFindTheDesksWithMistakes() {
         val forgetful = Runner.run(tests()) { KotlinDeskBinding(Forgetful()) }.summary()
-        assertTrue("(finish): expected helped = [1], the code has []" in forgetful, forgetful)
+        assertTrue("(finish): expected helped = [\"ana\"], the code has []" in forgetful, forgetful)
         // Without `reset`, a wrong start must fail.
         val shut = Runner.run(tests()) { JavaCounterBinding(Counter.Shut()) }.summary()
         assertTrue("initial state: expected open = true, the code has false" in shut, shut)

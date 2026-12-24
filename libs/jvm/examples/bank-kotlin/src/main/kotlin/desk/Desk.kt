@@ -3,24 +3,26 @@ package desk
 
 import java.util.concurrent.atomic.AtomicBoolean
 
+enum class Kid { ana, ben }
+
 // @qedo.model Help_desk Desk
 // @qedo.field now helping
-// @qedo.action join join
+// @qedo.action Kid.join join
 // @qedo.action call call
 // @qedo.action finish finish
 // @qedo.action close close
 open class Desk {
     val open = AtomicBoolean(true)
-    private val waiting = ArrayDeque<Int>()
-    var helping: Int? = null
+    private val waiting = ArrayDeque<Kid>()
+    var helping: Kid? = null
         protected set
-    val helped = mutableSetOf<Int>()
+    val helped = mutableSetOf<Kid>()
 
     /** The kids in line, the next one first. */
-    fun getLine(): List<Int> = waiting
+    fun getLine(): List<Kid> = waiting
 
     /** Puts a kid at the end of the line. */
-    fun join(kid: Int): Boolean =
+    fun join(kid: Kid): Boolean =
         open.get() && kid !in waiting && waiting.add(kid)
 
     /** Helps the first kid of the line. */

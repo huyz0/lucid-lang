@@ -7,6 +7,8 @@ pub(super) struct Argument {
     pub name: String,
     pub kind: Kind,
     pub range: (i64, i64),
+    /// The names that it can be.
+    pub names: Vec<String>,
 }
 
 /// The numbers that a type holds without a loss.
@@ -29,6 +31,8 @@ fn range(lang: &str, ty: &str) -> (i64, i64) {
 pub(super) enum Source {
     Argument,
     State,
+    /// What tells the copies of an actor apart.
+    Copy,
 }
 
 /// The value for a parameter, converted if its type is another number.
@@ -41,6 +45,10 @@ pub(super) fn read(
     let k = format!("{:?}", arg.name);
     let state = source == Source::State;
     let value = match lang {
+        "java" | "kt" if source == Source::Copy => "s.id()".to_owned(),
+        "go" if source == Source::Copy => "s.ID".to_owned(),
+        "rs" if source == Source::Copy => "s.id.as_ref().ok_or(\"missing ID\")?".to_owned(),
+        _ if source == Source::Copy => "s.id".to_owned(),
         "java" if state => format!("s.state().get({k})"),
         "kt" if state => format!("s.state()[{k}]"),
         "go" if state => format!("s.State[{k}]"),
@@ -55,6 +63,9 @@ pub(super) fn read(
         true => "unwrap()".to_owned(),
         false => format!("ok_or({message:?})?"),
     };
+    if arg.kind == Kind::Name {
+        return name(lang, value, &or("expected a name"), arg, param);
+    }
     if arg.kind == Kind::Bool {
         return Ok(match lang {
             "java" if param.is_some_and(|p| p.ty.ends_with("Boolean")) => {
@@ -90,14 +101,75 @@ pub(super) fn read(
     })
 }
 
+/// A name of the model as text, or as the constant of an enum of that name.
+fn name(
+    lang: &str,
+    value: String,
+    or: &str,
+    arg: &Argument,
+    param: Option<&Param>,
+) -> Result<String, String> {
+    let holds = param.map(|param| &param.holds);
+    let ty = param.map_or("", |param| param.ty.trim_end_matches('?'));
+    // A type of another file. Type parameters are in upper case.
+    let last = ty.rsplit('.').next().unwrap_or_default();
+    let other = holds == Some(&Holds::Other)
+        && last.contains(|c: char| c.is_lowercase())
+        && !matches!(
+            last,
+            "Object"
+                | "Any"
+                | "CharSequence"
+                | "Serializable"
+                | "any"
+                | "interface{}"
+                | "unknown"
+                | "impl ToString"
+        );
+    let constant = match holds {
+        Some(Holds::Enum(path)) => Some(path.as_str()),
+        _ => other.then_some(ty),
+    };
+    Ok(match (lang, constant) {
+        ("java", Some(ty)) => format!("{ty}.valueOf((String) {value})"),
+        ("kt", Some(ty)) => format!("{ty}.valueOf({value} as String)"),
+        ("java", None) => format!("(String) {value}"),
+        ("kt", None) => format!("{value} as String"),
+        ("rs" | "go", Some(ty)) => {
+            return Err(format!(
+                "takes {ty}, but {} is text. Bind a small method that takes a string",
+                arg.name
+            ))
+        }
+        ("rs", None) => {
+            let own = match holds {
+                Some(Holds::Text(base)) if base == "String" => ".to_owned()",
+                _ => "",
+            };
+            format!("{value}.as_str().{or}{own}")
+        }
+        ("go", None) => match param {
+            Some(p) if matches!(p.holds, Holds::Text(_)) && p.ty != "string" => {
+                format!("{}({value}.(string))", p.ty)
+            }
+            _ => format!("{value}.(string)"),
+        },
+        // The compiler checks that the parameter takes each of them.
+        _ => {
+            let names: Vec<_> = arg.names.iter().map(|name| format!("{name:?}")).collect();
+            format!("{value} as {}", names.join(" | "))
+        }
+    })
+}
+
 /// The number of the copy of an actor, which is `id` in the adapter.
 pub(super) fn number(
     lang: &str,
     id: &str,
-    copies: u32,
+    copy: &Argument,
     param: Option<&Param>,
 ) -> Result<String, String> {
-    let base = fitting(lang, "the number of the actor", (1, copies.into()), param)?;
+    let base = fitting(lang, &copy.name, copy.range, param)?;
     Ok(match (lang, base) {
         ("rs", Some("u32")) => id.to_owned(),
         // The test may not see an alias.
@@ -117,7 +189,7 @@ fn fitting<'a>(
     (lo, hi): (i64, i64),
     param: Option<&'a Param>,
 ) -> Result<Option<&'a str>, String> {
-    let Some((ty, Holds::Number(base))) = param.map(|p| (&p.ty, &p.holds)) else {
+    let Some((ty, base)) = param.and_then(|p| Some((&p.ty, p.holds.number()?))) else {
         return Ok(None);
     };
     let (least, most) = range(lang, base);

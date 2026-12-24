@@ -12,10 +12,10 @@ class KotlinDeskBinding(private val target: Desk) : Adapter {
     override fun run(s: Step) {
         val key = (s.actor()?.plus(".") ?: "") + s.step()
         val accepted = when (key) {
+            "Kid.join" -> target.join(Kid.valueOf(s.id() as String))
             "call" -> target.call()
             "close" -> target.close()
             "finish" -> target.finish()
-            "join" -> target.join(Math.toIntExact(s.arg("kid") as Long))
             else -> error("Unknown action $key")
         }
         check(accepted != s.refuse()) {

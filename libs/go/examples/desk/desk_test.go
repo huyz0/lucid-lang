@@ -36,7 +36,7 @@ func TestMistakes(t *testing.T) {
 		return DeskBinding{d}
 	}
 	r := qedo.Run(tests(t), forgetful, qedo.Options{})
-	if !strings.Contains(r.Summary(), "(finish): expected helped = [1], the code has []") {
+	if !strings.Contains(r.Summary(), "(finish): expected helped = [\"ana\"], the code has []") {
 		t.Fatal(r.Summary())
 	}
 	// Without `reset`, a wrong start must fail.

@@ -20,14 +20,14 @@ func (a DeskBinding) Run(s qedo.Step) error {
 	}
 	var accepted bool
 	switch key {
+	case "Kid.join":
+		accepted = a.target.Join(Kid(s.ID.(string)))
 	case "call":
 		accepted = a.target.Call()
 	case "close":
 		accepted = a.target.Close()
 	case "finish":
 		accepted = a.target.Finish()
-	case "join":
-		accepted = a.target.Join(int(s.Arg("kid").(float64)))
 	default:
 		return fmt.Errorf("unknown action %s", key)
 	}

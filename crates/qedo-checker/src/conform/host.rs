@@ -47,6 +47,8 @@ pub(super) enum Gives {
 pub(super) enum Kind {
     Bool,
     Int,
+    /// A name of the model, such as `red` of `type Colour = red | green`.
+    Name,
 }
 
 /// What a parameter can hold.
@@ -60,7 +62,13 @@ pub(super) enum Holds {
     /// The type of the language that the parameter has, or that its type is
     /// made from.
     Number(String),
-    /// Neither yes or no nor a number, such as a string.
+    /// Text, and the type of the language like that of a number.
+    Text(String),
+    /// TypeScript: a union of text with one of the others.
+    OrText(Box<Holds>),
+    /// Java and Kotlin: an enum of the files, with the types around it.
+    Enum(String),
+    /// None of these, such as a list.
     Never,
     /// Go: `context.Context`.
     Context,
@@ -69,11 +77,22 @@ pub(super) enum Holds {
 }
 
 impl Holds {
+    /// The type of number, if it surely holds one.
+    pub fn number(&self) -> Option<&str> {
+        match self {
+            Self::Number(base) => Some(base),
+            Self::OrText(other) => other.number(),
+            _ => None,
+        }
+    }
+
     /// Only types that surely do not fit are left out.
     fn takes(&self, kind: Kind) -> bool {
         match self {
             Self::Bool => kind == Kind::Bool,
             Self::Number(_) => kind == Kind::Int,
+            Self::Text(_) | Self::Enum(_) => kind == Kind::Name,
+            Self::OrText(other) => kind == Kind::Name || other.takes(kind),
             Self::Never | Self::Context => false,
             Self::Other => true,
         }
