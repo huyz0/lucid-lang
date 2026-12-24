@@ -323,7 +323,7 @@ To let your build server watch over the jar, commit both files and add `--check`
 
 ## What the tests can’t tell you
 
-- They play one step at a time. Two kids who reach into the jar **at the same moment** are a different kind of problem. To find those, [check the logs of real runs](../generated/real-code.md).
+- They play one step at a time. Two kids who reach into the jar **at the same moment** are a different kind of problem. [Finding a race](../generated/real-code.md#finding-a-race) shows how to catch those.
 - They try what the model knows about. If the model forgets the dog, so do the tests.
 - They cover the size of the model: here two kids and three cookies.
 
