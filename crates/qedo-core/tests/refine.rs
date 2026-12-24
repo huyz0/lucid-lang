@@ -656,6 +656,33 @@ fn types_by_what_they_are() {
         ),
         ("type U = no | yes(r: 0..1)", "type U = no | yes(r: 0..2)", Some("`U` differently")),
         ("type R = {a: 0..1}", "const Few = {0, 1}\ntype R = Few", Some("`R` differently")),
+        ("type R = {a: 0..1}", "type R = {b: 0..1}", Some("`R` differently")),
+        ("type R = {a: 0..1}", "type R = {a: 0..1, b: 0..1}", Some("`R` differently")),
+        ("type R = {a: 0..1}", "type R = no | yes(a: 0..1)", Some("`R` differently")),
+        ("type U = no | yes", "type U = no | yes | maybe", Some("`U` differently")),
+        ("type U = no | yes", "type U = no | maybe", Some("`U` differently")),
+        ("type R = {a: (bool, bool)}", "type R = {a: (bool, bool, bool)}", Some("`R` differently")),
+        ("type R = {a: 0..2}", "type R = {a: 1..2}", Some("`R` differently")),
+        ("type R = {a: map bool to 0..1}", "type R = {a: map 0..1 to 0..1}", Some("`R` differently")),
+        ("type R = {a: map bool to 0..1}", "type R = {a: map bool to bool}", Some("`R` differently")),
+        ("type R = {a: set of bool}", "type R = {a: set of 0..1}", Some("`R` differently")),
+        ("type R = {a: list of bool max 1}", "type R = {a: list of int max 1}", Some("`R` differently")),
+        ("type R = {a: bool or none}", "type R = {a: bool}", Some("`R` differently")),
+        // `S` is another type here, but that makes no difference in `R`.
+        (
+            "type S = 0..1\ntype R = {a: S, b: 0..2}",
+            "type S = 0..5\ntype R = {a: 0..1, b: 0..3}",
+            Some("`R` differently"),
+        ),
+        (
+            "type S = 0..1\ntype R = {a: S, b: 0..2}",
+            "type S = 0..5\ntype R = {a: 0..1, b: 0..2}",
+            None,
+        ),
+        // A constant can be a type in the other model.
+        ("const Ids = 1..2\ntype R = {a: Ids}", "type Ids = 1..2\ntype R = {a: Ids}", None),
+        ("const Ids = 1..2\ntype R = {a: Ids}", "type Ids = 1..2\ntype R = {a: 0..2}", Some("`R` differently")),
+        ("const Ids = 1..2\ntype R = {a: Ids}", "const Ids = 1..2\ntype R = {a: 1..2}", Some("`R` differently")),
         // Other names for the same record or constant are not what differs.
         (
             "type R = {a: 0..1}\ntype O = R\ntype Q = {r: O, b: 0..1}",
@@ -667,6 +694,8 @@ fn types_by_what_they_are() {
             "const Few = {0, 1}\ntype O = Few\ntype Q = {r: O, b: 0..2}",
             Some("`Q` differently"),
         ),
+        // `N means N` says nothing new.
+        ("const N = 2\ntype R = {a: 0..N}", "const N = 2\ntype R = {a: 0..N}", None),
         // A field that has the name of a constant with a meaning.
         ("const n = 2\ntype R = {n: 0..2}", "type R = {n: 0..2}", None),
         (
@@ -682,7 +711,10 @@ fn types_by_what_they_are() {
     ];
     for (simple, detailed, refused) in cases {
         let load = |_: &str| Ok(format!("{simple}\nvar x: 0..1 = 0\n"));
-        let means = if simple.contains("const n") {
+        let same = simple.contains("const N");
+        let means = if same {
+            " where N means N"
+        } else if simple.contains("const n") {
             " where n means 2"
         } else {
             ""
@@ -712,4 +744,29 @@ fn a_meaning_that_a_module_cannot_give() {
                 place of an actor needs its variables and steps too";
     assert_eq!(parsed.diagnostics.len(), 1, "{:?}", parsed.diagnostics);
     assert_eq!(parsed.diagnostics[0].help.as_deref(), Some(help));
+}
+
+/// Types that are written out in other places, and very often. Each level has
+/// the one below twice, so there are far more ways through it than types.
+#[test]
+fn types_with_many_parts() {
+    let deep = |names: [&str; 2], last: &str| {
+        let mut src = format!("type T0 = {last}\n");
+        for i in 1..40 {
+            let [a, b] = names.map(|n| n.replace('#', &(i - 1).to_string()));
+            src += &format!("type S{i} = ({a}, {b})\ntype T{i} = (S{i}, S{i})\n");
+        }
+        src + "type R = {all: T39}\nvar x: 0..1 = 0\n"
+    };
+    let errors = |simple: String, detailed: String| {
+        let load = |_: &str| Ok(simple.clone());
+        let src = detailed + "refines \"simple.qed\"\n";
+        let parsed = qedo_core::refine::parse(&src, Some(&load));
+        let found = parsed.diagnostics.iter().map(|d| d.message.clone());
+        found.collect::<Vec<_>>()
+    };
+    let one = |last| deep(["T#", "T#"], last);
+    assert_eq!(errors(one("0..1"), one("0..1")), [""; 0]);
+    let differs = "simple.qed declares `R` differently: it uses `T0`, which is something else here";
+    assert_eq!(errors(one("0..1"), one("0..2")), [differs]);
 }

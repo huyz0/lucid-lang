@@ -15,6 +15,7 @@
 mod process;
 mod progress;
 mod steady;
+mod types;
 
 use crate::ast::*;
 use crate::{Diagnostic, LineIndex, Span};
@@ -22,6 +23,7 @@ use process::Process;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use steady::{room, Detailed, From, Kind, Not};
+use types::{types, Both, Types};
 
 /// Reads another model file, given its path as the model writes it.
 pub type Load<'l> = &'l dyn Fn(&str) -> Result<String, String>;
@@ -349,101 +351,6 @@ fn in_order<'m>(model: &'m Model, names: &Detailed) -> Vec<&'m Item> {
     all
 }
 
-type Types = BTreeMap<String, TypeDef>;
-
-/// The types that a model declares.
-fn types(model: &Model) -> Types {
-    let types = model.items.iter().filter_map(|item| match &item.kind {
-        ItemKind::Type { name, def } => Some((name.name.clone(), def.clone())),
-        _ => None,
-    });
-    types.collect()
-}
-
-/// A type with what each other name for a type stands for in its place. Then
-/// `now` gives the other names. Looks up at most `room` names.
-fn written(
-    ty: &TypeExpr,
-    types: &Types,
-    now: &dyn Fn(&str) -> String,
-    room: &mut usize,
-) -> TypeExpr {
-    let mut inner = |t: &TypeExpr| Box::new(written(t, types, now, room));
-    let kind = match &ty.kind {
-        TypeKind::Named(n) => match types.get(&n.name) {
-            Some(TypeDef::Alias(t)) if *room > 0 => {
-                *room -= 1;
-                return written(t, types, now, room);
-            }
-            _ => TypeKind::Named(Ident {
-                name: now(&n.name),
-                span: n.span,
-            }),
-        },
-        TypeKind::Range { .. } => ty.kind.clone(),
-        TypeKind::Tuple(ts) => TypeKind::Tuple(ts.iter().map(|t| *inner(t)).collect()),
-        TypeKind::Set(t) => TypeKind::Set(inner(t)),
-        TypeKind::Optional(t) => TypeKind::Optional(inner(t)),
-        TypeKind::List { elem, max } => TypeKind::List {
-            elem: inner(elem),
-            max: max.clone(),
-        },
-        TypeKind::Map { key, value } => TypeKind::Map {
-            key: inner(key),
-            value: inner(value),
-        },
-    };
-    TypeExpr {
-        kind,
-        span: ty.span,
-    }
-}
-
-/// The name that a type name stands for, such as that of a record, a union or
-/// an actor, or the type that it is another name for.
-fn stands_for(name: &str, types: &Types, now: &dyn Fn(&str) -> String) -> Result<String, TypeExpr> {
-    let span = Span::default();
-    let named = Ident {
-        name: name.into(),
-        span,
-    };
-    let kind = TypeKind::Named(named);
-    let mut room = MOST_NAMES;
-    // The name of a record or union has to be found before `now` changes it.
-    let ty = written(&TypeExpr { kind, span }, types, &str::to_owned, &mut room);
-    match &ty.kind {
-        TypeKind::Named(n) => Ok(n.name.clone()),
-        _ => Err(written(&ty, types, now, &mut 0)),
-    }
-}
-
-/// What a type is, as text.
-fn type_text(def: &TypeDef, types: &Types, now: &dyn Fn(&str) -> String) -> String {
-    let mut def = def.clone();
-    let all: Vec<&mut TypeExpr> = match &mut def {
-        TypeDef::Alias(t) => vec![t],
-        TypeDef::Record(fs) => fs.iter_mut().map(|f| &mut f.ty).collect(),
-        TypeDef::Union(vs) => {
-            let fields = vs.iter_mut().flat_map(|v| &mut v.fields);
-            fields.map(|f| &mut f.ty).collect()
-        }
-    };
-    for ty in all {
-        let mut room = MOST_NAMES;
-        *ty = written(ty, types, now, &mut room);
-    }
-    let span = Span::default();
-    let name = Ident {
-        name: "text".into(),
-        span,
-    };
-    let kind = ItemKind::Type { name, def };
-    crate::outline(&Model {
-        items: vec![Item { kind, span }],
-        ..Model::default()
-    })
-}
-
 /// The names in a type.
 fn type_names(ty: &TypeExpr) -> Vec<&str> {
     match &ty.kind {
@@ -453,35 +360,6 @@ fn type_names(ty: &TypeExpr) -> Vec<&str> {
         TypeKind::Set(t) | TypeKind::Optional(t) | TypeKind::List { elem: t, .. } => type_names(t),
         TypeKind::Map { key, value } => [type_names(key), type_names(value)].concat(),
     }
-}
-
-/// The names in the definition of a type, also those in the ends of a range
-/// and the length of a list.
-fn names_used(def: &TypeDef) -> Vec<String> {
-    fn inside(ty: &TypeExpr, all: &mut Vec<String>) {
-        match &ty.kind {
-            TypeKind::Named(n) => all.push(n.name.clone()),
-            TypeKind::Range { lo, hi } => {
-                all.extend(steady::names(lo));
-                all.extend(steady::names(hi));
-            }
-            TypeKind::Tuple(ts) => ts.iter().for_each(|t| inside(t, all)),
-            TypeKind::Set(t) | TypeKind::Optional(t) => inside(t, all),
-            TypeKind::List { elem, max } => {
-                inside(elem, all);
-                all.extend(steady::names(max));
-            }
-            TypeKind::Map { key, value } => {
-                inside(key, all);
-                inside(value, all);
-            }
-        }
-    }
-    let mut all = vec![];
-    for ty in types_of(def) {
-        inside(ty, &mut all);
-    }
-    all
 }
 
 /// The names of types in the definition of a type.
@@ -1192,13 +1070,17 @@ impl Simple<'_> {
     /// Finds the types that both models declare in different ways. Only those
     /// that stand for another type may do so.
     fn differ(&mut self, model: &Model, means: &[(Ident, Expr)]) -> Res<()> {
+        // `N means N` is no other meaning.
+        let itself = |name: &str| {
+            let own = |e: Expr| matches!(e.kind, ExprKind::Name(n) if n.name == name);
+            given(means, name).is_none_or(own)
+        };
         // The same text means something else if a name in it does.
         let other = |i: &Item| match &i.kind {
-            ItemKind::Const { name, .. } => given(means, &name.name).map(|_| name.name.clone()),
+            ItemKind::Const { name, .. } => (!itself(&name.name)).then(|| name.name.clone()),
             ItemKind::Actor(a) => {
                 let name = &a.name.name;
-                let own = |e: Expr| matches!(e.kind, ExprKind::Name(n) if n.name == *name);
-                let same = self.real.contains_key(name) && given(means, name).is_none_or(own);
+                let same = self.real.contains_key(name) && itself(name);
                 (!same).then(|| name.clone())
             }
             _ => None,
@@ -1216,79 +1098,33 @@ impl Simple<'_> {
         });
         let actors: BTreeMap<_, _> = actors.collect();
         let types = types(model);
-        let own = &str::to_owned;
-        // The name that something has in the detailed model.
-        let now = |name: &str| match actors.get(name) {
-            Some(there) => there.clone(),
-            None => stands_for(name, &self.same, own).unwrap_or(name.into()),
+        let text = |e: &Expr| self.text(e);
+        let mut both = Both {
+            own: &types,
+            there: &self.same,
+            actors: &actors,
+            other: &self.other,
+            text: &text,
+            known: BTreeMap::new(),
         };
-        let text = |ty: TypeExpr, types| type_text(&TypeDef::Alias(ty), types, own);
-        let same = |name: &String| {
-            let there = stands_for(name, &self.same, own);
-            match (stands_for(name, &types, &now), there) {
-                (Ok(one), Ok(there)) if one == *name => {
-                    let there = self.same.get(&there);
-                    there.is_some_and(|there| {
-                        type_text(&types[name], &types, &now) == type_text(there, &self.same, own)
-                    })
-                }
-                (Ok(one), Ok(there)) => now(&one) == there,
-                (Err(one), Err(there)) => text(one, &types) == text(there, &self.same),
-                _ => false,
+        let mut other = vec![];
+        for (name, def) in &types {
+            if !self.declared.contains(name) {
+                continue;
             }
-        };
-        let mut other: BTreeSet<_> = types
-            .keys()
-            .filter(|name| self.declared.contains(*name) && !same(name))
-            .cloned()
-            .collect();
-        other.append(&mut self.other.clone());
-        // Another name for a type matters only by what it stands for.
-        let alias = |name: &str| matches!(types.get(name), Some(TypeDef::Alias(_)));
-        let uses = |name: &str| {
-            let mut found = BTreeSet::new();
-            let mut todo = vec![name.to_owned()];
-            while let Some(def) = todo.pop().and_then(|name| types.get(&name)) {
-                for name in names_used(def) {
-                    if alias(&name) && found.insert(name.clone()) {
-                        todo.push(name);
-                    } else {
-                        found.insert(name);
-                    }
-                }
-            }
-            found
-        };
-        loop {
-            let matters = |n: &String| other.contains(n) && !alias(n) && !actors.contains_key(n);
-            let more = types.keys().filter(|name| self.declared.contains(*name));
-            let more = more.filter(|name| !other.contains(*name) && uses(name).iter().any(matters));
-            let more: Vec<_> = more.cloned().collect();
-            if more.is_empty() {
-                break;
-            }
-            other.extend(more);
-        }
-        let differs = |name: &&String| !alias(name) && other.contains(*name);
-        if let Some(name) = types.keys().find(differs) {
-            let mut message = format!("{} declares `{name}` differently", self.file.value);
-            // What it uses says more, and what that uses.
-            let mut seen = BTreeSet::from([name.clone()]);
-            let mut last = name.clone();
-            let next = |last: &str, seen: &BTreeSet<String>| {
-                let mut used = types.get(last).into_iter().flat_map(names_used);
-                used.find(|n| other.contains(n) && !actors.contains_key(n) && !seen.contains(n))
+            let Err(why) = both.declared(name) else {
+                continue;
             };
-            while let Some(name) = next(&last, &seen) {
-                seen.insert(name.clone());
-                last = name;
+            if !matches!(def, TypeDef::Alias(_)) {
+                let mut message = format!("{} declares `{name}` differently", self.file.value);
+                if let Some(why) = why.filter(|why| why != name) {
+                    message += &format!(": it uses `{why}`, which is something else here");
+                }
+                return Err(Diagnostic::error(self.file.span, message));
             }
-            if last != *name {
-                message += &format!(": it uses `{last}`, which is something else here");
-            }
-            return Err(Diagnostic::error(self.file.span, message));
+            other.push(name.clone());
         }
-        self.other = other;
+        self.other.extend(other);
         Ok(())
     }
 
