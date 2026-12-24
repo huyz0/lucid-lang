@@ -2,6 +2,8 @@ package io.github.huyz0.qedo;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.RecordComponent;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -9,6 +11,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAccumulator;
+import java.util.concurrent.atomic.LongAdder;
 
 /**
  * A small JSON writer and reader, so the library has no dependencies.
@@ -37,8 +43,15 @@ public final class Json {
     } else if (v instanceof RawJson raw) {
       out.append(raw.text());
     } else if (v instanceof Boolean || v instanceof Integer || v instanceof Long
-        || v instanceof Short || v instanceof Byte || v instanceof java.math.BigInteger) {
+        || v instanceof Short || v instanceof Byte || v instanceof BigInteger
+        || v instanceof AtomicInteger || v instanceof AtomicLong || v instanceof LongAdder
+        || v instanceof LongAccumulator) {
       out.append(v);
+    } else if (v instanceof BigDecimal d) {
+      // As a whole number if it is one: 1E+15 is 1000000000000000.
+      BigDecimal shortest = d.stripTrailingZeros();
+      boolean whole = shortest.scale() <= 0 && shortest.scale() > -1000;
+      out.append(whole ? shortest.toPlainString() : shortest.toString());
     } else if (v instanceof Number n) {
       double d = n.doubleValue();
       if (d == Math.rint(d) && !Double.isInfinite(d) && Math.abs(d) < 1e15) {
@@ -257,7 +270,11 @@ public final class Json {
           return Long.parseLong(t);
         }
         if (t.matches("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")) {
-          return Double.parseDouble(t);
+          double d = Double.parseDouble(t);
+          // 9.99999999999999999999 is not 10. A double writes its large numbers with an E.
+          boolean rounded = d == Math.rint(d) && t.matches("[^eE]*")
+              && new BigDecimal(d).compareTo(new BigDecimal(t)) != 0;
+          return rounded ? (Number) new BigDecimal(t) : (Number) d;
         }
       } catch (NumberFormatException e) {
         return Double.parseDouble(t);
