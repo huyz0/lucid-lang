@@ -77,6 +77,7 @@ interface Controls {
 import { keys, renameKeys, renameKey, mac } from "./shortcuts.ts";
 import { initSync, missing } from "./pkg/qedo_wasm_viz.js";
 import {
+  hostNames,
   linkTo,
   pageOf,
   readText,
@@ -621,7 +622,9 @@ function options(file: Draft) {
         esc(shortName(origin.repo) + ", " + origin.path) +
         '</small><button type="button" id="viewOrigin">' +
         icon("ExternalLink") +
-        ' View on GitHub</button><button type="button" id="copyOrigin">' +
+        " View on " +
+        hostNames[origin.repo.host] +
+        '</button><button type="button" id="copyOrigin">' +
         icon("Link") +
         " Copy link to this model</button>"
       : "") +
@@ -640,7 +643,11 @@ function options(file: Draft) {
       try {
         await navigator.clipboard.writeText(link);
         dialog.close();
-        toast("Link copied. It opens the version on GitHub, not your edits.");
+        toast(
+          "Link copied. It opens the version on " +
+            hostNames[origin.repo.host] +
+            ", not your edits.",
+        );
       } catch {
         toast("Clipboard unavailable.");
       }
@@ -701,7 +708,7 @@ function updateFileStatus() {
         : current.local
           ? "Local copy"
           : current.origin
-            ? "From GitHub"
+            ? "From " + hostNames[current.origin.repo.host]
             : "In memory";
   $("fileStatus").textContent = status;
   $("fileStatus").title =
@@ -2147,11 +2154,7 @@ const openRepoLink = installRepos({
   toast,
   load(origin, text) {
     const same = files.find(
-      (f) =>
-        f.origin?.path === origin.path &&
-        f.origin.repo.commit === origin.repo.commit &&
-        f.origin.repo.name === origin.repo.name &&
-        f.origin.repo.owner === origin.repo.owner,
+      (f) => f.origin && pageOf(f.origin) === pageOf(origin),
     );
     const base = origin.path.slice(origin.path.lastIndexOf("/") + 1);
     const draft =

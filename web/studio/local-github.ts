@@ -6,27 +6,24 @@ import {
   type Answer,
   type Api,
 } from "./local-api.ts";
+import {
+  createClient,
+  field,
+  words,
+  type Reply,
+  type SignIn,
+} from "./local-client.ts";
 import type { Run } from "./local-command.ts";
 
-interface Token {
-  /** Without a token GitHub shows only what is public. */
-  value: string | null;
-  problem?: keyof typeof advice;
-}
-interface Reply {
-  response: Response;
-  body: Buffer;
-}
-
-const signIn = "run gh auth login in a terminal";
+const renew = "run gh auth login in a terminal";
 const advice = {
   // Windows tells only new terminals where a new program is.
   missing:
     "install gh from cli.github.com, run gh auth login, and start Studio again from a new terminal window",
-  outdated: "update gh, which is too old for Studio, and " + signIn,
-  "signed out": signIn,
+  outdated: "update gh, which is too old for Studio, and " + renew,
+  failed: renew,
 };
-const adviceFor = ({ problem }: Token) => advice[problem ?? "signed out"];
+const adviceFor = (known: SignIn) => known.advice ?? renew;
 
 export function createGitHub(
   run: Run,
@@ -37,10 +34,7 @@ export function createGitHub(
     patience = 60_000,
   } = {},
 ): Api {
-  let token: Promise<Token> | undefined;
-  let asking = false;
-
-  async function askForToken(): Promise<Token> {
+  async function readSignIn(): Promise<SignIn> {
     // Without the host, gh could answer with the token of a company server.
     const result = await run("gh", [
       "auth",
@@ -48,106 +42,27 @@ export function createGitHub(
       "--hostname",
       "github.com",
     ]);
-    if (result === "missing" || result === "outdated")
-      return { value: null, problem: result };
-    const value = result === "failed" ? "" : result.output.trim();
+    if (typeof result === "string") return { advice: advice[result] };
+    const value = result.output.trim();
     return /^[\x21-\x7e]+$/.test(value)
-      ? { value }
-      : { value: null, problem: "signed out" };
+      ? { authorization: "Bearer " + value }
+      : { advice: renew };
   }
-  /**
-   * All questions share one answer of gh, which must not run twice at once.
-   * `old` is an answer that will not do any more.
-   */
-  function currentToken(old?: Promise<Token>) {
-    if (token && (token !== old || asking)) return token;
-    asking = true;
-    token = askForToken().finally(() => {
-      asking = false;
-    });
-    return token;
-  }
+  const { ask, failure, signIn } = createClient({
+    site: "GitHub",
+    readSignIn,
+    headers: { "x-github-api-version": "2022-11-28" },
+    patience,
+  });
 
-  async function send(
-    url: string,
-    accept: string,
-    { value }: Token,
-    signal: AbortSignal,
-    limit: number,
-  ): Promise<Reply> {
-    let at = url;
-    // GitHub sends on those who use the old name of a repository.
-    for (let hops = 0; ; hops++) {
-      const response = await fetch(at, {
-        signal,
-        redirect: "manual",
-        headers: {
-          accept,
-          "user-agent": "qedo-studio",
-          "x-github-api-version": "2022-11-28",
-          ...(value ? { authorization: "Bearer " + value } : {}),
-        },
-      });
-      const next = response.headers.get("location");
-      if (response.status < 300 || response.status > 399 || !next || hops > 3)
-        return { response, body: await read(response, limit) };
-      await response.body?.cancel();
-      const target = new URL(next, at);
-      // The token must not follow to any other server.
-      if (target.origin !== new URL(url).origin)
-        throw new Refusal(502, "GitHub sent Studio to another site.");
-      at = target.href;
-    }
-  }
-
-  /**
-   * Asks GitHub, and once more if it refuses and gh has another token by now.
-   * The person may have signed in, or changed the account, since the last time.
-   */
-  async function ask(
-    address: string | ((known: Token) => string),
-    accept: string,
-    signal: AbortSignal,
-    limit = Infinity,
-  ) {
-    let mine = currentToken();
-    for (let retried = false; ; retried = true) {
-      const known = await mine;
-      const url = typeof address === "string" ? api + address : address(known);
-      const slow = AbortSignal.timeout(patience);
-      let reply: Reply;
-      try {
-        reply = await send(
-          url,
-          accept,
-          known,
-          AbortSignal.any([signal, slow]),
-          limit,
-        );
-      } catch (error) {
-        if (error instanceof Refusal) throw error;
-        throw new Refusal(
-          502,
-          slow.aborted
-            ? "GitHub took too long to answer. Try again."
-            : "Cannot reach GitHub. Check your connection.",
-        );
-      }
-      if (retried || ![401, 403, 404, 429].includes(reply.response.status))
-        return { ...reply, known };
-      mine = currentToken(mine);
-      const { value } = await mine;
-      if (value === known.value) return { ...reply, known: await mine };
-    }
-  }
-
-  function refusal({ response, body, known }: Reply & { known: Token }) {
+  function refusal(reply: Reply) {
+    const { response, body, known } = reply;
     const { status, headers } = response;
-    if (status === 401 && known.value)
+    if (status === 401 && known.authorization)
       return new Refusal(
         401,
         "GitHub does not accept the sign-in of gh any more. To renew it, " +
-          signIn +
+          renew +
           ".",
       );
     const sso = /\burl=(https:\/\/github\.com\/[^\s;,]+)/.exec(
@@ -174,33 +89,39 @@ export function createGitHub(
                 minute: "2-digit",
               })
             : "later") +
-          (known.value
+          (known.authorization
             ? "."
             : ". For a higher limit, " + adviceFor(known) + "."),
       );
     if (status === 403) {
-      const why = field(body, "message");
+      const why = words(field(body, "message"));
       return new Refusal(
         403,
         "GitHub refuses to show this" + (why ? ": " + why : "."),
       );
     }
-    return new Refusal(
-      502,
-      "GitHub answered with error " + status + ". Try again later.",
-    );
+    return failure(reply);
   }
 
   /** Who is signed in, for the dialog. */
   async function account(signal: AbortSignal): Promise<object> {
     // The person may have signed in, or out, since the last question.
-    const known = await currentToken(token);
-    if (!known.value) return { state: known.problem };
-    const reply = await ask("/user", "application/vnd.github+json", signal);
+    const known = await signIn(true);
+    if (!known.authorization)
+      return {
+        advice: "To open private repositories, " + adviceFor(known) + ".",
+      };
+    const reply = await ask(
+      api + "/user",
+      "application/vnd.github+json",
+      signal,
+    );
     if (reply.response.status === 401) throw refusal(reply);
     // The tokens of some automatic jobs belong to nobody.
-    const login = reply.response.ok ? field(reply.body, "login") : undefined;
-    return { state: "ready", ...(login ? { login } : {}) };
+    const login = reply.response.ok
+      ? words(field(reply.body, "login"))
+      : undefined;
+    return login ? { login } : {};
   }
 
   return async (path, asked, signal): Promise<Answer> => {
@@ -213,10 +134,10 @@ export function createGitHub(
     const { owner, name } = question;
     const repo = "/repos/" + owner + "/" + name;
     // GitHub does not say whether something is private or not there at all.
-    const hidden = (known: Token, start: string) =>
+    const hidden = (known: SignIn, start: string) =>
       new Refusal(
         404,
-        known.value
+        known.authorization
           ? start +
               " repository " +
               owner +
@@ -237,7 +158,7 @@ export function createGitHub(
       const reply = await ask(
         // The slashes of a branch are escaped too. Otherwise `feature/status`
         // would ask for the status of `feature`.
-        repo + "/commits/" + encodeURIComponent(ref),
+        api + repo + "/commits/" + encodeURIComponent(ref),
         "application/vnd.github.sha",
         signal,
       );
@@ -250,7 +171,7 @@ export function createGitHub(
     }
     if (path === "tree") {
       const reply = await ask(
-        repo + "/git/trees/" + question.commit + "?recursive=1",
+        api + repo + "/git/trees/" + question.commit + "?recursive=1",
         "application/vnd.github+json",
         signal,
       );
@@ -264,8 +185,8 @@ export function createGitHub(
       const reply = await ask(
         // Without a token the API allows 60 requests an hour, which the sources
         // of one model can use up. The other address does not count them.
-        ({ value }) =>
-          value
+        ({ authorization }) =>
+          authorization
             ? api + repo + "/contents/" + at + "?ref=" + question.commit
             : raw + "/" + [owner, name, question.commit, at].join("/"),
         accept,
@@ -277,7 +198,7 @@ export function createGitHub(
       if (!ok) throw refusal(reply);
       // A folder or a submodule comes as a description of it.
       if (
-        reply.known.value &&
+        reply.known.authorization &&
         headers.get("content-type")?.split(";")[0] !== accept
       )
         throw new Refusal(404, "");
@@ -285,32 +206,4 @@ export function createGitHub(
     }
     throw new Refusal(404, "Studio does not know this question.");
   };
-}
-
-async function read(response: Response, limit: number) {
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  const reader = response.body?.getReader();
-  for (let next; (next = await reader?.read()) && !next.done;) {
-    size += next.value.byteLength;
-    if (size > limit) {
-      await reader?.cancel();
-      throw new Refusal(413, "");
-    }
-    parts.push(next.value);
-  }
-  return Buffer.concat(parts);
-}
-
-/** A text in an answer of GitHub, or undefined if it has no such text. */
-function field(body: Buffer, name: string) {
-  try {
-    const data: unknown = JSON.parse(body.toString());
-    const value = Object.entries(data ?? {}).find(
-      ([key]) => key === name,
-    )?.[1] as unknown;
-    return typeof value === "string" ? value.slice(0, 200) : undefined;
-  } catch {
-    return undefined;
-  }
 }

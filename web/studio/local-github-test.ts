@@ -92,7 +92,7 @@ export async function withServer(
 
 const never = new AbortController().signal;
 /** The answer to a question, or how it was refused. */
-async function outcome(
+export async function outcome(
   api: Api,
   path: string,
   asked: Record<string, string> = {},
@@ -110,7 +110,12 @@ async function outcome(
     return [error.status, error.message];
   }
 }
-const says =
+/** The advice of an answer about the account, which then names nobody. */
+export function adviceIn(account: unknown) {
+  const [, advice] = /^\{"advice":"([^"]*)"\}$/.exec(String(account)) ?? [];
+  return advice ?? "";
+}
+export const says =
   (...results: Result[]): Run =>
   () =>
     Promise.resolve(
@@ -126,7 +131,7 @@ export async function testGitHub() {
     const signed = createGitHub(says(token), { api: address });
     assert.deepEqual(await outcome(signed, "account"), [
       200,
-      '{"state":"ready","login":"mira"}',
+      '{"login":"mira"}',
     ]);
     for (const ref of ["HEAD", "feature/x"])
       assert.deepEqual(await outcome(signed, "commit", { ref }), [200, commit]);
@@ -175,22 +180,20 @@ export async function testGitHub() {
       "GitHub cannot find this version of repository a/c that your account can see.",
     ]);
     // Without a sign-in only public repositories are there.
-    for (const [result, state] of [
-      ["missing", "missing"],
-      ["outdated", "outdated"],
-      ["failed", "signed out"],
-      [{ output: "\n" }, "signed out"],
-      [{ output: "two words" }, "signed out"],
-      [{ output: "a\r\nx: y" }, "signed out"],
+    for (const [result, advice] of [
+      ["missing", /install gh.*gh auth login.*new terminal window\.$/],
+      ["outdated", /update gh.*gh auth login in a terminal\.$/],
+      ["failed", /run gh auth login in a terminal\.$/],
+      [{ output: "\n" }, /run gh auth login in a terminal\.$/],
+      [{ output: "two words" }, /run gh auth login in a terminal\.$/],
+      [{ output: "a\r\nx: y" }, /run gh auth login in a terminal\.$/],
     ] as const) {
       const api = createGitHub(says(result), {
         api: address,
         raw: address + "/raw",
       });
-      assert.deepEqual(await outcome(api, "account"), [
-        200,
-        JSON.stringify({ state }),
-      ]);
+      const [, account] = await outcome(api, "account");
+      assert.match(adviceIn(account), advice);
       const [status, message] = await outcome(api, "commit", { ref: "main" });
       assert.equal(status, 404);
       assert.match(String(message), /No public repository.*gh auth login/);
@@ -263,8 +266,18 @@ async function testCommand() {
     await run(process.execPath, ["-e", "process.exit(3)"]),
     "failed",
   );
-  const old = "console.error('unknown flag: --hostname'); process.exit(1)";
-  assert.equal(await run(process.execPath, ["-e", old]), "outdated");
+  // What gh 2.4 and twg 1.2 print.
+  for (const old of [
+    "unknown flag: --hostname",
+    "error: unknown option '--exec'",
+  ])
+    assert.equal(
+      await run(process.execPath, [
+        "-e",
+        "console.error(" + JSON.stringify(old) + "); process.exit(1)",
+      ]),
+      "outdated",
+    );
   assert.deepEqual(
     await run(process.execPath, [
       "-e",

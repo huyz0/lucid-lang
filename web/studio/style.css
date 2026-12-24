@@ -1519,6 +1519,20 @@ dialog:has(#repo) {
 #repo #repoStatus.bad {
   color: var(--error);
 }
+#repoHost {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 14px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+#content #repoHost button {
+  justify-content: center;
+}
+#repoHost [aria-pressed="true"] {
+  background: var(--tint);
+}
 #repo label + small {
   margin: 10px 0 0;
 }
