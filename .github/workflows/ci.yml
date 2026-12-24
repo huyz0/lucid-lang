@@ -69,6 +69,26 @@ jobs:
       - name: Coverage of the Rust trace library (at least 95% of lines)
         run: cargo llvm-cov -p qedo-trace --fail-under-lines 95 --summary-only
 
+  # Studio on a user's own computer, which needs only Node: started as the
+  # README says, with the page of the site.
+  local-studio:
+    name: local studio (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        working-directory: web/studio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node local-test.ts --site
+      - run: npm start -- --help
+
   # Proofs from compiler output: every translator on methods that are right,
   # wrong or beyond what a proof can follow.
   lower:

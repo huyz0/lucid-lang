@@ -262,17 +262,25 @@ export async function testDebugger(page: Page) {
 
   // A breakpoint goes when its whole line is deleted.
   const placed = async () => {
-    const lines = await page.locator("#editor .cm-line").all();
-    const tops = await dots.evaluateAll((all) =>
-      all.map((dot) => dot.getBoundingClientRect().top),
+    // The editor moves the dots in the frame after an edit.
+    await page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done)),
+        ),
     );
-    const found = [];
-    for (const [i, line] of lines.entries()) {
-      const box = await line.boundingBox();
-      if (box && tops.some((top) => top > box.y && top < box.y + box.height))
-        found.push(i + 1);
-    }
-    return found;
+    return await page.evaluate(() => {
+      const box = (element: Element) => element.getBoundingClientRect();
+      const tops = [...document.querySelectorAll("#editor .breakpoint")].map(
+        (dot) => box(dot).top,
+      );
+      return [...document.querySelectorAll("#editor .cm-line")].flatMap(
+        (line, i) => {
+          const { top, bottom } = box(line);
+          return tops.some((dot) => dot > top && dot < bottom) ? [i + 1] : [];
+        },
+      );
+    });
   };
   await gutter(14);
   assert.equal(await dots.count(), 2);
