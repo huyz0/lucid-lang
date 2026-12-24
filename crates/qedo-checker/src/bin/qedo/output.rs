@@ -3,7 +3,7 @@
 use super::ExitCode;
 use std::{
     fs,
-    path::{Path, PathBuf},
+    path::{is_separator, Path, PathBuf},
 };
 
 /// A generated text and the file it goes to.
@@ -49,6 +49,9 @@ impl Output<'_> {
     /// Whether the file is up to date. If not, it may be replaced: a file
     /// that holds something else is an error.
     fn current(&self) -> Result<bool, String> {
+        if self.path.is_empty() || self.path.ends_with(is_separator) {
+            return Err(format!("{:?} is not the name of a file", self.path));
+        }
         let Ok(meta) = fs::metadata(self.path) else {
             let dir = Path::new(self.path).parent().unwrap_or(Path::new(""));
             if dir != Path::new("") && !dir.is_dir() {
@@ -98,7 +101,7 @@ pub(super) fn finish(outputs: &[Output], check: bool) -> Result<(), ExitCode> {
     let mut places = vec![];
     for output in outputs {
         let place = output.place();
-        if place.is_some() && places.contains(&place) {
+        if places.contains(&place) {
             return Err(mistake(format!("{}: two results in one file", output.path)));
         }
         places.push(place);

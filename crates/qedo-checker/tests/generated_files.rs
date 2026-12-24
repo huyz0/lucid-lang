@@ -255,6 +255,14 @@ fn a_mistake_leaves_both_files_alone() {
     );
     assert!(!p.0.join("a_test.go").exists());
     p.write("jar.json", old);
+    for path in ["", "new.go/"] {
+        let args = ["tests", "jar.qed", "-o", "x", "--bind", path];
+        assert_eq!(
+            p.error(&args, 2),
+            format!("{path:?} is not the name of a file\n")
+        );
+        assert!(!p.0.join("x").exists());
+    }
     // One file under two names, before it exists and after.
     fs::create_dir(p.0.join("dir")).unwrap();
     for (cases, adapter) in [
