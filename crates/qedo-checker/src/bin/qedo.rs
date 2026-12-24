@@ -489,6 +489,9 @@ fn verify_cmd(rest: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let Some(steps) = verify::blind_steps(&results) {
+        eprintln!("note: {steps} without any variable, though the model changes some there, so a mistake may not show. Log the values that the step leaves");
+    }
     #[cfg(not(target_family = "wasm"))]
     if let (Some((out, events)), Some(source)) = (export, snapshot) {
         if let Err(e) = studio::logs(out, &source, args.value("--impl"), &events, &results) {

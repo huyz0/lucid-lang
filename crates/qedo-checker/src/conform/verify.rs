@@ -13,6 +13,7 @@ use crate::fxhash::FxHashMap;
 use crate::ir::*;
 use crate::report::describe_step;
 use crate::value::{show, Names, Value};
+use std::collections::BTreeMap;
 
 /// How `verify` treats steps the log does not mention.
 #[derive(Clone, Debug)]
@@ -68,6 +69,8 @@ pub struct RunResult {
     pub outcome: Conformance,
     /// One way the model explains the run, up to where it stopped fitting.
     pub trace: Trace,
+    /// Steps that change variables of the model, but were logged without any.
+    pub blind: Vec<String>,
 }
 
 /// Checks each run of a log. Fails only if the model has no initial state.
@@ -134,10 +137,18 @@ impl<'a> Checker<'a> {
             .collect();
         let mut checked = 0;
         let mut outcome = Conformance::Conforms;
+        let mut blind = Vec::new();
         for (i, e) in events.iter().enumerate() {
             checked = i + 1;
             match self.event(&layer, e, i.checked_sub(1).map(|p| &events[p])) {
-                Ok(next) => layer = next,
+                Ok(next) => {
+                    layer = next;
+                    if let Some(step) = e.step().filter(|_| e.state.is_empty()) {
+                        if layer.iter().any(|n| self.changed(*n)) {
+                            blind.push(step.to_string());
+                        }
+                    }
+                }
                 Err(o) => {
                     outcome = o;
                     break;
@@ -165,7 +176,15 @@ impl<'a> Checker<'a> {
             events: checked,
             outcome,
             trace,
+            blind,
         }
+    }
+
+    /// Whether the step to a state changed a variable.
+    fn changed(&self, node: usize) -> bool {
+        let node = &self.nodes[node];
+        node.parent
+            .is_some_and(|p| self.nodes[p].state != node.state)
     }
 
     fn push(
@@ -580,6 +599,23 @@ pub fn describe_event(e: &Event) -> String {
         (Some(a), Some(Json::Str(s))) => format!("{a}[{s}] {step}"),
         (Some(a), Some(id)) => format!("{a}[{}] {step}", id.text()),
     }
+}
+
+/// Which steps the logs do not show in full, and how often: "`send` was logged
+/// 2 times". See [`RunResult::blind`].
+pub fn blind_steps(results: &[RunResult]) -> Option<String> {
+    let mut counts = BTreeMap::new();
+    for step in results.iter().flat_map(|r| &r.blind) {
+        *counts.entry(step).or_insert(0) += 1;
+    }
+    let steps: Vec<_> = counts
+        .iter()
+        .map(|(step, n)| match n {
+            1 => format!("`{step}` was logged once"),
+            n => format!("`{step}` was logged {n} times"),
+        })
+        .collect();
+    (!steps.is_empty()).then(|| steps.join(" and "))
 }
 
 /// The results in plain language. `files` names the inputs, by index.
