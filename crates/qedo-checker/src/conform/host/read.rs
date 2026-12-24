@@ -1425,6 +1425,8 @@ mod tests {
             ("go", "actor, kid int", "Kid item", "item Kid"),
             // Two parameters whose names are nearly the same.
             ("go", "ab, a_b int", "a_b ab", "ab a_b"),
+            ("go", "eF, cD, aB int", "a_b c_d e_f", "e_f c_d a_b"),
+            ("go", "int, int", "Kid a b", "a b"),
             ("go", "N, n int", "n N", "N n"),
             // It may have no place.
             ("go", "", "Kid", ""),
