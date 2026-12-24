@@ -1,0 +1,429 @@
+type T = Up | Down(n: 0..1) | Off
+const Some = {Up, Off}
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+    process:
+        loop:
+            n = 1 - n
+            match t:
+                case Up:
+                    then s0
+                case Down(_):
+                    then s1
+                case Off:
+                    then s2
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = {Up, Off}
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+    process:
+        loop:
+            n = 1 - n
+            match t:
+                case Up:
+                    then s0
+                case Down:
+                    then s1
+                case Off:
+                    then s2
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = {Up, Off}
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+    process:
+        loop:
+            n = 1 - n
+            match t:
+                case Up:
+                    then s0
+                case rest:
+                    then s1
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = {Up, Off}
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+    process:
+        loop:
+            n = 1 - n
+            match t:
+                case Up:
+                    then s0
+                case Off:
+                    then s1
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = {Up, Off}
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+    process:
+        loop:
+            n = 1 - n
+            match t:
+                case Up:
+                    then s0
+                case Down(0):
+                    then s1
+                case Off:
+                    then s2
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = {Up, Off}
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+    process:
+        loop:
+            n = 1 - n
+            match n:
+                case 0:
+                    then s0
+                case 1:
+                    then s1
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = {Up, Off}
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+    process:
+        loop:
+            n = 1 - n
+            match b:
+                case true:
+                    then s0
+                case false:
+                    then s1
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = {Up, Off}
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+    process:
+        loop:
+            n = 1 - n
+            match k:
+                case Up:
+                    then s0
+                case _:
+                    then s1
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = {Up, Off}
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+    process:
+        loop:
+            n = 1 - n
+            match k:
+                case Up:
+                    then s0
+                case Off:
+                    then s1
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = {Up, Off}
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+def same = t
+actor P:
+    process:
+        loop:
+            n = 1 - n
+            match same:
+                case Up:
+                    then s0
+                case Down(_):
+                    then s1
+                case Off:
+                    then s2
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = {Up, Off}
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+    process:
+        loop:
+            let t = n
+            match t:
+                case Up:
+                    then s0
+                case Off:
+                    then s1
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = {Up, Off}
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+    process:
+        loop:
+            pick t from 0..1
+            match t:
+                case Up:
+                    then s0
+                case Off:
+                    then s1
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = {Up, Off}
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+    process:
+        loop:
+            match n:
+                case t:
+                    n = t
+            match t:
+                case Up:
+                    then s0
+                case Off:
+                    then s1
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = {Up, Off}
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+    process:
+        loop:
+            match t:
+                case Down(t):
+                    n = t
+            match t:
+                case Up:
+                    then s0
+                case Off:
+                    then s1
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = {Up, Off}
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+    def t = Off
+    process:
+        loop:
+            n = 1 - n
+            match t:
+                case Up:
+                    then s0
+                case Off:
+                    then s1
+=====
+type T = Up | Down(n: 0..1) | Off
+const Some = {Up, Off}
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+    process:
+        loop:
+            then s0
+            then s1
+            then s2
+refines "simple.qed" where P is at start means false
+=====
+type T = Up | Down(n: 0..1) | Off
+const Some = (set Up Off)
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+  process:
+    loop:
+      then s0
+      then s1
+      then s2
+expect "starts like simple.qed": (and (and (and (and (== t Up) (== k Up)) (== n 0)) (== b false)) (== (if false 2 (if (is-done P) -1 -2)) 2))
+expect "each step is a step of simple.qed": (always (or (or (or (and (and (and (and (== t (was t)) (== k (was k))) (== n (was n))) (== b (was b))) (== (if false 2 (if (is-done P) -1 -2)) (was (if false 2 (if (is-done P) -1 -2))))) (and (== (was (if false 2 (if (is-done P) -1 -2))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (not (and (== (was t) Up) true)) (and (not (some [n'1 in (.. 0 1)] (and (== (was t) (call Down n'1)) true))) (and (== (was t) Off) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-done P) -1 -2)) 2)))))))) (and (== (was (if false 2 (if (is-done P) -1 -2))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (not (and (== (was t) Up) true)) (some [n'1 in (.. 0 1)] (and (== (was t) (call Down n'1)) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-done P) -1 -2)) 2)))))))) (and (== (was (if false 2 (if (is-done P) -1 -2))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (== (was t) Up) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-done P) -1 -2)) 2)))))))
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = (set Up Off)
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+  process:
+    loop:
+      then s0
+      then s1
+      then s2
+expect "starts like simple.qed": (and (and (and (and (== t Up) (== k Up)) (== n 0)) (== b false)) (== (if false 2 (if (is-done P) -1 -2)) 2))
+expect "each step is a step of simple.qed": (always (or (or (or (and (and (and (and (== t (was t)) (== k (was k))) (== n (was n))) (== b (was b))) (== (if false 2 (if (is-done P) -1 -2)) (was (if false 2 (if (is-done P) -1 -2))))) (and (== (was (if false 2 (if (is-done P) -1 -2))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (not (and (== (was t) Up) true)) (and (not (some [n'1 in (.. 0 1)] (and (== (was t) (call Down n'1)) true))) (and (== (was t) Off) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-done P) -1 -2)) 2)))))))) (and (== (was (if false 2 (if (is-done P) -1 -2))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (not (and (== (was t) Up) true)) (some [n'1 in (.. 0 1)] (and (== (was t) (call Down n'1)) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-done P) -1 -2)) 2)))))))) (and (== (was (if false 2 (if (is-done P) -1 -2))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (== (was t) Up) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-done P) -1 -2)) 2)))))))
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = (set Up Off)
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+  process:
+    loop:
+      then s0
+      then s1
+      then s2
+expect "starts like simple.qed": (and (and (and (and (== t Up) (== k Up)) (== n 0)) (== b false)) (== (if false 2 (if (is-done P) -1 -2)) 2))
+expect "each step is a step of simple.qed": (always (or (or (and (and (and (and (== t (was t)) (== k (was k))) (== n (was n))) (== b (was b))) (== (if false 2 (if (is-done P) -1 -2)) (was (if false 2 (if (is-done P) -1 -2))))) (and (== (was (if false 2 (if (is-done P) -1 -2))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (not (and (== (was t) Up) true)) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-done P) -1 -2)) 2)))))) (and (== (was (if false 2 (if (is-done P) -1 -2))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (== (was t) Up) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-done P) -1 -2)) 2)))))))
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = (set Up Off)
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+  process:
+    loop:
+      then s0
+      then s1
+      then s2
+expect "starts like simple.qed": (and (and (and (and (== t Up) (== k Up)) (== n 0)) (== b false)) (== (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2))) 2))
+expect "each step is a step of simple.qed": (always (or (or (or (or (and (and (and (and (== t (was t)) (== k (was k))) (== n (was n))) (== b (was b))) (== (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2))) (was (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2)))))) (and (== (was (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2)))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (not (and (== (was t) Up) true)) (and (not (and (== (was t) Off) true)) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2))) 2))))))) (and (== (was (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2)))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (not (and (== (was t) Up) true)) (and (== (was t) Off) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2))) 18))))))) (and (== (was (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2)))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (== (was t) Up) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2))) 18)))))) (and (== (was (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2)))) 18) (and (and (and (and (== t (was t)) (== k (was k))) (== n (was n))) (== b (was b))) (== (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2))) 2)))))
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = (set Up Off)
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+  process:
+    loop:
+      then s0
+      then s1
+      then s2
+expect "starts like simple.qed": (and (and (and (and (== t Up) (== k Up)) (== n 0)) (== b false)) (== (if false 2 (if (is-at P s0) 25 (if (is-done P) -1 -2))) 2))
+expect "each step is a step of simple.qed": (always (or (or (or (or (or (and (and (and (and (== t (was t)) (== k (was k))) (== n (was n))) (== b (was b))) (== (if false 2 (if (is-at P s0) 25 (if (is-done P) -1 -2))) (was (if false 2 (if (is-at P s0) 25 (if (is-done P) -1 -2)))))) (and (== (was (if false 2 (if (is-at P s0) 25 (if (is-done P) -1 -2)))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (not (and (== (was t) Up) true)) (and (not (some [n'1 in (.. 0 1)] (and (== (was t) (call Down n'1)) (and (== n'1 0) true)))) (and (not (and (== (was t) Off) true)) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-at P s0) 25 (if (is-done P) -1 -2))) 2)))))))) (and (== (was (if false 2 (if (is-at P s0) 25 (if (is-done P) -1 -2)))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (not (and (== (was t) Up) true)) (and (not (some [n'1 in (.. 0 1)] (and (== (was t) (call Down n'1)) (and (== n'1 0) true)))) (and (== (was t) Off) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-at P s0) 25 (if (is-done P) -1 -2))) 25)))))))) (and (== (was (if false 2 (if (is-at P s0) 25 (if (is-done P) -1 -2)))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (not (and (== (was t) Up) true)) (some [n'1 in (.. 0 1)] (and (== (was t) (call Down n'1)) (and (== n'1 0) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-at P s0) 25 (if (is-done P) -1 -2))) 25))))))))) (and (== (was (if false 2 (if (is-at P s0) 25 (if (is-done P) -1 -2)))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (== (was t) Up) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-at P s0) 25 (if (is-done P) -1 -2))) 25)))))) (and (== (was (if false 2 (if (is-at P s0) 25 (if (is-done P) -1 -2)))) 25) (and (and (and (and (== t (was t)) (== k (was k))) (== n (was n))) (== b (was b))) (== (if false 2 (if (is-at P s0) 25 (if (is-done P) -1 -2))) 2)))))
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = (set Up Off)
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+  process:
+    loop:
+      then s0
+      then s1
+      then s2
+expect "starts like simple.qed": (and (and (and (and (== t Up) (== k Up)) (== n 0)) (== b false)) (== (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2))) 2))
+expect "each step is a step of simple.qed": (always (or (or (or (or (and (and (and (and (== t (was t)) (== k (was k))) (== n (was n))) (== b (was b))) (== (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2))) (was (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2)))))) (and (== (was (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2)))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (not (and (== (- 1 (was n)) 0) true)) (and (not (and (== (- 1 (was n)) 1) true)) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2))) 2))))))) (and (== (was (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2)))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (not (and (== (- 1 (was n)) 0) true)) (and (== (- 1 (was n)) 1) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2))) 18))))))) (and (== (was (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2)))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (== (- 1 (was n)) 0) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2))) 18)))))) (and (== (was (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2)))) 18) (and (and (and (and (== t (was t)) (== k (was k))) (== n (was n))) (== b (was b))) (== (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2))) 2)))))
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = (set Up Off)
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+  process:
+    loop:
+      then s0
+      then s1
+      then s2
+expect "starts like simple.qed": (and (and (and (and (== t Up) (== k Up)) (== n 0)) (== b false)) (== (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2))) 2))
+expect "each step is a step of simple.qed": (always (or (or (or (or (and (and (and (and (== t (was t)) (== k (was k))) (== n (was n))) (== b (was b))) (== (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2))) (was (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2)))))) (and (== (was (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2)))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (not (and (== (was b) true) true)) (and (not (and (== (was b) false) true)) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2))) 2))))))) (and (== (was (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2)))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (not (and (== (was b) true) true)) (and (== (was b) false) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2))) 18))))))) (and (== (was (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2)))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (== (was b) true) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2))) 18)))))) (and (== (was (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2)))) 18) (and (and (and (and (== t (was t)) (== k (was k))) (== n (was n))) (== b (was b))) (== (if false 2 (if (is-at P s0) 18 (if (is-done P) -1 -2))) 2)))))
+-----
+type T = Up | Down(n: 0..1) | Off
+const Some = (set Up Off)
+var t: T = Up
+var k: Some = Up
+var n: 0..1 = 0
+var b: bool = false
+actor P:
+  process:
+    loop:
+      then s0
+      then s1
+      then s2
+expect "starts like simple.qed": (and (and (and (and (== t Up) (== k Up)) (== n 0)) (== b false)) (== (if false 2 (if (is-done P) -1 -2)) 2))
+expect "each step is a step of simple.qed": (always (or (or (and (and (and (and (== t (was t)) (== k (was k))) (== n (was n))) (== b (was b))) (== (if false 2 (if (is-done P) -1 -2)) (was (if false 2 (if (is-done P) -1 -2))))) (and (== (was (if false 2 (if (is-done P) -1 -2))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (not (and (== (was k) Up) true)) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-done P) -1 -2)) 2)))))) (and (== (was (if false 2 (if (is-done P) -1 -2))) 2) (and (in (- 1 (was n)) (.. 0 1)) (and (== (was k) Up) (and (and (and (and (== t (was t)) (== k (was k))) (== n (- 1 (was n)))) (== b (was b))) (== (if false 2 (if (is-done P) -1 -2)) 2)))))))
+-----
+error: simple.qed, line 9: `refines` does not support a loop where only the type of a value says if a `match` ends each pass
+  --> 13:9
+   |
+13 | refines "simple.qed" where P is at start means false
+   |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 10: `refines` does not support a loop where only the type of a value says if a `match` ends each pass
+  --> 13:9
+   |
+13 | refines "simple.qed" where P is at start means false
+   |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 9: `refines` does not support a loop where only the type of a value says if a `match` ends each pass
+  --> 13:9
+   |
+13 | refines "simple.qed" where P is at start means false
+   |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 9: `refines` does not support a loop where only the type of a value says if a `match` ends each pass
+  --> 13:9
+   |
+13 | refines "simple.qed" where P is at start means false
+   |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 9: `refines` does not support a loop where only the type of a value says if a `match` ends each pass
+  --> 13:9
+   |
+13 | refines "simple.qed" where P is at start means false
+   |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 9: `refines` does not support a loop where only the type of a value says if a `match` ends each pass
+  --> 13:9
+   |
+13 | refines "simple.qed" where P is at start means false
+   |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 10: `refines` does not support a loop where only the type of a value says if a `match` ends each pass
+  --> 13:9
+   |
+13 | refines "simple.qed" where P is at start means false
+   |         ^^^^^^^^^^^^

@@ -2752,6 +2752,17 @@ mod tests {
     }
 
     #[test]
+    fn kinds_of_values() {
+        let (int, flag) = (Ty::Int, Ty::Bool);
+        let opt = |t: &Ty| Ty::Opt(Box::new(t.clone()));
+        let set = |t: &Ty| Ty::Set(Box::new(t.clone()));
+        assert!(same_kind(&set(&opt(&int)), &set(&int)));
+        assert!(same_kind(&set(&int), &set(&opt(&int))));
+        assert!(!same_kind(&set(&opt(&int)), &set(&flag)));
+        assert!(!same_kind(&set(&flag), &set(&opt(&int))));
+    }
+
+    #[test]
     fn members_that_change_an_array() {
         let items = |n: usize, item: &str, cond: &str| -> Vec<(String, String)> {
             let one = |i| (item.replace('N', &format!("{i}")), cond.to_owned());

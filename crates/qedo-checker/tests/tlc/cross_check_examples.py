@@ -94,7 +94,8 @@ def run_tlc(jar, specs, folder, module, cfg):
                 else:
                     shutil.copyfile(os.path.join(source, name), target)
         out = subprocess.run(
-            ["java", "-XX:+UseParallelGC", "-cp", jar, "tlc2.TLC", "-deadlock",
+            # TLC unpacks its own modules there, which another run must not touch.
+            ["java", f"-Djava.io.tmpdir={work}", "-XX:+UseParallelGC", "-cp", jar, "tlc2.TLC", "-deadlock",
              "-metadir", os.path.join(work, "states"), "-config", cfg + ".cfg", module + ".tla"],
             cwd=work, capture_output=True, text=True).stdout
     states = re.findall(r"([\d,]+) distinct states found", out)

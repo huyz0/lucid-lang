@@ -1,0 +1,30 @@
+var x: 0..1 = 0
+actor P:
+    process:
+        x = 1
+        then a
+        x = 0
+-----
+actor P:
+    var id: 0..1 = 0
+=====
+var x: 0..1 = 0
+var over: bool = false
+actor P:
+    process:
+        then a
+refines "simple.qed" where P is done means over
+=====
+var x: 0..1 = 0
+var over: bool = false
+actor P:
+  process:
+    then a
+expect "starts like simple.qed": (and (== x 0) (== (if (is-at P start) 1 (if (is-at P a) 3 (if over -1 -2))) 1))
+expect "each step is a step of simple.qed": (always (or (or (and (== x (was x)) (== (if (is-at P start) 1 (if (is-at P a) 3 (if over -1 -2))) (was (if (is-at P start) 1 (if (is-at P a) 3 (if over -1 -2)))))) (and (== (was (if (is-at P start) 1 (if (is-at P a) 3 (if over -1 -2)))) 1) (and (in 1 (.. 0 1)) (and (== x 1) (== (if (is-at P start) 1 (if (is-at P a) 3 (if over -1 -2))) 3))))) (and (== (was (if (is-at P start) 1 (if (is-at P a) 3 (if over -1 -2)))) 3) (and (in 0 (.. 0 1)) (and (== x 0) (== (if (is-at P start) 1 (if (is-at P a) 3 (if over -1 -2))) -1))))))
+-----
+error: simple.qed, line 2: `refines` does not support a variable of an actor named `id`
+ --> 6:9
+  |
+6 | refines "simple.qed" where P is done means over
+  |         ^^^^^^^^^^^^
