@@ -181,6 +181,19 @@ export async function testDebugger(page: Page) {
   await at("1. Transfer[1] ran step start");
   await page.waitForTimeout(100);
   await at("1. Transfer[1] ran step start");
+  // Slower clicks at one place each take a step.
+  await press("restartFrame");
+  await at("0. initial state");
+  await next.first().click();
+  await at("1. Transfer[1] ran step start");
+  await page.waitForTimeout(250);
+  // The browser counts them all as one series.
+  await next.first().hover();
+  await page.mouse.down({ clickCount: 3 });
+  await page.mouse.up({ clickCount: 3 });
+  await at("2. Transfer[1] ran step read_bob");
+  await press("stepBack");
+  await at("1. Transfer[1] ran step start");
   await next.first().evaluate((button: HTMLElement) => {
     button.click();
     button.click();

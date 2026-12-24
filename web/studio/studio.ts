@@ -415,6 +415,9 @@ function debugging() {
   $("preview").classList.add("debugging");
   for (const id of ["graph", "inspect"]) $(id).classList.remove("active");
   $("debugTab").classList.add("active");
+  // The code of a step of a replay is not that of the debugger.
+  $("linkedSource").hidden = true;
+  editor.highlight(null);
 }
 $("debugTab").onclick = () => {
   debugging();
@@ -1602,10 +1605,12 @@ function render(modelSnapshot = model) {
   const action =
     frame?.action ??
     model.units[frame?.unit ?? -1]?.name.replace(/\[[^\]]+\]/g, "");
-  showSource($("linkedSource"), report, action, frame, editor);
-  if (frame && action && $("linkedSource").hidden)
-    followAction(editor, action, frame.roles?.[0]);
-  if (frame && !action) editor.highlight(null);
+  if (!$("preview").classList.contains("debugging")) {
+    showSource($("linkedSource"), report, action, frame, editor);
+    if (frame && action && $("linkedSource").hidden)
+      followAction(editor, action, frame.roles?.[0]);
+    if (frame && !action) editor.highlight(null);
+  }
   if (trace && graph)
     selected = graph.states.findIndex(
       (s) => JSON.stringify(s) === JSON.stringify(state),

@@ -82,6 +82,8 @@ type Frame = v.InferOutput<typeof answers.frames>["stackFrames"][number];
 const LIMIT = 15000;
 /** A watched expression that takes longer is given up with the session. */
 const PATIENCE = 1000;
+/** How long after a click another one at the same place may belong to it. */
+const DOUBLE = 200;
 /** How many steps of a run and possible next steps are listed. */
 const MOST = 200;
 
@@ -139,6 +141,8 @@ export function createDebugger(options: Options) {
     // Between the two, a session begins and nothing else may be asked.
     starting = false,
     running = false,
+    // When the page was drawn.
+    drawn = 0,
     // How many moves the person asked for, and how many the run has made.
     wanted = 0,
     made = 0,
@@ -466,6 +470,7 @@ export function createDebugger(options: Options) {
       active instanceof HTMLInputElement ? active : (input ?? {});
     panel.replaceChildren(page);
     panel.scrollTop = top;
+    drawn = performance.now();
     if (inside) {
       const nodes = [...panel.querySelectorAll<HTMLElement>("[data-focus]")];
       const same = nodes.find((node) => node.dataset.focus === kept);
@@ -563,9 +568,11 @@ export function createDebugger(options: Options) {
       );
       node.onclick = (event) => {
         // The number of a step counts in the state that is shown. After
-        // another move, or at a double click, it would be another step.
-        if (here === wanted && event.detail < 2)
-          move("qedo/take", { step: step.id });
+        // another move it would be another step.
+        if (here !== wanted) return;
+        // The second half of a double click was meant for the page before.
+        if (event.detail > 1 && performance.now() - drawn < DOUBLE) return;
+        move("qedo/take", { step: step.id });
       };
       list.append(node);
     }
