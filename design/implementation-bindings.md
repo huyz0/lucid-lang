@@ -364,6 +364,10 @@ specification and implementation that share a mistake.
 
 ## Phase 6 — controlled concurrency exploration
 
+In Go, [`qedo.Explore`](../libs/go/README.md#finding-a-race) does all of this in
+one call: it tries the orders, checks every run and counts the events. The
+parts below are for the other languages, and for a single order.
+
 Use the same implementation for ordinary tests and controlled execution.
 An annotated **yield** marks where the scheduler may suspend a call. A
 **commit** records what actually happened. Put yields outside critical sections.
