@@ -85,11 +85,11 @@ pub fn discover(rest: &[String]) -> ExitCode {
         Ok(text) => text,
         Err(code) => return code,
     };
-    // People edit the mapping, so it is never replaced.
     let Some(out) = args.value("-o") else {
         print!("{config}");
         return ExitCode::SUCCESS;
     };
+    // People edit the mapping, so it is never replaced.
     match fs::File::create_new(out).and_then(|mut f| f.write_all(config.as_bytes())) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
