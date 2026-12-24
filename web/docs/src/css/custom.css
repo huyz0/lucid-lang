@@ -164,3 +164,19 @@ html [class*="copyButtonSuccessIcon"] {
 code {
   font-variant-ligatures: none !important;
 }
+/* What Qedo prints, in the lessons: the end of a line is often the point of it. */
+.story pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Answers that open on a click are light blue by default. */
+.markdown details {
+  --docusaurus-details-decoration-color: var(--ifm-color-primary);
+  background-color: var(--ifm-background-surface-color);
+  border: 1px solid var(--qedo-line);
+  color: var(--ifm-font-color-base);
+}
+.markdown details code {
+  background-color: var(--ifm-code-background);
+  border-color: var(--qedo-line);
+}

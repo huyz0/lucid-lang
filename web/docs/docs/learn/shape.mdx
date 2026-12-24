@@ -1,0 +1,132 @@
+---
+slug: /learn/shape
+sidebar_label: 2. The shape of a model
+---
+
+import { ModelParts } from "@site/src/components/Cookies";
+
+# The shape of a model
+
+Ana and Ben share the cookie jar from [your first file](first-file.mdx). Now we care about who gets the cookies.
+
+## Three parts
+
+Almost every model answers three questions:
+
+<ModelParts />
+
+Here they are in a file. The lines that start with `#` are notes for people, and Qedo skips them.
+
+```qedo title="sharing-cookies.qed"
+model "Sharing cookies"
+
+# What it remembers
+var jar: 0..3 = 3
+var ana: 0..3 = 0
+var ben: 0..3 = 0
+
+# What can happen
+action AnaTakes:
+    when jar > 0
+    jar -= 1
+    ana += 1
+
+action BenTakes:
+    when jar > 0
+    jar -= 1
+    ben += 1
+
+action NewDay:
+    when jar == 0
+    jar = 3
+    ana = 0
+    ben = 0
+
+# What must be true
+expect "no cookie goes missing": always jar + ana + ben == 3
+```
+
+`AnaTakes` changes two things: the jar has one cookie less, and Ana has one more. An action happens all at once, so nobody can look in between.
+
+The new part is `expect`. It is a rule, with a name in quotes that says what you want in your own words. The part after it says the same for Qedo. `always` means that it must be true in every state. Here, the cookies in the jar, Ana’s and Ben’s must add up to 3 at every moment.
+
+Qedo tries every order of Ana, Ben and new days, and the rule holds:
+
+<div className="story">
+
+```text
+✓ "no cookie goes missing" holds
+```
+
+</div>
+
+## Let the dog in
+
+A rule is only useful if it can catch something. Add a dog above the rule:
+
+```qedo
+action DogSteals:
+    when jar > 0
+    jar -= 1
+```
+
+The dog takes a cookie from the jar, and nobody writes it down. Qedo catches it after one step:
+
+<div className="story">
+
+```text
+✗ "no cookie goes missing" fails after 1 step:
+  0. initial state: jar = 3, ana = 0, ben = 0
+  1. DogSteals: jar = 2
+```
+
+</div>
+
+2 + 0 + 0 is not 3. In a real program, the dog might be a payment that takes money from one account and never adds it to the other.
+
+## Is it fair?
+
+Take the dog out again, and add another rule at the end:
+
+```qedo
+expect "nobody takes them all": always ana < 3 and ben < 3
+```
+
+You might think that Ana and Ben take turns. Nothing in the file says so, and Qedo shows what that means:
+
+<div className="story">
+
+```text
+✗ "nobody takes them all" fails after 3 steps:
+  0. initial state: jar = 3, ana = 0, ben = 0
+  1. AnaTakes: jar = 2, ana = 1
+  2. AnaTakes: jar = 1, ana = 2
+  3. AnaTakes: jar = 0, ana = 3
+```
+
+</div>
+
+Ana was quick, and Ben got nothing. This is what Qedo is good at: it finds what you thought could never happen, and shows you how it does.
+
+## Try it yourself
+
+1. Stop Ana and Ben from taking a third cookie, so that both rules hold. Change only the `when` lines.
+2. Then delete the line `ana += 1`. Which rule notices?
+
+<details>
+<summary>Answers</summary>
+
+1. Ana’s line becomes `when jar > 0 and ana < 2`, and Ben’s becomes `when jar > 0 and ben < 2`.
+2. “No cookie goes missing”. Ana’s cookie leaves the jar and is counted nowhere, just like the dog’s.
+
+</details>
+
+## Remember
+
+- `var` is what the world remembers.
+- `action` is what can happen, and `when` says at which moments.
+- `expect` is what must be true.
+
+These three parts can go in any order in the file. Most people write them in this one.
+
+Full details: [types](../generated/language.md#types-and-values), [variables](../generated/language.md#variables-constants-initial-states) and [actions](../generated/language.md#actions) in the language reference, and all the kinds of rules in [Properties](../generated/properties.md).

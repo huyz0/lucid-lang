@@ -4,6 +4,12 @@ import { groups } from "./pages.ts";
 export default {
   docs: [
     "getting-started",
+    {
+      type: "category" as const,
+      label: "Learn the basics",
+      collapsed: false,
+      items: ["learn/first-file", "learn/shape"],
+    },
     "generated/examples",
     "vscode",
     "debug",

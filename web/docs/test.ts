@@ -25,7 +25,7 @@ const qedo = process.env.QEDO ?? "qedo";
 const folder = mkdtempSync(join(tmpdir(), "qedo-docs-"));
 let models = 0;
 for (const file of readdirSync(join(here, "docs"), { recursive: true, encoding: "utf8" })) {
-  if (!file.endsWith(".md")) continue;
+  if (!/\.mdx?$/.test(file)) continue;
   const text = readFileSync(join(here, "docs", file), "utf8");
   for (const [, source = ""] of text.matchAll(/^```qedo[^\n]*\n([\s\S]*?)^```$/gm)) {
     if (!studioHash(source)) continue;
@@ -41,6 +41,29 @@ for (const file of readdirSync(join(here, "docs"), { recursive: true, encoding: 
     );
   }
 }
+
+// What the pages say that Qedo prints must be what it prints: for the last whole
+// model above it, together with the last fragment since then, if any.
+let outputs = 0;
+for (const file of readdirSync(join(here, "docs"), { recursive: true, encoding: "utf8" })) {
+  if (!/\.mdx?$/.test(file) || file.startsWith("generated")) continue;
+  const text = readFileSync(join(here, "docs", file), "utf8");
+  let model = "",
+    fragment = "";
+  for (const [, language, body = ""] of text.matchAll(/^```(qedo|text)[^\n]*\n([\s\S]*?)^```$/gm)) {
+    if (language === "qedo") {
+      if (studioHash(body)) [model, fragment] = [body, ""];
+      else fragment = body;
+    } else if (model && /^[✓✗] /.test(body)) {
+      const path = join(folder, `output${outputs++}.qed`);
+      writeFileSync(path, `${model}\n${fragment}`);
+      const { stdout } = spawnSync(qedo, ["check", path], { encoding: "utf8" });
+      const plain = (lines: string) => lines.replace(/^ +/gm, "").trim();
+      assert.ok(plain(stdout).includes(plain(body)), `${file}:\n${body}\nQedo prints:\n${stdout}`);
+    }
+  }
+}
+assert.ok(outputs >= 7, `Only ${outputs} printed results found`);
 assert.ok(models > 20, `Only ${models} models found`);
 assert.equal(studioHash('refines "bank.qed" where a means b'), null);
 assert.equal(studioHash('model "M"\nrefines "bank.qed" where a means b'), null);
@@ -85,6 +108,8 @@ try {
     for (const path of [
       "",
       "docs/getting-started/",
+      "docs/learn/first-file/",
+      "docs/learn/shape/",
       "docs/examples/",
       "docs/ai/",
       "docs/comparison/",
