@@ -22,7 +22,7 @@ Today, `qedo bind` needs code that can answer three questions. Your class rarely
 | “How do you look now?”     | A method that tells its state, such as `observe()`                                       |
 | “Can this happen? Do it.”  | A method for each action. It returns `true` when it did it, and `false` when it refused. |
 
-The model has limits too. Its variables must be numbers or `true` and `false`, and what happens must be an `action`, not a `process`. The code can be in Go, Rust, TypeScript, Java or Kotlin.
+The model has limits too. Its variables must be numbers or `true` and `false`, and what happens must be an `action`, not a `process`. An action can have parameters, such as `take(n: 1..2)` to take one or two cookies at once. Your method gets them after the number of the kid. The code can be in Go, Rust, TypeScript, Java or Kotlin.
 
 If your code does not fit, you can still [write the adapter by hand](../generated/real-code.md#generated-tests), or [check its logs](../generated/real-code.md) instead.
 
@@ -57,7 +57,7 @@ cd qedo/examples/cookie-jar/rust
 cd qedo/examples/cookie-jar/typescript
 ```
 
-The example uses Qedo’s TypeScript library from the same repository, so build that once:
+The example uses Qedo’s TypeScript library from the same repository, so build that once. It needs [Node.js](https://nodejs.org) 20.16, 22.3 or newer:
 
 ```sh
 (cd ../../../web && npm ci && npm run build -w qedo-trace)

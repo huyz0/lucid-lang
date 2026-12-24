@@ -18,6 +18,11 @@ try() { # source file, pattern of the check for an empty jar, adapter, cases, te
     # Both files are new, so --check finds nothing to complain about.
     set -- "$qedo" tests --negative cookie-jar.qed -o "$cases" --bind "$adapter" --check -- "$@"
     "$@" >"$work/out" 2>&1 || { cat "$work/out"; echo "The jar must pass"; exit 1; }
+    grep -q "^6 of 6 tests in .*tests.json ran and passed" "$work/out" || {
+        cat "$work/out"
+        echo "All six tests must run"
+        exit 1
+    }
 
     cp "$source" "$work/source"
     sed "$guard" "$work/source" >"$source"
@@ -36,7 +41,7 @@ for language in ${*:-go rust typescript java kotlin}; do
     cd "$here/$language"
     case $language in
     go)
-        try jar.go '/if j.cookies == 0/,/}/d' binding_test.go tests.json go test -count=1 .
+        try jar.go '/if j.cookies == 0/,/}/d' binding_test.go tests.json go test .
         ;;
     rust)
         try src/lib.rs '/if self.cookies == 0/,/}/d' \
@@ -48,11 +53,11 @@ for language in ${*:-go rust typescript java kotlin}; do
         ;;
     java)
         try src/main/java/Jar.java '/if (cookies == 0)/d' \
-            src/test/java/JavaJarBinding.java src/test/resources/tests.json gradle test
+            src/test/java/JavaJarBinding.java src/test/resources/tests.json gradle test --rerun
         ;;
     kotlin)
         try src/main/kotlin/Jar.kt '/if (cookies == 0)/d' \
-            src/test/kotlin/KotlinJarBinding.kt src/test/resources/tests.json gradle test
+            src/test/kotlin/KotlinJarBinding.kt src/test/resources/tests.json gradle test --rerun
         ;;
     esac
     echo "$language: passes, and fails when broken"

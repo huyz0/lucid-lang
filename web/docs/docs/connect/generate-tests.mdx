@@ -169,7 +169,7 @@ class JarTest {
 <TabItem value="go" label="Go">
 
 ```sh
-go test -count=1 .
+go test .
 ```
 
 </TabItem>
@@ -271,7 +271,7 @@ You have now done every step by hand. This command does them all: it writes the 
 
 ```sh
 qedo tests --negative cookie-jar.qed -o tests.json \
-  --bind binding_test.go -- go test -count=1 .
+  --bind binding_test.go -- go test .
 ```
 
 </TabItem>
@@ -295,7 +295,7 @@ qedo tests --negative cookie-jar.qed -o tests.json \
 
 ```sh
 qedo tests --negative cookie-jar.qed -o src/test/resources/tests.json \
-  --bind src/test/java/JavaJarBinding.java -- gradle test
+  --bind src/test/java/JavaJarBinding.java -- gradle test --rerun
 ```
 
 </TabItem>
@@ -303,13 +303,21 @@ qedo tests --negative cookie-jar.qed -o src/test/resources/tests.json \
 
 ```sh
 qedo tests --negative cookie-jar.qed -o src/test/resources/tests.json \
-  --bind src/test/kotlin/KotlinJarBinding.kt -- gradle test
+  --bind src/test/kotlin/KotlinJarBinding.kt -- gradle test --rerun
 ```
 
 </TabItem>
 </Tabs>
 
+When all is well, the last line counts the tests:
+
+```text
+6 of 6 tests in tests.json ran and passed
+```
+
 Use it whenever the model or the code changes.
+
+If that line is missing, the jar was not fully tested. Qedo then says [what to look for](../generated/real-code.md#when-tests-did-not-run).
 
 To let your build server watch over the jar, commit both files and add `--check` before `--`. Then Qedo writes nothing. It fails if the model has changed and somebody forgot to make the files again. [One command from model to result](../generated/real-code.md#one-command-from-model-to-result) has the details.
 
