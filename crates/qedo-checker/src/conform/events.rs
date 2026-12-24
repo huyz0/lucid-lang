@@ -214,17 +214,21 @@ fn order(list: &mut [Event]) -> Result<(), OrderError> {
             ))
         }
         (None, _) => return Ok(()),
-        // An initial state comes before a step of the same number, which
-        // may be the first of another tracer.
-        (Some(_), None) => list.sort_by_key(|e| (e.seq, !e.init)),
+        (Some(_), None) => list.sort_by_key(|e| e.seq),
     }
     for w in list.windows(2) {
         if let (Some(a), Some(b)) = (w[0].seq, w[1].seq) {
-            if a == b && w[0].init == w[1].init {
+            // Also for an initial state: the step of the same number is then
+            // from another tracer, so the other numbers say nothing either.
+            if a == b {
+                let init = match w[0].init != w[1].init {
+                    true => ", or leave `seq` out of the `init` event",
+                    false => "",
+                };
                 return Err(unknown(
                     &w[0],
                     &w[1],
-                    format!("both have `seq` {a}. Share one tracer in a run, and give each run a name (`run`) if the logs hold several, as after a restart"),
+                    format!("both have `seq` {a}. Share one tracer in a run{init}, and give each run a name (`run`) if the logs hold several, as after a restart"),
                 ));
             }
         }
@@ -357,8 +361,6 @@ mod tests {
         // step comes before it.
         assert_eq!(order([a, r#""init":true,"seq":-1"#, b]), "init b a");
         assert_eq!(order([r#""init":true,"seq":7"#, a, b]), "b a init");
-        // The number of a step does not matter to it, as from another tracer.
-        assert_eq!(order([b, r#""init":true,"seq":0"#, a]), "init b a");
         // Two without a number are left for `verify` to refuse.
         let init = r#""init":true"#;
         assert_eq!(order([init, a, init]), "init init a");
@@ -394,13 +396,21 @@ mod tests {
             "{}",
             e.message
         );
-        // Two initial states with one number are as unclear.
+        assert!(!e.message.contains("init"), "{}", e.message);
+        // An initial state and a step with one number come from two tracers,
+        // so the step with number 1 may be before the one with 0.
         let e = error(
             r#"{"qedo":{"init":true,"seq":0}}
-{"qedo":{"step":"a","seq":0}}
-{"qedo":{"init":true,"seq":0}}"#,
+{"qedo":{"step":"a","seq":1}}
+{"qedo":{"step":"b","seq":0}}"#,
         );
         assert_eq!(e.places, [(2, 1), (2, 3)]);
+        assert!(
+            e.message
+                .contains("in a run, or leave `seq` out of the `init` event, and"),
+            "{}",
+            e.message
+        );
     }
 
     #[test]
