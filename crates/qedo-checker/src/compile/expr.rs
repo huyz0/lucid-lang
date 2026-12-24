@@ -6,7 +6,7 @@ use crate::ir::*;
 use crate::ty::Ty;
 use crate::value::{Sym, Value};
 use qedo_core::ast::{self, BinaryOp, ExprKind, ItemKind, QuantKind, UnaryOp};
-use qedo_core::{Diagnostic, Span};
+use qedo_core::Span;
 
 pub(super) const BUILTINS: &[(&str, Builtin, usize, usize)] = &[
     ("len", Builtin::Len, 1, 1),
@@ -281,7 +281,7 @@ impl Compiler<'_> {
                             "{what}; if you mean the other `{name}`, change the name in that event"
                         ),
                         false => format!(
-                            "{what}; write one rule `for each {name} in …`, or use a `monitor`"
+                            "{what}; a `never` rule can compare the two with `for each {name} in …`"
                         ),
                     },
                 );
@@ -589,8 +589,15 @@ impl Compiler<'_> {
         match &e.kind {
             ExprKind::Name(n) if n.name == "_" => Pat::Any,
             ExprKind::Name(n) if cx.asks && self.hides(cx, &n.name) => Pat::Eq(self.expr(cx, e)),
-            // The value that a rule `for each v in …` is about.
-            ExprKind::Name(n) if matches!(cx.lookup(&n.name), Some(Bind::Value(_))) => {
+            // `for each v`, `all v`, a parameter of a `def`: a message with `v`
+            // is one with this value.
+            ExprKind::Name(n)
+                if cx.message
+                    && matches!(
+                        cx.lookup(&n.name),
+                        Some(Bind::Value(_) | Bind::Local(_, BindKind::Scoped))
+                    ) =>
+            {
                 Pat::Eq(self.expr(cx, e))
             }
             ExprKind::Name(n) => match self.globals.get(&n.name).cloned() {
@@ -598,16 +605,17 @@ impl Compiler<'_> {
                 Some(G::Const(_)) => Pat::Eq(self.expr(cx, e)),
                 _ if cx.asks => Pat::Eq(self.expr(cx, e)),
                 // Two events with one name read as if the values were the same.
-                _ if matches!(
-                    cx.lookup(&n.name),
-                    Some(Bind::Local(_, BindKind::OtherEvent))
-                ) =>
+                _ if cx.event
+                    && matches!(
+                        cx.lookup(&n.name),
+                        Some(Bind::Local(_, BindKind::OtherEvent))
+                    ) =>
                 {
                     Pat::Eq(self.expr(cx, e))
                 }
                 _ if cx.event && cx.lookup(&n.name).is_some() => {
                     let name = n.name.rsplit('.').next().unwrap_or(&n.name);
-                    self.error(n.span, format!("`{name}` is set twice in this event, which does not compare the two; write one rule `for each {name} in …`, or use a `monitor`"));
+                    self.error(n.span, format!("`{name}` is set twice in this event, which does not compare the two; a `never` rule can do that with `for each {name} in …`"));
                     Pat::Any
                 }
                 _ => Pat::Bind(cx.local(&n.name, BindKind::Step)),
@@ -653,6 +661,9 @@ impl Compiler<'_> {
                         continue;
                     }
                     let p = self.pattern(cx, &a.value);
+                    if let (true, ExprKind::Name(n), Pat::Eq(v)) = (cx.message, &a.value.kind, &p) {
+                        self.copy_or_number(cx, n, v, fields[idx].0, &fields[idx].1);
+                    }
                     out.push((idx, p));
                 }
                 Pat::Variant(sym, out)
@@ -707,6 +718,38 @@ impl Compiler<'_> {
         copies_of(self.ty_of(cx, e)?)
     }
 
+    /// Reports a message whose `field` is compared with the value `v` of `name`
+    /// when one is a copy of an actor and the other a number.
+    fn copy_or_number(&mut self, cx: &Cx, name: &ast::Ident, v: &E, field: Sym, ty: &Ty) {
+        let Some(value) = self.ty_of(cx, v) else {
+            return;
+        };
+        if infer::may_equal(&self.m, ty, &value) {
+            return;
+        }
+        let n = name.name.rsplit('.').next().unwrap_or(&name.name);
+        let (ty, value) = (infer::present(ty.clone()), infer::present(value));
+        let copy = |a: u32| self.m.actors[a as usize].name.clone();
+        let msg = match (copies_of(ty.clone()), copies_of(value.clone())) {
+            (Some(a), None) if is_number(&value) => {
+                let a = copy(a);
+                format!("is a copy of `{a}`, and `{n}` is a number; did you mean `{a}[{n}]`?")
+            }
+            (None, Some(a)) if is_number(&ty) => {
+                format!(
+                    "is a number, and `{n}` is a copy of `{}`; did you mean `{n}.id`?",
+                    copy(a)
+                )
+            }
+            _ => return,
+        };
+        let field = self.syms.name(field).to_string();
+        self.error(
+            name.span,
+            format!("these can never be equal: `{field}` {msg}"),
+        );
+    }
+
     /// Reports `l == r`, `l != r`, `l in r` or `l not in r` when the two sides
     /// can never be equal, whatever the state.
     fn comparable(&mut self, cx: &Cx, op: BinaryOp, l: (&ast::Expr, &E), r: (&ast::Expr, &E)) {
@@ -714,12 +757,6 @@ impl Compiler<'_> {
         // false (`const Limit = none`), and `for each` goes through values
         // that differ from each other.
         if self.is_const(cx, l.0) || self.is_const(cx, r.0) {
-            return;
-        }
-        // What is wrong in one of them has no type to compare.
-        let span = l.1.span.to(r.1.span);
-        let within = |d: &Diagnostic| span.start <= d.span.start && d.span.end <= span.end;
-        if self.diags.iter().any(within) {
             return;
         }
         let Some(lt) = self.ty_of(cx, l.1) else {
@@ -747,7 +784,7 @@ impl Compiler<'_> {
                 side(&lt),
                 side(&rt)
             );
-            self.error(span, msg);
+            self.error(l.1.span.to(r.1.span), msg);
         }
     }
 
@@ -1025,10 +1062,10 @@ impl Compiler<'_> {
                 message,
             } => {
                 let who = self.who(cx, subject);
-                let was = cx.pattern;
-                cx.pattern = true;
+                let was = (cx.pattern, cx.message);
+                (cx.pattern, cx.message) = (true, true);
                 let pat = self.pattern(cx, message);
-                cx.pattern = was;
+                (cx.pattern, cx.message) = was;
                 match direction {
                     ast::Direction::Sends => EventPat::Send { who, pat },
                     ast::Direction::Receives => EventPat::Receive { who, pat },
@@ -1096,6 +1133,9 @@ impl Compiler<'_> {
                         cx.lookup(&i.name).is_none() && !self.globals.contains_key(&i.name);
                     if cx.pattern && unbound {
                         let l = cx.local(&i.name, BindKind::Scoped);
+                        if self.m.actors[a as usize].keys.is_none() {
+                            cx.local_tys.insert(l, Ty::Int);
+                        }
                         return Who::Bind(a, l);
                     }
                 }
@@ -1221,6 +1261,15 @@ fn is_place(cx: &Cx, e: &ast::Expr, c: &Compiler) -> bool {
         }
         // `x.f.g` and `A[1].v.g`: a field of a field is part of a value.
         ExprKind::Field { .. } => true,
+        _ => false,
+    }
+}
+
+/// Whether all values of a type are numbers.
+fn is_number(t: &Ty) -> bool {
+    match t {
+        Ty::Int | Ty::Range(..) => true,
+        Ty::OneOf(s) => s.iter().all(|v| matches!(v, Value::Int(_))),
         _ => false,
     }
 }

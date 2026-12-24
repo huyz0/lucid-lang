@@ -19,13 +19,23 @@ Checking model
     3. A[1].Send, sent Hi(n: 1): c = [Hi(n: 1)]
     4. A[1] received Hi(n: 1): c = []
     the pattern is complete here
-  ✗ "one after one" fails after 4 steps:
+  ✗ "its number" fails after 2 steps:
     0. initial state: x = 1, d = [], c = []
     1. A[1].Send, sent Hi(n: 1): c = [Hi(n: 1)]
     2. A[1] received Hi(n: 1): c = []
-    3. A[1].Send, sent Hi(n: 1): c = [Hi(n: 1)]
-    4. A[1] received Hi(n: 1): c = []
     the pattern is complete here
+  ✗ "its number of a copy" (for p = A[1]) fails after 2 steps:
+    0. initial state: x = 1, d = [], c = []
+    1. A[1].Send, sent Hi(n: 1): c = [Hi(n: 1)]
+    2. A[1] received Hi(n: 1): c = []
+    the pattern is complete here
+  ✓ "all" holds
+  ✗ "some" fails: no reachable state satisfies it
+  ✓ "a parameter" holds
+  ✓ "came" holds; it is reached in 2 steps:
+    0. initial state: x = 1, d = [], c = []
+    1. A[1].Send, sent Hi(n: 1): c = [Hi(n: 1)]
+    2. A[1] received Hi(n: 1): c = []
   ✗ "hidden" (for red = green) fails after 2 steps:
     0. initial state: x = 1, d = [], c = []
     1. Paint, sent green: d = [green]

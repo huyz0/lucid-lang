@@ -1,7 +1,6 @@
 //! Editor reference index. Run the declaration pass, then visit the original
 //! AST with compiler scopes. No lowering, sweep expansion or state exploration.
 use super::{stmt::ends_step, Bind, BindKind, Compiler, Cx, G};
-use crate::ir::Local;
 use qedo_core::{ast::*, Span};
 use std::collections::{HashMap, HashSet};
 
@@ -27,8 +26,8 @@ struct Index {
     literals: HashSet<String>,
     /// Inside `enabled`, where names in patterns are values.
     asks: bool,
-    /// The names of `for each`. A pattern compares with their values.
-    each: HashSet<Local>,
+    /// Inside the message of `A receives M` or `A sends M`.
+    message: bool,
     locals: Vec<Id>,
     owner: String,
     unknown: HashSet<String>,
@@ -267,13 +266,17 @@ impl Index {
         match &e.kind {
             ExprKind::Name(n) if n.name == "_" => {}
             ExprKind::Name(_) if self.asks => drop(self.expr(cx, e)),
+            // The message is compared with the value of `v` in `for each v`.
+            ExprKind::Name(n)
+                if self.message
+                    && matches!(cx.lookup(&n.name), Some(Bind::Local(_, BindKind::Scoped))) =>
+            {
+                drop(self.name(cx, n))
+            }
             ExprKind::Name(n) if !self.literals.contains(&n.name) => {
                 // Capture the surrounding scope before the pattern introduces a binding.
                 self.capture(cx, n, None);
-                match cx.lookup(&n.name) {
-                    Some(Bind::Local(l, _)) if self.each.contains(l) => drop(self.name(cx, n)),
-                    _ => self.bind(cx, n, t, BindKind::Step),
-                }
+                self.bind(cx, n, t, BindKind::Step)
             }
             ExprKind::Call { callee, args } => {
                 if let ExprKind::Name(n) = &callee.kind {
@@ -353,13 +356,6 @@ impl Index {
                 cx.push();
                 for n in names {
                     self.bind(cx, n, t.clone(), BindKind::Scoped);
-                    if let (E::Quantifier { kind, .. }, Some(Bind::Local(l, _))) =
-                        (&e.kind, cx.lookup(&n.name))
-                    {
-                        if *kind == QuantKind::ForEach {
-                            self.each.insert(*l);
-                        }
-                    }
                 }
                 if let Some(f) = filter {
                     self.expr(cx, f);
@@ -465,7 +461,9 @@ impl Index {
                 subject, message, ..
             } => {
                 self.expr(cx, subject);
+                let was = std::mem::replace(&mut self.message, true);
                 self.pattern(cx, message, None);
+                self.message = was;
             }
             E::EmptyBraces | E::Int(_) | E::Bool(_) | E::None | E::Str(_) => {}
         }

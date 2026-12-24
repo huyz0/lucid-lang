@@ -62,7 +62,7 @@ Events: an action (`Pass`, `ATM[1].Pay`, `a.Pay` for a quantified copy), a proce
 
 An event names an action without its parameters: write `Pay`, not `Pay(n: 2)`. To ask about a value, add a condition in brackets.
 
-The events of a pattern happen in different steps, so a name in one event, as `k` in `A receives Hi(n: k)`, has no value in the next. To ask for the same value twice, write a rule for each one: `for each k in 0..3: never (A receives Hi(n: k) then A receives Hi(n: k))`.
+The events of a pattern happen in different steps, so a name in one event, as `k` in `A receives Hi(n: k)`, has no value in the next. To ask for the same value twice, write a rule for each one: `for each k in 0..3: never (A receives Hi(n: k) then A receives Hi(n: k))`. Where a message carries a copy of an actor, go through the copies: `for each p in A: never (A receives Hi(from: p))`.
 
 `expect "…": never (pattern)` fails if some run contains it. Scenarios are tests:
 

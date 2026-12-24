@@ -15,13 +15,19 @@ actor P:
         x = 1
     on red from d:
         x = 0
+def came(k: 0..1) = last step is A receives Hi(n: k)
 # In a rule `for each v`, a message with `v` is one with this value.
 expect "it comes": for each v in 0..1: never (A receives Hi(n: v))
 expect "it is set": for each v in 0..1: never (A receives Hi(n: v) then immediately [x != v])
 expect "twice": for each p in A: never (p receives Hi(n: 1) then p receives Hi(n: _))
 expect "names of their own": never (A receives Hi(n: j) then A receives Hi(n: k))
-# A condition may set names for itself.
-expect "one after one": never ([last step is A receives Hi(n: k) and x == k] then [last step is A receives Hi(n: k) and x == k])
+expect "its number": never (A[p] receives Hi(n: p))
+expect "its number of a copy": for each p in A: never (p receives Hi(n: p.id))
+# So is one with the value of `all`, `some` or a parameter.
+expect "all": always (all k in {0}: not (last step is A receives Hi(n: k)))
+expect "some": possible (some k in {0}: last step is A receives Hi(n: k))
+expect "a parameter": always not came(0)
+expect "came": possible came(1)
 # The rule's `red` is the value green, also where it hides a name.
 expect "hidden": for each red in {green}: never (Paint then P receives red)
 check:

@@ -11,8 +11,8 @@ CONSTANT none
 Elems(s) == {s[i]: i \in DOMAIN s}
 A == 1..2
 
-VARIABLES x, d, c, matched, matched_2, matched_3, matched_4, matched_5, matched_6, matched_7, matched_8
-vars == <<x, d, c, matched, matched_2, matched_3, matched_4, matched_5, matched_6, matched_7, matched_8>>
+VARIABLES x, d, c, last, matched, matched_2, matched_3, matched_4, matched_5, matched_6, matched_7, matched_8, matched_9, matched_10, matched_11
+vars == <<x, d, c, last, matched, matched_2, matched_3, matched_4, matched_5, matched_6, matched_7, matched_8, matched_9, matched_10, matched_11>>
 
 TypeOK ==
     /\ x \in 0..1
@@ -23,6 +23,7 @@ Init ==
     /\ x = 1
     /\ d = <<>>
     /\ c = <<>>
+    /\ last = [events |-> <<>>]
     /\ matched = {}
     /\ matched_2 = {}
     /\ matched_3 = {}
@@ -31,10 +32,14 @@ Init ==
     /\ matched_6 = {}
     /\ matched_7 = {}
     /\ matched_8 = {}
+    /\ matched_9 = {}
+    /\ matched_10 = {}
+    /\ matched_11 = {}
 
 \* What the rules need to know about the last step: its events, and
 \* whether it was marked as progress.
 Record(events, progress) ==
+    /\ last' = [events |-> events]
     /\ matched' = (IF \E e \in Elems(events): e.kind = "receive" /\ e.actor = "A" /\ e.channel \in {"c"} /\ e.msg.type = "Hi" /\ e.msg.n = 0 THEN {1} ELSE {})
     /\ matched_2' = (IF \E e \in Elems(events): e.kind = "receive" /\ e.actor = "A" /\ e.channel \in {"c"} /\ e.msg.type = "Hi" /\ e.msg.n = 1 THEN {1} ELSE {})
     /\ matched_3' = (IF \E e \in Elems(events): e.kind = "receive" /\ e.actor = "A" /\ e.channel \in {"c"} /\ e.msg.type = "Hi" /\ e.msg.n = 0 THEN {1} ELSE {}) \cup (IF 1 \in matched_3 /\ x' # 0 THEN {2} ELSE {})
@@ -42,7 +47,10 @@ Record(events, progress) ==
     /\ matched_5' = (IF \E e \in Elems(events): e.kind = "receive" /\ e.actor = "A" /\ e.id = 1 /\ e.channel \in {"c"} /\ e.msg.type = "Hi" /\ e.msg.n = 1 THEN {1} ELSE {}) \cup (IF 1 \in matched_5 /\ (\E e \in Elems(events): e.kind = "receive" /\ e.actor = "A" /\ e.id = 1 /\ e.channel \in {"c"} /\ e.msg.type = "Hi") THEN {2} ELSE {}) \cup (matched_5 \cap {1})
     /\ matched_6' = (IF \E e \in Elems(events): e.kind = "receive" /\ e.actor = "A" /\ e.id = 2 /\ e.channel \in {"c"} /\ e.msg.type = "Hi" /\ e.msg.n = 1 THEN {1} ELSE {}) \cup (IF 1 \in matched_6 /\ (\E e \in Elems(events): e.kind = "receive" /\ e.actor = "A" /\ e.id = 2 /\ e.channel \in {"c"} /\ e.msg.type = "Hi") THEN {2} ELSE {}) \cup (matched_6 \cap {1})
     /\ matched_7' = (IF \E e \in Elems(events): e.kind = "receive" /\ e.actor = "A" /\ e.channel \in {"c"} /\ e.msg.type = "Hi" THEN {1} ELSE {}) \cup (IF 1 \in matched_7 /\ (\E e \in Elems(events): e.kind = "receive" /\ e.actor = "A" /\ e.channel \in {"c"} /\ e.msg.type = "Hi") THEN {2} ELSE {}) \cup (matched_7 \cap {1})
-    /\ matched_8' = (IF \E e \in Elems(events): e.kind = "step" /\ e.name = "Paint" /\ e.actor = none THEN {1} ELSE {}) \cup (IF 1 \in matched_8 /\ (\E e \in Elems(events): e.kind = "receive" /\ e.actor = "P" /\ e.id = 1 /\ e.channel \in {"d"} /\ e.msg = "green") THEN {2} ELSE {}) \cup (matched_8 \cap {1})
+    /\ matched_8' = (IF \E e \in Elems(events): e.kind = "receive" /\ e.actor = "A" /\ e.channel \in {"c"} /\ e.msg.type = "Hi" /\ e.msg.n = e.id THEN {1} ELSE {})
+    /\ matched_9' = (IF \E e \in Elems(events): e.kind = "receive" /\ e.actor = "A" /\ e.id = 1 /\ e.channel \in {"c"} /\ e.msg.type = "Hi" /\ e.msg.n = 1 THEN {1} ELSE {})
+    /\ matched_10' = (IF \E e \in Elems(events): e.kind = "receive" /\ e.actor = "A" /\ e.id = 2 /\ e.channel \in {"c"} /\ e.msg.type = "Hi" /\ e.msg.n = 2 THEN {1} ELSE {})
+    /\ matched_11' = (IF \E e \in Elems(events): e.kind = "step" /\ e.name = "Paint" /\ e.actor = none THEN {1} ELSE {}) \cup (IF 1 \in matched_11 /\ (\E e \in Elems(events): e.kind = "receive" /\ e.actor = "P" /\ e.id = 1 /\ e.channel \in {"d"} /\ e.msg = "green") THEN {2} ELSE {}) \cup (matched_11 \cap {1})
 
 Paint ==
     /\ Len(d) < 1
@@ -110,10 +118,30 @@ twice ==
 \* names of their own
 names_of_their_own == 2 \notin matched_7
 
-\* hidden
-hidden == 2 \notin matched_8
+\* its number
+its_number == 1 \notin matched_8
 
-\* Left out: "one after one": this name has no value here.
+\* its number of a copy
+its_number_of_a_copy ==
+    /\ 1 \notin matched_9
+    /\ 1 \notin matched_10
+
+\* all
+all == \A k \in {0}: ~(\E e \in Elems(last.events): e.kind = "receive" /\ e.actor = "A" /\ e.channel \in {"c"} /\ e.msg.type = "Hi" /\ e.msg.n = k)
+
+\* some
+\* Possible if TLC finds this violated.
+some == TypeOK => ~(\E k \in {0}: \E e \in Elems(last.events): e.kind = "receive" /\ e.actor = "A" /\ e.channel \in {"c"} /\ e.msg.type = "Hi" /\ e.msg.n = k)
+
+\* a parameter
+a_parameter == ~(\E e \in Elems(last.events): e.kind = "receive" /\ e.actor = "A" /\ e.channel \in {"c"} /\ e.msg.type = "Hi" /\ e.msg.n = 0)
+
+\* came
+\* Possible if TLC finds this violated.
+came == TypeOK => ~(\E e \in Elems(last.events): e.kind = "receive" /\ e.actor = "A" /\ e.channel \in {"c"} /\ e.msg.type = "Hi" /\ e.msg.n = 1)
+
+\* hidden
+hidden == 2 \notin matched_11
 ==============================================================
 
 ---- pattern_values.cfg
@@ -125,6 +153,22 @@ INVARIANT it_comes
 INVARIANT it_is_set
 INVARIANT twice
 INVARIANT names_of_their_own
+INVARIANT its_number
+INVARIANT its_number_of_a_copy
+INVARIANT all
+INVARIANT a_parameter
 INVARIANT hidden
 
----- left out: one after one: this name has no value here
+---- pattern_values_some.cfg: some
+SPECIFICATION Spec
+CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
+INVARIANT some
+
+---- pattern_values_came.cfg: came
+SPECIFICATION Spec
+CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
+INVARIANT came

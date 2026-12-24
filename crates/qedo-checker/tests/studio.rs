@@ -380,7 +380,7 @@ fn uses_in_every_branch() {
 }
 
 #[test]
-fn a_message_in_a_rule_for_each_value_uses_that_value() {
+fn a_message_in_a_rule_uses_the_values_around_it() {
     let source = r#"type M = Hi(n: 0..1)
 channel c: M max 1
 actor A:
@@ -389,7 +389,8 @@ actor A:
     on Hi(n: v) from c:
         assert v == 1
 expect "each": for each v in 0..1: never (A receives Hi(n: v))
-expect "own": always (all w in 0..1: not (last step is A receives Hi(n: w)))
+expect "all": always (all w in 0..1: not (last step is A receives Hi(n: w)))
+expect "own": always not (last step is A receives Hi(n: k) and k == 0)
 "#;
     let groups = resolve(source).unwrap();
     let uses = |at: usize| {
@@ -399,9 +400,11 @@ expect "own": always (all w in 0..1: not (last step is A receives Hi(n: w)))
     let each = source.find("each v").unwrap() + 5;
     let sent = source[each..].find("(n: v").unwrap() + each + 4;
     assert_eq!(uses(each), Some(vec![sent]));
-    // Without `for each`, a pattern gives a name of its own.
-    let own = source.rfind("(n: w").unwrap() + 4;
-    assert_eq!(uses(own), Some(vec![]));
+    let all = source.find("all w").unwrap() + 4;
+    assert_eq!(uses(all), Some(vec![source.find("(n: w").unwrap() + 4]));
+    // A name without a value is set by the message.
+    let own = source.find("(n: k").unwrap() + 4;
+    assert_eq!(uses(own), Some(vec![source.find("k ==").unwrap()]));
 }
 
 #[test]

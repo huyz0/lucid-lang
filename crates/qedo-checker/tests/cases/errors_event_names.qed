@@ -1,4 +1,4 @@
-type M = Hi(n: 0..1) | Two(a: 0..1, b: 0..1)
+type M = Hi(n: 0..1) | Two(a: 0..1, b: 0..1) | Who(w: A or none)
 type Colour = red | green
 channel c: M max 1
 var x: 0..1 = 1
@@ -16,4 +16,7 @@ expect "in without": never (A receives _ then, without A receives Hi(n: k), [x =
 expect "undefined": always x != nothing
 expect "a variable": never (A receives Hi(n: x) then immediately [x == 1])
 expect "twice in one": never (A receives Two(a: k, b: k))
-expect "copy and value": never (A[p] receives Hi(n: p))
+# `p` in `A[p]` is a number, and `Who` carries a copy.
+expect "number for a copy": never (A[p] receives Who(w: p))
+expect "each number for a copy": for each p in {1}: never (A receives Who(w: p))
+expect "copy for a number": for each p in A: never (p receives Hi(n: p))
