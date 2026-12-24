@@ -131,6 +131,14 @@ jobs:
         run: gradle -p tools/lower/cases/kotlin classes
       - name: Check the verdicts
         run: python3 tools/lower/check.py target/release/qedo
+      # Rust 1.101 changed how its output shows a Box.
+      - name: Check the verdicts for Rust with an older compiler
+        env:
+          RUSTUP_TOOLCHAIN: 1.97.0
+          CARGO_TARGET_DIR: ${{ runner.temp }}/older
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal
+          python3 tools/lower/check.py target/release/qedo rust
 
   # The React renderer, the qedo-render command and the demo page.
   web:

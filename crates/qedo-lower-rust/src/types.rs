@@ -106,9 +106,16 @@ pub fn arguments(ty: &str) -> Vec<&str> {
     parts
 }
 
-/// `Box` and what is inside of it. Rust 1.101 replaced `Unique` and `NonNull`
-/// there with `BoxRaw`.
-pub const OWNERS: [&str; 4] = ["Box", "BoxRaw", "Unique", "NonNull"];
+/// Whether a type is `Box` or a pointer inside of it: `Unique` with a
+/// `NonNull`, or `BoxRaw` since Rust 1.101. MIR writes the whole path of
+/// those, so a type of another crate with such a name is not one of them.
+pub fn is_owner(ty: &str) -> bool {
+    match segments(ty)[..] {
+        ["std" | "alloc", "boxed", "BoxRaw"] => true,
+        ["std" | "core", "ptr", "Unique" | "NonNull"] => true,
+        _ => base(ty) == "Box",
+    }
+}
 
 /// The type behind a reference or a pointer.
 pub fn target(ty: &str) -> Option<&str> {
@@ -122,10 +129,7 @@ pub fn target(ty: &str) -> Option<&str> {
     }
     ty.strip_prefix("*const ")
         .or_else(|| ty.strip_prefix("*mut "))
-        .or_else(|| {
-            let pointer = OWNERS.contains(&base(ty));
-            pointer.then(|| arguments(ty).first().copied().unwrap_or(""))
-        })
+        .or_else(|| is_owner(ty).then(|| arguments(ty).first().copied().unwrap_or("")))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -1,0 +1,108 @@
+//! Writes through a `Box`, and types that only look like its pointer.
+struct Pair {
+    a: i32,
+    b: i32,
+}
+
+/// The translator does not see that the crate has these types.
+macro_rules! pointers {
+    ($($name:ident)*) => {
+        $(struct $name {
+            a: i32,
+            b: i32,
+        })*
+    };
+}
+
+pointers!(BoxRaw Unique NonNull);
+
+// host: Boxes
+pub struct Boxes {
+    n: i32,
+}
+
+impl Boxes {
+    // expect: proved
+    fn field(&mut self) -> bool {
+        if self.n < 10 {
+            return false;
+        }
+        let mut pair = Box::new(Pair { a: 1, b: 2 });
+        pair.a = 10;
+        pair.b = 8;
+        self.n -= pair.a;
+        true
+    }
+
+    // expect: wrong update
+    fn other_field(&mut self) -> bool {
+        if self.n < 10 {
+            return false;
+        }
+        let mut pair = Box::new(Pair { a: 1, b: 2 });
+        pair.a = 8;
+        pair.b = 10;
+        self.n -= pair.a; // here
+        true
+    }
+
+    // expect: proved
+    fn reference(&mut self) -> bool {
+        if self.n < 10 {
+            return false;
+        }
+        let mut amount = Box::new(3);
+        let inside = &mut *amount;
+        *inside += 7;
+        self.n -= *amount;
+        true
+    }
+
+    // expect: proved
+    fn raw(&mut self) -> bool {
+        if self.n < 10 {
+            return false;
+        }
+        let mut pair = BoxRaw { a: 1, b: 2 };
+        pair.a = 10;
+        pair.b = 8;
+        self.n -= pair.a;
+        true
+    }
+
+    // expect: wrong update
+    fn raw_other(&mut self) -> bool {
+        if self.n < 10 {
+            return false;
+        }
+        let mut pair = BoxRaw { a: 1, b: 2 };
+        pair.a = 8;
+        pair.b = 10;
+        self.n -= pair.a; // here
+        true
+    }
+
+    // expect: wrong update
+    fn unique_other(&mut self) -> bool {
+        if self.n < 10 {
+            return false;
+        }
+        let mut pair = Unique { a: 1, b: 2 };
+        pair.a = 8;
+        pair.b = 10;
+        self.n -= pair.a; // here
+        true
+    }
+
+    // expect: wrong update
+    fn non_null_other(&mut self) -> bool {
+        if self.n < 10 {
+            return false;
+        }
+        let mut pair = NonNull { a: 1, b: 2 };
+        pair.a = 8;
+        pair.b = 10;
+        self.n -= pair.a; // here
+        true
+    }
+}

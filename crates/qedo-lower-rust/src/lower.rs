@@ -3,8 +3,8 @@ use crate::{
     mir::{Exits, Function, Kind, Place, Program, Step},
     source::{unclear, Source},
     types::{
-        arguments, base, class, closing, find, is_guard, is_open, segments, split, target, Class,
-        OWNERS,
+        arguments, base, class, closing, find, is_guard, is_open, is_owner, segments, split,
+        target, Class,
     },
 };
 use serde_json::{json, Map, Value};
@@ -594,7 +594,7 @@ impl<'l, 'a> Body<'l, 'a> {
                 }
                 Step::Element => access = self.fresh(element(&access.ty)),
                 Step::Field(index, ty) => {
-                    if OWNERS.contains(&base(&access.ty)) {
+                    if is_owner(&access.ty) {
                         access.ty = ty.clone();
                         access.owned = true;
                         continue;
