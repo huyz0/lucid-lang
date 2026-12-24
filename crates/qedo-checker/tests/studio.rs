@@ -522,7 +522,11 @@ actor A count 2:
         send Hi(n: 1) on c
 actor B in Colour:
     var x: 0..1 = 0
+const Names = {ana, ben}
+actor D in Names:
+    var x: 0..1 = 0
 var k: 1..2 = 1
+expect "constant": always not (last step is D[ana] receives _ and D[ana].x == 1)
 expect "local": always (all A in {q}: not (last step is A[1] receives Hi(n: _)))
 expect "map": always not (last step is q[k] receives Hi(n: k) and k == 1)
 expect "hidden": always all A in {q}: not (last step is A[j] receives Hi(n: j) and j == 2)
@@ -545,6 +549,8 @@ monitor "m":
     // This `A` is the name of `all`, so its index sets nothing.
     assert_eq!(uses(find("A[j]") + 2), None);
     assert_eq!(uses(find("(n: j") + 4), Some(vec![find("j == 2")]));
+    // A value of a constant set has no declaration, and sets nothing either.
+    assert_eq!(uses(find("D[ana]") + 2), None);
     // A variable of the monitor, read in an `assert`.
     let read = vec![find("A[v]") + 2, find("v > 0")];
     assert_eq!(uses(find("v: 1..2")), Some(read));
