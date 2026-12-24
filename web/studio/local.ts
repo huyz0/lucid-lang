@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { parseAddress } from "./address.ts";
 import { Refusal, type Api } from "./local-api.ts";
 import { run } from "./local-command.ts";
+import { createBitbucket } from "./local-bitbucket.ts";
 import { createGitHub } from "./local-github.ts";
 import { findPage } from "./local-page.ts";
 import { serve, type Local } from "./local-server.ts";
@@ -14,7 +15,8 @@ const usage = `Runs Qedo Studio on this computer.
 
   npm start -- [options] [repository]
 
-  repository       owner/name or an address on github.com to open first
+  repository       owner/name on GitHub, or an address on github.com or
+                   bitbucket.org, to open first
 
   --port <number>  use this port instead of 7333
   --no-open        do not open the browser
@@ -64,12 +66,16 @@ function useNetworkSettings() {
   }
 }
 
-const github = createGitHub(run);
+const hosts = new Map([
+  ["github", createGitHub(run)],
+  ["bitbucket", createBitbucket(run)],
+]);
 const api: Api = async (path, asked, signal) => {
   const [host, question, ...rest] = path.split("/");
-  if (host !== "github" || !question || rest.length)
+  const ask = hosts.get(host ?? "");
+  if (!ask || !question || rest.length)
     throw new Refusal(404, "Studio does not know this question.");
-  return await github(question, asked, signal);
+  return await ask(question, asked, signal);
 };
 
 async function start(page: string, port: number | undefined): Promise<Local> {
@@ -106,7 +112,9 @@ async function main() {
   const port = values.port === undefined ? undefined : readPort(values.port);
   const [wanted, ...more] = positionals;
   if (more.length || (wanted !== undefined && !parseAddress(wanted)))
-    throw Error("Name one repository: owner/name or an address on github.com.");
+    throw Error(
+      "Name one repository: owner/name on GitHub, or an address on github.com or bitbucket.org.",
+    );
   useNetworkSettings();
   console.log("Looking for the newest Studio…");
   const page = await findPage(import.meta.dirname);

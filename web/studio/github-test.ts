@@ -14,7 +14,7 @@ import {
 const deep =
   "services/pointofsaleterminals/src/main/java/com/example/enterprise/pointofsaleterminals/registers/implementation";
 const commit = "0123456789abcdef0123456789abcdef01234567";
-const at = { owner: "a", name: "b" };
+const at = { host: "github", owner: "a", name: "b" } as const;
 assert.deepEqual(parseAddress(" a/b "), at);
 assert.deepEqual(parseAddress("a/b.git"), at);
 assert.deepEqual(parseAddress("a/b@v1/x"), { ...at, ref: "v1/x" });
@@ -24,6 +24,15 @@ assert.deepEqual(parseAddress("https://github.com/a/b/issues/3"), at);
 assert.deepEqual(
   parseAddress("https://github.com/a/b/blob/main/my%20specs/x.qed#L3"),
   { ...at, rest: ["main", "my specs", "x.qed"] },
+);
+const there = { ...at, host: "bitbucket" };
+assert.deepEqual(parseAddress("a/b", "bitbucket"), there);
+assert.deepEqual(parseAddress("github.com/a/b", "bitbucket"), at);
+for (const same of ["bitbucket.org/a/b", "https://me@bitbucket.org/a/b.git"])
+  assert.deepEqual(parseAddress(same), there);
+assert.deepEqual(
+  parseAddress("https://bitbucket.org/a/b/src/feature%2Fx/my%20specs/#lines-3"),
+  { ...there, rest: ["feature/x", "my specs"] },
 );
 for (const bad of [
   "",
@@ -73,6 +82,11 @@ assert.deepEqual(modelFolders(repo), [
 assert.equal(
   pageOf({ repo, path: "a b/#1.qed" }, 7),
   "https://github.com/a/b/blob/" + commit + "/a%20b/%231.qed#L7",
+);
+
+assert.equal(
+  pageOf({ repo: { ...repo, host: "bitbucket" }, path: "a b/#1.qed" }, 7),
+  "https://bitbucket.org/a/b/src/" + commit + "/a%20b/%231.qed#lines-7",
 );
 
 /** Answers for GitHub, so that the tests neither need nor load it. */

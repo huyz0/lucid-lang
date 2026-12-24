@@ -119,7 +119,7 @@ and so does `owner/name@branch`.
   and what you open. Studio asks it for nothing until you open a repository or
   follow a link to one. In a [local Studio](#run-studio-on-your-own-computer) the
   program in your terminal reads them instead, and also asks GitHub who you are
-  when you choose **GitHub**.
+  when you choose **Repository**.
 - A model that [refines another file](../../design/refinement.md) is checked
   against that file from the same commit.
 - Models open as drafts. Studio cannot write to GitHub, so use **Save** to keep
@@ -188,7 +188,8 @@ npm start
 Studio opens in your browser. Press `Ctrl C` in the terminal to stop it.
 
 It opens private GitHub repositories with the sign-in of
-[`gh`](https://cli.github.com), which the site cannot.
+[`gh`](https://cli.github.com), and Bitbucket ones with that of
+[`twg`](https://developer.atlassian.com/cloud/twg-cli/), which the site cannot.
 [Studio on your computer](https://huyz0.github.io/qedo/docs/local-studio/) explains that, the options,
 and what happens to your sign-in.
 

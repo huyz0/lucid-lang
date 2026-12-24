@@ -92,7 +92,7 @@ export async function withServer(
 
 const never = new AbortController().signal;
 /** The answer to a question, or how it was refused. */
-async function outcome(
+export async function outcome(
   api: Api,
   path: string,
   asked: Record<string, string> = {},
@@ -110,7 +110,7 @@ async function outcome(
     return [error.status, error.message];
   }
 }
-const says =
+export const says =
   (...results: Result[]): Run =>
   () =>
     Promise.resolve(

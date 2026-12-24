@@ -1,11 +1,11 @@
-// Reads public repositories straight from GitHub. Nothing is sent but the
-// name of the repository and of the files that are read. In a local Studio the
-// server reads instead, since only it may use a sign-in.
+// Reads repositories. The published Studio reads public ones straight from
+// GitHub, and sends nothing but the name of the repository and of the files. In
+// a local Studio the server reads instead, since only it may use a sign-in.
 import * as v from "valibot";
-import type { Address } from "./address.ts";
+import { hostNames, type Address, type Host } from "./address.ts";
 import { local } from "./site.ts";
 
-export { parseAddress, type Address } from "./address.ts";
+export { hostNames, parseAddress, type Address, type Host } from "./address.ts";
 
 /** GitHub allows few requests without signing in, so opening takes two. */
 const api = "https://api.github.com/repos/";
@@ -15,6 +15,7 @@ const largest = 1_000_000;
 const wait = local ? 3_600_000 : 20_000;
 
 export interface Repo {
+  host: Host;
   owner: string;
   name: string;
   /** The branch, tag or commit that was asked for. */
@@ -24,7 +25,7 @@ export interface Repo {
   files: Map<string, number>;
   /** Symbolic links and submodules, which cannot be read as files. */
   links: Set<string>;
-  /** GitHub left out some files because there are too many. */
+  /** The site left out some files because there are too many. */
   partial: boolean;
   texts: Map<string, Promise<string>>;
 }
@@ -99,12 +100,13 @@ function refusal({ response, body }: Reply) {
 /** The same question for the local server, or for GitHub. */
 const where = (
   question: "commit" | "tree" | "file",
-  { owner, name }: Address,
+  { host, owner, name }: Address,
   asked: Record<string, string>,
   direct: string,
 ) =>
   local
-    ? "github/" +
+    ? host +
+      "/" +
       question +
       "?" +
       new URLSearchParams({ owner, name, ...asked }).toString()
@@ -203,6 +205,7 @@ export async function openRepo(
   return {
     path,
     repo: {
+      host: at.host,
       owner: at.owner,
       name: at.name,
       ref,
@@ -232,6 +235,7 @@ async function download(repo: Repo, path: string) {
       path + " is a link or a submodule, which Studio cannot follow",
     );
   const missing = "there is no " + path + " in the repository";
+  const lfs = path + " is kept in Git LFS, which Studio cannot read";
   const large = path + " is larger than 1 MB";
   // A shortened list does not show that a file is missing. A path with dots
   // would lead to another repository, and GitHub never lists one.
@@ -255,13 +259,15 @@ async function download(repo: Repo, path: string) {
     // It was in the list, so the sign-in must have changed since.
     if (local && size !== undefined)
       throw Error(
-        "GitHub does not show " +
+        hostNames[repo.host] +
+          " does not show " +
           path +
           " to you any more. Check your sign-in.",
       );
     throw new Unreadable(missing);
   }
   if (response.status === 413) throw new Unreadable(large);
+  if (response.status === 415) throw new Unreadable(lfs);
   if (!response.ok) throw refusal(reply);
   if (body.byteLength > largest) throw new Unreadable(large);
   let text: string;
@@ -273,9 +279,7 @@ async function download(repo: Repo, path: string) {
   if (text.includes("\0"))
     throw new Unreadable(path + " is not a UTF-8 text file");
   if (text.startsWith("version https://git-lfs.github.com/"))
-    throw new Unreadable(
-      path + " is kept in Git LFS, which Studio cannot read",
-    );
+    throw new Unreadable(lfs);
   return text.replace(/\r\n?/g, "\n");
 }
 
@@ -318,14 +322,17 @@ export const addressOf = ({ owner, name, ref }: Address) =>
 export const shortName = (repo: Repo) =>
   repo.owner + "/" + repo.name + " at " + repo.commit.slice(0, 7);
 
-/** Where GitHub shows a file, at the commit that was read. */
+/** Where its site shows a file, at the commit that was read. */
 export const pageOf = ({ repo, path }: Origin, line?: number) =>
-  "https://github.com/" +
-  [repo.owner, repo.name, "blob", repo.commit].join("/") +
-  "/" +
-  encoded(path) +
-  (line ? "#L" + line : "");
+  repo.host === "bitbucket"
+    ? "https://bitbucket.org/" +
+      [repo.owner, repo.name, "src", repo.commit, encoded(path)].join("/") +
+      (line ? "#lines-" + line : "")
+    : "https://github.com/" +
+      [repo.owner, repo.name, "blob", repo.commit, encoded(path)].join("/") +
+      (line ? "#L" + line : "");
 
+/** For the published Studio, which opens only GitHub. */
 export const linkTo = ({ repo, path }: Origin) =>
   "#" +
   new URLSearchParams({
@@ -338,9 +345,9 @@ const accountSchema = v.object({
   state: v.picklist(["ready", "missing", "outdated", "signed out"]),
   login: v.exactOptional(v.string()),
 });
-/** Whether the local server is signed in to GitHub. */
-export async function account(signal: AbortSignal) {
-  const reply = await request("github/account", signal);
+/** Whether the local server is signed in to a site. */
+export async function account(host: Host, signal: AbortSignal) {
+  const reply = await request(host + "/account", signal);
   if (!reply.response.ok) throw refusal(reply);
   return v.parse(
     accountSchema,
