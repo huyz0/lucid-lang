@@ -29,7 +29,19 @@ The `qedo` value may also be a string holding that JSON (flat-string loggers; OT
 
 Values: numbers, `true`/`false`, `null` for `none`, `"Idle"` for an enum or field-less variant, `{"Send": {"to": 2}}` for a variant with fields, `"Client[2]"` for a copy, objects for records, arrays for lists, tuples and sets (any order), objects for maps (`{"1": true}`) or `[key, value]` pair arrays.
 
-Where to log: right after the code commits the change that the model's step makes (after the lock is released or the transaction commits), with the values it just wrote. Name model steps after the code's operations so mapping is obvious.
+Name model steps after the code's operations so mapping is obvious.
+
+### When to log
+
+Log a step after its last write and **before releasing the lock** that protects the state, with the values just written. In code without locks (one thread, `async`), log before the next `await` or yield. The libraries number an event (`seq`) when it is emitted, and `verify` sorts by that number, so an event emitted after the release can get its number too late, when another thread's step already has one. Then:
+
+- a correct run can fail: the log has the second transfer first;
+- a mistake can pass: code that entered before the door was unlocked conforms if the two events swap;
+- values read after the release may be another thread's.
+
+The lines themselves may reach the log in any order, as long as every event of the run took its `seq` inside the lock. If one event of a run has no `seq`, the order in the file counts for the whole run.
+
+A database transaction can still fail when it commits, so log it after the commit, but take the order inside: raise one counter row for the whole run in the same transaction and log its value as `seq`. A version per row does not order steps on different rows. The libraries number events themselves, so write these events by hand.
 
 ## Reading `verify` results
 

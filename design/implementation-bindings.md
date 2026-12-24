@@ -167,6 +167,8 @@ Put one standalone marker after all writes in each successful branch, before
 releasing the lock or yielding. Place it after the last operation that can abort
 the transaction. For a failed guard, return before the marker. A scheduling
 point between the writes and the event can record a different thread's state.
+It can also swap the numbers of two events, since the tracer numbers an event when
+it is emitted. A correct run may then fail and a step taken too early may pass.
 A wrapper observing the object after return would have the same problem.
 
 ```kotlin

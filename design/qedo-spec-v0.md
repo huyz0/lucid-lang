@@ -640,6 +640,8 @@ The value under `qedo` may also be a string holding that object, for loggers who
 
 Values are plain JSON: numbers for integers, `true`/`false`, `null` for `none`, strings for enum constants and variants without fields (`"Idle"`), `{"Send": {"to": 2}}` for a variant with fields, strings for actor copies (`"Client[2]"`, `"Server"`), objects for records, arrays for lists, tuples and sets (sets in any order), and objects for maps (keys written as strings: `{"1": true}`, `{"Client[2]": 0}`) or arrays of `[key, value]` pairs.
 
+An event must be numbered in the order the steps happened: emit it after the step's last write and before releasing the lock that protects the state. Emitted later, two events can swap, so a correct run may fail and a step taken too early may pass. For a database transaction, take `seq` from a counter raised in the transaction and log after the commit.
+
 #### Trace checking
 
 `verify` keeps the set of model states that agree with the events so far. It starts from every initial state that matches the first `init` event (or every initial state), and for each event keeps the states reached by the named step of the named copy that agree with the event's `state`. The run **conforms** if the set never becomes empty. Otherwise the result names the first event that no model step explains and why:
