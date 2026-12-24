@@ -773,7 +773,10 @@ impl<'m> Writer<'m> {
             at.push(key);
         }
         if fixed {
-            return Err(Why::new(span, "a field of a message cannot be assigned"));
+            return Err(Why::new(
+                span,
+                "only a field of a variable whose type is a record can be changed on its own",
+            ));
         }
         // Reading back the place itself is shorter than reading through it.
         let val = self.change(path, var);

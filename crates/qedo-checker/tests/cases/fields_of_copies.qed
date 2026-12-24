@@ -1,0 +1,33 @@
+# `V(k)` matches the copy `D[V(k: 1)]` like the element `V(k: 1)`.
+model "Copies whose elements have fields"
+type Of = V(k: 0..1) | W
+const Ks = {W, V(k: 0), V(k: 1)}
+actor D in Ks
+type Msg = Deep(m: D) | Opt(m: D or none)
+channel c: Msg max 3
+channel d: D max 1
+var got: 0..9 = 0
+var last: D = D[W]
+actor S:
+    process:
+        send Deep(m: D[W]) on c
+        send Deep(m: D[V(k: 1)]) on c
+        send Opt(m: D[V(k: 0)]) on c
+        send D[V(k: 1)] on d
+actor R:
+    on Deep(W) from c:
+        got += 1
+    on Deep(V(k)) from c:
+        got += k + 1
+    on Opt(V(k: 0)) from c:
+        got += 3
+    on V(k) from d:
+        last = D[V(k: k)]
+expect "all": possible got == 6
+expect "x": never (S sends Deep(V(k: 0)))
+expect "y": never (S sends Deep(V(k: 1)))
+expect "z": never (S sends V(k: 1))
+expect "w": never (R receives Opt(none))
+expect "l": possible last == D[V(k: 1)]
+check:
+    deadlock off

@@ -1,0 +1,40 @@
+Checking "Names of copies in messages"
+  ✓ "sent" holds; it is reached in 4 steps:
+    0. initial state: S is at start, R.got = 0, R.who = B[red], R.saw = 0, c = [], d = []
+    1. S ran step start, sent Bee(b: B[red]), sent Maybe(b: B[blue]), sent Maybe(b: none), sent B[blue]: S is done, c = [Bee(b: B[red]), Maybe(b: B[blue]), Maybe(b: none)], d = [B[blue]]
+    2. R received Bee(b: B[red]): R.got = 1, c = [Maybe(b: B[blue]), Maybe(b: none)]
+    3. R received Maybe(b: B[blue]): R.got = 2, c = [Maybe(b: none)]
+    4. R received Maybe(b: none): R.got = 3, c = []
+  ✓ "saw 1" holds; it is reached in 1 step:
+    0. initial state: S is at start, R.got = 0, R.who = B[red], R.saw = 0, c = [], d = []
+    1. R.Look: R.saw = 1
+  ✓ "saw 2" holds; it is reached in 3 steps:
+    0. initial state: S is at start, R.got = 0, R.who = B[red], R.saw = 0, c = [], d = []
+    1. S ran step start, sent Bee(b: B[red]), sent Maybe(b: B[blue]), sent Maybe(b: none), sent B[blue]: S is done, c = [Bee(b: B[red]), Maybe(b: B[blue]), Maybe(b: none)], d = [B[blue]]
+    2. R received B[blue]: R.who = B[blue], d = []
+    3. R.Look: R.saw = 2
+  ✗ "a" fails after 1 step:
+    0. initial state: S is at start, R.got = 0, R.who = B[red], R.saw = 0, c = [], d = []
+    1. S ran step start, sent Bee(b: B[red]), sent Maybe(b: B[blue]), sent Maybe(b: none), sent B[blue]: S is done, c = [Bee(b: B[red]), Maybe(b: B[blue]), Maybe(b: none)], d = [B[blue]]
+    the pattern is complete here
+  ✓ "b" holds
+  ✗ "c" fails after 1 step:
+    0. initial state: S is at start, R.got = 0, R.who = B[red], R.saw = 0, c = [], d = []
+    1. S ran step start, sent Bee(b: B[red]), sent Maybe(b: B[blue]), sent Maybe(b: none), sent B[blue]: S is done, c = [Bee(b: B[red]), Maybe(b: B[blue]), Maybe(b: none)], d = [B[blue]]
+    the pattern is complete here
+  ✓ "d" holds
+  ✗ "e" fails after 2 steps:
+    0. initial state: S is at start, R.got = 0, R.who = B[red], R.saw = 0, c = [], d = []
+    1. S ran step start, sent Bee(b: B[red]), sent Maybe(b: B[blue]), sent Maybe(b: none), sent B[blue]: S is done, c = [Bee(b: B[red]), Maybe(b: B[blue]), Maybe(b: none)], d = [B[blue]]
+    2. R received B[blue]: R.who = B[blue], d = []
+    the pattern is complete here
+  ✗ "f" fails after 3 steps:
+    0. initial state: S is at start, R.got = 0, R.who = B[red], R.saw = 0, c = [], d = []
+    1. S ran step start, sent Bee(b: B[red]), sent Maybe(b: B[blue]), sent Maybe(b: none), sent B[blue]: S is done, c = [Bee(b: B[red]), Maybe(b: B[blue]), Maybe(b: none)], d = [B[blue]]
+    2. R received Bee(b: B[red]): R.got = 1, c = [Maybe(b: B[blue]), Maybe(b: none)]
+    3. R received Maybe(b: B[blue]): R.got = 2, c = [Maybe(b: none)]
+    the pattern is complete here
+  ✓ "g" holds
+  ✓ "h" holds
+  ✓ no runtime errors
+22 reachable states, 34 steps, longest shortest path 6.

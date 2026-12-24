@@ -108,6 +108,13 @@ S_Ignore_2 ==
            /\ plain' = Tail(plain)
            /\ UNCHANGED <<n, up, got, nums, acks, maybe, copies>>
 
+S_Ignore_3 ==
+    /\ copies # <<>>
+    /\ LET msg == Head(copies)
+       IN  /\ msg = "a"
+           /\ copies' = Tail(copies)
+           /\ UNCHANGED <<n, up, got, nums, acks, maybe, plain>>
+
 Next ==
     \/ E
     \/ On_x
@@ -118,6 +125,7 @@ Next ==
     \/ Ignore
     \/ S_Ignore
     \/ S_Ignore_2
+    \/ S_Ignore_3
 
 Spec == Init /\ [][Next]_vars
 

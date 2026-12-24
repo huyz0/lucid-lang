@@ -1,0 +1,35 @@
+# The element of a copy may be a copy itself. As with `==`, `red` is then not the
+# outer copy.
+model "Copies of copies as messages"
+const N = {red, blue}
+actor B in N
+actor C in B
+type Msg = Bee(b: C) | End
+channel c: Msg max 3
+channel d: B max 2
+var got: 0..9 = 0
+actor S:
+    process:
+        send Bee(b: C[B[red]]) on c
+        send B[blue] on d
+        send B[red] on d
+        send End on c
+actor R:
+    on Bee(red) from c:
+        got += 1
+    ignore End
+    on red from d:
+        got += 3
+    ignore blue
+monitor "m":
+    var k: 0..3 = 0
+    on R receives Bee(red):
+        k += 1
+    on S sends blue:
+        k += 1
+    assert k < 3
+expect "all": possible got == 4
+expect "e": never (R receives red)
+expect "f": never (R receives blue)
+check:
+    deadlock off

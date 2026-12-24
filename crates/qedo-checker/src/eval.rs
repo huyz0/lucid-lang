@@ -1356,6 +1356,12 @@ pub fn match_pat(env: &Env, p: &Pat, v: &Value, frame: &mut Vec<Value>) -> R<boo
                 }
                 Ok(true)
             }
+            // A copy of an `actor A in S` matches like its element of `S`.
+            Value::Actor(a, c) => match env.key(*a, *c) {
+                // As with `==`, the element of an element does not count.
+                Some(Value::Actor(..)) | None => Ok(false),
+                Some(k) => match_pat(env, p, &k, frame),
+            },
             _ => Ok(false),
         },
     }

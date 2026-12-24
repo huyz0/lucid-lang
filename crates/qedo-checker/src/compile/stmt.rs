@@ -205,7 +205,7 @@ impl Compiler<'_> {
                     cx.push();
                     let pat = self.pattern(cx, &case.pattern);
                     if let Some(t) = &ty {
-                        if !infer::may_match(t, &pat) {
+                        if !infer::may_match(&self.m, t, &pat) {
                             let t = t.show(self.synced());
                             self.error(
                                 case.pattern.span,
@@ -240,7 +240,7 @@ impl Compiler<'_> {
                 if ends_step(std::slice::from_ref(s)) {
                     cx.expire_step_locals();
                 }
-                let always = infer::always_match(ty.as_ref(), &pats);
+                let always = infer::always_match(&self.m, ty.as_ref(), &pats);
                 cx.effect = after || (before && !always);
                 cx.fresh = all_fresh && (fresh_before || always);
                 let end = code.len();

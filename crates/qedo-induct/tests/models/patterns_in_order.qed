@@ -26,7 +26,7 @@ actor Reader:
 actor Cell in Names:
     action Tell:
         send me on ids
-    # A copy is not its name.
+    # A copy matches like its name.
     on ann from ids:
         by_name = true
 
@@ -35,7 +35,7 @@ check:
 
 expect "nothing seen": always seen == 0
 expect "not two": always seen != 2
-expect "never by name": always not by_name
+expect "by name": always not by_name
 expect "ignored": always (len(net) >= len(was net) or (was net)[0] != Quit)
 expect "nothing stays": always (was net != [none] or net != [])
 expect "a list goes": always (was net == [Other(l: [1, 2])] implies len(net) >= 1)

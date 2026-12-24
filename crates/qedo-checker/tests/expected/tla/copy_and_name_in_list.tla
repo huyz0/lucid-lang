@@ -27,7 +27,7 @@ Go ==
     /\ g < 2
     /\ Assert((g + 1) \in 0..2, "g would leave its type")
     /\ g' = g + 1
-    /\ h' = (IF "b" = "a" THEN 1 ELSE IF FALSE THEN 1 ELSE h)
+    /\ h' = (IF "b" = "a" THEN 1 ELSE IF "a" = "a" THEN 1 ELSE h)
     /\ UNCHANGED <<Q_z, R_z>>
 
 Next ==
