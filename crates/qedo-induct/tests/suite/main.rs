@@ -3,6 +3,7 @@
 
 use qedo_induct::{prove, Answer, Limits, Report, Verdict, Z3};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 fn z3() -> Z3 {
     let program = match std::env::var_os("QEDO_TEST_SOLVER") {
@@ -12,6 +13,13 @@ fn z3() -> Z3 {
     Z3 {
         program,
         timeout: 3000,
+    }
+}
+
+fn at_most(size: i64) -> Limits {
+    Limits {
+        size,
+        ..Limits::default()
     }
 }
 
@@ -566,7 +574,7 @@ fn the_answer_of_the_solver_is_shown() {
         };
         Ok(vec![answer; scripts.len()])
     };
-    let report = prove(src, &parsed.model, Limits { size: 1 }, &mut ask);
+    let report = prove(src, &parsed.model, at_most(1), &mut ask);
     let report = report.unwrap().unwrap();
     assert_eq!(report.rules[0].verdict, Verdict::Unknown("too hard".into()));
 }
@@ -2556,7 +2564,7 @@ fn a_deadlock_question_without_and_with_lists() {
             })
         };
         let parsed = qedo_core::parse(src);
-        let report = prove(src, &parsed.model, Limits { size: 0 }, &mut ask);
+        let report = prove(src, &parsed.model, at_most(0), &mut ask);
         let rules = report.unwrap().unwrap().rules;
         (rules.last().unwrap().verdict == Verdict::Proved, asked)
     };
@@ -2574,7 +2582,7 @@ fn a_deadlock_question_without_and_with_lists() {
 #[test]
 fn only_a_question_without_an_answer_is_asked_with_lists() {
     let src = "var s: set of 1..3 = {}\naction Add(i: 1..3):\n    s = s | {i}\n\
-               action Clear:\n    s = {}\nexpect \"r\": always len(s) <= 3\n\
+               action Clear:\n    s = s - {1}\nexpect \"r\": always len(s) <= 3\n\
                check:\n    deadlock off\n";
     let run = |helps: bool| {
         let mut asked = vec![];
@@ -2596,7 +2604,7 @@ fn only_a_question_without_an_answer_is_asked_with_lists() {
             })
         };
         let parsed = qedo_core::parse(src);
-        let report = prove(src, &parsed.model, Limits { size: 0 }, &mut ask);
+        let report = prove(src, &parsed.model, at_most(0), &mut ask);
         let rules = report.unwrap().unwrap().rules;
         let proved: Vec<_> = rules.iter().map(|r| r.verdict == Verdict::Proved).collect();
         (proved, asked)
@@ -2609,7 +2617,12 @@ fn only_a_question_without_an_answer_is_asked_with_lists() {
     assert!(count((true, false)) > 0 && count((false, false)) > 0);
     assert_eq!(count((true, true)), count((true, false)));
     assert_eq!(count((false, true)), 0);
-    assert_eq!(run(false).0, [false, false]);
+    // The search for an example leaves `Clear` out too.
+    let (none, more) = run(false);
+    assert_eq!(none, [false, false]);
+    let clear = |asked: &[(bool, bool)]| asked.iter().filter(|a| !a.0).count();
+    assert!(more.len() > asked.len());
+    assert_eq!(clear(&more), clear(&asked));
 }
 
 #[test]
@@ -2648,4 +2661,368 @@ fn a_process_that_never_ends_is_never_done() {
             assert_eq!(last.verdict == Verdict::Proved, forever, "{src}\n{rules:?}");
         }
     }
+}
+
+#[test]
+fn sizes_that_the_check_names() {
+    let src = "const A = 4\nconst N = 5\nassume N >= A\nassume A > 3\nvar n: 0..9 = 0\n\
+               action Go:\n    when n < 9\n    n = n + 1\nexpect \"r\": always n < N\n\
+               check:\n    N in 5..6\n    A in {4}\n    deadlock off\n";
+    let sizes = |n: i64, a: i64| [("N".to_owned(), n), ("A".to_owned(), a)].into();
+    let run = |named| {
+        let mut asked = vec![];
+        let mut ask = |scripts: &[String]| {
+            asked.push(scripts.len());
+            z3().ask(scripts)
+        };
+        let parsed = qedo_core::parse(src);
+        assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+        let ast = parsed.model;
+        let report = prove(
+            src,
+            &ast,
+            Limits {
+                named,
+                ..at_most(1)
+            },
+            &mut ask,
+        )
+        .unwrap();
+        (report.map(|r| r.rules[0].verdict.clone()), asked)
+    };
+    // At 0 and 1 alone, the assumptions leave no state.
+    let (none, asked) = run(vec![]);
+    let why = "the model has no initial state at a small size".to_owned();
+    assert_eq!((none, asked), (Err((why.clone(), 1)), vec![4, 0]));
+    // The second is a small size, the third names no `A`, one is there twice,
+    // and `assume` leaves out the last.
+    let part = [("N".to_owned(), 7)].into();
+    let named = vec![
+        sizes(6, 4),
+        sizes(1, 1),
+        part,
+        sizes(5, 4),
+        sizes(5, 4),
+        sizes(3, 4),
+    ];
+    let (found, asked) = run(named);
+    assert_eq!(asked[..2], [4, 2]);
+    let Ok(Verdict::NotInductive(example)) = found else {
+        panic!("{found:?}");
+    };
+    assert!(example.starts_with("with A = 4, N = 5\n"), "{example}");
+    // The smallest eight that `assume` allows, whatever the order and however
+    // many it leaves out.
+    let many = |range: std::ops::Range<i64>| range.rev().map(|n| sizes(n, 4)).collect();
+    assert_eq!(run(many(-20..30)).1[..2], [4, 8]);
+    // Up to 12.
+    assert_eq!(run(many(11..30)).1[..2], [4, 2]);
+    let negative = vec![
+        sizes(9, 4),
+        sizes(-3, 4),
+        sizes(8, i64::MAX),
+        sizes(8, 4),
+        sizes(13, 4),
+    ];
+    let Ok(Verdict::NotInductive(example)) = run(negative).0 else {
+        panic!("no example");
+    };
+    assert!(example.starts_with("with A = 4, N = 8\n"), "{example}");
+}
+
+#[test]
+fn an_example_at_the_second_named_size() {
+    let src = "const N = 5\nvar n: 0..9 = 0\naction Go:\n    when n < 9\n    n = n + 1\n\
+               expect \"r\": always n < 9 or N < 8\ncheck:\n    N in 5..8\n    deadlock off\n";
+    let ast = qedo_core::parse(src).model;
+    let named = [5, 8].map(|n| [("N".to_owned(), n)].into()).to_vec();
+    let mut ask = |scripts: &[String]| z3().ask(scripts);
+    let report = prove(
+        src,
+        &ast,
+        Limits {
+            named,
+            ..at_most(1)
+        },
+        &mut ask,
+    )
+    .unwrap();
+    let verdict = &report.unwrap().rules[0].verdict;
+    let Verdict::NotInductive(example) = verdict else {
+        panic!("{verdict:?}");
+    };
+    assert!(example.starts_with("with N = 8\n"), "{example}");
+}
+
+#[test]
+fn when_the_search_at_named_sizes_ends() {
+    let src = "const N = 2\nvar a: map 1..N to 0..5 = {i: 0 for i in 1..N}\n\
+               action Go(i: 1..N):\n    when a[i] < 5\n    a[i] = a[i] + 1\n\
+               expect \"x\": always (sum i in 1..N: a[i]) <= 5 * N\n\
+               check:\n    N in 2..3\n    deadlock off\n";
+    let run = |sizes: &[i64], tell: bool, writing: Duration| {
+        let mut asked = 0;
+        let mut first = true;
+        let mut ask = |scripts: &[String]| {
+            asked += scripts.len();
+            Ok(scripts
+                .iter()
+                .map(|script| match std::mem::take(&mut first) {
+                    true => Answer::Sat(String::new()),
+                    // An example has values to show.
+                    false if tell && script.contains("(get-value") => Answer::Unsat,
+                    false => Answer::Unknown("no idea".into()),
+                })
+                .collect())
+        };
+        let parsed = qedo_core::parse(src);
+        assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+        let named = sizes.iter().map(|n| [("N".to_owned(), *n)].into());
+        let named = named.collect();
+        let limits = Limits {
+            size: 0,
+            named,
+            writing,
+            ..Limits::default()
+        };
+        let rules = prove(src, &parsed.model, limits, &mut ask).unwrap();
+        (rules.unwrap().rules[0].verdict.clone(), asked)
+    };
+    let long = Duration::MAX;
+    let (_, one) = run(&[2], false, long);
+    let (verdict, two) = run(&[2, 3], false, long);
+    assert_eq!(one, two);
+    assert_eq!(verdict, Verdict::Unknown("no idea".into()));
+    let one = run(&[2], true, long).1;
+    assert!(run(&[2, 3], true, long).1 > one);
+    // Writing the questions at the small size has taken more than no time.
+    let none = run(&[], true, long).1;
+    assert!(none < one);
+    assert_eq!(run(&[2, 3], true, Duration::ZERO).1, none);
+}
+
+#[test]
+fn choosing_among_named_sizes_ends() {
+    let src = "const N = 5\nvar n: 0..9 = 0\naction Go:\n    n = n\nassume N > 4\n\
+               expect \"r\": always n < N\ncheck:\n    N in 4..5\n    deadlock off\n";
+    let ast = qedo_core::parse(src).model;
+    let run = |sizes: &[i64], writing| {
+        let named = sizes.iter().map(|n| [("N".to_owned(), *n)].into());
+        let named = named.collect();
+        let limits = Limits {
+            size: 3,
+            named,
+            writing,
+            ..Limits::default()
+        };
+        prove(src, &ast, limits, &mut |scripts| z3().ask(scripts)).unwrap()
+    };
+    let report = run(&[4, 5], Duration::MAX).unwrap();
+    assert_eq!(report.rules[0].verdict, Verdict::Proved);
+    // Finding out that 4 is excluded has taken more than no time. The other one
+    // may have an initial state.
+    assert!(run(&[4, 5], Duration::ZERO).is_ok());
+    let (why, _) = run(&[4], Duration::ZERO).unwrap_err();
+    assert_eq!(why, "the model has no initial state at a small size");
+}
+
+#[test]
+fn why_there_is_no_example() {
+    let src = "const N = 5\nvar n: 0..9 = 0\naction Go:\n    when n < 9\n    n = n + 1\n\
+               expect \"r\": always n < 5 or N < 9\ncheck:\n    N in 1..5\n    deadlock off\n";
+    let ast = qedo_core::parse(src).model;
+    let run = |named: &[i64], writing| {
+        let named = named.iter().map(|n| [("N".to_owned(), *n)].into());
+        let limits = Limits {
+            named: named.collect(),
+            writing,
+            ..Limits::default()
+        };
+        let report = prove(src, &ast, limits, &mut |scripts| z3().ask(scripts));
+        report.unwrap().unwrap().rules[0].verdict.clone()
+    };
+    let unknown = |why: &str| Verdict::Unknown(format!("it may fail, but {why}"));
+    let none = unknown("no example at a small size does");
+    assert!(matches!(
+        run(&[10], Duration::MAX),
+        Verdict::NotInductive(_)
+    ));
+    assert_eq!(run(&[4, 5], Duration::MAX), none);
+    // There is no time for the sizes that are named, if there are any.
+    let no_answer = unknown("the search for an example has no answer at some sizes");
+    assert_eq!(run(&[10], Duration::ZERO), no_answer);
+    assert_eq!(run(&[], Duration::ZERO), none);
+}
+
+#[test]
+fn a_rule_that_may_fail_at_the_start() {
+    // It does at the start of a size below 0, so no step is looked at, where it
+    // fails at each size.
+    let src = "const N = 5\nvar z: 0..9 = 0\naction Go:\n    when z < 9\n    z = z + 1\n\
+               expect \"r\": always z <= N\ncheck:\n    N in 5..7\n    deadlock off\n";
+    let ast = qedo_core::parse(src).model;
+    let limits = Limits::default();
+    let report = prove(src, &ast, limits, &mut |scripts| z3().ask(scripts));
+    let why = "it may fail at the start, but no example at a small size does";
+    let rules = report.unwrap().unwrap().rules;
+    assert_eq!(rules[0].verdict, Verdict::Unknown(why.into()));
+}
+
+#[test]
+fn a_named_size_without_a_question() {
+    let run = |rule: &str, size: i64| {
+        let src = format!(
+            "const N = 5\nvar n: 0..9 = 0\naction Go:\n    when n < 9\n    n = n + 1\n\
+             expect \"r\": always {rule}\ncheck:\n    N in 5..6\n    deadlock off\n"
+        );
+        let ast = qedo_core::parse(&src).model;
+        let limits = Limits {
+            named: vec![[("N".to_owned(), size)].into()],
+            ..Limits::default()
+        };
+        let report = prove(&src, &ast, limits, &mut |scripts| z3().ask(scripts));
+        report.unwrap().unwrap().rules[0].verdict.clone()
+    };
+    let unknown = |why: &str| Verdict::Unknown(why.into());
+    // A count over more members than are listed.
+    let inexact = run("(count k in 1..N * 20: k mod 7 < n) < 80", 5);
+    let why = "it can fail for some counts of a large set, perhaps not for its real count";
+    assert_eq!(inexact, unknown(why));
+    // Without the quantifiers this has 6 to the power of 7 parts.
+    let names = ["a", "b", "c", "d", "e", "f", "g"];
+    let each: String = names.map(|x| format!("all {x} in 1..N: ")).concat();
+    let sum = names.map(|x| format!("n * {x}")).join(" + ");
+    let long = run(&format!("n < 9 or N < 6 or ({each}{sum} < 5)"), 6);
+    let why = "it may fail, but the search for an example has no answer at some sizes";
+    assert_eq!(long, unknown(why));
+}
+
+#[test]
+fn a_size_that_is_too_much_to_write_out() {
+    let names = ["a", "b", "c", "d", "e", "f", "g"];
+    let each: String = names.map(|x| format!("all {x} in 1..N: ")).concat();
+    let sum = names.map(|x| format!("z * {x}")).join(" + ");
+    let src = format!(
+        "const N = 5\nconst M = 4\nvar n: 0..9 = 0\nvar z: 0..9 = 0\naction Go:\n    \
+         when n < 9\n    n = n + 1\nexpect \"r\": always n < 9 or (M < 4 and N < 6) or \
+         (N == 6 and (z == 0 or ({each}{sum} < 5)))\n\
+         check:\n    N in 4..6\n    M in 0..4\n    deadlock off\n"
+    );
+    let ast = qedo_core::parse(&src).model;
+    let size = |n, m| [("N".to_owned(), n), ("M".to_owned(), m)].into();
+    let limits = Limits {
+        named: vec![size(6, 0), size(4, 4)],
+        writing: Duration::MAX,
+        ..Limits::default()
+    };
+    let report = prove(&src, &ast, limits, &mut |scripts| z3().ask(scripts));
+    let verdict = &report.unwrap().unwrap().rules[0].verdict;
+    // The size after it has an example.
+    let Verdict::NotInductive(shown) = verdict else {
+        panic!("{verdict:?}");
+    };
+    assert!(shown.contains("M = 4, N = 4"), "{shown}");
+}
+
+#[test]
+fn a_count_is_not_to_blame_without_an_answer() {
+    let src = "const N = 5\nvar n: 0..9 = 0\naction Go:\n    when n < 9\n    n = n + 1\n\
+               expect \"r\": always (count k in 1..N * 20: k mod 7 < n) < 80\n\
+               check:\n    N in 5..6\n    deadlock off\n";
+    let ast = qedo_core::parse(src).model;
+    let limits = Limits {
+        named: vec![[("N".to_owned(), 5)].into()],
+        ..Limits::default()
+    };
+    // Whether the rule can fail at all is not known.
+    let mut ask = |scripts: &[String]| {
+        let answers = scripts.iter().zip(z3().ask(scripts)?);
+        let answers = answers.map(|(script, answer)| match answer {
+            Answer::Sat(_) if !script.contains("(get-value") => Answer::Unknown("why".into()),
+            answer => answer,
+        });
+        Ok(answers.collect())
+    };
+    let report = prove(src, &ast, limits, &mut ask).unwrap().unwrap();
+    assert_eq!(report.rules[0].verdict, Verdict::Unknown("why".into()));
+}
+
+#[test]
+fn a_start_at_a_size_that_is_left_out() {
+    // Only the ninth size has an initial state.
+    let run = |sizes: std::ops::RangeInclusive<i64>| {
+        let src = "const N = 5\nvar n: 0..20 = 0\nassume n + N > 11 or n > 0\naction Go:\n    \
+                   when n < 5\n    n = n + 1\nexpect \"r\": always n < 6\n\
+                   check:\n    N in 4..12\n    deadlock off\n";
+        let ast = qedo_core::parse(src).model;
+        let limits = Limits {
+            named: sizes.map(|n| [("N".to_owned(), n)].into()).collect(),
+            ..Limits::default()
+        };
+        let report = prove(src, &ast, limits, &mut |scripts| z3().ask(scripts));
+        report
+            .unwrap()
+            .map(|report| report.rules[0].verdict.clone())
+    };
+    assert_eq!(run(4..=12), Ok(Verdict::Proved));
+    assert_eq!(run(5..=12), Ok(Verdict::Proved));
+    assert_eq!(run(13..=13), Ok(Verdict::Proved));
+    let (why, _) = run(4..=11).unwrap_err();
+    assert_eq!(why, "the model has no initial state at a small size");
+}
+
+#[test]
+fn no_more_than_a_hundred_sizes() {
+    let run = |least: i64| {
+        let src = "const N = 5\nconst M = 5\nassume N + M == 24\nvar n: 0..9 = 0\naction Go:\n    \
+                   when n < 9\n    n = n + 1\nexpect \"r\": always n < 9\n\
+                   check:\n    N in 4..12\n    M in 4..12\n    deadlock off\n";
+        let ast = qedo_core::parse(src).model;
+        let size = |n, m| [("N".to_owned(), n), ("M".to_owned(), m)].into();
+        let sizes = (least..=12).flat_map(|n| (0..=12).map(move |m| size(n, m)));
+        let limits = Limits {
+            named: sizes.collect(),
+            writing: Duration::MAX,
+            ..Limits::default()
+        };
+        let report = prove(src, &ast, limits, &mut |scripts| z3().ask(scripts));
+        report.unwrap().unwrap().rules[0].verdict.clone()
+    };
+    // Only the largest one is allowed.
+    assert!(matches!(run(6), Verdict::NotInductive(_)));
+    let none = "it may fail, but no example at a small size does";
+    assert_eq!(run(4), Verdict::Unknown(none.into()));
+}
+
+#[test]
+fn questions_that_are_too_long() {
+    // More members make the second question longer.
+    let src = "var n: 0..9 = 0\naction Go:\n    when n < 9\n    n = n + 1\n\
+               expect \"a\": always n < 9\nexpect \"b\": always n < 9 or n in {0, 1, 2, 3, 4}\n";
+    let ast = qedo_core::parse(src).model;
+    let run = |text| {
+        let mut lens = vec![];
+        let limits = Limits { text, ..at_most(1) };
+        let mut ask = |scripts: &[String]| {
+            let shown = scripts.iter().filter(|s| s.contains("(get-value"));
+            lens.extend(shown.map(|script| script.len()));
+            z3().ask(scripts)
+        };
+        let rules = prove(src, &ast, limits, &mut ask).unwrap().unwrap().rules;
+        let found = |i: usize| matches!(rules[i].verdict, Verdict::NotInductive(_));
+        ((found(0), found(1)), lens, rules[1].verdict.clone())
+    };
+    let (found, lens, _) = run(usize::MAX);
+    assert_eq!(found, (true, true));
+    let (short, long) = (*lens.iter().min().unwrap(), *lens.iter().max().unwrap());
+    assert!(short < long);
+    assert_eq!(run(long).0, (true, true));
+    let (found, lens, long_one) = run(long - 1);
+    assert_eq!(found, (true, false));
+    assert!(lens.iter().all(|len| *len < long));
+    let why = "it may fail, but the search for an example has no answer at some sizes";
+    assert_eq!(long_one, Verdict::Unknown(why.into()));
+    // The questions about a start have the same limit.
+    let (found, lens, _) = run(0);
+    assert_eq!((found, lens), ((false, false), vec![]));
 }

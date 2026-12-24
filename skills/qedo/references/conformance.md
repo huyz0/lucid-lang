@@ -70,7 +70,7 @@ A run that stops early still conforms: `verify` checks safety only.
 
 ## Finding a race
 
-A log only shows the order that happened. To look for a race, run the same calls in every order. In Go, one call does it:
+A log only shows the order that happened. To look for a race, run the same calls in every order. In Go and Rust, one call does it:
 
 ```go
 qedo.Explore(t, "bank.qed", func(tr *qedo.Tracer) qedo.System {
@@ -87,14 +87,23 @@ qedo.Explore(t, "bank.qed", func(tr *qedo.Tracer) qedo.System {
 }, qedo.ExploreOptions{})
 ```
 
+```rust
+explore("bank.qed", |tracer| {
+    // Bank logs its steps with the tracer.
+    System::new(Bank::new(tracer), |b| json!({"alice": b.alice(), "bob": b.bob()}))
+        .call("Teller 1", |b| b.transfer(1))
+        .call("Teller 2", |b| b.transfer(2))
+}, &Options::default());
+```
+
 1. Log each step as above, with the tracer that the function gets.
-2. Call `tr.Checkpoint(id)` in the code where another thread may come in between: between a read and the write that relies on it, before taking a lock, around a slow call. Never inside a lock. `Explore` ignores the number, so any will do. With another tracer a checkpoint does nothing.
-3. A `OneStep` call returns `true` if it took its step and `false` if the code refused. For a call that takes several steps, write `qedo.Call{Name: "…", Run: …}`, where `Run` returns how many it took.
-4. `State` returns every variable of the model from the code. One that it leaves out is checked only where a step logs it, so a lost update could look right.
+2. Call `tr.Checkpoint(id)` (`tracer.checkpoint(id)` in Rust) in the code where another thread may come in between: between a read and the write that relies on it, before taking a lock, around a slow call. Never inside a lock. The number does not matter here. With another tracer a checkpoint does nothing.
+3. A call returns `true` if it took its step and `false` if the code refused. In Rust, `Ok(())` and an `Err` say the same. If a call takes several steps, it returns how many: write `qedo.Call{Name: "…", Run: …}` in Go, and return a `usize` in Rust.
+4. The state holds every variable of the model from the code. One that it leaves out is checked only where a step logs it, so a lost update could look right.
 
 The model needs a copy of the actor for every call. If it checks several sizes, the first one counts: with `check: N in 1..3` only one teller is allowed.
 
-Only one call runs at a time, up to its next checkpoint, so every order can be repeated (`Only: "1,2,2,1"`). The test fails with the simplest order that does not follow the model:
+Only one call runs at a time, up to its next checkpoint, so every order can be repeated (`Only: "1,2,2,1"`, in Rust `only: Some("1,2,2,1".into())`). The test fails with the simplest order that does not follow the model:
 
 ```
 explore: 4 of 6 orders fail.
@@ -111,13 +120,15 @@ Bank: 1 run checked, 1 failed
 
 It also fails when it could not try the orders or trust the logs: a call succeeded without logging its step, no call reached a checkpoint, the code refused every call, or there are more than `Max` orders (1000; `Sample: 200` tries random ones instead). A pass covers these calls and these checkpoints only. A race in code between two checkpoints does not show, and neither does a call that was refused although the model allows it.
 
+The code must do the same each time: it cannot depend on clocks, random numbers or anything that outlives one order, such as a global variable.
+
 Calls that wait for each other, such as a sender and a receiver on a channel, cannot be explored: one of them never gets to run. Threads that the code starts itself must not reach a checkpoint, because only the calls are put in order. The test fails with a message in both cases. A call must wait for the threads it starts: one that goes on after the calls returned may be missed.
 
-Only one call runs at a time, so this cannot find data races, such as two threads that write a map without a lock. For those, also run the calls at the same time in a normal test with `go test -race`.
+Only one call runs at a time, so this cannot find data races, such as two threads that write a map without a lock. For those, also run the calls at the same time in a normal test with `go test -race`. In Rust, the compiler refuses them outside `unsafe`, but not an atomic `Ordering` that is too weak. For that, use a tool such as `loom`.
 
-Remove `Only` when the race is fixed. `go test -v` shows how many orders ran and which calls were refused. Go repeats an old pass (`cached`) if it sees no change: after a new `qedo`, or a change to a model outside the Go module or to one that your model imports, run `go test -count=1`.
+Remove `Only` when the race is fixed. `go test -v` and `cargo test -- --nocapture` show how many orders ran and which calls were refused. Go repeats an old pass (`cached`) if it sees no change: after a new `qedo`, or a change to a model outside the Go module or to one that your model imports, run `go test -count=1`.
 
-In Rust, Java, Kotlin and TypeScript, `qedo schedules` lists the orders and `replay` runs one ([how](https://github.com/huyz0/qedo/blob/main/design/implementation-bindings.md#phase-6--controlled-concurrency-exploration)).
+In Java, Kotlin and TypeScript, `qedo schedules` lists the orders and `replay` runs one ([how](https://github.com/huyz0/qedo/blob/main/design/implementation-bindings.md#phase-6--controlled-concurrency-exploration)).
 
 ## Generated tests
 
