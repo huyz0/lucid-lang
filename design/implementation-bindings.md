@@ -129,7 +129,7 @@ to come from the test document.
 The default positive cover is transitions. Changing `--cover` changes the
 positive paths only. Negative generation checks each action copy with each set of
 arguments in each explored state, independent of the positive cover. The total budget defaults to 1,000
-cases. Generation costs an extra interpreter call per state and action copy,
+cases. Generation costs an extra interpreter call per state, action copy and set of arguments,
 plus replay and serialization of each refusal prefix. For large models this can
 dominate test size. Reduce the model or increase `--max` explicitly. The command
 rejects multiple outcomes and unsupported unit kinds. Run `qedo check`

@@ -307,3 +307,27 @@ fn refusals_name_the_arguments() {
         "go(k: 3) hit an error or integer bound"
     );
 }
+
+#[test]
+fn a_smaller_budget_keeps_the_first_tests() {
+    let m = model("examples/wallet.qed");
+    for cover in [Cover::Transitions, Cover::States] {
+        let all = testgen::generate(&m, cover, 1000).unwrap();
+        assert!(!all.truncated);
+        let text = all.doc.text();
+        let max = all.tests - 1;
+        let fewer = testgen::generate(&m, cover, max).unwrap();
+        assert!(fewer.truncated);
+        assert_eq!(fewer.tests, max);
+        let last = format!(r#",{{"name":"test {}""#, all.tests);
+        let (kept, _) = text.split_once(&last).unwrap();
+        assert_eq!(fewer.doc.text(), format!("{kept}]}}"));
+    }
+}
+
+#[test]
+fn a_model_without_initial_states_has_no_tests() {
+    let m = inline("const N = 0\nvar n: 0..2 = 0\nassume N > 0\naction go(k: 1..2):\n    n = k\n");
+    let failure = testgen::generate(&m, Cover::Transitions, 10).unwrap_err();
+    assert_eq!(failure, "the model has no initial state");
+}

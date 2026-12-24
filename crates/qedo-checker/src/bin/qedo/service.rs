@@ -104,7 +104,10 @@ impl<'a> Service<'a> {
             return Err("empty JSON key".into());
         }
         for (u, unit) in m.units.iter().enumerate() {
-            if unit.owner.is_some() && testgen::parameters(m, u).iter().any(|(p, _)| *p == id) {
+            let has_id = unit
+                .owner
+                .is_some_and(|(a, _)| !m.actors[a as usize].single);
+            if has_id && testgen::parameters(m, u).iter().any(|(p, _)| *p == id) {
                 return Err(format!(
                     "{}: the parameter {id} has the same key as the actor ID; map `id` to another key",
                     unit.name

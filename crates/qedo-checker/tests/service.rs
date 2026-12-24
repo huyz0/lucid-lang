@@ -252,4 +252,11 @@ fn arguments_go_into_the_body() {
             .contains("Teller[1].transfer: the parameter teller has the same key as the actor ID"),
         "{failure}"
     );
+    // A single actor sends no ID, so its parameter can have that key.
+    let single = model
+        .replace("amount", "teller")
+        .replace("actor Teller count 2:", "actor Teller:");
+    p.write("bank.qed", &single);
+    let (_single, origin) = server(&bank.replace("amount", "teller"));
+    p.run(&origin, ARGS, 0);
 }

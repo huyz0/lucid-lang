@@ -22,6 +22,8 @@ pub(super) struct Calls<'a> {
     args: Vec<Vec<Vec<Value>>>,
     /// The steps from the states asked about so far.
     leaving: RefCell<FxHashMap<u32, Rc<[Leaving]>>>,
+    /// The last step of the way that `path_to` takes to a state.
+    last: RefCell<FxHashMap<u32, Taken>>,
 }
 
 /// The parameters of a unit: their names and the values they can have.
@@ -71,6 +73,7 @@ impl<'a> Calls<'a> {
             g,
             args,
             leaving: RefCell::default(),
+            last: RefCell::default(),
         }
     }
 
@@ -173,20 +176,28 @@ impl<'a> Calls<'a> {
         for (to, step) in self.g.path_to(s) {
             let step = step.map(|(unit, ev)| {
                 let from = path.last().expect("a path starts with a state").0;
-                let e = Edge { to, unit, ev };
-                let u = unit as usize;
-                if !self.has_parameters(u) {
-                    return taken(&e, 0);
-                }
-                let outcomes = self.outcomes(&self.g.state(from), u);
-                let ways = self.along(&outcomes, &e);
-                let certain = ways.iter().find(|i| outcomes[**i].len() == 1);
-                let best = certain.or(ways.first());
-                taken(&e, *best.expect("some arguments lead along each step"))
+                // The graph has one way to each state, so its last step is always the same.
+                let mut last = self.last.borrow_mut();
+                *last
+                    .entry(to)
+                    .or_insert_with(|| self.best(from, Edge { to, unit, ev }))
             });
             path.push((to, step));
         }
         path
+    }
+
+    /// A step along `e`, with arguments that have one outcome if there are any.
+    fn best(&self, from: u32, e: Edge) -> Taken {
+        let u = e.unit as usize;
+        if !self.has_parameters(u) {
+            return taken(&e, 0);
+        }
+        let outcomes = self.outcomes(&self.g.state(from), u);
+        let ways = self.along(&outcomes, &e);
+        let certain = ways.iter().find(|i| outcomes[**i].len() == 1);
+        let best = certain.or(ways.first());
+        taken(&e, *best.expect("some arguments lead along each step"))
     }
 }
 

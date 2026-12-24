@@ -90,13 +90,14 @@ pub fn generate_cases(
     let g = &ex.graph;
     let calls = &Calls::new(m, g);
     let mut paths = match cover {
-        Cover::Transitions => cover_transitions(calls),
-        Cover::States => cover_states(calls),
+        Cover::Transitions => cover_transitions(calls, max),
+        Cover::States => cover_states(calls, max),
         Cover::Steps => cover_steps(calls),
     };
     if paths.is_empty() {
         // Nothing can happen: the initial state is the whole behaviour.
-        paths.push(vec![(g.init[0], None)]);
+        let first = g.init.first().ok_or("the model has no initial state")?;
+        paths.push(vec![(*first, None)]);
     }
     let truncated = paths.len() > max;
     paths.truncate(max);
@@ -205,7 +206,8 @@ fn deepest_first(g: &Graph) -> Vec<u32> {
     order
 }
 
-fn cover_transitions(calls: &Calls) -> Vec<Path> {
+/// All paths, or the first `max` and one more.
+fn cover_transitions(calls: &Calls, max: usize) -> Vec<Path> {
     let mut covered: HashSet<(u32, u32, Taken)> = HashSet::new();
     let mut paths = Vec::new();
     for s in deepest_first(calls.g) {
@@ -229,6 +231,9 @@ fn cover_transitions(calls: &Calls) -> Vec<Path> {
                 at = to;
             }
             paths.push(path);
+            if paths.len() > max {
+                return paths;
+            }
         }
     }
     paths
@@ -243,7 +248,8 @@ fn mark(path: &Path, covered: &mut HashSet<(u32, u32, Taken)>) {
     }
 }
 
-fn cover_states(calls: &Calls) -> Vec<Path> {
+/// All paths, or the first `max` and one more.
+fn cover_states(calls: &Calls, max: usize) -> Vec<Path> {
     let mut covered: HashSet<u32> = HashSet::new();
     let mut paths = Vec::new();
     for s in deepest_first(calls.g) {
@@ -253,6 +259,9 @@ fn cover_states(calls: &Calls) -> Vec<Path> {
         let path = calls.path_to(s);
         covered.extend(path.iter().map(|(x, _)| *x));
         paths.push(path);
+        if paths.len() > max {
+            break;
+        }
     }
     paths
 }
