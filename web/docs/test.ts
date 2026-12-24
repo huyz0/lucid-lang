@@ -116,6 +116,17 @@ assert.deepEqual(
   answers,
 );
 
+// Links to sections of the language reference still find them on its first page.
+const reference = readFileSync(join(here, "../../skills/qedo/references/language.md"), "utf8");
+const first = readFileSync(join(here, "docs/language.md"), "utf8");
+for (const [, name = ""] of reference.matchAll(/^## (.*)$/gm)) {
+  const anchor = name
+    .toLowerCase()
+    .replace(/[^\w\s-]/g, "")
+    .replaceAll(" ", "-");
+  assert.ok(first.includes(` {#${anchor}}\n`), `language.md has no anchor ${anchor}`);
+}
+
 // The command line page names every command.
 const usage = spawnSync(qedo, ["--help"], { encoding: "utf8" }).stderr;
 const commands = new Set([...usage.matchAll(/^(?:usage:| {6}) qedo ([a-z]+)/gm)].map((m) => m[1]));
@@ -188,6 +199,14 @@ try {
       "docs/ai/",
       "docs/comparison/",
       "docs/language/",
+      "docs/language/types/",
+      "docs/language/variables/",
+      "docs/language/expressions/",
+      "docs/language/actions/",
+      "docs/language/actors/",
+      "docs/language/modules/",
+      "docs/language/tour/",
+      "docs/glossary/",
       "docs/views/",
       "docs/studio-guide/",
       "docs/local-studio/",
@@ -264,7 +283,7 @@ try {
       page.locator(".openStudio").first().click(),
     ]);
     studio.setDefaultTimeout(8000);
-    await studio.locator("#filename").getByText("road-crossing.qed", { exact: true }).waitFor();
+    await studio.locator("#filename").getByText("last-cookie.qed", { exact: true }).waitFor();
     await studio.locator("#badge").getByText("Failed").waitFor();
     await studio.close();
     await page.locator('.navbar a[href$="/studio/"]').click();

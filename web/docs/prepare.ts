@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { dirname, join, normalize, posix } from "node:path";
 import { fileURLToPath } from "node:url";
-import { examples, menu, pages } from "./pages.ts";
+import { examples, language, menu, pages } from "./pages.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "../..");
@@ -28,14 +28,28 @@ const anchor = (title: string) =>
     .replace(/\s/g, "-");
 
 const listed = new Set(menu.flatMap(({ items }) => items));
-for (const { to } of [...pages, ...examples])
+for (const { to } of [...pages, ...examples, ...language.parts])
   if (!listed.has(`generated/${to}`)) throw Error(`The menu does not have ${to}`);
 
 const targets = new Map<string, string>(pages.map((page) => [page.from, page.to + ".md"]));
 for (const page of examples)
   for (const model of page.models) targets.set(model.from, `${page.to}.md#${anchor(model.title)}`);
 
-function link(from: string, href: string) {
+/** The page and anchor of each section of the language reference. */
+const sections = new Map([
+  [anchor(language.introduced), `../language.md#${anchor(language.introduced)}`],
+]);
+for (const { to, sections: names } of language.parts)
+  for (const name of names) sections.set(anchor(name), `${to}.md#${anchor(name)}`);
+
+/** Every link becomes one from docs/generated; `up` leads there from the page. */
+function link(from: string, href: string, up = "") {
+  const target = resolve(from, href);
+  return /^([a-z]+:|#)/.test(target) ? target : up + target;
+}
+
+function resolve(from: string, href: string) {
+  if (from === language.from && href.startsWith("#")) href = posix.basename(from) + href;
   // The skill is also installed on its own, so it names the rest of the
   // repository by its address on GitHub.
   const source = github + "/blob/main/";
@@ -43,6 +57,12 @@ function link(from: string, href: string) {
   if (!full && /^([a-z]+:|#)/.test(href)) return href;
   const [path = "", hash] = (full ? href.slice(source.length) : href).split("#");
   const file = normalize(full ? path : posix.join(posix.dirname(from), path)).replace(/\/$/, "");
+  if (file === language.from) {
+    if (!hash) return "../language.md";
+    const section = sections.get(hash);
+    if (!section) throw Error(`${from}: no such section ${href}`);
+    return section;
+  }
   const target = targets.get(file);
   if (target) return target + (hash && !target.includes("#") ? "#" + hash : "");
   if (!existsSync(join(repo, file))) throw Error(`${from}: no such file ${href}`);
@@ -91,19 +111,18 @@ const front = (fields: Record<string, string>) =>
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-for (const { from, to, label, title, omit } of pages) {
-  let text = read(from).replace(/^---\n[\s\S]*?\n---\n/, "");
-  if (title) text = text.replace(/^# .*$/m, "# " + title);
-  if (omit) text = omitSections(from, text, omit);
-  text = prose(text, (line) =>
+const write = (from: string, to: string, label: string, markdown: string) => {
+  const up = "../".repeat(to.split("/").length - 1);
+  const text = prose(markdown, (line) =>
     line
-      .replace(/\]\(([^)\s]+)\)/g, (_, href: string) => `](${link(from, href)})`)
+      .replace(/\]\(([^)\s]+)\)/g, (_, href: string) => `](${link(from, href, up)})`)
       // The agent skill names its other files in plain words: "see properties.md".
       .replace(/(?<![\w/([`.#-])[a-z-]+\.md\b/g, (name) => {
         const page = pages.find((p) => p.from === posix.join(posix.dirname(from), name));
-        return page ? `[${page.label}](${page.to}.md)` : name;
+        return page ? `[${page.label}](${up}${page.to}.md)` : name;
       }),
   );
+  mkdirSync(dirname(join(out, to)), { recursive: true });
   writeFileSync(
     join(out, to + ".md"),
     front({
@@ -112,6 +131,28 @@ for (const { from, to, label, title, omit } of pages) {
       custom_edit_url: `${github}/edit/main/${from}`,
     }) + text,
   );
+};
+for (const { from, to, label, title, omit } of pages) {
+  let text = read(from).replace(/^---\n[\s\S]*?\n---\n/, "");
+  if (title) text = text.replace(/^# .*$/m, "# " + title);
+  if (omit) text = omitSections(from, text, omit);
+  write(from, to, label, text);
+}
+
+const all = [...prose(read(language.from), (line) => line.replace(/^## /, "\0")).split("\0")]
+  .slice(1)
+  .map((text) => [text.slice(0, text.indexOf("\n")), text] as const);
+const used = [language.introduced, ...language.parts.flatMap((part) => part.sections)];
+if (
+  all
+    .map(([name]) => name)
+    .sort()
+    .join() !== used.sort().join()
+)
+  throw Error(`${language.from}: each section must be on one page in pages.ts`);
+for (const { to, label, sections: names } of language.parts) {
+  const texts = names.map((name) => "## " + all.find(([title]) => title === name)?.[1].trim());
+  write(language.from, to, label, `# ${label}\n\n${texts.join("\n\n")}\n`);
 }
 for (const page of examples) {
   const models = page.models.map(
