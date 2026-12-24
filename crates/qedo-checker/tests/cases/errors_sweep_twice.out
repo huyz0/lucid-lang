@@ -1,0 +1,5 @@
+error: `N` is swept more than once
+  --> 16:5
+   |
+16 |     N in {3, 4}
+   |     ^

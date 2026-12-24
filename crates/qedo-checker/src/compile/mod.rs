@@ -179,6 +179,12 @@ fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
             for ci in items {
                 if let ast::CheckItem::Sweep { name, domain, .. } = ci {
                     if name.name != "int" {
+                        if sweeps.iter().any(|(n, _)| n.name == name.name) {
+                            return Err(vec![Diagnostic::error(
+                                name.span,
+                                format!("`{}` is swept more than once", name.name),
+                            )]);
+                        }
                         sweeps.push((name.clone(), domain.clone()));
                     }
                 }
