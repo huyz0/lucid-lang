@@ -335,7 +335,9 @@ impl Ty {
 }
 
 /// Whether each of `vs` has one of `xs` for itself that it fits, and none is
-/// left. A copy and its element may have another order.
+/// left. A copy and its element may have another order. Each takes the first
+/// that it fits, which is right unless the values in a set hold copies and
+/// their elements side by side.
 fn pair_up<T>(
     vs: impl Iterator<Item = T>,
     xs: impl Iterator<Item = T>,
