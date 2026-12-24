@@ -31,3 +31,7 @@ path = "wallet/wallet.rs"
 [[test]]
 name = "stand"
 path = "stand/stand.rs"
+
+[[test]]
+name = "desk"
+path = "desk/desk.rs"

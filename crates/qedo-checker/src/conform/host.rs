@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 mod call;
+mod member;
 pub(super) use call::{Call, From};
 
 #[cfg(any(not(target_family = "wasm"), feature = "sources"))]
@@ -101,10 +102,42 @@ pub(super) struct Method {
     pub changes: bool,
     /// Go and Rust: it returns an error or a `Result`. Go: after how many values.
     pub fails: Option<usize>,
+    /// Go: the type of the result, as far as the names in the files explain it.
+    value: String,
+    /// TypeScript: `private` or `protected`. The other languages have no such
+    /// methods here.
+    pub private: bool,
+    /// A look at the state cannot call it: it is not one of a shared object,
+    /// gives its value later, or gives several.
+    barred: bool,
     /// Java: a `throws` clause.
     pub throws: bool,
     /// `None` if the files do not show them.
     params: Option<Vec<Param>>,
+}
+
+/// Data of a type, or a getter that looks like it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Field {
+    name: String,
+    /// As far as the names in the files explain it.
+    ty: String,
+    private: bool,
+}
+
+/// Where an adapter reads a variable of the model.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Member {
+    Field {
+        name: String,
+        ty: String,
+        private: bool,
+    },
+    Getter {
+        name: String,
+        ty: String,
+        throws: bool,
+    },
 }
 
 impl Param {
@@ -114,6 +147,27 @@ impl Param {
             self.ty.as_str(),
             "string" | "String" | "&str" | "char" | "Char"
         )
+    }
+}
+
+impl Host {
+    /// Whether the type has a method of this name that an adapter can call.
+    #[cfg(any(not(target_family = "wasm"), feature = "sources"))]
+    pub fn has(&self, method: &str) -> bool {
+        self.methods(method).iter().any(|method| !method.private)
+    }
+
+    /// Whether a method of this name can give the state of so many variables.
+    #[cfg(any(not(target_family = "wasm"), feature = "sources"))]
+    pub fn observes(&self, method: &str, variables: usize) -> bool {
+        self.methods(method).iter().any(|method| {
+            let says = match method.gives {
+                Gives::Nothing | Gives::Async => false,
+                Gives::Bool => variables == 1,
+                _ => true,
+            };
+            says && !method.private && !method.changes && method.takes(&[])
+        })
     }
 }
 
@@ -163,6 +217,7 @@ pub(super) struct Host {
     closest: bool,
     pub package: Option<String>,
     methods: BTreeMap<String, Vec<Method>>,
+    fields: Vec<Field>,
 }
 
 impl Host {

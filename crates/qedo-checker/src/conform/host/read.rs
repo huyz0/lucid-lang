@@ -1,5 +1,5 @@
 //! Reads declarations with the parser of each language.
-use super::{Gives, Holds, Host, Method, Param};
+use super::{Field, Gives, Holds, Host, Method, Param};
 use crate::conform::{attach::receiver, native::package, project};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -51,6 +51,7 @@ impl Host {
                         if let Some((called, method)) = method(lang, n, src, name, &names) {
                             host.methods.entry(called).or_default().push(method);
                         }
+                        host.fields.extend(fields(lang, n, src, name, &names));
                         return;
                     }
                 };
@@ -326,6 +327,16 @@ impl Names {
         ty
     }
 
+    /// What a field of this type holds.
+    fn kept(&self, lang: &str, written: &str) -> String {
+        let ty = self.resolve(written);
+        match self.base(&ty) {
+            // A type made from one of these has none of its methods.
+            base if lang == "go" && !base.starts_with("atomic.") => base,
+            _ => ty,
+        }
+    }
+
     /// Whether a value of this type of Go or Rust can hold a yes or no, or an
     /// error, at any depth. Lists of them and functions are data.
     fn answers(&self, ty: &str) -> bool {
@@ -400,6 +411,10 @@ fn method(lang: &str, n: Node, src: &str, host: &str, names: &Names) -> Option<(
     };
     // Java and Kotlin: the adapter cannot call it, so the compiler passes over it.
     if modifiers("private") || lang == "kt" && modifiers("protected") {
+        return None;
+    }
+    // TypeScript: `get n()` is read like a field.
+    if has("get") || has("set") {
         return None;
     }
     // TypeScript: a property that holds a function.
@@ -490,14 +505,138 @@ fn method(lang: &str, n: Node, src: &str, host: &str, names: &Names) -> Option<(
             .then_some(0),
         _ => None,
     };
+    let written = match lang {
+        // `(n int)`
+        "go" => {
+            let result = n.child_by_field_name("result");
+            result.and_then(|result| results(result, src, names).pop())
+        }
+        _ => {
+            let ty = result.or_else(|| n.child_by_field_name("type"));
+            ty.map(|ty| text(ty, src))
+        }
+    };
+    let written = written.unwrap_or_default();
+    let written = written.trim_start_matches(':');
+    let later = [
+        "Promise<",
+        "Future<",
+        "CompletableFuture<",
+        "CompletionStage<",
+    ];
+    let barred = match lang {
+        "go" => {
+            let result = n.child_by_field_name("result");
+            result.is_some_and(|result| results(result, src, names).len() > 1)
+        }
+        "rs" => {
+            let list = n.child_by_field_name("parameters").map(children);
+            let first = list.unwrap_or_default().into_iter().find(|c| c.is_named());
+            let receiver = first.map_or_else(String::new, |p| text(p, src));
+            let shared = receiver.starts_with('&') && receiver.ends_with("self");
+            !(shared || receiver == "self:&Self") || modifiers("unsafe")
+        }
+        "ts" => {
+            // `getN = async () => 1`
+            let within = function.map(children).unwrap_or_default();
+            has("static") || within.iter().any(|part| part.kind() == "async")
+        }
+        _ => modifiers("static"),
+    };
+    let access = parts.iter().find(|p| p.kind() == "accessibility_modifier");
+    let private = access.is_some_and(|p| &src[p.byte_range()] != "public");
+    let barred = barred
+        || parts.iter().any(|part| {
+            // Rust: a lifetime is found by the compiler.
+            let life = |p: &Node| !p.is_named() || p.kind().contains("lifetime");
+            part.kind() == "type_parameters" && !children(*part).iter().all(life)
+        })
+        || later.iter().any(|start| written.starts_with(start));
     let method = Method {
         gives,
+        value: names.kept(lang, written),
+        private: private || called.starts_with('#'),
+        barred,
         fails,
         changes,
         throws: has("throws"),
         params,
     };
     Some((called.to_owned(), method))
+}
+
+/// The fields that a declaration of the type adds. Those of the class itself
+/// (`static`) say nothing about one object.
+fn fields(lang: &str, n: Node, src: &str, host: &str, names: &Names) -> Vec<Field> {
+    let parts = children(n);
+    let words: Vec<_> = parts
+        .iter()
+        .filter(|part| matches!(part.kind(), "modifiers" | "accessibility_modifier"))
+        .flat_map(|part| children(*part))
+        .map(|word| &src[word.byte_range()])
+        .collect();
+    let is = |word: &str| words.contains(&word) || parts.iter().any(|part| part.kind() == word);
+    let ty = n.child_by_field_name("type");
+    let mut within = n;
+    let mut found = Vec::new();
+    match n.kind() {
+        "field_declaration" if lang == "java" => {
+            for one in parts.iter().filter(|p| p.kind() == "variable_declarator") {
+                found.extend(one.child_by_field_name("name"));
+            }
+        }
+        "field_declaration" => {
+            found.extend(n.children_by_field_name("name", &mut n.walk()));
+            // Go: `type Jar struct { n int }`. Rust has one list less.
+            let list = n.parent().and_then(|list| list.parent());
+            within = match list {
+                Some(list) if list.kind() == "struct_type" => list,
+                _ => n.parent().unwrap_or(n),
+            };
+        }
+        "property_declaration" => {
+            let one = parts.iter().find(|p| p.kind() == "variable_declaration");
+            found.extend(one.and_then(|one| one.named_child(0)));
+        }
+        // Kotlin: `class Jar(val n: Int)`
+        "class_parameter" if is("val") || is("var") => {
+            found.extend(parts.iter().find(|p| p.kind() == "identifier"));
+            within = n.parent().and_then(|list| list.parent()).unwrap_or(n);
+        }
+        "public_field_definition" | "property_signature" if held(n).is_none() => {
+            found.extend(n.child_by_field_name("name"));
+        }
+        "method_definition" | "method_signature" | "abstract_method_signature" if is("get") => {
+            found.extend(n.child_by_field_name("name"));
+        }
+        // TypeScript: `constructor(private n: number)`
+        "required_parameter" | "optional_parameter"
+            if is("accessibility_modifier") || is("readonly") =>
+        {
+            found.extend(n.child_by_field_name("pattern"));
+            within = n.parent().and_then(|list| list.parent()).unwrap_or(n);
+        }
+        _ => {}
+    }
+    if found.is_empty() || is("static") || owner(lang, within, src) != Some(host) {
+        return Vec::new();
+    }
+    // Only the adapter for Go asks for the type.
+    let ty = ty.map_or_else(String::new, |ty| {
+        names.kept(lang, text(ty, src).trim_start_matches(':'))
+    });
+    let field = |name: Node| {
+        let name = src[name.byte_range()].to_owned();
+        Field {
+            private: is("private")
+                || lang == "kt" && is("protected")
+                || lang == "ts" && is("protected")
+                || name.starts_with('#'),
+            name,
+            ty: ty.clone(),
+        }
+    };
+    found.into_iter().map(field).collect()
 }
 
 /// The function in a property of TypeScript, as far as the files show it.
@@ -794,6 +933,7 @@ fn owner<'a>(lang: &str, n: Node, src: &'a str) -> Option<&'a str> {
     let name = match parent.kind() {
         "impl_item" => "type",
         "trait_item"
+        | "struct_item"
         | "type_spec"
         | "class_declaration"
         | "abstract_class_declaration"
@@ -1682,6 +1822,10 @@ mod tests {
             ("ts", "interface A { r(n: bigint, the_cap: number): void; r(n: number, the_cap: number): void }", 2, "0 number, 1 number"),
             ("ts", "interface A { r(n?: number, the_cap?: number, seed?: number): void }", 1, "0 number, 1 number"),
             ("ts", "interface A { r: Reset }", 1, "0 ?, 1 ?"),
+            ("java", "class A { void r() {} }", 1, ""),
+            ("go", "type A interface { r(ctx context.Context) }", 1, ""),
+            ("java", "class A { void r() {} void r(int n, int c) {} }", 1, "0 int, 1 int"),
+            ("java", "class A { void r() {} void r(String n) {} }", 1, ""),
         ] {
             let found = start(lang, src).unwrap();
             assert_eq!(found, (count, expected.to_owned()), "{src}");
@@ -1694,7 +1838,6 @@ mod tests {
             ("rs", "trait A { fn r(&mut self, the_cap: u8, x: u16); }", name.to_owned()),
             ("kt", "class A { fun r(theCap: Int) {} }", name.to_owned()),
             ("kt", "class A { fun r(x: Int = 1, y: Int = 1, theCap: Int = 1) {} }", name.to_owned()),
-            ("java", "class A { void r() {} }", format!("has no parameter for the variable n. {each}")),
             ("ts", "class A { r({ n, the_cap }) {} }", format!("has no parameter for the variable the_cap. {each}")),
             ("kt", "class A { fun r(n: Int = 0, seed: Int = 1, theCap: Int = 5) {} }", format!("takes seed before theCap. {only}")),
             ("kt", "class A { fun r(seed: Int = 1, n: Int = 0, theCap: Int = 5) {} }", format!("takes seed before n. {only}")),

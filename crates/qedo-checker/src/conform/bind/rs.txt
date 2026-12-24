@@ -2,7 +2,7 @@ struct $HostBinding($holder);
 
 impl qedo_trace::testing::Adapter for $HostBinding {
     fn reset(&mut self, s: &qedo_trace::testing::Step) {
-        $start;
+        $start
     }
 
     fn run(&mut self, s: &qedo_trace::testing::Step) -> std::result::Result<(), String> {
@@ -20,8 +20,7 @@ $actions
     }
 
     fn observe(&self) -> serde_json::Map<String, serde_json::Value> {
-        let $pattern = self.0.$observe();
-        let mut values = serde_json::Map::new();
+$snapshot        let mut values = serde_json::Map::new();
         $fields
         values
     }

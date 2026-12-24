@@ -9,13 +9,4 @@ export class Jar {
     this.eaten++;
     return true;
   }
-
-  reset(cookies: number, eaten: number) {
-    this.cookies = cookies;
-    this.eaten = eaten;
-  }
-
-  observe(): [number, number] {
-    return [this.cookies, this.eaten];
-  }
 }

@@ -5,7 +5,7 @@ export class $HostBinding implements Adapter {
   constructor(private readonly target: $Host) {}
 
   async reset(s: Step) {
-    await this.target.$reset($args);
+    $start
   }
 
   async run(s: Step) {
@@ -21,8 +21,7 @@ $actions
   }
 
   observe() {
-    const $pattern = this.target.$observe();
-    return { $fields };
+$snapshot    return { $fields };
   }
 }
 $attempt

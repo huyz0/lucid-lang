@@ -5,8 +5,12 @@ const JAVA: &str = include_str!("../../../examples/attached/Bank.java");
 fn local_verification() {
     let dir = std::env::temp_dir().join(format!("qedo-native-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
+    // Names of the variables, so that `reset` is found by its name.
     let source = JAVA
         .replace("alice", "available")
+        .replace("int from, int to", "int alice, int bob")
+        .replace("= from", "= alice")
+        .replace("= to", "= bob")
         .replace("transfer", "pay");
     fs::write(dir.join("Bank.java"), &source).unwrap();
     let model = format!("@location(\"Bank.java\")\n{MODEL}")
@@ -26,6 +30,16 @@ fn local_verification() {
         String::from_utf8(if ok { out.stdout } else { out.stderr }).unwrap()
     };
     let bind = &["bind", "model.qed"];
+    // `reset(width, height)` could set anything.
+    fs::write(
+        dir.join("Bank.java"),
+        source.replace("int alice, int bob", "int a, int b"),
+    )
+    .unwrap();
+    assert!(!run(&model, bind, true).contains("target.reset("));
+    let actor = model.replace("actor Teller", "@reset(\"reset\")\nactor Teller");
+    assert!(run(&actor, bind, true).contains("target.reset("));
+    fs::write(dir.join("Bank.java"), &source).unwrap();
     let adapter = run(&model, bind, true);
     assert!(adapter.contains("target.pay(s.intId())") && adapter.contains("target.reset("));
     assert!(!adapter.contains("package Bank;"));
@@ -40,9 +54,57 @@ fn local_verification() {
     );
     let direct = source
         .replace(" reset(", " setup(")
-        .replace(" observe(", " read(");
+        .replace(" observe(", " read(")
+        .replace("private ", "");
     fs::write(dir.join("Bank.java"), &direct).unwrap();
-    assert!(run(&model, bind, false).contains("missing reset"));
+    // Without the usual methods, the adapter reads the fields of their names.
+    let fields = run(&model, bind, true);
+    for line in [
+        "values.put(\"alice\", target.available);",
+        "values.put(\"bob\", target.bob);",
+        "each test starts with a new Bank",
+    ] {
+        assert!(fields.contains(line), "{fields}");
+    }
+    let one = run(&model.replace("var bob", "@ignore\nvar bob"), bind, true);
+    assert!(
+        one.contains("// Not compared: bob.\n") && !one.contains("target.bob"),
+        "{one}"
+    );
+    // `@field` also decides when it is the name of the variable.
+    let own = "int b; int getBob() { return 0; } int bob() { return b; }";
+    fs::write(dir.join("Bank.java"), direct.replace("int bob;", own)).unwrap();
+    let guessed = run(&model, bind, true);
+    assert!(guessed.contains("target.getBob()"), "{guessed}");
+    let named = model.replace("var bob", "@field(\"bob\")\nvar bob");
+    let named = run(&named, bind, true);
+    assert!(named.contains("target.bob()"), "{named}");
+    // Methods of the usual names that do something else are left alone. One that
+    // sets a fixed state would hide that a new object starts in a wrong one.
+    for more in [
+        "public void reset() {} public void observe(Runnable r) {}",
+        "private void reset(int a, int b) {} void observe() {}",
+        "void reset(String why) {} boolean observe() { return true; }",
+        "void reset(int width, int height) {} int[] observe() { return null; } int[] observe(int n) { return null; }",
+    ] {
+        let both = direct.replace("public void setup", &format!("{more} public void setup"));
+        fs::write(dir.join("Bank.java"), both).unwrap();
+        let code = run(&model, bind, true);
+        assert_eq!(code, fields, "{more}");
+        run(
+            &model.replace("model \"", "@reset(\"reset\")\nmodel \""),
+            bind,
+            !more.contains("reset(String"),
+        );
+    }
+    // Which value of `observe` belongs to which variable is not known then.
+    fs::write(dir.join("Bank.java"), &source).unwrap();
+    let both = run(&model.replace("var bob", "@ignore\nvar bob"), bind, false);
+    assert!(both.contains("observe can give several values"), "{both}");
+    fs::write(dir.join("Bank.java"), &direct).unwrap();
+    let none = model.replace("@field(\"available\")", "@ignore");
+    let none = none.replace("var bob", "@ignore\nvar bob");
+    assert!(run(&none, bind, false).contains("every variable is ignored"));
     let explicit = model.replace(
         "model \"Bank\"",
         "@reset(\"setup\")\n@observe(\"read\")\nmodel \"Bank\"",

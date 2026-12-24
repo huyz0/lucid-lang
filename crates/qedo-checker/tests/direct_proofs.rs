@@ -282,3 +282,23 @@ fn rust_cell_projections_require_both_observed_slots() {
         assert!(generate("rs", &broken).is_err_and(|e| e.contains("expected let mut b")));
     }
 }
+
+#[test]
+fn proofs_refuse_what_only_tests_can_leave_out_or_rename() {
+    let src = source("ts", CONTRACT, TS);
+    generate("ts", &src).unwrap();
+    for (line, wanted) in [
+        ("// @qedo.ignore right", "right is ignored, which only"),
+        (
+            "// @qedo.field right spent",
+            "right has a `field`, which only",
+        ),
+    ] {
+        let e = generate("ts", &format!("{line}\n{src}")).err().unwrap();
+        assert!(e.contains(wanted), "{e}");
+    }
+    for line in ["// @qedo.state left right\n", "// @qedo.reset reset\n"] {
+        let e = generate("ts", &src.replace(line, "")).err().unwrap();
+        assert!(e.contains("required directives"), "{e}");
+    }
+}

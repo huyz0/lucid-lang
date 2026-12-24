@@ -74,6 +74,31 @@ fn example_bindings_are_current() {
             "libs/jvm/examples/bank-kotlin/src/test/java/stand/JavaBoothBinding.java",
         ),
         (
+            "examples/desk.qed",
+            "crates/qedo-trace/desk/desk.rs",
+            "crates/qedo-trace/desk/binding.rs",
+        ),
+        (
+            "examples/desk.qed",
+            "libs/go/examples/desk/desk.go",
+            "libs/go/examples/desk/binding_test.go",
+        ),
+        (
+            "examples/desk.qed",
+            "web/qedo-trace/desk/desk.ts",
+            "web/qedo-trace/desk/binding.ts",
+        ),
+        (
+            "examples/desk.qed",
+            "libs/jvm/examples/bank-kotlin/src/main/kotlin/desk/Desk.kt",
+            "libs/jvm/examples/bank-kotlin/src/test/kotlin/desk/KotlinDeskBinding.kt",
+        ),
+        (
+            "examples/desk.qed",
+            "libs/jvm/examples/bank-kotlin/src/test/java/desk/Counter.java",
+            "libs/jvm/examples/bank-kotlin/src/test/java/desk/JavaCounterBinding.java",
+        ),
+        (
             "examples/bank.qed",
             "crates/qedo-trace/tests/bank.rs",
             "crates/qedo-trace/tests/generated/bank.rs",
@@ -128,7 +153,6 @@ fn rejects_bad_contracts_before_emitting_source() {
         ("reset set", "reset bad()"),
         ("observe balances", "observe balances value"),
         ("Teller.transfer", "Teller.typo"),
-        ("// @qedo.reset", "// reset"),
         ("state alice bob", "state alice extra"),
         ("reset set", "reset set\n// @qedo.reset set"),
         (
@@ -169,9 +193,8 @@ fn rejects_bad_contracts_before_emitting_source() {
     let unbounded = model(&BANK.replace("0..30", "int"));
     bind::generate(&unbounded, "rs", SOURCE).unwrap();
     let wide = model(&BANK.replace("0..30", "0..3000000000"));
-    assert!(bind::generate(&wide, "go", &source)
-        .unwrap_err()
-        .contains("32-bit"));
+    let e = bind::generate(&wide, "go", &source.replace("flip", "Teller.transfer")).unwrap_err();
+    assert!(e.contains("32-bit"), "{e}");
 }
 
 #[test]
@@ -359,11 +382,11 @@ fn adapters_require_one_complete_binding_per_member() {
     let m = model("model \"Switch\"\nvar lit: bool = true\naction flip:\n    lit = not lit\n");
     let source = format!("// @qedo.package demo\n{SINGLE}");
     for line in source.lines() {
-        let without = source.replace(line, "");
-        assert!(
-            bind::generate(&m, "ts", &without).is_err(),
-            "missing {line}"
-        );
+        // One variable has only one order, and this model starts in one state.
+        let optional = ["@qedo.state", "@qedo.reset"];
+        let optional = optional.iter().any(|name| line.contains(name));
+        let without = bind::generate(&m, "ts", &source.replace(line, ""));
+        assert_eq!(without.is_ok(), optional, "missing {line}");
         let twice = source.replace(line, &format!("{line}\n{line}"));
         assert!(
             bind::generate(&m, "ts", &twice).is_err(),
@@ -1408,4 +1431,588 @@ fn a_parameter_without_a_use_or_with_a_default_is_understood() {
     let big = "class Jar { put(id: number, k = 1n, big = false) {} shake() {} }";
     let code = kids("ts", 2, "1..2", big).unwrap();
     assert!(code.contains("BigInt(arg(s, \"k\") as number)"), "{code}");
+}
+
+/// The adapter for a type `Jar` with the variable `n` of this type, whose
+/// comments and declaration are given.
+fn read(lang: &str, ty: &str, comments: &str, declaration: &str) -> Result<String, String> {
+    let m = model(&format!(
+        "model \"Jar\"\nvar n: {ty}\naction put:\n    n = n\n"
+    ));
+    let source = "// @qedo.package jar\n// @qedo.model Jar Jar\n// @qedo.action put put\n";
+    bind::generate(&m, lang, &format!("{source}{comments}{declaration}"))
+}
+
+#[test]
+fn variables_are_read_from_fields_and_getters() {
+    for (lang, declaration, wanted) in [
+        ("java", "class Jar { int n; }", "target.n)"),
+        ("java", "class Jar { int a, n = 1; }", "target.n)"),
+        (
+            "java",
+            "class Jar { private int n; int getN() { return n; } }",
+            "target.getN())",
+        ),
+        (
+            "java",
+            "class Jar { static int n; int getN() { return 1; } }",
+            "target.getN())",
+        ),
+        (
+            "java",
+            "class Jar { private int n; boolean isN() { return n > 0; } }",
+            "target.isN())",
+        ),
+        (
+            "java",
+            "class Jar { int getN() throws Exception { return 1; } }",
+            "checked(() -> target.getN())",
+        ),
+        ("kt", "class Jar { var n = 1 }", "\"n\" to target.n)"),
+        ("kt", "class Jar(val n: Int)", "\"n\" to target.n)"),
+        (
+            "kt",
+            "class Jar { private val _n = 1\n val n get() = _n }",
+            "\"n\" to target.n)",
+        ),
+        (
+            "kt",
+            "class Jar { private val n = 1\n fun getN() = n }",
+            "\"n\" to target.getN())",
+        ),
+        ("ts", "class Jar { n = 1; }", "this.target.n }"),
+        ("ts", "class Jar { private n = 1; }", "this.target[\"n\"] }"),
+        (
+            "ts",
+            "class Jar { protected n = 1; }",
+            "this.target[\"n\"] }",
+        ),
+        ("ts", "class Jar { _n = 1; }", "this.target._n }"),
+        (
+            "ts",
+            "class Jar { private _n = 1; get n() { return this._n; } }",
+            "this.target.n }",
+        ),
+        (
+            "ts",
+            "class Jar { constructor(private readonly n: number) {} }",
+            "this.target[\"n\"] }",
+        ),
+        (
+            "ts",
+            "class Jar { constructor(readonly n: number) {} }",
+            "this.target.n }",
+        ),
+        (
+            "ts",
+            "class Jar { static n = 1; getN() { return 1; } }",
+            "this.target.getN() }",
+        ),
+        ("ts", "interface Jar { n: number }", "this.target.n }"),
+        (
+            "ts",
+            "interface Jar { getN: () => number }",
+            "this.target.getN() }",
+        ),
+        ("go", "type Jar struct { n int }", "a.target.n}"),
+        ("go", "type Jar struct { a, N int }", "a.target.N}"),
+        (
+            "go",
+            "type Jar struct { n atomic.Int32 }",
+            "a.target.n.Load()}",
+        ),
+        (
+            "go",
+            "type Jar struct { n *atomic.Int32 }",
+            "a.target.n.Load()}",
+        ),
+        (
+            "go",
+            "type Jar struct{}\nfunc (j *Jar) GetN() int { return 1 }",
+            "a.target.GetN()}",
+        ),
+        (
+            "go",
+            "type Jar interface { GetN() int }",
+            "a.target.GetN()}",
+        ),
+        ("rs", "struct Jar { n: i64 }", "json!(self.0.n)"),
+        (
+            "rs",
+            "struct Jar;\nimpl Jar { fn n(&self) -> i64 { 1 } }",
+            "json!(self.0.n())",
+        ),
+        (
+            "rs",
+            "struct Jar;\nimpl Jar { fn get_n(&self) -> i64 { 1 } }",
+            "json!(self.0.get_n())",
+        ),
+        (
+            "ts",
+            "class Jar { private _n = 1; getN() { return this._n; } }",
+            "this.target.getN() }",
+        ),
+        (
+            "ts",
+            "abstract class Jar { abstract get n(): number; }",
+            "this.target.n }",
+        ),
+    ] {
+        let code = read(lang, "0..3 = 0", "", declaration).expect(declaration);
+        assert!(code.contains(wanted), "{declaration}\n{code}");
+        assert!(code.contains("each test starts with a new Jar"), "{code}");
+        assert!(!code.contains("snapshot"), "{code}");
+        let checked = code.contains("T checked(");
+        assert_eq!(checked, declaration.contains("throws"), "{code}");
+    }
+}
+
+#[test]
+fn variables_without_a_clear_place_are_refused_with_advice() {
+    let missing = "Jar has no field or getter called n. Add a method that returns it";
+    for (lang, declaration, wanted) in [
+        (
+            "java",
+            "class Jar { private int n; }",
+            "Jar keeps n private. Add a method",
+        ),
+        ("java", "class Jar { static int n; }", missing),
+        (
+            "java",
+            "class Jar { int getter; int gettin() { return 1; } }",
+            missing,
+        ),
+        ("java", "class Jar { class Lid { int n; } }", missing),
+        ("kt", "class Jar(n: Int)", missing),
+        ("kt", "class Jar(private val n: Int)", "Jar keeps n private"),
+        (
+            "kt",
+            "class Jar { protected val n = 1 }",
+            "Jar keeps n private",
+        ),
+        (
+            "kt",
+            "class Jar {\n companion object { val n = 1 }\n}",
+            missing,
+        ),
+        ("kt", "class Jar { fun f() { val n = 1 } }", missing),
+        ("ts", "class Jar { #n = 1; }", "Jar keeps #n private"),
+        ("ts", "class Jar { set n(to: number) {} }", missing),
+        ("ts", "class Jar { constructor(n: number) {} }", missing),
+        (
+            "ts",
+            "class Jar { lid: { n: number } = { n: 1 }; }",
+            missing,
+        ),
+        ("go", "type Jar struct { lid struct { n int } }", missing),
+        ("rs", "enum Jar { Full { n: i64 } }", missing),
+        (
+            "rs",
+            "struct Lid;",
+            "Jar is not declared in the file with the comments",
+        ),
+    ] {
+        let e = read(lang, "0..3 = 0", "", declaration).unwrap_err();
+        assert!(e.contains(wanted), "{declaration}\n{e}");
+    }
+    // An action must not run for a look at the state.
+    let m = model("model \"Jar\"\nvar n: 0..3 = 0\naction add:\n    n = 1\n");
+    let source = "// @qedo.model Jar Jar\n// @qedo.action add n\n\
+                  class Jar { boolean n() { return true; } }";
+    let e = bind::generate(&m, "java", source).unwrap_err();
+    assert!(e.contains(missing), "{e}");
+}
+
+#[test]
+fn a_binding_can_name_the_member_or_leave_out_the_variable() {
+    let jar = "class Jar { int count; int n; int size() { return 1; } }";
+    for (member, wanted) in [("count", "target.count)"), ("size", "target.size())")] {
+        let comment = format!("// @qedo.field n {member}\n");
+        let code = read("java", "0..3 = 0", &comment, jar).unwrap();
+        assert!(code.contains(wanted), "{code}");
+    }
+    for (comments, wanted) in [
+        // The very name, not one like it.
+        (
+            "// @qedo.field n Count\n",
+            "Jar has no field or getter called Count",
+        ),
+        (
+            "// @qedo.field m count\n",
+            "m is not one of the variables {\"n\"}",
+        ),
+        (
+            "// @qedo.field n count\n// @qedo.field n n\n",
+            "duplicate directive",
+        ),
+        ("// @qedo.field n count()\n", "invalid"),
+        ("// @qedo.field n\n", "invalid"),
+        (
+            "// @qedo.field n count\n// @qedo.observe see\n",
+            "see already gives every variable",
+        ),
+        ("// @qedo.ignore n\n", "every variable is ignored"),
+        ("// @qedo.ignore\n", "invalid"),
+        ("// @qedo.ignore n n\n", "duplicate"),
+        ("// @qedo.ignore m\n", "m is not one of the variables"),
+        (
+            "// @qedo.ignore n\n// @qedo.field n count\n",
+            "n is ignored, so it needs no field",
+        ),
+    ] {
+        let e = read("java", "0..3 = 0", comments, jar).unwrap_err();
+        assert!(e.contains(wanted), "{comments}{e}");
+    }
+
+    let m = model("model \"Jar\"\nvar n: 0..3 = 0\nvar lid: bool = true\naction put:\n    n = 1\n");
+    let source = "// @qedo.model Jar Jar\n// @qedo.action put put\n// @qedo.ignore lid\n";
+    for (lang, jar) in [
+        ("java", "class Jar { int n; }"),
+        ("kt", "class Jar { val n = 1 }"),
+        ("rs", "struct Jar { n: i64 }"),
+    ] {
+        let code = bind::generate(&m, lang, &format!("{source}{jar}")).unwrap();
+        assert!(code.contains("// Not compared: lid.\n"), "{code}");
+        assert!(!code.contains("\"lid\""), "{code}");
+    }
+    let listed = format!("{source}// @qedo.state n lid\nclass Jar {{ int n; }}");
+    let e = bind::generate(&m, "java", &listed).unwrap_err();
+    assert_eq!(e, "state must list each of {\"n\"} exactly once");
+}
+
+#[test]
+fn go_gives_empty_lists_and_sets_for_nil() {
+    let go = |ty: &str, field: &str| {
+        read("go", ty, "", &format!("type Jar struct {{ n {field} }}")).unwrap()
+    };
+    let set = "set of 1..2 = {}";
+    for (ty, field, wanted) in [
+        ("list of 1..2 max 2 = []", "[]int", "listedJar(a.target.n)"),
+        (set, "[]int", "listedJar(a.target.n)"),
+        (
+            set,
+            "map[int]struct{}",
+            "keysJar(a.target.n, func(struct{}) bool { return true })",
+        ),
+        (
+            set,
+            "map[int]bool",
+            "keysJar(a.target.n, func(in bool) bool { return in })",
+        ),
+        (
+            "map 1..2 to bool = map k in 1..2: true",
+            "map[int]bool",
+            "mappedJar(a.target.n)",
+        ),
+    ] {
+        let code = go(ty, field);
+        assert!(code.contains(&format!("\"n\": {wanted}")), "{code}");
+        let helper = wanted.split('(').next().unwrap();
+        assert_eq!(
+            code.matches(&format!("func {helper}[")).count(),
+            1,
+            "{code}"
+        );
+    }
+    for named in [
+        "type Queue []int\ntype Jar interface { GetN() Queue }",
+        "type Jar struct{}\nfunc (j *Jar) GetN() (n []int) { return nil }",
+    ] {
+        let code = read("go", "list of 1..2 max 2 = []", "", named).unwrap();
+        assert!(code.contains("listedJar(a.target.GetN())"), "{code}");
+    }
+    // Another type is read as it is, and only the values decide.
+    let code = go("map 1..2 to bool = map k in 1..2: true", "scores.Table");
+    assert!(code.contains("\"n\": a.target.n}"), "{code}");
+    // Here nil is `none`.
+    let code = go("(list of 1..2 max 2) or none = none", "[]int");
+    assert!(code.contains("\"n\": a.target.n}"), "{code}");
+}
+
+#[test]
+fn a_test_without_the_state_needs_a_model_with_one_start() {
+    let jar = "class Jar { int n; void reset() {} }";
+    let calls = |comments: &str| read("java", "0..3 = 0", comments, jar).unwrap();
+    assert!(calls("// @qedo.reset reset\n").contains("    target.reset();\n"));
+    for comments in ["", "// @qedo.reset reset\n"] {
+        let e = read("java", "0..3 = any", comments, jar).unwrap_err();
+        assert_eq!(
+            e,
+            "n has several initial values in the model, and nothing sets it in Jar. \
+             Bind a method with a name of its own and a parameter for each variable (`reset`)"
+        );
+    }
+    // One that takes the state comes first.
+    let both = "class Jar { int n; void reset() {} void reset(int n) {} }";
+    let code = read("java", "0..3 = any", "// @qedo.reset reset\n", both).unwrap();
+    assert!(code.contains("target.reset(Math.toIntExact("), "{code}");
+
+    for (lang, jar, wanted) in [
+        (
+            "rs",
+            "struct Jar { n: i64 }\nimpl Jar { fn reset(&mut self) {} }",
+            "let _ = s;\n        self.0.reset();",
+        ),
+        (
+            "ts",
+            "class Jar { n = 1; reset() {} }",
+            "void s;\n    await this.target.reset();",
+        ),
+        (
+            "go",
+            "type Jar struct { n int }\nfunc (j *Jar) reset() {}",
+            "\ta.target.reset()\n",
+        ),
+        (
+            "kt",
+            "class Jar { val n = 1\n fun reset() {} }",
+            "        target.reset()\n",
+        ),
+    ] {
+        let code = read(lang, "0..3 = 0", "// @qedo.reset reset\n", jar).unwrap();
+        assert!(code.contains(wanted), "{code}");
+    }
+
+    let m = model("model \"Jar\"\nvar n: 0..3 = 0\nvar lid: bool = any\naction put:\n    n = 1\n");
+    let source = "// @qedo.model Jar Jar\n// @qedo.action put put\n// @qedo.ignore lid\n";
+    let e = bind::generate(&m, "java", &format!("{source}class Jar {{ int n; }}")).unwrap_err();
+    assert!(
+        e.ends_with("Do not ignore it, or give it one initial value in the model"),
+        "{e}"
+    );
+}
+
+#[test]
+fn variables_that_no_method_takes_can_have_any_type() {
+    let list = "list of 1..2 max 2 = []";
+    let fixed = "class Jar { int[] n; void reset() {} void reset(int[] n) {} }";
+    let code = read("java", list, "// @qedo.reset reset\n", fixed).unwrap();
+    assert!(code.contains("target.reset();"), "{code}");
+    let taken = "class Jar { int[] n; void reset(int[] n) {} }";
+    assert_eq!(
+        read("java", list, "// @qedo.reset reset\n", taken).unwrap_err(),
+        "n: expected integer or boolean state, as reset takes it. \
+         If the model starts in one state, leave out `reset`"
+    );
+}
+
+#[test]
+fn the_order_of_the_variables_is_needed_only_without_names() {
+    let m = model("model \"Jar\"\nvar n: 0..3 = 0\nvar lid: bool = true\naction put:\n    n = 1\n");
+    let bind = |comments: &str, methods: &str| {
+        let source = "// @qedo.model Jar Jar\n// @qedo.action put put\n";
+        let jar = format!("{source}{comments}class Jar {{ int n; boolean lid; {methods} }}");
+        bind::generate(&m, "java", &jar)
+    };
+    let reset = "// @qedo.reset reset\n";
+    let named = bind(reset, "void reset(boolean lid, int n) {}").unwrap();
+    assert!(
+        named.contains("target.reset((boolean) s.state().get(\"lid\"), Math"),
+        "{named}"
+    );
+    let order = "List the variables in that order with `state`";
+    let e = bind(reset, "void reset(int count, boolean shut) {}").unwrap_err();
+    assert!(e.ends_with(order), "{e}");
+    bind(
+        "// @qedo.reset reset\n// @qedo.state n lid\n",
+        "void reset(int count, boolean shut) {}",
+    )
+    .unwrap();
+    let e = bind("// @qedo.observe see\n", "Object[] see() { return null; }").unwrap_err();
+    assert_eq!(
+        e,
+        "see can give several values. List the variables that it gives, in that order, \
+         with `state`, or leave out `observe`"
+    );
+}
+
+#[test]
+fn an_observed_value_of_kotlin_can_be_null() {
+    let see = "// @qedo.observe see\n";
+    let jar = |ty: &str| {
+        let jar = format!("class Jar {{ fun see(): {ty} = 1 }}");
+        read(
+            "kt",
+            if ty == "Int" {
+                "0..3 = 0"
+            } else {
+                "0..3 or none = none"
+            },
+            see,
+            &jar,
+        )
+    };
+    assert!(jar("Int").unwrap().contains("Map<String, Any> {"));
+    assert!(jar("Int?").unwrap().contains("Map<String, Any?> {"));
+}
+
+#[test]
+fn a_member_that_could_be_something_else_is_not_guessed() {
+    let more =
+        |method: &str| format!("Jar has a method {method}, which may do more than return it");
+    let both = |names: &str| format!("Jar has {names}, and it is not clear which one holds it");
+    for (lang, declaration, wanted) in [
+        (
+            "java",
+            "class Jar { boolean n() { return true; } }",
+            more("n"),
+        ),
+        ("go", "type Jar interface { N() int }", more("N")),
+        ("kt", "class Jar { fun n() = 1 }", more("n")),
+        ("ts", "class Jar { n() { return 1; } }", more("n")),
+        ("java", "class Jar { int N; int n_; }", both("N and n_")),
+        (
+            "java",
+            "class Jar { int getN() { return 1; } boolean isN() { return true; } }",
+            both("getN and isN"),
+        ),
+        (
+            "ts",
+            "class Jar { private _n = 0; readonly N = 3; }",
+            both("N and _n"),
+        ),
+        // Not the field of nearly the same name.
+        (
+            "java",
+            "class Jar { private int n; int N = 5; }",
+            "Jar keeps n private".to_owned(),
+        ),
+    ] {
+        let e = read(lang, "0..3 = 0", "", declaration).unwrap_err();
+        assert!(e.contains(&wanted), "{declaration}\n{e}");
+    }
+    for (lang, declaration, wanted) in [
+        ("java", "class Jar { boolean n() { return true; } boolean isN() { return true; } }", "target.isN())"),
+        ("java", "class Jar { private int n; int N = 5; int getN() { return n; } }", "target.getN())"),
+        ("java", "class Jar { int n; int getN() { return n; } }", "target.n)"),
+        ("java", "class Jar { int isN; }", "target.isN)"),
+        ("ts", "class Jar { private n = 0; _n = 0; }", "this.target[\"n\"] }"),
+        ("ts", "class Jar { private _n = 0; get isN() { return this._n; } }", "this.target.isN }"),
+        ("ts", "class Jar { private getN() { return 1; } isN() { return 1; } }", "this.target.isN() }"),
+        ("rs", "struct Jar;\nimpl Jar { fn n(&self) -> bool { true } fn is_n(&self) -> bool { true } }", "json!(self.0.is_n())"),
+    ] {
+        let code = read(lang, "0..3 = 0", "", declaration).expect(declaration);
+        assert!(code.contains(wanted), "{declaration}\n{code}");
+    }
+    let both = "class Jar { private int n; int n() { return n; } int getN() { return 1; } }";
+    let code = read("java", "0..3 = 0", "// @qedo.field n n\n", both).unwrap();
+    assert!(code.contains("target.n())"), "{code}");
+    let hidden = "class Jar { private int count; int getCount() { return 1; } }";
+    let code = read("java", "0..3 = 0", "// @qedo.field n count\n", hidden);
+    assert!(code.unwrap().contains("target.getCount())"));
+    let code = read(
+        "go",
+        "0..3 = 0",
+        "// @qedo.field n N\n",
+        "type Jar interface { N() int }",
+    );
+    assert!(code.unwrap().contains("a.target.N()}"));
+
+    // One member cannot hold two variables.
+    let m = model("model \"Jar\"\nvar n: 0..3 = 0\nvar N: 0..3 = 0\naction put:\n    n = 1\n");
+    let source =
+        "// @qedo.model Jar Jar\n// @qedo.action put put\nclass Jar { int getN() { return 1; } }";
+    assert_eq!(
+        bind::generate(&m, "java", source).unwrap_err(),
+        "the variables n and N would both be read from one member of Jar. \
+         Name another one for one of them (`field`)"
+    );
+}
+
+#[test]
+fn methods_that_a_look_at_the_state_cannot_call_are_passed_over() {
+    for (lang, declaration) in [
+        ("ts", "class Jar { private getN() { return 1; } }"),
+        ("ts", "class Jar { protected getN() { return 1; } }"),
+        ("ts", "class Jar { static getN() { return 1; } }"),
+        ("ts", "class Jar { getN = async () => 1; }"),
+        ("ts", "class Jar { static n = 1; }"),
+        ("java", "class Jar { int getN(int of) { return 1; } }"),
+        ("kt", "class Jar { suspend fun n() = 1 }"),
+        ("java", "class Jar { void n() {} }"),
+        ("ts", "class Jar { *n() {} }"),
+        (
+            "go",
+            "type Jar struct{}\nfunc (j *Jar) N() (int, error) { return 1, nil }",
+        ),
+        (
+            "go",
+            "type Jar struct{}\nfunc (j *Jar) GetN(ctx context.Context) int { return 1 }",
+        ),
+        ("java", "class Jar { static int getN() { return 1; } }"),
+        ("ts", "class Jar { async getN() { return 1; } }"),
+        ("ts", "interface Jar { getN(): Promise<number> }"),
+        (
+            "java",
+            "class Jar { Future<Integer> getN() { return null; } }",
+        ),
+        ("java", "class Jar { <T> T getN() { return null; } }"),
+        ("kt", "class Jar { fun <T> getN(): Int = 1 }"),
+        ("go", "type Jar interface { GetN() ([]int, map[int]int) }"),
+        ("go", "type Jar interface { GetN() (a, b []int) }"),
+        (
+            "rs",
+            "struct Jar;\nimpl Jar { fn n(self: &mut Self) -> i64 { 1 } }",
+        ),
+        ("rs", "struct Jar;\nimpl Jar { fn n(self) -> i64 { 1 } }"),
+        (
+            "rs",
+            "struct Jar;\nimpl Jar { fn n(&mut self) -> i64 { 1 } }",
+        ),
+        ("rs", "struct Jar;\nimpl Jar { fn n() -> i64 { 1 } }"),
+        (
+            "rs",
+            "struct Jar;\nimpl Jar { unsafe fn n(&self) -> i64 { 1 } }",
+        ),
+        (
+            "rs",
+            "struct Jar;\nimpl Jar { fn n<T>(&self) -> i64 { 1 } }",
+        ),
+    ] {
+        let e = read(lang, "0..3 = 0", "", declaration).unwrap_err();
+        assert!(e.contains("a test cannot use it"), "{declaration}\n{e}");
+    }
+    for receiver in ["(&self)", "(self: &Self)", "<'a>(&'a self)"] {
+        let jar = format!("struct Jar;\nimpl Jar {{ fn n{receiver} -> i64 {{ 1 }} }}");
+        assert!(read("rs", "0..3 = 0", "", &jar).is_ok(), "{receiver}");
+    }
+    let own = "type Num atomic.Int32\ntype Jar struct { n Num }";
+    assert!(read("go", "0..3 = 0", "", own)
+        .unwrap()
+        .contains("a.target.n}"));
+}
+
+#[test]
+fn a_method_that_observes_gives_no_wrong_variable_when_one_is_ignored() {
+    let m = model(
+        "model \"Lamp\"\nvar asked: bool = false\nvar lit: bool = false\naction light:\n    lit = true\n",
+    );
+    let source = "// @qedo.model Lamp Lamp\n// @qedo.action light light\n// @qedo.ignore asked\n";
+    let lamp = "class Lamp { Object[] see() { return null; } void reset(boolean a) {} }";
+    let bind = |comments: &str| bind::generate(&m, "java", &format!("{source}{comments}{lamp}"));
+    let e = bind("// @qedo.observe see\n").unwrap_err();
+    assert!(e.starts_with("see can give several values"), "{e}");
+    let listed = bind("// @qedo.observe see\n// @qedo.state lit\n").unwrap();
+    assert!(
+        listed.contains("values.put(\"lit\", snapshot[0]);"),
+        "{listed}"
+    );
+    let both = lamp.replace("boolean a", "boolean asked, boolean lit");
+    let e = bind::generate(&m, "java", &format!("{source}// @qedo.reset reset\n{both}"));
+    let e = e.unwrap_err();
+    assert!(e.ends_with("It cannot take ignored variables"), "{e}");
+    let e = bind("// @qedo.reset reset\n").unwrap_err();
+    assert!(e.contains("its parameters do not have the names"), "{e}");
+}
+
+#[test]
+fn reset_knows_names_that_differ_only_in_style() {
+    let m = model(
+        "model \"Jar\"\nvar the_cap: 0..3 = any\nvar n: 0..3 = any\naction put:\n    n = 1\n",
+    );
+    let source = "// @qedo.model Jar Jar\n// @qedo.action put put\n// @qedo.reset r\n\
+                  class Jar { int n, theCap; void r(int n, int theCap) {} }";
+    let code = bind::generate(&m, "java", source).unwrap();
+    let call = &code[code.find("target.r(").unwrap()..];
+    assert!(call.find("\"n\"") < call.find("\"the_cap\""), "{code}");
 }

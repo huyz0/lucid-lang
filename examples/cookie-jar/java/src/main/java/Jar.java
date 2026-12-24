@@ -10,12 +10,11 @@ class Jar {
     return true;
   }
 
-  void reset(int cookies, int eaten) {
-    this.cookies = cookies;
-    this.eaten = eaten;
+  int getCookies() {
+    return cookies;
   }
 
-  int[] observe() {
-    return new int[] {cookies, eaten};
+  int getEaten() {
+    return eaten;
   }
 }

@@ -11,8 +11,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAccumulator;
 import java.util.concurrent.atomic.LongAdder;
 
@@ -29,7 +31,8 @@ public final class Json {
    * Writes a value from code as the JSON Qedo reads (§8.5 of the spec): a {@link Set} becomes
    * an array in a stable order, a {@link Map} an object (keys that are not strings are written as
    * their JSON text), an enum its name, a record an object, an {@link Optional} its value or
-   * {@code null}. Values of other classes are written with {@code toString()} as a string.
+   * {@code null}, and an {@link AtomicReference} or {@link AtomicBoolean} what it holds. Values
+   * of other classes are written with {@code toString()} as a string.
    */
   public static String write(Object value) {
     StringBuilder out = new StringBuilder();
@@ -47,6 +50,10 @@ public final class Json {
         || v instanceof AtomicInteger || v instanceof AtomicLong || v instanceof LongAdder
         || v instanceof LongAccumulator) {
       out.append(v);
+    } else if (v instanceof AtomicBoolean b) {
+      out.append(b.get());
+    } else if (v instanceof AtomicReference<?> r) {
+      write(out, r.get());
     } else if (v instanceof BigDecimal d) {
       // As a whole number if it is one: 1E+15 is 1000000000000000.
       BigDecimal shortest = d.stripTrailingZeros();
