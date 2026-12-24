@@ -275,7 +275,10 @@ impl Index {
             return None;
         };
         let (b, kind) = match &base.kind {
-            ExprKind::Name(b) => (b, "actor"),
+            // A monitor's own variable hides an actor.
+            ExprKind::Name(b) if self.owner.is_empty() || self.get(&self.owner, b).is_none() => {
+                (b, "actor")
+            }
             // What a module has is not known here: `Lock.A[p]`.
             ExprKind::Field { base, .. } => match &base.kind {
                 ExprKind::Name(b) => (b, "module"),

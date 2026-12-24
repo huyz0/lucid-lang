@@ -802,14 +802,17 @@ struct Rename<'n> {
 struct Names<'n> {
     aliases: &'n BTreeSet<String>,
     rename: Option<Rename<'n>>,
-    /// Local names before and after, innermost last.
-    scope: Vec<(String, String)>,
+    /// Local names before and after, innermost last, and whether a message in
+    /// an event is compared with their value (`for each v`, not `let v`).
+    scope: Vec<(String, String, bool)>,
     /// What the actor or monitor around declares, which keeps its names.
     own: Kinds,
     /// In an event that can bind a copy, as in `on Client[c] sends Ask`.
     binds: bool,
     /// Inside `enabled`, where names in patterns are values.
     asks: bool,
+    /// Inside the message of `A receives M` or `A sends M`.
+    message: bool,
     /// The name `p` of the event around this message, `A[p] receives M`.
     copy: Option<String>,
     /// Collects what an actor uses.
@@ -828,6 +831,7 @@ impl<'n> Names<'n> {
             own: Kinds::new(),
             binds: false,
             asks: false,
+            message: false,
             copy: None,
             uses: None,
             dotted: vec![],
@@ -846,7 +850,7 @@ impl<'n> Names<'n> {
     }
 
     fn local(&self, n: &Ident) -> bool {
-        self.scope.iter().any(|(name, _)| *name == n.name)
+        self.scope.iter().any(|(name, ..)| *name == n.name)
     }
 
     /// Whether `n` is what the actor or monitor around declares.
@@ -870,25 +874,29 @@ impl<'n> Names<'n> {
     }
 
     fn bind(&mut self, n: &mut Ident) {
+        self.bind_as(n, false);
+    }
+
+    fn bind_as(&mut self, n: &mut Ident, compared: bool) {
         if n.name == "_" {
             return;
         }
         let name = n.name.clone();
         self.outside(n);
         self.apart(&name, n);
-        self.scope.push((name, n.name.clone()));
+        self.scope.push((name, n.name.clone(), compared));
     }
 
     fn bind_all(&mut self, names: &mut [Ident]) {
         for n in names {
-            self.bind(n);
+            self.bind_as(n, true);
         }
     }
 
     /// Reports a name given by `with` or `is` that something near `n`, which
     /// was called `old`, has already.
     fn apart(&mut self, old: &str, n: &Ident) {
-        let local = |(name, new): &(String, String)| name != old && *new == n.name;
+        let local = |(name, new, _): &(String, String, bool)| name != old && *new == n.name;
         let taken = self.scope.iter().any(local) || self.own.contains_key(&n.name);
         if old != n.name && taken {
             let message = format!(
@@ -1135,7 +1143,7 @@ impl<'n> Names<'n> {
     fn params(&mut self, params: &mut [Param]) {
         for p in params {
             self.ty(&mut p.ty);
-            self.bind(&mut p.name);
+            self.bind_as(&mut p.name, true);
         }
     }
 
@@ -1200,7 +1208,9 @@ impl<'n> Names<'n> {
             }
             StmtKind::Let { names, value } => {
                 self.expr(value);
-                self.bind_all(names);
+                for n in names {
+                    self.bind(n);
+                }
             }
             StmtKind::Spawn(Expr {
                 kind: ExprKind::Call { callee, args },
@@ -1284,7 +1294,7 @@ impl<'n> Names<'n> {
         self.expect_dotted(e, !self.asks);
         match &mut e.kind {
             ExprKind::Name(n) if self.asks && n.name != "_" => self.name(n),
-            ExprKind::Name(n) if self.copy.as_ref() == Some(&n.name) => self.name(n),
+            ExprKind::Name(n) if self.message && self.compared(n) => self.name(n),
             ExprKind::Name(n) => {
                 self.uses(|uses| {
                     uses.matched.insert(n.name.clone());
@@ -1312,6 +1322,12 @@ impl<'n> Names<'n> {
         }
     }
 
+    /// Whether a message is compared with the value of `n`, whatever it is.
+    fn compared(&self, n: &Ident) -> bool {
+        let local = self.scope.iter().rev().find(|(name, ..)| *name == n.name);
+        local.is_some_and(|l| l.2) || self.copy.as_ref() == Some(&n.name)
+    }
+
     /// Notes `Lock.x` in a pattern, which has to be declared.
     fn expect_dotted(&mut self, e: &mut Expr, matched: bool) {
         self.join(e);
@@ -1329,8 +1345,9 @@ impl<'n> Names<'n> {
             } => {
                 let copy = self.who(subject);
                 let copy = std::mem::replace(&mut self.copy, copy);
+                let was = std::mem::replace(&mut self.message, true);
                 self.pattern(message);
-                self.copy = copy;
+                (self.message, self.copy) = (was, copy);
             }
             ExprKind::Seq { kind, lhs, rhs } => {
                 self.event(lhs);
@@ -1355,8 +1372,12 @@ impl<'n> Names<'n> {
             ExprKind::Index { base, index } => {
                 let other =
                     matches!(&base.kind, ExprKind::Name(n) if self.owned(n) || self.local(n));
-                let copy = match &index.kind {
-                    ExprKind::Name(n) if !other => Some(n.name.clone()),
+                let copy = match (&base.kind, &index.kind) {
+                    (ExprKind::Name(b), ExprKind::Name(n))
+                        if !other && self.inside(b) == Some(Kind::Actor) =>
+                    {
+                        Some(n.name.clone())
+                    }
                     _ => None,
                 };
                 self.expr(base);

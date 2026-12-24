@@ -431,6 +431,11 @@ monitor "w":
         s = 2
     on Lock.A[l] receives Hi(n: l):
         assert l == 1
+monitor "own":
+    var A: map 1..2 to B = {i: B for i in 1..2}
+    var u: 1..2 = 1
+    on A[u] receives Hi(n: u):
+        assert u == 1
 "#;
     let groups = resolve(source).unwrap();
     let uses = |at: usize| {
@@ -450,6 +455,9 @@ monitor "w":
     assert_eq!(uses(find("s: 0..2")), Some(read));
     let own = vec![find("(n: l") + 4, find("l == 1")];
     assert_eq!(uses(find("A[l]") + 2), Some(own));
+    // `A` is a variable here, so only the message sets a name.
+    assert_eq!(uses(find("u: 1..2")), Some(vec![find("A[u]") + 2]));
+    assert_eq!(uses(find("(n: u") + 4), Some(vec![find("u == 1")]));
     assert_eq!(uses(find("A[r]") + 2), Some(vec![find("s = r") + 4]));
 }
 
