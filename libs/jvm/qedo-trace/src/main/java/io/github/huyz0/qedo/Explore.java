@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
@@ -454,7 +455,7 @@ public final class Explore {
           .sorted(Comparator.comparing(Json.RawJson::text)).toList());
     }
     if (value instanceof Map<?, ?> fields) {
-      Map<Object, Object> out = new LinkedHashMap<>();
+      Map<Object, Object> out = new TreeMap<>();
       fields.forEach((name, field) -> out.put(name, new Json.RawJson(sorted(field))));
       return Json.write(out);
     }

@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -462,6 +463,12 @@ class ExploreTest {
     }
     // A set may be written in any order.
     Explore.check(with.apply(List.of(List.of(List.of(1, 2), List.of(3)), List.of(List.of(3), List.of(2, 1)))), draws, FINE);
+    // So may the keys of a map.
+    var map = new LinkedHashMap<>(Map.of("a", 1));
+    map.put("b", 2);
+    var turned = new LinkedHashMap<>(Map.of("b", 2));
+    turned.put("a", 1);
+    Explore.check(with.apply(List.of(map, turned)), draws, FINE);
   }
 
   /** An answer that is not one is never a pass. */
