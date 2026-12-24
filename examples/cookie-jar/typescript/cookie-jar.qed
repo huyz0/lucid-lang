@@ -1,0 +1,15 @@
+@location("jar.ts")
+model "Jar"
+
+var cookies: 0..3 = 3
+var eaten: 0..3 = 0
+
+actor Kid count 2:
+    action take:
+        when cookies > 0
+        cookies -= 1
+        eaten += 1
+
+done when cookies == 0
+
+expect "no cookie goes missing": always cookies + eaten == 3

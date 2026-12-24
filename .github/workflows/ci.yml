@@ -131,6 +131,14 @@ jobs:
         run: gradle -p tools/lower/cases/kotlin classes
       - name: Check the verdicts
         run: python3 tools/lower/check.py target/release/qedo
+      # Rust 1.101 changed how its output shows a Box.
+      - name: Check the verdicts for Rust with an older compiler
+        env:
+          RUSTUP_TOOLCHAIN: 1.97.0
+          CARGO_TARGET_DIR: ${{ runner.temp }}/older
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal
+          python3 tools/lower/check.py target/release/qedo rust
 
   # The React renderer, the qedo-render command and the demo page.
   web:
@@ -222,6 +230,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/docs/package-lock.json
       - run: cargo build --release --locked -p qedo-checker
+      - name: Install Z3 for the proofs on the pages
+        run: sudo apt-get update && sudo apt-get install -y z3
       - name: Build and test the documentation
         working-directory: web/docs
         env:
@@ -231,6 +241,12 @@ jobs:
           npm run build
           npm run typecheck
           npm test
+      - name: Run the code of the lessons
+        env:
+          QEDO: ${{ github.workspace }}/target/release/qedo
+        run: |
+          (cd web && npm ci && npm run build -w qedo-trace)
+          sh examples/cookie-jar/test.sh go rust typescript
 
   # The oldest Rust that Cargo.toml promises, and known problems in what the
   # published packages depend on.
@@ -392,6 +408,8 @@ jobs:
           gradle-version: "8.14.3"
       - name: Build the checker
         run: cargo build --release -p qedo-checker
+      - name: Run the code of the lessons
+        run: sh ../../examples/cookie-jar/test.sh java kotlin
       - name: Tests and coverage
         run: gradle check
       - name: One command runs every generated test of the bank

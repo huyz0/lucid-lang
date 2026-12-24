@@ -1,0 +1,132 @@
+---
+slug: /learn/remembering
+sidebar_label: 3. Remembering things
+---
+
+# Remembering things
+
+So far our jar only knew a number. This one has flavours and a lid, and Ana remembers what she has tried.
+
+## A jar with flavours
+
+Read the first lines slowly. Each `var` remembers a different kind of thing:
+
+```qedo title="three-flavours.qed"
+model "Three flavours"
+
+type Flavour = chocolate | vanilla | lemon
+
+var jar: map Flavour to 0..2 = {chocolate: 2, vanilla: 1, lemon: 1}
+var open: bool = false
+var tried: set of Flavour = {}
+
+action OpenLid:
+    when not open
+    open = true
+
+action EatChocolate:
+    when open and jar[chocolate] > 0
+    jar[chocolate] -= 1
+    tried = with(tried, chocolate)
+    open = false
+
+action EatLemon:
+    when open and jar[lemon] > 0
+    jar[lemon] -= 1
+    tried = with(tried, lemon)
+    open = false
+
+action Refill:
+    when jar[chocolate] == 0 and jar[lemon] == 0
+    jar = {chocolate: 2, vanilla: 1, lemon: 1}
+
+expect "Ana never tries lemon": always lemon not in tried
+```
+
+- `type Flavour = chocolate | vanilla | lemon` makes a new kind of value. The `|` means “or”: a flavour is chocolate, or vanilla, or lemon, and nothing else.
+- `jar` is a **map**. For each flavour it remembers a number from 0 to 2. `jar[lemon]` is the number of lemon cookies.
+- `open` is a **bool**. It is `true` or `false`, like a lid that is open or shut.
+- `tried` is a **set**: a bag of different things. It starts empty, which you write as `{}`. `with(tried, lemon)` is the same bag with `lemon` in it. Each flavour can be in the bag only once.
+
+## Does Ana try lemon?
+
+Ana says that she never touches lemon cookies. The rule at the end writes that down, and Qedo checks it:
+
+<div className="story">
+
+```text
+✗ "Ana never tries lemon" fails after 2 steps:
+  0. initial state: jar = {chocolate: 2, vanilla: 1, lemon: 1}, open = false, tried = {}
+  1. OpenLid: open = true
+  2. EatLemon: jar = {chocolate: 2, vanilla: 1, lemon: 0}, open = false, tried = {lemon}
+```
+
+</div>
+
+Caught! (To watch it in Studio, choose **Replay** beside the rule, then press the play button.) The lid opens, a lemon cookie disappears, and `lemon` is in the bag.
+
+## Which kind do I need?
+
+| I want to remember…           | Write                                  | For example                      |
+| ----------------------------- | -------------------------------------- | -------------------------------- |
+| a number                      | `var cookies: 0..3 = 3`                | how many cookies are left        |
+| yes or no                     | `var open: bool = false`               | whether the lid is open          |
+| one of a few choices          | `var best: Flavour = lemon`            | somebody’s favourite flavour     |
+| one of a few choices, or none | `var last: Flavour or none = none`     | what was eaten last, if anything |
+| something about each of them  | `var jar: map Flavour to 0..2 = …`     | how many cookies of each flavour |
+| some of them, in no order     | `var tried: set of Flavour = {}`       | the flavours that Ana has tried  |
+| some of them, in order        | `var next: list of Flavour max 3 = []` | which cookies to bake next       |
+
+`[]` is an empty list, and `max 3` means that it has room for three.
+
+Remember only what matters. Qedo looks at every state, so each extra `var` gives it more to do. Small numbers help too: a rule that breaks with 1000 cookies often breaks with 3 as well.
+
+## When you don’t know
+
+Somebody hands you a jar, and you can’t see inside. Write `any`, and Qedo tries every number that it could start with:
+
+```qedo title="mystery-jar.qed"
+model "Mystery jar"
+
+var cookies: 0..3 = any
+
+action Eat:
+    when cookies > 0
+    cookies -= 1
+
+done when cookies == 0
+
+expect "there is a cookie at the start": cookies > 0
+```
+
+`done when cookies == 0` says that an empty jar is a good ending, so Qedo doesn’t call it a deadlock.
+
+This rule has no word such as `always` before `cookies > 0`, so it is only about the start. It fails at once, because one of the jars is empty:
+
+<div className="story">
+
+```text
+✗ "there is a cookie at the start" fails after 0 steps:
+  0. initial state: cookies = 0
+```
+
+</div>
+
+## Try it yourself
+
+1. In the jar with flavours, nobody can eat vanilla yet. Add an action `EatVanilla`.
+2. Change the rule to `expect "Ana has not tried everything": always len(tried) < 3`. `len` counts what is in the bag. Is the rule true without `EatVanilla`? And with it?
+
+<details>
+<summary>Answers</summary>
+
+1. Copy `EatLemon`, and change its name and every `lemon` to `vanilla`.
+2. Without it, yes: nobody can try vanilla. With it, no: Ana can now try all three.
+
+</details>
+
+## Next
+
+`EatChocolate` and `EatLemon` are almost the same. In [making things happen](happen.mdx) you learn to write such actions once.
+
+Full details: [every type](../generated/language.md#types-and-values), [ways to start](../generated/language.md#variables-constants-initial-states) and [built-in functions such as `len` and `with`](../generated/language.md#built-ins).

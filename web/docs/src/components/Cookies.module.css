@@ -1,0 +1,82 @@
+/* The colours of the icon: blue, orange and red. */
+.figure {
+  margin: 1.5rem 0;
+}
+.figure figcaption {
+  color: var(--ifm-color-content-secondary);
+  font-size: 0.9rem;
+}
+.states,
+.parts {
+  display: grid;
+  gap: 0.75rem;
+  list-style: none;
+  margin: 0 0 0.6rem;
+  padding: 0;
+}
+.states {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.states > li,
+.parts > li {
+  background: var(--ifm-background-surface-color);
+  border: 1px solid var(--qedo-line);
+  border-radius: 8px;
+  margin: 0 !important; /* over the space between list items in a text */
+}
+.states li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 1rem 0.5rem;
+  text-align: center;
+}
+.step {
+  color: var(--ifm-color-primary);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.jar {
+  width: 76px;
+}
+.glass {
+  fill: var(--ifm-background-color);
+  stroke: #3b7ae0;
+  stroke-width: 3;
+}
+.lid {
+  fill: #e5526b;
+}
+.cookie {
+  fill: #f59e2e;
+}
+.chip {
+  fill: #6b3a12;
+}
+.parts {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 1.5rem 0;
+}
+.parts li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  border-top: 4px solid #3b7ae0;
+  padding: 1rem;
+}
+.parts li:nth-child(2) {
+  border-top-color: #f59e2e;
+}
+.parts li:nth-child(3) {
+  border-top-color: #e5526b;
+}
+@media (max-width: 600px) {
+  .states {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .parts {
+    grid-template-columns: 1fr;
+  }
+}

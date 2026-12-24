@@ -3,6 +3,7 @@
 mod account;
 mod atomic;
 mod bank;
+mod boxes;
 mod generic;
 mod missing;
 mod shared;

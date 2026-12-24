@@ -1,0 +1,13 @@
+# Written by qedo and the build tools.
+binding.*
+binding_test.go
+*Binding.java
+*Binding.kt
+generated/
+tests.json
+node_modules/
+package-lock.json
+target/
+Cargo.lock
+build/
+.gradle/
