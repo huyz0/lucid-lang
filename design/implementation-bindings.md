@@ -84,11 +84,12 @@ ones:
 qedo bind jar.qed -o binding_test.go --check
 ```
 
-With `--check` nothing is written. The command exits with 0 when the file is up
-to date and 1 when it is missing or old. Line endings don't matter, but other
-changes do, so exclude adapters from your formatter. This repository
-takes the second approach. The checker integration test invokes the executable
-and compares every generated bank file, normalizing platform line endings.
+With `--check` nothing is written. The command exits with 0 when the file is
+up to date, 1 when it is missing or old, and 2 when it is not an adapter. Line
+endings don't matter, but other changes do, so exclude adapters from your
+formatter. This repository takes the second approach. The checker integration
+test invokes the executable and compares every generated bank file, normalizing
+platform line endings.
 
 The model parser reports model errors first. Malformed directives report their
 source line. A mismatched action list reports both expected and bound names.
