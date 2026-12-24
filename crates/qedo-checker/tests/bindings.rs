@@ -839,6 +839,13 @@ fn a_model_name_becomes_a_name_in_code() {
     let source = "// @qedo.model _3_jars Jar\n// @qedo.state n\n// @qedo.reset reset\n\
                   // @qedo.observe see\n// @qedo.action put put\n";
     assert!(bind::generate(&m, "rs", source).is_ok());
+
+    let m = model("model \"Jar-2\"\nvar n: 0..9 = 0\naction put:\n    n = 1\n");
+    let named = |name: &str| bind::generate(&m, "rs", &source.replace("_3_jars", name));
+    assert!(named("Jar_2").is_ok());
+    for name in ["Jar", "Jar-2"] {
+        assert_eq!(named(name).unwrap_err(), "expected model Jar_2");
+    }
 }
 
 #[test]

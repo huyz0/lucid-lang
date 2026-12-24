@@ -116,12 +116,6 @@ pub(super) struct Host {
 }
 
 impl Host {
-    /// There are no parsers here.
-    #[cfg(all(target_family = "wasm", not(feature = "sources")))]
-    pub fn find(_: &str, _: &[&str], _: &str) -> Result<Option<Self>, String> {
-        Ok(None)
-    }
-
     /// Every method of that name.
     pub fn methods(&self, name: &str) -> &[Method] {
         self.methods.get(name).map_or(&[], Vec::as_slice)

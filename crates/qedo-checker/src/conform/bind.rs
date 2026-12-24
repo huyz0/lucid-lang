@@ -51,7 +51,7 @@ pub(super) fn parse_contract<'a>(
             ["default" | "include" | "part" | "yield" | "commit" | "var" | "actor" | "enabled"
             | "ensures" | "unchanged" | "done" | "invariant" | "possible", ..] => continue,
             ["model", name, host] if c.host.is_empty() && ident(host) => {
-                if *name != model.name && *name != word(&model.name) {
+                if *name != word(&model.name) {
                     return Err(format!("line {}: expected model {}", i + 1, model.name));
                 }
                 c.host = host;
@@ -122,7 +122,11 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
     #[cfg(not(target_family = "wasm"))]
     let source = &source[super::project::scope(lang, source, &word(&m.name))?];
     let mut c = parse(m, source)?;
+    #[cfg(any(not(target_family = "wasm"), feature = "sources"))]
     let host = Host::find(lang, code, c.host)?.unwrap_or_default();
+    // There are no parsers here.
+    #[cfg(all(target_family = "wasm", not(feature = "sources")))]
+    let (host, _) = (Host::default(), code);
     if host.generic && matches!(lang, "go" | "rs" | "kt") {
         return Err(format!(
             "{} has type or lifetime parameters. Bind a type without them, such as a small one that holds it",
