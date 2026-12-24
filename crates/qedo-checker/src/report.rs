@@ -65,7 +65,7 @@ fn small_graph(g: &explore::Graph) -> Option<StateGraph> {
 
 impl Report {
     /// A model that could not be checked.
-    fn failed(model: Model, error: String) -> Report {
+    pub(crate) fn failed(model: Model, error: String) -> Report {
         Report {
             error: Some(error),
             model,

@@ -624,8 +624,8 @@ pub struct DiskOptions {
     pub dir: std::path::PathBuf,
     /// Continue from the checkpoint in `dir` instead of starting over.
     pub resume: bool,
-    /// How often to write a checkpoint. One is also written when a stop
-    /// signal (a time limit) ends the search.
+    /// How often to write a checkpoint. One is also written at the start, and
+    /// when a stop signal (a time limit) ends the search.
     pub every: std::time::Duration,
     /// Identifies the model and settings: a checkpoint written for another
     /// is refused.
@@ -2040,7 +2040,7 @@ impl<'o> Checkpoints<'o> {
         all_steps: bool,
     ) -> Result<(Builder<'m>, usize, Checkpoints<'o>), String> {
         let dir = &d.dir;
-        let checkpoint = dir.join("checkpoint.bin");
+        let checkpoint = dir.join(crate::checkpoint::FILE);
         let mut c = Checkpoints {
             d,
             last: std::time::Instant::now(),
@@ -2055,11 +2055,16 @@ impl<'o> Checkpoints<'o> {
             crate::checkpoint::verify(open().map_err(err)?).map_err(err)?;
             let (mut b, done) =
                 Builder::load(m, init, &mut In(open().map_err(err)?), d.model, dir).map_err(err)?;
-            c.notes.push(format!(
-                "resumed from a checkpoint with {} states, {} of them explored",
-                crate::report::group(b.g.states.len()),
-                crate::report::group(done)
-            ));
+            c.notes.push(match done {
+                0 => {
+                    "started over, because the earlier run had not saved any explored states".into()
+                }
+                _ => format!(
+                    "resumed from a checkpoint with {} states, {} of them explored",
+                    crate::report::group(b.g.states.len()),
+                    crate::report::group(done)
+                ),
+            });
             b.g.claim = Some(claim);
             return Ok((b, done, c));
         }
@@ -2079,6 +2084,8 @@ impl<'o> Checkpoints<'o> {
         let steps = b.keep_steps || all_steps;
         b.g.store_in(dir, steps).map_err(err)?;
         b.g.claim = Some(claim);
+        // Even a run that ends before a checkpoint is due can be resumed.
+        c.save(&b, 0);
         Ok((b, 0, c))
     }
 
@@ -2096,7 +2103,7 @@ impl<'o> Checkpoints<'o> {
             b.save(&mut o, self.d.model, done)?;
             let f = o.finish()?.into_inner().map_err(|e| e.into_error())?;
             f.sync_all()?;
-            std::fs::rename(&tmp, self.d.dir.join("checkpoint.bin"))
+            std::fs::rename(&tmp, self.d.dir.join(crate::checkpoint::FILE))
         };
         if let Err(e) = write() {
             let _ = std::fs::remove_file(&tmp);

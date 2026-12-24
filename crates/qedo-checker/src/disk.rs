@@ -151,9 +151,18 @@ pub fn claim(dir: &Path) -> std::io::Result<Claim> {
         .open(dir.join("lock"))?;
     match file.try_lock() {
         Err(std::fs::TryLockError::WouldBlock) => {
-            Err(std::io::Error::other("another run is using this directory"))
+            let why = "another run is using this directory";
+            Err(std::io::Error::new(std::io::ErrorKind::ResourceBusy, why))
         }
         _ => Ok(Claim(file)),
+    }
+}
+
+/// Removes the checkpoint in `dir`, unless a run is using it. A checkpoint
+/// that cannot be removed is reported by the run that starts there.
+pub fn forget(dir: &Path) {
+    if let Ok(_claim) = claim(dir) {
+        let _ = std::fs::remove_file(dir.join(crate::checkpoint::FILE));
     }
 }
 
