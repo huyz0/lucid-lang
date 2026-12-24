@@ -2240,18 +2240,48 @@ fn starts_with_a_value_of_its_type() {
         (
             "set of bool",
             vec!["{}", "{b}"],
-            vec!["{0}", "{n}", "{none}"],
+            vec![
+                "{0}", "{n}", "{none}", "[b]", "{b: 1}", "(b, b)", "none", "b",
+            ],
         ),
-        ("(bool, 0..7)", vec!["(b, n)"], vec!["(n, n)", "(b, b)"]),
+        (
+            "(bool, 0..7)",
+            vec!["(b, n)"],
+            vec!["(n, n)", "(b, b)", "(b, n, n)", "(b, n) if b else none"],
+        ),
+        (
+            "(bool, bool)",
+            vec!["(b, b)"],
+            vec!["(b, b, b)", "[b, b]", "{0: b, 1: b}", "{b}"],
+        ),
+        (
+            "set of (bool, bool)",
+            vec!["{(b, b)}"],
+            vec!["{(b, b, b)}", "{[b, b]}", "{(b, b), (b, b, b)}"],
+        ),
         (
             "map 1..2 to bool",
             vec!["{1: b, 2: true}"],
-            vec!["{1: b, 2: 1}"],
+            vec![
+                "{1: b, 2: 1}",
+                "{1: b}",
+                "{1: b, 2: b, 3: b}",
+                "[b, b, b]",
+                "{1, 2}",
+            ],
         ),
         (
             "list of bool max 2",
             vec!["[]", "[b]"],
-            vec!["[0]", "[b, n]"],
+            vec![
+                "[0]",
+                "[b, n]",
+                "[b, b, b]",
+                "{}",
+                "{b}",
+                "{true: 1}",
+                "(b, b)",
+            ],
         ),
     ];
     let start = ["starts like simple.qed"];
@@ -2274,4 +2304,49 @@ fn starts_with_a_value_of_its_type() {
     );
     let what = "simple.qed, line 1: `refines` does not support a choice from this type";
     assert_eq!(refused.map(|_| ()), Err(what.into()));
+}
+
+/// The same where the meaning is a variable, whose type says more.
+#[test]
+fn starts_with_a_value_of_another_type() {
+    let types = [
+        "set of bool",
+        "list of bool max 2",
+        "map 0..1 to bool",
+        "map 0..2 to bool",
+        "(bool, bool)",
+        "(bool, bool, bool)",
+        "(set of bool) or none",
+        "set of (bool or none)",
+        "map 0..1 to (list of bool max 1)",
+        "map 0..1 to (set of bool)",
+    ];
+    // What is also a value of another of these types.
+    let fits = |ty: &str, of: &str| {
+        ty == of
+            || ty == "set of bool"
+                && ["(set of bool) or none", "set of (bool or none)"].contains(&of)
+    };
+    for of in types {
+        for ty in types {
+            let global = |ty: &str| format!("var v: {ty} = any\n");
+            let own = |ty: &str| format!("actor C count 1:\n    var v: {ty} = any\n");
+            let several = |ty: &str| format!("actor C count 2:\n    var v: {ty} = any\n");
+            let small = [of, ty].iter().all(|t| t.starts_with('('));
+            for (i, model) in [&global as &dyn Fn(&str) -> String, &own, &several]
+                .iter()
+                .enumerate()
+            {
+                if i == 2 && !small {
+                    continue;
+                }
+                let src = format!("{}refines \"simple.qed\"\ndone when true\n", model(ty));
+                let failed = match fits(ty, of) {
+                    true => vec![],
+                    false => vec!["starts like simple.qed"],
+                };
+                assert_eq!(failures(&model(of), &src), failed, "{of} <- {src}");
+            }
+        }
+    }
 }

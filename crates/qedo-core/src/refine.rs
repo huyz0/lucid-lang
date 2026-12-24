@@ -155,13 +155,22 @@ fn refines_within(
         let message = format!("{}: {}", path.value, error.message);
         return Err(Diagnostic::error(path.span, message));
     }
-    let known = declared(&parsed.model);
+    let known = can_mean(&parsed.model);
     let mut all = means.to_vec();
     for (name, _) in &mut all {
         name.name = format!("{}.{}", within.module, name.name);
     }
-    for (name, now) in &within.names {
-        if *name != now.name && known.contains(name) && given(&all, name).is_none() {
+    for Placed {
+        name,
+        is_actor,
+        now,
+    } in &within.names
+    {
+        // An actor is the same as one of the same name, and nothing else.
+        let same = known
+            .get(name.as_str())
+            .is_some_and(|actor| !actor || *is_actor);
+        if *name != now.name && same && given(&all, name).is_none() {
             let name = Ident {
                 name: name.clone(),
                 span: path.span,
@@ -307,6 +316,31 @@ fn fixed(item: &Item) -> Vec<String> {
         _ => {}
     }
     names
+}
+
+/// Which model a value is from.
+#[derive(Clone, Copy, PartialEq)]
+enum By {
+    /// The simpler one, which makes only values of the right kind.
+    Simple,
+    /// The detailed one, so it can be anything.
+    Detailed,
+    /// The detailed one, but of the same kind: the same sort of collection, with
+    /// the same sort of values in it.
+    Alike,
+}
+
+/// The names of a model that a `refines` can give a meaning, and whether each
+/// is an actor. The others keep their own, whatever goes by that name in the
+/// detailed model.
+fn can_mean(model: &Model) -> BTreeMap<&str, bool> {
+    let names = model.items.iter().filter_map(|item| match &item.kind {
+        ItemKind::Const { name, .. } => Some((name, false)),
+        ItemKind::Var(v) => Some((&v.name, false)),
+        ItemKind::Actor(a) => Some((&a.name, true)),
+        _ => None,
+    });
+    names.map(|(n, actor)| (n.name.as_str(), actor)).collect()
 }
 
 /// Every name that expressions of a model can use.
@@ -902,6 +936,26 @@ impl Simple<'_> {
         [own, there]
     }
 
+    /// Whether a variable means just a variable of the detailed model whose type
+    /// is of the same kind all through. The checker holds that one to its type.
+    fn typed_alike(&self, v: &Var) -> bool {
+        let field = |e: &Expr| match &e.kind {
+            ExprKind::Field { base, .. } => matches!(base.kind, ExprKind::Name(_)),
+            _ => false,
+        };
+        let var = match &v.meaning.kind {
+            ExprKind::Name(n) => self.detailed.is_var(&n.name),
+            ExprKind::Quantifier {
+                kind: QuantKind::Map,
+                body,
+                ..
+            } => v.actor.is_some() && field(body),
+            _ => v.actor.is_some() && field(&v.meaning),
+        };
+        let [own, there] = self.meant(v);
+        var && own.is_some() && own == there
+    }
+
     /// An error if a variable that can have ids or other values means copies
     /// in place of the ids. A rule could not tell then why two values differ.
     fn copies_among_others(&self) -> Res<()> {
@@ -1430,7 +1484,13 @@ impl Simple<'_> {
                     self.binary(BinaryOp::In, value, set)
                 }
             }
-            Some(Init::Any(_)) | None => return self.fits(&var.ty, value, true),
+            Some(Init::Any(_)) | None => {
+                let by = match self.typed_alike(var) {
+                    true => By::Alike,
+                    false => By::Detailed,
+                };
+                return self.fits(&var.ty, value, by);
+            }
         }))
     }
 
@@ -2245,7 +2305,7 @@ impl Simple<'_> {
                 AssignOp::Sub => (self.binary(BinaryOp::Sub, old, value), Some(Kind::Number)),
             };
             // A step of the simpler model keeps to its types.
-            if let Some(fits) = self.fits(ty, new.clone(), false)? {
+            if let Some(fits) = self.fits(ty, new.clone(), By::Simple)? {
                 path.parts.push(Part::Holds(fits));
             }
             let stored = self.stored(ty, kind.as_ref(), &new);
@@ -2510,25 +2570,70 @@ impl Simple<'_> {
     }
 
     /// The condition for a value to be in a type, if there is one to check.
-    /// `foreign` is a value that the simpler model did not make, so it can
-    /// have another type.
-    fn fits(&mut self, ty: &TypeExpr, value: Expr, foreign: bool) -> Res<Option<Expr>> {
+    fn fits(&mut self, ty: &TypeExpr, value: Expr, by: By) -> Res<Option<Expr>> {
         let (ty, def) = self.resolve(ty);
+        let shape = match by {
+            By::Detailed => self.again(&ty, &value),
+            By::Simple | By::Alike => None,
+        };
+        let shape = shape.map(|same| self.eq(same, value.clone()));
+        let fits = self.parts_fit(&ty, def, value, by)?;
+        let both: Vec<_> = shape.into_iter().chain(fits).collect();
+        Ok((!both.is_empty()).then(|| self.all_of(both)))
+    }
+
+    /// The same set, list, map or tuple, put together again from its parts.
+    /// Only a value of that kind equals this: a list is no set, and
+    /// `(t[0], t[1])` has two parts.
+    fn again(&mut self, ty: &TypeExpr, value: &Expr) -> Option<Expr> {
+        let (kind, like) = match &ty.kind {
+            TypeKind::Set(_) => (CollectionKind::Set, "x"),
+            TypeKind::List { .. } => (CollectionKind::List, "x"),
+            TypeKind::Map { .. } => (CollectionKind::Map, "k"),
+            TypeKind::Tuple(ts) => {
+                let part = |(i, _)| self.index(value.clone(), self.mk(ExprKind::Int(i)));
+                let parts = (0..).zip(ts).map(part).collect();
+                return Some(self.mk(ExprKind::Tuple(parts)));
+            }
+            _ => return None,
+        };
+        let part = self.new_name(like);
+        let at = self.name(&part.name);
+        let of = matches!(kind, CollectionKind::Map);
+        let of = of.then(|| Box::new(self.index(value.clone(), at.clone())));
+        Some(self.mk(ExprKind::Comprehension {
+            kind,
+            element: Box::new(at),
+            value: of,
+            names: vec![part],
+            domain: Box::new(value.clone()),
+            filter: None,
+        }))
+    }
+
+    /// The conditions for the parts of a value to be in the types of a type.
+    fn parts_fit(
+        &mut self,
+        ty: &TypeExpr,
+        def: Option<TypeDef>,
+        value: Expr,
+        by: By,
+    ) -> Res<Option<Expr>> {
         Ok(match &ty.kind {
             TypeKind::Range { .. } => {
-                let range = self.values(&ty)?;
-                Some(self.within(&ty, value, range))
+                let range = self.values(ty)?;
+                Some(self.within(ty, value, range))
             }
             TypeKind::Optional(_) if matches!(value.kind, ExprKind::None) => None,
             TypeKind::Optional(t) => {
                 let (one, none) = self.comparable(value.clone(), self.mk(ExprKind::None));
                 let none = self.eq(one, none);
-                let fits = self.fits(t, value, foreign)?;
+                let fits = self.fits(t, value, by)?;
                 fits.map(|fits| self.binary(BinaryOp::Or, none, fits))
             }
             TypeKind::Set(t) => {
                 let x = self.new_name("x");
-                let fits = self.fits(t, self.name(&x.name), foreign)?;
+                let fits = self.fits(t, self.name(&x.name), by)?;
                 fits.map(|fits| self.over(QuantKind::All, x, value, fits))
             }
             TypeKind::Map { key, value: t } => {
@@ -2537,7 +2642,7 @@ impl Simple<'_> {
                 let k = self.new_name("k");
                 let at = self.name(&k.name);
                 let known = self.within(key, at.clone(), keys.clone());
-                let fits = self.fits(t, self.index(value.clone(), at), foreign)?;
+                let fits = self.fits(t, self.index(value.clone(), at), by)?;
                 let known = self.all_of([known].into_iter().chain(fits).collect());
                 let known = self.over(QuantKind::All, k, value.clone(), known);
                 let k = self.new_name("k");
@@ -2560,7 +2665,7 @@ impl Simple<'_> {
                 let len = self.call("len", vec![value.clone()]);
                 let len = self.binary(BinaryOp::Le, len, max);
                 let x = self.new_name("x");
-                let fits = self.fits(elem, self.name(&x.name), foreign)?;
+                let fits = self.fits(elem, self.name(&x.name), by)?;
                 let items = fits.map(|fits| self.over(QuantKind::All, x, value, fits));
                 Some(self.all_of([len].into_iter().chain(items).collect()))
             }
@@ -2568,27 +2673,27 @@ impl Simple<'_> {
                 let mut parts = vec![];
                 for (i, t) in (0..).zip(ts) {
                     let part = self.index(value.clone(), self.mk(ExprKind::Int(i)));
-                    parts.extend(self.fits(t, part, foreign)?);
+                    parts.extend(self.fits(t, part, by)?);
                 }
                 (!parts.is_empty()).then(|| self.all_of(parts))
             }
             TypeKind::Named(n) if self.actors.contains_key(&n.name) => {
                 let copies = self.actors[&n.name].clone();
                 Some(match copies.set {
-                    Some(set) => self.within(&ty, value, set),
+                    Some(set) => self.within(ty, value, set),
                     None => self.eq(value, copies.one),
                 })
             }
             TypeKind::Named(n) => match def {
-                Some(TypeDef::Record(_) | TypeDef::Union(_)) if foreign => {
+                Some(TypeDef::Record(_) | TypeDef::Union(_)) if by != By::Simple => {
                     let all = self.known(n, ty.span)?;
-                    Some(self.within(&ty, value, all))
+                    Some(self.within(ty, value, all))
                 }
                 Some(TypeDef::Record(fs)) => {
                     let mut parts = vec![];
                     for f in &fs {
                         let part = self.field(value.clone(), &f.name.name);
-                        parts.extend(self.fits(&f.ty, part, foreign)?);
+                        parts.extend(self.fits(&f.ty, part, by)?);
                     }
                     (!parts.is_empty()).then(|| self.all_of(parts))
                 }
@@ -2596,14 +2701,14 @@ impl Simple<'_> {
                 Some(_) => None,
                 // A meaning can be of another kind. No model can start with
                 // any `int`.
-                None if matches!(n.name.as_str(), "int" | "bool") && foreign => {
-                    let all = self.values(&ty)?;
-                    Some(self.within(&ty, value, all))
+                None if matches!(n.name.as_str(), "int" | "bool") && by != By::Simple => {
+                    let all = self.values(ty)?;
+                    Some(self.within(ty, value, all))
                 }
                 None if matches!(n.name.as_str(), "int" | "bool") => None,
                 None => {
                     let all = self.known(n, ty.span)?;
-                    Some(self.within(&ty, value, all))
+                    Some(self.within(ty, value, all))
                 }
             },
         })

@@ -332,6 +332,10 @@ impl Detailed {
         self.members.get(actor)
     }
 
+    pub fn is_var(&self, name: &str) -> bool {
+        self.vars.contains_key(name)
+    }
+
     pub fn constant(&self, name: &str) -> Option<&Expr> {
         self.consts.get(name)
     }

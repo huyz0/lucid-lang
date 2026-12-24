@@ -552,8 +552,8 @@ impl Linker<'_> {
                         "" => alias.name.clone(),
                         inner => place(inner),
                     };
-                    for (name, _) in &mut within.names {
-                        *name = place(name);
+                    for placed in &mut within.names {
+                        placed.name = place(&placed.name);
                     }
                 }
                 _ => {}
@@ -704,19 +704,18 @@ fn place_refines(items: &mut [Item], path: &str) {
     for item in items {
         let span = item.span;
         if let ItemKind::Refines { within, .. } = &mut item.kind {
-            let same = |name: &String| {
-                (
-                    name.clone(),
-                    Ident {
-                        name: name.clone(),
-                        span,
-                    },
-                )
+            let same = |(name, kind): (&String, &Kind)| Placed {
+                name: name.clone(),
+                is_actor: *kind == Kind::Actor,
+                now: Ident {
+                    name: name.clone(),
+                    span,
+                },
             };
             within.get_or_insert_with(|| Within {
                 file: path.into(),
                 module: String::new(),
-                names: names.keys().map(same).collect(),
+                names: names.iter().map(same).collect(),
             });
         }
     }
@@ -1128,8 +1127,8 @@ impl<'n> Names<'n> {
                 for (_, value) in means {
                     self.expr(value);
                 }
-                for (_, now) in within.iter_mut().flat_map(|w| &mut w.names) {
-                    self.outside(now);
+                for placed in within.iter_mut().flat_map(|w| &mut w.names) {
+                    self.outside(&mut placed.now);
                 }
             }
             ItemKind::Model(_) => {}

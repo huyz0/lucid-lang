@@ -825,3 +825,28 @@ fn types_with_many_parts() {
     let differs = "simple.qed declares `R` differently: it uses `T0`, which is something else here";
     assert_eq!(errors(one("0..1"), one("0..2")), [differs]);
 }
+
+/// An actor that `with` replaces stands for the simpler model's constant of that
+/// name, as the actor of the module does.
+#[test]
+fn an_actor_for_a_constant_in_a_module() {
+    let action = "var x: Few or none = none\naction Go(n: Few):\n    x = n\n";
+    let load = |path: &str| match path {
+        "module.qed" => Ok(format!(
+            "actor Few count 2\n{action}refines \"simple.qed\"\n"
+        )),
+        "simple.qed" => Ok(format!("const Few = {{1, 2}}\n{action}")),
+        _ => Err("no such file".into()),
+    };
+    let step = |src: &str| {
+        let parsed = qedo_core::refine::parse(src, Some(&load));
+        assert_eq!(parsed.diagnostics, []);
+        let rules = qedo_core::outline(&parsed.model);
+        let step = rules.lines().find(|line| line.contains("each step is"));
+        step.unwrap().to_owned()
+    };
+    let alone = step("use \"module.qed\" as M\n");
+    let given = step("actor Server count 2\nuse \"module.qed\" as M with Few = Server\n");
+    assert!(alone.contains("in M.Few]"), "{alone}");
+    assert_eq!(given, alone.replace("M.Few", "Server"));
+}

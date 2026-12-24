@@ -615,3 +615,37 @@ fn a_refinement_of_what_a_module_is_given() {
         "{found:?}"
     );
 }
+
+/// `with` can replace what goes by the name of something in the simpler model
+/// that no `refines` can give a meaning, or that is no actor.
+#[test]
+fn a_refinement_where_a_name_is_something_else() {
+    let step = "action Up:\n    when n < 1 and";
+    let simple = [
+        ("def low = n < 1", "low"),
+        ("type low = 0..1", "n in low"),
+        ("actor low count 2", "len(low) == 2"),
+        ("var low: bool = true", "low"),
+    ];
+    for (declares, needs) in simple {
+        let simple = format!("var n: 0..2 = 0\n{declares}\n{step} {needs}\n    n += 1\n");
+        let module = format!(
+            "var n: 0..2 = 0\nvar low: bool = true\n{step} low\n    n += 1\nrefines \"simple.qed\"\n"
+        );
+        let files = [
+            ("simple.qed", simple.as_str()),
+            ("mod.qed", module.as_str()),
+        ];
+        for src in [
+            "use \"mod.qed\" as M\n",
+            "var l: bool = true\nuse \"mod.qed\" as M with low = l\n",
+        ] {
+            let report = check_with(src, &options(&files)).unwrap().remove(0);
+            for rule in ["starts like", "each step is a step of"] {
+                let rule = format!("{rule} simple.qed (M)");
+                let result = report.result(&rule).unwrap();
+                assert!(matches!(result.verdict, Verdict::Holds), "{simple}{src}");
+            }
+        }
+    }
+}

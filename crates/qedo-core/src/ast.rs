@@ -117,9 +117,19 @@ pub struct Within {
     pub file: String,
     /// The name of the module in the model, such as `Lock` or `Lock.Queue`.
     pub module: String,
-    /// The names that the file declares, such as `Lock.held`, and what each is
-    /// in the model. That is another one if `with` or `is` replaced it.
-    pub names: Vec<(String, Ident)>,
+    /// The names that the file declares.
+    pub names: Vec<Placed>,
+}
+
+/// A name that a module declares.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Placed {
+    /// The name in the model, such as `Lock.held`.
+    pub name: String,
+    pub is_actor: bool,
+    /// What it is in the model. That is another name if `with` or `is`
+    /// replaced it.
+    pub now: Ident,
 }
 
 /// A word list in parentheses after a declaration: `(unfair)`, `(strongly fair)`,
