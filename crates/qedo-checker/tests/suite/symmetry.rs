@@ -886,7 +886,7 @@ check:
     ignore h
 ";
     let text = render(&qedo_checker::check(src).unwrap()[0]);
-    let note = "step 5 is not possible with the first 1000 of their values that were tried. ";
+    let note = "step 5 is not possible with those of their values that were tried. ";
     assert!(text.contains(note), "{text}");
 }
 
@@ -953,4 +953,91 @@ check:
     assert!(text.contains("\"rule\" fails after"), "{text}");
     assert!(!text.contains("Note: `ignore`"), "{text}");
     assert!(start.elapsed().as_secs() < 30);
+}
+
+/// Too many choices for all of them do not keep a run from being found.
+#[test]
+fn ignored_variables_with_ever_more_values() {
+    let src = "var busy: bool = false
+var n: 0..60 = 0
+var log: list of 0..1 max 3 = []
+var more: list of 0..1 max 60 = []
+action Start(quiet: bool):
+    when not busy and n == 0
+    busy = true
+    if not quiet:
+        log = append(log, 1)
+action Stop:
+    when busy
+    busy = false
+    log = append(log, 0)
+action Grow(c: 0..1):
+    when not busy and n < 60
+    n += 1
+    more = append(more, c)
+expect \"rule\": never (Start then Stop then Start then Stop then [n == 60])
+check:
+    ignore log
+    ignore more
+    deadlock off
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    assert!(
+        text.contains("    4. Stop: busy = false, log = [1, 0, 0]\n"),
+        "{text}"
+    );
+    assert!(text.contains("    64. Grow: n = 60, more = "), "{text}");
+    assert!(!text.contains("Note: `ignore`"), "{text}");
+}
+
+/// Not all choices are followed if their values get large.
+#[test]
+fn ignored_variables_with_many_long_values() {
+    let src = "var busy: bool = false
+var n: 0..60 = 0
+var log: list of 0..1 max 62 = []
+action Start:
+    when not busy and n == 0
+    busy = true
+    log = append(log, 0)
+action Stop:
+    when busy
+    busy = false
+    log = append(log, 0)
+action Grow(c: 0..1):
+    when not busy and n < 60
+    n += 1
+    log = append(log, c if n < 8 else 0)
+expect \"rule\": never (Start then Stop then Start then Stop then [n == 60])
+check:
+    ignore log
+    deadlock off
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    let note = "step 63 is not possible with those of their values that were tried. ";
+    assert!(text.contains(note), "{text}");
+}
+
+/// The reason in a note is no page of values.
+#[test]
+fn long_reasons_are_left_out() {
+    for (max, shown) in [(30, true), (300, false)] {
+        let src = format!(
+            "var n: 0..1 = 0
+var log: list of int max {max} = []
+action Go:
+    n = 1 - n
+    log = append(log, n)
+expect \"rule\": eventually always n == 0
+check:
+    ignore log
+"
+        );
+        let text = render(&qedo_checker::check(&src).unwrap()[0]);
+        assert!(
+            text.contains("it cannot repeat forever with their values"),
+            "{text}"
+        );
+        assert_eq!(text.contains("`log` would become"), shown, "{text}");
+    }
 }
