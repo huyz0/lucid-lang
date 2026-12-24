@@ -660,10 +660,9 @@ fn param_names(lang: &str, p: Node, src: &str) -> Vec<String> {
 /// the adapter gives.
 fn holds(lang: &str, written: &str, names: &Names) -> (Holds, bool) {
     let (boolean, int) = match lang {
-        "go" => ("bool", "int"),
-        "rs" => ("bool", "i64"),
         "java" => ("boolean", "int"),
         "kt" => ("Boolean", "Int"),
+        // Go and Rust have one method of a name, so there it does not matter.
         _ => ("boolean", "number"),
     };
     let exact = short(written) == boolean || short(written) == int;
@@ -1458,6 +1457,7 @@ mod tests {
             ("ts", "...a: number[]", "a", "a"),
             ("rs", "a: impl Into<bool>", "a!", "a"),
             ("ts", "a: string | bigint", "a", "a"),
+            ("ts", "a: Id<Coins>", "a", "a"),
             ("ts", "a: 'x' | unknown", "a!", "a"),
             ("ts", "a: | number | boolean", "a!", "a"),
             ("ts", "a: (boolean | undefined)", "a!", "a"),
