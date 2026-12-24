@@ -34,6 +34,11 @@ export class Tracer {
     return new StepBuilder(this, { init: true });
   }
 
+  /** An event giving the final state. Emit it once all calls of the run are done. */
+  end(): StepBuilder {
+    return new StepBuilder(this, { end: true });
+  }
+
   /** @internal */
   finish(fields: StepEvent): StepEvent {
     const event: StepEvent = { ...fields };

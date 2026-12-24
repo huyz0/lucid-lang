@@ -64,7 +64,7 @@ Other reasons: unknown actor, copy or step; the step is not allowed there (guard
 A log can miss a step because the code has no event there, or because a line was lost. Two things help:
 
 - End each run with an `end` event that holds the final state, read from the code when all threads are done. A missing step then often shows, because the logged steps do not lead to that state. Not always: a step that changed nothing, or overwrote another's work, leaves the state that the log explains.
-- `--complete` fails a run (exit 1) unless it starts with an `init` event, finishes with an `end` event, and every event has a `seq` with no number left out. Without it, a number left out is only a note.
+- `--complete` fails a run (exit 1) unless it starts with an `init` event, finishes with an `end` event, and every event has a `seq` with no number left out. This finds lost lines, not steps without an event in the code, nor a run that is missing entirely. Without the flag, a number left out is only a note.
 
 A run that stops early still conforms: `verify` checks safety only.
 
@@ -91,6 +91,8 @@ Each writes events through the host's own logger and runs generated tests. They 
 | Go | `libs/go`, `import qedo "github.com/huyz0/qedo/libs/go"` | `qedo.NewTracer(qedo.SlogSink{Logger: l}).Step("transfer").Actor("Teller", 1).Set("alice", a).Emit()`; `qedo.SetOf(…)` for sets | `qedo.ForEach(t, file, func() qedo.Adapter {…}, qedo.Options{})` after `qedo.LoadTests("tests.json")` |
 | Java/Kotlin | `libs/jvm` (`io.github.huyz0.qedo`, Java 17) | `Tracer(Sinks.slf4j(logger)).step("transfer").actor("Teller", 1).set("alice", a).emit()` | `QedoTests.dynamicTests(TestFile.load(path)) { Adapter… }` in a JUnit 5 `@TestFactory`; `Runner.run` for others |
 | TypeScript | `web/qedo-trace` (`@qedo/trace`) | `new Tracer(sinks.pino(logger)).step("transfer").actor("Teller", 1).set("alice", a).emit()`; sinks `pino`, `winston`, `consoleJson`, `otel`, `jsonLines`, `memory` | `forEachTest(parseTests(json), () => new Adapter(), it)` (vitest or jest); `runTests` returns a report |
+
+In the same way, `init()` starts the event with the initial state and `end()` the one with the final state (`Init()` and `End()` in Go).
 
 Other Rust sinks: `JsonLines`, `Memory`. Go: `NewJSONLines(w)`, `Memory`, `SinkFunc`. JVM: `Sinks.jsonLines(out)`, `Sinks.memory()`. With a JSON log formatter (tracing-subscriber JSON, slog JSONHandler, logstash encoder, pino) each event lands as one line `verify` can read.
 

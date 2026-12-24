@@ -56,6 +56,13 @@ public final class Tracer {
     return e;
   }
 
+  /** An event giving the final state. Emit it once all threads of the run are done. */
+  public Event end() {
+    Event e = new Event(this);
+    e.fields.put("end", true);
+    return e;
+  }
+
   /** A step event being built; {@link #emit} writes it. */
   public static final class Event {
     private final Tracer tracer;

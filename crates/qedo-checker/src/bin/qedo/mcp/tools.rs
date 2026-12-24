@@ -140,7 +140,7 @@ pub(super) fn list() -> Value {
                 "path": path,
                 "logs": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "Log files"},
                 "gap": {"type": "integer", "minimum": 0, "description": "How many steps the logs may leave out between two records. 0 if left out."},
-                "complete": {"type": "boolean", "description": "Fail unless the logs show that no record is missing: each run has an `init` and an `end` record and numbers without holes. Not with `gap`."},
+                "complete": {"type": "boolean", "description": "Fail if a run may have lost records: each must have an `init` and an `end` record and numbers without holes. Not with `gap`."},
             }),
         ),
         tool(

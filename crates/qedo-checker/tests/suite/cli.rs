@@ -443,6 +443,8 @@ fn verify_complete_logs() {
     let (code, out, err) = qedo(&["verify", "--complete", bank, hole.path()]);
     assert_eq!((code, err.as_str()), (1, ""));
     assert!(out.contains("✗ the run may lack events"), "{out}");
+    let (code, _, err) = qedo(&["verify", "--gap", "1", bank, hole.path()]);
+    assert_eq!((code, err.as_str()), (0, ""));
     let named =
         |name: &str| run(3).replace("{\"qedo\":{", &format!("{{\"qedo\":{{\"run\":\"{name}\","));
     let many = TempFile::new("many.log", &(named("a") + &named("b") + &named("c")));

@@ -129,8 +129,13 @@ func (t *Tracer) Step(name string) *Event { return &Event{t: t, ev: event{Step: 
 // Init starts an event giving the initial state.
 func (t *Tracer) Init() *Event { return &Event{t: t, ev: event{Init: true}} }
 
+// End starts an event giving the final state. Emit it once all goroutines of
+// the run are done.
+func (t *Tracer) End() *Event { return &Event{t: t, ev: event{End: true}} }
+
 type event struct {
 	Init  bool            `json:"init,omitempty"`
+	End   bool            `json:"end,omitempty"`
 	Step  string          `json:"step,omitempty"`
 	Actor string          `json:"actor,omitempty"`
 	ID    json.RawMessage `json:"id,omitempty"`

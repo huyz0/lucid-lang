@@ -460,7 +460,8 @@ fn verify_cmd(rest: &[String]) -> ExitCode {
     if events::ordered_by_files(&runs) {
         eprintln!("note: events without `seq` are in several files, so they are checked in the order in which the files are given");
     }
-    if !opts.complete {
+    // With --gap the caller knows that steps are missing.
+    if !opts.complete && gap == 0 {
         let mut holes = runs
             .iter()
             .filter_map(|(run, list)| Some((run, events::hole(list)?)));
