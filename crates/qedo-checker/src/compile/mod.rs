@@ -113,6 +113,7 @@ impl Model {
             sweep: vec![],
             variant_fields: HashMap::new(),
             refined: vec![],
+            constants: HashSet::new(),
             symmetry: None,
         }
     }
@@ -137,16 +138,22 @@ impl Model {
 /// Compiles a parsed model. A `check:` block that sweeps constants (`N in 2..4`)
 /// gives one model per combination of values.
 pub fn compile(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnostic>> {
-    let mut models = compile_all(src, model).map_err(|errors| {
-        let placed = errors.into_iter().map(|e| model.place(e));
-        placed.collect::<Vec<_>>()
-    })?;
+    let mut models = compile_unplaced(src, model)?;
     if !model.files.is_empty() {
         for m in &mut models {
             m.place(model);
         }
     }
     Ok(models)
+}
+
+/// Like `compile`, but what comes from a module keeps its place there, which
+/// `ast::Model::place` understands.
+pub fn compile_unplaced(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnostic>> {
+    compile_all(src, model).map_err(|errors| {
+        let placed = errors.into_iter().map(|e| model.place(e));
+        placed.collect()
+    })
 }
 
 fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnostic>> {
@@ -295,6 +302,8 @@ pub(crate) struct Cx {
     pub monitor: Option<usize>,
     pub scopes: Vec<Vec<(String, Bind)>>,
     pub frame: u32,
+    /// The names of the locals, as written in the model.
+    pub names: Vec<String>,
     /// May read state (false for constants and types).
     pub state: bool,
     /// Inside a property: `is at`, `last step is` and `was` are allowed.
@@ -311,9 +320,6 @@ pub(crate) struct Cx {
     pub asks: bool,
     /// Nothing has run yet in the current process step.
     pub fresh: bool,
-    /// With `fresh`: tests of a `match` or `for` where that is not so if no
-    /// case fits or there is nothing to go through.
-    pub gaps: Vec<usize>,
     /// The types of locals, where known.
     pub local_tys: HashMap<Local, Ty>,
 }
@@ -325,6 +331,7 @@ impl Cx {
             monitor: None,
             scopes: vec![vec![]],
             frame: 0,
+            names: vec![],
             state: true,
             property: false,
             proc: None,
@@ -333,7 +340,6 @@ impl Cx {
             pattern: false,
             asks: false,
             fresh: true,
-            gaps: vec![],
             local_tys: HashMap::new(),
         }
     }
@@ -345,15 +351,10 @@ impl Cx {
         }
     }
 
-    /// After a statement with branches: whether each leaves a new step.
-    pub fn ended(&mut self, fresh: bool, gaps: Vec<usize>) {
-        self.fresh = fresh;
-        self.gaps = if fresh { gaps } else { vec![] };
-    }
-
     pub fn local(&mut self, name: &str, kind: BindKind) -> Local {
         let l = self.frame;
         self.frame += 1;
+        self.names.push(name.to_string());
         self.scopes
             .last_mut()
             .expect("a scope")
@@ -529,6 +530,7 @@ impl<'a> Compiler<'a> {
                         name: d.name.name.clone(),
                         params: d.params.len(),
                         frame: 0,
+                        names: vec![],
                         body: E::new(K::Lit(Value::None), d.span),
                     });
                     self.declare(&d.name, G::Def(id));
@@ -741,7 +743,9 @@ impl<'a> Compiler<'a> {
                                 None => ok = false,
                             }
                         }
-                        if !fields.is_empty() {
+                        if fields.is_empty() {
+                            self.m.constants.insert(sym);
+                        } else {
                             self.variants.insert(sym, fields.clone());
                         }
                         out.push((sym, fields));
@@ -914,7 +918,35 @@ impl<'a> Compiler<'a> {
         self.compile_defs();
         self.defs_ready = true;
         self.compile_units();
+        self.steps_read_no_queue();
         self.compile_rest();
+    }
+
+    /// Reports steps and initial values that look into a channel through a
+    /// definition.
+    fn steps_read_no_queue(&mut self) {
+        let mut found = vec![];
+        for ins in self.m.programs.iter().flat_map(|p| &p.code) {
+            crate::visit::instruction(&ins.i, &mut |e, _| {
+                if crate::explore::reads_queue(&self.m.defs, e) {
+                    found.push(e.span);
+                }
+            });
+        }
+        for slot in &self.m.slots {
+            if let SlotInit::Var(Init::Value(e) | Init::AnyOf(e), _) = &slot.init {
+                // Each copy of an actor has the same initial value.
+                if crate::explore::reads_queue(&self.m.defs, e) && !found.contains(&e.span) {
+                    found.push(e.span);
+                }
+            }
+        }
+        for span in found {
+            self.error(
+                span,
+                "only a rule or monitor can look into a channel; a step takes messages with `on` or `receive`",
+            );
+        }
     }
 
     fn settings(&mut self) {
@@ -1144,6 +1176,12 @@ impl<'a> Compiler<'a> {
                     }
                     ast::ActorItem::Timer { name, ty, .. } => {
                         let t = self.ty(ty).unwrap_or(Ty::Range(0, 0));
+                        if !counts_down(&t) {
+                            self.error(
+                                ty.span,
+                                "a timer counts down to 0, so it needs a range with a 0, like `0..3`",
+                            );
+                        }
                         self.actor_scopes[id]
                             .vars
                             .insert(name.name.clone(), vars.len() as u32);
@@ -1326,7 +1364,12 @@ impl<'a> Compiler<'a> {
                 continue;
             };
             let msg_ty = self.ty(&c.message).unwrap_or(Ty::Bool);
-            let capacity = self.const_int(&c.capacity).unwrap_or(1).max(0) as usize;
+            let capacity = self.const_int(&c.capacity).unwrap_or(1);
+            if capacity < 0 {
+                let span = c.capacity.span;
+                self.error(span, "a channel's maximum length cannot be negative");
+            }
+            let capacity = capacity.max(0) as usize;
             let per = match &c.per {
                 None => None,
                 Some(p) => match self.globals.get(&p.name) {
@@ -1422,6 +1465,7 @@ impl<'a> Compiler<'a> {
                         name: d.name.name.clone(),
                         params: d.params.len(),
                         frame: 0,
+                        names: vec![],
                         body: E::new(K::Lit(Value::None), d.span),
                     });
                     self.actor_scopes[a].defs.insert(d.name.name.clone(), id);
@@ -1461,6 +1505,7 @@ impl<'a> Compiler<'a> {
             name: d.name.name.clone(),
             params: d.params.len(),
             frame: cx.frame as usize,
+            names: cx.names,
             body,
         };
     }
@@ -1560,6 +1605,7 @@ impl<'a> Compiler<'a> {
         self.m.programs.push(Program {
             code,
             frame: cx.frame as usize,
+            names: std::mem::take(&mut cx.names),
         });
         (prog, fairness, progress)
     }
@@ -1683,6 +1729,7 @@ impl<'a> Compiler<'a> {
                         self.m.programs.push(Program {
                             code,
                             frame: cx.frame as usize,
+                            names: cx.names,
                         });
                         let f = if lossy_fair {
                             Fairness::Strong
@@ -2027,6 +2074,7 @@ impl<'a> Compiler<'a> {
                 binding: String::new(),
                 check: Check::Ltl(f),
                 frame: 0,
+                names: vec![],
             }],
         });
     }
@@ -2084,6 +2132,17 @@ impl<'a> Compiler<'a> {
             }
         }
         self.m.actors[a as usize].frame = Some((base, n));
+    }
+}
+
+/// Whether a timer with a value of type `t` keeps to it until it is 0.
+fn counts_down(t: &Ty) -> bool {
+    match t {
+        Ty::Int => true,
+        Ty::Range(lo, hi) => (*lo..=*hi).contains(&0),
+        Ty::OneOf(s) => (0..).zip(s.iter()).all(|(n, v)| *v == Value::Int(n)),
+        Ty::Optional(t) => counts_down(t),
+        _ => false,
     }
 }
 

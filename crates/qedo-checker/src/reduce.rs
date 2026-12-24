@@ -547,10 +547,13 @@ fn segment(
                 writes(m, target, WRITE, me, &mut now);
                 todo.push(pc + 1);
             }
-            I::Let(..) | I::LetTuple(..) | I::When(_) | I::Pick(..) | I::Assert(..) => {
-                todo.push(pc + 1)
-            }
-            I::JumpIfNot(_, to) | I::ForInit(_, _, to) => todo.extend([pc + 1, *to]),
+            I::Let(..)
+            | I::LetTuple(..)
+            | I::When(_)
+            | I::Pick(..)
+            | I::ForInit(..)
+            | I::Assert(..) => todo.push(pc + 1),
+            I::JumpIfNot(_, to) => todo.extend([pc + 1, *to]),
             I::Jump(to) => todo.push(*to),
             I::Match { otherwise, .. } => todo.extend([pc + 1, *otherwise]),
             I::ForNext { exit, .. } => {
@@ -645,6 +648,12 @@ fn writes(m: &Model, l: &LVal, how: u8, me: Option<(u32, u32)>, out: &mut Access
         Root::Local(_) => {}
         Root::ActorVar(e, f) => variables(m, fixed(m, e, me), *f, key, how, out),
     }
+    // What comes before may hold a copy: this is a variable of it then.
+    for step in &l.path {
+        if let PathStep::Field(f) = step {
+            variables(m, None, *f, None, how, out);
+        }
+    }
 }
 
 /// Variable `f` of the copy `who`, or of any copy.
@@ -692,6 +701,7 @@ fn fixed(m: &Model, e: &E, me: Option<(u32, u32)>) -> Option<Value> {
                 | K::Enabled(_)
                 | K::IsAt(..)
                 | K::IsDone(_)
+                | K::Queue(..)
         )
     });
     if local || reads {
@@ -752,6 +762,10 @@ fn part_reads(
         K::IsAt(who, label) => positions(m, fixed(m, who, me), Some(*label), out),
         K::IsDone(who) => positions(m, fixed(m, who, me), None, out),
         K::Call(id, _) => call(*id),
+        K::Queue(c, copy) => {
+            let index = copy.as_deref().cloned();
+            queues(m, &ChanRef { chan: *c, index }, false, READ, me, out);
+        }
         _ => {}
     });
 }

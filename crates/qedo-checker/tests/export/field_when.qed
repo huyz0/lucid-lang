@@ -1,0 +1,10 @@
+# The message does not fit its type and is stored nowhere.
+type M = Ping | Data(n: 0..2)
+var x: 0..2 = 0
+var m: M = Ping
+var done: bool = false
+action A:
+    x = (x + 1) mod 3
+action B:
+    when m != Data(n: x + 1)
+    done = true

@@ -41,7 +41,7 @@ fn output(path: &Path, src: &str, workers: usize) -> String {
     }
 }
 
-fn qedo_files(dir: &Path) -> Vec<PathBuf> {
+pub fn qedo_files(dir: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().path())

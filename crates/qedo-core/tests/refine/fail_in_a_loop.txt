@@ -8,16 +8,17 @@ actor P:
                 then a
             else:
                 fail "no"
+            then b
 =====
 var x: 0..2 = 0
 actor P:
     process:
         then a
-refines "simple.qed"
+refines "simple.qed" where P is at b means x == 0
 =====
 var x: 0..2 = 0
 actor P:
   process:
     then a
-expect "starts like simple.qed": (and (== x 0) (== (if (is-at P start) 1 (if (is-at P a) 3 (if (is-done P) -1 -2))) 1))
-expect "each step is a step of simple.qed": (always (or (or (and (== x (was x)) (== (if (is-at P start) 1 (if (is-at P a) 3 (if (is-done P) -1 -2))) (was (if (is-at P start) 1 (if (is-at P a) 3 (if (is-done P) -1 -2)))))) (and (== (was (if (is-at P start) 1 (if (is-at P a) 3 (if (is-done P) -1 -2)))) 1) (and (in 2 (.. 0 2)) (and (== 2 2) (and (in 1 (.. 0 2)) (and (== x 1) (== (if (is-at P start) 1 (if (is-at P a) 3 (if (is-done P) -1 -2))) 3))))))) (and (== (was (if (is-at P start) 1 (if (is-at P a) 3 (if (is-done P) -1 -2)))) 3) (and (== (was x) 2) (and (in 1 (.. 0 2)) (and (== x 1) (== (if (is-at P start) 1 (if (is-at P a) 3 (if (is-done P) -1 -2))) 3)))))))
+expect "starts like simple.qed": (and (== x 0) (== (if (is-at P start) 1 (if (== x 0) 3 (if (is-at P a) 12 (if (is-done P) -1 -2)))) 1))
+expect "each step is a step of simple.qed": (always (or (or (or (and (== x (was x)) (== (if (is-at P start) 1 (if (== x 0) 3 (if (is-at P a) 12 (if (is-done P) -1 -2)))) (was (if (is-at P start) 1 (if (== x 0) 3 (if (is-at P a) 12 (if (is-done P) -1 -2))))))) (and (== (was (if (is-at P start) 1 (if (== x 0) 3 (if (is-at P a) 12 (if (is-done P) -1 -2))))) 1) (and (in 2 (.. 0 2)) (and (== 2 2) (and (in 1 (.. 0 2)) (and (== x 1) (== (if (is-at P start) 1 (if (== x 0) 3 (if (is-at P a) 12 (if (is-done P) -1 -2)))) 12))))))) (and (== (was (if (is-at P start) 1 (if (== x 0) 3 (if (is-at P a) 12 (if (is-done P) -1 -2))))) 3) (and (== (was x) 2) (and (in 1 (.. 0 2)) (and (== x 1) (== (if (is-at P start) 1 (if (== x 0) 3 (if (is-at P a) 12 (if (is-done P) -1 -2)))) 12)))))) (and (== (was (if (is-at P start) 1 (if (== x 0) 3 (if (is-at P a) 12 (if (is-done P) -1 -2))))) 12) (and (== x (was x)) (== (if (is-at P start) 1 (if (== x 0) 3 (if (is-at P a) 12 (if (is-done P) -1 -2)))) 3)))))

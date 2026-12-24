@@ -1,0 +1,11 @@
+# A copy is no number, whatever TLA+ makes of it.
+var total: 0..6 = 0
+actor Coin count 3:
+    var used: bool = false
+    action Drop:
+        when not used
+        used = true
+        total += me
+expect "low": always total <= 6
+check:
+    deadlock off

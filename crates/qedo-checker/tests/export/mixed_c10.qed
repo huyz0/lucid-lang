@@ -1,0 +1,19 @@
+model "loop keep"
+const Names = {ana, ben, cid}
+var todo: set of Names = {ana, cid}
+var l: list of 0..3 max 3 = [2, 1]
+actor W count 2:
+    var got: 0..3 = 0
+    process:
+        for i in l:
+            got = i
+            then next
+            when got == i or me.id == 1
+        for n in todo:
+            then took
+            todo = todo - {n}
+        for a in {0, 1}:
+            for b in [a, 1]:
+                then inner
+                got = a + b
+expect "e": eventually (all w in W: w is done)

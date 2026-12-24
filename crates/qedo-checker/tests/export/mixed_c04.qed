@@ -1,0 +1,19 @@
+# empty quantifiers for step rules, monitors, and constant rules
+const N = 0
+var x: 0..2 = 0
+var ids: set of 1..2 = {}
+action A:
+    x = (x + 1) mod 3
+    ids = {i for i in 1..N}
+expect "a": always (x == was x or (all i in 1..N: x != i))
+expect "b": conserved (sum i in 1..N: i * x)
+expect "c": conserved (count i in 1..N: i == x)
+expect "d": never ([all i in 1..N: x == i] then immediately [some i in 1..N: x == i])
+expect "e": possible (all i in 1..N: x == i)
+expect "f": all i in 1..N: x == i
+expect "g": all i in 1..N: i > 5
+expect "h": always (all i in 1..N: i > 5)
+expect "i": always (some i in 1..N: i > 5)
+expect "j": possible (some i in 1..N: i > 5)
+check:
+    N in 0..1

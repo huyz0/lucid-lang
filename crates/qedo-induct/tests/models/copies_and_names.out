@@ -1,0 +1,14 @@
+for every: 
+itself: proved
+in a pair: skipped: induction does not support a value of another type here yet (line 27)
+names in a pair: proved
+in a set: skipped: induction does not support sets of different types yet (line 29)
+copy in a set: proved
+a key: proved
+a place: proved
+in a queue: skipped: induction does not support a value of another type here yet (line 33)
+names in a queue: proved
+a pair in a queue: skipped: induction does not support a value of another type here yet (line 35)
+sets of both: skipped: induction does not support sets of different types yet (line 36)
+a subset: skipped: induction does not support sets of different types yet (line 37)
+no step fails: proved

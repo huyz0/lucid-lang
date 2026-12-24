@@ -1,0 +1,42 @@
+type Msg = Put(n: 0..2) | Take
+type Kind = small | big
+type Rec = { left: 0..2, kind: Kind }
+const Limit = 2
+channel wire: Msg max 1
+var held: 0..2 = 0
+var rec: Rec = Rec { left: 0, kind: small }
+var m: map Kind to 0..1 = {k: 0 for k in Kind}
+def full = held == Limit
+def more_(n: 0..2) = min(n + 1, Limit)
+def deep(n: 0..2) = 0 if n == 0 else deep(n - 1) + 1
+action Fill(q: 0..1):
+    let more = more_(held)
+    held = more
+    rec.left = deep(more) if q == 1 else 0
+actor Worker count 1:
+    var busy: bool = false
+    timer t: 0..1
+    process:
+        loop:
+            receive Put(k) from wire
+            busy = true
+            start t for 1
+            pick kk from Kind
+            m[kk] = 1 - m[kk]
+            then rest
+            busy = false
+            for i in {0, 1}:
+                then again_
+    on Take from wire:
+        held = 0
+action Sender:
+    pick p from {Put(0), Take}
+    send p on wire
+monitor "Watch":
+    var n: 0..2 = 0
+    on Worker[c] receives Take:
+        n = 1
+    assert n <= 2, "few"
+expect "small": always held <= Limit
+expect "fills": possible full
+expect "order": never (Worker[1].rest then Worker[1].rest)

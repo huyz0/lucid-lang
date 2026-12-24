@@ -31,3 +31,15 @@ actor Node count 2 (may wobble, restart resetting x):
         x = 0
 
 
+actor Alarm:
+    timer late: 1..3
+    timer below: -3..-1
+    timer once: 0..0
+    timer short: 1..2 or none
+    timer gap: GAP
+    timer named: Mark
+    timer fine: FINE
+    timer whole: int
+type Mark = blot | dot
+const GAP = {0, 2}
+const FINE = {0, 1}

@@ -8,7 +8,7 @@ use crate::ty::Ty;
 use crate::value::{Sym, Value};
 use qedo_core::ast::{AssignOp, BinaryOp, QuantKind};
 use qedo_core::Span;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub type Slot = u32;
 pub type Local = u32;
@@ -65,6 +65,8 @@ pub enum K {
     Index(Box<E>, Box<E>),
     /// `A[i]`: the copy of actor `actor` with id (or key) `i`.
     ActorIndex(u32, Box<E>),
+    /// The messages waiting in a channel, of the copy it is indexed with.
+    Queue(u32, Option<Box<E>>),
     Neg(Box<E>),
     Not(Box<E>),
     Binary(BinaryOp, Box<E>, Box<E>),
@@ -139,6 +141,9 @@ pub enum Pat {
 pub struct LVal {
     pub root: Root,
     pub path: Vec<PathStep>,
+    /// Only the running step shows whether the path goes through a copy of an
+    /// actor. If so, this changes a variable of that copy, not the root.
+    pub open: bool,
     pub span: Span,
 }
 
@@ -193,8 +198,7 @@ pub enum I {
         pat: Pat,
         otherwise: usize,
     },
-    /// Goes through the value, or jumps if there is nothing in it.
-    ForInit(Local, E, usize),
+    ForInit(Local, E),
     /// Takes the next element into `vars` (destructuring a tuple when there are
     /// several), or jumps to `exit` when none are left.
     ForNext {
@@ -237,6 +241,8 @@ pub struct Program {
     pub code: Vec<Ins>,
     /// Number of locals.
     pub frame: usize,
+    /// The names of the locals, as written in the model.
+    pub names: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -244,6 +250,8 @@ pub struct Def {
     pub name: String,
     pub params: usize,
     pub frame: usize,
+    /// The names of the locals, as written in the model.
+    pub names: Vec<String>,
     pub body: E,
 }
 
@@ -483,6 +491,8 @@ pub struct Instance {
     pub check: Check,
     /// Locals used by the expressions.
     pub frame: usize,
+    /// The names of the locals, as written in the model.
+    pub names: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -623,6 +633,8 @@ pub struct Model {
     /// Where each `refines` is, which is also where the parts of its rules are,
     /// apart from the meanings in it.
     pub refined: Vec<Span>,
+    /// Variants without fields of types that also have variants with fields.
+    pub constants: HashSet<Sym>,
     /// Interchangeable actor copies, when the check uses symmetry reduction
     /// (set by [`crate::report::run_with`]).
     pub symmetry: Option<std::sync::Arc<crate::symmetry::Symmetry>>,

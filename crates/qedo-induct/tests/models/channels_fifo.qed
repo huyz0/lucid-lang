@@ -1,0 +1,48 @@
+# What each step does to a queue, for a queue of any size.
+model "First in, first out"
+
+const Room = 3
+assume Room >= 1
+type Msg = Data(n: 0..3) | Noise
+type Did = nothing | sent | took | received | dropped
+
+channel net: Msg max Room
+var did: Did = nothing
+var last: 0..3 = 0
+
+action Send(n: 0..3):
+    send Data(n: n) on net
+    did = sent
+    last = n
+
+actor Handler:
+    ignore Noise
+    on Data(n: k) from net:
+        did = took
+        last = k
+
+actor Process:
+    process:
+        loop:
+            receive Data(n: 2) from net
+            did = received
+
+action Rest:
+    did = nothing
+
+check:
+    Room in 1..3
+    deadlock off
+
+expect "never too long": always len(net) <= Room
+expect "a message goes to the end": always (did != sent or was did == sent
+    or (len(net) == len(was net) + 1 and net[len(was net)] == Data(n: last)
+        and (all i in 0..len(was net) - 1: net[i] == (was net)[i])))
+expect "the first message leaves": always (did != took or was did == took
+    or ((was net) != [] and (was net)[0] == Data(n: last) and net == rest(was net)))
+expect "a pattern chooses": always (did != received or was did == received
+    or ((was net)[0] == Data(n: 2) and net == rest(was net)))
+expect "no noise": always Noise not in net
+expect "only small numbers": always (all m in net: m.n < 3)
+expect "never received": always did != received
+expect "never full": always len(net) < Room

@@ -1,0 +1,35 @@
+# One set that goes through itself, lists as keys, and literals whose parts
+# are written twice or do not fit.
+model "Sets used twice"
+
+const N = 3
+type Pair = { a: 0..2, b: 0..2 or none }
+channel net: 5..6 max 1
+var bad: bool = false
+var worse: bool = false
+var x: 0..1 = any
+var p: Pair = Pair { a: 0, b: none }
+def more(s: set of int) = {q + 1 for q in s}
+def after_one(s: set of int) = {q for q in s if q in more(s)}
+
+action Find:
+    let s = 1..N
+    bad = {q for q in s if q in {r + 1 for r in s}} != {}
+action Send:
+    send 5 on net
+action Make(n: 0..2):
+    p = Pair { a: n, b: n }
+
+check:
+    N in 1..3
+    deadlock off
+
+expect "never bad": never bad
+expect "never worse": never worse
+expect "some after one": always (N < 2 or after_one(1..N) != {})
+expect "none after one": always after_one(1..N) == {}
+expect "no five": always 5 not in (map m in net: 1)
+expect "no position": always 0 not in (map m in net: 1)
+expect "last one counts": always {x: 1, 0: 0}[x] == x
+expect "first one counts": always {x: 1, 0: 0}[x] == 1
+expect "pair": always (p == Pair { a: 0, b: none } or p.b == p.a)

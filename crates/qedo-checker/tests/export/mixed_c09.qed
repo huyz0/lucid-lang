@@ -1,0 +1,20 @@
+model "e"
+const N = {ana, ben}
+type Phase = low | mid | high
+type M = Data(id: 1..2, n: 0..2) | Ping
+channel q: M max 1
+var ph: Phase = mid
+var on_: 0..3 or none = none
+var ids: set of 1..2 = {}
+var li: list of 1..2 max 2 = []
+var mm: map 1..2 to 0..2 = {1: 0, 2: 0}
+var win: 0..2 = 0
+var pp: P or none = none
+var who: N = ana
+var cc: C or none = none
+actor C in N:
+    var z: 0..1 = 0
+actor P count 2:
+    var x: 0..2 = 0
+    action A:
+        win = P[me].x

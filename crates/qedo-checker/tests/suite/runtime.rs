@@ -55,6 +55,152 @@ fn arithmetic() {
 }
 
 #[test]
+fn places_in_local_names() {
+    let pre = "actor P count 2:\n    var v: 0..1 = 0\naction A:\n    let l = [P[1]]\n    ";
+    expect_error(
+        &format!("{pre}l[3].v = 1\n"),
+        "position 3 is outside a list of length 1",
+    );
+    // Here only the running step shows what `k` is.
+    expect_error(
+        &format!("{pre}let k = first([l, l])\n    k[3].v = 1\n"),
+        "position 3 is outside a list of length 1",
+    );
+    expect_error(
+        &format!("{pre}let c = P[1]\n    c.w = 1\n"),
+        "`P` has no variable `w`",
+    );
+    let next = pre.replace(" = 0\n", " = 0\n    var n: P or none = none\n");
+    expect_error(
+        &format!("{next}let z = P[1]\n    z.n.v = 1\n"),
+        "none has no field `v`",
+    );
+}
+
+#[test]
+fn places_that_break_off_before_a_copy() {
+    let pre = "type M = D(p: P or none) | E\nactor P count 2:\n    var v: 0..1 = 0\n    \
+               var l: list of P max 1 = []\nvar u: M = E\nvar q: list of M max 1 = []\n\
+               var w: M = D(p: P[1])\nvar t: (P, 0..1) = (P[1], 0)\n\
+               const Mixed = {P[1], 0}\nvar k: Mixed = 0\nvar o: P = P[1]\n\
+               const Pairs = {(0, 1), 1}\nvar c: Pairs = (0, 1)\n\
+               action A:\n    ";
+    let empty = "position 0 is outside a list of length 0";
+    for (body, want) in [
+        ("P[1].l[0].v = 1", empty),
+        ("pick c from P\n    c.l[0].v = 1", empty),
+        ("q[0].p.v = 1", empty),
+        ("u.p.v = 1", "E has no field `p`"),
+        ("u.p = P[1]", "E has no field `p`"),
+        (
+            "w.p = P[1]",
+            "`w` has no field that can be changed on its own",
+        ),
+        ("k.v = 1", "0 has no field `v`"),
+        ("o.w = 1", "`P` has no variable `w`"),
+        ("c[5] = 1", "position 5 is outside a tuple of length 2"),
+        (
+            "let i = 5\n    t[i].v = 1",
+            "position 5 is outside a tuple of length 2",
+        ),
+        ("P[1].l[0] = P[1]", empty),
+    ] {
+        expect_error(&format!("{pre}{body}\n"), want);
+    }
+}
+
+#[test]
+fn rules_read_only_the_variables_of_a_copy() {
+    let src = "actor P count 2:\n    var a: 0..1 = 0\n    def mine = a > 0\n\
+               var o: P or none = P[1]\n\
+               expect \"held\": always (o == none or not o.mine)\n\
+               expect \"each\": always (all p in P: not p.mine)\n\
+               check:\n    deadlock off\n";
+    let report = qedo_checker::check(src).unwrap().remove(0);
+    let out = qedo_checker::render(&report);
+    assert_eq!(
+        out.matches("`P` has no variable `mine`").count(),
+        2,
+        "{out}"
+    );
+}
+
+#[test]
+fn a_monitor_changes_no_copy_that_it_holds() {
+    let pre = "actor P count 2:\n    var v: 0..1 = 0\n    var y: P or none = none\n\
+               action A:\n    P[1].v = 1\nmonitor \"m\":\n    var k: P = P[1]\n    \
+               var l: list of P max 1 = [P[1]]\n    on A:\n        ";
+    let want = "a monitor may read the model's variables but not change them";
+    for body in ["k.v = 1", "l[0].v = 1", "let c = k\n        c.v = 1"] {
+        expect_error(&format!("{pre}{body}\n"), want);
+    }
+    expect_error(&format!("{pre}k.w = 1\n"), "`P` has no variable `w`");
+    expect_error(
+        &format!("type R = {{ n: 0..1 }}\n{pre}let r = R {{ n: 0 }}\n        r.n = 1\n"),
+        "only variables can be assigned",
+    );
+    no_runtime_error(&format!("{pre}k = P[2]\n        l[0] = P[2]\n"));
+}
+
+#[test]
+fn copies_that_depend_on_a_constant() {
+    // `j.y` is never read or changed while `j` is a copy of `P`.
+    for (copies, sweep) in [
+        ("{P[1]}", ""),
+        ("P", ""),
+        ("{P[1]}", "    N in 1..2\n"),
+        ("P", "    N in 1..2\n"),
+    ] {
+        let src = format!(
+            "const N = 1\nconst Q = {copies} if N == 1 else {{One}}\n\
+             actor P count 2:\n    var v: 0..1 = 0\nactor One:\n    var y: 0..1 = 0\n\
+             var j: Q = any\naction A:\n    when N == 2 and j.y == 0\n    j.y = 1\n\
+             check:\n    deadlock off\n{sweep}"
+        );
+        let reports =
+            qedo_checker::check(&src).unwrap_or_else(|d| panic!("{}\n{src}", d[0].render(&src)));
+        let out: String = reports.iter().map(qedo_checker::render).collect();
+        assert!(!out.contains("✗"), "{out}");
+    }
+}
+
+#[test]
+fn a_monitor_that_may_hold_a_copy_or_a_record() {
+    let src = "const N = 1\ntype R = { x: 0..1 }\n\
+               const Q = {P[1]} if N == 1 else {R { x: 0 }, R { x: 1 }, 0, 1}\n\
+               var z: 0..1 = 0\nactor P count 2:\n    var x: 0..1 = 0\n\
+               action A:\n    z = 1 - z\nmonitor \"m\":\n    var k: Q = any\n    on A:\n        \
+               if N == 2 and k in {R { x: 0 }}:\n            k.x = 1\n\
+               check:\n    deadlock off\n    N in 1..2\n";
+    let reports = qedo_checker::check(src).unwrap_or_else(|d| panic!("{}", d[0].render(src)));
+    let out: String = reports.iter().map(qedo_checker::render).collect();
+    assert!(!out.contains("✗"), "{out}");
+}
+
+#[test]
+fn a_field_of_a_type_that_is_optional_twice() {
+    let src = "type S = { n: 0..1 or none }\ntype O = S or none\nvar j: O or none = S { n: 0 }\n\
+               var l: list of (O or none) max 1 = [S { n: 0 }]\n\
+               action A:\n    j.n = none\n    l[0].n = 1\n\
+               expect \"g\": possible j == S { n: none } and l == [S { n: 1 }]\n\
+               check:\n    deadlock off\n";
+    let report = qedo_checker::check(src).unwrap().remove(0);
+    let out = qedo_checker::render(&report);
+    assert!(out.contains("✓ \"g\" holds"), "{out}");
+    assert!(out.contains("✓ no runtime errors"), "{out}");
+}
+
+#[test]
+fn a_field_of_a_constant_set_of_records_and_numbers() {
+    let src = "type R = { n: 0..1 }\nconst Q = {R { n: 0 }, R { n: 1 }, 0, 1}\n\
+               var q: Q = R { n: 0 }\naction A:\n    when q == R { n: 0 }\n    q.n = 1\n\
+               expect \"g\": possible q == R { n: 1 }\ncheck:\n    deadlock off\n";
+    let report = qedo_checker::check(src).unwrap().remove(0);
+    let out = qedo_checker::render(&report);
+    assert!(out.contains("✓ \"g\" holds"), "{out}");
+}
+
+#[test]
 fn collections() {
     expect_error(
         "var l: list of 0..3 max 1 = []\naction A:\n    l = append(append(l, 1), 2)\n",
@@ -131,6 +277,10 @@ fn collections() {
     expect_error(
         "var x: 0..3 = 0\naction A:\n    x = len(values(3))\n",
         "`values` needs a map, got 3",
+    );
+    expect_error(
+        "var x: 0..3 = 0\naction A:\n    x = len(values({3}))\n",
+        "`values` needs a map, got {3}",
     );
     expect_error(
         "var x: 0..3 = 0\naction A:\n    x = len(append(3, 1))\n",
@@ -288,14 +438,14 @@ fn statements() {
             "for a, b in {1}:\n        x = a",
             "expected a tuple of 2 values, got 1",
         ),
-        ("let n = 3\n    n.v = 1", "expected an actor copy, got 3"),
+        ("let n = 3\n    n.v = 1", "3 has no field `v`"),
         ("let n = Node[1]\n    n.w = 1", "`Node` has no variable `w`"),
         ("l[true] = 1", "a list position must be a number, not true"),
         ("l[0] = 2", "`l[0]` would become 2; its type is 0..1"),
         ("t[1] = 3", "`t[1]` would become 3; its type is bool"),
         ("o.x = 2", "`o.x` would become 2; its type is 0..1"),
         ("o.y = 1", "`o` has no field `y`"),
-        ("x.y = 1", "0 cannot be updated this way"),
+        ("x.y = 1", "0 has no field `y`"),
         (
             "m[Named[ana]] = 1\n    m[Node[1]] = 1",
             "Node[1] is not a key of this map",

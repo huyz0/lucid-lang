@@ -1,0 +1,22 @@
+# Rules that TLA+ or its tools cannot express.
+type Shade = pale | dark
+type Msg = Data(n: 0..1) | Quiet
+var x: 0..2 = 0
+var row: list of 0..2 max 2 = []
+var pairs: set of (0..1, Shade) = {}
+var far: set of Msg = {Quiet}
+def down(n: 0..9) = 0 if n == 0 else x + n
+action A:
+    x = (x + 1) mod 3
+    row = [x]
+    pairs = {(0, dark), (1, pale)}
+    far = {Data(n: 1), Quiet}
+expect "next": always next x < 3
+expect "until": x < 2 until x == 2
+expect "back": always possible x == 0
+expect "order of pairs": always (pairs == {} or first(pairs)[0] == 0)
+expect "order of messages": always first(far) != Data(n: 0)
+expect "pairs of a list": always len([a + b for a, b in row]) >= 0
+expect "map of a list": always (len(row) == 0 or len({k: 0 for k in row}) == 1)
+expect "map of pairs": always len({(a, b): 0 for a, b in 0..1}) == 4
+expect "sum": always down(2) >= 2

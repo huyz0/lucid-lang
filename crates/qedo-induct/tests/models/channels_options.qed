@@ -1,0 +1,50 @@
+# Loss, copies, any order, and a channel that drops messages when it is full.
+model "Options"
+
+type Msg = Data(n: 0..3) | Noise
+
+channel lost: Msg max 3 (lossy)
+channel twice: Msg max 3 (duplicate)
+channel mixed: Msg max 3 (reorder)
+channel small: Msg max 1 (drop when full)
+var took: 0..3 or none = none
+var tried: bool = false
+
+action Mix(n: 1..2):
+    took = none
+    send Data(n: n) on mixed
+
+action Lose(n: 1..2):
+    took = none
+    send Data(n: n) on lost
+    send Data(n: n) on twice
+
+action Drop(n: 1..2):
+    send Data(n: n) on small
+    tried = true
+
+actor Sink:
+    on Data(n: k) from mixed:
+        took = k
+
+check:
+    deadlock off
+
+def lose_one = (some i in 0..2: i < len(was lost) and len(lost) == len(was lost) - 1
+    and (all j in 0..len(lost) - 1: lost[j] == (was lost)[j if j < i else j + 1]))
+def copy_one = (some i in 0..2: i < len(was twice) and len(twice) == len(was twice) + 1
+    and twice[i] == (was twice)[i]
+    and (all j in 0..len(was twice) - 1: twice[j if j <= i else j + 1] == (was twice)[j]))
+
+expect "a loss takes one message": always (len(lost) >= len(was lost) or lose_one)
+expect "a copy is next to its message": always (lost != was lost or twice == was twice or copy_one)
+expect "one message arrives": always (took == none or was took != none
+    or (Data(n: took) in was mixed and len(mixed) == len(was mixed) - 1))
+expect "a full channel keeps its message": always (was small == [] or small == was small)
+expect "a message fits": always (not tried or small != [])
+expect "only ones and twos": always ((all m in lost: m.n in 1..2) and (all m in twice: m.n in 1..2)
+    and Data(n: 0) not in mixed and Noise not in mixed)
+expect "counted": always ((count m in mixed: m != Noise) == len(mixed))
+expect "nothing is lost": always len(lost) >= len(was lost)
+expect "nothing is copied": always (lost != was lost or len(twice) <= len(was twice))
+expect "in order": always (took == none or was took != none or len(was mixed) < 2 or took == 1)

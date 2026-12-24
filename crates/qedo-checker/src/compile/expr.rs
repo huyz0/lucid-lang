@@ -4,7 +4,7 @@ use super::{Bind, BindKind, Compiler, Cx, G};
 use crate::infer;
 use crate::ir::*;
 use crate::ty::Ty;
-use crate::value::Value;
+use crate::value::{Sym, Value};
 use qedo_core::ast::{self, BinaryOp, ExprKind, ItemKind, QuantKind, UnaryOp};
 use qedo_core::Span;
 
@@ -55,27 +55,17 @@ impl Compiler<'_> {
             }
             ExprKind::Name(n) => return self.name(cx, n, e),
             ExprKind::Field { base, field } => {
-                if let Some(a) = self.static_actor(cx, base) {
-                    let scope = &self.actor_scopes[a as usize];
-                    if field.name != "id" && !scope.vars.contains_key(&field.name) {
-                        let ItemKind::Actor(act) = &self.ast.items[scope.item].kind else {
-                            unreachable!("actor scope of a non-actor item")
-                        };
-                        let msg = if scope.defs.contains_key(&field.name) {
-                            format!(
-                                "`{}` is a definition inside `{}`; it can only be used inside the actor",
-                                field.name, act.name.name
-                            )
-                        } else {
-                            format!("`{}` has no variable `{}`", act.name.name, field.name)
-                        };
-                        return self.bad(e, msg);
-                    }
+                let actor = self.static_actor(cx, base);
+                if let Some(msg) = actor.and_then(|a| self.no_such_field(a, &field.name)) {
+                    return self.bad(e, msg);
                 }
                 let base = self.expr(cx, base);
                 K::Field(b(base), self.syms.intern(&field.name))
             }
             ExprKind::Index { base, index } => {
+                if let Some(queue) = self.queue(cx, e, true) {
+                    return queue;
+                }
                 if let ExprKind::Name(n) = &base.kind {
                     if let Some(a) = self.actor_named(cx, &n.name) {
                         self.size_actor(a);
@@ -148,11 +138,18 @@ impl Compiler<'_> {
                     return self.bad(e, "`until` and `leads to` are only allowed in `expect`")
                 }
                 _ => {
+                    let errors = self.diags.len();
                     let l = self.expr(cx, lhs);
-                    let r = self.expr(cx, rhs);
+                    let r = match op {
+                        BinaryOp::In | BinaryOp::NotIn => self.members(cx, rhs),
+                        _ => self.expr(cx, rhs),
+                    };
+                    // A side with a mistake has no value to compare.
+                    let sound = self.diags.len() == errors;
                     // A rule that `refines` made may compare a constant that
                     // is chosen so, as above, by its value.
-                    if matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::In | BinaryOp::NotIn)
+                    if sound
+                        && matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::In | BinaryOp::NotIn)
                         && !self.m.refined.contains(&e.span)
                         && !self.m.looks_at(e.span)
                         && !self.m.settles(e.span)
@@ -178,7 +175,11 @@ impl Compiler<'_> {
             ),
             ExprKind::EmptyBraces => K::Lit(Value::empty_set()),
             ExprKind::Comprehension { kind, element, value, names, domain, filter } => {
-                let domain = self.expr(cx, domain);
+                let domain = match kind {
+                    ast::CollectionKind::Set => self.members(cx, domain),
+                    // In a map, the last of several values for a key counts.
+                    ast::CollectionKind::List | ast::CollectionKind::Map => self.expr(cx, domain),
+                };
                 cx.push();
                 let binds: Vec<Local> = names
                     .iter()
@@ -200,7 +201,11 @@ impl Compiler<'_> {
                 if *kind == QuantKind::ForEach {
                     return self.bad(e, "`for each` is only allowed at the start of a property");
                 }
-                let domain = self.expr(cx, domain);
+                let domain = match kind {
+                    // The order decides what is chosen.
+                    QuantKind::Choose | QuantKind::Map => self.expr(cx, domain),
+                    _ => self.members(cx, domain),
+                };
                 cx.push();
                 let binds: Vec<Local> = names
                     .iter()
@@ -349,13 +354,9 @@ impl Compiler<'_> {
                     self.lit(Value::set(all), e)
                 }
             }
-            Some(G::Channel(_)) => self.bad(
-                e,
-                format!(
-                    "`{}` is a channel; use it with `send … on` or `from`",
-                    n.name
-                ),
-            ),
+            Some(G::Channel(_)) => self
+                .queue(cx, e, true)
+                .unwrap_or_else(|| self.lit(Value::None, e)),
             None => {
                 if n.name == "_" {
                     return self.bad(e, "`_` only matches anything in a `case` pattern");
@@ -367,6 +368,86 @@ impl Compiler<'_> {
                 self.lit(Value::None, e)
             }
         }
+    }
+
+    /// An expression whose value is only used as a collection without an order.
+    fn members(&mut self, cx: &mut Cx, e: &ast::Expr) -> E {
+        if let ExprKind::Unary {
+            op: UnaryOp::Was,
+            operand,
+        } = &e.kind
+        {
+            if cx.state {
+                return E::new(K::Was(Box::new(self.members(cx, operand))), e.span);
+            }
+        }
+        match self.queue(cx, e, false) {
+            Some(queue) => queue,
+            None => self.expr(cx, e),
+        }
+    }
+
+    /// Whether a name here is a local one, or one of the actor or monitor, so
+    /// that it hides one of the model.
+    fn is_own(&self, cx: &Cx, name: &str) -> bool {
+        let of_actor = |a: u32| {
+            let scope = &self.actor_scopes[a as usize];
+            scope.vars.contains_key(name) || scope.defs.contains_key(name)
+        };
+        cx.lookup(name).is_some()
+            || cx.actor.is_some_and(of_actor)
+            || cx
+                .monitor
+                .is_some_and(|m| self.monitor_vars[m].contains_key(name))
+    }
+
+    /// The messages that wait in `net` or `inbox[s]`, if `e` names a channel.
+    /// `ordered`: whether the value shows their order.
+    fn queue(&mut self, cx: &mut Cx, e: &ast::Expr, ordered: bool) -> Option<E> {
+        let name = match &e.kind {
+            ExprKind::Index { base, .. } => base,
+            _ => e,
+        };
+        let ExprKind::Name(n) = &name.kind else {
+            return None;
+        };
+        if self.is_own(cx, &n.name) {
+            return None;
+        }
+        let Some(G::Channel(c)) = self.globals.get(&n.name).cloned() else {
+            return None;
+        };
+        let ch = &self.m.channels[c as usize];
+        if !cx.property {
+            let msg = format!(
+                "`{}` is a channel; use it with `send … on` or `from`",
+                n.name
+            );
+            return Some(self.bad(e, msg));
+        }
+        if ordered && ch.delivery == Delivery::Reorder {
+            let msg = format!(
+                "the messages in `{}` have no order, because the channel is `reorder`; use it with `in`, `len`, `all`, `some` or `count`",
+                n.name
+            );
+            return Some(self.bad(e, msg));
+        }
+        // An item of a channel without copies.
+        if ch.per.is_none() && matches!(e.kind, ExprKind::Index { .. }) {
+            return None;
+        }
+        let queue = self.chan_ref(cx, e)?;
+        if self.queue_per_copy(&queue) {
+            return Some(self.bad(
+                e,
+                format!(
+                    "`{}` has one queue per actor copy; say which, like `{}[p]`",
+                    n.name, n.name
+                ),
+            ));
+        }
+        let index = queue.index.map(Box::new);
+        Some(E::new(K::Queue(queue.chan, index), e.span))
     }
 
     fn def_ref(&mut self, id: u32, e: &ast::Expr) -> E {
@@ -478,7 +559,13 @@ impl Compiler<'_> {
                         format!("`{}` takes {want} argument(s), not {}", n.name, args.len()),
                     );
                 }
-                let vals = args.iter().map(|a| self.expr(cx, &a.value)).collect();
+                let vals = args
+                    .iter()
+                    .map(|a| match b {
+                        Builtin::Len => self.members(cx, &a.value),
+                        _ => self.expr(cx, &a.value),
+                    })
+                    .collect();
                 return E::new(K::Builtin(b, vals), e.span);
             }
         }
@@ -569,20 +656,27 @@ impl Compiler<'_> {
         infer::ty_of(&self.m, e, &|l| cx.local_tys.get(&l).cloned())
     }
 
+    /// What is wrong with reading `field` of a copy of actor `a`, if anything.
+    fn no_such_field(&self, a: u32, field: &str) -> Option<String> {
+        let scope = &self.actor_scopes[a as usize];
+        if field == "id" || scope.vars.contains_key(field) {
+            return None;
+        }
+        let ItemKind::Actor(act) = &self.ast.items[scope.item].kind else {
+            unreachable!("actor scope of a non-actor item")
+        };
+        Some(match scope.defs.contains_key(field) {
+            true => format!(
+                "`{field}` is a definition inside `{}`; it can only be used inside the actor",
+                act.name.name
+            ),
+            false => format!("`{}` has no variable `{field}`", act.name.name),
+        })
+    }
+
     /// The actor whose copy `e` is, where it is plain to see.
     fn actor_of(&self, cx: &Cx, e: &E) -> Option<u32> {
-        match self.ty_of(cx, e)? {
-            Ty::Actor { actor, .. } => Some(actor),
-            Ty::OneOf(s) => {
-                let mut copies = s.iter().map(|v| match v {
-                    Value::Actor(a, _) => Some(*a),
-                    _ => None,
-                });
-                let first = copies.next()??;
-                copies.all(|a| a == Some(first)).then_some(first)
-            }
-            _ => None,
-        }
+        copies_of(self.ty_of(cx, e)?)
     }
 
     /// Reports `l == r`, `l != r`, `l in r` or `l not in r` when the two sides
@@ -685,6 +779,93 @@ impl Compiler<'_> {
         }
     }
 
+    /// The variable `field` of `copy`, which is one of actor `actor`.
+    fn copy_var(
+        &mut self,
+        cx: &Cx,
+        copy: E,
+        field: &ast::Ident,
+        actor: Option<u32>,
+        span: Span,
+    ) -> Option<LVal> {
+        if cx.monitor.is_some() && actor.is_some() {
+            self.error(
+                span,
+                "a monitor may read the model's variables but not change them",
+            );
+            return None;
+        }
+        let scope = actor.map(|a| &self.actor_scopes[a as usize]);
+        if let Some(scope) = scope.filter(|s| !s.vars.contains_key(&field.name)) {
+            let ItemKind::Actor(act) = &self.ast.items[scope.item].kind else {
+                unreachable!("actor scope of a non-actor item")
+            };
+            self.error(
+                field.span,
+                format!("`{}` has no variable `{}`", act.name.name, field.name),
+            );
+            return None;
+        }
+        let sym = self.syms.intern(&field.name);
+        Some(LVal {
+            root: Root::ActorVar(copy, sym),
+            path: vec![],
+            open: false,
+            span,
+        })
+    }
+
+    /// Whether `field` of a target may be a variable of a copy, or the path
+    /// to it may lead through one.
+    fn may_reach_copy(&self, cx: &Cx, lv: &LVal, field: Sym) -> bool {
+        let start = LVal {
+            path: vec![],
+            ..lv.clone()
+        };
+        let mut path = lv.path.clone();
+        path.push(PathStep::Field(field));
+        let ty = self.ty_of(cx, &read_back(&start));
+        ty.is_none_or(|t| self.reaches_copy(&t, &path))
+    }
+
+    /// Whether a path into a value of type `t` may lead to a variable of a copy.
+    fn reaches_copy(&self, t: &Ty, path: &[PathStep]) -> bool {
+        let Some((step, rest)) = path.split_first() else {
+            return false;
+        };
+        let has = |a: u32, f: &Sym| {
+            let vars = &self.actor_scopes[a as usize].vars;
+            vars.contains_key(self.syms.name(*f))
+        };
+        let part = |fs: &[(Sym, Ty)], f: &Sym| {
+            fs.iter().any(|(n, t)| n == f && self.reaches_copy(t, rest))
+        };
+        match (t, step) {
+            (Ty::Optional(t), _) => self.reaches_copy(t, path),
+            (Ty::Actor { actor, .. }, PathStep::Field(f)) => has(*actor, f),
+            // Any copy inside these values may be the one.
+            (Ty::OneOf(s), _) => {
+                let mut actors = std::collections::HashSet::new();
+                s.iter()
+                    .for_each(|v| crate::symmetry::actors_in(v, &mut actors));
+                path.iter().any(|step| match step {
+                    PathStep::Field(f) => actors.iter().any(|a| has(*a, f)),
+                    PathStep::Index(_) => false,
+                })
+            }
+            (Ty::Map(_, t) | Ty::List(t, _), PathStep::Index(_)) => self.reaches_copy(t, rest),
+            (Ty::Tuple(ts), PathStep::Index(i)) => match &i.k {
+                K::Lit(Value::Int(i)) => ts
+                    .get(*i as usize)
+                    .is_some_and(|t| self.reaches_copy(t, rest)),
+                _ => ts.iter().any(|t| self.reaches_copy(t, rest)),
+            },
+            (Ty::Record(fs), PathStep::Field(f)) => part(fs, f),
+            (Ty::Union(vs), PathStep::Field(f)) => vs.iter().any(|(_, fs)| part(fs, f)),
+            _ => false,
+        }
+    }
+
     /// The target of an assignment.
     pub fn lval(&mut self, cx: &mut Cx, e: &ast::Expr) -> Option<LVal> {
         match &e.kind {
@@ -706,6 +887,7 @@ impl Compiler<'_> {
                         return Some(LVal {
                             root: Root::Own { actor: a, var },
                             path: vec![],
+                            open: false,
                             span: e.span,
                         });
                     }
@@ -715,6 +897,7 @@ impl Compiler<'_> {
                         return Some(LVal {
                             root: Root::Global(slot),
                             path: vec![],
+                            open: false,
                             span: e.span,
                         });
                     }
@@ -731,6 +914,7 @@ impl Compiler<'_> {
                         Some(LVal {
                             root: Root::Global(*slot),
                             path: vec![],
+                            open: false,
                             span: e.span,
                         })
                     }
@@ -761,30 +945,28 @@ impl Compiler<'_> {
                 let sym = self.syms.intern(&field.name);
                 if is_place(cx, base, self) {
                     let mut lv = self.lval(cx, base)?;
+                    // A place that holds a copy: this is the copy's variable.
+                    let held = read_back(&lv);
+                    let ty = self.ty_of(cx, &held).map(infer::present);
+                    if ty.clone().and_then(copies_of).is_some() {
+                        return Some(LVal {
+                            root: Root::ActorVar(held, sym),
+                            path: vec![],
+                            open: false,
+                            span: e.span,
+                        });
+                    }
+                    lv.open |= match ty {
+                        Some(Ty::OneOf(_)) | None => self.may_reach_copy(cx, &lv, sym),
+                        Some(_) => false,
+                    };
                     lv.path.push(PathStep::Field(sym));
                     lv.span = e.span;
                     Some(lv)
                 } else {
-                    if let Some(a) = self.static_actor(cx, base) {
-                        if !self.actor_scopes[a as usize].vars.contains_key(&field.name) {
-                            let ItemKind::Actor(act) =
-                                &self.ast.items[self.actor_scopes[a as usize].item].kind
-                            else {
-                                unreachable!("actor scope of a non-actor item")
-                            };
-                            self.error(
-                                field.span,
-                                format!("`{}` has no variable `{}`", act.name.name, field.name),
-                            );
-                            return None;
-                        }
-                    }
-                    let b = self.expr(cx, base);
-                    Some(LVal {
-                        root: Root::ActorVar(b, sym),
-                        path: vec![],
-                        span: e.span,
-                    })
+                    let actor = self.static_actor(cx, base);
+                    let copy = self.expr(cx, base);
+                    self.copy_var(cx, copy, field, actor, e.span)
                 }
             }
             _ => {
@@ -936,6 +1118,28 @@ impl Compiler<'_> {
     }
 }
 
+/// The value that `lv` names now.
+fn read_back(lv: &LVal) -> E {
+    let span = lv.span;
+    let root = match &lv.root {
+        Root::Global(s) => K::Global(*s),
+        Root::Own { actor, var } => K::Own {
+            actor: *actor,
+            var: *var,
+        },
+        Root::Local(l) => K::Local(*l),
+        Root::ActorVar(copy, f) => K::Field(Box::new(copy.clone()), *f),
+    };
+    lv.path.iter().fold(E::new(root, span), |x, step| {
+        let x = Box::new(x);
+        let k = match step {
+            PathStep::Index(i) => K::Index(x, Box::new(i.clone())),
+            PathStep::Field(f) => K::Field(x, *f),
+        };
+        E::new(k, span)
+    })
+}
+
 /// The events that a place takes.
 fn expected_event(cx: &Cx) -> &'static str {
     if cx.asks {
@@ -984,6 +1188,22 @@ fn is_place(cx: &Cx, e: &ast::Expr, c: &Compiler) -> bool {
         // `x.f.g` and `A[1].v.g`: a field of a field is part of a value.
         ExprKind::Field { .. } => true,
         _ => false,
+    }
+}
+
+/// The actor of which all values of a type are copies.
+fn copies_of(t: Ty) -> Option<u32> {
+    match t {
+        Ty::Actor { actor, .. } => Some(actor),
+        Ty::OneOf(s) => {
+            let mut copies = s.iter().map(|v| match v {
+                Value::Actor(a, _) => Some(*a),
+                _ => None,
+            });
+            let first = copies.next()??;
+            copies.all(|a| a == Some(first)).then_some(first)
+        }
+        _ => None,
     }
 }
 

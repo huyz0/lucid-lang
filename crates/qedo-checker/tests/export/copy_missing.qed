@@ -1,0 +1,8 @@
+# There is no copy 0.
+var n: 0..2 = 1
+actor P count 2:
+    var x: 0..1 = 0
+action A:
+    n = (n + 1) mod 3
+action B:
+    P[n].x = 1

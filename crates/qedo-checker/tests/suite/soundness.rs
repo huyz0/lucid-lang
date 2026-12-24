@@ -319,6 +319,134 @@ expect \"until\": always (x < 3 or eventually y == 1)
     }
 }
 
+/// Rules about messages that name copies, in queues that each copy has.
+#[test]
+fn rules_that_look_into_a_channel() {
+    let src = "type Msg = Hello(from: Node) | Bye
+channel inbox per Node: Msg max 2 (reorder)
+channel line: Msg max 2
+actor Node count 3:
+    var greeted: bool = false
+    action Greet:
+        when not greeted
+        pick to from Node - {me}
+        send Hello(from: me) on inbox[to]
+        send Hello(from: me) on line
+        greeted = true
+expect \"not to itself\": always (all p in Node: Hello(from: p) not in inbox[p])
+expect \"greeted\": always (all p in Node: all m in inbox[p]: m.from.greeted)
+expect \"all in line\": always (len(line) == (count p in Node: p.greeted))
+expect \"no bye\": always Bye not in line
+expect \"an empty box\": always (some p in Node: len(inbox[p]) == 0)
+expect \"quiet\": always (all p in Node: len(inbox[p]) == 0)
+expect \"two at once\": possible (some p in Node: len(inbox[p]) == 2)
+expect \"grows\": always len(line) >= len(was line)
+check:
+    deadlock off
+";
+    verdicts(
+        src,
+        &[
+            "not to itself",
+            "greeted",
+            "all in line",
+            "no bye",
+            "an empty box",
+            "two at once",
+            "grows",
+        ],
+        &["quiet"],
+    );
+}
+
+/// A number names one copy, so the copies are not interchangeable.
+#[test]
+fn queues_of_copies_with_a_number() {
+    let model = |step: &str, rule: &str| {
+        format!(
+            "channel inbox per Node: 0..1 max 1
+var to: Node or none = none
+actor Node count 3:
+    action Send:
+        send 1 on inbox[me]
+    action Choose:
+        to = me
+action Last(n: 1..3):
+    {step}
+expect \"rule\": always {rule}
+check:
+    deadlock off
+"
+        )
+    };
+    let quiet = "when to != none\n    send 0 on inbox[to]";
+    verdicts(&model(quiet, "len(inbox[1]) == 0"), &[], &["rule"]);
+    verdicts(&model(quiet, "len(inbox[4 - 1]) == 0"), &[], &["rule"]);
+    let one = "(all p in Node: 0 not in inbox[p] or p == Node[2])";
+    verdicts(&model("send 0 on inbox[2]", one), &["rule"], &[]);
+    verdicts(&model("send 0 on inbox[n]", one), &[], &["rule"]);
+    let reduced = |step: &str, rule: &str| {
+        let report = &reports(&model(step, rule), None)[0];
+        report.model.symmetry.is_some()
+    };
+    let plain = "(all p in Node: len(inbox[p]) <= 1)";
+    assert!(reduced(quiet, plain));
+    assert!(!reduced("send 0 on inbox[n]", plain));
+    assert!(!reduced("send 0 on inbox[2]", plain));
+    assert!(!reduced(quiet, "len(inbox[1]) <= 1"));
+}
+
+/// Copies stay interchangeable where a step works out whose queue it uses.
+#[test]
+fn queues_of_copies_that_a_step_chooses() {
+    let states = |step: &str| {
+        let src = format!(
+            "channel inbox per Node: 0..1 max 1
+var waiting: list of Node max 3 = []
+var pair: (Node, 0..1) = any
+const Few = {{Node[1], Node[2], Node[3]}}
+def others(p: Node) = Node - {{p}}
+actor Node count 3:
+    var ready: bool = false
+    action Wait:
+        when len(waiting) < 3
+        waiting = append(waiting, me)
+        ready = true
+    action Tell:
+        {step}
+expect \"one\": always (all p in Node: len(inbox[p]) <= 1)
+check:
+    deadlock off
+"
+        );
+        let report = &reports(&src, None)[0];
+        assert_eq!(report.error, None, "{src}");
+        report.model.symmetry.is_some()
+    };
+    let send = "send 1 on inbox[to]";
+    for step in [
+        "when waiting != []\n        let to = first(waiting)",
+        "when len(waiting) > 1\n        let to = last(rest(waiting))",
+        "pick to from Node - {me}",
+        "pick to from Few - {me}",
+        "pick to from Node & {me}",
+        "pick to from Few | Few",
+        "pick to from Few | Node",
+        "pick to from {n for n in Node if n.ready}",
+        "pick to from others(me)",
+        "let (to, n) = pair",
+        "pick two from {pair}\n        let (to, n) = two",
+        "let (to, n) = (Node[1], 1)",
+    ] {
+        let reduced = states(&format!("{step}\n        {send}"));
+        // The last one names a copy.
+        assert_eq!(reduced, !step.contains("Node[1]"), "{step}");
+    }
+    assert!(!states(
+        "pick to from 1..3 - {2}\n        send 1 on inbox[to]"
+    ));
+}
+
 /// Simulated runs go on from their own states, which may differ from stored
 /// ones in ignored variables. They must not be mixed up.
 #[test]
@@ -391,4 +519,295 @@ check:
     };
     let last = &t.steps.last().unwrap().state;
     assert_eq!(last[..2], [Value::Int(2), Value::Int(3)]);
+}
+
+/// Rules count their names from 0 again, so what steps know of theirs must not
+/// count for a rule.
+#[test]
+fn rules_do_not_see_the_names_of_steps() {
+    let numbers = "channel inbox per W: bool max 1
+var k: 1..2 = 1
+var sent: bool = false
+actor W count 3:
+    var u: bool = false
+action S:
+    pick w from W
+    when not sent
+    sent = true
+    send true on inbox[w]
+check:
+    deadlock off
+expect \"first is empty\": always (all x in {k, 1}: inbox[x] == [])
+";
+    verdicts(numbers, &[], &["first is empty"]);
+    let shadow = numbers.replace("(all x in {k, 1}", "(all x in W: all x in {k, 1}");
+    verdicts(&shadow, &[], &["first is empty"]);
+}
+
+/// The names in a rule keep what is known of them only in their own part.
+#[test]
+fn first_of_copies_with_names_of_unknown_type() {
+    let src = "var m: map W to 0..1 = map w in W: 0
+var done: bool = false
+actor W count 2:
+    action S:
+        pick n from 1..1
+        pick k from 1..1
+        pick j from 1..1
+        when not done
+        m[me] = n
+        done = true
+check:
+    deadlock off
+expect \"not first\": always (all z in 0..0: all x in keys(m): all y in keys(m): x == y or first({x, y}) == y or m[x] == 0)
+expect \"not last\": always (all z in 0..0: all x in keys(m): all y in keys(m): x == y or first({x, y}) == x or m[x] == 0)
+";
+    verdicts(src, &[], &["not first", "not last"]);
+}
+
+/// The last position of a process has no label, also when another has the
+/// label `end`.
+#[test]
+fn a_label_with_the_name_of_the_last_position() {
+    let src = "var x: 0..3 = 0
+actor A:
+    process:
+        if x == 0:
+            x = 1
+            then end
+            x = 2
+        then
+check:
+    deadlock off
+expect \"not later\": never (A is at end and x == 2)
+expect \"not there\": never (A is at end and x == 1)
+";
+    verdicts(src, &["not later"], &["not there"]);
+}
+
+/// Only the copies of `A` would be swapped, not those of `D`.
+#[test]
+fn copies_that_are_keys_of_another_actor() {
+    let src = "actor A count 2:
+    var x: 0..1 = 0
+    action Go:
+        when all a in A: a.x == 0
+        x = 1
+    action Back:
+        when x == 1
+        x = 0
+actor D in A:
+    var v: 0..1 = 0
+    action Up:
+        when (some a in A: me == a and a.x == 1) and (all d in D: d.v == 0)
+        v = 1
+check:
+    deadlock off
+expect \"b\": always (all a in A: a.x == 0 or D[a].v == 1 or (all d in D: d.v == 0))
+expect \"d == a\": always (some d in D: some a in A: d == a)
+expect \"a == d\": always (some d in D: some a in A: a == d)
+expect \"own key\": always (all d in D: all a in A: (a == d) == (D[a] == d))
+";
+    verdicts(src, &["d == a", "a == d", "own key"], &["b"]);
+}
+
+/// An error for one copy counts only if no other decides.
+#[test]
+fn errors_in_quantifiers_do_not_depend_on_the_order() {
+    let src = "actor P count 2:
+    var v: 0..2 = 0
+    action Up:
+        when all p in P: p == me or p.v == 0
+        v = 2
+check:
+    deadlock off
+expect \"all\": always not (all p in P: 10 / (p.v - 2) == 3)
+expect \"some\": always (some p in P: 10 / (p.v - 2) == -5)
+expect \"filter\": always (some p in P where 10 / (p.v - 2) == -5: p.v == 0)
+expect \"first\": always (some i in 0..5: [7, 8][i] == 7)
+expect \"last\": always (some i in 0..1: 4 / i == 4)
+expect \"none decides\": always (all i in 0..1: 4 / i == 4)
+expect \"wrong\": always (some i in 0..1: 4 / i == 5)
+";
+    verdicts(
+        src,
+        &["all", "some", "filter", "first", "last"],
+        &["none decides", "wrong"],
+    );
+}
+
+#[test]
+fn a_restart_gives_names_not_copies() {
+    let src = "const Names = {ana, ben}
+actor X in Names (may crash, restart resetting o):
+    var o: Names = any of {me}
+    action G:
+        o = ana
+expect \"names\": always {X[ben].o} subset of Names
+";
+    verdicts(src, &["names"], &[]);
+}
+
+/// At N = 0 the variable can only be `none`, which is no mistake in the rule.
+#[test]
+fn comparisons_with_an_empty_type() {
+    let src = "const N = 1
+const S = 1..N
+var y: S or none = none
+action T:
+    y = none
+check:
+    N in 0..2
+expect \"none\": always (y == 1 or y == 2 or y == none)
+";
+    verdicts(src, &["none"], &[]);
+}
+
+#[test]
+fn faults_can_hit_every_message_of_a_queue() {
+    let of = |option: &str, rules: &str| {
+        format!(
+            "type M = A | B
+channel net: M max 4 ({option})
+var sent: 0..3 = 0
+action Send:
+    when sent < 3
+    if sent == 1:
+        send B on net
+    else:
+        send A on net
+    sent += 1
+check:
+    deadlock off
+{rules}"
+        )
+    };
+    let lost = "expect \"last\": never (sent == 3 and net == [A, B])
+expect \"first\": never (sent == 3 and net == [B, A])
+expect \"middle\": never (sent == 3 and net == [A, A])
+expect \"order\": never net == [B, B]
+";
+    verdicts(&of("lossy", lost), &["order"], &["last", "first", "middle"]);
+    let twice = "expect \"last\": never net == [A, B, A, A]
+expect \"first\": never net == [A, A, B, A]
+expect \"middle\": never net == [A, B, B, A]
+expect \"order\": never net == [B, A, B, A]
+";
+    verdicts(
+        &of("duplicate", twice),
+        &["order"],
+        &["last", "first", "middle"],
+    );
+}
+
+#[test]
+fn patterns_with_an_empty_type() {
+    let src = "const N = 1
+const Names = {ana, ben}
+const S = {i for i in Names if N > 0}
+var y: S or none = none
+var hit: bool = false
+action T:
+    match y:
+        case ana:
+            hit = true
+        case none:
+            hit = false
+check:
+    N in 0..2
+expect \"no hit\": never hit
+";
+    verdicts(src, &["no hit"], &[]);
+}
+
+/// Working out the types for symmetry took twice as long for each operator.
+#[test]
+fn long_chains_take_no_time() {
+    let ends = |src: String| {
+        let (done, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(qedo_checker::check(&src).is_ok());
+        });
+        let ok = wait.recv_timeout(std::time::Duration::from_secs(60));
+        assert_eq!(ok, Ok(true));
+    };
+    let model = |defs: &str, set: &str| {
+        format!(
+            "{defs}var last: 0..90 = 0\nactor P count 2:\n    var v: 0..1 = 0\n    action G:\n\
+             \x20       when v == 1\n        for x in {set}:\n            last = x + x{}\ncheck:\n    deadlock off\n",
+            " + x".repeat(60)
+        )
+    };
+    let less: String = (0..60).map(|i| format!(" - {{{i}}}")).collect();
+    ends(model("", &format!("(0..90){less}")));
+    let mut defs = String::from("def d0(x: 0..1) = x..1\n");
+    for i in 1..60 {
+        defs += &format!("def d{i}(x: 0..1) = d{}(x) | d{0}(x)\n", i - 1);
+    }
+    ends(model(&defs, "d59(v)"));
+}
+
+/// Each pass of a loop ends a step, also when only some ways through its body
+/// do.
+#[test]
+fn a_loop_never_runs_two_passes_in_one_step() {
+    let head =
+        "type M = A | B\ntype O = C(n: 0..1) | D\nvar c: M or none = A\nvar o: O = C(n: 0)\n\
+                var x: 0..3 = 0\nvar s: set of 0..1 = {}\nactor P:\n    process:\n        loop:\n";
+    let tail =
+        "check:\n    deadlock off\nexpect \"rule\": always x != 1\nexpect \"any\": always x <= 3\n";
+    for body in [
+        "match c:\n    case A: x = 1 - x\n    case B:\n        then foo",
+        "match c:\n    case B:\n        then foo\n    case A: x = 1 - x",
+        "x = 1\nmatch c:\n    case B:\n        then foo\n    case none:\n        then bar",
+        "x = 1\nmatch o:\n    case C(n: 1):\n        then foo\n    case D:\n        then bar",
+        "match o:\n    case C(n: _): x = 1 - x\n    case D:\n        then foo",
+        "match o:\n    case D:\n        then foo\n    case C(n: _): x = 1 - x",
+        "for i in s:\n    x = 2\n    then tick\nx = 1 - x",
+        "x = 1\nfor i in s:\n    then tick",
+        "x = 1\nfor i in s:\n    loop:\n        x = 2",
+        "x = 1\nfor i in {}:\n    then tick",
+        "x = 1\nfor i in {me} - {me}:\n    then tick",
+    ] {
+        let body = body.replace('\n', "\n            ");
+        let src = format!("{head}            {body}\n{tail}");
+        verdicts(&src, &["any"], &["rule"]);
+    }
+}
+
+/// A body that always ends its step gets no step without effect.
+#[test]
+fn a_loop_that_always_ends_its_step() {
+    let states = |vars: &str, body: &str| {
+        let body = body.replace('\n', "\n            ");
+        let src = format!(
+            "type O = C(n: 0..1) | D\nvar x: 0..1 = 0\n{vars}\nactor P:\n    process:\n        loop:\n\
+             \x20           {body}\nexpect \"rule\": always x <= 1\n"
+        );
+        qedo_checker::check(&src).unwrap()[0].states
+    };
+    let plain = states("", "x = 1 - x\nthen a");
+    assert_eq!(plain, states("", "x = 1 - x"));
+    let o = "var o: O = D";
+    for (vars, body) in [
+        ("", "for i in 0..0:\n    x = 1 - x\n    then a"),
+        ("", "for i in [3]:\n    x = 1 - x\n    then a"),
+        ("", "for i in {3: 1}:\n    x = 1 - x\n    then a"),
+        (
+            o,
+            "x = 1 - x\nmatch o:\n    case C(n: _):\n        then b\n    case D:\n        then a",
+        ),
+        (
+            o,
+            "x = 1 - x\nmatch o:\n    case C(n: 1):\n        then b\n    case _:\n        then a",
+        ),
+        (
+            "type E = u | v\nvar m: E = v",
+            "x = 1 - x\nmatch m:\n    case u:\n        then b\n    case v:\n        then a",
+        ),
+    ] {
+        // Inside of a `for`, the step after `then` is one more place.
+        let more = usize::from(body.starts_with("for"));
+        assert_eq!(states(vars, body), plain + more, "{body}");
+    }
 }

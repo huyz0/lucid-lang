@@ -1,0 +1,26 @@
+const Neg = -2..1
+type Key = (0..1, bool)
+const Keys = {(0, true), (0, false), (1, true), (1, false)}
+var m: map Neg to 0..1 = map i in Neg: i mod 2
+var best: set of Neg = {}
+var sub: set of set of 0..1 = {{}}
+var ps: map Key to 0..1 = map k in Keys: k[0]
+action F(i: Neg):
+    m[i] = 1 - m[i]
+    m[-i - 1] = m[i]
+    best = {-j for j in Neg if m[j] == 1 and -j in Neg}
+action G:
+    pick s from powerset({0, 1})
+    when s not in sub
+    when len(sub) < 3
+    sub = with(sub, s)
+action H(k: Keys):
+    let (a, b) = k
+    when ps[k] == a
+    ps[(a, not b)] = 1 - ps[(1 - a, b)]
+expect "a": possible (all k in ps: ps[k] == 1)
+expect "c": possible best == {-1, 0, 1}
+expect "e": always (all i in m: m[i] == m[-i - 1] or was m == m)
+expect "f": always (all x in sub: x subset of {0, 1} and (x == {} or min(x) >= 0))
+expect "g": possible {1} in sub and {0} not in sub and {} in sub
+expect "h": always max({len(x) for x in sub}) <= 2

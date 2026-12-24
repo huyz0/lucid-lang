@@ -1,0 +1,18 @@
+# Maps with pairs or tests as keys.
+type Names = ann | bob
+var g: map (Names, Names) to bool = {(a, b): false for a, b in Names}
+var s: set of 0..1 = {0}
+var pairs: set of (0..1, 0..1) = {(1, 1)}
+var m: map bool to 0..1 = {true: 0, false: 0}
+action Same:
+    g = {(a, b): a == b for a, b in Names}
+action Some:
+    when len({(a, b): b == ann for a, b in Names if a == bob or b == bob}) == 3
+    g[(ann, bob)] = true
+action Tests:
+    m = {(x in s): x for x in 0..1}
+action Pairs:
+    m = {((x, 1) in pairs): x for x in 0..1}
+expect "g": always not g[(bob, ann)]
+expect "m": possible m == {true: 1, false: 0}
+expect "both": possible g[(ann, bob)] and g[(bob, bob)]

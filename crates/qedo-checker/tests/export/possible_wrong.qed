@@ -1,0 +1,7 @@
+# `bad` is 4 only where it has already left its type.
+var n: 0..3 = 0
+var bad: 0..3 = 0
+action A:
+    bad = n + 1
+    n = min(n + 1, 3)
+expect "over": possible bad == 4

@@ -1,0 +1,32 @@
+# Rules look into a channel, also through a `def` and for each copy.
+model "Rules about messages"
+
+type Msg = Data(n: 0..2) | Stop
+
+channel net: Msg max 2
+channel box per Node: Msg max 2 (reorder)
+var last: 0..2 = 0
+
+def waiting(c: Node) = count m in box[c]: m != Stop
+
+action Say(n: 1..2, to: Node):
+    send Data(n: n) on net
+    send Data(n: 3 - n) on box[to]
+
+actor Node count 2:
+    on Data(n: k) from net:
+        last = k
+    on Data(n: k) from box[me]:
+        last = k
+
+expect "room": always len(net) <= 2
+expect "all count": for each c in Node: always waiting(c) == len(box[c])
+expect "no zero": always (all m in net: m.n > 0)
+expect "the first one leaves": always (len(net) >= len(was net) or net == rest(was net))
+expect "no zero in a box": always (all c in Node: Data(n: 0) not in box[c])
+expect "never two": never Data(n: 2) in net
+expect "never both": for each c in Node: always (sum m in box[c]: m.n) < 3
+expect "never a one first": always (net == [] or net[0] != Data(n: 1))
+
+check:
+    deadlock off

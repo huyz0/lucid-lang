@@ -1,0 +1,46 @@
+# Handlers and `ignore` on queues of names, of messages and per copy.
+model "Queues"
+
+type Signal = go | halt | odd
+type Msg = Work(n: 0..1) | Rest | Noise
+
+channel signals: Signal max 2
+channel inbox per Hand: Msg max 1 (reorder, drop when full)
+
+var worked: 0..3 = 0
+
+action Shout:
+    pick s from Signal
+    send s on signals
+
+action Call(who: Hand):
+    pick m from {Work(n: 1), Noise}
+    send m on inbox[who]
+
+action All:
+    broadcast Rest on inbox
+
+actor Boss:
+    var stopped: bool = false
+    on go from signals:
+        broadcast Work(n: 0) on inbox
+        broadcast Work(n: 1) on inbox
+    on halt from signals:
+        stopped = true
+    ignore odd
+
+actor Hand count 2:
+    ignore Noise, Rest
+    on Work(n: k) from inbox[me]:
+        worked = min(worked + k, 3)
+
+monitor "work arrives":
+    var open: 0..2 = 0
+    on Boss receives go:
+        open = min(open + 1, 2)
+    on Hand[h] receives Work(n: k):
+        if k == 1 and h > 0:
+            open = 0
+        assert open < 3, "few at once"
+
+expect "all work": possible worked == 3

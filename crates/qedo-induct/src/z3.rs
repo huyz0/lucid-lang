@@ -47,6 +47,8 @@ impl Z3 {
     fn solve(&self, script: &str) -> Result<Answer> {
         let mut child = Command::new(&self.program)
             .args(["-in", "-smt2", &format!("-t:{}", self.timeout)])
+            // Values in full, without names for parts of them.
+            .args(["pp.max_depth=1000000", "pp.min_alias_size=1000000"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

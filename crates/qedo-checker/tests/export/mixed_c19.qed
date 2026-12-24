@@ -1,0 +1,13 @@
+var a: 0..3 = 1
+var c: bool = true
+var y: 0..1 = 0
+var x: 0..3 = 0
+action B:
+    y = 1 - y
+action A:
+    if c:
+        when y == 1
+        for i in 0..9:
+            x = (x + a + i / y) mod 4 if (x + a > 2 and x != 3) or (x == 0 and a == 1) else (x + a + 2) mod 4
+    else:
+        x = 0

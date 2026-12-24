@@ -1,4 +1,5 @@
-# Each pass of a loop ends a step, also one where no case fits.
+# Each pass of a loop ends a step, also one where no branch
+# or item runs.
 model "Passes of a loop"
 
 type Light = red | green | blue
@@ -8,19 +9,17 @@ actor NoCase:
     var x: 0..9 = 0
     process:
         loop:
-            match light:
-                case green:
-                    x = 1
-                    then turned
+            if light == green:
+                x = 1
+                then turned
 
 actor Inner:
     var x: 0..9 = 0
     process:
         loop:
             if light == red:
-                match light:
-                    case green:
-                        then never_here
+                if light == green:
+                    then never_here
             else:
                 x = 1
                 then other
@@ -41,18 +40,16 @@ actor Before:
     process:
         loop:
             then first
-            match light:
-                case green:
-                    x = 1
-                    then second
+            if light == green:
+                x = 1
+                then second
 
 actor Between:
     var x: 0..9 = 0
     process:
         loop:
-            match light:
-                case green:
-                    then a
+            if light == green:
+                then a
             if light == green:
                 x = 1
                 then b
@@ -67,9 +64,8 @@ actor InBranch:
             then a
             if n < 3:
                 n += 1
-                match light:
-                    case green:
-                        then b
+                if light == green:
+                    then b
 
 actor Ends:
     var n: 0..3 = 0
@@ -94,9 +90,8 @@ actor AfterFor:
             then b
             for i in 1..1:
                 n = 0
-                match light:
-                    case green:
-                        stop
+                if light == green:
+                    stop
 
 actor StopsInFor:
     var x: 0..2 = 0

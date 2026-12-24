@@ -1,0 +1,15 @@
+type C = red | green | blue
+var e: set of (C, C) = {}
+var n: 0..4 = 0
+def fact(k: 0..3) = 1 if k <= 0 else k * fact(k - 1)
+def path(a: C, b: C, k: 0..3) = a == b or (k > 0 and (some c in C: (a, c) in e and path(c, b, k - 1)))
+def even(k: 0..4) = true if k == 0 else odd(k - 1)
+def odd(k: 0..4) = false if k == 0 else even(k - 1)
+action A(a: C, b: C):
+    when a != b and not path(b, a, 3)
+    n = 4 if even(n) and path(red, blue, 3) else fact(min(n, 2)) + 1
+    e = with(e, (a, b))
+expect "acyc": always (all a, b in C where a != b: not (path(a, b, 3) and path(b, a, 3)))
+expect "reach": always (all a, b in C: (a != b) implies (path(a, b, 3) == reachable(e, a, b)))
+expect "p": possible n == 4
+expect "r": possible len(closure(e)) == 3 and len(e) == 2

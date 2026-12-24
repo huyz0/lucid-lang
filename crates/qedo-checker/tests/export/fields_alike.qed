@@ -1,0 +1,19 @@
+# Fields whose names TLA+ does not take, next to those that would replace them.
+type T = { IN: 0..1, IN_: 0..1, IN__: 0..1 }
+type M = One(WF_a: 0..1, xWF_a: 0..1) | Two(xWF_a: 0..1)
+var t: T = T { IN: 0, IN_: 1, IN__: 1 }
+var m: M = One(WF_a: 0, xWF_a: 1)
+action A:
+    t.IN = 1 - t.IN
+action B:
+    m = Two(xWF_a: t.IN)
+action C:
+    match m:
+        case One(WF_a: a, xWF_a: b):
+            m = One(WF_a: b, xWF_a: a)
+        case Two(xWF_a: b):
+            m = One(WF_a: b, xWF_a: 0)
+expect "second": always t.IN_ == 1
+expect "third": always t.IN__ == 1
+expect "first": possible t.IN == 1
+expect "both": possible m == Two(xWF_a: 1)

@@ -22,6 +22,9 @@ action StopWrite(o: Owners):
     when writing[o]
     writing[o] = false
 
+# Without anyone to take a step, nothing is left to do.
+done when N < 1
+
 expect "one writer": for each o, p in Owners where o != p:
     never (writing[o] and writing[p])
 expect "no reader next to a writer": for each o, p in Owners:

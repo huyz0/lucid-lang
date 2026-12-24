@@ -24,7 +24,7 @@ This page describes the tools as they were in December 2026.
 | How it answers                 | Visits every state                                                                                   | TLC visits every state                                           | You or an AI write proofs, and the compiler checks them         |
 | When it fails                  | A run that breaks the rule. It is the shortest one, except for rules about what happens later.       | The same, if TLC uses one worker                                 | The goals that are not proved                                   |
 | Rules about what happens later | Yes                                                                                                  | Yes                                                              | It can prove that code ends, but not liveness                   |
-| Any number of actors           | `qedo induct`, for safety rules without channels, pools or timers. You may have to add helper rules. | TLAPS, with proofs you write                                     | Does not apply                                                  |
+| Any number of actors           | `qedo induct`, for safety rules without pools or timers. You may have to add helper rules.           | TLAPS, with proofs you write                                     | Does not apply                                                  |
 | Existing code                  | Log checks, generated tests and proofs of single methods                                             | Separate projects check logs or use AI agents to write the model | Ordinary Rust can be a start, with proofs of memory safety only |
 | Runs in a browser              | Yes, for checks of up to 15 seconds                                                                  | Exploring only                                                   | No                                                              |
 | Status                         | Version 0.0.1, may change                                                                            | Mature, run by a foundation                                      | Research preview, not maintained                                |
@@ -84,10 +84,11 @@ Both checkers find 4 states and no error. In TLA+ a step is a formula that relat
 - Channels that lose messages, crashes and timers are part of the language. In TLA+ you model them yourself. PlusCal has processes, like the actors in Qedo.
 - `always possible` asks whether the system can still recover from every state. TLA+ has no direct way to say this.
 - The [link to real code](generated/real-code.md) is part of the tool. It checks logs, writes tests and proves single methods. TLA+ has this in separate projects: [a published method](https://arxiv.org/abs/2404.16075) checks logs with TLC, and [Specular](https://github.com/specular-org/Specular) has AI agents write a TLA+ model of existing code and reproduce the bugs it finds.
+- [`qedo export --tla`](generated/tla-export.md) writes a model for the tools of TLA+, so you can check a result with TLC or carry on there.
 
 **What TLA+ does better**
 
-- It has been used on real systems for many years. Qedo is new, and its checker is compared with TLC on 39 models. 29 of them are ported from the [official TLA+ examples](https://github.com/tlaplus/Examples), and on these both checkers find the same number of states, and that every rule holds.
+- It has been used on real systems for many years. Qedo is new. Its checker is compared with TLC on the example models, on random ones and on 29 models ported from the [official TLA+ examples](https://github.com/tlaplus/Examples). On these 29, both checkers find the same number of states, and that every rule holds.
 - Its mathematics is more general. Qedo keeps to values with limits, so that a check can finish.
 - It has more tools. [Apalache](https://apalache-mc.org) checks with a solver instead of visiting each state, and [TLAPS](https://github.com/tlaplus/tlapm) checks proofs that you write.
 

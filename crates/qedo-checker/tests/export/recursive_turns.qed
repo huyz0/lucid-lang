@@ -1,0 +1,12 @@
+# What the call gives back is clear only after several rounds.
+type T = a | b | c
+var n: 0..3 = 0
+var seen: set of T = {}
+def turn(k: 0..3) = (a, b, c) if k == 0 else (turn(k - 1)[1], turn(k - 1)[2], turn(k - 1)[0])
+action Go:
+    when n < 3
+    n += 1
+    for t in {turn(n)[0]}:
+        seen = with(seen, t)
+done when n == 3
+expect "all get a turn": possible c in seen

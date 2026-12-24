@@ -1,0 +1,16 @@
+# A monitor can fail in a step that does not fail by itself.
+model "Monitor"
+
+var x: 0..3 = 0
+action Up:
+    when x < 3
+    x += 1
+
+monitor "small":
+    on Up:
+        assert x < 2, "too big"
+
+check:
+    deadlock off
+
+expect "bounded": always x <= 3

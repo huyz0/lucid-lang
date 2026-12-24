@@ -1,0 +1,28 @@
+# `id` and `msg` are also what the export remembers about a step.
+type Name = ann | bob
+type N = One(n: 0..1)
+type S = Two(s: Name)
+channel ns: N max 1
+channel ss: S max 1
+var id: 0..1 = 0
+var msg: 0..1 = 0
+actor Keyed in Name:
+    action Open:
+        id = 1
+actor Only:
+    action Close:
+        id = 0
+actor Sender:
+    action Send:
+        send One(n: 0) on ns
+        send Two(s: ann) on ss
+        msg = 1 - msg
+actor Taker:
+    on One(n: _) from ns:
+        id = 0
+    on Two(s: _) from ss:
+        id = 0
+expect "opened": always (last step is Keyed[ann].Open implies id == 1)
+expect "closed": always (last step is Only.Close implies id == 0)
+expect "read": always (last step is Sender sends One(n: 0) implies msg != was msg)
+expect "id": eventually id == 1

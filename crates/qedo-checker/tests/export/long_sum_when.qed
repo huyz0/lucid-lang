@@ -1,0 +1,24 @@
+# A long value on one side of a condition, where the step may have ended
+# before: it makes no sense then.
+var a: 0..3 = 1
+var c: bool = true
+var x: 0..3 = 0
+var l: list of 0..3 max 1 = []
+action A:
+    if c:
+        when l != []
+        for i in 0..3:
+            x = (x + a + i + l[0]) mod 4 if (x + a > 2 and x != 3) or (x == 0 and a == 1) else (x + a + 2) mod 4
+        if a == 0:
+            x = (x * x + x * x + a * 31 + l[0] + 1) mod 4
+        elif a == 1:
+            x = (x * x + x * x + a * 21 + l[0] + 2) mod 4
+        else:
+            x = (x * x + x * x + a * 71 + l[0] + 1) mod 4
+    else:
+        x = (x * x + a * 11 + len(l) * 7 + x * 3 + a * a + 9) mod 4
+    a = (a + 1) mod 4
+action B:
+    c = not c
+    l = [a] if l == [] else []
+expect "x": possible x == 3 and c

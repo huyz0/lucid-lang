@@ -1,0 +1,12 @@
+# What `x` is after the step may be any element, so division needs care.
+var v: -9..9 = 0
+actor P:
+    process:
+        for x in [3, -2]:
+            v = 0
+            then mid
+            v = -7 / x
+            then mid2
+            v = 7 mod x
+expect "a": never v == 3
+expect "b": never v == 4

@@ -1,0 +1,9 @@
+# The same in a rule.
+actor One:
+    var y: 0..1 = 0
+var k: 0..2 = 1
+var z: 0..1 = 0
+action Pick:
+    pick v from 1..2
+    k = v
+expect "x": always One[k].y == 0

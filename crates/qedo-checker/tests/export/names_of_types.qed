@@ -1,0 +1,25 @@
+# Names that only the type of a variable mentions have a place in the order.
+type Fruit = apple | pear
+type Key = nut | oak
+type Got = lea | kim
+type Part = joe | ian
+type Held = hal | gus
+type Sent = fay | eve
+type May = dan | cat
+type Boxed = tom | sam
+type Tag = Tagged(s: Sent) | Untagged
+type Rec = { h: Held }
+type Box = { b: Boxed }
+const BOX = Box { b: tom }
+var m: map Key to Got = {k: lea for k in Key}
+var p: (Part, 0..1) = (joe, 0)
+var r: Rec = Rec { h: hal }
+var t: Tag = Untagged
+var o: May or none = none
+var x: 0..0 = 0
+var f: Fruit = pear
+action Next:
+    f = first({pear, apple} - {f})
+    p[1] = 1 - p[1]
+expect "box": always [BOX][x] == BOX
+expect "f": possible f == apple

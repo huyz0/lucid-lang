@@ -3,7 +3,7 @@
 use crate::value::Ty;
 use qedo_core::ast::{
     self, ActionDecl, ActorItem, CheckItem, DefDecl, Expr, ExprKind, Handler, ItemKind,
-    Multiplicity, Stmt, TypeDef, VarDecl,
+    Multiplicity, Stmt, TypeDef, TypeExpr, VarDecl,
 };
 use qedo_core::modules::can_list;
 use qedo_core::{LineIndex, Span};
@@ -26,6 +26,21 @@ pub struct Actor<'a> {
     pub crash: bool,
     /// The variables a restart gives their initial value.
     pub restart: Option<Vec<&'a str>>,
+    pub handlers: Vec<&'a Handler>,
+    /// The messages that the actor drops from the channels its handlers read.
+    pub ignored: Vec<&'a Expr>,
+}
+
+pub struct Channel<'a> {
+    pub name: &'a str,
+    /// The actor that has a queue for each copy.
+    pub per: Option<usize>,
+    pub message: &'a TypeExpr,
+    pub capacity: &'a Expr,
+    pub reorder: bool,
+    pub lossy: bool,
+    pub duplicate: bool,
+    pub drop_when_full: bool,
 }
 
 pub enum Name<'a> {
@@ -40,6 +55,7 @@ pub enum Name<'a> {
     Var(&'a VarDecl),
     Def(&'a DefDecl),
     Actor(usize),
+    Channel(usize),
 }
 
 pub struct Model<'a> {
@@ -52,6 +68,7 @@ pub struct Model<'a> {
     pub types: Vec<(&'a str, &'a TypeDef)>,
     pub vars: Vec<&'a VarDecl>,
     pub actors: Vec<Actor<'a>>,
+    pub channels: Vec<Channel<'a>>,
     pub actions: Vec<&'a ActionDecl>,
     pub assumes: Vec<&'a Expr>,
     pub done: Vec<&'a Expr>,
@@ -62,6 +79,7 @@ pub struct Model<'a> {
     /// The empty places after the names in these, where a rule says that a
     /// variable has a value.
     pub settled: Vec<Span>,
+    pub monitors: Vec<&'a str>,
     /// Swept constants, in the order of the declarations.
     pub swept: Vec<&'a str>,
     pub deadlock: bool,
@@ -78,12 +96,14 @@ impl<'a> Model<'a> {
             types: vec![],
             vars: vec![],
             actors: vec![],
+            channels: vec![],
             actions: vec![],
             assumes: vec![],
             done: vec![],
             rules: vec![],
             refined: vec![],
             settled: vec![],
+            monitors: vec![],
             swept: vec![],
             deadlock: true,
         };
@@ -143,7 +163,12 @@ impl<'a> Model<'a> {
                     let actor = m.actor(a)?;
                     m.actors.push(actor);
                 }
-                ItemKind::Channel(_) => return stop("channels"),
+                ItemKind::Channel(c) => {
+                    m.names
+                        .insert(&c.name.name, Name::Channel(m.channels.len()));
+                    let channel = m.channel(c)?;
+                    m.channels.push(channel);
+                }
                 ItemKind::Use { .. } => return stop("`use` without its file"),
                 ItemKind::Refines { .. } => return stop("`refines` without its file"),
                 ItemKind::Assume(e) => m.assumes.push(e),
@@ -155,12 +180,26 @@ impl<'a> Model<'a> {
                         m.settled.push(Span::at(name.span.end as usize));
                     }
                 }
+                ItemKind::Monitor(monitor) => m.monitors.push(&monitor.name.value),
                 ItemKind::Model(_)
-                | ItemKind::Monitor(_)
                 | ItemKind::Scenario { .. }
                 | ItemKind::View(_)
                 | ItemKind::Check(_) => {}
             }
+        }
+        // The actor of a channel can come after it.
+        let decls = ast.items.iter().filter_map(|i| match &i.kind {
+            ItemKind::Channel(c) => Some(c),
+            _ => None,
+        });
+        for (at, decl) in decls.enumerate() {
+            m.channels[at].per = match &decl.per {
+                None => None,
+                Some(n) => match m.names.get(n.name.as_str()) {
+                    Some(Name::Actor(a)) => Some(*a),
+                    _ => return Err(m.stop(n.span, "a channel per something else than an actor")),
+                },
+            };
         }
         // `const Names = {ana, ben}` declares the names it lists.
         for item in &ast.items {
@@ -232,6 +271,30 @@ impl<'a> Model<'a> {
         }
     }
 
+    fn channel(&self, c: &'a ast::ChannelDecl) -> Result<Channel<'a>, Stop> {
+        let mut channel = Channel {
+            name: &c.name.name,
+            per: None,
+            message: &c.message,
+            capacity: &c.capacity,
+            reorder: false,
+            lossy: false,
+            duplicate: false,
+            drop_when_full: false,
+        };
+        for m in &c.modifiers {
+            match m.text().as_str() {
+                "reorder" => channel.reorder = true,
+                "fifo" => channel.reorder = false,
+                "lossy" | "unfair loss" => channel.lossy = true,
+                "duplicate" => channel.duplicate = true,
+                "drop when full" => channel.drop_when_full = true,
+                other => return Err(self.stop(m.span, &format!("`{other}` channels"))),
+            }
+        }
+        Ok(channel)
+    }
+
     fn actor(&self, a: &'a ast::ActorDecl) -> Result<Actor<'a>, Stop> {
         if let Multiplicity::Pool(e) = &a.multiplicity {
             return Err(self.stop(e.span, "pools"));
@@ -245,12 +308,16 @@ impl<'a> Model<'a> {
             process: None,
             crash: false,
             restart: None,
+            handlers: vec![],
+            ignored: vec![],
         };
         for m in &a.modifiers {
             let words: Vec<&str> = m.words.iter().map(|w| w.name.as_str()).collect();
             match words.as_slice() {
                 ["may", "crash"] => actor.crash = true,
-                ["restart", "resetting", names @ ..] => actor.restart = Some(names.to_vec()),
+                ["restart", "resetting", names @ ..] => {
+                    actor.restart.get_or_insert_default().extend(names)
+                }
                 _ => {}
             }
         }
@@ -263,9 +330,9 @@ impl<'a> Model<'a> {
                 ActorItem::Action(a) => actor.actions.push(a),
                 ActorItem::Process { body, .. } => actor.process = Some(body),
                 ActorItem::Timer { span, .. } => return Err(self.stop(*span, "timers")),
-                ActorItem::Handler(Handler { span, .. })
-                | ActorItem::Ignore { span, .. }
-                | ActorItem::Defer { span, .. } => return Err(self.stop(*span, "channels")),
+                ActorItem::Handler(h) => actor.handlers.push(h),
+                ActorItem::Ignore { messages, .. } => actor.ignored.extend(messages),
+                ActorItem::Defer { span, .. } => return Err(self.stop(*span, "`defer`")),
             }
         }
         Ok(actor)

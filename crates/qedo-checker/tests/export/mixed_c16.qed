@@ -1,0 +1,27 @@
+const N = {a1, b1}
+type T = { p: (0..1, N), q: list of (list of 0..1 max 2) max 2 }
+var t: T = T { p: (0, a1), q: [[0], []] }
+var m: map (0..1, N) to 0..2 = {(0, a1): 0, (0, b1): 1, (1, a1): 2, (1, b1): 0}
+var s: set of (N, N) = {(x, y) for x, y in N if x != y}
+var k: 0..9 = 0
+action A:
+    pick i from 0..1
+    pick n from N
+    m[(i, n)] = (m[(i, n)] + 1) mod 3
+    t.p = (i, n)
+    t.q[i] = append(t.q[i], i) if len(t.q[i]) < 2 else []
+action B:
+    s = {(y, x) for x, y in N if (x, y) in s or x == t.p[1]}
+    t.p[0] = 1 - t.p[0]
+    k = (sum x, y in 0..2 where x < y: x * y) + len(t.q[0])
+    m[t.p] = len(s) mod 3
+action C:
+    when k > 5
+    k = (sum e in t.q: len(e)) + (count a, b in s: a != b) + max({0} | {m[q] for q in m})
+    t.q = [rest(e) if e != [] else [1] for e in t.q]
+expect "a": never k == 9
+expect "b": always (all e in t.q: len(e) <= 2 and (all v in e: v in 0..1))
+expect "c": possible (some x, y in m where x != y: m[x] == 2 and m[y] == 2 and k == 7)
+expect "d": always (m[t.p] == 0 or m != {} )
+check:
+    max states 30000

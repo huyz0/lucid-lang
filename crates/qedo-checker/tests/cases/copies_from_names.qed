@@ -1,0 +1,77 @@
+# The way to a copy may start at a name of the step.
+type Job = Idle | From(from: P, n: 0..1)
+type Pair = { left: P, right: P or none }
+actor P count 3:
+    var x: 0..9 = 0
+    var next: P = P[2]
+    var l: list of P max 1 = [P[2]]
+    action Own:
+        when x == 0
+        me.next.x = 1
+        me.l[0].x = 1
+        me.next.next.x = 1
+    action Me:
+        when x == 1
+        let j = From(from: me, n: 0)
+        j.from.x = 2
+var t: (P, P) = (P[1], P[3])
+var q: list of Job max 1 = []
+var at: map 0..1 to Pair = {0: Pair { left: P[1], right: none }, 1: Pair { left: P[3], right: P[1] }}
+channel net: Job max 1
+action Let:
+    let a = P[1]
+    when P[2].x == 2
+    a.next.x = 3
+action Pick:
+    pick a from P
+    when P[2].x == 3 and a != P[2]
+    a.next.x = 4
+action For:
+    when P[2].x == 4
+    for p in P:
+        p.next.x = 5
+action Places:
+    pick i from 0..1
+    when P[2].x == 5
+    t[i].x = 6
+    at[i].left.x = 6
+action Param(p: P, i: 0..1):
+    when P[3].x == 6
+    p.next.x = 7
+    t[i].next.x = 8
+action Queue:
+    when P[2].x == 8 and q == []
+    q = [From(from: P[2], n: 0)]
+    send From(from: P[1], n: 1) on net
+action Match:
+    when q != []
+    match q[0]:
+        case From(from: f, n: n):
+            f.next.x = 9
+            f.x = 9 - n
+        case _:
+            q = q
+    q[0].from.x = 9
+    q = []
+actor R:
+    on From(from: f, n: _) from net:
+        f.next.x = 1
+        let (a, b) = (f, 3)
+        a.next.x = b
+actor S:
+    process:
+        receive m from net
+        m.from.next.x = 0
+expect "step 1": possible P[2].x == 1
+expect "step 2": possible P[2].x == 2
+expect "step 3": possible P[2].x == 3
+expect "step 4": possible P[2].x == 4
+expect "step 5": possible P[2].x == 5
+expect "step 6": possible P[3].x == 6
+expect "step 8": possible P[2].x == 8
+expect "step 9": possible P[2].x == 9
+expect "receive": possible P[2].x == 0 and q != []
+expect "handler": possible P[2].x == 3 and q != []
+check:
+    deadlock off
+    max states 20000

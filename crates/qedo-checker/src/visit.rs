@@ -21,6 +21,11 @@ pub fn walk(e: &E, f: &mut dyn FnMut(&E)) {
             walk(a, f);
             walk(b, f);
         }
+        K::Queue(_, copy) => {
+            if let Some(copy) = copy {
+                walk(copy, f);
+            }
+        }
         K::Cond(a, b, c) => {
             walk(a, f);
             walk(b, f);
@@ -108,6 +113,10 @@ fn pattern(p: &Pat, f: &mut dyn FnMut(&E)) {
 }
 
 fn lval(l: &LVal, f: &mut dyn FnMut(&E)) {
+    // The path may lead on through a copy that the variable holds.
+    if let (Root::Global(s), true) = (&l.root, l.open) {
+        f(&E::new(K::Global(*s), l.span));
+    }
     if let Root::ActorVar(e, _) = &l.root {
         f(e);
     }
@@ -118,7 +127,7 @@ fn lval(l: &LVal, f: &mut dyn FnMut(&E)) {
     }
 }
 
-/// The global slot an assignment writes, if any.
+/// The global slot that an assignment starts with, if any.
 fn target_slot(l: &LVal) -> Option<Slot> {
     match l.root {
         Root::Global(s) => Some(s),
@@ -141,7 +150,7 @@ pub fn instruction(i: &I, f: &mut dyn FnMut(&E, Option<Slot>)) {
         | I::When(e)
         | I::Pick(_, e)
         | I::JumpIfNot(e, _)
-        | I::ForInit(_, e, _)
+        | I::ForInit(_, e)
         | I::Assert(e, _) => f(e, None),
         I::Match { value, pat, .. } => {
             f(value, None);

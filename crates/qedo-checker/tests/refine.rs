@@ -74,7 +74,8 @@ fn every_model_has_its_own_progress() {
     let mut rules = 0;
     for file in files {
         // A search that ignores a variable that matters misses steps.
-        if file.ends_with("cases/ignore.qed") {
+        let ignores = ["ignore.qed", "ignore_all.qed", "ignore_and_runs.qed"];
+        if ignores.iter().any(|name| file.ends_with(name)) {
             continue;
         }
         let source = std::fs::read_to_string(&file).unwrap();
@@ -102,6 +103,11 @@ fn every_model_refines_itself() {
     }
     let mut checked = 0;
     for file in files {
+        // A step looks for a copy that does not exist, which is an error in
+        // the rule too.
+        if file.ends_with("copy_missing_when.qed") {
+            continue;
+        }
         let source = std::fs::read_to_string(&file).unwrap();
         match refines(&source, &source) {
             Ok(holds) => {
@@ -1411,4 +1417,84 @@ fn a_path_from_another_kind() {
     let reports = format!("{:?}", reports(simple, detailed));
     let message = "the simpler model compares Client[1] with 1 here";
     assert!(reports.contains(message), "{reports}");
+}
+
+/// Outside of its actor, `.id` is not a variable of that name.
+#[test]
+fn a_variable_named_id() {
+    let simple = "actor P count 2:\n    var id: 0..3 = 3\n    var other: 0..1 = 0\n";
+    assert_eq!(
+        refines(simple, simple),
+        Err(
+            "simple.qed, line 2: `refines` does not support a variable of an actor named `id`"
+                .into()
+        )
+    );
+}
+
+/// Whether a loop ends each pass with a step of its own is the same for the
+/// checker and for `refines`. Otherwise a model does not refine itself.
+#[test]
+fn a_match_at_the_end_of_a_loop() {
+    let model = |scrutinee: &str, cases: &[&str], extra: &str| {
+        let cases: String = cases
+            .iter()
+            .enumerate()
+            .map(|(i, c)| format!("                case {c}:\n                    then s{i}\n"))
+            .collect();
+        format!(
+            "type T = Up | Down(n: 0..1) | Off\nconst Some = {{Up, Off}}\nconst One = Up\n\
+             var t: T = Up\nvar k: Some = Up\nvar n: 0..1 = 0\nvar o: T or none = Up\n{extra}\
+             actor P:\n    process:\n        loop:\n            n = 1 - n\n            match {scrutinee}:\n{cases}"
+        )
+    };
+    let holds = |scrutinee: &str, cases: &[&str], extra: &str| {
+        let model = model(scrutinee, cases, extra);
+        assert_eq!(refines(&model, &model), Ok([true, true]), "{model}");
+    };
+    let all = ["Up", "Down(_)", "Off"];
+    holds("t", &all, "");
+    holds("t", &["Up", "Down", "Off"], "");
+    holds("t", &["Up", "_"], "");
+    holds("t", &["Up", "rest"], "");
+    holds("t", &["Up", "Off"], "");
+    holds("t", &["Up", "Down(0)", "Off"], "");
+    holds("t", &["One", "Down(_)", "Off"], "");
+    holds("n", &["0", "1"], "");
+    holds("o", &["Up", "Down(_)", "Off"], "");
+    holds("k", &["Up", "_"], "");
+    // The type of the value is not plain to see.
+    let same = "def same = t\n";
+    for (scrutinee, cases) in [
+        ("k", &["Up", "Off"][..]),
+        ("same", &all),
+        ("(t if n == 0 else Off)", &all),
+    ] {
+        let model = model(scrutinee, cases, same);
+        let error = refines(&model, &model).unwrap_err();
+        assert!(error.contains("only the type of a value says"), "{error}");
+    }
+    // A name inside of the process hides the variable.
+    let hidden = [
+        ("            let t = n\n", "let"),
+        ("            pick t from 0..1\n", "pick"),
+        (
+            "            match n:\n                case t:\n                    n = t\n",
+            "case",
+        ),
+    ];
+    for (hides, what) in hidden {
+        let own = model("t", &["Up", "Off"], "").replace("            n = 1 - n\n", hides);
+        let error = refines(&own, &own).unwrap_err();
+        assert!(
+            error.contains("only the type of a value says"),
+            "{what}: {error}"
+        );
+    }
+    // Its own variable does too, and has a type.
+    let own =
+        model("t", &["0", "1"], "").replace("    process:", "    var t: 0..1 = 0\n    process:");
+    assert_eq!(refines(&own, &own), Ok([true, true]));
+    let own = model("t", &all, "").replace("    process:", "    def t = Off\n    process:");
+    assert!(refines(&own, &own).is_err());
 }

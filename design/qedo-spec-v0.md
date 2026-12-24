@@ -5,7 +5,7 @@
 
 **In one line:** describe your system as state plus the steps that change it; Qedo tries every possible order of steps and shows you, step by step, the run where a property breaks.
 
-> **What is built.** This document describes the v1.0 target. The checker in this repository does not have these parts yet: `sync` channels, `defer`, `urgent`, `state` blocks, approximate memory, the bounded symbolic engine, export to TLA+ and ITF, and the commands `sim`, `test`, `fmt`, `export` and `repl`. A model that uses one of them gets an error or a note, never a silent pass. The [skill](../skills/qedo/SKILL.md) describes the language as it works today.
+> **What is built.** This document describes the v1.0 target. The checker in this repository does not have these parts yet: `sync` channels, `defer`, `urgent`, `state` blocks, approximate memory, the bounded symbolic engine, export to ITF, and the commands `sim`, `test`, `fmt` and `repl`. A model that uses one of them gets an error or a note, never a silent pass. The [skill](../skills/qedo/SKILL.md) describes the language as it works today.
 
 ---
 
@@ -209,7 +209,7 @@ actor Transfer count 2:
 
 - `then name` labels the step that follows. The first step is `start`; unlabelled steps are named by line number.
 - `when c` at the start of a step means "this step waits until `c` holds".
-- `loop:` repeats forever, and each pass ends a step: going round the loop again starts a new step at the top of the body, as if the body ended with `then`. So a loop never runs two passes in one atomic step. `if`, `match`, `for` may contain `then`, so the process is a control-flow graph whose nodes are steps. `for` over a collection with a `then` inside unrolls at compile time.
+- `loop:` repeats forever, and each pass ends a step: going round the loop again starts a new step at the top of the body, as if the body ended with `then`. So what one pass does is never in one atomic step with what the next one does. That holds for a body that may get to its end without a `then`, too, as with an `if` without `else`, a `for` over a set that may be empty, or a `match` without a case for each value. Only where such an `if`, `for` or `match` comes right after a `then` (or after another one that does), and each way through it ends with a `then` as well, nothing is added: if no way through it is taken, nothing has run, and the step goes on with the next pass. `if`, `match`, `for` may contain `then`, so the process is a control-flow graph whose nodes are steps. `for` over a collection with a `then` inside unrolls at compile time.
 - `stop` ends the process; so does reaching the end of its body.
 - The current step is ordinary state, readable in properties as `Transfer[1] is at write` and `Transfer[1] is done`.
 - An actor may have a process, free actions, and message handlers together.
@@ -424,6 +424,7 @@ channel inbox per Server: Msg max 2          # one channel per Server copy: inbo
 - Options, each of which only adds steps: `reorder`; `lossy` (an extra action may delete any message); `duplicate` (an extra action may copy any message); `sync` (no buffer: `send` and a matching `receive` happen as one joint step).
 - `broadcast m on inbox` sends `m` to every copy's channel of a `per` channel in one step (UPPAAL-style broadcast). It is disabled if any of them is full, unless the channel drops when full.
 - **Unmatched messages.** On a FIFO channel only the head is deliverable. If an actor has no handler matching the head message, the channel is stuck, which shows up as a deadlock or a liveness failure. Inside an actor, `ignore Msg` drops such messages and `defer Msg` lets later messages be delivered first (P's `ignore` and `defer`).
+- **Rules can look into a channel.** In `expect`, `def`, `done when`, `assume`, `explore only where` and monitors, `net` and `inbox[s]` are the list of waiting messages, the next one first: `always len(net) <= 2`, `never Release in inbox[s]`, `all m in net: m != Noise`. The messages of a `reorder` channel have no order, so only `in`, `not in`, `len`, `all`, `some`, `count`, `sum` and set comprehensions take them. A step cannot look into a channel, not even through a `def`.
 - **Fair loss.** On a `lossy` channel, a message that is sent again and again is eventually delivered (the standard fair-loss link assumption). Without it, every liveness property over a lossy channel would fail trivially. `(unfair loss)` removes the assumption.
 
 ### 6.2 Faults
@@ -589,7 +590,7 @@ check:
 
 The explicit engine is the reference: every other engine is tested against it on a shared corpus of models.
 
-*Implementation status:* `qedo induct` proves invariants, step rules, the absence of runtime errors and the absence of deadlock for every value of the swept constants ([induction.md](induction.md)). It looks one step back (k = 1) and does not cover channels, pools or timers yet.
+*Implementation status:* `qedo induct` proves invariants, step rules, the absence of runtime errors and the absence of deadlock for every value of the swept constants ([induction.md](induction.md)). It looks one step back (k = 1) and does not cover pools or timers yet.
 
 ### 8.3 Symmetry, stated precisely
 
@@ -689,7 +690,7 @@ A runner takes an adapter with three operations: `reset(initial state)`, `run(st
 | Trace checking (built, §8.5) | `qedo verify model.qed app.log` checks a real system's logged runs against the model and its invariants | TLA+ trace validation, P PObserve |
 | Model-based testing (built, §8.5) | `qedo tests model.qed` writes test cases; runners for Go, Rust, Java/Kotlin and TypeScript drive real code through them | Quint MBT, P |
 | Trace export | Qedo Trace JSON, also Quint ITF-compatible | Quint ITF |
-| TLA+ export | `qedo export --tla` for TLC, Apalache or TLAPS; also used to cross-check the checker | Quint, PlusCal |
+| TLA+ export (built, [tla-export.md](tla-export.md)) | `qedo export --tla` for TLC, Apalache or TLAPS; also used to cross-check the checker | Quint, PlusCal |
 | Block editor | blocks that map 1:1 to the text syntax (same AST), for classrooms | proposal 03 |
 | Weighted choice | `pick v from S weighted {a: 9, b: 1}` gives `simulate` estimates such as "violated in 0.3% of runs"; exhaustive engines treat it as plain choice | UPPAAL SMC, PRISM (simulation only) |
 | REPL | `qedo repl`: load a model, run actions by name, evaluate expressions | Quint REPL |

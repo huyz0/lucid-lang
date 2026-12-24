@@ -250,6 +250,13 @@ jobs:
           persist-credentials: false
       - name: Compare the ported examples with the originals
         run: python3 crates/qedo-checker/tests/tlc/cross_check_examples.py tla2tools.jar target/release/qedo tla-examples/specifications
+      - name: Compare exported models with TLC
+        run: |
+          python3 crates/qedo-checker/tests/tlc/export_check.py tla2tools.jar target/release/qedo \
+            crates/qedo-core/tests/scenarios/*.qed crates/qedo-checker/tests/{cases,export,tlc}/*.qed \
+            examples/*.qed examples/{modules,patterns}/*.qed skills/qedo/examples/*.qed
+      - name: Compare random models with TLC
+        run: python3 crates/qedo-checker/tests/tlc/export_check.py tla2tools.jar target/release/qedo --random 1 400
 
   # Mutation testing on the lines a pull request changes: every mutant that
   # still compiles must make some test fail. Run a whole crate locally with

@@ -1,0 +1,16 @@
+# Nothing in TLA+ depends on the copy of an actor that has just one.
+type M = Ask | Tell
+actor One:
+    var y: 0..1 = 0
+    process:
+        y = 0
+        then b
+        y = 1
+channel q per One: M max 1
+var o: One or none = none
+var k: 0..1 = 0
+action Take:
+    k = 1
+action Send:
+    when k == 1
+    send Ask on q[o]

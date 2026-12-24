@@ -1,0 +1,15 @@
+# A copy of `actor C in Ids` finds the key that it stands for.
+const Ids = {1, 2}
+var m: map Ids to 0..1 = {1: 0, 2: 0}
+var some_keys: set of Ids = {1}
+actor C in Ids:
+    var seen: bool = false
+    action Look:
+        when me in m and me not in {k: 1 for k in some_keys}
+        seen = true
+action More:
+    some_keys = Ids
+expect "a key": always (all c in C: c in m)
+expect "not every key": always (all c in C: c in {1: 0})
+expect "seen": possible C[2].seen
+expect "the first looks": never C[1].seen

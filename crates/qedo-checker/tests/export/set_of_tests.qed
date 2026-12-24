@@ -1,0 +1,19 @@
+# TLA+ would read `{x \in s}` as the start of `{x \in s: test}`.
+var x: 0..1 = 0
+var s: set of 0..1 = {0}
+var pairs: set of (0..1, 0..1) = {(0, 1)}
+var out: set of bool = {}
+action One:
+    out = {x in s}
+action Two:
+    out = {(x, 1) in pairs, x == 1}
+action Each:
+    out = {x in s for y in 0..1 if y > 0}
+action Pairs:
+    out = {(x, y) in pairs for y in 0..1}
+action With:
+    out = with(out, x in s)
+action Move:
+    x = 1 - x
+    s = {x}
+expect "some": always len(out) <= 2

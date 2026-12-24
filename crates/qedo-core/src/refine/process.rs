@@ -3,6 +3,7 @@
 
 use super::{given, Copies, Env, Part, Path, Res, Simple, MOST_PATHS};
 use crate::ast::*;
+use crate::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The most paths of a process that end in `fail`. They cost only time.
@@ -28,6 +29,8 @@ enum Op {
     Then(usize),
     /// The end of the process.
     Stop,
+    /// No run comes here.
+    Never,
 }
 
 #[derive(Default)]
@@ -35,11 +38,34 @@ struct Flat {
     code: Vec<Op>,
     /// The index of each `then`, with its label.
     thens: Vec<(usize, Option<String>)>,
-    /// Nothing has run yet in the current step.
-    fresh: bool,
-    /// With `fresh`: the last case of each `match` where that is not so if no
-    /// case fits.
-    gaps: Vec<usize>,
+    fresh: Fresh,
+    /// A loop that needs a `then` at its end only if a `match` in it does not
+    /// take every value.
+    unclear: Option<Span>,
+    /// The names that stand for a value in a pattern. Any other takes all.
+    values: BTreeSet<String>,
+    /// The variables whose type says what a `match` on them has to take.
+    vars: BTreeMap<String, Whole>,
+}
+
+/// Whether nothing has run yet in the current step. `a.min(b)` is "a and b",
+/// and `a.max(b)` is "a or b".
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum Fresh {
+    #[default]
+    No,
+    /// Only if the cases of a `match` take every value.
+    Unclear,
+    Yes,
+}
+
+/// The values of a type, for a `match` with a case for each of them.
+#[derive(Clone)]
+enum Whole {
+    /// The names of the variants.
+    Variants(Vec<String>),
+    /// Only a case that takes everything does.
+    Other,
 }
 
 /// The names that a process gives its steps.
@@ -80,6 +106,49 @@ impl Flat {
         self.code.push(Op::Leave);
     }
 
+    fn takes_all(&self, pattern: &Expr) -> bool {
+        matches!(&pattern.kind, ExprKind::Name(n) if !self.values.contains(&n.name))
+    }
+
+    /// Whether the cases take every value, as the checker sees it.
+    fn takes_every(&self, value: &Expr, cases: &[Case]) -> Fresh {
+        if cases.iter().any(|c| self.takes_all(&c.pattern)) {
+            return Fresh::Yes;
+        }
+        let whole = match &value.kind {
+            ExprKind::Name(n) => self.vars.get(&n.name),
+            _ => None,
+        };
+        // A case for all values of a variant.
+        let variant = |pattern: &Expr| match &pattern.kind {
+            ExprKind::Name(n) => Some(n.name.clone()),
+            ExprKind::Call { callee, args } => match &callee.kind {
+                ExprKind::Name(n) if args.iter().all(|a| self.takes_all(&a.value)) => {
+                    Some(n.name.clone())
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        let taken: BTreeSet<_> = cases.iter().filter_map(|c| variant(&c.pattern)).collect();
+        match whole {
+            Some(Whole::Variants(all)) if all.iter().all(|v| taken.contains(v)) => Fresh::Yes,
+            Some(_) => Fresh::No,
+            None => Fresh::Unclear,
+        }
+    }
+
+    /// From here on, these names are not the variables.
+    fn hide(&mut self, pattern: &Expr) {
+        match &pattern.kind {
+            ExprKind::Name(n) => {
+                self.vars.remove(&n.name);
+            }
+            ExprKind::Call { args, .. } => args.iter().for_each(|a| self.hide(&a.value)),
+            _ => {}
+        }
+    }
+
     /// A place for a jump forward.
     fn hole(&mut self) -> usize {
         self.code.push(Op::Jump(0));
@@ -93,106 +162,146 @@ impl Flat {
     }
 
     fn statement(&mut self, s: &Stmt) {
-        // With gaps, something may have run in the step.
-        let before = std::mem::replace(&mut self.fresh, false) && self.gaps.is_empty();
-        self.gaps.clear();
+        let before = std::mem::take(&mut self.fresh);
         match &s.kind {
             StmtKind::If {
                 branches,
                 otherwise,
             } => {
-                let (mut ends, mut gaps) = (vec![], vec![]);
-                let mut fresh = before || otherwise.is_some();
+                let mut ends = vec![];
+                let mut fresh = match otherwise {
+                    Some(_) => Fresh::Yes,
+                    None => before,
+                };
                 for (cond, body) in branches {
                     let test = self.hole();
-                    self.fresh = before;
+                    self.fresh = Fresh::No;
                     self.block(body);
-                    fresh &= self.fresh;
-                    gaps.append(&mut self.gaps);
+                    fresh = fresh.min(self.fresh);
                     ends.push(self.hole());
                     self.code[test] = Op::Test(cond.clone(), self.code.len());
                 }
                 if let Some(body) = otherwise {
-                    self.fresh = before;
+                    self.fresh = Fresh::No;
                     self.block(body);
-                    fresh &= self.fresh;
-                    gaps.append(&mut self.gaps);
+                    fresh = fresh.min(self.fresh);
                 }
-                self.ended(fresh, gaps);
+                self.fresh = fresh;
                 self.fill(ends);
             }
             StmtKind::Match { scrutinee, cases } => {
-                let (mut ends, mut gaps) = (vec![], vec![]);
-                let (mut fresh, mut last) = (true, 0);
+                let mut ends = vec![];
+                // Without a case that fits, nothing ends the step.
+                let every = self.takes_every(scrutinee, cases);
+                let mut fresh = before.max(every);
                 for case in cases {
+                    self.hide(&case.pattern);
                     self.code.push(Op::Enter);
                     let test = self.hole();
-                    self.fresh = before;
+                    self.fresh = Fresh::No;
                     self.block(&case.body);
-                    fresh &= self.fresh;
-                    gaps.append(&mut self.gaps);
+                    fresh = fresh.min(self.fresh);
                     self.code.push(Op::Leave);
                     ends.push(self.hole());
                     let (value, pattern) = (scrutinee.clone(), case.pattern.clone());
                     self.code[test] = Op::Case(value, pattern, self.code.len());
-                    last = test;
                 }
-                if !before {
-                    gaps.push(last);
+                if every == Fresh::Yes {
+                    self.code.push(Op::Never);
                 }
-                self.ended(fresh, gaps);
+                self.fresh = fresh;
                 self.fill(ends);
             }
             StmtKind::Loop(body) => {
                 let head = self.code.len();
                 self.block(body);
                 // Each pass ends a step, unless the body already does.
-                let gaps = std::mem::take(&mut self.gaps);
-                if self.fresh {
-                    self.code.push(Op::Jump(head));
+                match self.fresh {
+                    Fresh::No => self.then(None),
+                    Fresh::Unclear => self.unclear = Some(s.span),
+                    Fresh::Yes => {}
                 }
-                for gap in gaps {
-                    let end = self.code.len();
-                    if let Op::Case(_, _, otherwise) = &mut self.code[gap] {
-                        *otherwise = end;
-                    }
-                }
-                self.then(None);
+                self.fresh = Fresh::Yes;
                 self.code.push(Op::Jump(head));
             }
             StmtKind::Then { label, .. } => {
                 self.then(label.as_ref().map(|l| l.name.clone()));
             }
-            // Nothing comes after these, so a pass that goes on is not theirs.
-            StmtKind::Stop => {
-                self.code.push(Op::Stop);
-                self.fresh = true;
-            }
-            StmtKind::Fail(_) => {
+            StmtKind::Stop => self.code.push(Op::Stop),
+            kind => {
+                let hidden = match kind {
+                    StmtKind::Let { names, .. } => &names[..],
+                    StmtKind::Pick { name, .. } => std::slice::from_ref(name),
+                    _ => &[],
+                };
+                hidden.iter().for_each(|n| {
+                    self.vars.remove(&n.name);
+                });
                 self.code.push(Op::Do(s.clone()));
-                self.fresh = true;
             }
-            _ => self.code.push(Op::Do(s.clone())),
         }
-    }
-
-    /// After an `if` or `match`: whether each branch leaves a new step.
-    fn ended(&mut self, fresh: bool, gaps: Vec<usize>) {
-        self.fresh = fresh;
-        self.gaps = if fresh { gaps } else { vec![] };
     }
 
     fn then(&mut self, label: Option<String>) {
         self.thens.push((self.code.len(), label));
         self.code.push(Op::Then(0));
-        self.fresh = true;
+        self.fresh = Fresh::Yes;
     }
 }
 
 impl Simple<'_> {
-    pub(super) fn flat(body: &[Stmt]) -> Process {
-        let mut flat = Flat::default();
+    /// What the values of the variables are that an actor sees.
+    fn wholes(&self, items: &[ActorItem]) -> BTreeMap<String, Whole> {
+        let global = self.vars.iter().filter(|v| v.actor.is_none());
+        let own = items.iter().filter_map(|i| match i {
+            ActorItem::Var(v) => Some((&v.name.name, &v.ty)),
+            _ => None,
+        });
+        let mut wholes = BTreeMap::new();
+        for (name, ty) in global.map(|v| (&v.key, &v.ty)).chain(own) {
+            let whole = match self.resolve(ty) {
+                (_, Some(TypeDef::Union(all))) => {
+                    Whole::Variants(all.iter().map(|v| v.name.name.clone()).collect())
+                }
+                (_, Some(_)) => Whole::Other,
+                // The values of a constant can also be variants.
+                (ty, None) => match ty.kind {
+                    TypeKind::Named(_) => {
+                        wholes.remove(name);
+                        continue;
+                    }
+                    _ => Whole::Other,
+                },
+            };
+            wholes.insert(name.clone(), whole);
+        }
+        let own = items.iter().filter_map(|i| match i {
+            ActorItem::Def(d) => Some(&d.name.name),
+            _ => None,
+        });
+        for def in self.defs.keys().chain(own) {
+            wholes.remove(def);
+        }
+        wholes
+    }
+
+    /// The process of an actor with these items.
+    pub(super) fn flat(&self, body: &[Stmt], items: &[ActorItem]) -> Res<Process> {
+        let variants = self.types.values().flat_map(|t| match t {
+            TypeDef::Union(variants) => &variants[..],
+            _ => &[],
+        });
+        let variants = variants.map(|v| v.name.name.clone());
+        let mut flat = Flat {
+            values: variants.chain(self.values.iter().cloned()).collect(),
+            vars: self.wholes(items),
+            ..Flat::default()
+        };
         flat.block(body);
+        if let Some(span) = flat.unclear {
+            let what = "a loop where only the type of a value says if a `match` ends each pass";
+            return self.unsupported(span, what);
+        }
         flat.code.push(Op::Stop);
         let Flat {
             mut code, thens, ..
@@ -210,7 +319,7 @@ impl Simple<'_> {
                 match &code[at] {
                     Op::Jump(to) | Op::Then(to) => todo.push(*to),
                     Op::Test(_, to) | Op::Case(_, _, to) => todo.extend([at + 1, *to]),
-                    Op::Stop => {}
+                    Op::Stop | Op::Never => {}
                     Op::Enter | Op::Leave | Op::Do(_) => todo.push(at + 1),
                 }
             }
@@ -220,7 +329,7 @@ impl Simple<'_> {
                 steps.entry(*next).or_default().extend(label);
             }
         }
-        Process { code, entry, steps }
+        Ok(Process { code, entry, steps })
     }
 
     /// The number of a position, or of the end.
@@ -449,6 +558,7 @@ impl Simple<'_> {
                     at = *to;
                     continue;
                 }
+                Op::Never => return Ok(()),
                 Op::Then(next) => {
                     out.push((path, Some(*next)));
                     return Ok(());

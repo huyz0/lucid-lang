@@ -1,0 +1,5 @@
+# A name is used again inside the domain.
+var row: list of 0..2 max 3 = [0, 1]
+var y: 0..9 = 0
+action A:
+    y = (count a, b in [a for a in row if a > 0]: a == b)

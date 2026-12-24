@@ -1,6 +1,6 @@
 for every: 
 no case: proved
-turned: broken
+turned: proved
 inside an if: proved
 never here: proved
 one case: proved
@@ -13,7 +13,7 @@ one behind: not proved
 ends: proved
 after a for: proved
 wrong after a for: not proved
-one step has the end and the start: not proved
+one step has the end and the start: proved
 an end after a for: proved
 an end after a changing for: proved
 a change before the end: not proved

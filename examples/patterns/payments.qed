@@ -16,6 +16,8 @@ action Receive(p: Payments):
     known = with(known, p)
     charged[p] += 1
 
+assume N >= 1
+
 refines "patterns/once" where Requests means Payments, effects means charged
 
 expect "only known payments are charged": always (all p in Payments: charged[p] == (1 if p in known else 0))

@@ -1,0 +1,21 @@
+# The same with channels.
+type K = a | b
+type M = Sync(w: map K to (list of 0..2 max 2)) | Got(n: 0..2)
+var j: map K to (list of 0..2 max 2) = {k: [] for k in K}
+var s: set of 0..2 = {0, 1, 2}
+channel c per P: M max 1
+channel d per P: M max 1 (drop when full)
+actor P count 2:
+    var g: 0..2 = 0
+    action Go:
+        when len(j[a]) < 2
+        send Sync(w: {k: append(j[k], g) for k in K}) on c[me]
+    action All:
+        broadcast Got(n: (count q in s: q > 1)) on d
+    on Sync(w: v) from c[me]:
+        j = v if len(v[a]) < 2 else {k: [] for k in K}
+    on Got(n: k) from d[P[len({msg for msg in s if msg > 1 and g > 5}) + me.id]]:
+        g = k
+expect "j": always len(j[b]) <= 2
+check:
+    deadlock off

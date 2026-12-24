@@ -1,0 +1,8 @@
+# The record does not fit its type, though the variable would.
+type R = { n: 0..2 }
+var v: 0..2 = 0
+action A1:
+    v = (v + 1) mod 3
+action A4:
+    let x = R { n: v + 1 }
+    v = x.n - 1

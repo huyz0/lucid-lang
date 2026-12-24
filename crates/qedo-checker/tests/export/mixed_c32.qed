@@ -1,0 +1,80 @@
+type Co = red | green
+type Rec = { p: (list of Co max 2, P), q: list of map Co to Co max 2 }
+type Uni = Aa(u: Co, v: Co) | Bb(u: P) | Cc
+var v0: bool = true
+var v1: map 1..2 to map P to Uni = {k1: {P[1]: Cc, P[2]: Bb(u: P[1])} for k1 in 1..2}
+var v2: (-1..1, P) = (1, P[2])
+actor P count 2:
+    var n1: -1..1 = 0
+    var n2: P or none = P[2]
+    action G:
+        v2[1].n1 = 1
+        v2[1] = v2[1]
+        v2[1] = v2[1]
+        v2[1].n2 = me
+    process:
+        loop:
+            v2[1].n2 = me.n2
+            for i2 in v1:
+                if (some w3 in v1[i2]: (n1 != -1)):
+                    n1 = (me.n1 if (v2[1] != me) else v2[0])
+                    me.n1 = min(-1, n1)
+                else:
+                    let h4 = v2[0]
+            n1 = min(1, v2[0])
+            then two
+            if (me.n1 == v2[0]):
+                if ((v2[1].n1 != me.n1) implies (v2[1] == v2[1])):
+                    v2[0] = v2[1].n1
+                    let h5 = v2[1].n2
+                else:
+                    v1[1] = v1[1]
+                v1 = v1
+            else:
+                for i6 in v1[1]:
+                    v1[2] = v1[2]
+            match v1[1][me]:
+                case Aa(u: g7, v: red):
+                    match v1[2][P[2]]:
+                        case Aa(u: g8, v: green):
+                            let h9 = v2[1]
+                        case Bb(u: g10):
+                            let h11 = me.n2
+                        case Cc:
+                            let h12 = v2[1].n2
+                        case _:
+                            v2[1].n1 = v2[1].n1
+                case Bb(u: g13):
+                    match v1[2][me]:
+                        case Aa(u: g14, v: red):
+                            g13.n1 = min(v2[1].n1, 0)
+                        case Bb(u: g15):
+                            let h16 = g15.n1
+                        case Cc:
+                            let h17 = g13
+                        case _:
+                            let h18 = me.n2
+                case Cc:
+                    v2[1].n2 = n2
+                case _:
+                    v1[2] = {P[1]: Cc, P[2]: Aa(u: red, v: red)}
+            let h19 = v0
+            n1 = v2[1].n1
+action H:
+    match v1[2][P[2]]:
+        case Aa(u: g20, v: g21):
+            v2[1].n1 = v2[1].n1
+        case Bb(u: g22):
+            v2[1] = g22
+        case Cc:
+            v2[0] = 0
+        case _:
+            let h23 = v1[2][P[1]]
+    v2[1].n1 = v2[0]
+expect "r0": always ((count w24, w25 in -1..1 where w24 != w25: (v2[0] == v2[1].n1)) == 1)
+expect "r1": always (v2[1].n2 != none)
+expect "r2": possible (v2[1].n1 != v2[0])
+expect "st": always (v1 == was v1 or (v2 != v2))
+check:
+    max states 4000
+    deadlock off

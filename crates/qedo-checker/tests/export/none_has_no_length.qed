@@ -1,0 +1,7 @@
+# The type says two values, but there is no pair here.
+var pair: (0..2, 0..2) or none = (1, 2)
+action Drop:
+    pair = none
+expect "two": always len(pair) == 2
+check:
+    deadlock off

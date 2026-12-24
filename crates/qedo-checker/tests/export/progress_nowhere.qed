@@ -1,0 +1,10 @@
+# With `N = 0`, no run gets to the step that is marked.
+const N = 0
+var x: 0..1 = 0
+actor A:
+    process:
+        loop:
+            x = 1 - x
+            for q in 1..N:
+                then a (progress)
+expect "x": possible x == 1

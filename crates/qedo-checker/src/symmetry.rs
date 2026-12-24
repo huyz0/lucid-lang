@@ -31,7 +31,7 @@ use crate::ir::*;
 use crate::ty::Ty;
 use crate::value::Value;
 use qedo_core::ast::{BinaryOp, QuantKind};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// The most permutations tried when looking for the smallest form of a
@@ -87,7 +87,7 @@ pub fn detect(m: &Model, init: &[Vec<Value>]) -> Found {
         m,
         broken: &mut broken,
         all: false,
-        numeric: HashSet::new(),
+        types: HashMap::new(),
     };
     scan.model();
     let all = scan.all;
@@ -212,26 +212,37 @@ struct Scan<'a, 'b> {
     broken: &'b mut HashSet<u32>,
     /// Something tells copies of every actor apart (e.g. `.id`).
     all: bool,
-    /// Locals known to hold numbers (bound over a range of numbers).
-    numeric: HashSet<Local>,
+    /// The types of locals, where they are plain to see.
+    types: HashMap<Local, Ty>,
 }
 
 impl<'a> Scan<'a, '_> {
     fn model(&mut self) {
         let m = self.m;
+        // Swapping the copies would need to swap those that they are keys of.
+        for key in m.actors.iter().flat_map(|a| &a.keys).flatten() {
+            actors_in(key, self.broken);
+        }
         for p in &m.programs {
-            self.numeric.clear();
+            self.types.clear();
             for ins in &p.code {
-                if let I::ForInit(_, dom, _) = &ins.i {
-                    self.order(dom);
+                match &ins.i {
+                    I::ForInit(_, dom) => self.order(dom),
+                    I::Send { chan, .. } | I::Receive { chan, .. } => {
+                        self.queue(chan.chan, chan.index.as_ref())
+                    }
+                    _ => {}
                 }
+                self.binds(&ins.i);
                 crate::visit::instruction(&ins.i, &mut |e, _| self.expr(e));
             }
         }
         for d in &m.defs {
-            self.numeric.clear();
+            self.types.clear();
             self.expr(&d.body);
         }
+        // Each expression from here on counts its locals from 0.
+        self.types.clear();
         for slot in &m.slots {
             self.ty(&slot.ty);
             if let SlotInit::Var(Init::Value(e) | Init::AnyOf(e), _) = &slot.init {
@@ -353,20 +364,93 @@ impl<'a> Scan<'a, '_> {
 
     /// The type of `e`, where it is plain to see.
     fn ty_of(&self, e: &E) -> Option<Ty> {
-        infer::ty_of(self.m, e, &|l| self.numeric.contains(&l).then_some(Ty::Int))
+        infer::wide_ty_of(self.m, e, &|l| self.types.get(&l).cloned())
     }
 
-    /// Marks the binders of a quantifier or comprehension over numbers;
-    /// returns those newly marked, to unmark when leaving their scope.
-    fn binds_numbers(&mut self, binds: &[Local], domain: &E) -> Vec<Local> {
-        if self.may_hold(domain).is_some() {
-            return vec![];
+    /// Notes the types of the locals that an instruction binds. Each local
+    /// has one place that binds it. A `for` over copies already tells them
+    /// apart, by its order.
+    fn binds(&mut self, i: &I) {
+        let (local, ty) = match i {
+            I::Let(l, e) => (*l, self.ty_of(e)),
+            I::Pick(l, e) => (*l, self.ty_of(e).and_then(infer::element_ty)),
+            I::LetTuple(vars, e) => {
+                let parts = self.ty_of(e).and_then(infer::part_types);
+                return self
+                    .types
+                    .extend(vars.iter().copied().zip(parts.unwrap_or_default()));
+            }
+            I::Receive { chan, pat } => {
+                let message = self.m.channels[chan.chan as usize].msg_ty.clone();
+                return self.pattern(pat, message);
+            }
+            I::Match { value, pat, .. } => {
+                if let Some(t) = self.ty_of(value) {
+                    self.pattern(pat, t);
+                }
+                return;
+            }
+            _ => return,
+        };
+        self.types.extend(ty.map(|t| (local, t)));
+    }
+
+    fn pattern(&mut self, p: &Pat, t: Ty) {
+        match (p, t) {
+            (Pat::Bind(l), t) => {
+                self.types.insert(*l, t);
+            }
+            (Pat::Variant(..), Ty::Optional(t)) => self.pattern(p, *t),
+            (Pat::Variant(name, parts), Ty::Union(variants)) => {
+                let Some((_, fields)) = variants.iter().find(|(v, _)| v == name) else {
+                    return;
+                };
+                for (i, p) in parts {
+                    if let Some((_, t)) = fields.get(*i) {
+                        self.pattern(p, t.clone());
+                    }
+                }
+            }
+            _ => {}
         }
+    }
+
+    /// A number for a copy (`inbox[1]`) means another copy after a swap.
+    fn queue(&mut self, channel: u32, copy: Option<&E>) {
+        let (Some(e), Some(a)) = (copy, self.m.channels[channel as usize].per) else {
+            return;
+        };
+        let mut ty = self.ty_of(e);
+        if let Some(Ty::Optional(t)) = ty {
+            ty = Some(*t);
+        }
+        let is_copy = match ty {
+            Some(Ty::Actor { .. }) => true,
+            Some(Ty::OneOf(all)) => all.iter().all(|v| matches!(v, Value::Actor(..))),
+            _ => matches!(self.unfold(e).k, K::Me),
+        };
+        if !is_copy {
+            self.broken.insert(a);
+        }
+    }
+
+    /// Notes the types of the names of a quantifier or comprehension; returns
+    /// what was known of them before, to go back to when leaving their scope.
+    fn go_through(&mut self, binds: &[Local], domain: &E) -> Vec<(Local, Option<Ty>)> {
+        let numbers = self.may_hold(domain).is_none().then_some(Ty::Int);
+        let ty = self.ty_of(domain).and_then(infer::element_ty).or(numbers);
         binds
             .iter()
-            .copied()
-            .filter(|l| self.numeric.insert(*l))
+            .map(|l| (*l, self.know(*l, ty.clone())))
             .collect()
+    }
+
+    /// Sets what is known of a local, and returns what was known before.
+    fn know(&mut self, l: Local, ty: Option<Ty>) -> Option<Ty> {
+        match ty {
+            Some(ty) => self.types.insert(l, ty),
+            None => self.types.remove(&l),
+        }
     }
 
     fn expr(&mut self, e: &E) {
@@ -407,6 +491,17 @@ impl<'a> Scan<'a, '_> {
                 domain,
                 ..
             } => self.order(domain),
+            // The last of several values for a key counts.
+            K::Comprehension {
+                kind: Comp::Map,
+                element,
+                binds,
+                domain,
+                ..
+            } if !matches!((&element.k, &binds[..]), (K::Local(key), [l]) if key == l) => {
+                self.order(domain)
+            }
+            K::Queue(c, copy) => self.queue(*c, copy.as_deref()),
             // The order of the copies decides the result.
             K::Quant {
                 kind: QuantKind::Choose,
@@ -420,7 +515,7 @@ impl<'a> Scan<'a, '_> {
         let scoped = match &e.k {
             K::Quant { binds, domain, .. }
             | K::Comprehension { binds, domain, .. }
-            | K::Fold { binds, domain, .. } => self.binds_numbers(binds, domain),
+            | K::Fold { binds, domain, .. } => self.go_through(binds, domain),
             _ => vec![],
         };
         // Subexpressions, without `visit::walk` so binders are seen first.
@@ -437,6 +532,7 @@ impl<'a> Scan<'a, '_> {
             | K::Was(a)
             | K::ActorIndex(_, a) => subs.push(a),
             K::Index(a, b) | K::Binary(_, a, b) => subs.extend([&**a, &**b]),
+            K::Queue(_, copy) => subs.extend(copy.as_deref()),
             K::Cond(a, b, c) => subs.extend([&**a, &**b, &**c]),
             K::Call(_, xs) | K::Builtin(_, xs) | K::Tuple(xs) | K::List(xs) | K::Set(xs) => {
                 subs.extend(xs.iter())
@@ -488,14 +584,14 @@ impl<'a> Scan<'a, '_> {
         for s in subs {
             self.expr(s);
         }
-        for l in scoped {
-            self.numeric.remove(&l);
+        for (l, before) in scoped {
+            self.know(l, before);
         }
     }
 }
 
 /// The actors some of whose copies appear in `v`.
-fn actors_in(v: &Value, out: &mut HashSet<u32>) {
+pub(crate) fn actors_in(v: &Value, out: &mut HashSet<u32>) {
     match v {
         Value::Actor(a, _) => {
             out.insert(*a);
@@ -928,7 +1024,7 @@ actor Client count 3:
             m: &m,
             broken: &mut broken,
             all: false,
-            numeric: HashSet::from([7]),
+            types: HashMap::from([(7, Ty::Int)]),
         };
         let int = Some(Ty::Int);
         let boolean = Some(Ty::Bool);
@@ -1069,7 +1165,7 @@ actor Client count 3:
             m: &m,
             broken: &mut broken,
             all: false,
-            numeric: HashSet::new(),
+            types: HashMap::new(),
         };
         scan.expr(&e(k));
         let all = scan.all;
@@ -1175,7 +1271,7 @@ actor Client count 3:
             m: &m,
             broken: &mut broken,
             all: false,
-            numeric: HashSet::new(),
+            types: HashMap::new(),
         };
         let all3 = Value::set([Value::Actor(0, 0), Value::Actor(0, 1), Value::Actor(0, 2)]);
         scan.lit(&all3);
@@ -1217,7 +1313,7 @@ actor Client count 3:
             m: &m1,
             broken: &mut broken,
             all: false,
-            numeric: HashSet::new(),
+            types: HashMap::new(),
         };
         scan.lit(&Value::Actor(0, 0));
         assert!(scan.broken.is_empty());

@@ -74,6 +74,7 @@ impl Compiler<'_> {
                         self.m.programs.push(Program {
                             code,
                             frame: cx.frame as usize,
+                            names: cx.names,
                         });
                         handlers.push(MonitorHandler { event, prog });
                     }
@@ -92,6 +93,7 @@ impl Compiler<'_> {
                                 binding: String::new(),
                                 check: Check::Ltl(f),
                                 frame: cx.frame as usize,
+                                names: cx.names,
                             }],
                         });
                     }
@@ -115,6 +117,7 @@ impl Compiler<'_> {
                                 binding: String::new(),
                                 check: Check::Invariant(c),
                                 frame: cx.frame as usize,
+                                names: cx.names,
                             }],
                         });
                     }
@@ -272,6 +275,7 @@ impl Compiler<'_> {
                     binding,
                     check,
                     frame: cx.frame as usize,
+                    names: cx.names,
                 });
             }
         }

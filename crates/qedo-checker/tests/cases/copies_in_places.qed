@@ -1,0 +1,33 @@
+# A variable, list or field may hold a copy of an actor, whose variables a
+# step can change through it.
+type Pair = { left: P, right: P or none }
+actor P count 2:
+    var x: 0..2 = 0
+    var next: P or none = none
+var h: P or none = none
+var l: list of P max 1 = [P[2]]
+var m: map 0..1 to P = {0: P[1], 1: P[2]}
+var pair: Pair = Pair { left: P[1], right: none }
+var both: (P, 0..1) = (P[2], 0)
+action Take:
+    when h == none
+    h = P[1]
+action Through:
+    when h != none
+    h.x = 1
+    h.next = P[2]
+    h.next.x = 2
+    h = none
+action List:
+    l[0].x = 1 - min(l[0].x, 1)
+action Map:
+    m[0].x += 1 if m[0].x < 2 else 0
+action Field:
+    when pair.right == none
+    pair.left.x = 0
+    pair.right = P[2]
+    pair.right.x = 2
+action Tuple:
+    both[0].x = both[1]
+expect "both change": possible P[1].x == 1 and P[2].x == 2
+expect "the first counts": possible P[1].x == 2

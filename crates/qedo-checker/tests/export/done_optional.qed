@@ -1,0 +1,16 @@
+# `who` may be no copy at all.
+var who: W or none = none
+var n: 0..1 = 0
+actor W pool 2:
+    process:
+        n = 1 - n
+        then rest
+        n = 1 - n
+action Start:
+    when who == none or who is done
+    spawn W()
+action Watch:
+    when n == 1
+    pick w from W
+    who = w
+expect "watching": possible who != none and who is at rest

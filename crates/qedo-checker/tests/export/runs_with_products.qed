@@ -1,0 +1,13 @@
+# TLC 1.7.4 needs help with a product in a rule about runs.
+var x: 0..3 = 0
+var y: 0..3 = 1
+var now: 0..1 = 0
+def both = x * y
+def twice(n: int) = 2 * n
+action A:
+    x = 3 - x
+expect "def": eventually both == 3
+expect "param": always eventually (twice(x) == 6 and now == 0)
+expect "plain": x * y == 0 leads to (x == 3 and 2 * y == 2)
+expect "broken": eventually always x * y == 3
+expect "start": x * y == 0 and eventually x * x == 9

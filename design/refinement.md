@@ -135,8 +135,10 @@ processes, with or without copies. A step can have parameters over a range,
 that can be `none`.
 
 It cannot have channels, timers, pools, `use` or its own `refines`, and an actor
-that may crash cannot have variables or a process. The command names the line
-that it cannot translate.
+that may crash cannot have variables or a process. If a loop ends in a `match`
+where each case ends the step, the value must be a variable, or one case must
+take everything. Only then is it clear if a pass needs a step of its own at the
+end. The command names the line that it cannot translate.
 
 The `always` and `never` rules of the simpler model appear as rules of the
 detailed one, with the file in parentheses. They follow from the other two, and

@@ -35,9 +35,6 @@ const MOST_PARTS: usize = 20_000;
 /// The most definitions that finding one type can go through.
 const MOST_NAMES: usize = 100;
 
-/// A `def` that uses others more deeply than this uses itself.
-const MOST_CALLS: usize = 50;
-
 /// [`crate::parse`], and then, if the source has no errors, the modules that
 /// it uses and [`expand`].
 pub fn parse(source: &str, load: Option<Load>) -> crate::ParseResult {
@@ -148,11 +145,11 @@ fn refines(
         names: declared(&parsed.model),
         values: parsed.model.items.iter().flat_map(fixed).collect(),
         fresh: 0,
-        depth: 0,
         before: false,
         typed: Cell::new(MOST_NAMES),
         failed: 0,
         strict: false,
+        busy: vec![],
     };
     if let Some(first) = parsed.diagnostics.first() {
         return simple.stop(first.span, &first.message);
@@ -339,7 +336,8 @@ struct Simple<'a> {
     defs: BTreeMap<String, DefDecl>,
     vars: Vec<Var>,
     fresh: usize,
-    depth: usize,
+    /// The definitions being written out.
+    busy: Vec<String>,
     /// A step can come, so `was` is about this state.
     before: bool,
     /// How many more names [`Simple::ty_of`] may look up.
@@ -1028,7 +1026,13 @@ impl Simple<'_> {
                 ActorItem::Def(d) => {
                     copies.defs.insert(d.name.name.clone(), d.clone());
                 }
-                ActorItem::Process { body, .. } => copies.process = Some(Self::flat(body)),
+                ActorItem::Process { body, .. } => {
+                    copies.process = Some(self.flat(body, &a.items)?)
+                }
+                // Outside of the copy, `.id` is what the copy is for.
+                ActorItem::Var(v) if v.name.name == "id" => {
+                    return self.unsupported(v.name.span, "a variable of an actor named `id`")
+                }
                 ActorItem::Var(_) | ActorItem::Action(_) => {}
                 ActorItem::Handler(h) => return self.unsupported(h.span, "a message handler"),
                 ActorItem::Timer { span, .. } => return self.unsupported(*span, "a timer"),
@@ -2488,7 +2492,7 @@ impl Simple<'_> {
 
     /// The body of a `def` with values for its parameters.
     fn inline(&mut self, d: &DefDecl, args: Vec<Arg>, span: Span, env: &Env) -> Res<Expr> {
-        if self.depth == MOST_CALLS {
+        if self.busy.contains(&d.name.name) {
             return self.unsupported(span, "a `def` that uses itself");
         }
         let mut inner = env.clone();
@@ -2512,9 +2516,9 @@ impl Simple<'_> {
                 of,
             });
         }
-        self.depth += 1;
+        self.busy.push(d.name.name.clone());
         let body = self.expr(&d.body, &inner);
-        self.depth -= 1;
+        self.busy.pop();
         let body = body?;
         self.small(&body, span)?;
         Ok(body)

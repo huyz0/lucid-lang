@@ -1,0 +1,25 @@
+type Co = red | green
+type Rec = { p: set of (-1..1, 0..2), q: 0..2, x: Co }
+type Uni = Aa(u: 0..1, v: list of P max 2) | Bb(u: P) | Cc
+var v0: list of -1..1 max 2 = [1, -1]
+var v1: Uni = Aa(u: 0, v: [])
+var v2: map Co to (Co, Co) or none = {k1: (green, red) for k1 in Co}
+actor P count 2:
+    var n1: 0..1 = 0
+    var n2: P = P[2]
+    action G:
+        when (n1 != 1)
+        let h2 = me.n2.n2
+        n2 = P[1]
+action H:
+    v2[red] = (red, red)
+    let h3 = v2
+    let h4 = v2
+    v2[green] = h3[red]
+expect "r0": possible (v2 == v2)
+expect "r1": always (v1 == v1)
+expect "r2": always ((v0 == [1]) or (v2 == v2))
+expect "st": always (v2 == was v2 or (some w5 in {k6: v2[k6] for k6 in Co}: (w5 != green)))
+check:
+    max states 4000
+    deadlock off

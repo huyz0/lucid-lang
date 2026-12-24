@@ -1,0 +1,39 @@
+model "Random 146"
+type Colour = red | green
+type Box = { f2: Actor1 }
+type Msg = Ping | Data(f3: Colour, f4: 1..2) | Stop
+var v5: int = 2
+var v6: Colour = red
+action Act8:
+    when ((3 >= v5) implies (v6 != v6))
+    for x9 in 0..2:
+        v6 = green
+    v6 = red
+    v6 = red
+action Act10:
+    v5 = (v5 if ((1 == v5) and (v6 != green)) else v5)
+    v5 = (v5 mod 3)
+    let l11 = v6
+action Act12(q13: 0..2):
+    when (v5 != -1)
+    v5 += 1
+    v6 = red
+actor Actor1 count 1 (may crash, restart resetting w7):
+    var w7: set of Colour = any
+    action Act14:
+        when (not (2 == me.id))
+        w7 = Actor1[1].w7
+        w7 = {x15 for x15 in Colour if (0 <= v5)}
+expect "rule 1": possible (((1 > v5) or (v5 <= 0)) and (not (v5 == 0)))
+expect "rule 2": never (Act8 then, without Act8, Act8)
+expect "rule 3": possible (((v5 != 3) or (v5 <= 3)) and (Actor1[1] in {}))
+expect "rule 4": conserved (sum x17 in 0..1: -1)
+scenario "a run": Act8 then Act10 then Actor1[1].Act14
+monitor "watch":
+    var seen: 0..2 = 0
+    on Act10:
+        seen = min(seen + 1, 2)
+    assert (some x18 in ({true}): (v5 < seen)), "in order"
+check:
+    max states 20000
+    int in -4..4

@@ -2,7 +2,7 @@
 //! looks like, so it cannot look at the step before. What the simpler model
 //! takes as fixed, such as a constant, must be fixed in the detailed model too.
 
-use super::{names_inside, type_names, MOST_CALLS};
+use super::{names_inside, type_names};
 use crate::ast::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,6 +14,9 @@ pub(super) enum Not {
     /// Anything that can change, which includes steps.
     Change,
 }
+
+/// Names that stand for others more deeply than this stand for themselves.
+const MOST_CALLS: usize = 50;
 
 /// Kinds that take more text than this are not looked at.
 const MOST_TEXT: usize = 1000;

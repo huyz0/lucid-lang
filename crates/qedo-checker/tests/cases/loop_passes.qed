@@ -1,5 +1,5 @@
 # Each pass of a loop ends a step, also one where no case fits or there is
-# nothing to go through. A pass that has ended a step adds no other.
+# nothing to go through. A pass that surely ended a step adds no other.
 model "Passes of a loop"
 
 type Light = red | green | blue

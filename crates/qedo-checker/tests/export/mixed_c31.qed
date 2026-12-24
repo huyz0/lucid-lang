@@ -1,0 +1,70 @@
+type Co = red | green
+type Rec = { p: P, q: 0..2 }
+type Uni = Aa(u: Co, v: ((P, Co), -1..1)) | Bb(u: -1..1) | Cc
+var v0: (0..2, 0..1) = (2, 0)
+var v1: map Co to Uni = {k1: Cc for k1 in Co}
+var v2: set of -1..1 = {}
+channel net: Uni max 1 (reorder)
+actor P count 2:
+    var n1: -1..1 = -1
+    var n2: P or none = P[2]
+    action G:
+        match v1[red]:
+            case Aa(u: green, v: g2):
+                me.n2 = g2[0][0]
+            case Bb(u: 0):
+                match v1[green]:
+                    case Aa(u: g3, v: g4):
+                        let h5 = v0[1]
+                    case Bb(u: g6):
+                        v1[green] = v1[green]
+                    case _:
+                        me.n2 = n2
+            case Cc:
+                me.n1 = 0
+            case _:
+                v0[1] = 1
+        v0[0] = v0[0]
+        me.n1 = n1
+    process:
+        loop:
+            receive mm from net
+            v1[green] = Aa(u: red, v: ((me, green), n1))
+            v0[1] = v0[1]
+            then two
+            when (me.n2 == n2)
+            pick c7 from v2
+            v0[1] = 0
+            me.n2 = n2
+            for i8 in v1:
+                for i9 in v2:
+                    v0[0] = v0[0]
+            v0[0] = v0[0]
+action H:
+    when (v1 != v1)
+    match v1[green]:
+        case Aa(u: g10, v: g11):
+            match v1[green]:
+                case Aa(u: g12, v: g13):
+                    g11[0][0].n1 = g13[1]
+                case Bb(u: 1):
+                    let h14 = g11[1]
+                case Cc:
+                    g11[0][0].n1 = g11[1]
+                case _:
+                    v1 = (v1 if (v0 != (v0[0], 0)) else v1)
+        case Cc:
+            if ((count w15, w16 in {true, false} where w15 != w16: w16) < 1):
+                let h17 = v1[green]
+                let h18 = v1
+        case _:
+            v1[green] = v1[green]
+    v0[0] = v0[0]
+    send Bb(u: 0) on net
+expect "r0": possible (v2 == v2)
+expect "r1": never (all w19 in v1: (v0[0] == v0[0]))
+expect "r2": always (-1 in v2)
+expect "st": always (v0 == was v0 or (v1 != v1))
+check:
+    max states 4000
+    deadlock off

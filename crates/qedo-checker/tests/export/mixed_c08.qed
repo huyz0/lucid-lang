@@ -1,0 +1,23 @@
+type R = { v: int, w: 0..2 }
+var r: R = R { v: 0, w: 0 }
+var h: list of R max 2 = []
+var s: set of 0..5 = {}
+action A:
+    r.v += 3
+    r.w = max(r.w - 1, 0)
+action B:
+    r.v -= 2
+    k = k + 1 if k < 2 else 0
+var k: 0..2 = 0
+action D:
+    when len(h) < 2 and r.w < 2
+    r.w += 1
+    h = [r] + h
+action E:
+    when len(h) == 2
+    h[1].v = h[0].v + h[1].v
+    h[0].w -= h[0].w
+    s = s | {abs(x.v) mod 6 for x in h}
+    h = [h[1]]
+check:
+    int in -6..6

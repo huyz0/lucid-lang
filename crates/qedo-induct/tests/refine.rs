@@ -113,7 +113,8 @@ fn other_values_are_not() {
         ("Client[1]", "Client[1] not in {Boss}", "Helper[Client[1]]"),
     ] {
         let why = skipped(own, when, boss).unwrap_or_default();
-        let kinds = why.contains("different kinds of values");
+        let kinds = ["different kinds of values", "sets of different types"];
+        let kinds = kinds.iter().any(|kind| why.contains(kind));
         assert!(kinds, "{own}, {when}, {boss}: {why}");
     }
 }

@@ -1,0 +1,15 @@
+# TLC would compute the first values again for each later one, millions of
+# times.
+var row: list of 0..1 max 24 = [1, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1]
+var x: 0..3 = 0
+var y: 0..3 = 0
+action List:
+    for i in row:
+        if i == 1:
+            x = x + 1 if x < 3 else 0
+action Count:
+    for i in 0..23:
+        if i > x or y == 1:
+            y = y + 1 if y < 3 else 0
+expect "x": possible x == 2
+expect "y": always y <= 3

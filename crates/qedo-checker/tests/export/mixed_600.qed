@@ -1,0 +1,35 @@
+model "Random 600"
+type Colour = red | green | blue
+type Box = { f2: Colour }
+type Msg = Ping | Data(f3: 1..2)
+var v4: Colour = green
+var v5: Box = Box { f2: red }
+def def6 = v4
+action Act7 (strongly fair):
+    v4 = def6
+action Act8 (progress):
+    v4 = green
+    v4 = green
+action Act9 (strongly fair):
+    when ((1 mod 2) <= 0)
+    v5.f2 = blue
+action Act10(q11: bool):
+    when (blue not in {v4})
+    v5 = Box { f2: def6 }
+actor Actor1 in {red, green}:
+    process:
+        if (v5 == Box { f2: red }):
+            v4 = def6
+        v5.f2 = me.id
+        then s13 (progress)
+        v5.f2 = red
+        assert ((v4 == v5.f2) and (def6 == red)), "checked"
+    action Act14 (strongly fair):
+        when ((me.id != v5.f2) or (0 > 1))
+        v4 = me.id
+        v4 = blue
+expect "live": eventually ((1 + 1) > 2)
+check:
+    max states 20000
+    int in -4..4
+    deadlock off

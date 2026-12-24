@@ -34,7 +34,9 @@ channel net2: Msg max 2 (lossy, reorder)     # options, comma-separated
 | `receive m from inbox[me]` then `match m:` | process | take any message, then branch on it |
 | `ignore Ping, Other` | actor | drop these messages when they are at the head and no handler takes them |
 
-Use `_` for a field you do not care about: `on Data(n: _) from net:`. A handler may start with `when` guards like an action. Channels cannot be read in expressions (`len(net)` is an error); keep a counter variable if a property needs one.
+Use `_` for a field you do not care about: `on Data(n: _) from net:`. A handler may start with `when` guards like an action. Steps cannot read a channel (`when len(net) == 0` is an error); keep a counter variable if a step needs one.
+
+Rules (`expect`, `def`, `done when`) and monitors can read a channel as the list of its waiting messages, the next one first: `always len(net) <= 1`, `never Ping in inbox[c]`, `net == [] or net[0] == Ping`. On a `reorder` channel only `in`, `len`, `all`, `some`, `count` and `sum` work, since the messages have no order.
 
 Unmatched head message on a FIFO channel: nothing can take it, so the channel is stuck. That shows up as a deadlock or a liveness failure. Add a handler, `ignore`, or `reorder`. (`defer` is not supported yet.)
 
@@ -60,7 +62,7 @@ actor Node:
         start retry for 2          # set to 2; running
 ```
 
-A global "time passes" step lowers every running timer by one. `t expired` is true at 0. Timers are state, so keep their ranges small. `urgent` is not supported yet.
+A global "time passes" step lowers every running timer by one. `t expired` is true at 0. A timer's range needs a 0, because it counts down to it. Timers are state, so keep their ranges small. `urgent` is not supported yet.
 
 ## Example
 

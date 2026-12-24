@@ -1,0 +1,10 @@
+# `h` may be no copy at all, which `EXCEPT` would pass over.
+actor P count 2:
+    var x: 0..2 = 0
+var h: P or none = none
+action Set:
+    h.x = 1
+action Take:
+    when h == none
+    pick p from P
+    h = p

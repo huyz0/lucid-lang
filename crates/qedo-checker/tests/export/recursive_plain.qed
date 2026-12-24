@@ -1,0 +1,6 @@
+# A definition without parameters may use itself, too.
+var x: 0..2 = 0
+def low = x < 3 or low
+action A:
+    x = (x + 1) mod 3
+expect "always": always low
