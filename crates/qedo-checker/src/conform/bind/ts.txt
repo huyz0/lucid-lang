@@ -1,5 +1,5 @@
 import type { $Host } from "./$module";
-import type { Adapter, Step } from "@qedo/trace";
+$import
 
 export class $HostBinding implements Adapter {
   constructor(private readonly target: $Host) {}

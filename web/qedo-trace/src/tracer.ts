@@ -34,6 +34,11 @@ export class Tracer {
     return new StepBuilder(this, { init: true });
   }
 
+  /** An event giving the final state. Emit it once all calls of the run are done. */
+  end(): StepBuilder {
+    return new StepBuilder(this, { end: true });
+  }
+
   /** @internal */
   finish(fields: StepEvent): StepEvent {
     const event: StepEvent = { ...fields };
@@ -74,7 +79,10 @@ export class StepBuilder {
     return this;
   }
 
-  /** The event as JSON, without writing it. */
+  /**
+   * The event as JSON, without writing it. It takes the next `seq`, so `qedo verify`
+   * sees a number left out unless you write it yourself.
+   */
   toJSON(): StepEvent {
     const fields = { ...this.fields };
     if (Object.keys(this.state).length > 0) fields.state = { ...this.state };

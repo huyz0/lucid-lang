@@ -22,6 +22,22 @@ import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.io.TempDir;
 
 class RunnerTest {
+  @Test
+  void arguments() {
+    List<Step> steps = TestFile.parse("""
+        {"qedo_tests":1,"tests":[{"steps":[{"init":true},
+         {"step":"take","actor":"C","id":1,"args":{"n":2,"who":"ana"}},{"step":"put"}]}]}""").tests().get(0).steps();
+    Step take = steps.get(1);
+    assertEquals(2L, take.arg("n"));
+    assertEquals("ana", take.arg("who"));
+    assertEquals("C[1] take(n: 2, who: ana)", take.describe());
+    Step put = steps.get(2);
+    assertEquals(Map.of(), put.args());
+    assertEquals("put", put.describe());
+    assertEquals("the test has no argument `n`; write the tests again with `qedo tests`",
+        assertThrows(IllegalStateException.class, () -> put.arg("n")).getMessage());
+  }
+
   static final String COUNTER = """
       {"qedo_tests":1,"model":"Counter","types":{"n":"int","s":{"set":"int"}},"tests":[
        {"name":"up","steps":[{"init":true,"state":{"n":0,"s":[]}},{"step":"Up","state":{"n":1,"s":[1]}}]},

@@ -149,7 +149,7 @@ exercise a disposable HTTP service, [run generated cases against its API](design
 For Java, Kotlin, Go, Rust and TypeScript, [source bindings](design/implementation-bindings.md)
 generate typed adapters from `// @qedo.` comments. Run `qedo tests --negative` with
 these adapters to check that disabled actions refuse without changing state.
-[Regenerate the five bank adapters](examples/bind-bank.sh) from the repository root.
+[Regenerate the bank and wallet adapters](examples/bind-bank.sh) from the repository root.
 
 ```sh
 cargo build -p qedo-checker

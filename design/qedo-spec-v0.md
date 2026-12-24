@@ -633,8 +633,9 @@ A step event is a JSON object stored under the key `qedo` anywhere inside a JSON
 | `actor`, `id` | The actor copy that took it: `"actor": "Client", "id": 2` is `Client[2]`. `id` is the copy's number for `count N` actors and its key for `actor A in S`; it is left out for a single actor and both are left out for a top-level action. `"actor": "Client[2]"` also works. |
 | `state` | Optional. Variables observed right after the step, by the names traces use: `alice`, `Transfer[1].a`, `net`. Inside an actor's event, a bare name that is not a global means the copy's own variable (in an event of `Transfer[1]`, `a` is `Transfer[1].a`). Any subset may be given; the rest are inferred. |
 | `init` | `true` for an event that gives the initial state (with `state`) instead of a step. |
+| `end` | `true` for the last event of a run. It gives the final state (with `state`) instead of a step. |
 | `run` | Optional. Separates independent runs written to the same log, such as one per test. |
-| `seq` | Optional number. When the steps of a run have one, events are checked in `seq` order instead of file order, so lines may be out of order. The numbers must be shared by the whole run; a library's tracer counts only its own events, from 0. An `init` event without `seq` comes before numbered steps. Two events of a run with equal numbers, or steps with and without one, are an error. |
+| `seq` | Optional number. When the steps of a run have one, events are checked in `seq` order instead of file order, so lines may be out of order. The numbers must be shared by the whole run; a library's tracer counts only its own events, from 0. Without `seq`, an `init` event comes before numbered steps and an `end` event after them. Two events of a run with equal numbers, or steps with and without one, are an error. |
 
 The value under `qedo` may also be a string holding that object, for loggers whose fields are flat strings (Rust `tracing`, SLF4J key-values, OpenTelemetry attributes; the OTLP JSON form `{"key": "qedo", "value": {"stringValue": "…"}}` is recognised). Lines that are not JSON, and JSON without a `qedo` key, are skipped, so `verify` runs on normal application logs.
 
@@ -651,7 +652,7 @@ An event must be numbered in the order the steps happened: emit it after the ste
 - the step is allowed but leads elsewhere: "after `transfer`, the model has `bob = 20`; the log has `bob = 10`";
 - a value does not fit its variable's type.
 
-Invariants (`expect … always P` without temporal operators) are also checked on the way: if every state that matches the log breaks one, the run is reported as breaking it. Message loss, duplication, ignored messages and clock ticks are never logged by code, so they may happen between any two events. `--gap N` also allows up to N unlogged steps of any kind between two events, for code that logs only some steps. A failing run is shown as a trace in the usual views, ending at the event that does not fit (`--json` gives Qedo View JSON). Exit status: 0 when every run conforms, 1 when one does not, 2 for a model or log error.
+Invariants (`expect … always P` without temporal operators) are also checked on the way: if every state that matches the log breaks one, the run is reported as breaking it. Message loss, duplication, ignored messages and clock ticks are never logged by code, so they may happen between any two events. `--gap N` also allows up to N unlogged steps of any kind between two events, for code that logs only some steps. The state of an `end` event must be one that the logged steps lead to. `--complete` also fails a run that may lack events: it must start with `init`, finish with `end`, and number every event without leaving one out. A failing run is shown as a trace in the usual views, ending at the event that does not fit (`--json` gives Qedo View JSON). Exit status: 0 when every run conforms, 1 when one does not, 2 for a model or log error.
 
 Trace checking checks safety only: a run that stops early conforms. Liveness and missing behaviour are what generated tests are for.
 
@@ -661,9 +662,9 @@ Trace checking checks safety only: a run that stops early conforms. Liveness and
 
 | `--cover` | Every … is reached by some test |
 |---|---|
-| `steps` | step of every actor copy that can happen |
+| `steps` | step of every actor copy that can happen, with every set of arguments |
 | `states` | reachable state |
-| `transitions` (default) | reachable step from every state |
+| `transitions` (default) | reachable step from every state, with every set of arguments |
 
 `--bind FILE` also writes the adapter between the tests and the code, and `-- COMMAND` runs the project's own tests afterwards. It is a failure if one of the generated tests does not pass there. With `--check` nothing is written, and an old file is a failure.
 
@@ -677,7 +678,7 @@ The file holds the model's name, an `id` that changes with the tests, each varia
    {"step": "transfer", "actor": "Teller", "id": 1, "state": {"alice": 20, "bob": 10}}]}]}
 ```
 
-Each step's `state` is the whole state after it, without process positions and process locals. A step marked `"open": true` has more than one possible outcome in the model; the adapter should make the code take the one in the test (for example by choosing the same value), or record the run and check it with `verify`. `--max N` caps the number of tests (default 1,000).
+Each step's `state` is the whole state after it, without process positions and process locals. A step of an action with parameters holds its arguments by name, as in `"args": {"n": 2}`, so the parameters of an action need different names. A step marked `"open": true` has more than one possible outcome in the model; the adapter should make the code take the one in the test (for example by choosing the same value), or record the run and check it with `verify`. `--max N` caps the number of tests (default 1,000).
 
 A runner takes an adapter with three operations: `reset(initial state)`, `run(step)` and `observe()` (the variables the code can report, by name). For each test it resets, runs each step and compares the observed variables with the expected state, reporting the first difference. Variables the adapter does not observe are not compared. Model-based tests find missing behaviour (the code refuses a step the model allows) and wrong results; trace checking finds bad interleavings that only happen under real concurrency. Use both.
 

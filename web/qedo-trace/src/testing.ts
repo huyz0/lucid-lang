@@ -7,6 +7,8 @@ export interface Step {
   step?: string;
   actor?: string;
   id?: Json;
+  /** The arguments of an action with parameters, by name. */
+  args?: { [name: string]: Json };
   /** The whole state after the step, by variable name. */
   state: { [name: string]: Json };
   /** The model allows other outcomes; the adapter should make the code take this one. */
@@ -76,6 +78,7 @@ export function parseTests(text: string): TestFile {
         step: typeof s.step === "string" ? s.step : undefined,
         actor: typeof s.actor === "string" ? s.actor : undefined,
         id: s.id,
+        ...(isObject(s.args) ? { args: s.args } : {}),
         state: isObject(s.state) ? s.state : {},
         open: s.open === true,
         ...(s.refuse === true ? { refuse: true } : {}),
@@ -99,9 +102,24 @@ export function who(step: Step): string | undefined {
   return `${step.actor}[${typeof step.id === "string" ? step.id : JSON.stringify(step.id)}]`;
 }
 
+/**
+ * The argument for a parameter. Throws if there is none, as in a test file
+ * written before the model had the parameter.
+ */
+export function arg(step: Step, name: string): Json {
+  if (step.args === undefined || !Object.hasOwn(step.args, name)) {
+    throw new Error(`the test has no argument \`${name}\`; write the tests again with \`qedo tests\``);
+  }
+  return step.args[name];
+}
+
 function describe(step: Step): string {
   const w = who(step);
-  const name = step.step ?? "";
+  let name = step.step ?? "";
+  if (step.args !== undefined) {
+    const args = Object.entries(step.args).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
+    name += `(${args.join(", ")})`;
+  }
   return w === undefined ? name : `${w} ${name}`;
 }
 

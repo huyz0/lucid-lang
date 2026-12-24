@@ -20,7 +20,7 @@ const step = v.object({
   action: text,
   text,
   roles: v.array(text),
-  branch: v.exactOptional(branch),
+  branch: v.exactOptional(v.nullable(branch)),
   expected: v.exactOptional(v.boolean()),
   failed: v.exactOptional(v.boolean()),
   values: v.record(text, v.union([text, v.boolean(), number])),
@@ -73,6 +73,13 @@ export function readReplay(text: string) {
       if (!Object.hasOwn(data.actions, s.action))
         throw Error("Invalid replay step");
   return { ...data, model: data.model.replaceAll("\r\n", "\n"), files };
+}
+
+/** Whether the code failed its proof, or its log the model. */
+export function failedRun(run: Run) {
+  return ["COUNTEREXAMPLE", "DEVIATES", "BREAKS", "INCOMPLETE"].includes(
+    run.status,
+  );
 }
 
 export function replayTrace(run: Run) {

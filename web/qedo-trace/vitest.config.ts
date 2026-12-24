@@ -1,10 +1,12 @@
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  // Generated adapters import the package by its name.
+  resolve: { alias: { "@qedo/trace": new URL("./src/index.ts", import.meta.url).pathname } },
   test: {
     globals: true,
     environment: "node",
-    include: ["test/**/*.test.ts", "examples/**/*.test.ts"],
+    include: ["test/**/*.test.ts", "examples/**/*.test.ts", "wallet/*.test.ts"],
     coverage: {
       provider: "v8",
       include: ["src/**"],

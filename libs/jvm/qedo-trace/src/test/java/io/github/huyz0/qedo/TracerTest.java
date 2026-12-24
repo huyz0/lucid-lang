@@ -22,15 +22,17 @@ class TracerTest {
     t.step("go").actor("Server").set("x", 1).set("x", 2).emit();
     t.step("transfer").actor("Teller", 1).emit();
     t.step("on Ping").actor("Node", "ana").set("seen", Set.of(2, 1)).emit();
+    t.end().set("x", 2).emit();
     assertEquals(
         List.of(
             "{\"init\":true,\"state\":{\"x\":0},\"run\":\"r1\",\"seq\":0}",
             "{\"step\":\"go\",\"actor\":\"Server\",\"state\":{\"x\":2},\"run\":\"r1\",\"seq\":1}",
             "{\"step\":\"transfer\",\"actor\":\"Teller\",\"id\":1,\"run\":\"r1\",\"seq\":2}",
-            "{\"step\":\"on Ping\",\"actor\":\"Node\",\"id\":\"ana\",\"state\":{\"seen\":[1,2]},\"run\":\"r1\",\"seq\":3}"),
+            "{\"step\":\"on Ping\",\"actor\":\"Node\",\"id\":\"ana\",\"state\":{\"seen\":[1,2]},\"run\":\"r1\",\"seq\":3}",
+            "{\"end\":true,\"state\":{\"x\":2},\"run\":\"r1\",\"seq\":4}"),
         log.events());
     assertTrue(log.lines().startsWith("{\"qedo\":{\"init\":true,"), log.lines());
-    assertEquals(4, log.lines().split("\n").length);
+    assertEquals(5, log.lines().split("\n").length);
     assertEquals("{\"step\":\"a\",\"seq\":0}", new Tracer(e -> {}).step("a").toJson());
   }
 

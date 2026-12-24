@@ -33,6 +33,8 @@ type Step struct {
 	Actor string
 	// ID is the copy's number or key, nil for a single actor.
 	ID any
+	// Args are the arguments of an action with parameters, by name.
+	Args map[string]any
 	// State is the whole state after the step, by variable name.
 	State map[string]any
 	// Open means the model allows other outcomes; the adapter should make
@@ -61,11 +63,34 @@ func (s Step) IntID() int {
 	return int(f)
 }
 
-func (s Step) describe() string {
-	if w := s.Who(); w != "" {
-		return w + " " + s.Step
+// Arg is the argument for a parameter. It panics if there is none, as in a
+// test file written before the model had the parameter.
+func (s Step) Arg(name string) any {
+	v, ok := s.Args[name]
+	if !ok {
+		panic(fmt.Sprintf("the test has no argument `%s`; write the tests again with `qedo tests`", name))
 	}
-	return s.Step
+	return v
+}
+
+func (s Step) describe() string {
+	name := s.Step
+	if len(s.Args) > 0 {
+		args := make([]string, 0, len(s.Args))
+		for k, v := range s.Args {
+			text, ok := v.(string)
+			if !ok {
+				text = string(marshal(v))
+			}
+			args = append(args, k+": "+text)
+		}
+		sort.Strings(args)
+		name += "(" + strings.Join(args, ", ") + ")"
+	}
+	if w := s.Who(); w != "" {
+		return w + " " + name
+	}
+	return name
 }
 
 type fileJSON struct {
@@ -106,6 +131,7 @@ func ParseTests(data []byte) (*TestFile, error) {
 			step.Step, _ = s["step"].(string)
 			step.Actor, _ = s["actor"].(string)
 			step.ID = s["id"]
+			step.Args, _ = s["args"].(map[string]any)
 			step.Refuse, _ = s["refuse"].(bool)
 			step.Open, _ = s["open"].(bool)
 			if st, ok := s["state"].(map[string]any); ok {
