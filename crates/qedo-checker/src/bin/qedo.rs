@@ -507,7 +507,6 @@ fn write_tests(rest: &[String]) -> Result<(), ExitCode> {
     };
     if command.is_some_and(|c| c.is_empty())
         || (out.is_none() && (check || command.is_some()))
-        || (out.is_some() && out == bind)
         || (bind.is_none() && args.value("--attach").is_some())
     {
         return Err(usage());

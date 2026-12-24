@@ -42,7 +42,8 @@ testing::run(&file, || BankAdapter(Bank::new())).assert_passed();
 One command writes the cases and the adapter, then runs the tests ([how it works](../../skills/qedo/references/conformance.md#one-command-from-model-to-result)):
 
 ```sh
-qedo tests --negative tests/bank.rs -o tests/tests.json --bind tests/generated/bank.rs -- cargo test
+mkdir -p tests/generated
+qedo tests --negative tests/bank.rs -o tests.json --bind tests/generated/bank.rs -- cargo test
 ```
 
 A failure reads like `✗ test 1: step 3 (Teller[1] transfer): the code refused it: transfer refused`.

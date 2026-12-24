@@ -1,7 +1,10 @@
 //! Files that `qedo` generates again and again. It replaces only what it
 //! generated itself, so a wrong path never costs anyone their work.
 use super::ExitCode;
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 /// A generated text and the file it goes to.
 pub(super) struct Output<'a> {
@@ -34,6 +37,15 @@ impl Kind {
 }
 
 impl Output<'_> {
+    /// The same for every spelling of a path, also before the file exists.
+    fn place(&self) -> Option<PathBuf> {
+        let path = Path::new(self.path);
+        path.canonicalize().ok().or_else(|| {
+            let folder = Path::new(".").join(path.parent()?);
+            Some(folder.canonicalize().ok()?.join(path.file_name()?))
+        })
+    }
+
     /// Whether the file is up to date. If not, it may be replaced: a file
     /// that holds something else is an error.
     fn current(&self) -> Result<bool, String> {
@@ -83,7 +95,13 @@ fn mistake(message: String) -> ExitCode {
 /// Writes nothing if one of them must not be replaced.
 pub(super) fn finish(outputs: &[Output], check: bool) -> Result<(), ExitCode> {
     let mut old = vec![];
+    let mut places = vec![];
     for output in outputs {
+        let place = output.place();
+        if place.is_some() && places.contains(&place) {
+            return Err(mistake(format!("{}: two results in one file", output.path)));
+        }
+        places.push(place);
         if !output.current().map_err(mistake)? {
             old.push(output);
         }

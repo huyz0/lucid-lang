@@ -3,7 +3,7 @@
 Two commands check that an implementation follows a model, in any language:
 
 - `qedo verify model.qed app.log [more.log …] [--gap N] [--json]`: trace checking. The code logs a small JSON event at each step it takes; `verify` checks every logged run is a run of the model. Finds bad interleavings under real concurrency. Exit 0 all runs conform, 1 one does not, 2 model or log error.
-- `qedo tests model.qed -o tests.json [--cover steps|states|transitions] [--max N] [--bind FILE] [-- COMMAND]`: test generation. Writes paths through the model; an adapter in the code's test suite replays them and compares state. Finds missing behaviour and wrong results. Use both.
+- `qedo tests model.qed -o tests.json [--cover steps|states|transitions] [--max N] [--bind FILE] [--check] [-- COMMAND]`: test generation. Writes paths through the model; an adapter in the code's test suite replays them and compares state. Finds missing behaviour and wrong results. Use both.
 
 Both use the model's first sweep combination.
 
@@ -85,7 +85,7 @@ qedo tests --negative jar.qed -o tests.json --bind binding_test.go -- go test -c
 2. `--bind` writes the adapter, as `qedo bind` does. It takes the same inputs: a model with `@bind` or `@location`, `--attach file.yaml`, or `model.qed source.go` for a source file with `// @qedo.` comments. Leave it out if you wrote the adapter by hand.
 3. What follows `--` runs as it is, without a shell. Only this part differs between languages.
 
-Exit 0: the command passed. 1: it failed. 2: nothing was tested, because of a mistake in the model, a method that `--bind` cannot find, a command that does not start, or a `--max` that leaves cases out.
+Exit 0: the command passed. If the model sweeps constants, only their first combination was tested. 1: it failed, or `--check` found a missing or old file. 2: nothing was tested, because of a mistake in the model, a method that `--bind` cannot find, a command that does not start, or a `--max` that leaves cases out.
 
 One small test, written once, joins the two files. `Jar` is the code to test, and `CookiesBinding` comes from the adapter:
 

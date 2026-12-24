@@ -255,6 +255,27 @@ fn a_mistake_leaves_both_files_alone() {
     );
     assert!(!p.0.join("a_test.go").exists());
     p.write("jar.json", old);
+    // One file under two names, before it exists and after.
+    fs::create_dir(p.0.join("dir")).unwrap();
+    for (cases, adapter) in [
+        ("x", "x"),
+        ("x", "./x"),
+        ("dir/../x", "x"),
+        ("dir/x", "dir/./x"),
+    ] {
+        for old in [false, true] {
+            if old {
+                p.write(cases, "");
+            }
+            let args = ["tests", "jar.qed", "-o", cases, "--bind", adapter];
+            assert_eq!(
+                p.error(&args, 2),
+                format!("{adapter}: two results in one file\n")
+            );
+            assert_eq!(p.0.join(cases).exists(), old);
+        }
+        fs::remove_file(p.0.join(cases)).unwrap();
+    }
     // The model fits no method, then has a mistake.
     p.write("jar.qed", &MODEL.replace("take", "eat"));
     assert!(p.error(&run, 2).contains("missing method"));
@@ -290,7 +311,6 @@ fn tests_binds_like_bind() {
     for args in [
         &["plain.qed", "notes.go", "-o", "x.json"][..],
         &["plain.qed", "--attach", "jar.attach.yaml", "-o", "x.json"],
-        &["jar.qed", "--bind", "x", "-o", "x"],
         &["jar.qed", "--check"],
         &["jar.qed", "--check", "--bind", "x"],
         &["jar.qed", "-o", "x.json", "--"],
