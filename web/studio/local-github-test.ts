@@ -348,6 +348,20 @@ async function testAnswers() {
       assert.deepEqual(other, []);
     },
   );
+  // Another account may see more, or have requests left.
+  for (const status of [403, 429])
+    await withServer(
+      (request, response) => {
+        const old = request.headers.authorization === "Bearer old";
+        response.writeHead(old ? status : 200).end(commit);
+      },
+      async (address) => {
+        const run = says({ output: "old" }, token);
+        const api = createGitHub(run, { api: address });
+        const found = await outcome(api, "commit", { ref: "main" });
+        assert.deepEqual(found, [200, commit]);
+      },
+    );
   // A repository that was renamed is found under its old name.
   await withServer(
     (request, response) => {

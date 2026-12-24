@@ -69,6 +69,14 @@ await withServer(answer, async (upstream) => {
     await page.click("#openRepo");
     await account.getByText("run gh auth login in a terminal").waitFor();
     signIn = { output: "secret" };
+    await open("a/typo");
+    await status.getByText("No repository a/typo that your").waitFor();
+    await account.getByText("Signed in as mira with gh.").waitFor();
+    signIn = { output: "ended" };
+    await page.keyboard.press("Escape");
+    await page.click("#openRepo");
+    await account.getByText("does not accept the sign-in of gh").waitFor();
+    signIn = { output: "secret" };
     await open("a/b");
     await status.getByText("1 model in a/b").waitFor();
     await account.getByText("Signed in as mira with gh.").waitFor();

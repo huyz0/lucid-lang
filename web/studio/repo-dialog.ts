@@ -90,15 +90,16 @@ export function installRepos({
         const { repo, path } = await openRepo(at, active.signal);
         if (active.signal.aborted) return;
         last = repo;
-        // This may have worked because of a new sign-in.
-        if (local) void showAccount($("account"));
         const wanted = model ?? path;
         if (/\.qed$/i.test(wanted)) await choose(repo, wanted, active.signal);
         else list(repo, wanted);
       } catch (error) {
         if (!active.signal.aborted) report(message(error), true);
       } finally {
-        if (request === active) button.disabled = false;
+        if (request === active) {
+          button.disabled = false;
+          checkAccount();
+        }
       }
     }
 
@@ -116,7 +117,13 @@ export function installRepos({
           "Cannot open this model: " + message(error).replace(/\.$/, "") + ".",
           true,
         );
+        checkAccount();
       }
+    }
+
+    /** What GitHub just showed or refused may be due to a change of sign-in. */
+    function checkAccount() {
+      if (local && dialog.open) void showAccount($("account"));
     }
 
     function list(repo: Repo, folder: string) {
