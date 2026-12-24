@@ -1,0 +1,36 @@
+# A `match` with a case for every element covers every copy: `when` starts a new
+# step, and a pass of the loop ends with the step of its case.
+model "A case for every copy"
+const N = {red, blue}
+actor A in N
+var who: A = A[red]
+var x: 0..5 = 0
+var y: 0..5 = 0
+actor P:
+    process:
+        y = 1
+        match who:
+            case red:
+                x = 1
+                then
+            case blue:
+                x = 2
+                then
+        when x < 5
+        x = 3
+const Some = {A[red], A[blue]}
+var other: Some = A[red]
+actor Q:
+    var z: 0..2 = 0
+    process:
+        loop:
+            match other:
+                case red:
+                    z = 1
+                    then
+                case blue:
+                    z = 2
+                    then
+expect "z": always x != 3
+check:
+    deadlock off

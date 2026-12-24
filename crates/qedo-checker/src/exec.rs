@@ -253,6 +253,18 @@ fn env<'a>(r: &'a Run<'a>, state: St<'a>) -> Env<'a> {
     }
 }
 
+/// The name of a message, for a copy of an `actor A in S` that of its element.
+fn message_name(m: &Model, v: &Value) -> Option<Sym> {
+    let key = match v {
+        Value::Actor(a, c) => key_fn(m)(*a, *c),
+        _ => None,
+    };
+    match key.as_ref().unwrap_or(v) {
+        Value::Sym(s) | Value::Variant(s, _) => Some(*s),
+        _ => None,
+    }
+}
+
 /// The part of a variable that a path leads to.
 fn part_at(
     en: &Env,
@@ -419,11 +431,7 @@ fn unit_steps(m: &Model, state: &[Value], u: usize, int_bound: (i64, i64), out: 
                 return;
             };
             for p in delivery_positions(q, ch.delivery) {
-                let name = match &q[p] {
-                    Value::Sym(s) | Value::Variant(s, _) => Some(*s),
-                    _ => None,
-                };
-                if name.is_some_and(|n| names.contains(&n)) {
+                if message_name(m, &q[p]).is_some_and(|n| names.contains(&n)) {
                     let mut l = q.as_ref().clone();
                     l.remove(p);
                     out.push(one_change(slot, Value::list(l)));

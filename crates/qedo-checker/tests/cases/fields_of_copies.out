@@ -1,0 +1,23 @@
+Checking "Copies whose elements have fields"
+  ✓ "all" holds; it is reached in 4 steps:
+    0. initial state: got = 0, last = D[W], S is at start, c = [], d = []
+    1. S ran step start, sent Deep(m: D[W]), sent Deep(m: D[V(k: 1)]), sent Opt(m: D[V(k: 0)]), sent D[V(k: 1)]: S is done, c = [Deep(m: D[W]), Deep(m: D[V(k: 1)]), Opt(m: D[V(k: 0)])], d = [D[V(k: 1)]]
+    2. R received Deep(m: D[W]): got = 1, c = [Deep(m: D[V(k: 1)]), Opt(m: D[V(k: 0)])]
+    3. R received Deep(m: D[V(k: 1)]): got = 3, c = [Opt(m: D[V(k: 0)])]
+    4. R received Opt(m: D[V(k: 0)]): got = 6, c = []
+  ✓ "x" holds
+  ✗ "y" fails after 1 step:
+    0. initial state: got = 0, last = D[W], S is at start, c = [], d = []
+    1. S ran step start, sent Deep(m: D[W]), sent Deep(m: D[V(k: 1)]), sent Opt(m: D[V(k: 0)]), sent D[V(k: 1)]: S is done, c = [Deep(m: D[W]), Deep(m: D[V(k: 1)]), Opt(m: D[V(k: 0)])], d = [D[V(k: 1)]]
+    the pattern is complete here
+  ✗ "z" fails after 1 step:
+    0. initial state: got = 0, last = D[W], S is at start, c = [], d = []
+    1. S ran step start, sent Deep(m: D[W]), sent Deep(m: D[V(k: 1)]), sent Opt(m: D[V(k: 0)]), sent D[V(k: 1)]: S is done, c = [Deep(m: D[W]), Deep(m: D[V(k: 1)]), Opt(m: D[V(k: 0)])], d = [D[V(k: 1)]]
+    the pattern is complete here
+  ✓ "w" holds
+  ✓ "l" holds; it is reached in 2 steps:
+    0. initial state: got = 0, last = D[W], S is at start, c = [], d = []
+    1. S ran step start, sent Deep(m: D[W]), sent Deep(m: D[V(k: 1)]), sent Opt(m: D[V(k: 0)]), sent D[V(k: 1)]: S is done, c = [Deep(m: D[W]), Deep(m: D[V(k: 1)]), Opt(m: D[V(k: 0)])], d = [D[V(k: 1)]]
+    2. R received D[V(k: 1)]: last = D[V(k: 1)], d = []
+  ✓ no runtime errors
+9 reachable states, 11 steps, longest shortest path 5.
