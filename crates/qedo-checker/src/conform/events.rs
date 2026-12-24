@@ -166,10 +166,21 @@ pub fn event(j: &Json, file: usize, line: usize) -> Result<Event, EventError> {
     })
 }
 
-/// Splits events into runs, in order of first appearance. A run whose events
-/// all carry `seq` is put in `seq` order.
-pub fn runs(events: Vec<Event>) -> Vec<(Option<String>, Vec<Event>)> {
-    let mut out: Vec<(Option<String>, Vec<Event>)> = Vec::new();
+/// The events of each run, with its name.
+pub type Runs = Vec<(Option<String>, Vec<Event>)>;
+
+/// Two events of one run whose order cannot be known: the file and line of
+/// each, and why.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OrderError {
+    pub places: [(usize, usize); 2],
+    pub message: String,
+}
+
+/// Splits events into runs, in order of first appearance, and puts the events
+/// of each run in order: by `seq` if its steps have one, else as they came.
+pub fn runs(events: Vec<Event>) -> Result<Runs, OrderError> {
+    let mut out = Runs::new();
     for e in events {
         match out.iter_mut().find(|(r, _)| *r == e.run) {
             Some((_, list)) => list.push(e),
@@ -177,11 +188,58 @@ pub fn runs(events: Vec<Event>) -> Vec<(Option<String>, Vec<Event>)> {
         }
     }
     for (_, list) in &mut out {
-        if list.iter().all(|e| e.seq.is_some()) {
-            list.sort_by_key(|e| e.seq);
-        }
+        order(list)?;
     }
-    out
+    Ok(out)
+}
+
+/// Orders one run. An `init` event without `seq` comes before all numbered
+/// steps. Any other doubt is an error, because a wrong order can make a
+/// correct run fail and a wrong one pass.
+fn order(list: &mut [Event]) -> Result<(), OrderError> {
+    let unknown = |a: &Event, b: &Event, why: String| OrderError {
+        places: [(a.file, a.line), (b.file, b.line)],
+        message: match &a.run {
+            Some(run) => format!("the order of these events of run \"{run}\" is unknown: {why}"),
+            None => format!("the order of these events is unknown: {why}"),
+        },
+    };
+    let step = |numbered: bool| list.iter().find(|e| !e.init && e.seq.is_some() == numbered);
+    match (step(true), step(false)) {
+        (Some(a), Some(b)) => {
+            return Err(unknown(
+                a,
+                b,
+                "the first has `seq` and the second has none".into(),
+            ))
+        }
+        (None, _) => return Ok(()),
+        (Some(_), None) => list.sort_by_key(|e| e.seq),
+    }
+    match list
+        .windows(2)
+        .find(|w| w[0].seq.is_some() && w[0].seq == w[1].seq)
+    {
+        Some(w) => Err(unknown(
+            &w[0],
+            &w[1],
+            format!(
+                "both have `seq` {}. Share one tracer in a run, and give each run a name (`run`) if the logs hold several, as after a restart",
+                w[1].seq.unwrap_or_default()
+            ),
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Whether some run has steps without `seq` in more than one file, so that
+/// the order in which the files were given decides.
+pub fn ordered_by_files(runs: &Runs) -> bool {
+    runs.iter().any(|(_, list)| {
+        let mut files = list.iter().filter(|e| !e.init && e.seq.is_none());
+        let first = files.next();
+        files.any(|e| Some(e.file) != first.map(|f| f.file))
+    })
 }
 
 #[cfg(test)]
@@ -259,24 +317,99 @@ mod tests {
         assert!(!e.init);
     }
 
+    fn named(log: &str) -> Vec<(Option<String>, Vec<String>)> {
+        let name = |e: Event| e.step.unwrap_or("init".into());
+        runs(scan(0, log).unwrap())
+            .unwrap()
+            .into_iter()
+            .map(|(r, es)| (r, es.into_iter().map(name).collect()))
+            .collect()
+    }
+
     #[test]
     fn splits_and_orders_runs() {
         let log = r#"{"qedo":{"step":"a","run":"1","seq":2}}
+{"qedo":{"step":"d","run":"2"}}
+{"qedo":{"step":"c","run":"1","seq":-1}}
 {"qedo":{"step":"b","run":"2"}}
-{"qedo":{"step":"c","run":"1","seq":1}}
-{"qedo":{"step":"d","run":"2","seq":0}}
 "#;
-        let rs = runs(scan(0, log).unwrap());
-        let names: Vec<(Option<String>, Vec<String>)> = rs
-            .into_iter()
-            .map(|(r, es)| (r, es.into_iter().map(|e| e.step.unwrap()).collect()))
-            .collect();
+        let list = |steps: [&str; 2]| steps.map(String::from).to_vec();
         assert_eq!(
-            names,
+            named(log),
             vec![
-                (Some("1".into()), vec!["c".into(), "a".into()]),
-                (Some("2".into()), vec!["b".into(), "d".into()]),
+                (Some("1".into()), list(["c", "a"])),
+                (Some("2".into()), list(["d", "b"])),
             ]
         );
+    }
+
+    #[test]
+    fn an_initial_state_needs_no_number() {
+        let order = |lines: [&str; 3]| {
+            let log = lines.map(|l| format!("{{\"qedo\":{{{l}}}}}\n")).concat();
+            named(&log).remove(0).1.join(" ")
+        };
+        let (a, b) = (r#""step":"a","seq":1"#, r#""step":"b","seq":0"#);
+        assert_eq!(order([r#""init":true"#, a, b]), "init b a");
+        assert_eq!(order([a, r#""init":true"#, b]), "init b a");
+        // With a number it is sorted like a step, and `verify` says so if a
+        // step comes before it.
+        assert_eq!(order([a, r#""init":true,"seq":-1"#, b]), "init b a");
+        assert_eq!(order([r#""init":true,"seq":7"#, a, b]), "b a init");
+        // Its number alone does not order steps without one.
+        let (a, b) = (r#""step":"a""#, r#""step":"b""#);
+        assert_eq!(order([a, r#""init":true,"seq":3"#, b]), "a init b");
+    }
+
+    #[test]
+    fn refuses_an_order_it_cannot_know() {
+        let error = |log: &str| runs(scan(2, log).unwrap()).unwrap_err();
+        let e = error(
+            r#"{"qedo":{"init":true}}
+{"qedo":{"step":"a"}}
+{"qedo":{"step":"b","seq":0}}"#,
+        );
+        assert_eq!(e.places, [(2, 3), (2, 2)]);
+        assert_eq!(
+            e.message,
+            "the order of these events is unknown: the first has `seq` and the second has none"
+        );
+        let e = error(
+            r#"{"qedo":{"step":"a","run":"x","seq":4}}
+{"qedo":{"step":"b","run":"y","seq":4}}
+{"qedo":{"step":"c","run":"x","seq":3}}
+{"qedo":{"step":"d","run":"x","seq":4}}"#,
+        );
+        assert_eq!(e.places, [(2, 1), (2, 4)]);
+        assert!(
+            e.message.starts_with(
+                "the order of these events of run \"x\" is unknown: both have `seq` 4. "
+            ),
+            "{}",
+            e.message
+        );
+        // A step and an initial state may not share a number either.
+        let e =
+            error("{\"qedo\":{\"init\":true,\"seq\":0}}\n{\"qedo\":{\"step\":\"a\",\"seq\":0}}");
+        assert_eq!(e.places, [(2, 1), (2, 2)]);
+    }
+
+    #[test]
+    fn sees_when_the_files_give_the_order() {
+        let given = |logs: [&str; 2]| {
+            let mut all = scan(0, logs[0]).unwrap();
+            all.extend(scan(1, logs[1]).unwrap());
+            ordered_by_files(&runs(all).unwrap())
+        };
+        let a = r#"{"qedo":{"step":"a"}}"#;
+        assert!(given([a, a]));
+        assert!(!given([&format!("{a}{a}"), ""]));
+        assert!(!given([r#"{"qedo":{"init":true}}"#, a]));
+        assert!(!given([a, r#"{"qedo":{"step":"a","run":"b"}}"#]));
+        let (one, two) = (
+            r#"{"qedo":{"step":"a","seq":1}}"#,
+            r#"{"qedo":{"step":"a","seq":2}}"#,
+        );
+        assert!(!given([one, two]));
     }
 }

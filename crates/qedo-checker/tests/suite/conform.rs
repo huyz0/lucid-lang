@@ -24,7 +24,7 @@ fn model(path: &str) -> Model {
 
 fn results(m: &Model, log: &str, opts: &Options) -> Vec<RunResult> {
     let found = events::scan(0, log).unwrap();
-    verify::verify(m, events::runs(found), opts).unwrap()
+    verify::verify(m, events::runs(found).unwrap(), opts).unwrap()
 }
 
 /// The plain-language result of checking `log` against a model.
@@ -394,7 +394,12 @@ fn runs_are_reported_separately() {
 fn the_model_must_have_an_initial_state() {
     let m = model("crates/qedo-checker/tests/cases/bad_init.qed");
     let found = events::scan(0, "{\"qedo\":{\"step\":\"x\"}}").unwrap();
-    let err = verify::verify(&m, events::runs(found.clone()), &Options::default()).unwrap_err();
+    let err = verify::verify(
+        &m,
+        events::runs(found.clone()).unwrap(),
+        &Options::default(),
+    )
+    .unwrap_err();
     assert!(err.contains("is 5"), "{err}");
     assert!(testgen::generate(&m, Cover::Steps, 10)
         .unwrap_err()
@@ -792,7 +797,7 @@ fn files_are_named_in_results() {
     let m = model(BANK);
     let mut found = events::scan(0, &ev("transfer", "Teller", "1", "")).unwrap();
     found.extend(events::scan(1, &ev("transfer", "Teller", "1", "\"bob\":0")).unwrap());
-    let rs = verify::verify(&m, events::runs(found), &Options::default()).unwrap();
+    let rs = verify::verify(&m, events::runs(found).unwrap(), &Options::default()).unwrap();
     let out = verify::render(&m, &["a.log".into(), "b.log".into()], &rs);
     assert!(out.contains("at b.log line 1: Teller[1] transfer"), "{out}");
     let out = verify::render(&m, &[], &rs);

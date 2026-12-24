@@ -23,7 +23,7 @@ A step event is a JSON object under the key `qedo` anywhere in a JSON log line. 
 | `state` | optional; variables right after the step, by trace names: `alice`, `Transfer[1].a`. In a copy's event a bare non-global name is that copy's variable. Any subset; the rest is inferred |
 | `init` | `true` for an event giving the initial state instead of a step |
 | `run` | optional; separates independent runs in one log (one per test or request) |
-| `seq` | optional number; if every event of a run has one, events are ordered by it, so lines may be out of order. The numbers must be shared by the whole run: a tracer counts only its own events |
+| `seq` | optional number; if the steps of a run have one, they are ordered by it, so lines may be out of order. The numbers must be shared by the whole run: a tracer counts only its own events |
 
 The `qedo` value may also be a string holding that JSON (flat-string loggers; OTLP `{"key":"qedo","value":{"stringValue":"…"}}` is recognised).
 
@@ -41,9 +41,9 @@ Log a step after its last write and **before releasing the lock** that protects 
 
 If the step sends a message, emit the event before the send: the receiver does not wait for your lock and may log its step first. If the send can fail, let the receiver take the same lock, and emit after the send.
 
-Share one tracer between all threads of a run. Then the lines may reach the log in any order. Each tracer counts from 0, so events that two tracers or processes write for the same run get equal numbers and cannot be put in order. If one event of a run has no `seq`, even the `init` event, the order in the file counts for the whole run.
+Share one tracer between all threads of a run. Then the lines may reach the log in any order. Each tracer counts from 0, so events that two tracers or processes write for the same run get equal numbers. `verify` refuses such a log (exit 2), and one in which only some steps have a `seq`, because it cannot know the order. An `init` event may go without: it comes first. If no step has a `seq`, the order in the file counts, and with several files the order in which you give them.
 
-A database transaction can still fail when it commits, so log it after the commit, but take its number inside. As the last statement before the commit, raise one counter row that the whole run shares, and log its value as `seq`. The row stays locked until the commit, so the numbers follow the order of the commits. A database sequence (`nextval`, auto-increment) or a version per row does not. Give the `init` event a `seq` too, lower than all others. The libraries number events themselves, so write these events by hand. Use this in tests, not in production: transactions wait for each other on the counter, or fail and must be retried under stricter isolation, and a crash after the commit loses the event.
+A database transaction can still fail when it commits, so log it after the commit, but take its number inside. As the last statement before the commit, raise one counter row that the whole run shares, and log its value as `seq`. The row stays locked until the commit, so the numbers follow the order of the commits. A database sequence (`nextval`, auto-increment) or a version per row does not. Leave the `init` event without a `seq`. The libraries number events themselves, so write these events by hand. Use this in tests, not in production: transactions wait for each other on the counter, or fail and must be retried under stricter isolation, and a crash after the commit loses the event.
 
 ## Reading `verify` results
 
