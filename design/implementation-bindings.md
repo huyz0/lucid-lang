@@ -107,7 +107,9 @@ the compiler takes the first one that fits.
 With comments in the code, a method can also be missing in the files that the command reads, for
 example an inherited one, or a function of TypeScript whose type is in another file. In Kotlin and TypeScript the
 adapter then treats it as one without a declared result. In the other
-languages it expects true or false, and does not compile if the method returns something else.
+languages it expects true or false from an action, and does not compile if the method returns
+something else. If the method of reset is missing there, the adapter ignores an error that it returns,
+and only the comparison of the first state can show that it failed.
 
 [Annotations in the model](native-annotations.md) and [attachments](attached-models.md) need
 exactly one method of the name, and the command stops otherwise.
