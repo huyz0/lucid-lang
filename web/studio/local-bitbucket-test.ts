@@ -302,7 +302,12 @@ async function testLists() {
     else if (url.includes("&page=2"))
       response.end(JSON.stringify({ values: [file("y", 1)] }));
     else {
-      const next = "http://" + String(request.headers.host) + url + "&page=2";
+      // The address may look different, here without the last slash.
+      const next =
+        "http://" +
+        String(request.headers.host) +
+        url.replace("/?", "?") +
+        "&page=2";
       response.end(JSON.stringify({ values: [file("x", 1)], next }));
     }
   });
@@ -321,7 +326,7 @@ async function testLists() {
     "http://127.0.0.1:1" + list,
     "/user",
     "/other" + list,
-    list.replace(commit, commit.replace("0", "1")),
+    list.replace("/src/", "/diff/"),
     list.replace("/src/", "/src/../../../../user/"),
     "http://[",
   ]) {

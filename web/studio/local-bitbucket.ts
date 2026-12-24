@@ -145,19 +145,17 @@ export function createBitbucket(
   }
 
   /**
-   * Bitbucket names the next page of a list itself. After a repository was
-   * renamed that has another name, but it is always a list of the same commit.
+   * Bitbucket names the next page of a list itself, and does not promise what
+   * the address looks like. It only has to be a list of files on Bitbucket.
    */
-  function isList(url: string, commit: string) {
+  function isList(url: string) {
     if (!URL.canParse(url, api)) return false;
-    const base = new URL(api);
+    const base = new URL(api + "/repositories/");
     const { origin, pathname } = new URL(url, api);
-    const [, start, found] =
-      /^(.*)\/repositories\/[^/]+\/[^/]+\/src\/([^/]+)\/$/.exec(pathname) ?? [];
     return (
       origin === base.origin &&
-      start === base.pathname.replace(/\/$/, "") &&
-      found === commit
+      pathname.startsWith(base.pathname) &&
+      /^[^/]+\/[^/]+\/src\//.test(pathname.slice(base.pathname.length))
     );
   }
 
@@ -183,7 +181,7 @@ export function createBitbucket(
       }).toString();
     for (let page = 0; typeof url === "string"; page++) {
       if (page === pages) return { tree, truncated: true };
-      if (!isList(url, commit)) throw unclear();
+      if (!isList(url)) throw unclear();
       const reply = await ask(url, signal);
       const { status, ok } = reply.response;
       if (status === tooDeep) return null;
