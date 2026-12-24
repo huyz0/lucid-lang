@@ -63,7 +63,7 @@ fn local_verification() {
     }
     fs::write(
         dir.join("bank.ts"),
-        "export interface Bank {reset():void; observe():number[]; pay(t:number):boolean;}",
+        "export interface Bank {reset(alice:number, bob:number):void; observe():number[]; pay(t:number):boolean;}",
     )
     .unwrap();
     assert!(run(&model.replace("Bank.java", "bank.ts"), bind, true).contains("./bank"));
