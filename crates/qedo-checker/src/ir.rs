@@ -533,6 +533,14 @@ pub struct SlotInfo {
     pub init: SlotInit,
 }
 
+impl SlotInfo {
+    /// Whether this is a variable at the top of the model, which every actor
+    /// can change.
+    pub fn is_shared(&self) -> bool {
+        matches!(self.init, SlotInit::Var(_, None)) && !self.name.ends_with(" (monitor)")
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum SlotInit {
     /// A global, monitor or actor variable (actor and copy for `me`).
