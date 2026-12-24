@@ -94,20 +94,27 @@ This is how to say each thing:
 | The order of the variables for these two | the order in the model | `@qedo.state cookies eaten` | `state: cookies eaten` |
 
 Each comment stands on a line of its own and starts with `//`. An action outside of actors has no prefix, as in
-`@qedo.action take Grab`. If the name of the model is not one word, write `_` for the other characters:
-`@qedo.model Lemonade_stand Stand`.
+`@qedo.action take Grab`. If the name of the model is not one word, write `_` for the other characters in a
+comment or a mapping file: `@qedo.model Lemonade_stand Stand`.
 
-Generated tests can do without `state`, `reset` and `observe`: see [State](#state). Other commands need more:
+Most code needs neither `state` nor `reset` nor `observe` for generated tests: see [State](#state).
 
-| Command | Annotations | Comments in the code | Mapping file |
-| --- | --- | --- | --- |
-| `qedo prove --lower` | every variable | `state` with every variable | all three, and every variable |
-| `qedo prove` without `--lower` | every variable | all three, and every variable | all three, and every variable |
-| `qedo instrument` | every variable | `@qedo.commit` lines need none of them | all three, and every variable |
+### For proofs and logs
 
-"Every variable" means that you cannot ignore one, and "all three" are `state`, `reset` and `observe`.
-A `field` line in a comment or a mapping file works for tests only. Give the field the name of the variable
-there, or use the annotation `@field`, which works for proofs too.
+The rest of this page is about generated tests. `qedo prove` and `qedo instrument` can use the same binding, but need more.
+Annotations with [`qedo prove MODEL --lower`](native-annotations.md#proofs-from-compiler-output) need the least, so start there.
+
+- **All of them** need every variable: you cannot ignore one.
+- **Annotations:** the name of the model must be one word.
+- **Comments in the code:** `qedo prove` takes only the source file, so the
+  [whole model](implementation-bindings.md#phase-5--inline-contracts) must be in the comments. It needs `state`,
+  and without `--lower` also `reset` and `observe`. A `field` line does not help: the field must have the name of the variable.
+- **Mapping file:** `state`, `reset` and `observe` are needed, `field` is not allowed, and Go needs `package` too.
+  In Go and Rust, `host` must be an interface or a trait, and `--impl` names the struct.
+- **Without `--lower`,** `qedo prove` accepts only methods of a [fixed shape](attached-models.md#static-proofs), and models with
+  exactly two variables, both whole numbers. `qedo instrument --impl` has the same limits.
+- **[`@qedo.commit` lines](implementation-bindings.md#phase-4--automatic-trace-instrumentation)** for `qedo instrument` need no
+  binding. Each names the variables that are called differently there, as in `cookies=s.inside`.
 
 ## Finding the code
 

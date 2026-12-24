@@ -71,7 +71,8 @@ for checking in CI that an adapter is up to date.
   methods and every variable.
 * Select one Rust trait or struct, Go interface or struct, or Java, Kotlin or TypeScript class
   or interface in a single file. Use `package` for Go's package or TypeScript's
-  sibling module name, and optionally for JVM packages. With an
+  sibling module name, and optionally for JVM packages. `qedo bind` finds
+  Go's package by itself, but `prove` and `instrument` need the line. With an
   attachment, `prove` and `instrument` do not take structs. For Java snapshot
   objects, list getters after the method, e.g. `observe: balances getFirst getSecond`.
 * Discovery checks unique direct method names. Overloads, inherited methods
