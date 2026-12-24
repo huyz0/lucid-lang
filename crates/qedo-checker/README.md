@@ -32,8 +32,8 @@ Options of `qedo check`:
 | `--simulate [--runs N] [--seed N]` | random runs instead of every state (`engine simulate`) |
 | `--no-symmetry` | turn symmetry reduction off (`symmetry off`) |
 | `--skip-orders` | skip orders of steps that cannot matter (`skip orders on`) |
-| `--disk DIR` | keep explored states and steps in files in `DIR` instead of memory, and write a checkpoint to `DIR/checkpoint.bin` every 10 minutes (`--checkpoint-every T`) and when `--time-limit` stops the search (Unix only) |
-| `--disk DIR --resume` | continue from the checkpoint in `DIR`; refused if the model, its settings or the files changed |
+| `--disk DIR` | keep explored states and steps in files in `DIR` instead of memory, and write a checkpoint to `DIR/checkpoint.bin` at the start, every 10 minutes (`--checkpoint-every T`) and when `--time-limit` stops the search (Unix only) |
+| `--disk DIR --resume` | continue from the checkpoint in `DIR`; refused if the model, its settings or the files changed. In a sweep, a model that ended starts from its last checkpoint, and one that the earlier run did not reach starts from the beginning |
 
 Exit status: 0 when every property holds (or every run conforms) (an incomplete check says so in the
 report), 1 when one fails or could not be checked, 2 for a model error.
