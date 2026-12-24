@@ -2,7 +2,6 @@
 
 use crate::sorted::SortedSet as BTreeSet;
 use crate::value::{Names, Sym, Value};
-use std::collections::HashSet;
 use std::sync::Arc;
 
 /// One variant of a union: its name and named fields.
@@ -247,7 +246,8 @@ impl Ty {
             (Ty::Optional(_), Value::None) => Value::None,
             (Ty::Optional(t), v) => t.coerce(v, key),
             // The set itself says whether it holds copies or their elements.
-            (Ty::OneOf(s), v) if holds_copy(&v) => {
+            (Ty::OneOf(s), v) if s.contains(&v) => v,
+            (Ty::OneOf(s), v) => {
                 let member = s.iter().find(|x| stands_for(&v, x, key)).cloned();
                 member.unwrap_or(v)
             }
@@ -334,11 +334,21 @@ impl Ty {
     }
 }
 
-/// Whether `v` is or holds a copy of an actor.
-fn holds_copy(v: &Value) -> bool {
-    let mut actors = HashSet::new();
-    crate::symmetry::actors_in(v, &mut actors);
-    !actors.is_empty()
+/// Whether each of `vs` has one of `xs` for itself that it fits, and none is
+/// left. A copy and its element may have another order.
+fn pair_up<T>(
+    vs: impl Iterator<Item = T>,
+    xs: impl Iterator<Item = T>,
+    fits: impl Fn(&T, &T) -> bool,
+) -> bool {
+    let mut left: Vec<T> = xs.collect();
+    for v in vs {
+        match left.iter().position(|x| fits(&v, x)) {
+            Some(i) => left.remove(i),
+            None => return false,
+        };
+    }
+    left.is_empty()
 }
 
 /// Whether `v` is `x`, or would be with some of its copies of an `actor A in S`
@@ -355,20 +365,12 @@ fn stands_for(v: &Value, x: &Value, key: &dyn Fn(u32, u32) -> Option<Value>) -> 
                 && (vs.iter().zip(xs.iter()))
                     .all(|(v, x)| v.0 == x.0 && stands_for(&v.1, &x.1, key))
         }
-        // The order may differ, so every element needs a partner on both sides.
         (Value::Set(vs), Value::Set(xs)) => {
-            vs.len() == xs.len()
-                && vs.iter().all(|v| xs.iter().any(|x| stands_for(v, x, key)))
-                && xs.iter().all(|x| vs.iter().any(|v| stands_for(v, x, key)))
+            pair_up(vs.iter(), xs.iter(), |v, x| stands_for(v, x, key))
         }
-        (Value::Map(vs), Value::Map(xs)) => {
-            let fits = |v: (&Value, &Value), x: (&Value, &Value)| {
-                stands_for(v.0, x.0, key) && stands_for(v.1, x.1, key)
-            };
-            vs.len() == xs.len()
-                && vs.iter().all(|v| xs.iter().any(|x| fits(v, x)))
-                && xs.iter().all(|x| vs.iter().any(|v| fits(v, x)))
-        }
+        (Value::Map(vs), Value::Map(xs)) => pair_up(vs.iter(), xs.iter(), |v, x| {
+            stands_for(v.0, x.0, key) && stands_for(v.1, x.1, key)
+        }),
         _ => v == x,
     }
 }
@@ -439,6 +441,9 @@ mod tests {
         let set = |x: &Value, y: &Value| Value::set(pair(x, y));
         assert!(!fits(&set(&a, &n(10)), &set(&n(10), &n(11))));
         assert!(!fits(&set(&a, &n(12)), &set(&a, &n(10))));
+        let three = Value::set([a.clone(), n(10), b.clone()]);
+        assert!(!fits(&three, &Value::set([n(10), n(11), b.clone()])));
+        assert!(fits(&three, &Value::set([a.clone(), n(10), n(11)])));
 
         let record = |f: Sym, v: &Value| (f, v.clone());
         let of = |fs: Vec<(Sym, Value)>| Value::Record(Arc::new(fs));
@@ -464,15 +469,18 @@ mod tests {
     }
 
     #[test]
-    fn a_value_without_copies_goes_into_a_set_as_it_is() {
-        let v = || Value::tuple(vec![Value::Int(1)]);
-        let mine = v();
-        let ty = Ty::OneOf(Arc::new([v()].into_iter().collect()));
-        let (Value::Tuple(before), Value::Tuple(after)) = (&mine, ty.coerce(mine.clone(), &named))
-        else {
-            panic!("a tuple stays a tuple");
-        };
-        assert!(Arc::ptr_eq(before, &after));
+    fn a_member_of_a_set_goes_into_it_as_it_is() {
+        let (copy, element) = (Value::Actor(0, 0), Value::Int(10));
+        let both = Ty::OneOf(Arc::new(
+            [copy.clone(), element.clone()].into_iter().collect(),
+        ));
+        assert_eq!(both.coerce(copy.clone(), &named), copy);
+        let elements = Ty::OneOf(Arc::new([element.clone()].into_iter().collect()));
+        assert_eq!(elements.coerce(copy, &named), element);
+        assert_eq!(
+            elements.coerce(Value::Actor(0, 1), &named),
+            Value::Actor(0, 1)
+        );
     }
 
     #[test]

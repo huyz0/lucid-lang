@@ -1,0 +1,11 @@
+# A copy that is in the set stays a copy, although its element is there too.
+model "owner or colour"
+const W = {red, blue}
+actor A in W
+const T = {(A[red], 0), (red, 0), (red, 1)}
+var t: T = (red, 1)
+action Own:
+    t = (A[red], 0)
+expect "owned": possible t == (A[red], 0)
+check:
+    deadlock off
