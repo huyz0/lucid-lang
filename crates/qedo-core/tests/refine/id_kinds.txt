@@ -1,6 +1,5 @@
 const Names = {ana, ben}
 const More = Names | {cy}
-const Loop = Loop | {1}
 type Color = red | blue
 type Small = 0..1
 type Pair = (Small, Names)
@@ -14,7 +13,6 @@ actor H in (1..2):
 -----
 const Names = {ana, ben}
 const More = Names | {cy}
-const Loop = Loop | {1}
 type Color = red | blue
 type Small = 0..1
 type Pair = (Small, Names)
@@ -28,7 +26,6 @@ actor H in {ana, ben}:
 -----
 const Names = {ana, ben}
 const More = Names | {cy}
-const Loop = Loop | {1}
 type Color = red | blue
 type Small = 0..1
 type Pair = (Small, Names)
@@ -42,7 +39,6 @@ actor H in Pair:
 -----
 const Names = {ana, ben}
 const More = Names | {cy}
-const Loop = Loop | {1}
 type Color = red | blue
 type Small = 0..1
 type Pair = (Small, Names)
@@ -56,7 +52,6 @@ actor H in Client:
 -----
 const Names = {ana, ben}
 const More = Names | {cy}
-const Loop = Loop | {1}
 type Color = red | blue
 type Small = 0..1
 type Pair = (Small, Names)
@@ -70,7 +65,6 @@ actor H in Rec:
 -----
 const Names = {ana, ben}
 const More = Names | {cy}
-const Loop = Loop | {1}
 type Color = red | blue
 type Small = 0..1
 type Pair = (Small, Names)
@@ -323,19 +317,19 @@ actor H in (.. 1 2):
 expect "starts like simple.qed": (all [me'2 in H] (== ([] (map-of [c'1 in H] (. c'1 v)) me'2) 0))
 expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in H] (. c'1 v)) (was (map-of [c'1 in H] (. c'1 v)))) (some [me'4 in H] (and (== (. me'4 id) (. me'4 id)) (and (in me'4 H) (and (in 1 (.. 0 1)) (== (map-of [c'1 in H] (. c'1 v)) (map-of [k'5 in H] (if (== k'5 me'4) 1 ([] (was (map-of [c'1 in H] (. c'1 v))) k'5))))))))))
 -----
-error: simple.qed, line 12: the ids of `H` are numbers here, but names in the detailed model
+error: simple.qed, line 11: the ids of `H` are numbers here, but names in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are numbers here, but names in the detailed model
+error: simple.qed, line 11: the ids of `H` are numbers here, but names in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are numbers here, but names in the detailed model
+error: simple.qed, line 11: the ids of `H` are numbers here, but names in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
@@ -354,19 +348,19 @@ actor H in Small:
 expect "starts like simple.qed": (all [me'2 in H] (== ([] (map-of [c'1 in H] (. c'1 v)) me'2) 0))
 expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in H] (. c'1 v)) (was (map-of [c'1 in H] (. c'1 v)))) (some [me'4 in H] (and (== (. me'4 id) (. me'4 id)) (and (in me'4 H) (and (in 1 (.. 0 1)) (== (map-of [c'1 in H] (. c'1 v)) (map-of [k'5 in H] (if (== k'5 me'4) 1 ([] (was (map-of [c'1 in H] (. c'1 v))) k'5))))))))))
 -----
-error: simple.qed, line 12: the ids of `H` are numbers here, but copies of `Client` in the detailed model
+error: simple.qed, line 11: the ids of `H` are numbers here, but copies of `Client` in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are numbers here, but tuples (numbers, names) in the detailed model
+error: simple.qed, line 11: the ids of `H` are numbers here, but tuples (numbers, names) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are numbers here, but tuples (numbers, names) in the detailed model
+error: simple.qed, line 11: the ids of `H` are numbers here, but tuples (numbers, names) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
@@ -385,13 +379,13 @@ actor H in (set-for (+ k 1) [k in (.. 1 2)]):
 expect "starts like simple.qed": (all [me'2 in H] (== ([] (map-of [c'1 in H] (. c'1 v)) me'2) 0))
 expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in H] (. c'1 v)) (was (map-of [c'1 in H] (. c'1 v)))) (some [me'4 in H] (and (== (. me'4 id) (. me'4 id)) (and (in me'4 H) (and (in 1 (.. 0 1)) (== (map-of [c'1 in H] (. c'1 v)) (map-of [k'5 in H] (if (== k'5 me'4) 1 ([] (was (map-of [c'1 in H] (. c'1 v))) k'5))))))))))
 -----
-error: simple.qed, line 12: the ids of `H` are numbers here, but tuples (numbers, names) in the detailed model
+error: simple.qed, line 11: the ids of `H` are numbers here, but tuples (numbers, names) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are numbers here, but `Rec` records in the detailed model
+error: simple.qed, line 11: the ids of `H` are numbers here, but `Rec` records in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
@@ -410,13 +404,13 @@ actor H in (list -1 2):
 expect "starts like simple.qed": (all [me'2 in H] (== ([] (map-of [c'1 in H] (. c'1 v)) me'2) 0))
 expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in H] (. c'1 v)) (was (map-of [c'1 in H] (. c'1 v)))) (some [me'4 in H] (and (== (. me'4 id) (. me'4 id)) (and (in me'4 H) (and (in 1 (.. 0 1)) (== (map-of [c'1 in H] (. c'1 v)) (map-of [k'5 in H] (if (== k'5 me'4) 1 ([] (was (map-of [c'1 in H] (. c'1 v))) k'5))))))))))
 -----
-error: simple.qed, line 12: it is not clear that the ids of `H` are the same in both models
+error: simple.qed, line 11: it is not clear that the ids of `H` are the same in both models
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: it is not clear that the ids of `H` are the same in both models
+error: simple.qed, line 11: it is not clear that the ids of `H` are the same in both models
   --> 11:9
    |
 11 | refines "simple.qed"
@@ -461,19 +455,19 @@ actor H in (| {} (set 1)):
 expect "starts like simple.qed": (all [me'2 in H] (== ([] (map-of [c'1 in H] (. c'1 v)) me'2) 0))
 expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in H] (. c'1 v)) (was (map-of [c'1 in H] (. c'1 v)))) (some [me'4 in H] (and (== (. me'4 id) (. me'4 id)) (and (in me'4 H) (and (in 1 (.. 0 1)) (== (map-of [c'1 in H] (. c'1 v)) (map-of [k'5 in H] (if (== k'5 me'4) 1 ([] (was (map-of [c'1 in H] (. c'1 v))) k'5))))))))))
 -----
-error: simple.qed, line 12: the ids of `H` are numbers here, but tuples (tuples (numbers, numbers), numbers) in the detailed model
+error: simple.qed, line 11: the ids of `H` are numbers here, but tuples (tuples (numbers, numbers), numbers) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are numbers here, but truth values in the detailed model
+error: simple.qed, line 11: the ids of `H` are numbers here, but truth values in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are names here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are names here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
@@ -518,127 +512,127 @@ actor H in Color:
 expect "starts like simple.qed": (all [me'2 in H] (== ([] (map-of [c'1 in H] (. c'1 v)) me'2) 0))
 expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in H] (. c'1 v)) (was (map-of [c'1 in H] (. c'1 v)))) (some [me'4 in H] (and (== (. me'4 id) (. me'4 id)) (and (in me'4 H) (and (in 1 (.. 0 1)) (== (map-of [c'1 in H] (. c'1 v)) (map-of [k'5 in H] (if (== k'5 me'4) 1 ([] (was (map-of [c'1 in H] (. c'1 v))) k'5))))))))))
 -----
-error: simple.qed, line 12: the ids of `H` are names here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are names here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are names here, but copies of `Client` in the detailed model
+error: simple.qed, line 11: the ids of `H` are names here, but copies of `Client` in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are names here, but tuples (numbers, names) in the detailed model
+error: simple.qed, line 11: the ids of `H` are names here, but tuples (numbers, names) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are names here, but tuples (numbers, names) in the detailed model
+error: simple.qed, line 11: the ids of `H` are names here, but tuples (numbers, names) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are names here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are names here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are names here, but tuples (numbers, names) in the detailed model
+error: simple.qed, line 11: the ids of `H` are names here, but tuples (numbers, names) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are names here, but `Rec` records in the detailed model
+error: simple.qed, line 11: the ids of `H` are names here, but `Rec` records in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are names here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are names here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: it is not clear that the ids of `H` are the same in both models
+error: simple.qed, line 11: it is not clear that the ids of `H` are the same in both models
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: it is not clear that the ids of `H` are the same in both models
+error: simple.qed, line 11: it is not clear that the ids of `H` are the same in both models
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are names here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are names here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are names here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are names here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are names here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are names here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are names here, but tuples (tuples (numbers, numbers), numbers) in the detailed model
+error: simple.qed, line 11: the ids of `H` are names here, but tuples (tuples (numbers, numbers), numbers) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are names here, but truth values in the detailed model
+error: simple.qed, line 11: the ids of `H` are names here, but truth values in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are tuples (numbers, names) here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are tuples (numbers, names) here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are tuples (numbers, names) here, but names in the detailed model
+error: simple.qed, line 11: the ids of `H` are tuples (numbers, names) here, but names in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are tuples (numbers, names) here, but names in the detailed model
+error: simple.qed, line 11: the ids of `H` are tuples (numbers, names) here, but names in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are tuples (numbers, names) here, but names in the detailed model
+error: simple.qed, line 11: the ids of `H` are tuples (numbers, names) here, but names in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are tuples (numbers, names) here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are tuples (numbers, names) here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are tuples (numbers, names) here, but copies of `Client` in the detailed model
+error: simple.qed, line 11: the ids of `H` are tuples (numbers, names) here, but copies of `Client` in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
@@ -670,7 +664,7 @@ actor H in (set-for (tuple i ana) [i in (.. 1 2)]):
 expect "starts like simple.qed": (all [me'2 in H] (== ([] (map-of [c'1 in H] (. c'1 v)) me'2) 0))
 expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in H] (. c'1 v)) (was (map-of [c'1 in H] (. c'1 v)))) (some [me'4 in H] (and (== (. me'4 id) (. me'4 id)) (and (in me'4 H) (and (in 1 (.. 0 1)) (== (map-of [c'1 in H] (. c'1 v)) (map-of [k'5 in H] (if (== k'5 me'4) 1 ([] (was (map-of [c'1 in H] (. c'1 v))) k'5))))))))))
 -----
-error: simple.qed, line 12: the ids of `H` are tuples (numbers, names) here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are tuples (numbers, names) here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
@@ -689,85 +683,85 @@ actor H in (set-for n [i n in Pair]):
 expect "starts like simple.qed": (all [me'2 in H] (== ([] (map-of [c'1 in H] (. c'1 v)) me'2) 0))
 expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in H] (. c'1 v)) (was (map-of [c'1 in H] (. c'1 v)))) (some [me'4 in H] (and (== (. me'4 id) (. me'4 id)) (and (in me'4 H) (and (in 1 (.. 0 1)) (== (map-of [c'1 in H] (. c'1 v)) (map-of [k'5 in H] (if (== k'5 me'4) 1 ([] (was (map-of [c'1 in H] (. c'1 v))) k'5))))))))))
 -----
-error: simple.qed, line 12: the ids of `H` are tuples (numbers, names) here, but `Rec` records in the detailed model
+error: simple.qed, line 11: the ids of `H` are tuples (numbers, names) here, but `Rec` records in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are tuples (numbers, names) here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are tuples (numbers, names) here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: it is not clear that the ids of `H` are the same in both models
+error: simple.qed, line 11: it is not clear that the ids of `H` are the same in both models
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: it is not clear that the ids of `H` are the same in both models
+error: simple.qed, line 11: it is not clear that the ids of `H` are the same in both models
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are tuples (numbers, names) here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are tuples (numbers, names) here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are tuples (numbers, names) here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are tuples (numbers, names) here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are tuples (numbers, names) here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are tuples (numbers, names) here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are tuples (numbers, names) here, but tuples (tuples (numbers, numbers), numbers) in the detailed model
+error: simple.qed, line 11: the ids of `H` are tuples (numbers, names) here, but tuples (tuples (numbers, numbers), numbers) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are tuples (numbers, names) here, but truth values in the detailed model
+error: simple.qed, line 11: the ids of `H` are tuples (numbers, names) here, but truth values in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are copies of `Client` here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are copies of `Client` here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are copies of `Client` here, but names in the detailed model
+error: simple.qed, line 11: the ids of `H` are copies of `Client` here, but names in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are copies of `Client` here, but names in the detailed model
+error: simple.qed, line 11: the ids of `H` are copies of `Client` here, but names in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are copies of `Client` here, but names in the detailed model
+error: simple.qed, line 11: the ids of `H` are copies of `Client` here, but names in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are copies of `Client` here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are copies of `Client` here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
@@ -786,139 +780,139 @@ actor H in (set ([] Client 1)):
 expect "starts like simple.qed": (all [me'2 in H] (== ([] (map-of [c'1 in H] (. c'1 v)) me'2) 0))
 expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in H] (. c'1 v)) (was (map-of [c'1 in H] (. c'1 v)))) (some [me'4 in H] (and (== (. me'4 id) (. me'4 id)) (and (in me'4 H) (and (in 1 (.. 0 1)) (== (map-of [c'1 in H] (. c'1 v)) (map-of [k'5 in H] (if (== k'5 me'4) 1 ([] (was (map-of [c'1 in H] (. c'1 v))) k'5))))))))))
 -----
-error: simple.qed, line 12: the ids of `H` are copies of `Client` here, but tuples (numbers, names) in the detailed model
+error: simple.qed, line 11: the ids of `H` are copies of `Client` here, but tuples (numbers, names) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are copies of `Client` here, but tuples (numbers, names) in the detailed model
+error: simple.qed, line 11: the ids of `H` are copies of `Client` here, but tuples (numbers, names) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are copies of `Client` here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are copies of `Client` here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are copies of `Client` here, but tuples (numbers, names) in the detailed model
+error: simple.qed, line 11: the ids of `H` are copies of `Client` here, but tuples (numbers, names) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are copies of `Client` here, but `Rec` records in the detailed model
+error: simple.qed, line 11: the ids of `H` are copies of `Client` here, but `Rec` records in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are copies of `Client` here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are copies of `Client` here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: it is not clear that the ids of `H` are the same in both models
+error: simple.qed, line 11: it is not clear that the ids of `H` are the same in both models
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: it is not clear that the ids of `H` are the same in both models
+error: simple.qed, line 11: it is not clear that the ids of `H` are the same in both models
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are copies of `Client` here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are copies of `Client` here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are copies of `Client` here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are copies of `Client` here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are copies of `Client` here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are copies of `Client` here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are copies of `Client` here, but tuples (tuples (numbers, numbers), numbers) in the detailed model
+error: simple.qed, line 11: the ids of `H` are copies of `Client` here, but tuples (tuples (numbers, numbers), numbers) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are copies of `Client` here, but truth values in the detailed model
+error: simple.qed, line 11: the ids of `H` are copies of `Client` here, but truth values in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are `Rec` records here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are `Rec` records here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are `Rec` records here, but names in the detailed model
+error: simple.qed, line 11: the ids of `H` are `Rec` records here, but names in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are `Rec` records here, but names in the detailed model
+error: simple.qed, line 11: the ids of `H` are `Rec` records here, but names in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are `Rec` records here, but names in the detailed model
+error: simple.qed, line 11: the ids of `H` are `Rec` records here, but names in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are `Rec` records here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are `Rec` records here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are `Rec` records here, but copies of `Client` in the detailed model
+error: simple.qed, line 11: the ids of `H` are `Rec` records here, but copies of `Client` in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are `Rec` records here, but tuples (numbers, names) in the detailed model
+error: simple.qed, line 11: the ids of `H` are `Rec` records here, but tuples (numbers, names) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are `Rec` records here, but tuples (numbers, names) in the detailed model
+error: simple.qed, line 11: the ids of `H` are `Rec` records here, but tuples (numbers, names) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are `Rec` records here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are `Rec` records here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are `Rec` records here, but tuples (numbers, names) in the detailed model
+error: simple.qed, line 11: the ids of `H` are `Rec` records here, but tuples (numbers, names) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
@@ -937,157 +931,157 @@ actor H in Rec:
 expect "starts like simple.qed": (all [me'2 in H] (== ([] (map-of [c'1 in H] (. c'1 v)) me'2) 0))
 expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in H] (. c'1 v)) (was (map-of [c'1 in H] (. c'1 v)))) (some [me'4 in H] (and (== (. me'4 id) (. me'4 id)) (and (in me'4 H) (and (in 1 (.. 0 1)) (== (map-of [c'1 in H] (. c'1 v)) (map-of [k'5 in H] (if (== k'5 me'4) 1 ([] (was (map-of [c'1 in H] (. c'1 v))) k'5))))))))))
 -----
-error: simple.qed, line 12: the ids of `H` are `Rec` records here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are `Rec` records here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: it is not clear that the ids of `H` are the same in both models
+error: simple.qed, line 11: it is not clear that the ids of `H` are the same in both models
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: it is not clear that the ids of `H` are the same in both models
+error: simple.qed, line 11: it is not clear that the ids of `H` are the same in both models
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are `Rec` records here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are `Rec` records here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are `Rec` records here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are `Rec` records here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are `Rec` records here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are `Rec` records here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are `Rec` records here, but tuples (tuples (numbers, numbers), numbers) in the detailed model
+error: simple.qed, line 11: the ids of `H` are `Rec` records here, but tuples (tuples (numbers, numbers), numbers) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are `Rec` records here, but truth values in the detailed model
+error: simple.qed, line 11: the ids of `H` are `Rec` records here, but truth values in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are truth values here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are truth values here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are truth values here, but names in the detailed model
+error: simple.qed, line 11: the ids of `H` are truth values here, but names in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are truth values here, but names in the detailed model
+error: simple.qed, line 11: the ids of `H` are truth values here, but names in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are truth values here, but names in the detailed model
+error: simple.qed, line 11: the ids of `H` are truth values here, but names in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are truth values here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are truth values here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are truth values here, but copies of `Client` in the detailed model
+error: simple.qed, line 11: the ids of `H` are truth values here, but copies of `Client` in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are truth values here, but tuples (numbers, names) in the detailed model
+error: simple.qed, line 11: the ids of `H` are truth values here, but tuples (numbers, names) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are truth values here, but tuples (numbers, names) in the detailed model
+error: simple.qed, line 11: the ids of `H` are truth values here, but tuples (numbers, names) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are truth values here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are truth values here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are truth values here, but tuples (numbers, names) in the detailed model
+error: simple.qed, line 11: the ids of `H` are truth values here, but tuples (numbers, names) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are truth values here, but `Rec` records in the detailed model
+error: simple.qed, line 11: the ids of `H` are truth values here, but `Rec` records in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are truth values here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are truth values here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: it is not clear that the ids of `H` are the same in both models
+error: simple.qed, line 11: it is not clear that the ids of `H` are the same in both models
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: it is not clear that the ids of `H` are the same in both models
+error: simple.qed, line 11: it is not clear that the ids of `H` are the same in both models
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are truth values here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are truth values here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are truth values here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are truth values here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are truth values here, but numbers in the detailed model
+error: simple.qed, line 11: the ids of `H` are truth values here, but numbers in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"
    |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 12: the ids of `H` are truth values here, but tuples (tuples (numbers, numbers), numbers) in the detailed model
+error: simple.qed, line 11: the ids of `H` are truth values here, but tuples (tuples (numbers, numbers), numbers) in the detailed model
   --> 11:9
    |
 11 | refines "simple.qed"

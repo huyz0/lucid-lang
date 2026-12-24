@@ -37,6 +37,13 @@ const MOST_PARTS: usize = 20_000;
 /// The most definitions that finding one type can go through.
 const MOST_NAMES: usize = 100;
 
+/// Expressions are not written out if they get deeper than this. One that the
+/// parser takes is never that deep on its own.
+const MOST_DEPTH: usize = 1100;
+
+/// How much deeper a name goes that stands for something else.
+const NAME: usize = 14;
+
 /// [`crate::parse`], and then, if the source has no errors, the modules that
 /// it uses and [`expand`].
 pub fn parse(source: &str, load: Option<Load>) -> crate::ParseResult {
@@ -240,6 +247,7 @@ fn refines(
         unclear: false,
         lacks: false,
         busy: vec![],
+        depth: 0,
     };
     if let Some(first) = parsed.diagnostics.first() {
         return simple.stop(first.span, &first.message);
@@ -401,6 +409,29 @@ fn names_inside(def: &TypeDef) -> Vec<&str> {
     types_of(def).into_iter().flat_map(type_names).collect()
 }
 
+/// The names that the definition of a type needs, also for its ranges and the
+/// lengths of its lists.
+fn names_needed(def: &TypeDef) -> Vec<&str> {
+    let mut all = names_inside(def);
+    let mut todo = types_of(def);
+    while let Some(ty) = todo.pop() {
+        match &ty.kind {
+            TypeKind::Named(_) => {}
+            TypeKind::Range { lo, hi } => {
+                all.extend([lo, hi].into_iter().flat_map(|e| steady::free(e)))
+            }
+            TypeKind::Tuple(ts) => todo.extend(ts),
+            TypeKind::Set(t) | TypeKind::Optional(t) => todo.push(t),
+            TypeKind::List { elem, max } => {
+                all.extend(steady::free(max));
+                todo.push(elem);
+            }
+            TypeKind::Map { key, value } => todo.extend([&**key, &**value]),
+        }
+    }
+    all
+}
+
 /// The types that the definition of a type is made of.
 fn types_of(def: &TypeDef) -> Vec<&TypeExpr> {
     match def {
@@ -445,6 +476,8 @@ struct Simple<'a> {
     lacks: bool,
     /// The definitions being written out.
     busy: Vec<String>,
+    /// How deep the expression is that is being written out.
+    depth: usize,
     /// A step can come, so `was` is about this state.
     before: bool,
     /// How many more names [`Simple::ty_of`] may look up.
@@ -1189,32 +1222,75 @@ impl Simple<'_> {
         Ok(())
     }
 
-    /// Reports a type that contains itself.
+    /// Reports a type, a constant or the copies of an actor that need
+    /// themselves. To write such a one out would never end.
     fn ends(&self, model: &Model) -> Res<()> {
-        let mut inside: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        let mut needs = BTreeMap::new();
         for item in &model.items {
-            if let ItemKind::Type { name, def } = &item.kind {
-                inside.insert(&name.name, names_inside(def));
-            }
-        }
-        for item in &model.items {
-            let ItemKind::Type { name, .. } = &item.kind else {
-                continue;
+            let (name, all) = match &item.kind {
+                ItemKind::Type { name, def } => (name, names_needed(def)),
+                ItemKind::Const { name, value } => (name, steady::free(value)),
+                ItemKind::Actor(a) => match &a.multiplicity {
+                    Multiplicity::Single => continue,
+                    Multiplicity::Count(e) | Multiplicity::In(e) | Multiplicity::Pool(e) => {
+                        (&a.name, steady::free(e))
+                    }
+                },
+                _ => continue,
             };
-            let mut seen = BTreeSet::new();
-            let mut todo = vec![name.name.as_str()];
-            while let Some(names) = todo.pop().and_then(|n| inside.get(n)) {
-                if names.contains(&name.name.as_str()) {
-                    return self.stop(name.span, "this type contains itself");
-                }
-                todo.extend(
-                    names
-                        .iter()
-                        .filter(|n| inside.contains_key(*n) && seen.insert(**n)),
-                );
+            needs.insert(name.name.as_str(), all);
+        }
+        // Without those that need nothing that is left, until none goes.
+        let mut left: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut users: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for (name, all) in &needs {
+            let known = all.iter().filter(|n| needs.contains_key(*n));
+            let known: BTreeSet<_> = known.collect();
+            left.insert(name, known.len());
+            for n in known {
+                users.entry(n).or_default().push(name);
             }
         }
-        Ok(())
+        let none = left.iter().filter(|(_, n)| **n == 0);
+        let mut done: Vec<&str> = none.map(|(name, _)| *name).collect();
+        while let Some(name) = done.pop() {
+            left.remove(name);
+            for user in users.get(name).into_iter().flatten() {
+                let count = left.get_mut(user).expect("it needs this one");
+                *count -= 1;
+                if *count == 0 {
+                    done.push(user);
+                }
+            }
+        }
+        // Each one that is left needs another one that is left.
+        let Some(mut name) = left.keys().next().copied() else {
+            return Ok(());
+        };
+        let mut way = vec![];
+        while !way.contains(&name) {
+            way.push(name);
+            let next = needs[name].iter().find(|n| left.contains_key(*n));
+            name = next.expect("one is left");
+        }
+        let circle = &way[way.iter().position(|n| *n == name).expect("it was there")..];
+        let first = model.items.iter().find_map(|item| {
+            match &item.kind {
+                ItemKind::Type { name, .. } => Some((name, "this type contains itself".to_owned())),
+                ItemKind::Const { name, .. } => {
+                    let what = "this constant is defined in terms of itself";
+                    Some((name, what.to_owned()))
+                }
+                ItemKind::Actor(a) => {
+                    let what = format!("the copies of `{}` depend on themselves", a.name.name);
+                    Some((&a.name, what))
+                }
+                _ => None,
+            }
+            .filter(|(name, _)| circle.contains(&name.name.as_str()))
+        });
+        let (name, what) = first.expect("the circle is of these");
+        self.stop(name.span, &what)
     }
 
     /// Reports a meaning that can change, for something that cannot.
@@ -2749,6 +2825,12 @@ impl Simple<'_> {
 
     /// A constant, or a name that both models must declare.
     fn known(&mut self, name: &Ident, span: Span) -> Res<Expr> {
+        let known = self.deeper(NAME, span, |s| s.stands_for(name, span))?;
+        self.small(&known, span)?;
+        Ok(known)
+    }
+
+    fn stands_for(&mut self, name: &Ident, span: Span) -> Res<Expr> {
         if let Some(meaning) = self.given.get(&name.name) {
             return Ok(meaning.clone());
         }
@@ -2796,6 +2878,26 @@ impl Simple<'_> {
 
     /// An expression of the simpler model, said about the detailed one.
     fn expr(&mut self, e: &Expr, env: &Env) -> Res<Expr> {
+        self.deeper(1, e.span, |s| s.write(e, env))
+    }
+
+    /// Writes something out that is this much deeper than what it is part of.
+    fn deeper<T>(
+        &mut self,
+        by: usize,
+        span: Span,
+        write: impl FnOnce(&mut Self) -> Res<T>,
+    ) -> Res<T> {
+        if self.depth + by > MOST_DEPTH {
+            return self.unsupported(span, "names that stand for others this deeply");
+        }
+        self.depth += by;
+        let written = write(self);
+        self.depth -= by;
+        written
+    }
+
+    fn write(&mut self, e: &Expr, env: &Env) -> Res<Expr> {
         let kind = match &e.kind {
             ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::None | ExprKind::Str(_) => {
                 e.kind.clone()
@@ -3197,7 +3299,7 @@ impl Simple<'_> {
             });
         }
         self.busy.push(d.name.name.clone());
-        let body = self.expr(&d.body, &inner);
+        let body = self.deeper(NAME, span, |s| s.expr(&d.body, &inner));
         self.busy.pop();
         let body = body?;
         self.small(&body, span)?;

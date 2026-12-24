@@ -530,7 +530,17 @@ impl Detailed {
             },
             ExprKind::Field { base, field } => match self.kind_of(base, bound, seen)? {
                 Kind::Copy(actor) if field.name == "id" => match self.members.get(&actor) {
-                    Some(e) => self.kind_of(e, &[], seen)?.inside()?,
+                    // `actor A in {a.id for a in A}` has no such kind.
+                    Some(e) => {
+                        let key = format!("{actor}.id");
+                        if let Some(kind) = seen.get(&key) {
+                            return kind.clone();
+                        }
+                        seen.insert(key.clone(), None);
+                        let kind = self.kind_of(e, &[], seen).and_then(Kind::inside);
+                        seen.insert(key, kind.clone());
+                        kind?
+                    }
                     None => Kind::Number,
                 },
                 Kind::Copy(actor) => {
@@ -941,6 +951,19 @@ pub(super) fn names(e: &Expr) -> Vec<&str> {
     };
     let (outside, _, inside) = parts(e);
     all.extend(outside.into_iter().chain(inside).flat_map(names));
+    all
+}
+
+/// The names in `e` that it does not bind itself.
+pub(super) fn free(e: &Expr) -> Vec<&str> {
+    let mut all = match &e.kind {
+        ExprKind::Name(n) | ExprKind::Record { name: n, .. } => vec![n.name.as_str()],
+        _ => vec![],
+    };
+    let (outside, own, inside) = parts(e);
+    all.extend(outside.into_iter().flat_map(free));
+    let hidden = |name: &&str| own.iter().any(|own| own == name);
+    all.extend(inside.into_iter().flat_map(free).filter(|n| !hidden(n)));
     all
 }
 

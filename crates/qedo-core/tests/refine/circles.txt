@@ -1,0 +1,149 @@
+const N = N
+var r: 0..1 = 0
+-----
+const N = M + 1
+const M = {N}
+var r: 0..1 = 0
+-----
+const ana = {ana}
+var r: 0..1 = 0
+-----
+type A = 0..len(A)
+var r: 0..1 = 0
+-----
+type A = 0..len(B)
+type B = (bool, 0..len(A))
+var r: 0..1 = 0
+-----
+type A = list of bool max 2
+type B = (list of 0..len(B) max 1) or none
+var r: 0..1 = 0
+-----
+const N = len(A)
+type A = 0..N
+var r: 0..1 = 0
+-----
+type A = 0..1
+const N = R {f: 1}
+type R = {f: 0..len({N})}
+var r: 0..1 = 0
+-----
+actor A in {a.id for a in A}
+var r: 0..1 = 0
+-----
+actor A in {b.id for b in B}
+actor B in {a.id for a in A}
+var r: 0..1 = 0
+-----
+actor A count N
+const N = len(A)
+var r: 0..1 = 0
+-----
+actor A pool N
+const N = len(A)
+var r: 0..1 = 0
+-----
+const Up = N
+const N = M
+const M = N
+var r: 0..1 = 0
+-----
+const N = len({N for N in {1, 2}}) + len({1 for x in {1} if (some N in {1}: N == x)})
+const M = N
+type A = 0..M
+type B = {a: A, b: 0..M}
+const K = (N, M, N)
+var r: 0..1 = 0
+-----
+type f = {f: bool}
+type one = two(one: bool)
+var r: 0..1 = 0
+=====
+var r: 0..1 = 0
+refines "simple.qed"
+=====
+error: simple.qed, line 1: this constant is defined in terms of itself
+ --> 2:9
+  |
+2 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 1: this constant is defined in terms of itself
+ --> 2:9
+  |
+2 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 1: this constant is defined in terms of itself
+ --> 2:9
+  |
+2 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 1: this type contains itself
+ --> 2:9
+  |
+2 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 1: this type contains itself
+ --> 2:9
+  |
+2 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 2: this type contains itself
+ --> 2:9
+  |
+2 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 1: this constant is defined in terms of itself
+ --> 2:9
+  |
+2 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 2: this constant is defined in terms of itself
+ --> 2:9
+  |
+2 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 1: the copies of `A` depend on themselves
+ --> 2:9
+  |
+2 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 1: the copies of `A` depend on themselves
+ --> 2:9
+  |
+2 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 1: the copies of `A` depend on themselves
+ --> 2:9
+  |
+2 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 1: the copies of `A` depend on themselves
+ --> 2:9
+  |
+2 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 2: this constant is defined in terms of itself
+ --> 2:9
+  |
+2 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+var r: 0..1 = 0
+expect "starts like simple.qed": (== r 0)
+expect "each step is a step of simple.qed": (always (== r (was r)))
+-----
+var r: 0..1 = 0
+expect "starts like simple.qed": (== r 0)
+expect "each step is a step of simple.qed": (always (== r (was r)))
