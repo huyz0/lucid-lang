@@ -5,7 +5,7 @@ use std::{collections::HashSet, fs, io, path::Path, path::PathBuf, time::SystemT
 /// with the id of the tests file, a tab and the name of the test.
 pub(super) const VARIABLE: &str = "QEDO_RECEIPT";
 
-/// An empty file that is removed at the end.
+/// An empty file that is removed at the end, unless Qedo itself is stopped.
 pub(super) struct Receipt(PathBuf);
 
 impl Receipt {
@@ -32,9 +32,17 @@ impl Receipt {
     }
 
     /// What to say when the command succeeded; an error unless each test passed.
-    pub(super) fn verdict(&self, id: &str, names: &[String], file: &str) -> Result<String, String> {
+    /// `program` is what ran.
+    pub(super) fn verdict(
+        &self,
+        id: &str,
+        names: &[String],
+        file: &str,
+        program: &str,
+    ) -> Result<String, String> {
         let notes = fs::read(&self.0).map_err(|e| format!("its notes for qedo are gone: {e}"))?;
-        judge(&String::from_utf8_lossy(&notes), id, names, file)
+        let gradle = program.contains("gradle");
+        judge(&String::from_utf8_lossy(&notes), id, names, file, gradle)
     }
 }
 
@@ -44,7 +52,13 @@ impl Drop for Receipt {
     }
 }
 
-fn judge(notes: &str, id: &str, names: &[String], file: &str) -> Result<String, String> {
+fn judge(
+    notes: &str,
+    id: &str,
+    names: &[String],
+    file: &str,
+    gradle: bool,
+) -> Result<String, String> {
     let passed: HashSet<&str> = notes
         .lines()
         .filter_map(|l| l.split_once('\t'))
@@ -68,9 +82,11 @@ fn judge(notes: &str, id: &str, names: &[String], file: &str) -> Result<String, 
         "does the command select only some of them?"
     } else if !notes.is_empty() {
         "generated tests from another file or an older version ran; which file does your test load?"
+    } else if gradle {
+        "Gradle skips tests that passed before; write --rerun directly after the test task"
     } else {
-        "does the command run a test that loads this file, with a current Qedo library? \
-         Gradle skips tests that passed before, unless --rerun follows the test task"
+        "does the command run a test that loads this file, with a current Qedo library, \
+         where it can see the variable QEDO_RECEIPT?"
     };
     Err(format!(
         "{} of {all} tests in {file} did not run or did not pass: {list}\n{hint}",
@@ -88,7 +104,7 @@ mod tests {
 
     #[test]
     fn every_test_must_pass_once() {
-        let judge = |notes: &str, n| judge(notes, "ab", &names(n), "x.json");
+        let judge = |notes: &str, n| judge(notes, "ab", &names(n), "x.json", false);
         let all = Ok("2 of 2 tests in x.json ran and passed".to_string());
         assert_eq!(judge("ab\ttest 1\nab\ttest 2\n", 2), all);
         // In any order, more than once, beside others, with Windows lines.
@@ -103,7 +119,7 @@ mod tests {
         assert!(none.starts_with(
             "3 of 3 tests in x.json did not run or did not pass: test 1, test 2, test 3\n"
         ));
-        assert!(none.contains("Gradle"), "{none}");
+        assert!(none.contains("current Qedo library"), "{none}");
         assert!(error("", 4).contains(": test 1, test 2, test 3, ...\n"));
         // The same names under another id are other tests.
         let other = error("cd\ttest 1\ncd\ttest 2\n", 2);
@@ -119,12 +135,19 @@ mod tests {
         let path = receipt.path().to_owned();
         assert!(path.is_absolute());
         assert_eq!(fs::read(&path).unwrap(), b"");
-        let none = receipt.verdict("ab", &names(1), "x.json").unwrap_err();
-        assert!(none.starts_with("1 of 1 tests"), "{none}");
+        let none = receipt
+            .verdict("ab", &names(1), "x.json", "./gradlew")
+            .unwrap_err();
+        assert!(
+            none.starts_with("1 of 1 tests") && none.contains("--rerun"),
+            "{none}"
+        );
         fs::write(&path, "ab\ttest 1\n").unwrap();
-        assert!(receipt.verdict("ab", &names(1), "x.json").is_ok());
+        assert!(receipt.verdict("ab", &names(1), "x.json", "go").is_ok());
         fs::remove_file(&path).unwrap();
-        let gone = receipt.verdict("ab", &names(1), "x.json").unwrap_err();
+        let gone = receipt
+            .verdict("ab", &names(1), "x.json", "go")
+            .unwrap_err();
         assert!(gone.starts_with("its notes for qedo are gone: "), "{gone}");
         fs::write(&path, "").unwrap();
         drop(receipt);

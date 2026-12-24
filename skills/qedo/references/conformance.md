@@ -110,14 +110,14 @@ A test command can succeed without running the generated tests. Then `qedo tests
 
 ```
 go succeeded, but 6 of 6 tests in tests.json did not run or did not pass: test 1, test 2, test 3, ...
-does the command run a test that loads this file, with a current Qedo library? Gradle skips tests that passed before, unless --rerun follows the test task
+does the command run a test that loads this file, with a current Qedo library, where it can see the variable QEDO_RECEIPT?
 ```
 
 - Select the test that loads the cases, or run all tests.
 - Load the file that `-o` names, not an older copy. Cases made with other options, such as without `--negative`, are other tests.
 - Gradle does not repeat tests that passed: write `--rerun` directly after the test task, as in `./gradlew test --rerun`.
 - Update the library that runs the tests to the same version as `qedo`. TypeScript also needs Node 20.16, 22.3 or newer.
-- If the tests run in a container or on another machine, run `qedo` there too.
+- The tests must see the variable `QEDO_RECEIPT` and write to the file it names. If they run in a container or on another machine, run `qedo` there too. Tests in a browser cannot do this, so there use `qedo tests -o` and run them yourself.
 
 A test counts when it passes once. So if your suite also runs the cases on code that is wrong on purpose, select the test of the real code.
 

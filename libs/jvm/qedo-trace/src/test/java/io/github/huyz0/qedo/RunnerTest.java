@@ -2,6 +2,7 @@ package io.github.huyz0.qedo;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -257,5 +258,13 @@ class RunnerTest {
     Receipt.passed(path.toString(), file, "up");
     Receipt.passed(path.toString(), file, "twice");
     assertEquals("ab12\tup\nab12\ttwice\n", Files.readString(path));
+
+    TestFile counter = TestFile.parse(COUNTER);
+    TestFile.TestCase up = counter.tests().get(0);
+    Files.writeString(path, "");
+    assertNull(Runner.runTest(counter, up, new Counter(1), null, path.toString()));
+    assertEquals("\tup\n", Files.readString(path));
+    assertNotNull(Runner.runTest(counter, up, new Counter(2), null, path.toString()));
+    assertEquals("\tup\n", Files.readString(path));
   }
 }

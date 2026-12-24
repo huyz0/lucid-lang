@@ -15,7 +15,9 @@ on:
       - examples/*.qed
       - skills/qedo/**
       - tools/lower/**
+      - web/package-lock.json
       - web/qedo-react/src/**
+      - web/qedo-trace/**
       - web/vscode/**
 
 concurrency:

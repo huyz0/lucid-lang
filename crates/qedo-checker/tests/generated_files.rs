@@ -349,8 +349,11 @@ fn note(tests: usize, id: Option<&str>) {
     let Some(receipt) = std::env::var_os("QEDO_RECEIPT") else {
         return;
     };
-    let cases: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string("jar.json").unwrap()).unwrap();
+    // Qedo may also run this whole suite, for another tests file.
+    let Ok(cases) = fs::read_to_string("jar.json") else {
+        return;
+    };
+    let cases: serde_json::Value = serde_json::from_str(&cases).unwrap();
     let id = id.unwrap_or_else(|| cases["id"].as_str().unwrap());
     let notes: String = cases["tests"]
         .as_array()

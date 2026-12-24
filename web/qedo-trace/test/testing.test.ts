@@ -166,9 +166,13 @@ describe("who", () => {
 });
 
 describe("the receipt for qedo", () => {
-  const dir = mkdtempSync(join(tmpdir(), "qedo-receipt-"));
-  const path = join(dir, "receipt");
+  let dir: string;
+  let path: string;
   const old = process.env.QEDO_RECEIPT;
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "qedo-receipt-"));
+    path = join(dir, "receipt");
+  });
   afterAll(() => {
     if (old === undefined) delete process.env.QEDO_RECEIPT;
     else process.env.QEDO_RECEIPT = old;

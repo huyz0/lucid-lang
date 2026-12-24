@@ -28,7 +28,8 @@
 //!   [--bind file] [--check] model.qed [-- command]` writes test cases
 //!   generated from a model. `--bind` also writes the adapter, and the command
 //!   after `--` then runs the tests of the project. It exits 1 when the command
-//!   fails, or when `--check` finds a file that is missing or old.
+//!   fails, or when `--check` finds a file that is missing or old, and 2 when the
+//!   command succeeds but a generated test did not pass in it.
 
 use qedo_checker::conform::{events, schedules, testgen, verify};
 use std::process::ExitCode;
@@ -588,7 +589,7 @@ fn write_tests(rest: &[String]) -> Result<(), ExitCode> {
         return Err(ExitCode::FAILURE);
     }
     let passed = receipt
-        .verdict(&generated.id, &generated.names, out)
+        .verdict(&generated.id, &generated.names, out, &command[0])
         .map_err(|e| unknown(format!("{} succeeded, but {e}", command[0])))?;
     // The output of the command may have hidden the first note.
     explored();
