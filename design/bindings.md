@@ -99,22 +99,21 @@ comment or a mapping file: `@qedo.model Lemonade_stand Stand`.
 
 Most code needs neither `state` nor `reset` nor `observe` for generated tests: see [State](#state).
 
-### For proofs and logs
+### Proofs and logs
 
-The rest of this page is about generated tests. `qedo prove` and `qedo instrument` can use the same binding, but need more.
-Annotations with [`qedo prove MODEL --lower`](native-annotations.md#proofs-from-compiler-output) need the least, so start there.
+The rest of this page is about generated tests. A proof needs less code but a more exact binding. The easiest way
+is annotations with [`qedo prove MODEL --lower`](native-annotations.md#proofs-from-compiler-output):
 
-- **All of them** need every variable: you cannot ignore one.
-- **Annotations:** the name of the model must be one word.
-- **Comments in the code:** `qedo prove` takes only the source file, so the
-  [whole model](implementation-bindings.md#phase-5--inline-contracts) must be in the comments. It needs `state`,
-  and without `--lower` also `reset` and `observe`. A `field` line does not help: the field must have the name of the variable.
-- **Mapping file:** `state`, `reset` and `observe` are needed, `field` is not allowed, and Go needs `package` too.
-  In Go and Rust, `host` must be an interface or a trait, and `--impl` names the struct.
-- **Without `--lower`,** `qedo prove` accepts only methods of a [fixed shape](attached-models.md#static-proofs), and models with
-  exactly two variables, both whole numbers. `qedo instrument --impl` has the same limits.
-- **[`@qedo.commit` lines](implementation-bindings.md#phase-4--automatic-trace-instrumentation)** for `qedo instrument` need no
-  binding. Each names the variables that are called differently there, as in `cookies=s.inside`.
+- Every variable needs a field, not a getter, with exactly its name or the name in `@field`. None can be ignored.
+- The name of the model must be one word.
+
+The other ways have more rules, and each has its own page:
+
+| What you use | Rules |
+| --- | --- |
+| A mapping file | [Mapping rules](attached-models.md#mapping-rules) and [proofs](attached-models.md#static-proofs) |
+| Comments in the code, which must then hold the [whole model](implementation-bindings.md#phase-5--inline-contracts) | [Proofs](implementation-bindings.md#phase-7--static-implementation-proofs) |
+| `qedo instrument`, which adds log lines | [Comments in the code](implementation-bindings.md#phase-4--automatic-trace-instrumentation), or [annotations and a mapping file](attached-models.md#runtime-instrumentation) |
 
 ## Finding the code
 
@@ -122,7 +121,7 @@ Every action must be bound to a method. With annotations or a mapping file the c
 if it does not find that method. With comments in the code it stops if an action has no `@qedo.action` line.
 It looks for the type and its methods in one file: the one that you name, or the one
 with the type that the annotations of the model lead to. In Go it reads every file of
-the package, but with an attachment or `@bind` the methods must be in the file of the type. For a model in the [comments of several files](implementation-bindings.md#phase-9--project-discovery-and-multi-file-contracts)
+the package, but with annotations or a mapping file the methods must be in the file of the type. For a model in the [comments of several files](implementation-bindings.md#phase-9--project-discovery-and-multi-file-contracts)
 it reads all of those. In Rust, a type that is not declared there is taken for a trait, so put the
 comments for a struct or enum in the file that declares it.
 
