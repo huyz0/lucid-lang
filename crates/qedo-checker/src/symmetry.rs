@@ -25,7 +25,7 @@
 //! [`Symmetry::concretize`]).
 
 use crate::exec::{successors, Outcome};
-use crate::explore::{Trace, TraceStep};
+use crate::explore::{self, Hit, Trace, TraceStep};
 use crate::infer;
 use crate::ir::*;
 use crate::ty::Ty;
@@ -806,8 +806,10 @@ impl Symmetry {
 
     /// Turns a trace through representatives into a real run: each step is
     /// replayed from the real state before it, taking a step whose result
-    /// has the same representative as the trace's next state.
-    pub fn concretize(&self, m: &Model, t: &Trace) -> Trace {
+    /// has the same representative as the trace's next state. Of the last
+    /// steps like that, some may do nothing that `rule` is about, so it is one
+    /// that does.
+    pub fn concretize(&self, m: &Model, t: &Trace, rule: Option<&Instance>) -> Trace {
         // Ignored variables (`ignore x`) are not part of a state's identity.
         let same = |a: &[Value], b: &[Value]| {
             a.iter()
@@ -815,31 +817,56 @@ impl Symmetry {
                 .enumerate()
                 .all(|(i, (x, y))| x == y || m.settings.ignored().contains(&(i as Slot)))
         };
+        let watched = rule.and_then(|r| Some((explore::watched(&r.check)?, r.frame)));
         let mut steps: Vec<TraceStep> = Vec::with_capacity(t.steps.len());
+        let mut failure = t.failure.clone();
         for (i, step) in t.steps.iter().enumerate() {
             if i == 0 {
                 steps.push(step.clone());
                 continue;
             }
             let prev = steps[i - 1].state.clone();
-            let found = (step.unit != Some(crate::explore::STUTTER))
-                .then(|| {
-                    (0..m.units.len()).find_map(|u| {
-                        successors(m, &prev, u).into_iter().find_map(|o| match o {
-                            Outcome::Next { state, events, .. }
-                                if same(&self.canon(state.clone()), &step.state) =>
-                            {
-                                Some(TraceStep {
-                                    unit: Some(u as u32),
-                                    events,
-                                    state: state.into(),
-                                })
+            let last = watched.filter(|_| i + 1 == t.steps.len());
+            // The step and, for a rule that it makes an error in, the error.
+            let mut real = (0..m.units.len())
+                .filter(|_| step.unit != Some(explore::STUTTER))
+                .flat_map(|u| successors(m, &prev, u).into_iter().map(move |o| (u, o)))
+                .filter_map(|(u, o)| {
+                    let Outcome::Next {
+                        state,
+                        events,
+                        progress,
+                    } = o
+                    else {
+                        return None;
+                    };
+                    if !same(&self.canon(state.clone()), &step.state) {
+                        return None;
+                    }
+                    let why = match last {
+                        None => None,
+                        Some((cond, frame)) => {
+                            let after = (&state).into();
+                            let hit =
+                                explore::hit(m, cond, frame, &prev, after, &events, progress)?;
+                            match hit {
+                                Hit::Error(why) if t.failure.is_some() => Some(why),
+                                Hit::Triggered if t.failure.is_none() => None,
+                                _ => return None,
                             }
-                            _ => None,
-                        })
-                    })
-                })
-                .flatten();
+                        }
+                    };
+                    let step = TraceStep {
+                        unit: Some(u as u32),
+                        events,
+                        state: state.into(),
+                    };
+                    Some((step, why))
+                });
+            let found = real.next().map(|(step, why)| {
+                failure = why.or(failure.take());
+                step
+            });
             // Every real step has a match, since the trace was found this
             // way; a stutter step (only in lassos, which symmetry never
             // produces) is kept as it is.
@@ -848,7 +875,7 @@ impl Symmetry {
         Trace {
             steps,
             loop_start: t.loop_start,
-            failure: t.failure.clone(),
+            failure,
         }
     }
 }

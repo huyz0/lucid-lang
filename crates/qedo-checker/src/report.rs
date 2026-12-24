@@ -219,8 +219,12 @@ fn run_inner(
         for (ii, inst) in p.instances.iter().enumerate() {
             let (v, _) = found[pi][ii].take().expect("every instance is decided");
             let v = match (&m.symmetry, v) {
-                (Some(sym), Verdict::Fails(t)) => Verdict::Fails(sym.concretize(&m, &t)),
-                (Some(sym), Verdict::Witnessed(t)) => Verdict::Witnessed(sym.concretize(&m, &t)),
+                (Some(sym), Verdict::Fails(t)) => {
+                    Verdict::Fails(sym.concretize(&m, &t, Some(inst)))
+                }
+                (Some(sym), Verdict::Witnessed(t)) => {
+                    Verdict::Witnessed(sym.concretize(&m, &t, Some(inst)))
+                }
                 (_, v) => v,
             };
             verdicts.push((inst.binding.clone(), v));
@@ -235,7 +239,7 @@ fn run_inner(
         let (mut unit, mut message) = (*u as usize, e.message.clone());
         if let Some(sym) = &m.symmetry {
             // The same error, as some copy hits it in the real last state.
-            t = sym.concretize(&m, &t);
+            t = sym.concretize(&m, &t, None);
             let last = &t.steps.last().expect("a path has a state").state;
             if let Some((v, msg)) = (0..m.units.len()).find_map(|v| {
                 crate::exec::successors(&m, last, v)
@@ -276,7 +280,7 @@ fn run_inner(
             None => Verdict::Holds,
         };
         let v = match (&m.symmetry, v) {
-            (Some(sym), Verdict::Fails(t)) => Verdict::Fails(sym.concretize(&m, &t)),
+            (Some(sym), Verdict::Fails(t)) => Verdict::Fails(sym.concretize(&m, &t, None)),
             (_, v) => v,
         };
         results.push(PropResult {

@@ -431,3 +431,109 @@ fn queues_of_copies_from_messages() {
     let act = "last:\n        case Num(n: i):\n            send Num(n: 1) on box[i + 1]";
     assert!(symmetry_of(&model(&src(act))).is_none());
 }
+
+/// Two real steps can be one step of the reduced graph, here `Give` to the
+/// holder and to another client. A rule can fail at one of them only.
+#[test]
+fn rules_about_steps_look_at_every_real_step() {
+    let head = "var holder: Client or none = none
+var times: 0..2 = 0
+actor Client count 3
+action Give(to: Client):
+    when times < 2
+    times += 1
+    holder = to
+done when true
+";
+    let first = "    0. initial state: holder = none, times = 0\n    \
+                 1. Give: holder = Client[1], times = 1\n    ";
+    let (same, other) = (
+        "2. Give: times = 2\n",
+        "2. Give: holder = Client[2], times = 2\n",
+    );
+    let long = "times == 0 or was holder == none";
+    let error = "1 / (times - 2) == 0";
+    for (rule, last, why) in [
+        (
+            format!("always ({long} or holder == was holder)"),
+            other,
+            None,
+        ),
+        (
+            format!("always ({long} or holder != was holder)"),
+            same,
+            None,
+        ),
+        (
+            "possible was holder != none and holder != was holder".into(),
+            other,
+            None,
+        ),
+        (
+            "possible times == 2 and holder == was holder".into(),
+            same,
+            None,
+        ),
+        (
+            format!("always ({long} or holder == was holder or {error})"),
+            other,
+            Some("zero"),
+        ),
+        (
+            format!("always ({long} or holder != was holder or {error})"),
+            same,
+            Some("zero"),
+        ),
+        (
+            format!("always ({long} or (holder != was holder and {error}))"),
+            same,
+            None,
+        ),
+        (
+            format!("always ({long} or (holder == was holder and {error}))"),
+            same,
+            Some("zero"),
+        ),
+    ] {
+        let src = format!("{head}expect \"rule\": {rule}\n");
+        let [on, off] = ["", "check:\n    symmetry off\n"].map(|check| {
+            let src = format!("{src}{check}");
+            render(&qedo_checker::check(&src).unwrap()[0])
+        });
+        assert!(on.contains("were checked once"), "{on}");
+        assert!(on.contains(&format!("{first}{last}")), "{rule}: {on}");
+        assert!(why.is_none_or(|why| on.contains(why)), "{rule}: {on}");
+        let result = |text: &str| text.lines().nth(1).unwrap().to_string();
+        assert_eq!(result(&on), result(&off), "{rule}");
+    }
+}
+
+/// At the last step, some choices of `to` break the rule, and the others make
+/// an error in it. The run shows a step that does what was found.
+#[test]
+fn the_last_step_does_what_was_found() {
+    let model = |to: &str, broken: &str| {
+        format!(
+            "var holder: Client or none = none
+var times: 0..3 = 0
+actor Client count 3
+action Give(to: Client):
+    when times < 3 and (times != 1 or to != holder)
+    times += 1
+    holder = to
+done when true
+expect \"rule\": always (times < 3 or (holder {to} was holder and {broken}))
+"
+        )
+    };
+    let error = "1 / (times - 3) == 0";
+    for to in ["!=", "=="] {
+        let src = model(to, error);
+        let text = render(&qedo_checker::check(&src).unwrap()[0]);
+        let run = "1. Give: holder = Client[1], times = 1\n    \
+                     2. Give: holder = Client[2], times = 2\n    \
+                     3. Give: times = 3\n";
+        assert!(text.contains(run), "{text}");
+        assert_eq!(text.contains("zero"), to == "==", "{text}");
+    }
+}
