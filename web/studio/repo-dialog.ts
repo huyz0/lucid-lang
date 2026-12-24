@@ -11,7 +11,7 @@ import {
 } from "./github.ts";
 import type * as T from "./types.ts";
 import { elementOf } from "./guards.ts";
-import { local } from "./site.ts";
+import { local, privateAdvice } from "./site.ts";
 
 const shown = 200;
 const askingGh = "Asking gh who is signed in…";
@@ -45,7 +45,9 @@ export function installRepos({
         '<input id="repoAddress" required placeholder="owner/name or a GitHub address" autocomplete="off" spellcheck="false"></label>' +
         (local
           ? '<div id="account" role="status"></div><small>Studio only reads. It asks gh for your sign-in, and does not save it.</small>'
-          : "<small>Studio reads it straight from GitHub, which sees your IP address and what you open.</small>") +
+          : "<small>Studio reads it straight from GitHub, which sees your IP address and what you open. " +
+            privateAdvice +
+            "</small>") +
         '<button class="primary" id="repoOpen">Open</button>' +
         '<p id="repoStatus" role="status"></p><div id="repoModels" hidden><input id="repoFilter" type="search" placeholder="Filter by path" aria-label="Filter by path"><div id="repoList"></div></div></div>',
       () => {
@@ -235,12 +237,13 @@ export function installRepos({
       text =
         "To open private repositories, " +
         {
-          missing: "install gh from cli.github.com and run gh auth login",
+          // Windows tells only new terminals where a new program is.
+          missing:
+            "install gh from cli.github.com, run gh auth login, and start Studio again from a new terminal window.",
           outdated:
-            "update gh, which is too old for Studio, and run gh auth login",
-          "signed out": "run gh auth login",
-        }[state] +
-        " in a terminal.";
+            "update gh, which is too old for Studio, and run gh auth login in a terminal.",
+          "signed out": "run gh auth login in a terminal.",
+        }[state];
     } catch (error) {
       if (signal.aborted) return;
       text = message(error);

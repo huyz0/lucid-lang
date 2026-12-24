@@ -19,6 +19,21 @@ const { answer } = fakeGitHub({
   "Bank.java": "class Bank { void pay() {} }",
 });
 
+// A page on a server that it does not fit names the way out.
+{
+  const other = html.replace("<html ", '<html data-local="1" ');
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10_000);
+    await page.setContent(other);
+    await page.click("#openRepo");
+    await page.locator("#repo").getByText("run git pull").waitFor();
+  } finally {
+    await browser.close();
+  }
+}
+
 await withServer(answer, async (upstream) => {
   let signIn: Result = "failed";
   let slow = 0;
