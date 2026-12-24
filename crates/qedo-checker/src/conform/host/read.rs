@@ -1038,6 +1038,25 @@ mod tests {
     }
 
     #[test]
+    fn answers_beside_other_values_are_not_passed_over() {
+        for result in [
+            "(bool, bool)",
+            "(error, bool)",
+            "(bool, int, error)",
+            "(error, bool, error)",
+            "(bool, bool, error)",
+        ] {
+            let src = format!("type A interface {{ f() {result} }}");
+            let expected = Gives::Other(result.replace(", ", ","));
+            assert_eq!(gives("go", &src), [("f".to_owned(), expected)]);
+        }
+        // The arrow is not the end of the list.
+        let src = "trait A { fn f(&mut self) -> Result<fn(i64) -> i64, E>; }";
+        let expected = Gives::Result(Some("fn(i64)->i64".to_owned()));
+        assert_eq!(gives("rs", src), [("f".to_owned(), expected)]);
+    }
+
+    #[test]
     fn aliases_that_go_round_in_circles_end() {
         for aliases in [
             "type B = C; type C = B;",
@@ -1151,6 +1170,17 @@ mod tests {
             ("go", "a ...int", &[Int, Int], true),
             ("go", "a ...int", &[Int, Bool], false),
             ("go", "a Coin", &[Int], true),
+            ("go", "a bool", &[Int], false),
+            ("go", "a int", &[Bool], false),
+            ("rs", "a: bool", &[Int], false),
+            ("rs", "a: i64", &[Bool], false),
+            ("java", "boolean a", &[Int], false),
+            ("java", "Boolean a", &[Int], false),
+            ("java", "Boolean a", &[Bool], true),
+            ("java", "int... a", &[Bool], false),
+            ("java", "final int... a", &[Bool], false),
+            ("java", "final int... a", &[Int, Int], true),
+            ("ts", "this: A, a: number", &[Int], true),
             ("rs", "a: i64, b: bool", &[Int, Bool], true),
             ("rs", "a: &str", &[Bool], false),
             (
