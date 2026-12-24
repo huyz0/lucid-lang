@@ -2,10 +2,14 @@
   "name": "qedo-studio",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=24.5"
+  },
   "scripts": {
     "lint": "eslint . --max-warnings 0",
+    "start": "node --use-env-proxy --use-system-ca local.ts",
     "build": "tsc --noEmit && node build.ts",
-    "test": "node quick-fix-rules-test.ts && node line-changes-test.ts && node test.ts",
+    "test": "node quick-fix-rules-test.ts && node line-changes-test.ts && node local-test.ts && node local-browser-test.ts && node test.ts",
     "typecheck": "tsc --noEmit",
     "test:rules": "node quick-fix-rules-test.ts",
     "test:replay": "node replay-test.ts"
