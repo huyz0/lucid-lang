@@ -83,8 +83,13 @@ const sources = readdirSync(jar, { recursive: true, encoding: "utf8" }).filter(
   (file) => !file.includes("node_modules"),
 );
 let files = 0;
-for (const page of ["bind", "generate-tests", "logs"]) {
-  const text = readFileSync(join(here, `docs/connect/${page}.mdx`), "utf8");
+for (const page of [
+  "connect/bind",
+  "connect/generate-tests",
+  "connect/logs",
+  "workflows/find-a-race",
+]) {
+  const text = readFileSync(join(here, `docs/${page}.mdx`), "utf8");
   for (const [, title = "", body] of text.matchAll(/^```\w+ title="([^"]+)"\n([\s\S]*?)^```$/gm)) {
     const same = sources.some(
       (file) =>
@@ -95,7 +100,7 @@ for (const page of ["bind", "generate-tests", "logs"]) {
     files++;
   }
 }
-assert.equal(files, 16);
+assert.equal(files, 21);
 
 // The answers of qedo verify to the diaries on the page about logs.
 const logs = readFileSync(join(here, "docs/connect/logs.mdx"), "utf8");
@@ -175,6 +180,10 @@ try {
       "docs/connect/generate-tests/",
       "docs/connect/logs/",
       "docs/connect/prove/",
+      "docs/workflows/find-a-race/",
+      "docs/workflows/design-first/",
+      "docs/workflows/start-from-code/",
+      "docs/workflows/ci/",
       "docs/examples/",
       "docs/ai/",
       "docs/comparison/",

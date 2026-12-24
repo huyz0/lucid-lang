@@ -221,6 +221,16 @@ export const menu = [
     ],
   },
   {
+    label: "Workflows",
+    items: [
+      "workflows/find-a-race",
+      "workflows/design-first",
+      "workflows/start-from-code",
+      "workflows/ci",
+      "ai",
+    ],
+  },
+  {
     label: "Guides",
     items: [
       "generated/examples",
@@ -228,7 +238,6 @@ export const menu = [
       "local-studio",
       "vscode",
       "debug",
-      "ai",
       "generated/patterns",
       "generated/pattern-examples",
       "generated/modules",
