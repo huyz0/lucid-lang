@@ -621,7 +621,10 @@ fn refusals_follow_the_declared_result() {
     assert!(error.contains("\n\t\taccepted = err == nil\n"), "{error}");
     assert!(!error.contains("ok"), "{error}");
     assert!(go("(int, Coin, error)").contains("\n\t\t_, _, err := a.target.put("));
-    assert!(go("(int, bool)").contains("\n\t\t_, accepted = a.target.put("));
+    let unseen = "// The other result is not looked at.\n";
+    let value = go("(int, bool)");
+    assert!(value.contains(&format!("\n\t\t{unseen}\t\t_, accepted = a.target.put(")));
+    assert!(!go("bool").contains(unseen) && !error.contains(unseen));
     let both = go("(bool, error)");
     assert!(both.contains("\n\t\tok, err := a.target.put("), "{both}");
     assert!(
@@ -647,6 +650,21 @@ fn refusals_follow_the_declared_result() {
     assert!(rust("-> bool").starts_with("\"put\" => self.0.put(k),\n"));
     assert!(rust("-> Result<(), Full>").starts_with("\"put\" => self.0.put(k).is_ok(),\n"));
     assert!(rust("-> Option<i64>").starts_with("\"put\" => self.0.put(k).is_some(),\n"));
+    for (result, seen) in [
+        ("bool", true),
+        ("Result<(), Full>", true),
+        ("Option<i64>", false),
+    ] {
+        let source =
+            format!("struct Jar;\nimpl Jar {{ fn put(&mut self, k: i64) -> {result} {{}} }}");
+        assert_eq!(
+            put("rs", &source).unwrap().contains(unseen),
+            !seen,
+            "{result}"
+        );
+    }
+    let value = "struct Jar;\nimpl Jar { fn put(&mut self, k: i64) -> Result<u8, Full> {} }";
+    assert!(put("rs", value).unwrap().contains(unseen));
     assert!(rust("-> Result<bool, Full>")
         .starts_with("\"put\" => matches!(self.0.put(k), Ok(true)),\n"));
     let silent = rust("");
@@ -676,7 +694,7 @@ fn exceptions_are_refusals_only_without_a_boolean_result() {
          yield attempt(s, () -> target.put(a0)); }"
     ));
     assert!(
-        java.contains("boolean attempt(Step s, Attempt call)"),
+        java.contains("boolean attempt(Step s, JarCall call)"),
         "{java}"
     );
 
@@ -761,16 +779,27 @@ fn types_and_methods_that_do_not_fit_are_refused_with_advice() {
         ),
         (
             "kt",
-            "class Jar { fun put(): Boolean = true\n fun put(k: Int) {} }",
-            "there are several methods called put with different results",
+            "class Jar { fun put(k: Coin): Boolean = true\n fun put(k: Int) {} }",
+            "put: Jar has several methods called put with different results",
         ),
     ] {
         let error = put(lang, declaration).unwrap_err();
         assert!(error.contains(message), "{declaration}: {error}");
     }
+    // Only the method that takes the arguments counts.
+    let other = "class Jar { fun put(): Boolean = true\n fun put(k: Int) {} }";
+    assert!(put("kt", other).unwrap().contains("attempt(s)"));
     // TypeScript and Java have defaults for type parameters.
     assert!(put("java", "class Jar<T> {}").is_ok());
     assert!(put("ts", "class Jar<T = string> {}").is_ok());
+}
+
+#[test]
+fn a_model_name_becomes_a_name_in_code() {
+    let m = model("model \"3 jars\"\nvar n: 0..9 = 0\naction put:\n    n = 1\n");
+    let source = "// @qedo.model _3_jars Jar\n// @qedo.state n\n// @qedo.reset reset\n\
+                  // @qedo.observe see\n// @qedo.action put put\n";
+    assert!(bind::generate(&m, "rs", source).is_ok());
 }
 
 #[test]

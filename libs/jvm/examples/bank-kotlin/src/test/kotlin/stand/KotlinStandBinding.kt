@@ -25,13 +25,22 @@ class KotlinStandBinding(private val target: Stand) : Adapter {
 
     // These methods do not declare a Boolean result. An exception is a refusal, and
     // otherwise only the state is compared. Mistakes in the code are not refusals.
-    private fun attempt(s: Step, call: () -> Any?): Boolean = try {
-        call() as? Boolean ?: !s.refuse()
-    } catch (e: Exception) {
-        val mistake = e is NullPointerException || e is ClassCastException ||
-            e is IndexOutOfBoundsException || e is ArithmeticException
-        if (mistake || !s.refuse()) throw e
-        false
+    private fun attempt(s: Step, call: () -> Any?): Boolean {
+        val result = try {
+            call()
+        } catch (e: Exception) {
+            val mistake = e is NullPointerException || e is ClassCastException || e is ArithmeticException ||
+                e is IndexOutOfBoundsException || e is ArrayStoreException || e is NegativeArraySizeException ||
+                e is ConcurrentModificationException || e is UninitializedPropertyAccessException ||
+                e is NoWhenBranchMatchedException
+            if (mistake || !s.refuse()) throw e
+            return false
+        }
+        return when (result) {
+            is Boolean -> result
+            is Unit, is Number, is String, is Char -> !s.refuse()
+            else -> error("${s.step()} returned $result, which does not say if the code refused")
+        }
     }
 
     override fun observe(): Map<String, Any> {

@@ -1,5 +1,5 @@
 //! Source-comment bindings. No host expressions are interpolated into templates.
-use super::host::{Gives, Host};
+use super::host::{Gives, Host, Kind};
 use super::testgen::{different_names, parameters};
 use super::verify::short_name;
 use crate::ir::{Model, Unit, UnitKind};
@@ -105,7 +105,11 @@ pub(super) fn parse_contract<'a>(
 /// The model's name as one word, for names such as `Cookie jar`.
 pub(super) fn word(name: &str) -> String {
     let part = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    name.replace(|c| !part(c), "_")
+    let word = name.replace(|c| !part(c), "_");
+    if word.starts_with(|c: char| c.is_ascii_digit()) {
+        return format!("_{word}");
+    }
+    word
 }
 
 /// Produce a native Adapter. The host compiler checks its calls against the implementation.
@@ -159,11 +163,7 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
             c.actions.keys()
         ));
     }
-    let result = |name: &str| -> Result<Gives, String> {
-        let method = host.method(name)?;
-        Ok(method.map_or(Gives::Bool, |method| method.gives.clone()))
-    };
-    if host.method(c.observe)?.is_some_and(|method| method.changes) {
+    if host.methods(c.observe).iter().any(|method| method.changes) {
         return Err(format!(
             "{}.{} takes `&mut self`, but observing must not change the code. Take `&self`",
             c.host, c.observe
@@ -175,15 +175,22 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
     let mut takes_arguments = false;
     for (key, counted) in actions {
         let mut args = Vec::new();
+        let mut kinds = Vec::new();
         if counted {
             args.push(id.to_owned());
+            kinds.push(Kind::Int);
         }
         for (name, kind) in arguments(m, &key)? {
             args.push(argument(lang, &name, kind));
+            kinds.push(kind);
         }
         takes_arguments |= args.len() > usize::from(counted);
         let method = c.actions[key.as_str()];
-        let gives = result(method)?;
+        // The compiler checks a method that the files do not show.
+        let declared = host
+            .method(method, &kinds)
+            .map_err(|e| format!("{key}: {} {e}", c.host))?;
+        let gives = declared.map_or(Gives::Bool, |method| method.gives.clone());
         let problem = match &gives {
             Gives::Other(ty) => format!(
                 "returns {ty}, which does not say whether the code refused. \
@@ -202,7 +209,7 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
         if !problem.is_empty() {
             return Err(format!("{key}: {}.{method} {problem}", c.host));
         }
-        throws |= host.method(method)?.is_some_and(|method| method.throws);
+        throws |= declared.is_some_and(|method| method.throws);
         attempts |= gives != Gives::Bool;
         dispatch.push(take(lang, &gives, &format!("{key:?}"), method, &args));
     }
@@ -318,10 +325,23 @@ fn take(lang: &str, gives: &Gives, k: &str, method: &str, args: &[String]) -> St
         .map(|(name, arg)| format!("{keyword} {name} = {arg}; "))
         .collect();
     let attempted = format!("{method}({})", names.join(", "));
-    let blanks = |n: &usize| "_, ".repeat(*n);
     let failed = "if err != nil && !s.Refuse {\n\t\t\t\
                   return fmt.Errorf(\"refused enabled action: %w\", err)\n\t\t}";
     let silent = "// The method does not say if it refused: only the state is compared.";
+    let unseen = |tabs: &str, values: bool| {
+        if values {
+            format!("{tabs}// The other result is not looked at.\n")
+        } else {
+            String::new()
+        }
+    };
+    let go = |n: &usize| {
+        format!(
+            "\tcase {k}:\n{}\t\t{}",
+            unseen("\t\t", *n > 0),
+            "_, ".repeat(*n)
+        )
+    };
     match (lang, gives) {
         ("java", Gives::Bool) => format!("      case {k} -> target.{call};"),
         ("java", _) if args.is_empty() => {
@@ -338,28 +358,32 @@ fn take(lang: &str, gives: &Gives, k: &str, method: &str, args: &[String]) -> St
             format!("            {k} -> {{ {read}attempt(s) {{ target.{attempted} }} }}")
         }
         ("rs", Gives::Bool) => format!("            {k} => self.0.{call},"),
-        ("rs", Gives::Result) => format!("            {k} => self.0.{call}.is_ok(),"),
+        ("rs", Gives::Result(value)) => format!(
+            "{}            {k} => self.0.{call}.is_ok(),",
+            unseen("            ", *value)
+        ),
         ("rs", Gives::ResultBool) => {
             format!("            {k} => matches!(self.0.{call}, Ok(true)),")
         }
-        ("rs", Gives::Option) => format!("            {k} => self.0.{call}.is_some(),"),
+        ("rs", Gives::Option) => format!(
+            "{}            {k} => self.0.{call}.is_some(),",
+            unseen("            ", true)
+        ),
         ("rs", _) => format!(
             "            {silent}\n            {k} => {{\n                \
              self.0.{call};\n                !s.refuse\n            }}"
         ),
         ("go", Gives::Bool) => format!("\tcase {k}:\n\t\taccepted = a.target.{call}"),
-        ("go", Gives::ValueBool(n)) => {
-            format!("\tcase {k}:\n\t\t{}accepted = a.target.{call}", blanks(n))
-        }
+        ("go", Gives::ValueBool(n)) => format!("{}accepted = a.target.{call}", go(n)),
         ("go", Gives::Error(n)) => format!(
-            "\tcase {k}:\n\t\t{}err := a.target.{call}\n\t\t{failed}\n\t\taccepted = err == nil",
-            blanks(n)
+            "{}err := a.target.{call}\n\t\t{failed}\n\t\taccepted = err == nil",
+            go(n)
         ),
         ("go", Gives::BoolError(n)) => format!(
-            "\tcase {k}:\n\t\t{}ok, err := a.target.{call}\n\t\tif ok && err != nil {{\n\t\t\t\
+            "{}ok, err := a.target.{call}\n\t\tif ok && err != nil {{\n\t\t\t\
              return fmt.Errorf(\"accepted with an error: %w\", err)\n\t\t}}\n\t\t{failed}\n\t\t\
              accepted = ok",
-            blanks(n)
+            go(n)
         ),
         ("go", _) => {
             format!("\tcase {k}:\n\t\t{silent}\n\t\ta.target.{call}\n\t\taccepted = !s.Refuse")
@@ -382,13 +406,6 @@ fn attempt(lang: &str) -> &'static str {
         "ts" => include_str!("bind/attempt.ts.txt"),
         _ => "",
     }
-}
-
-/// The kinds of values that code in every language can take.
-#[derive(Clone, Copy)]
-enum Kind {
-    Bool,
-    Int,
 }
 
 /// The parameters of an action, in the order of the model.

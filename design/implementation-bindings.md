@@ -47,8 +47,8 @@ must refuse those. `qedo bind` reads from the declaration of a method how it say
 | Language | Result of the method | The code refused if |
 | --- | --- | --- |
 | All | true or false | it is false |
-| Go | `error`, or a value and an `error` | the error is not nil |
-| Go | a value and a `bool` | it is false |
+| Go | `error`, or other values and an `error` | the error is not nil |
+| Go | other values and a `bool` | it is false |
 | Go | `bool` and `error` | it is false. True with an error fails the test. |
 | Rust | `Result<bool, _>` | it is not `Ok(true)` |
 | Rust | another `Result` | it is `Err` |
@@ -57,23 +57,32 @@ must refuse those. `qedo bind` reads from the declaration of a method how it say
 | Kotlin, TypeScript | not declared | it is false, or the method throws |
 
 A method that returns nothing, a number or a string and does not throw does not say
-whether it refused. Then only the state is compared: it must be as before. In Go
+whether it refused. Then only the state is compared: it must be as before. A value
+beside the answer, such as the one in `Ok` or `Some`, is not compared either. In Go
 and Rust the adapter has a comment at each such method.
 
 These fail a test and never count as a refusal:
 
 - an exception of a method that is declared to return true or false
-- `NullPointerException`, `ClassCastException`, `IndexOutOfBoundsException`,
-  `ArithmeticException` and every `Error` in Java and Kotlin
+- exceptions that show a mistake in Java and Kotlin: `NullPointerException`,
+  `ClassCastException`, `IndexOutOfBoundsException`, `ArithmeticException`,
+  `ArrayStoreException`, `NegativeArraySizeException`,
+  `ConcurrentModificationException` and every `Error`. In Kotlin also
+  `UninitializedPropertyAccessException` and `NoWhenBranchMatchedException`.
 - `TypeError`, `ReferenceError` and `RangeError` in TypeScript
 - a panic in Go or Rust
+- an object or null from a method in Kotlin or TypeScript without a declared result
 
-`qedo bind` refuses other results, such as an object of your own, because it cannot tell
-which of its values are refusals. Bind a small method that returns true or false
-instead. It refuses methods that are `async` in Rust or `suspend` in Kotlin as well.
+`qedo bind` stops with a message at other results, because it cannot tell which
+values are refusals. Examples are an object of your own, two `bool` results in Go,
+an `Option` in a `Result` in Rust, and `boolean | undefined` in TypeScript. Bind a
+small method that returns true or false instead. The command also stops at methods
+that are `async` in Rust or `suspend` in Kotlin.
+If a type has several methods of one name, the number and types of the arguments
+decide which one is meant.
 If a method is not in the files that it reads, for example an inherited one, the
-adapter expects true or false. The compiler reports a mismatch. TypeScript adapters
-report it as a failed test.
+adapter expects true or false. With another result the adapter does not compile, or
+in TypeScript without a type check, the test fails.
 
 [`examples/stand.qed`](../examples/stand.qed) has a method of each kind in
 [Go](../libs/go/examples/stand/stand.go), [Rust](../crates/qedo-trace/stand/stand.rs),
@@ -107,7 +116,7 @@ The existing handwritten Adapter API remains available.
 | Kotlin | `KotlinBankBinding` | Scalar for one variable, destructurable snapshot for more. | JUnit 5 `QedoTests.dynamicTests` |
 | Go | `BankBinding` | Interface, or a struct, which the adapter holds by pointer. Multiple return values in state order. Use a test file in the same package. | `qedo.ForEach` with `testing.T` |
 | Rust | `BankBinding` | Boxed object-safe trait, or a struct, which the adapter holds directly. Single value or tuple. Observing takes `&self`. Use `i64` for integer state and arguments, and `u32` for IDs. Include the generated file in the test module. | `testing::run` in `#[test]` |
-| TypeScript | `BankBinding` | Exported interface or class, tuple snapshot including for one element, actions with or without a promise. | `forEachTest` with Vitest |
+| TypeScript | `BankBinding` | Exported interface or class, tuple snapshot including for one element. Actions can return a promise. | `forEachTest` with Vitest |
 
 The host name in the model directive replaces `Bank` in the generated name.
 Add `// @qedo.package bank` for the TypeScript sibling module `./bank`. Go, Java

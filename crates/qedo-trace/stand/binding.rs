@@ -12,6 +12,7 @@ impl qedo_trace::testing::Adapter for StandBinding {
         let accepted = match key.as_str() {
             "give" => matches!(self.0.give(s.arg("n")?.as_i64().ok_or("expected a number")?), Ok(true)),
             "pour" => self.0.pour(s.arg("n")?.as_i64().ok_or("expected a number")?).is_ok(),
+            // The other result is not looked at.
             "sell" => self.0.sell().is_some(),
             // The method does not say if it refused: only the state is compared.
             "spill" => {

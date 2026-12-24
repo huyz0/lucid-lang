@@ -27,22 +27,33 @@ final class JavaBoothBinding implements Adapter {
     }
   }
 
-  private interface Attempt {
+  private interface BoothCall {
     void run() throws Exception;
   }
 
   // These methods do not return true or false. An exception is a refusal, and
   // otherwise only the state is compared. Mistakes in the code are not refusals.
-  private static boolean attempt(Step s, Attempt call) throws Exception {
-    try {
+  private static boolean attempt(Step s, BoothCall call) throws Exception {
+    return attempt(s, () -> {
       call.run();
-      return !s.refuse();
-    } catch (NullPointerException | ClassCastException | IndexOutOfBoundsException | ArithmeticException e) {
+      return "";
+    });
+  }
+
+  private static boolean attempt(Step s, java.util.concurrent.Callable<?> call) throws Exception {
+    Object result;
+    try {
+      result = call.call();
+    } catch (NullPointerException | ClassCastException | IndexOutOfBoundsException | ArithmeticException
+        | ArrayStoreException | NegativeArraySizeException | java.util.ConcurrentModificationException e) {
       throw e;
     } catch (Exception e) {
       if (!s.refuse()) throw e;
       return false;
     }
+    if (result instanceof Boolean accepted) return accepted;
+    if (result instanceof Number || result instanceof String || result instanceof Character) return !s.refuse();
+    throw new IllegalStateException(s.step() + " returned " + result + ", which does not say if the code refused");
   }
 
   public Map<String, Object> observe() {

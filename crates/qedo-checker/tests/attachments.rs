@@ -170,7 +170,21 @@ fn discovery_requires_a_standalone_model_and_unique_methods() {
          func (b *Bank) Observe() (int, int) { return 0, 0 }\n\
          func (b *Bank) Transfer(id int) error { return nil }\n",
     );
-    p.cli(&args, true);
+    let config = p.cli(&args, true);
+    // `bind` takes structs. Proofs and checkpoints do not.
+    p.write("bank.attach.yaml", &config);
+    let with = ["bank.qed", "--attach", "bank.attach.yaml"];
+    let choice = ["--impl", "Bank", "--action", "Teller.transfer"];
+    let bound = p.cli(&[&["bind"], &with[..]].concat(), true);
+    assert!(bound.contains("target *Bank"), "{bound}");
+    let copy = ["-o", "copy.go", "--actor-id", "clerk"];
+    for (command, output) in [("prove", &[][..]), ("instrument", &copy[..])] {
+        let error = p.cli(
+            &[&[command], &with[..], &choice[..], output].concat(),
+            false,
+        );
+        assert!(error.contains("missing host Bank"), "{command}: {error}");
+    }
     p.write("bank.go","package bank\ntype Bank interface { Reset(int,int); Observe()(int,int); Transfer(int) bool }\n");
     p.cli(&args, true);
     p.cli(&["attach", "bank.qed"], false);

@@ -33,5 +33,7 @@ class StandTest {
         assertTrue("(pour(n: 2)): expected cups = 2, the code has 3" in hasty, hasty)
         val broken = Runner.run(tests()) { KotlinStandBinding(Broken()) }.summary()
         assertTrue("(sell): refusal check failed" in broken, broken)
+        val booth = Runner.run(tests()) { JavaBoothBinding(Booth.Broken()) }.summary()
+        assertTrue("(sell): refusal check failed" in booth, booth)
     }
 }

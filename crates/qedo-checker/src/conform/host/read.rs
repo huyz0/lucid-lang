@@ -1,59 +1,181 @@
 //! Reads declarations with the parser of each language.
-use super::{Gives, Host, Method};
+use super::{number, Gives, Host, Method, Param};
 use crate::conform::{attach::receiver, native::package, project};
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 use tree_sitter::Node;
 
 impl Host {
     /// Reads a type from the files that can declare it. `None` if they do not,
     /// or not exactly once.
     pub fn find(lang: &str, code: &[&str], name: &str) -> Result<Option<Self>, String> {
+        let mut files = Vec::new();
+        let mut names = Names::default();
+        for src in code {
+            let tree = project::parse(lang, src)?;
+            each(tree.root_node(), &mut |n| names.add(n, src));
+            files.push((*src, tree));
+        }
         let mut host = Self::default();
         let mut found = 0;
-        for src in code.iter().filter(|src| src.contains(name)) {
-            let tree = project::parse(lang, src)?;
-            let mut stack = vec![tree.root_node()];
-            while let Some(n) = stack.pop() {
-                stack.extend(n.named_children(&mut n.walk()));
-                let named = n
-                    .child_by_field_name("name")
-                    .is_some_and(|id| &src[id.byte_range()] == name);
+        // Go: a type that is defined by another one, which may be an interface.
+        let mut derived = false;
+        for (src, tree) in &files {
+            each(tree.root_node(), &mut |n| {
                 let is_struct = match n.kind() {
                     "struct_item" => true,
                     "type_spec" => n
                         .child_by_field_name("type")
-                        .is_some_and(|t| t.kind() != "interface_type"),
+                        .is_some_and(|t| t.kind() == "struct_type"),
                     "trait_item"
                     | "class_declaration"
                     | "abstract_class_declaration"
                     | "interface_declaration" => false,
                     _ => {
-                        if let Some(method) = method(lang, n, src, name) {
-                            let id = n.child_by_field_name("name").expect("a named method");
-                            host.methods
-                                .entry(src[id.byte_range()].to_owned())
-                                .or_default()
-                                .push(method);
+                        if let Some((called, method)) = method(lang, n, src, name, &names) {
+                            host.methods.entry(called).or_default().push(method);
                         }
-                        continue;
+                        return;
                     }
                 };
-                if named {
-                    found += 1;
-                    host.is_struct = is_struct;
-                    host.generic = n.named_children(&mut n.walk()).any(|child| {
-                        matches!(child.kind(), "type_parameters" | "type_parameter_list")
-                    });
-                    host.package = package(Path::new(&format!("_.{lang}")), src)?;
+                if field(n, "name", src) != Some(name) {
+                    return;
                 }
-            }
+                found += 1;
+                host.is_struct = is_struct;
+                derived = n
+                    .child_by_field_name("type")
+                    .is_some_and(|t| t.kind() != "interface_type");
+                host.generic = children(n)
+                    .into_iter()
+                    .filter(|child| {
+                        matches!(child.kind(), "type_parameters" | "type_parameter_list")
+                    })
+                    .flat_map(children)
+                    .any(|p| p.is_named() && !comment(p) && !src[p.byte_range()].contains('='));
+                host.package = package(Path::new(&format!("_.{lang}")), src).unwrap_or_default();
+            });
         }
+        // Interfaces have no methods of their own outside the declaration.
+        host.is_struct |= derived && !host.methods.is_empty();
         Ok((found == 1).then_some(host))
     }
 }
 
-/// The method of the type that `n` declares, if it is one.
-fn method(lang: &str, n: Node, src: &str, host: &str) -> Option<Method> {
+fn each(root: Node, visit: &mut impl FnMut(Node)) {
+    let mut stack = vec![root];
+    while let Some(n) = stack.pop() {
+        stack.extend(n.named_children(&mut n.walk()));
+        visit(n);
+    }
+}
+
+fn children(n: Node) -> Vec<Node> {
+    n.children(&mut n.walk()).collect()
+}
+
+fn field<'a>(n: Node, name: &str, src: &'a str) -> Option<&'a str> {
+    n.child_by_field_name(name)
+        .map(|child| &src[child.byte_range()])
+}
+
+fn comment(n: Node) -> bool {
+    matches!(n.kind(), "comment" | "line_comment" | "block_comment")
+}
+
+/// Code without comments, and without spaces except where they part words.
+fn text(n: Node, src: &str) -> String {
+    fn add(n: Node, src: &str, out: &mut String) {
+        if comment(n) {
+            return;
+        }
+        if n.child_count() > 0 {
+            for child in children(n) {
+                add(child, src, out);
+            }
+            return;
+        }
+        let word = |c: char| c.is_alphanumeric() || c == '_';
+        let token = &src[n.byte_range()];
+        if out.ends_with(word) && token.starts_with(word) {
+            out.push(' ');
+        }
+        out.push_str(token);
+    }
+    let mut out = String::new();
+    add(n, src, &mut out);
+    out
+}
+
+/// Types that the files declare by naming another type.
+#[derive(Default)]
+struct Names {
+    /// Other names for a type. `None` if one name stands for several.
+    same: BTreeMap<String, Option<String>>,
+    /// Go: types of their own that are Boolean below.
+    boolean: Vec<String>,
+}
+
+impl Names {
+    fn add(&mut self, n: Node, src: &str) {
+        let target = match n.kind() {
+            "type_alias" => n
+                .child_by_field_name("type")
+                .filter(|t| t.kind() != "identifier")
+                // Kotlin has the name in the field `type`.
+                .or_else(|| children(n).into_iter().rfind(|c| c.is_named())),
+            "type_item" => n.child_by_field_name("type"),
+            "type_alias_declaration" => n.child_by_field_name("value"),
+            "type_spec" if field(n, "type", src) == Some("bool") => {
+                let name = field(n, "name", src).unwrap_or_default();
+                return self.boolean.push(name.to_owned());
+            }
+            _ => return,
+        };
+        let name = field(n, "name", src).or_else(|| field(n, "type", src));
+        let (Some(name), Some(target)) = (name, target) else {
+            return;
+        };
+        let target = text(target, src);
+        let parameters = children(n)
+            .into_iter()
+            .find(|c| c.kind() == "type_parameters")
+            .map(|c| text(c, src));
+        if let Some(list) = &parameters {
+            // `type Result<T> = std::result::Result<T, Full>` is a usual `Result`.
+            let first = split(&list[1..list.len() - 1], ',')[0];
+            let first = first.split([':', '=']).next().unwrap_or_default();
+            if name == "Result" && target.contains(&format!("Result<{first},")) {
+                return;
+            }
+        }
+        // Others with type parameters may use them anywhere.
+        let target = parameters.is_none().then_some(target);
+        self.same
+            .entry(name.to_owned())
+            .and_modify(|seen| {
+                if *seen != target {
+                    *seen = None;
+                }
+            })
+            .or_insert(target);
+    }
+
+    /// The type that a name stands for.
+    fn resolve(&self, ty: &str) -> String {
+        let mut ty = ty.to_owned();
+        // Names can go round in circles only in code that does not compile.
+        for _ in 0..9 {
+            match self.same.get(&ty) {
+                Some(Some(target)) => ty = target.clone(),
+                _ => break,
+            }
+        }
+        ty
+    }
+}
+
+/// The method of the type that `n` declares, if it is one, and its name.
+fn method(lang: &str, n: Node, src: &str, host: &str, names: &Names) -> Option<(String, Method)> {
     if !matches!(
         n.kind(),
         "method_declaration"
@@ -68,10 +190,11 @@ fn method(lang: &str, n: Node, src: &str, host: &str) -> Option<Method> {
     {
         return None;
     }
-    let children: Vec<_> = n.children(&mut n.walk()).collect();
-    let has = |kind: &str| children.iter().any(|child| child.kind() == kind);
+    let called = field(n, "name", src)?;
+    let parts: Vec<_> = children(n).into_iter().filter(|c| !comment(*c)).collect();
+    let has = |kind: &str| parts.iter().any(|child| child.kind() == kind);
     let modifiers = |word: &str| {
-        children
+        parts
             .iter()
             .filter(|child| matches!(child.kind(), "modifiers" | "function_modifiers"))
             .any(|child| {
@@ -80,49 +203,131 @@ fn method(lang: &str, n: Node, src: &str, host: &str) -> Option<Method> {
                     .any(|w| w == word)
             })
     };
-    let text = |n: Node| compact(&src[n.byte_range()]);
+    let result = n.child_by_field_name("return_type");
     let gives = match lang {
-        "go" => go(n, src),
+        "go" => go(n.child_by_field_name("result"), src, names),
         "rs" if modifiers("async") => Gives::Async,
-        "rs" => n
-            .child_by_field_name("return_type")
-            .map_or(Gives::Nothing, |ty| rust(&text(ty))),
-        "kt" if modifiers("suspend") => Gives::Async,
+        "rs" => result.map_or(Gives::Nothing, |ty| rust(&text(ty, src), names)),
         "kt" => {
-            // The type follows the parameters. One before them is a receiver.
-            let after = children
+            let id = n.child_by_field_name("name")?;
+            let before = |c: &&Node| c.is_named() && c.end_byte() <= id.start_byte();
+            // `fun Int.put()` is called on a number.
+            if parts
                 .iter()
-                .skip_while(|child| child.kind() != "function_value_parameters");
-            let ty = after
+                .filter(before)
+                .any(|c| !matches!(c.kind(), "modifiers" | "type_parameters"))
+            {
+                return None;
+            }
+            // The type follows the parameters.
+            let ty = parts
+                .iter()
+                .skip_while(|c| c.kind() != "function_value_parameters")
                 .skip(1)
-                .find(|child| child.is_named() && child.kind() != "function_body");
-            let expression = children
-                .iter()
-                .find(|child| child.kind() == "function_body")
-                .is_some_and(|body| src[body.byte_range()].starts_with('='));
+                .find(|c| c.is_named() && c.kind() != "function_body");
+            let body = parts.iter().find(|c| c.kind() == "function_body");
             match ty {
-                Some(ty) => jvm(&text(*ty)),
-                None if expression => Gives::Undeclared,
+                _ if modifiers("suspend") => Gives::Async,
+                Some(ty) => jvm(&names.resolve(&text(*ty, src))),
+                None if body.is_some_and(|b| src[b.byte_range()].starts_with('=')) => {
+                    Gives::Undeclared
+                }
                 None => Gives::Nothing,
             }
         }
-        "java" => jvm(&text(n.child_by_field_name("type")?)),
-        _ => n
-            .child_by_field_name("return_type")
-            .map_or(Gives::Undeclared, |ty| {
-                typescript(text(ty).trim_start_matches(':'))
-            }),
+        "java" => jvm(&text(n.child_by_field_name("type")?, src)),
+        _ => {
+            // Callers see the signatures of an overloaded method, not its body.
+            let overloaded = n.kind() == "method_definition"
+                && children(n.parent()?).into_iter().any(|other| {
+                    other.kind() == "method_signature" && field(other, "name", src) == Some(called)
+                });
+            if overloaded {
+                return None;
+            }
+            if has("*") {
+                Gives::Other("a generator".to_owned())
+            } else {
+                result.map_or(Gives::Undeclared, |ty| {
+                    typescript(text(ty, src).trim_start_matches(':'), names)
+                })
+            }
+        }
     };
-    Some(Method {
+    let (params, changes) = params(lang, n, src, names);
+    let method = Method {
         gives,
-        changes: lang == "rs"
-            && n.child_by_field_name("parameters")
-                .and_then(|p| p.named_child(0))
-                .is_some_and(|p| {
-                    p.kind() == "self_parameter" && src[p.byte_range()].contains("mut ")
-                }),
+        changes,
         throws: has("throws"),
-    })
+        params,
+    };
+    Some((called.to_owned(), method))
+}
+
+/// The parameters without the object itself, and whether Rust changes that.
+fn params(lang: &str, n: Node, src: &str, names: &Names) -> (Vec<Param>, bool) {
+    let mut found: Vec<Param> = Vec::new();
+    let mut changes = false;
+    let list = n.child_by_field_name("parameters").or_else(|| {
+        children(n)
+            .into_iter()
+            .find(|c| c.kind() == "function_value_parameters")
+    });
+    let mut rest = false;
+    for p in list.map(children).unwrap_or_default() {
+        let ty = p.child_by_field_name("type").or_else(|| {
+            let mut parts = children(p).into_iter().filter(|c| c.is_named());
+            match p.kind() {
+                "parameter" => parts.nth(1),
+                "spread_parameter" => parts.find(|c| c.kind() != "modifiers"),
+                _ => None,
+            }
+        });
+        let ty = ty.map_or_else(String::new, |ty| text(ty, src));
+        let ty = names.resolve(ty.trim_start_matches(':'));
+        let pattern = p.child_by_field_name("pattern").map(|c| c.kind());
+        match p.kind() {
+            "self_parameter" => {
+                changes = children(p).iter().any(|c| c.kind() == "mutable_specifier");
+            }
+            // Kotlin: before and after a parameter.
+            "parameter_modifiers" => rest = src[p.byte_range()].contains("vararg"),
+            "=" => {
+                if let Some(last) = found.last_mut() {
+                    last.optional = true;
+                }
+            }
+            "parameter"
+            | "formal_parameter"
+            | "spread_parameter"
+            | "required_parameter"
+            | "optional_parameter"
+            | "parameter_declaration"
+            | "variadic_parameter_declaration"
+                if !matches!(pattern, Some("self" | "this")) =>
+            {
+                let param = Param {
+                    ty,
+                    optional: p.kind() == "optional_parameter"
+                        || p.child_by_field_name("value").is_some(),
+                    rest: std::mem::take(&mut rest)
+                        || pattern == Some("rest_pattern")
+                        || matches!(
+                            p.kind(),
+                            "spread_parameter" | "variadic_parameter_declaration"
+                        ),
+                };
+                let count = if lang == "go" {
+                    p.children_by_field_name("name", &mut p.walk()).count()
+                } else {
+                    1
+                };
+                found.extend(vec![param; count.max(1)]);
+            }
+            _ => {}
+        }
+    }
+    (found, changes)
 }
 
 /// The type that a method belongs to, without its type parameters.
@@ -136,7 +341,7 @@ fn owner<'a>(lang: &str, n: Node, src: &'a str) -> Option<&'a str> {
     } else {
         parent = parent.parent().filter(|spec| spec.kind() == "type_spec")?;
     }
-    let field = match parent.kind() {
+    let name = match parent.kind() {
         "impl_item" => "type",
         "trait_item"
         | "type_spec"
@@ -145,102 +350,162 @@ fn owner<'a>(lang: &str, n: Node, src: &'a str) -> Option<&'a str> {
         | "interface_declaration" => "name",
         _ => return None,
     };
-    let ty = parent.child_by_field_name(field)?;
-    Some(src[ty.byte_range()].split('<').next().unwrap_or_default())
+    field(parent, name, src)?.split('<').next()
 }
 
-/// A type without spaces, except where they part words.
-fn compact(ty: &str) -> String {
-    let mut out = String::new();
-    for word in ty.split_whitespace() {
-        let parts = |c: char| c.is_alphanumeric() || c == '_';
-        if out.ends_with(parts) && word.starts_with(parts) {
-            out.push(' ');
-        }
-        out.push_str(word);
-    }
-    out
-}
-
-fn go(n: Node, src: &str) -> Gives {
-    let Some(result) = n.child_by_field_name("result") else {
+fn go(result: Option<Node>, src: &str, names: &Names) -> Gives {
+    let Some(result) = result else {
         return Gives::Nothing;
     };
     let mut types = Vec::new();
     if result.kind() == "parameter_list" {
-        for p in result.named_children(&mut result.walk()) {
+        for p in children(result) {
             let Some(ty) = p.child_by_field_name("type") else {
                 continue;
             };
-            let names = p.children_by_field_name("name", &mut p.walk()).count();
-            types.extend(vec![&src[ty.byte_range()]; names.max(1)]);
+            let count = p.children_by_field_name("name", &mut p.walk()).count();
+            types.extend(vec![names.resolve(&text(ty, src)); count.max(1)]);
         }
     } else {
-        types.push(&src[result.byte_range()]);
+        types.push(names.resolve(&text(result, src)));
     }
-    let before = types.len().saturating_sub(1);
-    let plain = |ty: &str| {
-        matches!(ty, "string" | "byte" | "rune")
-            || ["int", "uint", "float"]
-                .iter()
-                .any(|kind| matches!(ty.strip_prefix(kind), Some("" | "8" | "16" | "32" | "64")))
+    let types: Vec<_> = types.iter().map(String::as_str).collect();
+    // A result that is not looked at must not be a yes or no.
+    let values = |rest: &[&str]| {
+        !rest.iter().any(|ty| {
+            let ty = ty.trim_start_matches('*');
+            matches!(ty, "bool" | "error") || names.boolean.iter().any(|b| b == ty)
+        })
     };
     match types.as_slice() {
-        [.., "bool", "error"] => Gives::BoolError(before - 1),
-        [.., "error"] => Gives::Error(before),
+        [rest @ .., "bool", "error"] if values(rest) => Gives::BoolError(rest.len()),
+        [rest @ .., "error"] if values(rest) => Gives::Error(rest.len()),
         ["bool"] => Gives::Bool,
-        [.., "bool"] => Gives::ValueBool(before),
-        all if all.iter().all(|ty| plain(ty)) => Gives::Nothing,
-        _ => Gives::Other(src[result.byte_range()].to_owned()),
+        [rest @ .., "bool"] if values(rest) => Gives::ValueBool(rest.len()),
+        all if all.iter().all(|ty| *ty == "string" || number(ty)) => Gives::Nothing,
+        _ => Gives::Other(text(result, src)),
     }
 }
 
-fn rust(ty: &str) -> Gives {
-    let (name, first) = match ty.split_once('<') {
-        Some((name, rest)) => (name, rest.split([',', '>']).next().unwrap_or_default()),
-        None => (ty, ""),
+/// The arguments of a generic type, or the parts of a union.
+fn split(list: &str, at: char) -> Vec<&str> {
+    let mut depth = 0;
+    let mut parts = Vec::new();
+    let mut from = 0;
+    let mut before = ' ';
+    for (i, c) in list.char_indices() {
+        match c {
+            '<' | '(' | '[' | '{' => depth += 1,
+            '>' if matches!(before, '-' | '=') => {}
+            '>' | ')' | ']' | '}' => depth -= 1,
+            _ if c == at && depth == 0 => {
+                parts.push(&list[from..i]);
+                from = i + 1;
+            }
+            _ => {}
+        }
+        before = c;
+    }
+    parts.push(&list[from..]);
+    parts
+}
+
+/// A type without parentheses around it.
+fn bare(mut ty: &str) -> &str {
+    while let Some(inner) = ty.strip_prefix('(').and_then(|t| t.strip_suffix(')')) {
+        if inner.is_empty() || split(inner, ',').len() > 1 {
+            break;
+        }
+        ty = inner;
+    }
+    ty
+}
+
+fn rust(ty: &str, names: &Names) -> Gives {
+    let other = || Gives::Other(ty.to_owned());
+    let resolved = names.resolve(bare(ty));
+    let resolved = bare(&resolved);
+    let (name, args) = match resolved.split_once('<') {
+        Some((name, args)) => (name, args.strip_suffix('>').unwrap_or(args)),
+        None => (resolved, ""),
     };
-    match (name.rsplit("::").next().unwrap_or_default(), first) {
-        ("Result", "bool") => Gives::ResultBool,
-        ("Result", _) => Gives::Result,
-        ("Option", "bool") => Gives::Other(ty.to_owned()),
-        ("Option", _) => Gives::Option,
-        ("bool", _) => Gives::Bool,
-        (
-            "()" | "String" | "&str" | "&'static str" | "i8" | "i16" | "i32" | "i64" | "i128"
-            | "isize" | "u8" | "u16" | "u32" | "u64" | "u128" | "usize" | "f32" | "f64",
-            _,
-        ) => Gives::Nothing,
-        _ => Gives::Other(ty.to_owned()),
+    let last = |name: &str| name.rsplit("::").next().unwrap_or_default().to_owned();
+    let value = names.resolve(bare(split(args, ',')[0]));
+    let value = bare(&value);
+    // A second answer below the first one, also in a tuple.
+    let answer = |ty: &str| {
+        let ty = names.resolve(bare(ty));
+        let name = last(ty.split('<').next().unwrap_or_default());
+        matches!(name.as_str(), "Result" | "Option") || ty == "bool"
+    };
+    let tuple = value.strip_prefix('(').and_then(|t| t.strip_suffix(')'));
+    let holds_answer = match tuple {
+        Some(parts) => split(parts, ',').into_iter().any(answer),
+        None => value != "bool" && answer(value),
+    };
+    match last(name).as_str() {
+        // One that the files declare with type parameters can hold anything.
+        "Result" | "Option" if holds_answer || names.same.contains_key(name) => other(),
+        "Result" if value == "bool" => Gives::ResultBool,
+        "Result" if value.is_empty() && !name.ends_with("fmt::Result") => other(),
+        "Result" => Gives::Result(!matches!(value, "" | "()")),
+        "Option" if value != "bool" => Gives::Option,
+        "bool" => Gives::Bool,
+        "()" | "String" | "&str" | "&'static str" => Gives::Nothing,
+        name if number(name) => Gives::Nothing,
+        _ => other(),
     }
 }
 
 fn jvm(ty: &str) -> Gives {
-    match ty {
+    let short = ty
+        .strip_prefix("java.lang.")
+        .or_else(|| ty.strip_prefix("kotlin."))
+        .unwrap_or(ty);
+    match short {
         "boolean" | "Boolean" => Gives::Bool,
-        "void" | "Unit" | "byte" | "short" | "int" | "long" | "char" | "float" | "double"
-        | "Byte" | "Short" | "Int" | "Integer" | "Long" | "Char" | "Character" | "Float"
-        | "Double" | "String" => Gives::Nothing,
+        "void" | "Unit" | "char" | "Char" | "Character" | "String" => Gives::Nothing,
+        _ if number(short) => Gives::Nothing,
         _ => Gives::Other(ty.to_owned()),
     }
 }
 
-fn typescript(ty: &str) -> Gives {
-    let inner = ty
-        .strip_prefix("Promise<")
-        .and_then(|rest| rest.strip_suffix('>'))
-        .unwrap_or(ty);
-    match inner {
-        "boolean" => Gives::Bool,
-        "void" | "undefined" | "number" | "bigint" | "string" => Gives::Nothing,
-        "any" | "unknown" => Gives::Undeclared,
-        _ => Gives::Other(ty.to_owned()),
+fn typescript(ty: &str, names: &Names) -> Gives {
+    let resolved = names.resolve(bare(ty));
+    let mut kinds: Vec<_> = split(bare(&resolved), '|')
+        .into_iter()
+        .flat_map(|part| {
+            let inner = bare(part)
+                .strip_prefix("Promise<")
+                .and_then(|rest| rest.strip_suffix('>'))
+                .unwrap_or(part);
+            split(&names.resolve(bare(inner)), '|')
+                .into_iter()
+                .map(|part| match bare(part) {
+                    "boolean" => Gives::Bool,
+                    "void" => Gives::Nothing,
+                    "any" | "unknown" => Gives::Undeclared,
+                    // A value or none can mean yes or no.
+                    "undefined" => Gives::Other(ty.to_owned()),
+                    part if part == "string" || number(part) => Gives::Nothing,
+                    _ => Gives::Other(ty.to_owned()),
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let first = kinds.remove(0);
+    if ty == "undefined" {
+        Gives::Nothing
+    } else if kinds.iter().any(|kind| *kind != first) {
+        Gives::Other(ty.to_owned())
+    } else {
+        first
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{super::Kind, *};
 
     fn gives(lang: &str, src: &str) -> Vec<(String, Gives)> {
         let host = Host::find(lang, &[src], "A").unwrap().unwrap();
@@ -281,11 +546,22 @@ mod tests {
             ("float32", Nothing),
             ("Coin", other("Coin")),
             ("interval", other("interval")),
+            ("(error, bool)", other("(error,bool)")),
+            ("(bool, bool)", other("(bool,bool)")),
+            ("(bool, int, error)", other("(bool,int,error)")),
+            ("(/* added */ bool, error)", BoolError(0)),
+            ("(*bool, error)", other("(*bool,error)")),
+            ("(*int, error)", Error(1)),
+            ("Alias", Bool),
+            ("(Alias, error)", BoolError(0)),
+            ("(Added, error)", other("(Added,error)")),
+            ("Added", other("Added")),
             ("*Coin", other("*Coin")),
-            ("(int, Coin)", other("(int, Coin)")),
+            ("(int, Coin)", other("(int,Coin)")),
         ];
-        let mut src = "package jar\ntype A struct{}\n".to_owned();
-        let mut interface = "package jar\ntype A interface {\n".to_owned();
+        let types = "package jar\ntype Alias = bool\ntype Added bool\n";
+        let mut src = format!("{types}type A struct{{}}\n");
+        let mut interface = format!("{types}type A interface {{\n");
         for (i, (result, _)) in results.iter().enumerate() {
             let name = char::from(b'a' + i as u8);
             src += &format!("func (x *A) {name}(n int) {result} {{ panic(0) }}\n");
@@ -303,8 +579,31 @@ mod tests {
             ("", Nothing),
             ("-> bool", Bool),
             ("-> ()", Nothing),
-            ("-> Result<(), Full>", Result),
-            ("-> std::io::Result<u8>", Result),
+            ("-> Result<(), Full>", Result(false)),
+            ("-> std::io::Result<u8>", Result(true)),
+            ("-> Result</* added */ bool, Full>", ResultBool),
+            ("-> Result<(bool), Full>", ResultBool),
+            ("-> Result<Alias, Full>", ResultBool),
+            ("-> Result<(u8, i64), Full>", Result(true)),
+            (
+                "-> Result<(i64, Alias), Full>",
+                other("Result<(i64,Alias),Full>"),
+            ),
+            (
+                "-> Option<(Option<u8>, i64)>",
+                other("Option<(Option<u8>,i64)>"),
+            ),
+            ("-> std::fmt::Result", Result(false)),
+            (
+                "-> Result<Result<bool, Full>, Full>",
+                other("Result<Result<bool,Full>,Full>"),
+            ),
+            (
+                "-> Option<Result<(), Full>>",
+                other("Option<Result<(),Full>>"),
+            ),
+            ("-> Alias", Bool),
+            ("-> (bool)", Bool),
             ("-> Result< bool, Full>", ResultBool),
             ("-> anyhow::Result<bool>", ResultBool),
             ("-> Option<Coin>", Option),
@@ -314,8 +613,9 @@ mod tests {
             ("-> Coin", other("Coin")),
             ("-> Vec<bool>", other("Vec<bool>")),
         ];
-        let mut inherent = "pub struct A;\nimpl A {\n".to_owned();
-        let mut contract = "trait A {\n".to_owned();
+        let alias = "type Alias = bool;\n";
+        let mut inherent = format!("{alias}pub struct A;\nimpl A {{\n");
+        let mut contract = format!("{alias}trait A {{\n");
         for (i, (result, _)) in results.iter().enumerate() {
             let name = char::from(b'a' + i as u8);
             inherent += &format!("pub fn {name}(&self) {result} {{ todo!() }}\n");
@@ -333,7 +633,8 @@ mod tests {
         use Gives::*;
         let java = "class A { boolean a() { return true; } void b() {} int c() { return 1; }
             Coin d() { return null; } Boolean e() { return true; } static String f() { return null; }
-            int[] g() { return null; } }";
+            int[] g() { return null; } java.lang.Boolean h() { return true; }
+            /* said no */ boolean i() { return true; } }";
         check(
             "java",
             java,
@@ -345,11 +646,15 @@ mod tests {
                 Bool,
                 Nothing,
                 other("int[]"),
+                Bool,
+                Bool,
             ],
         );
         let kotlin = "class A {\n fun a(): Boolean = true\n fun b() {}\n fun c() = 3\n \
             suspend fun d(): Boolean = true\n fun e(): Unit {}\n fun f(): Boolean? = null\n \
-            fun <T> g(): List<T> = listOf()\n fun Int.h() {}\n fun i(n: Int): Long { return 1 }\n}\n";
+            fun <T> g(): List<T> = listOf()\n fun Int.a() {}\n fun i(n: Int): Long { return 1 }\n \
+            fun j(): /* c */ kotlin.Boolean = true\n fun k() // adds\n {\n }\n \
+            fun l(): Alias = true\n}\ntypealias Alias = Boolean\n";
         check(
             "kt",
             kotlin,
@@ -362,7 +667,9 @@ mod tests {
                 other("Boolean?"),
                 other("List<T>"),
                 Nothing,
+                Bool,
                 Nothing,
+                Bool,
             ],
         );
     }
@@ -372,7 +679,11 @@ mod tests {
         use Gives::*;
         let src = "export class A { a(): boolean { return true } async b(): Promise<void> {}
             c() {} d(): Promise<boolean> { return e } e(): number { return 1 }
-            f(): boolean | undefined { return } g(): unknown {} h(): Coin { return c } }";
+            f(): boolean | undefined { return } g(): unknown {} h(): Coin { return c }
+            i(): boolean | Promise<boolean> { return e } j(): /* c */ Alias { return e }
+            k(): Promise<Alias | string> { return e } *l() {} m(): number | string { return 1 }
+            n(): undefined {} o(): (boolean) { return e } p(): number | undefined { return 1 } }
+            type Alias = boolean;";
         check(
             "ts",
             src,
@@ -385,6 +696,14 @@ mod tests {
                 other("boolean|undefined"),
                 Undeclared,
                 other("Coin"),
+                Bool,
+                Bool,
+                other("Promise<Alias|string>"),
+                other("a generator"),
+                Nothing,
+                Nothing,
+                Bool,
+                other("number|undefined"),
             ],
         );
         let src = "interface A { a(): boolean; b(n: number): void }";
@@ -406,15 +725,19 @@ mod tests {
         .unwrap();
         assert!(host.is_struct && !host.generic);
         assert_eq!(host.package.as_deref(), Some("jar"));
-        assert_eq!(host.method("Take"), Ok(None));
-        assert_eq!(host.method("Put").unwrap().unwrap().gives, Gives::Nothing);
-        assert_eq!(host.method("Get").unwrap().unwrap().gives, Gives::Bool);
+        let gives = |name: &str| host.method(name, &[]).unwrap().map(|m| m.gives.clone());
+        assert_eq!(gives("Take"), None);
+        assert_eq!(gives("Put"), Some(Gives::Nothing));
+        assert_eq!(gives("Get"), Some(Gives::Bool));
         for (lang, src, is_struct, generic) in [
             ("go", "type A interface{ M() }", false, false),
-            ("go", "type A int", true, false),
+            ("go", "type A int; func (a *A) M() {}", true, false),
+            ("go", "type A B; type B interface{}", false, false),
             ("go", "type A[T any] struct{}", true, true),
             ("rs", "trait A {}", false, false),
             ("rs", "struct A<'a>(&'a str);", true, true),
+            ("rs", "trait A<T> {}", false, true),
+            ("rs", "trait A<T = i64> {}", false, false),
             ("java", "class A {}", false, false),
             ("kt", "class A<T>", false, true),
             ("ts", "abstract class A {}", false, false),
@@ -431,21 +754,107 @@ mod tests {
 
         let rust = "struct A; impl A { fn a(&mut self) {} fn b(&self) {} fn c(self) {} }";
         let host = find("rs", &[rust]).unwrap();
-        let changes = |name| host.method(name).unwrap().unwrap().changes;
+        let changes = |name| host.methods(name)[0].changes;
         assert_eq!(
             [changes("a"), changes("b"), changes("c")],
             [true, false, false]
         );
+    }
 
-        let java =
-            "class A { void a() throws Full {} void b() {} boolean b(int n) { return true; } \
-                    void c() {} void c(int n) {} }";
-        let host = find("java", &[java]).unwrap();
-        assert!(host.method("a").unwrap().unwrap().throws);
-        assert!(!host.method("c").unwrap().unwrap().throws);
+    #[test]
+    fn a_call_means_the_method_that_takes_its_arguments() {
+        use Kind::*;
+        let find = |lang: &str, src: &str| Host::find(lang, &[src], "A").unwrap().unwrap();
+        let takes = |lang: &str, params: &str, args: &[Kind]| {
+            let src = match lang {
+                "go" => format!("type A interface {{ m({params}) }}"),
+                "rs" => format!("trait A {{ fn m(&self, {params}); }}"),
+                "java" => format!("interface A {{ void m({params}); }}"),
+                "kt" => format!("interface A {{ fun m({params}) }}"),
+                _ => format!("interface A {{ m({params}): void }}"),
+            };
+            let host = find(lang, &src);
+            host.method("m", args).unwrap().is_some()
+        };
+        for (lang, params, args, fits) in [
+            ("go", "", &[][..], true),
+            ("go", "", &[Int], false),
+            ("go", "a, b int", &[Int, Int], true),
+            ("go", "a, b int", &[Int], false),
+            ("go", "int, bool", &[Int, Bool], true),
+            ("go", "int, bool", &[Bool, Int], false),
+            ("go", "string", &[Int], false),
+            ("go", "a ...int", &[], true),
+            ("go", "a ...int", &[Int, Int], true),
+            ("go", "a ...int", &[Int, Bool], false),
+            ("go", "a Coin", &[Int], true),
+            ("rs", "a: i64, b: bool", &[Int, Bool], true),
+            ("rs", "a: &str", &[Bool], false),
+            (
+                "java",
+                "final int a, boolean... b",
+                &[Int, Bool, Bool],
+                true,
+            ),
+            ("java", "String a", &[Int], false),
+            ("java", "/* c */ long a", &[Int], true),
+            ("java", "T a", &[Bool], true),
+            ("kt", "a: Int, b: Boolean = true", &[Int], true),
+            ("kt", "a: Int, b: Boolean = true", &[Int, Bool], true),
+            ("kt", "a: Int, b: Boolean = true", &[], false),
+            ("kt", "vararg a: Int, b: Boolean = true", &[Int, Int], true),
+            ("kt", "a: Char", &[Int], false),
+            ("ts", "a: number, b?: boolean", &[Int], true),
+            ("ts", "a: number, b?: boolean", &[Int, Bool, Int], false),
+            ("ts", "this: A, ...a: any", &[Int, Bool], true),
+            ("ts", "a: string", &[Bool], false),
+        ] {
+            assert_eq!(takes(lang, params, args), fits, "{lang} {params} {args:?}");
+        }
+        let ts = "class A { m(a: number, b = 3): void {} }";
+        assert!(find("ts", ts).method("m", &[Int]).unwrap().is_some());
+
+        let java = "class A { void a() throws Full {} void b() {} boolean b(int n) { return true; }
+                    void c(int n) {} void c(long n) {} int d(int n) { return 1; } void d(long n) {}
+                    boolean e(Coin c) { return true; } boolean e(T c) throws Full { return true; } }";
+        let host = find("java", java);
+        let gives = |name: &str, args: &[Kind]| host.method(name, args).unwrap().unwrap();
+        assert!(gives("a", &[]).throws && !gives("b", &[]).throws);
+        assert_eq!(gives("b", &[]).gives, Gives::Nothing);
+        assert_eq!(gives("b", &[Int]).gives, Gives::Bool);
+        assert_eq!(gives("c", &[Int]).gives, Gives::Nothing);
+        assert_eq!(gives("d", &[Int]).gives, Gives::Nothing);
         assert_eq!(
-            host.method("b").unwrap_err(),
-            "there are several methods called b with different results"
+            host.method("e", &[Int]).unwrap_err(),
+            "has several methods called e with different results"
         );
+        // Callers do not see the declaration that has the body.
+        let ts = "class A { m(a: number): boolean; m(a: string): void; m(a: any): any {} }";
+        let host = find("ts", ts);
+        assert_eq!(host.methods("m").len(), 2);
+        assert_eq!(
+            host.method("m", &[Int]).unwrap().unwrap().gives,
+            Gives::Bool
+        );
+    }
+
+    #[test]
+    fn other_names_for_types() {
+        let rust = |types: &str, result: &str| {
+            let src = format!("{types} trait A {{ fn a(&self) -> {result}; }}");
+            gives("rs", &src).remove(0).1
+        };
+        let own = "type Result<T> = std::result::Result<T, Full>;";
+        assert_eq!(rust(own, "Result<bool>"), Gives::ResultBool);
+        assert_eq!(rust(own, "Result<()>"), Gives::Result(false));
+        let odd = "type Result<E> = std::result::Result<bool, E>;";
+        assert_eq!(rust(odd, "Result<Full>"), other("Result<Full>"));
+        let whole = "type Answer = Result<bool, Full>;";
+        assert_eq!(rust(whole, "Answer"), Gives::ResultBool);
+        assert_eq!(rust("", "Result"), other("Result"));
+        // One name for two types says nothing.
+        let two = "mod a { type B = bool; } mod b { type B = i64; }";
+        assert_eq!(rust(two, "B"), other("B"));
+        assert_eq!(rust("type B = C; type C = B;", "B"), other("B"));
     }
 }

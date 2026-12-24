@@ -51,4 +51,12 @@ class Booth {
   void spill() {
     cups = 0;
   }
+
+  /** Buggy: a mistake in the code is not a refusal. */
+  static class Broken extends Booth {
+    @Override
+    int sell() {
+      return observe()[0] == 0 ? "".charAt(0) : super.sell();
+    }
+  }
 }
