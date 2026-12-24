@@ -131,20 +131,28 @@ rule, and 2 otherwise.
 The proof reads rules of the form `always`, `never`, `for each … always` and
 `conserved`, with `was` for the state before a step, rules about the initial
 state only, and [`refines`](refinement.md). It covers variables of
-every type, actions, processes with steps, crashes and restarts, and channels
-with all their options. Counts and
+every type, actions, processes with steps, crashes and restarts, timers, and
+channels with all their options. Counts and
 sums can go over any number of copies.
 
 It does not cover:
 
 - rules about what is possible or what happens later, and event patterns
-- pools and timers
+- pools, and timers with a type that starts above 0 or leaves out a number on
+  the way down to it
 - monitors, and with one in the model, `no step fails`
-- `for` in a step over a set of any size, or over values whose order depends on
-  the state (`for i in {x, y}`), and a count or sum of any size that
-  depends on the name of a quantifier
-- `explore only where`, `max depth` and the bound of `int`, which it ignores. Numbers have no
-  largest value, so it does not report one that is too large for the checker.
+- `powerset` of a set without a known list of at most 16 possible members, such
+  as a range with ends that are not numbers (`0..x`), or the copies of an actor
+  with a swept count
+- a list built from another value (`[i for i in s]`) with a length that depends
+  on the state, or from a set without a known list of at most 64 possible
+  members and their order
+- `for` in a step over a set of any size, or over values in an order that depends
+  on the state, such as `{x, y}` where both can be any `int`
+- a count or sum of any size that depends on the name of a quantifier
+- `explore only where`, `max depth` and the bound of `int`, which it ignores.
+  Numbers have no largest value, so it does not report one that is too large for
+  the checker.
   A proof holds without them, so it covers more states than `qedo check`.
 
 The command names the line for anything else that it cannot translate.

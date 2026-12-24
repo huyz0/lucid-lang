@@ -1634,7 +1634,8 @@ action D:
     r = 0
 refines \"simple.qed\" where v means w, u means x, s means t, p means q, o means r, m means k
 ";
-    assert_eq!(refines(simple, detailed), Ok([true, true]));
+    let failed = |detailed: &str| failures(simple, detailed);
+    assert_eq!(failed(detailed), [""; 0]);
     for (text, other) in [
         ("w = x", "w = 1 - w"),
         ("k[0] = 3", "k[1] = 3"),
@@ -1644,6 +1645,10 @@ refines \"simple.qed\" where v means w, u means x, s means t, p means q, o means
         ("r = 0", "r = 1 - x if t == {} else 1"),
     ] {
         let wrong = detailed.replace(text, other);
-        assert_eq!(refines(simple, &wrong), Ok([true, false]), "{other}");
+        assert_eq!(
+            failed(&wrong),
+            ["each step is a step of simple.qed"],
+            "{other}"
+        );
     }
 }

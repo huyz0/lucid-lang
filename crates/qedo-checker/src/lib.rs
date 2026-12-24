@@ -23,6 +23,8 @@ pub mod cli;
 pub mod column;
 pub mod compile;
 pub mod conform;
+#[cfg(any(not(target_family = "wasm"), feature = "debugger"))]
+pub mod debug;
 #[cfg(unix)]
 pub mod disk;
 pub mod eval;

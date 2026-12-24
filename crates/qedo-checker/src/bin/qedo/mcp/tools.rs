@@ -1,10 +1,13 @@
 //! What an agent can do: check a model, walk through it, prove it for every
 //! size, compare logs with it and read about the language.
 use super::guide;
-use crate::expressions::{compile, constants, fits, whole, Expressions};
 use qedo_checker::{
     cli::{progress_line, Gate},
-    explore::{self, Options},
+    debug::{
+        expressions::{compile, constants, fits, whole, Expressions},
+        mistakes,
+    },
+    explore::{self, LoadFn, Options},
     ir::Model,
     report::{changes, render},
     walk, Report, Verdict,
@@ -226,11 +229,6 @@ impl Job {
 /// The longest `timeout` of `prove`, in seconds.
 const LONGEST: u64 = 3600;
 
-fn mistakes(source: &str, diagnostics: &[qedo_core::Diagnostic]) -> String {
-    let all: Vec<_> = diagnostics.iter().map(|d| d.render(source)).collect();
-    format!("The model has mistakes.\n\n{}", all.join("\n\n"))
-}
-
 fn check(job: &Job) -> Outcome {
     known(
         job,
@@ -390,10 +388,11 @@ fn explore(job: &Job) -> Outcome {
     })?;
     let show = job.texts("show")?;
     let index = job.number("start", 0)?.unwrap_or(0) as usize;
-    let mut models = compile(&path, &source).map_err(|d| mistakes(&source, &d))?;
+    let load: LoadFn = Arc::new(crate::loader(&path));
+    let mut models = compile(&source, Some(&load)).map_err(|d| mistakes(&source, &d))?;
     let mut shown = None;
     if !show.is_empty() {
-        let (expressions, with) = Expressions::add(&path, &source, &show, None)
+        let (expressions, with) = Expressions::add(&source, Some(&load), &show, None)
             .map_err(|why| format!("mistake in `show`: {why}"))?;
         shown = Some(expressions);
         models = with;

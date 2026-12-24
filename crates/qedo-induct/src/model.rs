@@ -2,11 +2,12 @@
 
 use crate::value::Ty;
 use qedo_core::ast::{
-    self, ActionDecl, ActorItem, CheckItem, DefDecl, Expr, ExprKind, Handler, ItemKind,
-    Multiplicity, Stmt, TypeDef, TypeExpr, VarDecl,
+    self, ActionDecl, ActorItem, CheckItem, DefDecl, Expr, ExprKind, Handler, Init, ItemKind,
+    Multiplicity, Stmt, TypeDef, TypeExpr, TypeKind, VarDecl,
 };
 use qedo_core::modules::can_list;
 use qedo_core::{LineIndex, Span};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 /// Why a model, or one of its rules, is out of reach.
@@ -19,7 +20,9 @@ pub struct Stop {
 pub struct Actor<'a> {
     pub name: &'a str,
     pub copies: &'a Multiplicity,
-    pub vars: Vec<&'a VarDecl>,
+    /// With the timers, which are `none` or the time that is left.
+    pub vars: Vec<Cow<'a, VarDecl>>,
+    pub timers: Vec<&'a str>,
     pub defs: BTreeMap<&'a str, &'a DefDecl>,
     pub actions: Vec<&'a ActionDecl>,
     pub process: Option<&'a [Stmt]>,
@@ -303,6 +306,7 @@ impl<'a> Model<'a> {
             name: &a.name.name,
             copies: &a.multiplicity,
             vars: vec![],
+            timers: vec![],
             defs: BTreeMap::new(),
             actions: vec![],
             process: None,
@@ -323,13 +327,28 @@ impl<'a> Model<'a> {
         }
         for item in &a.items {
             match item {
-                ActorItem::Var(v) => actor.vars.push(v),
+                ActorItem::Var(v) => actor.vars.push(Cow::Borrowed(v)),
                 ActorItem::Def(d) => {
                     actor.defs.insert(&d.name.name, d);
                 }
                 ActorItem::Action(a) => actor.actions.push(a),
                 ActorItem::Process { body, .. } => actor.process = Some(body),
-                ActorItem::Timer { span, .. } => return Err(self.stop(*span, "timers")),
+                ActorItem::Timer { name, ty, span } => {
+                    actor.timers.push(&name.name);
+                    let none = Expr {
+                        kind: ExprKind::None,
+                        span: *span,
+                    };
+                    actor.vars.push(Cow::Owned(VarDecl {
+                        name: name.clone(),
+                        ty: TypeExpr {
+                            kind: TypeKind::Optional(Box::new(ty.clone())),
+                            span: *span,
+                        },
+                        init: Some(Init::Value(none)),
+                        span: *span,
+                    }));
+                }
                 ActorItem::Handler(h) => actor.handlers.push(h),
                 ActorItem::Ignore { messages, .. } => actor.ignored.extend(messages),
                 ActorItem::Defer { span, .. } => return Err(self.stop(*span, "`defer`")),

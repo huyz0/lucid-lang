@@ -1176,6 +1176,13 @@ impl<'a> Compiler<'a> {
                     }
                     ast::ActorItem::Timer { name, ty, .. } => {
                         let t = self.ty(ty).unwrap_or(Ty::Range(0, 0));
+                        if self.actor_scopes[id].vars.contains_key(&name.name) {
+                            self.error(
+                                name.span,
+                                format!("`{}` is declared more than once", name.name),
+                            );
+                            continue;
+                        }
                         if !counts_down(&t) {
                             self.error(
                                 ty.span,

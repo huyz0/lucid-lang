@@ -412,7 +412,7 @@ fn same_condition(name: &str, condition: &str) -> String {
 
 /// Every type that the model writes down for its variables, channels,
 /// parameters of actions and other types.
-fn types<'a>(m: &Model<'a>) -> Vec<&'a TypeExpr> {
+fn types<'m>(m: &'m Model) -> Vec<&'m TypeExpr> {
     let mut all = vec![];
     for name in m.names.values() {
         match name {
@@ -426,7 +426,8 @@ fn types<'a>(m: &Model<'a>) -> Vec<&'a TypeExpr> {
         }
     }
     let own = m.actors.iter().flat_map(|a| &a.vars);
-    all.extend(m.vars.iter().chain(own).map(|v| &v.ty));
+    all.extend(m.vars.iter().map(|v| &v.ty));
+    all.extend(own.map(|v| &v.ty));
     all.extend(m.channels.iter().map(|c| c.message));
     let own = m.actors.iter().flat_map(|a| &a.actions);
     let params = m.actions.iter().chain(own).flat_map(|a| &a.params);

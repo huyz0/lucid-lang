@@ -43,9 +43,6 @@ mod dap;
 #[path = "qedo/export.rs"]
 mod export;
 #[cfg(not(target_family = "wasm"))]
-#[path = "qedo/expressions.rs"]
-mod expressions;
-#[cfg(not(target_family = "wasm"))]
 #[path = "qedo/flow.rs"]
 mod flow;
 #[cfg(not(target_family = "wasm"))]

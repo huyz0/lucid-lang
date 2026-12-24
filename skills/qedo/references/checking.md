@@ -53,7 +53,7 @@ Checking "Two transfers"
 
 ## Proofs for every size
 
-`qedo induct` proves `always`, `never` and `conserved` rules by induction, for any number of copies when `check:` sweeps the count. `NOT PROVED` shows a step from a state that may never occur. Do not report it as a bug: run `qedo check` first. If the rule holds there, add a rule that excludes the state shown, usually one that ties a variable to where the processes are, such as `always (all p in Worker: (p is at critical) == (holder == p))`. A rule can also exclude messages, such as `always (all c in Client: Refused not in inbox[c])`. Pools, timers and liveness are not covered.
+`qedo induct` proves `always`, `never` and `conserved` rules by induction, for any number of copies when `check:` sweeps the count. `NOT PROVED` shows a step from a state that may never occur. Do not report it as a bug: run `qedo check` first. If the rule holds there, add a rule that excludes the state shown, usually one that ties a variable to where the processes are, such as `always (all p in Worker: (p is at critical) == (holder == p))`. A rule can also exclude messages, such as `always (all c in Client: Refused not in inbox[c])`. Pools and liveness are not covered.
 
 ## A second opinion from TLC
 

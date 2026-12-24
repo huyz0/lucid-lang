@@ -590,7 +590,7 @@ check:
 
 The explicit engine is the reference: every other engine is tested against it on a shared corpus of models.
 
-*Implementation status:* `qedo induct` proves invariants, step rules, the absence of runtime errors and the absence of deadlock for every value of the swept constants ([induction.md](induction.md)). It looks one step back (k = 1) and does not cover pools or timers yet.
+*Implementation status:* `qedo induct` proves invariants, step rules, the absence of runtime errors and the absence of deadlock for every value of the swept constants ([induction.md](induction.md)). It looks one step back (k = 1) and does not cover pools yet.
 
 ### 8.3 Symmetry, stated precisely
 

@@ -1,6 +1,8 @@
 //! The steps of a model: every path through every action and process step.
 
-use crate::expr::{is_none, part, short, some, sort, width, Cx, Duty, Env, State, LONGEST, R};
+use crate::expr::{
+    exists, is_none, part, short, some, sort, width, Cx, Duty, Env, State, LONGEST, R,
+};
 use crate::model::{Actor, Channel, Model, Name};
 use crate::smt;
 use crate::value::{Ty, Val};
@@ -543,6 +545,13 @@ impl<'a> System<'a> {
                     if let Some(p) = &self.codes[a] {
                         set(&mut path, &position, &p.entry.to_string());
                     }
+                    for var in &actor.vars {
+                        if actor.timers.contains(&var.name.name.as_str()) {
+                            let ty = run.cx.ty(&var.ty)?;
+                            let key = format!("{}.{}", actor.name, var.name.name);
+                            set(&mut path, &key, &run.cx.none(&ty));
+                        }
+                    }
                     for name in names {
                         run.reset(self, a, name, &me, &mut path)?;
                     }
@@ -550,6 +559,7 @@ impl<'a> System<'a> {
                 }
             }
         }
+        run.tick(start("time passes".into()))?;
         for channel in &run.cx.m.channels {
             if channel.lossy {
                 run.fault(channel, false, start(String::new()))?;
@@ -1002,14 +1012,18 @@ impl<'a> Run<'_, 'a> {
         env.locals = locals.clone();
         let result = part(self.cx, &env);
         for duty in std::mem::take(&mut self.cx.duties) {
-            self.checks.push(Check {
-                path: path.clone(),
-                duty: duty.clone(),
-            });
-            path.cond.push(match self.cx.strict {
+            let known = match self.cx.strict {
                 true => duty.cond,
-                false => duty.sure,
-            });
+                false => {
+                    let sure = duty.sure.clone();
+                    let path = path.clone();
+                    self.checks.push(Check { path, duty });
+                    sure
+                }
+            };
+            if known != "true" {
+                path.cond.push(known);
+            }
         }
         result
     }
@@ -1202,6 +1216,14 @@ impl<'a> Run<'_, 'a> {
                 path.state.insert(key, term);
                 path.touched.extend(touched);
             }
+            StmtKind::StartTimer { timer, duration } => {
+                let (key, term, touched) = self.eval(path, locals, |cx, env| {
+                    cx.int(env, duration)?;
+                    assign(cx, env, timer, AssignOp::Set, duration, s.span)
+                })?;
+                path.state.insert(key, term);
+                path.touched.extend(touched);
+            }
             StmtKind::Send { message, channel } => self.send(path, locals, message, channel)?,
             StmtKind::Broadcast { message, channel } => {
                 self.broadcast(path, locals, message, channel, s.span)?
@@ -1209,6 +1231,80 @@ impl<'a> Run<'_, 'a> {
             _ => return self.cx.stop(s.span, "this statement"),
         }
         Ok(true)
+    }
+
+    /// Every timer that still has time left has one less, in one step.
+    fn tick(&mut self, mut path: Path) -> R<()> {
+        let mut any = vec![];
+        for (a, actor) in self.cx.m.actors.iter().enumerate() {
+            if actor.timers.is_empty() {
+                continue;
+            }
+            let copies = self.cx.copies(a)?;
+            for var in &actor.vars {
+                let name = var.name.name.as_str();
+                if !actor.timers.contains(&name) {
+                    continue;
+                }
+                let Ty::Opt(time) = self.cx.ty(&var.ty)? else {
+                    unreachable!("a timer can be `none`");
+                };
+                let key = format!("{}.{name}", actor.name);
+                // Time passes one by one, so nothing below 0 or left out.
+                match &*time {
+                    Ty::Int => {}
+                    Ty::Range(lo, _) if smt::less("<=", lo, "0") == "true" => {}
+                    Ty::OneOf {
+                        names: false,
+                        items,
+                    } if items.iter().all(|i| {
+                        let next = |n: i64| n <= 0 || items.contains(&(n - 1).to_string());
+                        smt::number(i).is_some_and(next)
+                    }) => {}
+                    _ => {
+                        return self
+                            .cx
+                            .stop(var.span, "a timer that cannot count down to 0")
+                    }
+                }
+                let old = path.state[&key].clone();
+                let runs = |id: &str| {
+                    let left = smt::select(&old, id);
+                    let more = smt::less(">", &some(&left), "0");
+                    smt::and([smt::not(&is_none(&left)), more])
+                };
+                any.push(match &copies.items {
+                    Some(items) => smt::or(
+                        items
+                            .iter()
+                            .map(|(id, _)| smt::and([copies.has(id), runs(id)])),
+                    ),
+                    None => exists(
+                        &copies.var,
+                        "Int",
+                        &smt::and([copies.cond.clone(), runs(&copies.var)]),
+                    ),
+                });
+                let less = |id: &str| {
+                    let left = smt::select(&old, id);
+                    let less = format!("(some {})", smt::math("-", &some(&left), "1"));
+                    smt::ite(&runs(id), &less, &left)
+                };
+                let new = match &copies.items {
+                    Some(items) => items.iter().fold(old.clone(), |new, (id, _)| {
+                        path.touched.push(("Int".into(), id.clone()));
+                        smt::store(&new, id, &less(id))
+                    }),
+                    None => format!("(lambda (({} Int)) {})", copies.var, less(&copies.var)),
+                };
+                path.state.insert(key, new);
+            }
+        }
+        if !any.is_empty() {
+            path.cond.push(smt::or(any));
+            self.done.push(path);
+        }
+        Ok(())
     }
 
     /// Gives a variable of a copy one of its initial values.
