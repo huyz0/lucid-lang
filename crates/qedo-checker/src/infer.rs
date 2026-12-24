@@ -349,8 +349,18 @@ fn same_kind(m: &Model, a: &Value, b: &Value) -> bool {
     }
 }
 
+/// The element of `S` for a copy of an `actor A in S`, and `v` itself for
+/// any other value.
+fn element(m: &Model, v: &Value) -> Value {
+    let key = match v {
+        Value::Actor(a, c) => m.actors[*a as usize].keys.as_ref().map(|k| &k[*c as usize]),
+        _ => None,
+    };
+    key.unwrap_or(v).clone()
+}
+
 /// Whether every value of type `t` matches one of the patterns.
-pub fn always_match(t: Option<&Ty>, pats: &[Pat]) -> bool {
+pub fn always_match(m: &Model, t: Option<&Ty>, pats: &[Pat]) -> bool {
     let takes_all = |p: &Pat| matches!(p, Pat::Any | Pat::Bind(_));
     let named = |name: &Sym| {
         pats.iter().any(|p| match p {
@@ -358,24 +368,38 @@ pub fn always_match(t: Option<&Ty>, pats: &[Pat]) -> bool {
             _ => false,
         })
     };
+    let taken = |v: &Value| match v {
+        Value::Sym(x) | Value::Variant(x, _) => named(x),
+        _ => false,
+    };
     pats.iter().any(takes_all)
         || match t {
             Some(Ty::Union(xs)) => xs.iter().all(|(x, _)| named(x)),
-            Some(Ty::OneOf(s)) => s.iter().all(|v| matches!(v, Value::Sym(x) if named(x))),
+            Some(Ty::OneOf(s)) => s.iter().all(|v| taken(&element(m, v))),
+            // A copy of an `actor A in S` matches like its element of `S`.
+            Some(Ty::Actor { actor, .. }) => {
+                let keys = m.actors[*actor as usize].keys.as_ref();
+                keys.is_some_and(|k| k.iter().all(taken))
+            }
             _ => false,
         }
 }
 
 /// Whether a value of type `t` may match pattern `p`. Only the names of
 /// variants are looked at.
-pub fn may_match(t: &Ty, p: &Pat) -> bool {
+pub fn may_match(m: &Model, t: &Ty, p: &Pat) -> bool {
     let Pat::Variant(name, fields) = p else {
         return true;
     };
     match t {
-        Ty::Optional(t) => may_match(t, p),
+        Ty::Optional(t) => may_match(m, t, p),
         Ty::OneOf(s) => {
-            let named = |v: &Value| matches!(v, Value::Sym(x) | Value::Variant(x, _) if x == name);
+            let named = |v: &Value| match v {
+                Value::Sym(x) | Value::Variant(x, _) => x == name,
+                // It may stand for its element, as below.
+                Value::Actor(a, _) => m.actors[*a as usize].keys.is_some(),
+                _ => false,
+            };
             // A constant can be empty for one of the checked sizes.
             s.is_empty() || s.iter().any(named)
         }
@@ -383,7 +407,7 @@ pub fn may_match(t: &Ty, p: &Pat) -> bool {
             x == name
                 && fields
                     .iter()
-                    .all(|(i, p)| ts.get(*i).is_none_or(|(_, t)| may_match(t, p)))
+                    .all(|(i, p)| ts.get(*i).is_none_or(|(_, t)| may_match(m, t, p)))
         }),
         // A copy of an `actor A in S` stands for its element of `S`.
         Ty::Actor { .. } => true,
@@ -491,9 +515,9 @@ mod tests {
         };
         let one = Ty::Union(Arc::new(vec![all[0].clone()]));
         let (a, b) = (all[0].0, all[1].0);
-        assert!(always_match(Some(&one), &[Pat::Variant(a, vec![])]));
-        assert!(!always_match(Some(&one), &[Pat::Variant(b, vec![])]));
-        assert!(!always_match(None, &[Pat::Variant(a, vec![])]));
-        assert!(always_match(None, &[Pat::Any]));
+        assert!(always_match(&m, Some(&one), &[Pat::Variant(a, vec![])]));
+        assert!(!always_match(&m, Some(&one), &[Pat::Variant(b, vec![])]));
+        assert!(!always_match(&m, None, &[Pat::Variant(a, vec![])]));
+        assert!(always_match(&m, None, &[Pat::Any]));
     }
 }

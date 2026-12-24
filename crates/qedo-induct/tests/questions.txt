@@ -27,7 +27,7 @@ names_twice: 29 questions, 15c48b1c7e734c9b
 not_covered: 15 questions, 42358f0532ab38e4
 optional_alone: 19 questions, a07f6e4544a1b71e
 outside_the_type: 53 questions, a63aa97cfb8978ca
-patterns_in_order: 67 questions, 999e36d65009b28b
+patterns_in_order: 71 questions, 513b1cfbd294a4fb
 processes: 124 questions, 8dbbbe6fc77b1dbc
 quorum: 48 questions, c7b8b9dc8618e0d5
 readers: 85 questions, 794dd83ca67ba8b7

@@ -904,3 +904,29 @@ actor Y:
         assert_eq!(failed, !holds, "{src}");
     }
 }
+
+#[test]
+fn parts_of_a_value_from_a_constant_set_depend_on_each_other() {
+    // Only `(1, 1)` is not in the set, and only one order of steps reaches it.
+    let steps = |place: &str| {
+        format!(
+            "actor P:\n    process:\n        {place}[0] = 1\n        then b\n        {place}[0] = 2\n\
+             actor Q:\n    var a: 0..1 = 0\n    process:\n        a = 1\n        then c\n        \
+             {place}[1] = 1\ncheck:\n    deadlock off\n"
+        )
+    };
+    let set = "const M = {(0, 0), (1, 0), (2, 0), (0, 1), (2, 1)}\n";
+    for ty in ["M", "M or none"] {
+        same(&format!("{set}var m: {ty} = (0, 0)\n{}", steps("m")));
+        same(&format!(
+            "{set}actor H:\n    var m: {ty} = (0, 0)\n{}",
+            steps("H.m")
+        ));
+    }
+    // Places whose parts have types of their own stay apart.
+    let (all, some) = same(&format!("var m: (0..2, 0..1) = (0, 0)\n{}", steps("m")));
+    assert!(some < all, "{some} of {all} states");
+    let own = "actor P count 2:\n    var m: M = (0, 0)\n    process:\n        m[0] = 1\n        \
+               then b\n        m[1] = 1\ncheck:\n    deadlock off\n";
+    same(&format!("{set}{own}"));
+}

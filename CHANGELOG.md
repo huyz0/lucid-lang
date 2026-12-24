@@ -47,6 +47,9 @@ If you used the repository before this release, these names, results and rules c
 - A `then` in one branch of an `if` or `match` no longer ends the names of the other branches. Using such a name there was an error.
 - A `when` after an `if` or `match` whose branches all end their step is no longer an error.
 - When both branches of an `if` end with a `then` of a different name and the same step follows, a process is now only at the name that it came by. It used to be at both, so a rule about one of them saw the other's states too, and `(progress)` on one counted for both.
+- `x.lo = 1` or `x[0] = 1`, where the type of `x` is a constant set of records, tuples, lists or maps, is now allowed when the whole new value is in the set. It used to look for the 1 itself in the set, so it reported errors that were none, and a set such as `{Cfg { lo: 0 }, 3}` let `x.lo = 3` pass.
+- A constant set of copies, as in `const Some = {A[red]}`, can now be a type when `A` is an `actor A in S`. A set of tuples, lists, sets or maps with elements of `S` now takes copies inside such values too, as `S` itself does.
+- A message that names a copy of an `actor A in S` only by its element, as in `on Hi(red) from net`, `S sends Hi(from: red)`, `case red:` or `ignore red`, now matches the copy `A[red]`. It never matched, so the handler never ran and `never` rules held whatever was sent.
 
 ### Mistakes that are now errors
 
@@ -80,6 +83,7 @@ If you used the repository before this release, these names, results and rules c
 - `qedo check --json` says which actions, handlers and process steps happen, under `coverage`.
 - Studio steps through runs too. **Debug** beside a rule follows its run, forwards and back, with breakpoints, every value and the steps that could happen instead. It is the debugger of `qedo dap`, as part of the page.
 - Studio opens models from public GitHub repositories, and links can point to one. For models with annotations it shows which method in the repository implements each action.
+- `npm start` in `web/studio` runs Studio on your own computer. It needs only Node.js, and works offline after the first start.
 - `qedo bindings --resolve` skips files that do not mention the type, so a broken one no longer stops it.
 - Studio opens the example named in its address, such as `#example=transfer`, or the model that the address carries.
 - `qedo prove --lower` proves methods that already exist in Go, Java, Kotlin, Rust and TypeScript, from what their compiler makes of them.

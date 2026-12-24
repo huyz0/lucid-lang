@@ -28,7 +28,9 @@
 
 use crate::eval::{eval, Env};
 use crate::exec::Step;
+use crate::infer;
 use crate::ir::*;
+use crate::ty::Ty;
 use crate::value::{Sym, Value};
 use crate::visit;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -640,10 +642,10 @@ fn writes(m: &Model, l: &LVal, how: u8, me: Option<(u32, u32)>, out: &mut Access
     // Finding the element reads which ones there are.
     let how = if l.path.is_empty() { how } else { UPDATE };
     match &l.root {
-        Root::Global(s) => out.add(*s as usize, key, how),
+        Root::Global(s) => part(m, *s as usize, key, how, out),
         Root::Own { actor, var } => {
             let (_, c) = me.expect("an actor's step");
-            out.add(m.actors[*actor as usize].slot(c, *var), key, how);
+            part(m, m.actors[*actor as usize].slot(c, *var), key, how, out);
         }
         Root::Local(_) => {}
         Root::ActorVar(e, f) => variables(m, fixed(m, e, me), *f, key, how, out),
@@ -656,6 +658,13 @@ fn writes(m: &Model, l: &LVal, how: u8, me: Option<(u32, u32)>, out: &mut Access
     }
 }
 
+/// The part `key` of a variable. The value of a constant set is one whole:
+/// whether a part may change depends on the others.
+fn part(m: &Model, slot: usize, key: Option<Value>, how: u8, out: &mut Access) {
+    let whole = matches!(infer::present(m.slots[slot].ty.clone()), Ty::OneOf(_));
+    out.add(slot, key.filter(|_| !whole), how);
+}
+
 /// Variable `f` of the copy `who`, or of any copy.
 fn variables(m: &Model, who: Option<Value>, f: Sym, key: Option<Value>, how: u8, out: &mut Access) {
     for (a, actor) in m.actors.iter().enumerate() {
@@ -664,7 +673,7 @@ fn variables(m: &Model, who: Option<Value>, f: Sym, key: Option<Value>, how: u8,
         };
         for c in 0..actor.copies {
             if who.as_ref().is_none_or(|w| *w == Value::Actor(a as u32, c)) {
-                out.add(actor.slot(c, var), key.clone(), how);
+                part(m, actor.slot(c, var), key.clone(), how, out);
             }
         }
     }

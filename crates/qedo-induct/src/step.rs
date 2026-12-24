@@ -892,7 +892,7 @@ impl<'a> Run<'_, 'a> {
             let E::Name(n) = &e.kind else {
                 return self.cx.stop(e.span, "this message in `ignore`");
             };
-            any.push(named(self.cx, &message, &n.name));
+            any.push(named(self.cx, &message, &n.name)?);
         }
         path.cond.push(smt::or(any));
         let rest = queue.without(self.cx, &at);
@@ -1434,9 +1434,15 @@ fn inside(value: &Val) -> (String, Val) {
 }
 
 /// Whether a value is this name, or this variant with any fields. A copy of
-/// an `actor A in Names` is not one of the names.
-fn named(cx: &Cx, value: &Val, name: &str) -> String {
-    let (cond, value) = inside(value);
+/// an `actor A in Names` is stored as the name that it stands for.
+fn named(cx: &mut Cx, value: &Val, name: &str) -> R<String> {
+    let (cond, mut value) = inside(value);
+    if let Val::Term(Ty::Actor(a), term) = &value {
+        let keyed = matches!(cx.m.actors[*a].copies, qedo_core::ast::Multiplicity::In(_));
+        if let (true, keys @ Ty::OneOf { .. }) = (keyed, cx.copies(*a)?.elem) {
+            value = Val::Term(keys, term.clone());
+        }
+    }
     let same = match (cx.m.names.get(name), &value) {
         (Some(Name::Variant(at, _)), Val::Term(Ty::Union(of), term)) if at == of => {
             format!("((_ is C_{name}) {term})")
@@ -1446,7 +1452,7 @@ fn named(cx: &Cx, value: &Val, name: &str) -> String {
         }
         _ => "false".into(),
     };
-    smt::and([cond, same])
+    Ok(smt::and([cond, same]))
 }
 
 /// Whether a value has the shape of a pattern, and the names it binds.
@@ -1456,7 +1462,7 @@ fn matches(cx: &mut Cx, env: &Env, pattern: &Expr, value: &Val) -> R<(String, Lo
         E::Name(n) if n.name == "_" => return Ok(("true".into(), vec![])),
         E::Name(n) => match cx.m.names.get(n.name.as_str()) {
             Some(Name::Variant(..) | Name::Sym(_)) => {
-                return Ok((named(cx, value, &n.name), vec![]))
+                return Ok((named(cx, value, &n.name)?, vec![]))
             }
             Some(Name::Const(_) | Name::Any) => {
                 let wanted = cx.eval(env, pattern)?;
@@ -1477,7 +1483,7 @@ fn matches(cx: &mut Cx, env: &Env, pattern: &Expr, value: &Val) -> R<(String, Lo
         return cx.stop(span, "this pattern");
     };
     let (at, v) = (*at, *v);
-    let mut cond = named(cx, value, &name.name);
+    let mut cond = named(cx, value, &name.name)?;
     let term = match inside(value).1 {
         // Of another type, the condition is already false.
         Val::Term(Ty::Union(_), term) => term,

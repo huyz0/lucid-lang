@@ -383,7 +383,7 @@ actor P count 2:
     let number = "a number is needed here";
     let size = "these have no size to compare";
     let other = "this is a copy of another actor";
-    let field = "a field of a message cannot be assigned";
+    let field = "only a field of a variable whose type is a record can be changed on its own";
     let fits = "";
     let cases = [
         ("win = me", place),

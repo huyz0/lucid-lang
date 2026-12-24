@@ -1,0 +1,10 @@
+Checking "Parts of values from a constant set"
+  ✓ "in" holds
+  ✓ "up" holds; it is reached in 4 steps:
+    0. initial state: r = { s: { lo: 0, hi: 1 }, t: (0, 1) }, o = none, l = [(0, 1)], A[1].y = (0, 1), A[2].y = (0, 1)
+    1. A[1].Own: A[1].y = (1, 1)
+    2. A[1].Up: A[1].y = (1, 2)
+    3. A[2].Own: A[2].y = (1, 1)
+    4. A[2].Up: A[2].y = (1, 2)
+  ✓ no runtime errors
+All 3 properties hold in all 216 reachable states.

@@ -85,6 +85,7 @@ import {
   type Origin,
 } from "./github.ts";
 import { installRepos } from "./repo-dialog.ts";
+import { site } from "./site.ts";
 import { installBindings } from "./bindings.ts";
 import { createDebugger, hasRun } from "./debugger.ts";
 import type { Files } from "./worker.ts";
@@ -596,6 +597,12 @@ function nameDialog() {
   );
   $("name").select();
 }
+/** The address of Studio for a link. A local one works for nobody else. */
+const here = () =>
+  "local" in document.documentElement.dataset
+    ? site
+    : location.href.replace(/#.*$/s, "");
+
 function options(file: Draft) {
   if (writing === file) return;
   const { origin } = file;
@@ -621,7 +628,7 @@ function options(file: Draft) {
       window.open(pageOf(origin), "_blank", "noopener");
     };
     $("copyOrigin").onclick = async () => {
-      const link = location.href.replace(/#.*$/s, "") + linkTo(origin);
+      const link = here() + linkTo(origin);
       try {
         await navigator.clipboard.writeText(link);
         dialog.close();

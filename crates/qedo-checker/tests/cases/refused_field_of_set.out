@@ -1,0 +1,7 @@
+Checking "A field that no value of a set has"
+  ✗ no runtime errors fails after 1 step:
+    0. initial state: x = none
+    1. Set: x = { lo: 0, hi: 1 }
+    First tried a step and hit an error: { lo: 0, hi: 1 } cannot be updated this way
+2 reachable states, 2 steps, longest shortest path 1.
+Never happened: First.
