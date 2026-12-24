@@ -1,0 +1,396 @@
+---
+slug: /workflows/find-a-race
+sidebar_label: Find a race in your code
+---
+
+import Tabs from "@theme/Tabs";
+import TabItem from "@theme/TabItem";
+
+# Find a race in your code
+
+**Use this when** two things can happen at the same time in your code: two requests, two threads, two users who click the same button.
+
+**You get** a test that tries every order, and shows the one that goes wrong.
+
+A [race](../learn/many.mdx) is a mistake that shows only when the timing is bad. You can run a program a thousand times and never see it. So don’t wait for bad timing. Make it happen.
+
+## The steps
+
+1. **Write a small model** of the thing that is shared, and run `qedo check` on it. Two kids and three cookies are enough. Give each method one `action` that does everything in one go, like [the cookie jar](../connect/bind.mdx#the-model), and no `process` with several steps. The model says how it should look, and the test finds out whether the code does it.
+2. **Log each step** in your code, with the values, and before you let go of the lock. (Code without locks, such as TypeScript, logs before the next `await`.) [Check real runs from logs](../connect/logs.mdx) shows how.
+3. **Mark the places** where somebody else can come in. Such a mark is called a **checkpoint**.
+4. **Write one test** that names the calls. `explore` runs them in every order.
+5. **Read the order that fails,** fix the code, and keep the test.
+
+The rest of this page does steps 3 to 5 with the cookie jar.
+
+## Mark the place, and write the test
+
+This file is in the folder of the [example](../connect/bind.mdx#get-the-example). It needs the adapter from [Bind your code](../connect/bind.mdx#bind-them) beside it, so make that first.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```go title="race_test.go"
+package jar
+
+import (
+	"sync"
+	"testing"
+
+	qedo "github.com/huyz0/qedo/libs/go"
+)
+
+type SharedJar struct {
+	lock           sync.Mutex
+	cookies, eaten int
+	diary          *qedo.Tracer
+}
+
+func (j *SharedJar) Take(kid int) bool {
+	j.diary.Checkpoint(kid) // Somebody else may come in here.
+	j.lock.Lock()
+	defer j.lock.Unlock()
+	seen := j.cookies
+	if seen == 0 {
+		return false
+	}
+	j.cookies = seen - 1
+	j.eaten++
+	j.diary.Step("take").Actor("Kid", kid).Set("cookies", j.cookies).Set("eaten", j.eaten).Emit()
+	return true
+}
+
+func TestTwoKidsAtOnce(t *testing.T) {
+	qedo.Explore(t, "cookie-jar.qed", func(diary *qedo.Tracer) qedo.System {
+		jar := &SharedJar{cookies: 3, diary: diary}
+		return qedo.System{
+			Calls: []qedo.Call{
+				qedo.OneStep("Kid 1", func() bool { return jar.Take(1) }),
+				qedo.OneStep("Kid 2", func() bool { return jar.Take(2) }),
+			},
+			State: func() map[string]any {
+				return map[string]any{"cookies": jar.cookies, "eaten": jar.eaten}
+			},
+		}
+	}, qedo.ExploreOptions{})
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust title="tests/race.rs"
+use qedo_trace::explore::{explore, Options, System};
+use qedo_trace::Tracer;
+use serde_json::json;
+use std::sync::Mutex;
+
+struct Count {
+    cookies: i64,
+    eaten: i64,
+}
+
+struct SharedJar {
+    count: Mutex<Count>,
+    diary: Tracer,
+}
+
+impl SharedJar {
+    fn take(&self, kid: u32) -> bool {
+        self.diary.checkpoint(kid); // Somebody else may come in here.
+        let mut jar = self.count.lock().unwrap();
+        let seen = jar.cookies;
+        if seen == 0 {
+            return false;
+        }
+        jar.cookies = seen - 1;
+        jar.eaten += 1;
+        let step = self.diary.step("take").actor("Kid", kid);
+        step.state("cookies", jar.cookies).state("eaten", jar.eaten).emit();
+        true
+    }
+}
+
+#[test]
+fn two_kids_at_once() {
+    let new_party = |diary| {
+        let count = Mutex::new(Count { cookies: 3, eaten: 0 });
+        let state = |jar: &SharedJar| {
+            let count = jar.count.lock().unwrap();
+            json!({"cookies": count.cookies, "eaten": count.eaten})
+        };
+        System::new(SharedJar { count, diary }, state)
+            .call("Kid 1", |jar| jar.take(1))
+            .call("Kid 2", |jar| jar.take(2))
+    };
+    explore("cookie-jar.qed", new_party, &Options::default());
+}
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```ts title="race.test.ts"
+import type { Tracer } from "@qedo/trace";
+import { explore } from "@qedo/trace/explore";
+import { it } from "vitest";
+
+class SharedJar {
+  cookies = 3;
+  eaten = 0;
+  diary: Tracer;
+
+  constructor(diary: Tracer) {
+    this.diary = diary;
+  }
+
+  async take(kid: number): Promise<boolean> {
+    await this.diary.checkpoint(kid); // Somebody else may come in here.
+    const seen = this.cookies;
+    if (seen === 0) return false;
+    this.cookies = seen - 1;
+    this.eaten++;
+    const { cookies, eaten } = this;
+    this.diary.step("take").actor("Kid", kid).set("cookies", cookies).set("eaten", eaten).emit();
+    return true;
+  }
+}
+
+it("lets two kids take at once", async () => {
+  await explore("cookie-jar.qed", (diary) => {
+    const jar = new SharedJar(diary);
+    return {
+      calls: { "Kid 1": () => jar.take(1), "Kid 2": () => jar.take(2) },
+      state: () => ({ cookies: jar.cookies, eaten: jar.eaten }),
+    };
+  });
+});
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java title="src/test/java/RaceTest.java"
+import io.github.huyz0.qedo.Explore;
+import io.github.huyz0.qedo.Tracer;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class RaceTest {
+  static class SharedJar {
+    int cookies = 3;
+    int eaten = 0;
+    final Tracer diary;
+
+    SharedJar(Tracer diary) {
+      this.diary = diary;
+    }
+
+    boolean take(int kid) {
+      diary.checkpoint(kid); // Somebody else may come in here.
+      synchronized (this) {
+        int seen = cookies;
+        if (seen == 0) return false;
+        cookies = seen - 1;
+        eaten++;
+        diary.step("take").actor("Kid", kid).set("cookies", cookies).set("eaten", eaten).emit();
+        return true;
+      }
+    }
+  }
+
+  @Test
+  void twoKidsAtOnce() {
+    Explore.explore("cookie-jar.qed", diary -> {
+      var jar = new SharedJar(diary);
+      return new Explore.Calls(() -> Map.of("cookies", jar.cookies, "eaten", jar.eaten))
+          .call("Kid 1", () -> jar.take(1))
+          .call("Kid 2", () -> jar.take(2));
+    });
+  }
+}
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```kotlin title="src/test/kotlin/RaceTest.kt"
+import io.github.huyz0.qedo.Explore
+import io.github.huyz0.qedo.Tracer
+import org.junit.jupiter.api.Test
+
+class RaceTest {
+    class SharedJar(val diary: Tracer) {
+        var cookies = 3
+        var eaten = 0
+
+        fun take(kid: Int): Boolean {
+            diary.checkpoint(kid) // Somebody else may come in here.
+            synchronized(this) {
+                val seen = cookies
+                if (seen == 0) return false
+                cookies = seen - 1
+                eaten++
+                diary.step("take").actor("Kid", kid).set("cookies", cookies).set("eaten", eaten).emit()
+                return true
+            }
+        }
+    }
+
+    @Test
+    fun twoKidsAtOnce() {
+        Explore.explore("cookie-jar.qed") { diary ->
+            val jar = SharedJar(diary)
+            Explore.Calls { mapOf("cookies" to jar.cookies, "eaten" to jar.eaten) }
+                .call("Kid 1") { jar.take(1) }
+                .call("Kid 2") { jar.take(2) }
+        }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+Two things are new:
+
+- `checkpoint` says: “Somebody else may come in here.” The test stops the kid at this place and lets the other one go first. In your real program, a checkpoint does nothing.
+- `explore` gets the model, a new jar, the calls that happen at the same time, and a way to look at the jar at the end.
+
+Run it:
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+go test -run TwoKids .
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+cargo test --test race
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```sh
+npx vitest run race.test.ts
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```sh
+gradle test --tests RaceTest
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```sh
+gradle test --tests RaceTest
+```
+
+</TabItem>
+</Tabs>
+
+It passes. There are six orders in which two kids can go in, stop and finish, and the jar is right in all of them.
+
+## Now look too early
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+Move the line `seen := j.cookies` to the start of `Take`:
+
+```go
+seen := j.cookies
+j.diary.Checkpoint(kid) // Somebody else may come in here.
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+In `take`, delete the line `let seen = jar.cookies;`, and look before the checkpoint instead:
+
+```rust
+let seen = self.count.lock().unwrap().cookies;
+self.diary.checkpoint(kid); // Somebody else may come in here.
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+Move the line `const seen = this.cookies;` to the start of `take`:
+
+```ts
+const seen = this.cookies;
+await this.diary.checkpoint(kid); // Somebody else may come in here.
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+Move the line `int seen = cookies;` to the start of `take`:
+
+```java
+int seen = cookies;
+diary.checkpoint(kid); // Somebody else may come in here.
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+Move the line `val seen = cookies` to the start of `take`:
+
+```kotlin
+val seen = cookies
+diary.checkpoint(kid) // Somebody else may come in here.
+```
+
+</TabItem>
+</Tabs>
+
+Now a kid counts the cookies, somebody else may come in, and only then the kid takes one. If your jar has a lock, it is still there, but it doesn’t help! Run the test again:
+
+```text
+explore: 4 of 6 orders fail.
+In the order 1,2,2,1, where each number is a call that runs up to its next checkpoint or its end:
+  1 is Kid 1
+  2 is Kid 2
+Jar: 1 run checked, 1 failed
+  ✗ run "1,2,2,1" does not conform at the log line 3: Kid[1] take
+    How the model explains the run up to there:
+    0. initial state: cookies = 3, eaten = 0
+    1. Kid[2].take: cookies = 2, eaten = 1
+    then the log has Kid[1] take, but after this step the model has cookies = 1, the log has 2
+```
+
+Read the order `1,2,2,1` like a story:
+
+- **1:** Kid 1 counts 3 cookies, and stops.
+- **2:** Kid 2 counts 3 cookies, and stops.
+- **2:** Kid 2 takes one. Now 2 are left.
+- **1:** Kid 1 still believes that there are 3, takes one, and says that 2 are left. But only 1 is!
+
+A lock helps only if you look **and** take while you hold it. In TypeScript, look and take without an `await` in between. Move the line back, and all six orders pass again.
+
+## Where do the marks go?
+
+- Between looking at something and using what you saw.
+- Before you take a lock.
+- Around everything slow, such as a call to a database or another server.
+
+Never put one inside a lock: the other kid would wait for the lock, and nobody could go on.
+
+`explore` finds a race only at the places that you marked. And because one call runs at a time, it can’t see two threads that write the same memory at the very same moment. For those there are other tools, such as `go test -race`.
+
+## Next
+
+[Keep it checked in CI](ci.md), so the race doesn’t come back.
+
+Full details: [finding a race](../generated/real-code.md#finding-a-race), with calls that take several steps, trying only some orders, and what cannot be tested this way.

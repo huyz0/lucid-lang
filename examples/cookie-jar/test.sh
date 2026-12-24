@@ -70,6 +70,15 @@ party() {
         "$qedo" verify cookie-jar.qed "$work/party.log"
 }
 
+# Every order of two calls. $1: test file, $2: sed script that lets a kid look
+# into the jar too early, then the test command.
+race() {
+    source=$1 change=$2
+    shift 2
+    expect 0 "" "The jar must pass in every order" "$@"
+    broken "$source" "$change" expect 1 "4 of 6 orders fail" "The race must be found" "$@"
+}
+
 # The proof. $1: source file, $2: sed script that sends kid 7 away.
 prove() {
     proof 0 "^PROVED Jar Kid.take" "The jar must be proved"
@@ -88,6 +97,8 @@ for language in ${*:-go rust typescript java kotlin}; do
         no_check='/if j.cookies == 0/,/}/d'
         try jar.go "$no_check" binding_test.go tests.json go test .
         party party/main.go '/j.lock./d' go run ./party
+        race race_test.go '/seen := j.cookies/d; s/.*Checkpoint/seen := j.cookies; &/' \
+            go test -run TwoKids .
         prove jar.go 's/if j.cookies == 0/if kid == 7 { return false }; &/'
         ;;
     rust)
@@ -96,6 +107,9 @@ for language in ${*:-go rust typescript java kotlin}; do
         party examples/party.rs \
             's/^        reach_in();/drop(jar); reach_in(); let mut jar = self.count.lock().unwrap();/' \
             cargo run -q --example party
+        race tests/race.rs \
+            '/let seen =/d; s/.*checkpoint/let seen = self.count.lock().unwrap().cookies; &/' \
+            sh -c 'cargo test --test race || exit 1'
         prove src/lib.rs 's/if self.cookies == 0/if _kid == 7 { return false; } &/'
         ;;
     typescript)
@@ -103,6 +117,8 @@ for language in ${*:-go rust typescript java kotlin}; do
         no_check='/if (this.cookies === 0)/d'
         try jar.ts "$no_check" binding.ts tests.json npx vitest run
         party party.ts '/await reachIn/d; s/const seen = .*/& await reachIn();/' node party.ts
+        race race.test.ts '/const seen =/d; s/.*checkpoint/const seen = this.cookies; &/' \
+            npx vitest run race.test.ts
         prove jar.ts 's/if (this.cookies === 0)/if (kid === 7) return false; &/'
         ;;
     java)
@@ -110,6 +126,8 @@ for language in ${*:-go rust typescript java kotlin}; do
         try src/main/java/Jar.java "$no_check" \
             src/test/java/JavaJarBinding.java src/test/resources/tests.json gradle test --rerun
         party src/main/java/Party.java 's/synchronized //' gradle -q run
+        race src/test/java/RaceTest.java \
+            '/int seen =/d; s/.*checkpoint/int seen = cookies; &/' gradle test --tests RaceTest
         prove src/main/java/Jar.java 's/if (cookies == 0)/if (kid == 7) return false; &/'
         ;;
     kotlin)
@@ -117,6 +135,8 @@ for language in ${*:-go rust typescript java kotlin}; do
         try src/main/kotlin/Jar.kt "$no_check" \
             src/test/kotlin/KotlinJarBinding.kt src/test/resources/tests.json gradle test --rerun
         party src/main/kotlin/Party.kt '/@Synchronized/d' gradle -q run
+        race src/test/kotlin/RaceTest.kt \
+            '/val seen =/d; s/.*checkpoint/val seen = cookies; &/' gradle test --tests RaceTest
         prove src/main/kotlin/Jar.kt 's/if (cookies == 0)/if (kid == 7) return false; &/'
         ;;
     esac
