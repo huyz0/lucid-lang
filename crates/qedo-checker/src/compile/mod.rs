@@ -18,6 +18,7 @@ use qedo_core::ast::{self, ExprKind, ItemKind, Multiplicity, TypeDef, TypeKind};
 use qedo_core::modules::can_list;
 use qedo_core::{Diagnostic, LineIndex, Span};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// Interned names.
@@ -184,8 +185,7 @@ fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
             }
         }
     }
-    let mut combos: Vec<Vec<(String, Value)>> = vec![vec![]];
-    let mut meant = Vec::new();
+    let mut combos: Vec<HashMap<String, Swept>> = vec![HashMap::new()];
     for (name, domain) in &sweeps {
         // Evaluate the domain with a compile that has no overrides.
         let mut c = Compiler::new(src, model, HashMap::new());
@@ -214,12 +214,14 @@ fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
                 format!("there are no values of `{}` to check", name.name),
             )]);
         }
-        meant.push((domain.span, c));
+        let from = Rc::new(c);
         let mut next = Vec::new();
         for combo in &combos {
             for v in &values {
                 let mut c2 = combo.clone();
-                c2.push((name.name.clone(), v.clone()));
+                let (value, from) = (v.clone(), from.clone());
+                let span = domain.span;
+                c2.insert(name.name.clone(), Swept { value, span, from });
                 next.push(c2);
             }
         }
@@ -227,55 +229,46 @@ fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
     }
     let mut out = Vec::new();
     for combo in combos {
-        // Another constant may change the copies that there are, so each copy
-        // is looked up again. That needs the other values, some of which may be
-        // copies too, so the first round leaves out what it does not find.
-        let mut known: Vec<_> = combo
-            .iter()
-            .filter(|(_, v)| !has_copy(v))
-            .cloned()
-            .collect();
-        for last in [false, true] {
-            let mut now = Compiler::new(src, model, known.into_iter().collect());
-            now.collect();
-            now.declare_actors();
-            known = Vec::new();
-            for ((name, value), (span, then)) in combo.iter().zip(&meant) {
-                match now.same_here(then, value) {
-                    Ok(value) => known.push((name.clone(), value)),
-                    Err(_) if !last => {}
-                    Err(a) => {
-                        let actor = &now.m.actors[a as usize].name;
-                        let message = format!("a value of `{name}` has a copy of `{actor}` that is not there for every value of the other constants");
-                        return Err(vec![Diagnostic::error(*span, message)]);
-                    }
-                }
-            }
-        }
-        let combo = known;
-        let mut c = Compiler::new(src, model, combo.iter().cloned().collect());
+        let mut c = Compiler::new(src, model, combo);
         c.run();
-        let errors: Vec<Diagnostic> = c
+        let mut errors: Vec<Diagnostic> = c
             .diags
             .iter()
             .filter(|d| d.severity == qedo_core::Severity::Error)
             .cloned()
             .collect();
+        if c.lost {
+            // The errors after the first one only follow from it.
+            errors.truncate(1);
+        }
         if !errors.is_empty() {
             return Err(dedup(errors));
         }
+        let values = sweeps.iter().map(|(name, _)| {
+            let Some(G::Const(i)) = c.globals.get(&name.name).cloned() else {
+                unreachable!("only constants are swept")
+            };
+            let value = c.const_value(i, name.span);
+            (
+                name.name.clone(),
+                value.expect("a constant without an error"),
+            )
+        });
+        let sweep = values.collect();
         let mut m = c.finish();
-        m.sweep = combo;
+        m.sweep = sweep;
         out.push(m);
     }
     Ok(out)
 }
 
-/// Whether `v` is or holds a copy of an actor.
-fn has_copy(v: &Value) -> bool {
-    let mut actors = HashSet::new();
-    crate::symmetry::actors_in(v, &mut actors);
-    !actors.is_empty()
+/// A value that a sweep gives to a constant.
+#[derive(Clone)]
+pub(crate) struct Swept<'a> {
+    value: Value,
+    span: Span,
+    /// Where it was evaluated, which says what its copies of actors are.
+    from: Rc<Compiler<'a>>,
 }
 
 fn dedup(mut ds: Vec<Diagnostic>) -> Vec<Diagnostic> {
@@ -486,7 +479,9 @@ pub(crate) struct Compiler<'a> {
     pub syms: Interner,
     pub diags: Vec<Diagnostic>,
     ignore_spans: HashMap<Slot, Span>,
-    pub overrides: HashMap<String, Value>,
+    pub overrides: HashMap<String, Swept<'a>>,
+    /// Whether one of them has a copy of an actor that is not here.
+    lost: bool,
     pub globals: HashMap<String, G>,
     consts: HashMap<usize, Lazy<Value>>,
     types: HashMap<usize, Lazy<Ty>>,
@@ -508,7 +503,7 @@ pub(crate) struct Compiler<'a> {
 }
 
 impl<'a> Compiler<'a> {
-    fn new(src: &'a str, ast: &'a ast::Model, overrides: HashMap<String, Value>) -> Self {
+    fn new(src: &'a str, ast: &'a ast::Model, overrides: HashMap<String, Swept<'a>>) -> Self {
         Compiler {
             src,
             ast,
@@ -517,6 +512,7 @@ impl<'a> Compiler<'a> {
             diags: vec![],
             ignore_spans: HashMap::new(),
             overrides,
+            lost: false,
             globals: HashMap::new(),
             consts: HashMap::new(),
             types: HashMap::new(),
@@ -675,8 +671,8 @@ impl<'a> Compiler<'a> {
                 }
             }
         }
-        // Records are ordered by their fields, so these get their numbers in the
-        // order that they are written in, whichever type is used first.
+        // Records are ordered by the numbers of their fields. These are given
+        // here, in the order of the types, whichever type is used first.
         for item in &ast.items {
             if let ItemKind::Type {
                 def: TypeDef::Record(fields),
@@ -763,13 +759,21 @@ impl<'a> Compiler<'a> {
         let ItemKind::Const { name, value } = &self.ast.items[i].kind else {
             unreachable!("const_value on a non-constant item")
         };
-        if let Some(v) = self.overrides.get(&name.name) {
-            let v = v.clone();
-            self.consts.insert(i, Lazy::Done(Some(v.clone())));
-            return Some(v);
-        }
         self.consts.insert(i, Lazy::Busy);
-        let v = self.const_expr_value(value);
+        let v = match self.overrides.get(&name.name).cloned() {
+            // Another constant may have changed the copies that there are.
+            Some(Swept { value, span, from }) => match self.same_here(&from, &value) {
+                Ok(v) => Some(v),
+                Err(a) => {
+                    let actor = &self.m.actors[a as usize].name;
+                    let message = format!("a value of `{}` has a copy of `{actor}` that is not there for every value of the other constants", name.name);
+                    self.error(span, message);
+                    self.lost = true;
+                    None
+                }
+            },
+            None => self.const_expr_value(value),
+        };
         self.consts.insert(i, Lazy::Done(v.clone()));
         v
     }
@@ -1167,11 +1171,11 @@ impl<'a> Compiler<'a> {
         self.sized.insert(id, true);
     }
 
-    /// The value here that `v` is in `then`: a copy may have another place, by
+    /// The value here that `v` is in `from`: a copy may have another place, by
     /// its key. Gives the actor of a copy that is not here.
-    fn same_here(&mut self, then: &Compiler, v: &Value) -> Result<Value, u32> {
+    fn same_here(&mut self, from: &Compiler, v: &Value) -> Result<Value, u32> {
         let mut all = |xs: &[Value]| -> Result<Vec<Value>, u32> {
-            xs.iter().map(|x| self.same_here(then, x)).collect()
+            xs.iter().map(|x| self.same_here(from, x)).collect()
         };
         Ok(match v {
             Value::Bool(_) | Value::Int(_) | Value::None | Value::Sym(_) => v.clone(),
@@ -1192,9 +1196,9 @@ impl<'a> Compiler<'a> {
                 Value::Map(Arc::new(pairs.collect()))
             }
             Value::Actor(a, copy) => {
-                let key = then.m.actors[*a as usize].keys.as_ref();
+                let key = from.m.actors[*a as usize].keys.as_ref();
                 let key = key.map(|keys| &keys[*copy as usize]);
-                let key = key.map(|k| self.same_here(then, k)).transpose()?;
+                let key = key.map(|k| self.same_here(from, k)).transpose()?;
                 self.size_actor(*a);
                 let now = &self.m.actors[*a as usize];
                 let copy = match (&now.keys, key) {

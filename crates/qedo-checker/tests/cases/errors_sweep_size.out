@@ -1,0 +1,5 @@
+error: `actor A in S` needs a non-empty set
+ --> 4:12
+  |
+4 | actor B in Who:
+  |            ^^^

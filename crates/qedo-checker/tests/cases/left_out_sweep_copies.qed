@@ -11,6 +11,11 @@ const M = {User[ben]: Box[User[ben]]}
 # How many helpers there are depends on one of these copies.
 const Helpers = {u: 2 if u == User[ben] else 1 for u in User}
 const H = Helper[1]
+# And there are more hands with the second helper.
+const Hands = 3 if H == Helper[2] or len(Who) == 2 else 1
+const J = Hand[1]
+actor Hand count Hands:
+    var z: 0..1 = 0
 var x: 0..1 = 0
 actor Helper count Helpers[K]:
     var z: 0..1 = 0
@@ -26,7 +31,7 @@ actor Box in User:
         full = 1
 expect "ben": possible User[ben].y == 1 and Box[User[ben]].full == 1
 expect "only ben": always (all u in User: u.y == 1 implies u == User[ben])
-expect "same": always V == Of(who: K, n: 1) and T[0] == K and R.who == K and S == [{K}] and M[K] == R.box and H.id == 2
+expect "same": always V == Of(who: K, n: 1) and T[0] == K and R.who == K and S == [{K}] and M[K] == R.box and H.id == 2 and J.id == 3
 check:
     Who in {{ana, ben}, {ben}}
     K in {User[ben]}
@@ -35,5 +40,6 @@ check:
     R in {Pair { who: User[ben], box: Box[User[ben]] }}
     S in {[{User[ben]}]}
     M in {{User[ben]: Box[User[ben]]}}
+    J in {Hand[3]}
     H in {Helper[2]}
     deadlock off
