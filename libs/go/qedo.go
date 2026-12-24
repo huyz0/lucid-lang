@@ -174,7 +174,8 @@ func (e *Event) Set(name string, value any) *Event {
 	return e
 }
 
-// JSON returns the event without writing it.
+// JSON returns the event without writing it. It takes the next seq, so qedo
+// verify sees a number left out unless you write it yourself.
 func (e *Event) JSON() json.RawMessage {
 	e.ev.Run = e.t.run
 	e.ev.Seq = e.t.seq.Add(1) - 1

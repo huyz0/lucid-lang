@@ -915,6 +915,18 @@ fn linked_log_shows_the_end_of_a_run() {
     assert_eq!(names, ["initial", ACTION, "end"]);
     assert_eq!(steps[2]["failed"], true);
     assert_eq!(steps[2]["roles"], serde_json::json!(["var"]));
+    // A run that may lack events has a status of its own.
+    fs::write(&log, r#"{"qedo":{"init":true}}"#).unwrap();
+    let out = tmp.join("lacks.json");
+    let result = Command::new(env!("CARGO_BIN_EXE_qedo"))
+        .args([Path::new("verify"), Path::new("--complete"), &entry, &log])
+        .arg("--studio")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    let doc: serde_json::Value = serde_json::from_slice(&fs::read(out).unwrap()).unwrap();
+    assert_eq!(doc["runs"][0]["status"], "INCOMPLETE");
     fs::remove_dir_all(tmp).unwrap();
 }
 

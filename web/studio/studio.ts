@@ -1510,9 +1510,8 @@ function showModel(m: T.Model, resume?: Resume) {
   if (warnings.length) addDiagnostics(warningRows, warnings);
   const report = current.report;
   if (report && current.source === report.model) {
-    const hasFailure = report.runs.some((r) =>
-      ["COUNTEREXAMPLE", "DEVIATES", "BREAKS"].includes(r.status),
-    );
+    const bad = ["COUNTEREXAMPLE", "DEVIATES", "BREAKS", "INCOMPLETE"];
+    const hasFailure = report.runs.some((r) => bad.includes(r.status));
     $("badge").textContent = "Model · " + $("badge").textContent;
     if (hasFailure) {
       $("status").className = "bad";
@@ -1521,10 +1520,7 @@ function showModel(m: T.Model, resume?: Resume) {
     const buttons = report.runs.map((run, i) => {
       const row = document.createElement("button");
       row.className = "replayRun";
-      row.classList.toggle(
-        "bad",
-        ["COUNTEREXAMPLE", "DEVIATES", "BREAKS"].includes(run.status),
-      );
+      row.classList.toggle("bad", bad.includes(run.status));
       row.title = run.message;
       row.textContent =
         "Replay " + (i + 1) + " · " + run.status + " · " + run.message;

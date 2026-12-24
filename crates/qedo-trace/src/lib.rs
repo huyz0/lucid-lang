@@ -227,7 +227,8 @@ impl Event<'_> {
         self
     }
 
-    /// The event as JSON, without writing it.
+    /// The event as JSON, without writing it. It takes the next `seq`, so
+    /// `qedo verify` sees a number left out unless you write it yourself.
     pub fn to_json(mut self) -> Value {
         if let Some(run) = &self.tracer.run {
             self.fields.insert("run".into(), Value::String(run.clone()));

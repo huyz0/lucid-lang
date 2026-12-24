@@ -51,6 +51,7 @@ If you used the repository before this release, these names, results and rules c
 
 ### Mistakes that are now errors
 
+- `qedo verify` refuses an event with more than one of `step`, `init` and `end`. `init` used to win. `end` is new: a record that already had a field of that name in its `qedo` object needs another name for it.
 - `qedo verify` refuses a run in which two events have the same `seq` or only some steps have one (exit 2). It used to guess the order, so a correct run could fail and a wrong one pass. Share one tracer in a run, and name the runs if a log holds several. An `init` event may go without `seq`: it comes before the numbered steps.
 - Comparisons that can never be true (`light == 3`), and patterns that never match (`on Pong` from a channel that only carries `Ping`).
 - `p is at label` and `P.step` when the step belongs to another actor.

@@ -594,5 +594,6 @@ mod tests {
         );
         assert!(!given([one, two]));
         assert!(!given([one, init]));
+        assert!(!given([one, r#"{"qedo":{"end":true}}"#]));
     }
 }

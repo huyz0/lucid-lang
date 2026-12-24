@@ -401,7 +401,8 @@ pub fn logs(
             Conformance::Conforms => ("CONFORMS", None),
             Conformance::Deviates(d) => ("DEVIATES", Some(d)),
             Conformance::Breaks(d) => ("BREAKS", Some(d)),
-            Conformance::Incomplete(_) | Conformance::Unknown(_) => ("UNKNOWN", None),
+            Conformance::Incomplete(_) => ("INCOMPLETE", None),
+            Conformance::Unknown(_) => ("UNKNOWN", None),
         };
         let mut steps = vec![];
         for e in events.iter().take(r.events) {
