@@ -16,17 +16,26 @@ fn command() {
         if std::env::var_os("QEDO").is_some() {
             return;
         }
+        let build = [
+            "build",
+            "--message-format=json",
+            "-p",
+            "qedo-checker",
+            "--bin",
+            "qedo",
+        ];
         let built = std::process::Command::new(env!("CARGO"))
-            .args(["build", "--quiet", "-p", "qedo-checker", "--bin", "qedo"])
-            .status();
-        assert!(built.unwrap().success());
-        // Tests are in target/<profile>/deps.
-        let mut target = std::env::current_exe().unwrap();
-        for _ in 0..3 {
-            target.pop();
-        }
-        let name = format!("debug/qedo{}", std::env::consts::EXE_SUFFIX);
-        std::env::set_var("QEDO", target.join(name));
+            .args(build)
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&built.stderr);
+        assert!(built.status.success(), "{errors}");
+        // Where cargo puts it depends on its version.
+        let path = String::from_utf8_lossy(&built.stdout)
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .find_map(|message| Some(message["executable"].as_str()?.to_string()));
+        std::env::set_var("QEDO", path.expect("cargo names the command"));
     });
 }
 
