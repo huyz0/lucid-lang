@@ -1,6 +1,7 @@
 type M = Hi(n: 0..1) | Two(a: 0..1, b: 0..1) | Who(w: A or none)
 type Colour = red | green
 channel c: M max 1
+channel d: A max 1
 var x: 0..1 = 1
 actor A count 2:
     action Send:
@@ -19,4 +20,5 @@ expect "twice in one": never (A receives Two(a: k, b: k))
 # `p` in `A[p]` is a number, and `Who` carries a copy.
 expect "number for a copy": never (A[p] receives Who(w: p))
 expect "each number for a copy": for each p in {1}: never (A receives Who(w: p))
+expect "number for a whole message": never (A[p] receives p)
 expect "copy for a number": for each p in A: never (p receives Hi(n: p))

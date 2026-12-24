@@ -262,6 +262,23 @@ impl Index {
         }
         self.hit(self.get(&self.owner, n).or_else(|| self.get("", n)), n)
     }
+    /// The actor of an event. In `A[p]`, an unknown `p` is set by the event.
+    fn copy(&mut self, cx: &mut Cx, e: &Expr) -> Ty {
+        if let ExprKind::Index { base, index } = &e.kind {
+            if let ExprKind::Name(n) = &index.kind {
+                let known = cx.lookup(&n.name).is_some()
+                    || self.get(&self.owner, n).is_some()
+                    || self.get("", n).is_some()
+                    || n.name == "me"
+                    || self.literals.contains(&n.name);
+                if !self.asks && !known {
+                    self.bind(cx, n, None, BindKind::Scoped);
+                    return self.expr(cx, base);
+                }
+            }
+        }
+        self.expr(cx, e)
+    }
     fn pattern(&mut self, cx: &mut Cx, e: &Expr, t: Ty) {
         match &e.kind {
             ExprKind::Name(n) if n.name == "_" => {}
@@ -316,7 +333,7 @@ impl Index {
                 subject: base,
                 step: field,
             } => {
-                let t = self.expr(cx, base);
+                let t = self.copy(cx, base);
                 self.capture(cx, field, t.clone());
                 return self.member(t, field);
             }
@@ -460,7 +477,7 @@ impl Index {
             E::Message {
                 subject, message, ..
             } => {
-                self.expr(cx, subject);
+                self.copy(cx, subject);
                 let was = std::mem::replace(&mut self.message, true);
                 self.pattern(cx, message, None);
                 self.message = was;

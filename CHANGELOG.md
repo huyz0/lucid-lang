@@ -48,7 +48,7 @@ If you used the repository before this release, these names, results and rules c
 - `p is at label` and `P.step` when the step belongs to another actor.
 - `was` and `last step is` where only one state is looked at: `always possible`, `conserved`, `assume`, `done when`, `explore only where`.
 - A name from one event of a pattern that is used in another, as `k` in `never (A receives Hi(n: k) then A receives Hi(n: k))`, and a name that is set twice in one event. The values were never compared.
-- A message that compares a copy of an actor with a number, as in `never (A[p] sends Hi(from: p))`. Write `Hi(from: A[p])`.
+- A message that compares a copy of an actor with a number, as in `never (A[p] sends Hi(from: p))`. Write `Hi(from: A[p])`. For the values of `for each` it is a note, because others may fit. In a monitor, `if p == holder:` with such a `p` and a copy `holder` is an error too.
 - A monitor that changes a variable of an actor copy (`P[1].x = 1`).
 - A timer whose range has no 0 (`timer t: 1..3`). It counted down to 0 all the same.
 - Constants, types and sizes that call a `def`. They used to become `none`.

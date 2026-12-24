@@ -1,57 +1,52 @@
 error: `k` was set in another event of this pattern and has no value here; a `never` rule can compare the two with `for each k in …`
-  --> 11:71
+  --> 12:71
    |
-11 | expect "condition": never (A receives Hi(n: k) then immediately [x != k])
+12 | expect "condition": never (A receives Hi(n: k) then immediately [x != k])
    |                                                                       ^
 error: `k` was set in another event of this pattern and has no value here; a `never` rule can compare the two with `for each k in …`
-  --> 12:70
+  --> 13:70
    |
-12 | expect "same name": never (A receives Hi(n: k) then A receives Hi(n: k))
+13 | expect "same name": never (A receives Hi(n: k) then A receives Hi(n: k))
    |                                                                      ^
 error: `c1` was set in another event of this pattern and has no value here; a `never` rule can compare the two with `for each c1 in …`
-  --> 13:47
+  --> 14:47
    |
-13 | expect "copy": never (A[c1] receives _ then A[c1] receives _)
+14 | expect "copy": never (A[c1] receives _ then A[c1] receives _)
    |                                               ^^
 error: `k` was set in another event of this pattern and has no value here; a `never` rule can compare the two with `for each k in …`
-  --> 14:66
+  --> 15:66
    |
-14 | expect "without": never (A receives Hi(n: k) then, without [x == k], A receives _)
+15 | expect "without": never (A receives Hi(n: k) then, without [x == k], A receives _)
    |                                                                  ^
 error: `k` is not defined
-  --> 15:83
+  --> 16:83
    |
-15 | expect "in without": never (A receives _ then, without A receives Hi(n: k), [x == k])
+16 | expect "in without": never (A receives _ then, without A receives Hi(n: k), [x == k])
    |                                                                                   ^
    = help: declare it with `var`, `const`, `def` or `type`
 error: `nothing` is not defined
-  --> 16:33
+  --> 17:33
    |
-16 | expect "undefined": always x != nothing
+17 | expect "undefined": always x != nothing
    |                                 ^^^^^^^
    = help: declare it with `var`, `const`, `def` or `type`
 error: `x` was set in another event of this pattern and has no value here; if you mean the other `x`, change the name in that event
-  --> 17:67
+  --> 18:67
    |
-17 | expect "a variable": never (A receives Hi(n: x) then immediately [x == 1])
+18 | expect "a variable": never (A receives Hi(n: x) then immediately [x == 1])
    |                                                                   ^
 error: `k` is set twice in this event, which does not compare the two; a `never` rule can do that with `for each k in …`
-  --> 18:55
+  --> 19:55
    |
-18 | expect "twice in one": never (A receives Two(a: k, b: k))
+19 | expect "twice in one": never (A receives Two(a: k, b: k))
    |                                                       ^
 error: these can never be equal: `w` is a copy of `A`, and `p` is a number; did you mean `A[p]`?
-  --> 20:57
+  --> 21:57
    |
-20 | expect "number for a copy": never (A[p] receives Who(w: p))
+21 | expect "number for a copy": never (A[p] receives Who(w: p))
    |                                                         ^
-error: these can never be equal: `w` is a copy of `A`, and `p` is a number; did you mean `A[p]`?
-  --> 21:78
+error: these can never be equal: the message is a copy of `A`, and `p` is a number; did you mean `A[p]`?
+  --> 23:59
    |
-21 | expect "each number for a copy": for each p in {1}: never (A receives Who(w: p))
-   |                                                                              ^
-error: these can never be equal: `n` is a number, and `p` is a copy of `A`; did you mean `p.id`?
-  --> 22:70
-   |
-22 | expect "copy for a number": for each p in A: never (p receives Hi(n: p))
-   |                                                                      ^
+23 | expect "number for a whole message": never (A[p] receives p)
+   |                                                           ^

@@ -662,7 +662,8 @@ impl Compiler<'_> {
                     }
                     let p = self.pattern(cx, &a.value);
                     if let (true, ExprKind::Name(n), Pat::Eq(v)) = (cx.message, &a.value.kind, &p) {
-                        self.copy_or_number(cx, n, v, fields[idx].0, &fields[idx].1);
+                        let field = format!("`{}`", self.syms.name(fields[idx].0));
+                        self.copy_or_number(cx, n, v, &field, &[fields[idx].1.clone()]);
                     }
                     out.push((idx, p));
                 }
@@ -718,36 +719,51 @@ impl Compiler<'_> {
         copies_of(self.ty_of(cx, e)?)
     }
 
-    /// Reports a message whose `field` is compared with the value `v` of `name`
-    /// when one is a copy of an actor and the other a number.
-    fn copy_or_number(&mut self, cx: &Cx, name: &ast::Ident, v: &E, field: Sym, ty: &Ty) {
+    /// Reports a message, or its `field`, that is compared with the value `v` of
+    /// the local `name` when one is a copy of an actor and the other a number.
+    fn copy_or_number(&mut self, cx: &Cx, name: &ast::Ident, v: &E, field: &str, types: &[Ty]) {
+        let each = match cx.lookup(&name.name) {
+            Some(Bind::Value(_)) => true,
+            Some(Bind::Local(..)) => false,
+            // A constant may differ between the checked sizes.
+            None => return,
+        };
         let Some(value) = self.ty_of(cx, v) else {
             return;
         };
-        if infer::may_equal(&self.m, ty, &value) {
+        if types.iter().any(|t| infer::may_equal(&self.m, t, &value)) {
             return;
         }
+        let value = infer::present(value);
         let n = name.name.rsplit('.').next().unwrap_or(&name.name);
-        let (ty, value) = (infer::present(ty.clone()), infer::present(value));
-        let copy = |a: u32| self.m.actors[a as usize].name.clone();
-        let msg = match (copies_of(ty.clone()), copies_of(value.clone())) {
-            (Some(a), None) if is_number(&value) => {
-                let a = copy(a);
-                format!("is a copy of `{a}`, and `{n}` is a number; did you mean `{a}[{n}]`?")
-            }
-            (None, Some(a)) if is_number(&ty) => {
-                format!(
-                    "is a number, and `{n}` is a copy of `{}`; did you mean `{n}.id`?",
+        let copy = |a: u32| &self.m.actors[a as usize].name;
+        let what = types.iter().find_map(|t| {
+            let t = infer::present(t.clone());
+            match (copies_of(t.clone()), copies_of(value.clone())) {
+                (Some(a), None) if is_number(&value) => Some(format!(
+                    "{field} is a copy of `{0}`, and `{n}` is a number; did you mean `{0}[{n}]`?",
                     copy(a)
-                )
+                )),
+                (None, Some(a)) if is_number(&t) => Some(format!(
+                    "{field} is a number, and `{n}` is a copy of `{}`; did you mean `{n}.id`?",
+                    copy(a)
+                )),
+                _ => None,
             }
-            _ => return,
+        });
+        let Some(what) = what else {
+            return;
         };
-        let field = self.syms.name(field).to_string();
-        self.error(
-            name.span,
-            format!("these can never be equal: `{field}` {msg}"),
-        );
+        if each {
+            // Other values of the rule may fit.
+            let line = self.line_of(name.span);
+            let note = format!("These are never equal on {line}: {what}");
+            if !self.m.notes.contains(&note) {
+                self.m.note(name.span, note);
+            }
+        } else {
+            self.error(name.span, format!("these can never be equal: {what}"));
+        }
     }
 
     /// Reports `l == r`, `l != r`, `l in r` or `l not in r` when the two sides
@@ -1066,6 +1082,11 @@ impl Compiler<'_> {
                 (cx.pattern, cx.message) = (true, true);
                 let pat = self.pattern(cx, message);
                 (cx.pattern, cx.message) = was;
+                if let (ExprKind::Name(n), Pat::Eq(v)) = (&message.kind, &pat) {
+                    let carried = self.m.channels.iter().map(|c| c.msg_ty.clone());
+                    let carried: Vec<Ty> = carried.collect();
+                    self.copy_or_number(cx, n, v, "the message", &carried);
+                }
                 match direction {
                     ast::Direction::Sends => EventPat::Send { who, pat },
                     ast::Direction::Receives => EventPat::Receive { who, pat },
@@ -1129,8 +1150,12 @@ impl Compiler<'_> {
         if let ExprKind::Index { base, index } = &e.kind {
             if let (ExprKind::Name(b), ExprKind::Name(i)) = (&base.kind, &index.kind) {
                 if let Some(a) = self.actor_named(cx, &b.name) {
-                    let unbound =
-                        cx.lookup(&i.name).is_none() && !self.globals.contains_key(&i.name);
+                    let unbound = match cx.lookup(&i.name) {
+                        // A condition may set the name again for itself.
+                        Some(Bind::Local(_, BindKind::OtherEvent)) => !cx.event,
+                        Some(_) => false,
+                        None => !self.globals.contains_key(&i.name),
+                    };
                     if cx.pattern && unbound {
                         let l = cx.local(&i.name, BindKind::Scoped);
                         if self.m.actors[a as usize].keys.is_none() {

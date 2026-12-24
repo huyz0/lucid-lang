@@ -408,6 +408,36 @@ expect "own": always not (last step is A receives Hi(n: k) and k == 0)
 }
 
 #[test]
+fn the_copy_of_an_event_is_a_name_for_its_message() {
+    let source = r#"type M = Hi(n: 0..1)
+channel c: M max 1
+const one = 1
+actor A count 2:
+    action Send:
+        send Hi(n: 1) on c
+    on Hi(n: v) from c:
+        assert v == 1
+expect "m": never (A[p] receives Hi(n: p))
+expect "s": never (A[q].Send then A[one].Send)
+monitor "w":
+    var s: 0..2 = 0
+    on A[r] receives _:
+        s = r
+"#;
+    let groups = resolve(source).unwrap();
+    let uses = |at: usize| {
+        let s = groups.iter().find(|s| s.declaration.start as usize == at);
+        s.map(|s| s.uses.iter().map(|u| u.start as usize).collect::<Vec<_>>())
+    };
+    let find = |s: &str| source.find(s).unwrap();
+    assert_eq!(uses(find("A[p]") + 2), Some(vec![find("(n: p") + 4]));
+    assert_eq!(uses(find("A[q]") + 2), Some(vec![]));
+    assert_eq!(uses(find("A[one]") + 2), None);
+    assert_eq!(uses(find("one =")), Some(vec![find("A[one]") + 2]));
+    assert_eq!(uses(find("A[r]") + 2), Some(vec![find("s = r") + 4]));
+}
+
+#[test]
 fn a_name_in_one_event_is_not_for_the_others() {
     let source = r#"type M = Hi(n: 0..1)
 channel c: M max 1
