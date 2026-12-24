@@ -13,8 +13,8 @@ use crate::value::Value;
 use std::collections::HashSet;
 
 mod calls;
-pub use calls::parameters;
-use calls::Calls;
+pub use calls::{different_names, parameters};
+use calls::{open, Calls};
 
 /// What every test together must reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +85,7 @@ pub fn generate_cases(
     max: usize,
     negative: bool,
 ) -> Result<Generated, String> {
+    (0..m.units.len()).try_for_each(|u| different_names(m, u))?;
     let init = explore::initial_states(m).map_err(|e| e.0.message.clone())?;
     let (ex, _) = explore::explore(m, init);
     let g = &ex.graph;
@@ -362,14 +363,7 @@ fn steps(calls: &Calls, path: &Path, hidden: &HashSet<usize>) -> Vec<Json> {
         let mut fields = action_fields(calls, u, step_name(m, g, step), step.args);
         fields.push(("state".into(), state));
         let from = &g.state(path[i - 1].0);
-        let outcomes: HashSet<Vec<Value>> = call(m, from, u, calls.args(u, step.args))
-            .into_iter()
-            .filter_map(|o| match o {
-                Outcome::Next { state, .. } => Some(state),
-                _ => None,
-            })
-            .collect();
-        if outcomes.len() > 1 {
+        if open(&call(m, from, u, calls.args(u, step.args))) {
             fields.push(("open".into(), Json::Bool(true)));
         }
         out.push(Json::Obj(fields));

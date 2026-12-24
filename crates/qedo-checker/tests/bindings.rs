@@ -556,4 +556,8 @@ fn arguments_of_other_kinds_are_refused_by_name() {
             "{ty}: {error}"
         );
     }
+    assert_eq!(
+        generate("bool, k: bool").unwrap_err(),
+        "put: two parameters are called k; give them different names"
+    );
 }

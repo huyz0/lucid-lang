@@ -255,6 +255,25 @@ fn certain_arguments_come_first() {
         text.contains(r#"{"step":"go","args":{"k":1},"state":{"n":1}}"#),
         "{text}"
     );
+    // Two choices with the same result are certain too.
+    let m = inline(
+        "var n: 0..2 = 0\naction go(k: 0..1):\n    when n == 0\n    pick x from 1..2\n    \
+         n = (x if k == 0 else 1)\naction end:\n    when n == 1\n    n = 0\n",
+    );
+    let text = testgen::generate(&m, Cover::States, 10).unwrap().doc.text();
+    assert!(
+        text.contains(r#"{"step":"go","args":{"k":1},"state":{"n":1}}"#),
+        "{text}"
+    );
+}
+
+#[test]
+fn parameters_need_different_names() {
+    let m = inline("var n: 0..2 = 0\naction go(_: 1..2, _: bool):\n    n = 1\n");
+    assert_eq!(
+        testgen::generate(&m, Cover::States, 10).unwrap_err(),
+        "go: two parameters are called _; give them different names"
+    );
 }
 
 #[test]
@@ -330,4 +349,14 @@ fn a_model_without_initial_states_has_no_tests() {
     let m = inline("const N = 0\nvar n: 0..2 = 0\nassume N > 0\naction go(k: 1..2):\n    n = k\n");
     let failure = testgen::generate(&m, Cover::Transitions, 10).unwrap_err();
     assert_eq!(failure, "the model has no initial state");
+}
+
+#[test]
+fn arguments_that_send_in_another_order_are_told_apart() {
+    let m = inline(
+        "channel a: 1..1 max 1\nchannel b: 2..2 max 1\naction go(k: 1..2):\n    if k == 1:\n        \
+         send 1 on a\n        send 2 on b\n    else:\n        send 2 on b\n        send 1 on a\n",
+    );
+    let all = testgen::generate(&m, Cover::Transitions, 10).unwrap();
+    assert_eq!(all.tests, 2, "{}", all.doc.text());
 }

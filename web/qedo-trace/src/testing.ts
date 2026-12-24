@@ -104,11 +104,10 @@ export function who(step: Step): string | undefined {
  * written before the model had the parameter.
  */
 export function arg(step: Step, name: string): Json {
-  const v = step.args?.[name];
-  if (v === undefined) {
+  if (step.args === undefined || !Object.hasOwn(step.args, name)) {
     throw new Error(`the test has no argument \`${name}\`; write the tests again with \`qedo tests\``);
   }
-  return v;
+  return step.args[name];
 }
 
 function describe(step: Step): string {

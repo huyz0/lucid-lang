@@ -126,6 +126,7 @@ describe("arguments", () => {
         "the test has no argument `n`; write the tests again with `qedo tests`",
       );
     }
+    expect(() => arg(take, "toString")).toThrow("no argument `toString`");
   });
 
   it("are in the message of a failure", async () => {

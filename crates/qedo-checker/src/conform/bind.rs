@@ -1,5 +1,5 @@
 //! Source-comment bindings. No host expressions are interpolated into templates.
-use super::testgen::parameters;
+use super::testgen::{different_names, parameters};
 use super::verify::short_name;
 use crate::ir::{Model, Unit, UnitKind};
 use crate::ty::Ty;
@@ -252,6 +252,7 @@ fn arguments(m: &Model, key: &str) -> Result<Vec<(String, Kind)>, String> {
         .iter()
         .position(|unit| action_key(m, unit) == key)
         .expect("an action of the model");
+    different_names(m, u)?;
     let mut found = Vec::new();
     for (name, values) in parameters(m, u) {
         let fits = |v: &Value| matches!(v, Value::Int(i) if i32::try_from(*i).is_ok());

@@ -244,7 +244,11 @@ fn arguments_go_into_the_body() {
     p.run(&origin, ARGS, 0);
     // A service that ignores the amount.
     let (_other, origin) = server(BANK);
-    assert!(p.run(&origin, ARGS, 1).contains("transfer"));
+    let failure = p.run(&origin, ARGS, 1);
+    assert!(
+        failure.contains(r#"(Teller[1].transfer {"amount":"#),
+        "{failure}"
+    );
     p.write("bank.qed", &model.replace("amount", "teller"));
     let failure = p.run(&origin, ARGS, 2);
     assert!(

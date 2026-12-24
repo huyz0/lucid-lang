@@ -109,7 +109,8 @@ impl<'a> Service<'a> {
                 .is_some_and(|(a, _)| !m.actors[a as usize].single);
             if has_id && testgen::parameters(m, u).iter().any(|(p, _)| *p == id) {
                 return Err(format!(
-                    "{}: the parameter {id} has the same key as the actor ID; map `id` to another key",
+                    "{}: the parameter {id} has the same key as the actor ID; \
+                     rename it, or map `id` to another key in an attachment",
                     unit.name
                 ));
             }
@@ -218,6 +219,22 @@ impl<'a> Service<'a> {
     }
 }
 
+/// A step for messages, such as `Teller[1].transfer {"amount":2}`.
+fn describe(step: &Value) -> String {
+    let Some(name) = step["step"].as_str() else {
+        return "reset".into();
+    };
+    let who = match (step["actor"].as_str(), step.get("id")) {
+        (Some(actor), Some(id)) => format!("{actor}[{id}]."),
+        (Some(actor), None) => format!("{actor}."),
+        _ => String::new(),
+    };
+    let args = step
+        .get("args")
+        .map_or_else(String::new, |args| format!(" {args}"));
+    format!("{who}{name}{args}")
+}
+
 fn object(path: &str, body: &str) -> Result<Value, String> {
     let value: Value =
         serde_json::from_str(body).map_err(|e| format!("{path}: invalid JSON: {e}"))?;
@@ -248,11 +265,7 @@ fn replay(service: &Service, m: &Model, max: usize) -> Result<usize, Failure> {
             .enumerate()
         {
             if let Err(e) = service.step(&suite["types"], step) {
-                eprintln!(
-                    "{} step {i} ({})",
-                    case["name"],
-                    step["step"].as_str().unwrap_or("reset")
-                );
+                eprintln!("{} step {i} ({})", case["name"], describe(step));
                 return Err(e);
             }
         }
@@ -296,6 +309,27 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
         Err(Failure::Error(e)) => {
             eprintln!("ERROR {e}");
             ExitCode::from(2)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::describe;
+    use serde_json::json;
+
+    #[test]
+    fn steps_in_messages() {
+        for (step, text) in [
+            (json!({"init": true}), "reset"),
+            (json!({"step": "tick"}), "tick"),
+            (json!({"step": "sign", "actor": "Boss"}), "Boss.sign"),
+            (
+                json!({"step": "take", "actor": "Cook", "id": 2, "args": {"n": 1}}),
+                r#"Cook[2].take {"n":1}"#,
+            ),
+        ] {
+            assert_eq!(describe(&step), text);
         }
     }
 }

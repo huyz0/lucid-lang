@@ -8,7 +8,7 @@ use crate::fxhash::FxHashMap;
 use crate::ir::{Model, UnitKind, I, K};
 use crate::value::Value;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::rc::Rc;
 
 /// A step from a state: where it leads, and how.
@@ -47,6 +47,21 @@ pub fn parameters(m: &Model, u: usize) -> Vec<(&str, Vec<Value>)> {
             )
         })
         .collect()
+}
+
+/// Refuses parameters that cannot be told apart by name, such as two `_`.
+pub fn different_names(m: &Model, u: usize) -> Result<(), String> {
+    let mut seen = BTreeSet::new();
+    match parameters(m, u)
+        .iter()
+        .find(|(name, _)| !seen.insert(*name))
+    {
+        Some((name, _)) => Err(format!(
+            "{}: two parameters are called {name}; give them different names",
+            m.units[u].name
+        )),
+        None => Ok(()),
+    }
 }
 
 impl<'a> Calls<'a> {
@@ -195,10 +210,22 @@ impl<'a> Calls<'a> {
         }
         let outcomes = self.outcomes(&self.g.state(from), u);
         let ways = self.along(&outcomes, &e);
-        let certain = ways.iter().find(|i| outcomes[**i].len() == 1);
+        let certain = ways.iter().find(|i| !open(&outcomes[**i]));
         let best = certain.or(ways.first());
         taken(&e, *best.expect("some arguments lead along each step"))
     }
+}
+
+/// Whether a call can lead to more than one state.
+pub(super) fn open(outcomes: &[Outcome]) -> bool {
+    let states: HashSet<_> = outcomes
+        .iter()
+        .filter_map(|o| match o {
+            Outcome::Next { state, .. } => Some(state),
+            _ => None,
+        })
+        .collect();
+    states.len() > 1
 }
 
 fn taken(e: &Edge, args: usize) -> Taken {
