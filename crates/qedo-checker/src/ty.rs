@@ -245,6 +245,12 @@ impl Ty {
             (Ty::Actor { .. }, v) => v,
             (Ty::Optional(_), Value::None) => Value::None,
             (Ty::Optional(t), v) => t.coerce(v, key),
+            // The set itself says whether it holds copies or their elements.
+            (Ty::OneOf(s), v) if s.contains(&v) => v,
+            (Ty::OneOf(s), v) => {
+                let member = s.iter().find(|x| stands_for(&v, x, key)).cloned();
+                member.unwrap_or(v)
+            }
             (_, Value::Actor(a, c)) => match key(a, c) {
                 Some(k) => k,
                 None => Value::Actor(a, c),
@@ -328,6 +334,49 @@ impl Ty {
     }
 }
 
+/// Whether each of `vs` has one of `xs` for itself that it fits, and none is
+/// left. A copy and its element may have another order. Each takes the first
+/// that it fits, which is right unless the values in a set hold copies and
+/// their elements side by side.
+fn pair_up<T>(
+    vs: impl Iterator<Item = T>,
+    xs: impl Iterator<Item = T>,
+    fits: impl Fn(&T, &T) -> bool,
+) -> bool {
+    let mut left: Vec<T> = xs.collect();
+    for v in vs {
+        match left.iter().position(|x| fits(&v, x)) {
+            Some(i) => left.remove(i),
+            None => return false,
+        };
+    }
+    left.is_empty()
+}
+
+/// Whether `v` is `x`, or would be with some of its copies of an `actor A in S`
+/// as their elements of `S`.
+fn stands_for(v: &Value, x: &Value, key: &dyn Fn(u32, u32) -> Option<Value>) -> bool {
+    let all = |vs: &[Value], xs: &[Value]| {
+        vs.len() == xs.len() && vs.iter().zip(xs).all(|(v, x)| stands_for(v, x, key))
+    };
+    match (v, x) {
+        (Value::Actor(a, c), x) => v == x || key(*a, *c).as_ref() == Some(x),
+        (Value::Tuple(vs), Value::Tuple(xs)) | (Value::List(vs), Value::List(xs)) => all(vs, xs),
+        (Value::Record(vs), Value::Record(xs)) => {
+            vs.len() == xs.len()
+                && (vs.iter().zip(xs.iter()))
+                    .all(|(v, x)| v.0 == x.0 && stands_for(&v.1, &x.1, key))
+        }
+        (Value::Set(vs), Value::Set(xs)) => {
+            pair_up(vs.iter(), xs.iter(), |v, x| stands_for(v, x, key))
+        }
+        (Value::Map(vs), Value::Map(xs)) => pair_up(vs.iter(), xs.iter(), |v, x| {
+            stands_for(v.0, x.0, key) && stands_for(v.1, x.1, key)
+        }),
+        _ => v == x,
+    }
+}
+
 /// Whether [`Ty::coerce`] could change the value.
 pub fn needs_coercion(v: &Value) -> bool {
     match v {
@@ -369,6 +418,71 @@ mod tests {
 
     fn int(i: i64) -> Value {
         Value::Int(i)
+    }
+
+    /// Copies 0 and 1 are named by the elements 10 and 11.
+    fn named(_: u32, c: u32) -> Option<Value> {
+        Some(Value::Int(i64::from(c) + 10))
+    }
+
+    #[test]
+    fn copies_stand_for_their_elements() {
+        let (a, b) = (Value::Actor(0, 0), Value::Actor(0, 1));
+        let n = Value::Int;
+        let fits = |v: &Value, x: &Value| stands_for(v, x, &named);
+        assert!(fits(&a, &a) && fits(&a, &n(10)) && fits(&n(10), &n(10)));
+        assert!(!fits(&a, &b) && !fits(&a, &n(11)) && !fits(&n(10), &a));
+
+        let pair = |x: &Value, y: &Value| vec![x.clone(), y.clone()];
+        for of in [Value::tuple, Value::list, Value::set] {
+            assert!(fits(&of(pair(&a, &b)), &of(pair(&n(10), &b))));
+            assert!(!fits(&of(pair(&a, &b)), &of(pair(&n(10), &n(12)))));
+            assert!(!fits(&of(pair(&a, &n(10))), &of(vec![n(10)])));
+        }
+        // Two elements that stand for the same one, and one without a partner.
+        let set = |x: &Value, y: &Value| Value::set(pair(x, y));
+        assert!(!fits(&set(&a, &n(10)), &set(&n(10), &n(11))));
+        assert!(!fits(&set(&a, &n(12)), &set(&a, &n(10))));
+        let three = Value::set([a.clone(), n(10), b.clone()]);
+        assert!(!fits(&three, &Value::set([n(10), n(11), b.clone()])));
+        assert!(fits(&three, &Value::set([a.clone(), n(10), n(11)])));
+
+        let record = |f: Sym, v: &Value| (f, v.clone());
+        let of = |fs: Vec<(Sym, Value)>| Value::Record(Arc::new(fs));
+        assert!(fits(&of(vec![record(1, &a)]), &of(vec![record(1, &n(10))])));
+        assert!(!fits(
+            &of(vec![record(1, &a)]),
+            &of(vec![record(2, &n(10))])
+        ));
+        assert!(!fits(
+            &of(vec![record(1, &a)]),
+            &of(vec![record(1, &n(11))])
+        ));
+        let longer = of(vec![record(1, &n(10)), record(2, &n(0))]);
+        assert!(!fits(&of(vec![record(1, &a)]), &longer));
+
+        let map = |x: &Value, i, y: &Value, j| Value::map([(x.clone(), n(i)), (y.clone(), n(j))]);
+        assert!(fits(&map(&a, 1, &b, 2), &map(&n(10), 1, &n(11), 2)));
+        assert!(!fits(&map(&a, 1, &b, 2), &map(&n(10), 2, &n(11), 2)));
+        assert!(!fits(&map(&a, 1, &b, 2), &map(&n(10), 1, &n(12), 2)));
+        assert!(!fits(&map(&a, 1, &n(10), 1), &map(&n(10), 1, &n(11), 1)));
+        assert!(!fits(&map(&a, 1, &n(12), 1), &map(&a, 1, &n(10), 1)));
+        assert!(!fits(&map(&a, 1, &n(10), 1), &Value::map([(n(10), n(1))])));
+    }
+
+    #[test]
+    fn a_member_of_a_set_goes_into_it_as_it_is() {
+        let (copy, element) = (Value::Actor(0, 0), Value::Int(10));
+        let both = Ty::OneOf(Arc::new(
+            [copy.clone(), element.clone()].into_iter().collect(),
+        ));
+        assert_eq!(both.coerce(copy.clone(), &named), copy);
+        let elements = Ty::OneOf(Arc::new([element.clone()].into_iter().collect()));
+        assert_eq!(elements.coerce(copy, &named), element);
+        assert_eq!(
+            elements.coerce(Value::Actor(0, 1), &named),
+            Value::Actor(0, 1)
+        );
     }
 
     #[test]

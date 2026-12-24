@@ -1,0 +1,3 @@
+Checking "Copies in values from a constant set"
+  ✓ no runtime errors
+All 1 property hold in all 96 reachable states.

@@ -1,0 +1,13 @@
+# 3 is in the set, but `x` with 3 in its field is not.
+model "A part that leaves a constant set"
+
+type Cfg = { lo: 0..3, hi: 0..3 }
+const S = {Cfg { lo: 0, hi: 1 }, 3}
+var x: S = Cfg { lo: 0, hi: 1 }
+
+action Change:
+    when x != 3
+    x.lo = 3
+
+check:
+    deadlock off

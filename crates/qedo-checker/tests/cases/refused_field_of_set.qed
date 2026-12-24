@@ -1,0 +1,16 @@
+# A part that the value does not have.
+model "A field that no value of a set has"
+
+type Cfg = { lo: 0..3, hi: 0..3 }
+const S = {Cfg { lo: 0, hi: 1 }, (0, 1), none}
+var x: S = none
+
+action First:
+    when x != none
+    x[0] = 1
+
+action Set:
+    x = Cfg { lo: 0, hi: 1 }
+
+check:
+    deadlock off
