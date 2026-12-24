@@ -354,11 +354,9 @@ fn method(lang: &str, n: Node, src: &str, host: &str, names: &Names) -> Option<(
         parts
             .iter()
             .filter(|child| matches!(child.kind(), "modifiers" | "function_modifiers"))
-            .any(|child| {
-                src[child.byte_range()]
-                    .split_whitespace()
-                    .any(|w| w == word)
-            })
+            // One by one: annotations and comments can hold any word.
+            .flat_map(|child| children(*child))
+            .any(|modifier| &src[modifier.byte_range()] == word)
     };
     // Java and Kotlin: the adapter cannot call it, so the compiler passes over it.
     if modifiers("private") {
@@ -503,7 +501,9 @@ fn params(lang: &str, n: Node, src: &str, names: &Names) -> (Vec<Param>, bool) {
                 changes = children(p).iter().any(|c| c.kind() == "mutable_specifier");
             }
             // Kotlin: before and after a parameter.
-            "parameter_modifiers" => rest = src[p.byte_range()].contains("vararg"),
+            "parameter_modifiers" => {
+                rest = children(p).iter().any(|m| &src[m.byte_range()] == "vararg");
+            }
             "=" => {
                 if let Some(last) = found.last_mut() {
                     last.optional = true;
@@ -1206,6 +1206,8 @@ mod tests {
             ("kt", "a: Int, b: Boolean = true", &[Int, Bool], true),
             ("kt", "a: Int, b: Boolean = true", &[], false),
             ("kt", "vararg a: Int, b: Boolean = true", &[Int, Int], true),
+            ("kt", "@X(\"no vararg\") a: Int", &[Int, Int], false),
+            ("kt", "@X vararg a: Int", &[Int, Int], true),
             ("kt", "a: Char", &[Int], false),
             ("ts", "a: number, b?: boolean", &[Int], true),
             ("ts", "a: number, b?: boolean", &[Int, Bool, Int], false),
@@ -1258,6 +1260,21 @@ mod tests {
             "interface A { f(n: number | string): boolean; f(n: number): void }",
         ] {
             assert!(find("ts", ts).method("f", &[Int]).is_err(), "{ts}");
+        }
+        // Annotations and comments are not modifiers.
+        for (lang, src) in [
+            (
+                "java",
+                "class A { @X(\"a private one\") /* private */ public int f(int n) {} }",
+            ),
+            (
+                "kt",
+                "class A {\n @X(\"a private suspend one\") /* private */ fun f(n: Int): Int = 1\n}",
+            ),
+        ] {
+            let host = find(lang, src);
+            let method = host.method("f", &[Int]).unwrap().expect(src);
+            assert!(matches!(method.gives, Gives::Value(_)), "{src}");
         }
         let ts = "interface A { f(n?: number): void; f(): boolean }";
         assert!(find("ts", ts).method("f", &[]).is_err());
