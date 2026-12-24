@@ -727,7 +727,7 @@ check:
                 [1, 0, 1, 0]; its type is list of 0..1 max 3. Without `ignore`, the result may be \
                 another one.\n";
     assert!(text.contains(note), "{text}");
-    // The errors of `int in` only leave out steps.
+    // `int in` ends only the search.
     let src = "var n: 0..1 = 0
 var h: int = 0
 action Go:
@@ -739,6 +739,172 @@ check:
     int in 0..2
 ";
     let text = render(&qedo_checker::check(src).unwrap()[0]);
-    let note = "step 3 is not possible with their values. Without";
+    assert!(text.contains("    3. Go: n = 1, h = 3\n"), "{text}");
+    assert!(!text.contains("Note: `ignore`"), "{text}");
+}
+
+/// A run that is shown to repeat forever can do so with its real values.
+#[test]
+fn runs_that_repeat_with_ignored_variables() {
+    let model = |var: &str, step: &str, more: &str| {
+        let src = format!(
+            "var n: 0..1 = 0
+var done: bool = false
+{var}
+action Up:
+    when n == 0
+    n = 1
+    {step}
+action Down:
+    when n == 1
+    n = 0
+action Win:
+    when n == 1
+    done = true
+expect \"wins\": eventually done
+check:
+    ignore h
+{more}"
+        );
+        render(&qedo_checker::check(&src).unwrap()[0])
+    };
+    let run = "\"wins\" fails after 2 steps (a run that repeats forever)";
+    let note = "the run shown for \"wins\" leaves out what happens to the ignored variables, and \
+                it cannot repeat forever with their values";
+    let text = model("var h: list of 0..1 max 2 = []", "h = append(h, 1)", "");
+    let why = format!("{note}: `h` would become [1, 1, 1]; its type is list of 0..1 max 2. ");
+    assert!(text.contains(run) && text.contains(&why), "{text}");
+    // Each round leads to 2, but no run is at 2 more than once.
+    let text = model("var h: 0..3 = 0", "pick p from 1..2\n    h += p", "");
+    assert!(text.contains(run) && text.contains(note), "{text}");
+    // Only a run that does not count can go on. It is the one that is shown.
+    let text = model("var h: 0..3 = 0", "pick p from 0..1\n    h += 1 - p", "");
+    assert!(
+        text.contains("    1. Up: n = 1\n") && !text.contains(note),
+        "{text}"
+    );
+    // So here, where it takes three rounds to tell.
+    let step = "pick p from 0..1\n    h = 2 if h in {1, 2} else h + (9 if p == 0 else 1)";
+    let text = model("var h: 0..9 = 0", step, "");
+    assert!(
+        text.contains("    1. Up: n = 1, h = 1\n") && !text.contains(note),
+        "{text}"
+    );
+    // `int in` ends only the search, so this has no end.
+    let text = model("var h: int = 0", "h += 1", "    int in 0..5\n");
+    assert!(text.contains(run) && !text.contains(note), "{text}");
+    // Round and round, or the same from some round on.
+    for step in ["h = (h + 1) mod 6", "h = max(h, 3)", "h = min(h + 2, 5)"] {
+        let text = model("var h: 0..9 = 0", step, "");
+        assert!(
+            text.contains(run) && !text.contains("Note: `ignore`"),
+            "{text}"
+        );
+    }
+}
+
+/// Which step was taken shows only later, if it changed no other variable.
+#[test]
+fn runs_that_need_another_choice() {
+    let model = |choice: &str| {
+        let src = format!(
+            "var busy: bool = false
+var log: list of 0..1 max 3 = []
+action Start(quiet: bool):
+    when not busy
+    busy = true
+    if {choice}:
+        log = append(log, 1)
+action Stop:
+    when busy
+    busy = false
+    log = append(log, 0)
+expect \"rule\": never (Start then Stop then Start then Stop)
+check:
+    ignore log
+"
+        );
+        render(&qedo_checker::check(&src).unwrap()[0])
+    };
+    let runs = [
+        ("quiet", ["", "[0]", "", "[0, 0]"]),
+        ("not quiet", ["[1]", "[1, 0]", "", "[1, 0, 0]"]),
+    ];
+    for (choice, logs) in runs {
+        let text = model(choice);
+        for (i, log) in logs.iter().enumerate() {
+            let (name, busy) = [("Start", true), ("Stop", false)][i % 2];
+            let log = if log.is_empty() {
+                "".into()
+            } else {
+                format!(", log = {log}")
+            };
+            let step = format!("    {}. {name}: busy = {busy}{log}\n", i + 1);
+            assert!(text.contains(&step), "{text}");
+        }
+        assert!(!text.contains("Note: `ignore`"), "{text}");
+    }
+    let text = model("true");
+    assert!(
+        text.contains("step 4 is not possible with their values: `log` would"),
+        "{text}"
+    );
+}
+
+/// The reason is about the step that is shown.
+#[test]
+fn reasons_with_several_choices() {
+    let src = "var n: 0..3 = 0
+var h: list of 0..9 max 1 = []
+action Up(p: 1..3):
+    when n == 0
+    n = p
+    h = append(h, p)
+action Down:
+    when n > 0
+    n = 0
+expect \"rule\": never ([n == 1] then Down then [n == 3])
+check:
+    ignore h
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    assert!(
+        text.contains("step 3 is not possible with their values. "),
+        "{text}"
+    );
+    let text = render(&qedo_checker::check(&src.replace("max 1", "max 3")).unwrap()[0]);
+    assert!(text.contains("    3. Up: n = 3, h = [1, 3]\n"), "{text}");
+}
+
+/// There can be too many real runs to try all.
+#[test]
+fn runs_with_very_many_choices() {
+    let src = "var n: 0..1 = 0
+var h: 0..9999 = 0
+action Go(p: 1..9):
+    n = 1 - n
+    h = 10 * h + p
+expect \"rule\": never (Go then Go then Go then Go then Go)
+check:
+    ignore h
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    let note = "step 5 is not possible with the first 1000 of their values that were tried. ";
     assert!(text.contains(note), "{text}");
+}
+
+/// The last step breaks the rule, also where the rule reads what is ignored.
+#[test]
+fn last_steps_with_ignored_variables() {
+    let src = "var n: 0..1 = 0
+var h: 0..1 = 0
+action Go(p: 0..1):
+    n = 1
+    h = p
+expect \"rule\": always h == was h
+check:
+    ignore h
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    assert!(text.contains("    1. Go: n = 1, h = 1\n"), "{text}");
 }

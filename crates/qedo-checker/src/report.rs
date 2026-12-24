@@ -4,8 +4,8 @@ use crate::explore::{self, Exploration, Limits, PropResult, Trace, Verdict};
 use crate::ir::*;
 use crate::live;
 use crate::places::Covered;
-use crate::symmetry::real_run;
 use crate::value::Value;
+use crate::{ignored, symmetry};
 use std::fmt::Write as _;
 
 /// Everything found about one model (one combination of swept constants).
@@ -217,7 +217,13 @@ fn run_inner(
     let mut results = Vec::new();
     let mut unreal = Vec::new();
     let mut real_run = |t: Trace, name: &str, rule: Option<&Instance>| {
-        real_run(&m, &t, rule).unwrap_or_else(|why| {
+        if let Some(sym) = &m.symmetry {
+            return symmetry::real_run(&m, sym, &t, rule);
+        }
+        if m.settings.ignored().is_empty() {
+            return t;
+        }
+        ignored::real_run(&m, &t, rule).unwrap_or_else(|why| {
             unreal.push(format!(
                 "`ignore`: the run shown for \"{name}\" leaves out what happens to the ignored \
                  variables, and {why}. Without `ignore`, the result may be another one."
