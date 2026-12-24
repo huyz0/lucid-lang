@@ -1,6 +1,7 @@
 package qedo
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -249,6 +250,35 @@ func describeFailure(runs []orderRun, failed []string, logs map[string]string, v
 
 const mustRepeat = "The code must do the same each time, so it cannot depend on clocks, random numbers or goroutines of its own"
 
+// sameLog compares logs without the order of their lists: a set may have been
+// written in the order that a map gave.
+func sameLog(a, b string) bool {
+	var sorted func(v any) any
+	sorted = func(v any) any {
+		switch v := v.(type) {
+		case map[string]any:
+			for name, value := range v {
+				v[name] = sorted(value)
+			}
+		case []any:
+			for i, value := range v {
+				v[i] = sorted(value)
+			}
+			slices.SortFunc(v, func(a, b any) int { return bytes.Compare(marshal(a), marshal(b)) })
+		}
+		return v
+	}
+	read := func(log string) (events []string) {
+		for _, line := range strings.Split(log, "\n") {
+			var e any
+			_ = json.Unmarshal([]byte(line), &e) // The last line is empty.
+			events = append(events, string(marshal(sorted(e))))
+		}
+		return events
+	}
+	return a == b || slices.Equal(read(a), read(b))
+}
+
 // walk runs the orders that the options ask for. whole tells whether they
 // were all tried.
 func walk(newSystem func(*Tracer) System, opts ExploreOptions) (runs []orderRun, whole bool, err error) {
@@ -287,7 +317,7 @@ func walk(newSystem func(*Tracer) System, opts ExploreOptions) (runs []orderRun,
 			case !again:
 				seen[name] = r.log
 				runs = append(runs, r)
-			case log != r.log:
+			case !sameLog(log, r.log):
 				return runs, false, fmt.Errorf("the order %s gave other events the second time. %s", name, mustRepeat)
 			}
 		}
@@ -485,7 +515,10 @@ func guard(run func() int, tell func(signal)) {
 }
 
 // read calls State, which may wait for a lock that a call never released.
-func (c *conductor) read(state func() map[string]any, timeout time.Duration) (values map[string]any, err error) {
+func (c *conductor) read(state func() map[string]any, timeout time.Duration) (map[string]any, error) {
+	// Only the goroutine touches values until it has ended: it may go on after
+	// the timeout.
+	var values map[string]any
 	ended := make(chan signal, 1)
 	go func() {
 		c.mu.Lock()
@@ -501,7 +534,7 @@ func (c *conductor) read(state func() map[string]any, timeout time.Duration) (va
 			return nil, fmt.Errorf("State %s", s.problem)
 		}
 	case <-timer.C:
-		return nil, fmt.Errorf("State did not return within %v. It may wait for a lock that a call never released", timeout)
+		return nil, fmt.Errorf("State did not return within %v. It may wait for a lock that a call never released. If it is only slow, raise Timeout", timeout)
 	}
 	if len(values) == 0 {
 		return nil, errors.New("State returned no variables. Without the values, a lost update would look right")

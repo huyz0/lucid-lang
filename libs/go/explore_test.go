@@ -277,6 +277,23 @@ func TestExploreSeesAStateThatCannotBeRead(t *testing.T) {
 	}
 }
 
+// A State that is only slow must not race with the failure that names it.
+func TestExploreGivesUpOnASlowState(t *testing.T) {
+	returned := make(chan struct{})
+	_, err := explore(func(tr *Tracer) System {
+		return System{Calls: []Call{idle, idle}, State: func() map[string]any {
+			defer close(returned)
+			time.Sleep(60 * time.Millisecond)
+			return some()
+		}}
+	}, ExploreOptions{Timeout: 10 * time.Millisecond}, fine)
+	if err == nil || !strings.HasPrefix(err.Error(), "explore: State did not return within 10ms.") {
+		t.Error(err)
+	}
+	<-returned
+	time.Sleep(10 * time.Millisecond)
+}
+
 // When an order is given up, the calls that wait at a checkpoint do nothing
 // more. Their deferred functions would unlock what is not locked, which ends
 // the test program.
@@ -521,6 +538,19 @@ func TestExploreCountsWhatItRuns(t *testing.T) {
 		return System{State: some, Calls: []Call{call, call}}
 	}
 	if _, err := explore(changes, ExploreOptions{Sample: 50}, fine); err == nil || !strings.Contains(err.Error(), " gave other events the second time. The code must do the same each time") {
+		t.Error(err)
+	}
+	// A set may be written in any order.
+	set := func(tr *Tracer) System {
+		runs++
+		members := []any{[]int{1, 2}, []int{3}}
+		if runs%2 == 0 {
+			members = []any{[]int{3}, []int{2, 1}}
+		}
+		call := OneStep("", func() bool { tr.Checkpoint(1); tr.Step("s").Set("m", members).Emit(); return true })
+		return System{State: some, Calls: []Call{call, call}}
+	}
+	if _, err := explore(set, ExploreOptions{Sample: 50}, fine); err != nil {
 		t.Error(err)
 	}
 	// Ten other orders are all named.
