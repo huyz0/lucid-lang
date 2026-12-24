@@ -306,12 +306,13 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
     // An error of `reset` must not get lost.
     let resets = host.methods(c.reset).last().map(|m| &m.gives);
     match (lang, resets) {
-        ("go", Some(Gives::Error(values))) => {
-            let unused = "_, ".repeat(values.len());
+        ("go", Some(gives @ (Gives::Error(values) | Gives::BoolError(values)))) => {
+            let ok = usize::from(matches!(gives, Gives::BoolError(_)));
+            let unused = "_, ".repeat(values.len() + ok);
             start = format!("if {unused}err := a.{start}; err != nil {{\n\t\tpanic(err)\n\t}}");
         }
         ("go", _) => start = format!("a.{start}"),
-        ("rs", Some(Gives::Result(_))) => {
+        ("rs", Some(Gives::Result(_) | Gives::ResultBool)) => {
             start = format!(
                 "assert!(self.0.{}({}).is_ok(), \"reset failed\")",
                 c.reset,

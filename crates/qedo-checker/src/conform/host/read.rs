@@ -66,7 +66,10 @@ impl Host {
                         matches!(child.kind(), "type_parameters" | "type_parameter_list")
                     })
                     .flat_map(children)
-                    .any(|p| p.is_named() && !comment(p) && !src[p.byte_range()].contains('='));
+                    .any(|p| {
+                        let default = |c: &Node| matches!(c.kind(), "=" | "default_type");
+                        p.is_named() && !comment(p) && !children(p).iter().any(default)
+                    });
                 packages.insert(package(Path::new(&format!("_.{lang}")), src).unwrap_or_default());
             });
         }
@@ -353,7 +356,8 @@ fn method(lang: &str, n: Node, src: &str, host: &str, names: &Names) -> Option<(
         let written = text(ty, src);
         let written = written.trim_start_matches(':');
         let ty = names.resolve(written);
-        if ty != written {
+        // Names that go round in circles have no last type.
+        if ty != written && names.resolve(&ty) == ty {
             let plain = format!("interface {host} {{ {called}: {ty} }}");
             let tree = project::parse(lang, &plain).ok()?;
             let mut found = None;
@@ -955,6 +959,18 @@ mod tests {
     }
 
     #[test]
+    fn aliases_that_go_round_in_circles_end() {
+        for aliases in [
+            "type B = C; type C = B;",
+            "type B = B;",
+            "type B = (() => B) | null;",
+        ] {
+            let src = format!("{aliases} interface A {{ f: B; }}");
+            assert_eq!(gives("ts", &src), [("f".to_owned(), Gives::Undeclared)]);
+        }
+    }
+
+    #[test]
     fn the_type_itself() {
         let find = |lang: &str, code: &[&str]| Host::find(lang, code, "A").unwrap();
         // Methods of other types, and of functions inside methods, are not its own.
@@ -980,6 +996,13 @@ mod tests {
             ("rs", "struct A<'a>(&'a str);", true, true),
             ("rs", "trait A<T> {}", false, true),
             ("rs", "trait A<T = i64> {}", false, false),
+            ("rs", "struct A<T: Default = i64>(T);", true, false),
+            ("rs", "struct A<const N: usize = 3>;", true, false),
+            ("rs", "struct A<T: Iterator<Item = i64>>(T);", true, true),
+            ("ts", "class A<T extends { f: () => void }> {}", false, true),
+            ("ts", "class A<T extends object = {}> {}", false, false),
+            ("ts", "class A<T = number, U = T> {}", false, false),
+            ("ts", "class A<T, U = T> {}", false, true),
             ("java", "class A {}", false, false),
             ("kt", "class A<T>", false, true),
             ("ts", "abstract class A {}", false, false),

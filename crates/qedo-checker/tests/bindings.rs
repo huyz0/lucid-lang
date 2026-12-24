@@ -897,6 +897,9 @@ fn a_reset_is_waited_for_and_cannot_fail_silently() {
         "\tif err := a.target.reset({state}); err != nil {{\n\t\tpanic(err)\n\t}}\n}}"
     )));
     assert!(go("(int, error)").contains("\tif _, err := a.target.reset("));
+    assert!(go("(bool, error)").contains("\tif _, err := a.target.reset("));
+    assert!(go("(int, bool, error)").contains("\tif _, _, err := a.target.reset("));
+    assert!(go("bool").contains(&format!("{{\n\ta.target.reset({state})\n}}")));
     let rust = |reset: &str| {
         put("rs", &format!("struct Jar;\nimpl Jar {{ {reset} {{ x }} fn see(&self) -> i64 {{ 1 }} fn put(&mut self, k: i64) -> bool {{ true }} }}"))
     };
@@ -906,13 +909,18 @@ fn a_reset_is_waited_for_and_cannot_fail_silently() {
         plain.contains(&format!("{{\n        self.0.reset({state});\n    }}")),
         "{plain}"
     );
-    let fails = rust("fn reset(&mut self, n: i64) -> Result<(), Full>").unwrap();
-    assert!(
-        fails.contains(&format!(
-            "\n        assert!(self.0.reset({state}).is_ok(), \"reset failed\");\n"
-        )),
-        "{fails}"
-    );
+    for ty in ["()", "bool"] {
+        let fails = rust(&format!(
+            "fn reset(&mut self, n: i64) -> Result<{ty}, Full>"
+        ))
+        .unwrap();
+        assert!(
+            fails.contains(&format!(
+                "\n        assert!(self.0.reset({state}).is_ok(), \"reset failed\");\n"
+            )),
+            "{fails}"
+        );
+    }
     assert_eq!(
         rust("async fn reset(&mut self, n: i64)").unwrap_err(),
         "Jar.reset is asynchronous. Bind a small method that waits for its result"
