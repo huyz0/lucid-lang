@@ -1,7 +1,7 @@
 //! Execute deterministic model cases against a disposable HTTP service.
 use super::{attach, parse_args, testgen, usage, ExitCode};
 use qedo_checker::{conform::bind, ir::Model};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     process::Command,
@@ -103,6 +103,14 @@ impl<'a> Service<'a> {
         if id.is_empty() || accepted.is_empty() {
             return Err("empty JSON key".into());
         }
+        for (u, unit) in m.units.iter().enumerate() {
+            if unit.owner.is_some() && testgen::parameters(m, u).iter().any(|(p, _)| *p == id) {
+                return Err(format!(
+                    "{}: the parameter {id} has the same key as the actor ID; map `id` to another key",
+                    unit.name
+                ));
+            }
+        }
         if let Some(key) = entries.keys().next() {
             return Err(format!("unknown mapping {key}"));
         }
@@ -175,12 +183,12 @@ impl<'a> Service<'a> {
             let action = step["actor"]
                 .as_str()
                 .map_or_else(|| name.to_owned(), |a| format!("{a}.{name}"));
-            let body = match step.get("id") {
-                Some(id) => json!({(self.id):id}),
-                None => json!({}),
-            };
+            let mut body = step["args"].as_object().cloned().unwrap_or_default();
+            if let Some(id) = step.get("id") {
+                body.insert(self.id.into(), id.clone());
+            }
             let path = self.actions[&action];
-            let reply = object(path, &self.request(path, Some(body))?)?;
+            let reply = object(path, &self.request(path, Some(Value::Object(body)))?)?;
             let accepted = reply[self.accepted]
                 .as_bool()
                 .ok_or_else(|| format!("{path}: expected boolean {}", self.accepted))?;

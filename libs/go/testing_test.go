@@ -72,6 +72,26 @@ func TestParse(t *testing.T) {
 	}
 }
 
+func TestArguments(t *testing.T) {
+	f := file(t, `{"qedo_tests":1,"tests":[{"steps":[{"init":true},{"step":"take","actor":"C","id":1,"args":{"who":"ana","n":2}},{"step":"put","args":{}}]}]}`)
+	take, put := f.Tests[0].Steps[1], f.Tests[0].Steps[2]
+	if take.Arg("n") != 2.0 || take.Arg("who") != "ana" {
+		t.Fatalf("%+v", take)
+	}
+	if got := take.describe(); got != "C[1] take(n: 2, who: ana)" {
+		t.Error(got)
+	}
+	if got := put.describe(); got != "put" {
+		t.Error(got)
+	}
+	defer func() {
+		if got := recover(); got != "the test has no argument `n`; write the tests again with `qedo tests`" {
+			t.Error(got)
+		}
+	}()
+	put.Arg("n")
+}
+
 func TestLoad(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "t.json")
 	if err := os.WriteFile(p, []byte(counterTests), 0o600); err != nil {

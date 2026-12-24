@@ -59,6 +59,7 @@ public record TestFile(String model, Map<String, Object> types, List<TestCase> t
             sm.get("step") instanceof String x ? x : null,
             sm.get("actor") instanceof String x ? x : null,
             sm.get("id"),
+            sm.get("args") instanceof Map<?, ?> args ? (Map<String, Object>) args : Map.of(),
             sm.get("state") instanceof Map<?, ?> st ? (Map<String, Object>) st : new LinkedHashMap<>(),
             Boolean.TRUE.equals(sm.get("open")), Boolean.TRUE.equals(sm.get("refuse"))));
       }

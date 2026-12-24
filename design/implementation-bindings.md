@@ -28,7 +28,8 @@ The first line names the model and host type. State order is both the argument
 order of reset and the component order of the snapshot. Each action maps a
 qualified model name to a host method. Omit the actor prefix for top-level
 actions. Counted actors pass their one-based ID. Single actors and top-level
-actions take no arguments. A true result commits a step. False means refusal.
+actions take no ID. The arguments of the model's parameters follow, in the order
+of the model. A true result commits a step. False means refusal.
 Exceptions, errors, panics and rejected promises are failures.
 
 Use one binding per model. Only standalone lines starting with the exact
@@ -51,7 +52,8 @@ arity and types. No reflection or changes to production bytecode are needed.
 The first version targets deterministic action models with Boolean and integer state,
 numeric actor copies and synchronous snapshots. Integer ranges and the configured bounds for plain integers
 must fit signed 32-bit values for portability. Complex values, process labels, channels, keyed actors,
-and nondeterministic outcomes need explicit adapters or further design.
+and nondeterministic outcomes need explicit adapters or further design. Parameters of
+actions are Boolean or whole numbers of 32 bits.
 The existing handwritten Adapter API remains available.
 
 ### Host conventions
@@ -94,7 +96,7 @@ for a sweep and prints a warning.
 
 Keep the ordinary positive path cover. Additionally take one shortest prefix
 to each reachable model state and probe each disabled action copy on a fresh
-instance. Re-evaluate the action with the interpreter. Missing graph edges alone
+instance, once for each set of arguments. Re-evaluate the action with the interpreter. Missing graph edges alone
 are ambiguous under exploration limits. Only an empty outcome list means
 disabled. A runtime error or a bound is never evidence of refusal. A probe
 is the last step, with refuse=true and the source state as its expected state.
@@ -108,8 +110,9 @@ adapters. A legacy adapter may misinterpret a probe as an enabled action.
 
 ### Wire format and recording
 
-The v1 test format gains one optional step field. Absent or false keeps the
-ordinary success expectation. The final step of the first negative bank case is
+The v1 test format gains two optional step fields. `args` holds the arguments of
+an action with parameters by name, as in `"args":{"n":2}`. Steps of other actions
+do not have it. An absent or false `refuse` keeps the ordinary success expectation. The final step of the first negative bank case is
 
 ```json
 {"step":"transfer","actor":"Teller","id":1,"refuse":true,"state":{"alice":0,"bob":30}}
@@ -124,8 +127,8 @@ events can be passed to `qedo verify`. The type of each state value continues
 to come from the test document.
 
 The default positive cover is transitions. Changing `--cover` changes the
-positive paths only. Negative generation checks each action copy in each explored
-state, independent of the positive cover. The total budget defaults to 1,000
+positive paths only. Negative generation checks each action copy with each set of
+arguments in each explored state, independent of the positive cover. The total budget defaults to 1,000
 cases. Generation costs an extra interpreter call per state and action copy,
 plus replay and serialization of each refusal prefix. For large models this can
 dominate test size. Reduce the model or increase `--max` explicitly. The command

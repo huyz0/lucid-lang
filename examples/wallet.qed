@@ -1,0 +1,22 @@
+# Coins go in and out of a wallet, but only while it is open.
+model "Wallet"
+
+const MOST = 4
+
+var coins: 0..MOST = 2
+var unlocked: bool = true
+
+action spend(n: 1..3):
+    when unlocked and n <= coins
+    coins -= n
+
+# Twice as many coins on a lucky day.
+action earn(n: 1..2, lucky: bool):
+    let gain = 2 * n if lucky else n
+    when unlocked and coins + gain <= MOST
+    coins += gain
+
+action flip:
+    unlocked = not unlocked
+
+expect "the wallet can be empty": possible coins == 0

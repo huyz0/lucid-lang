@@ -5,21 +5,26 @@
 use super::jsonv::Json;
 use super::values::{describe, encode};
 use super::verify::short_name;
-use crate::exec::{successors, Outcome};
+use crate::exec::{call, Outcome};
 use crate::explore::{self, Graph, STUTTER};
 use crate::fxhash::FxHashMap;
 use crate::ir::*;
 use crate::value::Value;
 use std::collections::HashSet;
 
+mod calls;
+pub use calls::parameters;
+use calls::Calls;
+
 /// What every test together must reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cover {
-    /// Each step of each actor copy that can happen.
+    /// Each step of each actor copy that can happen, with each set of
+    /// arguments.
     Steps,
     /// Each reachable state.
     States,
-    /// Each step from each reachable state.
+    /// Each step from each reachable state, with each set of arguments.
     Transitions,
 }
 
@@ -53,17 +58,27 @@ pub struct Generated {
     pub incomplete: bool,
 }
 
-type Path = Vec<(u32, Option<(u32, u32)>)>;
+/// A step of a test: the unit, its events and which of its arguments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Taken {
+    unit: u32,
+    ev: u32,
+    args: usize,
+}
 
-/// A step as tests name it: the copy that takes it and its name.
-type StepKey = (Option<(u32, u32)>, String);
+type Path = Vec<(u32, Option<Taken>)>;
+
+/// A step as tests name it: the copy that takes it, its name and which of its
+/// arguments.
+type StepKey = (Option<(u32, u32)>, String, usize);
 
 /// Generates tests covering the model.
 pub fn generate(m: &Model, cover: Cover, max: usize) -> Result<Generated, String> {
     generate_cases(m, cover, max, false)
 }
 
-/// Add one independent refusal probe per disabled action copy and state.
+/// Add one independent refusal probe per state, action copy and set of
+/// arguments that is refused there.
 pub fn generate_cases(
     m: &Model,
     cover: Cover,
@@ -73,10 +88,11 @@ pub fn generate_cases(
     let init = explore::initial_states(m).map_err(|e| e.0.message.clone())?;
     let (ex, _) = explore::explore(m, init);
     let g = &ex.graph;
+    let calls = &Calls::new(m, g);
     let mut paths = match cover {
-        Cover::Transitions => cover_transitions(g),
-        Cover::States => cover_states(g),
-        Cover::Steps => cover_steps(m, g),
+        Cover::Transitions => cover_transitions(calls),
+        Cover::States => cover_states(calls),
+        Cover::Steps => cover_steps(calls),
     };
     if paths.is_empty() {
         // Nothing can happen: the initial state is the whole behaviour.
@@ -99,7 +115,7 @@ pub fn generate_cases(
         .map(|(i, p)| {
             Json::Obj(vec![
                 ("name".into(), Json::Str(format!("test {}", i + 1))),
-                ("steps".into(), Json::Arr(steps(m, g, p, &hidden))),
+                ("steps".into(), Json::Arr(steps(calls, p, &hidden))),
             ])
         })
         .collect();
@@ -109,41 +125,52 @@ pub fn generate_cases(
                 "negative tests require complete exploration and enough --max budget".into(),
             );
         }
+        // Refused calls beyond the budget are only counted, to say how many there are.
+        let mut needed = tests.len();
         for s in 0..g.states.len() as u32 {
             let state = g.state(s);
             for (u, unit) in m.units.iter().enumerate() {
                 if !matches!(unit.kind, UnitKind::Program { event: Some(_), .. }) {
                     return Err("negative tests require ordinary actions".into());
                 }
-                let outcomes = successors(m, &state, u);
-                if outcomes.iter().any(|o| !matches!(o, Outcome::Next { .. })) {
-                    return Err(format!("{} hit an error or integer bound", unit.name));
+                for args in 0..calls.count(u) {
+                    let name = || format!("{}{}", unit.name, calls.show(u, args));
+                    let outcomes = call(m, &state, u, calls.args(u, args));
+                    if outcomes.iter().any(|o| !matches!(o, Outcome::Next { .. })) {
+                        return Err(format!("{} hit an error or integer bound", name()));
+                    }
+                    if outcomes.len() > 1 {
+                        return Err(format!(
+                            "{} has multiple outcomes; negative tests require deterministic actions",
+                            name()
+                        ));
+                    }
+                    if !outcomes.is_empty() {
+                        continue;
+                    }
+                    needed += 1;
+                    if needed > max {
+                        continue;
+                    }
+                    let mut prefix = steps(calls, &calls.path_to(s), &hidden);
+                    let mut probe = action_fields(calls, u, short_name(m, unit), args);
+                    probe.push(("refuse".into(), Json::Bool(true)));
+                    probe.push(("state".into(), state_json(m, &state, &hidden)));
+                    prefix.push(Json::Obj(probe));
+                    tests.push(Json::Obj(vec![
+                        (
+                            "name".into(),
+                            Json::Str(format!("refuse {} at state {s}", name())),
+                        ),
+                        ("steps".into(), Json::Arr(prefix)),
+                    ]));
                 }
-                if outcomes.len() > 1 {
-                    return Err(format!(
-                        "{} has multiple outcomes; negative tests require deterministic actions",
-                        unit.name
-                    ));
-                }
-                if !outcomes.is_empty() {
-                    continue;
-                }
-                if tests.len() >= max {
-                    return Err("raise --max to include all negative tests".into());
-                }
-                let mut prefix = steps(m, g, &g.path_to(s), &hidden);
-                let mut probe = action_fields(m, unit.owner, short_name(m, unit));
-                probe.push(("refuse".into(), Json::Bool(true)));
-                probe.push(("state".into(), state_json(m, &state, &hidden)));
-                prefix.push(Json::Obj(probe));
-                tests.push(Json::Obj(vec![
-                    (
-                        "name".into(),
-                        Json::Str(format!("refuse {} at state {}", unit.name, s)),
-                    ),
-                    ("steps".into(), Json::Arr(prefix)),
-                ]));
             }
+        }
+        if needed > max {
+            return Err(format!(
+                "raise --max to {needed} to include all negative tests"
+            ));
         }
     }
     let count = tests.len();
@@ -178,25 +205,28 @@ fn deepest_first(g: &Graph) -> Vec<u32> {
     order
 }
 
-fn cover_transitions(g: &Graph) -> Vec<Path> {
-    let mut covered: HashSet<(u32, u32, u32, u32)> = HashSet::new();
+fn cover_transitions(calls: &Calls) -> Vec<Path> {
+    let mut covered: HashSet<(u32, u32, Taken)> = HashSet::new();
     let mut paths = Vec::new();
-    for s in deepest_first(g) {
-        for (_, e) in real_edges(g, s) {
-            if covered.contains(&(s, e.to, e.unit, e.ev)) {
+    for s in deepest_first(calls.g) {
+        for &(to, step) in calls.leaving(s).iter() {
+            if covered.contains(&(s, to, step)) {
                 continue;
             }
-            let mut path = g.path_to(s);
-            path.push((e.to, Some((e.unit, e.ev))));
+            let mut path = calls.path_to(s);
+            path.push((to, Some(step)));
             mark(&path, &mut covered);
             // Keep walking along steps no test has taken yet.
-            let mut at = e.to;
-            while let Some((_, next)) =
-                real_edges(g, at).find(|(_, n)| !covered.contains(&(at, n.to, n.unit, n.ev)))
+            let mut at = to;
+            while let Some((to, step)) = calls
+                .leaving(at)
+                .iter()
+                .copied()
+                .find(|(to, step)| !covered.contains(&(at, *to, *step)))
             {
-                covered.insert((at, next.to, next.unit, next.ev));
-                path.push((next.to, Some((next.unit, next.ev))));
-                at = next.to;
+                covered.insert((at, to, step));
+                path.push((to, Some(step)));
+                at = to;
             }
             paths.push(path);
         }
@@ -204,34 +234,34 @@ fn cover_transitions(g: &Graph) -> Vec<Path> {
     paths
 }
 
-fn mark(path: &Path, covered: &mut HashSet<(u32, u32, u32, u32)>) {
+fn mark(path: &Path, covered: &mut HashSet<(u32, u32, Taken)>) {
     for w in path.windows(2) {
         let (from, _) = w[0];
         let (to, step) = w[1];
-        let (u, ev) = step.expect("every state after the first is reached by a step");
-        covered.insert((from, to, u, ev));
+        let step = step.expect("every state after the first is reached by a step");
+        covered.insert((from, to, step));
     }
 }
 
-fn cover_states(g: &Graph) -> Vec<Path> {
+fn cover_states(calls: &Calls) -> Vec<Path> {
     let mut covered: HashSet<u32> = HashSet::new();
     let mut paths = Vec::new();
-    for s in deepest_first(g) {
+    for s in deepest_first(calls.g) {
         if covered.contains(&s) {
             continue;
         }
-        let path = g.path_to(s);
+        let path = calls.path_to(s);
         covered.extend(path.iter().map(|(x, _)| *x));
         paths.push(path);
     }
     paths
 }
 
-/// The name a step is logged under, and its copy.
-fn step_key(m: &Model, g: &Graph, u: u32, ev: u32) -> StepKey {
-    let unit = &m.units[u as usize];
-    let name = match unit.kind {
-        UnitKind::Process => g.events[ev as usize]
+/// The name a step is logged under.
+fn step_name(m: &Model, g: &Graph, step: Taken) -> String {
+    let unit = &m.units[step.unit as usize];
+    match unit.kind {
+        UnitKind::Process => g.events[step.ev as usize]
             .0
             .iter()
             .find_map(|e| match e {
@@ -240,39 +270,39 @@ fn step_key(m: &Model, g: &Graph, u: u32, ev: u32) -> StepKey {
             })
             .expect("a process step names its label"),
         _ => short_name(m, unit),
-    };
-    (unit.owner, name)
+    }
 }
 
-fn cover_steps(m: &Model, g: &Graph) -> Vec<Path> {
+fn cover_steps(calls: &Calls) -> Vec<Path> {
+    let (m, g) = (calls.m, calls.g);
+    let key = |step: Taken| -> StepKey {
+        let owner = m.units[step.unit as usize].owner;
+        (owner, step_name(m, g, step), step.args)
+    };
     // The shallowest place each step can happen.
-    let mut first: FxHashMap<StepKey, (u32, explore::Edge)> = FxHashMap::default();
+    let mut first: FxHashMap<StepKey, (u32, u32, Taken)> = FxHashMap::default();
     let mut order = Vec::new();
     let mut by_depth: Vec<u32> = (0..g.states.len() as u32).collect();
     by_depth.sort_by_key(|&s| g.depth(s));
     for s in by_depth {
-        for (_, e) in real_edges(g, s) {
-            let key = step_key(m, g, e.unit, e.ev);
+        for &(to, step) in calls.leaving(s).iter() {
+            let key = key(step);
             if let std::collections::hash_map::Entry::Vacant(v) = first.entry(key.clone()) {
                 order.push(key);
-                v.insert((s, *e));
+                v.insert((s, to, step));
             }
         }
     }
     let mut covered = HashSet::new();
     let mut paths = Vec::new();
-    for key in order.into_iter().rev() {
-        if covered.contains(&key) {
+    for k in order.into_iter().rev() {
+        if covered.contains(&k) {
             continue;
         }
-        let (s, e) = first[&key];
-        let mut path = g.path_to(s);
-        path.push((e.to, Some((e.unit, e.ev))));
-        for (_, step) in &path {
-            if let Some((u, ev)) = step {
-                covered.insert(step_key(m, g, *u, *ev));
-            }
-        }
+        let (s, to, step) = first[&k];
+        let mut path = calls.path_to(s);
+        path.push((to, Some(step)));
+        covered.extend(path.iter().filter_map(|(_, step)| step.map(key)));
         paths.push(path);
     }
     paths.reverse();
@@ -307,22 +337,23 @@ fn state_json(m: &Model, s: &[Value], hidden: &HashSet<usize>) -> Json {
     )
 }
 
-fn steps(m: &Model, g: &Graph, path: &Path, hidden: &HashSet<usize>) -> Vec<Json> {
+fn steps(calls: &Calls, path: &Path, hidden: &HashSet<usize>) -> Vec<Json> {
+    let (m, g) = (calls.m, calls.g);
     let mut out = Vec::new();
     for (i, (s, step)) in path.iter().enumerate() {
         let state = state_json(m, &g.state(*s), hidden);
-        let Some((u, ev)) = step else {
+        let Some(step) = *step else {
             out.push(Json::Obj(vec![
                 ("init".into(), Json::Bool(true)),
                 ("state".into(), state),
             ]));
             continue;
         };
-        let (owner, name) = step_key(m, g, *u, *ev);
-        let mut fields = action_fields(m, owner, name);
+        let u = step.unit as usize;
+        let mut fields = action_fields(calls, u, step_name(m, g, step), step.args);
         fields.push(("state".into(), state));
         let from = &g.state(path[i - 1].0);
-        let outcomes: HashSet<Vec<Value>> = successors(m, from, *u as usize)
+        let outcomes: HashSet<Vec<Value>> = call(m, from, u, calls.args(u, step.args))
             .into_iter()
             .filter_map(|o| match o {
                 Outcome::Next { state, .. } => Some(state),
@@ -337,9 +368,10 @@ fn steps(m: &Model, g: &Graph, path: &Path, hidden: &HashSet<usize>) -> Vec<Json
     out
 }
 
-fn action_fields(m: &Model, owner: Option<(u32, u32)>, name: String) -> Vec<(String, Json)> {
+fn action_fields(calls: &Calls, u: usize, name: String, args: usize) -> Vec<(String, Json)> {
+    let m = calls.m;
     let mut fields = vec![("step".into(), Json::Str(name))];
-    if let Some((a, c)) = owner {
+    if let Some((a, c)) = m.units[u].owner {
         let actor = &m.actors[a as usize];
         fields.push(("actor".into(), Json::Str(actor.name.clone())));
         if !actor.single {
@@ -349,6 +381,9 @@ fn action_fields(m: &Model, owner: Option<(u32, u32)>, name: String) -> Vec<(Str
             };
             fields.push(("id".into(), id));
         }
+    }
+    if let Some(args) = calls.json(u, args) {
+        fields.push(("args".into(), args));
     }
     fields
 }

@@ -599,6 +599,7 @@ impl Compiler<'_> {
             code,
             frame: frame as usize,
             names: cx.names,
+            params: 0,
         });
         let mut names: Vec<u32> = labels.keys().copied().collect();
         names.sort();

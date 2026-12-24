@@ -23,3 +23,13 @@ bind libs/go/examples/bank/bank.go libs/go/examples/bank/binding_test.go
 bind web/qedo-trace/examples/bank.ts web/qedo-trace/examples/binding.ts
 mkdir -p crates/qedo-trace/tests/generated
 bind crates/qedo-trace/tests/bank.rs crates/qedo-trace/tests/generated/bank.rs
+
+# The wallet: actions with arguments.
+wallet() {
+    "${QEDO:-qedo}" bind examples/wallet.qed "$1" -o "$2"
+}
+wallet "$jvm/main/kotlin/wallet/Wallet.kt" "$jvm/test/kotlin/wallet/KotlinWalletBinding.kt"
+wallet "$jvm/test/java/wallet/Pocket.java" "$jvm/test/java/wallet/JavaPocketBinding.java"
+wallet libs/go/examples/wallet/wallet.go libs/go/examples/wallet/binding_test.go
+wallet web/qedo-trace/wallet/wallet.ts web/qedo-trace/wallet/binding.ts
+wallet crates/qedo-trace/wallet/wallet.rs crates/qedo-trace/wallet/binding.rs

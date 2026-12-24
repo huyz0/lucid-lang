@@ -189,7 +189,8 @@ actor Teller count 2:
 
 Only `qedo service bank.qed --base-url http://localhost:8080` sends
 requests. It resets service state. The origin must match exactly. Use
-JSON keys `id` and `accepted` for the actor ID and result. The existing
+JSON keys `id` and `accepted` for the actor ID and result. The arguments of an
+action with parameters are sent beside the ID, under their names in the model. The existing
 service sidecar supports custom names for those keys.
 
 ## Studio

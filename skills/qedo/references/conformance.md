@@ -55,9 +55,11 @@ Other reasons: unknown actor, copy or step; the step is not allowed there (guard
    {"step":"transfer","actor":"Teller","id":1,"state":{"alice":20,"bob":10}}]}]}
 ```
 
-`--cover transitions` (default) reaches every step from every reachable state; `states` every state; `steps` every step of every copy (fewest tests). `--max` caps tests (default 1000). Each `state` is the whole state after the step, without process positions and locals. A step with `"open": true` has several possible outcomes in the model; make the code take the one in the test, or record that run and use `verify`.
+`--cover transitions` (default) reaches every step from every reachable state; `states` every state; `steps` every step of every copy (fewest tests). `--max` caps tests (default 1000). `--negative` also tries each refused step in each state (`"refuse":true`): the code must refuse it and keep its state.
 
-An adapter has three operations: `reset(initial step)` puts the code in the initial state, `run(step)` makes the code take the step (fail or throw if the code refuses it), `observe()` returns variables by model name. Variables not observed are not compared.
+An action with parameters, as in `action take(n: 1..2):`, becomes one step for each set of arguments, and its steps carry them: `{"step":"take","args":{"n":2},"state":{…}}`. `transitions`, `steps` and `--negative` use every set of arguments, so keep the types of parameters small. Each `state` is the whole state after the step, without process positions and locals. A step with `"open": true` has several possible outcomes in the model, for example after a `pick`; make the code take the one in the test, or record that run and use `verify`.
+
+An adapter has three operations: `reset(initial step)` puts the code in the initial state, `run(step)` makes the code take the step (fail or throw if the code refuses it), `observe()` returns variables by model name. Variables not observed are not compared. Read an argument with `step.arg("n")` (Go: `step.Arg("n")`, TypeScript: `arg(step, "n")`), which fails if the test file is older than the parameter.
 
 ## Libraries
 
