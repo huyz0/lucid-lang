@@ -14,6 +14,8 @@ tracer := qedo.NewTracer(qedo.SlogSink{Logger: logger})
 tracer.Step("transfer").Actor("Teller", 1).Set("alice", alice).Set("bob", bob).Emit()
 ```
 
+Emit the event after the step's last write and before releasing the lock that protects the state. Later, two events can swap: a correct run may fail, and a mistake may pass.
+
 Events go out as `slog` records with a `qedo` attribute, so they sit in your normal JSON logs. Other sinks: `NewJSONLines(w)`, `Memory` (tests), `SinkFunc`. Use `qedo.SetOf(...)` for model sets; maps, slices and structs encode as JSON.
 
 ## Running generated tests

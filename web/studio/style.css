@@ -1522,6 +1522,19 @@ dialog:has(#repo) {
 #repo label + small {
   margin: 10px 0 0;
 }
+#account {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+#content #account button {
+  width: auto;
+  flex-shrink: 0;
+  padding: 0 12px;
+}
 #repoList {
   max-height: 42dvh;
   overflow: auto;

@@ -9,6 +9,7 @@ channel c: M max 2
 def is_holder(p: int) = p == holder
 def is_typed(p: 1..2) = p == holder
 def sent(p: P) = p.id == holder
+def first(p: P) = p == 1
 action A:
     for i in 1..2:
         if i == holder:

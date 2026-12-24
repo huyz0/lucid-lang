@@ -596,6 +596,15 @@ function nameDialog() {
   );
   $("name").select();
 }
+/**
+ * A link that others can open. The address of a local Studio works for nobody
+ * else, and the published one does not show private repositories.
+ */
+const linkFor = (origin: Origin) =>
+  "local" in document.documentElement.dataset
+    ? pageOf(origin)
+    : location.href.replace(/#.*$/s, "") + linkTo(origin);
+
 function options(file: Draft) {
   if (writing === file) return;
   const { origin } = file;
@@ -621,7 +630,7 @@ function options(file: Draft) {
       window.open(pageOf(origin), "_blank", "noopener");
     };
     $("copyOrigin").onclick = async () => {
-      const link = location.href.replace(/#.*$/s, "") + linkTo(origin);
+      const link = linkFor(origin);
       try {
         await navigator.clipboard.writeText(link);
         dialog.close();
