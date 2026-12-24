@@ -2,12 +2,12 @@
     void run() throws Exception;
   }
 
-  // These methods do not return true or false. An exception is a refusal, and
+  // These methods are not declared to return true or false. An exception is a refusal, and
   // otherwise only the state is compared. Mistakes in the code are not refusals.
   private static boolean attempt(Step s, $HostCall call) throws Exception {
     return attempt(s, () -> {
       call.run();
-      return "";
+      return !s.refuse();
     });
   }
 
@@ -23,7 +23,6 @@
       return false;
     }
     if (result instanceof Boolean accepted) return accepted;
-    if (result instanceof Number || result instanceof String || result instanceof Character) return !s.refuse();
     throw new IllegalStateException(s.step() + " returned " + result + ", which does not say if the code refused");
   }
 

@@ -15,8 +15,10 @@ mod read;
 )]
 pub(super) enum Gives {
     Bool,
-    /// Nothing, or a number or string: the method does not say.
+    /// The method does not say: nothing, or a number or string of Go or Rust.
     Nothing,
+    /// The same for a number or string of the other languages.
+    Value(String),
     /// The declaration has no type for the result.
     Undeclared,
     /// Go: `error`, or values and `error`.

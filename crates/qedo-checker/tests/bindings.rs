@@ -741,6 +741,36 @@ fn exceptions_are_refusals_only_without_a_boolean_result() {
 }
 
 #[test]
+fn values_that_do_not_say_are_named_in_the_adapter() {
+    for (lang, declaration, expected) in [
+        (
+            "java",
+            "class Jar { Integer put(int k) { return null; } }",
+            "// The model does not check: Integer.\n      case \"put\" -> { \
+             var a0 = Math.toIntExact((Long) s.arg(\"k\")); \
+             yield attempt(s, () -> { target.put(a0); return !s.refuse(); }); }\n",
+        ),
+        (
+            "kt",
+            "class Jar { fun put(k: Int): String = \"\" }",
+            "// The model does not check: String.\n            \"put\" -> { \
+             val a0 = Math.toIntExact(s.arg(\"k\") as Long); \
+             attempt(s) { target.put(a0); !s.refuse() } }\n",
+        ),
+        (
+            "ts",
+            "class Jar { put(k: number): string | number { return k } }",
+            "// The model does not check: string|number.\n      case \"put\": { \
+             const a0 = arg(s, \"k\") as number; accepted = await attempt(s, \
+             async () => { await this.target.put(a0); return !s.refuse; }); break; }\n",
+        ),
+    ] {
+        let code = put(lang, declaration).unwrap();
+        assert!(code.contains(expected), "{code}");
+    }
+}
+
+#[test]
 fn a_struct_is_held_directly() {
     let held = |lang: &str, declaration: &str| put(lang, declaration).unwrap();
     assert!(held("go", "type Jar struct{}").contains("struct{ target *Jar }"));
@@ -750,6 +780,8 @@ fn a_struct_is_held_directly() {
     for declaration in ["trait Jar {}", ""] {
         let code = held("rs", declaration);
         assert!(code.contains("struct JarBinding(Box<dyn Jar>);"), "{code}");
+        let unknown = "// Jar is not declared in the file with the comments";
+        assert_eq!(code.contains(unknown), declaration.is_empty(), "{code}");
     }
 }
 

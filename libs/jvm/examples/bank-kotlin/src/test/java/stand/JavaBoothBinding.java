@@ -18,7 +18,8 @@ final class JavaBoothBinding implements Adapter {
     boolean accepted = switch (key) {
       case "give" -> target.give(Math.toIntExact((Long) s.arg("n")));
       case "pour" -> { var a0 = Math.toIntExact((Long) s.arg("n")); yield attempt(s, () -> target.pour(a0)); }
-      case "sell" -> attempt(s, () -> target.sell());
+      // The model does not check: int.
+      case "sell" -> { yield attempt(s, () -> { target.sell(); return !s.refuse(); }); }
       case "spill" -> attempt(s, () -> target.spill());
       default -> throw new IllegalArgumentException(key);
     };
@@ -31,12 +32,12 @@ final class JavaBoothBinding implements Adapter {
     void run() throws Exception;
   }
 
-  // These methods do not return true or false. An exception is a refusal, and
+  // These methods are not declared to return true or false. An exception is a refusal, and
   // otherwise only the state is compared. Mistakes in the code are not refusals.
   private static boolean attempt(Step s, BoothCall call) throws Exception {
     return attempt(s, () -> {
       call.run();
-      return "";
+      return !s.refuse();
     });
   }
 
@@ -52,7 +53,6 @@ final class JavaBoothBinding implements Adapter {
       return false;
     }
     if (result instanceof Boolean accepted) return accepted;
-    if (result instanceof Number || result instanceof String || result instanceof Character) return !s.refuse();
     throw new IllegalStateException(s.step() + " returned " + result + ", which does not say if the code refused");
   }
 

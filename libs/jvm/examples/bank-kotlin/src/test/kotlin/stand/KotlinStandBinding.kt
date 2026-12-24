@@ -14,7 +14,8 @@ class KotlinStandBinding(private val target: Stand) : Adapter {
         val accepted = when (key) {
             "give" -> { val a0 = Math.toIntExact(s.arg("n") as Long); attempt(s) { target.give(a0) } }
             "pour" -> { val a0 = Math.toIntExact(s.arg("n") as Long); attempt(s) { target.pour(a0) } }
-            "sell" -> attempt(s) { target.sell() }
+            // The model does not check: Int.
+            "sell" -> { attempt(s) { target.sell(); !s.refuse() } }
             "spill" -> attempt(s) { target.spill() }
             else -> error("Unknown action $key")
         }
@@ -38,8 +39,8 @@ class KotlinStandBinding(private val target: Stand) : Adapter {
         }
         return when (result) {
             is Boolean -> result
-            is Unit, is Number, is String, is Char -> !s.refuse()
-            else -> error("${s.step()} returned $result, which does not say if the code refused")
+            is Unit -> !s.refuse()
+            else -> error("${s.step()} returned $result, which does not say if the code refused. Declare its result, or return true or false")
         }
     }
 

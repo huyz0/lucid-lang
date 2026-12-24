@@ -15,7 +15,8 @@ export class StandBinding implements Adapter {
     switch (key) {
       case "give": { const a0 = arg(s, "n") as number; accepted = await attempt(s, () => this.target.give(a0)); break; }
       case "pour": { const a0 = arg(s, "n") as number; accepted = await attempt(s, () => this.target.pour(a0)); break; }
-      case "sell": accepted = await attempt(s, () => this.target.sell()); break;
+      // The model does not check: number.
+      case "sell": { accepted = await attempt(s, async () => { await this.target.sell(); return !s.refuse; }); break; }
       case "spill": accepted = await attempt(s, () => this.target.spill()); break;
       default: throw new Error("unknown action " + key);
     }
@@ -42,6 +43,6 @@ async function attempt(s: Step, call: () => unknown): Promise<boolean> {
     return false;
   }
   if (typeof result === "boolean") return result;
-  if (["undefined", "number", "bigint", "string"].includes(typeof result)) return !s.refuse;
-  throw new Error(`${s.step} returned ${result}, which does not say if the code refused`);
+  if (result === undefined) return !s.refuse;
+  throw new Error(`${s.step} returned ${result}, which does not say if the code refused. Declare its result, or return true or false`);
 }

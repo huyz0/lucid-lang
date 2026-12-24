@@ -45,7 +45,9 @@ A generated test also takes steps that the model does not allow, and the code
 must refuse those. `qedo bind` reads from the declaration of a method how it says no.
 It looks for the type and its methods in one file: the one that you name, or the one
 with the type that the annotations of the model lead to. In Go it reads every file of
-the package.
+the package, and for a model in the [comments of several files](#phase-9--project-discovery-and-multi-file-contracts)
+all of those. In Rust, a type that is not declared there is taken for a trait, so put the
+comments for a struct or enum in the file that declares it.
 
 | Language | Result of the method | The code refused if |
 | --- | --- | --- |
@@ -61,10 +63,10 @@ the package.
 
 A method that returns nothing, a number or a string and does not throw does not say
 whether it refused. Then only the state is compared: it must be as before. A value
-beside the answer, such as the one in `Ok` or `Some`, is not compared either. In Go
-and Rust the adapter has a comment at each such method, which names the type of the
-value. Read these comments: if such a type does say yes or no, bind a small method
-that returns true or false.
+beside the answer, such as the one in `Ok` or `Some`, is not compared either. The
+adapter has a comment at each method with such a value, which names its type. Read
+these comments: if such a type does say yes or no, bind a small method that returns true
+or false.
 
 These fail a test and never count as a refusal:
 
@@ -76,8 +78,8 @@ These fail a test and never count as a refusal:
   `UninitializedPropertyAccessException` and `NoWhenBranchMatchedException`.
 - `TypeError`, `ReferenceError` and `RangeError` in TypeScript
 - a panic in Go or Rust
-- null from a method in Java that is declared to return a boxed number or a string
-- an object or null from a method in Kotlin or TypeScript without a declared result
+- a value other than true or false, such as a string or null, from a method in Kotlin or
+  TypeScript without a declared result
 
 In TypeScript a method without a declared result can return `undefined` in one case and
 true in another. The adapter takes `undefined` as "it does not say". Declare the result
@@ -94,8 +96,8 @@ decide which one is meant. The command stops if several could take them and have
 different results.
 
 A method can be missing in the files that the command reads, for example an inherited
-one. In TypeScript the adapter then treats it as one without a declared result, so a
-string or number that it returns is not looked at. In the other
+one, or a function of TypeScript whose type is in another file. In TypeScript the
+adapter then treats it as one without a declared result. In the other
 languages it expects true or false, and does not compile if the method returns something else.
 
 [`examples/stand.qed`](../examples/stand.qed) has methods that say no in other ways than false in

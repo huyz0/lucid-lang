@@ -90,7 +90,16 @@ impl Attachment {
         if methods.is_none() && structs {
             methods = struct_methods(lang, source, host)?;
         }
-        let methods = methods.ok_or_else(|| format!("missing host {host}"))?;
+        let methods = match methods {
+            Some(methods) => methods,
+            None if struct_methods(lang, source, host)?.is_some() => {
+                return Err(format!(
+                    "{host} is a struct: with an attachment, this command needs an interface \
+                     or a trait"
+                ))
+            }
+            None => return Err(format!("missing host {host}")),
+        };
         let mut directives = format!("// @qedo.model {} {host}\n", self.get("model")?);
         for (key, value) in &self.0 {
             match key.as_str() {

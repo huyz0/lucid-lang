@@ -348,7 +348,7 @@ fn method(lang: &str, n: Node, src: &str, host: &str, names: &Names) -> Option<(
         let written = text(ty, src);
         let written = written.trim_start_matches(':');
         let ty = names.resolve(written);
-        if ty != written {
+        if ty != written && ty.contains("=>") {
             let plain = format!("interface {host} {{ {called}: {ty} }}");
             let tree = project::parse(lang, &plain).ok()?;
             let mut found = None;
@@ -515,10 +515,7 @@ fn fits(lang: &str, ty: &str) -> (Vec<Kind>, bool) {
         "kt" => ("Boolean", "Int"),
         _ => ("boolean", "number"),
     };
-    let text = matches!(
-        ty,
-        "string" | "String" | "&str" | "char" | "Char" | "Character"
-    );
+    let text = matches!(ty, "string" | "String" | "&str") || character(ty);
     let kinds = if text {
         vec![]
     } else if ty == boolean || ty == "Boolean" {
@@ -663,6 +660,11 @@ fn rust(ty: &str, names: &Names) -> Gives {
     }
 }
 
+/// One letter in one of the languages.
+fn character(ty: &str) -> bool {
+    matches!(ty, "char" | "Char" | "Character")
+}
+
 /// A type of Java or Kotlin without the package that is always imported.
 fn short(ty: &str) -> &str {
     ty.strip_prefix("java.lang.")
@@ -673,30 +675,36 @@ fn short(ty: &str) -> &str {
 fn jvm(lang: &str, ty: &str) -> Gives {
     match short(ty) {
         "boolean" | "Boolean" => Gives::Bool,
-        "void" | "Unit" | "char" | "Char" | "Character" | "String" => Gives::Nothing,
-        ty if number(lang, ty) => Gives::Nothing,
+        "void" | "Unit" => Gives::Nothing,
+        ty if ty == "String" || character(ty) || number(lang, ty) => Gives::Value(ty.to_owned()),
         _ => Gives::Other(ty.to_owned()),
     }
 }
 
 fn typescript(ty: &str, names: &Names) -> Gives {
     let resolved = names.resolve(ty);
-    let mut kinds: Vec<_> = split(bare(&resolved), '|')
+    // Formatters start each line of a long union with `|`.
+    let parts = |ty: &str| -> Vec<String> {
+        let union = bare(ty).trim_start_matches('|');
+        split(union, '|').into_iter().map(str::to_owned).collect()
+    };
+    let mut kinds: Vec<_> = parts(&resolved)
         .into_iter()
         .flat_map(|part| {
-            let inner = bare(part)
+            let part = bare(&part);
+            let inner = part
                 .strip_prefix("Promise<")
                 .and_then(|rest| rest.strip_suffix('>'))
                 .unwrap_or(part);
-            split(&names.resolve(inner), '|')
+            parts(&names.resolve(inner))
                 .into_iter()
-                .map(|part| match bare(part) {
+                .map(|part| match bare(&part) {
                     "boolean" => Gives::Bool,
                     "void" => Gives::Nothing,
                     "any" | "unknown" => Gives::Undeclared,
                     // A value or none can mean yes or no.
                     "undefined" => Gives::Other(ty.to_owned()),
-                    part if part == "string" || number("ts", part) => Gives::Nothing,
+                    part if part == "string" || number("ts", part) => Gives::Value(ty.to_owned()),
                     _ => Gives::Other(ty.to_owned()),
                 })
                 .collect::<Vec<_>>()
@@ -861,10 +869,10 @@ mod tests {
             &[
                 Bool,
                 Nothing,
-                Nothing,
+                Value("int".into()),
                 other("Coin"),
                 Bool,
-                Nothing,
+                Value("String".into()),
                 other("int[]"),
                 Bool,
                 Bool,
@@ -886,7 +894,7 @@ mod tests {
                 Nothing,
                 other("Boolean?"),
                 other("List<T>"),
-                Nothing,
+                Value("Long".into()),
                 Bool,
                 Nothing,
                 Bool,
@@ -903,7 +911,8 @@ mod tests {
             f(): boolean | undefined { return } g(): unknown {} h(): Coin { return c }
             i(): boolean | Promise<boolean> { return e } j(): /* c */ Alias { return e }
             k(): Promise<Alias | string> { return e } *l() {} m(): number | string { return 1 }
-            n(): undefined {} o(): (boolean) { return e } p(): number | undefined { return 1 } }
+            n(): undefined {} o(): (boolean) { return e } p(): number | undefined { return 1 }
+            q():\n | boolean\n | Promise<boolean> { return e } }
             type Alias = boolean;";
         check(
             "ts",
@@ -913,7 +922,7 @@ mod tests {
                 Nothing,
                 Undeclared,
                 Bool,
-                Nothing,
+                Value("number".into()),
                 other("boolean|undefined"),
                 Undeclared,
                 other("Coin"),
@@ -921,16 +930,17 @@ mod tests {
                 Bool,
                 other("Promise<Alias|string>"),
                 other("a generator"),
-                Nothing,
+                Value("number|string".into()),
                 Nothing,
                 Bool,
                 other("number|undefined"),
+                Bool,
             ],
         );
         let src = "interface A { a(): boolean; b(n: number): void }";
         check("ts", src, &[Bool, Nothing]);
         let src = "export abstract class A { abstract a(): Promise<string>; }";
-        check("ts", src, &[Nothing]);
+        check("ts", src, &[Value("Promise<string>".into())]);
     }
 
     #[test]
@@ -1053,7 +1063,7 @@ mod tests {
         assert_eq!(gives("b", &[]).gives, Gives::Nothing);
         assert_eq!(gives("b", &[Int]).gives, Gives::Bool);
         assert_eq!(gives("c", &[Int]).gives, Gives::Nothing);
-        assert_eq!(gives("d", &[Int]).gives, Gives::Nothing);
+        assert_eq!(gives("d", &[Int]).gives, Gives::Value("int".into()));
         assert_eq!(
             host.method("e", &[Int]).unwrap_err(),
             "has several methods called e with different results that could take \
