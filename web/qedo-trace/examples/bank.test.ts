@@ -8,9 +8,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Tracer, forEachTest, parseTests, runTests, replay } from "../src/index";
+import { explore } from "../src/explore";
 import { BankBinding } from "./binding";
 import { RacyBank } from "./racy-bank";
-import { SafeBank, StrictBank } from "./bank";
+import { SafeBank, StrictBank, type Bank } from "./bank";
 
 const qedo = process.env.QEDO;
 const model = join(dirname(fileURLToPath(import.meta.url)), "bank.ts");
@@ -52,6 +53,42 @@ describe.skipIf(!qedo)("the bank example", () => {
   it("generated tests find the strict bank", async () => {
     const r = await runTests(tests(), () => new BankBinding(new StrictBank(quiet())));
     expect(r.summary).toContain("✗ test 1: step 3 (Teller[1] transfer): the code refused it: refused enabled action");
+  });
+
+  const tellers = (newBank: (tracer: Tracer) => Bank) => (tracer: Tracer) => {
+    const bank = newBank(tracer);
+    return {
+      calls: { "Teller 1": () => bank.transfer(1), "Teller 2": () => bank.transfer(2) },
+      state: () => {
+        const [alice, bob] = bank.balances();
+        return { alice, bob };
+      },
+    };
+  };
+
+  it("explore finds no order that loses a transfer", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await explore(model, tellers((t) => new SafeBank(t)));
+      expect(log.mock.calls).toEqual([[`explore ${model}: orders of 2 calls that follow the model: 6`]]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("explore finds the lost update", async () => {
+    const lost = explore(model, tellers((t) => new RacyBank(t)));
+    await expect(lost).rejects.toThrow(`explore: 4 of 6 orders fail.
+In the order 1,2,2,1, where each number is a call that runs up to its next checkpoint or its end:
+  1 is Teller 1
+  2 is Teller 2
+Bank: 1 run checked, 1 failed
+  ✗ run "1,2,2,1" does not conform at the log line 3: Teller[1] transfer
+`);
+    await expect(lost).rejects.toThrow("after this step the model has alice = 10, the log has 20");
+    await expect(lost).rejects.toThrow("Other orders that fail: 1,2,1,2  2,1,1,2  2,1,2,1");
+    const missing = explore("no-such.qed", tellers((t) => new SafeBank(t)), { model: "Bank" });
+    await expect(missing).rejects.toThrow("(exit code 2): no-such.qed: ");
   });
 
   it("explores both banks and reproduces a discovered lost update", async () => {

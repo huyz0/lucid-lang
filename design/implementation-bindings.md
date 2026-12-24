@@ -365,10 +365,11 @@ specification and implementation that share a mistake.
 ## Phase 6 — controlled concurrency exploration
 
 In [Go](../libs/go/README.md#finding-a-race),
-[Rust](../crates/qedo-trace/README.md#finding-a-race), and
-[Java and Kotlin](../libs/jvm/README.md#finding-a-race), `Explore` does all of
+[Rust](../crates/qedo-trace/README.md#finding-a-race),
+[Java and Kotlin](../libs/jvm/README.md#finding-a-race), and
+[TypeScript](../web/qedo-trace/README.md#finding-a-race), `Explore` does all of
 this in one call: it tries the orders, checks every run and counts the events.
-The parts below are for TypeScript, and for a single order.
+The parts below run a single order, or orders that you choose yourself.
 
 Use the same implementation for ordinary tests and controlled execution.
 An annotated **yield** marks where the scheduler may suspend a call. A
