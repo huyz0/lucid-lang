@@ -31,6 +31,33 @@ actor Q:
                 case blue:
                     z = 2
                     then
+type Of = V(k: 0..1) | W
+actor D in Of
+const Parts = {W, V(k: 0)}
+var d: D = D[W]
+var w: Parts = V(k: 0)
+actor T:
+    var got: 0..5 = 0
+    process:
+        got = 5
+        match d:
+            case W:
+                got = 1
+                then
+            case V(k):
+                got = 2
+                then
+        when got < 5
+        got = 3
+        match w:
+            case W:
+                got = 1
+                then
+            case V(_):
+                got = 4
+                then
+        when got == 4
+        got = 0
 expect "z": always x != 3
 check:
     deadlock off

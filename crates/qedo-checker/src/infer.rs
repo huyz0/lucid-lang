@@ -368,17 +368,19 @@ pub fn always_match(m: &Model, t: Option<&Ty>, pats: &[Pat]) -> bool {
             _ => false,
         })
     };
+    let taken = |v: &Value| match v {
+        Value::Sym(x) | Value::Variant(x, _) => named(x),
+        _ => false,
+    };
     pats.iter().any(takes_all)
         || match t {
             Some(Ty::Union(xs)) => xs.iter().all(|(x, _)| named(x)),
-            Some(Ty::OneOf(s)) => s
-                .iter()
-                .all(|v| matches!(element(m, v), Value::Sym(x) if named(&x))),
+            Some(Ty::OneOf(s)) => s.iter().all(|v| taken(&element(m, v))),
             // A copy of an `actor A in S` matches like its element of `S`.
-            Some(Ty::Actor { actor, .. }) => match &m.actors[*actor as usize].keys {
-                Some(keys) => keys.iter().all(|k| matches!(k, Value::Sym(x) if named(x))),
-                None => false,
-            },
+            Some(Ty::Actor { actor, .. }) => {
+                let keys = m.actors[*actor as usize].keys.as_ref();
+                keys.is_some_and(|k| k.iter().all(taken))
+            }
             _ => false,
         }
 }

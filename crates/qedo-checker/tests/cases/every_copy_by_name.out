@@ -1,7 +1,7 @@
 Checking "A case for every copy"
   ✗ "z" fails after 2 steps:
-    0. initial state: who = A[red], x = 0, y = 0, other = A[red], P is at start, Q.z = 0, Q is at start
+    0. initial state: who = A[red], x = 0, y = 0, other = A[red], d = D[W], w = V(k: 0), P is at start, Q.z = 0, Q is at start, T.got = 0, T is at start
     1. P ran step start: x = 1, y = 1, P is at line 19
     2. P ran step line 19: x = 3, P is done
   ✓ no runtime errors
-6 reachable states, 10 steps, longest shortest path 3.
+24 reachable states, 58 steps, longest shortest path 6.
