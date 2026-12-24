@@ -297,7 +297,21 @@ fn key_fn(m: &Model) -> impl Fn(u32, u32) -> Option<Value> + '_ {
 pub fn successors(m: &Model, state: &[Value], u: usize) -> Vec<Outcome> {
     let mut out = Vec::new();
     steps(m, state, u, &mut out);
-    out.into_iter()
+    outcomes(state, out)
+}
+
+/// Every outcome of the action `u` with these arguments for its parameters,
+/// after monitors have seen it. Together, the arguments that the types of the
+/// parameters allow have the outcomes of [`successors`].
+pub fn call(m: &Model, state: &[Value], u: usize, args: &[Value]) -> Vec<Outcome> {
+    let mut out = Vec::new();
+    steps_with(m, state, u, args, &mut out);
+    outcomes(state, out)
+}
+
+fn outcomes(state: &[Value], steps: Vec<Step>) -> Vec<Outcome> {
+    steps
+        .into_iter()
         .map(|s| match s {
             Step::Next {
                 changes,
@@ -351,7 +365,7 @@ pub(crate) fn can_step(env: &Env, pat: &EventPat, frame: &mut Vec<Value>) -> R<b
                 continue;
             }
         }
-        unit_steps(env.m, &state, u, int_bound, &mut out);
+        unit_steps(env.m, &state, u, int_bound, &[], &mut out);
         for step in out.drain(..) {
             let Step::Next { events, .. } = step else {
                 continue;
@@ -368,8 +382,12 @@ pub(crate) fn can_step(env: &Env, pat: &EventPat, frame: &mut Vec<Value>) -> R<b
 
 /// [`successors`], as changes to `state`, appended to `out`.
 pub(crate) fn steps(m: &Model, state: &[Value], u: usize, out: &mut Vec<Step>) {
+    steps_with(m, state, u, &[], out);
+}
+
+fn steps_with(m: &Model, state: &[Value], u: usize, args: &[Value], out: &mut Vec<Step>) {
     let first = out.len();
-    unit_steps(m, state, u, m.settings.int_bound, out);
+    unit_steps(m, state, u, m.settings.int_bound, args, out);
     if !m.monitors.is_empty() {
         for step in out.split_off(first) {
             run_monitors(m, state, step, out);
@@ -377,8 +395,16 @@ pub(crate) fn steps(m: &Model, state: &[Value], u: usize, out: &mut Vec<Step>) {
     }
 }
 
-/// The steps of unit `u`, before the monitors see them.
-fn unit_steps(m: &Model, state: &[Value], u: usize, int_bound: (i64, i64), out: &mut Vec<Step>) {
+/// The steps of unit `u`, before the monitors see them. An action takes `args`
+/// for its parameters, or every choice of them if `args` is empty.
+fn unit_steps(
+    m: &Model,
+    state: &[Value],
+    u: usize,
+    int_bound: (i64, i64),
+    args: &[Value],
+    out: &mut Vec<Step>,
+) {
     let unit = &m.units[u];
     if let Some((a, c)) = unit.owner {
         let actor = &m.actors[a as usize];
@@ -416,7 +442,14 @@ fn unit_steps(m: &Model, state: &[Value], u: usize, int_bound: (i64, i64), out: 
                 events: &[],
                 int_bound,
             };
-            r.exec(0, Work::new(state, new_frame(p.frame)));
+            let mut frame = new_frame(p.frame);
+            for (ins, v) in p.code.iter().zip(args) {
+                let I::Pick(l, _) = &ins.i else {
+                    unreachable!("an action starts with its parameters")
+                };
+                set_local(&mut frame, *l, v.clone());
+            }
+            r.exec(args.len(), Work::new(state, frame));
             *out = r.out;
         }
         UnitKind::Process => process_step(m, state, unit, int_bound, out),

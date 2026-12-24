@@ -8,7 +8,7 @@ use qedo_checker::conform::values;
 use qedo_checker::conform::verify::{self, Conformance, Options, RunResult};
 use qedo_checker::ir::Model;
 
-fn model(path: &str) -> Model {
+pub(crate) fn model(path: &str) -> Model {
     let full = format!("{}/tests/conform/{path}", env!("CARGO_MANIFEST_DIR"));
     let src = std::fs::read_to_string(&full)
         .or_else(|_| {

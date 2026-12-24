@@ -661,9 +661,9 @@ Trace checking checks safety only: a run that stops early conforms. Liveness and
 
 | `--cover` | Every … is reached by some test |
 |---|---|
-| `steps` | step of every actor copy that can happen |
+| `steps` | step of every actor copy that can happen, with every set of arguments |
 | `states` | reachable state |
-| `transitions` (default) | reachable step from every state |
+| `transitions` (default) | reachable step from every state, with every set of arguments |
 
 `--bind FILE` also writes the adapter between the tests and the code, and `-- COMMAND` runs the project's own tests afterwards. With `--check` nothing is written, and an old file is a failure.
 
@@ -677,7 +677,7 @@ The file holds the model's name, each variable's type (so runners can compare se
    {"step": "transfer", "actor": "Teller", "id": 1, "state": {"alice": 20, "bob": 10}}]}]}
 ```
 
-Each step's `state` is the whole state after it, without process positions and process locals. A step marked `"open": true` has more than one possible outcome in the model; the adapter should make the code take the one in the test (for example by choosing the same value), or record the run and check it with `verify`. `--max N` caps the number of tests (default 1,000).
+Each step's `state` is the whole state after it, without process positions and process locals. A step of an action with parameters holds its arguments by name, as in `"args": {"n": 2}`, so the parameters of an action need different names. A step marked `"open": true` has more than one possible outcome in the model; the adapter should make the code take the one in the test (for example by choosing the same value), or record the run and check it with `verify`. `--max N` caps the number of tests (default 1,000).
 
 A runner takes an adapter with three operations: `reset(initial state)`, `run(step)` and `observe()` (the variables the code can report, by name). For each test it resets, runs each step and compares the observed variables with the expected state, reporting the first difference. Variables the adapter does not observe are not compared. Model-based tests find missing behaviour (the code refuses a step the model allows) and wrong results; trace checking finds bad interleavings that only happen under real concurrency. Use both.
 
