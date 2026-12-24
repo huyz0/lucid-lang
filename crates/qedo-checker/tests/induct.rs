@@ -336,6 +336,19 @@ fn runs_with_parts_that_are_not_shown() {
     let last = lines.last().unwrap();
     let why = "    A shorter run may break it too: a count or sum over a large set";
     assert_eq!(last, why);
+    // Of the same length, one run is not known to break it and another one does.
+    let lines = run(
+        "var s: set of 0..99 = {}\nvar x: 0..100 = 0\nvar y: 0..1 = 0\n\
+                     action Go:\n    s = with(s, len(s))\n    x = len(s)\n\
+                     action Set:\n    x = 7\n    y = 1\n\
+                     expect \"r\": always x < 2\n",
+    );
+    let want = [
+        "BROKEN r: not true after 1 step",
+        "    0. initial state: s = {}, x = 0, y = 0",
+        "    1. Set: x = 7, y = 1",
+    ];
+    assert_eq!(lines, want);
     // Two rules with the same name.
     let lines = run(
         "var x: 0..5 = 0\naction T:\n    when x < 5\n    x = x + 1\n\

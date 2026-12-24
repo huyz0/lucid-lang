@@ -389,6 +389,11 @@ struct Next<'f> {
     after: HashMap<String, &'f Found>,
 }
 
+/// Whether a step with this many results so far can have more.
+fn go_on_with(results: usize, last: Instant) -> bool {
+    results < MOST_RESULTS && time_left(last)
+}
+
 /// Makes a run longer with steps to states that show these parts, until it is at
 /// an end, and says whether that worked. If a part is hidden, several states can
 /// fit. It gives up after `last`.
@@ -446,7 +451,7 @@ fn go_on(
     };
     let (mut units, others): (Vec<_>, Vec<_>) = (0..m.units.len()).partition(named);
     units.extend(others);
-    let more = |results: usize| results < MOST_RESULTS && time_left(last);
+    let more = |results: usize| go_on_with(results, last);
     let mut tried = HashSet::new();
     let passes: [(_, &dyn Fn(_, _) -> _); 3] =
         [(true, &in_place), (true, &anywhere), (false, &all)];
@@ -1037,6 +1042,54 @@ var l: list of 0..2 max 3 = [2, 0]
         // A rule about the start says nothing about the others.
         assert!(follow("start", &[some(5, 0)]).is_some());
         assert_eq!(follow("start", &[some(5, 0), some(5, 1)]), None);
+    }
+
+    #[test]
+    fn steps_that_lead_to_the_same_state() {
+        let src = "var x: 0..9 = 0\nvar y: 0..3 = 0\naction One:\n    x = 1\n\
+                   action Other:\n    x = 1\naction Pick:\n    pick n from 1..3\n    \
+                   y = n\naction Last:\n    when y == 3\n    x = 9\n\
+                   expect \"one\": always x != 1\nexpect \"nine\": always x != 9\n";
+        let parsed = qedo_core::parse(src);
+        assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+        let mut starts = Starts::new(src, &parsed.model);
+        let mut follow = |rule: &str, steps: &[(&str, Option<i128>)]| {
+            let held = |name: &str, value| Held {
+                part: Part::Variable(name.into()),
+                copy: None,
+                value,
+            };
+            let step = |&(name, x): &(&str, Option<i128>)| Step {
+                name: name.into(),
+                by: None,
+                choices: vec![],
+                after: Vec::from_iter(x.map(|n| held("x", Found::Int(n)))),
+            };
+            let run = Run {
+                sizes: BTreeMap::new(),
+                start: vec![held("x", Found::Int(0)), held("y", Found::Int(0))],
+                steps: steps.iter().map(step).collect(),
+            };
+            starts.run(rule, &run).map(|(_, text)| text)
+        };
+        // The action that the prover used is the one in the text.
+        for name in ["One", "Other"] {
+            let text = follow("one", &[(name, Some(1))]).expect("a run");
+            assert!(text.contains(&format!("1. {name}: x = 1")), "{text}");
+        }
+        // The first two choices fit too, but do not go on to the end.
+        let text = follow("nine", &[("Pick", None), ("Last", Some(9))]).expect("a run");
+        assert!(text.contains("1. Pick: y = 3\n"), "{text}");
+    }
+
+    #[test]
+    fn how_long_a_step_goes_on() {
+        let later = Instant::now() + LONGEST;
+        assert!(go_on_with(MOST_RESULTS - 1, later));
+        assert!(!go_on_with(MOST_RESULTS, later));
+        let now = Instant::now();
+        std::thread::sleep(Duration::from_millis(1));
+        assert!(!go_on_with(0, now));
     }
 
     #[test]
