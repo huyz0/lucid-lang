@@ -37,4 +37,10 @@ describe("bank model", () => {
 });
 ```
 
+One command writes the cases and the adapter, then runs the tests ([how it works](../../skills/qedo/references/conformance.md#one-command-from-model-to-result)):
+
+```sh
+qedo tests --negative bank.ts -o tests.json --bind binding.ts -- npx vitest run
+```
+
 `examples/bank.ts` has a correct bank, one with a lost update (trace checking finds it) and one with an off-by-one guard (the generated tests find it). Its tests need the `qedo` command in `QEDO`.

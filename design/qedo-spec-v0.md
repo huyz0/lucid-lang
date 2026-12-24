@@ -665,6 +665,8 @@ Trace checking checks safety only: a run that stops early conforms. Liveness and
 | `states` | reachable state |
 | `transitions` (default) | reachable step from every state |
 
+`--bind FILE` also writes the adapter between the tests and the code, and `-- COMMAND` runs the project's own tests afterwards. With `--check` nothing is written, and an old file is a failure.
+
 The file holds the model's name, each variable's type (so runners can compare sets without regard to order) and the tests:
 
 ```json

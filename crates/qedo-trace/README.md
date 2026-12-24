@@ -39,6 +39,13 @@ let file = testing::TestFile::parse(&std::fs::read_to_string("tests.json")?)?;
 testing::run(&file, || BankAdapter(Bank::new())).assert_passed();
 ```
 
+One command writes the cases and the adapter, then runs the tests ([how it works](../../skills/qedo/references/conformance.md#one-command-from-model-to-result)):
+
+```sh
+mkdir -p tests/generated
+qedo tests --negative tests/bank.rs -o tests.json --bind tests/generated/bank.rs -- cargo test
+```
+
 A failure reads like `✗ test 1: step 3 (Teller[1] transfer): the code refused it: transfer refused`.
 
 `examples/bank.rs` and `tests/bank.rs` check three bank implementations against `examples/bank.qed`: a correct one, one with a lost update (found by trace checking) and one with an off-by-one guard (found by the generated tests).
