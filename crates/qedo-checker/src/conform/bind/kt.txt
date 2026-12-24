@@ -1,7 +1,7 @@
 import io.github.huyz0.qedo.Adapter
 import io.github.huyz0.qedo.Step
 
-class Kotlin$HostBinding(private val target: $Host) : Adapter {
+$visibleclass Kotlin$HostBinding(private val target: $Host) : Adapter {
     override fun reset(s: Step) {
         target.$reset($args)
     }
@@ -17,7 +17,7 @@ $actions
         }
     }
 
-    override fun observe(): Map<String, Any> {
+$attempt    override fun observe(): Map<String, Any> {
         val $pattern = target.$observe()
         return mapOf($fields)
     }

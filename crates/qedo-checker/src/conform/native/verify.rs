@@ -1,5 +1,5 @@
 use super::{
-    super::{attach::declarations, bind, project::Project},
+    super::{bind, project::Project},
     *,
 };
 use crate::ir::Model as Ir;
@@ -41,7 +41,11 @@ fn contract(m: &Ir, b: &Bindings, t: &Target, nested: bool) -> Result<String, St
     }
     Ok(format!(
         "// @qedo.model {} {host}\n// @qedo.state {}\n",
-        checked(&m.name)?,
+        if nested {
+            checked(&m.name)?.to_owned()
+        } else {
+            bind::word(&m.name)
+        },
         names.join(" ")
     ))
 }
@@ -52,12 +56,6 @@ pub fn adapter(path: &Path, model: &Model, m: &Ir) -> Result<String, String> {
     let file = &first.files[0];
     let lang = ext(file);
     let source = fs::read_to_string(file).map_err(|e| e.to_string())?;
-    let host = first.host.rsplit('.').next().unwrap();
-    if declarations(lang, &source, host)?.is_none() {
-        return Err(format!(
-            "adapters need an interface or trait, not the struct {host}"
-        ));
-    }
     let mut text = contract(m, &b, first, false)?;
     let reset = checked(first.reset.as_deref().ok_or("missing reset method")?)?;
     let observe = checked(first.observe.as_deref().ok_or("missing observe method")?)?;
@@ -82,7 +80,9 @@ pub fn adapter(path: &Path, model: &Model, m: &Ir) -> Result<String, String> {
         }
         text.push_str(&directive(key, t)?);
     }
-    bind::generate(m, lang, &text)
+    let code = super::with_package(file, &source, vec![source.clone()]);
+    let code: Vec<_> = code.iter().map(String::as_str).collect();
+    bind::generate_for(m, lang, &text, &code)
 }
 
 pub fn direct_project(

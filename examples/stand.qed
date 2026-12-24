@@ -1,0 +1,23 @@
+# A lemonade stand. In the code, each action has its own way to say no.
+model "Lemonade stand"
+
+const MOST = 3
+
+var cups: 0..MOST = 1
+
+action pour(n: 1..2):
+    when cups + n <= MOST
+    cups += n
+
+action sell:
+    when cups > 0
+    cups -= 1
+
+action give(n: 1..2):
+    when n <= cups
+    cups -= n
+
+action spill:
+    cups = 0
+
+expect "the stand can be full": possible cups == MOST

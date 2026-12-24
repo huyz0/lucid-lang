@@ -11,6 +11,6 @@ func TestJar(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	newJar := func() qedo.Adapter { return JarBinding{&CookieJar{}} }
+	newJar := func() qedo.Adapter { return JarBinding{&Jar{}} }
 	qedo.ForEach(t, file, newJar, qedo.Options{})
 }

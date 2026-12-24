@@ -73,6 +73,47 @@ impl Drop for Project {
 
 const OLD: &str = "a_test.go: missing or out of date; run the same command without --check\n";
 
+/// A Go type and what its methods return can be in any file of the package.
+#[test]
+fn bind_reads_the_whole_go_package() {
+    let p = Project::new("package");
+    let methods = "func (c *Cookies) Reset(cookies int) {}
+func (c *Cookies) Observe() int { return 0 }
+func (c *Cookies) Take(kid int) (Taken, error) { return true, nil }
+";
+    p.write(
+        "jar.go",
+        &format!("package jar\ntype Cookies struct{{}}\n{methods}"),
+    );
+    p.write("taken.go", "package jar\ntype Taken = bool\n");
+    // Other packages, other files and folders say nothing.
+    p.write("a_test.go", "package jar_test\ntype Taken = int\n");
+    p.write("notes.txt", "package jar\ntype Taken = int\n");
+    fs::create_dir(p.0.join("dir.go")).unwrap();
+    p.write(
+        "jar.attach.yaml",
+        "model: Cookies\nsource: jar.go\nhost: Cookies\nstate: cookies\n\
+         reset: Reset\nobserve: Observe\naction.Kid.take: Take\npackage: jar\n",
+    );
+    p.write(
+        "plain.qed",
+        &MODEL.replace("@bind(\"jar.go\", \"Cookies\")\n", ""),
+    );
+    let bound = |args: &[&str]| {
+        let text = String::from_utf8(p.run(args, 0).stdout).unwrap();
+        assert!(text.contains("target *Cookies"), "{args:?} {text}");
+        assert!(
+            text.contains("\t\tok, err := a.target.Take("),
+            "{args:?} {text}"
+        );
+    };
+    bound(&["bind", "jar.qed"]);
+    bound(&["bind", "plain.qed", "--attach", "jar.attach.yaml"]);
+    p.write("jar.go", "package jar\ntype Cookies struct{}\n");
+    p.write("api.go", &format!("{COMMENTS}package jar\n{methods}"));
+    bound(&["bind", "plain.qed", "api.go"]);
+}
+
 /// The same rules hold for each way to say what is bound.
 #[test]
 fn bind_refreshes_and_checks_its_own_file() {

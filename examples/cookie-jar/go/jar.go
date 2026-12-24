@@ -1,12 +1,12 @@
 package jar
 
-// CookieJar is the real jar.
-type CookieJar struct {
+// Jar is the real jar.
+type Jar struct {
 	cookies, eaten int
 }
 
 // Take gives a kid one cookie, or says no when the jar is empty.
-func (j *CookieJar) Take(kid int) bool {
+func (j *Jar) Take(kid int) bool {
 	if j.cookies == 0 {
 		return false
 	}
@@ -15,17 +15,10 @@ func (j *CookieJar) Take(kid int) bool {
 	return true
 }
 
-func (j *CookieJar) Reset(cookies, eaten int) {
+func (j *Jar) Reset(cookies, eaten int) {
 	j.cookies, j.eaten = cookies, eaten
 }
 
-func (j *CookieJar) Observe() (int, int) {
+func (j *Jar) Observe() (int, int) {
 	return j.cookies, j.eaten
-}
-
-// Jar lists the methods that Qedo needs.
-type Jar interface {
-	Take(kid int) bool
-	Reset(cookies, eaten int)
-	Observe() (cookies, eaten int)
 }
