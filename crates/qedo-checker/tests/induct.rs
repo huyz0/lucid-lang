@@ -216,3 +216,24 @@ fn the_checker_agrees_with_each_proof() {
     });
     assert!(proofs.into_inner() > 150);
 }
+
+#[test]
+fn an_example_at_a_size_of_the_check() {
+    let dir = std::env::temp_dir().join(format!("qedo-induct-sizes-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("four.qed");
+    let src =
+        "const N = 4\nassume N >= 4\nvar n: 0..9 = 0\nactor W count N:\n    action Go:\n        \
+               when n < 9\n        n = n + 1\nexpect \"r\": always n < 5\n\
+               check:\n    N in 4..5\n    deadlock off\n";
+    std::fs::write(&path, src).unwrap();
+    let path = path.to_str().unwrap();
+    let (code, out, _) = induct(&[path]);
+    assert_eq!(code, Some(2));
+    assert!(out.contains("NOT PROVED r\n    with N = 4\n"), "{out}");
+    // An explicit limit stays the limit.
+    let (code, _, err) = induct(&[path, "--max-size", "3"]);
+    assert_eq!(code, Some(2));
+    assert!(err.contains("no initial state at a small size"), "{err}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

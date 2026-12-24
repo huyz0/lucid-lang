@@ -1,5 +1,6 @@
 package bank
 
+import io.github.huyz0.qedo.Explore
 import io.github.huyz0.qedo.QedoTests
 import io.github.huyz0.qedo.Runner
 import io.github.huyz0.qedo.Schedule
@@ -7,6 +8,7 @@ import io.github.huyz0.qedo.TestFile
 import io.github.huyz0.qedo.Tracer
 import java.nio.file.Files
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.DynamicTest
@@ -78,6 +80,28 @@ class BankTest {
     private fun replay(plan: String, buggy: Boolean) = Schedule.replay(plan) { tracer ->
         val bank: Bank = if (buggy) RacyBank(tracer) else LockedBank(tracer)
         java.util.function.IntPredicate(bank::transfer)
+    }
+
+    private fun tellers(newBank: (Tracer) -> Bank) = Explore.NewCalls { tracer ->
+        val bank = newBank(tracer)
+        Explore.Calls { bank.balances().let { mapOf("alice" to it.first, "bob" to it.second) } }
+            .call("Teller 1") { bank.transfer(1) }
+            .call("Teller 2") { bank.transfer(2) }
+    }
+
+    @Test
+    fun noOrderLosesATransfer() {
+        qedo()
+        Explore.explore(MODEL, tellers(::LockedBank))
+    }
+
+    @Test
+    fun exploreFindsTheLostUpdate() {
+        qedo()
+        val why = assertThrows(AssertionError::class.java) { Explore.explore(MODEL, tellers(::RacyBank)) }.message!!
+        for (part in listOf("4 of 6 orders fail", "In the order 1,2,2,1", "  1 is Teller 1\n", "the log has 20")) {
+            assertTrue(part in why, why)
+        }
     }
 
     @Test
