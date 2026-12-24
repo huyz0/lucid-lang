@@ -346,9 +346,19 @@ impl Simple<'_> {
                 }
             }
         }
+        for (at, _) in &thens {
+            if let (true, Op::Then(next)) = (seen.contains(at), &code[*at]) {
+                steps.entry(*next).or_default();
+            }
+        }
+        // Each of the others has the names of all that would lead to it, as in
+        // the checker, also of those that no way leads to.
         for (at, label) in thens {
-            if let (true, Op::Then(next)) = (seen.contains(&at), &code[at]) {
-                steps.entry(*next).or_default().extend(label);
+            let Op::Then(next) = &code[at] else { continue };
+            if let (Some(names), Some(label)) = (steps.get_mut(next), label) {
+                if !names.contains(&label) {
+                    names.push(label);
+                }
             }
         }
         let mut names = BTreeSet::from(["start".to_owned()]);
@@ -379,7 +389,7 @@ impl Simple<'_> {
     ) -> Res<Expr> {
         let end = format!("{name} is done");
         known.insert(end.clone());
-        // No copy is ever at the others, so a meaning says nothing new.
+        // No copy is ever at a label without a place, so its meaning says nothing.
         known.extend(
             process
                 .labels
