@@ -708,7 +708,7 @@ fn steps_of_another_actor() {
         "never P is at start",
         "never last is at other",
         "for each q in Q: never q is at other",
-        "never (Q[q].Go then Q[q].other)",
+        "for each q in Q: never (Q[q].Go then Q[q].other)",
         "never (P.crit then P.start)",
     ] {
         t.accepts(&format!("{pre}expect \"e\": {prop}"));

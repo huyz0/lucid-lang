@@ -1,0 +1,12 @@
+# TLA+ has no way to take a name out of an event, so the export leaves both out.
+type Msg = Hi(n: 0..1)
+channel c: Msg max 1
+var x: 0..1 = 1
+actor A count 2:
+    action Send:
+        send Hi(n: 1) on c
+    on Hi(n: i) from c:
+        x = i
+# A condition may set names for itself.
+expect "one after one": never ([last step is A receives Hi(n: k) and x == k] then [last step is A receives Hi(n: k) and x == k])
+expect "a name again": never (A receives Hi(n: k) then [last step is A receives Hi(n: k) and x != k])
