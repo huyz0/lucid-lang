@@ -416,7 +416,7 @@ impl<'a> Cx<'a> {
         })
     }
 
-    fn none(&self, ty: &Ty) -> String {
+    pub fn none(&self, ty: &Ty) -> String {
         format!("(as none {})", sort(self.m, ty))
     }
 
@@ -720,7 +720,8 @@ impl<'a> Cx<'a> {
         }
         let set = self.set(value, span)?;
         let Some(items) = set.items else {
-            return self.stop(span, "`for` over a set of any size");
+            let what = "`for` over a set without a known list of at most 64 possible members";
+            return self.stop(span, what);
         };
         let value = |(item, held)| (Val::Term(set.elem.clone(), item), held);
         if items.len() < 2 {
@@ -729,7 +730,8 @@ impl<'a> Cx<'a> {
         let mut sorted: BTreeMap<Place, (String, String)> = BTreeMap::new();
         for (item, held) in items {
             let Some(place) = place(&set.elem, &item) else {
-                let what = "`for` over values in an order that depends on the state";
+                let what = "`for` over values in an order that depends on the state, or over \
+                            sets, records or variants";
                 return self.stop(span, what);
             };
             // An item written twice counts once.
@@ -892,17 +894,16 @@ impl<'a> Cx<'a> {
             (Ty::Set(_), Val::Term(Ty::Set(_), t)) => t.clone(),
             (Ty::Set(elem), Val::Set(s)) => {
                 let s = self.fit(s, elem, span)?;
-                match (&s.array, &s.items) {
-                    (Some(array), _) => array.clone(),
-                    (None, Some(items)) => {
-                        let mut out = format!("((as const {own}) false)");
-                        for (item, cond) in items {
-                            let member = smt::or([cond, &smt::select(&out, item)]);
-                            out = smt::store(&out, item, &member);
-                        }
-                        out
-                    }
-                    _ => {
+                if let Some(array) = s.array {
+                    return Ok(array);
+                }
+                let listed = s.items.as_ref().and_then(|items| {
+                    let empty = format!("((as const {own}) false)");
+                    changed(&empty, items, |old, cond| smt::or([cond, &old]))
+                });
+                match listed {
+                    Some(array) => array,
+                    None => {
                         let key = sort(self.m, elem);
                         array(&s.var, &key, "Bool", &s.cond)
                     }
@@ -1262,6 +1263,10 @@ impl<'a> Cx<'a> {
 
     /// An item of a list, without a check of the position.
     fn item(&self, list: &Val, i: &str) -> Val {
+        if let Val::List(items) = list {
+            let at = smt::number(i).and_then(|i| usize::try_from(i).ok());
+            return at.and_then(|i| items.get(i)).cloned().unwrap_or(Val::None);
+        }
         let Val::Term(Ty::List(t, _), term) = list else {
             return Val::None;
         };
@@ -1317,7 +1322,24 @@ impl<'a> Cx<'a> {
                 let i = self.number(i, span)?;
                 let at = smt::number(&i).and_then(|n| usize::try_from(n).ok());
                 match (at, width(base)) {
-                    (Some(at), Some(n)) if at < n => Ok(part(base, at)),
+                    (Some(at), Some(n)) if at < n => return Ok(part(base, at)),
+                    _ => {}
+                }
+                match base {
+                    Val::List(items) if !items.is_empty() => {
+                        let last = smt::int(items.len() as i64 - 1);
+                        let inside = smt::between("0", &i, &last);
+                        self.must(inside, "the position is outside of the list", span);
+                        let mut found = items[0].clone();
+                        for (at, item) in items.iter().enumerate().skip(1) {
+                            let here = smt::eq(&i, &at.to_string());
+                            found = self.choose(&here, item.clone(), found, span)?;
+                            if found.too_long() {
+                                return self.stop(span, "an expression that gets this long");
+                            }
+                        }
+                        Ok(found)
+                    }
                     _ => self.stop(span, "this position"),
                 }
             }
@@ -1573,13 +1595,16 @@ impl<'a> Cx<'a> {
                 filter,
             } => {
                 let domain = self.eval(env, domain)?;
-                let domain = self.set(domain, span)?;
                 let [name] = names.as_slice() else {
                     return self.stop(span, "a comprehension with several names");
                 };
                 let filter = filter.as_deref();
+                if *kind == CollectionKind::List {
+                    return self.listed(env, &name.name, domain, filter, element, span);
+                }
+                let domain = self.set(domain, span)?;
                 match kind {
-                    CollectionKind::List => return self.stop(span, "a list comprehension"),
+                    CollectionKind::List => unreachable!(),
                     CollectionKind::Map => {
                         let same = matches!(&element.kind, E::Name(n) if n.name == name.name);
                         let (true, None, Some(value)) = (same, filter, value) else {
@@ -1600,13 +1625,18 @@ impl<'a> Cx<'a> {
                 body,
             } => {
                 let over = self.eval(env, domain)?;
-                let list = Some(over.clone()).filter(|v| matches!(v, Val::Term(Ty::List(..), _)));
+                let list = Some(over.clone())
+                    .filter(is_list)
+                    .filter(|_| *kind != Q::Map);
                 let domain = match (&list, kind) {
+                    (Some(Val::List(items)), _) => {
+                        let places = 0..items.len();
+                        let places = places.map(|i| (i.to_string(), "true".into()));
+                        self.items(Ty::Int, places.collect())
+                    }
                     // Through the positions, which needs no search for one.
                     // An item counts as often as the list has it.
-                    (Some(Val::Term(Ty::List(_, max), t)), _)
-                        if *kind != Q::Map && short(t, max).is_some() =>
-                    {
+                    (Some(Val::Term(Ty::List(_, max), t)), _) if short(t, max).is_some() => {
                         self.items(Ty::Int, short(t, max).unwrap_or_default())
                     }
                     (Some(Val::Term(_, t)), Q::All | Q::ForEach | Q::Some) => {
@@ -1678,7 +1708,17 @@ impl<'a> Cx<'a> {
             }
             E::Fold { .. } => return self.stop(span, "`fold`"),
             E::LastStep(_) => return self.stop(span, "`last step is`"),
-            E::Expired(_) => return self.stop(span, "timers"),
+            E::Expired(timer) => {
+                let left = self.eval(env, timer)?;
+                Val::bool(match left {
+                    Val::Term(Ty::Opt(ty), t) if ty.is_int() => {
+                        smt::and([smt::not(&is_none(&t)), smt::eq(&some(&t), "0")])
+                    }
+                    Val::Term(ty, t) if ty.is_int() => smt::eq(&t, "0"),
+                    // Not even a copy with the key 0.
+                    _ => "false".into(),
+                })
+            }
             E::Str(_) | E::Message { .. } | E::Seq { .. } => {
                 return self.stop(span, "an event pattern")
             }
@@ -1705,6 +1745,78 @@ impl<'a> Cx<'a> {
             keys: Box::new(keys),
             value: Box::new(value),
         })
+    }
+
+    /// `[element for name in domain if filter]`, if its length is known.
+    fn listed(
+        &mut self,
+        env: &Env,
+        name: &str,
+        domain: Val,
+        filter: Option<&Expr>,
+        element: &Expr,
+        span: Span,
+    ) -> R<Val> {
+        let mut out = vec![];
+        for (item, held) in self.in_order(domain, span)? {
+            let env = env.bind(name, item);
+            let kept = self.under(held.clone(), |cx| match filter {
+                Some(f) => cx.truth(&env, f),
+                None => Ok("true".into()),
+            })?;
+            match smt::and([held, kept]).as_str() {
+                "true" => out.push(self.eval(&env, element)?),
+                "false" => {}
+                _ => return self.stop(span, "a list with a length that depends on the state"),
+            }
+        }
+        Ok(Val::List(out))
+    }
+
+    /// The set of all subsets.
+    fn powerset(&mut self, set: Set, span: Span) -> R<Val> {
+        // The checker has a limit too.
+        let items = match set.items {
+            Some(items) if items.len() <= 16 => items,
+            _ => {
+                return self.stop(
+                    span,
+                    "`powerset` of a set without a known list of at most 16 possible members",
+                )
+            }
+        };
+        // With its bounds, a subset has few possible members.
+        let member = match (&set.elem, set.range) {
+            (Ty::Int, Some((lo, hi))) => Ty::Range(lo, hi),
+            (elem, _) => elem.clone(),
+        };
+        let elem = Ty::Set(Box::new(member));
+        let sort = sort(self.m, &set.elem);
+        if items.len() > 6 {
+            let (var, member) = (self.fresh(), self.fresh());
+            let has = smt::or(
+                items
+                    .iter()
+                    .map(|(i, c)| smt::and([c, &smt::eq(i, &member)])),
+            );
+            let held = smt::implies(&smt::select(&var, &member), &has);
+            return Ok(Val::Set(Box::new(Set {
+                elem,
+                cond: forall(&member, &sort, &held),
+                var,
+                items: None,
+                range: None,
+                array: None,
+            })));
+        }
+        let empty = format!("((as const (Array {sort} Bool)) false)");
+        let mut all = vec![(empty, "true".to_owned())];
+        for (item, held) in &items {
+            for (set, cond) in all.clone() {
+                all.push((smt::store(&set, item, "true"), smt::and([&cond, held])));
+            }
+        }
+        Ok(Val::Set(Box::new(self.items(elem, all))))
     }
 
     /// `{element for name in domain if filter}`
@@ -1798,9 +1910,7 @@ impl<'a> Cx<'a> {
             let part = cx.quantify(&env, rest, over, filter, body, all)?;
             Ok(if all { part } else { smt::not(&part) })
         })?;
-        for duty in &mut self.duties[start..] {
-            duty.sure = smt::implies(&holds, &duty.sure);
-        }
+        rely_where(&holds, &mut self.duties[start..]);
         Ok(if all { holds } else { smt::not(&holds) })
     }
 
@@ -2096,6 +2206,10 @@ impl<'a> Cx<'a> {
                 let set = self.only_set(s.clone(), span)?;
                 self.combine(op, set, one, span)?
             }
+            ("powerset", [v]) => {
+                let set = self.only_set(v.clone(), span)?;
+                self.powerset(set, span)?
+            }
             ("keys", [v @ (Val::Map { .. } | Val::Empty | Val::Term(Ty::Map(..), _))]) => {
                 Val::Set(Box::new(self.set(v.clone(), span)?))
             }
@@ -2156,13 +2270,7 @@ impl<'a> Cx<'a> {
         // Adding or removing single members keeps a stored set simple.
         let array = match (&a.array, &b.items, op) {
             (Some(array), Some(items), B::Union | B::Sub) if b.array.is_none() => {
-                let mut out = array.clone();
-                for (item, cond) in items {
-                    let old = smt::select(&out, item);
-                    let new = member(old, cond.clone());
-                    out = smt::store(&out, item, &new);
-                }
-                Some(out)
+                changed(array, items, |old, cond| member(old, cond.clone()))
             }
             _ => None,
         };
@@ -2178,8 +2286,16 @@ impl<'a> Cx<'a> {
                 Some(items)
             }
             (Some(x), _) if op != B::Union => {
-                let keep = |(i, c): &(String, String)| (i.clone(), member(c.clone(), b.has(i)));
-                Some(x.iter().map(keep).collect())
+                let (mut items, mut len) = (vec![], 0);
+                for (item, cond) in x {
+                    let cond = member(cond.clone(), b.has(item));
+                    len += cond.len();
+                    if len > LONGEST_VALUE {
+                        return self.stop(span, "an expression that gets this long");
+                    }
+                    items.push((item.clone(), cond));
+                }
+                Some(items)
             }
             _ => None,
         };
@@ -2250,6 +2366,11 @@ impl<'a> Cx<'a> {
                 let (a, b) = (self.only_set(a, span)?, self.only_set(b, span)?);
                 self.combine(op, a, b, span)?
             }
+            // The checker has made sure that both are lists.
+            B::Add if is_list(&a) => match (a, b) {
+                (Val::List(a), Val::List(b)) => Val::List([a, b].concat()),
+                _ => return self.stop(span, "`+` for lists of any size"),
+            },
             B::Lt | B::Le | B::Gt | B::Ge => Val::bool(self.compare(op, &a, &b, span)?),
             _ => {
                 let (a, b) = (self.number(&a, span)?, self.number(&b, span)?);
@@ -2411,6 +2532,48 @@ fn place(ty: &Ty, term: &str) -> Option<Place> {
     })
 }
 
+/// Makes duties sure only where `holds` is true. The last one gets the text for
+/// all of them, because each with its own copy of `holds` takes too much memory.
+/// It must be the last: a duty is checked with what the ones before it say.
+fn rely_where(holds: &str, duties: &mut [Duty]) {
+    let sure = smt::and(duties.iter().map(|duty| &duty.sure));
+    if let Some((last, others)) = duties.split_last_mut() {
+        for duty in others {
+            duty.sure = "true".into();
+        }
+        last.sure = smt::implies(holds, &sure);
+    }
+}
+
+/// An array with a new value for each of some members, unless that gets long.
+/// A member that may be the same as another one can double the text.
+fn changed(
+    array: &str,
+    items: &[(String, String)],
+    new: impl Fn(String, &String) -> String,
+) -> Option<String> {
+    let open = |(item, cond): &&(String, String)| {
+        !smt::is_literal(item) && !matches!(cond.as_str(), "true" | "false")
+    };
+    if items.iter().filter(open).count() > 6 {
+        return None;
+    }
+    let mut out = array.to_owned();
+    let given: usize = items
+        .iter()
+        .map(|(item, cond)| item.len() + cond.len())
+        .sum();
+    let most = array.len() + 4 * given + 20_000;
+    for (item, cond) in items {
+        let value = new(smt::select(&out, item), cond);
+        out = smt::store(&out, item, &value);
+        if out.len() > most {
+            return None;
+        }
+    }
+    Some(out)
+}
+
 fn is_set(v: &Val) -> bool {
     matches!(v, Val::Set(_) | Val::Empty | Val::Term(Ty::Set(_), _))
 }
@@ -2481,5 +2644,81 @@ mod tests {
         let mut of = |n: usize| cx.each(&set, "Int", |_, _| Ok("p".repeat(n))).is_ok();
         assert!(of(LONGEST_VALUE / 2));
         assert!(!of(LONGEST_VALUE / 2 + 1));
+    }
+
+    #[test]
+    fn members_that_change_an_array() {
+        let items = |n: usize, item: &str, cond: &str| -> Vec<(String, String)> {
+            let one = |i| (item.replace('N', &format!("{i}")), cond.to_owned());
+            (0..n).map(one).collect()
+        };
+        let new = |old: String, cond: &String| smt::or([cond, &old]);
+        // Six members that may be the same as others, or any number that can not.
+        assert!(changed("a", &items(6, "xN", "c"), new).is_some());
+        assert!(changed("a", &items(7, "xN", "c"), new).is_none());
+        assert!(changed("a", &items(7, "xN", "true"), new).is_some());
+        assert!(changed("a", &items(7, "xN", "false"), new).is_some());
+        assert!(changed("a", &items(7, "N", "c"), new).is_some());
+        // The length may be 1 + 4 * (2 + 3) + 20_000, of which 13 go elsewhere.
+        let one = items(1, "xy", "cde");
+        let of = |n: usize| changed("a", &one, |_, _| "v".repeat(n));
+        assert_eq!(of(20_008).unwrap().len(), 20_021);
+        assert!(of(20_009).is_none());
+    }
+
+    #[test]
+    fn a_long_condition_on_each_member_of_a_result() {
+        let src = "var x: 0..1 = 0\n";
+        let ast = qedo_core::parse(src).model;
+        let model = Model::new(src, &ast).expect("a model");
+        let mut cx = Cx::new(&model, BTreeMap::new());
+        let mut of = |n: usize| {
+            let set = |items: [&str; 2], cond: String| Set {
+                elem: Ty::Int,
+                var: "x".into(),
+                cond: "true".into(),
+                items: Some(items.map(|item| (item.into(), cond.clone())).into()),
+                range: None,
+                array: None,
+            };
+            let (a, b) = (set(["1", "2"], "p".repeat(n)), set(["3", "4"], "q".into()));
+            let span = Span::default();
+            let left = cx.combine(B::Sub, a, b, span);
+            left.is_ok()
+        };
+        assert!(of(LONGEST_VALUE / 2));
+        assert!(!of(LONGEST_VALUE / 2 + 1));
+    }
+
+    #[test]
+    fn subsets_are_listed_for_six_members() {
+        let src = "var x: 0..1 = 0\n";
+        let ast = qedo_core::parse(src).model;
+        let model = Model::new(src, &ast).expect("a model");
+        let mut cx = Cx::new(&model, BTreeMap::new());
+        let mut listed = |n: usize| {
+            let items = (0..n).map(|i| (i.to_string(), "true".into())).collect();
+            let set = cx.items(Ty::Int, items);
+            match cx.powerset(set, Span::default()) {
+                Ok(Val::Set(all)) => all.items.map(|all| all.len()),
+                _ => panic!("a set"),
+            }
+        };
+        assert_eq!((listed(6), listed(7), listed(16)), (Some(64), None, None));
+    }
+
+    #[test]
+    fn duties_under_a_condition() {
+        let duty = |sure: &str| Duty {
+            cond: "c".into(),
+            sure: sure.into(),
+            why: String::new(),
+            place: String::new(),
+        };
+        let mut duties = [duty("a"), duty("b")];
+        rely_where("cond", &mut duties);
+        let sure = duties.map(|duty| duty.sure);
+        assert_eq!(sure, ["true", "(=> cond (and a b))"]);
+        rely_where("cond", &mut []);
     }
 }

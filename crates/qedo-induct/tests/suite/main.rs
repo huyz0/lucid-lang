@@ -269,8 +269,12 @@ fn models_out_of_reach() {
         ),
         ("actor A pool 2:\n    process:\n        then x", "pools"),
         (
-            "actor A:\n    timer t: 0..5\n    process:\n        start t for 3\n        then x",
-            "timers",
+            "actor A:\n    timer t: 2..5\n    process:\n        start t for 3\n        then x",
+            "a timer that cannot count down to 0",
+        ),
+        (
+            "const T = {0, 1, 3}\nactor A:\n    timer t: T\n    action Go:\n        start t for 3",
+            "a timer that cannot count down to 0",
         ),
         (
             "actor A:\n    process:\n        for i in {1, 2}:\n            then x",
@@ -278,7 +282,7 @@ fn models_out_of_reach() {
         ),
         (
             "actor A:\n    process:\n        for i in (1..99):\n            n = 1",
-            "`for` over a set of any size",
+            "`for` over a set without a known list of at most 64 possible members",
         ),
         (
             "var s: set of list of int max 2 = {}",
@@ -837,13 +841,14 @@ fn values_in_an_order_that_is_not_known() {
         }
     };
     let order = "induction does not support `for` over values in an order that \
-                 depends on the state yet (line 8)";
+                 depends on the state, or over sets, records or variants yet (line 8)";
     assert_eq!(of("i in {x, y}"), order);
     assert_eq!(of("i in {x}"), "");
     assert_eq!(of("i in {1, N}"), order);
     assert_eq!(of("i in {o, none}"), order);
     assert_eq!(of("i in {p, (0, 0)}"), order);
-    let any = "induction does not support `for` over a set of any size yet (line 8)";
+    let any = "induction does not support `for` over a set without a known list of at most 64 \
+               possible members yet (line 8)";
     assert_eq!(of("i in 1..N"), any);
     let long = "induction does not support `for` over a list of any size yet (line 8)";
     assert_eq!(of("i in l"), long);
@@ -1561,9 +1566,9 @@ check:
 
     let refused = read(
         &rule("always true"),
-        "var x: 0..1 = 0\nconst N = 1\nactor A:\n    timer t: 0..1\n",
+        "var x: 0..1 = 0\nconst N = 1\nactor A pool 1:\n    var t: 0..1 = 0\n",
     );
-    let why = "induction does not support timers yet (m.qed, line 4)";
+    let why = "induction does not support pools yet (m.qed, line 3)";
     assert_eq!(refused.unwrap_err(), (why.to_owned(), 2));
     let kept = report("use \"m.qed\" as M\n").unwrap_err();
     assert_eq!(
@@ -2180,4 +2185,319 @@ fn examples_show_no_copies_of_a_computed_set_that_are_not_there() {
         "before: sent = false, m[Q[2]] = 0, has = {}, Q[2].n = 0, box[P[2]] = [], box[P[3]] = []\n\
          step:   Say\nafter:  sent = true, has = {P[2], P[3]}, box[P[2]] = [1], box[P[3]] = [1]"
     );
+}
+
+#[test]
+fn time_passes_for_every_timer_at_once() {
+    let src = "const N = 2\nactor A count N (may crash, restart resetting n):\n    var up: bool = false\n\
+               \x20   timer t: -1..3\n    timer u: 0..4\n    var n: 0..9 or none = none\n\
+               \x20   action Go:\n        when t == none and not up\n        start t for 2\n\
+               \x20       start u for 3\n        n = 5\n        up = true\n\
+               \x20   action Late:\n        when t expired\n        t = -1\n        u = none\n\
+               check:\n    N in 1..3\n    deadlock off\n\
+               expect \"together\": always (all a in A: a.t != none and a.t > 0 implies a.u == a.t + 1)\n\
+               expect \"counts\": always (all a in A: a.up or (a.t == none and a.u == none))\n\
+               expect \"others stay\": always (all a in A: a.n in {5, none})\n\
+               expect \"stops at 0\": always (all a in A: a.t == none or a.t >= 0)\n\
+               expect \"by one\": always (all a, b in A: (was a.t == 2 and was b.t == 1 and a.t == 1) \
+               implies b.t == 0)\n\
+               expect \"goes on\": always (all a in A: (was a.t == 2) implies a.t in {2, none})\n\
+               expect \"both stop\": always (all a in A: was a.t != none and a.t == none implies a.u == none)\n\
+               expect \"never stops\": always (all a in A: was a.t == 1 implies a.t != none)\n";
+    let rules = report(src).unwrap().rules;
+    let verdicts: Vec<_> = rules.iter().map(|r| r.verdict == Verdict::Proved).collect();
+    assert_eq!(
+        verdicts,
+        [true, true, true, false, true, false, true, false, true],
+        "{rules:?}"
+    );
+    for (rule, step) in [(5, "time passes"), (7, ".restart")] {
+        let Verdict::NotInductive(text) = &rules[rule].verdict else {
+            panic!("{rules:?}")
+        };
+        assert!(text.contains(step), "{text}");
+    }
+}
+
+#[test]
+fn a_timer_can_be_started_with_a_time_that_does_not_fit() {
+    for (body, why) in [
+        ("start t for 4", "`t` leaves its type"),
+        ("start t for m", "the value is `none`"),
+        ("start t for 3", ""),
+    ] {
+        let src = format!(
+            "var m: 0..3 or none = none\nactor A:\n    timer t: 0..3\n    action Go:\n        {body}\n"
+        );
+        let rules = report(&src).unwrap().rules;
+        match &rules[0].verdict {
+            Verdict::Proved => assert_eq!(why, "", "{body}"),
+            other => assert!(
+                format!("{other:?}").contains(why) && !why.is_empty(),
+                "{other:?}"
+            ),
+        }
+    }
+}
+
+#[test]
+fn time_alone_can_keep_a_model_going() {
+    let src = |timer: &str| {
+        format!(
+            "actor A:\n    timer t: 0..2\n    process:\n        {timer}\n        then wait\n\
+             \x20       when t expired\n        then ready\n        when false\n\
+             check:\n    deadlock on\nexpect \"waits\": always (A is at wait) implies A.t != none\n\
+             expect \"starts\": always (A is at start) implies A.t == none\n\
+             expect \"not ready\": never A is at ready\n"
+        )
+    };
+    let report = report(&src("start t for 2").replace("when false", "stop")).unwrap();
+    let last = report.rules.last().unwrap();
+    assert_eq!(last.verdict, Verdict::Proved, "{:?}", report.rules);
+}
+
+/// Whether each rule holds in every state that the types allow.
+fn hold(vars: &str, rules: &[(&str, bool)]) {
+    let mut src = format!("{vars}var gone: bool = false\naction Go:\n    gone = true\n");
+    for (i, (rule, _)) in rules.iter().enumerate() {
+        src += &format!("expect \"{i}\": always {rule}\n");
+    }
+    src += "check:\n    deadlock off\n";
+    for (outcome, (rule, holds)) in report(&src).unwrap().rules.iter().zip(rules) {
+        assert_eq!(
+            outcome.verdict == Verdict::Proved,
+            *holds,
+            "{rule}: {outcome:?}"
+        );
+    }
+}
+
+#[test]
+fn subsets_of_a_set() {
+    let vars = "type C = red | green | blue\nvar s: set of 0..2 = any\nvar x: 0..2 = any\n\
+                var c: C = any\nvar w: set of 1..7 = any\n";
+    hold(
+        vars,
+        &[
+            ("(all q in powerset(s): q subset of s)", true),
+            ("(all q in powerset(s): len(q) < len(s))", false),
+            ("s in powerset(0..2)", true),
+            ("{x} in powerset(s)", false),
+            ("(x in s) == ({x} in powerset(s))", true),
+            ("{} in powerset(s)", true),
+            ("len(powerset(C)) == 8", true),
+            ("len(powerset({x, 1})) == 4", false),
+            ("(x == 1) == (len(powerset({x, 1})) == 2)", true),
+            (
+                "(all q in powerset(C) where 2 * len(q) > 3: (all r in powerset(C) where \
+              2 * len(r) > 3: q & r != {}))",
+                true,
+            ),
+            ("(some q in powerset({c}): red in q)", false),
+            ("(all q in powerset(w): q subset of w)", true),
+            ("w in powerset(1..7)", true),
+            ("(all q in powerset(1..3): len(q) <= 3)", true),
+            (
+                "(all q, r in powerset(1..3) where len(q) > 1 and len(r) > 1: q & r != {})",
+                true,
+            ),
+            ("1..7 in powerset(w)", false),
+        ],
+    );
+    for set in ["0..16", "w"] {
+        let src = format!(
+            "const N = 3\nvar w: set of 0..N = {{}}\ncheck:\n    N in 1..3\n\
+             expect \"r\": always {{}} in powerset({set})\n"
+        );
+        let Verdict::Skipped(why) = report(&src).unwrap().rules.remove(0).verdict else {
+            panic!("{set}");
+        };
+        assert!(why.contains("at most 16 possible members"), "{why}");
+    }
+}
+
+#[test]
+fn lists_that_are_computed() {
+    let vars = "var x: 0..2 = any\nvar y: 0..2 = any\nvar l: list of 0..2 max 2 = any\n";
+    hold(
+        vars,
+        &[
+            ("[i * 2 for i in {3, 1, 2}] == [2, 4, 6]", true),
+            ("[i for i in [3, 1] if i > 2] == [3]", true),
+            (
+                "[1, 5, y][x] == (1 if x == 0 else 5 if x == 1 else y)",
+                true,
+            ),
+            ("[i + x for i in 1..2] == [x + 1, x + 2]", true),
+            ("[x] + [y, 1] == [x, y, 1]", true),
+            ("[x] + [y] == [y] + [x]", false),
+            ("len([i for i in 1..4 if i != 2] + [0]) == 4", true),
+            (
+                "(some r in [[(i, k) for k in 0..1] for i in 0..1]: (all c in r: c[0] == 1))",
+                true,
+            ),
+            ("(all r in [[x, 1], [2]]: (some c in r: c > 0))", true),
+            ("(all r in [[x], [2]]: (some c in r: c > 0))", false),
+            ("(sum i in [x, x, 1]: i) == 2 * x + 1", true),
+            ("(count i in [x, x, y]: i == x) >= 2", true),
+            ("(count i in [x, x, y]: i == x) == 2", false),
+            ("(all i, k in [x, x]: i == k)", true),
+            ("(some i in [none, x]: i == none)", true),
+            ("(all i in []: false)", true),
+        ],
+    );
+    for (rule, why) in [
+        (
+            "[i for i in [x, y] if i > 0] != []",
+            "a list with a length that depends on the state",
+        ),
+        (
+            "[i for i in l] == l",
+            "a list with a length that depends on the state",
+        ),
+        ("l + [x] != []", "`+` for lists of any size"),
+        ("[][x] == 1", "this position"),
+        ("[x] + l != []", "`+` for lists of any size"),
+        (
+            "[i for i in {x, 1}] != []",
+            "`for` over values in an order that depends on the state",
+        ),
+    ] {
+        let src = format!("{vars}expect \"r\": always {rule}\n");
+        let Verdict::Skipped(found) = report(&src).unwrap().rules.remove(0).verdict else {
+            panic!("{rule}");
+        };
+        assert!(found.contains(why), "{rule}: {found}");
+    }
+}
+
+#[test]
+fn errors_in_computed_lists() {
+    let vars = "var x: 0..2 = 0\nvar b: bool = false\n";
+    for (value, fails) in [
+        ("[1 mod x for i in 1..2] != []", true),
+        ("[1 mod x for i in 1..2 if i > 2] != []", false),
+        ("[1 mod i for i in 0..2 if i > 0] != []", false),
+        ("(some i in [1, 1 mod x]: i == 1)", true),
+        ("[1, 2][x] == 1", false),
+        ("[1, 2][x + 1] == 1", false),
+        ("[1, 2][x + 2] == 1", true),
+        ("[1, 2][2] == 1", true),
+        ("[1, 2][x - 1] == 1", true),
+    ] {
+        let src = format!("{vars}action Go:\n    when x == 0\n    b = {value}\n");
+        let rules = report(&src).unwrap().rules;
+        let verdict = &rules[0].verdict;
+        assert_eq!(*verdict != Verdict::Proved, fails, "{value}: {verdict:?}");
+    }
+}
+
+#[test]
+fn main_rules_of_the_benchmark() {
+    let models = concat!(env!("CARGO_MANIFEST_DIR"), "/../qedo-checker/bench/models");
+    for (model, rule) in [
+        ("bank3", "balances stay above the minimum"),
+        ("failure_detector3", "suspects are exactly the silent nodes"),
+        ("tictactoe", "both cannot win"),
+    ] {
+        let src = std::fs::read_to_string(format!("{models}/{model}.qed")).unwrap();
+        let rules = report(&src).unwrap().rules;
+        let found = rules.iter().find(|r| r.name == rule);
+        let found = found.unwrap_or_else(|| panic!("{model}: {rules:?}"));
+        assert_eq!(found.verdict, Verdict::Proved, "{model}");
+    }
+}
+
+#[test]
+fn a_copy_with_the_key_0_has_not_expired() {
+    let src = "actor P in {0, 1}:\n    var o: P or none = any\n    action Go:\n        o = none\n\
+               expect \"copy\": always (all p in P: not (p expired))\n\
+               expect \"held\": always (all p in P: not (p.o expired))\n\
+               expect \"numbers\": always 0 expired and not (1 expired)\n";
+    let proved = names(src, |v| *v == Verdict::Proved);
+    assert_eq!(proved[..3], ["copy", "held", "numbers"]);
+}
+
+#[test]
+fn a_timer_can_have_the_numbers_of_a_constant() {
+    let src = "const T = {0, 1, 2, -5}\nactor A:\n    timer t: T\n    action Go:\n        \
+               start t for 2\nexpect \"t\": always A.t != 1 or was A.t in {1, 2}\n";
+    let proved = names(src, |v| *v == Verdict::Proved);
+    assert_eq!(proved, ["t", "no step fails", "a step is always possible"]);
+}
+
+#[test]
+fn a_timer_can_have_the_type_int() {
+    let src = "actor A:\n    timer t: int\n    action Go:\n        when t == none\n        \
+               start t for 2\nexpect \"t\": always A.t in {none, 0, 1, 2}\n";
+    let proved = names(src, |v| *v == Verdict::Proved);
+    assert_eq!(proved[..2], ["t", "no step fails"]);
+}
+
+#[test]
+fn rules_about_many_pairs() {
+    // Every pair relies on two values that are not `none`.
+    let rule = "(all i, j in 0..20 where b[i] != none and b[j] != none: b[i] + b[j] <= 2)";
+    let src = format!(
+        "var b: map 0..20 to (0..3 or none) = map i in 0..20: 0\naction Go(i: 0..20):\n    \
+         when {rule}\n    b[i] = 1\nexpect \"sorted\": always {rule}\n"
+    );
+    let proved = names(&src, |v| *v == Verdict::Proved);
+    assert_eq!(proved[..2], ["sorted", "no step fails"]);
+}
+
+#[test]
+fn many_subsets_that_may_be_there() {
+    let vars = "type C = a | b | c | d | e\nvar s: set of C = any\nvar x: 0..1 = any\n\
+                var ss: set of (set of C) = any\n";
+    hold(
+        vars,
+        &[
+            (
+                "(all q in (powerset(s) if x == 0 else {s}): q subset of s)",
+                true,
+            ),
+            ("powerset(s) in {powerset(s)}", true),
+            ("(powerset(s) - (ss - powerset(s))) == powerset(s)", true),
+        ],
+    );
+    let src = "type C = a | b | c | d | e\nvar s: set of C = {}\nvar ss: set of (set of C) = {}\n\
+               action Add(v: C):\n    s = with(s, v)\naction All:\n    ss = powerset(s)\n\
+               action Less:\n    ss = ss - powerset(s)\naction More:\n    ss = ss | powerset(s)\n\
+               expect \"r\": always (all q in ss: q subset of C)\n";
+    let proved = names(src, |v| *v == Verdict::Proved);
+    assert_eq!(proved[0], "r");
+}
+
+#[test]
+fn a_timer_type_with_a_number_that_is_not_known() {
+    for set in ["{0, 1, N}", "{0, 1, N + 1}", "{N, N - 1, 0}"] {
+        let src = format!(
+            "const N = 3\nconst T = {set}\nactor A:\n    var g: bool = false\n    timer t: T\n\
+             \x20   action Go:\n        start t for N\n    action Late:\n        \
+             when t == N - 1\n        g = true\nassume N >= 3\nexpect \"never\": never A.g\n\
+             check:\n    N in 3..4\n"
+        );
+        match report(&src) {
+            Err((why, _)) => assert!(why.contains("count down to 0"), "{why}"),
+            Ok(report) => {
+                let verdict = &report.rules[0].verdict;
+                assert!(matches!(verdict, Verdict::Skipped(_)), "{set}: {verdict:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn sets_that_would_double_in_length() {
+    let src = "var x: 0..9 = 0\nvar s: set of 0..99 = {}\naction Set(k: 0..9):\n    x = k\n\
+               \x20   s = {(x + i if i mod 2 == 1 else i) for i in 0..50 if i mod 2 == 1 or i > x}\n\
+               action More:\n    s = s | {(x + i if i mod 2 == 1 else i) for i in 0..50 if i mod 2 == 1 or i > x}\n\
+               expect \"r\": always x >= 0\n";
+    assert_eq!(report(src).unwrap().rules[0].verdict, Verdict::Proved);
+    let src = "type C = a | b | c | d | e | f | g | h\ntype P = (0..4, C)\nvar x: 0..4 = 0\n\
+               var s: set of P = {}\nvar t: set of P = {}\nvar u: set of P = {}\n\
+               var v: set of P = {}\nvar w: set of P = {}\naction Go(k: P):\n    s = with(s, k)\n\
+               expect \"r\": always (s - (t - (u - (v - w)))) subset of s\n";
+    assert_eq!(report(src).unwrap().rules[0].verdict, Verdict::Proved);
 }

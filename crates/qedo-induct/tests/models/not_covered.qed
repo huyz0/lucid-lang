@@ -33,7 +33,7 @@ expect "smallest of many": always min(s) == 3
 expect "smallest name": always len({1, 2} | {n}) >= 2 and min(s | {1}) == 1
 expect "count in a quantifier": always (all i in (1..Many): (count j in s: j > i) <= 100)
 expect "a field of two variants": always (shape == Empty or shape.at == 1)
-expect "powerset": always len(powerset({1, 2})) == 4
+expect "powerset": always len(powerset(1..Many)) > 4
 expect "a map with a filter": always (map k in {0, 1} where k == 1: 1) == {1: 1}
 expect "a map with other keys": always {k + 1: 1 for k in {0, 1}} == {1: 1, 2: 1}
 expect "two names in a count": always (count x, y in {1, 2}: x < y) == 1

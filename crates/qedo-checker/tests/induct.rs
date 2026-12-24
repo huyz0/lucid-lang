@@ -104,9 +104,11 @@ fn mistakes_are_reported() {
         assert_eq!(code, Some(2), "{args:?}");
         assert!(err.contains("usage"), "{args:?}: {err}");
     }
-    let timers = "crates/qedo-checker/tests/cases/timers.qed";
-    let (code, _, err) = induct(&[timers]);
-    let why = format!("UNSUPPORTED {timers}:6: induction does not support timers yet\n");
+    let pools = "crates/qedo-checker/tests/cases/pools.qed";
+    let (code, _, err) = induct(&[pools]);
+    let line = std::fs::read_to_string(format!("../../{pools}")).unwrap();
+    let line = 1 + line.lines().position(|l| l.contains(" pool ")).unwrap();
+    let why = format!("UNSUPPORTED {pools}:{line}: induction does not support pools yet\n");
     assert_eq!((code, err), (Some(2), why));
     let (code, _, err) = induct(&["examples/none.qed"]);
     assert_eq!(code, Some(2));

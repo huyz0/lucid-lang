@@ -1,0 +1,44 @@
+# Timers, subsets and computed lists.
+model "Timers"
+
+const N = 2
+const Votes = {a, b, c}
+
+actor Node count N (may crash, restart resetting tries):
+    var tries: 0..2 = 0
+    timer wait: 0..5
+    timer rest: 0..1
+    process:
+        loop:
+            when tries < 2
+            tries += 1
+            start wait for tries + 1
+            then ready
+            when wait expired
+            wait = none
+            start rest for 1
+            then resting
+            when rest expired
+            rest = none
+
+var ayes: set of Votes = {}
+var board: map 0..1 to map 0..1 to bool = map i in 0..1: map k in 0..1: false
+
+action Vote(v: Votes):
+    ayes = with(ayes, v)
+
+action Mark(i: 0..1, k: 0..1):
+    when not (some l in [[(r, 0), (r, 1)] for r in 0..1] + [[(0, 0), (1, 1)]]: (all c in l: board[c[0]][c[1]]))
+    board[i][k] = true
+
+check:
+    N in 1..2
+    deadlock off
+
+expect "one timer at a time": for each n in Node: never (n.wait != none and n.rest != none)
+expect "the time fits": for each n in Node: always (n.wait != none implies n.wait <= 3)
+expect "waiting has a timer": for each n in Node: always (n is at ready implies n.wait != none)
+expect "two quorums meet": always (all q, r in powerset(Votes) where len(q) > 1 and len(r) > 1: q & r != {})
+expect "votes are votes": always ayes in powerset(Votes)
+expect "time goes down": for each n in Node: always (was n.wait == 2 implies n.wait in {2, 1, none})
+expect "not true": for each n in Node: never n.rest expired

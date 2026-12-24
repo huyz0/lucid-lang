@@ -297,6 +297,15 @@ fn declarations() {
         "actor B:\n    var w: 0..1 = 0\n    var w: 0..1 = 0",
         "`w` is declared more than once",
     );
+    for (one, other) in [
+        ("var w: 0..1 = 0", "timer w: 0..1"),
+        ("timer w: 0..1", "timer w: 0..3"),
+    ] {
+        t.rejects(
+            &format!("actor B:\n    {one}\n    {other}"),
+            "`w` is declared more than once",
+        );
+    }
     t.rejects("var y: 0..1", "`y` has no initial value");
     t.rejects(
         "channel c per x: Msg max 1",
