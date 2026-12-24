@@ -131,7 +131,7 @@ Summary
   Proved: `no step fails`, for runs of any length.
   Not sure: 1 rule and `a step is always possible`. There is no proof, but also no run that the checker confirms.
 Next steps
-  - `qedo check lock.qed` visits the states for N in 1..3 one by one and shows a run that goes wrong, if it finds one. It has not seen them all if it says `Incomplete`. For more sizes, make the range under `check:` larger.
+  - `qedo check lock.qed` tries the model for N in 1..3 and shows a run that goes wrong, if it finds one. It has not seen every state if it says `Incomplete`. For more sizes, make the range under `check:` larger.
   - The state that is shown under `NOT PROVED` may never occur in a run. If so, add a rule that excludes it, and run this command again.
   - If only a size that does not matter has the problem, such as 0, exclude that size with an `assume` right after the constants.
 ```

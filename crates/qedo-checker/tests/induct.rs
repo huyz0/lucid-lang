@@ -67,7 +67,7 @@ fn a_rule_without_a_proof() {
         out.contains("\n  Not sure: 1 rule and `a step is always possible`. "),
         "{out}"
     );
-    let next = format!("\n  - `qedo check {ALONE}` visits the states for N in 1..3 ");
+    let next = format!("\n  - `qedo check {ALONE}` tries the model for N in 1..3 ");
     assert!(out.contains(&next), "{out}");
     assert!(
         out.contains("--timeout-ms 20000 ") == out.contains("\nUNKNOWN"),
@@ -130,7 +130,7 @@ fn mistakes_are_reported() {
     let why = format!(
         "UNSUPPORTED {pools}:{line}: induction does not support pools yet\n\
         Nothing was checked, so this says nothing about the rules.\n\
-        `qedo check {pools}` visits "
+        `qedo check {pools}` tries "
     );
     assert_eq!(code, Some(2));
     assert!(err.starts_with(&why), "{err}");
@@ -457,6 +457,12 @@ fn runs_that_break_a_rule() {
     );
     let path = at("was.qed", &only);
     assert_eq!(induct(&[&path, "--steps", "2"]).0, Some(2));
+    let limited = format!("{}check:\n    explore only where a > 0\n", MONEY);
+    let (_, out, _) = induct(&[&at("limited.qed", &limited), "--steps", "1"]);
+    assert!(
+        out.contains("Not looked for: runs that leave `explore only where`, "),
+        "{out}"
+    );
     let path = at(
         "sizes.qed",
         "const N = 1\nconst M = 0\nvar x: 0..9 = N\nexpect \"r\": x + M < 3\n\

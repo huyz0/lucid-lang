@@ -98,6 +98,7 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
         path,
         sizes: summary::sizes(&src, &parsed.model),
         timeout: ms,
+        within: summary::within(&parsed.model),
         max_size: args.value("--max-size").map(|_| size),
     };
     let mut sent = 0;
@@ -135,7 +136,7 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
         Ok(Err((why, line))) => {
             eprintln!(
                 "UNSUPPORTED {path}:{line}: {why}\n{}",
-                summary::nothing(&asked, &why)
+                summary::nothing(&asked)
             );
             return err;
         }
@@ -201,7 +202,7 @@ fn search(
         Ok(Err((why, line))) => {
             eprintln!(
                 "UNSUPPORTED {path}:{line}: {why}\n{}",
-                summary::nothing(asked, &why)
+                summary::nothing(asked)
             );
             return err;
         }

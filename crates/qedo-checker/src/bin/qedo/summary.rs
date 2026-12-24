@@ -57,6 +57,8 @@ pub(super) struct Asked<'a> {
     pub sizes: Vec<String>,
     /// The time for one question, in milliseconds.
     pub timeout: u32,
+    /// Whether `check:` has `explore only where`.
+    pub within: bool,
     /// The value of `--max-size`, if there is one.
     pub max_size: Option<i64>,
 }
@@ -82,6 +84,19 @@ pub(super) fn sizes(src: &str, model: &ast::Model) -> Vec<String> {
         }
     }
     sizes
+}
+
+/// Whether the `check:` block has `explore only where`.
+pub(super) fn within(model: &ast::Model) -> bool {
+    model.items.iter().any(|item| match &item.kind {
+        ast::ItemKind::Check(items) => items.iter().any(|item| match item {
+            ast::CheckItem::Setting { words, .. } => {
+                words.iter().any(|word| word.name == "explore")
+            }
+            ast::CheckItem::Sweep { .. } => false,
+        }),
+        _ => false,
+    })
 }
 
 /// The first constant that a range under `check:` can replace.
@@ -138,16 +153,18 @@ impl Asked<'_> {
     /// What `qedo check` does with the model.
     fn check(&self) -> String {
         let command = format!("`qedo check {}`", quoted(self.path));
-        let (sizes, more) = match self.sizes.as_slice() {
-            [] => ("this size".to_owned(), ""),
-            sizes => (
-                sizes.join(" and "),
-                " For more sizes, make the range under `check:` larger.",
-            ),
+        let sizes = match self.sizes.as_slice() {
+            [] => "this size".to_owned(),
+            sizes => sizes.join(" and "),
+        };
+        // Other sets, such as `{true, false}`, may have no more values.
+        let more = match self.sizes.iter().any(|size| size.contains("..")) {
+            true => " For more sizes, make the range under `check:` larger.",
+            false => "",
         };
         format!(
-            "{command} visits the states for {sizes} one by one and shows a run that goes wrong, \
-             if it finds one. It has not seen them all if it says `Incomplete`.{more}"
+            "{command} tries the model for {sizes} and shows a run that goes wrong, if it finds \
+             one. It has not seen every state if it says `Incomplete`.{more}"
         )
     }
 }
@@ -321,10 +338,14 @@ pub(super) fn search(asked: &Asked, found: &[Searched], most: usize, time: u64) 
     let why = ". There is no run that the checker confirms, but some runs were not decided.";
     summary.extend(unsure.line("Not sure", why));
     summary.extend(left_out.line(NOT_COVERED, "."));
-    summary.push(
-        "Not looked for: deadlocks and runtime errors in steps. A run ends at such an error."
-            .to_owned(),
-    );
+    let within = match asked.within {
+        true => "runs that leave `explore only where`, ",
+        false => "",
+    };
+    summary.push(format!(
+        "Not looked for: {within}deadlocks and runtime errors in steps. A run ends at such an \
+         error."
+    ));
 
     let mut next = vec![];
     if !broken.is_empty() {
@@ -353,15 +374,9 @@ pub(super) fn search(asked: &Asked, found: &[Searched], most: usize, time: u64) 
     text(&summary, &next)
 }
 
-/// What to say when the command cannot ask about the model, and why.
-pub(super) fn nothing(asked: &Asked, why: &str) -> String {
-    let next = match why.contains("no initial state") {
-        true => {
-            "Compare `assume` with the initial values and with the sizes, also with `--max-size`."
-                .to_owned()
-        }
-        false => asked.check(),
-    };
+/// What to say when the command cannot ask about the model.
+pub(super) fn nothing(asked: &Asked) -> String {
+    let next = asked.check();
     format!("Nothing was checked, so this says nothing about the rules.\n{next}")
 }
 
@@ -390,6 +405,7 @@ mod tests {
             sizes: sizes.iter().map(|s| s.to_string()).collect(),
             timeout: TIMEOUT,
             max_size: None,
+            within: false,
         }
     }
 
@@ -434,12 +450,12 @@ mod tests {
     }
 
     const ONE_SIZE: &str =
-        "  - `qedo check 'my models/a.qed'` visits the states for this size one \
-        by one and shows a run that goes wrong, if it finds one. It has not seen them all if it \
-        says `Incomplete`.";
-    const THREE_SIZES: &str = "  - `qedo check 'my models/a.qed'` visits the states for N in 1..3 \
-        one by one and shows a run that goes wrong, if it finds one. It has not seen them all if \
-        it says `Incomplete`. For more sizes, make the range under `check:` larger.";
+        "  - `qedo check 'my models/a.qed'` tries the model for this size and shows \
+        a run that goes wrong, if it finds one. It has not seen every state if it says `Incomplete`.";
+    const THREE_SIZES: &str =
+        "  - `qedo check 'my models/a.qed'` tries the model for N in 1..3 and \
+        shows a run that goes wrong, if it finds one. It has not seen every state if it says \
+        `Incomplete`. For more sizes, make the range under `check:` larger.";
 
     #[test]
     fn everything_is_proved() {
@@ -643,6 +659,14 @@ mod tests {
             &check,
         ];
         assert_eq!(lines(&text), want);
+        let asked_within = Asked {
+            within: true,
+            ..asked(&[])
+        };
+        let text = search(&asked_within, &all, 8, 90);
+        let not = "  Not looked for: runs that leave `explore only where`, deadlocks and runtime \
+                   errors in steps. A run ends at such an error.";
+        assert_eq!(lines(&text)[7], not);
         // Only a broken rule: the mistake is the next thing to look at.
         let text = search(&asked(&[]), &all[..1], 1, TIME);
         let question = "  The question for this size: does a run of at most 1 step break a rule?";
@@ -684,10 +708,11 @@ mod tests {
     fn no_result() {
         let start = "Nothing was checked, so this says nothing about the rules.\n";
         let want = format!("{start}{}", &ONE_SIZE[4..]);
-        assert_eq!(nothing(&asked(&[]), "pools"), want);
-        let want = format!("{start}Compare `assume` with the initial values and with the sizes, also with `--max-size`.");
-        let why = "the model has no initial state at a small size";
-        assert_eq!(nothing(&asked(&[]), why), want);
+        assert_eq!(nothing(&asked(&[])), want);
+        // This set can have no other values.
+        let text = nothing(&asked(&["B in {true, false}"]));
+        assert!(text.contains("for B in {true, false} and shows"), "{text}");
+        assert!(!text.contains("larger"), "{text}");
         let text = |why: &str| failed(&std::io::Error::other(why));
         let want = "The command stopped early, so nothing is known about the rules.";
         assert_eq!(text("no file"), format!("ERROR no file\n{want}"));
@@ -710,6 +735,11 @@ mod tests {
         let mut model = qedo_core::parse(src).model;
         assert_eq!(sizes(src, &model), ["N in {1, 3}", "M in 1..2"]);
         assert_eq!(constant(&model), Some("N"));
+        assert!(!within(&model));
+        let depth = "check:\n    max depth 3\n";
+        assert!(!within(&qedo_core::parse(depth).model));
+        let limited = "check:\n    max depth 3\n    explore only where true\n";
+        assert!(within(&qedo_core::parse(limited).model));
         // A constant of a module cannot be swept.
         for item in &mut model.items {
             match &mut item.kind {
