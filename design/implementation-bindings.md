@@ -98,15 +98,19 @@ The test stops if the method of reset throws, or if its last result in Go is an 
 result in Rust a `Result`, and it fails.
 In TypeScript the adapter waits for its promise.
 
-If a type has several methods of one name, the number and types of the arguments
-decide which one is meant. The command stops if several could take them and have
+With comments in the code, a type can have several methods of one name. The number and types of the arguments
+decide which one is meant.
+The command stops if several could take them and have
 different results. In TypeScript that includes one whose type the command cannot tell:
 the compiler takes the first one that fits.
 
-A method can be missing in the files that the command reads, for example an inherited
-one, or a function of TypeScript whose type is in another file. In Kotlin and TypeScript the
+With comments in the code, a method can also be missing in the files that the command reads, for
+example an inherited one, or a function of TypeScript whose type is in another file. In Kotlin and TypeScript the
 adapter then treats it as one without a declared result. In the other
 languages it expects true or false, and does not compile if the method returns something else.
+
+[Annotations in the model](native-annotations.md) and [attachments](attached-models.md) need
+exactly one method of the name, and the command stops otherwise.
 
 [`examples/stand.qed`](../examples/stand.qed) has methods that say no in other ways than false in
 [Go](../libs/go/examples/stand/stand.go), [Rust](../crates/qedo-trace/stand/stand.rs),
