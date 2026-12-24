@@ -172,7 +172,7 @@ and models are never uploaded.
 
 ## Run Studio on your own computer
 
-This needs git and [Node.js](https://nodejs.org) 24.5 or later, on Windows, macOS or Linux.
+This needs git and [Node.js](https://nodejs.org) 24.14 or later, on Windows, macOS or Linux.
 
 ```sh
 git clone https://github.com/huyz0/qedo

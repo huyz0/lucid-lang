@@ -1,5 +1,7 @@
 // Runs Studio on this computer: npm start
 import { spawn } from "node:child_process";
+import http from "node:http";
+import tls from "node:tls";
 import { parseArgs } from "node:util";
 import { findPage } from "./local-page.ts";
 import { serve, type Local } from "./local-server.ts";
@@ -25,12 +27,35 @@ function opener(address: string): [string, string[]] {
   }
 }
 
+/** Browsers refuse these, since other services use them. */
+const refused = new Set([
+  1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666,
+  6667, 6668, 6669, 6679, 6697, 10080,
+]);
 /** Browsers leave out port 80, and systems keep the lowest ones. */
 function readPort(text: string) {
   const port = Number(text);
   if (!/^\d+$/.test(text) || port < 1024 || port > 65535)
     throw Error("--port needs a number from 1024 to 65535.");
+  if (refused.has(port))
+    throw Error("Browsers do not open port " + port + ". Choose another one.");
   return port;
+}
+
+/** Company networks often have a proxy and certificates of their own. */
+function useNetworkSettings() {
+  tls.setDefaultCACertificates([
+    ...tls.getCACertificates("default"),
+    ...tls.getCACertificates("system"),
+  ]);
+  try {
+    http.setGlobalProxyFromEnv();
+  } catch {
+    // The reason could show the password of the proxy.
+    console.log(
+      "Studio cannot use the proxy that HTTP_PROXY or HTTPS_PROXY names, and goes without it. It should look like http://proxy.example:8080.",
+    );
+  }
 }
 
 async function start(page: string, port: number | undefined): Promise<Local> {
@@ -52,6 +77,11 @@ async function start(page: string, port: number | undefined): Promise<Local> {
 }
 
 async function main() {
+  const [major = 0, minor = 0] = process.versions.node.split(".").map(Number);
+  if (major < 24 || (major === 24 && minor < 14))
+    throw Error(
+      "Studio needs Node.js 24.14 or later. This is " + process.version + ".",
+    );
   const { values } = parseArgs({
     options: {
       port: { type: "string" },
@@ -64,6 +94,8 @@ async function main() {
     return;
   }
   const port = values.port === undefined ? undefined : readPort(values.port);
+  useNetworkSettings();
+  console.log("Looking for the newest Studio…");
   const page = await findPage(import.meta.dirname);
   const { address } = await start(page.text, port);
   console.log("Page: " + page.from);

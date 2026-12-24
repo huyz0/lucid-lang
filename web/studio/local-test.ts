@@ -16,7 +16,6 @@ import { join } from "node:path";
 import { findPage } from "./local-page.ts";
 import { policyFor, serve } from "./local-server.ts";
 import { site } from "./site.ts";
-import settings from "./package.json" with { type: "json" };
 
 const html = (script: string) =>
   '<!doctype html><html lang="en"><title>Qedo Studio</title><script>' +
@@ -153,11 +152,17 @@ async function withSite(
 
 async function testPage() {
   const folder = await mkdtemp(join(tmpdir(), "qedo studio "));
+  const saved = join(folder, ".page", "copy");
   const page = html("1");
   const sends =
     (text: string, status = 200): RequestListener =>
     (_, response) =>
       response.writeHead(status).end(text);
+  const silent: RequestListener = () => undefined;
+  const stalls: RequestListener = (_, response) =>
+    response.write(page.slice(9));
+  // The time without a copy, or with one, must not matter where the other counts.
+  const [never, soon] = [600_000, 200];
   try {
     // Without a copy, each kind of failure says what is wrong.
     await withSite(sends("gone", 404), (url) =>
@@ -167,35 +172,61 @@ async function testPage() {
       await withSite(sends(other), (url) =>
         assert.rejects(findPage(folder, url), /something else/),
       );
+    for (const site of [silent, stalls])
+      await withSite(site, (url) =>
+        assert.rejects(
+          findPage(folder, url, { first: soon, copy: never }),
+          /Cannot download Studio.*It took too long/,
+        ),
+      );
     let closed = "";
     await withSite(sends(page), async (url) => {
       closed = url;
-      assert.deepEqual(await findPage(folder, url), { text: page, from: url });
+      const { text, from } = await findPage(folder, url);
+      assert.equal(text, page);
+      assert.ok(from.startsWith(url + " (older than this server"), from);
     });
-    assert.deepEqual(await readdir(join(folder, ".page")), ["index.html"]);
+    assert.deepEqual(await readdir(join(folder, ".page")), ["copy"]);
 
     // A copy helps out, and a newer page replaces it.
     const offline = await findPage(folder, closed);
     assert.equal(offline.text, page);
-    assert.match(
-      offline.from,
-      /copy of an earlier start\. The connection failed: \w/,
-    );
+    assert.match(offline.from, /copy of an earlier.*The connection failed: \w/);
     await withSite(sends("busy", 503), async (url) => {
       assert.match((await findPage(folder, url)).from, /copy.*error 503/);
     });
-    await withSite(sends(html("2")), async (url) => {
-      assert.equal((await findPage(folder, url)).text, html("2"));
+    for (const site of [silent, stalls])
+      await withSite(site, async (url) => {
+        const limits = { first: never, copy: soon };
+        const { text, from } = await findPage(folder, url, limits);
+        assert.equal(text, page);
+        assert.match(from, /copy.*It took too long/);
+      });
+    // Slow is not silent: all of it takes longer than the limit.
+    const newest = html("2").replace(
+      "<title>",
+      '<meta name="qedo-local"><title>',
+    );
+    const slow: RequestListener = (_, response) => {
+      const parts = newest.match(/[^]{1,12}/g) ?? [];
+      const timer = setInterval(() => {
+        const part = parts.shift();
+        if (part !== undefined) response.write(part);
+        else {
+          clearInterval(timer);
+          response.end();
+        }
+      }, 60);
+    };
+    await withSite(slow, async (url) => {
+      const limits = { first: never, copy: 400 };
+      const found = await findPage(folder, url, limits);
+      assert.deepEqual(found, { text: newest, from: url });
     });
-    const saved = join(folder, ".page", "index.html");
-    assert.equal(await readFile(saved, "utf8"), html("2"));
-    await writeFile(saved, page.slice(0, 60));
-    await assert.rejects(findPage(folder, closed), /Cannot download Studio/);
 
     // The same version is not sent again, and a newer one is.
-    await writeFile(saved, html("2"));
     const asked: unknown[] = [];
-    let version = '"v1"';
+    let version = "";
     const versions: RequestListener = (request, response) => {
       const known = request.headers["if-none-match"];
       asked.push(known);
@@ -203,19 +234,32 @@ async function testPage() {
       else response.writeHead(200, { etag: version }).end(html(version));
     };
     await withSite(versions, async (url) => {
-      for (const next of ['"v1"', '"v1"', '"v2"', '"v2"']) {
+      const expect = async (next: string) => {
         version = next;
-        const found = await findPage(folder, url);
-        assert.deepEqual(found, { text: html(next), from: url });
+        assert.equal((await findPage(folder, url)).text, html(next));
+        return asked.at(-1);
+      };
+      assert.equal(await expect('"v1"'), undefined);
+      assert.equal(await expect('"v1"'), '"v1"');
+      assert.equal(await expect('W/"v2"'), '"v1"');
+      assert.equal(await expect('W/"v2"'), 'W/"v2"');
+      // A damaged copy is not used, and does not stop the next download.
+      const copy = await readFile(saved, "utf8");
+      for (const damaged of [
+        copy.slice(0, -20),
+        copy.replace('W/"v2"', "\0\0\0"),
+        "\0".repeat(copy.length),
+        "",
+      ]) {
+        await writeFile(saved, damaged);
+        assert.equal(await expect('W/"v2"'), undefined);
       }
-      assert.deepEqual(asked, [undefined, '"v1"', '"v1"', '"v2"']);
-      // Without its page, a version means nothing.
-      await rm(saved);
-      assert.equal((await findPage(folder, url)).text, html('"v2"'));
-      assert.equal(asked.at(-1), undefined);
     });
 
-    // A copy that cannot be kept does not stop Studio.
+    // A copy that cannot be kept does not stop Studio, and leaves nothing.
+    await rm(saved);
+    await mkdir(join(saved, "x"), { recursive: true });
+    await assert.rejects(findPage(folder, closed), /EISDIR|EACCES|EPERM/);
     await rm(join(folder, ".page"), { recursive: true });
     await writeFile(join(folder, ".page"), "");
     await withSite(sends(page), async (url) => {
@@ -226,21 +270,21 @@ async function testPage() {
 
     // Someone who builds Studio wants to see that build.
     await mkdir(join(folder, "dist"));
-    await writeFile(join(folder, "dist", "index.html"), html("mine"));
-    assert.equal((await findPage(folder, closed)).text, html("mine"));
+    await writeFile(join(folder, "dist", "index.html"), newest);
+    assert.deepEqual(await findPage(folder, closed), {
+      text: newest,
+      from: "your build in dist",
+    });
   } finally {
     await rm(folder, { recursive: true });
   }
 }
 
 /** Starts the program and answers with its first words, or how it ended. */
-function run(...args: string[]) {
-  const [node, ...start] = settings.scripts.start.split(" ");
-  assert.equal(node, "node");
-  const child = spawn(process.execPath, [...start, ...args], {
+function run(args: string[], env: NodeJS.Dict<string> = {}) {
+  const child = spawn(process.execPath, ["local.ts", ...args], {
     cwd: import.meta.dirname,
-    // Options from outside could contradict those of the script.
-    env: { ...process.env, NODE_OPTIONS: "" },
+    env: { ...process.env, ...env },
   });
   const ended = new Promise<string>((resolve, reject) => {
     let text = "";
@@ -259,16 +303,17 @@ function run(...args: string[]) {
 }
 
 async function testProgram() {
-  const help = await run("--help").ended;
+  const help = await run(["--help"]).ended;
   assert.match(help, /--no-open[^]*exit 0$/);
   for (const port of ["80", "65536", "1e3", "x"])
-    assert.match(await run("--port", port).ended, /1024 to 65535\.\nexit 1$/);
-  assert.match(await run("--prot", "1").ended, /--prot[^]*exit 1$/);
+    assert.match(await run(["--port", port]).ended, /1024 to 65535\.\nexit 1$/);
+  assert.match(await run(["--port", "6000"]).ended, /do not open port 6000/);
+  assert.match(await run(["--prot", "1"]).ended, /--prot[^]*exit 1$/);
 }
 
 /** Needs the network. The page comes from the site, or from a build. */
 async function testStart() {
-  const first = run("--no-open");
+  const first = run(["--no-open"]);
   try {
     const text = await first.ended;
     const address = /http:\/\/127\S+/.exec(text)?.[0];
@@ -278,11 +323,26 @@ async function testStart() {
     assert.ok(page.text.includes("<title>Qedo Studio</title>"));
     const { port } = new URL(address);
     assert.match(
-      await run("--no-open", "--port", port).ended,
+      await run(["--no-open", "--port", port]).ended,
       /is not free[^]*exit 1$/,
     );
+    // Settings that Node.js cannot use must not end in an error.
+    const secret = "http://me:se%cret@proxy.example:8080";
+    for (const proxy of ["proxy.example:8080", secret]) {
+      const other = run(["--no-open"], {
+        HTTPS_PROXY: proxy,
+        https_proxy: proxy,
+      });
+      try {
+        const text = await other.ended;
+        assert.match(text, /goes without it/);
+        assert.ok(!text.includes("cret"), text);
+      } finally {
+        other.child.kill();
+      }
+    }
     // Without a wish for a port, a second Studio finds one.
-    const second = run("--no-open");
+    const second = run(["--no-open"]);
     try {
       assert.match(await second.ended, /Studio runs at http/);
     } finally {
