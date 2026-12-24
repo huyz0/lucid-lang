@@ -328,6 +328,49 @@ fn tells_the_failure_not_that_of_a_drop() {
     );
 }
 
+/// A race may be why the code cannot be dropped, so it is told first.
+#[test]
+fn drops_the_system_with_care() {
+    struct Ends(fn());
+    impl Drop for Ends {
+        fn drop(&mut self) {
+            self.0();
+        }
+    }
+    let with = |end: fn()| {
+        move |t: Tracer| {
+            let ends = Ends(end);
+            let call = |t: &Tracer| logs(1, 1)(t);
+            System::new(t, move |t| {
+                let _ = &ends;
+                some(t)
+            })
+            .call("", call)
+            .call("", call)
+        }
+    };
+    let panics = "in the order 1,1,2,2, dropping the system panicked: ouch";
+    let hangs = "in the order 1,1,2,2, the system was not dropped within 50ms";
+    for (end, why) in [((|| panic!("ouch")) as fn(), panics), (|| stay(), hangs)] {
+        let new = with(end);
+        assert_eq!(refuses(new, &timeout(50), why), why);
+        let found = check(new, &timeout(50), fails(&["1,1,2,2"])).unwrap_err();
+        assert!(found.starts_with("1 of 1 orders fail.\n"), "{found}");
+        assert!(
+            found.ends_with(&format!("\nNo other orders were tried: {why}")),
+            "{found}"
+        );
+        for options in [only("1,1,2,2"), sample(1)] {
+            let options = Options {
+                timeout: Duration::from_millis(50),
+                ..options
+            };
+            let found = check(new, &options, fine).unwrap_err();
+            assert!(found.contains(&why[21..]), "{found}");
+        }
+    }
+}
+
 /// The state may use code that has checkpoints.
 #[test]
 fn reads_the_state_through_a_checkpoint() {
@@ -553,7 +596,7 @@ fn tells_what_it_found_before() {
     let default = Options::default();
     assert_eq!(
         check(system, &default, fails(&["1,1,2"])).unwrap_err(),
-        "1 of 1 orders fail.\nIn the order 1,1,2, where each number is a call that runs up to its next checkpoint or its end:\nreport\nTo run only this order, set `only: Some(\"1,1,2\".into())`.\nThe next order was not tried to its end: in the order 1,2,1, call 1 panicked: ouch"
+        "1 of 1 orders fail.\nIn the order 1,1,2, where each number is a call that runs up to its next checkpoint or its end:\nreport\nTo run only this order, set `only: Some(\"1,1,2\".into())`.\nNo other orders were tried: in the order 1,2,1, call 1 panicked: ouch"
     );
     let why = refuses(
         system,

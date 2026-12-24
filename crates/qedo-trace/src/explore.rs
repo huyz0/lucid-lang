@@ -133,8 +133,8 @@ pub struct Options {
     pub seed: u64,
     /// Tries a single order, as a failure names it: `Some("1,2,2,1".into())`.
     pub only: Option<String>,
-    /// How long a call may take between two checkpoints, and how long the
-    /// state may take: 10 seconds.
+    /// How long a call may take between two checkpoints, how long the state
+    /// may take, and how long it may take to drop the system: 10 seconds.
     pub timeout: Duration,
     /// Names the model, if the file has several.
     pub model: Option<String>,
@@ -203,6 +203,9 @@ struct OrderRun {
     /// How many steps each call took.
     steps: Vec<usize>,
     events: Vec<Value>,
+    /// Why the system could not be dropped. The order is checked nevertheless:
+    /// a race may be the reason.
+    dropped: Result<(), String>,
 }
 
 impl OrderRun {
@@ -261,7 +264,7 @@ fn check<T: Send + Sync + 'static>(
     if !failed.is_empty() {
         let mut why = describe_failure(&runs, &failed, verify)?;
         if let Err(stopped) = walked {
-            let _ = write!(why, "\nThe next order was not tried to its end: {stopped}");
+            let _ = write!(why, "\nNo other orders were tried: {stopped}");
         }
         return Err(why);
     }
@@ -360,8 +363,9 @@ fn walk<T: Send + Sync + 'static>(
         if run.order.len() != order.len() {
             return Err(format!("the calls ended before the order {only} did"));
         }
+        let dropped = run.dropped.clone();
         runs.push(run);
-        return Ok(true);
+        return dropped.map(|()| true);
     }
     if let Some(n) = options.sample {
         let mut draw = options.seed;
@@ -370,7 +374,7 @@ fn walk<T: Send + Sync + 'static>(
             let run = run_order(&mut new_system, timeout, |_, live| {
                 Ok(live[(random(&mut draw) % live.len() as u64) as usize])
             })?;
-            let name = run.name();
+            let (name, dropped) = (run.name(), run.dropped.clone());
             let mut events = Value::from(run.events.clone());
             for event in events.as_array_mut().into_iter().flatten() {
                 sort_lists(event);
@@ -387,6 +391,7 @@ fn walk<T: Send + Sync + 'static>(
                 }
                 Some(_) => {}
             }
+            dropped?;
         }
         return Ok(true);
     }
@@ -410,7 +415,9 @@ fn walk<T: Send + Sync + 'static>(
             prefix.push(call);
             known = run.live[..=at].to_vec();
         }
+        let dropped = run.dropped.clone();
         runs.push(run);
+        dropped?;
         if next.is_none() {
             return Ok(true);
         }
@@ -561,6 +568,17 @@ fn message(cause: &(dyn Any + Send)) -> &str {
     }
 }
 
+/// Runs code of the user in a thread of its own. Returns nothing if it takes
+/// too long. What it owns is dropped before this returns.
+fn within<R: Send + 'static>(
+    timeout: Duration,
+    run: impl FnOnce() -> R + Send + 'static,
+) -> Option<Result<R, String>> {
+    let (send, receive) = mpsc::channel();
+    thread::spawn(move || send.send(guard(run)));
+    receive.recv_timeout(timeout).ok()
+}
+
 /// Reads the state, which may wait for a lock that a call never released.
 fn read<T: Send + Sync + 'static>(
     conductor: &Arc<Conductor>,
@@ -568,15 +586,12 @@ fn read<T: Send + Sync + 'static>(
     state: &Arc<State<T>>,
     timeout: Duration,
 ) -> Result<Map<String, Value>, String> {
-    let (send, receive) = mpsc::channel();
     let (conductor, code, state) = (conductor.clone(), code.clone(), state.clone());
-    thread::spawn(move || {
+    let read = within(timeout, move || {
         conductor.shared().reader = Some(thread::current().id());
-        let values = guard(|| state(&code));
-        drop((code, state)); // As below.
-        let _ = send.send(values);
+        state(&code)
     });
-    let Ok(read) = receive.recv_timeout(timeout) else {
+    let Some(read) = read else {
         return Err(format!("the state could not be read within {timeout:?}. It may wait for a lock that a call never released. If it is only slow, raise `timeout`"));
     };
     let values = read.map_err(|why| format!("reading the state {why}"))?;
@@ -630,9 +645,10 @@ fn run_order<T: Send + Sync + 'static>(
         names,
         calls,
     } = new_system(tracer);
-    // Dropped only if the order ends: after a failure its `drop` may panic,
-    // which would hide what happened.
+    // Dropped only if the order ends: after a failure a `drop` may panic or
+    // wait for ever, which would hide what happened.
     let code = ManuallyDrop::new(code);
+    let state = ManuallyDrop::new(state);
     let count = calls.len();
     if count < 2 {
         return Err("the system needs two calls or more: a call on its own has no race".into());
@@ -667,6 +683,7 @@ fn run_order<T: Send + Sync + 'static>(
         live: Vec::new(),
         steps: vec![0; count],
         events: Vec::new(),
+        dropped: Ok(()),
     };
     let mut live: Vec<usize> = (0..count).collect();
     let mut logged = vec![0; count];
@@ -728,7 +745,15 @@ fn run_order<T: Send + Sync + 'static>(
     run.events.push(json!({"init": true, "state": first}));
     run.events.extend(events);
     run.events.push(json!({"end": true, "state": last}));
-    drop(ManuallyDrop::into_inner(code));
+    let system = (
+        ManuallyDrop::into_inner(code),
+        ManuallyDrop::into_inner(state),
+    );
+    let dropped = match within(timeout, move || drop(system)) {
+        None => Err(format!("the system was not dropped within {timeout:?}")),
+        Some(dropped) => dropped.map_err(|why| format!("dropping the system {why}")),
+    };
+    run.dropped = dropped.map_err(|why| format!("in the order {order}, {why}"));
     Ok(run)
 }
 

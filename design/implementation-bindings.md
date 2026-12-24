@@ -366,7 +366,7 @@ specification and implementation that share a mistake.
 
 In Go, [`qedo.Explore`](../libs/go/README.md#finding-a-race), and in Rust,
 [`explore`](../crates/qedo-trace/README.md#finding-a-race), do all of this in one
-call: it tries the orders, checks every run and counts the events. The
+call: they try the orders, check every run and count the events. The
 parts below are for the other languages, and for a single order.
 
 Use the same implementation for ordinary tests and controlled execution.
