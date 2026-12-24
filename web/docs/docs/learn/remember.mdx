@@ -63,7 +63,7 @@ Ana says that she never touches lemon cookies. The rule at the end writes that d
 
 </div>
 
-Caught! The lid opens, a lemon cookie disappears, and `lemon` is in the bag.
+Caught! (To watch it in Studio, choose **Replay** beside the rule, then press the play button.) The lid opens, a lemon cookie disappears, and `lemon` is in the bag.
 
 ## Which kind do I need?
 
@@ -101,7 +101,7 @@ expect "there is a cookie at the start": cookies > 0
 
 `done when cookies == 0` says that an empty jar is a good ending, so Qedo doesn’t call it a deadlock.
 
-A rule without `always` is only about the start. This one fails at once, because one of the jars is empty:
+This rule has no word such as `always` before `cookies > 0`, so it is only about the start. It fails at once, because one of the jars is empty:
 
 <div className="story">
 
