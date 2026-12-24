@@ -364,10 +364,11 @@ specification and implementation that share a mistake.
 
 ## Phase 6 — controlled concurrency exploration
 
-In Go, [`qedo.Explore`](../libs/go/README.md#finding-a-race), and in Rust,
-[`explore`](../crates/qedo-trace/README.md#finding-a-race), do all of this in one
-call: they try the orders, check every run and count the events. The
-parts below are for the other languages, and for a single order.
+In [Go](../libs/go/README.md#finding-a-race),
+[Rust](../crates/qedo-trace/README.md#finding-a-race), and
+[Java and Kotlin](../libs/jvm/README.md#finding-a-race), `Explore` does all of
+this in one call: it tries the orders, checks every run and counts the events.
+The parts below are for TypeScript, and for a single order.
 
 Use the same implementation for ordinary tests and controlled execution.
 An annotated **yield** marks where the scheduler may suspend a call. A
