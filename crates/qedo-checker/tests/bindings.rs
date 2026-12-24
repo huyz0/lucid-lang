@@ -20,33 +20,63 @@ fn model(src: &str) -> Model {
 }
 
 #[test]
-fn bank_bindings_are_current() {
+fn example_bindings_are_current() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for (src, out) in [
+    for (model, src, out) in [
         (
+            "examples/wallet.qed",
+            "crates/qedo-trace/wallet/wallet.rs",
+            "crates/qedo-trace/wallet/binding.rs",
+        ),
+        (
+            "examples/wallet.qed",
+            "libs/go/examples/wallet/wallet.go",
+            "libs/go/examples/wallet/binding_test.go",
+        ),
+        (
+            "examples/wallet.qed",
+            "web/qedo-trace/wallet/wallet.ts",
+            "web/qedo-trace/wallet/binding.ts",
+        ),
+        (
+            "examples/wallet.qed",
+            "libs/jvm/examples/bank-kotlin/src/main/kotlin/wallet/Wallet.kt",
+            "libs/jvm/examples/bank-kotlin/src/test/kotlin/wallet/KotlinWalletBinding.kt",
+        ),
+        (
+            "examples/wallet.qed",
+            "libs/jvm/examples/bank-kotlin/src/test/java/wallet/Pocket.java",
+            "libs/jvm/examples/bank-kotlin/src/test/java/wallet/JavaPocketBinding.java",
+        ),
+        (
+            "examples/bank.qed",
             "crates/qedo-trace/tests/bank.rs",
             "crates/qedo-trace/tests/generated/bank.rs",
         ),
         (
+            "examples/bank.qed",
             "libs/go/examples/bank/bank.go",
             "libs/go/examples/bank/binding_test.go",
         ),
         (
+            "examples/bank.qed",
             "web/qedo-trace/examples/bank.ts",
             "web/qedo-trace/examples/binding.ts",
         ),
         (
+            "examples/bank.qed",
             "libs/jvm/examples/bank-kotlin/src/main/kotlin/bank/Bank.kt",
             "libs/jvm/examples/bank-kotlin/src/test/kotlin/bank/KotlinBankBinding.kt",
         ),
         (
+            "examples/bank.qed",
             "libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaBankTest.java",
             "libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaBankBinding.java",
         ),
     ] {
         let run = Command::new(env!("CARGO_BIN_EXE_qedo"))
             .current_dir(&root)
-            .args(["bind", "examples/bank.qed", src])
+            .args(["bind", model, src])
             .output()
             .unwrap();
         assert!(
@@ -157,7 +187,7 @@ fn multiple_actions_including_a_permanently_disabled_one() {
     assert!(code.contains("target.increment()") && code.contains("target.stopHere()"));
     assert!(code.contains("snapshot[0]"));
     let file = generate_cases(&m, Cover::Transitions, 10, true).unwrap();
-    assert_eq!(file.tests, 4);
+    assert_eq!(file.names.len(), 4);
     assert_eq!(file.doc.text().matches("\"refuse\":true").count(), 3);
 }
 
@@ -458,4 +488,76 @@ fn damaged_generated_chains_do_not_consume_user_code() {
             .unwrap_err()
             .contains("unexpected code"));
     }
+}
+
+#[test]
+fn arguments_follow_the_actor_id_in_the_order_of_the_model() {
+    let m = model(
+        "model \"Jar\"\nvar n: 0..9 = 0\nactor Child count 2:\n    \
+         action put(b: 0..3, a: bool):\n        n = b if a else 0\n\
+         action shake:\n    n = 0\n",
+    );
+    let source = "// @qedo.package jar\n// @qedo.model Jar Jar\n// @qedo.state n\n\
+                  // @qedo.reset reset\n// @qedo.observe see\n\
+                  // @qedo.action Child.put put\n// @qedo.action shake shake";
+    for (lang, call) in [
+        (
+            "go",
+            r#"put(s.IntID(), int(s.Arg("b").(float64)), s.Arg("a").(bool))"#,
+        ),
+        (
+            "java",
+            r#"put(s.intId(), Math.toIntExact((Long) s.arg("b")), (Boolean) s.arg("a"))"#,
+        ),
+        (
+            "kt",
+            r#"put(s.intId(), Math.toIntExact(s.arg("b") as Long), s.arg("a") as Boolean)"#,
+        ),
+        (
+            "ts",
+            r#"put(s.id as number, arg(s, "b") as number, arg(s, "a") as boolean)"#,
+        ),
+        (
+            "rs",
+            r#"s.arg("b")?.as_i64().ok_or("expected a number")?, s.arg("a")?.as_bool().ok_or("expected true or false")?)"#,
+        ),
+    ] {
+        let code = bind::generate(&m, lang, source).unwrap();
+        assert!(code.contains(call), "{lang}: {code}");
+        assert!(code.contains("shake()"), "{lang}: {code}");
+    }
+}
+
+#[test]
+fn arguments_of_other_kinds_are_refused_by_name() {
+    let generate = |ty: &str| {
+        let m = model(&format!(
+            "model \"Jar\"\ntype Mood = Calm | Wild\nvar n: 0..9 = 0\naction put(k: {ty}):\n    n = 1\n"
+        ));
+        bind::generate(
+            &m,
+            "java",
+            "// @qedo.model Jar Jar\n// @qedo.state n\n// @qedo.reset reset\n\
+             // @qedo.observe see\n// @qedo.action put put",
+        )
+    };
+    for ty in ["bool", "-2147483648..-2147483647", "2147483646..2147483647"] {
+        assert!(generate(ty).is_ok(), "{ty}");
+    }
+    for ty in [
+        "Mood",
+        "2147483647..2147483648",
+        "(bool, bool)",
+        "0..1 or none",
+    ] {
+        let error = generate(ty).unwrap_err();
+        assert!(
+            error.starts_with("put: the parameter k must be"),
+            "{ty}: {error}"
+        );
+    }
+    assert_eq!(
+        generate("bool, k: bool").unwrap_err(),
+        "put: two parameters are called k; give them different names"
+    );
 }

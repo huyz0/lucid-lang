@@ -22,3 +22,8 @@ qedo-checker = { path = "../qedo-checker" }
 qedo-core = { path = "../qedo-core" }
 serde = { version = "1", features = ["derive"] }
 tracing-subscriber = { version = "0.3", features = ["json"] }
+
+# Apart from the bank, whose folder holds models of its own.
+[[test]]
+name = "wallet"
+path = "wallet/wallet.rs"

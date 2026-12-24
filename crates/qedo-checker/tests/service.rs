@@ -226,3 +226,41 @@ fn native_service() {
         .run("http://localhost", &["bank.qed"], 2)
         .contains("matching --base-url"));
 }
+
+#[test]
+fn arguments_go_into_the_body() {
+    let p = Project::new("arguments");
+    let model = MODEL
+        .replace("action transfer:", "action transfer(amount: 1..2):")
+        .replace(">= 10", ">= 10 * amount")
+        .replace("alice -= 10", "alice -= 10 * amount")
+        .replace("bob += 10", "bob += 10 * amount");
+    p.write("bank.qed", &model);
+    let bank = BANK
+        .replace(">= 10", ">= 10 * data['amount']")
+        .replace("-= 10", "-= 10 * data['amount']")
+        .replace("+= 10", "+= 10 * data['amount']");
+    let (_proc, origin) = server(&bank);
+    p.run(&origin, ARGS, 0);
+    // A service that ignores the amount.
+    let (_other, origin) = server(BANK);
+    let failure = p.run(&origin, ARGS, 1);
+    assert!(
+        failure.contains(r#"(Teller[1].transfer {"amount":"#),
+        "{failure}"
+    );
+    p.write("bank.qed", &model.replace("amount", "teller"));
+    let failure = p.run(&origin, ARGS, 2);
+    assert!(
+        failure
+            .contains("Teller[1].transfer: the parameter teller has the same key as the actor ID"),
+        "{failure}"
+    );
+    // A single actor sends no ID, so its parameter can have that key.
+    let single = model
+        .replace("amount", "teller")
+        .replace("actor Teller count 2:", "actor Teller:");
+    p.write("bank.qed", &single);
+    let (_single, origin) = server(&bank.replace("amount", "teller"));
+    p.run(&origin, ARGS, 0);
+}

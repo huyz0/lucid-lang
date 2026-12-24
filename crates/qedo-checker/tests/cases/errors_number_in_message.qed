@@ -1,0 +1,22 @@
+# Numbers and copies in messages, through the names of a `def` and a `for`.
+model "Messages with a number or a copy"
+type M = Hi(from: P, n: 0..3)
+actor P count 2:
+    action S:
+        send Hi(from: me, n: me.id) on c
+channel c: M max 2
+actor R:
+    var seen: 0..3 = 0
+    on Hi(n: k) from c:
+        seen = k
+def bad(p: 1..2) = last step is (R receives Hi(from: p))
+def okk(p: P) = last step is (R receives Hi(from: p))
+def bad2(p: P) = last step is (R receives Hi(n: p))
+expect "1": never bad(1)
+expect "2": never okk(P[1])
+monitor "m":
+    var z: 0..3 = 0
+    on P[k].S:
+        for i in 1..2:
+            if last step is (P sends Hi(from: i)):
+                z = i

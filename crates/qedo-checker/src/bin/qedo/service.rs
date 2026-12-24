@@ -1,7 +1,7 @@
 //! Execute deterministic model cases against a disposable HTTP service.
 use super::{attach, parse_args, testgen, usage, ExitCode};
 use qedo_checker::{conform::bind, ir::Model};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     process::Command,
@@ -103,6 +103,18 @@ impl<'a> Service<'a> {
         if id.is_empty() || accepted.is_empty() {
             return Err("empty JSON key".into());
         }
+        for (u, unit) in m.units.iter().enumerate() {
+            let has_id = unit
+                .owner
+                .is_some_and(|(a, _)| !m.actors[a as usize].single);
+            if has_id && testgen::parameters(m, u).iter().any(|(p, _)| *p == id) {
+                return Err(format!(
+                    "{}: the parameter {id} has the same key as the actor ID; \
+                     rename it, or map `id` to another key in an attachment",
+                    unit.name
+                ));
+            }
+        }
         if let Some(key) = entries.keys().next() {
             return Err(format!("unknown mapping {key}"));
         }
@@ -175,12 +187,12 @@ impl<'a> Service<'a> {
             let action = step["actor"]
                 .as_str()
                 .map_or_else(|| name.to_owned(), |a| format!("{a}.{name}"));
-            let body = match step.get("id") {
-                Some(id) => json!({(self.id):id}),
-                None => json!({}),
-            };
+            let mut body = step["args"].as_object().cloned().unwrap_or_default();
+            if let Some(id) = step.get("id") {
+                body.insert(self.id.into(), id.clone());
+            }
             let path = self.actions[&action];
-            let reply = object(path, &self.request(path, Some(body))?)?;
+            let reply = object(path, &self.request(path, Some(Value::Object(body)))?)?;
             let accepted = reply[self.accepted]
                 .as_bool()
                 .ok_or_else(|| format!("{path}: expected boolean {}", self.accepted))?;
@@ -205,6 +217,22 @@ impl<'a> Service<'a> {
         }
         Ok(())
     }
+}
+
+/// A step for messages, such as `Teller[1].transfer {"amount":2}`.
+fn describe(step: &Value) -> String {
+    let Some(name) = step["step"].as_str() else {
+        return "reset".into();
+    };
+    let who = match (step["actor"].as_str(), step.get("id")) {
+        (Some(actor), Some(id)) => format!("{actor}[{id}]."),
+        (Some(actor), None) => format!("{actor}."),
+        _ => String::new(),
+    };
+    let args = step
+        .get("args")
+        .map_or_else(String::new, |args| format!(" {args}"));
+    format!("{who}{name}{args}")
 }
 
 fn object(path: &str, body: &str) -> Result<Value, String> {
@@ -237,16 +265,12 @@ fn replay(service: &Service, m: &Model, max: usize) -> Result<usize, Failure> {
             .enumerate()
         {
             if let Err(e) = service.step(&suite["types"], step) {
-                eprintln!(
-                    "{} step {i} ({})",
-                    case["name"],
-                    step["step"].as_str().unwrap_or("reset")
-                );
+                eprintln!("{} step {i} ({})", case["name"], describe(step));
                 return Err(e);
             }
         }
     }
-    Ok(generated.tests)
+    Ok(generated.names.len())
 }
 
 pub(super) fn run(rest: &[String]) -> ExitCode {
@@ -285,6 +309,27 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
         Err(Failure::Error(e)) => {
             eprintln!("ERROR {e}");
             ExitCode::from(2)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::describe;
+    use serde_json::json;
+
+    #[test]
+    fn steps_in_messages() {
+        for (step, text) in [
+            (json!({"init": true}), "reset"),
+            (json!({"step": "tick"}), "tick"),
+            (json!({"step": "sign", "actor": "Boss"}), "Boss.sign"),
+            (
+                json!({"step": "take", "actor": "Cook", "id": 2, "args": {"n": 1}}),
+                r#"Cook[2].take {"n":1}"#,
+            ),
+        ] {
+            assert_eq!(describe(&step), text);
         }
     }
 }

@@ -2,6 +2,7 @@ package io.github.huyz0.qedo;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -21,6 +22,22 @@ import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.io.TempDir;
 
 class RunnerTest {
+  @Test
+  void arguments() {
+    List<Step> steps = TestFile.parse("""
+        {"qedo_tests":1,"tests":[{"steps":[{"init":true},
+         {"step":"take","actor":"C","id":1,"args":{"n":2,"who":"ana"}},{"step":"put"}]}]}""").tests().get(0).steps();
+    Step take = steps.get(1);
+    assertEquals(2L, take.arg("n"));
+    assertEquals("ana", take.arg("who"));
+    assertEquals("C[1] take(n: 2, who: ana)", take.describe());
+    Step put = steps.get(2);
+    assertEquals(Map.of(), put.args());
+    assertEquals("put", put.describe());
+    assertEquals("the test has no argument `n`; write the tests again with `qedo tests`",
+        assertThrows(IllegalStateException.class, () -> put.arg("n")).getMessage());
+  }
+
   static final String COUNTER = """
       {"qedo_tests":1,"model":"Counter","types":{"n":"int","s":{"set":"int"}},"tests":[
        {"name":"up","steps":[{"init":true,"state":{"n":0,"s":[]}},{"step":"Up","state":{"n":1,"s":[1]}}]},
@@ -240,5 +257,30 @@ class RunnerTest {
     Map<String, Object> m = new HashMap<>();
     m.put("a", null);
     assertTrue(Runner.same(null, m, Map.of("a", 1)) == false);
+  }
+
+  @Test
+  void passedTestsAreNoted(@TempDir Path dir) throws Exception {
+    TestFile file = TestFile.parse("{\"qedo_tests\":1,\"id\":\"ab12\",\"tests\":[]}");
+    assertEquals("ab12", file.id());
+    assertEquals("", new TestFile("", Map.of(), List.of()).id());
+    Path path = dir.resolve("receipt");
+    // Qedo makes the file, so nobody else does.
+    Receipt.passed(path.toString(), file, "up");
+    assertFalse(Files.exists(path));
+    Files.createFile(path);
+    Receipt.passed(null, file, "up");
+    Receipt.passed("", file, "up");
+    Receipt.passed(path.toString(), file, "up");
+    Receipt.passed(path.toString(), file, "twice");
+    assertEquals("ab12\tup\nab12\ttwice\n", Files.readString(path));
+
+    TestFile counter = TestFile.parse(COUNTER);
+    TestFile.TestCase up = counter.tests().get(0);
+    Files.writeString(path, "");
+    assertNull(Runner.runTest(counter, up, new Counter(1), null, path.toString()));
+    assertEquals("\tup\n", Files.readString(path));
+    assertNotNull(Runner.runTest(counter, up, new Counter(2), null, path.toString()));
+    assertEquals("\tup\n", Files.readString(path));
   }
 }

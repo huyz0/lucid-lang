@@ -146,6 +146,8 @@ impl Compiler<'_> {
             StmtKind::Pick { name, domain, .. } => {
                 let d = self.expr(cx, domain);
                 let l = cx.local(&name.name, BindKind::Step);
+                let item = self.item_ty(cx, domain, &d);
+                cx.know(&[l], item);
                 Self::emit(code, I::Pick(l, d), span);
             }
             StmtKind::If {
@@ -240,7 +242,7 @@ impl Compiler<'_> {
                 if ends_step(std::slice::from_ref(s)) {
                     cx.expire_step_locals();
                 }
-                let always = infer::always_match(&self.m, ty.as_ref(), &pats);
+                let always = infer::always_match(&self.m, self.loose_ty_of(cx, &v).as_ref(), &pats);
                 cx.effect = after || (before && !always);
                 cx.fresh = all_fresh && (fresh_before || always);
                 let end = code.len();
@@ -265,6 +267,12 @@ impl Compiler<'_> {
                     .iter()
                     .map(|n| cx.local(&n.name, BindKind::Scoped))
                     .collect();
+                let item = self.item_ty(cx, domain, &d);
+                let types = match vars.len() {
+                    1 => item.map(|t| vec![t]),
+                    _ => item.and_then(infer::part_types),
+                };
+                cx.know(&vars, types.unwrap_or_default());
                 Self::emit(code, I::ForInit(iter, d), span);
                 let head = Self::emit(
                     code,
@@ -599,6 +607,7 @@ impl Compiler<'_> {
             code,
             frame: frame as usize,
             names: cx.names,
+            params: 0,
         });
         let mut names: Vec<u32> = labels.keys().copied().collect();
         names.sort();

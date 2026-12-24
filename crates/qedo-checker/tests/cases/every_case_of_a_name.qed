@@ -1,0 +1,42 @@
+# The cases cover every value of `t`, so a step ends where the case says so.
+model "Every case of a name"
+type C = red | blue
+type Mail = Hi(from: P, n: 0..3)
+actor P count 2:
+    var v: 0..1 = 0
+var x: 0..5 = 0
+channel c: Mail max 2
+def got(p: 1..2) = R.seen == p
+action S:
+    send Hi(from: P[1], n: 2) on c
+actor R:
+    var seen: 0..3 = 0
+    on Hi(n: k) from c:
+        seen = k
+actor Q:
+    process:
+        loop:
+            pick t from C
+            match t:
+                case red:
+                    x = 1
+                    then
+                case blue:
+                    x = 2
+                    then
+actor T:
+    process:
+        for t, n in {(red, 1), (blue, 2)}:
+            match t:
+                case red:
+                    x = n
+                    then
+                case blue:
+                    x = n + 2
+                    then
+            when x < 5
+        x = 5
+expect "z": always x != 4
+expect "g": possible got(2)
+check:
+    deadlock off

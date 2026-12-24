@@ -2,7 +2,7 @@
 
 Two commands check that an implementation follows a model, in any language:
 
-- `qedo verify model.qed app.log [more.log …] [--gap N] [--json]`: trace checking. The code logs a small JSON event at each step it takes; `verify` checks every logged run is a run of the model. Finds bad interleavings under real concurrency. Exit 0 all runs conform, 1 one does not, 2 model or log error.
+- `qedo verify model.qed app.log [more.log …] [--gap N | --complete] [--json]`: trace checking. The code logs a small JSON event at each step it takes; `verify` checks every logged run is a run of the model. Finds bad interleavings under real concurrency. Exit 0 all runs conform, 1 one does not, 2 model or log error.
 - `qedo tests model.qed -o tests.json [--cover steps|states|transitions] [--max N] [--bind FILE] [--check] [-- COMMAND]`: test generation. Writes paths through the model; an adapter in the code's test suite replays them and compares state. Finds missing behaviour and wrong results. Use both.
 
 Both use the model's first sweep combination.
@@ -22,6 +22,7 @@ A step event is a JSON object under the key `qedo` anywhere in a JSON log line. 
 | `actor`, `id` | the copy: `"actor": "Teller", "id": 1` is `Teller[1]` (`id` is the key for `actor A in S`); omit `id` for a single actor, omit both for a top-level action; `"actor": "Teller[1]"` also works |
 | `state` | optional; variables right after the step, by trace names: `alice`, `Transfer[1].a`. In a copy's event a bare non-global name is that copy's variable. Any subset; the rest is inferred |
 | `init` | `true` for an event giving the initial state instead of a step |
+| `end` | `true` for the last event of a run, with the final `state` instead of a step: log it when all threads are done |
 | `run` | optional; separates independent runs in one log (one per test or request) |
 | `seq` | optional number; if the steps of a run have one, they are ordered by it, so lines may be out of order. The numbers must be shared by the whole run: a tracer counts only its own events |
 
@@ -41,9 +42,9 @@ Log a step after its last write and **before releasing the lock** that protects 
 
 If the step sends a message, emit the event before the send: the receiver does not wait for your lock and may log its step first. If the send can fail, let the receiver take the same lock, and emit after the send.
 
-Create one tracer per run and share it between all threads. Then the lines may reach the log in any order. Each tracer counts from 0, so events that two tracers or processes write for the same run get equal numbers. `verify` refuses such a log (exit 2), and one in which only some steps have a `seq`, because it cannot know the order. An `init` event may go without: it comes before the numbered steps. If no step has a `seq`, the order in the file counts, and with several files the order in which you give them.
+Create one tracer per run and share it between all threads. Then the lines may reach the log in any order. Each tracer counts from 0, so events that two tracers or processes write for the same run get equal numbers. `verify` refuses such a log (exit 2), and one in which only some steps have a `seq`, because it cannot know the order. An `init` event may go without: it comes before the numbered steps. So may an `end` event: it comes after them. If no step has a `seq`, the order in the file counts, and with several files the order in which you give them.
 
-A database transaction can still fail when it commits, so log it after the commit, but take its number inside. As the last statement before the commit, raise one counter row that the whole run shares, and log its value as `seq`. The row stays locked until the commit, so the numbers follow the order of the commits. A database sequence (`nextval`, auto-increment) or a version per row does not. Leave the `init` event without a `seq`. The libraries number events themselves, so write these events by hand. Use this in tests, not in production: transactions wait for each other on the counter, or fail and must be retried under stricter isolation, and a crash after the commit loses the event.
+A database transaction can still fail when it commits, so log it after the commit, but take its number inside. As the last statement before the commit, raise one counter row that the whole run shares, and log its value as `seq`. The row stays locked until the commit, so the numbers follow the order of the commits. A database sequence (`nextval`, auto-increment) or a version per row does not. Leave `seq` out of the `init` and `end` events, or for `--complete` give them the counter's value before the first and one more than the last. The libraries number events themselves, so write these events by hand. Use this in tests, not in production: transactions wait for each other on the counter, or fail and must be retried under stricter isolation, and a crash after the commit loses the event.
 
 ## Reading `verify` results
 
@@ -58,34 +59,97 @@ Bank: 1 run checked, 1 failed
     then the log has Teller[2] transfer, but after this step the model has alice = 10, the log has 20
 ```
 
-Other reasons: unknown actor, copy or step; the step is not allowed there (guard false, or the process is at another step; the possible steps are listed); a value outside its type. Invariants without temporal operators are checked along the way. Message loss, duplication, ignored messages and clock ticks may happen unlogged between events; `--gap N` also allows up to N unlogged steps of any kind, for code that logs only some steps. A run that stops early still conforms: `verify` checks safety only.
+Other reasons: unknown actor, copy or step; the step is not allowed there (guard false, or the process is at another step; the possible steps are listed); a value outside its type. Invariants without temporal operators are checked along the way. Message loss, duplication, ignored messages and clock ticks may happen unlogged between events; `--gap N` also allows up to N unlogged steps of any kind, for code that logs only some steps.
+
+A log can miss a step because the code has no event there, or because a line was lost. Two things help:
+
+- End each run with an `end` event that holds the final state, read from the code when all threads are done. A missing step then often shows, because the logged steps do not lead to that state. Not always: a step that changed nothing, or overwrote another's work, leaves the state that the log explains.
+- `--complete` fails a run (exit 1) unless it starts with an `init` event, finishes with an `end` event, and every event has a `seq` with no number left out. This finds lost lines, not steps without an event in the code, nor a run that is missing entirely. Without the flag, a number left out is only a note.
+
+A run that stops early still conforms: `verify` checks safety only.
+
+## Finding a race
+
+A log only shows the order that happened. To look for a race, run the same calls in every order. In Go, one call does it:
+
+```go
+qedo.Explore(t, "bank.qed", func(tr *qedo.Tracer) qedo.System {
+	b := NewBank(tr) // logs its steps with tr
+	return qedo.System{
+		Calls: []qedo.Call{
+			qedo.OneStep("Teller 1", func() bool { return b.Transfer(1) }),
+			qedo.OneStep("Teller 2", func() bool { return b.Transfer(2) }),
+		},
+		State: func() map[string]any {
+			return map[string]any{"alice": b.Alice(), "bob": b.Bob()}
+		},
+	}
+}, qedo.ExploreOptions{})
+```
+
+1. Log each step as above, with the tracer that the function gets.
+2. Call `tr.Checkpoint(id)` in the code where another thread may come in between: between a read and the write that relies on it, before taking a lock, around a slow call. Never inside a lock. `Explore` ignores the number, so any will do. With another tracer a checkpoint does nothing.
+3. A `OneStep` call returns `true` if it took its step and `false` if the code refused. For a call that takes several steps, write `qedo.Call{Name: "…", Run: …}`, where `Run` returns how many it took.
+4. `State` returns every variable of the model from the code. One that it leaves out is checked only where a step logs it, so a lost update could look right.
+
+The model needs a copy of the actor for every call. If it checks several sizes, the first one counts: with `check: N in 1..3` only one teller is allowed.
+
+Only one call runs at a time, up to its next checkpoint, so every order can be repeated (`Only: "1,2,2,1"`). The test fails with the simplest order that does not follow the model:
+
+```
+explore: 4 of 6 orders fail.
+In the order 1,2,2,1, where each number is a call that runs up to its next checkpoint or its end:
+  1 is Teller 1
+  2 is Teller 2
+Bank: 1 run checked, 1 failed
+  ✗ run "1,2,2,1" does not conform at the log line 3: Teller[1] transfer
+    How the model explains the run up to there:
+    0. initial state: alice = 30, bob = 0
+    1. Teller[2].transfer: alice = 20, bob = 10
+    then the log has Teller[1] transfer, but after this step the model has alice = 10, the log has 20; the model has bob = 20, the log has 10
+```
+
+It also fails when it could not try the orders or trust the logs: a call succeeded without logging its step, no call reached a checkpoint, the code refused every call, or there are more than `Max` orders (1000; `Sample: 200` tries random ones instead). A pass covers these calls and these checkpoints only. A race in code between two checkpoints does not show, and neither does a call that was refused although the model allows it.
+
+Calls that wait for each other, such as a sender and a receiver on a channel, cannot be explored: one of them never gets to run. Threads that the code starts itself must not reach a checkpoint, because only the calls are put in order. The test fails with a message in both cases. A call must wait for the threads it starts: one that goes on after the calls returned may be missed.
+
+Only one call runs at a time, so this cannot find data races, such as two threads that write a map without a lock. For those, also run the calls at the same time in a normal test with `go test -race`.
+
+Remove `Only` when the race is fixed. `go test -v` shows how many orders ran and which calls were refused. Go repeats an old pass (`cached`) if it sees no change: after a new `qedo`, or a change to a model outside the Go module or to one that your model imports, run `go test -count=1`.
+
+In Rust, Java, Kotlin and TypeScript, `qedo schedules` lists the orders and `replay` runs one ([how](https://github.com/huyz0/qedo/blob/main/design/implementation-bindings.md#phase-6--controlled-concurrency-exploration)).
 
 ## Generated tests
 
 ```json
-{"qedo_tests":1,"model":"Bank","cover":"steps","types":{"alice":"int","bob":"int"},
+{"qedo_tests":1,"model":"Bank","cover":"steps","id":"2b411dbc9bd04079",
+ "types":{"alice":"int","bob":"int"},
  "tests":[{"name":"test 1","steps":[
    {"init":true,"state":{"alice":30,"bob":0}},
    {"step":"transfer","actor":"Teller","id":1,"state":{"alice":20,"bob":10}}]}]}
 ```
 
-`--cover transitions` (default) reaches every step from every reachable state; `states` every state; `steps` every step of every copy (fewest tests). `--max` caps tests (default 1000). Each `state` is the whole state after the step, without process positions and locals. A step with `"open": true` has several possible outcomes in the model; make the code take the one in the test, or record that run and use `verify`.
+`--cover transitions` (default) reaches every step from every reachable state; `states` every state; `steps` every step of every copy (fewest tests). `--max` caps tests (default 1000). `--negative` also tries each refused step in each state (`"refuse":true`): the code must refuse it and keep its state.
 
-An adapter has three operations: `reset(initial step)` puts the code in the initial state, `run(step)` makes the code take the step (fail or throw if the code refuses it), `observe()` returns variables by model name. Variables not observed are not compared.
+An action with parameters, as in `action take(n: 1..2):`, becomes one step for each set of arguments, and its steps carry them: `{"step":"take","args":{"n":2},"state":{…}}`. `transitions`, `steps` and `--negative` use every set of arguments, so keep the types of parameters small. Each `state` is the whole state after the step, without process positions and locals. A step with `"open": true` has several possible outcomes in the model, for example after a `pick`; make the code take the one in the test, or record that run and use `verify`.
+
+`id` is a hash of the rest of the file. It changes when the tests do.
+
+An adapter has three operations: `reset(initial step)` puts the code in the initial state, `run(step)` makes the code take the step (fail or throw if the code refuses it), `observe()` returns variables by model name. Variables not observed are not compared. Read an argument with `step.arg("n")` (Go: `step.Arg("n")`, TypeScript: `arg(step, "n")`), which fails if the test file is older than the parameter.
 
 ## One command from model to result
 
 `qedo tests` can also write the adapter and run the project's own tests:
 
 ```sh
-qedo tests --negative jar.qed -o tests.json --bind binding_test.go -- go test -count=1 ./...
+qedo tests --negative jar.qed -o tests.json --bind binding_test.go -- go test ./...
 ```
 
 1. `-o` writes the cases. `--negative` also tries each action where the model does not allow it, and wants the code to refuse.
 2. `--bind` writes the adapter, as `qedo bind` does. It takes the same inputs: a model with `@bind` or `@location`, `--attach file.yaml`, or `model.qed source.go` for a source file with `// @qedo.` comments. Leave it out if you wrote the adapter by hand.
 3. What follows `--` runs as it is, without a shell. Only this part differs between languages.
 
-Exit 0: the command passed. If the model sweeps constants, only their first combination was tested. If a bound such as `max depth` cut the model short, only the explored part was, and a note says so. 1: it failed, or `--check` found a missing or old file. 2: nothing was tested, because of a mistake in the model, a method that `--bind` cannot find, a command that does not start, or a `--max` that leaves cases out.
+Exit 0: the command succeeded and every generated test passed in it. The last line counts them: `6 of 6 tests in tests.json ran and passed`. If the model sweeps constants, only their first combination was tested. If a bound such as `max depth` cut the model short, only the explored part was, and a note says so. 1: the command failed, or `--check` found a missing or old file. 2: there is no answer, because of a mistake in the model, a method that `--bind` cannot find, a command that does not start, a `--max` that leaves cases out, or generated tests that did not run.
 
 The tests compare the code with the model. Whether the model itself keeps its rules is for `qedo check` to say, so run that first.
 
@@ -101,12 +165,28 @@ func TestJarFollowsTheModel(t *testing.T) {
 }
 ```
 
-Qedo cannot see which tests the command ran, so after a pass it reminds you. Break the code once on purpose and see the test fail. Two tools need care, because they reuse old results when they see no change:
+### When tests did not run
 
-- Go: add `-count=1`, and keep the cases inside the module.
-- Gradle: keep the cases in `src/test/resources`.
+A test command can succeed without running the generated tests. Then `qedo tests` exits 2 and says how many it missed:
 
-**In CI**, commit both files and add `--check` before `--`. If the model has changed and a file has not, the command exits 1 and names the file. Otherwise the tests run. Exclude both files from formatters. `qedo tests` and `qedo bind` replace only files that they generated, so they never overwrite your own.
+```
+go succeeded, but 6 of 6 tests in tests.json did not run or did not pass: test 1, test 2, test 3, ...
+does the command run a test that loads this file, with a current Qedo library, where it can see the variable QEDO_RECEIPT?
+```
+
+- Select the test that loads the cases, or run all tests.
+- Load the file that `-o` names, not an older copy. Cases made with other options, such as without `--negative`, are other tests.
+- Gradle does not repeat tests that passed: write `--rerun` directly after the test task, as in `./gradlew test --rerun`. If the project uses the configuration cache, add `--no-configuration-cache`: the cache can keep the variable of an earlier run.
+- Update the library that runs the tests to the same version as `qedo`. TypeScript also needs Node 20.16, 22.3 or newer.
+- The tests must see the variable `QEDO_RECEIPT` and write to the file it names. If they run in a container or on another machine, run `qedo` there too. Tests in a browser cannot do this, so there use `qedo tests -o` and run them yourself.
+
+A test counts when it passes once. So if your suite also runs the cases on code that is wrong on purpose, select the test of the real code.
+
+The libraries do this through a file. `qedo tests` names an empty file in the variable `QEDO_RECEIPT`, and after each passed test they add one line to it: the `id` of the tests file, a tab, the name of the test. A runner of your own can do the same. Without the variable, or if the file does not exist, do nothing.
+
+### In CI
+
+Commit both files and add `--check` before `--`. If the model has changed and a file has not, the command exits 1 and names the file. Otherwise the tests run. Exclude both files from formatters. `qedo tests` and `qedo bind` replace only files that they generated, so they never overwrite your own.
 
 The complete example is `libs/go/examples/jar` in the qedo repo.
 
@@ -120,6 +200,8 @@ Each writes events through the host's own logger and runs generated tests. They 
 | Go | `libs/go`, `import qedo "github.com/huyz0/qedo/libs/go"` | `qedo.NewTracer(qedo.SlogSink{Logger: l}).Step("transfer").Actor("Teller", 1).Set("alice", a).Emit()`; `qedo.SetOf(…)` for sets | `qedo.ForEach(t, file, func() qedo.Adapter {…}, qedo.Options{})` after `qedo.LoadTests("tests.json")` |
 | Java/Kotlin | `libs/jvm` (`io.github.huyz0.qedo`, Java 17) | `Tracer(Sinks.slf4j(logger)).step("transfer").actor("Teller", 1).set("alice", a).emit()` | `QedoTests.dynamicTests(TestFile.load(path)) { Adapter… }` in a JUnit 5 `@TestFactory`; `Runner.run` for others |
 | TypeScript | `web/qedo-trace` (`@qedo/trace`) | `new Tracer(sinks.pino(logger)).step("transfer").actor("Teller", 1).set("alice", a).emit()`; sinks `pino`, `winston`, `consoleJson`, `otel`, `jsonLines`, `memory` | `forEachTest(parseTests(json), () => new Adapter(), it)` (vitest or jest); `runTests` returns a report |
+
+In the same way, `init()` starts the event with the initial state and `end()` the one with the final state (`Init()` and `End()` in Go).
 
 Other Rust sinks: `JsonLines`, `Memory`. Go: `NewJSONLines(w)`, `Memory`, `SinkFunc`. JVM: `Sinks.jsonLines(out)`, `Sinks.memory()`. With a JSON log formatter (tracing-subscriber JSON, slog JSONHandler, logstash encoder, pino) each event lands as one line `verify` can read.
 

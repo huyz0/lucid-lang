@@ -24,7 +24,7 @@ usage: qedo check [--json] [--workers N] [--time-limit T] [--progress]
        qedo mcp
        qedo bindings <model.qed> [--resolve]
        qedo service <model.qed> [--attach file.attach.yaml] --base-url ORIGIN [--max N]
-       qedo verify [--model NAME] [--json] [--gap N] [--studio <file> [--impl <type>]] <model> <log>...
+       qedo verify [--model NAME] [--json] [--gap N | --complete] [--studio <file> [--impl <type>]] <model> <log>...
        qedo tests [--negative] [--cover steps|states|transitions] [--max N] [-o <file> [--check]] <model> [--model NAME]
                   [<source>] [--bind <file> [--attach file.attach.yaml]] [-- <test command>...]
        qedo --version

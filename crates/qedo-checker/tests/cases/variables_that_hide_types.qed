@@ -1,0 +1,32 @@
+# A variable of an actor may have the name of a type or of an actor. Inside the
+# actor it is the variable.
+model "Variables that hide types"
+
+type Op = read | write
+type Few = Reads
+const Reads = {read}
+actor Reader count 2
+var hits: 0..2 = 0
+
+actor User:
+    var Reader: set of 0..2 = {1}
+    var Few: set of Op = {write}
+    process:
+        pick n from Reader
+        when n == 1
+        for m in Reader:
+            if m == n:
+                hits = 1
+        then turns
+        loop:
+            pick op from Few
+            match op:
+                case read:
+                    hits = 2
+                    then
+
+expect "hits": always hits < 2
+expect "once": possible hits == 1
+
+check:
+    deadlock off

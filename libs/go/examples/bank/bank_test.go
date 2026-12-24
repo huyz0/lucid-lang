@@ -3,6 +3,7 @@ package bank
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,6 +64,49 @@ func TestGeneratedTestsFindTheStrictBank(t *testing.T) {
 	if !strings.Contains(r.Summary(), want) {
 		t.Fatal(r.Summary())
 	}
+}
+
+// both is two tellers who transfer at the same time.
+func both(newBank func(*qedo.Tracer) Bank) func(*qedo.Tracer) qedo.System {
+	return func(tr *qedo.Tracer) qedo.System {
+		b := newBank(tr)
+		return qedo.System{
+			Calls: []qedo.Call{
+				qedo.OneStep("Teller 1", func() bool { return b.Transfer(1) }),
+				qedo.OneStep("Teller 2", func() bool { return b.Transfer(2) }),
+			},
+			State: func() map[string]any {
+				alice, bob := b.Balances()
+				return map[string]any{"alice": alice, "bob": bob}
+			},
+		}
+	}
+}
+
+func TestNoOrderLosesATransfer(t *testing.T) {
+	qedoCmd(t)
+	qedo.Explore(t, model, both(func(tr *qedo.Tracer) Bank { return NewLocked(tr) }), qedo.ExploreOptions{})
+}
+
+// failure keeps what a test that should fail says.
+type failure struct {
+	testing.TB
+	text string
+}
+
+func (f *failure) Fatal(args ...any) { f.text = fmt.Sprint(args...) }
+func (f *failure) Log(...any)        {}
+
+func TestExploreFindsTheLostUpdate(t *testing.T) {
+	qedoCmd(t)
+	f := &failure{TB: t}
+	qedo.Explore(f, model, both(func(tr *qedo.Tracer) Bank { return NewRacy(tr) }), qedo.ExploreOptions{})
+	for _, want := range []string{"4 of 6 orders fail", "In the order 1,2,2,1", "  1 is Teller 1\n", "the log has 20"} {
+		if !strings.Contains(f.text, want) {
+			t.Errorf("no %q in %s", want, f.text)
+		}
+	}
+	t.Log(f.text)
 }
 
 func TestExploreAndReplay(t *testing.T) {

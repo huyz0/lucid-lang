@@ -36,12 +36,15 @@ use crate::Tracer;
 use serde_json::{Map, Value};
 
 mod equality;
+mod receipt;
 pub use equality::same;
 
 /// A file written by `qedo tests`.
 #[derive(Clone, Debug)]
 pub struct TestFile {
     pub model: String,
+    /// Tells the tests of this file from others; empty if the file has none.
+    pub id: String,
     /// Each variable's type, as `qedo tests` describes it.
     pub types: Map<String, Value>,
     pub tests: Vec<TestCase>,
@@ -61,6 +64,8 @@ pub struct Step {
     pub step: Option<String>,
     pub actor: Option<String>,
     pub id: Option<Value>,
+    /// The arguments of an action with parameters, by name.
+    pub args: Map<String, Value>,
     /// The whole state after the step, by variable name.
     pub state: Map<String, Value>,
     /// The model allows other outcomes of this step; the adapter should make
@@ -82,19 +87,30 @@ impl Step {
         })
     }
 
+    /// The argument for a parameter. A test file written before the model had
+    /// the parameter does not have it.
+    pub fn arg(&self, name: &str) -> Result<&Value, String> {
+        self.args.get(name).ok_or_else(|| {
+            format!("the test has no argument `{name}`; write the tests again with `qedo tests`")
+        })
+    }
+
     fn from_json(v: &Value) -> Result<Step, String> {
         let o = v.as_object().ok_or("a step must be an object")?;
+        let object = |k: &str| {
+            o.get(k)
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default()
+        };
         let text = |k: &str| o.get(k).and_then(Value::as_str).map(str::to_string);
         Ok(Step {
             init: o.get("init").and_then(Value::as_bool).unwrap_or(false),
             step: text("step"),
             actor: text("actor"),
             id: o.get("id").cloned(),
-            state: o
-                .get("state")
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default(),
+            args: object("args"),
+            state: object("state"),
             refuse: o.get("refuse").and_then(Value::as_bool).unwrap_or(false),
             open: o.get("open").and_then(Value::as_bool).unwrap_or(false),
         })
@@ -133,12 +149,10 @@ impl TestFile {
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
+        let text = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         Ok(TestFile {
-            model: v
-                .get("model")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string(),
+            model: text("model"),
+            id: text("id"),
             types: v
                 .get("types")
                 .and_then(Value::as_object)
@@ -221,9 +235,13 @@ pub fn run_recorded<A: Adapter>(
         .map(|t| {
             let mut a = new_adapter();
             let tracer = record.map(|f| f(&t.name));
+            let failure = run_one(&file.types, t, &mut a, tracer.as_ref()).err();
+            if failure.is_none() {
+                receipt::passed(file, &t.name);
+            }
             TestResult {
                 name: t.name.clone(),
-                failure: run_one(&file.types, t, &mut a, tracer.as_ref()).err(),
+                failure,
             }
         })
         .collect();
@@ -288,7 +306,18 @@ fn run_one<A: Adapter>(
 }
 
 fn describe(step: &Step) -> String {
-    let name = step.step.clone().unwrap_or_default();
+    let mut name = step.step.clone().unwrap_or_default();
+    if !step.args.is_empty() {
+        let args: Vec<_> = step
+            .args
+            .iter()
+            .map(|(k, v)| match v {
+                Value::String(s) => format!("{k}: {s}"),
+                _ => format!("{k}: {v}"),
+            })
+            .collect();
+        name = format!("{name}({})", args.join(", "));
+    }
     match step.who() {
         Some(w) => format!("{w} {name}"),
         None => name,
@@ -318,6 +347,26 @@ fn compare(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn arguments() {
+        let f = TestFile::parse(
+            r#"{"qedo_tests":1,"tests":[{"steps":[{"init":true},
+            {"step":"take","actor":"C","id":1,"args":{"n":2,"who":"ana"}},{"step":"put"}]}]}"#,
+        )
+        .unwrap();
+        let [_, take, put] = f.tests[0].steps.as_slice() else {
+            panic!()
+        };
+        assert_eq!(take.arg("n"), Ok(&json!(2)));
+        assert_eq!(take.arg("who"), Ok(&json!("ana")));
+        assert_eq!(describe(take), "C[1] take(n: 2, who: ana)");
+        assert_eq!(describe(put), "put");
+        assert_eq!(
+            put.arg("n").unwrap_err(),
+            "the test has no argument `n`; write the tests again with `qedo tests`"
+        );
+    }
 
     #[test]
     fn numeric_comparison_preserves_integer_precision() {

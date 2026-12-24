@@ -43,4 +43,6 @@ One command writes the cases and the adapter, then runs the tests ([how it works
 qedo tests --negative bank.ts -o tests.json --bind binding.ts -- npx vitest run
 ```
 
+The line needs Node 20.16, 22.3 or newer, and does not work for tests that run in a browser: Qedo cannot see there which tests passed.
+
 `examples/bank.ts` has a correct bank, one with a lost update (trace checking finds it) and one with an off-by-one guard (the generated tests find it). Its tests need the `qedo` command in `QEDO`.

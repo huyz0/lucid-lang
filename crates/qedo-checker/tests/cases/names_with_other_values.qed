@@ -1,0 +1,47 @@
+# The type of a parameter may have no values for one size, and is not checked in
+# a call. A set to pick from may hold fewer values than the step has cases. None
+# of this is a mistake, also not inside a tuple or a list.
+model "Names with other values"
+
+const N = 3
+type Op = read | write
+const Ops = {read, write}
+actor P count 2
+var turn: 0..N = 0
+var holder: P or none = none
+var done: 0..2 = 0
+var last: Op = read
+var m: map 1..2 to 0..1 = {1: 0, 2: 1}
+
+def after_first(i: 2..N) = turn == i
+def free(h: P) = h == none
+def any_free(t: list of P max 2) = some q in t: q == none
+def nobody(p: P, n: 0..2) = (p, n) == (none, 0) or none in [p, p]
+def writes(t: set of Op) = some o in t: o == write
+def total(f: map int to int) = sum k in f: f[k]
+
+action Do:
+    pick op from Ops
+    when op != write or done == 0
+    when (op, turn) != (write, 1) and write not in [last, last]
+    last = op
+    match op:
+        case read:
+            done = 1
+        case write:
+            done = 2
+
+action Take(p: P):
+    holder = p
+
+expect "not after": never (some i in 2..N: after_first(i))
+expect "free": possible free(holder)
+expect "taken": possible not free(holder)
+expect "one free": always any_free([holder, holder]) == nobody(holder, 0)
+expect "writes": always done == 2 implies writes({last})
+expect "total": always total(m) == 1
+
+check:
+    N in [1, 3]
+    Ops in [{read}, {read, write}]
+    deadlock off
