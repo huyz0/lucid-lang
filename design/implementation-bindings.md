@@ -24,15 +24,16 @@ of hidden side effects, liveness, or correctness for every implementation histor
     // @qedo.observe balances
     // @qedo.action Teller.transfer transfer
 
-The first line names the model and host type. State order is both the argument
-order of reset and the component order of the snapshot. Each action maps a
+The first line names the model and host type. Each action maps a
 qualified model name to a host method. Omit the actor prefix for top-level
-actions. The [parameters of the method](#arguments) take the arguments of the action
+actions. The lines `state`, `reset` and `observe` name methods that set and return the
+state. Without them the adapter [reads the fields](#state) of the type. The [parameters of the method](#arguments) take the arguments of the action
 and the number of the actor's copy. A true result commits a step. False means refusal.
 [Other results](#refusals) work too. If the model's name is not one word, write
 `_` for the other characters: `// @qedo.model Lemonade_stand Stand`.
 
-Use one binding per model. Only standalone lines starting with the exact
+Use one binding per model. Proofs and checkpoints need the first four lines and every
+variable, whatever a test can do without. Only standalone lines starting with the exact
 comment prefix are directives. The string-only scanner requires keeping examples
 out of multiline literals. Project discovery checks comment syntax. Names use ASCII identifiers. The scanner accepts no
 host expressions. Constructors, dependencies and cleanup belong to test code.
@@ -73,13 +74,70 @@ cannot hold every value of the model, or if it is no number, such as a string or
 
 The method of reset takes every variable of the model, and nothing else that has no default.
 If every variable has a parameter of its name, the names decide. Otherwise the parameters take the
-variables in the order of the `state` line. Numbers are converted in the same way.
+variables in the order of the `state` line, which is needed then. Numbers are converted in the same way.
 
 [`examples/wallet.qed`](../examples/wallet.qed) has methods with parameters in another order and of
 other types in [Go](../libs/go/examples/wallet/wallet.go), [Rust](../crates/qedo-trace/wallet/wallet.rs),
 [TypeScript](../web/qedo-trace/wallet/wallet.ts),
 [Kotlin](../libs/jvm/examples/bank-kotlin/src/main/kotlin/wallet/Wallet.kt) and
 [Java](../libs/jvm/examples/bank-kotlin/src/test/java/wallet/Pocket.java).
+
+### State
+
+After each step the test compares the variables of the model with the code. The adapter
+needs no method for that. For a variable `now` it takes what the type has:
+
+1. the field `now`
+2. or else a field or a method without parameters called `getNow` or `isNow`, or a field whose name differs only in
+   upper case and `_`, such as `Now` or `_now`. A public getter comes before private fields. If there
+   are several, `qedo bind` stops and names them.
+3. in Rust, or else a method `now(&self)`
+
+In the other languages a method `now()` is not taken by itself: `open()` can say whether a door is open, or open it. If it only
+returns the value, name it with `field`.
+
+This works for the fields of structs and classes, properties of Kotlin and TypeScript
+(also those with `get`), and parameters of constructors that declare one. In Go and
+TypeScript private fields work too, except `#now`. In Java and Kotlin a private field needs a method. In Rust
+a private field works if the adapter is in the same module or one below. The adapter does not use
+methods that are bound to an action, private, static, asynchronous or generic, or that take `&mut self` in Rust.
+Members that a type inherits are not found, and two variables cannot come from one member.
+
+If a name differs, or the test should not look at a variable, say so:
+
+    // @qedo.model Help_desk Desk
+    // @qedo.field now helping
+    // @qedo.ignore helped
+    // @qedo.action join Join
+
+`field` takes a variable and the very name of the field or method that holds it. `ignore` takes one or more variables.
+Tests then cannot find mistakes in them, and the adapter has a comment that names them.
+Checkpoints of `qedo instrument` still record every variable, and use neither line.
+If nothing fits, `qedo bind` stops and names the variable.
+
+The values can be of any kind that the [library of the language](../skills/qedo/references/conformance.md) can write as JSON:
+numbers, true and false, lists, sets, maps, records, names, and nil or null for `none`. In Go the adapter
+gives an empty list or map for nil, takes `map[int]struct{}` and `map[int]bool` for a set, and
+calls `Load` on types of `sync/atomic`.
+
+A method that returns the variables is still possible: `observe` names it, and `state` lists the
+variables in the order in which it returns them. If the model has one variable, `state` is not needed. With `ignore`,
+`state` and the method leave out the ignored variables. Annotations in the model have no `state`, so there `@ignore` works
+only without a method that observes.
+
+The binding needs no `reset` either if the model starts in one state. Each test
+starts with a new object, and the test compares its state before the first step, so a wrong start fails.
+A `reset` without parameters is called for its effect only. It can hide that a new object starts in
+a wrong state. So [annotations in the model](native-annotations.md#discovery) and `qedo attach` find a method
+by the name `reset` only if its parameters have the names of the variables, or no names, as an interface of Go allows. Otherwise name it. If the model has several initial states, the code must
+take them: name a method with a parameter for each variable, all of them true or false or
+whole numbers. `qedo bind` stops if a variable has several initial values and nothing sets it.
+
+[`examples/desk.qed`](../examples/desk.qed) has a list, a set and `none`, and types without methods for tests in
+[Go](../libs/go/examples/desk/desk.go), [Rust](../crates/qedo-trace/desk/desk.rs),
+[TypeScript](../web/qedo-trace/desk/desk.ts),
+[Kotlin](../libs/jvm/examples/bank-kotlin/src/main/kotlin/desk/Desk.kt) and
+[Java](../libs/jvm/examples/bank-kotlin/src/test/java/desk/Counter.java).
 
 ### Refusals
 
@@ -168,22 +226,23 @@ exactly one method of the name, and the command stops otherwise.
     qedo bind examples/bank.qed path/to/Bank.kt -o GeneratedBank.kt
 
 The extension selects the emitter. Bind the declarations against the compiled
-model before writing output. Match every state variable and every action,
+model before writing output. Match every state variable that is not ignored and every action,
 including permanently disabled actions. Reject missing, duplicate and extra
 names. Resolve action identity by actor type and action name, then dispatch the
 copy ID at runtime. The compiler of the target project checks method visibility,
 arity and types. No reflection or changes to production bytecode are needed.
 
-The first version targets deterministic action models with Boolean and integer state,
-numeric actor copies and synchronous snapshots. Integer ranges and the configured bounds for plain integers
-must fit signed 32-bit values for portability. Complex values, process labels, channels, keyed actors,
+The first version targets deterministic action models with numeric actor copies and
+synchronous snapshots. Variables that a method of reset takes must be Boolean or integers, and
+their ranges and the configured bounds for plain integers
+must fit signed 32-bit values for portability. Process labels, channels, keyed actors,
 and nondeterministic outcomes need explicit adapters or further design. Parameters of
 actions are Boolean or whole numbers of 32 bits.
 The existing handwritten Adapter API remains available.
 
 ### Host conventions
 
-| Input | Generated type | Snapshot and host conventions | Native entry point |
+| Input | Generated type | Host conventions, and what a method of `observe` returns | Native entry point |
 | --- | --- | --- | --- |
 | Java | `JavaBankBinding` | Array, or getters listed after the snapshot method. The bank uses `balances getFirst getSecond` for Kotlin interop. | JUnit 5 `QedoTests.dynamicTests` |
 | Kotlin | `KotlinBankBinding` | Scalar for one variable, destructurable snapshot for more. | JUnit 5 `QedoTests.dynamicTests` |

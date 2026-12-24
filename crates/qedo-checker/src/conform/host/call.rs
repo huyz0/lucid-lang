@@ -26,7 +26,7 @@ pub(in crate::conform) type Passed<'a> = Vec<(From, Option<&'a Param>)>;
 /// which parameter.
 type Started<'a> = (Vec<&'a Method>, Vec<(usize, Option<&'a Param>)>);
 
-fn plain(name: &str) -> String {
+pub(super) fn plain(name: &str) -> String {
     name.replace('_', "").to_lowercase()
 }
 
@@ -43,6 +43,11 @@ impl Param {
     /// Go can leave out the name.
     pub fn blank(&self) -> bool {
         matches!(self.name.as_str(), "" | "_")
+    }
+
+    /// Whether it has this name, where upper case and `_` make no difference.
+    pub fn is_called(&self, name: &str) -> bool {
+        plain(&self.name) == plain(name)
     }
 
     /// The name for a message, or else the type.
@@ -396,6 +401,10 @@ impl Host {
                 Err(e) => problem = problem.or(Some(e)),
             }
         }
+        // One that takes the state comes before one that sets a fixed state.
+        if found.iter().any(|(_, passed, _)| !passed.is_empty()) {
+            found.retain(|(_, passed, _)| !passed.is_empty());
+        }
         // The names decide, whatever the types.
         let named = |passed: &[(usize, Option<&Param>)]| {
             let same = |(i, param): &&(usize, Option<&Param>)| {
@@ -455,6 +464,9 @@ impl Method {
         };
         let params = params.iter().filter(|p| p.holds != Holds::Context);
         let params: Vec<_> = params.collect();
+        if params.is_empty() {
+            return Ok(Vec::new());
+        }
         let variable = |param: &Param| {
             let name = plain(&param.name);
             let mut alike = (0..state.len()).filter(|i| plain(&state[*i].0) == name);

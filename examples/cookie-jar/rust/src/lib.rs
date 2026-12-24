@@ -14,13 +14,4 @@ impl Jar {
         self.eaten += 1;
         true
     }
-
-    pub fn reset(&mut self, cookies: i64, eaten: i64) {
-        self.cookies = cookies;
-        self.eaten = eaten;
-    }
-
-    pub fn observe(&self) -> (i64, i64) {
-        (self.cookies, self.eaten)
-    }
 }

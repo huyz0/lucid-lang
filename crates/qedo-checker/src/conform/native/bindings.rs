@@ -17,6 +17,8 @@ pub struct Target {
 #[derive(Debug, Default)]
 pub struct Bindings {
     pub fields: BTreeMap<String, String>,
+    /// Variables whose field `@field` names.
+    pub named: BTreeSet<String>,
     pub actions: BTreeMap<String, Target>,
     pub ignored: BTreeSet<String>,
 }
@@ -115,6 +117,9 @@ impl Context<'_> {
             .unwrap_or_else(|| v.name.name.clone());
         if out.fields.values().any(|existing| existing == &alias) {
             return Err(format!("duplicate implementation field {alias}"));
+        }
+        if self.tag(v.span, "field").is_some() {
+            out.named.insert(key.clone());
         }
         out.fields.insert(key, alias);
         Ok(())

@@ -467,8 +467,8 @@ fn a_model_binds_directly_to_a_struct() {
     assert!(text.contains("COUNTEREXAMPLE guard-1"), "{text}");
     assert!(text.ends_with("at acc.rs:5\n"), "{text}");
     let mut bind = Command::new(env!("CARGO_BIN_EXE_qedo"));
-    let text = run(bind.current_dir(&dir.0).args(["bind", "acc.qed"]), 2);
-    assert!(text.contains("missing reset method"), "{text}");
+    let text = run(bind.current_dir(&dir.0).args(["bind", "acc.qed"]), 0);
+    assert!(text.contains("json!(self.0.n)"), "{text}");
     let fails = |file: &str, source: &str, why: &str| {
         dir.write(file, source);
         dir.write("acc.qed", &MODEL.replace("acc.go", file));

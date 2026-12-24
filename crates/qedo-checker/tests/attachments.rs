@@ -117,6 +117,11 @@ fn reject_invalid_and_stale_bindings() {
         ("host: Bank", "host: Missing", "missing host"),
         ("model: Bank", "model: Other", "expected model"),
         ("reset: reset", "reset", "expected key"),
+        (
+            "reset: reset",
+            "reset: reset\nignore: ",
+            "invalid or duplicate attachment field ignore",
+        ),
         ("source: Bank.java", "", "missing attachment"),
         ("action.Teller.transfer: pay", "", "expected actions"),
     ] {
@@ -166,7 +171,7 @@ fn discovery_requires_a_standalone_model_and_unique_methods() {
     assert!(p.cli(&args, false).contains("missing method Bank."));
     p.write(
         "bank.go",
-        "package bank\ntype Bank struct {}\nfunc (b *Bank) Reset(a, c int) {}\n\
+        "package bank\ntype Bank struct {}\nfunc (b *Bank) Reset(alice, bob int) {}\n\
          func (b *Bank) Observe() (int, int) { return 0, 0 }\n\
          func (b *Bank) Transfer(id int) error { return nil }\n",
     );
@@ -187,6 +192,50 @@ fn discovery_requires_a_standalone_model_and_unique_methods() {
             error.contains("Bank is not an interface"),
             "{command}: {error}"
         );
+    }
+    // Without the usual methods, `attach` leaves them out, and tests read fields.
+    p.write(
+        "bank.go",
+        "package bank\ntype Bank struct { alice, bob, money int }\n\
+         func (b *Bank) Transfer(id int) error { return nil }\n",
+    );
+    let config = p.cli(&args, true);
+    assert!(
+        !config.contains("reset") && !config.contains("observe"),
+        "{config}"
+    );
+    // The same for methods of these names that do something else.
+    let code = fs::read_to_string(p.0.join("bank.go")).unwrap();
+    for reset in ["", "a, c int", "alice, money int", "int, int"] {
+        let other =
+            format!("func (b *Bank) Reset({reset}) {{}}\nfunc (b *Bank) Observe(f func()) {{}}\n");
+        p.write("bank.go", &(code.clone() + &other));
+        assert_eq!(p.cli(&args, true), config, "{reset}");
+    }
+    p.write("bank.attach.yaml", &format!("{config}field.bob: money\n"));
+    let bound = p.cli(&[&["bind"], &with[..]].concat(), true);
+    assert!(
+        bound.contains("{\"alice\": a.target.alice, \"bob\": a.target.money}"),
+        "{bound}"
+    );
+    let config = config.replace("state: alice bob", "ignore: bob");
+    p.write("bank.attach.yaml", &config);
+    let bound = p.cli(&[&["bind"], &with[..]].concat(), true);
+    assert!(bound.contains("// Not compared: bob."), "{bound}");
+    let reset = [&args[..], &["--reset", "Start"]].concat();
+    let config = p.cli(&args, true);
+    assert!(p.cli(&reset, false).contains("missing method Bank.Start"));
+    // Proofs need the methods and every variable.
+    for (more, wanted) in [
+        ("", "missing attachment field reset"),
+        (
+            "reset: Transfer\nobserve: Transfer\nignore: bob\n",
+            "only generated tests can use ignore",
+        ),
+    ] {
+        p.write("bank.attach.yaml", &format!("{config}{more}"));
+        let error = p.cli(&[&["prove"], &with[..], &choice[..]].concat(), false);
+        assert!(error.contains(wanted), "{error}");
     }
     p.write("bank.go","package bank\ntype Bank interface { Reset(int,int); Observe()(int,int); Transfer(int) bool }\n");
     p.cli(&args, true);
@@ -267,4 +316,26 @@ var bob: 0..30 = 0
     prove.extend(["--impl", "Bank", "--action", "B.Teller.transfer"]);
     let error = p.cli(&prove, false);
     assert!(error.contains("uses modules"), "{error}");
+}
+
+#[test]
+fn discovery_leaves_out_a_reset_with_overloads() {
+    let p = Project::new("overloads");
+    let args = ["attach", "bank.qed", "--to", "Bank.java"];
+    let take = "boolean transfer(int teller) { return true; }";
+    for (more, left) in [
+        ("", &["reset: reset\n", "observe: observe\n"][..]),
+        ("private void reset() {}", &["observe: observe\n"]),
+        ("private void observe(int n) {}", &["reset: reset\n"]),
+    ] {
+        p.write("Bank.java", &format!("class Bank {{ int alice, bob; void reset(int alice, int bob) {{}} int[] observe() {{ return null; }} {more} {take} }}"));
+        let config = p.cli(&args, true);
+        for line in ["reset: reset\n", "observe: observe\n"] {
+            assert_eq!(
+                config.contains(line),
+                left.contains(&line),
+                "{more} {config}"
+            );
+        }
+    }
 }

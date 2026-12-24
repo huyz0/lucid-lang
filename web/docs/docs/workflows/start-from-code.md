@@ -44,7 +44,7 @@ Don’t model the whole program. Choose one thing that worries you.
    [Bind your code](../connect/bind.mdx#when-the-names-are-different) shows what to do when the names are different.
 
 7. **Compare them.** Choose what fits your code:
-   - You can set it to a given state and look at it: [generate tests](../connect/generate-tests.mdx).
+   - You can make a new one in a test and look at it: [generate tests](../connect/generate-tests.mdx).
    - You can’t, but you can add a line that logs each step: [check real runs](../connect/logs.mdx).
    - It is one small method: [prove it](../connect/prove.mdx). You don’t have to change the code at all.
    - Two things happen at once: [find the race](find-a-race.mdx).
@@ -53,7 +53,7 @@ Don’t model the whole program. Choose one thing that worries you.
 
 ## If you may not touch the code
 
-You don’t have to. The line with `@location` is in your model, and a proof only reads the code. For generated tests, write [a small wrapper](../connect/bind.mdx#does-my-code-fit) if the code has no way to set and read its state.
+You don’t have to. The line with `@location` is in your model, and a proof only reads the code. For generated tests, write [a small wrapper](../connect/bind.mdx#does-my-code-fit) if the code has no way to look at its state.
 
 If you may not change the model either, put the link between them in [a separate file](../generated/attached-models.md). `qedo prove` can’t use such a file for an ordinary `struct` in Go or Rust.
 

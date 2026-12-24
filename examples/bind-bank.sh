@@ -25,11 +25,15 @@ mkdir -p crates/qedo-trace/tests/generated
 bind crates/qedo-trace/tests/bank.rs crates/qedo-trace/tests/generated/bank.rs
 
 # The wallet: actions with arguments. The stand: other results than true or false.
+# The desk: no methods for tests.
 wallet() {
     "${QEDO:-qedo}" bind examples/wallet.qed "$1" -o "$2"
 }
 stand() {
     "${QEDO:-qedo}" bind examples/stand.qed "$1" -o "$2"
+}
+desk() {
+    "${QEDO:-qedo}" bind examples/desk.qed "$1" -o "$2"
 }
 stand "$jvm/main/kotlin/stand/Stand.kt" "$jvm/test/kotlin/stand/KotlinStandBinding.kt"
 stand "$jvm/test/java/stand/Booth.java" "$jvm/test/java/stand/JavaBoothBinding.java"
@@ -41,3 +45,8 @@ wallet "$jvm/test/java/wallet/Pocket.java" "$jvm/test/java/wallet/JavaPocketBind
 wallet libs/go/examples/wallet/wallet.go libs/go/examples/wallet/binding_test.go
 wallet web/qedo-trace/wallet/wallet.ts web/qedo-trace/wallet/binding.ts
 wallet crates/qedo-trace/wallet/wallet.rs crates/qedo-trace/wallet/binding.rs
+desk "$jvm/main/kotlin/desk/Desk.kt" "$jvm/test/kotlin/desk/KotlinDeskBinding.kt"
+desk "$jvm/test/java/desk/Counter.java" "$jvm/test/java/desk/JavaCounterBinding.java"
+desk libs/go/examples/desk/desk.go libs/go/examples/desk/binding_test.go
+desk web/qedo-trace/desk/desk.ts web/qedo-trace/desk/binding.ts
+desk crates/qedo-trace/desk/desk.rs crates/qedo-trace/desk/binding.rs

@@ -14,11 +14,3 @@ func (j *Jar) Take(kid int) bool {
 	j.eaten++
 	return true
 }
-
-func (j *Jar) Reset(cookies, eaten int) {
-	j.cookies, j.eaten = cookies, eaten
-}
-
-func (j *Jar) Observe() (int, int) {
-	return j.cookies, j.eaten
-}

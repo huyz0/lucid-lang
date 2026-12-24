@@ -1,0 +1,33 @@
+# A help desk. The code has no methods for tests, so the adapters read its fields.
+model "Help desk"
+
+const KIDS = 2
+
+var open: bool = true
+var line: list of 1..KIDS max KIDS = []
+var now: 1..KIDS or none = none
+var helped: set of 1..KIDS = {}
+
+action join(kid: 1..KIDS):
+    when open
+    when kid not in line
+    line = append(line, kid)
+
+action call:
+    when now == none
+    when len(line) > 0
+    now = first(line)
+    line = rest(line)
+
+action finish:
+    when now != none
+    helped = with(helped, now)
+    now = none
+
+action close:
+    when open
+    open = false
+
+done when not open and line == [] and now == none
+
+expect "every kid can get help": possible len(helped) == KIDS

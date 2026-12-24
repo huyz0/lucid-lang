@@ -62,6 +62,12 @@ for checking in CI that an adapter is up to date.
   and `--package`. For renamed actions, write the mapping directly, e.g.
   `action.Teller.transfer: pay`. List every variable in reset argument and
   snapshot order. Check this order before running tests.
+* Discovery leaves out `reset` and `observe` if the type has no methods of those names, or
+  several, if the parameters of `reset` do not have the names of the variables, or if `observe` returns nothing.
+  The adapter then [reads the fields](implementation-bindings.md#state). To use a single method with other parameters, name it. Write
+  `field.now: helping` for a field with another name, and `ignore: helped` for
+  variables that tests should not compare. Proofs and checkpoints need both
+  methods and every variable.
 * Select one Rust trait or struct, Go interface or struct, or Java, Kotlin or TypeScript class
   or interface in a single file. Use `package` for Go's package or TypeScript's
   sibling module name, and optionally for JVM packages. With an
@@ -70,8 +76,8 @@ for checking in CI that an adapter is up to date.
 * Discovery checks unique direct method names. Overloads, inherited methods
   and multi-file declarations require a simpler test-facing API. The compiler
   checks signatures and visibility. The test suite owns construction, dependency
-  setup and cleanup. An API lacking reset or observation, or with
-  [results that do not tell a refusal](implementation-bindings.md#refusals),
+  setup and cleanup. An API with
+  [results that do not tell a refusal](implementation-bindings.md#refusals)
   may require a test fixture. See the [binding contract](implementation-bindings.md#phase-1--contract).
 
 ## Release plan
