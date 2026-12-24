@@ -3,8 +3,7 @@ use crate::{
     mir::{Exits, Function, Kind, Place, Program, Step},
     source::{unclear, Source},
     types::{
-        arguments, base, class, closing, find, is_guard, is_open, is_owner, segments, split,
-        target, Class,
+        arguments, base, class, closing, find, is_guard, is_open, segments, split, target, Class,
     },
 };
 use serde_json::{json, Map, Value};
@@ -594,9 +593,14 @@ impl<'l, 'a> Body<'l, 'a> {
                 }
                 Step::Element => access = self.fresh(element(&access.ty)),
                 Step::Field(index, ty) => {
-                    if is_owner(&access.ty) {
-                        access.ty = ty.clone();
+                    // What a `Box` is made of has other names in each
+                    // compiler, but it is always one pointer.
+                    if base(&access.ty) == "Box" {
+                        let inner = arguments(&access.ty).first().copied().unwrap_or("");
+                        access.ty = format!("*mut {inner}");
                         access.owned = true;
+                    }
+                    if access.owned {
                         continue;
                     }
                     let name = match variant.take() {

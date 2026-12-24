@@ -16,6 +16,15 @@ macro_rules! pointers {
 
 pointers!(BoxRaw Unique NonNull);
 
+mod alloc {
+    pub mod boxed {
+        pub struct BoxRaw {
+            pub a: i32,
+            pub b: i32,
+        }
+    }
+}
+
 // host: Boxes
 pub struct Boxes {
     n: i32,
@@ -103,6 +112,30 @@ impl Boxes {
         pair.a = 8;
         pair.b = 10;
         self.n -= pair.a; // here
+        true
+    }
+
+    // expect: wrong update
+    fn own_path(&mut self) -> bool {
+        if self.n < 10 {
+            return false;
+        }
+        let mut pair = alloc::boxed::BoxRaw { a: 1, b: 2 };
+        pair.a = 8;
+        pair.b = 10;
+        self.n -= pair.a; // here
+        true
+    }
+
+    // expect: proved
+    fn nested(&mut self) -> bool {
+        if self.n < 10 {
+            return false;
+        }
+        let mut pair = Box::new(Box::new(Pair { a: 1, b: 2 }));
+        pair.a = 10;
+        pair.b = 8;
+        self.n -= pair.a;
         true
     }
 }
