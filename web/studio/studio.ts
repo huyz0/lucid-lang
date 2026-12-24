@@ -107,7 +107,13 @@ import { layoutFor, enableDragging } from "./manual-layout.ts";
 import { explorer } from "./explorer.ts";
 let large: ReturnType<typeof explorer> | null;
 import { prepare } from "./appearance.ts";
-import { readReplay, showSource, followAction, replayTrace } from "./replay.ts";
+import {
+  readReplay,
+  showSource,
+  failedRun,
+  followAction,
+  replayTrace,
+} from "./replay.ts";
 import { reviewFixes } from "./fix-all.ts";
 import { installSplitters } from "./splitters.ts";
 import { displayProblems, fixControl } from "./problem-ui.ts";
@@ -1510,8 +1516,7 @@ function showModel(m: T.Model, resume?: Resume) {
   if (warnings.length) addDiagnostics(warningRows, warnings);
   const report = current.report;
   if (report && current.source === report.model) {
-    const bad = ["COUNTEREXAMPLE", "DEVIATES", "BREAKS", "INCOMPLETE"];
-    const hasFailure = report.runs.some((r) => bad.includes(r.status));
+    const hasFailure = report.runs.some(failedRun);
     $("badge").textContent = "Model · " + $("badge").textContent;
     if (hasFailure) {
       $("status").className = "bad";
@@ -1520,7 +1525,7 @@ function showModel(m: T.Model, resume?: Resume) {
     const buttons = report.runs.map((run, i) => {
       const row = document.createElement("button");
       row.className = "replayRun";
-      row.classList.toggle("bad", bad.includes(run.status));
+      row.classList.toggle("bad", failedRun(run));
       row.title = run.message;
       row.textContent =
         "Replay " + (i + 1) + " · " + run.status + " · " + run.message;

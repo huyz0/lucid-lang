@@ -406,10 +406,11 @@ pub fn logs(
         };
         let mut steps = vec![];
         for e in events.iter().take(r.events) {
+            // With a space, so that no action has the same name.
             let step = match &e.kind {
-                Kind::Init => "initial",
+                Kind::Init => "initial state",
                 Kind::Step(name) => name,
-                Kind::End => "end",
+                Kind::End => "final state",
             };
             let key = e
                 .actor

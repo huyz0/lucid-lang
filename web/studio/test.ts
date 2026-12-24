@@ -29,7 +29,7 @@ import { exerciseBuilder } from "./builder-test.ts";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 // Bank reports omit source metadata or emit null when no field or branch applies.
-import { readReplay } from "./replay.ts";
+import { failedRun, readReplay } from "./replay.ts";
 const report = {
   format: "qedo-studio/1",
   source: "transfer",
@@ -57,6 +57,14 @@ assert.equal(
   null,
 );
 assert.throws(() => replayWith({ field: "invalid" }), /Expected qedo-studio/);
+const statuses =
+  "PROVED CONFORMS UNKNOWN COUNTEREXAMPLE DEVIATES BREAKS INCOMPLETE";
+assert.deepEqual(
+  statuses
+    .split(" ")
+    .filter((status) => failedRun({ status, message: "", steps: [] })),
+  ["COUNTEREXAMPLE", "DEVIATES", "BREAKS", "INCOMPLETE"],
+);
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {

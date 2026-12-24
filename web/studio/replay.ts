@@ -75,6 +75,13 @@ export function readReplay(text: string) {
   return { ...data, model: data.model.replaceAll("\r\n", "\n"), files };
 }
 
+/** Whether the code failed its proof, or its log the model. */
+export function failedRun(run: Run) {
+  return ["COUNTEREXAMPLE", "DEVIATES", "BREAKS", "INCOMPLETE"].includes(
+    run.status,
+  );
+}
+
 export function replayTrace(run: Run) {
   return {
     failure: run.status + " · " + run.message,

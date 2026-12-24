@@ -912,7 +912,7 @@ fn linked_log_shows_the_end_of_a_run() {
         .iter()
         .map(|s| s["action"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["initial", ACTION, "end"]);
+    assert_eq!(names, ["initial state", ACTION, "final state"]);
     assert_eq!(steps[2]["failed"], true);
     assert_eq!(steps[2]["roles"], serde_json::json!(["var"]));
     // A run that may lack events has a status of its own.
