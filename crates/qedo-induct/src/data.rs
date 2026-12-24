@@ -2,6 +2,7 @@
 //! Qedo writes them.
 
 use crate::value::SHORT;
+use qedo_core::Span;
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
 
@@ -56,6 +57,20 @@ pub struct Step {
     pub by: Option<Value>,
     pub choices: Vec<(String, Value)>,
     pub after: Vec<Held>,
+}
+
+/// A rule by its name and place, because two rules can have the same name.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Named<'a> {
+    pub name: &'a str,
+    /// Where its formula is, if that is known.
+    pub span: Option<Span>,
+}
+
+impl<'a> From<&'a str> for Named<'a> {
+    fn from(name: &'a str) -> Self {
+        Named { name, span: None }
+    }
 }
 
 /// A state that breaks a rule, or a step to one.

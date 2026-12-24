@@ -52,13 +52,13 @@ Other programs ask for a command and its arguments, often in a file like this:
 }
 ```
 
-| Tool      | What it does                                                                                                                      |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `check`   | Checks a model and shows a run that breaks each rule. It explores for a minute unless the agent asks for longer.                  |
-| `explore` | Follows one run, step by step: the state, the rules it breaks, the steps that are possible next, and the value of any expression. |
-| `prove`   | Tries to [prove the rules for any number of actors](generated/induction.md). It needs [z3](https://github.com/Z3Prover/z3).       |
-| `verify`  | Compares [logs of real code](generated/real-code.md) with a model.                                                                |
-| `guide`   | Gives pages about the language, with examples and patterns.                                                                       |
+| Tool      | What it does                                                                                                                                    |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`   | Checks a model and shows a run that breaks each rule. It explores for a minute unless the agent asks for longer.                                |
+| `explore` | Follows one run, step by step: the state, the rules it breaks, the steps that are possible next, and the value of any expression.               |
+| `prove`   | Tries to [prove the rules for any number of actors](generated/induction.md), like `qedo induct`. It needs [z3](https://github.com/Z3Prover/z3). |
+| `verify`  | Compares [logs of real code](generated/real-code.md) with a model.                                                                              |
+| `guide`   | Gives pages about the language, with examples and patterns.                                                                                     |
 
 The first line of a check says `HOLDS`, `FAILS` or `NOT DECIDED`, so that an unfinished check is not taken for a pass.
 

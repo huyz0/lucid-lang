@@ -4,7 +4,7 @@
 
 | Command | Does | Exit |
 | --- | --- | --- |
-| `qedo check a.qed [b.qed …]` | checks each model, prints results | 0 all hold, 1 a property fails, 2 model error, 3 nothing failed but `max states` or the time limit stopped the check, or a `possible` goal was not found in the part that was explored |
+| `qedo check a.qed [b.qed …]` | checks each model, prints results | 0 all hold, 1 a property fails or the model cannot start, 2 a mistake in the model or the command, 3 nothing failed but `max states` or the time limit stopped the check, or a `possible` goal was not found in the part that was explored |
 | `qedo check --json a.qed` | the same as Qedo View JSON (one file) | same |
 | `qedo patterns [name]` | lists the built-in models for `refines`, or prints one | 0, 2 unknown name |
 | `qedo library [name]` | lists the built-in modules for `use`, or prints one | 0, 2 unknown name |
@@ -23,8 +23,8 @@ Options of `qedo check`:
 | `--skip-orders` | the same as `skip orders on` |
 | `--workers N` | threads to use (default: every core); the results do not depend on it |
 | `--progress` | progress lines (on by default in a terminal) |
-| `--disk DIR` | keep states and steps in a folder instead of memory, for models that do not fit, with a checkpoint every 10 minutes (not on Windows); use a folder of its own for each run |
-| `--disk DIR --resume` | continue from that checkpoint |
+| `--disk DIR` | keep states and steps in a folder instead of memory, for models that do not fit, with a checkpoint at the start, every 10 minutes (or as `--checkpoint-every T` says) and when the time limit stops the search (not on Windows); use a folder of its own for each run |
+| `--disk DIR --resume` | continue from that checkpoint; with several sizes, each continues from its own, and those not reached yet start from the beginning |
 | `--model PATTERN`, `--exclude-model PATTERN` | choose models by name when a source has several |
 
 ## Reading results

@@ -1,6 +1,6 @@
 //! The questions a proof asks a solver, and what the answers mean.
 
-use crate::data::Example;
+use crate::data::{Example, Named};
 use crate::example;
 use crate::expr::{sort, Cx, Duty, Env, State, Total, R};
 use crate::model::{Model, Name, Stop};
@@ -92,7 +92,8 @@ enum Kind {
     Step,
 }
 
-struct Rule {
+struct Rule<'a> {
+    name: Named<'a>,
     /// Its position among the verdicts.
     at: usize,
     formula: Expr,
@@ -642,12 +643,14 @@ fn lemmas(used: &[&Total], q: &Question) -> Vec<String> {
 }
 
 /// Proves what it can of a model. `ask` runs a batch of scripts and returns
-/// the answer to each.
+/// the answer to each. `confirm` says whether an example of an initial state
+/// that breaks a rule is real. The formulas can allow more than a run does.
 pub fn prove(
     src: &str,
     ast: &qedo_core::ast::Model,
     limits: Limits,
     ask: &mut dyn FnMut(&[String]) -> std::io::Result<Vec<Answer>>,
+    confirm: &mut dyn FnMut(Named, &Example) -> bool,
 ) -> std::io::Result<Result<Report, (String, usize)>> {
     let model = match Model::new(src, ast) {
         Ok(m) => m,
@@ -657,6 +660,7 @@ pub fn prove(
         m: &model,
         limits,
         ask,
+        confirm,
         error: None,
         writing: Duration::ZERO,
         named: None,
@@ -674,6 +678,7 @@ struct Search<'s, 'a> {
     m: &'a Model<'a>,
     limits: Limits,
     ask: &'s mut dyn FnMut(&[String]) -> std::io::Result<Vec<Answer>>,
+    confirm: &'s mut dyn FnMut(Named, &Example) -> bool,
     error: Option<std::io::Error>,
     /// How long choosing sizes and writing the questions about examples has
     /// taken.
@@ -689,8 +694,8 @@ struct Search<'s, 'a> {
 /// What a rule is checked against.
 #[derive(Clone, Copy)]
 enum Part<'r> {
-    Start(&'r Rule),
-    Step(&'r Rule),
+    Start(&'r Rule<'r>),
+    Step(&'r Rule<'r>),
     Failure,
     Deadlock,
 }
@@ -759,6 +764,10 @@ impl<'a> Search<'_, 'a> {
                         Err(stop) => skip(format!("{} (line {})", stop.why, stop.line)),
                         Ok(_) => {
                             rules.push(Rule {
+                                name: Named {
+                                    name,
+                                    span: Some(source.span),
+                                },
                                 at: verdicts.len(),
                                 formula,
                                 conserved: conserved(source),
@@ -1035,12 +1044,18 @@ impl<'a> Search<'_, 'a> {
                 Answer::Unknown(_) => {
                     unknown.insert(i);
                 }
-                Answer::Sat(values) if open.remove(&i).is_some() => {
+                Answer::Sat(values) if open.contains_key(&i) => {
                     let shown = example::read_example(size, &q, &values);
                     verdicts[i] = match parts[i] {
+                        Part::Start(rule) if !(self.confirm)(rule.name, &shown) => {
+                            let why = "the checker does not confirm the example that was found";
+                            verdicts[i] = Verdict::Unknown(why.into());
+                            continue;
+                        }
                         Part::Start(_) => Verdict::Broken(shown),
                         _ => Verdict::NotInductive(shown),
                     };
+                    open.remove(&i);
                 }
                 _ => {}
             }

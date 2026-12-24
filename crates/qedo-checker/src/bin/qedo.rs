@@ -11,8 +11,8 @@
 //!   `--max-depth` replace the model's own limits. `--skip-orders`
 //!   skips orders of steps that cannot matter. `--disk DIR` keeps
 //!   states and steps in DIR instead of memory and writes a checkpoint there
-//!   every `--checkpoint-every` (default 10m) and when the time limit
-//!   stops the search; `--resume` continues from it. The exit code is 0 when
+//!   at the start, every `--checkpoint-every` (default 10m) and when the
+//!   time limit stops the search; `--resume` continues from it. The exit code is 0 when
 //!   every property holds, 1 when one fails, 2 for a mistake in the model or
 //!   the command, and 3 when nothing failed but the check ran out of states
 //!   or time before it was finished, or did not find what a `possible` rule
@@ -489,6 +489,9 @@ fn verify_cmd(rest: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let Some(steps) = verify::blind_steps(&results) {
+        eprintln!("note: {steps} without any of the shared variables that the step changes, so a lost update may not show. Log their values with the step");
+    }
     #[cfg(not(target_family = "wasm"))]
     if let (Some((out, events)), Some(source)) = (export, snapshot) {
         if let Err(e) = studio::logs(out, &source, args.value("--impl"), &events, &results) {

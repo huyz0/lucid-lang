@@ -1,0 +1,170 @@
+---
+slug: /learn/check-and-prove
+sidebar_label: 8. Check and prove
+---
+
+# Check and prove
+
+Our jar held three cookies. What about a jar with ten? Or a thousand?
+
+Qedo has two ways to answer. `qedo check` **tries** everything that can happen in a small jar. `qedo induct` **proves** that something is true for a jar of any size. In this lesson you use both.
+
+## Get the command
+
+The proof does not run in Studio, so you need the `qedo` command, and a free program called Z3 that solves logic puzzles. [Install them](../command-line.md#install) first.
+
+You don’t want to install anything yet? Just read on. This page shows what the commands print.
+
+## A jar of any size
+
+Save this file as `any-jar.qed`:
+
+```qedo title="any-jar.qed"
+model "Any jar"
+
+const Size = 3
+
+var jar: 0..Size = Size
+var ana: 0..Size = 0
+var ben: 0..Size = 0
+
+action AnaTakes:
+    when jar > 0
+    jar -= 1
+    ana += 1
+
+action BenTakes:
+    when jar > 0
+    jar -= 1
+    ben += 1
+
+action NewDay:
+    when jar == 0
+    jar = Size
+    ana = 0
+    ben = 0
+
+check:
+    Size in 1..4
+```
+
+It is the jar that [Ana and Ben share](shape.mdx), with two new things:
+
+- `const Size = 3` is a number that never changes while the world runs. Here it is the size of the jar.
+- `check:` tells Qedo which sizes to try: 1, 2, 3 and 4.
+
+Studio tries the four sizes too, but shows one at a time. To see another one, open **State graph** and choose it from the list that starts with `Size=1`.
+
+## Check: try everything
+
+Open a terminal in the folder where you saved the file, and type:
+
+```sh
+qedo check any-jar.qed
+```
+
+Qedo fills a small jar, tries everything, and then takes the next size. The last answer is:
+
+<div className="story">
+
+```text
+✓ no runtime errors
+✓ no deadlock
+All 2 properties hold in all 15 reachable states (Size = 4).
+```
+
+</div>
+
+That is good news for four jars. It says nothing about a jar of five.
+
+## Prove: think instead of trying
+
+Nobody can try every jar, because there is always a bigger one. So `qedo induct` thinks about it like a row of dominoes:
+
+1. The first domino is fine: the world starts well.
+2. If one domino is fine, the next one is too: a step from a good state always leads to another good state.
+
+If both are true, the whole row is fine, however long it is. This way of thinking is called **induction**.
+
+```sh
+qedo induct any-jar.qed
+```
+
+The first part of the answer is a surprise:
+
+<div className="story">
+
+```text
+any-jar.qed, for every Size
+NOT PROVED no step fails
+    with Size = 1
+    before: jar = 1, ana = 1, ben = 0
+    step:   AnaTakes
+    fails:  line 12: `ana` leaves its type
+```
+
+</div>
+
+Look at `before`. The jar has room for one cookie. There is one in it, and Ana has one as well. That makes two cookies! Where did the second one come from?
+
+It came from nowhere. This can never happen, and `qedo check` never saw it. But no rule in the file says so, and a proof uses only what the rules say.
+
+So **not proved does not mean broken**. It means: “I can’t be sure yet. Tell me more.”
+
+## Tell it what you know
+
+You already know the rule that is missing. Add it at the end:
+
+```qedo
+expect "no cookie goes missing": always jar + ana + ben == Size
+```
+
+Run `qedo induct any-jar.qed` again:
+
+<div className="story">
+
+```text
+any-jar.qed, for every Size
+PROVED no cookie goes missing
+PROVED no step fails
+PROVED a step is always possible
+```
+
+</div>
+
+Now it is true for a jar of ten, a jar of a thousand, and every other jar.
+
+:::note
+
+There is also a command called `qedo prove`. It does a different job: it proves that a method in your code does what the model says. To prove the model itself, use `qedo induct`.
+
+:::
+
+## Which one do I use?
+
+Start with `qedo check`. If it finds a problem, the problem is real, and you see how it happens. When everything passes and you want to be sure about every size, use `qedo induct`.
+
+|                 | `qedo check`            | `qedo induct`                             |
+| --------------- | ----------------------- | ----------------------------------------- |
+| How it works    | Tries everything        | Looks for a proof                         |
+| Which sizes     | The ones that you name  | All of them                               |
+| When it says no | There is a real problem | There may be a problem, or a missing rule |
+
+## Try it yourself
+
+1. Make a mistake: change `ana += 1` to `ana += 2`, and run both commands. What do they say about “no cookie goes missing”?
+2. Change `Size in 1..4` to `Size in 1..6`. Which command gives a different answer?
+
+<details>
+<summary>Answers</summary>
+
+1. In a jar of one, Ana’s two cookies don’t even fit, so `check` reports a runtime error. In a jar of two, it shows how the rule breaks in one step: Ana takes one cookie and suddenly has two. `induct` says `NOT PROVED`. This time the problem is real, which is why it helps to run `check` first.
+2. Only `check`, which now tries two more jars. `induct` had already covered them.
+
+</details>
+
+## Next
+
+So far the jar was only a model. [Bind your code](../connect/bind.mdx) connects it to a jar in a real program.
+
+Full details: [every command](../command-line.md), and [proofs for every size](../generated/induction.md) with more examples and what a proof cannot cover yet.

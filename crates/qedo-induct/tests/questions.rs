@@ -33,7 +33,7 @@ fn questions(src: &str) -> String {
             size: 1,
             ..Limits::default()
         };
-        let result = prove(src, &parsed.model, limits, &mut ask);
+        let result = prove(src, &parsed.model, limits, &mut ask, &mut |_, _| true);
         if let Err((why, line)) = result.unwrap() {
             return format!("line {line}: {why}");
         }

@@ -134,8 +134,97 @@ impl Ty {
             // Counted directly, so a huge range still has a size.
             Ty::Range(lo, hi) => Some(if hi < lo { 0 } else { (hi - lo) as u128 + 1 }),
             Ty::Optional(t) => t.cardinality().map(|n| n + 1),
-            _ => self.values().ok().map(|v| v.len() as u128),
+            _ => self.count().ok().map(|n| n as u128),
         }
+    }
+
+    /// How many [`Ty::values`] there are, or the same error, without listing
+    /// them.
+    pub fn count(&self) -> Result<usize, String> {
+        let few = |n: usize| match n > MAX_ENUMERATION {
+            true => Err(format!("has more than {MAX_ENUMERATION} values")),
+            false => Ok(n),
+        };
+        let product = |counts: &mut dyn Iterator<Item = Result<usize, String>>| {
+            let mut all = 1usize;
+            for n in counts {
+                all = few(all.saturating_mul(n?))?;
+            }
+            Ok::<_, String>(all)
+        };
+        Ok(match self {
+            Ty::Bool => 2,
+            Ty::Int => return Err("is unbounded".into()),
+            Ty::Range(lo, hi) if hi < lo => 0,
+            Ty::Range(lo, hi) => {
+                // On a computer with 32 bits, a `usize` holds less than this.
+                let more = usize::try_from(hi.saturating_sub(*lo)).unwrap_or(usize::MAX);
+                few(more.saturating_add(1))?
+            }
+            Ty::OneOf(s) => s.len(),
+            Ty::Union(variants) => {
+                let mut sum = 0;
+                for (_, fields) in variants.iter() {
+                    sum = few(sum + product(&mut fields.iter().map(|(_, t)| t.count()))?)?;
+                }
+                sum
+            }
+            Ty::Record(fields) => product(&mut fields.iter().map(|(_, t)| t.count()))?,
+            Ty::Tuple(ts) => product(&mut ts.iter().map(Ty::count))?,
+            Ty::Set(t) => match t.count()? {
+                n @ 0..=16 => 1 << n,
+                _ => return few(usize::MAX),
+            },
+            Ty::List(t, max) => {
+                let n = t.count()?;
+                let (mut sum, mut longest) = (1usize, 1usize);
+                for _ in 0..*max {
+                    longest = longest.saturating_mul(n);
+                    sum = few(sum.saturating_add(longest))?;
+                    if longest == 0 {
+                        break;
+                    }
+                }
+                sum
+            }
+            Ty::Map(k, t) => {
+                let (keys, n) = (k.count()?, t.count());
+                product(&mut std::iter::repeat_n(n, keys))?
+            }
+            Ty::Optional(t) => t.count()?.saturating_add(1),
+            Ty::Actor { copies, .. } => *copies as usize,
+        })
+    }
+
+    /// How many values the largest of its values has at most, with those inside
+    /// of others. Fails where [`Ty::count`] does.
+    pub fn largest(&self) -> Result<usize, String> {
+        let all = |parts: &mut dyn Iterator<Item = &Ty>| {
+            let mut sum = 1usize;
+            for t in parts {
+                sum = sum.saturating_add(t.largest()?);
+            }
+            Ok::<_, String>(sum)
+        };
+        Ok(match self {
+            Ty::Bool | Ty::Int | Ty::Range(..) | Ty::OneOf(_) | Ty::Actor { .. } => 1,
+            Ty::Union(variants) => {
+                let mut most = 1;
+                for (_, fields) in variants.iter() {
+                    most = most.max(all(&mut fields.iter().map(|(_, t)| t))?);
+                }
+                most
+            }
+            Ty::Record(fields) => all(&mut fields.iter().map(|(_, t)| t))?,
+            Ty::Tuple(ts) => all(&mut ts.iter())?,
+            Ty::Set(t) => t.count()?.saturating_mul(t.largest()?).saturating_add(1),
+            Ty::List(t, max) => max.saturating_mul(t.largest()?).saturating_add(1),
+            Ty::Map(k, t) => {
+                let one = k.largest()?.saturating_add(t.largest()?);
+                k.count()?.saturating_mul(one).saturating_add(1)
+            }
+            Ty::Optional(t) => t.largest()?,
+        })
     }
 
     /// Every value of the type, in order. Fails for `int` and for types with
@@ -677,6 +766,57 @@ mod tests {
         assert_eq!(at_limit.values().map(|v| v.len()), Ok(MAX_ENUMERATION));
         let over = Ty::List(Box::new(Ty::Range(0, n)), 1);
         assert!(over.values().is_err());
+    }
+
+    #[test]
+    fn counting_agrees_with_listing() {
+        let boxed = |ty: &Ty| Box::new(ty.clone());
+        let limit = MAX_ENUMERATION as i64;
+        let small = [
+            Ty::Bool,
+            Ty::Int,
+            Ty::Range(0, -1),
+            Ty::Range(-3, 5),
+            Ty::Range(1, 16),
+            Ty::Range(0, 16),
+            Ty::Range(0, limit),
+            Ty::Range(i64::MIN, i64::MAX),
+            Ty::OneOf(match Value::set([int(1), Value::None]) {
+                Value::Set(values) => values,
+                _ => unreachable!(),
+            }),
+            Ty::Actor {
+                actor: 0,
+                copies: 3,
+            },
+        ];
+        let mut all = small.to_vec();
+        all.push(Ty::Range(1, limit));
+        all.extend([(4, 4), (4, 3), (4, 1)].map(|(lo, hi)| Ty::Range(lo, hi)));
+        for a in &small {
+            all.push(Ty::Set(boxed(a)));
+            all.push(Ty::Optional(boxed(a)));
+            all.extend((0..=5).map(|max| Ty::List(boxed(a), max)));
+            for b in &small {
+                all.push(Ty::Tuple(vec![a.clone(), b.clone()]));
+                all.push(Ty::Map(boxed(a), boxed(b)));
+                all.push(Ty::Record(Arc::new(vec![(0, a.clone()), (1, b.clone())])));
+                let one = (0, vec![(0, a.clone())]);
+                let two = (2, vec![(0, b.clone()), (1, b.clone())]);
+                all.push(Ty::Union(Arc::new(vec![one, (1, vec![]), two])));
+            }
+        }
+        let nested = [&all[12], &all[20], all.last().unwrap()].map(|t| Ty::Set(boxed(t)));
+        all.extend(nested);
+        for ty in &all {
+            let listed = ty.values().map(|values| values.len());
+            assert_eq!(ty.count(), listed, "{ty:?}");
+        }
+        // A number of keys or places that would take long to go through.
+        let empty = Ty::Range(0, -1);
+        assert_eq!(Ty::List(boxed(&empty), usize::MAX).count(), Ok(1));
+        let one = Ty::Map(boxed(&Ty::Range(1, 20)), boxed(&Ty::Bool));
+        assert_eq!(one.count(), Ok(MAX_ENUMERATION));
     }
 
     #[test]

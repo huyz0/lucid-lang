@@ -9,6 +9,9 @@ use crate::ir::Event;
 use crate::value::Value;
 use std::io::{self, Read, Write};
 
+/// The name of a checkpoint in the directory of its run.
+pub const FILE: &str = "checkpoint.bin";
+
 /// The first bytes of a checkpoint (the last byte is the format version).
 pub const MAGIC: &[u8; 8] = b"QEDOCHK\x05";
 

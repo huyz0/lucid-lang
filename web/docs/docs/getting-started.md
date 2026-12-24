@@ -4,7 +4,7 @@ slug: /getting-started
 
 # Get started
 
-In a few minutes you will read a small model, find its bug and fix it. You can do all of it in the browser.
+In a few minutes you will read a small model, find its bug and fix it. You can do all of it in the browser. Is this your first model ever? [Your first file](learn/first-file.mdx) starts even simpler, with a jar of cookies.
 
 ## Read a model
 
@@ -84,7 +84,7 @@ cargo install --git https://github.com/huyz0/qedo qedo-checker
 qedo check road-crossing.qed
 ```
 
-It exits with 0 when every rule holds and 1 when one fails. [Checking models](generated/checking.md) lists the other results.
+It exits with 0 when every rule holds and 1 when one fails. [Command line](command-line.md) lists the other results and commands.
 
 AI coding agents can learn Qedo from a skill:
 
@@ -94,11 +94,12 @@ npx skills add huyz0/qedo
 
 ## Where to go next
 
+- [Your first file](learn/first-file.mdx) starts from the very beginning, with a jar of cookies.
 - [Examples](generated/examples.md) has complete models, from a lock to two-phase commit.
 - [Language reference](generated/language.md) describes every type, operator and statement.
 - [Properties](generated/properties.md) shows how to say "always", "eventually" and "leads to".
 - [Views and colours](generated/views.md) makes large state graphs easier to read in Studio.
-- [Checking real code](generated/real-code.md) compares your program with its model.
+- [Bind your code](connect/bind.mdx) connects a model to your program, and lets Qedo write tests for it.
 - [Use Qedo with AI](ai.md) teaches your coding agent to write and check models.
 
 Qedo is at version 0.0.1. The language and the command line may still change.
