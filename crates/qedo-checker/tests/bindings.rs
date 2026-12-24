@@ -809,6 +809,7 @@ fn types_and_methods_that_do_not_fit_are_refused_with_advice() {
         ),
         ("rs", "struct Jar<'a>(&'a str);", "Jar has type or lifetime parameters"),
         ("kt", "class Jar<T>", "Jar has type or lifetime parameters"),
+        ("ts", "class Jar<T> {}", "Jar has type or lifetime parameters"),
         (
             "go",
             "type Jar struct{}\nfunc (j *Jar) put(k int) Coin { panic(0) }",

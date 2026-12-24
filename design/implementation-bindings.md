@@ -140,8 +140,8 @@ The existing handwritten Adapter API remains available.
 The host name in the model directive replaces `Bank` in the generated name.
 Add `// @qedo.package bank` for the TypeScript sibling module `./bank`. Go, Java
 and Kotlin adapters use the package of the file that declares the type, unless
-`// @qedo.package` names another. A type in Go, Kotlin or Rust cannot have type
-parameters. Rust uses the surrounding
+`// @qedo.package` names another. A type in Go, Kotlin, Rust or TypeScript cannot have type
+parameters, except those with defaults. Rust uses the surrounding
 module. The Rust test crate needs `serde_json` and `qedo-trace`. TypeScript imports the public types of `@qedo/trace`, and its function `arg` for
 actions with parameters, so the package must also resolve when the tests run. The examples map this import
 to the workspace source for testing before a package build.

@@ -129,7 +129,7 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
     let (host, _) = (None::<Host>, code);
     let shown = host.is_some();
     let host = host.unwrap_or_default();
-    if host.generic && matches!(lang, "go" | "rs" | "kt") {
+    if host.generic && lang != "java" {
         return Err(format!(
             "{} has type or lifetime parameters. Bind a type without them, such as a small one that holds it",
             c.host
