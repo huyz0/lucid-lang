@@ -122,6 +122,16 @@ fn reject_invalid_and_stale_bindings() {
             "reset: reset\nignore: ",
             "invalid or duplicate attachment field ignore",
         ),
+        (
+            "reset: reset",
+            "reset: reset\nfield.alice: money()",
+            "invalid or duplicate attachment field field.alice",
+        ),
+        (
+            "reset: reset",
+            "reset: reset\nfield.alice(): money",
+            "invalid or duplicate attachment field field.alice()",
+        ),
         ("source: Bank.java", "", "missing attachment"),
         ("action.Teller.transfer: pay", "", "expected actions"),
     ] {
