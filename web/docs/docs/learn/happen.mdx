@@ -36,7 +36,7 @@ expect "nobody gets a tummy ache": always ache == {}
 
 Then read what it does, line by line:
 
-1. `when jar >= n`: it can only happen if there are enough cookies.
+1. `when jar >= n`: it can only happen if there are enough cookies. `>=` means “at least”.
 2. `jar -= n` and `eaten[who] += n`: the cookies move from the jar to the kid.
 3. `if eaten[who] > 2:` asks a question. The line that belongs to it happens only when the answer is yes.
 
@@ -57,7 +57,7 @@ The lines run from top to bottom, and each one sees what the lines before it did
 
 </div>
 
-Ana took one cookie, and then two more. Let’s stop that before it happens:
+Ana took one cookie, and then two more. Let’s stop that before it happens. `<=` means “at most”:
 
 ```qedo title="tummy-ache.qed" {10}
 model "Tummy ache"
@@ -118,6 +118,6 @@ After an `if` you can write `else:` for what happens otherwise.
 
 ## Next
 
-All our rules said `always`. There are other kinds: [saying what must be true](true.mdx).
+Most of our rules said `always`. There are other kinds: [saying what must be true](true.mdx).
 
 Full details: [actions](../generated/language.md#actions) and [everything you can write in one](../generated/language.md#statements-in-an-action-handler-or-process-step).

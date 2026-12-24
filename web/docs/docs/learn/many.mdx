@@ -14,42 +14,42 @@ What could go wrong?
 ```qedo title="two-quick-kids.qed"
 model "Two quick kids"
 
-var jar: 0..3 = 3
+var label: 0..3 = 3
 
 actor Kid count 2:
     var seen: 0..3 = 0
     var eaten: 0..1 = 0
 
     process:
-        seen = jar
+        seen = label
         then take
-        jar = seen - 1
+        label = seen - 1
         eaten = 1
 
-expect "no cookie goes missing": always jar + (sum k in Kid: k.eaten) == 3
+expect "the label is right": always label + (sum k in Kid: k.eaten) == 3
 ```
 
-There are four new words:
+`label` is the number on the label. The other new parts are:
 
 - `actor Kid count 2` makes two kids that do the same things. They are called `Kid[1]` and `Kid[2]`.
 - A `var` inside the actor belongs to one kid. Each has its own `seen` and its own `eaten`.
 - `process` lists what a kid does, one thing after another.
-- `then` ends a step, and `take` is the name of the next one. **Between two steps, somebody else can do something.**
+- `then` ends a step, and `take` is the name of the next one. The first step is always called `start`. **Between two steps, somebody else can do something.**
 
-So a kid first reads the label: `seen = jar`. Later it takes a cookie, and writes one less than it saw: `jar = seen - 1`.
+So a kid first reads the label: `seen = label`. Later it takes a cookie, and writes one less than it saw: `label = seen - 1`.
 
-The rule adds up all the cookies. `sum k in Kid: k.eaten` is what all the kids have eaten together.
+The rule adds the number on the label and the cookies that were eaten. That must always be 3. `sum k in Kid: k.eaten` is what all the kids have eaten together.
 
 ## The label is wrong
 
 <div className="story">
 
 ```text
-✗ "no cookie goes missing" fails after 4 steps:
-  0. initial state: jar = 3, Kid[1].seen = 0, Kid[1].eaten = 0, Kid[1] is at start, Kid[2].seen = 0, Kid[2].eaten = 0, Kid[2] is at start
+✗ "the label is right" fails after 4 steps:
+  0. initial state: label = 3, Kid[1].seen = 0, Kid[1].eaten = 0, Kid[1] is at start, Kid[2].seen = 0, Kid[2].eaten = 0, Kid[2] is at start
   1. Kid[1] ran step start: Kid[1].seen = 3, Kid[1] is at take
   2. Kid[2] ran step start: Kid[2].seen = 3, Kid[2] is at take
-  3. Kid[1] ran step take: jar = 2, Kid[1].eaten = 1, Kid[1] is done
+  3. Kid[1] ran step take: label = 2, Kid[1].eaten = 1, Kid[1] is done
   4. Kid[2] ran step take: Kid[2].eaten = 1, Kid[2] is done
 ```
 
@@ -66,22 +66,22 @@ The trouble starts when somebody gets in between reading and writing. So do both
 ```qedo title="two-quick-kids.qed" {9}
 model "Two quick kids"
 
-var jar: 0..3 = 3
+var label: 0..3 = 3
 
 actor Kid count 2:
     var eaten: 0..1 = 0
 
     process:
-        jar -= 1
+        label -= 1
         eaten = 1
 
-expect "no cookie goes missing": always jar + (sum k in Kid: k.eaten) == 3
+expect "the label is right": always label + (sum k in Kid: k.eaten) == 3
 ```
 
 <div className="story">
 
 ```text
-✓ "no cookie goes missing" holds
+✓ "the label is right" holds
 ✓ no runtime errors
 ✓ no deadlock
 ```
@@ -90,12 +90,14 @@ expect "no cookie goes missing": always jar + (sum k in Kid: k.eaten) == 3
 
 A real program can use a **lock** for this: one kid holds the jar, and the other waits until it is free.
 
+You may miss a `done when`. These models need none: a kid that has reached the end of its `process` is done, and when everybody is done, that is a good ending.
+
 ## Try it yourself
 
 Use the first model.
 
 1. Let three kids at the jar, with `count 3`. Does Qedo need more steps to find the race?
-2. Let a kid look first: put `when jar > 0` before `seen = jar`. Does it help?
+2. Let a kid look first: put `when label > 0` before `seen = label`. Does it help?
 
 <details>
 <summary>Answers</summary>

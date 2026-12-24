@@ -77,6 +77,8 @@ Caught! The lid opens, a lemon cookie disappears, and `lemon` is in the bag.
 | some of them, in no order     | `var tried: set of Flavour = {}`       | the flavours that Ana has tried  |
 | some of them, in order        | `var next: list of Flavour max 3 = []` | which cookies to bake next       |
 
+`[]` is an empty list, and `max 3` means that it has room for three.
+
 Remember only what matters. Qedo looks at every state, so each extra `var` gives it more to do. Small numbers help too: a rule that breaks with 1000 cookies often breaks with 3 as well.
 
 ## When you don’t know
@@ -96,6 +98,8 @@ done when cookies == 0
 
 expect "there is a cookie at the start": cookies > 0
 ```
+
+`done when cookies == 0` says that an empty jar is a good ending, so Qedo doesn’t call it a deadlock.
 
 A rule without `always` is only about the start. This one fails at once, because one of the jars is empty:
 
