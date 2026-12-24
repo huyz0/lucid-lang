@@ -3,6 +3,14 @@
 
 use qedo_induct::{prove, Answer, Limits, Verdict};
 
+/// Models with up to one of everything.
+fn small() -> Limits {
+    Limits {
+        size: 1,
+        ..Limits::default()
+    }
+}
+
 /// Why the steps are not covered, for a simpler model with this condition and
 /// this meaning of `Boss`, which is `own` there. Another constant is always of
 /// another kind in the detailed model.
@@ -28,7 +36,7 @@ action Go:
     let parsed = qedo_core::refine::parse(&detailed, Some(&load));
     assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
     let mut ask = |scripts: &[String]| Ok(vec![Answer::Sat(String::new()); scripts.len()]);
-    let report = prove(&detailed, &parsed.model, Limits { size: 1 }, &mut ask);
+    let report = prove(&detailed, &parsed.model, small(), &mut ask);
     let report = report.unwrap().unwrap();
     let mut rules = report.rules.into_iter();
     let step = rules.find(|r| r.name.starts_with("each step")).unwrap();
@@ -153,7 +161,7 @@ expect \"r\": always {rule}
         let parsed = qedo_core::parse(&src);
         assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
         let mut ask = |scripts: &[String]| Ok(vec![Answer::Sat(String::new()); scripts.len()]);
-        let report = prove(&src, &parsed.model, Limits { size: 1 }, &mut ask);
+        let report = prove(&src, &parsed.model, small(), &mut ask);
         let report = report.unwrap().unwrap();
         let mut rules = report.rules.iter();
         let rule = rules.find(|r| r.name == "r").unwrap();
@@ -278,7 +286,7 @@ actor C count 2:
         };
         Ok(vec![one; scripts.len()])
     };
-    let report = prove(&detailed, &parsed.model, Limits { size: 1 }, &mut ask);
+    let report = prove(&detailed, &parsed.model, small(), &mut ask);
     let rules = report.unwrap().unwrap().rules;
     assert_eq!(rules[0].verdict, Verdict::Proved);
     let why = "induction does not support an expression that gets this long yet (line 22)";
