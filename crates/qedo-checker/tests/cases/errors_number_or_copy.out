@@ -13,7 +13,7 @@ error: these can never be equal: the left side is int, the right side is P
    |
 14 |         if i == holder:
    |            ^^^^^^^^^^^
-error: these can never be equal: the left side is {P[1], P[2]}, the right side is 0..5
+error: these can never be equal: the left side is P, the right side is 0..5
   --> 18:12
    |
 18 |         if q == x:

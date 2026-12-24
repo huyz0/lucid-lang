@@ -47,7 +47,7 @@ If you used the repository before this release, these names, results and rules c
 - `x.lo = 1` or `x[0] = 1`, where the type of `x` is a constant set of records, tuples, lists or maps, is now allowed when the whole new value is in the set. It used to look for the 1 itself in the set, so it reported errors that were none, and a set such as `{Cfg { lo: 0 }, 3}` let `x.lo = 3` pass.
 - A constant set of copies, as in `const Some = {A[red]}`, can now be a type when `A` is an `actor A in S`. A set of tuples, lists, sets or maps with elements of `S` now takes copies inside such values too, as `S` itself does.
 - A message that names a copy of an `actor A in S` only by its element, as in `on Hi(red) from net`, `S sends Hi(from: red)`, `case red:` or `ignore red`, now matches the copy `A[red]`. It never matched, so the handler never ran and `never` rules held whatever was sent.
-- A `match` on the name of a `pick` or `for`, or on a parameter of an action, with a case for every value is now complete, as for a variable. When every case ended in `then`, a `when` after it was an error, and a loop took one more step that did nothing.
+- A `match` on a parameter of an action, or on the name of a `pick` or `for` that goes through a type, a constant or a variable, with a case for every value is now complete, as for a variable. When every case ended in `then`, a `when` after it was an error, and a loop took one more step that did nothing.
 
 ### Mistakes that are now errors
 
@@ -56,7 +56,7 @@ If you used the repository before this release, these names, results and rules c
 - `was` and `last step is` where only one state is looked at: `always possible`, `conserved`, `assume`, `done when`, `explore only where`.
 - A name from one event of a pattern that is used in another, as `k` in `never (A receives Hi(n: k) then A receives Hi(n: k))`, and a name that is set twice in one event. The values were never compared.
 - A message that compares a copy of an actor with a number, as in `never (A[p] sends Hi(from: p))`. Write `Hi(from: A[p])`. For the values of `for each` it is a note, because others may fit. In a monitor, `if p == holder:` with such a `p` and a copy `holder` is an error too.
-- A number compared with a copy of an actor through a parameter of a `def`, or a name of a `for` or `pick`: `def mine(p: 1..2) = p == holder`. It was false for every number, without a word. A step that the actor of such a name does not have (`p.Hop`, `p is at label`) is an error too.
+- A number compared with a copy of an actor through a parameter of a `def` or an action, or a name of a `for` or `pick`: `def mine(p: 1..2) = p == holder`. It was false for every number, without a word. A step that the actor of a parameter does not have (`p.Hop`, `p is at label`) is an error too.
 - A monitor that changes a variable of an actor copy (`P[1].x = 1`), or that uses `send`, `broadcast` or `spawn`.
 - A constant that `check:` sweeps twice. Only the values given last were used.
 - A timer whose range has no 0 (`timer t: 1..3`). It counted down to 0 all the same.

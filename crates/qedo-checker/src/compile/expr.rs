@@ -705,6 +705,12 @@ impl Compiler<'_> {
         })
     }
 
+    /// The same, but nothing for a type that may differ between the checked sizes.
+    fn sure_ty_of(&self, cx: &Cx, e: &E) -> Option<Ty> {
+        self.ty_of(cx, e)
+            .or_else(|| self.loose_ty_of(cx, e).filter(|t| !may_vary(t)))
+    }
+
     /// What is wrong with reading `field` of a copy of actor `a`, if anything.
     fn no_such_field(&self, a: u32, field: &str) -> Option<String> {
         let scope = &self.actor_scopes[a as usize];
@@ -725,7 +731,7 @@ impl Compiler<'_> {
 
     /// The actor whose copy `e` is, where it is plain to see.
     fn actor_of(&self, cx: &Cx, e: &E) -> Option<u32> {
-        copies_of(self.loose_ty_of(cx, e)?)
+        copies_of(self.sure_ty_of(cx, e)?)
     }
 
     /// Reports a message, or its `field`, that is compared with the value `v` of
@@ -737,9 +743,10 @@ impl Compiler<'_> {
             // A constant may differ between the checked sizes.
             None => return,
         };
-        let Some(value) = self.loose_ty_of(cx, v) else {
+        let Some(value) = self.sure_ty_of(cx, v) else {
             return;
         };
+        let loose = self.ty_of(cx, v).is_none();
         if types.iter().any(|t| infer::may_equal(&self.m, t, &value)) {
             return;
         }
@@ -750,7 +757,8 @@ impl Compiler<'_> {
             true => copy(a).clone(),
             false => format!("{}[{n}]", copy(a)),
         };
-        let what = types.iter().find_map(|t| {
+        let mut types = types.iter().filter(|t| !(loose && may_vary(t)));
+        let what = types.find_map(|t| {
             let t = infer::present(t.clone());
             match (copies_of(t.clone()), copies_of(value.clone())) {
                 (Some(a), None) if is_number(&value) => Some(format!(
@@ -797,9 +805,21 @@ impl Compiler<'_> {
             let one = |a: &Ty, b: &Ty| copies_of(a.clone()).is_some() && is_number(b);
             differ(a, b) && (one(&l, &r) || one(&r, &l))
         };
-        let never = self
-            .sides(op, l.1, r.1, &|e| self.ty_of(cx, e), &differ)
-            .or_else(|| self.sides(op, l.1, r.1, &|e| self.loose_ty_of(cx, e), &mixed));
+        let known = |e: &E, item: bool| {
+            let ty = self.ty_of(cx, e)?;
+            if item {
+                infer::element_ty(ty)
+            } else {
+                Some(ty)
+            }
+        };
+        let loose = |e: &E, item: bool| {
+            let ty = self.loose_ty_of(cx, e)?;
+            let ty = if item { infer::element_ty(ty)? } else { ty };
+            (matches!(e.k, K::Lit(_)) || !may_vary(&ty)).then_some(ty)
+        };
+        let never =
+            sides(op, l.1, r.1, &known, &differ).or_else(|| sides(op, l.1, r.1, &loose, &mixed));
         if let Some((lt, rt)) = never {
             let m = self.synced();
             let side = |t: &Ty| infer::only(t).map_or_else(|| t.show(m), |v| m.show(&v));
@@ -810,27 +830,6 @@ impl Compiler<'_> {
             );
             self.error(l.1.span.to(r.1.span), msg);
         }
-    }
-
-    /// The types of the two sides of a comparison, if they are `wrong` together.
-    fn sides(
-        &self,
-        op: BinaryOp,
-        l: &E,
-        r: &E,
-        ty_of: &dyn Fn(&E) -> Option<Ty>,
-        wrong: &dyn Fn(&Ty, &Ty) -> bool,
-    ) -> Option<(Ty, Ty)> {
-        let lt = ty_of(l)?;
-        let rt = match (op, &r.k) {
-            (BinaryOp::Eq | BinaryOp::Ne, _) => ty_of(r),
-            // Each item written out must make sense.
-            (_, K::Set(items) | K::List(items)) => {
-                items.iter().filter_map(ty_of).find(|t| wrong(&lt, t))
-            }
-            _ => ty_of(r).and_then(infer::element_ty),
-        }?;
-        wrong(&lt, &rt).then_some((lt, rt))
     }
 
     /// Whether `e` is, or lists, a declared constant or a `for each` value.
@@ -844,6 +843,30 @@ impl Compiler<'_> {
                 items.iter().any(|i| self.is_const(cx, i))
             }
             _ => false,
+        }
+    }
+
+    /// The type of what a `for` or `pick` takes from `domain`, compiled as `d`.
+    pub fn item_ty(&self, cx: &Cx, domain: &ast::Expr, d: &E) -> Option<Ty> {
+        let ty = self.loose_ty_of(cx, d).and_then(infer::element_ty)?;
+        let written = match &domain.kind {
+            ExprKind::Set(_) | ExprKind::List(_) => !self.is_const(cx, domain),
+            ExprKind::Binary { op, .. } => *op == BinaryOp::Range,
+            // All copies of an actor.
+            ExprKind::Name(_) => !self.is_const(cx, domain) && matches!(d.k, K::Lit(_)),
+            _ => false,
+        };
+        // The same for every checked size, unlike in [`may_vary`].
+        match &ty {
+            Ty::OneOf(_) if written && is_number(&ty) => Some(Ty::Int),
+            Ty::OneOf(_) if written => Some(match copies_of(ty.clone()) {
+                Some(actor) => Ty::Actor {
+                    actor,
+                    copies: self.m.actors[actor as usize].copies,
+                },
+                None => ty,
+            }),
+            _ => Some(ty),
         }
     }
 
@@ -1329,6 +1352,28 @@ fn is_place(cx: &Cx, e: &ast::Expr, c: &Compiler) -> bool {
     }
 }
 
+/// The types of the two sides of a comparison, if they are `wrong` together.
+/// `ty_of` gives the type of an expression, or of the items of one.
+fn sides(
+    op: BinaryOp,
+    l: &E,
+    r: &E,
+    ty_of: &dyn Fn(&E, bool) -> Option<Ty>,
+    wrong: &dyn Fn(&Ty, &Ty) -> bool,
+) -> Option<(Ty, Ty)> {
+    let lt = ty_of(l, false)?;
+    let rt = match (op, &r.k) {
+        (BinaryOp::Eq | BinaryOp::Ne, _) => ty_of(r, false),
+        // Each item written out must make sense.
+        (_, K::Set(items) | K::List(items)) => {
+            let mut types = items.iter().filter_map(|i| ty_of(i, false));
+            types.find(|t| wrong(&lt, t))
+        }
+        _ => ty_of(r, true),
+    }?;
+    wrong(&lt, &rt).then_some((lt, rt))
+}
+
 /// Whether all values of a type are numbers.
 fn is_number(t: &Ty) -> bool {
     match t {
@@ -1336,6 +1381,13 @@ fn is_number(t: &Ty) -> bool {
         Ty::OneOf(s) => s.iter().all(|v| matches!(v, Value::Int(_))),
         _ => false,
     }
+}
+
+/// Whether a type is a constant set with numbers or copies. For another of the
+/// checked sizes it may have others.
+fn may_vary(t: &Ty) -> bool {
+    let mixes = |v: &Value| matches!(v, Value::Int(_) | Value::Actor(..));
+    matches!(infer::present(t.clone()), Ty::OneOf(s) if s.iter().any(mixes))
 }
 
 /// The actor of which all values of a type are copies.

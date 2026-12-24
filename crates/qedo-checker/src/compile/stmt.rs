@@ -146,7 +146,8 @@ impl Compiler<'_> {
             StmtKind::Pick { name, domain, .. } => {
                 let d = self.expr(cx, domain);
                 let l = cx.local(&name.name, BindKind::Step);
-                cx.know(&[l], self.loose_ty_of(cx, &d).and_then(infer::element_ty));
+                let item = self.item_ty(cx, domain, &d);
+                cx.know(&[l], item);
                 Self::emit(code, I::Pick(l, d), span);
             }
             StmtKind::If {
@@ -266,7 +267,7 @@ impl Compiler<'_> {
                     .iter()
                     .map(|n| cx.local(&n.name, BindKind::Scoped))
                     .collect();
-                let item = self.loose_ty_of(cx, &d).and_then(infer::element_ty);
+                let item = self.item_ty(cx, domain, &d);
                 let types = match vars.len() {
                     1 => item.map(|t| vec![t]),
                     _ => item.and_then(infer::part_types),
