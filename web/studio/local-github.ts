@@ -10,21 +10,20 @@ import {
   createClient,
   field,
   words,
-  type Problem,
   type Reply,
   type SignIn,
 } from "./local-client.ts";
 import type { Run } from "./local-command.ts";
 
 const renew = "run gh auth login in a terminal";
-const advice: Record<Problem, string> = {
+const advice = {
   // Windows tells only new terminals where a new program is.
   missing:
     "install gh from cli.github.com, run gh auth login, and start Studio again from a new terminal window",
   outdated: "update gh, which is too old for Studio, and " + renew,
-  "signed out": renew,
+  failed: renew,
 };
-const adviceFor = ({ problem }: SignIn) => advice[problem ?? "signed out"];
+const adviceFor = (known: SignIn) => known.advice ?? renew;
 
 export function createGitHub(
   run: Run,
@@ -43,12 +42,11 @@ export function createGitHub(
       "--hostname",
       "github.com",
     ]);
-    if (result === "missing" || result === "outdated")
-      return { problem: result };
-    const value = result === "failed" ? "" : result.output.trim();
+    if (typeof result === "string") return { advice: advice[result] };
+    const value = result.output.trim();
     return /^[\x21-\x7e]+$/.test(value)
       ? { authorization: "Bearer " + value }
-      : { problem: "signed out" };
+      : { advice: renew };
   }
   const { ask, failure, signIn } = createClient({
     site: "GitHub",
@@ -109,7 +107,10 @@ export function createGitHub(
   async function account(signal: AbortSignal): Promise<object> {
     // The person may have signed in, or out, since the last question.
     const known = await signIn(true);
-    if (!known.authorization) return { state: known.problem };
+    if (!known.authorization)
+      return {
+        advice: "To open private repositories, " + adviceFor(known) + ".",
+      };
     const reply = await ask(
       api + "/user",
       "application/vnd.github+json",
@@ -120,7 +121,7 @@ export function createGitHub(
     const login = reply.response.ok
       ? words(field(reply.body, "login"))
       : undefined;
-    return { state: "ready", ...(login ? { login } : {}) };
+    return login ? { login } : {};
   }
 
   return async (path, asked, signal): Promise<Answer> => {

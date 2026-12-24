@@ -36,12 +36,12 @@ Then pick a model. The [Studio guide](generated/studio-guide.md#open-a-github-re
 
 1. Install [`twg`](https://developer.atlassian.com/cloud/twg-cli/). If Studio is running, save your models and stop it.
 2. Open a new terminal window and run `twg login`.
-3. Run `twg setup bitbucket`. It asks for a separate token for Bitbucket, which `twg login` does not give. The token needs to read repositories.
+3. Run `twg setup bitbucket`. It asks for a separate token for Bitbucket, which `twg login` does not give. When you create the token, allow it to read your user (`read:user:bitbucket`, which `twg` checks) and your repositories (`read:repository:bitbucket`).
 4. In the same window, go to the folder `qedo/web/studio` and run `npm start`.
 5. In Studio choose **Repository**, then **Bitbucket**. It says who is signed in.
 6. Enter `workspace/name`, or paste an address from bitbucket.org.
 
-Bitbucket needs this sign-in for public repositories too. Bitbucket Data Center, which companies run themselves, does not work.
+Studio needs this sign-in for public repositories on Bitbucket too. Bitbucket Data Center, which companies run themselves, does not work.
 
 ## Open a repository at the start
 
@@ -58,9 +58,10 @@ npm start -- https://bitbucket.org/workspace/name
 | --- | --- |
 | Install `gh` or `twg` | Follow the steps above. Studio finds a new program only after a start in a new terminal window. |
 | Run `git pull` | Your copy of the source code and the page do not fit together. Save your models, stop Studio, and run `git pull` and `npm start`. If you built Studio yourself, build it again before `npm start`, or delete the folder `web/studio/dist`. |
-| Run `gh auth login` or `twg setup bitbucket` | Do so in another terminal, then choose **Check again**. |
+| Run `gh auth login`, `twg login` or `twg setup bitbucket` | Do so in another terminal, then choose **Check again**. |
 | Update `gh` or `twg` | Install the newest version. Packages of Linux distributions are often old. |
 | No repository that your account can see | Check the name. `gh auth status` shows your accounts, and `gh auth switch` changes to another one. For Bitbucket, `twg setup bitbucket --force` replaces the token. |
+| Bitbucket refuses to show this | The token may not read repositories. Create one that may, and save it with `twg setup bitbucket --force`. |
 | This organization wants you to approve `gh` | Follow the link, approve it and open the repository again. |
 | Studio has stopped | Save your models, run `npm start` again and use the address in the terminal. |
 

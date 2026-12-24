@@ -13,19 +13,23 @@ import {
   createClient,
   field,
   words,
-  type Problem,
   type Reply,
   type SignIn,
 } from "./local-client.ts";
 import type { Run } from "./local-command.ts";
 
-const renew = "run twg setup bitbucket in a terminal";
-const advice: Record<Problem, string> = {
+/** twg keeps the token for Bitbucket apart from its sign-in to Atlassian. */
+const setUp = "run twg setup bitbucket in a terminal";
+/** Without --force, twg keeps a token that Bitbucket still knows. */
+const replace = "run twg setup bitbucket --force in a terminal";
+const advice = {
   // Windows tells only new terminals where a new program is.
   missing:
-    "install Atlassian's twg, run twg setup bitbucket, and start Studio again from a new terminal window",
-  outdated: "update twg, which is too old for Studio, and " + renew,
-  "signed out": renew,
+    "install Atlassian's twg, run twg login and twg setup bitbucket, and start Studio again from a new terminal window",
+  outdated:
+    "update twg, which is too old for Studio, and run twg login and twg setup bitbucket in a terminal",
+  // twg refuses if there is no sign-in to Atlassian, or if it has ended.
+  failed: "run twg login --force and then twg setup bitbucket in a terminal",
 };
 
 /** Each page has 100 files, and Bitbucket counts the pages of an hour. */
@@ -55,15 +59,13 @@ export function createBitbucket(
       process.execPath,
       join(import.meta.dirname, "local-token.js"),
     ]);
-    if (result === "missing" || result === "outdated")
-      return { problem: result };
-    const line =
-      result === "failed" ? "" : /^@@(.*)@@\r?$/m.exec(result.output)?.[1];
+    if (typeof result === "string") return { advice: advice[result] };
+    const line = /^@@(.*)@@\r?$/m.exec(result.output)?.[1];
     const token = field(line ?? "", "token");
     const user = field(line ?? "", "user");
     // twg can be signed in to Atlassian and still have no Bitbucket token.
     if (typeof token !== "string" || !/^[\x21-\x7e]+$/.test(token))
-      return { problem: "signed out" };
+      return { advice: setUp };
     return {
       authorization:
         typeof user === "string" && user
@@ -73,13 +75,9 @@ export function createBitbucket(
   }
   const client = createClient({ site: "Bitbucket", readSignIn, patience });
 
-  const signedOut = ({ problem }: SignIn) =>
-    new Refusal(
-      401,
-      "To open repositories on Bitbucket, " +
-        advice[problem ?? "signed out"] +
-        ".",
-    );
+  const help = (known: SignIn) =>
+    "To open repositories on Bitbucket, " + (known.advice ?? setUp) + ".";
+  const signedOut = (known: SignIn) => new Refusal(401, help(known));
 
   /** Asks only with a sign-in, since Bitbucket turns away most others. */
   async function ask(url: string, signal: AbortSignal, limit?: number) {
@@ -106,7 +104,7 @@ export function createBitbucket(
       return new Refusal(
         401,
         "Bitbucket does not accept the sign-in of twg any more. To renew it, " +
-          renew +
+          replace +
           ".",
       );
     if (status === 429)
@@ -118,7 +116,11 @@ export function createBitbucket(
       const why = words(field(reply.body, "error", "message"));
       return new Refusal(
         403,
-        "Bitbucket refuses to show this" + (why ? ": " + why : "."),
+        "Bitbucket refuses to show this" +
+          (why ? ": " + why.replace(/\.$/, "") : "") +
+          ". For a token that may read repositories, " +
+          replace +
+          ".",
       );
     }
     return client.failure(reply);
@@ -132,19 +134,37 @@ export function createBitbucket(
   /** Who is signed in, for the dialog. */
   async function account(signal: AbortSignal): Promise<object> {
     const known = await client.signIn(true);
-    if (!known.authorization) return { state: known.problem };
+    if (!known.authorization) return { advice: help(known) };
     const reply = await ask(api + "/user", signal);
     if (reply.response.status === 401) throw refusal(reply);
     // A token can be allowed to read repositories, but not the account.
     const login = reply.response.ok
       ? words(field(reply.body, "display_name"))
       : undefined;
-    return { state: "ready", ...(login ? { login } : {}) };
+    return login ? { login } : {};
+  }
+
+  /**
+   * Bitbucket names the next page of a list itself. After a repository was
+   * renamed that has another name, but it is always a list of the same commit.
+   */
+  function isList(url: string, commit: string) {
+    if (!URL.canParse(url, api)) return false;
+    const base = new URL(api);
+    const { origin, pathname } = new URL(url, api);
+    const [, start, found] =
+      /^(.*)\/repositories\/[^/]+\/[^/]+\/src\/([^/]+)\/$/.exec(pathname) ?? [];
+    return (
+      origin === base.origin &&
+      start === base.pathname.replace(/\/$/, "") &&
+      found === commit
+    );
   }
 
   /** Lists all files at a commit, or null if Bitbucket finds that too deep. */
   async function list(
-    start: string,
+    repo: string,
+    commit: string,
     depth: number,
     signal: AbortSignal,
     hidden: Refusal,
@@ -152,8 +172,10 @@ export function createBitbucket(
     const tree: object[] = [];
     let truncated = false;
     let url: unknown =
-      start +
-      "?" +
+      repo +
+      "/src/" +
+      commit +
+      "/?" +
       new URLSearchParams({
         max_depth: String(depth),
         pagelen: "100",
@@ -161,8 +183,7 @@ export function createBitbucket(
       }).toString();
     for (let page = 0; typeof url === "string"; page++) {
       if (page === pages) return { tree, truncated: true };
-      // Bitbucket names the next page itself. It must be one of the same list.
-      if (!url.startsWith(start + "?")) throw unclear();
+      if (!isList(url, commit)) throw unclear();
       const reply = await ask(url, signal);
       const { status, ok } = reply.response;
       if (status === tooDeep) return null;
@@ -240,10 +261,10 @@ export function createBitbucket(
       return { status: 200, body: commit };
     }
     if (path === "tree") {
-      const start = repo + "/src/" + question.commit + "/";
       for (const depth of depths) {
         const found = await list(
-          start,
+          repo,
+          question.commit,
           depth,
           signal,
           hidden("Bitbucket cannot find this version of"),

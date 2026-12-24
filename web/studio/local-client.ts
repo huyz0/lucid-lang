@@ -1,11 +1,11 @@
 // Asks a site that hosts repositories, with the sign-in of its command line.
 import { Refusal } from "./local-api.ts";
 
-export type Problem = "missing" | "outdated" | "signed out";
 export interface SignIn {
   /** The header to send. Without it a site shows only what is public. */
   authorization?: string;
-  problem?: Problem;
+  /** What the person can do to have one, as the end of a sentence. */
+  advice?: string;
 }
 export interface Reply {
   response: Response;

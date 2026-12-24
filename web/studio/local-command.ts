@@ -4,7 +4,10 @@ import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
 
-/** `outdated` is a program that does not know the command yet. */
+/**
+ * `outdated` is a program that does not know the command yet. gh complains
+ * of an unknown flag, and twg of an unknown option.
+ */
 export type Result = { output: string } | "missing" | "outdated" | "failed";
 export type Run = (program: string, args: string[]) => Promise<Result>;
 
@@ -82,7 +85,9 @@ export const run: Run = (program, args) =>
         else if (error.code === "ENOENT") resolve("missing");
         else
           resolve(
-            /^unknown (command|flag)/m.test(complaint) ? "outdated" : "failed",
+            /^(error: )?unknown (command|flag|option)/m.test(complaint)
+              ? "outdated"
+              : "failed",
           );
       },
     );

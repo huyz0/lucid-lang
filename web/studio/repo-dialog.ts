@@ -17,21 +17,10 @@ import { local, privateAdvice } from "./site.ts";
 
 const shown = 200;
 /** The command lines whose sign-in a local Studio uses. */
-const tools: Record<Host, { tool: string; get: string; signIn: string }> = {
-  github: {
-    tool: "gh",
-    get: "install gh from cli.github.com",
-    signIn: "gh auth login",
-  },
-  bitbucket: {
-    tool: "twg",
-    get: "install Atlassian's twg",
-    signIn: "twg setup bitbucket",
-  },
-};
+const tools: Record<Host, string> = { github: "gh", bitbucket: "twg" };
 const sites: Host[] = ["github", "bitbucket"];
 const askingWho = (host: Host) =>
-  "Asking " + tools[host].tool + " who is signed in…";
+  "Asking " + tools[host] + " who is signed in…";
 
 /** The dialog that opens a repository and lists its models. */
 export function installRepos({
@@ -75,7 +64,11 @@ export function installRepos({
         '<p id="repoStatus" role="status"></p><div id="repoModels" hidden><input id="repoFilter" type="search" placeholder="Filter by path" aria-label="Filter by path"><div id="repoList"></div></div></div>',
       () => {
         // Trying a link again still opens all that it names.
-        if (start?.at.host === host && input.value === address) {
+        if (
+          start &&
+          input.value === address &&
+          (!local || start.at.host === host)
+        ) {
           void open(start.at, start.model);
           return;
         }
@@ -92,7 +85,12 @@ export function installRepos({
           );
       },
     );
-    const address = start ? addressOf(start.at) : last ? addressOf(last) : "";
+    const from = start?.at ?? last;
+    const address = from
+      ? // A page that knows only GitHub would take a short address for one there.
+        (local || from.host === "github" ? "" : "bitbucket.org/") +
+        addressOf(from)
+      : "";
     const input = elementOf($("repoAddress"), HTMLInputElement);
     const form = () => (host === "github" ? "owner/name" : "workspace/name");
     function pick(next: Host) {
@@ -129,6 +127,7 @@ export function installRepos({
       item.dataset.host = site;
       item.textContent = hostNames[site];
       item.onclick = () => {
+        if (site === host) return;
         // What is shown belongs to the other site.
         request.abort();
         models.hidden = true;
@@ -147,9 +146,7 @@ export function installRepos({
       if (at.host !== host) {
         if (!local) {
           report(
-            "Studio opens " +
-              hostNames[at.host] +
-              " repositories only on your own computer.",
+            "This page cannot open repositories on " + hostNames[at.host] + ".",
             true,
           );
           return;
@@ -295,35 +292,17 @@ export function installRepos({
     };
     asking.abort();
     const { signal } = (asking = new AbortController());
-    const { tool, get, signIn } = tools[host];
+    const tool = tools[host];
     let text: string;
     try {
-      const { state, login } = await account(host, signal);
+      const { login, advice } = await account(host, signal);
       if (signal.aborted) return;
-      if (state === "ready") {
+      if (!advice) {
         place.textContent =
           "Signed in" + (login ? " as " + login : "") + " with " + tool + ".";
         return;
       }
-      text =
-        (host === "github"
-          ? "To open private repositories, "
-          : "To open repositories on Bitbucket, ") +
-        {
-          // Windows tells only new terminals where a new program is.
-          missing:
-            get +
-            ", run " +
-            signIn +
-            ", and start Studio again from a new terminal window.",
-          outdated:
-            "update " +
-            tool +
-            ", which is too old for Studio, and run " +
-            signIn +
-            " in a terminal.",
-          "signed out": "run " + signIn + " in a terminal.",
-        }[state];
+      text = advice;
     } catch (error) {
       if (signal.aborted) return;
       text = message(error);

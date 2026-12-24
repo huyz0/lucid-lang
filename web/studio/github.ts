@@ -342,10 +342,11 @@ export const linkTo = ({ repo, path }: Origin) =>
   }).toString();
 
 const accountSchema = v.object({
-  state: v.picklist(["ready", "missing", "outdated", "signed out"]),
   login: v.exactOptional(v.string()),
+  /** How to sign in, for someone who is not. */
+  advice: v.exactOptional(v.string()),
 });
-/** Whether the local server is signed in to a site. */
+/** Who the local server is on a site. */
 export async function account(host: Host, signal: AbortSignal) {
   const reply = await request(host + "/account", signal);
   if (!reply.response.ok) throw refusal(reply);

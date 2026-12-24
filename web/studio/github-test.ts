@@ -21,6 +21,21 @@ assert.deepEqual(parseAddress("a/b@v1/x"), { ...at, ref: "v1/x" });
 assert.deepEqual(parseAddress("github.com/a/b"), at);
 assert.deepEqual(parseAddress("https://www.github.com/a/b/"), at);
 assert.deepEqual(parseAddress("https://github.com/a/b/issues/3"), at);
+for (const [view, version] of Object.entries({
+  "tree/v1/x": { rest: ["v1", "x"] },
+  "blame/main/x.qed": { rest: ["main", "x.qed"] },
+  "raw/refs/heads/main/x.qed": { rest: ["refs", "heads", "main", "x.qed"] },
+  "commits/main": { rest: ["main"] },
+  commits: {},
+  tree: {},
+  ["commit/" + commit]: { ref: commit },
+  "releases/tag/v1/x": { ref: "v1/x" },
+  releases: {},
+}))
+  assert.deepEqual(parseAddress("github.com/a/b/" + view), {
+    ...at,
+    ...version,
+  });
 assert.deepEqual(
   parseAddress("https://github.com/a/b/blob/main/my%20specs/x.qed#L3"),
   { ...at, rest: ["main", "my specs", "x.qed"] },
@@ -28,12 +43,32 @@ assert.deepEqual(
 const there = { ...at, host: "bitbucket" };
 assert.deepEqual(parseAddress("a/b", "bitbucket"), there);
 assert.deepEqual(parseAddress("github.com/a/b", "bitbucket"), at);
+assert.deepEqual(parseAddress("Bitbucket.org/a/b@v1/x"), {
+  ...there,
+  ref: "v1/x",
+});
 for (const same of ["bitbucket.org/a/b", "https://me@bitbucket.org/a/b.git"])
   assert.deepEqual(parseAddress(same), there);
-assert.deepEqual(
-  parseAddress("https://bitbucket.org/a/b/src/feature%2Fx/my%20specs/#lines-3"),
-  { ...there, rest: ["feature/x", "my specs"] },
-);
+for (const [view, version] of Object.entries({
+  "src/feature%2Fx/my%20specs/x.qed#lines-3": {
+    rest: ["feature/x", "my specs", "x.qed"],
+  },
+  ["src/" + commit + "/x.qed?at=feature%2Fx"]: { rest: [commit, "x.qed"] },
+  "src/": {},
+  "annotate/main/x.qed": { rest: ["main", "x.qed"] },
+  "raw/main/x.qed": { rest: ["main", "x.qed"] },
+  ["history-node/" + commit + "/x.qed"]: { rest: [commit, "x.qed"] },
+  "branch/feature/x": { ref: "feature/x" },
+  "commits/": {},
+  ["commits/" + commit]: { ref: commit },
+  "commits/branch/feature/x": { ref: "feature/x" },
+  "commits/tag/v1": { ref: "v1" },
+  "pull-requests/7": {},
+}))
+  assert.deepEqual(parseAddress("https://bitbucket.org/a/b/" + view), {
+    ...there,
+    ...version,
+  });
 for (const bad of [
   "",
   "a",
@@ -43,6 +78,9 @@ for (const bad of [
   "https://gitlab.com/a/b",
   "https://github.com.evil.test/a/b",
   "https://github.com/a",
+  "github.com/a",
+  "bitbucket.org/a@x",
+  "git@bitbucket.org:a/b.git",
   "https://github.com/a/%2e%2e%2fuser",
   "https://github.com/a/%zz",
 ])

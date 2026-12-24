@@ -6,8 +6,7 @@ import { chromium } from "playwright-core";
 import { Refusal, type Api } from "./local-api.ts";
 import type { Result } from "./local-command.ts";
 import { commit, fakeGitHub, withServer } from "./local-github-test.ts";
-import { createGitHub } from "./local-github.ts";
-import { createBitbucket } from "./local-bitbucket.ts";
+import { createApi } from "./local-hosts.ts";
 import { fakeBitbucket, signedIn } from "./local-bitbucket-test.ts";
 import { serve } from "./local-server.ts";
 
@@ -33,6 +32,16 @@ const cloud = fakeBitbucket(files);
     await page.setContent(other);
     await page.click("#openRepo");
     await page.locator("#repo").getByText("run git pull").waitFor();
+    // A short address would mean a stranger's repository on GitHub.
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => {
+      location.hash = "#repo=bitbucket.org%2Fa%2Fb%40x";
+    });
+    const refused = page.locator("#repoStatus").getByText("cannot open repos");
+    await refused.waitFor();
+    assert.equal(await page.inputValue("#repoAddress"), "bitbucket.org/a/b@x");
+    await page.click("#repoOpen");
+    await refused.waitFor();
   } finally {
     await browser.close();
   }
@@ -43,23 +52,17 @@ await withServer(answer, (upstream) =>
     let signIn: Result = "failed";
     let slow = 0;
     let trouble: Refusal | undefined;
-    const github = createGitHub(
-      async () => {
-        const answer = signIn;
+    let twg: Result = "failed";
+    const hosts = createApi(
+      async (program) => {
+        const answer = program === "twg" ? twg : signIn;
         await new Promise((resolve) => setTimeout(resolve, slow));
         return answer;
       },
-      { api: upstream },
+      { github: upstream, bitbucket: cloudUpstream },
     );
-    let twg: Result = "failed";
-    const bitbucket = createBitbucket(() => Promise.resolve(twg), {
-      api: cloudUpstream,
-    });
-    const api: Api = (path, asked, signal) => {
-      if (trouble) return Promise.reject(trouble);
-      const [host, question = ""] = path.split("/");
-      return (host === "github" ? github : bitbucket)(question, asked, signal);
-    };
+    const api: Api = (path, asked, signal) =>
+      trouble ? Promise.reject(trouble) : hosts(path, asked, signal);
     const { server, address } = await serve(html, 0, api);
     const browser = await chromium.launch({
       channel: "chrome",
@@ -188,9 +191,7 @@ await withServer(answer, (upstream) =>
         .getByRole("button", { name: "Bitbucket", exact: true })
         .click();
       assert.equal(await page.locator("#repoModels").isVisible(), false);
-      await account
-        .getByText("on Bitbucket, run twg setup bitbucket")
-        .waitFor();
+      await account.getByText("on Bitbucket, run twg login").waitFor();
       await open("a/b");
       await status.getByText("To open repositories on Bitbucket").waitFor();
       twg = signedIn();

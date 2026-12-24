@@ -4,10 +4,8 @@ import http from "node:http";
 import tls from "node:tls";
 import { parseArgs } from "node:util";
 import { parseAddress } from "./address.ts";
-import { Refusal, type Api } from "./local-api.ts";
 import { run } from "./local-command.ts";
-import { createBitbucket } from "./local-bitbucket.ts";
-import { createGitHub } from "./local-github.ts";
+import { createApi } from "./local-hosts.ts";
 import { findPage } from "./local-page.ts";
 import { serve, type Local } from "./local-server.ts";
 
@@ -66,17 +64,7 @@ function useNetworkSettings() {
   }
 }
 
-const hosts = new Map([
-  ["github", createGitHub(run)],
-  ["bitbucket", createBitbucket(run)],
-]);
-const api: Api = async (path, asked, signal) => {
-  const [host, question, ...rest] = path.split("/");
-  const ask = hosts.get(host ?? "");
-  if (!ask || !question || rest.length)
-    throw new Refusal(404, "Studio does not know this question.");
-  return await ask(question, asked, signal);
-};
+const api = createApi(run);
 
 async function start(page: string, port: number | undefined): Promise<Local> {
   try {
