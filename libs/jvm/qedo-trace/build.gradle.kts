@@ -1,12 +1,15 @@
 plugins {
     `java-library`
     jacoco
-    id("info.solidsoft.pitest") version "1.15.0"
+    id("info.solidsoft.pitest") version "1.19.0"
 }
 
 java { withSourcesJar() }
 
-tasks.withType<JavaCompile> { options.release.set(17) }
+tasks.withType<JavaCompile> {
+    options.release.set(17)
+    options.encoding = "UTF-8" // Java 17 takes that of the system.
+}
 
 dependencies {
     // Optional: the SLF4J sink and the JUnit helper need these only if used.
@@ -40,8 +43,8 @@ tasks.check { dependsOn(tasks.jacocoTestCoverageVerification) }
 
 // Mutation testing: `gradle :qedo-trace:pitest`.
 pitest {
-    junit5PluginVersion.set("1.2.1")
-    pitestVersion.set("1.17.1")
+    junit5PluginVersion.set("1.2.3")
+    pitestVersion.set("1.31.1")
     targetClasses.set(listOf("io.github.huyz0.qedo.*"))
     threads.set(2)
     mutationThreshold.set(95)

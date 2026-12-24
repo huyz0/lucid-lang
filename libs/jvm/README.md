@@ -86,4 +86,4 @@ Gradle skips tests when no file that it knows has changed. `--rerun`, directly a
 
 `Runner.run(file) { ... }` returns a `Report` instead, for other test frameworks.
 
-`examples/bank-kotlin` checks a correct bank, one with a lost update and one with an off-by-one guard. Build with `gradle check` (needs Gradle 8); the example's tests need the `qedo` command in `QEDO`.
+`examples/bank-kotlin` checks a correct bank, one with a lost update and one with an off-by-one guard. Build with `gradle check`, on Java 17 or newer and Gradle 8.5 or newer. Java 25 needs Gradle 9.1 or newer. The example's tests need the `qedo` command in `QEDO`.
