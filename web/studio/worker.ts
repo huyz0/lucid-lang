@@ -2,6 +2,7 @@ import { readState, readCheck } from "./checker-data.ts";
 import { atIndex, required } from "./guards.ts";
 import type * as T from "./types.ts";
 import type { TreeRequest } from "./hierarchy.ts";
+import type { DebugAnswer, DebugRequest } from "./debugger.ts";
 export interface ProjectionQuery {
   query: number;
   tree: TreeRequest | null;
@@ -21,6 +22,7 @@ type WorkerInput =
   | WebAssembly.Module
   | string
   | ProjectionQuery
+  | DebugRequest
   | { source: string; files: Files }
   | { id: number; source: string };
 /** What each file that `use` or `refines` names holds, or why it cannot be read. */
@@ -73,12 +75,39 @@ function valueLabel(index: number, start: number, end: number) {
     last = session.group_label(index, end - 1) ?? "";
   return first === last ? first : first + " … " + last;
 }
-function check(source: string, files: Files = {}) {
-  session = new Explorer();
-  activeIndex = undefined;
+/** Knows the files that a model names. */
+function explorer(files: Files) {
+  const session = new Explorer();
   for (const [name, file] of Object.entries(files))
     if ("text" in file) session.provide(name, file.text);
     else session.unavailable(name, file.error);
+  return session;
+}
+// A worker that debugs does nothing else, and has one model.
+let debugged: { session: Explorer; checked: boolean } | undefined;
+function debug({ debug, command, arguments: args, model }: DebugRequest) {
+  let answer: DebugAnswer;
+  try {
+    if (model) {
+      // The runs of a check need its results. A walk does without.
+      if (!debugged || (model.check && !debugged.checked)) {
+        debugged = { session: explorer(model.files), checked: model.check };
+        if (model.check) debugged.session.check(model.source);
+      }
+      debugged.session.debug(model.source);
+    }
+    const { session } = required(debugged, "debugged");
+    const request = JSON.stringify({ seq: debug, command, arguments: args });
+    const messages: unknown = JSON.parse(session.request(request));
+    answer = { debug, messages };
+  } catch (error) {
+    answer = { debug, crash: String(error) };
+  }
+  postMessage(answer);
+}
+function check(source: string, files: Files = {}) {
+  session = explorer(files);
+  activeIndex = undefined;
   const response = readCheck(session.check(source));
   response.models.forEach((model: T.Model, i: number) => {
     const initial = session.initial(i);
@@ -98,6 +127,8 @@ onmessage = ({ data }: MessageEvent<WorkerInput>) => {
   }
   if (typeof data === "string") {
     check(data);
+  } else if ("debug" in data) {
+    debug(data);
   } else if ("files" in data) {
     check(data.source, data.files);
   } else if ("query" in data) {

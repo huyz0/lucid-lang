@@ -86,6 +86,7 @@ import {
 } from "./github.ts";
 import { installRepos } from "./repo-dialog.ts";
 import { installBindings } from "./bindings.ts";
+import { createDebugger, hasRun } from "./debugger.ts";
 import type { Files } from "./worker.ts";
 import bytes from "./pkg/qedo_wasm_viz_bg.wasm?binary";
 const checkerModule = new WebAssembly.Module(bytes);
@@ -178,6 +179,9 @@ import {
   FolderGit2,
   ExternalLink,
   Link,
+  Bug,
+  SkipBack,
+  SkipForward,
 } from "lucide";
 const icons = {
   Lightbulb,
@@ -234,6 +238,9 @@ const icons = {
   FolderGit2,
   ExternalLink,
   Link,
+  Bug,
+  SkipBack,
+  SkipForward,
 };
 export function $<K extends keyof Controls>(id: K): Controls[K];
 export function $(id: string): HTMLElement;
@@ -305,6 +312,8 @@ $("help").onclick = () => {
       ["Rename symbol", renameKeys],
       ["Next / previous problem", "F8 / Shift F8"],
       ["Quick fixes", "Alt Enter / Ctrl ."],
+      ["Set or remove a breakpoint", "F9"],
+      ["Step / step back in the debugger", "F10 / Alt F10"],
       ["Undo", "Ctrl Z"],
       ["Fold or unfold block", mac ? "⌘ ⌥ [ / ]" : "Ctrl Shift [ / ]"],
       ["Fold or unfold all", mac ? "⌃ ⌥ [ / ]" : "Ctrl Alt [ / ]"],
@@ -385,6 +394,11 @@ const builder = createBuilder({
   },
 });
 function building(on: boolean) {
+  if ($("preview").classList.contains("debugging")) {
+    $("preview").classList.remove("debugging");
+    $("debugTab").classList.remove("active");
+    debug.hidden();
+  }
   $("preview").classList.toggle("building", on);
   $("buildTab").classList.toggle("active", on);
   if (on) {
@@ -397,6 +411,21 @@ function building(on: boolean) {
 $("buildTab").onclick = () => {
   building(true);
 };
+/** Shows the tab of the debugger. */
+function debugging() {
+  building(false);
+  stop();
+  $("preview").classList.add("debugging");
+  for (const id of ["graph", "inspect"]) $(id).classList.remove("active");
+  $("debugTab").classList.add("active");
+  // The code of a step of a replay is not that of the debugger.
+  $("linkedSource").hidden = true;
+  editor.highlight(null);
+}
+$("debugTab").onclick = () => {
+  debugging();
+  debug.shown();
+};
 const editor = createEditor(
   $("editor"),
   (text) => {
@@ -406,7 +435,11 @@ const editor = createEditor(
     delay = setTimeout(validate, 550);
   },
   $("cursor"),
-  builder.follow,
+  (pos, clicked, fallback) => {
+    // A click in the code does not leave the debugger.
+    const debugging = $("preview").classList.contains("debugging");
+    if (!debugging) builder.follow(pos, clicked, fallback);
+  },
   followOutline,
   icon,
   validate,
@@ -414,17 +447,25 @@ const editor = createEditor(
     reviewFixes(api, hits, scope, modal, dialog);
   },
   toast,
+  () => {
+    debug.breakpointsChanged();
+  },
 );
 $("fixAll").onclick = () => {
   editor.fixAll();
 };
 function open(file: Draft) {
   editingPoints = false;
+  // The mark of a step does not stay in the draft.
+  debug.end();
   current.state = editor.state;
   activate(file);
 }
 function activate(file: Draft) {
   current = file;
+  // A replay shows itself.
+  if (file.report && $("preview").classList.contains("debugging"))
+    building(false);
   editor.set(file.source, file.state ?? undefined);
   list();
   validate();
@@ -1038,7 +1079,26 @@ const sourceBindings = installBindings({
     editor.revealLine(line);
   },
 });
+// What the last check read, for the debugger.
+let checkedFiles: Files = {};
+const debug = createDebugger({
+  $,
+  icon,
+  source: () => current.source,
+  files: () => checkedFiles,
+  createWorker,
+  show: debugging,
+  breakpoints: () => editor.breakpoints,
+  place: (items) => {
+    editor.placeBreakpoints(items);
+  },
+  mark: (line) => {
+    editor.markStep(line);
+  },
+});
 function invalidate() {
+  debug.sync(null);
+  checkedFiles = {};
   large = null;
   $("linkedSource").hidden = true;
   $("linkedSource").replaceChildren();
@@ -1079,6 +1139,7 @@ function errors(items: T.Diagnostic[]) {
     "<small>Resolve diagnostics to view the graph.</small>";
   setIssues(items);
   addDiagnostics($("results"), items);
+  debug.sync([]);
 }
 function addDiagnostics(container: HTMLElement, items: T.Diagnostic[]) {
   const issues = new Map(editor.issues.map((issue) => [issue.source, issue]));
@@ -1225,7 +1286,9 @@ function validate({ layout }: { layout?: Resume } = {}) {
     return;
   }
   void modelFiles(origin, source).then((files) => {
-    if (worker === active) run({ source, files });
+    if (worker !== active) return;
+    checkedFiles = files;
+    run({ source, files });
   });
 }
 /** Reads the files that `use` and `refines` name from the repository. */
@@ -1386,6 +1449,19 @@ function showModel(m: T.Model, resume?: Resume) {
           "<p>" + esc(reason || "Checker verdict — " + verdict) + "</p>",
         );
     };
+    const stepButton = () => {
+      const step = document.createElement("button");
+      step.innerHTML = icon("Bug") + "Debug";
+      step.title =
+        `Step through the run that ${bad ? "breaks" : "shows"} ` + name;
+      step.onclick = () => {
+        void debug.begin({
+          model: models.indexOf(m),
+          result: c.results.indexOf(result),
+        });
+      };
+      return step;
+    };
     if ((bad || unknown) && prop?.line)
       issues.push({
         ...prop,
@@ -1394,7 +1470,7 @@ function showModel(m: T.Model, resume?: Resume) {
       });
     if (bad && prop?.line) {
       const group = document.createElement("div");
-      group.className = "failedCheck";
+      group.className = "checkRow";
       row.onclick = () => {
         editor.revealLine(prop.line);
       };
@@ -1406,13 +1482,19 @@ function showModel(m: T.Model, resume?: Resume) {
         name;
       details.onclick = inspectResult;
       group.append(row, details);
+      if (hasRun(result)) group.append(stepButton());
       $("results").append(group);
     } else {
       row.onclick = () => {
         if (prop) editor.jump(prop.line);
         inspectResult();
       };
-      $("results").append(row);
+      if (hasRun(result)) {
+        const group = document.createElement("div");
+        group.className = "checkRow";
+        group.append(row, stepButton());
+        $("results").append(group);
+      } else $("results").append(row);
     }
   }
   setIssues(issues);
@@ -1445,8 +1527,11 @@ function showModel(m: T.Model, resume?: Resume) {
       return row;
     });
     $("results").prepend(...buttons);
-    atIndex(buttons, 0).click();
+    // Another check of the same model does not leave the debugger.
+    if ($("preview").classList.contains("debugging")) reset(null, resume ?? {});
+    else atIndex(buttons, 0).click();
   } else reset(null, resume ?? {});
+  debug.sync(models, models.indexOf(m));
 }
 function reset(run: T.Trace | null = null, resume?: Partial<Resume>) {
   if (!model) return;
@@ -1488,7 +1573,7 @@ function move(dir: number) {
   render();
 }
 function render(modelSnapshot = model) {
-  const visible = !$("preview").classList.contains("building");
+  const visible = !$("preview").matches(".building, .debugging");
   $("graph").classList.toggle("active", visible && !inspecting);
   $("inspect").classList.toggle("active", visible && inspecting);
   const model = modelSnapshot;
@@ -1523,10 +1608,12 @@ function render(modelSnapshot = model) {
   const action =
     frame?.action ??
     model.units[frame?.unit ?? -1]?.name.replace(/\[[^\]]+\]/g, "");
-  showSource($("linkedSource"), report, action, frame, editor);
-  if (frame && action && $("linkedSource").hidden)
-    followAction(editor, action, frame.roles?.[0]);
-  if (frame && !action) editor.highlight(null);
+  if (!$("preview").classList.contains("debugging")) {
+    showSource($("linkedSource"), report, action, frame, editor);
+    if (frame && action && $("linkedSource").hidden)
+      followAction(editor, action, frame.roles?.[0]);
+    if (frame && !action) editor.highlight(null);
+  }
   if (trace && graph)
     selected = graph.states.findIndex(
       (s) => JSON.stringify(s) === JSON.stringify(state),

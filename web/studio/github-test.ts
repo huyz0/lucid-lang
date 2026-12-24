@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { Page, Route } from "playwright-core";
+import { testWalkWithFiles } from "./debugger-test.ts";
 import {
   linkTo,
   modelFolders,
@@ -254,6 +255,15 @@ export async function testRepositories(page: Page) {
     1,
   );
 
+  // The debugger reads the same files.
+  await page.click("#debugTab");
+  const panel = page.locator("#debugger");
+  await panel.getByRole("button", { name: "Choose every step" }).click();
+  await panel.locator("[data-command=next]").click();
+  await panel.locator(".debugHead b").getByText("1. Up").waitFor();
+  await panel.locator("[data-command=stop]").click();
+  await page.click("#buildTab");
+
   // The list is still there, and an edited model is not replaced.
   await page.click("#editor .cm-content");
   await page.keyboard.press("Control+Home");
@@ -507,6 +517,7 @@ export async function testRepositories(page: Page) {
     "/a/b/" + commit + "/specs/lib/counter.qed",
     "/a/b/" + commit + "/specs/simple.qed",
   ]);
+  await testWalkWithFiles(page);
 
   // A newer link wins over a repository that is still loading.
   let release = () => {};
