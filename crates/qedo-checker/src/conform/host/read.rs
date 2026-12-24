@@ -1363,7 +1363,7 @@ mod tests {
     fn passed(lang: &str, params: &str, call: &str) -> Result<String, String> {
         let src = match lang {
             "go" => {
-                format!("type A interface {{ m({params}) }}; type Coins int; type Box struct{{}}; type Clock interface {{ Now() int }}")
+                format!("type A interface {{ m({params}) }}; type Coins int; type Box struct{{}}; type Clock interface {{ Now() int }}; type Named interface {{ fmt.Stringer; Now() int }}; type Any interface {{}}; type Same interface {{ any }}")
             }
             "rs" => format!("trait A {{ fn m(&self, {params}); }}"),
             "java" => format!("interface A {{ void m({params}); }}"),
@@ -1447,6 +1447,8 @@ mod tests {
             ("ts", "this: A, ...a: any", "a", "a"),
             // Types that can hold them.
             ("go", "a Coins", "a", "a"),
+            ("go", "a Any", "a", "a"),
+            ("go", "a Same", "a", "a"),
             ("java", "/* c */ long a", "a", "a"),
             ("java", "T a", "a!", "a"),
             ("java", "Object a", "a!", "a"),
@@ -1521,6 +1523,8 @@ mod tests {
             ("go", "a func(int)", "a", unfit("a", "func(int)")),
             ("go", "a chan int", "a", unfit("a", "chan int")),
             ("go", "a Box", "a", unfit("a", "Box")),
+            ("go", "a Clock", "a", unfit("a", "Clock")),
+            ("go", "a Named", "a", unfit("a", "Named")),
             ("rs", "a: &str", "a", unfit("a", "&str")),
             ("rs", "a: &i64", "a", unfit("a", "&i64")),
             ("rs", "a: Option<i64>", "a", unfit("a", "Option<i64>")),

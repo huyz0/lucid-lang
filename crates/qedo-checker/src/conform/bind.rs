@@ -234,10 +234,7 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
             "ts" | "kt" => Gives::Undeclared,
             _ => Gives::Bool,
         };
-        let copies = m
-            .actors
-            .iter()
-            .find(|a| counted && Some(a.name.as_str()) == owner);
+        let copies = m.actors.iter().find(|a| Some(a.name.as_str()) == owner);
         let copies = copies.map_or(0, |a| a.copies);
         let read = |from: From, param: Option<&Param>| match from {
             From::Context => Ok("context.Background()".to_owned()),
