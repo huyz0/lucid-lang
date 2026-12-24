@@ -1,7 +1,8 @@
 //! One run of a model that the debugger walks along: a counterexample, or
 //! steps that the person chooses.
-use crate::expressions::Expressions;
-use qedo_checker::{
+use super::expressions::Expressions;
+use crate::{
+    explore::LoadFn,
     ir::{Model, SlotInit, UnitKind},
     places::{find, key, places, Place},
     report::{changes, describe_step},
@@ -19,6 +20,8 @@ use serde_json::{json, Value as Json};
 pub(super) struct Program {
     pub(super) path: String,
     pub(super) source: String,
+    /// Reads the files that the model names.
+    pub(super) load: Option<LoadFn>,
 }
 
 /// Something with parts that the editor asks for when it is opened.
@@ -62,6 +65,9 @@ pub(super) struct Session {
     /// What goes wrong at the end of the run.
     failure: Option<String>,
     nodes: Vec<Node>,
+    /// How many nodes earlier steps had. Their numbers are not used again, so
+    /// that a late question never gets another value.
+    gone: usize,
     /// How many names the model has without those of expressions.
     names: usize,
 }
@@ -87,6 +93,7 @@ impl Session {
             names: m.syms.names().len(),
             failure: trace.and_then(|t| t.failure.clone()),
             nodes: vec![],
+            gone: 0,
             m,
         }
     }
@@ -136,8 +143,19 @@ impl Session {
         }
     }
 
+    /// Numbers up to this one belong to values of sessions before.
+    pub fn follow(&mut self, gone: usize) {
+        self.gone = gone;
+    }
+
+    /// The last number that was given to a value.
+    pub fn numbers(&self) -> usize {
+        self.gone + self.nodes.len()
+    }
+
     fn arrive(&mut self, at: usize) -> Stop {
         self.at = at;
+        self.gone = self.numbers();
         self.nodes.clear();
         self.trouble(at).map_or(Stop::Step, Stop::Trouble)
     }
@@ -290,13 +308,13 @@ impl Session {
         let Some(id) = frame else {
             return Ok(self.at);
         };
-        let step = (id as usize).checked_sub(1).filter(|i| *i <= self.at);
+        let step = super::position(id).checked_sub(1).filter(|i| *i <= self.at);
         step.ok_or_else(|| format!("there is no frame {id}"))
     }
 
     fn node(&mut self, node: Node) -> usize {
         self.nodes.push(node);
-        self.nodes.len()
+        self.numbers()
     }
 
     pub(super) fn scopes(&mut self, i: usize) -> Json {
@@ -322,7 +340,8 @@ impl Session {
 
     /// The parts of what `reference` stands for.
     pub(super) fn variables(&mut self, reference: usize) -> Result<Vec<Json>, String> {
-        let node = reference.checked_sub(1).and_then(|n| self.nodes.get(n));
+        let node = reference.checked_sub(self.gone + 1);
+        let node = node.and_then(|n| self.nodes.get(n));
         let node = node.ok_or("these values are from an earlier step")?.clone();
         let text = |name: String, value: String| json!({"name": name, "value": value, "variablesReference": 0});
         Ok(match node {
@@ -483,8 +502,12 @@ impl Session {
         let unit = self.run[i].unit.map(|unit| &self.m.units[unit as usize]);
         let me = unit.and_then(|unit| unit.owner);
         let actor = me.map(|(a, _)| self.m.actors[a as usize].name.as_str());
-        let (added, models) =
-            Expressions::add(&self.program.path, &self.program.source, &list, actor)?;
+        let (added, models) = Expressions::add(
+            &self.program.source,
+            self.program.load.as_ref(),
+            &list,
+            actor,
+        )?;
         let m = &models[self.index];
         // The states name things by number. The expression comes last, so it
         // only adds names.
@@ -527,7 +550,7 @@ impl Session {
             skipped_orders: false,
             graph: None,
         };
-        qedo_checker::json::document(&self.program.source, &[report])
+        crate::json::document(&self.program.source, &[report])
     }
 
     pub(super) fn at(&self) -> usize {
@@ -539,7 +562,8 @@ impl Session {
 /// loses messages, or of the actor that crashes.
 fn declared(m: &Model, program: &Program, lines: &LineIndex) -> Vec<Option<usize>> {
     let source = &program.source;
-    let ast = qedo_core::refine::parse(source, Some(&crate::loader(&program.path))).model;
+    let load = program.load.as_ref();
+    let ast = qedo_core::refine::parse(source, load.map(|load| &**load as _)).model;
     // What a module declares has the line that names the module.
     let line = |span: Span| lines.line_col(source, ast.locate(span).0.start).0;
     let find = |wanted: &dyn Fn(&ItemKind) -> Option<Span>| {

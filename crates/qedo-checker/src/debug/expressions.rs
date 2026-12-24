@@ -1,6 +1,7 @@
 //! Works out expressions that are not part of a model in one of its states.
-use qedo_checker::{
+use crate::{
     eval::{eval, Env},
+    explore::LoadFn,
     ir::Model,
     value::Value,
 };
@@ -9,19 +10,20 @@ use qedo_core::{
     Diagnostic,
 };
 
-/// One model for each combination of constants.
-pub(super) fn compile(path: &str, source: &str) -> Result<Vec<Model>, Vec<Diagnostic>> {
-    compile_as(path, source, None)
+/// One model for each combination of constants. `load` reads the files that
+/// the model names, as in [`Options::load`](crate::explore::Options::load).
+pub fn compile(source: &str, load: Option<&LoadFn>) -> Result<Vec<Model>, Vec<Diagnostic>> {
+    compile_as(source, load, None)
 }
 
 /// Compiles the groups whose names start with the first of `scope` as a part
 /// of the second, an actor.
 fn compile_as(
-    path: &str,
     source: &str,
+    load: Option<&LoadFn>,
     scope: Option<(&str, &str)>,
 ) -> Result<Vec<Model>, Vec<Diagnostic>> {
-    let mut parsed = qedo_core::refine::parse(source, Some(&crate::loader(path)));
+    let mut parsed = qedo_core::refine::parse(source, load.map(|load| &**load as _));
     let items = parsed.model.items.iter_mut();
     let views = items.filter_map(|item| match &mut item.kind {
         ItemKind::View(items) => Some(items),
@@ -36,21 +38,21 @@ fn compile_as(
     }
     match parsed.has_errors() {
         true => Err(parsed.diagnostics),
-        false => qedo_checker::compile::compile(source, &parsed.model),
+        false => crate::compile::compile(source, &parsed.model),
     }
 }
 
 /// Expressions compiled into a model, as groups of its `view`.
-pub(super) struct Expressions {
+pub struct Expressions {
     name: String,
 }
 
 impl Expressions {
     /// Adds expressions to a model that has no mistakes itself. They can use
     /// the names of an actor as its steps do.
-    pub(super) fn add(
-        path: &str,
+    pub fn add(
         source: &str,
+        load: Option<&LoadFn>,
         expressions: &[String],
         actor: Option<&str>,
     ) -> Result<(Expressions, Vec<Model>), String> {
@@ -67,7 +69,7 @@ impl Expressions {
             more.push_str(&format!("    group {name}{i} = ({e})\n"));
         }
         let models =
-            compile_as(path, &more, actor.map(|a| (name.as_str(), a))).map_err(|diagnostics| {
+            compile_as(&more, load, actor.map(|a| (name.as_str(), a))).map_err(|diagnostics| {
                 let messages = diagnostics.iter().map(|d| d.message.as_str());
                 messages.collect::<Vec<_>>().join("; ")
             })?;
@@ -80,14 +82,14 @@ impl Expressions {
         Ok((added, models))
     }
 
-    fn levels<'m>(&self, m: &'m Model, i: usize) -> &'m [qedo_checker::ir::E] {
+    fn levels<'m>(&self, m: &'m Model, i: usize) -> &'m [crate::ir::E] {
         let name = format!("{}{i}", self.name);
         let group = m.view_groups.iter().find(|(n, _)| *n == name);
         &group.expect("added to every model").1
     }
 
     /// The value of expression `i` in a state reached from `prev`.
-    pub(super) fn value(
+    pub fn value(
         &self,
         m: &Model,
         i: usize,
@@ -103,13 +105,13 @@ impl Expressions {
 }
 
 /// A value of an argument as text. Some clients write 60 as 60.0.
-pub(super) fn whole(v: &serde_json::Value) -> String {
+pub fn whole(v: &serde_json::Value) -> String {
     let text = v.to_string();
     text.strip_suffix(".0").map_or(text.clone(), str::to_string)
 }
 
 /// Whether a model has the values that were chosen for its constants.
-pub(super) fn fits(m: &Model, chosen: &serde_json::Map<String, serde_json::Value>) -> bool {
+pub fn fits(m: &Model, chosen: &serde_json::Map<String, serde_json::Value>) -> bool {
     chosen.iter().all(|(name, v)| {
         let text = v.as_str().map_or_else(|| whole(v), str::to_string);
         let known = m.sweep.iter().find(|(n, _)| n == name);
@@ -118,7 +120,7 @@ pub(super) fn fits(m: &Model, chosen: &serde_json::Map<String, serde_json::Value
 }
 
 /// The constants of a sweep, such as `N = 3`.
-pub(super) fn constants(m: &Model) -> String {
+pub fn constants(m: &Model) -> String {
     let values = m.sweep.iter().map(|(n, v)| format!("{n} = {}", m.show(v)));
     values.collect::<Vec<_>>().join(", ")
 }
