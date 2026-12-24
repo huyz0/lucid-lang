@@ -1,0 +1,78 @@
+var owner: Client or none = none
+var slot: map 0..1 to (Client or none) = {i: none for i in 0..1}
+actor Client count 2:
+    action Enter:
+        when owner == none and slot[0] != none
+        owner = me
+    action Leave:
+        when owner == me
+        match slot[0]:
+            case none: slot[1] = none
+            case _: owner = none
+expect "free or used": always (owner == none or slot[0] == none)
+=====
+const Names = {ana, ben}
+var owner: Client or none = none
+var slot: map 0..1 to (Client or none) = {i: none for i in 0..1}
+actor Client in Names:
+    action Enter:
+        when owner == none and slot[0] != none
+        owner = me
+    action Leave:
+        when owner == me
+        match slot[0]:
+            case none: slot[1] = none
+            case _: owner = none
+refines "simple.qed"
+-----
+const Names = {ana, ben}
+var owner: Person or none = none
+var slot: map 0..1 to (Person or none) = {i: none for i in 0..1}
+actor Person in Names:
+    action Enter:
+        when owner == none and slot[0] != none
+        owner = me
+    action Leave:
+        when owner == me
+        match slot[0]:
+            case none: slot[1] = none
+            case _: owner = none
+refines "simple.qed" where Client means Person
+=====
+const Names = (set ana ben)
+var owner: Client or none = none
+var slot: map (0..1) to (Client or none) = (map-for i: none [i in (.. 0 1)])
+actor Client in Names:
+  action Enter:
+    when (and (== owner none) (!= ([] slot 0) none))
+    owner = me
+  action Leave:
+    when (== owner me)
+    match ([] slot 0):
+      case none:
+        ([] slot 1) = none
+      case _:
+        owner = none
+expect "starts like simple.qed": (and (== (if true owner none) none) (== slot (map-for i'1: none [i'1 in (.. 0 1)])))
+expect "each step is a step of simple.qed": (always (or (or (or (or (and (== owner (was owner)) (== slot (was slot))) (some [me'2 in Client] (and (and (== (if true (was owner) none) none) (!= (if true ([] (was slot) 0) none) none)) (and (or (== (if true me'2 none) none) (in me'2 Client)) (and (== owner me'2) (== slot (was slot))))))) (some [me'2 in Client] (and (== (was owner) me'2) (and (== (if true ([] (was slot) 0) none) none) (and (in 1 (.. 0 1)) (and (== owner (was owner)) (== slot (map-of [k'3 in (.. 0 1)] (if (== k'3 1) none ([] (was slot) k'3)))))))))) (some [me'2 in Client] (and (== (was owner) me'2) (and (not (and (== (if true ([] (was slot) 0) none) none) true)) (and (== (if true owner none) none) (== slot (was slot))))))) (some [me'2 in Client] (and (== (was owner) me'2) (and (not (and (== (if true ([] (was slot) 0) none) none) true)) (and (not true) (and (== owner (was owner)) (== slot (was slot)))))))))
+expect "free or used (simple.qed)": (always (or (== (if true owner none) none) (== (if true ([] slot 0) none) none)))
+looks at the kinds of values 16 times
+-----
+const Names = (set ana ben)
+var owner: Person or none = none
+var slot: map (0..1) to (Person or none) = (map-for i: none [i in (.. 0 1)])
+actor Person in Names:
+  action Enter:
+    when (and (== owner none) (!= ([] slot 0) none))
+    owner = me
+  action Leave:
+    when (== owner me)
+    match ([] slot 0):
+      case none:
+        ([] slot 1) = none
+      case _:
+        owner = none
+expect "starts like simple.qed": (and (== (if true owner none) none) (== slot (map-for i'1: none [i'1 in (.. 0 1)])))
+expect "each step is a step of simple.qed": (always (or (or (or (or (and (== owner (was owner)) (== slot (was slot))) (some [me'2 in Person] (and (and (== (if true (was owner) none) none) (!= (if true ([] (was slot) 0) none) none)) (and (or (== (if true me'2 none) none) (in me'2 Person)) (and (== owner me'2) (== slot (was slot))))))) (some [me'2 in Person] (and (== (was owner) me'2) (and (== (if true ([] (was slot) 0) none) none) (and (in 1 (.. 0 1)) (and (== owner (was owner)) (== slot (map-of [k'3 in (.. 0 1)] (if (== k'3 1) none ([] (was slot) k'3)))))))))) (some [me'2 in Person] (and (== (was owner) me'2) (and (not (and (== (if true ([] (was slot) 0) none) none) true)) (and (== (if true owner none) none) (== slot (was slot))))))) (some [me'2 in Person] (and (== (was owner) me'2) (and (not (and (== (if true ([] (was slot) 0) none) none) true)) (and (not true) (and (== owner (was owner)) (== slot (was slot)))))))))
+expect "free or used (simple.qed)": (always (or (== (if true owner none) none) (== (if true ([] slot 0) none) none)))
+looks at the kinds of values 16 times

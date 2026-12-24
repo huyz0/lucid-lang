@@ -1,0 +1,119 @@
+const Names = {ana, ben}
+var n: 0..2 = 0
+actor Client in Names:
+    action Go:
+        n = (n + 1) mod 3
+-----
+var n: 0..2 = 0
+actor Client in {ana, ben}:
+    action Go:
+        n = (n + 1) mod 3
+-----
+const Names = {ana, ben}
+var n: 0..2 = 0
+actor Client in Names:
+    action Go:
+        when me in Names
+        n = 1
+-----
+const Names = {ana, ben}
+var n: 0..2 = 0
+actor Client in Names:
+    action Go:
+        when me.id == me.id
+        n = 1
+=====
+var n: 0..2 = 0
+actor Client count 2:
+    action Go:
+        n = (n + 1) mod 3
+refines "simple.qed"
+-----
+var n: 0..2 = 0
+actor Server count 2:
+    action Go:
+        n = (n + 1) mod 3
+refines "simple.qed" where Client means Server
+-----
+var n: 0..2 = 0
+action Go:
+    n = (n + 1) mod 3
+refines "simple.qed"
+=====
+var n: 0..2 = 0
+actor Client count 2:
+  action Go:
+    n = (mod (+ n 1) 3)
+expect "starts like simple.qed": (== n 0)
+expect "each step is a step of simple.qed": (always (or (== n (was n)) (some [me'1 in Client] (and (in (mod (+ (was n) 1) 3) (.. 0 2)) (== n (mod (+ (was n) 1) 3))))))
+-----
+var n: 0..2 = 0
+actor Server count 2:
+  action Go:
+    n = (mod (+ n 1) 3)
+expect "starts like simple.qed": (== n 0)
+expect "each step is a step of simple.qed": (always (or (== n (was n)) (some [me'1 in Server] (and (in (mod (+ (was n) 1) 3) (.. 0 2)) (== n (mod (+ (was n) 1) 3))))))
+-----
+error: simple.qed, line 1: this model needs the same declaration of `ana`
+ --> 4:9
+  |
+4 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+var n: 0..2 = 0
+actor Client count 2:
+  action Go:
+    n = (mod (+ n 1) 3)
+expect "starts like simple.qed": (== n 0)
+expect "each step is a step of simple.qed": (always (or (== n (was n)) (some [me'1 in Client] (and (in (mod (+ (was n) 1) 3) (.. 0 2)) (== n (mod (+ (was n) 1) 3))))))
+-----
+var n: 0..2 = 0
+actor Server count 2:
+  action Go:
+    n = (mod (+ n 1) 3)
+expect "starts like simple.qed": (== n 0)
+expect "each step is a step of simple.qed": (always (or (== n (was n)) (some [me'1 in Server] (and (in (mod (+ (was n) 1) 3) (.. 0 2)) (== n (mod (+ (was n) 1) 3))))))
+-----
+error: simple.qed, line 2: `ana` is not declared
+ --> 4:9
+  |
+4 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 1: this model needs the same declaration of `ana`
+ --> 5:9
+  |
+5 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 1: this model needs the same declaration of `ana`
+ --> 5:9
+  |
+5 | refines "simple.qed" where Client means Server
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 1: this model needs the same declaration of `ana`
+ --> 4:9
+  |
+4 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+var n: 0..2 = 0
+actor Client count 2:
+  action Go:
+    n = (mod (+ n 1) 3)
+expect "starts like simple.qed": (== n 0)
+expect "each step is a step of simple.qed": (always (or (== n (was n)) (some [me'1 in Client] (and (== me'1 me'1) (and (in 1 (.. 0 2)) (== n 1))))))
+-----
+var n: 0..2 = 0
+actor Server count 2:
+  action Go:
+    n = (mod (+ n 1) 3)
+expect "starts like simple.qed": (== n 0)
+expect "each step is a step of simple.qed": (always (or (== n (was n)) (some [me'1 in Server] (and (== me'1 me'1) (and (in 1 (.. 0 2)) (== n 1))))))
+-----
+error: simple.qed, line 1: this model needs the same declaration of `ana`
+ --> 4:9
+  |
+4 | refines "simple.qed"
+  |         ^^^^^^^^^^^^

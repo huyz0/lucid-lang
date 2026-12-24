@@ -1151,7 +1151,12 @@ impl Simple<'_> {
                 let n = self.expr(n, &Env::default())?;
                 Some(self.binary(BinaryOp::Range, self.mk(ExprKind::Int(1)), n))
             }
-            Multiplicity::In(e) => Some(self.expr(e, &Env::default())?),
+            Multiplicity::In(e) => match (self.expr(e, &Env::default()), &meaning) {
+                (Ok(ids), _) => Some(ids),
+                // The copies are those of the detailed model anyway.
+                (Err(_), Some(meaning)) => Some(meaning.clone()),
+                (Err(e), None) => return Err(e),
+            },
             Multiplicity::Pool(_) => return self.unsupported(a.span, "a pool"),
         };
         let about = [format!("{name}."), format!("{name} is ")];
@@ -2198,7 +2203,7 @@ impl Simple<'_> {
         if kind.is_some_and(clean) {
             return None;
         }
-        let (ty, def) = self.resolve(ty);
+        let (ty, _) = self.resolve(ty);
         let inside = |kind: Option<&Kind>| kind.cloned().and_then(Kind::inside);
         match &ty.kind {
             TypeKind::Optional(t) => {
@@ -2261,8 +2266,6 @@ impl Simple<'_> {
                 changed.then(|| self.mk(ExprKind::Tuple(parts)))
             }
             TypeKind::Named(n) if self.actors.contains_key(&n.name) => None,
-            // A record or a variant does this for its fields.
-            TypeKind::Named(_) if def.is_some() => None,
             TypeKind::Named(n) if to.as_ref().is_some_and(Kind::holds_others) => {
                 // Whether there are no copies inside a tuple or a collection.
                 let plain = |k: &Kind| matches!(k, Kind::Copy(_)) || clean(k);

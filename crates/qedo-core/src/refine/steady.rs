@@ -327,7 +327,8 @@ impl Detailed {
     pub fn stands_in(&self, copy: &Kind, other: &Kind) -> bool {
         match copy {
             Kind::Copy(actor) if self.members.contains_key(actor) => {
-                self.ids(actor).is_some_and(|ids| ids.fits(other))
+                // `none` fits any id, but no copy equals it.
+                *other != Kind::Any && self.ids(actor).is_some_and(|ids| ids.fits(other))
             }
             _ => false,
         }
@@ -626,6 +627,8 @@ impl Detailed {
         let first = || kinds.first()?.clone();
         Some(match name {
             "len" | "min" | "max" | "abs" => Kind::Number,
+            "reachable" => Kind::Bool,
+            "range" => Kind::List(Box::new(Kind::Number)),
             "first" | "last" => first()?.inside()?,
             "rest" | "without" | "closure" => first()?,
             "with" => first()?.join(kinds.get(1)?.clone()?.set()),

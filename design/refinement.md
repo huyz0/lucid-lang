@@ -70,9 +70,10 @@ A path like `patterns/lock` names a [built-in model](patterns.md).
   variable that can have ids and other values cannot mean copies in place of
   the ids. A set, or the keys of a map, with both a copy and its id fails too.
 - If the copies of an actor are plain values in the detailed model, a comparison
-  that this would change is refused. An example is `holder == me` for
-  `actor Client count 2` and `holder: 0..2`: it is never true in the simpler
-  model, but could be with `Client means 1..2`. Compare with `me.id`.
+  that this would change is refused, and a rule with one is left out. An example
+  is `holder == me` for `actor Client count 2` and `holder: 0..2`: it is never
+  true in the simpler model, but could be with `Client means 1..2`. Compare with
+  `me.id`.
 - Names are in the order in which the detailed model first writes them. If that
   is another order than in the simpler model, `first`, `last`, `choose` and
   `fold` may give another value than they do in the simpler model alone.
