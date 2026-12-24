@@ -26,6 +26,8 @@ export interface TestCase {
 /** A file written by `qedo tests`. */
 export interface TestFile {
   model: string;
+  /** Tells the tests of this file from others. */
+  id?: string;
   /** Each variable's type, as `qedo tests` describes it. */
   types: { [name: string]: Json };
   tests: TestCase[];
@@ -87,6 +89,7 @@ export function parseTests(text: string): TestFile {
   });
   return {
     model: typeof doc.model === "string" ? doc.model : "",
+    ...(typeof doc.id === "string" ? { id: doc.id } : {}),
     types: isObject(doc.types) ? doc.types : {},
     tests,
   };
@@ -189,12 +192,41 @@ function emit(tracer: Tracer | undefined, step: Step, seen: { [name: string]: un
   e.emit();
 }
 
+/**
+ * Tells `qedo tests … -- COMMAND` that a test passed, through the file that it
+ * names. Without the note, Qedo reports the test as not run, so errors need no
+ * word. There is no import of `node:fs`: this file also loads in a browser.
+ */
+function notePassed(file: TestFile, test: string): void {
+  try {
+    const path = process.env.QEDO_RECEIPT;
+    if (!path) return;
+    const { appendFileSync, constants } = process.getBuiltinModule("node:fs");
+    // Unlike "a", this does not make the file.
+    const flag = constants.O_APPEND | constants.O_WRONLY;
+    appendFileSync(path, `${file.id ?? ""}\t${test}\n`, { flag } as object);
+  } catch {
+    // Not in Node, or the file is gone.
+  }
+}
+
 /** Runs one test; returns its first difference, if any. */
 export async function runTest(
   file: TestFile,
   test: TestCase,
   adapter: Adapter,
   options: RunOptions = {},
+): Promise<string | undefined> {
+  const failure = await firstDifference(file, test, adapter, options);
+  if (failure === undefined) notePassed(file, test.name);
+  return failure;
+}
+
+async function firstDifference(
+  file: TestFile,
+  test: TestCase,
+  adapter: Adapter,
+  options: RunOptions,
 ): Promise<string | undefined> {
   const tracer = options.record?.(test.name);
   const [init, ...rest] = test.steps;

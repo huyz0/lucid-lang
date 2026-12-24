@@ -175,7 +175,7 @@ for a sweep and prints a warning.
     qedo tests --negative examples/bank.qed -o tests.json
 
 Add `--bind FILE` to write the adapter too, and `-- COMMAND` to run the host's
-tests afterwards. [One command from model to result](../skills/qedo/references/conformance.md#one-command-from-model-to-result)
+tests afterwards, which must run every case. [One command from model to result](../skills/qedo/references/conformance.md#one-command-from-model-to-result)
 describes both, and `--check` for CI.
 
 Keep the ordinary positive path cover. Additionally take one shortest prefix
@@ -429,6 +429,10 @@ models. Retain independent properties and negative examples to catch a
 specification and implementation that share a mistake.
 
 ## Phase 6 — controlled concurrency exploration
+
+In Go, [`qedo.Explore`](../libs/go/README.md#finding-a-race) does all of this in
+one call: it tries the orders, checks every run and counts the events. The
+parts below are for the other languages, and for a single order.
 
 Use the same implementation for ordinary tests and controlled execution.
 An annotated **yield** marks where the scheduler may suspend a call. A

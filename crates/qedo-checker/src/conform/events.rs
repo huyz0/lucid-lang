@@ -3,6 +3,7 @@
 
 use super::jsonv::{self, Json};
 use std::cmp::Ordering;
+use std::collections::HashMap;
 
 /// What an event says about its run.
 #[derive(Clone, Debug, PartialEq)]
@@ -212,11 +213,13 @@ pub struct OrderError {
 /// of each run in order: by `seq` if its steps have one, else as they came.
 pub fn runs(events: Vec<Event>) -> Result<Runs, OrderError> {
     let mut out = Runs::new();
+    let mut places = HashMap::new();
     for e in events {
-        match out.iter_mut().find(|(r, _)| *r == e.run) {
-            Some((_, list)) => list.push(e),
-            None => out.push((e.run.clone(), vec![e])),
-        }
+        let place = *places.entry(e.run.clone()).or_insert_with(|| {
+            out.push((e.run.clone(), Vec::new()));
+            out.len() - 1
+        });
+        out[place].1.push(e);
     }
     for (_, list) in &mut out {
         order(list)?;

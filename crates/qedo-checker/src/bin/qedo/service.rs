@@ -270,7 +270,7 @@ fn replay(service: &Service, m: &Model, max: usize) -> Result<usize, Failure> {
             }
         }
     }
-    Ok(generated.tests)
+    Ok(generated.names.len())
 }
 
 pub(super) fn run(rest: &[String]) -> ExitCode {

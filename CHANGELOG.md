@@ -72,6 +72,7 @@ If you used the repository before this release, these names, results and rules c
 
 ### Added
 
+- `qedo.Explore` in the Go library looks for races. It runs calls in every order that their checkpoints allow, checks each run against the model with `qedo verify --complete`, and fails the test with the simplest order that breaks it. It replaces a loop over `qedo schedules`, `Replay` and `verify`.
 - Logs can show when an event is missing. An event `{"end": true, "state": …}` ends a run and gives its final state, which the logged steps must explain. The libraries write it with `end()` (`End()` in Go). `qedo verify --complete` fails a run without `init` or `end`, or with a number left out of its `seq`. Without the flag, such a number is a note.
 - Checks of large models need less memory. The steps between states are stored only when a rule follows them: temporal rules, `always possible`, scenarios, patterns such as `never (A then B)`, and `conserved` when runs start with different values. Raft with 5 million states takes 443 MB instead of 762 MB without its `always possible` rule.
 - `--disk` now saves memory: it keeps states and steps in files. For rules about single states and steps, only a hash table of 11 to 21 bytes per state grows in memory. The same Raft check finishes with 260 MB of memory. It used to need as much memory as without `--disk`.
@@ -84,7 +85,7 @@ If you used the repository before this release, these names, results and rules c
 - The extension for VS Code checks models, steps through runs, marks steps that never happen and draws diagrams. It has the `qedo` command in it.
 - `qedo lsp` gives editors an outline of a model.
 - `qedo dap` steps through a run of a model in any editor that speaks the Debug Adapter Protocol: forwards, back, to breakpoints, or another way at any state.
-- `qedo tests … -o tests.json --bind binding_test.go -- go test ./...` takes a model to a passing or failing test in one command: it writes the cases and the adapter, then runs your tests in any language. With `--check` it fails if one of the files is old, for use in CI.
+- `qedo tests … -o tests.json --bind binding_test.go -- go test ./...` takes a model to a passing or failing test in one command: it writes the cases and the adapter, then runs your tests in any language. It fails if a generated test did not run. With `--check` it fails if one of the files is old, for use in CI.
 - `qedo tests -o` refuses to replace a file that is not a file of test cases. It used to replace anything, even the model.
 - `qedo bind -o` replaces an adapter that it wrote before, so you can run it after each change of the model. It refuses to replace any other file. For code with `// @qedo.` comments it used to replace files written by hand too. With `--check` it writes nothing and exits 1 when the adapter is old, for use in CI.
 - `qedo check --json` says which actions, handlers and process steps happen, under `coverage`.

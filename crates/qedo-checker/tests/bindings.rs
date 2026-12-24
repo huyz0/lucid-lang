@@ -212,7 +212,7 @@ fn multiple_actions_including_a_permanently_disabled_one() {
     assert!(code.contains("target.increment()") && code.contains("target.stopHere()"));
     assert!(code.contains("snapshot[0]"));
     let file = generate_cases(&m, Cover::Transitions, 10, true).unwrap();
-    assert_eq!(file.tests, 4);
+    assert_eq!(file.names.len(), 4);
     assert_eq!(file.doc.text().matches("\"refuse\":true").count(), 3);
 }
 
