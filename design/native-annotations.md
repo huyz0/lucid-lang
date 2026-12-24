@@ -45,7 +45,7 @@ actor Teller count 2:
 | `@location("src")` | model, actor, action | Where the code is: a path, a package, a path with a package, or the URL of a service |
 | `@bind("Bank")`, `@bind("Alt.kt", "Alt.debit")` | model, actor, action | The type or the method, alone or with its file |
 | `@field("available")` | variable | The field or getter that holds the variable |
-| `@ignore` | variable, actor, action | Leave it out of the comparison with the code. `qedo check` still sees it. `qedo bind` needs a method for every action, so there it works for variables only. |
+| `@ignore` | variable, actor, action | Leave it out of the comparison with the code. `qedo check` still sees it. `qedo bind` needs a method for every action, so there it works for variables only. `qedo prove`, `qedo instrument` and `qedo service` need every variable. |
 | `@reset("set")` | model, actor | The method or endpoint that sets the state |
 | `@observe("balances")` | model, actor | The method or endpoint that returns the state |
 | `@commit("return")` | action | Where the step happens. `"return"` is the only choice, and the default. |
@@ -162,9 +162,6 @@ var waiting: 0..LIMIT = 0
 action take(k: 0..LIMIT):
     when waiting == 0 and n + k <= LIMIT
     n += k
-
-check:
-    LIMIT in 1..3
 ```
 
 ```sh
@@ -223,7 +220,7 @@ implementation files.
 For example, in Neovim with the built-in LSP client, add this to init.lua.
 
 ```lua
-vim.filetype.add({ extension = { qedo = "qedo" } })
+vim.filetype.add({ extension = { qed = "qedo" } })
 vim.api.nvim_create_autocmd("FileType", {
   pattern = "qedo",
   callback = function()
@@ -239,14 +236,14 @@ vim.api.nvim_create_autocmd("FileType", {
 For Helix, add these entries to languages.toml.
 
 ```toml
-[language-server.qed]
+[language-server.qedo]
 command = "qedo"
 args = ["lsp"]
 
 [[language]]
 name = "qedo"
 scope = "source.qed"
-file-types = ["qedo"]
+file-types = ["qed"]
 roots = [".git"]
 comment-token = "#"
 language-servers = ["qedo"]

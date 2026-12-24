@@ -830,7 +830,7 @@ the same absolute replay directory after collecting them.
 
 ```sh
 QEDO_HELPER_DIR="$QEDO_REPLAY_DIR" sh tools/symbols/check-bank.sh
-(cd web/studio && node build.mjs && node replay-test.mjs "$QEDO_REPLAY_DIR")
+(cd web/studio && node build.ts && node replay-test.ts "$QEDO_REPLAY_DIR")
 ```
 
 ### Boundaries

@@ -69,7 +69,7 @@ command does not look for methods by itself here. Run `qedo bind jar.qed shelf.g
 ```
 
 **3. A [mapping file](attached-models.md).** The model and the code stay as they are. `qedo attach` writes a
-first version if the methods have the names of the actions. Run `qedo bind jar.qed --attach jar.attach.yaml`.
+first version if methods and fields have the names of the actions and variables. Otherwise write it by hand. Run `qedo bind jar.qed --attach jar.attach.yaml`.
 
 ```yaml
 model: Jar
@@ -97,14 +97,20 @@ Each comment stands on a line of its own and starts with `//`. An action outside
 `@qedo.action take Grab`. If the name of the model is not one word, write `_` for the other characters:
 `@qedo.model Lemonade_stand Stand`.
 
-Most code needs neither `reset` nor `observe`: see [State](#state).
-Generated tests can do without them, and so can [`qedo prove MODEL --lower`](native-annotations.md#proofs-from-compiler-output).
-A mapping file for other proofs or for `qedo instrument`, and comments in the code for these, need `state`, `reset` and `observe`
-with every variable.
+Generated tests can do without `state`, `reset` and `observe`: see [State](#state). Other commands need more:
+
+| Command | Annotations | Comments in the code | Mapping file |
+| --- | --- | --- | --- |
+| `qedo prove --lower` | every variable | `state` with every variable | all three, and every variable |
+| `qedo prove` without `--lower` | every variable | all three, and every variable | all three, and every variable |
+| `qedo instrument` | every variable | `@qedo.commit` lines need none of them | all three, and every variable |
+
+"Every variable" means that you cannot ignore one, and "all three" are `state`, `reset` and `observe`.
 
 ## Finding the code
 
-Every action needs a method, and the command stops at one that has none.
+Every action must be bound to a method. With annotations or a mapping file the command stops
+if it does not find that method. With comments in the code it stops if an action has no `@qedo.action` line.
 It looks for the type and its methods in one file: the one that you name, or the one
 with the type that the annotations of the model lead to. In Go it reads every file of
 the package, but with an attachment or `@bind` the methods must be in the file of the type. For a model in the [comments of several files](implementation-bindings.md#phase-9--project-discovery-and-multi-file-contracts)
@@ -313,6 +319,7 @@ must fit signed 32-bit values for portability.
 | Messages, crashes and time | The same |
 | A variable in an actor | Declare it at the top of the model, as a map if the actor has several copies |
 | An argument, or a variable that a method of reset takes, with names of a type that a module declares | Declare the type in the model, and give it to the module using `with` |
+| A variable in a module | Declare it in the model, and give it to the module using `with` |
 | Copies or parameters that are tuples, records or other values | Use names or numbers, or write the adapter by hand |
 
 A test that only compares a variable with names of a module expects them as the module has them, such as `L.ana`.
@@ -329,11 +336,11 @@ constructors, other objects that yours needs and cleaning up belong in the test.
 | Java | `JavaBankBinding` | A class or an interface. An array, or an object with getters, which a comment or a mapping file lists after the method: `balances getFirst getSecond`. | JUnit 5 `QedoTests.dynamicTests` |
 | Kotlin | `KotlinBankBinding` | A class or an interface. The value if there is one variable, or else an object that can be taken apart, such as a data class. | JUnit 5 `QedoTests.dynamicTests` |
 | Go | `BankBinding` | An interface, or a struct, which it holds by pointer. One result for each variable. The adapter is a test file in the same package. | `qedo.ForEach` with `testing.T` |
-| Rust | `BankBinding` | A trait, which it holds in a `Box`, or a struct, which it holds directly. One value or a tuple, from a method that takes `&self`. Whole numbers are `i64`. Include the adapter in the test module. | `testing::run` in `#[test]` |
-| TypeScript | `BankBinding` | An exported interface or class. An array, also for one variable. Methods can return a promise. | `forEachTest` with Vitest |
+| Rust | `BankBinding` | A trait, which it holds in a `Box`, or a struct, which it holds directly. One value or a tuple, from a method that takes `&self`. Include the adapter in the test module. | `testing::run` in `#[test]` |
+| TypeScript | `BankBinding` | An exported interface or class. An array, also for one variable, and no promise. Methods of actions and of reset can return a promise. | `forEachTest` with Vitest |
 
 `Bank` in these names is the type in your code. Go, Java and Kotlin adapters use the
-package of the file that declares the type. In TypeScript, comments in the code and the
+package of the file that declares the type, unless `// @qedo.package` or `package:` names another. In TypeScript, comments in the code and the
 mapping file must name the module to import, without its extension: `// @qedo.package bank`
 or `package: bank` for a file `bank.ts` in the folder of the adapter. With annotations in the model
 it is the name of the file. The adapter goes in the same folder.
