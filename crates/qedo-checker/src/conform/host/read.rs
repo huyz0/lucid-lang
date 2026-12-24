@@ -359,7 +359,7 @@ fn method(lang: &str, n: Node, src: &str, host: &str, names: &Names) -> Option<(
             .any(|modifier| &src[modifier.byte_range()] == word)
     };
     // Java and Kotlin: the adapter cannot call it, so the compiler passes over it.
-    if modifiers("private") {
+    if modifiers("private") || lang == "kt" && modifiers("protected") {
         return None;
     }
     // TypeScript: a property that holds a function.
@@ -1243,6 +1243,8 @@ mod tests {
             ("java", "class A { boolean f(long n) {} private void f(int n) {} }"),
             ("java", "class A { boolean f(int n) {} void f(int n[]) {} }"),
             ("kt", "class A { fun f(n: Any): Boolean = true\n private fun f(n: Int) {} }"),
+            ("kt", "class A { fun f(n: Any): Boolean = true\n protected fun f(n: Int) {} }"),
+            ("java", "class A { void f(Object n) {} protected boolean f(int n) {} }"),
         ] {
             let host = find(lang, src);
             let gives = &host.method("f", &[Int]).unwrap().unwrap().gives;

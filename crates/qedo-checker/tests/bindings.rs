@@ -945,6 +945,16 @@ fn a_reset_is_waited_for_and_cannot_fail_silently() {
     assert!(put("java", &java)
         .unwrap()
         .contains("checked(() -> { target.reset("));
+    let lamp = model("model \"Lamp\"\nvar lit: bool = false\naction flip:\n    lit = not lit\n");
+    let java = "// @qedo.model Lamp Lamp\n// @qedo.state lit\n// @qedo.reset reset\n\
+                // @qedo.observe see\n// @qedo.action flip flip\n\
+                class Lamp { void reset(boolean lit) throws Full {} void reset(int n) {}\n\
+                boolean[] see() {} boolean flip() {} }";
+    let java = bind::generate(&lamp, "java", java).unwrap();
+    assert!(
+        java.contains("checked(() -> { target.reset((boolean) "),
+        "{java}"
+    );
     let two = "struct Jar;\ntrait Reset { fn reset(&mut self, n: i64) -> Result<(), Full>; }\n\
                impl Jar { fn reset(&mut self, n: i64) {} }\n\
                impl Reset for Jar { fn reset(&mut self, n: i64) -> Result<(), Full> { Ok(()) } }";
