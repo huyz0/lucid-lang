@@ -63,6 +63,8 @@ pub(super) struct Method {
     pub gives: Gives,
     /// Rust: `&mut self`.
     pub changes: bool,
+    /// Go and Rust: it returns an error or a `Result`. Go: after how many values.
+    pub fails: Option<usize>,
     /// Java: a `throws` clause.
     pub throws: bool,
     params: Vec<Param>,

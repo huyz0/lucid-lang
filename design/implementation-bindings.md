@@ -102,7 +102,7 @@ decide which one is meant. The command stops if several could take them and have
 different results.
 
 A method can be missing in the files that the command reads, for example an inherited
-one, or a function of TypeScript whose type is in another file. In TypeScript the
+one, or a function of TypeScript whose type is in another file. In Kotlin and TypeScript the
 adapter then treats it as one without a declared result. In the other
 languages it expects true or false, and does not compile if the method returns something else.
 

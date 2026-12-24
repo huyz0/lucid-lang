@@ -536,7 +536,7 @@ fn arguments_follow_the_actor_id_in_the_order_of_the_model() {
         ),
         (
             "kt",
-            r#"put(s.intId(), Math.toIntExact(s.arg("b") as Long), s.arg("a") as Boolean)"#,
+            r#"val a0 = s.intId(); val a1 = Math.toIntExact(s.arg("b") as Long); val a2 = s.arg("a") as Boolean; "#,
         ),
         (
             "ts",
@@ -898,6 +898,7 @@ fn a_reset_is_waited_for_and_cannot_fail_silently() {
     )));
     assert!(go("(int, error)").contains("\tif _, err := a.target.reset("));
     assert!(go("(bool, error)").contains("\tif _, err := a.target.reset("));
+    assert!(go("(ok, fresh bool, err error)").contains("\tif _, _, err := a.target.reset("));
     assert!(go("(int, bool, error)").contains("\tif _, _, err := a.target.reset("));
     assert!(go("bool").contains(&format!("{{\n\ta.target.reset({state})\n}}")));
     let rust = |reset: &str| {
@@ -909,7 +910,7 @@ fn a_reset_is_waited_for_and_cannot_fail_silently() {
         plain.contains(&format!("{{\n        self.0.reset({state});\n    }}")),
         "{plain}"
     );
-    for ty in ["()", "bool"] {
+    for ty in ["()", "bool", "(i64, bool)", "Option<i64>"] {
         let fails = rust(&format!(
             "fn reset(&mut self, n: i64) -> Result<{ty}, Full>"
         ))
@@ -989,4 +990,14 @@ fn the_package_is_read_from_the_source() {
         assert!(!generated("// @qedo.package other\n").contains(package));
     }
     assert!(bind::generate(&m, "go", source).is_err());
+}
+
+#[test]
+fn a_method_of_kotlin_that_the_files_do_not_show_is_judged_by_its_result() {
+    let code = put("kt", "class Jar : Base()").unwrap();
+    assert!(
+        code.contains("attempt(s, false) { target.put(a0) }"),
+        "{code}"
+    );
+    assert!(code.contains("private fun attempt("), "{code}");
 }

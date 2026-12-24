@@ -426,8 +426,19 @@ fn method(lang: &str, n: Node, src: &str, host: &str, names: &Names) -> Option<(
         Some(function) => params(lang, function, src, names),
         None => (vec![Param::any()], false),
     };
+    let fails = match lang {
+        "go" => n.child_by_field_name("result").and_then(|result| {
+            let types = results(result, src, names);
+            types.last()?.eq("error").then_some(types.len() - 1)
+        }),
+        "rs" => result
+            .is_some_and(|ty| is_result(&text(ty, src), names))
+            .then_some(0),
+        _ => None,
+    };
     let method = Method {
         gives,
+        fails,
         changes,
         throws: has("throws"),
         params,
@@ -582,10 +593,8 @@ fn owner<'a>(lang: &str, n: Node, src: &'a str) -> Option<&'a str> {
     field(parent, name, src)?.split('<').next()
 }
 
-fn go(result: Option<Node>, src: &str, names: &Names) -> Gives {
-    let Some(result) = result else {
-        return Gives::Nothing;
-    };
+/// The types of the results of a method of Go.
+fn results(result: Node, src: &str, names: &Names) -> Vec<String> {
     let mut types = Vec::new();
     if result.kind() == "parameter_list" {
         for p in children(result) {
@@ -598,6 +607,14 @@ fn go(result: Option<Node>, src: &str, names: &Names) -> Gives {
     } else {
         types.push(names.resolve(&text(result, src)));
     }
+    types
+}
+
+fn go(result: Option<Node>, src: &str, names: &Names) -> Gives {
+    let Some(result) = result else {
+        return Gives::Nothing;
+    };
+    let types = results(result, src, names);
     let types: Vec<_> = types.iter().map(String::as_str).collect();
     // A result that is not looked at must not be a yes or no.
     let values = |rest: &[&str]| !rest.iter().any(|ty| names.answers(ty));
@@ -646,6 +663,16 @@ fn bare(mut ty: &str) -> &str {
         ty = inner;
     }
     ty
+}
+
+/// Whether this type of Rust is a `Result`, whatever it holds.
+fn is_result(ty: &str, names: &Names) -> bool {
+    let resolved = names.resolve(ty);
+    let name = generic(&resolved).0;
+    match names.wraps.get(local(name)) {
+        Some((wrapper, _)) => wrapper == "Result",
+        None => last(name) == "Result" && !names.same.contains_key(local(name)),
+    }
 }
 
 fn rust(ty: &str, names: &Names) -> Gives {
@@ -956,6 +983,45 @@ mod tests {
         check("ts", src, &[Bool, Nothing]);
         let src = "export abstract class A { abstract a(): Promise<string>; }";
         check("ts", src, &[Value(all(&["Promise<string>"]))]);
+    }
+
+    #[test]
+    fn errors_are_found_beside_any_value() {
+        let fails = |lang: &str, src: &str| {
+            let host = Host::find(lang, &[src], "A").unwrap().unwrap();
+            host.methods("f")[0].fails
+        };
+        for (result, expected) in [
+            ("", None),
+            ("int", None),
+            ("error", Some(0)),
+            ("Failure", Some(0)),
+            ("(n int, err error)", Some(1)),
+            ("(a, b bool, err error)", Some(2)),
+            ("(error, int)", None),
+        ] {
+            let src = format!("type Failure = error; type A interface {{ f() {result} }}");
+            assert_eq!(fails("go", &src), expected, "{result}");
+        }
+        for (result, expected) in [
+            ("i64", None),
+            ("Option<i64>", None),
+            ("Result<(i64, bool), E>", Some(0)),
+            ("std::io::Result<()>", Some(0)),
+            ("Outcome<bool>", Some(0)),
+            ("Maybe<bool>", None),
+            ("Done", Some(0)),
+        ] {
+            let src = format!(
+                "type Outcome<T> = Result<T, E>; type Maybe<T> = Option<T>; type Done = Result<(), E>;
+                 trait A {{ fn f(&mut self) -> {result}; }}"
+            );
+            assert_eq!(fails("rs", &src), expected, "{result}");
+        }
+        let own = "type Result = i64; trait A { fn f(&mut self) -> Result; }";
+        assert_eq!(fails("rs", own), None);
+        let own = "type Result<T> = Vec<T>; trait A { fn f(&mut self) -> Result<i64>; }";
+        assert_eq!(fails("rs", own), None);
     }
 
     #[test]

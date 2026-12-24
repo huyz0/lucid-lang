@@ -201,10 +201,10 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
         }
         takes_arguments |= args.len() > usize::from(counted);
         let method = c.actions[key.as_str()];
-        // The files do not show every method. Compilers find a wrong guess, but
-        // TypeScript often runs without a check.
+        // The files do not show every method. The adapters of Kotlin and TypeScript
+        // can look at the result. In the other languages compilers find a wrong guess.
         let unknown = match lang {
-            "ts" => Gives::Undeclared,
+            "ts" | "kt" => Gives::Undeclared,
             _ => Gives::Bool,
         };
         let declared = host
@@ -304,15 +304,14 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
     let checked = |method: &str| host.methods(method).iter().any(|m| m.throws);
     let mut start = format!("target.{}({})", c.reset, init.join(", "));
     // An error of `reset` must not get lost.
-    let resets = host.methods(c.reset).last().map(|m| &m.gives);
-    match (lang, resets) {
-        ("go", Some(gives @ (Gives::Error(values) | Gives::BoolError(values)))) => {
-            let ok = usize::from(matches!(gives, Gives::BoolError(_)));
-            let unused = "_, ".repeat(values.len() + ok);
+    let fails = host.methods(c.reset).iter().find_map(|m| m.fails);
+    match (lang, fails) {
+        ("go", Some(values)) => {
+            let unused = "_, ".repeat(values);
             start = format!("if {unused}err := a.{start}; err != nil {{\n\t\tpanic(err)\n\t}}");
         }
         ("go", _) => start = format!("a.{start}"),
-        ("rs", Some(Gives::Result(_) | Gives::ResultBool)) => {
+        ("rs", Some(_)) => {
             start = format!(
                 "assert!(self.0.{}({}).is_ok(), \"reset failed\")",
                 c.reset,
