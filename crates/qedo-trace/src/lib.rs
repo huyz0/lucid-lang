@@ -5,6 +5,8 @@
 //!   model describes. Events go to your logger (with the `tracing` feature,
 //!   through [`TracingSink`]); `qedo verify model.qed app.log` then checks
 //!   every logged run against the model.
+//! - **Finding a race:** [`explore::explore`] runs calls in every order and
+//!   checks each run against the model.
 //! - **Generated tests:** `qedo tests model.qed -o tests.json` writes test
 //!   cases; [`testing::run`] drives your code through them with an
 //!   [`testing::Adapter`] and reports the first difference in each.
@@ -32,6 +34,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod explore;
 pub mod schedule;
 pub mod testing;
 
@@ -142,7 +145,10 @@ impl Tracer {
         }
     }
 
-    /// Yield the current actor when running under schedule::replay.
+    /// Lets another call come in between under [`explore::explore`] and
+    /// [`schedule::replay`]. With other tracers it does nothing. `replay`
+    /// needs the number of the call as `actor`. `explore` ignores it, so any
+    /// number will do.
     pub fn checkpoint(&self, actor: u32) {
         if let Some(f) = &self.checkpoint {
             f(actor);
