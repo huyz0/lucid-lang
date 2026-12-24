@@ -37,7 +37,11 @@ public final class Tracer {
     return new Tracer(sink, run, checkpoint);
   }
 
-  /** Cooperative scheduling point. Ordinary tracers continue immediately. */
+  /**
+   * Lets another call come in between under {@link Explore} and {@link Schedule}. With other tracers
+   * it does nothing. {@code Schedule} needs the number of the call as {@code actor}. {@code Explore}
+   * ignores it, so any number will do.
+   */
   public void checkpoint(int actor) {
     if (checkpoint != null) checkpoint.accept(actor);
   }

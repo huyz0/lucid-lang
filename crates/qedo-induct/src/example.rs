@@ -1,6 +1,6 @@
-//! Examples: which values to ask the solver for, and how to show them the
-//! way Qedo writes them.
+//! Examples: which values to ask the solver for, and how to read its answers.
 
+use crate::data::{Example, Held, Part, Step, Value};
 use crate::expr::{is_none, some, sort, Cx, R};
 use crate::query::{Proof, Question};
 use crate::smt;
@@ -12,10 +12,14 @@ use std::collections::BTreeMap;
 /// How the answers to some terms make up a value.
 enum Shape {
     One(Ty),
+    /// Needs no answer.
+    Known(Value),
+    /// The label of a step of this actor.
+    Position(usize),
     /// Whether each of these is a member.
-    Set(Vec<String>),
+    Set(Vec<Value>),
     /// The value for each of these keys.
-    Map(Vec<(String, Shape)>),
+    Map(Vec<(Value, Shape)>),
     /// The length and the items up to the largest length, or the first ones.
     List(Vec<Shape>),
     /// Whether it is `none`, and the value if not.
@@ -26,66 +30,53 @@ enum Shape {
     Variants(Vec<(Option<String>, Fields)>),
 }
 
-/// In the place of a value that the solver gives as a formula, or not at all.
-const NOT_SHOWN: &str = "(not shown)";
-
 type Fields = Vec<(String, Shape)>;
-
-enum Line {
-    Value(String, Shape),
-    Position(String, usize),
-    /// A variable of too many copies.
-    LeftOut(String),
-}
 
 /// Terms to ask the solver for, with their sorts.
 type Terms = Vec<(String, String)>;
 
-/// The lines of an example, with the terms they need in order.
+/// A part of a state, with its copy.
+type Place = (Part, Option<Value>, Shape);
+
+/// What an example shows, with the terms it needs in order.
 #[derive(Default)]
-struct Example {
+struct Outline {
     terms: Terms,
-    choices: Vec<Line>,
-    before: Vec<Line>,
-    after: Vec<Line>,
+    /// The copy that takes the step.
+    by: Option<Shape>,
+    choices: Vec<(String, Shape)>,
+    before: Vec<Place>,
+    after: Vec<Place>,
 }
 
 /// The terms whose values make up the example of a question.
 pub fn terms(proof: &Proof, q: &Question) -> Terms {
-    example(proof, q).terms
+    outline(proof, q).terms
 }
 
-fn example(proof: &Proof, q: &Question) -> Example {
+fn outline(proof: &Proof, q: &Question) -> Outline {
     let mut cx = Cx::new(proof.cx.m, proof.cx.fixed.clone());
-    let mut out = Example::default();
-    let Example {
-        terms,
-        choices,
-        before,
-        after,
-    } = &mut out;
+    let mut out = Outline::default();
+    let terms = &mut out.terms;
     if let Some(path) = &q.path {
         if let Some((a, me)) = &path.me {
-            let me = shape(&mut cx, &Ty::Actor(*a), me, terms);
-            choices.push(Line::Value(String::new(), me));
+            out.by = Some(shape(&mut cx, &Ty::Actor(*a), me, terms));
         }
         for p in &path.picks {
             let (ty, term) = match &p.shown {
                 Some((ty, term)) => (ty, term),
                 None => (&p.ty, &p.symbol),
             };
-            value(&mut cx, p.name.clone(), ty, term, terms, choices);
+            let shape = shape(&mut cx, ty, term, terms);
+            out.choices.push((p.name.clone(), shape));
         }
     }
-    let states = [
-        (Some(&proof.now), before),
-        (q.path.as_ref().map(|p| &p.state), after),
-    ];
-    for (state, lines) in states {
-        for slot in state.iter().flat_map(|_| &proof.sys.slots) {
-            if let Some(state) = state {
-                variable(&mut cx, slot, &state[&slot.key], terms, lines);
-            }
+    for slot in &proof.sys.slots {
+        places(&mut cx, slot, &proof.now[&slot.key], terms, &mut out.before);
+    }
+    if let Some(path) = &q.path {
+        for slot in &proof.sys.slots {
+            places(&mut cx, slot, &path.state[&slot.key], terms, &mut out.after);
         }
     }
     out
@@ -105,57 +96,44 @@ fn members(cx: &Cx, set: R<Set>) -> Option<Vec<String>> {
 }
 
 /// A variable of the model, or of each copy of an actor.
-fn variable(cx: &mut Cx, slot: &Slot, term: &str, terms: &mut Terms, out: &mut Vec<Line>) {
-    let Some(a) = slot.actor else {
-        if let Holds::Value(ty) | Holds::Messages(ty) = &slot.holds {
-            value(cx, slot.key.clone(), ty, term, terms, out);
+fn places(cx: &mut Cx, slot: &Slot, term: &str, terms: &mut Terms, out: &mut Vec<Place>) {
+    // The name of a variable of an actor comes after that of the actor.
+    let name = match slot.actor {
+        Some(_) => slot.key.rsplit('.').next().unwrap_or_default(),
+        None => &slot.key,
+    };
+    let part = match &slot.holds {
+        Holds::Value(_) => Part::Variable(name.into()),
+        Holds::Messages(_) => Part::Messages(slot.key.clone()),
+        Holds::Crashed => Part::Crashed,
+        Holds::Position(_) => Part::Position,
+    };
+    let mut one = |cx: &mut Cx, term: &str| match &slot.holds {
+        Holds::Value(ty) | Holds::Messages(ty) => shape(cx, ty, term, terms),
+        Holds::Crashed => shape(cx, &Ty::Bool, term, terms),
+        Holds::Position(_) => {
+            terms.push((term.into(), "Int".into()));
+            Shape::Position(slot.actor.unwrap_or_default())
         }
+    };
+    let Some(a) = slot.actor else {
+        out.push((part, None, one(cx, term)));
         return;
     };
-    let var = slot.key.rsplit('.').next().unwrap_or_default();
     let copies = cx.copies(a);
     let Some(copies) = members(cx, copies) else {
-        let name = cx.m.actors[a].name;
-        out.push(Line::LeftOut(match &slot.holds {
-            Holds::Value(_) => format!("{name}[…].{var} = {NOT_SHOWN}"),
-            Holds::Messages(_) => format!("{}[…] = {NOT_SHOWN}", slot.key),
-            Holds::Crashed => format!("{name}[…] crashed = {NOT_SHOWN}"),
-            Holds::Position(_) => format!("{name}[…] is at {NOT_SHOWN}"),
-        }));
+        // Too many copies.
+        let key = Some(Box::new(Value::Formula(String::new())));
+        let copy = Value::Actor(cx.m.actors[a].name.into(), key);
+        let value = Shape::Known(Value::Formula(String::new()));
+        out.push((part, Some(copy), value));
         return;
     };
     for id in copies {
-        let copy = show(cx, &Ty::Actor(a), &id);
-        let term = smt::select(term, &id);
-        match &slot.holds {
-            Holds::Value(ty) => value(cx, format!("{copy}.{var}"), ty, &term, terms, out),
-            Holds::Messages(ty) => {
-                let label = format!("{}[{copy}]", slot.key);
-                value(cx, label, ty, &term, terms, out)
-            }
-            Holds::Crashed => value(cx, format!("{copy} crashed"), &Ty::Bool, &term, terms, out),
-            Holds::Position(_) => {
-                terms.push((term, "Int".into()));
-                out.push(Line::Position(copy, a));
-            }
-        }
+        let copy = value(cx, &Ty::Actor(a), &id);
+        let shape = one(cx, &smt::select(term, &id));
+        out.push((part.clone(), Some(copy), shape));
     }
-}
-
-/// A line for a value, or one for each key of a map.
-fn value(cx: &mut Cx, label: String, ty: &Ty, term: &str, terms: &mut Terms, out: &mut Vec<Line>) {
-    if let Ty::Map(k, v) = ty {
-        let keys = cx.all(k);
-        if let Some(keys) = members(cx, keys) {
-            for key in keys {
-                let label = format!("{label}[{}]", show(cx, k, &key));
-                value(cx, label, v, &smt::select(term, &key), terms, out);
-            }
-            return;
-        }
-    }
-    let shape = shape(cx, ty, term, terms);
-    out.push(Line::Value(label, shape));
 }
 
 fn shape(cx: &mut Cx, ty: &Ty, term: &str, terms: &mut Terms) -> Shape {
@@ -165,7 +143,7 @@ fn shape(cx: &mut Cx, ty: &Ty, term: &str, terms: &mut Terms) -> Shape {
             if let Some(items) = members(cx, items) {
                 let member = |item: String| {
                     terms.push((smt::select(term, &item), "Bool".into()));
-                    show(cx, t, &item)
+                    value(cx, t, &item)
                 };
                 return Shape::Set(items.into_iter().map(member).collect());
             }
@@ -174,8 +152,8 @@ fn shape(cx: &mut Cx, ty: &Ty, term: &str, terms: &mut Terms) -> Shape {
             let keys = cx.all(k);
             if let Some(keys) = members(cx, keys) {
                 let entry = |key: String| {
-                    let value = shape(cx, v, &smt::select(term, &key), terms);
-                    (show(cx, k, &key), value)
+                    let held = shape(cx, v, &smt::select(term, &key), terms);
+                    (value(cx, k, &key), held)
                 };
                 return Shape::Map(keys.into_iter().map(entry).collect());
             }
@@ -240,80 +218,80 @@ fn has_parts(cx: &mut Cx, ty: &Ty) -> bool {
     }
 }
 
-/// A record, or a variant if it has a name.
-fn with_fields(name: Option<&str>, fields: &[String]) -> String {
-    match (name, fields) {
-        (Some(name), []) => name.into(),
-        (Some(name), _) => format!("{name}({})", fields.join(", ")),
-        (None, _) => format!("{{ {} }}", fields.join(", ")),
-    }
-}
-
-/// The text for a value. A long list is shortened, unless it is for a
-/// comparison.
-fn read(cx: &mut Cx, shape: &Shape, answers: &mut std::slice::Iter<&str>, full: bool) -> String {
+/// The value of a shape. `label` gives the label of a step of an actor.
+fn read(
+    cx: &mut Cx,
+    label: &dyn Fn(usize, i64) -> Option<String>,
+    shape: &Shape,
+    answers: &mut std::slice::Iter<&str>,
+) -> Value {
     let mut next = || answers.next().copied().unwrap_or_default();
+    let formula = |text: &str| Value::Formula(text.into());
     match shape {
+        Shape::Known(value) => value.clone(),
         Shape::One(ty) => match next() {
-            text if is_value(text) => show(cx, ty, text),
-            text => hidden(text),
+            text if is_value(text) => value(cx, ty, text),
+            text => formula(text),
         },
-        Shape::Set(names) => {
-            let answers: Vec<_> = names.iter().map(|_| next()).collect();
+        Shape::Position(actor) => {
+            let text = next();
+            let at = smt::number(text).map(|at| label(*actor, at));
+            at.map_or_else(|| formula(text), |at| at.map_or(Value::None, Value::Name))
+        }
+        Shape::Set(items) => {
+            let answers: Vec<_> = items.iter().map(|_| next()).collect();
             if !answers.iter().all(|a| is_value(a)) {
-                return hidden(&answers.join(" "));
+                return formula(&answers.join(" "));
             }
-            let held = names
+            let held = items
                 .iter()
                 .zip(answers)
                 .filter(|(_, held)| *held == "true");
-            let held: Vec<_> = held.map(|(name, _)| name.as_str()).collect();
-            format!("{{{}}}", held.join(", "))
+            Value::Set(held.map(|(item, _)| item.clone()).collect())
         }
         Shape::List(items) => {
             let len = next();
-            let items: Vec<_> = items.iter().map(|i| read(cx, i, answers, full)).collect();
+            let mut items: Vec<_> = items.iter().map(|i| read(cx, label, i, answers)).collect();
             match len.parse() {
-                Ok(len) => list(&items, len, full),
-                Err(_) => hidden(len),
+                Ok(len) => {
+                    items.truncate(len);
+                    Value::List(items, len)
+                }
+                Err(_) => formula(len),
             }
         }
         Shape::Map(entries) => {
-            let entry =
-                |(key, s): &(String, Shape)| format!("{key}: {}", read(cx, s, answers, full));
-            let entries: Vec<_> = entries.iter().map(entry).collect();
-            format!("{{{}}}", entries.join(", "))
+            let entry = |(key, s): &(Value, Shape)| (key.clone(), read(cx, label, s, answers));
+            Value::Map(entries.iter().map(entry).collect(), None)
         }
         Shape::Opt(inner) => {
             let none = next();
-            let inner = read(cx, inner, answers, full);
+            let inner = read(cx, label, inner, answers);
             match none {
-                "true" => "none".into(),
+                "true" => Value::None,
                 "false" => inner,
-                _ => hidden(none),
+                _ => formula(none),
             }
         }
         Shape::Tuple(parts) => {
-            let parts: Vec<_> = parts.iter().map(|p| read(cx, p, answers, full)).collect();
-            format!("({})", parts.join(", "))
+            Value::Tuple(parts.iter().map(|p| read(cx, label, p, answers)).collect())
         }
         Shape::Variants(variants) => {
-            let mut shown = String::new();
+            let mut found = formula("");
             for (name, fields) in variants {
                 let held = match name {
                     Some(_) => answers.next().copied().unwrap_or_default(),
                     None => "true",
                 };
-                let field =
-                    |(f, s): &(String, Shape)| format!("{f}: {}", read(cx, s, answers, full));
-                let fields: Vec<_> = fields.iter().map(field).collect();
+                let field = |(f, s): &(String, Shape)| (f.clone(), read(cx, label, s, answers));
+                let fields = fields.iter().map(field).collect();
                 match held {
-                    "true" => shown = with_fields(name.as_deref(), &fields),
+                    "true" => found = Value::Fields(name.clone(), fields),
                     "false" => {}
-                    _ => shown = hidden(held),
+                    _ => found = formula(held),
                 }
             }
-            shown
+            found
         }
     }
 }
@@ -327,54 +305,31 @@ fn is_value(text: &str) -> bool {
     !text.is_empty() && !formulas.iter().any(|f| text.contains(f))
 }
 
-/// Stands for a value that the solver gives as a formula, to compare it.
-fn hidden(text: &str) -> String {
-    format!("\u{1}{text}\u{2}")
-}
-
-/// Leaves the formulas out.
-fn hide(text: &str) -> String {
-    let mut parts = text.split('\u{1}');
-    let mut out = parts.next().unwrap_or_default().to_owned();
-    for part in parts {
-        out.push_str(NOT_SHOWN);
-        out.push_str(part.split_once('\u{2}').map_or("", |(_, rest)| rest));
-    }
-    out
-}
-
-/// A list of `len` items, of which the first are known.
-fn list(items: &[String], len: usize, full: bool) -> String {
-    let known = items.len().min(len);
-    let short = SHORT as usize;
-    if len <= short || (full && len == known) {
-        return format!("[{}]", items[..known].join(", "));
-    }
-    let first = items[..if full { known } else { short.min(known) }].join(", ");
-    match items.get(len - 1) {
-        // The last item, because messages arrive there.
-        Some(last) if len > short + 1 => format!("[{first}, …, {last}] with {len} items"),
-        Some(last) => format!("[{first}, {last}]"),
-        None => format!("[{first}, …] with {len} items"),
-    }
-}
-
 /// What an array from the solver has at some positions, and at all others.
 ///
 /// The solver writes one value in several ways when there is an array in it,
 /// so positions are compared by their plain text.
 fn entries(text: &str) -> Option<(BTreeMap<String, String>, String)> {
     let mut found = BTreeMap::new();
+    // Whether `true` is stored somewhere.
+    let mut again = false;
     let mut rest = text;
     loop {
         match smt::parts(rest).as_slice() {
             ["store", array, key, value] => {
+                again |= *value == "true";
                 // The outer one was written later.
                 found.entry(plain(key)).or_insert_with(|| plain(value));
                 rest = array;
             }
             [all, value] if all.starts_with("(as const ") => {
                 let all = plain(value);
+                // Z3 4.8.12 writes "`b` and not `a`" as true, except at `a`, and
+                // true at `b`. The rest is false then, but nothing tells this
+                // from a real `true` that a step has stored again.
+                if all == "true" && again {
+                    return None;
+                }
                 found.retain(|_, value| *value != all);
                 return Some((found, all));
             }
@@ -443,13 +398,12 @@ fn is_of(cx: &mut Cx, ty: &Ty, text: &str) -> Option<bool> {
 
 /// A member of a set or a key of a map. One that is not known may be the same
 /// as another.
-fn position(cx: &mut Cx, ty: &Ty, text: &str) -> Option<String> {
-    let shown = show(cx, ty, text);
-    (hide(&shown) == shown).then_some(shown)
+fn position(cx: &mut Cx, ty: &Ty, text: &str) -> Option<Value> {
+    Some(value(cx, ty, text)).filter(|value| !value.has_formula())
 }
 
 /// A set, map or list from the solver, if it lists what is in it.
-fn show_array(cx: &mut Cx, ty: &Ty, text: &str) -> Option<String> {
+fn array(cx: &mut Cx, ty: &Ty, text: &str) -> Option<Value> {
     Some(match ty {
         Ty::Set(t) => {
             let (found, all) = entries(text)?;
@@ -462,25 +416,19 @@ fn show_array(cx: &mut Cx, ty: &Ty, text: &str) -> Option<String> {
                     known.push(position(cx, t, &item)?);
                 }
             }
-            format!("{{{}}}", known.join(", "))
+            Value::Set(known)
         }
         Ty::Map(k, v) => {
             let (found, all) = entries(text)?;
             let mut known = vec![];
-            for (key, value) in found {
+            for (key, held) in found {
                 if is_of(cx, k, &key)? {
-                    known.push(format!(
-                        "{}: {}",
-                        position(cx, k, &key)?,
-                        show(cx, v, &value)
-                    ));
+                    known.push((position(cx, k, &key)?, value(cx, v, &held)));
                 }
             }
             // Outside of its type, it is for keys that do not exist.
-            if is_of(cx, v, &all)? {
-                known.push(format!("others: {}", show(cx, v, &all)));
-            }
-            format!("{{{}}}", known.join(", "))
+            let others = is_of(cx, v, &all)?.then(|| Box::new(value(cx, v, &all)));
+            Value::Map(known, others)
         }
         Ty::List(t, _) => {
             let parts = smt::parts(text);
@@ -489,38 +437,37 @@ fn show_array(cx: &mut Cx, ty: &Ty, text: &str) -> Option<String> {
             };
             let len: usize = len.parse().ok()?;
             let (found, all) = entries(items)?;
-            let item = |i: usize| show(cx, t, found.get(&i.to_string()).unwrap_or(&all));
-            let items: Vec<_> = (0..len.min(SMALL)).map(item).collect();
-            list(&items, len, false)
+            let item = |i: usize| value(cx, t, found.get(&i.to_string()).unwrap_or(&all));
+            Value::List((0..len.min(SMALL)).map(item).collect(), len)
         }
         _ => return None,
     })
 }
 
-/// A value from the solver as Qedo writes it.
-fn show(cx: &mut Cx, ty: &Ty, text: &str) -> String {
+/// A value from the solver.
+fn value(cx: &mut Cx, ty: &Ty, text: &str) -> Value {
     let parts = smt::parts(text);
     match ty {
         Ty::Set(_) | Ty::Map(..) | Ty::List(..) => {
-            show_array(cx, ty, text).unwrap_or_else(|| hidden(text))
+            array(cx, ty, text).unwrap_or_else(|| Value::Formula(text.into()))
         }
-        Ty::OneOf { names: true, .. } => cx.m.show_sym(text),
+        Ty::OneOf { names: true, .. } => Value::Name(cx.m.show_sym(text)),
         Ty::Actor(a) => {
-            let name = cx.m.actors[*a].name;
-            match (cx.m.actors[*a].copies, cx.copies(*a)) {
-                (Multiplicity::Single, _) => name.into(),
-                (_, Ok(set)) => format!("{name}[{}]", show(cx, &set.elem, text)),
-                _ => format!("{name}[{text}]"),
-            }
+            let actor = &cx.m.actors[*a];
+            let key = match (actor.copies, cx.copies(*a)) {
+                (Multiplicity::Single, _) => None,
+                (_, Ok(set)) => Some(value(cx, &set.elem, text)),
+                _ => Some(plain_value(text)),
+            };
+            Value::Actor(actor.name.into(), key.map(Box::new))
         }
         Ty::Opt(t) => match parts.as_slice() {
-            ["some", inner] => show(cx, t, inner),
-            _ => "none".into(),
+            ["some", inner] => value(cx, t, inner),
+            _ => Value::None,
         },
         Ty::Tuple(ts) => {
             let parts = ts.iter().zip(parts.iter().skip(1));
-            let parts: Vec<_> = parts.map(|(t, p)| show(cx, t, p)).collect();
-            format!("({})", parts.join(", "))
+            Value::Tuple(parts.map(|(t, p)| value(cx, t, p)).collect())
         }
         Ty::Record(at) | Ty::Union(at) => {
             let name = parts[0].strip_prefix("C_").unwrap_or(parts[0]);
@@ -532,105 +479,73 @@ fn show(cx: &mut Cx, ty: &Ty, text: &str) -> String {
                 .field_types(*at, variant.unwrap_or(0))
                 .unwrap_or_default();
             let names = cx.m.fields(*at, variant.unwrap_or(0));
-            let fields: Vec<_> = names
-                .iter()
-                .zip(types)
-                .zip(parts.iter().skip(1))
-                .map(|((f, t), p)| format!("{}: {}", f.name.name, show(cx, &t, p)))
-                .collect();
-            with_fields(variant.map(|_| name), &fields)
+            let fields = names.iter().zip(types).zip(parts.iter().skip(1));
+            let fields = fields.map(|((f, t), p)| (f.name.name.clone(), value(cx, &t, p)));
+            Value::Fields(variant.map(|_| name.into()), fields.collect())
         }
-        _ => match parts.as_slice() {
-            ["-", n] => format!("-{n}"),
-            _ => text.into(),
-        },
+        _ => plain_value(text),
     }
 }
 
-/// An example in words: the state before the step, the step, and the changes.
-pub fn describe(proof: &Proof, q: &Question, values: &str) -> String {
-    let example = example(proof, q);
+fn plain_value(text: &str) -> Value {
+    match text {
+        "true" => Value::Bool(true),
+        "false" => Value::Bool(false),
+        _ => {
+            let digits = match smt::parts(text)[..] {
+                ["-", digits] => format!("-{digits}"),
+                _ => text.into(),
+            };
+            let number = digits.parse().ok().map(Value::Int);
+            number.unwrap_or_else(|| Value::Formula(text.into()))
+        }
+    }
+}
+
+/// The example that the values from the solver make up.
+pub fn read_example(proof: &Proof, q: &Question, values: &str) -> Example {
+    let outline = outline(proof, q);
     let pairs = smt::parts(values);
     let answer = |((term, _), pair): (&(String, String), &&str)| match proof.has_total(term) {
         true => format!("(val {term})"),
         false => smt::parts(pair).get(1).copied().unwrap_or_default().into(),
     };
-    let answers: Vec<String> = example.terms.iter().zip(&pairs).map(answer).collect();
+    let answers: Vec<String> = outline.terms.iter().zip(&pairs).map(answer).collect();
     let answers: Vec<&str> = answers.iter().map(String::as_str).collect();
+    let mut answers = answers.iter();
     let mut cx = Cx::new(proof.cx.m, proof.cx.fixed.clone());
-    let mut lines = |full: bool| {
-        let mut answers = answers.iter();
-        [&example.choices, &example.before, &example.after].map(|lines| {
-            let line = |line: &Line| match line {
-                Line::Value(label, shape) => {
-                    let mut value = read(&mut cx, shape, &mut answers, full);
-                    if !full {
-                        value = hide(&value);
-                    }
-                    match label.as_str() {
-                        "" => value,
-                        label => format!("{label} = {value}"),
-                    }
-                }
-                Line::LeftOut(text) => text.clone(),
-                Line::Position(copy, actor) => {
-                    let at = answers.next().and_then(|at| smt::number(at));
-                    match at.and_then(|at| proof.sys.label(*actor, at)) {
-                        Some(label) => format!("{copy} is at {label}"),
-                        None => format!("{copy} is done"),
-                    }
-                }
-            };
-            lines.iter().map(line).collect::<Vec<_>>()
-        })
-    };
-    let [choices, before, after] = lines(false);
-    let [_, all_before, all_after] = lines(true);
-
-    let mut out = String::new();
-    let sizes: Vec<_> = proof
-        .cx
-        .fixed
-        .iter()
-        .map(|(n, v)| format!("{n} = {v}"))
-        .collect();
-    if !sizes.is_empty() {
-        out = format!("with {}\n", sizes.join(", "));
-    }
-    let Some(path) = &q.path else {
-        return match &q.error {
-            Some(error) => format!("{out}{error}"),
-            None => format!("{out}state: {}", before.join(", ")),
+    let label = |actor, at| proof.sys.label(actor, at);
+    // In the order of the terms.
+    let mut read = |shape: &Shape| read(&mut cx, &label, shape, &mut answers);
+    let by = outline.by.as_ref().map(&mut read);
+    let choices = outline.choices.iter();
+    let choices = choices.map(|(name, shape)| (name.clone(), read(shape)));
+    let choices = choices.collect();
+    let mut state = |places: &[Place]| {
+        let held = |(part, copy, shape): &Place| Held {
+            part: part.clone(),
+            copy: copy.clone(),
+            value: read(shape),
         };
+        places.iter().map(held).collect::<Vec<_>>()
     };
-    out.push_str(&format!("before: {}\n", before.join(", ")));
-    let (by, picks) = match &path.me {
+    let (before, after) = (state(&outline.before), state(&outline.after));
+    let step = q.path.as_ref().map(|path| Step {
         // The name of a step of an actor starts with the name of the actor.
-        Some((a, _)) => {
-            let step = &path.name[cx.m.actors[*a].name.len() + 1..];
-            (format!("{}.{step}", choices[0]), &choices[1..])
-        }
-        None => (path.name.clone(), &choices[..]),
-    };
-    let with = if picks.is_empty() { "" } else { " with " };
-    out.push_str(&format!("step:   {by}{with}{}\n", picks.join(", ")));
-    if let Some(error) = &q.error {
-        return format!("{out}fails:  {error}");
+        name: match &path.me {
+            Some((a, _)) => path.name[proof.cx.m.actors[*a].name.len() + 1..].into(),
+            None => path.name.clone(),
+        },
+        by,
+        choices,
+        after,
+    });
+    Example {
+        sizes: proof.cx.fixed.clone(),
+        before,
+        step,
+        error: q.error.clone(),
     }
-    let same = all_before.iter().zip(&all_after).map(|(a, b)| a == b);
-    let changes = after.iter().zip(same).filter(|(_, same)| !same);
-    let changes: Vec<_> = changes.map(|(new, _)| new.as_str()).collect();
-    let changes = match changes.as_slice() {
-        [] if before
-            .iter()
-            .any(|b| b.contains('…') || b.contains(NOT_SHOWN)) =>
-        {
-            "nothing that is shown here changes".into()
-        }
-        [] => "nothing changes".into(),
-        _ => changes.join(", "),
-    };
-    format!("{out}after:  {changes}")
 }
 
 #[cfg(test)]
@@ -647,24 +562,12 @@ mod tests {
         }
         assert_eq!(entries("((as const (Array Int Int)) 1)").unwrap().1, "1");
         assert!(entries("(- 1)").is_none());
-        let text = format!("{}, 1, {}]", hidden("(f 1)"), hidden("x"));
-        assert_eq!(hide(&text), "(not shown), 1, (not shown)]");
-    }
-
-    #[test]
-    fn long_lists_are_shortened() {
-        let items: Vec<_> = (0..20).map(|i| i.to_string()).collect();
-        let all = format!("[{}]", items.join(", "));
-        assert_eq!(list(&items, 20, true), all);
-        let short = list(&items, 20, false);
-        assert!(short.ends_with("15, …, 19] with 20 items"), "{short}");
-        assert!(list(&items, 30, true).ends_with("19, …] with 30 items"));
     }
 
     #[test]
     fn values_outside_of_a_type() {
         let src = "type R = {a: 1..2, b: P}\ntype U = X(n: 1..2) | Y\nconst N = 3\n\
-                   actor P in {x for x in 1..100 if x != 2}\n";
+                   actor P in {x for x in 1..100 if x != 2}\nactor Alone\n";
         let ast = qedo_core::parse(src).model;
         let model = crate::model::Model::new(src, &ast).expect("a model");
         let mut cx = Cx::new(&model, BTreeMap::new());
@@ -704,10 +607,12 @@ mod tests {
             is_of(&mut cx, &Ty::Range("1".into(), "c_N".into()), "9"),
             None
         );
+        assert_eq!(value(&mut cx, &Ty::Actor(0), "3").to_string(), "P[3]");
+        assert_eq!(value(&mut cx, &Ty::Actor(1), "1").to_string(), "Alone");
         let items = "(store (store ((as const (Array Int Bool)) false) 9 true) 2 true)";
-        assert_eq!(show_array(&mut cx, &set(), items).as_deref(), Some("{2}"));
+        assert_eq!(array(&mut cx, &set(), items).unwrap().to_string(), "{2}");
         let less = items.replace("2 true", "2 false");
-        assert_eq!(show_array(&mut cx, &set(), &less).as_deref(), Some("{}"));
+        assert_eq!(array(&mut cx, &set(), &less).unwrap().to_string(), "{}");
         let one = "((as const (Array Int Bool)) false)";
         let (a, b) = (
             format!("(store (store {one} 1 true) 2 true)"),
@@ -716,10 +621,24 @@ mod tests {
         assert_eq!(plain(&a), plain(&b));
         assert_eq!(plain(&format!("(some {a})")), plain(&format!("(some {b})")));
         assert_eq!(plain("(as none (Opt Int))"), "(as none (Opt Int))");
+        // The solver writes this for a map with a `true` only at 2, or everywhere
+        // but at 1.
+        let flags = Ty::Map(Box::new(range()), Box::new(Ty::Bool));
+        let but_one = format!("(store {} 1 false)", one.replace("false", "true"));
+        let shown = array(&mut cx, &flags, &but_one).unwrap().to_string();
+        assert_eq!(shown, "{1: false, others: true}");
+        let unclear = format!("(store {but_one} 2 true)");
+        assert!(array(&mut cx, &flags, &unclear).is_none());
+        let later = format!("(store {unclear} 2 false)");
+        assert!(array(&mut cx, &flags, &later).is_none());
+        let inside = format!("(store ((as const (Array Int (Array Int Bool))) {one}) 1 {unclear})");
+        let lists = Ty::Map(Box::new(range()), Box::new(flags));
+        let shown = array(&mut cx, &lists, &inside).unwrap().to_string();
+        assert_eq!(shown, "{1: (not shown), others: {others: false}}");
         let sets = "((as const (Array (Array Int Bool) Bool)) false)";
         let sets = |held| format!("(store (store {sets} {a} true) {b} {held})");
         let of = Ty::Set(set());
-        let shown = |cx: &mut Cx, text: &str| show_array(cx, &of, text).unwrap();
+        let shown = |cx: &mut Cx, text: &str| array(cx, &of, text).unwrap().to_string();
         assert_eq!(shown(&mut cx, &sets("true")), "{{1, 2}}");
         assert_eq!(shown(&mut cx, &sets("false")), "{}");
         let outside = sets("true").replace("3 false", "9 true");
@@ -727,10 +646,10 @@ mod tests {
         let map = "((as const (Array (Array Int Bool) Int)) 3)";
         let map = format!("(store (store (store {map} {a} 1) {one} 3) {b} 2)");
         let of_map = Ty::Map(set(), Box::new(range()));
-        let shown_map = show_array(&mut cx, &of_map, &map);
-        assert_eq!(shown_map.as_deref(), Some("{{1, 2}: 2, others: 3}"));
+        let shown_map = array(&mut cx, &of_map, &map).unwrap().to_string();
+        assert_eq!(shown_map, "{{1, 2}: 2, others: 3}");
         let unknown = sets("true").replace(&a, "s");
-        assert!(show_array(&mut cx, &of, &unknown).is_none());
+        assert!(array(&mut cx, &of, &unknown).is_none());
         let outside = b.replace("3 false", "9 true");
         assert_eq!(is_of(&mut cx, &set(), &outside), Some(false));
         assert_eq!(is_of(&mut cx, &set(), &a), Some(true));
@@ -747,15 +666,24 @@ mod tests {
         let model = crate::model::Model::new(src, &ast).expect("a model");
         let mut cx = Cx::new(&model, BTreeMap::new());
         let int = || Shape::One(Ty::Int);
+        let label = |_, at| (at == 1).then(|| "L".to_owned());
         let variants = vec![
             (Some("A".to_owned()), vec![("n".to_owned(), int())]),
             (Some("B".to_owned()), vec![]),
         ];
         let formula = "(select x 1)";
-        let set = Shape::Set(vec!["1".into(), "2".into()]);
+        let set = Shape::Set(vec![Value::Int(1), Value::Int(2)]);
         for (shape, answers, text) in [
             (&int(), &["2"][..], "2"),
             (&int(), &[formula], "(not shown)"),
+            (
+                &Shape::One(Ty::Opt(Box::new(Ty::Int))),
+                &[formula],
+                "(not shown)",
+            ),
+            (&Shape::Position(0), &["1"], "L"),
+            (&Shape::Position(0), &["2"], "none"),
+            (&Shape::Position(0), &[formula], "(not shown)"),
             (&set, &["false", "true"], "{2}"),
             (&set, &["false", formula], "(not shown)"),
             (&Shape::List(vec![int(), int()]), &["1", "2", "3"], "[2]"),
@@ -770,12 +698,12 @@ mod tests {
             ),
         ] {
             let mut answers = answers.iter();
-            let shown = read(&mut cx, shape, &mut answers, true);
-            assert_eq!(hide(&shown), text);
+            let shown = read(&mut cx, &label, shape, &mut answers);
+            assert_eq!(shown.to_string(), text);
             assert!(answers.next().is_none());
         }
         let b = Shape::Variants(vec![(Some("B".into()), vec![])]);
-        let shown = read(&mut cx, &b, &mut [formula].iter(), true);
-        assert_eq!(hide(&shown), "(not shown)");
+        let shown = read(&mut cx, &label, &b, &mut [formula].iter());
+        assert_eq!(shown.to_string(), "(not shown)");
     }
 }

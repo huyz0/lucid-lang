@@ -109,7 +109,7 @@ fn example(src: &str, rule: &str) -> String {
     let report = report(src).unwrap();
     let outcome = report.rules.into_iter().find(|o| o.name == rule);
     match outcome.expect("the rule").verdict {
-        Verdict::Broken(text) | Verdict::NotInductive(text) => text,
+        Verdict::Broken(example) | Verdict::NotInductive(example) => example.to_string(),
         other => panic!("{other:?}\n{src}"),
     }
 }
@@ -156,6 +156,14 @@ check:
         l = [3, 2], ps = {(0, 1)}, A[ana].k = 3, A[ben].k = 3, A[ana] is at start, \
         A[ben] is at start, B[1].k = A[ben], B[1] is at start, C.i = C, C crashed = false";
     assert_eq!(example(src, "wrong"), want);
+}
+
+#[test]
+fn examples_show_the_real_sets() {
+    let src = "type C = red | green\nvar v: set of (C or none) = any\n\
+               var w: set of (C or none) = any\nexpect \"e\": always v != {red} or w != {none}\n";
+    let text = example(src, "e");
+    assert!(text.contains("v = {red}, w = {none}"), "{text}");
 }
 
 /// A model with one number and these steps. The rules fix the state before
@@ -368,7 +376,7 @@ fn deadlock(body: &str) -> Verdict {
 fn a_model_can_stop_only_where_it_may() {
     let up = "action Up:\n    when n < 3\n    n += 1";
     let stuck = |body: &str| match deadlock(body) {
-        Verdict::NotInductive(state) => state,
+        Verdict::NotInductive(state) => state.to_string(),
         other => panic!("{other:?}: {body}"),
     };
     assert_eq!(stuck(up), "state: n = 3");
@@ -690,6 +698,7 @@ fn what_can_fail_with_messages() {
     let fails = |action: &str| match messages("", action, "k == k").remove(1) {
         Verdict::Proved => String::new(),
         Verdict::NotInductive(text) => {
+            let text = text.to_string();
             let (_, why) = text.split_once("fails:  ").unwrap();
             why.to_owned()
         }
@@ -729,6 +738,7 @@ fn the_steps_of_a_channel_have_names() {
         let Verdict::NotInductive(text) = &verdicts[0] else {
             panic!("{verdicts:?}");
         };
+        let text = text.to_string();
         let step = text.lines().find_map(|l| l.strip_prefix("step:   "));
         step.unwrap().to_owned()
     };
@@ -890,6 +900,7 @@ fn only_a_variable_that_can_be_none_takes_none() {
     let Verdict::NotInductive(text) = of("x") else {
         panic!()
     };
+    let text = text.to_string();
     assert!(
         text.ends_with("fails:  line 5: the value is `none`"),
         "{text}"
@@ -1072,7 +1083,7 @@ fn values_outside_their_type() {
         let src = format!("{src}expect \"rule\": always true\ncheck:\n    deadlock off\n");
         match report(&src).unwrap().rules.remove(1).verdict {
             Verdict::Proved => String::new(),
-            Verdict::NotInductive(text) => text.lines().last().unwrap().to_owned(),
+            Verdict::NotInductive(text) => text.to_string().lines().last().unwrap().to_owned(),
             other => panic!("{src}{other:?}"),
         }
     };
@@ -1200,6 +1211,7 @@ fn keys_of_a_map() {
         let Verdict::NotInductive(text) = of(to, value) else {
             panic!("{to} = {value}");
         };
+        let text = text.to_string();
         assert!(
             text.contains("the map needs a value for each key"),
             "{text}"
@@ -1240,6 +1252,7 @@ fn an_example_shows_an_optional_list() {
     let Verdict::Broken(text) = at_start(head, "p.n == 1") else {
         panic!()
     };
+    let text = text.to_string();
     assert!(text.contains("{ o: [2], n: 0 }"), "{text}");
 }
 
@@ -1498,7 +1511,7 @@ actor P count N:
     let examples = |src: &str, module| -> Vec<String> {
         let rules = read(src, module).unwrap().rules.into_iter();
         let examples = rules.filter_map(|r| match r.verdict {
-            Verdict::NotInductive(example) => Some(example),
+            Verdict::NotInductive(example) => Some(example.to_string()),
             _ => None,
         });
         examples.collect()
@@ -1570,6 +1583,7 @@ check:
     let Verdict::NotInductive(found) = &rules[0].verdict else {
         panic!("{rules:?}");
     };
+    let found = found.to_string();
     assert!(found.contains("M.box[M.P[1]] = [M.Bye]"), "{found}");
 
     let refused = read(
@@ -1659,11 +1673,11 @@ fn a_constant_range_can_be_empty() {
     };
     let [place, deadlock] = of("S");
     assert!(
-        matches!(&place, Verdict::Broken(e) if e.contains("N = 0")),
+        matches!(&place, Verdict::Broken(e) if e.sizes["N"] == 0),
         "{place:?}"
     );
     assert!(
-        matches!(&deadlock, Verdict::NotInductive(e) if e.contains("N = 0")),
+        matches!(&deadlock, Verdict::NotInductive(e) if e.sizes["N"] == 0),
         "{deadlock:?}"
     );
     assert_eq!(of("1..N"), [Verdict::Proved, Verdict::Proved]);
@@ -1850,6 +1864,7 @@ fn examples_show_only_copies_that_there_are() {
     let Verdict::NotInductive(text) = report(src).unwrap().rules.remove(0).verdict else {
         panic!()
     };
+    let text = text.to_string();
     for shown in ["P[0].n", "P[2].n", "box[P[2]]", "P[3].m[2]"] {
         assert!(text.contains(shown), "{shown}: {text}");
     }
@@ -1894,6 +1909,7 @@ fn assumptions_that_can_have_an_error() {
         let Verdict::NotInductive(text) = of(first, second) else {
             panic!("{first}, {second}")
         };
+        let text = text.to_string();
         assert!(text.contains("N = 0") && text.contains(why), "{text}");
     }
 }
@@ -1935,6 +1951,7 @@ fn examples_with_nested_values() {
         let Verdict::NotInductive(text) = report(&src).unwrap().rules.remove(0).verdict else {
             panic!()
         };
+        let text = text.to_string();
         text.lines().last().unwrap().to_owned()
     };
     let entry = "type Entry = {term: 0..2, op: (0..2, 0..2) or none}\n\
@@ -1966,7 +1983,7 @@ fn examples_with_long_lists() {
         let Verdict::NotInductive(text) = verdict else {
             panic!("{verdict:?}")
         };
-        text
+        text.to_string()
     };
     let zeros = |n: usize| vec!["0"; n].join(", ");
     let grows = |n: usize| {
@@ -2007,13 +2024,14 @@ fn examples_with_sets_and_maps_inside() {
         let Verdict::NotInductive(text) = report(&src).unwrap().rules.remove(0).verdict else {
             panic!()
         };
+        let text = text.to_string();
         text.lines().last().unwrap().replace("after:  x = ", "")
     };
     let name = "type Name = ann | bob\ntype M = Req(n: 0..2, who: Name) | Off";
     let of = |ty: &str, value: &str| after(&format!("{name}\ntype T = {ty}"), value);
     assert_eq!(
         of("map Name to 0..3", "{ann: 1, bob: 2}"),
-        "{ann: 1, bob: 2}"
+        "after:  x[ann] = 1, x[bob] = 2"
     );
     assert_eq!(
         of(
@@ -2050,6 +2068,7 @@ fn examples_with_values_from_a_search() {
         let Verdict::NotInductive(text) = report(src).unwrap().rules.remove(0).verdict else {
             panic!()
         };
+        let text = text.to_string();
         text.split_once("after:  ").unwrap().1.to_owned()
     };
     let list =
@@ -2118,6 +2137,7 @@ fn examples_with_values_that_depend_on_a_search() {
     let Verdict::NotInductive(text) = report(src).unwrap().rules.remove(0).verdict else {
         panic!()
     };
+    let text = text.to_string();
     let after = text.split_once("after:  ").unwrap().1;
     for shown in ["o = A", "r = { b: A, n: 2, l: [A] }", "x = 2", "z = true"] {
         assert!(after.contains(shown), "{after}");
@@ -2132,6 +2152,7 @@ fn examples_with_large_counts() {
         let Verdict::NotInductive(text) = report(src).unwrap().rules.remove(0).verdict else {
             panic!()
         };
+        let text = text.to_string();
         text.split_once("after:  ").unwrap().1.to_owned()
     };
     let head = "var votes: set of 1..100 = {}\nvar won: bool = false\nvar closed: bool = false\n\
@@ -2152,7 +2173,7 @@ fn examples_with_large_counts() {
         let Verdict::NotInductive(text) = verdict else {
             panic!("{verdict:?}")
         };
-        text
+        text.to_string()
     };
     let text = example("actor P count 70", "(all p in P: p.n != 1)");
     assert!(text.contains("P[…].n = (not shown)"), "{text}");
@@ -2164,7 +2185,7 @@ fn examples_with_large_counts() {
         ("actor P count 70 (may crash)", "P[…] crashed = (not shown)"),
         (
             "channel box per P: 0..1 max 1\nactor P count 70",
-            "box[…] = (not shown)",
+            "box[P[…]] = (not shown)",
         ),
     ] {
         let text = example(head, "not d");
@@ -2188,6 +2209,7 @@ fn examples_show_no_copies_of_a_computed_set_that_are_not_there() {
     let Verdict::NotInductive(text) = report(src).unwrap().rules.remove(0).verdict else {
         panic!()
     };
+    let text = text.to_string();
     assert_eq!(
         text,
         "before: sent = false, m[Q[2]] = 0, has = {}, Q[2].n = 0, box[P[2]] = [], box[P[3]] = []\n\
@@ -2223,6 +2245,7 @@ fn time_passes_for_every_timer_at_once() {
         let Verdict::NotInductive(text) = &rules[rule].verdict else {
             panic!("{rules:?}")
         };
+        let text = text.to_string();
         assert!(text.contains(step), "{text}");
     }
 }
@@ -2710,6 +2733,7 @@ fn sizes_that_the_check_names() {
     let Ok(Verdict::NotInductive(example)) = found else {
         panic!("{found:?}");
     };
+    let example = example.to_string();
     assert!(example.starts_with("with A = 4, N = 5\n"), "{example}");
     // The smallest eight that `assume` allows, whatever the order and however
     // many it leaves out.
@@ -2727,6 +2751,7 @@ fn sizes_that_the_check_names() {
     let Ok(Verdict::NotInductive(example)) = run(negative).0 else {
         panic!("no example");
     };
+    let example = example.to_string();
     assert!(example.starts_with("with A = 4, N = 8\n"), "{example}");
 }
 
@@ -2751,6 +2776,7 @@ fn an_example_at_the_second_named_size() {
     let Verdict::NotInductive(example) = verdict else {
         panic!("{verdict:?}");
     };
+    let example = example.to_string();
     assert!(example.starts_with("with N = 8\n"), "{example}");
 }
 
@@ -2921,7 +2947,7 @@ fn a_size_that_is_too_much_to_write_out() {
     let Verdict::NotInductive(shown) = verdict else {
         panic!("{verdict:?}");
     };
-    assert!(shown.contains("M = 4, N = 4"), "{shown}");
+    assert!(shown.to_string().contains("M = 4, N = 4"), "{shown}");
 }
 
 #[test]

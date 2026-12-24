@@ -2,7 +2,7 @@
 
 use super::{loader, parse_args, read, usage};
 use qedo_checker::value::Value;
-use qedo_induct::{prove, Limits, Verdict, Z3};
+use qedo_induct::{prove, Example, Limits, Verdict, Z3};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
@@ -96,7 +96,7 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
     let mut broken = false;
     for rule in &report.rules {
         let name = &rule.name;
-        let more = |text: &str| text.replace('\n', "\n    ");
+        let more = |example: &Example| example.to_string().replace('\n', "\n    ");
         match &rule.verdict {
             Verdict::Proved => println!("PROVED {name}"),
             Verdict::Broken(state) => {
