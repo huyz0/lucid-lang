@@ -37,7 +37,7 @@ error and exits with another code. For a file `bank.xyz` Qedo uses, in order:
 3. the built-in translator
 
 The translators for Go and the JVM are compiled on first use, which needs Go
-1.24 or JDK 17, or a later one. The one for TypeScript needs Node.js. The result is kept in `QEDO_CACHE`, or `qedo` in the user's cache directory.
+1.25 or JDK 17, or a later one. The one for TypeScript needs Node.js. The result is kept in `QEDO_CACHE`, or `qedo` in the user's cache directory.
 
 Use `qedo prove --flow program.json` to try a program without a translator.
 Add a directory with cases to `tools/lower/cases` and run them all:

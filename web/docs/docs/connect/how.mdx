@@ -40,11 +40,11 @@ cookie-jar.qed  ──┼──▶  read its diary     ──▶  logs   ──�
 
 Here are three jars with a mistake:
 
-| Mistake                                        | Tests                         | Logs                           | Proof                                      |
-| ---------------------------------------------- | ----------------------------- | ------------------------------ | ------------------------------------------ |
-| It hands out cookies when it is empty          | Found                         | Found, if a kid tries it       | Found                                      |
-| Two kids reach in at once, and it counts wrong | Not found: they take turns    | Found, if it happens that day  | It warns you that calls can get in between |
-| It never gives a cookie to kid number 7        | Not found: there are two kids | Not found: a “no” isn’t logged | Found                                      |
+| Mistake                                        | Tests                         | Logs                           | Proof                                               |
+| ---------------------------------------------- | ----------------------------- | ------------------------------ | --------------------------------------------------- |
+| It hands out cookies when it is empty          | Found                         | Found, if a kid tries it       | Found                                               |
+| Two kids reach in at once, and it counts wrong | Not found: they take turns    | Found, if it happens that day  | It warns that calls can get in between, or gives up |
+| It never gives a cookie to kid number 7        | Not found: there are two kids | Not found: a “no” isn’t logged | Found                                               |
 
 No way finds everything, so they work well together.
 

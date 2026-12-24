@@ -363,6 +363,8 @@ reach_in();
 let mut jar = self.count.lock().unwrap();
 ```
 
+Rust now warns about a `mut` that it doesn’t need any more. You can ignore that.
+
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
@@ -412,19 +414,21 @@ Jar: 1 run checked, 1 failed
 
 Both kids looked into the jar and saw 3 cookies. Both took one, and both wrote down that 2 are left. This is the **race** from [Many at once](../learn/many.mdx), but now in real code.
 
+Your answer may stop one line earlier, or talk about `eaten`. Then both kids had already counted their cookie before the first one wrote in the diary. It is the same mistake.
+
 Undo your change, and the next party goes well again.
 
 ## A good diary
 
 1. **Write before you let go of the lock.** Afterwards, somebody else may already have changed the jar, or may write their line before yours. Without locks, write before the next `await`.
-2. **Write the numbers too,** not only “kid 1 took one”. The race above shows only because the jar wrote down `"cookies":2` twice.
-3. **Share one `Tracer`** between all the threads, so that every line gets its own number.
+2. **Write the numbers too,** not only “kid 1 took one”. With them, Qedo sees the mistake at the first wrong number. Without them it notices only when a fourth cookie comes out of a jar of three, and in a bigger jar perhaps never.
+3. **Share one `Tracer`** between all the kids. In code they are often **threads**, the parts of a program that run at the same time. Then every line gets its own number.
 
 Lines can also get lost. Add `--complete` and Qedo checks that none is missing: the diary must have an `init`, an `end`, and every number in between.
 
 ## What a diary can’t tell you
 
-A diary shows only what happened. If the kids were lucky today, everything looks fine. So keep checking, for example the logs of every test run. Or don’t wait for bad luck: [finding a race](../generated/real-code.md#finding-a-race) lets the kids reach in, in every possible order.
+A diary shows only what happened. If the kids were lucky today, everything looks fine. So keep checking, for example the logs of every test run. Or don’t wait for bad luck: [finding a race](../generated/real-code.md#finding-a-race) tries every order in which the kids can get in between, at the places that you mark.
 
 It also has no line for a kid who was sent away. If your jar says no when it should say yes, the [tests](generate-tests.mdx) or [a proof](prove.mdx) can tell you.
 

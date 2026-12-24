@@ -19,7 +19,7 @@ The `qedo` command and Z3, a free program that solves logic puzzles. [Install th
 <Tabs groupId="language">
 <TabItem value="go" label="Go">
 
-Go 1.24 or newer.
+Go 1.25 or newer.
 
 </TabItem>
 <TabItem value="rust" label="Rust">
@@ -29,12 +29,12 @@ Nothing more.
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
 
-The package `typescript`, version 5 or 6. The example has it. In your own project, run `npm install --save-dev typescript@5` if it is missing or newer.
+The package `typescript`, version 5 or 6. The example has it. In your own project, run `npm install --save-dev typescript@5` if it is missing or newer, and set `"strict": true` in `tsconfig.json`.
 
 </TabItem>
 <TabItem value="java" label="Java">
 
-Nothing more.
+Nothing more. In your own project, a class that uses other classes or libraries needs `QEDO_JVM_CLASSPATH`, a list of the places where they are. [More about it](../generated/flow-format.md#java-and-kotlin)
 
 </TabItem>
 <TabItem value="kotlin" label="Kotlin">
@@ -52,19 +52,15 @@ First take the jar as it is, without the grumpy line:
 <TabItem value="go" label="Go">
 
 ```sh
-qedo prove cookie-jar.qed --lower --impl CookieJar --action Kid.take
+qedo prove cookie-jar.qed --lower --action Kid.take
 ```
-
-`--impl` names the type with the real code. In the model, `Jar` means the `interface`, and that has no code to read.
 
 </TabItem>
 <TabItem value="rust" label="Rust">
 
 ```sh
-qedo prove cookie-jar.qed --lower --impl CookieJar --action Kid.take
+qedo prove cookie-jar.qed --lower --action Kid.take
 ```
-
-`--impl` names the type with the real code. In the model, `Jar` means the `trait`, and that has no code to read.
 
 </TabItem>
 <TabItem value="typescript" label="TypeScript">
@@ -97,8 +93,8 @@ Qedo reads what the Kotlin compiler made, so build first.
 <TabItem value="go" label="Go">
 
 ```text
-CookieJar Kid.take from compiler output, using z3
-PROVED CookieJar Kid.take (8 checks)
+Jar Kid.take from compiler output, using z3
+PROVED Jar Kid.take (8 checks)
   one call at a time: concurrent calls may interleave
 ```
 
@@ -106,8 +102,8 @@ PROVED CookieJar Kid.take (8 checks)
 <TabItem value="rust" label="Rust">
 
 ```text
-CookieJar Kid.take from compiler output, using z3
-PROVED CookieJar Kid.take (20 checks)
+Jar Kid.take from compiler output, using z3
+PROVED Jar Kid.take (20 checks)
   calls of this method cannot interleave: it needs &mut self
   other code that writes these fields is not checked
   assumes a call the model refuses may fail (overflow)
@@ -146,6 +142,8 @@ PROVED Jar Kid.take (8 checks)
 
 </TabItem>
 </Tabs>
+
+`--action` names the action to prove. `--lower` tells Qedo to read the code as the compiler understands it.
 
 **PROVED** means that the method `take` does what the action `take` says: with any number of cookies that the model allows, and for any kid. It says yes when the model says yes, and no when the model says no. And afterwards, both have the same number of cookies.
 
@@ -202,7 +200,7 @@ if (kid == 7) return false
 [Run the tests](generate-tests.mdx#run-them) if you like. They still pass! Now try the proof again, with the same command. In Go it says this, and the other languages say nearly the same:
 
 ```text
-CookieJar Kid.take from compiler output, using z3
+Jar Kid.take from compiler output, using z3
 COUNTEREXAMPLE guard-1 ((pre_cookies 3)
  (pre_eaten 0)
  (arg_kid 7))
@@ -230,7 +228,7 @@ So a proof doesn’t replace the tests. Use it for the few methods where a mista
 ## Try it yourself
 
 1. Make the jar count wrong: change the line that adds 1 to `eaten`, so that it adds 2. What does the proof say now?
-2. Add a **harmless** line, such as one that puts `cookies` in a variable before the check. Is the jar still proved?
+2. Make a **harmless** change: put `cookies` in a variable first, and use that variable in the check. Is the jar still proved?
 
 <details>
 <summary>Answers</summary>

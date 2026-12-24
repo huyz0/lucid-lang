@@ -105,7 +105,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.24"
+          go-version: "1.27"
           cache-dependency-path: tools/lower/go/go.sum
       - uses: actions/setup-java@v4
         with:
@@ -131,6 +131,12 @@ jobs:
         run: gradle -p tools/lower/cases/kotlin classes
       - name: Check the verdicts
         run: python3 tools/lower/check.py target/release/qedo
+      # The oldest Go that the translator promises.
+      - name: Check the verdicts for Go with an older compiler
+        env:
+          GOTOOLCHAIN: go1.25.0
+          QEDO_CACHE: ${{ runner.temp }}/older-go
+        run: python3 tools/lower/check.py target/release/qedo go
       # Rust 1.101 changed how its output shows a Box.
       - name: Check the verdicts for Rust with an older compiler
         env:

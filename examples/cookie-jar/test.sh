@@ -70,15 +70,15 @@ party() {
         "$qedo" verify cookie-jar.qed "$work/party.log"
 }
 
-# The proof. $1: source file, $2: sed script that sends kid 7 away, $3: type.
+# The proof. $1: source file, $2: sed script that sends kid 7 away.
 prove() {
-    proof "$3" 0 "^PROVED $3 Kid.take" "The jar must be proved"
-    broken "$1" "$2" proof "$3" 1 "arg_.*kid 7" "The proof must find kid 7"
+    proof 0 "^PROVED Jar Kid.take" "The jar must be proved"
+    broken "$1" "$2" proof 1 "arg_.*kid 7" "The proof must find kid 7"
 }
 proof() {
     # Kotlin is read from its class files.
     if [ "$language" = kotlin ]; then gradle -q classes; fi
-    expect "$2" "$3" "$4" "$qedo" prove cookie-jar.qed --lower --impl "$1" --action Kid.take
+    expect "$1" "$2" "$3" "$qedo" prove cookie-jar.qed --lower --action Kid.take
 }
 
 for language in ${*:-go rust typescript java kotlin}; do
@@ -88,7 +88,7 @@ for language in ${*:-go rust typescript java kotlin}; do
         no_check='/if j.cookies == 0/,/}/d'
         try jar.go "$no_check" binding_test.go tests.json go test .
         party party/main.go '/j.lock./d' go run ./party
-        prove jar.go 's/if j.cookies == 0/if kid == 7 { return false }; &/' CookieJar
+        prove jar.go 's/if j.cookies == 0/if kid == 7 { return false }; &/'
         ;;
     rust)
         no_check='/if self.cookies == 0/,/}/d'
@@ -96,28 +96,28 @@ for language in ${*:-go rust typescript java kotlin}; do
         party examples/party.rs \
             's/^        reach_in();/drop(jar); reach_in(); let mut jar = self.count.lock().unwrap();/' \
             cargo run -q --example party
-        prove src/lib.rs 's/if self.cookies == 0/if _kid == 7 { return false; } &/' CookieJar
+        prove src/lib.rs 's/if self.cookies == 0/if _kid == 7 { return false; } &/'
         ;;
     typescript)
         [ -d node_modules ] || npm install --no-package-lock
         no_check='/if (this.cookies === 0)/d'
         try jar.ts "$no_check" binding.ts tests.json npx vitest run
         party party.ts '/await reachIn/d; s/const seen = .*/& await reachIn();/' node party.ts
-        prove jar.ts 's/if (this.cookies === 0)/if (kid === 7) return false; &/' Jar
+        prove jar.ts 's/if (this.cookies === 0)/if (kid === 7) return false; &/'
         ;;
     java)
         no_check='/if (cookies == 0)/d'
         try src/main/java/Jar.java "$no_check" \
             src/test/java/JavaJarBinding.java src/test/resources/tests.json gradle test --rerun
         party src/main/java/Party.java 's/synchronized //' gradle -q run
-        prove src/main/java/Jar.java 's/if (cookies == 0)/if (kid == 7) return false; &/' Jar
+        prove src/main/java/Jar.java 's/if (cookies == 0)/if (kid == 7) return false; &/'
         ;;
     kotlin)
         no_check='/if (cookies == 0)/d'
         try src/main/kotlin/Jar.kt "$no_check" \
             src/test/kotlin/KotlinJarBinding.kt src/test/resources/tests.json gradle test --rerun
         party src/main/kotlin/Party.kt '/@Synchronized/d' gradle -q run
-        prove src/main/kotlin/Jar.kt 's/if (cookies == 0)/if (kid == 7) return false; &/' Jar
+        prove src/main/kotlin/Jar.kt 's/if (cookies == 0)/if (kid == 7) return false; &/'
         ;;
     esac
     echo "$language: passes, and fails when broken"
