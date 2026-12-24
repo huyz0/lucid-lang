@@ -34,11 +34,11 @@ pub struct Limits {
     /// A question about an example with more bytes than this stays without an
     /// answer. The solver has no time limit while it reads one.
     pub text: usize,
-    /// Asks about each rule only whether steps keep it if all rules about single
-    /// states hold before them, also those that are not proved. So the rules are
-    /// proved only if the report says that of every one of them. A rule that is
-    /// skipped does not help the others. Nothing is said about errors in steps
-    /// and about steps that are always possible.
+    /// Asks about each rule whether it holds at the start, and whether steps keep
+    /// it if all rules about single states hold before them, also those that are
+    /// not proved. So the rules are proved only if the report says that of every
+    /// one of them. A rule that is skipped does not help the others. Nothing is
+    /// said about errors in steps and about steps that are always possible.
     pub together: Option<Together>,
 }
 
@@ -842,8 +842,9 @@ impl<'a> Search<'_, 'a> {
             Verdict::Skipped(_) => false,
             _ => together.is_some(),
         };
-        // The rules that hold at the start and may be inductive together. Those
-        // about the start are also here, but are not used for anything.
+        // The rules that may be inductive together: those that hold at the start,
+        // and with `together` also the others. Rules about the start are here too,
+        // but are not used for anything.
         let first = |r: &&Rule| !r.conserved && !settled.contains(&r.at);
         let (first, mut kept): (Vec<&Rule>, Vec<_>) = rules.iter().partition(first);
         let starts: Vec<_> = first.iter().map(|r| Part::Start(r)).collect();
