@@ -2806,8 +2806,9 @@ fn choosing_among_named_sizes_ends() {
     let src = "const N = 5\nvar n: 0..9 = 0\naction Go:\n    n = n\nassume N > 4\n\
                expect \"r\": always n < N\ncheck:\n    N in 4..5\n    deadlock off\n";
     let ast = qedo_core::parse(src).model;
-    let run = |writing| {
-        let named = [4, 5].map(|n| [("N".to_owned(), n)].into()).to_vec();
+    let run = |sizes: &[i64], writing| {
+        let named = sizes.iter().map(|n| [("N".to_owned(), *n)].into());
+        let named = named.collect();
         let limits = Limits {
             size: 3,
             named,
@@ -2816,10 +2817,12 @@ fn choosing_among_named_sizes_ends() {
         };
         prove(src, &ast, limits, &mut |scripts| z3().ask(scripts)).unwrap()
     };
-    let report = run(Duration::MAX).unwrap();
+    let report = run(&[4, 5], Duration::MAX).unwrap();
     assert_eq!(report.rules[0].verdict, Verdict::Proved);
-    // Finding out that 4 is excluded has taken more than no time.
-    let (why, _) = run(Duration::ZERO).unwrap_err();
+    // Finding out that 4 is excluded has taken more than no time. The other one
+    // may have an initial state.
+    assert!(run(&[4, 5], Duration::ZERO).is_ok());
+    let (why, _) = run(&[4], Duration::ZERO).unwrap_err();
     assert_eq!(why, "the model has no initial state at a small size");
 }
 
@@ -2849,6 +2852,35 @@ fn why_there_is_no_example() {
     let no_answer = unknown("the search for an example has no answer at some sizes");
     assert_eq!(run(&[10], Duration::ZERO), no_answer);
     assert_eq!(run(&[], Duration::ZERO), none);
+}
+
+#[test]
+fn a_named_size_without_a_question() {
+    let run = |rule: &str, size: i64| {
+        let src = format!(
+            "const N = 5\nvar n: 0..9 = 0\naction Go:\n    when n < 9\n    n = n + 1\n\
+             expect \"r\": always {rule}\ncheck:\n    N in 5..6\n    deadlock off\n"
+        );
+        let ast = qedo_core::parse(&src).model;
+        let limits = Limits {
+            named: vec![[("N".to_owned(), size)].into()],
+            ..Limits::default()
+        };
+        let report = prove(&src, &ast, limits, &mut |scripts| z3().ask(scripts));
+        report.unwrap().unwrap().rules[0].verdict.clone()
+    };
+    let unknown = |why: &str| Verdict::Unknown(why.into());
+    // A count over more members than are listed.
+    let inexact = run("(count k in 1..N * 20: k mod 7 < n) < 80", 5);
+    let why = "it can fail for some counts of a large set, perhaps not for its real count";
+    assert_eq!(inexact, unknown(why));
+    // Without the quantifiers this has 6 to the power of 7 parts.
+    let names = ["a", "b", "c", "d", "e", "f", "g"];
+    let each: String = names.map(|x| format!("all {x} in 1..N: ")).concat();
+    let sum = names.map(|x| format!("n * {x}")).join(" + ");
+    let long = run(&format!("n < 9 or N < 6 or ({each}{sum} < 5)"), 6);
+    let why = "it may fail, but the search for an example has no answer at some sizes";
+    assert_eq!(long, unknown(why));
 }
 
 #[test]

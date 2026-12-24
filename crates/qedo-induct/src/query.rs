@@ -697,6 +697,9 @@ const NO_EXAMPLE: &str = "it may fail, but no example at a small size does";
 /// The same if the solver was not asked about every size or had no answer.
 const NO_ANSWER: &str = "it may fail, but the search for an example has no answer at some sizes";
 
+/// The same if the solver does not know the value of a count or sum.
+const INEXACT: &str = "it can fail for some counts of a large set, perhaps not for its real count";
+
 impl<'a> Search<'_, 'a> {
     fn ask(&mut self, scripts: &[String]) -> Vec<Answer> {
         if self.error.is_none() {
@@ -841,14 +844,19 @@ impl<'a> Search<'_, 'a> {
         if self.may_start(scripts) {
             return Ok(());
         }
+        let named = self.named();
         let mut scripts = vec![];
-        for size in self.named() {
-            scripts.extend(self.timed(|search| search.start(&size)).ok());
+        for size in named {
+            // One that is left out can have an initial state.
             if self.late() {
-                break;
+                return Ok(());
+            }
+            match self.timed(|search| search.start(&size)) {
+                Ok(script) => scripts.push(script),
+                Err(_) => return Ok(()),
             }
         }
-        if self.may_start(scripts) {
+        if self.cut || self.may_start(scripts) {
             return Ok(());
         }
         Err(Stop {
@@ -939,14 +947,8 @@ impl<'a> Search<'_, 'a> {
                 return Ok(verdicts);
             }
             let mut size = Proof::new(self.m, fixed)?;
-            let (unknown, inexact) = self.look(&mut size, parts, known, &mut open, &mut verdicts);
+            let unknown = self.look(&mut size, parts, known, &mut open, &mut verdicts);
             unanswered.extend(unknown);
-            for i in inexact.into_iter().filter(|i| open.contains_key(i)) {
-                verdicts[i] = Verdict::Unknown(
-                    "it can fail for some counts of a large set, perhaps not for its real count"
-                        .into(),
-                );
-            }
         }
         if open.is_empty() {
             return Ok(verdicts);
@@ -963,7 +965,7 @@ impl<'a> Search<'_, 'a> {
                 break;
             }
             let mut size = self.at(&fixed)?;
-            let (unknown, _) = self.look(&mut size, parts, known, &mut open, &mut verdicts);
+            let unknown = self.look(&mut size, parts, known, &mut open, &mut verdicts);
             // One that takes all of its time does so once, not at each size.
             open.retain(|i, _| !unknown.contains(i));
             unanswered.extend(unknown);
@@ -977,8 +979,7 @@ impl<'a> Search<'_, 'a> {
     }
 
     /// Looks for an example at one size for each part that is open. Returns
-    /// those without an answer from the solver, and those with a question that
-    /// has no exact form.
+    /// those without an answer.
     fn look(
         &mut self,
         size: &mut Proof<'a>,
@@ -986,12 +987,15 @@ impl<'a> Search<'_, 'a> {
         known: &[&Rule],
         open: &mut BTreeMap<usize, BTreeSet<String>>,
         verdicts: &mut [Verdict],
-    ) -> (BTreeSet<usize>, BTreeSet<usize>) {
+    ) -> BTreeSet<usize> {
         let (mut unknown, mut inexact) = (BTreeSet::new(), BTreeSet::new());
         let mut asked = vec![];
         for (i, steps) in &*open {
             let questions = self.timed(|_| questions(size, parts[*i], known, true));
-            let questions = questions.unwrap_or_default();
+            let Ok(questions) = questions else {
+                unknown.insert(*i);
+                continue;
+            };
             for q in questions.into_iter().filter(|q| steps.contains(step(q))) {
                 // The solver knows facts about the count of a large set, not
                 // its value, so what it finds can be impossible.
@@ -1018,7 +1022,10 @@ impl<'a> Search<'_, 'a> {
                 _ => {}
             }
         }
-        (unknown, inexact)
+        for i in inexact.into_iter().filter(|i| open.contains_key(i)) {
+            verdicts[i] = Verdict::Unknown(INEXACT.into());
+        }
+        unknown
     }
 
     /// Asks as [`Search::answers`] does. Where the solver has no answer, a list
