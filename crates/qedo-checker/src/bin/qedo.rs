@@ -25,7 +25,10 @@
 //! - `qedo bind [model.qed] source [-o file [--check]]` generates a typed test
 //!   adapter, or checks that the one in the file is up to date.
 //! - `qedo tests [--negative] [--cover steps|states|transitions] [--max N] [-o file]
-//!   model.qed` writes test cases generated from a model.
+//!   [--bind file] [--check] model.qed [-- command]` writes test cases
+//!   generated from a model. `--bind` also writes the adapter, and the command
+//!   after `--` then runs the tests of the project. It exits 1 when the command
+//!   fails, or when `--check` finds a file that is missing or old.
 
 use qedo_checker::conform::{events, schedules, testgen, verify};
 use std::process::ExitCode;
@@ -511,58 +514,116 @@ fn verify_cmd(rest: &[String]) -> ExitCode {
 }
 
 fn tests_cmd(rest: &[String]) -> ExitCode {
-    let Some(args) = parse_args(
-        rest,
-        &["--negative"],
-        &["--cover", "--max", "-o", "--model"],
-    ) else {
-        return usage();
+    write_tests(rest).err().unwrap_or(ExitCode::SUCCESS)
+}
+
+fn write_tests(rest: &[String]) -> Result<(), ExitCode> {
+    // What follows `--` is the project's own test command.
+    let mut parts = rest.splitn(2, |a| a == "--");
+    let own = parts.next().unwrap_or_default();
+    let command = parts.next();
+    let args = parse_args(
+        own,
+        &["--negative", "--check"],
+        &["--cover", "--max", "-o", "--model", "--bind", "--attach"],
+    )
+    .ok_or_else(usage)?;
+    let cover = args.value("--cover").unwrap_or("transitions");
+    let cover = testgen::Cover::parse(cover).ok_or_else(usage)?;
+    let max = args.number("--max", 1000).ok_or_else(usage)?;
+    let check = args.flag("--check");
+    let (out, bind) = (args.value("-o"), args.value("--bind"));
+    let path = match args.files.as_slice() {
+        [path] => path,
+        [path, _] if bind.is_some() => path,
+        _ => return Err(usage()),
     };
-    let Some(cover) = testgen::Cover::parse(args.value("--cover").unwrap_or("transitions")) else {
-        return usage();
+    if command.is_some_and(|c| c.is_empty())
+        || (out.is_none() && (check || command.is_some()))
+        || (bind.is_none() && args.value("--attach").is_some())
+    {
+        return Err(usage());
+    }
+    let mistake = |e: String| {
+        eprintln!("{path}: {e}");
+        ExitCode::from(2)
     };
-    let Some(max) = args.number("--max", 1000) else {
-        return usage();
-    };
-    let [path] = args.files.as_slice() else {
-        return usage();
-    };
-    let (_, m) = match model(path, args.value("--model")) {
-        Ok(x) => x,
-        Err(code) => return code,
-    };
-    let generated = match testgen::generate_cases(&m, cover, max, args.flag("--negative")) {
-        Ok(g) => g,
-        Err(e) => {
-            eprintln!("{path}: {e}");
-            return ExitCode::from(2);
-        }
-    };
+    let (_, m) = model(path, args.value("--model"))?;
+    let generated =
+        testgen::generate_cases(&m, cover, max, args.flag("--negative")).map_err(mistake)?;
+    if let (Some(e), Some(_)) = (&generated.error, command) {
+        return Err(mistake(format!(
+            "the model has an error in {e}; qedo check shows how it happens"
+        )));
+    }
+    if generated.truncated && command.is_some() {
+        return Err(mistake(format!(
+            "more than {max} tests are needed, and a pass without them would mean little; \
+             raise --max or use --cover steps"
+        )));
+    }
+    let adapter = bind.map(|_| adapter(&args)).transpose()?;
     let mut text = generated.doc.text();
     text.push('\n');
-    match args.value("-o") {
-        Some(out) => {
-            if let Err(e) = std::fs::write(out, text) {
-                eprintln!("{out}: {e}");
-                return ExitCode::from(2);
-            }
-        }
-        None => print!("{text}"),
+    let mut outputs = vec![];
+    if let Some(path) = out {
+        let kind = output::Kind::Tests;
+        outputs.push(output::Output {
+            path,
+            text: &text,
+            kind,
+        });
     }
-    eprintln!("{} tests written", generated.tests);
+    if let (Some(path), Some(text)) = (bind, &adapter) {
+        let kind = output::Kind::Adapter;
+        outputs.push(output::Output { path, text, kind });
+    }
+    output::finish(&outputs, check)?;
+    if out.is_none() {
+        print!("{text}");
+    }
+    if !check {
+        eprintln!("{} tests written", generated.tests);
+    }
+    if let Some(e) = &generated.error {
+        eprintln!("note: the model has an error in {e}; no test takes that step");
+    }
     if generated.truncated {
         eprintln!("note: more tests were needed; raise --max to cover everything");
     }
-    if generated.incomplete {
-        eprintln!("note: the model was not fully explored (a bound was reached), so the tests cover only the explored part");
+    let explored = || {
+        if generated.incomplete {
+            eprintln!("note: the model was not fully explored (a bound was reached), so the tests cover only the explored part");
+        }
+    };
+    explored();
+    let (Some(command), Some(out)) = (command, out) else {
+        return Ok(());
+    };
+    match run::run(command) {
+        Ok(true) => {
+            // The output of the command may have hidden the first note.
+            explored();
+            eprintln!(
+                "{} passed. qedo cannot see whether it ran the {} tests in {out}.",
+                command[0], generated.tests
+            );
+            Ok(())
+        }
+        Ok(false) => Err(ExitCode::FAILURE),
+        Err(e) => {
+            eprintln!("{e}");
+            Err(ExitCode::from(2))
+        }
     }
-    ExitCode::SUCCESS
 }
 
 #[path = "qedo/bind.rs"]
 mod bind;
 #[path = "qedo/output.rs"]
 mod output;
+#[path = "qedo/run.rs"]
+mod run;
 
 fn bind_cmd(rest: &[String]) -> ExitCode {
     let Some(args) = parse_args(rest, &["--check"], &["-o", "--model", "--attach"]) else {
@@ -577,7 +638,17 @@ fn bind_cmd(rest: &[String]) -> ExitCode {
         Err(code) => return code,
     };
     match out {
-        Some(path) => output::Output { path, text: &text }.finish(args.flag("--check")),
+        Some(path) => {
+            let kind = output::Kind::Adapter;
+            let output = output::Output {
+                path,
+                text: &text,
+                kind,
+            };
+            output::finish(&[output], args.flag("--check"))
+                .err()
+                .unwrap_or(ExitCode::SUCCESS)
+        }
         None => {
             print!("{text}");
             ExitCode::SUCCESS

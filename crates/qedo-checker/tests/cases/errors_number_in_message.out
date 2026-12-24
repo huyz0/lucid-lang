@@ -1,0 +1,15 @@
+error: these can never be equal: `from` is a copy of `P`, and `p` is a number; did you mean `P[p]`?
+  --> 12:54
+   |
+12 | def bad(p: 1..2) = last step is (R receives Hi(from: p))
+   |                                                      ^
+error: these can never be equal: `n` is a number, and `p` is a copy of `P`; did you mean `p.id`?
+  --> 14:49
+   |
+14 | def bad2(p: P) = last step is (R receives Hi(n: p))
+   |                                                 ^
+error: these can never be equal: `from` is a copy of `P`, and `i` is a number; did you mean `P[i]`?
+  --> 21:47
+   |
+21 |             if last step is (P sends Hi(from: i)):
+   |                                               ^

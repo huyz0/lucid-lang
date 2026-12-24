@@ -17,7 +17,8 @@ events (§8.5 of the spec), against the model; `--gap N` allows up to N unlogged
 steps between events, `--complete` fails runs that may lack events, and `--json`
 writes the result as Qedo View JSON.
 `qedo tests model.qed [-o tests.json]` writes test cases that cover the
-model's steps, states or transitions (`--cover`), capped by `--max`. Both live
+model's steps, states or transitions (`--cover`), capped by `--max`. With `--bind FILE` it
+also writes the adapter, and `-- COMMAND` runs the project's own tests. Both live
 in `src/conform/`.
 
 Options of `qedo check`:

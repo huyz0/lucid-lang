@@ -3,7 +3,7 @@
 `qedo-trace` (package `io.github.huyz0.qedo`, Java 17) checks real JVM code against a Qedo model (§8.5 of the spec):
 
 - **Trace checking.** Log a step event wherever the code takes a step the model has, then run `qedo verify model.qed app.log`.
-- **Generated tests.** `qedo tests model.qed -o tests.json` writes test cases; `QedoTests.dynamicTests` turns them into JUnit 5 dynamic tests.
+- **Generated tests.** `qedo tests model.qed -o src/test/resources/tests.json` writes test cases; `QedoTests.dynamicTests` turns them into JUnit 5 dynamic tests.
 
 ## Logging steps
 
@@ -27,8 +27,18 @@ class BankAdapter(private val bank: Bank) : Adapter {
 }
 
 @TestFactory
-fun model() = QedoTests.dynamicTests(TestFile.load(Path.of("tests.json"))) { BankAdapter(Bank()) }
+fun model() = QedoTests.dynamicTests(TestFile.load(Path.of("src/test/resources/tests.json"))) { BankAdapter(Bank()) }
 ```
+
+One command writes the cases and the adapter, then runs the tests ([how it works](../../skills/qedo/references/conformance.md#one-command-from-model-to-result)):
+
+```sh
+mkdir -p src/test/resources src/test/java/bank
+qedo tests --negative src/main/java/bank/Bank.java -o src/test/resources/tests.json \
+  --bind src/test/java/bank/JavaBankBinding.java -- ./gradlew test
+```
+
+Load the cases from `src/test/resources`: Gradle skips tests when no file that it knows has changed.
 
 `Runner.run(file) { ... }` returns a `Report` instead, for other test frameworks.
 

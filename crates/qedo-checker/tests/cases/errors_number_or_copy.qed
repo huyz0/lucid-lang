@@ -1,0 +1,44 @@
+# Numbers compared with copies, through the names of a `def`, a `for` and a `pick`.
+model "Names that hold a number or a copy"
+actor P count 2:
+    var v: 0..1 = 0
+var holder: P = P[1]
+var x: 0..5 = 0
+type M = Hi(from: P, n: 0..3)
+channel c: M max 2
+def is_holder(p: int) = p == holder
+def is_typed(p: 1..2) = p == holder
+def sent(p: P) = p.id == holder
+def first(p: P) = p == 1
+def among(p: P) = p in Few
+type Few = 1..2
+action A:
+    for i in 1..2:
+        if i == holder:
+            x = i
+action B:
+    for q in P:
+        if q == x:
+            x = 5
+action E:
+    for i in {1, 2}:
+        if i == holder:
+            x = i
+    for i in [1, 2]:
+        if i == holder:
+            x = i
+action C:
+    let j = 1
+    if j == holder:
+        x = 4
+action D:
+    pick k from 1..2
+    when k == holder
+    x = 3
+expect "a": never is_holder(1)
+expect "b": never is_typed(1)
+expect "c": always (all i in 1..2: i != holder)
+expect "d": never (some q in P: q == x)
+expect "e": for each i in 1..2: never i == holder
+check:
+    deadlock off
