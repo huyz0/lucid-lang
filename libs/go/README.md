@@ -18,6 +18,31 @@ Emit the event after the step's last write and before releasing the lock that pr
 
 Events go out as `slog` records with a `qedo` attribute, so they sit in your normal JSON logs. Other sinks: `NewJSONLines(w)`, `Memory` (tests), `SinkFunc`. Use `qedo.SetOf(...)` for model sets; maps, slices and structs encode as JSON.
 
+## Finding a race
+
+`Explore` runs calls that happen at the same time in every order, and checks each run against the model:
+
+```go
+func TestNoRace(t *testing.T) {
+	qedo.Explore(t, "bank.qed", func(tr *qedo.Tracer) qedo.System {
+		b := NewBank(tr) // logs its steps with tr
+		return qedo.System{
+			Calls: []func() bool{
+				func() bool { return b.Transfer(1) },
+				func() bool { return b.Transfer(2) },
+			},
+			State: func() map[string]any {
+				return map[string]any{"alice": b.Alice(), "bob": b.Bob()}
+			},
+		}
+	}, qedo.ExploreOptions{})
+}
+```
+
+In the code, call `tr.Checkpoint(id)` where another goroutine may come in between, outside any lock. Between two checkpoints a call runs alone, so a race shows only if a checkpoint is where it happens. With another tracer a checkpoint does nothing.
+
+The test fails with one order that breaks the model and the steps up to there. It also fails if it could not tell: a call that succeeded without logging its step, a checkpoint inside a lock, more than `Max` orders (1000), no checkpoint at all. It does not check whether a call that was refused should have been allowed. It needs the `qedo` command on the `PATH` or in `QEDO`.
+
 ## Running generated tests
 
 ```go

@@ -68,6 +68,46 @@ A log can miss a step because the code has no event there, or because a line was
 
 A run that stops early still conforms: `verify` checks safety only.
 
+## Finding a race
+
+A log only shows the order that happened. To look for a race, run the same calls in every order. In Go, one call does it:
+
+```go
+qedo.Explore(t, "bank.qed", func(tr *qedo.Tracer) qedo.System {
+	b := NewBank(tr) // logs its steps with tr
+	return qedo.System{
+		Calls: []func() bool{
+			func() bool { return b.Transfer(1) },
+			func() bool { return b.Transfer(2) },
+		},
+		State: func() map[string]any {
+			return map[string]any{"alice": b.Alice(), "bob": b.Bob()}
+		},
+	}
+}, qedo.ExploreOptions{})
+```
+
+1. Log each step as above, with the tracer that the function gets.
+2. Call `tr.Checkpoint(id)` in the code where another thread may come in between: between a read and the write that relies on it, before taking a lock, around a slow call. Never inside a lock. Other tracers ignore it.
+3. Each call returns `true` if it took its step and `false` if the code refused.
+
+Only one call runs at a time, up to its next checkpoint, so every order can be repeated (`Only: "1,2,2,1"`). The test fails with the simplest order that does not follow the model:
+
+```
+explore: 4 of 6 orders do not follow the model.
+In the order 1,2,2,1, where each number is a call that runs up to its next checkpoint or its end:
+Bank: 1 run checked, 1 failed
+  ✗ run "1,2,2,1" does not conform at the log line 3: Teller[1] transfer
+    How the model explains the run up to there:
+    0. initial state: alice = 30, bob = 0
+    1. Teller[2].transfer: alice = 20, bob = 10
+    then the log has Teller[1] transfer, but after this step the model has alice = 10, the log has 20; the model has bob = 20, the log has 10
+```
+
+It also fails when a pass would mean nothing: a call succeeded without logging its step, no call reached a checkpoint, the code refused every call, or there are more than `Max` orders (1000; `Sample: 200` tries random ones instead). A pass covers these calls and these checkpoints only. A race in code between two checkpoints does not show, and neither does a call that was refused although the model allows it.
+
+In Rust, Java, Kotlin and TypeScript, `qedo schedules` lists the orders and `replay` runs one ([how](https://github.com/huyz0/qedo/blob/main/design/implementation-bindings.md#phase-6--controlled-concurrency-exploration)).
+
 ## Generated tests
 
 ```json
