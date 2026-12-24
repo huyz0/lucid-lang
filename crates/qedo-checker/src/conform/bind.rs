@@ -1,11 +1,14 @@
 //! Source-comment bindings. No host expressions are interpolated into templates.
-use super::host::{Gives, Host, Kind, Method};
+use super::host::{Call, From, Gives, Host, Kind, Method, Param};
 use super::testgen::{different_names, parameters};
 use super::verify::short_name;
 use crate::ir::{Model, Unit, UnitKind};
 use crate::ty::Ty;
 use crate::value::Value;
 use std::collections::{BTreeMap, BTreeSet};
+
+mod arguments;
+use arguments::{Argument, Source};
 
 pub(super) fn ident(s: &str) -> bool {
     !s.is_empty()
@@ -169,15 +172,28 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
             c.actions.keys()
         ));
     }
-    let kind = |name: &&str| {
+    let mut state = Vec::new();
+    for name in &c.state {
         let slot = m.slots.iter().find(|s| s.name == **name);
-        match slot.expect("validated state name").ty {
-            Ty::Bool => Kind::Bool,
-            _ => Kind::Int,
-        }
-    };
-    let kinds: Vec<_> = c.state.iter().map(kind).collect();
-    let resets = host.meant(c.reset, &kinds);
+        let (kind, range) = match slot.expect("validated state name").ty {
+            Ty::Bool => (Kind::Bool, (0, 1)),
+            Ty::Range(lo, hi) => (Kind::Int, (lo, hi)),
+            _ => (Kind::Int, m.settings.int_bound),
+        };
+        state.push(Argument {
+            name: (*name).to_owned(),
+            kind,
+            range,
+        });
+    }
+    let kinds: Vec<_> = state.iter().map(|a| (a.name.clone(), a.kind)).collect();
+    let init =
+        |i: usize, param: Option<&Param>| arguments::read(lang, Source::State, &state[i], param);
+    let (resets, given) = host
+        .start(c.reset, &kinds, &|i, param| init(i, Some(param)).is_ok())
+        .map_err(|e| format!("{}.{} {e}", c.host, c.reset))?;
+    let init: Result<Vec<_>, _> = given.iter().map(|(i, param)| init(*i, *param)).collect();
+    let init = init.map_err(|e| format!("{}.{} {e}", c.host, c.reset))?;
     let observes = host.meant(c.observe, &[]);
     if observes.iter().any(|method| method.changes) {
         return Err(format!(
@@ -198,18 +214,19 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
     let mut attempts = false;
     let mut throws = false;
     let mut takes_arguments = false;
+    let mut context = false;
     for (key, counted) in actions {
-        let mut args = Vec::new();
-        let mut kinds = Vec::new();
-        if counted {
-            args.push(id.to_owned());
-            kinds.push(Kind::Int);
-        }
-        for (name, kind) in arguments(m, &key)? {
-            args.push(argument(lang, &name, kind));
-            kinds.push(kind);
-        }
-        takes_arguments |= args.len() > usize::from(counted);
+        let given = arguments(m, &key)?;
+        // Actors and parameters of a module have its name before their own.
+        let own = |name: &str| name.rsplit('.').next().unwrap_or(name).to_owned();
+        let kinds: Vec<_> = given.iter().map(|a| (own(&a.name), a.kind)).collect();
+        let owner = key.rsplit_once('.').map(|(owner, _)| owner);
+        let actor = owner.and_then(|owner| owner.rsplit('.').next());
+        let call = Call {
+            actor: actor.filter(|_| counted),
+            args: &kinds,
+        };
+        takes_arguments |= !given.is_empty();
         let method = c.actions[key.as_str()];
         // The files do not show every method. The adapters of Kotlin and TypeScript
         // can look at the result. In the other languages compilers find a wrong guess.
@@ -217,9 +234,59 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
             "ts" | "kt" => Gives::Undeclared,
             _ => Gives::Bool,
         };
-        let declared = host
-            .method(method, &kinds)
-            .map_err(|e| format!("{key}: {} {e}", c.host))?;
+        let copies = m
+            .actors
+            .iter()
+            .find(|a| counted && Some(a.name.as_str()) == owner);
+        let copies = copies.map_or(0, |a| a.copies);
+        let read = |from: From, param: Option<&Param>| match from {
+            From::Context => Ok("context.Background()".to_owned()),
+            From::Actor => arguments::number(lang, id, copies, param),
+            From::Argument(i) => arguments::read(lang, Source::Argument, &given[i], param),
+        };
+        let (declared, passed) = match host
+            .method(method, &call, &|from, param| {
+                read(from, Some(param)).is_ok()
+            })
+            .map_err(|e| format!("{key}: {}{e}", c.host))?
+        {
+            Some((declared, passed)) => (Some(declared), passed),
+            None => (
+                None,
+                call.in_order()
+                    .into_iter()
+                    .map(|from| (from, None))
+                    .collect(),
+            ),
+        };
+        let mut args = Vec::new();
+        for (from, param) in &passed {
+            let arg = read(*from, *param);
+            args.push(arg.map_err(|e| format!("{key}: {}.{method} {e}", c.host))?);
+            context |= *from == From::Context;
+        }
+        let mut notes: Vec<_> = passed
+            .iter()
+            .filter_map(|(from, param)| call.guess(*from, (*param)?))
+            .collect();
+        if let Some(actor) = call.actor {
+            if passed.iter().all(|p| p.0 != From::Actor) {
+                notes.push(format!("{method} does not take the number of the {actor}."));
+            }
+        }
+        let nameless = passed
+            .iter()
+            .filter(|(from, param)| *from != From::Context && param.is_none_or(Param::blank));
+        if nameless.count() > 1 {
+            let missing = if declared.is_some_and(Method::shows_parameters) {
+                "have no names"
+            } else {
+                "were not found"
+            };
+            notes.push(format!(
+                "The parameters of {method} {missing}, so its arguments are in the order of the model."
+            ));
+        }
         let gives = declared.map_or(unknown, |method| method.gives.clone());
         let problem = match &gives {
             Gives::Other(ty) => format!(
@@ -241,36 +308,21 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
         }
         throws |= declared.is_some_and(|method| method.throws);
         attempts |= gives != Gives::Bool;
+        for note in notes {
+            let tabs = match lang {
+                "go" => "\t",
+                "java" | "ts" => "      ",
+                _ => "            ",
+            };
+            dispatch.push(format!("{tabs}// {note}"));
+        }
         dispatch.push(take(lang, &gives, &format!("{key:?}"), method, &args));
     }
-    let mut init = Vec::new();
     let mut vars = Vec::new();
     let mut fields = Vec::new();
     for (i, name) in c.state.iter().enumerate() {
         let k = format!("{name:?}");
         let v = format!("v{i}");
-        let slot = m
-            .slots
-            .iter()
-            .find(|s| s.name == *name)
-            .expect("validated state name");
-        init.push(if matches!(slot.ty, Ty::Bool) {
-            match lang {
-                "java" => format!("(boolean) s.state().get({k})"),
-                "kt" => format!("s.state()[{k}] as Boolean"),
-                "rs" => format!("s.state[{k}].as_bool().unwrap()"),
-                "go" => format!("s.State[{k}].(bool)"),
-                _ => format!("s.state[{k}] as boolean"),
-            }
-        } else {
-            match lang {
-                "java" => format!("Math.toIntExact((Long) s.state().get({k}))"),
-                "kt" => format!("Math.toIntExact(s.state()[{k}] as Long)"),
-                "rs" => format!("s.state[{k}].as_i64().unwrap()"),
-                "go" => format!("int(s.State[{k}].(float64))"),
-                _ => format!("s.state[{k}] as number"),
-            }
-        });
         fields.push(match lang {
             "java" if !c.getters.is_empty() => {
                 format!("values.put({k}, snapshot.{}());", c.getters[i])
@@ -312,6 +364,17 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
     };
     // Java: `reset` and `observe` of an adapter cannot throw every exception.
     let checked = |methods: &[&Method]| methods.iter().any(|m| m.throws);
+    let with = |methods: &[&Method]| {
+        if methods.iter().any(|m| m.takes_context()) {
+            vec!["context.Background()".to_owned()]
+        } else {
+            Vec::new()
+        }
+    };
+    let (first, look) = (with(&resets), with(&observes));
+    context |= !first.is_empty() || !look.is_empty();
+    let init = [first, init].concat();
+    let look = look.join(", ");
     let mut start = format!("target.{}({})", c.reset, init.join(", "));
     // An error of `reset` must not get lost.
     let fails = resets.first().and_then(|m| m.fails);
@@ -341,7 +404,7 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
     if checked(&resets) {
         start = format!("checked(() -> {{ {start}; return true; }})");
     }
-    let mut look = format!("target.{}()", c.observe);
+    let mut look = format!("target.{}({look})", c.observe);
     if checked(&observes) {
         look = format!("checked(() -> {look})");
     }
@@ -380,6 +443,7 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
                     ""
                 }
             )
+            .replace("$context", if context { "\t\"context\"\n" } else { "" })
             .replace("$start", &start)
             .replace("$look", &look)
             .replace("$module", c.package)
@@ -505,7 +569,7 @@ fn attempt(lang: &str) -> &'static str {
 }
 
 /// The parameters of an action, in the order of the model.
-fn arguments(m: &Model, key: &str) -> Result<Vec<(String, Kind)>, String> {
+fn arguments(m: &Model, key: &str) -> Result<Vec<Argument>, String> {
     let u = m
         .units
         .iter()
@@ -525,28 +589,19 @@ fn arguments(m: &Model, key: &str) -> Result<Vec<(String, Kind)>, String> {
                  For other values, write the adapter by hand"
             ));
         };
-        found.push((name.to_owned(), kind));
+        let numbers = values.iter().filter_map(|v| match v {
+            Value::Int(i) => Some(*i),
+            _ => None,
+        });
+        let least = numbers.clone().min().unwrap_or_default();
+        let most = numbers.max().unwrap_or_default();
+        found.push(Argument {
+            name: name.to_owned(),
+            kind,
+            range: (least, most),
+        });
     }
     Ok(found)
-}
-
-/// Reads an argument of a test step in the host language.
-fn argument(lang: &str, name: &str, kind: Kind) -> String {
-    let k = format!("{name:?}");
-    match (lang, kind) {
-        ("java", Kind::Bool) => format!("(boolean) s.arg({k})"),
-        ("java", Kind::Int) => format!("Math.toIntExact((Long) s.arg({k}))"),
-        ("kt", Kind::Bool) => format!("s.arg({k}) as Boolean"),
-        ("kt", Kind::Int) => format!("Math.toIntExact(s.arg({k}) as Long)"),
-        ("rs", Kind::Bool) => {
-            format!("s.arg({k})?.as_bool().ok_or(\"expected true or false\")?")
-        }
-        ("rs", Kind::Int) => format!("s.arg({k})?.as_i64().ok_or(\"expected a number\")?"),
-        ("go", Kind::Bool) => format!("s.Arg({k}).(bool)"),
-        ("go", Kind::Int) => format!("int(s.Arg({k}).(float64))"),
-        (_, Kind::Bool) => format!("arg(s, {k}) as boolean"),
-        (_, Kind::Int) => format!("arg(s, {k}) as number"),
-    }
 }
 
 /// `Teller.transfer`, or the name of a top-level action.

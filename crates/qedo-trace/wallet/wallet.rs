@@ -12,8 +12,8 @@ use qedo_trace::testing::{self, TestFile};
 trait Wallet {
     fn reset(&mut self, coins: i64, unlocked: bool);
     fn observe(&self) -> (i64, bool);
-    fn spend(&mut self, n: i64) -> bool;
-    fn earn(&mut self, n: i64, lucky: bool) -> bool;
+    fn spend(&mut self, n: u8) -> bool;
+    fn earn(&mut self, lucky: bool, n: i64) -> bool;
     fn flip(&mut self) -> bool;
 }
 
@@ -33,7 +33,8 @@ impl Wallet for Purse {
     fn observe(&self) -> (i64, bool) {
         (self.coins, self.unlocked)
     }
-    fn spend(&mut self, n: i64) -> bool {
+    fn spend(&mut self, n: u8) -> bool {
+        let n = i64::from(n);
         let needed = if self.careless { 1 } else { n };
         if !self.unlocked || needed > self.coins {
             return false;
@@ -41,7 +42,7 @@ impl Wallet for Purse {
         self.coins = (self.coins - n).max(0);
         true
     }
-    fn earn(&mut self, n: i64, lucky: bool) -> bool {
+    fn earn(&mut self, lucky: bool, n: i64) -> bool {
         let gain = if lucky { 2 * n } else { n };
         if !self.unlocked || self.coins + gain > 4 {
             return false;

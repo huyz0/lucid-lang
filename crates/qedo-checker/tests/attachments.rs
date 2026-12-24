@@ -1,7 +1,7 @@
 use std::{fs, path::PathBuf, process::Command};
 
 const MODEL: &str = include_str!("../../../examples/bank.qed");
-const TRAIT:&str="trait Bank { fn set(&self,a:i64,b:i64); fn balances(&self)->(i64,i64); fn transfer(&self,t:u32)->bool; }";
+const TRAIT:&str="trait Bank { fn set(&self,a:i64,b:i64); fn balances(&self)->(i64,i64); fn transfer(&self,teller:u32)->bool; }";
 struct Project(PathBuf);
 impl Project {
     fn new(tag: &str) -> Self {
@@ -39,11 +39,11 @@ fn unannotated_hosts_match_the_adapters_exercised_by_native_suites() {
     let p = Project::new("hosts");
     let fixtures = [
         ("rs",TRAIT,"crates/qedo-trace/tests/generated/bank.rs"),
-        ("kt","interface Bank {\n fun set(a:Int,b:Int)\n fun balances():Pair<Int,Int>\n fun transfer(t:Int):Boolean\n}\n","libs/jvm/examples/bank-kotlin/src/test/kotlin/bank/KotlinBankBinding.kt"),
-        ("java","interface Bank { void set(int a,int b); Snapshot balances(); boolean transfer(int t); }","libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaBankBinding.java"),
+        ("kt","interface Bank {\n fun set(a:Int,b:Int)\n fun balances():Pair<Int,Int>\n fun transfer(teller:Int):Boolean\n}\n","libs/jvm/examples/bank-kotlin/src/test/kotlin/bank/KotlinBankBinding.kt"),
+        ("java","interface Bank { void set(int a,int b); Snapshot balances(); boolean transfer(int teller); }","libs/jvm/examples/bank-kotlin/src/test/java/bank/JavaBankBinding.java"),
         ("go","package bank\ntype Bank interface { Set(int,int); Balances()(int,int); Transfer(int) bool }\n","libs/go/examples/bank/binding_test.go"),
-        ("ts","export interface Bank { set(a:number,b:number):void; balances():[number,number]; transfer(t:number):boolean; }","web/qedo-trace/examples/binding.ts"),
-        ("ts","export abstract class Bank { abstract set(a:number,b:number):void; abstract balances():[number,number]; abstract transfer(t:number):boolean; }","web/qedo-trace/examples/binding.ts")
+        ("ts","export interface Bank { set(a:number,b:number):void; balances():[number,number]; transfer(teller:number):boolean; }","web/qedo-trace/examples/binding.ts"),
+        ("ts","export abstract class Bank { abstract set(a:number,b:number):void; abstract balances():[number,number]; abstract transfer(teller:number):boolean; }","web/qedo-trace/examples/binding.ts")
     ];
     for (ext, src, expected) in fixtures {
         let source = format!("bank.{ext}");
@@ -93,7 +93,7 @@ fn unannotated_hosts_match_the_adapters_exercised_by_native_suites() {
 #[test]
 fn reject_invalid_and_stale_bindings() {
     let p = Project::new("invalid");
-    let src="class Bank { void reset(){} int[] observe(){return null;} boolean pay(int t){return true;} }";
+    let src="class Bank { void reset(int alice, int bob){} int[] observe(){return null;} boolean pay(int t){return true;} }";
     p.write("Bank.java", src);
     let config="model: Bank\nhost: Bank\nsource: Bank.java\nstate: alice bob\nreset: reset\nobserve: observe\naction.Teller.transfer: pay\n";
     let bind = ["bind", "bank.qed", "--attach", "bank.attach.yaml"];
@@ -221,7 +221,7 @@ fn discovery_requires_a_standalone_model_and_unique_methods() {
 #[test]
 fn code_is_bound_to_variables_of_the_main_model() {
     let p = Project::new("modules");
-    p.write("Bank.java", "class Bank { void reset(){} int[] observe(){return null;} boolean pay(int t){return true;} }");
+    p.write("Bank.java", "class Bank { void reset(int alice, int bob){} int[] observe(){return null;} boolean pay(int t){return true;} }");
     let config = "model: Bank\nhost: Bank\nsource: Bank.java\nstate: B.alice B.bob\nreset: reset\nobserve: observe\naction.B.Teller.transfer: pay\n";
     p.write("bank.attach.yaml", config);
     let bind = ["bind", "main.qed", "--attach", "bank.attach.yaml"];
@@ -238,7 +238,31 @@ var bob: 0..30 = 0
         "bank.attach.yaml",
         &config.replace("B.alice B.bob", "alice bob"),
     );
-    assert!(p.cli(&bind, true).contains("B.Teller"));
+    let adapter = p.cli(&bind, true);
+    let call = "case \"B.Teller.transfer\" -> target.pay(s.intId());";
+    assert!(adapter.contains(call), "{adapter}");
+    assert!(adapter.contains("// t is the number of the Teller."));
+    // The names decide, and the type must hold every number.
+    let java = |params: &str| {
+        let pay = format!("boolean pay({params}){{return true;}}");
+        p.write("Bank.java", &format!("class Bank {{ void reset(int alice, int bob){{}} int[] observe(){{return null;}} {pay} }}"));
+    };
+    java("int teller, int fee");
+    let error = p.cli(&bind, false);
+    assert!(error.contains("also takes fee"), "{error}");
+    java("byte teller");
+    p.write("bank.qed", &MODEL.replace("count 2", "count 128"));
+    let error = p.cli(&bind, false);
+    assert!(error.contains("cannot hold every value"), "{error}");
+    p.write("bank.qed", MODEL);
+    // Its parameters too are known by their own names.
+    let limited = "action transfer(fee: 0..1, sum: 0..1):";
+    p.write("bank.qed", &MODEL.replace("action transfer:", limited));
+    java("int sum, int teller, int fee");
+    let adapter = p.cli(&bind, true);
+    let order = "pay(Math.toIntExact((Long) s.arg(\"B.sum\")), s.intId(), Math.toIntExact((Long) s.arg(\"B.fee\")))";
+    assert!(adapter.contains(order), "{adapter}");
+    p.write("bank.qed", MODEL);
     let mut prove = vec!["prove", "main.qed", "--attach", "bank.attach.yaml"];
     prove.extend(["--impl", "Bank", "--action", "B.Teller.transfer"]);
     let error = p.cli(&prove, false);

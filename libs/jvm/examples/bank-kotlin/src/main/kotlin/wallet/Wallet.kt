@@ -12,8 +12,8 @@ package wallet
 interface Wallet {
     fun reset(coins: Int, unlocked: Boolean)
     fun observe(): Pair<Int, Boolean>
-    fun spend(n: Int): Boolean
-    fun earn(n: Int, lucky: Boolean): Boolean
+    fun spend(n: Long): Boolean
+    fun earn(lucky: Boolean, n: Int): Boolean
     fun flip(): Boolean
 }
 
@@ -29,13 +29,13 @@ open class Purse : Wallet {
 
     override fun observe() = coins to unlocked
 
-    override fun spend(n: Int): Boolean {
+    override fun spend(n: Long): Boolean {
         if (!unlocked || n > coins) return false
-        coins -= n
+        coins -= n.toInt()
         return true
     }
 
-    override fun earn(n: Int, lucky: Boolean): Boolean {
+    override fun earn(lucky: Boolean, n: Int): Boolean {
         val gain = if (lucky) 2 * n else n
         if (!unlocked || coins + gain > 4) return false
         coins += gain
@@ -50,9 +50,9 @@ open class Purse : Wallet {
 
 /** Buggy: it looks for a single coin, whatever it spends. */
 class Careless : Purse() {
-    override fun spend(n: Int): Boolean {
+    override fun spend(n: Long): Boolean {
         if (!unlocked || coins < 1) return false
-        coins = maxOf(0, coins - n)
+        coins = maxOf(0, coins - n.toInt())
         return true
     }
 }

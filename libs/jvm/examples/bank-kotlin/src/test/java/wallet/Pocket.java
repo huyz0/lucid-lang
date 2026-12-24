@@ -14,9 +14,9 @@ interface Pocket {
 
   Object[] observe();
 
-  boolean spend(int n);
+  boolean spend(long n);
 
-  boolean earn(int n, boolean lucky);
+  boolean earn(boolean lucky, int n);
 
   boolean flip();
 }

@@ -115,7 +115,7 @@ You know most of this from [the shape of a model](../learn/shape.mdx). These par
 - `done when` says that an empty jar is a fine way to end, so it is not a deadlock.
 - `@location` on the first line says where the real code is. The path starts at the folder of the model. In the other languages only this line is different.
 
-An action can also have parameters, such as `take(n: 1..2)` to take one or two cookies at once. Your method gets them after the number of the kid.
+An action can also have parameters, such as `take(n: 1..2)` to take one or two cookies at once. Give the parameter of your method the same name, `n`. Then the order does not matter.
 
 Some parts of the language do not work with `qedo bind` yet:
 
@@ -272,7 +272,7 @@ class Jar {
 </TabItem>
 </Tabs>
 
-`take` gets the number of the kid who asks. This jar treats all kids alike, so it does not use it.
+`take` gets the number of the kid who asks, because its parameter is called `kid`, like the actor. This jar treats all kids alike, so it could leave that parameter out.
 
 This `take` answers `true` or `false`. Other ways to say no work too, such as an `error` in Go, a `Result` in Rust or an exception. [Refusals](../generated/implementation-bindings.md#refusals) lists them all.
 

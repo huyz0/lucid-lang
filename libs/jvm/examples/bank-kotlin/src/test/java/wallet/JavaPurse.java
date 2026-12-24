@@ -17,7 +17,7 @@ class JavaPurse implements Pocket {
   }
 
   @Override
-  public boolean spend(int n) {
+  public boolean spend(long n) {
     if (!unlocked || n > coins) {
       return false;
     }
@@ -26,7 +26,7 @@ class JavaPurse implements Pocket {
   }
 
   @Override
-  public boolean earn(int n, boolean lucky) {
+  public boolean earn(boolean lucky, int n) {
     int gain = lucky ? 2 * n : n;
     if (!unlocked || coins + gain > 4) {
       return false;

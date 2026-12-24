@@ -10,8 +10,8 @@
 export interface Wallet {
   reset(coins: number, unlocked: boolean): void;
   observe(): [number, boolean];
-  spend(n: number): boolean;
-  earn(n: number, lucky: boolean): boolean;
+  spend(n: bigint): boolean;
+  earn(lucky: boolean, n: number): boolean;
   flip(): boolean;
 }
 
@@ -29,13 +29,13 @@ export class Purse implements Wallet {
     return [this.coins, this.unlocked];
   }
 
-  spend(n: number) {
+  spend(n: bigint) {
     if (!this.unlocked || n > this.coins) return false;
-    this.coins -= n;
+    this.coins -= Number(n);
     return true;
   }
 
-  earn(n: number, lucky: boolean) {
+  earn(lucky: boolean, n: number) {
     const gain = lucky ? 2 * n : n;
     if (!this.unlocked || this.coins + gain > 4) return false;
     this.coins += gain;
@@ -50,9 +50,9 @@ export class Purse implements Wallet {
 
 /** Buggy: it looks for a single coin, whatever it spends. */
 export class Careless extends Purse {
-  override spend(n: number) {
+  override spend(n: bigint) {
     if (!this.unlocked || this.coins < 1) return false;
-    this.coins = Math.max(0, this.coins - n);
+    this.coins = Math.max(0, this.coins - Number(n));
     return true;
   }
 }
