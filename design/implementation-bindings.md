@@ -109,7 +109,7 @@ for a sweep and prints a warning.
     qedo tests --negative examples/bank.qed -o tests.json
 
 Add `--bind FILE` to write the adapter too, and `-- COMMAND` to run the host's
-tests afterwards. [One command from model to result](../skills/qedo/references/conformance.md#one-command-from-model-to-result)
+tests afterwards, which must run every case. [One command from model to result](../skills/qedo/references/conformance.md#one-command-from-model-to-result)
 describes both, and `--check` for CI.
 
 Keep the ordinary positive path cover. Additionally take one shortest prefix

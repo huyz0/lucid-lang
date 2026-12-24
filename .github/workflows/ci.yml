@@ -35,6 +35,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y z3
       - name: Test
         run: cargo test --workspace
+      - name: One command runs every generated test of the bank
+        run: |
+          target/debug/qedo tests --negative crates/qedo-trace/tests/bank.rs -o "$RUNNER_TEMP/bank.json" \
+            -- cargo test -p qedo-trace --test bank recorded_runs_conform
       - name: Test the slow models (optimised build)
         run: cargo test --release -p qedo-checker --test suite golden
       - name: Build for the browser
@@ -156,6 +160,13 @@ jobs:
         run: npm run coverage
         env:
           QEDO: ${{ github.workspace }}/target/release/qedo
+      - name: One command runs every generated test of the bank
+        working-directory: web/qedo-trace
+        env:
+          QEDO: ${{ github.workspace }}/target/release/qedo
+        run: |
+          "$QEDO" tests --negative examples/bank.ts -o "$RUNNER_TEMP/bank.json" \
+            -- npx vitest run examples -t "generated tests on the safe bank"
       - name: Build
         run: npm run build
       - name: Draw the examples with the built command
@@ -348,7 +359,7 @@ jobs:
       - name: The cookie jar follows its model, and its generated files are up to date
         run: |
           "$QEDO" tests --negative examples/jar/jar.qed -o examples/jar/tests.json \
-            --bind examples/jar/binding_test.go --check -- go test -count=1 ./examples/jar
+            --bind examples/jar/binding_test.go --check -- go test ./examples/jar
       - name: Coverage of the library (at least 95% of statements)
         run: |
           go test -coverprofile=cover.out .
@@ -383,6 +394,10 @@ jobs:
         run: cargo build --release -p qedo-checker
       - name: Tests and coverage
         run: gradle check
+      - name: One command runs every generated test of the bank
+        run: |
+          "$QEDO" tests --negative examples/bank-kotlin/src/main/kotlin/bank/Bank.kt -o "$RUNNER_TEMP/bank.json" \
+            -- gradle :examples:bank-kotlin:test --rerun --tests bank.BankTest.generatedTestsPassTheLockedBank
       - name: Mutation testing
         if: github.event_name == 'pull_request'
         run: gradle :qedo-trace:pitest

@@ -36,12 +36,15 @@ use crate::Tracer;
 use serde_json::{Map, Value};
 
 mod equality;
+mod receipt;
 pub use equality::same;
 
 /// A file written by `qedo tests`.
 #[derive(Clone, Debug)]
 pub struct TestFile {
     pub model: String,
+    /// Tells the tests of this file from others; empty if the file has none.
+    pub id: String,
     /// Each variable's type, as `qedo tests` describes it.
     pub types: Map<String, Value>,
     pub tests: Vec<TestCase>,
@@ -146,12 +149,10 @@ impl TestFile {
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
+        let text = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         Ok(TestFile {
-            model: v
-                .get("model")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string(),
+            model: text("model"),
+            id: text("id"),
             types: v
                 .get("types")
                 .and_then(Value::as_object)
@@ -234,9 +235,13 @@ pub fn run_recorded<A: Adapter>(
         .map(|t| {
             let mut a = new_adapter();
             let tracer = record.map(|f| f(&t.name));
+            let failure = run_one(&file.types, t, &mut a, tracer.as_ref()).err();
+            if failure.is_none() {
+                receipt::passed(file, &t.name);
+            }
             TestResult {
                 name: t.name.clone(),
-                failure: run_one(&file.types, t, &mut a, tracer.as_ref()).err(),
+                failure,
             }
         })
         .collect();

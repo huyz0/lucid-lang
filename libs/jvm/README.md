@@ -35,10 +35,10 @@ One command writes the cases and the adapter, then runs the tests ([how it works
 ```sh
 mkdir -p src/test/resources src/test/java/bank
 qedo tests --negative src/main/java/bank/Bank.java -o src/test/resources/tests.json \
-  --bind src/test/java/bank/JavaBankBinding.java -- ./gradlew test
+  --bind src/test/java/bank/JavaBankBinding.java -- ./gradlew test --rerun
 ```
 
-Load the cases from `src/test/resources`: Gradle skips tests when no file that it knows has changed.
+Gradle skips tests when no file that it knows has changed. `--rerun`, directly after `test`, always runs them. If the project uses the configuration cache, also add `--no-configuration-cache`. Keep the cases in `src/test/resources`, so that a plain `./gradlew test` also sees when they change.
 
 `Runner.run(file) { ... }` returns a `Report` instead, for other test frameworks.
 

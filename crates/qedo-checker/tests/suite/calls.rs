@@ -315,13 +315,17 @@ fn refusals_name_the_arguments() {
         "{text}"
     );
     assert!(text.contains(r#"{"step":"earn","args":{"n":2,"lucky":true},"refuse":true,"state":"#));
-    assert!(run(all.tests).is_ok());
+    assert!(run(all.names.len()).is_ok());
     let positive = testgen::generate(&m, Cover::Transitions, 1000)
         .unwrap()
-        .tests;
-    assert!(positive < all.tests - 1);
-    let expected = format!("raise --max to {} to include all negative tests", all.tests);
-    assert_eq!(run(all.tests - 1).unwrap_err(), expected);
+        .names
+        .len();
+    assert!(positive < all.names.len() - 1);
+    let expected = format!(
+        "raise --max to {} to include all negative tests",
+        all.names.len()
+    );
+    assert_eq!(run(all.names.len() - 1).unwrap_err(), expected);
     assert_eq!(run(positive).unwrap_err(), expected);
 
     let bad = |src: &str| {
@@ -337,6 +341,25 @@ fn refusals_name_the_arguments() {
     );
 }
 
+/// Qedo knows by its name which test passed.
+#[test]
+fn no_two_tests_share_a_name() {
+    let m = inline(
+        "type Mood = null | Wild\nvar n: 0..2 = 0\naction go(m: Mood or none):\n    \
+         when n == 1\n    n = 0\naction up:\n    when n == 0\n    n = 1\n",
+    );
+    let all = testgen::generate_cases(&m, Cover::Transitions, 100, true).unwrap();
+    let refused: Vec<_> = all.names.iter().filter(|n| n.contains("go")).collect();
+    assert_eq!(
+        refused,
+        [
+            "refuse go(m: null) at state 0",
+            "refuse go(m: \"null\") at state 0",
+            "refuse go(m: Wild) at state 0"
+        ]
+    );
+}
+
 #[test]
 fn a_smaller_budget_keeps_the_first_tests() {
     let m = model("examples/wallet.qed");
@@ -344,12 +367,14 @@ fn a_smaller_budget_keeps_the_first_tests() {
         let all = testgen::generate(&m, cover, 1000).unwrap();
         assert!(!all.truncated);
         let text = all.doc.text();
-        let max = all.tests - 1;
+        let max = all.names.len() - 1;
         let fewer = testgen::generate(&m, cover, max).unwrap();
         assert!(fewer.truncated);
-        assert_eq!(fewer.tests, max);
-        let last = format!(r#",{{"name":"test {}""#, all.tests);
+        assert_eq!(fewer.names.len(), max);
+        let last = format!(r#",{{"name":"test {}""#, all.names.len());
         let (kept, _) = text.split_once(&last).unwrap();
+        // Other tests have another id.
+        let kept = kept.replace(&all.id, &fewer.id);
         assert_eq!(fewer.doc.text(), format!("{kept}]}}"));
     }
 }
@@ -368,5 +393,5 @@ fn arguments_that_send_in_another_order_are_told_apart() {
          send 1 on a\n        send 2 on b\n    else:\n        send 2 on b\n        send 1 on a\n",
     );
     let all = testgen::generate(&m, Cover::Transitions, 10).unwrap();
-    assert_eq!(all.tests, 2, "{}", all.doc.text());
+    assert_eq!(all.names.len(), 2, "{}", all.doc.text());
 }

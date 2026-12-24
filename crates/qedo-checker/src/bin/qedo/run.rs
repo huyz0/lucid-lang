@@ -1,13 +1,19 @@
 //! Runs the test command of the project that a model describes.
-use std::process::Command;
+use super::receipt;
+use std::{path::Path, process::Command};
 
-/// Runs a program with the terminal's input and output, without a shell.
+/// Runs a program with the terminal's input and output, without a shell. Its
+/// tests note in `receipt` what passed.
 /// `Ok` says whether it succeeded, `Err` why it did not start.
-pub(super) fn run(command: &[String]) -> Result<bool, String> {
+pub(super) fn run(command: &[String], receipt: &Path) -> Result<bool, String> {
     let (program, args) = command.split_first().expect("a program");
     let mut reason = None;
     for name in names(program, cfg!(windows)) {
-        match Command::new(name).args(args).status() {
+        let status = Command::new(name)
+            .args(args)
+            .env(receipt::VARIABLE, receipt)
+            .status();
+        match status {
             Ok(status) => {
                 if !status.success() {
                     eprintln!("{program} failed: {status}");

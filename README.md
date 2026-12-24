@@ -106,8 +106,10 @@ has changed and the generated files have not:
 ```sh
 cd libs/go
 qedo tests --negative examples/jar/jar.qed -o examples/jar/tests.json \
-  --bind examples/jar/binding_test.go -- go test -count=1 ./examples/jar
+  --bind examples/jar/binding_test.go -- go test ./examples/jar
 ```
+
+It fails if the command succeeds without running every generated test.
 
 To prove rules for any number of actors instead of one size, use
 [`qedo induct examples/lock.qed`](design/induction.md). To check a detailed

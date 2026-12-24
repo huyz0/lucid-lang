@@ -28,7 +28,8 @@
 //!   [--bind file] [--check] model.qed [-- command]` writes test cases
 //!   generated from a model. `--bind` also writes the adapter, and the command
 //!   after `--` then runs the tests of the project. It exits 1 when the command
-//!   fails, or when `--check` finds a file that is missing or old.
+//!   fails, or when `--check` finds a file that is missing or old, and 2 when the
+//!   command succeeds but a generated test did not pass in it.
 
 use qedo_checker::conform::{events, schedules, testgen, verify};
 use std::process::ExitCode;
@@ -583,7 +584,7 @@ fn write_tests(rest: &[String]) -> Result<(), ExitCode> {
         print!("{text}");
     }
     if !check {
-        eprintln!("{} tests written", generated.tests);
+        eprintln!("{} tests written", generated.names.len());
     }
     if let Some(e) = &generated.error {
         eprintln!("note: the model has an error in {e}; no test takes that step");
@@ -600,28 +601,29 @@ fn write_tests(rest: &[String]) -> Result<(), ExitCode> {
     let (Some(command), Some(out)) = (command, out) else {
         return Ok(());
     };
-    match run::run(command) {
-        Ok(true) => {
-            // The output of the command may have hidden the first note.
-            explored();
-            eprintln!(
-                "{} passed. qedo cannot see whether it ran the {} tests in {out}.",
-                command[0], generated.tests
-            );
-            Ok(())
-        }
-        Ok(false) => Err(ExitCode::FAILURE),
-        Err(e) => {
-            eprintln!("{e}");
-            Err(ExitCode::from(2))
-        }
+    let unknown = |e: String| {
+        eprintln!("{e}");
+        ExitCode::from(2)
+    };
+    let receipt = receipt::Receipt::new().map_err(unknown)?;
+    if !run::run(command, receipt.path()).map_err(unknown)? {
+        return Err(ExitCode::FAILURE);
     }
+    let passed = receipt
+        .verdict(&generated.id, &generated.names, out, &command[0])
+        .map_err(|e| unknown(format!("{} succeeded, but {e}", command[0])))?;
+    // The output of the command may have hidden the first note.
+    explored();
+    eprintln!("{passed}");
+    Ok(())
 }
 
 #[path = "qedo/bind.rs"]
 mod bind;
 #[path = "qedo/output.rs"]
 mod output;
+#[path = "qedo/receipt.rs"]
+mod receipt;
 #[path = "qedo/run.rs"]
 mod run;
 
