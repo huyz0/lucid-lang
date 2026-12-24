@@ -809,9 +809,13 @@ impl<'a> Search<'_, 'a> {
         if self.ask(&scripts).iter().any(|a| *a != Answer::Unsat) {
             return Ok(());
         }
-        let sizes = self.named();
-        let scripts = sizes.iter().filter_map(|size| self.start(size).ok());
-        let scripts: Vec<_> = scripts.collect();
+        let mut scripts = vec![];
+        for size in self.named() {
+            scripts.extend(self.timed(|search| search.start(&size)).ok());
+            if self.late() {
+                break;
+            }
+        }
         if self.ask(&scripts).iter().any(|a| *a != Answer::Unsat) {
             return Ok(());
         }
@@ -853,10 +857,15 @@ impl<'a> Search<'_, 'a> {
 
     /// The start of the proof at a size that the limits name.
     fn at(&mut self, sizes: &BTreeMap<String, i64>) -> R<Proof<'a>> {
+        self.timed(|search| Proof::new(search.m, sizes.clone()))
+    }
+
+    /// Counts the time that this takes as time to write questions.
+    fn timed<T>(&mut self, write: impl FnOnce(&Self) -> T) -> T {
         let start = Instant::now();
-        let proof = Proof::new(self.m, sizes.clone());
+        let written = write(self);
         self.writing += start.elapsed();
-        proof
+        written
     }
 
     /// Whether there is no time for more of the sizes that the limits name.
@@ -932,9 +941,8 @@ impl<'a> Search<'_, 'a> {
         let (mut unknown, mut inexact) = (BTreeSet::new(), BTreeSet::new());
         let mut asked = vec![];
         for (i, steps) in &*open {
-            let start = Instant::now();
-            let questions = questions(size, parts[*i], known, true).unwrap_or_default();
-            self.writing += start.elapsed();
+            let questions = self.timed(|_| questions(size, parts[*i], known, true));
+            let questions = questions.unwrap_or_default();
             for q in questions.into_iter().filter(|q| steps.contains(step(q))) {
                 // The solver knows facts about the count of a large set, not
                 // its value, so what it finds can be impossible.
