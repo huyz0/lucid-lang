@@ -26,7 +26,8 @@ export function toJson(value: unknown): Json {
   if (value instanceof Map) {
     const out: { [key: string]: Json } = {};
     for (const [k, v] of value) {
-      const key = toJson(k);
+      // A number would round a large bigint.
+      const key = typeof k === "bigint" ? String(k) : toJson(k);
       out[typeof key === "string" ? key : JSON.stringify(key)] = toJson(v);
     }
     return out;

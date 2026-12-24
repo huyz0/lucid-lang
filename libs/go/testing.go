@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"sort"
 	"strings"
@@ -137,6 +138,12 @@ func ParseTests(data []byte) (*TestFile, error) {
 			if st, ok := s["state"].(map[string]any); ok {
 				step.State = st
 			}
+			for _, v := range []any{s["id"], s["args"], s["state"]} {
+				if n, ok := tooLarge(v); ok {
+					return nil, fmt.Errorf("a test has a number of about %.0f, but Go tests hold whole numbers only "+
+						"up to 2^53 - 1. Use smaller numbers in the model", n)
+				}
+			}
 			tc.Steps = append(tc.Steps, step)
 		}
 		if len(tc.Steps) == 0 || !tc.Steps[0].Init {
@@ -145,6 +152,28 @@ func ParseTests(data []byte) (*TestFile, error) {
 		out.Tests = append(out.Tests, tc)
 	}
 	return out, nil
+}
+
+// tooLarge finds a number of a decoded JSON value that a float64 may have
+// rounded.
+func tooLarge(v any) (float64, bool) {
+	switch v := v.(type) {
+	case float64:
+		return v, math.Abs(v) >= 1<<53
+	case []any:
+		for _, x := range v {
+			if n, ok := tooLarge(x); ok {
+				return n, true
+			}
+		}
+	case map[string]any:
+		for _, x := range v {
+			if n, ok := tooLarge(x); ok {
+				return n, true
+			}
+		}
+	}
+	return 0, false
 }
 
 // LoadTests reads a test file from disk.
@@ -335,7 +364,8 @@ func compare(types map[string]any, step Step, seen map[string]any) string {
 }
 
 // Same reports whether two decoded JSON values are equal as values of a
-// type from a test file: sets in any order, numbers by value.
+// type from a test file: sets in any order but with each value once, numbers by
+// value.
 func Same(typ, a, b any) bool {
 	t, _ := typ.(map[string]any)
 	if elem, ok := t["set"]; ok {
@@ -344,7 +374,8 @@ func Same(typ, a, b any) bool {
 		if !ok1 || !ok2 {
 			return false
 		}
-		return within(elem, xs, ys) && within(elem, ys, xs)
+		// The model has each value once, so code that has one twice is wrong.
+		return len(xs) == len(ys) && within(elem, xs, ys) && within(elem, ys, xs)
 	}
 	if kv, ok := t["map"].([]any); ok && len(kv) == 2 {
 		if xs, ok := a.(map[string]any); ok {

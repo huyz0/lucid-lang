@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -12,6 +13,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAccumulator;
+import java.util.concurrent.atomic.LongAdder;
 import org.junit.jupiter.api.Test;
 
 class JsonTest {
@@ -35,6 +40,20 @@ class JsonTest {
     assertEquals("3", Json.write((short) 3));
     assertEquals("3", Json.write((byte) 3));
     assertEquals("12345678901234567890", Json.write(new BigInteger("12345678901234567890")));
+    assertEquals("9007199254740993", Json.write(new AtomicLong(9007199254740993L)));
+    assertEquals("3", Json.write(new AtomicInteger(3)));
+    LongAdder adder = new LongAdder();
+    adder.add(9007199254740993L);
+    assertEquals("9007199254740993", Json.write(adder));
+    LongAccumulator most = new LongAccumulator(Long::max, 0);
+    most.accumulate(9007199254740993L);
+    assertEquals("9007199254740993", Json.write(most));
+    assertEquals("1234567890123456789", Json.write(new BigDecimal("1234567890123456789.00")));
+    assertEquals("1000000000000000", Json.write(new BigDecimal("1E+15")));
+    assertEquals("1.5", Json.write(new BigDecimal("1.50")));
+    assertEquals("0", Json.write(new BigDecimal("0.0")));
+    assertEquals("1E+1000", Json.write(new BigDecimal("1E+1000")));
+    assertEquals(1000, Json.write(new BigDecimal("1E+999")).length());
     assertEquals("2", Json.write(2.0));
     assertEquals("2.5", Json.write(2.5));
     assertEquals("1.0E15", Json.write(1e15));

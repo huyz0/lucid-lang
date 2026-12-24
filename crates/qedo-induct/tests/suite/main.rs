@@ -3,7 +3,7 @@
 
 mod runs;
 
-use qedo_induct::{prove, Answer, Example, Limits, Named, Report, Verdict, Z3};
+use qedo_induct::{prove, Answer, Example, Limits, Named, Report, Together, Verdict, Z3};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -3192,4 +3192,86 @@ fn a_start_that_is_not_confirmed() {
     };
     assert_eq!(of("low"), [0, 1]);
     assert_eq!(of("high"), [0, 1, 2]);
+}
+
+/// The verdicts if each rule may use all others, without some of them and with
+/// some that count as proved.
+fn together(src: &str, without: &[&str], proved: &[&str]) -> String {
+    let parsed = qedo_core::parse(src);
+    assert!(!parsed.has_errors(), "{:?}\n{src}", parsed.diagnostics);
+    let names = |names: &[&str]| names.iter().map(|&name| name.to_owned()).collect();
+    let limits = Limits {
+        together: Some(Together {
+            without: names(without),
+            proved: names(proved),
+        }),
+        ..Limits::default()
+    };
+    let mut ask = |scripts: &[String]| z3().ask(scripts);
+    let report = prove(src, &parsed.model, limits, &mut ask, &mut |_, _| true);
+    let text = verdicts(&report.unwrap());
+    text.lines().skip(1).collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn rules_that_are_proved_together() {
+    let model = "var b: 0..3 = 0\nvar c: 0..3 = 0\nvar d: 0..3 = 0\n\
+                 action Copy:\n    b = c\naction Next:\n    c = d\n\
+                 action Break:\n    d = min(d + 1, 3)\n";
+    let rule = |name: &str, rule: &str| format!("expect \"{name}\": {rule}\n");
+    let (b, c) = (rule("b", "always b == 0"), rule("c", "always c == 0"));
+    let d = rule("d", "always d == 0");
+    let src = format!("{model}{b}{c}{d}");
+    // Without this, one that is not proved takes the others with it.
+    let alone = verdicts(&report(&src));
+    assert!(alone.contains("b: not proved\nc: not proved\nd: not proved\n"));
+    let get = |without: &[&str], proved: &[&str]| together(&src, without, proved);
+    assert_eq!(get(&[], &[]), "b: proved\nc: proved\nd: not proved");
+    assert_eq!(get(&[], &["d"]), "b: proved\nc: proved\nd: proved");
+    assert_eq!(
+        get(&["d"], &[]),
+        "b: proved\nc: not proved\nd: skipped: it is left out"
+    );
+    // The others may use one that is not true at the start, where it fails.
+    let src = format!("{src}{}", rule("e", "always d >= 1"));
+    let want = "b: proved\nc: proved\nd: proved\ne: broken";
+    assert_eq!(together(&src, &[], &[]), want);
+    // A rule about the start says nothing about later states.
+    let src = format!("{model}{c}{}", rule("s", "d == 0"));
+    for proved in [&[][..], &["s"]] {
+        let got = together(&src, &[], proved);
+        assert_eq!(got, "c: not proved\ns: proved");
+    }
+    // Rules about two states.
+    let (up, same) = (rule("up", "always d <= was d"), rule("same", "conserved b"));
+    let src = format!("{model}{b}{c}{up}{same}");
+    let want = "b: proved\nc: not proved\nup: not proved\nsame: proved";
+    assert_eq!(together(&src, &[], &[]), want);
+    let want = "b: proved\nc: not proved\nup: proved\nsame: proved";
+    assert_eq!(together(&src, &[], &["up", "same"]), want);
+    // One that is left out is not proved, whatever else is said of it. Names stand
+    // for all rules that have them, and monitors are never covered.
+    let monitor = "monitor \"m\":\n    var n: 0..1 = 0\n    on Copy:\n        n = 1\n";
+    let src = format!("{model}{b}{c}{d}{}{monitor}", rule("d", "always d < 3"));
+    let skipped = "d: skipped: it is left out";
+    let end = "m: skipped: a proof by induction does not cover monitors";
+    let want = format!("b: proved\nc: not proved\n{skipped}\n{skipped}\n{end}");
+    assert_eq!(together(&src, &["d"], &["d"]), want);
+}
+
+/// The solver is not asked about steps for a rule that is too long after one, so
+/// the others must not use it.
+#[test]
+fn a_rule_that_is_too_long_after_a_step_helps_no_other() {
+    let src = "type M = Data(n: 0..3) | Ack(k: 0..1)\nchannel net: M max 16\n\
+               var x: 0..1 = 0\naction One:\n    for n in 1..3:\n        \
+               send Data(n: 1) on net\naction Two:\n    for n in 1..3:\n        \
+               send Data(n: 2) on net\naction Bad:\n    \
+               if not (all a, b, c in net: a == b or b == c):\n        x = 1\n\
+               expect \"long\": always (all a, b, c in net: a == b or b == c)\n\
+               expect \"x\": always x == 0\n";
+    let found = together(src, &[], &[]);
+    let (long, x) = found.split_once('\n').unwrap();
+    assert!(long.starts_with("long: skipped: "), "{found}");
+    assert_eq!(x, "x: not proved");
 }

@@ -137,3 +137,30 @@ describe("arguments", () => {
     expect((await runTests(rest, () => adapter)).results[0].failure).toBe("step 1 (put): the code refused it: no put");
   });
 });
+
+describe("numbers that JavaScript cannot hold exactly", () => {
+  const parse = (step: string) => () => parseTests(`{"qedo_tests":1,"tests":[{"steps":[{"init":true},${step}]}]}`);
+
+  it("are refused wherever they are", () => {
+    for (const step of [
+      '{"step":"a","id":9007199254740992}',
+      '{"step":"a","args":{"n":-9007199254740993}}',
+      '{"step":"a","state":{"a":1,"b":[{"c":2},{"c":9007199254740993}]}}',
+    ]) {
+      expect(parse(step), step).toThrow(/^a test has a number of about -?900719925474099\d, but JavaScript .* up to 2\^53 - 1/);
+    }
+  });
+
+  it("are not found among smaller ones", () => {
+    const step = '{"step":"a","id":9007199254740991,"args":{"n":-9007199254740991},"state":{"a":["x",true,null]}}';
+    expect(parse(step)).not.toThrow();
+  });
+});
+
+it("writes large keys of a Map exactly", () => {
+  const map = new Map([
+    [9007199254740992n, 1],
+    [9007199254740993n, 2],
+  ]);
+  expect(toJson(map)).toEqual({ "9007199254740992": 1, "9007199254740993": 2 });
+});
