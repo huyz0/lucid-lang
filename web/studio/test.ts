@@ -57,6 +57,22 @@ assert.equal(
   null,
 );
 assert.throws(() => replayWith({ field: "invalid" }), /Expected qedo-studio/);
+// An event of a log that names no numbered copy, as the first and the last.
+const start = { action: "initial state", branch: null, failed: false };
+const logged = readReplay(
+  JSON.stringify({
+    ...report,
+    actions: { "initial state": [site] },
+    runs: [
+      {
+        status: "INCOMPLETE",
+        message: "",
+        steps: [{ ...start, roles: ["var"], text: "", values: {} }],
+      },
+    ],
+  }),
+);
+assert.equal(logged.runs[0]?.steps[0]?.branch, null);
 const statuses =
   "PROVED CONFORMS UNKNOWN COUNTEREXAMPLE DEVIATES BREAKS INCOMPLETE";
 assert.deepEqual(

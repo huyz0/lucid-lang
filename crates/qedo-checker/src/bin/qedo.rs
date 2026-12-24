@@ -17,7 +17,7 @@
 //!   the command, and 3 when nothing failed but the check ran out of states
 //!   or time before it was finished, or did not find what a `possible` rule
 //!   asks for in the part that it explored.
-//! - `qedo verify [--model NAME] [--json] [--gap N] model.qed log…` checks logged runs of
+//! - `qedo verify [--model NAME] [--json] [--gap N | --complete] model.qed log…` checks logged runs of
 //!   real code against a model (trace checking, §8.5 of the spec).
 //! - `qedo schedules model --action Actor.action` emits bounded actor schedules.
 //! - `qedo extract source [-o model.qed]` emits a model from inline contracts.

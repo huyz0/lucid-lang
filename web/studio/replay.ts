@@ -20,7 +20,7 @@ const step = v.object({
   action: text,
   text,
   roles: v.array(text),
-  branch: v.exactOptional(branch),
+  branch: v.exactOptional(v.nullable(branch)),
   expected: v.exactOptional(v.boolean()),
   failed: v.exactOptional(v.boolean()),
   values: v.record(text, v.union([text, v.boolean(), number])),

@@ -48,6 +48,7 @@ If you used the repository before this release, these names, results and rules c
 - A constant set of copies, as in `const Some = {A[red]}`, can now be a type when `A` is an `actor A in S`. A set of tuples, lists, sets or maps with elements of `S` now takes copies inside such values too, as `S` itself does.
 - A message that names a copy of an `actor A in S` only by its element, as in `on Hi(red) from net`, `S sends Hi(from: red)`, `case red:` or `ignore red`, now matches the copy `A[red]`. It never matched, so the handler never ran and `never` rules held whatever was sent.
 - The documents disagreed on when code should log a step. It is before the lock is released, not after: two events that are logged later can swap, so a correct run may fail `qedo verify` and a mistake may pass.
+- Studio opens the report of `qedo verify --studio` for a log with an `init` event, a single actor or an action outside actors. It used to refuse the file.
 
 ### Mistakes that are now errors
 
