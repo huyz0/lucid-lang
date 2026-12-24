@@ -507,7 +507,8 @@ impl Detailed {
                 let parts = es.iter().map(|e| self.kind_of(e, bound, seen));
                 Kind::Tuple(parts.collect::<Option<_>>()?)
             }
-            ExprKind::Record { name, .. } => Kind::Record(name.name.clone()),
+            // It can be another name for the record.
+            ExprKind::Record { name, .. } => self.kind_of_name(&name.name, seen)?.inside()?,
             ExprKind::Call { callee, args } => self.kind_of_use(callee, args, bound, seen)?,
             ExprKind::Index { base, index } => match self.kind_of(base, bound, seen)? {
                 // `Client[1]`

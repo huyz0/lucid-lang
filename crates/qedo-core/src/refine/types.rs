@@ -60,7 +60,7 @@ fn plain<'t>(mut ty: &'t TypeExpr, types: &'t Types) -> &'t TypeExpr {
 }
 
 /// The record or union that a type name stands for, or the name itself.
-fn last<'t>(name: &'t str, types: &'t Types) -> &'t str {
+pub(super) fn last<'t>(name: &'t str, types: &'t Types) -> &'t str {
     match types.get(name) {
         Some(TypeDef::Alias(t)) => match &plain(t, types).kind {
             TypeKind::Named(n) => &n.name,
@@ -119,8 +119,14 @@ impl<'t> Both<'t> {
     }
 
     fn exprs(&mut self, a: &'t Expr, b: &'t Expr) -> Same {
-        only((self.text)(a) == (self.text)(b))?;
-        all_same(steady::names(a).into_iter().map(|name| {
+        let names = steady::names(a);
+        if (self.text)(a) != (self.text)(b) {
+            // `0..len(Client)` where the actor has another name, or `0..N`
+            // where the constant has a meaning.
+            let moved = |name: &&str| self.actors.contains_key(*name) || self.other.contains(*name);
+            return Err(names.into_iter().find(moved).map(str::to_owned));
+        }
+        all_same(names.into_iter().map(|name| {
             if self.other.contains(name) {
                 return Err(Some(name.to_owned()));
             }

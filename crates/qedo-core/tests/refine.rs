@@ -617,6 +617,20 @@ refines \"simple.qed\" where Client means {means}
     };
     assert!(!differs("Server"));
     assert!(differs("Names"));
+
+    // A range that uses the actor needs the same name in both.
+    let simple = "actor Client count 2\ntype Tally = {n: 0..len(Client)}\n";
+    let load = |_: &str| Ok(format!("{simple}var tally: Tally or none = none\n"));
+    let src = "actor Server count 2\ntype Tally = {n: 0..len(Server)}\n\
+               var tally: Tally or none = none\n\
+               refines \"simple.qed\" where Client means Server\n";
+    let parsed = qedo_core::refine::parse(src, Some(&load));
+    let found: Vec<_> = parsed.diagnostics.iter().map(|d| &d.message).collect();
+    let why = "it uses `Client`, which is something else here";
+    assert_eq!(
+        found,
+        [&format!("simple.qed declares `Tally` differently: {why}")]
+    );
 }
 
 /// Types are the same if they have the same values, whatever names they go by.
@@ -737,6 +751,11 @@ fn types_by_what_they_are() {
         (
             "const n = 2\ntype R = {a: 0..n}",
             "const n = 2\ntype R = {a: 0..n}",
+            Some("`R` differently: it uses `n`, which is something else here"),
+        ),
+        (
+            "const n = 2\ntype R = {a: 0..n}",
+            "type R = {a: 0..2}",
             Some("`R` differently: it uses `n`, which is something else here"),
         ),
         (

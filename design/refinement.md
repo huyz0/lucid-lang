@@ -87,7 +87,9 @@ A path like `patterns/lock` names a [built-in model](patterns.md).
   `busy means {c.id for c in busy}` has the members instead.
 - The simpler model's records, unions and named values must be the same in the
   detailed model, with the same names. The types of their fields can go by other
-  names, if these stand for the same. A name for another type, such as
+  names, if these stand for the same, but the ends of a range need the same
+  text: `0..len(Client)` differs from `0..2` and from `0..len(Server)`. A name
+  for another type, such as
   `type Small = 0..3`, may differ if no record or union uses it. A constant that
   one of these uses needs the same name in both, and no other meaning. An actor
   that one uses can have another name: with `Client means Server`,

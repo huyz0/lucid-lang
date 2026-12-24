@@ -2594,6 +2594,12 @@ impl Simple<'_> {
                 }
                 // The simpler model makes no other values of a union.
                 Some(_) => None,
+                // A meaning can be of another kind. No model can start with
+                // any `int`.
+                None if matches!(n.name.as_str(), "int" | "bool") && foreign => {
+                    let all = self.values(&ty)?;
+                    Some(self.within(&ty, value, all))
+                }
                 None if matches!(n.name.as_str(), "int" | "bool") => None,
                 None => {
                     let all = self.known(n, ty.span)?;
@@ -2723,7 +2729,12 @@ impl Simple<'_> {
             },
             ExprKind::Call { callee, args } => return self.apply(e, callee, args, env),
             ExprKind::Record { name, fields } => {
-                self.known(name, e.span)?;
+                // It can be another name for the record.
+                let name = Ident {
+                    name: types::last(&name.name, &self.types).to_owned(),
+                    span: name.span,
+                };
+                self.known(&name, e.span)?;
                 let mut new = vec![];
                 for (f, value) in fields {
                     new.push((self.ident(&f.name), self.expr(value, env)?));

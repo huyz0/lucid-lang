@@ -2152,3 +2152,126 @@ fn values_to_check_of_any_kind() {
     let step = "each step is a step of simple.qed";
     assert_eq!(failures(simple, &detailed("{1, true}")), [step]);
 }
+
+/// Every way to use a name for a type, where the detailed model does not have
+/// that name or has another type under it.
+#[test]
+fn names_for_types_in_every_place() {
+    let base = "const N = 2\nconst Col = {red, blue}\nactor Cl count 2\n\
+                type R = {f: 0..N, g: Col}\ntype U = no | yes(q: 0..2)\n";
+    // What `A` stands for, two of its values, and more names.
+    let names = [
+        ("0..N", "0", "1", ""),
+        ("Col", "red", "blue", ""),
+        ("Cl", "Cl[1]", "Cl[2]", ""),
+        ("R", "A {f: 0, g: red}", "R {f: 1, g: red}", ""),
+        ("B", "A {f: 0, g: red}", "B {f: 1, g: red}", "type B = R\n"),
+        ("U", "no", "yes(1)", ""),
+    ];
+    // The variable, what an action does, and the same for a wrong step.
+    let places = [
+        ("A = V", "x = W", "x = V\n    y = 1"),
+        ("A = any", "x = W", "x = V\n    y = 1"),
+        ("set of A = {}", "x = {j for j in A}", "x = {V}"),
+        ("A or none = none", "x = W", "x = V"),
+        ("(A, bool) = (V, false)", "x[0] = W", "x[1] = true"),
+        ("list of A max 2 = []", "x = [W]", "x = [V]"),
+        (
+            "map 1..2 to A = {i: V for i in 1..2}",
+            "x[1] = W",
+            "x[2] = W",
+        ),
+        (
+            "map A to bool = {i: false for i in A}",
+            "x[W] = true",
+            "x[V] = true",
+        ),
+        ("0..9 = 0", "x = len(A)", "x = 9"),
+        ("bool = false", "x = (some i in A: i == W)", "y = 1"),
+    ];
+    for (of, v, w, more) in names {
+        for (var, step, wrong) in places {
+            let fill = |text: &str, of: &str| {
+                let words = text.split_inclusive(|c: char| !c.is_alphanumeric());
+                let word = |word: &str| {
+                    let name = word.trim_end_matches(|c: char| !c.is_alphanumeric());
+                    let new = match name {
+                        "A" => of,
+                        "V" => v,
+                        "W" => w,
+                        _ => name,
+                    };
+                    format!("{new}{}", &word[name.len()..])
+                };
+                words.map(word).collect::<String>()
+            };
+            let model = |of: &str, step: &str| {
+                let (var, step) = (fill(var, of), fill(step, of));
+                format!("var x: {var}\nvar y: 0..1 = 0\naction Go:\n    {step}\n")
+            };
+            let simple = format!("{base}{more}type A = {of}\n{}", model("A", step));
+            let of = if more.is_empty() { of } else { "R" };
+            for other in ["", "type A = 5..7\n", "const A = {7}\n"] {
+                for (step, failed) in [
+                    (step, &[][..]),
+                    (wrong, &["each step is a step of simple.qed"]),
+                ] {
+                    let text = model(of, step).replace("A {", "R {").replace("B {", "R {");
+                    let src =
+                        format!("{base}{other}{text}refines \"simple.qed\"\ndone when true\n");
+                    assert_eq!(failures(&simple, &src), failed, "{simple}\n{src}");
+                }
+            }
+        }
+    }
+}
+
+/// A variable that starts with any value of its type, and what stands for it.
+#[test]
+fn starts_with_a_value_of_its_type() {
+    let cases = [
+        (
+            "bool",
+            vec!["true", "b"],
+            vec!["0", "n", "none", "red", "{true}"],
+        ),
+        ("0..2", vec!["0", "2"], vec!["true", "b", "3", "n", "none"]),
+        ("bool or none", vec!["none", "b"], vec!["0", "n", "red"]),
+        (
+            "set of bool",
+            vec!["{}", "{b}"],
+            vec!["{0}", "{n}", "{none}"],
+        ),
+        ("(bool, 0..7)", vec!["(b, n)"], vec!["(n, n)", "(b, b)"]),
+        (
+            "map 1..2 to bool",
+            vec!["{1: b, 2: true}"],
+            vec!["{1: b, 2: 1}"],
+        ),
+        (
+            "list of bool max 2",
+            vec!["[]", "[b]"],
+            vec!["[0]", "[b, n]"],
+        ),
+    ];
+    let start = ["starts like simple.qed"];
+    for (ty, good, bad) in cases {
+        let simple = format!("const Col = {{red, blue}}\nvar v: {ty} = any\n");
+        let good = good.into_iter().map(|means| (means, &[][..]));
+        let bad = bad.into_iter().map(|means| (means, &start[..]));
+        for (means, failed) in good.chain(bad) {
+            let src = format!(
+                "const Col = {{red, blue}}\nvar b: bool = false\nvar n: int = 7\n\
+                 refines \"simple.qed\" where v means {means}\ndone when true\n"
+            );
+            assert_eq!(failures(&simple, &src), failed, "{ty}: {means}");
+        }
+    }
+    // The checker refuses such a model too.
+    let refused = reports(
+        "var v: int = any\n",
+        "var v: int = 0\nrefines \"simple.qed\"\n",
+    );
+    let what = "simple.qed, line 1: `refines` does not support a choice from this type";
+    assert_eq!(refused.map(|_| ()), Err(what.into()));
+}
