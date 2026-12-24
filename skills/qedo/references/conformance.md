@@ -115,7 +115,7 @@ does the command run a test that loads this file, with a current Qedo library, w
 
 - Select the test that loads the cases, or run all tests.
 - Load the file that `-o` names, not an older copy. Cases made with other options, such as without `--negative`, are other tests.
-- Gradle does not repeat tests that passed: write `--rerun` directly after the test task, as in `./gradlew test --rerun`.
+- Gradle does not repeat tests that passed: write `--rerun` directly after the test task, as in `./gradlew test --rerun`. If the project uses the configuration cache, add `--no-configuration-cache`: the cache can keep the variable of an earlier run.
 - Update the library that runs the tests to the same version as `qedo`. TypeScript also needs Node 20.16, 22.3 or newer.
 - The tests must see the variable `QEDO_RECEIPT` and write to the file it names. If they run in a container or on another machine, run `qedo` there too. Tests in a browser cannot do this, so there use `qedo tests -o` and run them yourself.
 

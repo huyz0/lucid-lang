@@ -38,7 +38,7 @@ qedo tests --negative src/main/java/bank/Bank.java -o src/test/resources/tests.j
   --bind src/test/java/bank/JavaBankBinding.java -- ./gradlew test --rerun
 ```
 
-Gradle skips tests when no file that it knows has changed. `--rerun`, directly after `test`, always runs them. Keep the cases in `src/test/resources`, so that a plain `./gradlew test` also sees when they change.
+Gradle skips tests when no file that it knows has changed. `--rerun`, directly after `test`, always runs them. If the project uses the configuration cache, also add `--no-configuration-cache`. Keep the cases in `src/test/resources`, so that a plain `./gradlew test` also sees when they change.
 
 `Runner.run(file) { ... }` returns a `Report` instead, for other test frameworks.
 

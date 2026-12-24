@@ -83,7 +83,8 @@ fn judge(
     } else if !notes.is_empty() {
         "generated tests from another file or an older version ran; which file does your test load?"
     } else if gradle {
-        "Gradle skips tests that passed before; write --rerun directly after the test task"
+        "Gradle skips tests that passed before: write --rerun directly after the test task, \
+         and add --no-configuration-cache if the project uses that cache"
     } else {
         "does the command run a test that loads this file, with a current Qedo library, \
          where it can see the variable QEDO_RECEIPT?"
