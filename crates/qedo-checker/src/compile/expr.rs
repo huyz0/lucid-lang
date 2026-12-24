@@ -857,14 +857,17 @@ impl Compiler<'_> {
     /// The type of what a `for` or `pick` takes from `domain`, compiled as `d`.
     pub fn item_ty(&mut self, cx: &Cx, domain: &ast::Expr, d: &E) -> Option<Ty> {
         let written = match &domain.kind {
-            ExprKind::Name(n) if cx.lookup(&n.name).is_none() => match self.globals.get(&n.name) {
-                Some(G::Type(i)) => return self.type_item(*i, n.span),
-                Some(G::Actor(a)) => {
-                    let copies = self.m.actors[*a as usize].copies;
-                    return Some(Ty::Actor { actor: *a, copies });
+            // Not a variable or definition of an actor that hides the name.
+            ExprKind::Name(n) if cx.lookup(&n.name).is_none() && matches!(d.k, K::Lit(_)) => {
+                match self.globals.get(&n.name) {
+                    Some(G::Type(i)) => return self.type_item(*i, n.span),
+                    Some(G::Actor(a)) => {
+                        let copies = self.m.actors[*a as usize].copies;
+                        return Some(Ty::Actor { actor: *a, copies });
+                    }
+                    _ => false,
                 }
-                _ => false,
-            },
+            }
             ExprKind::Set(_) | ExprKind::List(_) => {
                 let sure = |e: &E| self.sure_ty_of(cx, e).is_some();
                 !self.is_const(cx, domain)
