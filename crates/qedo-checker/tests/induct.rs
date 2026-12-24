@@ -311,15 +311,15 @@ fn runs_with_parts_that_are_not_shown() {
         assert_eq!(code, Some(1), "{out}");
         out.lines().skip(1).map(str::to_owned).collect::<Vec<_>>()
     };
-    // The same to the solver, which does not show `s`.
+    // The solver does not show `s`, so the checker looks for its value.
     let lines = run(
         "var s: set of 0..99 = any of {{1}, {3, 4}}\naction Go:\n    s = s\n\
-                     expect \"one\": always 1 not in s\nexpect \"len\": always len(s) == 1\n",
+                     expect \"one\": always 1 not in s\nexpect \"three\": always 3 not in s\n",
     );
     let want = [
         "BROKEN one: not true after 0 steps",
         "    0. initial state: s = {1}",
-        "BROKEN len: not true after 0 steps",
+        "BROKEN three: not true after 0 steps",
         "    0. initial state: s = {3, 4}",
     ];
     assert_eq!(lines, want);
