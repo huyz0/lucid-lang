@@ -934,6 +934,17 @@ fn a_reset_is_waited_for_and_cannot_fail_silently() {
         .unwrap_err(),
         "Jar.see is asynchronous. Bind a small method that waits for its result"
     );
+    // Only the methods that take the state are meant.
+    let kt = "class Jar {\n fun reset(n: Int) {}\n suspend fun reset() {}\n \
+              fun see(): Int = 1\n suspend fun see(k: Int): Int = 1\n}";
+    assert!(put("kt", kt).is_ok());
+    let java = "class Jar { void reset(int n) {} void reset() throws Full {} int[] see() {} \
+                int[] see(int n) throws Full {} boolean put(int k) {} }";
+    assert!(!put("java", java).unwrap().contains("checked("));
+    let java = java.replace("reset(int n)", "reset(int n) throws Full");
+    assert!(put("java", &java)
+        .unwrap()
+        .contains("checked(() -> { target.reset("));
     let two = "struct Jar;\ntrait Reset { fn reset(&mut self, n: i64) -> Result<(), Full>; }\n\
                impl Jar { fn reset(&mut self, n: i64) {} }\n\
                impl Reset for Jar { fn reset(&mut self, n: i64) -> Result<(), Full> { Ok(()) } }";

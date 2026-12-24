@@ -1,5 +1,5 @@
 //! Source-comment bindings. No host expressions are interpolated into templates.
-use super::host::{Gives, Host, Kind};
+use super::host::{Gives, Host, Kind, Method};
 use super::testgen::{different_names, parameters};
 use super::verify::short_name;
 use crate::ir::{Model, Unit, UnitKind};
@@ -169,14 +169,24 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
             c.actions.keys()
         ));
     }
-    if host.methods(c.observe).iter().any(|method| method.changes) {
+    let kind = |name: &&str| {
+        let slot = m.slots.iter().find(|s| s.name == **name);
+        match slot.expect("validated state name").ty {
+            Ty::Bool => Kind::Bool,
+            _ => Kind::Int,
+        }
+    };
+    let kinds: Vec<_> = c.state.iter().map(kind).collect();
+    let resets = host.meant(c.reset, &kinds);
+    let observes = host.meant(c.observe, &[]);
+    if observes.iter().any(|method| method.changes) {
         return Err(format!(
             "{}.{} takes `&mut self`, but observing must not change the code. Take `&self`",
             c.host, c.observe
         ));
     }
-    for name in [c.reset, c.observe] {
-        let waits = host.methods(name).iter().any(|m| m.gives == Gives::Async);
+    for (name, methods) in [(c.reset, &resets), (c.observe, &observes)] {
+        let waits = methods.iter().any(|m| m.gives == Gives::Async);
         if waits {
             return Err(format!(
                 "{}.{name} is asynchronous. Bind a small method that waits for its result",
@@ -301,10 +311,9 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
         _ => c.host.to_owned(),
     };
     // Java: `reset` and `observe` of an adapter cannot throw every exception.
-    let checked = |method: &str| host.methods(method).iter().any(|m| m.throws);
+    let checked = |methods: &[&Method]| methods.iter().any(|m| m.throws);
     let mut start = format!("target.{}({})", c.reset, init.join(", "));
     // An error of `reset` must not get lost.
-    let resets = host.methods(c.reset);
     let fails = resets.first().and_then(|m| m.fails);
     if resets.iter().any(|m| m.fails != fails) {
         return Err(format!(
@@ -329,11 +338,11 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
         ("rs", _) => start = format!("self.0.{}({})", c.reset, init.join(", ")),
         _ => {}
     }
-    if checked(c.reset) {
+    if checked(&resets) {
         start = format!("checked(() -> {{ {start}; return true; }})");
     }
     let mut look = format!("target.{}()", c.observe);
-    if checked(c.observe) {
+    if checked(&observes) {
         look = format!("checked(() -> {look})");
     }
     let sep = match lang {
@@ -365,7 +374,7 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
             .replace("$attempt", if attempts { attempt(lang) } else { "" })
             .replace(
                 "$checked",
-                if checked(c.reset) || checked(c.observe) {
+                if checked(&resets) || checked(&observes) {
                     include_str!("bind/checked.java.txt")
                 } else {
                     ""

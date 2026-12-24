@@ -50,7 +50,7 @@ struct Param {
     /// The kinds of arguments that can go here. Only types that surely do not
     /// fit are left out: they show that a call means another method.
     fits: Vec<Kind>,
-    /// Java and Kotlin: it has the very type that the adapter gives.
+    /// It has the very type that the adapter gives.
     exact: bool,
     /// A call can leave it out.
     optional: bool,
@@ -103,7 +103,7 @@ impl Method {
             })
     }
 
-    /// The compiler prefers this one, whatever the others take.
+    /// It takes these arguments as they are.
     fn exact(&self, args: &[Kind]) -> bool {
         self.params.len() == args.len() && self.params.iter().all(|p| p.exact && !p.rest)
     }
@@ -117,27 +117,37 @@ pub(super) struct Host {
     pub generic: bool,
     /// Kotlin: only its own module can see it.
     pub internal: bool,
+    /// Java and Kotlin: the compiler prefers the method with the very types of
+    /// the arguments. TypeScript takes the first declaration that fits, and Go
+    /// and Rust have only one method of a name.
+    closest: bool,
     pub package: Option<String>,
     methods: BTreeMap<String, Vec<Method>>,
 }
 
 impl Host {
     /// Every method of that name.
-    pub fn methods(&self, name: &str) -> &[Method] {
+    fn methods(&self, name: &str) -> &[Method] {
         self.methods.get(name).map_or(&[], Vec::as_slice)
     }
 
-    /// The method that a call with these arguments means. `None` if the files
-    /// do not show it, as for one that the type inherits.
-    pub fn method(&self, name: &str, args: &[Kind]) -> Result<Option<&Method>, String> {
+    /// The methods that a call with these arguments can mean.
+    pub fn meant(&self, name: &str, args: &[Kind]) -> Vec<&Method> {
         let mut all: Vec<_> = self
             .methods(name)
             .iter()
             .filter(|m| m.takes(args))
             .collect();
-        if all.iter().any(|m| m.exact(args)) {
+        if self.closest && all.iter().any(|m| m.exact(args)) {
             all.retain(|m| m.exact(args));
         }
+        all
+    }
+
+    /// The method that a call with these arguments means. `None` if the files
+    /// do not show it, as for one that the type inherits.
+    pub fn method(&self, name: &str, args: &[Kind]) -> Result<Option<&Method>, String> {
+        let all = self.meant(name, args);
         let Some(first) = all.first().copied() else {
             return Ok(None);
         };

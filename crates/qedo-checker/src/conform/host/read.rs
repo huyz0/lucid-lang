@@ -20,7 +20,10 @@ impl Host {
             each(tree.root_node(), &mut |n| names.add(n, src));
             files.push((*src, tree));
         }
-        let mut host = Self::default();
+        let mut host = Self {
+            closest: matches!(lang, "java" | "kt"),
+            ..Self::default()
+        };
         // Several declarations are together one type, such as those for several
         // systems, or an interface and a class of TypeScript.
         let mut structs = Vec::new();
@@ -357,6 +360,10 @@ fn method(lang: &str, n: Node, src: &str, host: &str, names: &Names) -> Option<(
                     .any(|w| w == word)
             })
     };
+    // Java and Kotlin: the adapter cannot call it, so the compiler passes over it.
+    if modifiers("private") {
+        return None;
+    }
     // TypeScript: a property that holds a function.
     let property = matches!(n.kind(), "public_field_definition" | "property_signature");
     let function = if property { held(n) } else { Some(n) };
@@ -484,7 +491,11 @@ fn params(lang: &str, n: Node, src: &str, names: &Names) -> (Vec<Param>, bool) {
                 _ => None,
             }
         });
-        let ty = ty.map_or_else(String::new, |ty| text(ty, src));
+        let mut ty = ty.map_or_else(String::new, |ty| text(ty, src));
+        // Java: `int k[]`
+        if let Some(brackets) = p.child_by_field_name("dimensions") {
+            ty += &text(brackets, src);
+        }
         let ty = names.resolve(ty.trim_start_matches(':'));
         let pattern = p.child_by_field_name("pattern").map(|c| c.kind());
         match p.kind() {
@@ -552,14 +563,8 @@ fn fits(lang: &str, ty: &str) -> (Vec<Kind>, bool) {
     } else {
         vec![Kind::Bool, Kind::Int]
     };
-    // TypeScript takes the first declaration that fits, not the closest one.
-    // Go and Rust have only one method of a name.
-    let exact = match lang {
-        "java" => matches!(ty, "boolean" | "int"),
-        "kt" => matches!(ty, "Boolean" | "Int"),
-        _ => false,
-    };
-    (kinds, exact)
+    let int = if lang == "kt" { "Int" } else { "int" };
+    (kinds, ty == boolean || ty == int)
 }
 
 /// The type that a method belongs to, without its type parameters.
@@ -1233,6 +1238,9 @@ mod tests {
             ("java", "class A { void f(long n) {} void f(Object n) throws Full {} boolean f(int n) {} }"),
             ("kt", "class A { fun f(c: Coin) {}\n fun f(n: kotlin.Int): Boolean = true }"),
             ("java", "class A { void f(boolean b) {} boolean f(int n) {} void f(Object b) {} }"),
+            ("java", "class A { boolean f(long n) {} private void f(int n) {} }"),
+            ("java", "class A { boolean f(int n) {} void f(int n[]) {} }"),
+            ("kt", "class A { fun f(n: Any): Boolean = true\n private fun f(n: Int) {} }"),
         ] {
             let host = find(lang, src);
             let gives = &host.method("f", &[Int]).unwrap().unwrap().gives;
@@ -1251,6 +1259,10 @@ mod tests {
         ] {
             assert!(find("ts", ts).method("f", &[Int]).is_err(), "{ts}");
         }
+        let ts = "interface A { f(n?: number): void; f(): boolean }";
+        assert!(find("ts", ts).method("f", &[]).is_err());
+        let java = "class A { boolean f(int n[]) {} void f(Object n) {} }";
+        assert!(find("java", java).method("f", &[Int]).is_err());
         // Callers do not see the declaration that has the body.
         let ts = "class A { m(a: number): boolean; m(a: string): void; m(a: any): any {} }";
         let host = find("ts", ts);
