@@ -13,11 +13,13 @@ import {
 import { createServer, request, type RequestListener } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findPage, site } from "./local-page.ts";
+import { findPage } from "./local-page.ts";
 import { policyFor, serve } from "./local-server.ts";
+import { site } from "./site.ts";
+import settings from "./package.json" with { type: "json" };
 
 const html = (script: string) =>
-  "<!doctype html><title>Qedo Studio</title><script>" +
+  '<!doctype html><html lang="en"><title>Qedo Studio</title><script>' +
   script +
   "</script></html>\n";
 
@@ -65,14 +67,26 @@ async function testServer() {
 
     const page = await ask(address);
     assert.equal(page.status, 200);
-    assert.equal(page.text, html("a\nb"));
-    const policy = String(page.headers["content-security-policy"]);
-    assert.ok(policy.includes("'sha256-" + hash + "'"), policy);
-    assert.ok(!/script-src[^;]*'unsafe-(inline|eval)'/.test(policy));
-    assert.equal(page.headers["access-control-allow-origin"], undefined);
-    assert.equal(page.headers["referrer-policy"], "no-referrer");
-    assert.equal(page.headers["cache-control"], "no-store");
-    assert.equal(page.headers["x-frame-options"], "DENY");
+    assert.equal(page.text, html("a\nb").replace("<html", "<html data-local"));
+    const { date, connection, ...sent } = page.headers;
+    assert.ok(date && connection);
+    delete sent["keep-alive"];
+    assert.deepEqual(sent, {
+      "content-type": "text/html; charset=utf-8",
+      "content-length": String(page.text.length),
+      "content-security-policy":
+        "default-src 'none'; script-src 'sha256-" +
+        hash +
+        "' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; " +
+        "img-src data:; font-src data:; " +
+        "connect-src https://api.github.com https://raw.githubusercontent.com; " +
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "cache-control": "no-store",
+      "cross-origin-resource-policy": "same-origin",
+      "referrer-policy": "no-referrer",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+    });
 
     const same = await ask(address, { host: "localhost:" + port });
     assert.equal(same.status, 200);
@@ -99,7 +113,11 @@ async function testServer() {
     ]) {
       const { status, text, headers } = await ask(origin + path);
       assert.deepEqual([path, status, text], [path, 404, ""]);
-      assert.equal(headers.location, undefined);
+      const names = Object.keys(headers).sort().join();
+      assert.match(
+        names,
+        /^cache-control,connection,date,(keep-alive,)?transfer-encoding$/,
+      );
     }
     for (const host of ["evil.test:" + port, "127.0.0.1", "localhost:1"])
       assert.equal((await ask(address, { host })).status, 404, host);
@@ -159,7 +177,10 @@ async function testPage() {
     // A copy helps out, and a newer page replaces it.
     const offline = await findPage(folder, closed);
     assert.equal(offline.text, page);
-    assert.match(offline.from, /copy of your last start\. The connection/);
+    assert.match(
+      offline.from,
+      /copy of an earlier start\. The connection failed: \w/,
+    );
     await withSite(sends("busy", 503), async (url) => {
       assert.match((await findPage(folder, url)).from, /copy.*error 503/);
     });
@@ -170,6 +191,38 @@ async function testPage() {
     assert.equal(await readFile(saved, "utf8"), html("2"));
     await writeFile(saved, page.slice(0, 60));
     await assert.rejects(findPage(folder, closed), /Cannot download Studio/);
+
+    // The same version is not sent again, and a newer one is.
+    await writeFile(saved, html("2"));
+    const asked: unknown[] = [];
+    let version = '"v1"';
+    const versions: RequestListener = (request, response) => {
+      const known = request.headers["if-none-match"];
+      asked.push(known);
+      if (known === version) response.writeHead(304).end();
+      else response.writeHead(200, { etag: version }).end(html(version));
+    };
+    await withSite(versions, async (url) => {
+      for (const next of ['"v1"', '"v1"', '"v2"', '"v2"']) {
+        version = next;
+        const found = await findPage(folder, url);
+        assert.deepEqual(found, { text: html(next), from: url });
+      }
+      assert.deepEqual(asked, [undefined, '"v1"', '"v1"', '"v2"']);
+      // Without its page, a version means nothing.
+      await rm(saved);
+      assert.equal((await findPage(folder, url)).text, html('"v2"'));
+      assert.equal(asked.at(-1), undefined);
+    });
+
+    // A copy that cannot be kept does not stop Studio.
+    await rm(join(folder, ".page"), { recursive: true });
+    await writeFile(join(folder, ".page"), "");
+    await withSite(sends(page), async (url) => {
+      const { text, from } = await findPage(folder, url);
+      assert.equal(text, page);
+      assert.match(from, /No copy was kept\. \w/);
+    });
 
     // Someone who builds Studio wants to see that build.
     await mkdir(join(folder, "dist"));
@@ -182,8 +235,12 @@ async function testPage() {
 
 /** Starts the program and answers with its first words, or how it ended. */
 function run(...args: string[]) {
-  const child = spawn(process.execPath, ["local.ts", ...args], {
+  const [node, ...start] = settings.scripts.start.split(" ");
+  assert.equal(node, "node");
+  const child = spawn(process.execPath, [...start, ...args], {
     cwd: import.meta.dirname,
+    // Options from outside could contradict those of the script.
+    env: { ...process.env, NODE_OPTIONS: "" },
   });
   const ended = new Promise<string>((resolve, reject) => {
     let text = "";
@@ -204,8 +261,8 @@ function run(...args: string[]) {
 async function testProgram() {
   const help = await run("--help").ended;
   assert.match(help, /--no-open[^]*exit 0$/);
-  for (const port of ["0", "65536", "1e3", "x"])
-    assert.match(await run("--port", port).ended, /1 to 65535\.\nexit 1$/);
+  for (const port of ["80", "65536", "1e3", "x"])
+    assert.match(await run("--port", port).ended, /1024 to 65535\.\nexit 1$/);
   assert.match(await run("--prot", "1").ended, /--prot[^]*exit 1$/);
 }
 

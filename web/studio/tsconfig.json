@@ -8,6 +8,7 @@
     "types": ["node"],
     "noEmit": true,
     "isolatedModules": true,
+    "resolveJsonModule": true,
     "verbatimModuleSyntax": true,
     "noFallthroughCasesInSwitch": true,
     "strict": true,

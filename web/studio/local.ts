@@ -25,10 +25,11 @@ function opener(address: string): [string, string[]] {
   }
 }
 
+/** Browsers leave out port 80, and systems keep the lowest ones. */
 function readPort(text: string) {
   const port = Number(text);
-  if (!/^\d+$/.test(text) || port < 1 || port > 65535)
-    throw Error("--port needs a number from 1 to 65535.");
+  if (!/^\d+$/.test(text) || port < 1024 || port > 65535)
+    throw Error("--port needs a number from 1024 to 65535.");
   return port;
 }
 

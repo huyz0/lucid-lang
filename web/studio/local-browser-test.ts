@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
 import { serve } from "./local-server.ts";
+import { site } from "./site.ts";
 
 const built = new URL("./dist/index.html", import.meta.url);
 const { server, address } = await serve(await readFile(built, "utf8"), 0);
@@ -45,6 +46,13 @@ try {
   await page.locator("#filename").getByText("bank").waitFor();
   await page.locator("#badge").getByText("All passed").waitFor();
   await page.locator("#bindings").getByText("1 of 1 found").waitFor();
+  // A link that others can open, without the key of this Studio.
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.locator("#files .chosen button").last().click();
+  await page.click("#copyOrigin");
+  await page.locator("#toast").waitFor();
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  assert.ok(link.startsWith(site + "#repo="), link);
   await page.evaluate(() => document.fonts.ready);
   assert.ok(await page.evaluate(() => document.fonts.check("13px Inter")));
   assert.deepEqual(problems, []);

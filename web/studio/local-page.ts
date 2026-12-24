@@ -1,11 +1,13 @@
 // Finds the page that a local Studio shows.
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { site } from "./site.ts";
 
-export const site = "https://huyz0.github.io/qedo/studio/";
-
-/** Long enough for a slow line. With a saved copy there is no need to wait. */
-const patience = { first: 180_000, later: 15_000 };
+/**
+ * How long to wait for an answer, and then for all of it. Someone with a saved
+ * copy should not wait for a dead network, but may have a slow one.
+ */
+const patience = { first: 60_000, copy: 10_000, rest: 300_000 };
 
 export interface Page {
   text: string;
@@ -18,7 +20,11 @@ async function existing(path: string) {
   try {
     return await readFile(path, "utf8");
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      ["ENOENT", "ENOTDIR"].includes(String(error.code))
+    )
       return null;
     throw error;
   }
@@ -29,13 +35,46 @@ const complete = (text: string) =>
   text.includes("<title>Qedo Studio</title>") &&
   text.trimEnd().endsWith("</html>");
 
-async function download(url: string, wait: number) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(wait) });
-  if (!response.ok)
-    throw Error("It answered with error " + response.status + ".");
-  const text = await response.text();
-  if (!complete(text)) throw Error("It answered with something else.");
-  return text;
+/** The page and its version, or null if `known` is still the newest. */
+async function download(url: string, wait: number, known: string | null) {
+  const stop = new AbortController();
+  const limit = (time: number) =>
+    setTimeout(() => {
+      stop.abort(Error("It took too long."));
+    }, time);
+  let timer = limit(wait);
+  try {
+    const response = await fetch(url, {
+      signal: stop.signal,
+      headers: known ? { "if-none-match": known } : {},
+    });
+    clearTimeout(timer);
+    timer = limit(patience.rest);
+    if (known && response.status === 304) return null;
+    if (!response.ok)
+      throw Error("It answered with error " + response.status + ".");
+    const text = await response.text();
+    if (!complete(text)) throw Error("It answered with something else.");
+    return { text, version: response.headers.get("etag") };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Keeps the page for the next start. Stopping halfway leaves no half page. */
+async function save(folder: string, text: string, version: string | null) {
+  const part = join(folder, "part." + process.pid);
+  try {
+    await mkdir(folder, { recursive: true });
+    await writeFile(part, text);
+    // A version must never stand beside an older page.
+    await rm(join(folder, "version"), { force: true });
+    await rename(part, join(folder, "index.html"));
+    if (version) await writeFile(join(folder, "version"), version);
+  } catch (error) {
+    await rm(part, { force: true }).catch(() => undefined);
+    throw error;
+  }
 }
 
 /**
@@ -45,33 +84,42 @@ async function download(url: string, wait: number) {
 export async function findPage(folder: string, url = site): Promise<Page> {
   const built = await existing(join(folder, "dist", "index.html"));
   if (built !== null) return { text: built, from: "your build in dist" };
-  const saved = join(folder, ".page", "index.html");
-  const copy = await existing(saved);
-  const usable = copy !== null && complete(copy);
-  let text: string;
+  const saved = join(folder, ".page");
+  const text = await existing(join(saved, "index.html"));
+  const copy = text !== null && complete(text) ? text : null;
+  let page: Awaited<ReturnType<typeof download>>;
   try {
-    text = await download(url, usable ? patience.later : patience.first);
+    page = await download(
+      url,
+      copy === null ? patience.first : patience.copy,
+      copy === null ? null : await existing(join(saved, "version")),
+    );
   } catch (error) {
     const why = reason(error);
-    if (usable)
-      return { text: copy, from: "the copy of your last start. " + why };
+    if (copy !== null)
+      return { text: copy, from: "the copy of an earlier start. " + why };
     throw Error("Cannot download Studio from " + url + ". " + why, {
       cause: error,
     });
   }
-  await mkdir(join(folder, ".page"), { recursive: true });
-  // Stopping halfway must not leave half a page.
-  const part = saved + "." + process.pid;
-  await writeFile(part, text);
-  await rename(part, saved);
-  return { text, from: url };
+  if (!page) return { text: copy ?? "", from: url };
+  try {
+    await save(saved, page.text, page.version);
+  } catch (error) {
+    // A disk that is full or read-only is no reason to show nothing.
+    const why = reason(error);
+    return { text: page.text, from: url + ". No copy was kept. " + why };
+  }
+  return { text: page.text, from: url };
 }
 
 /** `fetch` hides the useful part, such as an unknown host, in the cause. */
 function reason(error: unknown) {
   if (!(error instanceof Error)) return String(error);
-  if (error.name === "TimeoutError") return "It took too long.";
-  return error.cause instanceof Error
-    ? "The connection failed: " + error.cause.message
+  let { cause } = error;
+  // A host with several addresses fails once for each.
+  if (cause instanceof AggregateError) cause = cause.errors[0];
+  return cause instanceof Error
+    ? "The connection failed: " + cause.message
     : error.message;
 }

@@ -46,7 +46,10 @@ export interface Local {
  */
 export async function serve(page: string, port: number): Promise<Local> {
   // A browser reads line ends as \n before it compares the script.
-  const text = page.replace(/\r\n?/g, "\n");
+  const text = page
+    .replace(/\r\n?/g, "\n")
+    // Tells the page that its address is of no use to others.
+    .replace("<html ", "<html data-local ");
   const body = Buffer.from(text);
   const headers = {
     "content-security-policy": policyFor(text),
@@ -68,7 +71,8 @@ export async function serve(page: string, port: number): Promise<Local> {
       hosts.includes(request.headers.host ?? "") &&
       timingSafeEqual(digest(given), expected);
     if (!known || rest.join("/") !== "") {
-      response.writeHead(404, headers).end();
+      // Not even the policy, which would tell that Studio runs here.
+      response.writeHead(404, { "cache-control": "no-store" }).end();
       return;
     }
     // The key without a slash would be the base of no relative address.

@@ -182,13 +182,13 @@ npm start
 
 Studio opens in your browser. Press `Ctrl C` in the terminal to stop it.
 
-- The first start downloads the page from the site and keeps a copy, so later
-  starts also work offline. If you built Studio yourself, `npm start` uses your
+- The first start downloads the page from the site. Later starts look for a newer
+  one, and use the copy of the last when you are offline. If you built Studio yourself, `npm start` uses your
   build in `dist/` instead.
 - The address contains a key that is new at each start. Do not share the
   address, and use the one that the terminal shows.
 - Only programs on your computer can reach Studio, and only with the key.
-- `npm start -- --port 8000` uses another port, and `npm start -- --no-open`
+- `npm start -- --port 8000` uses another port, from 1024 up, and `npm start -- --no-open`
   leaves the browser alone.
 
 ## Build from a fresh checkout
