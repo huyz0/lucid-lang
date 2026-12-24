@@ -10,7 +10,7 @@ use qedo_core::ast::{
     AssignOp, Expr, ExprKind as E, Handler, Ident, Init, Stmt, StmtKind, TypeExpr,
 };
 use qedo_core::Span;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// The position of a process that has ended.
 const DONE: i64 = -1;
@@ -85,7 +85,7 @@ pub enum Holds {
     /// messages of a channel with `reorder`, but nothing can see their order.
     Messages(Ty),
     /// The position of a process: one of these.
-    Position(Vec<usize>),
+    Position(Vec<i64>),
     /// Whether a copy has crashed.
     Crashed,
 }
@@ -133,6 +133,50 @@ fn canon(code: &[Op], mut at: usize) -> Option<usize> {
         }
     }
     None
+}
+
+/// Whether the body of a `for` has a `stop`. Its end does not end the process.
+fn stops(body: &[Op]) -> bool {
+    body.iter().any(|op| match op {
+        Op::Stop => true,
+        Op::For(_, _, body) => stops(body),
+        _ => false,
+    })
+}
+
+/// The positions that a process can have, from its entry on, and [`DONE`] if it
+/// can end. Any branch counts, whatever its condition.
+fn reached(code: &[Op], entry: usize) -> BTreeSet<i64> {
+    let mut positions = BTreeSet::from([entry as i64]);
+    let mut seen = vec![false; code.len()];
+    let mut open = vec![entry];
+    while let Some(at) = open.pop() {
+        if std::mem::replace(&mut seen[at], true) {
+            continue;
+        }
+        match &code[at] {
+            Op::Jump(to) => open.push(*to),
+            Op::Test(_, to) | Op::Case(_, _, to) => open.extend([at + 1, *to]),
+            Op::Then(next) => {
+                positions.insert(*next as i64);
+                open.push(*next);
+            }
+            Op::Stop | Op::End => {
+                positions.insert(DONE);
+            }
+            Op::For(_, _, body) => {
+                if stops(body) {
+                    positions.insert(DONE);
+                }
+                open.push(at + 1);
+            }
+            Op::Do(s) if matches!(s.kind, StmtKind::Fail(..)) => {}
+            Op::Enter | Op::Leave | Op::Do(_) | Op::Param(..) | Op::Receive(..) => {
+                open.push(at + 1);
+            }
+        }
+    }
+    positions
 }
 
 fn block<'a>(cx: &Cx, body: &'a [Stmt], code: &mut Vec<Op<'a>>, at: &mut Labels<'a>) -> R<()> {
@@ -338,10 +382,13 @@ impl<'a> System<'a> {
             }
             cx.labels.push(table);
             if let Some(p) = &process {
+                let reached = reached(&p.code, p.entry);
+                let steps = p.steps.iter().map(|(at, _)| *at as i64).chain([DONE]);
+                let positions = steps.filter(|at| reached.contains(at)).collect();
                 slots.push(Slot {
                     key: format!("{}@", actor.name),
                     actor: Some(a),
-                    holds: Holds::Position(p.steps.iter().map(|(at, _)| *at).collect()),
+                    holds: Holds::Position(positions),
                 });
             }
             if actor.crash {
@@ -385,13 +432,9 @@ impl<'a> System<'a> {
             let term = &state[&slot.key];
             let one = |cx: &mut Cx, term: &str| match &slot.holds {
                 Holds::Value(ty) | Holds::Messages(ty) => cx.assume_fits(ty, term),
-                Holds::Position(steps) => Ok(smt::or(
-                    steps
-                        .iter()
-                        .map(|p| *p as i64)
-                        .chain([DONE])
-                        .map(|p| smt::eq(term, &smt::int(p))),
-                )),
+                Holds::Position(steps) => {
+                    Ok(smt::or(steps.iter().map(|p| smt::eq(term, &smt::int(*p)))))
+                }
                 Holds::Crashed => Ok("true".into()),
             };
             all.push(match slot.actor {
