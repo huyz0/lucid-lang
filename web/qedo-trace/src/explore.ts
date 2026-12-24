@@ -120,6 +120,7 @@ interface OrderRun {
   /** How many steps each call took. */
   steps: number[];
   events: StepEvent[];
+  conductor: Conductor;
 }
 
 /** The events as a log. They are in order, since one call ran at a time. */
@@ -160,6 +161,9 @@ export async function check(newSystem: NewSystem, options: ExploreOptions, verif
   }
   // Whatever could make a pass worthless is a failure.
   if (stopped) throw stopped;
+  for (const { name, conductor } of runs) {
+    if (conductor.wrong) throw new Problem(`after the order ${name}, ${conductor.wrong}`);
+  }
   if (!whole) {
     throw new Problem(
       `there are more than ${max} orders; the first ${max} follow the model. Raise \`max\`, make fewer calls, or set \`sample\``,
@@ -343,12 +347,13 @@ class Conductor {
   readonly checkpoint = (): Promise<void> => {
     const me = this.part();
     if (typeof me !== "number") {
-      // Not by `me`: what reads the state may start a connection that calls use later.
-      if (this.turn === "system" || this.turn === "state") return Promise.resolve();
+      // Not by `me` alone: what reads the state may start a connection that
+      // calls use later. A loop that waits here must not keep Node busy.
+      if (this.turn === "system" || (this.turn === "state" && me === "state")) return settle();
       this.disturb(
         "code that no call started reached a checkpoint, such as a callback of a connection, or a loop that began when the system was made. Only the calls themselves may",
       );
-      return Promise.resolve();
+      return new Promise(() => {});
     }
     if (!this.mayRun(me)) return new Promise(() => {});
     return new Promise((resolve) => {
@@ -385,14 +390,14 @@ class Conductor {
     });
   }
 
-  /** Reads the state. */
-  async read(state: () => Promise<Json>): Promise<Json> {
+  /** Reads the state. Ends at once when other code goes on, since the state may wait for it. */
+  read(state: () => Promise<Json>): Promise<Json> {
     this.turn = "state";
-    try {
-      return await this.as("state", state);
-    } finally {
-      this.turn = "none";
-    }
+    const read = new Promise<Json>((resolve, reject) => {
+      this.stop = reject;
+      this.as("state", state).then(resolve, reject);
+    });
+    return read.finally(() => (this.turn = "none"));
   }
 
   /** Runs code as this part. */
@@ -425,7 +430,7 @@ class Conductor {
 }
 
 /** Lets the code go on that waits for nothing, such as a call that something did not await. */
-const settle = () => new Promise((resolve) => setImmediate(resolve));
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /** Makes a new system and runs its calls, one at a time. */
 async function runOrder(newSystem: NewSystem, timeout: number, choose: Chooser): Promise<OrderRun> {
@@ -436,8 +441,12 @@ async function runOrder(newSystem: NewSystem, timeout: number, choose: Chooser):
   if (!system?.calls || !system.state) throw new Problem("the system needs `calls` and `state`");
   const readState = async () => {
     const read = async () => toJson(await system.state());
-    const state = await guard(timeout, "reading the state", () => conductor.read(read));
+    const reading = guard(timeout, "reading the state", () => conductor.read(read));
+    const state = await reading.catch((why) => {
+      throw conductor.wrong ? new Problem(conductor.wrong) : why;
+    });
     await settle();
+    if (conductor.wrong) throw new Problem(conductor.wrong);
     if (state === null || typeof state !== "object" || Array.isArray(state)) {
       throw new Problem(`the state must be an object with the variables by name, not ${JSON.stringify(state)}`);
     }
@@ -498,13 +507,13 @@ async function runOrder(newSystem: NewSystem, timeout: number, choose: Chooser):
     const { message, cause } = why as Problem;
     throw new Problem(`in the order ${name}, ${message}`, { cause });
   }
-  if (conductor.wrong) throw new Problem(`in the order ${name}, ${conductor.wrong}`);
   if (events.length !== total) {
     throw new Problem(
       `in the order ${name}, an event was logged after the calls had returned. A call must log its steps before it returns, and the state must log none`,
     );
   }
-  return { name, order, names, live, steps, events: [{ init: true, state: init }, ...events, { end: true, state: end }] };
+  const all = [{ init: true, state: init }, ...events, { end: true, state: end }];
+  return { name, order, names, live, steps, events: all, conductor };
 }
 
 /** How many steps a call says that it took. */

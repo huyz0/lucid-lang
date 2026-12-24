@@ -308,6 +308,22 @@ it("sees calls that do not wait", async () => {
   });
   await refuses(slowState, "in the order 1,1,2,2, call 1 went on while it was not its turn", { only: "1,1,2,2" });
 
+  // The state waits for what a call left behind.
+  const flush: Make = (t) => {
+    const pending: Promise<void>[] = [];
+    const call = () => { t.step("a").emit(); pending.push(tick().then(() => t.checkpoint(1))); };
+    return { calls: { a: call, b: steps(t, 1) }, state: async () => (await Promise.all(pending), { x: 1 }) };
+  };
+  await refuses(flush, "in the order 1,2,2, call 1 went on while it was not its turn");
+
+  // It goes on when its order is over, or even all are.
+  for (const leaves of [(t: Tracer) => t.checkpoint(1), (t: Tracer) => t.step("late").emit()]) {
+    const left = two((t) => async () => { t.step("a").emit(); await t.checkpoint(1); void tick().then(() => leaves(t)); });
+    const slow = async () => { await tick(); await tick(); return fine(); };
+    const problem = await why(left, { only: "1,1,2,2" }, slow);
+    expect(problem.message).toMatch(/^after the order 1,1,2,2, call 1 went on while it was not its turn/);
+  }
+
   // Its event comes when the state is read.
   const late: Make = (t) => {
     let emit = () => {};
@@ -353,6 +369,29 @@ it("refuses code that no call started", async () => {
     return { calls: { a: call, b: call }, state: () => (void open(), { x: 1 }) };
   };
   await refuses(lazy, "in the order 1, code that no call started reached a checkpoint, such as");
+  // A worker of the system goes on while the state is read.
+  const worker: Make = (t) => {
+    const call: Call = async () => {
+      await t.checkpoint(1);
+      t.step("a").emit();
+      go();
+    };
+    let go = () => {};
+    void new Promise<void>((resolve) => (go = resolve)).then(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await t.checkpoint(1);
+    });
+    let reads = 0;
+    const state = async () => (++reads === 2 && (await new Promise((resolve) => setTimeout(resolve, 50))), { x: 1 });
+    return { calls: { a: call, b: call }, state };
+  };
+  await refuses(worker, "in the order 1,1,2,2, code that no call started reached a checkpoint, such as");
+  // An endless loop does not keep Node busy.
+  const loop: Make = (t) => {
+    void (async () => { for (;;) await t.checkpoint(1); })();
+    return good(t);
+  };
+  await refuses(loop, "code that no call started reached a checkpoint, such as");
   // One before the first call or in the state does nothing.
   const quiet: Make = async (t) => {
     await t.checkpoint(1);
