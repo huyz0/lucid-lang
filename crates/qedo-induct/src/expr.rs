@@ -83,6 +83,8 @@ pub struct Cx<'a> {
     /// Values of swept constants, for a search at one size.
     pub fixed: BTreeMap<String, i64>,
     pub duties: Vec<Duty>,
+    /// The length of all conditions written for the questions about a part.
+    pub written: usize,
     /// Conditions under which the current expression is evaluated.
     guards: Vec<String>,
     pub totals: Vec<Total>,
@@ -142,6 +144,9 @@ fn array(var: &str, key: &str, sort: &str, value: &str) -> String {
 /// The most members of a type that a set of them lists one by one, and the
 /// longest text for the sets that one value holds.
 const MOST_LISTED: usize = 32;
+/// The length of all conditions in the questions about one part of a proof.
+/// They are in memory a few times.
+pub const MOST_WRITTEN: usize = 100_000_000;
 const LONGEST_LIST: usize = 20_000;
 
 impl<'a> Cx<'a> {
@@ -150,6 +155,7 @@ impl<'a> Cx<'a> {
             m,
             fixed,
             duties: vec![],
+            written: 0,
             guards: vec![],
             totals: vec![],
             built: BTreeSet::new(),
@@ -180,6 +186,7 @@ impl<'a> Cx<'a> {
     pub fn must(&mut self, cond: String, why: impl Into<String>, span: Span) {
         let cond = smt::implies(&smt::and(&self.guards), &cond);
         if cond != "true" {
+            self.written += cond.len();
             self.duties.push(Duty {
                 sure: cond.clone(),
                 cond,
@@ -1618,7 +1625,7 @@ impl<'a> Cx<'a> {
         self.at = e.span;
         let value = self.eval_any(env, e)?;
         self.at = e.span;
-        match value.too_long() {
+        match value.too_long() || self.written > MOST_WRITTEN {
             true => self.stop(e.span, "an expression that gets this long"),
             false => Ok(value),
         }
@@ -2847,6 +2854,29 @@ pub fn exists(var: &str, sort: &str, body: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn many_conditions() {
+        let src = "var x: 0..1 = 0\nexpect \"rule\": always x < 2\n";
+        let ast = qedo_core::parse(src).model;
+        let model = Model::new(src, &ast).expect("a model");
+        let mut cx = Cx::new(&model, BTreeMap::new());
+        cx.must("p".repeat(20), "why", Span::default());
+        cx.must("true".into(), "why", Span::default());
+        cx.must("p".repeat(10), "why", Span::default());
+        assert_eq!(cx.written, 30);
+        let one = Expr {
+            kind: E::Int(1),
+            span: Span::default(),
+        };
+        let state = State::new();
+        let mut of = |written| {
+            cx.written = written;
+            cx.eval(&Env::new(&state), &one).is_ok()
+        };
+        assert!(of(MOST_WRITTEN));
+        assert!(!of(MOST_WRITTEN + 1));
+    }
 
     #[test]
     fn a_long_condition_on_each_member() {

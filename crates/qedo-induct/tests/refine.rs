@@ -239,3 +239,48 @@ expect \"r\": always {rule}
         assert!(!covered(rule), "{rule}");
     }
 }
+
+/// Each `match` makes the value that the next one looks at longer, and the
+/// conditions of all paths together would need several gigabytes.
+#[test]
+fn many_long_conditions() {
+    let simple = "type Msg = Idle | Req(c: C, k: 0..1)
+var m: Msg = Idle
+var t: 0..2 = 0
+actor C count 2:
+    action X:
+        match m:
+            case Idle:
+                m = Req(me, 0)
+            case Req(c, k):
+                m = Req(me, 1 - k)
+        match m:
+            case Idle:
+                t = 0
+            case Req(c, k):
+                m = Req(c, 1 - k)
+                t = k
+        match m:
+            case Idle:
+                t = 0
+            case Req(c, k):
+                m = Req(c, 1 - k)
+";
+    let detailed = format!("{simple}refines \"simple.qed\"\n");
+    let load = |_: &str| Ok(simple.to_string());
+    let parsed = qedo_core::refine::parse(&detailed, Some(&load));
+    // The model has a first state, and nothing breaks a rule.
+    let mut asked = false;
+    let mut ask = |scripts: &[String]| {
+        let one = match std::mem::replace(&mut asked, true) {
+            false => Answer::Sat(String::new()),
+            true => Answer::Unsat,
+        };
+        Ok(vec![one; scripts.len()])
+    };
+    let report = prove(&detailed, &parsed.model, Limits { size: 1 }, &mut ask);
+    let rules = report.unwrap().unwrap().rules;
+    assert_eq!(rules[0].verdict, Verdict::Proved);
+    let why = "induction does not support an expression that gets this long yet (line 22)";
+    assert_eq!(rules[1].verdict, Verdict::Skipped(why.into()));
+}

@@ -304,6 +304,7 @@ impl<'a> Proof<'a> {
         let term = self.cx.truth(&env, rule)?;
         let duties = self.cx.duties.split_off(start);
         let duties: Vec<_> = duties.into_iter().map(|d| d.cond).collect();
+        self.cx.written += term.len();
         Ok(smt::and(duties.iter().chain([&term])))
     }
 
@@ -954,6 +955,7 @@ fn translate(proof: &mut Proof, part: Part, known: &[&Rule], find: bool) -> R<Ve
     let now = proof.now.clone();
     // A rule that is not covered can leave some behind.
     proof.cx.duties.clear();
+    proof.cx.written = 0;
     proof.cx.find = find;
     if let Part::Start(rule) = part {
         let start = proof.sys.initial(&mut proof.cx, &now)?;
@@ -1045,4 +1047,25 @@ fn translate(proof: &mut Proof, part: Part, known: &[&Rule], find: bool) -> R<Ve
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_length_of_rules() {
+        let src = "var x: 0..1 = 0\naction Go:\n    x = 1\n";
+        let ast = qedo_core::parse(src).model;
+        let model = Model::new(src, &ast).expect("a model");
+        let mut proof = Proof::new(&model, BTreeMap::new()).expect("a proof");
+        let now = proof.now.clone();
+        let rule = Expr {
+            kind: E::Bool(true),
+            span: Span::default(),
+        };
+        proof.cx.written = 10;
+        proof.rule(&rule, &now, None).expect("a rule");
+        assert_eq!(proof.cx.written, 10 + "true".len());
+    }
 }

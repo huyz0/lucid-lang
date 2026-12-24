@@ -152,6 +152,7 @@ fn refines(
         strict: false,
         loose: false,
         unclear: false,
+        lacks: false,
         busy: vec![],
     };
     if let Some(first) = parsed.diagnostics.first() {
@@ -341,6 +342,8 @@ struct Simple<'a> {
     defs: BTreeMap<String, DefDecl>,
     vars: Vec<Var>,
     fresh: usize,
+    /// The detailed model does not declare a name that an expression needs.
+    lacks: bool,
     /// The definitions being written out.
     busy: Vec<String>,
     /// A step can come, so `was` is about this state.
@@ -1145,6 +1148,7 @@ impl Simple<'_> {
                 return Err(Diagnostic::error(self.file.span, message).with_help(help));
             }
         };
+        self.lacks = false;
         let ids = match &a.multiplicity {
             Multiplicity::Single => None,
             Multiplicity::Count(n) => {
@@ -1153,9 +1157,10 @@ impl Simple<'_> {
             }
             Multiplicity::In(e) => match (self.expr(e, &Env::default()), &meaning) {
                 (Ok(ids), _) => Some(ids),
-                // The copies are those of the detailed model anyway.
-                (Err(_), Some(meaning)) => Some(meaning.clone()),
-                (Err(e), None) => return Err(e),
+                // The copies are those of the detailed model anyway, but it
+                // cannot say what their ids are.
+                (Err(_), Some(meaning)) if self.lacks => Some(meaning.clone()),
+                (Err(e), _) => return Err(e),
             },
             Multiplicity::Pool(_) => return self.unsupported(a.span, "a pool"),
         };
@@ -1181,6 +1186,7 @@ impl Simple<'_> {
         let one = meaning.clone().unwrap_or_else(|| self.mk(ExprKind::Int(1)));
         // The ids of the copies, in the simpler and in the detailed model.
         let wants = match &ids {
+            _ if self.lacks => None,
             Some(ids) => self.detailed.kind(ids).and_then(Kind::inside),
             None => Some(Kind::Number),
         };
@@ -2551,6 +2557,7 @@ impl Simple<'_> {
         if let Some(value) = self.consts.get(&name.name).cloned() {
             return self.expr(&value, &Env::default());
         }
+        self.lacks = true;
         let what = format!("this model needs the same declaration of `{}`", name.name);
         self.stop(span, &what)
     }
