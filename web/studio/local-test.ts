@@ -14,6 +14,7 @@ import { createServer, request, type RequestListener } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Refusal, type Api } from "./local-api.ts";
+import { testBitbucket } from "./local-bitbucket-test.ts";
 import { testGitHub } from "./local-github-test.ts";
 import { findPage } from "./local-page.ts";
 import { knows, policyFor, serve } from "./local-server.ts";
@@ -468,6 +469,7 @@ async function testStart() {
 assert.match(site, /^https:/);
 await testServer();
 await testGitHub();
+await testBitbucket();
 await testPage();
 await testProgram();
 if (process.argv.includes("--site")) await testStart();

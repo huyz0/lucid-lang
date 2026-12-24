@@ -1,5 +1,6 @@
 import * as v from "valibot";
 import {
+  hostNames,
   pageOf,
   readText,
   Unreadable,
@@ -159,7 +160,7 @@ export function installBindings({
         }
         for (const path of wanted) if (!allowed.has(path)) more.add(path);
         if (more.size > free) {
-          ask(more.size, () => {
+          ask(repo, more.size, () => {
             agreed.set(repo, new Set([...allowed, ...more]));
             void check(origin, source);
             // The button that had the focus is gone.
@@ -206,7 +207,7 @@ export function installBindings({
     }
   }
 
-  function ask(count: number, go: () => void) {
+  function ask(repo: Repo, count: number, go: () => void) {
     heading(
       "Source bindings",
       "These bindings may refer to any of " +
@@ -215,14 +216,17 @@ export function installBindings({
     );
     const button = document.createElement("button");
     button.className = "border";
-    button.textContent = "Read " + count + " files from GitHub";
+    button.textContent =
+      "Read " + count + " files from " + hostNames[repo.host];
     button.onclick = go;
     panel.append(button);
   }
 
   function show(origin: Origin, { error, actions = [] }: Answer) {
     const partial = origin.repo.partial
-      ? " GitHub left out part of the list of files, so something may be missing here."
+      ? " " +
+        hostNames[origin.repo.host] +
+        " left out part of the list of files, so something may be missing here."
       : "";
     if (error !== undefined) {
       heading(
@@ -273,7 +277,9 @@ export function installBindings({
     const text = await readText(origin.repo, origin.path);
     modal(
       origin.path + ":" + line,
-      '<div id="sourceView"><a target="_blank" rel="noopener">View on GitHub</a><pre tabindex="0"></pre></div>',
+      '<div id="sourceView"><a target="_blank" rel="noopener">View on ' +
+        hostNames[origin.repo.host] +
+        '</a><pre tabindex="0"></pre></div>',
     );
     const view = $("sourceView");
     view.querySelector("a")?.setAttribute("href", pageOf(origin, line));

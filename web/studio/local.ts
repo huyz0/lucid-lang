@@ -4,9 +4,8 @@ import http from "node:http";
 import tls from "node:tls";
 import { parseArgs } from "node:util";
 import { parseAddress } from "./address.ts";
-import { Refusal, type Api } from "./local-api.ts";
 import { run } from "./local-command.ts";
-import { createGitHub } from "./local-github.ts";
+import { createApi } from "./local-hosts.ts";
 import { findPage } from "./local-page.ts";
 import { serve, type Local } from "./local-server.ts";
 
@@ -14,7 +13,8 @@ const usage = `Runs Qedo Studio on this computer.
 
   npm start -- [options] [repository]
 
-  repository       owner/name or an address on github.com to open first
+  repository       owner/name on GitHub, or an address on github.com or
+                   bitbucket.org, to open first
 
   --port <number>  use this port instead of 7333
   --no-open        do not open the browser
@@ -64,13 +64,7 @@ function useNetworkSettings() {
   }
 }
 
-const github = createGitHub(run);
-const api: Api = async (path, asked, signal) => {
-  const [host, question, ...rest] = path.split("/");
-  if (host !== "github" || !question || rest.length)
-    throw new Refusal(404, "Studio does not know this question.");
-  return await github(question, asked, signal);
-};
+const api = createApi(run);
 
 async function start(page: string, port: number | undefined): Promise<Local> {
   try {
@@ -106,7 +100,9 @@ async function main() {
   const port = values.port === undefined ? undefined : readPort(values.port);
   const [wanted, ...more] = positionals;
   if (more.length || (wanted !== undefined && !parseAddress(wanted)))
-    throw Error("Name one repository: owner/name or an address on github.com.");
+    throw Error(
+      "Name one repository: owner/name on GitHub, or an address on github.com or bitbucket.org.",
+    );
   useNetworkSettings();
   console.log("Looking for the newest Studio…");
   const page = await findPage(import.meta.dirname);
