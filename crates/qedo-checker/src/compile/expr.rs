@@ -707,11 +707,12 @@ impl Compiler<'_> {
 
     /// The same, but nothing for a type that may differ between the checked sizes.
     fn sure_ty_of(&self, cx: &Cx, e: &E) -> Option<Ty> {
-        if let K::Cond(_, a, b) = &e.k {
-            self.sure_ty_of(cx, a)?;
-            self.sure_ty_of(cx, b)?;
-        }
-        let same = |t: &Ty| matches!(e.k, K::Lit(_)) || !may_vary(t);
+        let same = |t: &Ty| match e.k {
+            K::Lit(_) => true,
+            // One of its values may be a constant.
+            K::Cond(..) => false,
+            _ => !may_vary(t),
+        };
         self.loose_ty_of(cx, e).filter(same)
     }
 

@@ -7,6 +7,7 @@ actor P count 2:
         when holder == me and x < 3
         send Known(who: me) on net
 const Who = {0, P[1]}
+const Boss = 1
 const Pairs = {(0, P[1])}
 type Rec = { who: Who }
 type Some_one = Who
@@ -22,6 +23,7 @@ var never_set: Who or none = none
 
 def held(o: Who) = o == holder
 def one_of(o: Who) = (o if x == 0 else 1) == holder
+def one_or_boss(i: 1..2) = (i if x == 0 else Boss) == holder
 def number(o: Who) = o == x
 def sent(p: P) = last step is (P sends Held(by: p))
 def sent_too(o: Who) = last step is (P sends Known(who: o))
@@ -65,9 +67,10 @@ expect "x": always x < 3
 expect "by": always all p in P: taken(p) or some_of != {}
 expect "sent": never sent(P[1])
 expect "sent too": never sent_too(P[2])
-expect "p": always not held(0) and (one_of(P[1]) implies x == 0) and not number(P[1])
+expect "p": always not held(0) and (one_or_boss(1) implies x > 0) and (one_of(P[1]) implies x == 0) and not number(P[1])
 
 check:
     Who in [{0}, {P[1]}, {0, P[1]}]
     Pairs in [{(0, P[1])}, {(P[1], 0)}]
+    Boss in [1, P[1]]
     deadlock off
