@@ -1,0 +1,20 @@
+# Tuples of numbers compare place by place.
+var a: (0..1, 0..1, 0..1) = (0, 0, 0)
+var b: (0..1, 0..1, 0..1) = (0, 1, 0)
+var flags: set of bool = {true, false}
+var on_: bool = true
+action Up:
+    when a < b
+    a = b
+action Down:
+    when a >= b
+    b = ((b[1] + 1) mod 2, b[0], 1 - b[2])
+action Drop:
+    when flags != {}
+    on_ = first(flags)
+    flags = flags - {on_}
+expect "never above": always (a <= b or a > b)
+expect "same": always (a <= b) == (not (b < a))
+expect "same again": always (a >= b) == (not (b > a))
+expect "first of a fixed set": always (first({true, false} - {on_}) == (not on_))
+expect "above": possible a > b

@@ -1,0 +1,17 @@
+# The definition is written once for names; copies need another one.
+# step takes different way
+const N = {ana, ben}
+actor A in N:
+    var turns: 0..2 = 0
+    action T:
+        when not queued(me)
+        turns = min(turns + 1, 2)
+var line: list of N max 2 = [ana]
+var asked: N = ana
+def queued(x: N) = [x] == line
+action Ask:
+    pick x from N
+    when not queued(x)
+    asked = x
+expect "p": possible A[ana].turns == 2
+expect "q": possible asked == ben

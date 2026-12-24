@@ -1,0 +1,50 @@
+# A pattern looks only at messages of a kind that fits, and a name is no copy.
+type M = Go(n: 0..1) | No
+type K = a | b
+channel work: M max 1
+channel idle: P max 1
+channel nums: 0..2 max 1
+channel sets: set of 0..1 max 1
+channel refs: Q max 1
+var n: 0..1 = 0
+var g: 0..1 = 0
+actor P in K:
+    action Tell:
+        when n == 0
+        n = 1
+        send me on idle
+actor Q count 2:
+    action Count:
+        when n == 0
+        n = 1
+        send 1 on nums
+        send {1} on sets
+        send Q[2] on refs
+actor S:
+    on p from idle:
+        match p:
+            case a:
+                g = 1
+            case _:
+                g = 0
+        send Go(n: 1) on work
+    on Go(n: k) from work:
+        when k == 1
+    on x from nums:
+        when x == 1
+    on x from refs:
+        when x == Q[2]
+    on x from sets:
+        when x == {1}
+expect "union": never (S receives Go(n: 0))
+expect "copy": never (S receives Q[1])
+expect "the other": never (S receives Q[2])
+expect "number": never (S receives 2)
+expect "one": never (S receives 1)
+expect "set": never (S receives {1})
+expect "name": never (S receives a)
+expect "any": never (S receives _ then S receives _)
+expect "last": always (last step is S receives Q[1] implies g == 1)
+expect "g": always g == 0
+check:
+    deadlock off

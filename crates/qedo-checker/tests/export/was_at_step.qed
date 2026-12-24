@@ -1,0 +1,15 @@
+# `was` with a definition that only looks at where processes are.
+var x: 0..1 = 0
+actor P:
+    process:
+        x = 1
+        then busy
+        x = 0
+        then rest
+        when false
+def working = P is at busy
+expect "drops": always (was working implies x == 0 or P is at busy)
+expect "rises": always (P is at busy implies not was working or last step is P.busy)
+expect "never": always not was working
+check:
+    deadlock off

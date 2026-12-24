@@ -1,0 +1,59 @@
+# Names that mean something in TLA+, and messages whose fields share a name.
+model "Names"
+
+type Shade = pale | dark
+type Msg = Paint(value: Shade) | Count(value: 0..2) | Both(value: Shade, size: 0..1) | Quiet
+type Mood = Good(why: Shade) | Bad(why: Shade)
+
+var Init: 0..2 = 0
+var WF_x: bool = false
+var LET: Shade = pale
+var self: Msg = Quiet
+var mood: Mood = Good(why: pale)
+var _1: 0..1 = 0
+var steps: map bool to Shade = {true: pale, false: dark}
+var flags: map Shade to set of bool = {pale: {}, dark: {true}}
+
+action CHOOSE:
+    when Init < 2
+    Init += 1
+    self = Count(value: Init)
+
+action Spec:
+    LET = dark if LET == pale else pale
+    self = Paint(value: LET)
+    mood = Bad(why: LET)
+    steps[WF_x] = LET
+    flags[LET] = with(flags[LET], WF_x)
+
+action Next:
+    match self:
+        case Paint(value: v):
+            WF_x = v == dark
+            self = Both(value: v, size: _1)
+        case Both(value: v, size: n):
+            _1 = 1 - n
+            self = Quiet
+        case Count(value: n):
+            _1 = n mod 2
+        case _:
+            mood = Good(why: dark)
+
+actor Vars:
+    var Init: 0..1 = 0
+    var pc: 0..1 = 0
+    process:
+        loop:
+            when self == Quiet
+            Init = 1 - Init
+            then CHOOSE
+            pc = Init
+
+expect "Init": always Init <= 2
+expect "3 is too much": never Init == 3
+expect "a message is painted": possible self == Paint(value: dark)
+expect "moods differ": possible mood == Bad(why: dark)
+expect "all flags": possible (some s in Shade: flags[s] == {true, false})
+expect "names have an order": always (first(Shade) == pale and last({pale, dark}) != first({pale, dark}))
+expect "values in order": always (values(steps) != [pale] and len(values(flags)) == 2)
+expect "a set is no map": always ({LET} != steps and not (steps == {LET}))

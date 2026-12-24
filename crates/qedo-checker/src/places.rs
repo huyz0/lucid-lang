@@ -281,6 +281,35 @@ actor W:
     }
 
     #[test]
+    fn the_end_of_a_pass_is_not_the_whole_loop() {
+        let src = "\
+var x: 0..9 = 0
+var s: set of 1..2 = {1}
+actor W:
+    process:
+        loop:
+            x = 1
+            then a
+            x = 2
+            then b
+            x = 3
+            for q in s:
+                then c
+";
+        let report = crate::check(src).unwrap().remove(0);
+        let index = LineIndex::new(src);
+        let text = |c: &Covered| format!("{} {:?}", c.place.name, c.place.lines(src, &index));
+        let all: Vec<_> = report.coverage.iter().map(text).collect();
+        let expected = [
+            "W.start [(6, 7)]",
+            "W.a [(8, 9)]",
+            "W.b [(5, 5), (10, 12)]",
+            "W.c [(5, 5), (11, 12)]",
+        ];
+        assert_eq!(all, expected);
+    }
+
+    #[test]
     fn a_step_happened_if_it_did_before_the_loop() {
         let src = "\
 var x: 0..9 = 0

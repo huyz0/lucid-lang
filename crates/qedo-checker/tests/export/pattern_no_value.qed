@@ -1,0 +1,23 @@
+# Which copy it is has no value, whoever sends.
+channel nums: 0..2 max 1
+var g: 0..1 = 0
+var q: list of 1..2 max 2 = []
+actor P count 2:
+    action Up:
+        when g == 1 and me.id == 1 
+        g = 0
+        q = append(q, 1)  if len(q) < 1 else q
+actor S:
+    action Go:
+        when g == 0
+        g = 1
+        send 1 on nums
+    on x from nums:
+        when true
+monitor "m":
+    var v: 0..1 = 0
+    on P[first(q)] sends _:
+        v = 1
+    assert v == 0, "v"
+check:
+    deadlock off

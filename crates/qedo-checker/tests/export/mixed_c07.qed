@@ -1,0 +1,35 @@
+# strings/tuples/sets ordering & builtins
+type Co = red | green | blue
+var i: 0..5 = 0
+var a: -9..9 = 0
+var l: list of -9..9 max 6 = []
+var s: set of (Co, bool) = {}
+var ss: set of set of 0..2 = {}
+var z: map -1..1 to Co or none = {k: none for k in -1..1}
+action A:
+    i = (i + 1) mod 6
+    a = (i - 3) / 2 + (2 - i) mod 3
+    l = [x * -1 for x in range(-2, i - 1) if x != 0]
+    s = {(red, i > 2), (blue, false)}
+    ss = powerset({0, i mod 3})
+    z[(i mod 3) - 1] = red if i > 3 else none
+expect "a": always a >= -2
+expect "b": always (l == [] or last(l) <= first(l))
+expect "c": always (s == {} or first(s)[0] == red)
+expect "c2": always (s == {} or last(s) == (blue, false))
+expect "d": always (ss == {} or {} in ss)
+expect "e": always len(ss) in {0, 2, 4}
+expect "f": always (min(-1, a) == -1)
+expect "g": always (sum x in l: x) <= 3
+expect "h": always (count x, y in l: x < y) <= 6
+expect "i": always (all k in z: z[k] != none implies z[k] == red)
+expect "j": always values(z) == [z[-1], z[0], z[1]]
+expect "k": always abs(a) * -1 <= 0 - a
+expect "l": always reachable({(0, 1), (1, 2)}, 0, i mod 3)
+expect "m": always not reachable({(0, 1), (1, 2)}, 2, i mod 3)
+expect "n": always (max({a, i, -3}) == max(a, i))
+expect "o": always len(closure({(0, 1), (1, 2), (2, i mod 3)})) >= 5
+expect "p": always -a + -i <= 3 - -2
+expect "q": always (1 - (2 - i)) == i - 1
+expect "r": always 7 - i / 2 * 2 mod 3 >= 5
+expect "s": always (i mod 2 == 0) == (i / 2 * 2 == i)

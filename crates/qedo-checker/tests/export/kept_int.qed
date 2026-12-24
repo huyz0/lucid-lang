@@ -1,0 +1,10 @@
+# Only one element leaves the range of int.
+var v: int = 0
+actor P:
+    process:
+        for x in [1, 9]:
+            v = 0
+            then mid
+            v = x
+check:
+    int in -4..4

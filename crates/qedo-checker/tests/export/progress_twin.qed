@@ -1,0 +1,11 @@
+# Another action makes the same change as the one marked as progress.
+var x: 0..2 = 0
+action A (progress, unfair):
+    when x == 0
+    x += 1
+action A2:
+    when x == 0
+    x += 1
+action B:
+    when x == 1
+    x -= 1

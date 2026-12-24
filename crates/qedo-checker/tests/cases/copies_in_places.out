@@ -1,0 +1,12 @@
+Checking model
+  ✓ "both change" holds; it is reached in 2 steps:
+    0. initial state: h = none, l = [P[2]], m = {0: P[1], 1: P[2]}, pair = { left: P[1], right: none }, both = (P[2], 0), P[1].x = 0, P[1].next = none, P[2].x = 0, P[2].next = none
+    1. Take: h = P[1]
+    2. Through: h = none, P[1].x = 1, P[1].next = P[2], P[2].x = 2
+  ✓ "the first counts" holds; it is reached in 2 steps:
+    0. initial state: h = none, l = [P[2]], m = {0: P[1], 1: P[2]}, pair = { left: P[1], right: none }, both = (P[2], 0), P[1].x = 0, P[1].next = none, P[2].x = 0, P[2].next = none
+    1. Map: P[1].x = 1
+    2. Map: P[1].x = 2
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 60 reachable states.

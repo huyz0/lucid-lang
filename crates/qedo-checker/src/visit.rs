@@ -113,6 +113,10 @@ fn pattern(p: &Pat, f: &mut dyn FnMut(&E)) {
 }
 
 fn lval(l: &LVal, f: &mut dyn FnMut(&E)) {
+    // The path may lead on through a copy that the variable holds.
+    if let (Root::Global(s), true) = (&l.root, l.open) {
+        f(&E::new(K::Global(*s), l.span));
+    }
     if let Root::ActorVar(e, _) = &l.root {
         f(e);
     }
@@ -123,7 +127,7 @@ fn lval(l: &LVal, f: &mut dyn FnMut(&E)) {
     }
 }
 
-/// The global slot an assignment writes, if any.
+/// The global slot that an assignment starts with, if any.
 fn target_slot(l: &LVal) -> Option<Slot> {
     match l.root {
         Root::Global(s) => Some(s),

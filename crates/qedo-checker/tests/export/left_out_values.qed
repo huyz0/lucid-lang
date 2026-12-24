@@ -1,0 +1,7 @@
+# Only an empty set can also be a map.
+var n: 0..1 = 0
+var s: set of 0..1 = {1}
+action A:
+    n = 1 - n
+expect "values": never n == 2 and len(values(s)) == 0
+expect "empty": always len(values({})) == 0

@@ -1,0 +1,8 @@
+# Variables of a copy that it lacks, or that a monitor may only read.
+actor P count 2:
+    var x: 0..1 = 0
+action A:
+    P[1].y = 1
+monitor "m":
+    on A:
+        P[1].x = 1

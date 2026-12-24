@@ -17,3 +17,5 @@ tools/lower/cases/kotlin/build/
 # Compiler output of the Rust proof cases
 tools/lower/cases/rust/target/
 tools/lower/cases/ts/node_modules/
+# Python
+__pycache__/

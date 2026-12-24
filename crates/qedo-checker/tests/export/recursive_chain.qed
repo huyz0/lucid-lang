@@ -1,0 +1,29 @@
+# Working out the types of all these must not take twice as long for each.
+var n: 0..3 = 0
+def d1(k: 0..3) = 0 if k == 0 else max(d2(k - 1), d1(k - 1))
+def d2(k: 0..3) = 0 if k == 0 else max(d3(k - 1), d2(k - 1))
+def d3(k: 0..3) = 0 if k == 0 else max(d4(k - 1), d3(k - 1))
+def d4(k: 0..3) = 0 if k == 0 else max(d5(k - 1), d4(k - 1))
+def d5(k: 0..3) = 0 if k == 0 else max(d6(k - 1), d5(k - 1))
+def d6(k: 0..3) = 0 if k == 0 else max(d7(k - 1), d6(k - 1))
+def d7(k: 0..3) = 0 if k == 0 else max(d8(k - 1), d7(k - 1))
+def d8(k: 0..3) = 0 if k == 0 else max(d9(k - 1), d8(k - 1))
+def d9(k: 0..3) = 0 if k == 0 else max(d10(k - 1), d9(k - 1))
+def d10(k: 0..3) = 0 if k == 0 else max(d11(k - 1), d10(k - 1))
+def d11(k: 0..3) = 0 if k == 0 else max(d12(k - 1), d11(k - 1))
+def d12(k: 0..3) = 0 if k == 0 else max(d13(k - 1), d12(k - 1))
+def d13(k: 0..3) = 0 if k == 0 else max(d14(k - 1), d13(k - 1))
+def d14(k: 0..3) = 0 if k == 0 else max(d15(k - 1), d14(k - 1))
+def d15(k: 0..3) = 0 if k == 0 else max(d16(k - 1), d15(k - 1))
+def d16(k: 0..3) = 0 if k == 0 else max(d17(k - 1), d16(k - 1))
+def d17(k: 0..3) = 0 if k == 0 else max(d18(k - 1), d17(k - 1))
+def d18(k: 0..3) = 0 if k == 0 else max(d19(k - 1), d18(k - 1))
+def d19(k: 0..3) = 0 if k == 0 else max(d20(k - 1), d19(k - 1))
+def d20(k: 0..3) = 0 if k == 0 else max(d21(k - 1), d20(k - 1))
+def d21(k: 0..3) = 0 if k == 0 else max(d22(k - 1), d21(k - 1))
+def d22(k: 0..3) = 0 if k == 0 else max(d23(k - 1), d22(k - 1))
+def d23(k: 0..3) = 0 if k == 0 else max(d24(k - 1), d23(k - 1))
+def d24(k: 0..3) = k
+action A:
+    n = (n + 1) mod 4
+expect "small": always d1(n) == 0

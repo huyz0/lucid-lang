@@ -1,0 +1,48 @@
+model "Random 24"
+type Colour = red | green | blue
+type Box = { f2: 0..2 }
+type Msg = Ping | Data(f3: Colour) | Stop
+var v4: map Colour to -1..0 = {red: 0, green: 0, blue: 0}
+var v5: int = 0
+def def7 = ((v5) mod 2)
+action Act8:
+    when (len(v4) <= v4[blue])
+    v4[Actor1[1].w6] = v4[green]
+    assert ((v4 == {red: 0, green: 0, blue: 0}) and (v5 >= def7)), "checked"
+    for x9 in ({x10 for x10 in Colour if (def7 >= v5)}):
+        v4[x9] = min(max(def7, -1), 0)
+action Act11 (unfair):
+    when ((2 != v4[blue]) implies (v4[red] > -1))
+    v5 += 1
+    assert ((v4[red] + def7) >= def7), "checked"
+action Act12:
+    when ((v4[red] == -1) or (3 < v5))
+    if (some x13 in Colour: (def7 == -1)):
+        let l14 = min(max(v4[green], -1), 0)
+    else:
+        if (v4 != {red: -1, green: 0, blue: 0}):
+            for x15 in ({x16 for x16 in {true, false} if (def7 != -1)}):
+                let l17 = (v5 < 1)
+        else:
+            v4 = (map k18 in Colour: min(max(-1, -1), 0))
+actor Actor1 count 1 (may crash):
+    var w6: Colour = red
+    process:
+        loop:
+            let l19 = blue
+            pick p21 from -1..0
+            then s22 (progress)
+            v4 = (map k23 in Colour: min(max(me.id, -1), 0))
+            then s24
+            when (not (v4 != {red: -1, green: 0, blue: -1}))
+            v5 = (def7 - me.id)
+    action Act25:
+        when (v4 == {red: -1, green: 0, blue: 0})
+        w6 = green
+        for x26 in {true, false}:
+            w6 = red
+        w6 = green
+expect "live": (eventually ((Actor1[1] is done) and (v5 != 2))) implies (always ((Actor1[1] is done) or (Actor1[1] is at s24)))
+check:
+    max states 20000
+    int in -4..4

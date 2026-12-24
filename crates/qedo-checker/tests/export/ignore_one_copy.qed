@@ -1,0 +1,18 @@
+# An actor with one copy still has a function of queues.
+type M = Ping | Noise | Hum(n: 0..1)
+channel box per P: M max 1
+var n: 0..2 = 0
+action Env:
+    when n < 2
+    n += 1
+    send Noise on box[P[1]]
+action Hums:
+    when n == 1
+    n = 2
+    send Hum(n: 1) on box[P[1]]
+actor P count 1:
+    on Ping from box[me]:
+        n = 0
+    ignore Noise, Hum
+done when n == 2
+expect "a": possible n == 2

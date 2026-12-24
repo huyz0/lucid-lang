@@ -1,0 +1,27 @@
+type C = red | green
+type R = { c: C, n: 0..3 }
+var rs: list of R max 2 = [R { c: red, n: 1 }, R { c: green, n: 2 }]
+var best: R or none = none
+var m: map C to R = {red: R { c: red, n: 0 }, green: R { c: red, n: 1 }}
+def pickr(xs: set of R, c: C) = {r for r in xs if r.c == c}
+def cost(r: R) = r.n * 2 + (1 if r.c == red else 0)
+action A:
+    let a = {r for r in rs}
+    when pickr(a, red) != {}
+    pick r from pickr(a, red) | {m[red]}
+    best = r
+    m[r.c].n = min(cost(r), 3)
+    rs = [m[k] for k in m]
+action B(c: C):
+    when best != none and best.c != c
+    best.c = c
+    rs[0] = best
+    best = rs[1] if cost(rs[1]) > cost(best) else none
+action D:
+    let r = R { c: green, n: (sum x in rs: x.n) mod 4 }
+    rs = [r, rs[0]]
+    if (some x in rs: x.n == 3 and x.c == red):
+        m = {x: rs[0] if x == red else rs[1] for x in C}
+expect "a": possible best == R { c: green, n: 3 }
+expect "b": always (sum x in rs: cost(x)) <= 14
+expect "c": always best == none or best in {R { c: x, n: best.n } for x in C}

@@ -10,7 +10,7 @@ use crate::eval::{
 };
 use crate::ir::*;
 use crate::ty::{Misfit, Ty};
-use crate::value::Value;
+use crate::value::{Sym, Value};
 use qedo_core::ast::AssignOp;
 use qedo_core::Span;
 use std::cell::Cell;
@@ -217,6 +217,14 @@ fn new_frame(n: usize) -> Vec<Value> {
     f
 }
 
+/// Where the path of an assignment starts.
+enum Start<'a> {
+    /// A slot and its name.
+    Slot(usize, &'a str),
+    /// What a name stands for: a copy may come later.
+    Value(Value),
+}
+
 struct Run<'a> {
     m: &'a Model,
     start: &'a [Value],
@@ -228,6 +236,8 @@ struct Run<'a> {
     progress: bool,
     /// Running a process step (so the end of the body ends the process).
     process: bool,
+    /// Running a handler of a monitor, which may not change the model.
+    monitor: bool,
     /// The events of the step, for monitor handlers (`last step is`).
     events: &'a [Event],
     int_bound: (i64, i64),
@@ -371,6 +381,7 @@ fn unit_steps(m: &Model, state: &[Value], u: usize, int_bound: (i64, i64), out: 
                 }),
                 progress: *progress,
                 process: false,
+                monitor: false,
                 events: &[],
                 int_bound,
             };
@@ -617,6 +628,7 @@ fn process_step(
         }),
         progress: p.progress.contains(&pc),
         process: true,
+        monitor: false,
         events: &[],
         int_bound,
     };
@@ -717,6 +729,7 @@ fn run_handler(
         step: None,
         progress: false,
         process: false,
+        monitor: true,
         events: evs,
         int_bound: m.settings.int_bound,
     };
@@ -1038,50 +1051,98 @@ impl Run<'_> {
         Ok(ends)
     }
 
-    /// Finds the slot and type a target's root refers to.
-    fn root(&self, w: &mut Work, root: &Root, span: Span) -> R<Option<(usize, &str)>> {
+    /// Finds the slot a target's root refers to, or a value that leads to one.
+    fn root(&self, w: &mut Work, root: &Root, span: Span) -> R<Start<'_>> {
         Ok(match root {
-            Root::Global(s) => Some((*s as usize, &self.m.slots[*s as usize].name)),
+            Root::Global(s) => Start::Slot(*s as usize, &self.m.slots[*s as usize].name),
             Root::Own { actor, var } => {
                 let (_, c) = self
                     .me
                     .ok_or_else(|| EvalError::new(span, "no actor is taking this step"))?;
                 let a = &self.m.actors[*actor as usize];
                 let slot = a.slot(c, *var);
-                Some((slot, self.m.syms.name(a.vars[*var as usize].name)))
+                Start::Slot(slot, self.m.syms.name(a.vars[*var as usize].name))
             }
-            Root::Local(_) => None,
+            Root::Local(l) => Start::Value(w.frame[*l as usize].clone()),
             Root::ActorVar(e, f) => {
                 let v = { eval(&env(self, st!(w)), e, &mut w.frame)? };
-                let Value::Actor(a, c) = v else {
-                    let shown = self.m.show(&v);
-                    return Err(EvalError::new(
-                        span,
-                        format!("expected an actor copy, got {shown}"),
-                    ));
-                };
-                let actor = &self.m.actors[a as usize];
-                let Some(&var) = actor.var_index.get(f) else {
-                    return Err(EvalError::new(
-                        span,
-                        format!(
-                            "`{}` has no variable `{}`",
-                            actor.name,
-                            self.m.syms.name(*f)
-                        ),
-                    ));
-                };
-                let slot = actor.slot(c, var);
-                Some((slot, &self.m.slots[slot].name))
+                match v {
+                    Value::Actor(a, c) => {
+                        let slot = self.copy_slot(a, c, *f, span)?;
+                        Start::Slot(slot, &self.m.slots[slot].name)
+                    }
+                    v => Start::Value(eval::field(&env(self, st!(w)), &v, *f, span)?),
+                }
             }
         })
     }
 
+    /// The slot of variable `f` of copy `c` of actor `a`.
+    fn copy_slot(&self, a: u32, c: u32, f: Sym, span: Span) -> R<usize> {
+        let actor = &self.m.actors[a as usize];
+        match actor.var_index.get(&f) {
+            Some(&var) => Ok(actor.slot(c, var)),
+            None => {
+                let var = self.m.syms.name(f);
+                let message = format!("`{}` has no variable `{var}`", actor.name);
+                Err(EvalError::new(span, message))
+            }
+        }
+    }
+
+    /// Where a path really leads: what comes after a copy of an actor is a
+    /// variable of that copy. Gives the last such slot and how many steps come
+    /// before.
+    fn through_copies(
+        &self,
+        en: &Env,
+        start: Start,
+        path: &[PathStep],
+        keys: &[Option<Value>],
+        span: Span,
+    ) -> R<Option<(usize, usize)>> {
+        let mut found = None;
+        let direct = matches!(start, Start::Slot(..));
+        let mut cur = match start {
+            Start::Slot(slot, _) => en.state[slot].clone(),
+            Start::Value(v) => v,
+        };
+        for (i, step) in path.iter().enumerate() {
+            let last = i + 1 == path.len();
+            let next = match (step, &keys[i], &cur) {
+                (PathStep::Field(f), _, Value::Actor(a, c)) => {
+                    let slot = self.copy_slot(*a, *c, *f, span)?;
+                    found = Some((slot, i + 1));
+                    Ok(en.state[slot].clone())
+                }
+                (PathStep::Field(f), ..) => eval::field(en, &cur, *f, span),
+                (PathStep::Index(_), k, _) => {
+                    eval::index(en, &cur, k.as_ref().expect("an index has a key"), span)
+                }
+            };
+            cur = match next {
+                Ok(v) => v,
+                // The assignment itself says what is wrong with its last step,
+                // but it cannot tell that a value has no fields at all.
+                Err(_)
+                    if last
+                        && (direct || found.is_some())
+                        && matches!(
+                            (step, &cur),
+                            (PathStep::Index(_), _) | (_, Value::Record(_))
+                        ) =>
+                {
+                    break
+                }
+                Err(e) => return Err(e),
+            };
+        }
+        Ok(found)
+    }
+
     fn assign(&self, w: &mut Work, target: &LVal, op: AssignOp, value: &E) -> R<()> {
         let span = target.span;
-        let Some((slot, name)) = self.root(w, &target.root, span)? else {
-            return Err(EvalError::new(span, "only variables can be assigned"));
-        };
+        let start = self.root(w, &target.root, span)?;
         // Keys along the path are evaluated before anything changes.
         let mut keys = Vec::with_capacity(target.path.len());
         for p in &target.path {
@@ -1091,12 +1152,35 @@ impl Run<'_> {
             });
         }
         let mut v = eval(&env(self, st!(w)), value, &mut w.frame)?;
+        let (mut path, mut keys) = (target.path.as_slice(), keys.as_slice());
+        let mut found = match start {
+            Start::Slot(slot, name) => Some((slot, name)),
+            Start::Value(_) => None,
+        };
+        let mut through = matches!(target.root, Root::ActorVar(..)) && found.is_some();
+        if path.iter().any(|p| matches!(p, PathStep::Field(_))) {
+            let en = env(self, st!(w));
+            if let Some((slot, n)) = self.through_copies(&en, start, path, keys, span)? {
+                through = true;
+                found = Some((slot, &self.m.slots[slot].name));
+                (path, keys) = (&path[n..], &keys[n..]);
+            }
+        }
+        if self.monitor && through {
+            return Err(EvalError::new(
+                span,
+                "a monitor may read the model's variables but not change them",
+            ));
+        }
+        let Some((slot, name)) = found else {
+            return Err(EvalError::new(span, "only variables can be assigned"));
+        };
         let mut ty: &Ty = &self.m.slots[slot].ty;
         // Render only the path leading up to a diagnostic.
         let shown_name = |len| {
             use std::fmt::Write;
             let mut text = name.to_owned();
-            for (p, k) in target.path.iter().zip(&keys).take(len) {
+            for (p, k) in path.iter().zip(keys).take(len) {
                 match (p, k) {
                     (PathStep::Index(_), Some(k)) => write!(text, "[{}]", self.m.show(k)).unwrap(),
                     (PathStep::Field(f), _) => write!(text, ".{}", self.m.syms.name(*f)).unwrap(),
@@ -1105,11 +1189,10 @@ impl Run<'_> {
             }
             text
         };
-        for (i, (p, k)) in target.path.iter().zip(&keys).enumerate() {
-            ty = match (ty, p) {
-                (Ty::Optional(t), _) => t,
-                _ => ty,
-            };
+        for (i, (p, k)) in path.iter().zip(keys).enumerate() {
+            while let Ty::Optional(t) = ty {
+                ty = t;
+            }
             match (p, k) {
                 (PathStep::Index(_), Some(k)) => {
                     ty = match ty {
@@ -1147,7 +1230,16 @@ impl Run<'_> {
                                 ))
                             }
                         },
-                        _ => ty,
+                        Ty::OneOf(_) => ty,
+                        _ => {
+                            return Err(EvalError::new(
+                                span,
+                                format!(
+                                    "`{}` has no field that can be changed on its own",
+                                    shown_name(i)
+                                ),
+                            ))
+                        }
                     };
                 }
                 _ => {}
@@ -1157,7 +1249,7 @@ impl Run<'_> {
             let cur = {
                 let mut cur = st!(w)[slot].clone();
                 let en = env(self, st!(w));
-                for (p, k) in target.path.iter().zip(&keys) {
+                for (p, k) in path.iter().zip(keys) {
                     cur = match (p, k) {
                         (PathStep::Index(_), Some(k)) => eval::index(&en, &cur, k, span)?,
                         (PathStep::Field(f), _) => eval::field(&en, &cur, *f, span)?,
@@ -1181,7 +1273,7 @@ impl Run<'_> {
             return Err(EvalError {
                 message: format!(
                     "`{}` would become {}; its type is {}",
-                    shown_name(target.path.len()),
+                    shown_name(path.len()),
                     self.m.show(&v),
                     ty.show(self.m)
                 ),
@@ -1190,7 +1282,8 @@ impl Run<'_> {
             });
         }
         let mut place = w.slot_mut(slot);
-        for (p, k) in target.path.iter().zip(&keys) {
+        for (p, k) in path.iter().zip(keys) {
+            let kind = eval::sequence(place);
             place = match (p, k, place) {
                 (PathStep::Index(_), Some(k), Value::Map(m)) => {
                     let m = Arc::make_mut(m);
@@ -1231,7 +1324,7 @@ impl Run<'_> {
                     if n < 0 || n as usize >= l.len() {
                         return Err(EvalError::new(
                             span,
-                            format!("position {n} is outside a list of length {}", l.len()),
+                            format!("position {n} is outside a {kind} of length {}", l.len()),
                         ));
                     }
                     &mut Arc::make_mut(l)[n as usize]

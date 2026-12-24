@@ -1,0 +1,9 @@
+Checking model
+  ✓ "choice" holds
+  ✓ "message" holds
+  ✗ "the start has a name" fails after 1 step:
+    0. initial state: more = {}, F.w = 0, F is at start, G.w = 0, G is at start, H.n = 0, H is at start, c = []
+    1. H ran step start: H.n = 1, H is at line 31
+  ✓ no runtime errors
+  ✓ no deadlock
+64 reachable states, 208 steps, longest shortest path 9.

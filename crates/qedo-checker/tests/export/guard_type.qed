@@ -1,0 +1,12 @@
+# The check of the type has two sides, and only one makes sense.
+var r: list of 1..2 max 2 or none = none
+var b: bool = false
+var c: bool = true
+var d: 0..1 = 0
+action A:
+    if c:
+        r = none if b else [2 + d - d]
+        r = [1]
+    b = not b
+check:
+    deadlock off

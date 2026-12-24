@@ -91,3 +91,81 @@ fn reads_in_formulas_and_targets_steer() {
     )));
     assert!(steers(&format!("{base}action B:\n    m[x] = true\n")));
 }
+
+/// Whether `ignore j` gets a note in a model that only has this step.
+fn steered(declare: &str, step: &str) -> bool {
+    let src = format!(
+        "type M = Data(p: P, n: 0..2) | Ping
+type R = {{ q: S, l: list of 0..1 max 1 }}
+type S = {{ n: 0..2 }}
+type T = {{ p: P, s: S }}
+const Two = {{P[1], P[2]}}
+type X = {{ x: 0..2 }}
+const Named = {{X {{ x: 0 }}, X {{ x: 1 }}, 1}}
+const Mixed = {{S {{ n: 0 }}, S {{ n: 1 }}, 1, P[1]}}
+const Records = {{T {{ p: P[1], s: S {{ n: 0 }} }}, 1}}
+var {declare}
+actor P count 2:
+    var x: 0..2 = 0
+action Set:
+    {step}
+expect \"p2\": never P[2].x == 1
+check:
+    ignore j
+"
+    );
+    let parsed = qedo_core::parse(&src);
+    let models = qedo_checker::compile::compile(&src, &parsed.model);
+    let model = models.unwrap_or_else(|e| panic!("{e:?}\n{src}")).remove(0);
+    model.notes.iter().any(|n| n.contains("`ignore j`"))
+}
+
+#[test]
+fn a_change_through_a_copy_reads_the_variable_that_holds_it() {
+    let union = "j: M = Data(p: P[1], n: 0)";
+    assert!(steered(union, "j.p.x = 1"));
+    assert!(steered(union, "j.p.x = j.n"));
+    assert!(steered("j: Two = P[1]", "j.x = 1"));
+    assert!(steered("j: P = P[1]", "j.x = 1"));
+    assert!(steered("j: list of M max 1 = [Ping]", "j[0].p.x = 1"));
+    // These change the variable itself.
+    let record = "j: R = R { q: S { n: 0 }, l: [0] }";
+    assert!(!steered(record, "j.q.n = 1"));
+    assert!(!steered(record, "j.l[0] = 1"));
+    assert!(!steered(record, "j.q.n = 1 - j.q.n"));
+    assert!(!steered("j: P = P[1]", "j = P[2]"));
+    // The parts of the tuple have different types, but none is a copy.
+    let parts = "j: (S, 0..1) = (S { n: 0 }, 0)";
+    assert!(!steered(parts, "let i = 0\n    j[i].n = 1"));
+    let i = |rest: &str| format!("let i = 0\n    {rest}");
+    let keys = "j: (map P to S, set of P) = (map p in P: S { n: 0 }, {})";
+    assert!(!steered(keys, &i("j[i][P[1]].n = 1")));
+    let beside = "j: (T, 0..1) = (T { p: P[1], s: S { n: 0 } }, 0)";
+    assert!(!steered(beside, &i("j[i].s.n = 1")));
+    assert!(steered(beside, &i("j[i].p.x = 1")));
+    let deep = "j: (list of M max 1, map 0..1 to (P or none)) = ([Ping], map k in 0..1: P[1])";
+    assert!(steered(deep, &i("j[i][0].p.x = 1")));
+    let pair = "j: (map 0..1 to (P or none), 0..1) = (map k in 0..1: P[1], 0)";
+    assert!(steered(pair, &i("j[i][0].x = 1")));
+    let mixed = "j: (Two, 0..1) = (P[1], 0)";
+    assert!(steered(mixed, &i("j[i].x = 1")));
+    // No copy has a variable of this name.
+    assert!(!steered("j: (S, P) = (S { n: 0 }, P[1])", &i("j[i].n = 1")));
+    assert!(!steered(
+        "j: (list of S max 1, P) = ([S { n: 0 }], P[1])",
+        &i("j[i][0].n = 1")
+    ));
+    let sets = "j: (Records, P) = (T { p: P[1], s: S { n: 0 } }, P[1])";
+    assert!(!steered(sets, "j[0].s.n = 1"));
+    assert!(steered(sets, "j[0].p.x = 1"));
+    assert!(steered(sets, "j[1].x = 1"));
+    // `x` is a field here, and only the other part is a copy.
+    let named = "j: (Named, P) = (X { x: 0 }, P[1])";
+    assert!(!steered(named, "j[0].x = 1"));
+    assert!(steered(named, "j[1].x = 1"));
+    let direct = "j: Mixed = S { n: 0 }";
+    assert!(!steered(direct, "j.n = 1"));
+    assert!(steered(direct, "j.x = 1"));
+    let parts = "j: (P, 0..1) = (P[1], 0)";
+    assert!(steered(parts, "let i = 0\n    j[i].x = 1"));
+}

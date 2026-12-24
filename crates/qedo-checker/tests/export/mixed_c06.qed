@@ -1,0 +1,40 @@
+type S = go | halt | odd
+type M = A(k: 0..1) | N | Z
+channel s: S max 2 (reorder)
+channel m: M max 2
+var x: 0..3 = 0
+action P1:
+    pick v from S
+    send v on s
+action P2(v: 0..1):
+    send A(k: v) on m
+action P3 (unfair):
+    pick v from {N, Z}
+    send v on m
+actor R:
+    var b: bool = false
+    ignore halt, N, A
+    on go from s:
+        when not b
+        b = true
+    on halt from s:
+        x = min(x + 1, 3)
+    on odd from s:
+        b = false
+    on A(k: 1) from m:
+        when b
+        x = max(x - 1, 0)
+    on Z from m:
+        x = 0
+monitor "w":
+    var c: 0..3 = 0
+    on R receives N:
+        c = 3
+    on R receives A(k: v):
+        c = min(c + v, 2)
+    on R receives go:
+        c = 0
+    assert c < 3, "ig"
+expect "e": always eventually x == 0
+expect "f": possible x == 3
+expect "g": never (P2 then immediately R receives A(k: 0))

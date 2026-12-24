@@ -40,6 +40,9 @@ mod attach;
 #[path = "qedo/dap.rs"]
 mod dap;
 #[cfg(not(target_family = "wasm"))]
+#[path = "qedo/export.rs"]
+mod export;
+#[cfg(not(target_family = "wasm"))]
 #[path = "qedo/flow.rs"]
 mod flow;
 #[cfg(not(target_family = "wasm"))]
@@ -101,6 +104,7 @@ fn native_command(cmd: &str, rest: &[String]) -> ExitCode {
         "resolve" => resolve::run(rest, false),
         "prove" => prove::run(rest),
         "induct" => induct::run(rest),
+        "export" => export::run(rest),
         "patterns" => built_in("pattern", "patterns", &qedo_core::patterns::ALL, rest),
         "library" => built_in("library", "library", &qedo_core::library::ALL, rest),
         "locations" => attach::locations(rest),

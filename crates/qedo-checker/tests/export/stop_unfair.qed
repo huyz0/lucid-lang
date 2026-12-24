@@ -1,0 +1,9 @@
+# Nothing has to happen, so a run may stop at any point.
+var x: 0..2 = 0
+action Up (unfair):
+    x = (x + 1) mod 3
+action Mark (unfair, progress):
+    when x == 2
+    x = 0
+expect "gets there": eventually x == 2
+expect "moves on": always (x == 0 leads to x == 1)

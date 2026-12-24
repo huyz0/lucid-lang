@@ -1,0 +1,12 @@
+# The definition is written once for names; copies need another one.
+const Names = {ana, ben}
+actor A in Names:
+    var v: 0..1 = 0
+    action T:
+        v = 1 - v
+var n: Names = ana
+action S:
+    n = ben if n == ana else ana
+def either(x: Names, y: Names, c: bool) = x if c else y
+expect "names": always either(n, n, n == ana) == n
+expect "copies": possible either(A[ana], A[ben], n == ana).v == 1

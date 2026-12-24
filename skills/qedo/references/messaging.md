@@ -62,7 +62,7 @@ actor Node:
         start retry for 2          # set to 2; running
 ```
 
-A global "time passes" step lowers every running timer by one. `t expired` is true at 0. Timers are state, so keep their ranges small. `urgent` is not supported yet.
+A global "time passes" step lowers every running timer by one. `t expired` is true at 0. A timer's range needs a 0, because it counts down to it. Timers are state, so keep their ranges small. `urgent` is not supported yet.
 
 ## Example
 

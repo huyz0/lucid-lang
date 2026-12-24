@@ -1,0 +1,20 @@
+# TLC compares the fields of a message in the order in which it finds their
+# names, and the first name in a module is its own.
+type Msg = Write(data: 0..2) | Flag(data: bool) | Both(none: 0..1, TLC: 0..1) | Other(none: bool, TLC: bool)
+channel net: Msg max 2 (reorder)
+var stop_: bool = false
+actor A:
+    action W:
+        send Write(data: 1) on net
+    action F:
+        send Flag(data: true) on net
+    action G:
+        send Both(none: 1, TLC: 0) on net
+    action H:
+        send Other(none: true, TLC: false) on net
+actor B:
+    on Write(data: _) from net:
+        stop_ = true
+    on Flag(data: _) from net:
+        stop_ = false
+expect "some": possible stop_

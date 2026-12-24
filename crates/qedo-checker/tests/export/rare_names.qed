@@ -1,0 +1,45 @@
+# Each of these names is in one place only, and all are in the order.
+type T1 = zoe | yan
+type T2 = xia | uma
+type T3 = wim | vic
+type T4 = tom | sam
+const LIST = [zoe, yan]
+const PAIR = (xia, 1)
+const MAP = {wim: 1, vic: 2}
+const INSIDE = {1: uma}
+const SETS = {{tom}, {sam, tom}}
+type Lone = rob | quinn
+type Mark = Has(who: Lone) | Bare
+type Box = { b: Lone2 }
+type Lone2 = pam | olga
+type Key = nia | mia
+type Got = lea | kim
+type Part = joe | ian
+type Held = hal | gus
+type Sent = fay | eve
+type May = dan | cat
+type Seen = bob | amy
+type Tag = Tagged(s: Sent) | Untagged
+type Rec = { h: Held }
+var m: map Key to Got = {k: lea for k in {nia, mia}}
+var p: (Part, 0..1) = (joe, 0)
+var r: Rec = Rec { h: hal }
+var t: Tag = Untagged
+var o: May or none = none
+var s: set of Seen = {}
+var n: 0..3 = 0
+action Fill:
+    when (some k in m: m[k] != kim)
+    m[first({nia, mia} - {k for k in m if m[k] == kim})] = kim
+    s = with(s, first({bob, amy} - s) if len(s) < 2 else bob)
+    n = MAP[last({wim, vic})] + len(LIST) + PAIR[1] - 2
+action Turn:
+    p[0] = first({joe, ian} - {p[0]})
+    r.h = last({hal, gus} - {r.h})
+    t = Tagged(s: first({fay, eve}))
+    o = first({dan, cat} - {d for d in {dan, cat} if d == o})
+expect "list": always first({LIST[0], LIST[1], PAIR[0], INSIDE[1]}) == LIST[0]
+expect "sets": always (some e in SETS: sam in e)
+expect "mark": always Has(who: rob) != Bare
+expect "box": always Box { b: pam }.b != olga
+expect "kim": possible (all k in m: m[k] == kim)

@@ -1,0 +1,10 @@
+var s: set of 0..2 = {0, 1}
+var y: 0..2 = 0
+action A:
+    pick a from s
+    y = a
+    s = {b for b in s if b != a} | {a}
+    s = s
+action B:
+    y = (sum a, b in {a for a in s if a > 0}: a)
+expect "x": always (all a, b in {a for a in s if a > 0}: a <= b or b <= a)

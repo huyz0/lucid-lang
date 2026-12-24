@@ -1,0 +1,6 @@
+# TLC must not look at the list before it is known to have an element.
+var row: list of 0..2 max 2 = []
+var ready: bool = true
+action A:
+    when ready implies row == [] or row[0] == 1
+    row = [1]

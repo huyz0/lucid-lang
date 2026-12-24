@@ -1,0 +1,51 @@
+# monitor semantics: several monitors, order, was, handler w/ several sends
+type M = A(n: 0..1) | B
+channel c: M max 2
+channel d per W: M max 1 (drop when full)
+var x: 0..2 = 0
+actor W count 2:
+    var s: 0..1 = 0
+    action Two:
+        when s == 0
+        send A(n: 1) on c
+        send A(n: 0) on c
+        broadcast B on d
+        s = 1
+    on B from d[me]:
+        s = 0
+        x = (x + 1) mod 3
+    on A(n: k) from c:
+        when k == s or s == 1
+        if k == 1:
+            send B on d[W[3 - me.id]]
+monitor "m1":
+    var h: list of 0..1 max 2 = []
+    var k: 0..3 = 0
+    on W[i] sends A(n: v):
+        h = append(h if len(h) < 2 else rest(h), v)
+        k = min(k + i, 3)
+    on W[i] sends B:
+        k = 0 if i == 1 else k
+    on W[i] receives A:
+        when i == 2
+        when h != []
+        h = rest(h)
+    on [x != was x]:
+        k = max(k - 1, 0)
+        if k == 2:
+            h = []
+    assert k != 2 or x > 0, "k two"
+    assert len(h) < 2 or h[0] >= h[1], "ordered"
+monitor "m2":
+    var t: 0..2 = 0
+    on W[1].Two:
+        t = 1
+    on W[i].Two:
+        for z in 1..2:
+            if z == i:
+                t = z
+    on W receives B:
+        assert t != 2, "after two"
+        t = 0
+    pending when t == 1
+expect "z": always (was x == 2 and x != 2 implies x == 0)

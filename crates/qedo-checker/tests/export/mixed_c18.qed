@@ -1,0 +1,12 @@
+var x: 0..3 = 0
+var l: list of 0..3 max 2 = []
+action A:
+    x = (x + 1) mod 4
+action B:
+    when x == 2 and (l == [] or first(rest(l)) == 1)
+    l = append(l, 1)
+action C:
+    when x == 3
+    if x == 3 or l[4] == 1:
+        assert len(l) < 2, "no \\ \"quote\" 'x'"
+    x = 0

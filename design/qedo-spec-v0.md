@@ -5,7 +5,7 @@
 
 **In one line:** describe your system as state plus the steps that change it; Qedo tries every possible order of steps and shows you, step by step, the run where a property breaks.
 
-> **What is built.** This document describes the v1.0 target. The checker in this repository does not have these parts yet: `sync` channels, `defer`, `urgent`, `state` blocks, approximate memory, the bounded symbolic engine, export to TLA+ and ITF, and the commands `sim`, `test`, `fmt`, `export` and `repl`. A model that uses one of them gets an error or a note, never a silent pass. The [skill](../skills/qedo/SKILL.md) describes the language as it works today.
+> **What is built.** This document describes the v1.0 target. The checker in this repository does not have these parts yet: `sync` channels, `defer`, `urgent`, `state` blocks, approximate memory, the bounded symbolic engine, export to ITF, and the commands `sim`, `test`, `fmt` and `repl`. A model that uses one of them gets an error or a note, never a silent pass. The [skill](../skills/qedo/SKILL.md) describes the language as it works today.
 
 ---
 
@@ -209,7 +209,7 @@ actor Transfer count 2:
 
 - `then name` labels the step that follows. The first step is `start`; unlabelled steps are named by line number.
 - `when c` at the start of a step means "this step waits until `c` holds".
-- `loop:` repeats forever, and each pass ends a step: going round the loop again starts a new step at the top of the body, as if the body ended with `then`. So a loop never runs two passes in one atomic step. `if`, `match`, `for` may contain `then`, so the process is a control-flow graph whose nodes are steps. `for` over a collection with a `then` inside unrolls at compile time.
+- `loop:` repeats forever, and each pass ends a step: going round the loop again starts a new step at the top of the body, as if the body ended with `then`. So what one pass does is never in one atomic step with what the next one does. That holds for a body that may get to its end without a `then`, too, as with an `if` without `else`, a `for` over a set that may be empty, or a `match` without a case for each value. Only where such an `if`, `for` or `match` comes right after a `then` (or after another one that does), and each way through it ends with a `then` as well, nothing is added: if no way through it is taken, nothing has run, and the step goes on with the next pass. `if`, `match`, `for` may contain `then`, so the process is a control-flow graph whose nodes are steps. `for` over a collection with a `then` inside unrolls at compile time.
 - `stop` ends the process; so does reaching the end of its body.
 - The current step is ordinary state, readable in properties as `Transfer[1] is at write` and `Transfer[1] is done`.
 - An actor may have a process, free actions, and message handlers together.
@@ -690,7 +690,7 @@ A runner takes an adapter with three operations: `reset(initial state)`, `run(st
 | Trace checking (built, §8.5) | `qedo verify model.qed app.log` checks a real system's logged runs against the model and its invariants | TLA+ trace validation, P PObserve |
 | Model-based testing (built, §8.5) | `qedo tests model.qed` writes test cases; runners for Go, Rust, Java/Kotlin and TypeScript drive real code through them | Quint MBT, P |
 | Trace export | Qedo Trace JSON, also Quint ITF-compatible | Quint ITF |
-| TLA+ export | `qedo export --tla` for TLC, Apalache or TLAPS; also used to cross-check the checker | Quint, PlusCal |
+| TLA+ export (built, [tla-export.md](tla-export.md)) | `qedo export --tla` for TLC, Apalache or TLAPS; also used to cross-check the checker | Quint, PlusCal |
 | Block editor | blocks that map 1:1 to the text syntax (same AST), for classrooms | proposal 03 |
 | Weighted choice | `pick v from S weighted {a: 9, b: 1}` gives `simulate` estimates such as "violated in 0.3% of runs"; exhaustive engines treat it as plain choice | UPPAAL SMC, PRISM (simulation only) |
 | REPL | `qedo repl`: load a model, run actions by name, evaluate expressions | Quint REPL |

@@ -1,0 +1,12 @@
+# The copy to change is an element of a list that may be empty.
+actor P count 2:
+    var x: 0..1 = 0
+var l: list of P max 1 = []
+action A:
+    l = [P[1]] if l == [] else []
+action B:
+    for p in l:
+        p.x = 1 - p.x
+action C:
+    if l != []:
+        l[0] = P[2]

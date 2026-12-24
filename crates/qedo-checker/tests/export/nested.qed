@@ -1,0 +1,67 @@
+# Values inside values, and every function on collections.
+model "Nested"
+
+const Names = {ana, ben}
+type Size = small | large
+type Item = Box(size: Size, count: 0..2) | Paper
+type Shelf = { items: list of Item max 2, owner: Names }
+
+const start = Shelf { items: [Box(size: small, count: 1), Paper], owner: ana }
+
+var shelf: Shelf = start
+var by_name: map Names to list of 0..3 max 2 = {ana: [1], ben: []}
+var spans: list of (0..3, Size) max 2 = [(0, small)]
+var bag: map 0..1 to Item or none = {0: none, 1: Paper}
+var deep: list of list of 0..1 max 2 max 2 = [[0], []]
+var links: set of (Names, Names) = {(ana, ben)}
+var step: -2..2 = 1
+var maybe: (0..2, bool) or none = none
+var groups: map Names to set of Size = {ana: {small}, ben: {}}
+
+def twice(l: list of 0..3 max 2) = l + l
+def total(l: list of 0..3 max 2) = sum i in range(0, len(l)): l[i]
+
+action Move:
+    match shelf.items[0]:
+        case Box(size: s, count: n):
+            shelf.items = rest(shelf.items) + [Box(size: large if s == small else small, count: (n + 1) mod 3)]
+        case Paper:
+            shelf.items = rest(shelf.items) + [Paper]
+    shelf.owner = ben if shelf.owner == ana else ana
+
+action Count:
+    let old = by_name[shelf.owner]
+    by_name[shelf.owner] = [min(total(old) + 1, 3)] + ([] if len(old) == 2 else [0])
+    spans = spans + [(len(old), large)] if len(spans) < 2 else [(3, small)]
+    deep[len(old) mod 2] = [x mod 2 for x in old]
+    maybe = (step + 2 if step < 1 else 1, step > 0)
+
+action Turn:
+    step = 1 if step < 0 else -2
+    bag[step mod 2] = shelf.items[0]
+    bag[1] = none if step == 1 else Box(size: small, count: 0)
+    groups[shelf.owner] = {s for s in Size if s != small or step > 0}
+    links = links | {(b, a) for a, b in Names if a != b}
+
+expect "owner has numbers": always (all n in by_name[shelf.owner]: n in 0..3)
+expect "starts as given": shelf == start
+expect "divides": always (5 / step in {5, -2} and 5 mod step in {0, 1} and (-5) / step >= -5)
+expect "lists add": always (twice([1, 2]) == [1, 2, 1, 2] and len(twice(by_name[ana])) == 2 * len(by_name[ana]))
+expect "joined": always len(by_name[ana] + by_name[ben]) <= 4
+expect "maps are equal": possible by_name == {ana: [2, 0], ben: []}
+expect "boxes": possible bag[0] == Box(size: large, count: 2)
+expect "a pair": possible maybe == (1, true)
+expect "flat": always (all l in deep: all x in l: x < 2)
+expect "round trip": always (step > 0 or reachable(links, ben, ana))
+expect "smaller": always (min(step, 1) <= max({step, 1}) and abs(step) != 0)
+expect "keys": always (keys(by_name) == Names and {len(l) for l in values(by_name)} subset of 0..2)
+expect "pairs of names": always (count a, b in Names: a != b) == 2
+expect "sum of pairs": always (sum a, b in 0..1: a * b) == 1
+expect "sorted": always [n * 2 for n in {2, 0, 1} if n > 0] == [2, 4]
+expect "pairs sorted": always [a + b for a, b in 0..1] == [0, 1, 1, 2]
+expect "map of doubles": always {n mod 2: n for n in 0..3} == {0: 2, 1: 3}
+expect "tuple size": always (some s in spans: s[1] == small or s[0] == 1) or len(spans) == 2
+expect "a set of names": always (groups[ana] | groups[ben]) - {small} subset of {large}
+expect "with and without": always without(with({small}, large), small) == {large}
+expect "names come in order": always (first(Names) == ana and last(Names) == ben and max(1, step) >= 1)
+expect "none is not a pair": always (maybe == none or maybe[0] <= 2)

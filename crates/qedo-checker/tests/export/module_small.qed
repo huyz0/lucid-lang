@@ -1,0 +1,10 @@
+const Top = 1
+var n: 0..1 = 0
+def there(k: 0..1) = k == Top
+actor Owner count 1:
+    process:
+        n = 1 - n
+        then half
+        when there(n)
+        n = 0
+expect "low": always n <= Top

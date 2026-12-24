@@ -1,0 +1,22 @@
+# defs: recursion, nested, in changed state, defs in actors
+var g: 0..6 = 0
+def fact(n: 0..4) = 1 if n <= 0 else n * fact(n - 1)
+def twice(n: 0..9) = n + n + g
+def pick2(s: set of 0..6) = min(s) if s != {} else 0
+actor A count 2:
+    var v: 0..6 = 0
+    def mine = v + me.id
+    def other = sum a in A: (a.v if a != me else 0)
+    def deep(k: 0..3) = mine + twice(k) + other
+    action S:
+        when mine < 6
+        v += 1
+        g = deep(1) mod 7
+        v = max(v, pick2({x for x in 0..6 if x > mine}) mod 5)
+    action R:
+        g = fact(min(v, 3)) mod 7
+        v = 0
+expect "a": always g != 5
+expect "b": always (all a in A: a.v <= 5)
+expect "c": always twice(1) >= 2
+expect "d": always (g == fact(2) implies pick2({g}) == 2)

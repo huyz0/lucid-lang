@@ -1,0 +1,7 @@
+# The field of the record is no variable.
+type R = { n: 0..1 }
+actor P count 2:
+    var x: 0..1 = 0
+action A:
+    let r = R { n: 1 }
+    r.n = 0

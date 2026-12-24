@@ -1,0 +1,14 @@
+# The step marked as progress may come twice in a row, so where the process
+# is does not show it.
+var x: 0..2 = 0
+var y: 0..1 = 0
+actor W:
+    process:
+        loop:
+            for i in 1..2:
+                then work (progress)
+                x += 1
+            then rest
+            y = 1 - y
+            x -= 2
+expect "y": possible y == 1 and x == 1

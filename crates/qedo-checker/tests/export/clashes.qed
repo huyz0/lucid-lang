@@ -1,0 +1,33 @@
+# Names that the module also needs for something else, and letters that TLC
+# cannot read.
+model "Größe"
+
+type Msg = Data(type: 0..2, type_: bool) | Ack
+
+var x: 0..2 = 0
+var was_x: 0..2 = 0
+var f: 0..2 = 0
+var msg: Msg = Ack
+
+def even(k: 0..2) = true if k == 0 else odd(k - 1)
+def odd(k: 0..2) = false if k == 0 else even(k - 1)
+
+actor A count 2:
+    var v: 0..3 = any of {0, me.id}
+    action Go:
+        when v < 3
+        v += 1
+        f = v mod 3
+
+action Send:
+    x = (x + 1) mod 3
+    was_x = x
+    msg = Data(type: x, type_: even(x))
+    assert x < 3, "größer als \"2\""
+
+expect "x moves": always (x != was x or not (last step is Send) or x == 0)
+expect "types": possible msg == Data(type: 1, type_: false)
+expect "never of type 2": never msg == Data(type: 2, type_: true)
+expect "a rule with a name that is much too long to be the name of a file, which TLC needs for each goal": possible (odd(x) and f == 2)
+expect "each": for each a in A: possible a.v == 3
+scenario "one after the other": for each a in A: a.Go then Send then a.Go
