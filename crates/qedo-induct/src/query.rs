@@ -660,6 +660,7 @@ pub fn prove(
         writing: Duration::ZERO,
         named: None,
         cut: false,
+        skipped: false,
     };
     let result = search.run();
     if let Some(e) = search.error {
@@ -680,6 +681,8 @@ struct Search<'s, 'a> {
     named: Option<Vec<BTreeMap<String, i64>>>,
     /// Whether there was no time to choose all of them.
     cut: bool,
+    /// Whether any was left out that no `assume` excludes for sure.
+    skipped: bool,
 }
 
 /// What a rule is checked against.
@@ -856,7 +859,7 @@ impl<'a> Search<'_, 'a> {
                 Err(_) => return Ok(()),
             }
         }
-        if self.cut || self.may_start(scripts) {
+        if self.may_start(scripts) || self.skipped {
             return Ok(());
         }
         Err(Stop {
@@ -878,18 +881,21 @@ impl<'a> Search<'_, 'a> {
             whole && sizes.values().all(|n| n.unsigned_abs() <= LARGEST)
         };
         let all: BTreeSet<_> = self.limits.named.iter().filter(fits).cloned().collect();
+        self.skipped = !self.limits.named.iter().all(|sizes| fits(&sizes));
         let mut all: Vec<_> = all.into_iter().filter(|s| !small.contains(s)).collect();
         all.sort_by_key(|sizes| sizes.values().map(|n| n.unsigned_abs()).sum::<u64>());
         let mut named = vec![];
-        for sizes in all.into_iter().take(MOST_NAMED) {
+        for (i, sizes) in all.into_iter().enumerate() {
             self.cut = self.late();
-            if named.len() == 8 || self.cut {
+            if named.len() == 8 || self.cut || i == MOST_NAMED {
+                self.skipped = true;
                 break;
             }
-            let proof = self.at(&sizes);
             // With numbers for the constants, a condition on them is only a value.
-            if proof.is_ok_and(|proof| proof.facts.iter().all(|fact| fact != "false")) {
-                named.push(sizes);
+            match self.at(&sizes) {
+                Ok(proof) if proof.facts.iter().any(|fact| fact == "false") => {}
+                Ok(_) => named.push(sizes),
+                Err(_) => self.skipped = true,
             }
         }
         self.named = Some(named.clone());
@@ -947,8 +953,8 @@ impl<'a> Search<'_, 'a> {
                 return Ok(verdicts);
             }
             let mut size = Proof::new(self.m, fixed)?;
-            let unknown = self.look(&mut size, parts, known, &mut open, &mut verdicts);
-            unanswered.extend(unknown);
+            let found = &mut verdicts;
+            self.look(&mut size, parts, known, &mut open, &mut unanswered, found);
         }
         if open.is_empty() {
             return Ok(verdicts);
@@ -965,10 +971,10 @@ impl<'a> Search<'_, 'a> {
                 break;
             }
             let mut size = self.at(&fixed)?;
-            let unknown = self.look(&mut size, parts, known, &mut open, &mut verdicts);
+            let found = &mut verdicts;
+            let unknown = self.look(&mut size, parts, known, &mut open, &mut unanswered, found);
             // One that takes all of its time does so once, not at each size.
             open.retain(|i, _| !unknown.contains(i));
-            unanswered.extend(unknown);
         }
         for i in unanswered {
             if verdicts[i] == Verdict::Unknown(NO_EXAMPLE.into()) {
@@ -979,13 +985,15 @@ impl<'a> Search<'_, 'a> {
     }
 
     /// Looks for an example at one size for each part that is open. Returns
-    /// those without an answer.
+    /// those without an answer from the solver. Those with any question that has
+    /// no answer become `unanswered`.
     fn look(
         &mut self,
         size: &mut Proof<'a>,
         parts: &[Part],
         known: &[&Rule],
         open: &mut BTreeMap<usize, BTreeSet<String>>,
+        unanswered: &mut BTreeSet<usize>,
         verdicts: &mut [Verdict],
     ) -> BTreeSet<usize> {
         let (mut unknown, mut inexact) = (BTreeSet::new(), BTreeSet::new());
@@ -993,7 +1001,7 @@ impl<'a> Search<'_, 'a> {
         for (i, steps) in &*open {
             let questions = self.timed(|_| questions(size, parts[*i], known, true));
             let Ok(questions) = questions else {
-                unknown.insert(*i);
+                unanswered.insert(*i);
                 continue;
             };
             for q in questions.into_iter().filter(|q| steps.contains(step(q))) {
@@ -1022,8 +1030,12 @@ impl<'a> Search<'_, 'a> {
                 _ => {}
             }
         }
-        for i in inexact.into_iter().filter(|i| open.contains_key(i)) {
-            verdicts[i] = Verdict::Unknown(INEXACT.into());
+        unanswered.extend(&unknown);
+        for i in inexact {
+            // Otherwise it is not known that it can fail for any count.
+            if verdicts[i] == Verdict::Unknown(NO_EXAMPLE.into()) {
+                verdicts[i] = Verdict::Unknown(INEXACT.into());
+            }
         }
         unknown
     }

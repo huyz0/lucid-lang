@@ -2884,6 +2884,103 @@ fn a_named_size_without_a_question() {
 }
 
 #[test]
+fn a_size_that_is_too_much_to_write_out() {
+    let names = ["a", "b", "c", "d", "e", "f", "g"];
+    let each: String = names.map(|x| format!("all {x} in 1..N: ")).concat();
+    let sum = names.map(|x| format!("z * {x}")).join(" + ");
+    let src = format!(
+        "const N = 5\nconst M = 4\nvar n: 0..9 = 0\nvar z: 0..9 = 0\naction Go:\n    \
+         when n < 9\n    n = n + 1\nexpect \"r\": always n < 9 or (M < 4 and N < 6) or \
+         (N == 6 and (z == 0 or ({each}{sum} < 5)))\n\
+         check:\n    N in 4..6\n    M in 0..4\n    deadlock off\n"
+    );
+    let ast = qedo_core::parse(&src).model;
+    let size = |n, m| [("N".to_owned(), n), ("M".to_owned(), m)].into();
+    let limits = Limits {
+        named: vec![size(6, 0), size(4, 4)],
+        writing: Duration::MAX,
+        ..Limits::default()
+    };
+    let report = prove(&src, &ast, limits, &mut |scripts| z3().ask(scripts));
+    let verdict = &report.unwrap().unwrap().rules[0].verdict;
+    // The size after it has an example.
+    let Verdict::NotInductive(shown) = verdict else {
+        panic!("{verdict:?}");
+    };
+    assert!(shown.contains("M = 4, N = 4"), "{shown}");
+}
+
+#[test]
+fn a_count_is_not_to_blame_without_an_answer() {
+    let src = "const N = 5\nvar n: 0..9 = 0\naction Go:\n    when n < 9\n    n = n + 1\n\
+               expect \"r\": always (count k in 1..N * 20: k mod 7 < n) < 80\n\
+               check:\n    N in 5..6\n    deadlock off\n";
+    let ast = qedo_core::parse(src).model;
+    let limits = Limits {
+        named: vec![[("N".to_owned(), 5)].into()],
+        ..Limits::default()
+    };
+    // Whether the rule can fail at all is not known.
+    let mut ask = |scripts: &[String]| {
+        let answers = scripts.iter().zip(z3().ask(scripts)?);
+        let answers = answers.map(|(script, answer)| match answer {
+            Answer::Sat(_) if !script.contains("(get-value") => Answer::Unknown("why".into()),
+            answer => answer,
+        });
+        Ok(answers.collect())
+    };
+    let report = prove(src, &ast, limits, &mut ask).unwrap().unwrap();
+    assert_eq!(report.rules[0].verdict, Verdict::Unknown("why".into()));
+}
+
+#[test]
+fn a_start_at_a_size_that_is_left_out() {
+    // Only the ninth size has an initial state.
+    let run = |sizes: std::ops::RangeInclusive<i64>| {
+        let src = "const N = 5\nvar n: 0..20 = 0\nassume n + N > 11 or n > 0\naction Go:\n    \
+                   when n < 5\n    n = n + 1\nexpect \"r\": always n < 6\n\
+                   check:\n    N in 4..12\n    deadlock off\n";
+        let ast = qedo_core::parse(src).model;
+        let limits = Limits {
+            named: sizes.map(|n| [("N".to_owned(), n)].into()).collect(),
+            ..Limits::default()
+        };
+        let report = prove(src, &ast, limits, &mut |scripts| z3().ask(scripts));
+        report
+            .unwrap()
+            .map(|report| report.rules[0].verdict.clone())
+    };
+    assert_eq!(run(4..=12), Ok(Verdict::Proved));
+    assert_eq!(run(5..=12), Ok(Verdict::Proved));
+    assert_eq!(run(13..=13), Ok(Verdict::Proved));
+    let (why, _) = run(4..=11).unwrap_err();
+    assert_eq!(why, "the model has no initial state at a small size");
+}
+
+#[test]
+fn no_more_than_a_hundred_sizes() {
+    let run = |least: i64| {
+        let src = "const N = 5\nconst M = 5\nassume N + M == 24\nvar n: 0..9 = 0\naction Go:\n    \
+                   when n < 9\n    n = n + 1\nexpect \"r\": always n < 9\n\
+                   check:\n    N in 4..12\n    M in 4..12\n    deadlock off\n";
+        let ast = qedo_core::parse(src).model;
+        let size = |n, m| [("N".to_owned(), n), ("M".to_owned(), m)].into();
+        let sizes = (least..=12).flat_map(|n| (0..=12).map(move |m| size(n, m)));
+        let limits = Limits {
+            named: sizes.collect(),
+            writing: Duration::MAX,
+            ..Limits::default()
+        };
+        let report = prove(src, &ast, limits, &mut |scripts| z3().ask(scripts));
+        report.unwrap().unwrap().rules[0].verdict.clone()
+    };
+    // Only the largest one is allowed.
+    assert!(matches!(run(6), Verdict::NotInductive(_)));
+    let none = "it may fail, but no example at a small size does";
+    assert_eq!(run(4), Verdict::Unknown(none.into()));
+}
+
+#[test]
 fn questions_that_are_too_long() {
     // More members make the second question longer.
     let src = "var n: 0..9 = 0\naction Go:\n    when n < 9\n    n = n + 1\n\
