@@ -85,7 +85,9 @@ qedo tests --negative jar.qed -o tests.json --bind binding_test.go -- go test -c
 2. `--bind` writes the adapter, as `qedo bind` does. It takes the same inputs: a model with `@bind` or `@location`, `--attach file.yaml`, or `model.qed source.go` for a source file with `// @qedo.` comments. Leave it out if you wrote the adapter by hand.
 3. What follows `--` runs as it is, without a shell. Only this part differs between languages.
 
-Exit 0: the command passed. If the model sweeps constants, only their first combination was tested. 1: it failed, or `--check` found a missing or old file. 2: nothing was tested, because of a mistake in the model, a method that `--bind` cannot find, a command that does not start, or a `--max` that leaves cases out.
+Exit 0: the command passed. If the model sweeps constants, only their first combination was tested. If a bound such as `max depth` cut the model short, only the explored part was, and a note says so. 1: it failed, or `--check` found a missing or old file. 2: nothing was tested, because of a mistake in the model, a method that `--bind` cannot find, a command that does not start, or a `--max` that leaves cases out.
+
+The tests compare the code with the model. Whether the model itself keeps its rules is for `qedo check` to say, so run that first.
 
 One small test, written once, joins the two files. `Jar` is the code to test, and `CookiesBinding` comes from the adapter:
 

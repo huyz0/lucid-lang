@@ -397,6 +397,23 @@ fn a_pass_means_every_test_was_there() {
         );
         assert!(!p.0.join("jar.json").exists());
     }
+    // A step with an error is in no test, so its code would go untested.
+    p.write(
+        "jar.qed",
+        &MODEL.replace("-= 1\n", "-= 1\n        assert cookies > 1\n"),
+    );
+    let run = [&base[..], &["--", QEDO, "--version"]].concat();
+    let error = p.error(&run, 2);
+    assert!(
+        error.starts_with("jar.qed: the model has an error in Kid[1].take: "),
+        "{error}"
+    );
+    assert!(!p.0.join("jar.json").exists());
+    let error = p.error(&base, 0);
+    assert!(
+        error.contains("note: the model has an error in Kid[1].take: "),
+        "{error}"
+    );
     // A bound of the model is said again where it can be seen.
     p.write("jar.qed", &format!("{MODEL}\ncheck:\n    max depth 1\n"));
     let out = p.run(&[&base[..], &["--", QEDO, "--version"]].concat(), 0);

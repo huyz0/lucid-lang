@@ -518,6 +518,11 @@ fn write_tests(rest: &[String]) -> Result<(), ExitCode> {
     let (_, m) = model(path, args.value("--model"))?;
     let generated =
         testgen::generate_cases(&m, cover, max, args.flag("--negative")).map_err(mistake)?;
+    if let (Some(e), Some(_)) = (&generated.error, command) {
+        return Err(mistake(format!(
+            "the model has an error in {e}; qedo check shows how it happens"
+        )));
+    }
     if generated.truncated && command.is_some() {
         return Err(mistake(format!(
             "more than {max} tests are needed, and a pass without them would mean little; \
@@ -546,6 +551,9 @@ fn write_tests(rest: &[String]) -> Result<(), ExitCode> {
     }
     if !check {
         eprintln!("{} tests written", generated.tests);
+    }
+    if let Some(e) = &generated.error {
+        eprintln!("note: the model has an error in {e}; no test takes that step");
     }
     if generated.truncated {
         eprintln!("note: more tests were needed; raise --max to cover everything");
