@@ -1,0 +1,23 @@
+# A constant may go through copies of actors, also while their number changes.
+const N = 2
+const K = A[1]
+const Who = {ana, ben}
+const L = B[ana]
+var x: 0..1 = 0
+actor A count N:
+    var y: 0..1 = 0
+    action F:
+        when me == K
+        y = 1
+actor B in Who:
+    action F:
+        when me == L
+        x = 1 - x
+expect "only K": always (all a in A: a.y == 1 implies a == K)
+expect "K": possible K.y == 1
+expect "L": always (last step is B[ana].F implies L == B[ana])
+check:
+    N in 2..3
+    K in {A[1], A[2]}
+    L in B
+    deadlock off

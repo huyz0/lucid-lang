@@ -87,6 +87,19 @@ impl Compiler<'_> {
     }
 
     fn stmt(&mut self, cx: &mut Cx, s: &ast::Stmt, code: &mut Vec<Ins>) {
+        let changes = match &s.kind {
+            StmtKind::Send { .. } => Some("send"),
+            StmtKind::Broadcast { .. } => Some("broadcast"),
+            StmtKind::Spawn(_) => Some("spawn"),
+            _ => None,
+        };
+        if let (Some(word), Some(_)) = (changes, cx.monitor) {
+            self.error(
+                s.span,
+                format!("a monitor watches the model without changing it, so it cannot `{word}`"),
+            );
+            return;
+        }
         let span = s.span;
         let fresh_before = cx.fresh;
         cx.fresh = false;

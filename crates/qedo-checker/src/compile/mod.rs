@@ -185,10 +185,13 @@ fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
         }
     }
     let mut combos: Vec<Vec<(String, Value)>> = vec![vec![]];
+    let mut meant = Vec::new();
     for (name, domain) in &sweeps {
         // Evaluate the domain with a compile that has no overrides.
         let mut c = Compiler::new(src, model, HashMap::new());
         c.collect();
+        // The values may be copies of actors.
+        c.declare_actors();
         let values = match c.const_expr_value(domain) {
             Some(Value::Set(s)) => s.iter().cloned().collect::<Vec<_>>(),
             Some(Value::List(l)) => l.iter().cloned().collect(),
@@ -211,6 +214,16 @@ fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
                 format!("there are no values of `{}` to check", name.name),
             )]);
         }
+        // Which copies the values are, by the keys of their actor.
+        let mut copies = Vec::new();
+        for v in &values {
+            crate::symmetry::copies_in(v, &mut |a, copy| {
+                let keys = &c.m.actors[a as usize].keys;
+                let key = keys.as_ref().map(|k| k[copy as usize].clone());
+                copies.push((v.clone(), a, copy, key));
+            });
+        }
+        meant.push((domain.span, copies));
         let mut next = Vec::new();
         for combo in &combos {
             for v in &values {
@@ -234,6 +247,23 @@ fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
             .collect();
         if !errors.is_empty() {
             return Err(dedup(errors));
+        }
+        // Another constant may change the copies that there are.
+        for ((name, value), (span, copies)) in combo.iter().zip(&meant) {
+            for (_, a, copy, key) in copies.iter().filter(|(v, ..)| v == value) {
+                let actor = &c.m.actors[*a as usize];
+                let same = match (&actor.keys, key) {
+                    (Some(keys), Some(key)) => keys.get(*copy as usize) == Some(key),
+                    _ => *copy < actor.copies,
+                };
+                if !same {
+                    let message = format!(
+                        "a value of `{name}` is a copy of `{}` that is not there for every value of the other constants",
+                        actor.name
+                    );
+                    return Err(vec![Diagnostic::error(*span, message)]);
+                }
+            }
         }
         let mut m = c.finish();
         m.sweep = combo;

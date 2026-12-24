@@ -38,6 +38,7 @@ If you used the repository before this release, these names, results and rules c
 - `==` between copies of two actors, one of them the key of the other, no longer depends on the side.
 - A restart gives a variable with `= any of {me}` the name of the copy again, as at the start, if its type has names.
 - Every message of a `lossy` or `duplicate` channel can be lost or repeated. In `[A, B, A]`, only the first `A` could be.
+- A constant can go through copies of an actor, as in `K in {A[1], A[2]}`. It used to crash the checker.
 - `ignore x` together with `engine simulate` no longer crashes. Simulated runs now tell states apart by every variable, so each run shown is real.
 - A `then` in one branch of an `if` or `match` no longer ends the names of the other branches. Using such a name there was an error.
 - A `when` after an `if` or `match` whose branches all end their step is no longer an error.
@@ -50,7 +51,7 @@ If you used the repository before this release, these names, results and rules c
 - `was` and `last step is` where only one state is looked at: `always possible`, `conserved`, `assume`, `done when`, `explore only where`.
 - A name from one event of a pattern that is used in another, as `k` in `never (A receives Hi(n: k) then A receives Hi(n: k))`, and a name that is set twice in one event. The values were never compared.
 - A message that compares a copy of an actor with a number, as in `never (A[p] sends Hi(from: p))`. Write `Hi(from: A[p])`. For the values of `for each` it is a note, because others may fit. In a monitor, `if p == holder:` with such a `p` and a copy `holder` is an error too. Parameters of a `def` and names of a `for` in a monitor are not reported, as with `==`.
-- A monitor that changes a variable of an actor copy (`P[1].x = 1`).
+- A monitor that changes a variable of an actor copy (`P[1].x = 1`), or that uses `send`, `broadcast` or `spawn`.
 - A timer whose range has no 0 (`timer t: 1..3`). It counted down to 0 all the same.
 - Constants, types and sizes that call a `def`. They used to become `none`.
 - A negative `max` of a channel. It used to count as 0.

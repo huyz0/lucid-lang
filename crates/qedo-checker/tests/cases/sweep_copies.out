@@ -1,0 +1,72 @@
+Checking model (N = 2, K = A[1], L = B[ana])
+  ✓ "only K" holds
+  ✓ "K" holds; it is reached in 1 step:
+    0. initial state: x = 0, A[1].y = 0, A[2].y = 0
+    1. A[1].F: A[1].y = 1
+  ✓ "L" holds
+  ✓ no runtime errors
+All 4 properties hold in all 4 reachable states (N = 2, K = A[1], L = B[ana]).
+Never happened: A[2].F, B[ben].F.
+Checking model (N = 2, K = A[1], L = B[ben])
+  ✓ "only K" holds
+  ✓ "K" holds; it is reached in 1 step:
+    0. initial state: x = 0, A[1].y = 0, A[2].y = 0
+    1. A[1].F: A[1].y = 1
+  ✓ "L" holds
+  ✓ no runtime errors
+All 4 properties hold in all 4 reachable states (N = 2, K = A[1], L = B[ben]).
+Never happened: A[2].F, B[ana].F.
+Checking model (N = 2, K = A[2], L = B[ana])
+  ✓ "only K" holds
+  ✓ "K" holds; it is reached in 1 step:
+    0. initial state: x = 0, A[1].y = 0, A[2].y = 0
+    1. A[2].F: A[2].y = 1
+  ✓ "L" holds
+  ✓ no runtime errors
+All 4 properties hold in all 4 reachable states (N = 2, K = A[2], L = B[ana]).
+Never happened: A[1].F, B[ben].F.
+Checking model (N = 2, K = A[2], L = B[ben])
+  ✓ "only K" holds
+  ✓ "K" holds; it is reached in 1 step:
+    0. initial state: x = 0, A[1].y = 0, A[2].y = 0
+    1. A[2].F: A[2].y = 1
+  ✓ "L" holds
+  ✓ no runtime errors
+All 4 properties hold in all 4 reachable states (N = 2, K = A[2], L = B[ben]).
+Never happened: A[1].F, B[ana].F.
+Checking model (N = 3, K = A[1], L = B[ana])
+  ✓ "only K" holds
+  ✓ "K" holds; it is reached in 1 step:
+    0. initial state: x = 0, A[1].y = 0, A[2].y = 0, A[3].y = 0
+    1. A[1].F: A[1].y = 1
+  ✓ "L" holds
+  ✓ no runtime errors
+All 4 properties hold in all 4 reachable states (N = 3, K = A[1], L = B[ana]).
+Never happened: A[2].F, A[3].F, B[ben].F.
+Checking model (N = 3, K = A[1], L = B[ben])
+  ✓ "only K" holds
+  ✓ "K" holds; it is reached in 1 step:
+    0. initial state: x = 0, A[1].y = 0, A[2].y = 0, A[3].y = 0
+    1. A[1].F: A[1].y = 1
+  ✓ "L" holds
+  ✓ no runtime errors
+All 4 properties hold in all 4 reachable states (N = 3, K = A[1], L = B[ben]).
+Never happened: A[2].F, A[3].F, B[ana].F.
+Checking model (N = 3, K = A[2], L = B[ana])
+  ✓ "only K" holds
+  ✓ "K" holds; it is reached in 1 step:
+    0. initial state: x = 0, A[1].y = 0, A[2].y = 0, A[3].y = 0
+    1. A[2].F: A[2].y = 1
+  ✓ "L" holds
+  ✓ no runtime errors
+All 4 properties hold in all 4 reachable states (N = 3, K = A[2], L = B[ana]).
+Never happened: A[1].F, A[3].F, B[ben].F.
+Checking model (N = 3, K = A[2], L = B[ben])
+  ✓ "only K" holds
+  ✓ "K" holds; it is reached in 1 step:
+    0. initial state: x = 0, A[1].y = 0, A[2].y = 0, A[3].y = 0
+    1. A[2].F: A[2].y = 1
+  ✓ "L" holds
+  ✓ no runtime errors
+All 4 properties hold in all 4 reachable states (N = 3, K = A[2], L = B[ben]).
+Never happened: A[1].F, A[3].F, B[ana].F.

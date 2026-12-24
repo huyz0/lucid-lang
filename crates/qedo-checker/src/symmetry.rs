@@ -592,18 +592,23 @@ impl<'a> Scan<'a, '_> {
 
 /// The actors some of whose copies appear in `v`.
 pub(crate) fn actors_in(v: &Value, out: &mut HashSet<u32>) {
+    copies_in(v, &mut |a, _| {
+        out.insert(a);
+    });
+}
+
+/// Calls `see` with the actor and the number (from 0) of each copy in `v`.
+pub(crate) fn copies_in(v: &Value, see: &mut dyn FnMut(u32, u32)) {
     match v {
-        Value::Actor(a, _) => {
-            out.insert(*a);
-        }
+        Value::Actor(a, c) => see(*a, *c),
         Value::Variant(_, xs) | Value::Tuple(xs) | Value::List(xs) => {
-            xs.iter().for_each(|x| actors_in(x, out))
+            xs.iter().for_each(|x| copies_in(x, see))
         }
-        Value::Record(fs) => fs.iter().for_each(|(_, x)| actors_in(x, out)),
-        Value::Set(s) => s.iter().for_each(|x| actors_in(x, out)),
+        Value::Record(fs) => fs.iter().for_each(|(_, x)| copies_in(x, see)),
+        Value::Set(s) => s.iter().for_each(|x| copies_in(x, see)),
         Value::Map(m) => m.iter().for_each(|(k, x)| {
-            actors_in(k, out);
-            actors_in(x, out);
+            copies_in(k, see);
+            copies_in(x, see);
         }),
         Value::Bool(_) | Value::Int(_) | Value::None | Value::Sym(_) => {}
     }

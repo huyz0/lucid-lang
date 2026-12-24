@@ -1,0 +1,12 @@
+# The first copy is another one when the names change.
+const Who = {ana, ben}
+const L = B[ana]
+var x: 0..1 = 0
+actor B in Who:
+    action F:
+        x = 1 - x
+expect "l": possible L == B[ben]
+check:
+    Who in {{ana, ben}, {ben}}
+    L in {B[ana]}
+    deadlock off

@@ -1,0 +1,12 @@
+# With one copy, there is no `A[2]`.
+const N = 2
+const K = A[1]
+actor A count N:
+    var y: 0..1 = 0
+    action F:
+        y = 1 - y
+expect "k": possible K.y == 1
+check:
+    N in 1..2
+    K in {A[1], A[2]}
+    deadlock off
