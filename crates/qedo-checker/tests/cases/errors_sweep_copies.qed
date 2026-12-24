@@ -1,0 +1,15 @@
+# With one copy, there is no `A[2]`.
+const N = 2
+const K = A[1]
+# Not looked up before the check of the copies.
+const Next = {a: A[1] for a in A}
+const Second = Next[K]
+actor A count N:
+    var y: 0..1 = 0
+    action F:
+        y = 1 - y
+expect "k": possible K.y == 1
+check:
+    N in 1..2
+    K in {A[1], A[2]}
+    deadlock off

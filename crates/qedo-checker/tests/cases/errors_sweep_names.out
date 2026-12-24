@@ -1,0 +1,5 @@
+error: a value of `L` has a copy of `B` that is not there for every value of the other constants
+  --> 11:10
+   |
+11 |     L in {B[ana]}
+   |          ^^^^^^^^

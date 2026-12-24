@@ -9,7 +9,7 @@ FieldOrder == [kind |-> 0, actor |-> 0, channel |-> 0]
 CONSTANT none
 
 Elems(s) == {s[i]: i \in DOMAIN s}
-Server == {[up |-> FALSE, n |-> 1], [up |-> FALSE, n |-> 2]}
+Server == {[n |-> 1, up |-> FALSE], [n |-> 2, up |-> FALSE]}
 Numbered == 1..2
 Idle == 1..2
 Plain == 1..2
@@ -109,25 +109,25 @@ Fairness ==
 Spec == Init /\ [][Next \/ Terminating \/ Finish]_vars /\ Fairness
 
 \* field
-field == ([n |-> 1, ok |-> FALSE].ok /\ vars = vars) ~> x = 0
+field == ([ok |-> FALSE, n |-> 1].ok /\ vars = vars) ~> x = 0
 
 \* good field
-good_field == x = 1 ~> ([n |-> 1, ok |-> TRUE].ok /\ vars = vars)
+good_field == x = 1 ~> ([ok |-> TRUE, n |-> 1].ok /\ vars = vars)
 
 \* never late
-never_late == ~(<>([n |-> 1, ok |-> FALSE].ok /\ vars = vars))
+never_late == ~(<>([ok |-> FALSE, n |-> 1].ok /\ vars = vars))
 
 \* in a list
 in_a_list == x = 1 ~> (any_ok /\ vars = vars)
 
 \* in a map
-in_a_map == (((1 :> [n |-> 1, ok |-> FALSE]))[1].ok /\ vars = vars) ~> x = 0
+in_a_map == (((1 :> [ok |-> FALSE, n |-> 1]))[1].ok /\ vars = vars) ~> x = 0
 
 \* in a tuple
-in_a_tuple == ((\E p \in {<<1, [n |-> 1, ok |-> FALSE]>>}: p[2].ok) = TRUE /\ vars = vars) ~> x = 0
+in_a_tuple == ((\E p \in {<<1, [ok |-> FALSE, n |-> 1]>>}: p[2].ok) = TRUE /\ vars = vars) ~> x = 0
 
 \* built
-built == ([n |-> 1, ok |-> 3 > 5].ok /\ vars = vars) ~> x = 0
+built == ([ok |-> 3 > 5, n |-> 1].ok /\ vars = vars) ~> x = 0
 
 \* argument
 argument == (late(x) /\ vars = vars) ~> x = 0
@@ -178,7 +178,7 @@ number == (1 = 2 /\ vars = vars) ~> x = 0
 size == (Len(t) = 3 /\ vars = vars) ~> x = 0
 
 \* of records
-of_records == ((\E l \in {[n |-> 1, ok |-> FALSE], [n |-> 2, ok |-> FALSE]}: l.ok) = TRUE /\ vars = vars) ~> x = 0
+of_records == ((\E l \in {[ok |-> FALSE, n |-> 1], [ok |-> FALSE, n |-> 2]}: l.ok) = TRUE /\ vars = vars) ~> x = 0
 ===================================================================
 
 ---- constant_conditions.cfg
