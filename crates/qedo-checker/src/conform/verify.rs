@@ -13,6 +13,7 @@ use crate::fxhash::FxHashMap;
 use crate::ir::*;
 use crate::report::describe_step;
 use crate::value::{show, Names, Value};
+use std::collections::BTreeMap;
 
 /// How `verify` treats steps the log does not mention.
 #[derive(Clone, Debug)]
@@ -68,6 +69,9 @@ pub struct RunResult {
     pub outcome: Conformance,
     /// One way the model explains the run, up to where it stopped fitting.
     pub trace: Trace,
+    /// Steps that changed shared variables of the model, but were logged
+    /// without any of these.
+    pub blind: Vec<String>,
 }
 
 /// Checks each run of a log. Fails only if the model has no initial state.
@@ -99,6 +103,7 @@ struct Checker<'a> {
     m: &'a Model,
     opts: &'a Options,
     nodes: Vec<Node>,
+    blind: Vec<String>,
 }
 
 /// Units that code never logs: message loss and duplication, ignored
@@ -124,6 +129,7 @@ impl<'a> Checker<'a> {
             m,
             opts,
             nodes: Vec::new(),
+            blind: Vec::new(),
         }
     }
 
@@ -165,7 +171,22 @@ impl<'a> Checker<'a> {
             events: checked,
             outcome,
             trace,
+            blind: self.blind,
         }
+    }
+
+    /// Whether the step to a state changed shared variables of the model, and
+    /// none of them was logged. Threads can overwrite each other's work there.
+    fn hides_change(&self, node: usize, observed: &[(usize, Value, Json)]) -> bool {
+        let node = &self.nodes[node];
+        let Some(parent) = node.parent else {
+            return false;
+        };
+        let before = &self.nodes[parent].state;
+        let mut changed = (0..self.m.slots.len())
+            .filter(|&i| self.m.slots[i].is_shared() && before[i] != node.state[i])
+            .peekable();
+        changed.peek().is_some() && changed.all(|i| observed.iter().all(|(slot, ..)| *slot != i))
     }
 
     fn push(
@@ -322,6 +343,11 @@ impl<'a> Checker<'a> {
         if kept.is_empty() {
             let diff = self.differences(&next, &t.observed);
             return Err(deviate(&t.what, format!("after this step {diff}")));
+        }
+        if let Some(step) = e.step() {
+            if kept.iter().all(|n| self.hides_change(*n, &t.observed)) {
+                self.blind.push(step.to_string());
+            }
         }
         Ok(self.dedupe(kept))
     }
@@ -580,6 +606,23 @@ pub fn describe_event(e: &Event) -> String {
         (Some(a), Some(Json::Str(s))) => format!("{a}[{s}] {step}"),
         (Some(a), Some(id)) => format!("{a}[{}] {step}", id.text()),
     }
+}
+
+/// Which steps the logs do not show in full, and how often: "`send` was logged
+/// 2 times". See [`RunResult::blind`].
+pub fn blind_steps(results: &[RunResult]) -> Option<String> {
+    let mut counts = BTreeMap::new();
+    for step in results.iter().flat_map(|r| &r.blind) {
+        *counts.entry(step).or_insert(0) += 1;
+    }
+    let steps: Vec<_> = counts
+        .iter()
+        .map(|(step, n)| match n {
+            1 => format!("`{step}` was logged once"),
+            n => format!("`{step}` was logged {n} times"),
+        })
+        .collect();
+    (!steps.is_empty()).then(|| steps.join(" and "))
 }
 
 /// The results in plain language. `files` names the inputs, by index.

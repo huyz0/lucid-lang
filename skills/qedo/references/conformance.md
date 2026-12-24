@@ -61,8 +61,9 @@ Bank: 1 run checked, 1 failed
 
 Other reasons: unknown actor, copy or step; the step is not allowed there (guard false, or the process is at another step; the possible steps are listed); a value outside its type. Invariants without temporal operators are checked along the way. Message loss, duplication, ignored messages and clock ticks may happen unlogged between events; `--gap N` also allows up to N unlogged steps of any kind, for code that logs only some steps.
 
-A log can miss a step because the code has no event there, or because a line was lost. Two things help:
+A log can miss a step because the code has no event there, or because a line was lost. Three things help:
 
+- Log the values with the step. If a step was logged without any of the shared variables (those outside an actor) that it changes, a note says so: two threads that overwrote each other's work look the same as two that did not. Ignore it for a step that only takes or releases a lock: a second owner fails anyway, because the model does not allow it.
 - End each run with an `end` event that holds the final state, read from the code when all threads are done. A missing step then often shows, because the logged steps do not lead to that state. Not always: a step that changed nothing, or overwrote another's work, leaves the state that the log explains.
 - `--complete` fails a run (exit 1) unless it starts with an `init` event, finishes with an `end` event, and every event has a `seq` with no number left out. This finds lost lines, not steps without an event in the code, nor a run that is missing entirely. Without the flag, a number left out is only a note.
 
