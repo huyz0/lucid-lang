@@ -106,7 +106,7 @@ export function createGitHub(
     address: string | ((known: Token) => string),
     accept: string,
     signal: AbortSignal,
-    { limit = Infinity, renewFor = [401] } = {},
+    limit = Infinity,
   ) {
     let mine = currentToken();
     for (let retried = false; ; retried = true) {
@@ -131,7 +131,7 @@ export function createGitHub(
             : "Cannot reach GitHub. Check your connection.",
         );
       }
-      if (retried || !renewFor.includes(reply.response.status))
+      if (retried || ![401, 403, 404, 429].includes(reply.response.status))
         return { ...reply, known };
       mine = currentToken(mine);
       const { value } = await mine;
@@ -195,13 +195,11 @@ export function createGitHub(
     const known = await currentToken(token);
     if (!known.value) return { state: known.problem };
     const reply = await ask("/user", "application/vnd.github+json", signal);
+    if (reply.response.status === 401) throw refusal(reply);
     // The tokens of some automatic jobs belong to nobody.
     const login = reply.response.ok ? field(reply.body, "login") : undefined;
     return { state: "ready", ...(login ? { login } : {}) };
   }
-
-  // Whoever opens a repository again may have followed the advice above.
-  const opening = { renewFor: [401, 403, 404, 429] };
 
   return async (path, asked, signal): Promise<Answer> => {
     if (path === "account")
@@ -240,7 +238,6 @@ export function createGitHub(
         repo + "/commits/" + encodeURIComponent(ref),
         "application/vnd.github.sha",
         signal,
-        opening,
       );
       const { status, ok } = reply.response;
       if (ok) return { status: 200, body: reply.body };
@@ -254,7 +251,6 @@ export function createGitHub(
         repo + "/git/trees/" + question.commit + "?recursive=1",
         "application/vnd.github+json",
         signal,
-        opening,
       );
       if (reply.response.ok) return { status: 200, body: reply.body };
       if (reply.response.status !== 404) throw refusal(reply);
@@ -272,7 +268,7 @@ export function createGitHub(
             : raw + "/" + [owner, name, question.commit, at].join("/"),
         accept,
         signal,
-        { limit: largest },
+        largest,
       );
       const { ok, status, headers } = reply.response;
       if (status === 404) throw new Refusal(404, "");

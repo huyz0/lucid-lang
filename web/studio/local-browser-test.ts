@@ -63,6 +63,15 @@ await withServer(answer, async (upstream) => {
     signIn = { output: "secret" };
     await account.getByRole("button", { name: "Check again" }).click();
     await account.getByText("Signed in as mira with gh.").waitFor();
+    // Opening again is enough as well, and the line above follows.
+    signIn = "failed";
+    await page.keyboard.press("Escape");
+    await page.click("#openRepo");
+    await account.getByText("run gh auth login in a terminal").waitFor();
+    signIn = { output: "secret" };
+    await open("a/b");
+    await status.getByText("1 model in a/b").waitFor();
+    await account.getByText("Signed in as mira with gh.").waitFor();
     await open("a/b@gone");
     await status.getByText("no branch, tag or commit gone").waitFor();
     trouble = new Refusal(403, "Approve gh at https://github.com/orgs/x/sso?a");

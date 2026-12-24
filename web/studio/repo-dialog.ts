@@ -14,6 +14,7 @@ import { elementOf } from "./guards.ts";
 import { local } from "./site.ts";
 
 const shown = 200;
+const askingGh = "Asking gh who is signed in…";
 
 /** The dialog that opens a repository and lists its models. */
 export function installRepos({
@@ -89,6 +90,8 @@ export function installRepos({
         const { repo, path } = await openRepo(at, active.signal);
         if (active.signal.aborted) return;
         last = repo;
+        // This may have worked because of a new sign-in.
+        if (local) void showAccount($("account"));
         const wanted = model ?? path;
         if (/\.qed$/i.test(wanted)) await choose(repo, wanted, active.signal);
         else list(repo, wanted);
@@ -191,19 +194,22 @@ export function installRepos({
       return item;
     }
 
-    if (local) void showAccount($("account"));
+    if (local) {
+      $("account").textContent = askingGh;
+      void showAccount($("account"));
+    }
     input.value = address;
     if (start) void open(start.at, start.model);
     else if (last) list(last, "");
   }
 
   async function showAccount(place: HTMLElement) {
-    place.textContent = "Asking gh who is signed in…";
     const again = document.createElement("button");
     again.type = "button";
     again.className = "border";
     again.textContent = "Check again";
     again.onclick = () => {
+      place.textContent = askingGh;
       void showAccount(place);
       // The button that had the focus is gone.
       elementOf($("repoAddress"), HTMLInputElement).focus();

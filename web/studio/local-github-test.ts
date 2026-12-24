@@ -211,12 +211,16 @@ export async function testGitHub() {
     assert.equal(status, 401);
     assert.match(String(message), /gh auth login/);
     assert.equal(requests.length, 1);
+    assert.equal((await outcome(ended, "account"))[0], 401);
 
     // Whoever signs in, or changes the account, only has to try again.
     for (const before of ["failed", { output: "old" }] as const)
-      for (const asked of [{ ref: "main" }, { commit }]) {
-        const question = "ref" in asked ? "commit" : "tree";
-        const api = createGitHub(says(before, before, token), { api: address });
+      for (const question of ["commit", "tree", "file"]) {
+        const asked = { ref: "main", commit, path: "my specs/#1?.qed" };
+        const api = createGitHub(says(before, before, token), {
+          api: address,
+          raw: address + "/raw",
+        });
         assert.notEqual((await outcome(api, question, asked))[0], 200);
         assert.equal((await outcome(api, question, asked))[0], 200);
       }
