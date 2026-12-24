@@ -13,7 +13,7 @@ const Small = {0, 1, 2}
 var s: Small = any
 refines "simple.qed" where r means s
 =====
-error: simple.qed declares `R` differently: it uses `Small`, which is something else here
+error: simple.qed declares `R` differently: it uses `Small`, which is a constant here
  --> 5:9
   |
 5 | refines "simple.qed"

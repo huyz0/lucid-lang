@@ -929,9 +929,9 @@ fn settled(e: &Expr, hidden: &[Bound]) -> bool {
 }
 
 /// The names in an expression, without those of fields.
-pub(super) fn names(e: &Expr) -> Vec<String> {
+pub(super) fn names(e: &Expr) -> Vec<&str> {
     let mut all = match &e.kind {
-        ExprKind::Name(n) | ExprKind::Record { name: n, .. } => vec![n.name.clone()],
+        ExprKind::Name(n) | ExprKind::Record { name: n, .. } => vec![n.name.as_str()],
         _ => vec![],
     };
     let (outside, _, inside) = parts(e);

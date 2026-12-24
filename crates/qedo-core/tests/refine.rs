@@ -679,7 +679,43 @@ fn types_by_what_they_are() {
             "type S = 0..5\ntype R = {a: 0..1, b: 0..2}",
             None,
         ),
+        (
+            "type R = {a: 0..1}\ntype O = R\ntype Q = {r: O}",
+            "type O = {a: 0..1}\ntype R = O\ntype Q = {r: O}",
+            None,
+        ),
+        // A range that uses a type.
+        (
+            "type S = 0..1\ntype R = {a: 0..len(S)}",
+            "type S = 0..1\ntype R = {a: 0..len(S)}",
+            None,
+        ),
+        (
+            "type S = 0..1\ntype R = {a: 0..len(S)}",
+            "type S = 0..3\ntype R = {a: 0..len(S)}",
+            Some("`R` differently: it uses `S`, which is something else here"),
+        ),
+        (
+            "type P = {b: bool}\ntype O = P\ntype R = {a: 0..len(O)}",
+            "type O = {b: bool}\ntype P = O\ntype R = {a: 0..len(O)}",
+            None,
+        ),
+        (
+            "type P = {b: bool}\ntype O = P\ntype R = {a: 0..len(O)}",
+            "type O = {b: bool}\ntype P = {b: bool}\ntype R = {a: 0..len(O)}",
+            Some("`R` differently: it uses `O`, which is something else here"),
+        ),
+        (
+            "const Few = {0, 1}\ntype O = Few\ntype R = {a: 0..len(O)}",
+            "const Few = {0, 1}\ntype O = Few\ntype R = {a: 0..len(O)}",
+            None,
+        ),
         // A constant can be a type in the other model.
+        (
+            "type Ids = 1..2\ntype R = {a: Ids}",
+            "const Ids = 1..2\ntype R = {a: Ids}",
+            Some("`R` differently: it uses `Ids`, which is a constant here"),
+        ),
         ("const Ids = 1..2\ntype R = {a: Ids}", "type Ids = 1..2\ntype R = {a: Ids}", None),
         ("const Ids = 1..2\ntype R = {a: Ids}", "type Ids = 1..2\ntype R = {a: 0..2}", Some("`R` differently")),
         ("const Ids = 1..2\ntype R = {a: Ids}", "const Ids = 1..2\ntype R = {a: 1..2}", Some("`R` differently")),

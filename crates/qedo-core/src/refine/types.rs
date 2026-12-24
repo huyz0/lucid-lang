@@ -33,6 +33,8 @@ pub(super) struct Both<'t> {
     /// What is known of two types, by where they are. Those that are being
     /// compared count as the same.
     pub known: BTreeMap<[*const TypeExpr; 2], Same>,
+    /// The types whose names were looked up, for the same reason.
+    pub named: BTreeMap<String, Same>,
 }
 
 fn all_same(all: impl IntoIterator<Item = Same>) -> Same {
@@ -57,32 +59,43 @@ fn plain<'t>(mut ty: &'t TypeExpr, types: &'t Types) -> &'t TypeExpr {
     ty
 }
 
+/// The record or union that a type name stands for, or the name itself.
+fn last<'t>(name: &'t str, types: &'t Types) -> &'t str {
+    match types.get(name) {
+        Some(TypeDef::Alias(t)) => match &plain(t, types).kind {
+            TypeKind::Named(n) => &n.name,
+            _ => name,
+        },
+        _ => name,
+    }
+}
+
 impl<'t> Both<'t> {
     /// Whether the type that both models declare as `name` is the same.
-    pub fn declared(&mut self, name: &str) -> Same {
-        self.named(name, name)
+    pub fn declared(&mut self, name: &'t str) -> Same {
+        if let Some(same) = self.named.get(name) {
+            return same.clone();
+        }
+        self.named.insert(name.to_owned(), Ok(()));
+        // What it uses says more than its own name.
+        let same = self.defined(name);
+        let same = same.map_err(|why| why.or_else(|| Some(name.to_owned())));
+        self.named.insert(name.to_owned(), same.clone());
+        same
     }
 
-    /// The same for what the models declare as `one` and `two`.
-    fn named(&mut self, one: &str, two: &str) -> Same {
-        // What a type with the same name uses says more than that name.
-        let name = (one == two).then(|| one.to_owned());
-        self.defined(one, two).map_err(|why| why.or(name))
-    }
-
-    fn defined(&mut self, one: &str, two: &str) -> Same {
+    fn defined(&mut self, name: &'t str) -> Same {
         let (own, there) = (self.own, self.there);
-        let two = match there.get(two) {
-            Some(TypeDef::Alias(t)) => match (&plain(t, there).kind, own.get(one)) {
-                // A record can have another name there.
-                (TypeKind::Named(n), Some(TypeDef::Record(_) | TypeDef::Union(_))) => {
-                    there.get(&n.name)
-                }
-                _ => there.get(two),
-            },
-            other => other,
+        let record = last(name, own);
+        if record != name && own.contains_key(record) {
+            only(last(record, there) == last(name, there))?;
+            return self.declared(record);
+        }
+        let two = match own.get(name) {
+            Some(TypeDef::Alias(_)) => name,
+            _ => last(name, there),
         };
-        match (own.get(one), two) {
+        match (own.get(name), there.get(two)) {
             (Some(TypeDef::Alias(a)), Some(TypeDef::Alias(b))) => self.types(a, b),
             (Some(TypeDef::Record(a)), Some(TypeDef::Record(b))) => self.fields(a, b),
             (Some(TypeDef::Union(a)), Some(TypeDef::Union(b))) => {
@@ -105,13 +118,18 @@ impl<'t> Both<'t> {
         }))
     }
 
-    fn exprs(&self, a: &Expr, b: &Expr) -> Same {
+    fn exprs(&mut self, a: &'t Expr, b: &'t Expr) -> Same {
         only((self.text)(a) == (self.text)(b))?;
-        let mut names = steady::names(a).into_iter();
-        match names.find(|name| self.other.contains(name)) {
-            Some(name) => Err(Some(name)),
-            None => Ok(()),
-        }
+        all_same(steady::names(a).into_iter().map(|name| {
+            if self.other.contains(name) {
+                return Err(Some(name.to_owned()));
+            }
+            // `0..len(Small)`
+            match self.own.contains_key(name) {
+                true => self.declared(name),
+                false => Ok(()),
+            }
+        }))
     }
 
     fn types(&mut self, a: &'t TypeExpr, b: &'t TypeExpr) -> Same {
@@ -126,14 +144,17 @@ impl<'t> Both<'t> {
     }
 
     fn compare(&mut self, a: &'t TypeExpr, b: &'t TypeExpr) -> Same {
+        // What a type with the same name uses says more than that name.
+        let name = match (&a.kind, &b.kind) {
+            (TypeKind::Named(a), TypeKind::Named(b)) if a.name == b.name => Some(&a.name),
+            _ => None,
+        };
+        let same = self.compare_plain(a, b);
+        same.map_err(|why| why.or(name.cloned()))
+    }
+
+    fn compare_plain(&mut self, a: &'t TypeExpr, b: &'t TypeExpr) -> Same {
         let (own, there) = (self.own, self.there);
-        if let (TypeKind::Named(a), TypeKind::Named(b)) = (&a.kind, &b.kind) {
-            let alias = matches!(own.get(&a.name), Some(TypeDef::Alias(_)));
-            let other = matches!(there.get(&b.name), Some(TypeDef::Alias(_)));
-            if alias && (other || a.name == b.name) {
-                return self.named(&a.name, &b.name);
-            }
-        }
         let (a, b) = (plain(a, own), plain(b, there));
         match (&a.kind, &b.kind) {
             (TypeKind::Named(n), _) => self.same_name(&n.name, a, b),
@@ -161,7 +182,7 @@ impl<'t> Both<'t> {
 
     /// Whether `b` is what the detailed model has for the actor, constant,
     /// record or union `name`.
-    fn same_name(&mut self, name: &str, a: &TypeExpr, b: &TypeExpr) -> Same {
+    fn same_name(&mut self, name: &'t str, a: &TypeExpr, b: &TypeExpr) -> Same {
         let is = |n: &str| matches!(&b.kind, TypeKind::Named(b) if b.name == n);
         if let Some(there) = self.actors.get(name) {
             return only(is(there));
@@ -178,7 +199,7 @@ impl<'t> Both<'t> {
         };
         only(same)?;
         match self.own.contains_key(name) {
-            true => self.named(name, name),
+            true => self.declared(name),
             false => Ok(()),
         }
     }

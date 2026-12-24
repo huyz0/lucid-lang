@@ -1106,6 +1106,7 @@ impl Simple<'_> {
             other: &self.other,
             text: &text,
             known: BTreeMap::new(),
+            named: BTreeMap::new(),
         };
         let mut other = vec![];
         for (name, def) in &types {
@@ -1118,7 +1119,13 @@ impl Simple<'_> {
             if !matches!(def, TypeDef::Alias(_)) {
                 let mut message = format!("{} declares `{name}` differently", self.file.value);
                 if let Some(why) = why.filter(|why| why != name) {
-                    message += &format!(": it uses `{why}`, which is something else here");
+                    let what = match self.detailed.constant(&why) {
+                        Some(_) if types.contains_key(&why) && !self.same.contains_key(&why) => {
+                            "a constant"
+                        }
+                        _ => "something else",
+                    };
+                    message += &format!(": it uses `{why}`, which is {what} here");
                 }
                 return Err(Diagnostic::error(self.file.span, message));
             }
@@ -2626,7 +2633,7 @@ impl Simple<'_> {
     fn means_other(&self, e: &Expr) -> bool {
         steady::names(e)
             .iter()
-            .any(|name| self.other.contains(name))
+            .any(|name| self.other.contains(*name))
     }
 
     /// A constant, or a name that both models must declare.
