@@ -360,7 +360,7 @@ impl<'a> System<'a> {
         for slot in &self.slots {
             let term = &state[&slot.key];
             let one = |cx: &mut Cx, term: &str| match &slot.holds {
-                Holds::Value(ty) | Holds::Messages(ty) => cx.fits(ty, term),
+                Holds::Value(ty) | Holds::Messages(ty) => cx.assume_fits(ty, term),
                 Holds::Position(steps) => Ok(smt::or(
                     steps
                         .iter()
@@ -451,8 +451,7 @@ impl<'a> System<'a> {
                 let mut start = cx.eval(env, e)?;
                 if let Val::Term(ty, _) = value {
                     let term = cx.store(&start, ty, span)?;
-                    let fits = cx.fits(ty, &term)?;
-                    cx.must(fits, "an initial value is outside its type", span);
+                    cx.must_fit(ty, &term, "an initial value is outside its type", span)?;
                     // From here on a copy is the name that it stands for.
                     start = Val::Term(ty.clone(), term);
                 }
@@ -742,9 +741,8 @@ fn queue<'a>(cx: &mut Cx<'a>, env: &Env, e: &Expr) -> R<Queue<'a>> {
 fn message_term(cx: &mut Cx, to: &Channel, value: &Val, span: Span) -> R<String> {
     let ty = cx.ty(to.message)?;
     let message = cx.store(value, &ty, span)?;
-    let fits = cx.fits(&ty, &message)?;
     let why = format!("the message does not have the type of `{}`", to.name);
-    cx.must(fits, why, span);
+    cx.must_fit(&ty, &message, why, span)?;
     Ok(message)
 }
 
@@ -1068,7 +1066,7 @@ impl<'a> Run<'_, 'a> {
                 Op::Param(name, ty) => {
                     let ty = self.cx.ty(ty)?;
                     let symbol = self.pick(&mut path, name, ty.clone());
-                    let fits = self.cx.fits(&ty, &symbol)?;
+                    let fits = self.cx.assume_fits(&ty, &symbol)?;
                     path.cond.push(fits);
                     locals.push(((*name).into(), Val::Term(ty, symbol)));
                 }
@@ -1311,7 +1309,7 @@ impl<'a> Run<'_, 'a> {
         };
         let ty = self.cx.ty(&var.ty)?;
         let symbol = self.pick(path, name, ty.clone());
-        let fits = self.cx.fits(&ty, &symbol)?;
+        let fits = self.cx.assume_fits(&ty, &symbol)?;
         let value = Val::Term(ty, symbol.clone());
         let start = self.eval(path, &vec![], |cx, _| {
             let empty = State::new();
@@ -1558,11 +1556,10 @@ fn assign(
             smt::math(op, &term, &change)
         }
     };
-    let fits = cx.fits(&ty, &value)?;
     let global = cx.m.vars.iter().any(|v| v.name.name == key);
     let own = key.rsplit('.').next().filter(|_| !global);
     let shown = own.unwrap_or(&key).to_owned();
-    cx.must(fits, format!("`{shown}` leaves its type"), span);
+    cx.must_fit(&ty, &value, format!("`{shown}` leaves its type"), span)?;
     let mut new = value;
     for (place, old) in around.into_iter().rev() {
         new = match place {
