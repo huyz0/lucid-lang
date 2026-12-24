@@ -186,12 +186,9 @@ fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
     }
     let mut combos: Vec<Vec<(String, Value)>> = vec![vec![]];
     let mut meant = Vec::new();
-    // Values go from one compile to another, so all share the numbers of names.
-    let mut syms = Interner::default();
     for (name, domain) in &sweeps {
         // Evaluate the domain with a compile that has no overrides.
         let mut c = Compiler::new(src, model, HashMap::new());
-        c.syms = syms;
         c.collect();
         // The values may be copies of actors.
         c.declare_actors();
@@ -217,7 +214,6 @@ fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
                 format!("there are no values of `{}` to check", name.name),
             )]);
         }
-        syms = c.syms.clone();
         meant.push((domain.span, c));
         let mut next = Vec::new();
         for combo in &combos {
@@ -231,23 +227,33 @@ fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
     }
     let mut out = Vec::new();
     for combo in combos {
-        let overrides: HashMap<String, Value> = combo.iter().cloned().collect();
-        // Another constant may change the copies that there are.
-        let mut now = Compiler::new(src, model, overrides.clone());
-        now.syms = syms.clone();
-        now.collect();
-        now.declare_actors();
-        for ((name, value), (span, then)) in combo.iter().zip(&meant) {
-            if let Some(a) = now.lost_copy(then, value) {
-                let message = format!(
-                    "a value of `{name}` has a copy of `{}` that is not there for every value of the other constants",
-                    now.m.actors[a as usize].name
-                );
-                return Err(vec![Diagnostic::error(*span, message)]);
+        // Another constant may change the copies that there are, so each copy
+        // is looked up again. That needs the other values, some of which may be
+        // copies too, so the first round leaves out what it does not find.
+        let mut known: Vec<_> = combo
+            .iter()
+            .filter(|(_, v)| !has_copy(v))
+            .cloned()
+            .collect();
+        for last in [false, true] {
+            let mut now = Compiler::new(src, model, known.into_iter().collect());
+            now.collect();
+            now.declare_actors();
+            known = Vec::new();
+            for ((name, value), (span, then)) in combo.iter().zip(&meant) {
+                match now.same_here(then, value) {
+                    Ok(value) => known.push((name.clone(), value)),
+                    Err(_) if !last => {}
+                    Err(a) => {
+                        let actor = &now.m.actors[a as usize].name;
+                        let message = format!("a value of `{name}` has a copy of `{actor}` that is not there for every value of the other constants");
+                        return Err(vec![Diagnostic::error(*span, message)]);
+                    }
+                }
             }
         }
-        let mut c = Compiler::new(src, model, overrides);
-        c.syms = syms.clone();
+        let combo = known;
+        let mut c = Compiler::new(src, model, combo.iter().cloned().collect());
         c.run();
         let errors: Vec<Diagnostic> = c
             .diags
@@ -263,6 +269,13 @@ fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
         out.push(m);
     }
     Ok(out)
+}
+
+/// Whether `v` is or holds a copy of an actor.
+fn has_copy(v: &Value) -> bool {
+    let mut actors = HashSet::new();
+    crate::symmetry::actors_in(v, &mut actors);
+    !actors.is_empty()
 }
 
 fn dedup(mut ds: Vec<Diagnostic>) -> Vec<Diagnostic> {
@@ -659,6 +672,19 @@ impl<'a> Compiler<'a> {
                             self.globals.insert(n.name.clone(), G::EnumConst(sym));
                         }
                     }
+                }
+            }
+        }
+        // Records are ordered by their fields, so these get their numbers in the
+        // order that they are written in, whichever type is used first.
+        for item in &ast.items {
+            if let ItemKind::Type {
+                def: TypeDef::Record(fields),
+                ..
+            } = &item.kind
+            {
+                for f in fields {
+                    self.syms.intern(&f.name.name);
                 }
             }
         }
@@ -1141,23 +1167,41 @@ impl<'a> Compiler<'a> {
         self.sized.insert(id, true);
     }
 
-    /// The actor of a copy in `v` that is missing here, or another one than it
-    /// was in `then`, if any.
-    fn lost_copy(&mut self, then: &Compiler, v: &Value) -> Option<u32> {
-        let mut copies = Vec::new();
-        crate::symmetry::copies_in(v, &mut |a, copy| copies.push((a as usize, copy)));
-        copies.into_iter().find_map(|(a, copy)| {
-            self.size_actor(a as u32);
-            let now = &self.m.actors[a];
-            if copy >= now.copies {
-                return Some(a as u32);
+    /// The value here that `v` is in `then`: a copy may have another place, by
+    /// its key. Gives the actor of a copy that is not here.
+    fn same_here(&mut self, then: &Compiler, v: &Value) -> Result<Value, u32> {
+        let mut all = |xs: &[Value]| -> Result<Vec<Value>, u32> {
+            xs.iter().map(|x| self.same_here(then, x)).collect()
+        };
+        Ok(match v {
+            Value::Bool(_) | Value::Int(_) | Value::None | Value::Sym(_) => v.clone(),
+            Value::Variant(name, xs) => Value::Variant(*name, Arc::new(all(xs)?)),
+            Value::Tuple(xs) => Value::tuple(all(xs)?),
+            Value::List(xs) => Value::list(all(xs)?),
+            Value::Set(xs) => {
+                let xs: Vec<_> = xs.iter().cloned().collect();
+                Value::set(all(&xs)?)
             }
-            let key = |actor: &Actor| Some(actor.keys.as_ref()?[copy as usize].clone());
-            let (key, was) = (key(now)?, key(&then.m.actors[a])?);
-            // The key may be a copy, too.
-            match key == was {
-                true => self.lost_copy(then, &key),
-                false => Some(a as u32),
+            Value::Record(fields) => {
+                let (names, xs): (Vec<_>, Vec<_>) = fields.iter().cloned().unzip();
+                Value::Record(Arc::new(names.into_iter().zip(all(&xs)?).collect()))
+            }
+            Value::Map(m) => {
+                let (keys, xs): (Vec<_>, Vec<_>) = m.as_ref().clone().into_iter().unzip();
+                let pairs = all(&keys)?.into_iter().zip(all(&xs)?);
+                Value::Map(Arc::new(pairs.collect()))
+            }
+            Value::Actor(a, copy) => {
+                let key = then.m.actors[*a as usize].keys.as_ref();
+                let key = key.map(|keys| &keys[*copy as usize]);
+                let key = key.map(|k| self.same_here(then, k)).transpose()?;
+                self.size_actor(*a);
+                let now = &self.m.actors[*a as usize];
+                let copy = match (&now.keys, key) {
+                    (Some(keys), Some(key)) => keys.iter().position(|k| *k == key),
+                    _ => Some(*copy as usize).filter(|c| *c < now.copies as usize),
+                };
+                Value::Actor(*a, copy.ok_or(*a)? as u32)
             }
         })
     }

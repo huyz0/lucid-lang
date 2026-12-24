@@ -1,4 +1,4 @@
-# The first copy is another one when the names change.
+# Without ana, there is no copy for her.
 const Who = {ana, ben}
 const L = B[ana]
 var x: 0..1 = 0

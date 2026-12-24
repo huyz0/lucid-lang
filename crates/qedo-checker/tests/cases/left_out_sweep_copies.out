@@ -1,0 +1,19 @@
+Checking model (Who = {ana, ben}, K = User[ben], V = Of(who: User[ben], n: 1), T = (User[ben], 1), R = { who: User[ben], box: Box[User[ben]] }, S = [{User[ben]}], M = {User[ben]: Box[User[ben]]}, H = Helper[2])
+  ✓ "ben" holds; it is reached in 2 steps:
+    0. initial state: x = 0, Helper[1].z = 0, Helper[2].z = 0, User[ana].y = 0, User[ben].y = 0, Box[User[ana]].full = 0, Box[User[ben]].full = 0
+    1. User[ben].F: User[ben].y = 1
+    2. Box[User[ben]].Fill: Box[User[ben]].full = 1
+  ✓ "only ben" holds
+  ✓ "same" holds
+  ✓ no runtime errors
+All 4 properties hold in all 4 reachable states (Who = {ana, ben}, K = User[ben], V = Of(who: User[ben], n: 1), T = (User[ben], 1), R = { who: User[ben], box: Box[User[ben]] }, S = [{User[ben]}], M = {User[ben]: Box[User[ben]]}, H = Helper[2]).
+Never happened: User[ana].F, Box[User[ana]].Fill.
+Checking model (Who = {ben}, K = User[ben], V = Of(who: User[ben], n: 1), T = (User[ben], 1), R = { who: User[ben], box: Box[User[ben]] }, S = [{User[ben]}], M = {User[ben]: Box[User[ben]]}, H = Helper[2])
+  ✓ "ben" holds; it is reached in 2 steps:
+    0. initial state: x = 0, Helper[1].z = 0, Helper[2].z = 0, User[ben].y = 0, Box[User[ben]].full = 0
+    1. User[ben].F: User[ben].y = 1
+    2. Box[User[ben]].Fill: Box[User[ben]].full = 1
+  ✓ "only ben" holds
+  ✓ "same" holds
+  ✓ no runtime errors
+All 4 properties hold in all 4 reachable states (Who = {ben}, K = User[ben], V = Of(who: User[ben], n: 1), T = (User[ben], 1), R = { who: User[ben], box: Box[User[ben]] }, S = [{User[ben]}], M = {User[ben]: Box[User[ben]]}, H = Helper[2]).
