@@ -5,8 +5,8 @@ Checking "Numbers or copies of a constant" (Who = {0}, Pairs = {(0, P[1])})
   ✓ "sent too" holds
   ✓ "p" holds
   ✓ no runtime errors
-All 6 properties hold in all 7 reachable states (Who = {0}, Pairs = {(0, P[1])}).
-Never happened: Pick, P[2].Tell.
+All 6 properties hold in all 18 reachable states (Who = {0}, Pairs = {(0, P[1])}).
+Never happened: P[2].Tell.
 Checking "Numbers or copies of a constant" (Who = {0}, Pairs = {(P[1], 0)})
   ✓ "x" holds
   ✓ "by" holds
@@ -14,7 +14,7 @@ Checking "Numbers or copies of a constant" (Who = {0}, Pairs = {(P[1], 0)})
   ✓ "sent too" holds
   ✓ "p" holds
   ✓ no runtime errors
-All 6 properties hold in all 18 reachable states (Who = {0}, Pairs = {(P[1], 0)}).
+All 6 properties hold in all 26 reachable states (Who = {0}, Pairs = {(P[1], 0)}).
 Never happened: P[2].Tell.
 Checking "Numbers or copies of a constant" (Who = {P[1]}, Pairs = {(0, P[1])})
   ✓ "x" holds
@@ -41,7 +41,7 @@ Checking "Numbers or copies of a constant" (Who = {0, P[1]}, Pairs = {(0, P[1])}
   ✓ "sent too" holds
   ✓ "p" holds
   ✓ no runtime errors
-All 6 properties hold in all 59 reachable states (Who = {0, P[1]}, Pairs = {(0, P[1])}).
+All 6 properties hold in all 64 reachable states (Who = {0, P[1]}, Pairs = {(0, P[1])}).
 Never happened: P[2].Tell.
 Checking "Numbers or copies of a constant" (Who = {0, P[1]}, Pairs = {(P[1], 0)})
   ✓ "x" holds
@@ -50,5 +50,5 @@ Checking "Numbers or copies of a constant" (Who = {0, P[1]}, Pairs = {(P[1], 0)}
   ✓ "sent too" holds
   ✓ "p" holds
   ✓ no runtime errors
-All 6 properties hold in all 64 reachable states (Who = {0, P[1]}, Pairs = {(P[1], 0)}).
+All 6 properties hold in all 96 reachable states (Who = {0, P[1]}, Pairs = {(P[1], 0)}).
 Never happened: P[2].Tell.

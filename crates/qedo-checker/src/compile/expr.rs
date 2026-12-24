@@ -707,8 +707,12 @@ impl Compiler<'_> {
 
     /// The same, but nothing for a type that may differ between the checked sizes.
     fn sure_ty_of(&self, cx: &Cx, e: &E) -> Option<Ty> {
-        self.ty_of(cx, e)
-            .or_else(|| self.loose_ty_of(cx, e).filter(|t| !may_vary(t)))
+        if let K::Cond(_, a, b) = &e.k {
+            self.sure_ty_of(cx, a)?;
+            self.sure_ty_of(cx, b)?;
+        }
+        let same = |t: &Ty| matches!(e.k, K::Lit(_)) || !may_vary(t);
+        self.loose_ty_of(cx, e).filter(same)
     }
 
     /// What is wrong with reading `field` of a copy of actor `a`, if anything.
@@ -731,7 +735,7 @@ impl Compiler<'_> {
 
     /// The actor whose copy `e` is, where it is plain to see.
     fn actor_of(&self, cx: &Cx, e: &E) -> Option<u32> {
-        copies_of(self.sure_ty_of(cx, e)?)
+        copies_of(self.ty_of(cx, e).or_else(|| self.sure_ty_of(cx, e))?)
     }
 
     /// Reports a message, or its `field`, that is compared with the value `v` of
@@ -743,10 +747,11 @@ impl Compiler<'_> {
             // A constant may differ between the checked sizes.
             None => return,
         };
-        let Some(value) = self.sure_ty_of(cx, v) else {
+        let plain = self.ty_of(cx, v);
+        let loose = plain.is_none();
+        let Some(value) = plain.or_else(|| self.sure_ty_of(cx, v)) else {
             return;
         };
-        let loose = self.ty_of(cx, v).is_none();
         if types.iter().any(|t| infer::may_equal(&self.m, t, &value)) {
             return;
         }
@@ -814,9 +819,12 @@ impl Compiler<'_> {
             }
         };
         let loose = |e: &E, item: bool| {
-            let ty = self.loose_ty_of(cx, e)?;
-            let ty = if item { infer::element_ty(ty)? } else { ty };
-            (matches!(e.k, K::Lit(_)) || !may_vary(&ty)).then_some(ty)
+            if item {
+                let ty = self.loose_ty_of(cx, e).and_then(infer::element_ty)?;
+                (matches!(e.k, K::Lit(_)) || !may_vary(&ty)).then_some(ty)
+            } else {
+                self.sure_ty_of(cx, e)
+            }
         };
         let never =
             sides(op, l.1, r.1, &known, &differ).or_else(|| sides(op, l.1, r.1, &loose, &mixed));
@@ -847,27 +855,34 @@ impl Compiler<'_> {
     }
 
     /// The type of what a `for` or `pick` takes from `domain`, compiled as `d`.
-    pub fn item_ty(&self, cx: &Cx, domain: &ast::Expr, d: &E) -> Option<Ty> {
-        let ty = self.loose_ty_of(cx, d).and_then(infer::element_ty)?;
+    pub fn item_ty(&mut self, cx: &Cx, domain: &ast::Expr, d: &E) -> Option<Ty> {
         let written = match &domain.kind {
-            ExprKind::Set(_) | ExprKind::List(_) => !self.is_const(cx, domain),
+            ExprKind::Name(n) if cx.lookup(&n.name).is_none() => match self.globals.get(&n.name) {
+                Some(G::Type(i)) => return self.type_item(*i, n.span),
+                Some(G::Actor(a)) => {
+                    let copies = self.m.actors[*a as usize].copies;
+                    return Some(Ty::Actor { actor: *a, copies });
+                }
+                _ => false,
+            },
+            ExprKind::Set(_) | ExprKind::List(_) => {
+                let sure = |e: &E| self.sure_ty_of(cx, e).is_some();
+                !self.is_const(cx, domain)
+                    && match &d.k {
+                        K::Set(items) | K::List(items) => items.iter().all(sure),
+                        _ => true,
+                    }
+            }
             ExprKind::Binary { op, .. } => *op == BinaryOp::Range,
-            // All copies of an actor.
-            ExprKind::Name(_) => !self.is_const(cx, domain) && matches!(d.k, K::Lit(_)),
             _ => false,
         };
+        let ty = self.loose_ty_of(cx, d).and_then(infer::element_ty)?;
         // The same for every checked size, unlike in [`may_vary`].
-        match &ty {
-            Ty::OneOf(_) if written && is_number(&ty) => Some(Ty::Int),
-            Ty::OneOf(_) if written => Some(match copies_of(ty.clone()) {
-                Some(actor) => Ty::Actor {
-                    actor,
-                    copies: self.m.actors[actor as usize].copies,
-                },
-                None => ty,
-            }),
-            _ => Some(ty),
-        }
+        Some(if written && is_number(&ty) {
+            Ty::Int
+        } else {
+            ty
+        })
     }
 
     /// Reports a step or action `name` that the actor of `who` does not have.

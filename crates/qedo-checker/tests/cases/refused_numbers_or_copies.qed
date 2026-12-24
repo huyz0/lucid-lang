@@ -8,6 +8,8 @@ actor P count 2:
         send Known(who: me) on net
 const Who = {0, P[1]}
 const Pairs = {(0, P[1])}
+type Rec = { who: Who }
+type Some_one = Who
 type Owner = Free | Held(by: Who) | Known(who: P)
 var holder: P or none = none
 var x: 0..3 = 0
@@ -15,9 +17,11 @@ var last: Owner = Free
 var some_of: set of Who = {}
 channel net: Owner max 1
 
+var rec: Rec or none = none
 var never_set: Who or none = none
 
 def held(o: Who) = o == holder
+def one_of(o: Who) = (o if x == 0 else 1) == holder
 def number(o: Who) = o == x
 def sent(p: P) = last step is (P sends Held(by: p))
 def sent_too(o: Who) = last step is (P sends Known(who: o))
@@ -40,6 +44,13 @@ action Loop:
     for o in Who:
         if o == holder:
             x = 1
+    for o in Some_one:
+        if o == holder or o == x:
+            x = 1
+    if rec != none:
+        for o in {rec.who}:
+            if o == holder and o == x:
+                x = 3
     for a, b in Pairs:
         if a == holder or b == x:
             x = 2
@@ -54,7 +65,7 @@ expect "x": always x < 3
 expect "by": always all p in P: taken(p) or some_of != {}
 expect "sent": never sent(P[1])
 expect "sent too": never sent_too(P[2])
-expect "p": always not held(0) and not number(P[1])
+expect "p": always not held(0) and (one_of(P[1]) implies x == 0) and not number(P[1])
 
 check:
     Who in [{0}, {P[1]}, {0, P[1]}]
