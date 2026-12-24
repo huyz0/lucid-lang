@@ -5,7 +5,7 @@
 //! steps that never follow each other. Here all real runs that take the steps
 //! of such a path are followed at once, and one of them is shown.
 use crate::exec::{successors, Outcome};
-use crate::explore::{State, Trace, TraceStep};
+use crate::explore::{initial_states, State, Trace, TraceStep};
 use crate::ir::*;
 use crate::symmetry::found;
 use crate::value::Value;
@@ -13,8 +13,11 @@ use std::collections::HashSet;
 
 /// At most this many real states are followed for each step.
 const WIDTH: usize = 1_000;
-/// At most this many are looked at to see whether a run can repeat forever.
-const TOTAL: usize = 100_000;
+/// To see whether a run can repeat forever, it is followed for at most this
+/// many rounds,
+const ROUNDS: usize = 1_000;
+/// and at most this many states.
+const TOTAL: usize = 20_000;
 
 /// A step of a real run.
 struct Real {
@@ -31,21 +34,45 @@ struct Real {
 ///
 /// An error if there is none. It says why.
 pub fn real_run(m: &Model, t: &Trace, rule: Option<&Instance>) -> Result<Trace, String> {
+    // Most often the first choice will do, which takes much less time.
+    follow_all(m, t, rule, 1).or_else(|_| follow_all(m, t, rule, WIDTH))
+}
+
+/// The same, with at most `width` real states for each step.
+fn follow_all(
+    m: &Model,
+    t: &Trace,
+    rule: Option<&Instance>,
+    width: usize,
+) -> Result<Trace, String> {
     let steps = &t.steps;
     // The search stops at a bound for `int`, but the model does not have it.
     let mut free = m.clone();
     free.settings.int_bound = (i64::MIN, i64::MAX);
-    let start = steps.iter().take(1).map(|step| Real {
-        step: step.clone(),
-        before: 0,
-        why: None,
+    let first = steps.iter().take(1);
+    let start = first.flat_map(|step| {
+        let mut all = vec![step.state.clone()];
+        if width == WIDTH {
+            // The search found them, so there is no error.
+            let more = initial_states(m).unwrap_or_default().into_iter();
+            all.extend(more.map(State::from).filter(|s| same(m, s, &step.state)));
+        }
+        all.into_iter().map(|state| Real {
+            step: TraceStep {
+                state,
+                ..step.clone()
+            },
+            before: 0,
+            why: None,
+        })
     });
     // The real states after each step, with the values of the graph first.
     let mut all: Vec<Vec<Real>> = vec![start.collect()];
-    let mut cut = false;
+    let mut cut = all[0].get(width).is_some();
+    all[0].truncate(width);
     for (i, step) in steps.iter().enumerate().skip(1) {
         let rule = rule.filter(|_| i + 1 == steps.len());
-        let next = follow((m, &free), &all[i - 1], t, step, rule, &mut cut);
+        let next = follow((m, &free), &all[i - 1], t, step, rule, width, &mut cut);
         if next.is_empty() {
             let reason = reason(&free, &all[i - 1], step, cut);
             return Err(format!("step {i} is not possible with {reason}"));
@@ -59,7 +86,7 @@ pub fn real_run(m: &Model, t: &Trace, rule: Option<&Instance>) -> Result<Trace, 
         let mut seen: HashSet<State> = HashSet::new();
         seen.extend(all[start].iter().map(|r| r.step.state.clone()));
         let mut left = TOTAL;
-        loop {
+        for _ in 0..ROUNDS {
             let ends = all.len() - 1;
             let back = |(layer, at): (usize, usize), by: usize| {
                 let up = (0..by).fold(at, |at, k| all[layer - k][at].before);
@@ -77,21 +104,14 @@ pub fn real_run(m: &Model, t: &Trace, rule: Option<&Instance>) -> Result<Trace, 
                     })
             };
             let found = (0..all[ends].len()).find(repeats);
-            match (found, left) {
-                (None, 1..) => {}
-                (at, _) => {
-                    let mut place = (ends, at.unwrap_or(0));
-                    while place.0 >= steps.len() {
-                        place = back(place, 1);
-                    }
-                    shown = place.1;
-                    break;
-                }
+            shown = found.unwrap_or(0);
+            if found.is_some() || left == 0 {
+                break;
             }
             seen.extend(all[ends].iter().map(|r| r.step.state.clone()));
             for step in again {
                 let last = &all[all.len() - 1];
-                let next = follow((m, &free), last, t, step, None, &mut cut);
+                let next = follow((m, &free), last, t, step, None, width, &mut cut);
                 if next.is_empty() {
                     let reason = reason(&free, last, step, cut);
                     return Err(format!("it cannot repeat forever with {reason}"));
@@ -99,6 +119,9 @@ pub fn real_run(m: &Model, t: &Trace, rule: Option<&Instance>) -> Result<Trace, 
                 left = left.saturating_sub(next.len());
                 all.push(next);
             }
+        }
+        for layer in all[steps.len()..].iter().rev() {
+            shown = layer[shown].before;
         }
     }
     let mut run = vec![];
@@ -125,13 +148,9 @@ fn follow(
     t: &Trace,
     step: &TraceStep,
     rule: Option<&Instance>,
+    width: usize,
     cut: &mut bool,
 ) -> Vec<Real> {
-    let ignored = m.settings.ignored();
-    let same = |a: &[Value], b: &[Value]| {
-        let mut both = (0..).zip(a.iter().zip(b));
-        both.all(|(i, (x, y))| x == y || ignored.contains(&i))
-    };
     let mut seen: HashSet<State> = HashSet::new();
     let mut next = vec![];
     for (before, real) in from.iter().enumerate() {
@@ -159,7 +178,7 @@ fn follow(
             else {
                 continue;
             };
-            if events != step.events || !same(&state, &step.state) {
+            if events != step.events || !same(m, &state, &step.state) {
                 continue;
             }
             let Some(why) = found(m, t, rule, here, &state, &events, progress) else {
@@ -177,9 +196,16 @@ fn follow(
         }
     }
     next.sort_by_key(|r| r.step.state != step.state);
-    *cut |= next.get(WIDTH).is_some();
-    next.truncate(WIDTH);
+    *cut |= next.get(width).is_some();
+    next.truncate(width);
     next
+}
+
+/// Whether two states differ only in ignored variables.
+fn same(m: &Model, a: &[Value], b: &[Value]) -> bool {
+    let ignored = m.settings.ignored();
+    let mut both = (0..).zip(a.iter().zip(b));
+    both.all(|(i, (x, y))| x == y || ignored.contains(&i))
 }
 
 /// Why none of the states `from` allows `step`.

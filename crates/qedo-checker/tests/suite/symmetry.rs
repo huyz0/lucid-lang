@@ -777,13 +777,10 @@ check:
     // Each round leads to 2, but no run is at 2 more than once.
     let text = model("var h: 0..3 = 0", "pick p from 1..2\n    h += p", "");
     assert!(text.contains(run) && text.contains(note), "{text}");
-    // Only a run that does not count can go on. It is the one that is shown.
+    // Only a run that stops counting can go on.
     let text = model("var h: 0..3 = 0", "pick p from 0..1\n    h += 1 - p", "");
-    assert!(
-        text.contains("    1. Up: n = 1\n") && !text.contains(note),
-        "{text}"
-    );
-    // So here, where it takes three rounds to tell.
+    assert!(text.contains(run) && !text.contains(note), "{text}");
+    // Only the second choice can go on, which takes three rounds to tell.
     let step = "pick p from 0..1\n    h = 2 if h in {1, 2} else h + (9 if p == 0 else 1)";
     let text = model("var h: 0..9 = 0", step, "");
     assert!(
@@ -907,4 +904,53 @@ check:
 ";
     let text = render(&qedo_checker::check(src).unwrap()[0]);
     assert!(text.contains("    1. Go: n = 1, h = 1\n"), "{text}");
+}
+
+/// The search takes initial states that differ only in ignored variables for
+/// one, but a real run can need another one of them.
+#[test]
+fn runs_from_other_initial_states() {
+    let src = "var n: 0..1 = 0
+var budget: 0..3 = any of [1, 3]
+action Up:
+    when n == 0
+    n = 1
+action Down:
+    when n == 1
+    n = 0
+    budget -= 1
+expect \"rule\": never (Down then Down)
+check:
+    ignore budget
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    assert!(
+        text.contains("    0. initial state: n = 0, budget = 3\n"),
+        "{text}"
+    );
+    assert!(text.contains("    4. Down: n = 0, budget = 1\n"), "{text}");
+    assert!(!text.contains("Note: `ignore`"), "{text}");
+}
+
+/// Values that grow without end take neither all memory nor much time.
+#[test]
+fn ignored_variables_that_grow() {
+    let start = std::time::Instant::now();
+    let src = "type Who = ana | ben
+var turn: Who = ana
+var served: set of int = {}
+var cost: int = 0
+action Serve(who: Who, c: 0..2):
+    turn = who
+    served = served | {len(served) + 1}
+    cost += c
+expect \"rule\": always eventually turn == ben
+check:
+    ignore served
+    ignore cost
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    assert!(text.contains("\"rule\" fails after"), "{text}");
+    assert!(!text.contains("Note: `ignore`"), "{text}");
+    assert!(start.elapsed().as_secs() < 30);
 }

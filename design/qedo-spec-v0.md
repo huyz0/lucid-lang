@@ -571,7 +571,7 @@ check:
 ```
 
 - `explore only where P` (TLC `CONSTRAINT`) keeps states where P is false but does not explore their successors, which makes models with growing logs or counters checkable. Results are marked as covering only that part of the state space.
-- `ignore x` treats states that differ only in `x` as the same (TLC `VIEW`). It is sound only if no property or guard depends on `x`; the checker warns when one does. It also says so if the run it shows is not possible with the values that `x` really has, for example because a list gets longer than its type allows. (Leaving `int in` does not count, since that ends only the search.)
+- `ignore x` treats states that differ only in `x` as the same (TLC `VIEW`). It is sound only if no property or guard depends on `x`; the checker warns when one does. It also says so if the run it shows is not possible with the values that `x` really has, for example because a list gets longer than its type allows. (Leaving `int in` does not count, since that ends only the search.) A run that repeats is followed for up to 1,000 rounds to see this.
 - The checker does not stop at the first violation: it reports one shortest counterexample per property and keeps checking the others.
 
 ### 8.2 Engines
