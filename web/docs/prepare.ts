@@ -28,7 +28,7 @@ const anchor = (title: string) =>
     .replace(/\s/g, "-");
 
 const listed = new Set(menu.flatMap(({ items }) => items));
-for (const { to } of [...pages, ...examples, ...language.parts])
+for (const { to } of [...pages.filter((page) => !page.hidden), ...examples, ...language.parts])
   if (!listed.has(`generated/${to}`)) throw Error(`The menu does not have ${to}`);
 
 const targets = new Map<string, string>(pages.map((page) => [page.from, page.to + ".md"]));
@@ -128,6 +128,7 @@ const write = (from: string, to: string, label: string, markdown: string) => {
     front({
       slug: "/" + to,
       sidebar_label: label,
+      displayed_sidebar: "docs",
       custom_edit_url: `${github}/edit/main/${from}`,
     }) + text,
   );

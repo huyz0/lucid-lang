@@ -116,6 +116,32 @@ assert.deepEqual(
   answers,
 );
 
+// The three ways to bind on the page about bindings give the same adapter.
+const bindings = readFileSync(join(here, "docs/generated/bindings.md"), "utf8");
+const three = bindings.slice(bindings.indexOf("## Three ways"), bindings.indexOf("## Finding"));
+const blocks = [...three.matchAll(/^```\w+\n([\s\S]*?)^```$/gm)].map((m) => m[1] ?? "");
+assert.equal(blocks.length, 4);
+const [code = "", annotated = "", comments = "", mapping = ""] = blocks;
+writeFileSync(join(folder, "shelf.go"), code);
+writeFileSync(join(folder, "jar.qed"), annotated);
+writeFileSync(join(folder, "plain.qed"), annotated.replace(/^ *@.*\n/gm, ""));
+writeFileSync(join(folder, "commented.go"), comments + code);
+writeFileSync(join(folder, "jar.attach.yaml"), mapping);
+const adapters = [
+  ["jar.qed"],
+  ["plain.qed", "commented.go"],
+  ["plain.qed", "--attach", "jar.attach.yaml"],
+].map((args) => {
+  const { status, stdout, stderr } = spawnSync(qedo, ["bind", ...args], {
+    cwd: folder,
+    encoding: "utf8",
+  });
+  assert.equal(status, 0, stderr);
+  return stdout;
+});
+assert.ok(adapters[0]?.includes("ShelfBinding"));
+assert.equal(new Set(adapters).size, 1);
+
 // Links to sections of the language reference still find them on its first page.
 const reference = readFileSync(join(here, "../../skills/qedo/references/language.md"), "utf8");
 const first = readFileSync(join(here, "docs/language.md"), "utf8");
@@ -210,6 +236,7 @@ try {
       "docs/views/",
       "docs/studio-guide/",
       "docs/local-studio/",
+      "docs/bindings/",
       "docs/implementation-bindings/",
     ]) {
       await page.goto(home + path, { waitUntil: "networkidle" });

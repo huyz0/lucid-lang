@@ -9,6 +9,8 @@ export interface Page {
   title?: string;
   /** Level 2 sections that matter only to people who work on Qedo. */
   omit?: string[];
+  /** Not in the menu: only links lead to it. */
+  hidden?: true;
 }
 /** A page with some level 2 sections of a file. Each section is on one page. */
 export interface Part {
@@ -125,10 +127,12 @@ export const pages: Page[] = [
     label: "Annotations",
     omit: ["Delivery plan"],
   },
+  { from: "design/bindings.md", to: "bindings", label: "Bindings" },
   {
     from: "design/implementation-bindings.md",
     to: "implementation-bindings",
     label: "Bindings in depth",
+    hidden: true,
   },
   { from: "design/flow-format.md", to: "flow-format", label: "Code proofs and new languages" },
   { from: "CHANGELOG.md", to: "changes", label: "Changes" },
@@ -301,9 +305,9 @@ export const menu = [
       "generated/real-code",
       "generated/views",
       "command-line",
+      "generated/bindings",
       "generated/native-annotations",
       "generated/attached-models",
-      "generated/implementation-bindings",
       "generated/go",
       "generated/jvm",
       "generated/rust",

@@ -1,7 +1,8 @@
 # Attached models
 
 Map a standalone model to an existing testable API. The mapping lives beside
-the model or in its opening comments. Neither command edits application files.
+the model or in its opening comments. Neither command edits application files. [Bindings](bindings.md) compares this
+with the other ways to bind, and says what the code may look like.
 
 ## Try the bank example
 
@@ -23,7 +24,7 @@ cargo test -p qedo-trace --test bank
 The example compares the generated adapter with the one compiled by the Rust
 bank suite. The suite exercises a correct bank, a faulty guard and incorrect
 refusals. For your application, compile the generated adapter in the test
-module and supply a fresh instance through the [native runner](implementation-bindings.md#phase-2--compilation).
+module and supply a fresh instance through the [native runner](bindings.md#adapters).
 Generating an adapter alone does not execute tests or prove correctness.
 
 ## Keep the mapping with the model
@@ -50,7 +51,7 @@ comment prefixes. Choose one format. Providing both is an error. Existing
 Both commands print to stdout without `-o`. `qedo attach -o` never replaces a file,
 because you may have edited the mapping. `qedo bind -o` replaces an adapter that it
 wrote before, but no other file. See
-[Build integration](implementation-bindings.md#build-integration-and-diagnostics)
+[Build integration](bindings.md#keeping-an-adapter-up-to-date)
 for checking in CI that an adapter is up to date.
 
 ## Mapping rules
@@ -64,7 +65,7 @@ for checking in CI that an adapter is up to date.
   snapshot order. Check this order before running tests.
 * Discovery leaves out `reset` and `observe` if the type has no methods of those names, or
   several, if the parameters of `reset` do not have the names of the variables, or if `observe` returns nothing.
-  The adapter then [reads the fields](implementation-bindings.md#state). To use a single method with other parameters, name it. Write
+  The adapter then [reads the fields](bindings.md#state). To use a single method with other parameters, name it. Write
   `field.now: helping` for a field with another name, and `ignore: helped` for
   variables that tests should not compare. Proofs and checkpoints need both
   methods and every variable.
@@ -77,8 +78,8 @@ for checking in CI that an adapter is up to date.
   and multi-file declarations require a simpler test-facing API. The compiler
   checks signatures and visibility. The test suite owns construction, dependency
   setup and cleanup. An API with
-  [results that do not tell a refusal](implementation-bindings.md#refusals)
-  may require a test fixture. See the [binding contract](implementation-bindings.md#phase-1--contract).
+  [results that do not tell a refusal](bindings.md#refusals)
+  may require a test fixture. See the [binding contract](bindings.md#three-ways-to-bind).
 
 ## Release plan
 

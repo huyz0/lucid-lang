@@ -21,7 +21,7 @@ Often it does, just as it is. Qedo makes a new object for each test, calls its m
 | “Can this happen? Do it.” | A method for each action. When it refuses, it says so: it returns `false` or an error, or throws an exception. |
 | “How do you look now?”    | A field or a getter for each variable of the model, such as `cookies` or `getCookies()`                        |
 
-A new object must start the way the model starts. If the model can start in several ways, your code also needs [a method that puts it in a given state](../generated/implementation-bindings.md#state).
+A new object must start the way the model starts. If the model can start in several ways, your code also needs [a method that puts it in a given state](../generated/bindings.md#state).
 
 The code can be in Go, Rust, TypeScript, Java or Kotlin.
 
@@ -243,7 +243,7 @@ class Jar {
 
 `take` gets the number of the kid who asks, because its parameter is called `kid`, like the actor. This jar treats all kids alike, so it could leave that parameter out.
 
-This `take` answers `true` or `false`. Other ways to say no work too, such as an `error` in Go, a `Result` in Rust or an exception. [Refusals](../generated/implementation-bindings.md#refusals) lists them all.
+This `take` answers `true` or `false`. Other ways to say no work too, such as an `error` in Go, a `Result` in Rust or an exception. [Refusals](../generated/bindings.md#refusals) lists them all.
 
 ## Bind them
 
@@ -324,16 +324,16 @@ var cookies: 0..3 = 3
 
 The adapter is named after the type, so it is now called `ShelfBinding` (in Java `JavaShelfBinding`, in Kotlin `KotlinShelfBinding`). Use that name in your test too.
 
-[Native annotations](../generated/native-annotations.md#syntax) lists them all.
+[Native annotations](../generated/native-annotations.md#syntax) lists them all, and [Bindings](../generated/bindings.md) has every rule.
 
 ## Two other ways
 
 Annotations in the model are the best start, because everything is in one file and your code needs no comments. There are two other ways:
 
-| Way                                                                               | Choose it when                                                                     |
-| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| [Comments in the code](../generated/implementation-bindings.md#phase-1--contract) | The people who change the code should see the link to the model right there        |
-| [A separate file](../generated/attached-models.md)                                | You may change neither the model nor the code, for example because others own them |
+| Way                                                                 | Choose it when                                                                     |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| [Comments in the code](../generated/bindings.md#three-ways-to-bind) | The people who change the code should see the link to the model right there        |
+| [A separate file](../generated/attached-models.md)                  | You may change neither the model nor the code, for example because others own them |
 
 Use one way for a model, not two.
 

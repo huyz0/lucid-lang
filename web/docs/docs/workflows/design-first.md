@@ -34,7 +34,7 @@ It is cheaper to move a wall on the plan than in the house.
 
 6. **Now write the code,** with the names of the model. An action `take` becomes a method `take`.
 
-7. **[Bind it](../connect/bind.mdx) and [generate tests](../connect/generate-tests.mdx).** They tell you whether you built what you designed. This doesn’t work yet for a model with messages or a `process`. For those, [check the logs](../connect/logs.mdx) instead.
+7. **[Bind it](../connect/bind.mdx) and [generate tests](../connect/generate-tests.mdx).** They tell you whether you built what you designed. This doesn’t work yet for a model with messages, a `process` or a `var` inside an actor. For those, [check the logs](../connect/logs.mdx) instead.
 
 8. **[Keep it checked in CI](ci.md).** When the design changes, change the model first, and let the tests show you what to change in the code.
 
