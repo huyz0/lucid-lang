@@ -11,7 +11,10 @@ impl Host {
     /// Reads a type from the files that can declare it. `None` if they do not.
     pub fn find(lang: &str, code: &[&str], name: &str) -> Result<Option<Self>, String> {
         let mut files = Vec::new();
-        let mut names = Names::default();
+        let mut names = Names {
+            go: lang == "go",
+            ..Names::default()
+        };
         for src in code {
             let tree = project::parse(lang, src)?;
             each(tree.root_node(), &mut |n| names.add(n, src));
@@ -169,11 +172,12 @@ fn generic(ty: &str) -> (&str, Vec<&str>) {
 /// Types that the files declare by naming other types.
 #[derive(Default)]
 struct Names {
+    go: bool,
     /// Other names for a type. `None` if one name stands for several.
     same: BTreeMap<String, Option<String>>,
     /// Rust: names for `Result<T, …>` and `Option<T>` whose first parameter is
-    /// that `T`.
-    wraps: BTreeMap<String, String>,
+    /// that `T`, and what `T` is if it is left out.
+    wraps: BTreeMap<String, (String, Option<String>)>,
     /// What a type can hold: the target of an alias, the type that a type of Go
     /// is made from, or the types that an interface of Go embeds. Fields of
     /// structs are data and not here.
@@ -225,10 +229,15 @@ impl Names {
         if let Some(list) = &parameters {
             // `type Result<T> = std::result::Result<T, Full>`
             let first = split(&list[1..list.len() - 1], ',')[0];
-            let first = first.split([':', '=']).next().unwrap_or_default();
+            let (first, default) = match split(first, '=').as_slice() {
+                [first, default] => (*first, Some((*default).to_owned())),
+                _ => (first, None),
+            };
+            let first = first.split(':').next().unwrap_or_default();
             let (wrapper, args) = generic(&target);
             if args.first() == Some(&first) && matches!(last(wrapper), "Result" | "Option") {
-                self.wraps.insert(name.to_owned(), last(wrapper).to_owned());
+                let wrapper = last(wrapper).to_owned();
+                self.wraps.insert(name.to_owned(), (wrapper, default));
                 return;
             }
         }
@@ -258,7 +267,7 @@ impl Names {
     }
 
     /// Whether a value of this type of Go or Rust can hold a yes or no, or an
-    /// error, at any depth. Lists of them are data.
+    /// error, at any depth. Lists of them and functions are data.
     fn answers(&self, ty: &str) -> bool {
         self.holds_answer(ty, &mut Vec::new())
     }
@@ -267,6 +276,7 @@ impl Names {
         let data = [
             "[]",
             "map[",
+            "func(",
             "Vec<",
             "VecDeque<",
             "HashMap<",
@@ -279,7 +289,13 @@ impl Names {
         }
         ty.split(|c: char| !c.is_alphanumeric() && c != '_')
             .any(|word| {
-                if matches!(word, "bool" | "error" | "Result" | "Option") {
+                let answer = match word {
+                    "bool" => true,
+                    "error" => self.go,
+                    "Result" | "Option" => !self.go,
+                    _ => false,
+                };
+                if answer {
                     return true;
                 }
                 if seen.contains(&word) {
@@ -327,6 +343,23 @@ fn method(lang: &str, n: Node, src: &str, host: &str, names: &Names) -> Option<(
     // TypeScript: a property that holds a function.
     let property = matches!(n.kind(), "public_field_definition" | "property_signature");
     let function = if property { held(n) } else { Some(n) };
+    if let (None, Some(ty)) = (function, n.child_by_field_name("type")) {
+        // Parentheses or another name can hide the type of the function.
+        let written = text(ty, src);
+        let written = written.trim_start_matches(':');
+        let ty = names.resolve(written);
+        if ty != written {
+            let plain = format!("interface {host} {{ {called}: {ty} }}");
+            let tree = project::parse(lang, &plain).ok()?;
+            let mut found = None;
+            each(tree.root_node(), &mut |n| {
+                found = found
+                    .take()
+                    .or_else(|| method(lang, n, &plain, host, names));
+            });
+            return found;
+        }
+    }
     let result = function.and_then(|f| f.child_by_field_name("return_type"));
     let gives = match lang {
         "go" => go(n.child_by_field_name("result"), src, names),
@@ -373,8 +406,6 @@ fn method(lang: &str, n: Node, src: &str, host: &str, names: &Names) -> Option<(
             }
             if has("*") {
                 Gives::Other("a generator".to_owned())
-            } else if let (None, Some(ty)) = (function, n.child_by_field_name("type")) {
-                Gives::Other(text(ty, src).trim_start_matches(':').to_owned())
             } else {
                 result.map_or(Gives::Undeclared, |ty| {
                     typescript(text(ty, src).trim_start_matches(':'), names)
@@ -613,9 +644,10 @@ fn rust(ty: &str, names: &Names) -> Gives {
     let other = || Gives::Other(ty.to_owned());
     let resolved = names.resolve(ty);
     let (name, args) = generic(&resolved);
-    let value = args.first().map_or(String::new(), |ty| names.resolve(ty));
-    let wrapper = names.wraps.get(local(name)).map(String::as_str);
-    match wrapper.unwrap_or(last(name)) {
+    let wrapper = names.wraps.get(local(name));
+    let default = wrapper.and_then(|(_, default)| default.as_deref());
+    let value = names.resolve(args.first().copied().or(default).unwrap_or_default());
+    match wrapper.map_or(last(name), |(wrapper, _)| wrapper) {
         // One that the files declare in another way can hold anything.
         "Result" | "Option" if wrapper.is_none() && names.same.contains_key(local(name)) => other(),
         "Result" if value == "bool" => Gives::ResultBool,
@@ -1085,6 +1117,21 @@ mod tests {
                 "Maybe<u8>",
                 Gives::Option("u8".into()),
             ),
+            (
+                "type Result<T = ()> = std::result::Result<T, Full>;",
+                "Result",
+                Gives::Result(None),
+            ),
+            (
+                "type Result<T = bool> = std::result::Result<T, Full>;",
+                "Result",
+                Gives::ResultBool,
+            ),
+            (
+                "type Result<T> = std::result::Result<T, Full>;",
+                "Result",
+                other("Result"),
+            ),
             // Not the one that the files declare.
             (odd, "std::result::Result<(), Full>", Gives::Result(None)),
         ] {
@@ -1134,7 +1181,7 @@ mod tests {
         let go = |result: &str| {
             let types = "package a\ntype Failure interface{ error }\ntype Short bool\n\
                          type Order interface{ Save() error }\ntype Coin struct{ ok bool }\n\
-                         type Loop []Loop\ntype Round Trip\ntype Trip Round\n";
+                         type Loop []Loop\ntype Undo func() error\ntype Result struct{ ok bool }\ntype Round Trip\ntype Trip Round\n";
             let src = format!("{types}type A interface {{ a() {result} }}");
             gives("go", &src).remove(0).1
         };
@@ -1147,7 +1194,18 @@ mod tests {
         ] {
             assert_eq!(go(result), other(result));
         }
-        for value in ["Order", "Coin", "*Coin", "Loop", "Round", "map[string]bool"] {
+        for value in [
+            "Order",
+            "Coin",
+            "*Coin",
+            "Result",
+            "*sql.Result",
+            "Undo",
+            "func()error",
+            "Loop",
+            "Round",
+            "map[string]bool",
+        ] {
             assert_eq!(
                 go(&format!("({value}, error)")),
                 Gives::Error(all(&[value]))
@@ -1177,6 +1235,12 @@ mod tests {
             ("ts", "type A = { m(): void }", false),
             ("ts", "type A = B & { m: () => void }", false),
             ("ts", "class A {} interface A { m(): void }", false),
+            ("ts", "interface A { m: ((n: number) => void) }", false),
+            (
+                "ts",
+                "type Put = Take; type Take = (n: number) => void; class A { m: Put = f }",
+                false,
+            ),
         ] {
             let host = Host::find(lang, &[src], "A").unwrap().expect(src);
             assert_eq!(host.is_struct, is_struct, "{src}");
@@ -1194,7 +1258,9 @@ mod tests {
             method.gives
         };
         assert_eq!(gives("m = later(f);"), Gives::Undeclared);
-        assert_eq!(gives("m: Put = f;"), other("Put"));
+        assert_eq!(gives("m: Put = f;"), Gives::Undeclared);
+        assert_eq!(gives("m: { (n: number): void } = f;"), Gives::Undeclared);
+        assert_eq!(gives("m: (Put | string)[] = f;"), Gives::Undeclared);
     }
 
     #[test]

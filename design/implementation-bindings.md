@@ -43,8 +43,9 @@ Use a small typed facade for domain conversions or nonstandard signatures.
 
 A generated test also takes steps that the model does not allow, and the code
 must refuse those. `qedo bind` reads from the declaration of a method how it says no.
-It looks for the type and its methods in the file that you name, or in the files that
-the annotations of the model name. In Go it reads every file of the package.
+It looks for the type and its methods in one file: the one that you name, or the one
+with the type that the annotations of the model lead to. In Go it reads every file of
+the package.
 
 | Language | Result of the method | The code refused if |
 | --- | --- | --- |
