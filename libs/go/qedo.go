@@ -108,7 +108,8 @@ type Tracer struct {
 func NewTracer(sink Sink) *Tracer { return &Tracer{sink: sink} }
 
 // WithRun returns a tracer that marks every event with a run name, so one
-// log can hold several runs. It shares the sink but counts on its own.
+// log can hold several runs. It shares the sink but counts on its own: make
+// one per run and share it.
 func (t *Tracer) WithRun(run string) *Tracer {
 	return &Tracer{sink: t.sink, run: run, checkpoint: t.checkpoint}
 }

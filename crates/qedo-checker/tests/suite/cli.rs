@@ -382,8 +382,9 @@ fn verify_exit_codes() {
         out,
         "Bank: 1 run checked, all conform to the model\n  ✓ the run conforms (1 event)\n"
     );
-    let (code, out, _) = qedo(&["verify", "../../examples/bank.qed", good.path(), bad.path()]);
+    let (code, out, err) = qedo(&["verify", "../../examples/bank.qed", good.path(), bad.path()]);
     assert_eq!(code, 1);
+    assert_eq!(err, "note: events without `seq` are in several files, so they are checked in the order in which the files are given\n");
     assert!(
         out.contains(&format!("does not conform at {} line 1", bad.path())),
         "{out}"
@@ -451,6 +452,22 @@ fn verify_errors() {
             "{} line 2: `qedo` must be an object or a string holding one\n",
             broken.path()
         )
+    );
+    // Two logs of tracers that both count from 0, without a run name.
+    let numbered = GOOD.replace("\"state\"", "\"seq\":0,\"state\"");
+    let (one, two) = (
+        TempFile::new("one.log", &numbered),
+        TempFile::new("two.log", &format!("text\n{numbered}")),
+    );
+    let (code, out, err) = qedo(&["verify", "../../examples/bank.qed", one.path(), two.path()]);
+    assert_eq!((code, out.as_str()), (2, ""));
+    assert!(
+        err.starts_with(&format!(
+            "{} line 1 and {} line 2: the order of these events is unknown: both have `seq` 0.",
+            one.path(),
+            two.path()
+        )),
+        "{err}"
     );
     let (code, _, err) = qedo(&["verify", "../../examples/bank.qed", "no-such.log"]);
     assert_eq!(code, 2);

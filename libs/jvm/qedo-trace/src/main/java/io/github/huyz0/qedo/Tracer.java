@@ -29,7 +29,10 @@ public final class Tracer {
     this.run = run;
   }
 
-  /** A tracer that marks every event with a run name, so one log can hold several runs. */
+  /**
+   * A tracer that marks every event with a run name, so one log can hold several runs. It counts on
+   * its own: make one per run and share it.
+   */
   public Tracer withRun(String run) {
     return new Tracer(sink, run, checkpoint);
   }

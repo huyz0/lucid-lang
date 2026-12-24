@@ -13,7 +13,7 @@ val tracer = Tracer(Sinks.slf4j(LoggerFactory.getLogger("qedo")))
 tracer.step("transfer").actor("Teller", 1).set("alice", alice).set("bob", bob).emit()
 ```
 
-Emit the event after the step's last write and before releasing the lock that protects the state. Later, two events can swap: a correct run may fail, and a mistake may pass.
+Emit the event after the step's last write and before releasing the lock that protects the state. Later, two events can swap: a correct run may fail, and a mistake may pass. Create one tracer per run and share it: two tracers give equal numbers, which `qedo verify` refuses.
 
 The SLF4J sink logs each event with a `qedo` key-value pair; with a JSON encoder (logstash-logback-encoder, Log4j2 JsonTemplateLayout) it lands in your normal logs. `Sinks.jsonLines(out)` and `Sinks.memory()` need no logger. Sets, maps, lists, records and enums encode as the model's values. SLF4J and JUnit are optional dependencies.
 

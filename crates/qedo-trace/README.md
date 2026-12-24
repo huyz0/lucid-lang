@@ -19,7 +19,7 @@ tracer
     .emit();
 ```
 
-Emit the event after the step's last write and before releasing the lock that protects the state. Later, two events can swap: a correct run may fail, and a mistake may pass.
+Emit the event after the step's last write and before releasing the lock that protects the state. Later, two events can swap: a correct run may fail, and a mistake may pass. Create one tracer per run and share it: two tracers give equal numbers, which `qedo verify` refuses.
 
 With `tracing-subscriber`'s JSON formatter each event is one JSON line with a `qedo` field, which `qedo verify` finds among your other logs. Other sinks: `JsonLines` (any `Write`), `Memory` (tests), or implement `Sink`. Values are anything `serde` can serialize; `HashSet` and `BTreeSet` become arrays.
 

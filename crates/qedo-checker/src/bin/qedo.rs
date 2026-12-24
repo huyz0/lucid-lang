@@ -442,7 +442,19 @@ fn verify_cmd(rest: &[String]) -> ExitCode {
         gap,
         ..Default::default()
     };
-    let runs = events::runs(all);
+    let runs = match events::runs(all) {
+        Ok(runs) => runs,
+        Err(e) => {
+            let [first, second] = e
+                .places
+                .map(|(file, line)| format!("{} line {line}", logs[file]));
+            eprintln!("{first} and {second}: {}", e.message);
+            return ExitCode::from(2);
+        }
+    };
+    if events::ordered_by_files(&runs) {
+        eprintln!("note: events without `seq` are in several files, so they are checked in the order in which the files are given");
+    }
     #[cfg(not(target_family = "wasm"))]
     let export = args.value("--studio").map(|path| (path, runs.clone()));
     let results = match verify::verify(&m, runs, &opts) {
