@@ -1,0 +1,38 @@
+# A part of a value from a constant set is changed as long as the whole value stays
+# in the set.
+model "Parts of values from a constant set"
+type Cfg = { lo: 0..3, hi: 0..3 }
+const S = {Cfg { lo: 0, hi: 1 }, Cfg { lo: 1, hi: 1 }}
+const T = {(0, 1), (1, 1), (1, 2)}
+type R = { s: S, t: T }
+var r: R = R { s: Cfg { lo: 0, hi: 1 }, t: (0, 1) }
+var o: S or none = none
+var l: list of T max 2 = [(0, 1)]
+actor A count 2:
+    var y: T = (0, 1)
+    action Own:
+        when y[0] == 0
+        y[0] = 1
+    action Up:
+        when y == (1, 1)
+        y[1] += 1
+action R1:
+    when r.s.lo == 0
+    r.s.lo += 1
+action R2:
+    when r.t[0] == 0
+    r.t[0] += 1
+action L:
+    l[0][0] = 1
+action O:
+    o = Cfg { lo: 0, hi: 1 }
+action O2:
+    when o != none
+    o.lo = 1
+action Other:
+    when A[1].y[0] == 1
+    A[1].y[0] = 1
+expect "in": always r.s in S and r.t in T and (o == none or o in S) and (all a in A: A[a].y in T)
+expect "up": possible all a in A: A[a].y == (1, 2)
+check:
+    deadlock off

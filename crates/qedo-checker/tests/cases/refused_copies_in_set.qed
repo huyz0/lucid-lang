@@ -1,0 +1,33 @@
+# A copy of `actor A in W` goes into a set of copies as itself, and into a set of
+# elements of `W` as its element, also inside other values.
+model "Copies in values from a constant set"
+const W = {red, blue}
+actor A in W
+type Cfg = { who: W, n: 0..1 }
+const S = {Cfg { who: red, n: 0 }, Cfg { who: blue, n: 0 }}
+const C = {A[red], A[blue]}
+const Marks = {{red: 0, blue: 0}, {red: 1, blue: 0}}
+const Q = {[red], [blue], []}
+const U = {{red}, {blue}, {red, blue}}
+var x: S = Cfg { who: red, n: 0 }
+var c: C = A[red]
+var m: Marks = {red: 0, blue: 0}
+var q: Q = []
+var u: U = {red}
+action D:
+    x.who = A[blue]
+action E:
+    c = A[blue]
+action F:
+    m[A[red]] = 1
+action G:
+    q = [A[blue]]
+action H:
+    when q != []
+    q[0] = A[red]
+action I:
+    u = {A[red], A[blue]}
+action J:
+    x = Cfg { who: A[blue], n: 0 }
+check:
+    deadlock off

@@ -245,6 +245,11 @@ impl Ty {
             (Ty::Actor { .. }, v) => v,
             (Ty::Optional(_), Value::None) => Value::None,
             (Ty::Optional(t), v) => t.coerce(v, key),
+            // The set itself says whether it holds copies or their elements.
+            (Ty::OneOf(s), v) if s.contains(&v) => v,
+            (Ty::OneOf(s), v) => Some(with_keys(&v, key))
+                .filter(|k| s.contains(k))
+                .unwrap_or(v),
             (_, Value::Actor(a, c)) => match key(a, c) {
                 Some(k) => k,
                 None => Value::Actor(a, c),
@@ -325,6 +330,26 @@ impl Ty {
             Ty::Optional(t) => format!("{} or none", t.show(n)),
             Ty::Actor { actor, .. } => n.actor_name(*actor).to_string(),
         }
+    }
+}
+
+/// `v` with every copy of an `actor A in S` as its element of `S`. The fields of
+/// a message or variant are right already, from where it was written.
+fn with_keys(v: &Value, key: &dyn Fn(u32, u32) -> Option<Value>) -> Value {
+    let all = |xs: &[Value]| xs.iter().map(|x| with_keys(x, key)).collect();
+    match v {
+        Value::Actor(a, c) => key(*a, *c).unwrap_or_else(|| v.clone()),
+        Value::Tuple(xs) => Value::tuple(all(xs)),
+        Value::List(xs) => Value::list(all(xs)),
+        Value::Set(xs) => Value::set(xs.iter().map(|x| with_keys(x, key))),
+        Value::Map(m) => Value::map(
+            m.iter()
+                .map(|(k, x)| (with_keys(k, key), with_keys(x, key))),
+        ),
+        Value::Record(fs) => Value::Record(Arc::new(
+            fs.iter().map(|(f, x)| (*f, with_keys(x, key))).collect(),
+        )),
+        _ => v.clone(),
     }
 }
 

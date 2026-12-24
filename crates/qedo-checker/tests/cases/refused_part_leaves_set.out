@@ -1,0 +1,6 @@
+Checking "A part that leaves a constant set"
+  ✗ no runtime errors fails after 0 steps:
+    0. initial state: x = { lo: 0, hi: 1 }
+    Change tried a step and hit an error: `x` would become { lo: 3, hi: 1 }; its type is {3, { lo: 0, hi: 1 }}
+1 reachable state, 0 steps, longest shortest path 0.
+Never happened: Change.

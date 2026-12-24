@@ -1,0 +1,34 @@
+# The same as `refused_copies_in_set`, without what the export to TLA+ refuses.
+model "Copies and elements in sets"
+
+const W = {red, blue}
+actor A in W:
+    var n: 0..1 = 0
+
+const Copies = {(A[red], 1), (A[blue], 1)}
+const Elements = {(red, 1), (blue, 1)}
+const Bare = {A[red], A[blue]}
+var x: Copies = (A[red], 1)
+var y: Elements = (red, 1)
+var z: Bare = A[red]
+
+action Count:
+    x[0].n = 1
+
+action Copy:
+    x[0] = A[blue]
+
+action Element:
+    y[0] = A[blue]
+
+action Whole:
+    y = (A[red], 1)
+
+action One:
+    z = A[blue]
+
+expect "both count": possible A[red].n == 1 and A[blue].n == 1
+expect "in the sets": always x in Copies and y in Elements and z in Bare
+
+check:
+    deadlock off

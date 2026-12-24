@@ -253,6 +253,25 @@ fn env<'a>(r: &'a Run<'a>, state: St<'a>) -> Env<'a> {
     }
 }
 
+/// The part of a variable that a path leads to.
+fn part_at(
+    en: &Env,
+    slot: usize,
+    path: &[PathStep],
+    keys: &[Option<Value>],
+    span: Span,
+) -> R<Value> {
+    let mut cur = en.state[slot].clone();
+    for (p, k) in path.iter().zip(keys) {
+        cur = match (p, k) {
+            (PathStep::Index(_), Some(k)) => eval::index(en, &cur, k, span)?,
+            (PathStep::Field(f), _) => eval::field(en, &cur, *f, span)?,
+            _ => cur,
+        };
+    }
+    Ok(cur)
+}
+
 fn key_fn(m: &Model) -> impl Fn(u32, u32) -> Option<Value> + '_ {
     move |a, c| {
         m.actors[a as usize]
@@ -1140,147 +1159,15 @@ impl Run<'_> {
         Ok(found)
     }
 
-    fn assign(&self, w: &mut Work, target: &LVal, op: AssignOp, value: &E) -> R<()> {
-        let span = target.span;
-        let start = self.root(w, &target.root, span)?;
-        // Keys along the path are evaluated before anything changes.
-        let mut keys = Vec::with_capacity(target.path.len());
-        for p in &target.path {
-            keys.push(match p {
-                PathStep::Index(e) => Some(eval(&env(self, st!(w)), e, &mut w.frame)?),
-                PathStep::Field(_) => None,
-            });
-        }
-        let mut v = eval(&env(self, st!(w)), value, &mut w.frame)?;
-        let (mut path, mut keys) = (target.path.as_slice(), keys.as_slice());
-        let mut found = match start {
-            Start::Slot(slot, name) => Some((slot, name)),
-            Start::Value(_) => None,
-        };
-        let mut through = matches!(target.root, Root::ActorVar(..)) && found.is_some();
-        if path.iter().any(|p| matches!(p, PathStep::Field(_))) {
-            let en = env(self, st!(w));
-            if let Some((slot, n)) = self.through_copies(&en, start, path, keys, span)? {
-                through = true;
-                found = Some((slot, &self.m.slots[slot].name));
-                (path, keys) = (&path[n..], &keys[n..]);
-            }
-        }
-        if self.monitor && through {
-            return Err(EvalError::new(
-                span,
-                "a monitor may read the model's variables but not change them",
-            ));
-        }
-        let Some((slot, name)) = found else {
-            return Err(EvalError::new(span, "only variables can be assigned"));
-        };
-        let mut ty: &Ty = &self.m.slots[slot].ty;
-        // Render only the path leading up to a diagnostic.
-        let shown_name = |len| {
-            use std::fmt::Write;
-            let mut text = name.to_owned();
-            for (p, k) in path.iter().zip(keys).take(len) {
-                match (p, k) {
-                    (PathStep::Index(_), Some(k)) => write!(text, "[{}]", self.m.show(k)).unwrap(),
-                    (PathStep::Field(f), _) => write!(text, ".{}", self.m.syms.name(*f)).unwrap(),
-                    _ => {}
-                }
-            }
-            text
-        };
-        for (i, (p, k)) in path.iter().zip(keys).enumerate() {
-            while let Ty::Optional(t) = ty {
-                ty = t;
-            }
-            match (p, k) {
-                (PathStep::Index(_), Some(k)) => {
-                    ty = match ty {
-                        Ty::Map(_, t) | Ty::List(t, _) => t,
-                        Ty::Tuple(ts) => match k {
-                            Value::Int(i) if *i >= 0 && (*i as usize) < ts.len() => {
-                                &ts[*i as usize]
-                            }
-                            _ => {
-                                return Err(EvalError::new(
-                                    span,
-                                    format!(
-                                        "position {} is outside a tuple of length {}",
-                                        self.m.show(k),
-                                        ts.len()
-                                    ),
-                                ))
-                            }
-                        },
-                        _ => ty,
-                    };
-                }
-                (PathStep::Field(f), _) => {
-                    ty = match ty {
-                        Ty::Record(fs) => match fs.iter().find(|(s, _)| s == f) {
-                            Some((_, t)) => t,
-                            None => {
-                                return Err(EvalError::new(
-                                    span,
-                                    format!(
-                                        "`{}` has no field `{}`",
-                                        shown_name(i),
-                                        self.m.syms.name(*f)
-                                    ),
-                                ))
-                            }
-                        },
-                        Ty::OneOf(_) => ty,
-                        _ => {
-                            return Err(EvalError::new(
-                                span,
-                                format!(
-                                    "`{}` has no field that can be changed on its own",
-                                    shown_name(i)
-                                ),
-                            ))
-                        }
-                    };
-                }
-                _ => {}
-            }
-        }
-        if op != AssignOp::Set {
-            let cur = {
-                let mut cur = st!(w)[slot].clone();
-                let en = env(self, st!(w));
-                for (p, k) in path.iter().zip(keys) {
-                    cur = match (p, k) {
-                        (PathStep::Index(_), Some(k)) => eval::index(&en, &cur, k, span)?,
-                        (PathStep::Field(f), _) => eval::field(&en, &cur, *f, span)?,
-                        _ => cur,
-                    };
-                }
-                cur
-            };
-            let en = env(self, st!(w));
-            let a = as_int(&en, &cur, span)?;
-            let b = as_int(&en, &v, value.span)?;
-            let r = if op == AssignOp::Add {
-                a.checked_add(b)
-            } else {
-                a.checked_sub(b)
-            };
-            v = Value::Int(r.ok_or_else(|| EvalError::new(span, "the number is too large"))?);
-        }
-        let v = ty.coerce(v, &key_fn(self.m));
-        if let Err(misfit) = ty.check(&v, self.int_bound) {
-            return Err(EvalError {
-                message: format!(
-                    "`{}` would become {}; its type is {}",
-                    shown_name(path.len()),
-                    self.m.show(&v),
-                    ty.show(self.m)
-                ),
-                span,
-                int_bound: misfit == Misfit::IntBound,
-            });
-        }
+    /// The part of a variable that a path leads to, to change it.
+    fn place<'w>(
+        &self,
+        w: &'w mut Work,
+        slot: usize,
+        path: &[PathStep],
+        keys: &[Option<Value>],
+        span: Span,
+    ) -> R<&'w mut Value> {
         let mut place = w.slot_mut(slot);
         for (p, k) in path.iter().zip(keys) {
             let kind = eval::sequence(place);
@@ -1350,7 +1237,155 @@ impl Run<'_> {
                 }
             };
         }
-        *place = v;
+        Ok(place)
+    }
+
+    fn assign(&self, w: &mut Work, target: &LVal, op: AssignOp, value: &E) -> R<()> {
+        let span = target.span;
+        let start = self.root(w, &target.root, span)?;
+        // Keys along the path are evaluated before anything changes.
+        let mut keys = Vec::with_capacity(target.path.len());
+        for p in &target.path {
+            keys.push(match p {
+                PathStep::Index(e) => Some(eval(&env(self, st!(w)), e, &mut w.frame)?),
+                PathStep::Field(_) => None,
+            });
+        }
+        let mut v = eval(&env(self, st!(w)), value, &mut w.frame)?;
+        let (mut path, mut keys) = (target.path.as_slice(), keys.as_slice());
+        let mut found = match start {
+            Start::Slot(slot, name) => Some((slot, name)),
+            Start::Value(_) => None,
+        };
+        let mut through = matches!(target.root, Root::ActorVar(..)) && found.is_some();
+        if path.iter().any(|p| matches!(p, PathStep::Field(_))) {
+            let en = env(self, st!(w));
+            if let Some((slot, n)) = self.through_copies(&en, start, path, keys, span)? {
+                through = true;
+                found = Some((slot, &self.m.slots[slot].name));
+                (path, keys) = (&path[n..], &keys[n..]);
+            }
+        }
+        if self.monitor && through {
+            return Err(EvalError::new(
+                span,
+                "a monitor may read the model's variables but not change them",
+            ));
+        }
+        let Some((slot, name)) = found else {
+            return Err(EvalError::new(span, "only variables can be assigned"));
+        };
+        let mut ty: &Ty = &self.m.slots[slot].ty;
+        // Render only the path leading up to a diagnostic.
+        let shown_name = |len| {
+            use std::fmt::Write;
+            let mut text = name.to_owned();
+            for (p, k) in path.iter().zip(keys).take(len) {
+                match (p, k) {
+                    (PathStep::Index(_), Some(k)) => write!(text, "[{}]", self.m.show(k)).unwrap(),
+                    (PathStep::Field(f), _) => write!(text, ".{}", self.m.syms.name(*f)).unwrap(),
+                    _ => {}
+                }
+            }
+            text
+        };
+        // A part of a value from a constant set has no type of its own: the
+        // whole value, found after this many steps, must be in the set.
+        let mut whole = None;
+        for (i, (p, k)) in path.iter().zip(keys).enumerate() {
+            while let Ty::Optional(t) = ty {
+                ty = t;
+            }
+            if let Ty::OneOf(_) = ty {
+                whole = Some(i);
+                break;
+            }
+            match (p, k) {
+                (PathStep::Index(_), Some(k)) => {
+                    ty = match ty {
+                        Ty::Map(_, t) | Ty::List(t, _) => t,
+                        Ty::Tuple(ts) => match k {
+                            Value::Int(i) if *i >= 0 && (*i as usize) < ts.len() => {
+                                &ts[*i as usize]
+                            }
+                            _ => {
+                                return Err(EvalError::new(
+                                    span,
+                                    format!(
+                                        "position {} is outside a tuple of length {}",
+                                        self.m.show(k),
+                                        ts.len()
+                                    ),
+                                ))
+                            }
+                        },
+                        _ => ty,
+                    };
+                }
+                (PathStep::Field(f), _) => {
+                    ty = match ty {
+                        Ty::Record(fs) => match fs.iter().find(|(s, _)| s == f) {
+                            Some((_, t)) => t,
+                            None => {
+                                return Err(EvalError::new(
+                                    span,
+                                    format!(
+                                        "`{}` has no field `{}`",
+                                        shown_name(i),
+                                        self.m.syms.name(*f)
+                                    ),
+                                ))
+                            }
+                        },
+                        _ => {
+                            return Err(EvalError::new(
+                                span,
+                                format!(
+                                    "`{}` has no field that can be changed on its own",
+                                    shown_name(i)
+                                ),
+                            ))
+                        }
+                    };
+                }
+                _ => {}
+            }
+        }
+        if op != AssignOp::Set {
+            let en = env(self, st!(w));
+            let cur = part_at(&en, slot, path, keys, span)?;
+            let a = as_int(&en, &cur, span)?;
+            let b = as_int(&en, &v, value.span)?;
+            let r = if op == AssignOp::Add {
+                a.checked_add(b)
+            } else {
+                a.checked_sub(b)
+            };
+            v = Value::Int(r.ok_or_else(|| EvalError::new(span, "the number is too large"))?);
+        }
+        let misfit = |v: &Value, misfit, len| EvalError {
+            message: format!(
+                "`{}` would become {}; its type is {}",
+                shown_name(len),
+                self.m.show(v),
+                ty.show(self.m)
+            ),
+            span,
+            int_bound: misfit == Misfit::IntBound,
+        };
+        if whole.is_none() {
+            v = ty.coerce(v, &key_fn(self.m));
+            ty.check(&v, self.int_bound)
+                .map_err(|e| misfit(&v, e, path.len()))?;
+        }
+        *self.place(w, slot, path, keys, span)? = v;
+        if let Some(n) = whole {
+            let (path, keys) = (&path[..n], &keys[..n]);
+            let v = part_at(&env(self, st!(w)), slot, path, keys, span)?;
+            let v = ty.coerce(v, &key_fn(self.m));
+            ty.check(&v, self.int_bound).map_err(|e| misfit(&v, e, n))?;
+            *self.place(w, slot, path, keys, span)? = v;
+        }
         Ok(())
     }
 
