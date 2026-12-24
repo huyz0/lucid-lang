@@ -295,8 +295,7 @@ impl Index {
             let known = cx.lookup(&n.name).is_some()
                 // `on A[p]` sets a new name, also where a variable has it.
                 || !self.on && self.get(&self.owner, n).is_some()
-                || self.get("", n).is_some()
-                || self.literals.contains(&n.name);
+                || self.get("", n).is_some();
             if !self.asks && !known {
                 self.bind(cx, n, None, BindKind::Step);
                 return self.expr(cx, actor);

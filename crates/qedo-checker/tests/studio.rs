@@ -499,8 +499,54 @@ actor A:
 expect "e": never (A.Send then, without A receives Hi(n: x), A.Send then [x == 1])
 "#;
     let groups = resolve(source).unwrap();
-    let at = source.find("x: 0..1").unwrap();
-    let x = groups.iter().find(|s| s.declaration.start as usize == at);
-    let uses: Vec<_> = x.unwrap().uses.iter().map(|u| u.start as usize).collect();
-    assert_eq!(uses, [source.rfind("x ==").unwrap()]);
+    let uses = |at: usize| {
+        let s = groups.iter().find(|s| s.declaration.start as usize == at);
+        s.map(|s| s.uses.iter().map(|u| u.start as usize).collect::<Vec<_>>())
+    };
+    let find = |s: &str| source.find(s).unwrap();
+    assert_eq!(uses(find("x: 0..1")), Some(vec![find("x ==")]));
+    // The event after `without` counts too, and has a name of its own.
+    assert_eq!(uses(find("(n: x") + 4), Some(vec![]));
+    let sends = [find("A.Send") + 2, source.rfind("A.Send").unwrap() + 2];
+    assert_eq!(uses(find("Send:")), Some(sends.to_vec()));
+}
+
+#[test]
+fn only_a_copy_of_an_actor_names_the_message() {
+    let source = r#"type M = Hi(n: 1..2)
+type Colour = red | green
+channel c: M max 1
+var q: map 1..2 to A = {i: A[i] for i in 1..2}
+actor A count 2:
+    action Send:
+        send Hi(n: 1) on c
+actor B in Colour:
+    var x: 0..1 = 0
+var k: 1..2 = 1
+expect "local": always (all A in {q}: not (last step is A[1] receives Hi(n: _)))
+expect "map": always not (last step is q[k] receives Hi(n: k) and k == 1)
+expect "hidden": always all A in {q}: not (last step is A[j] receives Hi(n: j) and j == 2)
+expect "literal": always not (last step is B[red] receives _)
+expect "variable": always (last step is A[k] receives _ implies k > 0)
+monitor "m":
+    var v: 1..2 = 1
+    assert last step is A[v] receives _ implies v > 0
+"#;
+    let groups = resolve(source).unwrap();
+    let uses = |at: usize| {
+        let s = groups.iter().find(|s| s.declaration.start as usize == at);
+        s.map(|s| s.uses.iter().map(|u| u.start as usize).collect::<Vec<_>>())
+    };
+    let find = |s: &str| source.find(s).unwrap();
+    // `q` is no actor: the message has a name of its own.
+    assert_eq!(uses(find("(n: k") + 4), Some(vec![find("k == 1")]));
+    let read = vec![find("q[k]") + 2, find("A[k]") + 2, find("k > 0")];
+    assert_eq!(uses(find("k: 1..2")), Some(read));
+    // This `A` is the name of `all`, so its index sets nothing.
+    assert_eq!(uses(find("A[j]") + 2), None);
+    assert_eq!(uses(find("(n: j") + 4), Some(vec![find("j == 2")]));
+    // A variable of the monitor, read in an `assert`.
+    let read = vec![find("A[v]") + 2, find("v > 0")];
+    assert_eq!(uses(find("v: 1..2")), Some(read));
+    assert_eq!(uses(find("red | green")), Some(vec![find("B[red]") + 2]));
 }
