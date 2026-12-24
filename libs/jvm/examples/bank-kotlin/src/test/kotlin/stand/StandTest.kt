@@ -35,5 +35,7 @@ class StandTest {
         assertTrue("(sell): refusal check failed" in broken, broken)
         val booth = Runner.run(tests()) { JavaBoothBinding(Booth.Broken()) }.summary()
         assertTrue("(sell): refusal check failed" in booth, booth)
+        val mute = Runner.run(tests()) { JavaBoothBinding(Booth.Mute()) }.summary()
+        assertTrue("sell returned null, which does not say" in mute, mute)
     }
 }

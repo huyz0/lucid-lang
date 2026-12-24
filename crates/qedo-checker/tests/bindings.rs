@@ -717,6 +717,8 @@ fn exceptions_are_refusals_only_without_a_boolean_result() {
          attempt(s, false) { target.put(a0) } }"
     ));
     assert!(kotlin.contains("private fun attempt("), "{kotlin}");
+    // A number without a declared result may mean that the code refused.
+    assert!(kotlin.contains("if (!value) error("), "{kotlin}");
     let kotlin = put("kt", "class Jar { fun put(k: Int): Boolean = true }").unwrap();
     assert!(!kotlin.contains("attempt"), "{kotlin}");
 

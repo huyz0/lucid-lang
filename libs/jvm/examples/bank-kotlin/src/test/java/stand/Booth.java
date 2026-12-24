@@ -31,7 +31,7 @@ class Booth {
   }
 
   /** The price of a cup. */
-  int sell() {
+  Integer sell() {
     if (cups == 0) {
       throw new IllegalStateException("sold out");
     }
@@ -55,8 +55,16 @@ class Booth {
   /** Buggy: a mistake in the code is not a refusal. */
   static class Broken extends Booth {
     @Override
-    int sell() {
-      return observe()[0] == 0 ? "".charAt(0) : super.sell();
+    Integer sell() {
+      return observe()[0] == 0 ? (int) "".charAt(0) : super.sell();
+    }
+  }
+
+  /** Buggy: null does not say why there is no price. */
+  static class Mute extends Booth {
+    @Override
+    Integer sell() {
+      return observe()[0] == 0 ? null : super.sell();
     }
   }
 }

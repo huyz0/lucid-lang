@@ -18,7 +18,7 @@ final class JavaBoothBinding implements Adapter {
     boolean accepted = switch (key) {
       case "give" -> target.give(Math.toIntExact((Long) s.arg("n")));
       case "pour" -> { var a0 = Math.toIntExact((Long) s.arg("n")); yield attempt(s, false, () -> target.pour(a0)); }
-      // The model does not check: int.
+      // The model does not check: Integer.
       case "sell" -> attempt(s, true, () -> target.sell());
       case "spill" -> attempt(s, false, () -> target.spill());
       default -> throw new IllegalArgumentException(key);

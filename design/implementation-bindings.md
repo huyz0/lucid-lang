@@ -78,9 +78,11 @@ These fail a test and never count as a refusal:
   `UninitializedPropertyAccessException` and `NoWhenBranchMatchedException`.
 - `TypeError`, `ReferenceError` and `RangeError` in TypeScript
 - a panic in Go or Rust
-- null from a method in Java or TypeScript that is declared to return a number or a string
+- null, and in TypeScript `undefined`, from a method in Java or TypeScript that is declared
+  to return a number or a string
 - a value other than true or false, such as a string or null, from a method in Kotlin or
-  TypeScript without a declared result
+  TypeScript without a declared result, or from one in TypeScript that is declared to
+  return nothing
 
 In TypeScript a method without a declared result can return `undefined` in one case and
 true in another. The adapter takes `undefined` as "it does not say". Declare the result

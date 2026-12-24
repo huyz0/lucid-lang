@@ -44,7 +44,7 @@ describe.skipIf(!qedo)("the stand example", () => {
     const run = (result: unknown) => runTests(tests(), () => new StandBinding(new Odd(result)));
     expect((await run(null)).summary).toContain("sell returned null, which does not say if the code refused. Return true");
     expect((await run(undefined)).summary).toContain("sell returned undefined, which does not say");
-    expect((await run(25)).summary).toContain("spill returned 25, which does not say if the code refused. Declare its result");
+    expect((await run(25)).summary).toContain("spill returned 25, which does not say if the code refused. Declare what it returns");
     expect((await run(false)).summary).toContain(": refused enabled action");
   });
 });
