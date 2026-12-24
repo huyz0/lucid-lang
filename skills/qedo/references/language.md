@@ -144,6 +144,7 @@ process:                 # options: (unfair), (strongly fair)
 - `P[1] is at read` and `P[1] is done` are readable anywhere. Unlabelled steps are named by line (`line 12`).
 - `if`, `match` and `for` may contain `then`; `for` with a `then` inside unrolls.
 - `let`/`pick` values do not survive a `then` (error: "`k` was set in an earlier step").
+- `then a` names the step that follows. Where different names lead to the same step, as when both branches of an `if` end with one, the process is at the name that it came by.
 - An actor may have a process, actions and handlers together; only one process.
 
 ## Helpers

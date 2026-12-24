@@ -491,7 +491,7 @@ fn process(w: &mut W, src: &str, lines: &LineIndex, m: &Model, p: &Process) {
         w.key("label");
         w.str(m.syms.name(p.label_at[&at]));
         w.key("line");
-        w.num(line(src, lines, code[at].span.start));
+        w.num(line(src, lines, code[lands(code, at)].span.start));
         w.key("next");
         w.open('[');
         for n in next {

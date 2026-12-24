@@ -236,6 +236,16 @@ pub enum I {
     End,
 }
 
+/// Where a step starting at `at` begins to do something: one with a name of
+/// its own may start at a jump to code that others share.
+pub(crate) fn lands(code: &[Ins], mut at: usize) -> usize {
+    // Every way round has an instruction other than these.
+    while let I::Jump(to) = code[at].i {
+        at = to;
+    }
+    at
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Program {
     pub code: Vec<Ins>,

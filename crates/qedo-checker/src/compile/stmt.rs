@@ -6,7 +6,7 @@ use crate::value::Value;
 use crate::{eval, explore, infer, visit};
 use qedo_core::ast::{self, ExprKind, StmtKind};
 use qedo_core::Span;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 impl Compiler<'_> {
     pub fn block(&mut self, cx: &mut Cx, stmts: &[ast::Stmt], code: &mut Vec<Ins>) {
@@ -507,8 +507,27 @@ impl Compiler<'_> {
             progress.push(entry);
         }
         let all: Vec<Local> = (0..frame).collect();
-        for (at, label, prog, keep) in &build.thens {
-            let Some(next) = canon(at + 1, &code) else {
+        // Different labels may lead to the same code, as when both branches
+        // of an `if` end with one. Each has a position of its own then, right
+        // after its `then`: at the jump to that code, or at the code itself.
+        // So has a `then` without a label there. The start keeps its own.
+        let leads: Vec<_> = build
+            .thens
+            .iter()
+            .map(|(at, ..)| canon(at + 1, &code))
+            .collect();
+        let mut label_of: HashMap<usize, u32> = HashMap::new();
+        let mut shared: HashSet<usize> = HashSet::new();
+        for ((_, label, ..), next) in build.thens.iter().zip(&leads) {
+            if let (Some(l), Some(next)) = (label, next) {
+                if label_of.entry(*next).or_insert(*l) != l {
+                    shared.insert(*next);
+                }
+            }
+        }
+        let mut places: HashMap<(usize, Option<u32>), usize> = HashMap::new();
+        for ((at, label, prog, keep), next) in build.thens.iter().zip(leads) {
+            let Some(next) = next else {
                 self.error(
                     code[*at].span,
                     "the code after this `then` loops forever without another `then`",
@@ -516,6 +535,13 @@ impl Compiler<'_> {
                 continue;
             };
             let clear = all.iter().copied().filter(|l| !keep.contains(l)).collect();
+            // A pass counts as progress whatever name it ends with.
+            let back = progress_first && next == entry;
+            let to_start = next == entry && label.is_none_or(|l| l == start);
+            let next = match shared.contains(&next) && !to_start {
+                true => *places.entry((next, *label)).or_insert(at + 1),
+                false => next,
+            };
             code[*at].i = I::Then { next, clear };
             if let Some(l) = label {
                 let ps = labels.entry(*l).or_default();
@@ -524,7 +550,7 @@ impl Compiler<'_> {
                 }
                 label_at.insert(next, *l);
             }
-            if *prog {
+            if *prog || back {
                 progress.push(next);
             }
         }
@@ -541,10 +567,11 @@ impl Compiler<'_> {
         let named = labels.clone();
         for p in positions {
             if let std::collections::hash_map::Entry::Vacant(e) = label_at.entry(p) {
-                let name = if matches!(code[p].i, I::End) {
+                let first = &code[crate::ir::lands(&code, p)];
+                let name = if matches!(first.i, I::End) {
                     "end".to_string()
                 } else {
-                    self.line_of(code[p].span)
+                    self.line_of(first.span)
                 };
                 let sym = self.syms.intern(&name);
                 e.insert(sym);

@@ -10,6 +10,7 @@ use qedo_core::ast::{
     AssignOp, Expr, ExprKind as E, Handler, Ident, Init, Stmt, StmtKind, TypeExpr,
 };
 use qedo_core::Span;
+use std::collections::{HashMap, HashSet};
 
 /// The position of a process that has ended.
 const DONE: i64 = -1;
@@ -249,13 +250,36 @@ fn process<'a>(cx: &Cx, body: &'a [Stmt], labels: &mut Vec<(String, usize)>) -> 
     let entry = canon(&code, 0).ok_or_else(|| forever(1))?;
     let mut steps = vec![(entry, "start".to_owned())];
     labels.push(("start".into(), entry));
+    // Different labels may lead to the same code. Each has a position of its
+    // own then, right after its `then`, as in the checker.
+    let jump = |i: usize, code: &[Op]| {
+        let is = |op: &Op| !matches!(op, Op::Enter | Op::Leave);
+        code[i + 1..].iter().position(is).map_or(i, |n| i + 1 + n)
+    };
+    let mut label_of = HashMap::new();
+    let mut shared = HashSet::new();
+    for (i, label, _) in &at.thens {
+        if let (Some(l), Some(next)) = (*label, canon(&code, i + 1)) {
+            if *label_of.entry(next).or_insert(l) != l {
+                shared.insert(next);
+            }
+        }
+    }
+    let mut places: HashMap<(usize, Option<&str>), usize> = HashMap::new();
     for (i, label, span) in at.thens {
-        let next = canon(&code, i + 1).ok_or_else(|| forever(cx.m.line(span)))?;
+        let code_at = canon(&code, i + 1).ok_or_else(|| forever(cx.m.line(span)))?;
+        let to_start = code_at == entry && label.is_none_or(|l| l == "start");
+        let next = match shared.contains(&code_at) && !to_start {
+            true => *places
+                .entry((code_at, label))
+                .or_insert_with(|| jump(i, &code)),
+            false => code_at,
+        };
         code[i] = Op::Then(next);
         if let Some(label) = label {
             labels.push((label.into(), next));
         }
-        let name = match (label, &code[next]) {
+        let name = match (label, &code[code_at]) {
             (Some(label), _) => label.to_owned(),
             (None, Op::End) => "end".into(),
             (None, op) => cx.m.place(op.span().unwrap_or(span)),

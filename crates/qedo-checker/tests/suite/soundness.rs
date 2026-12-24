@@ -806,8 +806,9 @@ fn a_loop_that_always_ends_its_step() {
             "x = 1 - x\nmatch m:\n    case u:\n        then b\n    case v:\n        then a",
         ),
     ] {
-        // Inside of a `for`, the step after `then` is one more place.
-        let more = usize::from(body.starts_with("for"));
+        // Inside of a `for`, the step after `then` is one more place, and so is
+        // one with another name.
+        let more = usize::from(body.starts_with("for") || body.contains("then b"));
         assert_eq!(states(vars, body), plain + more, "{body}");
     }
 }
