@@ -92,7 +92,7 @@ endings don't matter, but other changes do, so exclude adapters from your
 formatter.
 
 This repository checks in its adapters. The checker integration test invokes the
-executable and compares every generated bank file, normalizing platform line
+executable and compares every generated example file, normalizing platform line
 endings.
 
 The model parser reports model errors first. Malformed directives report their
