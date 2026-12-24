@@ -71,7 +71,9 @@ jobs:
       - name: Coverage of proofs by induction (at least 95% of lines)
         run: cargo llvm-cov -p qedo-induct --fail-under-lines 95 --summary-only
       - name: Coverage of the Rust trace library (at least 95% of lines)
-        run: cargo llvm-cov -p qedo-trace --fail-under-lines 95 --summary-only
+        run: |
+          cargo build -p qedo-checker
+          QEDO="$PWD/target/debug/qedo" cargo llvm-cov -p qedo-trace --fail-under-lines 95 --summary-only
 
   # Studio on a user's own computer, which needs only Node: started as the
   # README says, with the page of the site.
@@ -311,6 +313,9 @@ jobs:
         run: git diff origin/${{ github.base_ref }}...HEAD > pr.diff
       - name: Mutation testing (changed lines only)
         run: |
+          # Tests of qedo-trace run the command, which no mutant should change.
+          cargo build -p qedo-checker
+          export QEDO="$PWD/target/debug/qedo"
           # A mutant can loop forever while allocating; cap memory per process.
           ulimit -v 4000000
           # Exit code 2 means a mutant survived. 3 means some mutants made the
