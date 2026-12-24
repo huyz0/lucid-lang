@@ -202,10 +202,13 @@ impl Names {
                 .or_else(|| children(n).into_iter().rfind(|c| c.is_named())),
             "type_item" | "type_spec" => n.child_by_field_name("type"),
             "type_alias_declaration" => n.child_by_field_name("value"),
-            // Rust: an own type called `Result` is not the one of the library.
+            // Rust: an own type called `Result` is not the one of the library. One
+            // in a module needs its path.
             "struct_item" | "enum_item" | "union_item" => {
-                let name = field(n, "name", src).unwrap_or_default();
-                self.same.insert(name.to_owned(), None);
+                if n.parent().is_some_and(|parent| parent.parent().is_none()) {
+                    let name = field(n, "name", src).unwrap_or_default();
+                    self.same.insert(name.to_owned(), None);
+                }
                 return;
             }
             _ => return,
@@ -1028,6 +1031,8 @@ mod tests {
         assert_eq!(fails("rs", own), None);
         let own = "enum Result { Ok, Bad } trait A { fn f(&mut self) -> Result; }";
         assert_eq!(fails("rs", own), None);
+        let far = "mod report { pub struct Result; } trait A { fn f(&mut self) -> Result<(), E>; }";
+        assert_eq!(fails("rs", far), Some(0));
         let own = "type Result<T> = Vec<T>; trait A { fn f(&mut self) -> Result<i64>; }";
         assert_eq!(fails("rs", own), None);
     }
