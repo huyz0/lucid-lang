@@ -1,7 +1,7 @@
 //! A self-contained local snapshot. Host byte offsets never cross the JSON
 //! boundary. Columns count Unicode scalar values, matching Qedo diagnostics.
 use qedo_checker::conform::{
-    events::Event,
+    events::{Event, Kind},
     project::Project,
     proof::{self, Site},
     verify::{Conformance, RunResult},
@@ -401,17 +401,21 @@ pub fn logs(
             Conformance::Conforms => ("CONFORMS", None),
             Conformance::Deviates(d) => ("DEVIATES", Some(d)),
             Conformance::Breaks(d) => ("BREAKS", Some(d)),
-            Conformance::Unknown(_) => ("UNKNOWN", None),
+            Conformance::Incomplete(_) | Conformance::Unknown(_) => ("UNKNOWN", None),
         };
         let mut steps = vec![];
         for e in events.iter().take(r.events) {
-            let step = e.step.as_deref().unwrap_or("initial");
+            let step = match &e.kind {
+                Kind::Init => "initial",
+                Kind::Step(name) => name,
+                Kind::End => "end",
+            };
             let key = e
                 .actor
                 .as_ref()
                 .map_or_else(|| step.to_owned(), |actor| format!("{actor}.{step}"));
             if !report.sites.contains_key(&key) {
-                let sites = if let Some(ty) = ty.filter(|_| !e.init) {
+                let sites = if let Some(ty) = ty.filter(|_| e.step().is_some()) {
                     match proof::generate_for_project(project, ty, &key) {
                         Ok(plan) => plan.sites,
                         Err(reason) => {
@@ -427,7 +431,7 @@ pub fn logs(
                 report.add(&key, &sites);
             }
             let failed = failure.is_some_and(|d| d.file == e.file && d.line == e.line);
-            let roles: &[&str] = if e.init {
+            let roles: &[&str] = if e.step().is_none() {
                 &["var"]
             } else if failed {
                 &[

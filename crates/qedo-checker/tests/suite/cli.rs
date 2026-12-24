@@ -424,6 +424,42 @@ fn verify_exit_codes() {
 }
 
 #[test]
+fn verify_complete_logs() {
+    let bank = "../../examples/bank.qed";
+    let event = |fields: &str| format!("{{\"qedo\":{{{fields}}}}}\n");
+    let step = "\"step\":\"transfer\",\"actor\":\"Teller\",\"id\":1,\"seq\":1";
+    let run = |last: usize| {
+        event("\"init\":true,\"seq\":0")
+            + &event(step)
+            + &event(&format!("\"end\":true,\"seq\":{last}"))
+    };
+    let whole = TempFile::new("whole.log", &run(2));
+    let (code, out, err) = qedo(&["verify", "--complete", bank, whole.path()]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    let hole = TempFile::new("hole.log", &run(3));
+    let (code, _, err) = qedo(&["verify", bank, hole.path()]);
+    assert_eq!(code, 0);
+    assert_eq!(err, "note: in the run no event has the `seq` 2, so the log may lack steps; `--complete` makes this a failure\n");
+    let (code, out, err) = qedo(&["verify", "--complete", bank, hole.path()]);
+    assert_eq!((code, err.as_str()), (1, ""));
+    assert!(out.contains("✗ the run may lack events"), "{out}");
+    let named =
+        |name: &str| run(3).replace("{\"qedo\":{", &format!("{{\"qedo\":{{\"run\":\"{name}\","));
+    let many = TempFile::new("many.log", &(named("a") + &named("b") + &named("c")));
+    let (code, _, err) = qedo(&["verify", bank, many.path()]);
+    assert_eq!(code, 0);
+    assert!(
+        err.starts_with("note: in run \"a\" no event has the `seq` 2 (and 2 more like it), so"),
+        "{err}"
+    );
+    let (code, _, err) = qedo(&["verify", "--complete", "--gap", "1", bank, whole.path()]);
+    assert_eq!(code, 2);
+    assert!(err.starts_with("--complete asks for every step"), "{err}");
+    let (code, _, _) = qedo(&["verify", "--complete", "--gap", "0", bank, whole.path()]);
+    assert_eq!(code, 0);
+}
+
+#[test]
 fn verify_errors() {
     let good = TempFile::new("good2.log", GOOD);
     let none = TempFile::new("none.log", "just text\n");

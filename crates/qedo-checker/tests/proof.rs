@@ -882,6 +882,43 @@ fn linked_log_includes_the_deviating_event() {
 }
 
 #[test]
+fn linked_log_shows_the_end_of_a_run() {
+    let tmp = std::env::temp_dir().join(format!("qedo-log-end-{}", std::process::id()));
+    fs::create_dir(&tmp).unwrap();
+    let (log, out) = (tmp.join("run.log"), tmp.join("out.json"));
+    fs::write(
+        &log,
+        r#"{"qedo":{"init":true}}
+{"qedo":{"actor":"Teller","id":1,"step":"transfer"}}
+{"qedo":{"end":true,"state":{"alice":10}}}"#,
+    )
+    .unwrap();
+    let (path, _, racy, _) = BANKS[0];
+    let entry = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(path);
+    let result = Command::new(env!("CARGO_BIN_EXE_qedo"))
+        .args([Path::new("verify"), &entry, &log])
+        .args(["--impl", racy, "--studio"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    // Neither event is a method to look for.
+    assert_eq!(String::from_utf8_lossy(&result.stderr), "");
+    let doc: serde_json::Value = serde_json::from_slice(&fs::read(out).unwrap()).unwrap();
+    let steps = doc["runs"][0]["steps"].as_array().unwrap();
+    let names: Vec<_> = steps
+        .iter()
+        .map(|s| s["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["initial", ACTION, "end"]);
+    assert_eq!(steps[2]["failed"], true);
+    assert_eq!(steps[2]["roles"], serde_json::json!(["var"]));
+    fs::remove_dir_all(tmp).unwrap();
+}
+
+#[test]
 fn typed_location_must_match_the_implementation_and_action() {
     use qedo_checker::conform::symbols::{locate, validate_markers, Declaration};
     for (path, safe, racy, _) in BANKS {

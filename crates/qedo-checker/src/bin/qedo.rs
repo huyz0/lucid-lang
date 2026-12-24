@@ -384,7 +384,7 @@ fn compile_source(path: &str, src: String) -> Result<(String, qedo_checker::ir::
 fn verify_cmd(rest: &[String]) -> ExitCode {
     let Some(args) = parse_args(
         rest,
-        &["--json"],
+        &["--json", "--complete"],
         &["--gap", "--studio", "--impl", "--model"],
     ) else {
         return usage();
@@ -397,6 +397,10 @@ fn verify_cmd(rest: &[String]) -> ExitCode {
     };
     if logs.is_empty() || (args.value("--impl").is_some() && args.value("--studio").is_none()) {
         return usage();
+    }
+    if args.flag("--complete") && gap > 0 {
+        eprintln!("--complete asks for every step in the log, and --gap allows some to be missing");
+        return ExitCode::from(2);
     }
     // Use the same bytes for verification and the report, even if the file
     // changes while the logs are being checked.
@@ -440,6 +444,7 @@ fn verify_cmd(rest: &[String]) -> ExitCode {
     }
     let opts = verify::Options {
         gap,
+        complete: args.flag("--complete"),
         ..Default::default()
     };
     let runs = match events::runs(all) {
@@ -454,6 +459,21 @@ fn verify_cmd(rest: &[String]) -> ExitCode {
     };
     if events::ordered_by_files(&runs) {
         eprintln!("note: events without `seq` are in several files, so they are checked in the order in which the files are given");
+    }
+    if !opts.complete {
+        let mut holes = runs
+            .iter()
+            .filter_map(|(run, list)| Some((run, events::hole(list)?)));
+        if let Some((run, hole)) = holes.next() {
+            let name = run
+                .as_ref()
+                .map_or("the run".into(), |r| format!("run \"{r}\""));
+            let more = match holes.count() {
+                0 => String::new(),
+                n => format!(" (and {n} more like it)"),
+            };
+            eprintln!("note: in {name} no event has the `seq` {hole}{more}, so the log may lack steps; `--complete` makes this a failure");
+        }
     }
     #[cfg(not(target_family = "wasm"))]
     let export = args.value("--studio").map(|path| (path, runs.clone()));

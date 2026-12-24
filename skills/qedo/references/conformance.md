@@ -2,7 +2,7 @@
 
 Two commands check that an implementation follows a model, in any language:
 
-- `qedo verify model.qed app.log [more.log …] [--gap N] [--json]`: trace checking. The code logs a small JSON event at each step it takes; `verify` checks every logged run is a run of the model. Finds bad interleavings under real concurrency. Exit 0 all runs conform, 1 one does not, 2 model or log error.
+- `qedo verify model.qed app.log [more.log …] [--gap N | --complete] [--json]`: trace checking. The code logs a small JSON event at each step it takes; `verify` checks every logged run is a run of the model. Finds bad interleavings under real concurrency. Exit 0 all runs conform, 1 one does not, 2 model or log error.
 - `qedo tests model.qed -o tests.json [--cover steps|states|transitions] [--max N]`: test generation. Writes paths through the model; an adapter in the code's test suite replays them and compares state. Finds missing behaviour and wrong results. Use both.
 
 Both use the model's first sweep combination.
@@ -22,6 +22,7 @@ A step event is a JSON object under the key `qedo` anywhere in a JSON log line. 
 | `actor`, `id` | the copy: `"actor": "Teller", "id": 1` is `Teller[1]` (`id` is the key for `actor A in S`); omit `id` for a single actor, omit both for a top-level action; `"actor": "Teller[1]"` also works |
 | `state` | optional; variables right after the step, by trace names: `alice`, `Transfer[1].a`. In a copy's event a bare non-global name is that copy's variable. Any subset; the rest is inferred |
 | `init` | `true` for an event giving the initial state instead of a step |
+| `end` | `true` for the last event of a run, with the final `state` instead of a step: log it when all threads are done |
 | `run` | optional; separates independent runs in one log (one per test or request) |
 | `seq` | optional number; if the steps of a run have one, they are ordered by it, so lines may be out of order. The numbers must be shared by the whole run: a tracer counts only its own events |
 
@@ -41,9 +42,9 @@ Log a step after its last write and **before releasing the lock** that protects 
 
 If the step sends a message, emit the event before the send: the receiver does not wait for your lock and may log its step first. If the send can fail, let the receiver take the same lock, and emit after the send.
 
-Create one tracer per run and share it between all threads. Then the lines may reach the log in any order. Each tracer counts from 0, so events that two tracers or processes write for the same run get equal numbers. `verify` refuses such a log (exit 2), and one in which only some steps have a `seq`, because it cannot know the order. An `init` event may go without: it comes before the numbered steps. If no step has a `seq`, the order in the file counts, and with several files the order in which you give them.
+Create one tracer per run and share it between all threads. Then the lines may reach the log in any order. Each tracer counts from 0, so events that two tracers or processes write for the same run get equal numbers. `verify` refuses such a log (exit 2), and one in which only some steps have a `seq`, because it cannot know the order. An `init` event may go without: it comes before the numbered steps. So may an `end` event: it comes after them. If no step has a `seq`, the order in the file counts, and with several files the order in which you give them.
 
-A database transaction can still fail when it commits, so log it after the commit, but take its number inside. As the last statement before the commit, raise one counter row that the whole run shares, and log its value as `seq`. The row stays locked until the commit, so the numbers follow the order of the commits. A database sequence (`nextval`, auto-increment) or a version per row does not. Leave the `init` event without a `seq`. The libraries number events themselves, so write these events by hand. Use this in tests, not in production: transactions wait for each other on the counter, or fail and must be retried under stricter isolation, and a crash after the commit loses the event.
+A database transaction can still fail when it commits, so log it after the commit, but take its number inside. As the last statement before the commit, raise one counter row that the whole run shares, and log its value as `seq`. The row stays locked until the commit, so the numbers follow the order of the commits. A database sequence (`nextval`, auto-increment) or a version per row does not. Leave `seq` out of the `init` and `end` events, or for `--complete` give them the counter's value before the first and one more than the last. The libraries number events themselves, so write these events by hand. Use this in tests, not in production: transactions wait for each other on the counter, or fail and must be retried under stricter isolation, and a crash after the commit loses the event.
 
 ## Reading `verify` results
 
@@ -58,7 +59,14 @@ Bank: 1 run checked, 1 failed
     then the log has Teller[2] transfer, but after this step the model has alice = 10, the log has 20
 ```
 
-Other reasons: unknown actor, copy or step; the step is not allowed there (guard false, or the process is at another step; the possible steps are listed); a value outside its type. Invariants without temporal operators are checked along the way. Message loss, duplication, ignored messages and clock ticks may happen unlogged between events; `--gap N` also allows up to N unlogged steps of any kind, for code that logs only some steps. A run that stops early still conforms: `verify` checks safety only.
+Other reasons: unknown actor, copy or step; the step is not allowed there (guard false, or the process is at another step; the possible steps are listed); a value outside its type. Invariants without temporal operators are checked along the way. Message loss, duplication, ignored messages and clock ticks may happen unlogged between events; `--gap N` also allows up to N unlogged steps of any kind, for code that logs only some steps.
+
+A log can miss a step because the code has no event there, or because a line was lost. Two things help:
+
+- End each run with an `end` event that holds the final state, read from the code when all threads are done. A missing step then often shows, because the logged steps do not lead to that state. Not always: a step that changed nothing, or overwrote another's work, leaves the state that the log explains.
+- `--complete` fails a run (exit 1) unless it starts with an `init` event, finishes with an `end` event, and every event has a `seq` with no number left out. Without it, a number left out is only a note.
+
+A run that stops early still conforms: `verify` checks safety only.
 
 ## Generated tests
 
