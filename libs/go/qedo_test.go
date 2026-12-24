@@ -17,16 +17,18 @@ func TestEvents(t *testing.T) {
 	tr.Step("transfer").Actor("Teller", 1).Emit()
 	tr.Step("on Ping").Actor("Node", "ana").Set("seen", SetOf(2, 1)).Set("m", map[int]bool{1: true}).Set("bad", func() {}).Emit()
 	tr.Step("zero").Actor("Slot", 0).Emit()
+	tr.End().Set("x", 2).Emit()
 	want := `{"qedo":{"init":true,"state":{"x":0},"run":"r1","seq":0}}
 {"qedo":{"step":"go","actor":"Server","state":{"x":2},"run":"r1","seq":1}}
 {"qedo":{"step":"transfer","actor":"Teller","id":1,"run":"r1","seq":2}}
 {"qedo":{"step":"on Ping","actor":"Node","id":"ana","state":{"bad":null,"m":{"1":true},"seen":[1,2]},"run":"r1","seq":3}}
 {"qedo":{"step":"zero","actor":"Slot","id":0,"run":"r1","seq":4}}
+{"qedo":{"end":true,"state":{"x":2},"run":"r1","seq":5}}
 `
 	if got := log.Lines(); got != want {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
 	}
-	if n := len(log.Events()); n != 5 {
+	if n := len(log.Events()); n != 6 {
 		t.Fatalf("%d events", n)
 	}
 	if got := string(NewTracer(log).Step("a").JSON()); got != `{"step":"a","seq":0}` {

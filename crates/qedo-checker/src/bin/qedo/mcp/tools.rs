@@ -140,6 +140,7 @@ pub(super) fn list() -> Value {
                 "path": path,
                 "logs": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "Log files"},
                 "gap": {"type": "integer", "minimum": 0, "description": "How many steps the logs may leave out between two records. 0 if left out."},
+                "complete": {"type": "boolean", "description": "Fail if a run may have lost records: each must have an `init` and an `end` record and numbers without holes. Not with `gap`."},
             }),
         ),
         tool(
@@ -616,7 +617,7 @@ fn prove(job: &Job) -> Outcome {
 }
 
 fn verify(job: &Job) -> Outcome {
-    known(job, &["path", "logs", "gap"])?;
+    known(job, &["path", "logs", "gap", "complete"])?;
     let mut args = vec!["verify".to_string(), file(job.path()?)];
     let logs = job.texts("logs")?;
     if logs.is_empty() {
@@ -625,6 +626,9 @@ fn verify(job: &Job) -> Outcome {
     args.extend(logs.into_iter().map(file));
     if let Some(gap) = job.number("gap", 0)? {
         args.extend(["--gap".into(), gap.to_string()]);
+    }
+    if job.get("complete", "true or false", Value::as_bool)? == Some(true) {
+        args.push("--complete".into());
     }
     command(job, &args)
 }

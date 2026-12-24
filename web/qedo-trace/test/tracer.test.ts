@@ -25,11 +25,13 @@ describe("Tracer", () => {
     t.step("go").actor("Server").set("x", 1).set("x", 2).emit();
     t.step("transfer").actor("Teller", 1).emit();
     t.step("on Ping").actor("Node", "ana").set("seen", new Set([2, 1])).emit();
+    t.end().set("x", 2).emit();
     expect(log.events).toEqual([
       { init: true, state: { x: 0 }, run: "r1", seq: 0 },
       { step: "go", actor: "Server", state: { x: 2 }, run: "r1", seq: 1 },
       { step: "transfer", actor: "Teller", id: 1, run: "r1", seq: 2 },
       { step: "on Ping", actor: "Node", id: "ana", state: { seen: [2, 1] }, run: "r1", seq: 3 },
+      { end: true, state: { x: 2 }, run: "r1", seq: 4 },
     ]);
     expect(log.lines().split("\n")[1]).toBe('{"qedo":{"step":"go","actor":"Server","state":{"x":2},"run":"r1","seq":1}}');
     expect(new Tracer(() => {}).step("a").toJSON()).toEqual({ step: "a", seq: 0 });

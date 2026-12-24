@@ -171,8 +171,18 @@ impl Tracer {
 
     /// Starts an event giving the initial state.
     pub fn init(&self) -> Event<'_> {
+        self.boundary("init")
+    }
+
+    /// Starts an event giving the final state. Emit it once all threads of
+    /// the run are done.
+    pub fn end(&self) -> Event<'_> {
+        self.boundary("end")
+    }
+
+    fn boundary(&self, name: &str) -> Event<'_> {
         let mut fields = Map::new();
-        fields.insert("init".into(), Value::Bool(true));
+        fields.insert(name.into(), Value::Bool(true));
         Event {
             tracer: self,
             fields,
@@ -217,7 +227,8 @@ impl Event<'_> {
         self
     }
 
-    /// The event as JSON, without writing it.
+    /// The event as JSON, without writing it. It takes the next `seq`, so
+    /// `qedo verify` sees a number left out unless you write it yourself.
     pub fn to_json(mut self) -> Value {
         if let Some(run) = &self.tracer.run {
             self.fields.insert("run".into(), Value::String(run.clone()));
@@ -264,6 +275,7 @@ mod tests {
             .state("m", map)
             .state("bad", BTreeMap::from([((1, 2), 3)]))
             .emit();
+        t.end().state("x", 2).emit();
         assert_eq!(
             log.lines(),
             concat!(
@@ -275,9 +287,11 @@ mod tests {
                 "\n",
                 r#"{"qedo":{"run":"r1","seq":3,"state":{"bad":null,"e":[1,2],"m":{"1":true}},"step":"s"}}"#,
                 "\n",
+                r#"{"qedo":{"end":true,"run":"r1","seq":4,"state":{"x":2}}}"#,
+                "\n",
             )
         );
-        assert_eq!(log.events().len(), 4);
+        assert_eq!(log.events().len(), 5);
     }
 
     #[test]
