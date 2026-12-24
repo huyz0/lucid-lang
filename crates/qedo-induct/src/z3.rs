@@ -64,7 +64,7 @@ impl Z3 {
         });
         // Z3 reads the whole script before it prints more than a few lines. A
         // process that ends early shows in its output.
-        let _ = input.write_all(script.as_bytes());
+        let _ = input.write_all(with_right_values(script).as_bytes());
         drop(input);
         // Some versions ignore the limit on a few questions.
         let limit = Duration::from_millis(u64::from(self.timeout) * 2 + 1000);
@@ -84,4 +84,15 @@ impl Z3 {
             _ => Err(Error::other(format!("z3: {}", text.trim()))),
         }
     }
+}
+
+/// Z3 4.8.12 reads some arrays of its model wrongly without this option. It
+/// comes after the question, because it can also change the search.
+fn with_right_values(script: &str) -> String {
+    let ask = "(check-sat)\n";
+    script.replacen(
+        ask,
+        &format!("{ask}(set-option :model.inline_def true)\n"),
+        1,
+    )
 }
