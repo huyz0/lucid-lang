@@ -56,6 +56,11 @@ build directories of Gradle and Maven above the source. Build a Kotlin project
 first. It refuses class files that are older than the source,
 unless you set the variable. The proof then lists that as an assumption. A Java source is
 compiled on the spot, and needs `QEDO_JVM_CLASSPATH` only if it uses libraries.
+Then the variable must name the directory with the project's own compiled
+classes, such as `build/classes/java/main`, and the project must be built again
+after each change. Jar files in it are not read. A method that calls a library
+is supported only if the variable also names a directory with the class files of
+that library.
 
 Final fields that hold a `ReentrantLock` or a plain `Object` count as locks of
 the object. A call through an interface is followed if one class in the project
