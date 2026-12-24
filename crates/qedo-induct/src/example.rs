@@ -1,6 +1,6 @@
 //! Examples: which values to ask the solver for, and how to read its answers.
 
-use crate::data::{Example, Held, Part, Step, Value};
+use crate::data::{Choice, Example, Held, Part, Step, Value};
 use crate::expr::{is_none, some, sort, Cx, R};
 use crate::query::{Proof, Question};
 use crate::smt;
@@ -33,7 +33,7 @@ enum Shape {
 type Fields = Vec<(String, Shape)>;
 
 /// Terms to ask the solver for, with their sorts.
-type Terms = Vec<(String, String)>;
+pub type Terms = Vec<(String, String)>;
 
 /// A part of a state, with its copy.
 type Place = (Part, Option<Value>, Shape);
@@ -44,7 +44,8 @@ struct Outline {
     terms: Terms,
     /// The copy that takes the step.
     by: Option<Shape>,
-    choices: Vec<(String, Shape)>,
+    /// The name of each, and whether it is written in the model.
+    choices: Vec<(String, bool, Shape)>,
     before: Vec<Place>,
     after: Vec<Place>,
 }
@@ -68,7 +69,7 @@ fn outline(proof: &Proof, q: &Question) -> Outline {
                 None => (&p.ty, &p.symbol),
             };
             let shape = shape(&mut cx, ty, term, terms);
-            out.choices.push((p.name.clone(), shape));
+            out.choices.push((p.name.clone(), p.written, shape));
         }
     }
     for slot in &proof.sys.slots {
@@ -519,7 +520,11 @@ pub fn read_example(proof: &Proof, q: &Question, values: &str) -> Example {
     let mut read = |shape: &Shape| read(&mut cx, &label, shape, &mut answers);
     let by = outline.by.as_ref().map(&mut read);
     let choices = outline.choices.iter();
-    let choices = choices.map(|(name, shape)| (name.clone(), read(shape)));
+    let choices = choices.map(|(name, written, shape)| Choice {
+        name: name.clone(),
+        value: read(shape),
+        written: *written,
+    });
     let choices = choices.collect();
     let mut state = |places: &[Place]| {
         let held = |(part, copy, shape): &Place| Held {
