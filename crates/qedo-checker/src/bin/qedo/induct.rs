@@ -67,7 +67,7 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
         size,
         named,
         writing: Duration::from_millis(ms.into()),
-        ..Limits::default()
+        text: Limits::default().text,
     };
     let mut asked = 0;
     let mut ask = |scripts: &[String]| {
