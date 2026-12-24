@@ -2,7 +2,7 @@ use super::{
     super::{bind, project::Project},
     *,
 };
-use crate::ir::Model as Ir;
+use crate::ir::{Model as Ir, SlotInit};
 use std::fs;
 
 fn checked(name: &str) -> Result<&str, String> {
@@ -30,10 +30,14 @@ fn contract(m: &Ir, b: &Bindings, t: &Target, nested: bool) -> Result<String, St
             more += &format!("// @qedo.ignore {}\n", checked(&slot.name)?);
             continue;
         }
-        let alias = b
-            .fields
-            .get(&slot.name)
-            .ok_or_else(|| format!("unmapped state {}", slot.name))?;
+        let alias = b.fields.get(&slot.name).ok_or_else(|| match slot.init {
+            SlotInit::Fixed(_) => format!(
+                "unmapped state {}, a channel, which cannot have an annotation. For tests, \
+                     bind with comments in the code, which can leave it out (`ignore`)",
+                slot.name
+            ),
+            _ => format!("unmapped state {}", slot.name),
+        })?;
         // Proofs accept `waiters.len`, a field of a struct stored in the object.
         let parts: Vec<_> = if nested {
             alias.split('.').collect()
@@ -68,6 +72,9 @@ fn contract(m: &Ir, b: &Bindings, t: &Target, nested: bool) -> Result<String, St
 }
 
 pub fn adapter(path: &Path, model: &Model, m: &Ir) -> Result<String, String> {
+    // Why a test cannot follow the model says more than what has no code.
+    bind::variables(m)?;
+    bind::action_keys(m)?;
     let b = discover_bindings(path, model)?;
     let written = bindings(path, model)?;
     let first = b.actions.values().next().ok_or("no bound actions")?;

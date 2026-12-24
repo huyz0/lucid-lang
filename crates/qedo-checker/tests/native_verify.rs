@@ -45,6 +45,17 @@ fn local_verification() {
     assert!(!adapter.contains("package Bank;"));
     assert!(run(&model.replace("return", "before"), bind, false).contains("@commit"));
     assert!(run(&model.replace("available", "a.b"), bind, false).contains("identifier"));
+    let teller = "actor Teller count 2:\n";
+    let own = model.replace(teller, &format!("{teller}    var tired: bool = false\n"));
+    assert!(run(&own, bind, false).contains("a variable of an actor"));
+    let process = format!("actor Auditor:\n    process:\n        when bob > 0\n\n{teller}");
+    let sends = model
+        .replace(teller, &format!("channel net: 1..2 max 1\n\n{teller}"))
+        .replace("bob += 10\n", "bob += 10\n        send 1 on net\n");
+    let error = run(&sends, bind, false);
+    assert!(error.contains("unmapped state net, a channel"), "{error}");
+    let error = run(&model.replace(teller, &process), bind, false);
+    assert!(error.contains("Auditor has a process"), "{error}");
     assert!(
         run(&model, &["bind", "model.qed", "--attach", "missing"], false)
             .contains("cannot combine")

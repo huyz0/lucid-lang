@@ -5,15 +5,15 @@ use std::collections::{BTreeSet, VecDeque};
 
 // @qedo.model Help_desk Desk
 // @qedo.field now helping
-// @qedo.action join join
+// @qedo.action Kid.join join
 // @qedo.action call call
 // @qedo.action finish finish
 // @qedo.action close close
 struct Desk {
     open: bool,
-    line: VecDeque<u8>,
-    helping: Option<u8>,
-    helped: BTreeSet<u8>,
+    line: VecDeque<String>,
+    helping: Option<String>,
+    helped: BTreeSet<String>,
     /// Buggy: a kid that leaves is not noted.
     forgetful: bool,
 }
@@ -29,20 +29,20 @@ impl Desk {
         }
     }
     /// Puts a kid at the end of the line.
-    fn join(&mut self, kid: u8) -> bool {
-        let fits = self.open && !self.line.contains(&kid);
+    fn join(&mut self, kid: &str) -> bool {
+        let fits = self.open && !self.line.iter().any(|other| other == kid);
         if fits {
-            self.line.push_back(kid);
+            self.line.push_back(kid.to_owned());
         }
         fits
     }
     /// Helps the first kid of the line.
-    fn call(&mut self) -> Option<u8> {
+    fn call(&mut self) -> Option<&str> {
         if self.helping.is_some() {
             return None;
         }
         self.helping = self.line.pop_front();
-        self.helping
+        self.helping.as_deref()
     }
     /// Says goodbye to the kid.
     fn finish(&mut self) -> bool {
@@ -85,7 +85,7 @@ fn generated_tests_find_the_desks_with_mistakes() {
     };
     let summary = testing::run(&tests(), || DeskBinding(forgetful())).summary();
     assert!(
-        summary.contains("(finish): expected helped = [1], the code has []"),
+        summary.contains("(finish): expected helped = [\"ana\"], the code has []"),
         "{summary}"
     );
     // Without `reset`, a wrong start must fail.

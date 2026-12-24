@@ -9,15 +9,15 @@ import java.util.Set;
 
 // @qedo.model Help_desk Counter
 // @qedo.field now helping
-// @qedo.action join join
+// @qedo.action Kid.join join
 // @qedo.action call call
 // @qedo.action finish finish
 // @qedo.action close close
 class Counter {
   private boolean open = true;
-  private final Deque<Integer> line = new ArrayDeque<>();
-  Integer helping;
-  final Set<Integer> helped = new HashSet<>();
+  private final Deque<Kid> line = new ArrayDeque<>();
+  Kid helping;
+  final Set<Kid> helped = new HashSet<>();
 
   /** Whether kids can still join. */
   boolean isOpen() {
@@ -25,12 +25,12 @@ class Counter {
   }
 
   /** The kids in line, the next one first. */
-  List<Integer> getLine() {
+  List<Kid> getLine() {
     return List.copyOf(line);
   }
 
   /** Puts a kid at the end of the line. */
-  boolean join(int kid) {
+  boolean join(Kid kid) {
     return open && !line.contains(kid) && line.add(kid);
   }
 

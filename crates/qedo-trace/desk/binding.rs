@@ -11,11 +11,11 @@ impl qedo_trace::testing::Adapter for DeskBinding {
         let name = s.step.as_deref().ok_or("missing action")?;
         let key = s.actor.as_ref().map_or_else(|| name.to_owned(), |a| format!("{a}.{name}"));
         let accepted = match key.as_str() {
-            // The model does not check: u8.
+            "Kid.join" => self.0.join(s.id.as_ref().ok_or("missing ID")?.as_str().ok_or("expected a name")?),
+            // The model does not check: &str.
             "call" => self.0.call().is_some(),
             "close" => self.0.close(),
             "finish" => self.0.finish(),
-            "join" => self.0.join(s.arg("kid")?.as_i64().ok_or("expected a number")? as u8),
             _ => return Err(format!("unknown action {key}")),
         };
         match (accepted, s.refuse) {

@@ -2,7 +2,7 @@
 use super::host::{Call, From, Gives, Host, Kind, Method, Param};
 use super::testgen::{different_names, parameters};
 use super::verify::short_name;
-use crate::ir::{Model, SlotInfo, Unit, UnitKind};
+use crate::ir::{Actor, Model, SlotInfo, SlotInit, Unit, UnitKind};
 use crate::ty::Ty;
 use crate::value::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -127,7 +127,17 @@ fn whole(model: &Model, slot: &SlotInfo) -> Result<(Kind, (i64, i64)), String> {
     Ok((Kind::Int, (lo, hi)))
 }
 
-fn directives<'a>(model: &Model, source: &'a str) -> Result<Contract<'a>, String> {
+/// Checks that every variable is one of the model itself.
+pub(super) fn variables(model: &Model) -> Result<(), String> {
+    let owned = |s: &&SlotInfo| matches!(s.init, SlotInit::Var(_, Some(_)));
+    if let Some(slot) = model.slots.iter().find(owned) {
+        return Err(format!(
+            "code cannot be bound to {}, a variable of an actor: a test compares one object with \
+             the variables of the model itself. Declare it there, as a map if the actor has \
+             several copies",
+            slot.name
+        ));
+    }
     if let Some(slot) = model.slots.iter().find(|s| s.name.contains('.')) {
         return Err(format!(
             "code cannot be bound to {}, which is in a module: declare the variable in this model \
@@ -135,6 +145,11 @@ fn directives<'a>(model: &Model, source: &'a str) -> Result<Contract<'a>, String
             slot.name
         ));
     }
+    Ok(())
+}
+
+fn directives<'a>(model: &Model, source: &'a str) -> Result<Contract<'a>, String> {
+    variables(model)?;
     let mut c = Contract::default();
     for (i, line) in source.lines().enumerate() {
         let Some(body) = line.trim().strip_prefix("// @qedo.") else {
@@ -206,6 +221,7 @@ pub fn generate(m: &Model, lang: &str, source: &str) -> Result<String, String> {
 pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Result<String, String> {
     #[cfg(not(target_family = "wasm"))]
     let source = &source[super::project::scope(lang, source, &word(&m.name))?];
+    let actions = callers(m)?;
     let mut c = parse(m, source)?;
     #[cfg(any(not(target_family = "wasm"), feature = "sources"))]
     let host = Host::find(lang, code, c.host)?;
@@ -241,7 +257,6 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
     if !c.getters.is_empty() && (lang != "java" || c.getters.len() != c.state.len()) {
         return Err("snapshot getters require one Java getter per variable".into());
     }
-    let actions = action_ids(m)?;
     if actions.is_empty()
         || actions
             .keys()
@@ -276,7 +291,7 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
     let mut throws = false;
     let mut takes_arguments = false;
     let mut context = false;
-    for (key, counted) in actions {
+    for (key, copy) in actions {
         let given = arguments(m, &key)?;
         // Actors and parameters of a module have its name before their own.
         let own = |name: &str| name.rsplit('.').next().unwrap_or(name).to_owned();
@@ -284,7 +299,8 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
         let owner = key.rsplit_once('.').map(|(owner, _)| owner);
         let actor = owner.and_then(|owner| owner.rsplit('.').next());
         let call = Call {
-            actor: actor.filter(|_| counted),
+            actor: actor.filter(|_| copy.is_some()),
+            copy: copy.as_ref().map_or(Kind::Int, |copy| copy.kind),
             args: &kinds,
         };
         takes_arguments |= !given.is_empty();
@@ -295,11 +311,19 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
             "ts" | "kt" => Gives::Undeclared,
             _ => Gives::Bool,
         };
-        let copies = m.actors.iter().find(|a| Some(a.name.as_str()) == owner);
-        let copies = copies.map_or(0, |a| a.copies);
+        let keyed = m
+            .actors
+            .iter()
+            .any(|a| Some(a.name.as_str()) == owner && a.keys.is_some());
         let read = |from: From, param: Option<&Param>| match from {
             From::Context => Ok("context.Background()".to_owned()),
-            From::Actor => arguments::number(lang, id, copies, param),
+            From::Actor => {
+                let copy = copy.as_ref().expect("an actor with copies");
+                match keyed {
+                    true => arguments::read(lang, Source::Copy, copy, param),
+                    false => arguments::number(lang, id, copy, param),
+                }
+            }
             From::Argument(i) => arguments::read(lang, Source::Argument, &given[i], param),
         };
         let (declared, passed) = match host
@@ -327,10 +351,8 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
             .iter()
             .filter_map(|(from, param)| call.guess(*from, (*param)?))
             .collect();
-        if let Some(actor) = call.actor {
-            if passed.iter().all(|p| p.0 != From::Actor) {
-                notes.push(format!("{method} does not take the number of the {actor}."));
-            }
+        if call.actor.is_some() && passed.iter().all(|p| p.0 != From::Actor) {
+            notes.push(format!("{method} does not take {}.", call.number()));
         }
         let nameless = passed
             .iter()
@@ -611,7 +633,7 @@ pub fn usual(
         return Ok(host.observes(name, state.len()));
     }
     let slots = m.slots.iter().filter(|s| state.contains(&s.name.as_str()));
-    let kinds = slots.map(|slot| Ok((slot.name.clone(), whole(m, slot)?.0)));
+    let kinds = slots.map(|slot| settable(m, slot).map(|found| (found.name, found.kind)));
     let Ok(kinds) = kinds.collect::<Result<Vec<_>, String>>() else {
         return Ok(false);
     };
@@ -637,12 +659,8 @@ fn start<'a>(
     let mut state = Vec::new();
     let mut problem = None;
     for name in &c.state {
-        match whole(m, slot(name).expect("a variable of the model")) {
-            Ok((kind, range)) => state.push(Argument {
-                name: (*name).to_owned(),
-                kind,
-                range,
-            }),
+        match settable(m, slot(name).expect("a variable of the model")) {
+            Ok(argument) => state.push(argument),
             Err(e) => problem = problem.or(Some(format!("{name}: {e}"))),
         }
     }
@@ -823,28 +841,13 @@ fn arguments(m: &Model, key: &str) -> Result<Vec<Argument>, String> {
     different_names(m, u)?;
     let mut found = Vec::new();
     for (name, values) in parameters(m, u) {
-        let fits = |v: &Value| matches!(v, Value::Int(i) if i32::try_from(*i).is_ok());
-        let kind = if values.iter().all(|v| matches!(v, Value::Bool(_))) {
-            Kind::Bool
-        } else if values.iter().all(fits) {
-            Kind::Int
-        } else {
-            return Err(format!(
-                "{key}: the parameter {name} must be true or false, or a whole number of 32 bits. \
-                 For other values, write the adapter by hand"
-            ));
-        };
-        let numbers = values.iter().filter_map(|v| match v {
-            Value::Int(i) => Some(*i),
-            _ => None,
-        });
-        let least = numbers.clone().min().unwrap_or_default();
-        let most = numbers.max().unwrap_or_default();
-        found.push(Argument {
-            name: name.to_owned(),
-            kind,
-            range: (least, most),
-        });
+        foreign(m, &values).map_err(|e| format!("{key}: {e}"))?;
+        found.push(argument(m, name, &values).ok_or_else(|| {
+            format!(
+                "{key}: the parameter {name} must be true or false, a name, or a whole number of \
+                 32 bits. For other values, write the adapter by hand"
+            )
+        })?);
     }
     Ok(found)
 }
@@ -856,6 +859,137 @@ fn action_key(m: &Model, unit: &Unit) -> String {
         Some((a, _)) => format!("{}.{name}", m.actors[a as usize].name),
         None => name,
     }
+}
+
+/// The actions of the model, and what tells the copies of their actors apart.
+/// `None` for an action of one actor or of none.
+fn callers(m: &Model) -> Result<BTreeMap<String, Option<Argument>>, String> {
+    let halves = "A generated test calls one method at a time";
+    let mut actions = BTreeMap::new();
+    for unit in &m.units {
+        let actor = unit.owner.map(|(a, _)| &m.actors[a as usize]);
+        let of = actor.map_or("the model", |actor| &actor.name);
+        match unit.kind {
+            UnitKind::Program { event: Some(_), .. } => {}
+            UnitKind::Process => {
+                return Err(format!(
+                    "{of} has a process, whose steps other actors can come between. {halves}, so \
+                     it cannot stop a method halfway. Write what one method does as one action, \
+                     or check logs of real runs with `qedo verify`"
+                ))
+            }
+            _ => {
+                return Err(format!(
+                    "{of} has steps for messages, crashes or time. {halves}, and does not \
+                     deliver messages. Write what one method does as an action, or check logs of \
+                     real runs with `qedo verify`"
+                ))
+            }
+        }
+        let copy = match actor {
+            Some(actor) if !actor.single => Some(copy(m, actor)?),
+            _ => None,
+        };
+        actions.insert(action_key(m, unit), copy);
+    }
+    Ok(actions)
+}
+
+/// The actions that a generated adapter can call.
+pub fn action_keys(m: &Model) -> Result<Vec<String>, String> {
+    Ok(callers(m)?.into_keys().collect())
+}
+
+/// What tells the copies of an actor apart: their numbers, or their keys.
+fn copy(m: &Model, actor: &Actor) -> Result<Argument, String> {
+    let named = |keys: &Vec<Value>| matches!(keys.first(), Some(Value::Sym(_)));
+    let what = match actor.keys.as_ref().is_some_and(named) {
+        true => "name",
+        false => "number",
+    };
+    let name = format!("the {what} of the {}", actor.name);
+    let Some(keys) = &actor.keys else {
+        return Ok(Argument {
+            name,
+            kind: Kind::Int,
+            range: (1, actor.copies.into()),
+            names: Vec::new(),
+        });
+    };
+    foreign(m, keys).map_err(|e| format!("{}: {e}", actor.name))?;
+    argument(m, &name, keys)
+        .filter(|found| found.kind != Kind::Bool)
+        .ok_or_else(|| {
+            format!(
+                "the copies of {} are neither names nor whole numbers of 32 bits, so a test cannot \
+                 give them to a method. Use names or numbers, or write the adapter by hand",
+                actor.name
+            )
+        })
+}
+
+/// Says why code cannot have a value, if it is a name of a type in a module.
+fn foreign(m: &Model, values: &[Value]) -> Result<(), String> {
+    let found = values.iter().find_map(|v| match v {
+        Value::Sym(name) => Some(m.syms.name(*name)).filter(|name| name.contains('.')),
+        _ => None,
+    });
+    found.map_or(Ok(()), |name| {
+        Err(format!(
+            "{name} is a name of a module, which code does not know. Declare the type in this \
+             model and give it to the module using `with`"
+        ))
+    })
+}
+
+/// An argument with one of these values, if every language can take them.
+fn argument(m: &Model, name: &str, values: &[Value]) -> Option<Argument> {
+    let fits = |v: &Value| matches!(v, Value::Int(i) if i32::try_from(*i).is_ok());
+    let kind = if values.iter().all(|v| matches!(v, Value::Bool(_))) {
+        Kind::Bool
+    } else if values.iter().all(fits) {
+        Kind::Int
+    } else if values.iter().all(|v| matches!(v, Value::Sym(_))) {
+        Kind::Name
+    } else {
+        return None;
+    };
+    let numbers = values.iter().filter_map(|v| match v {
+        Value::Int(i) => Some(*i),
+        _ => None,
+    });
+    let names = values.iter().filter_map(|v| match v {
+        Value::Sym(name) => Some(m.syms.name(*name).to_string()),
+        _ => None,
+    });
+    Some(Argument {
+        name: name.to_owned(),
+        kind,
+        range: (
+            numbers.clone().min().unwrap_or_default(),
+            numbers.max().unwrap_or_default(),
+        ),
+        names: names.collect(),
+    })
+}
+
+/// A variable that every language can take as an argument.
+fn settable(m: &Model, slot: &SlotInfo) -> Result<Argument, String> {
+    if let Ty::OneOf(values) = &slot.ty {
+        let values: Vec<_> = values.iter().cloned().collect();
+        foreign(m, &values)?;
+        let found = argument(m, &slot.name, &values).filter(|found| found.kind == Kind::Name);
+        if let Some(found) = found {
+            return Ok(found);
+        }
+    }
+    let (kind, range) = whole(m, slot)?;
+    Ok(Argument {
+        name: slot.name.clone(),
+        kind,
+        range,
+        names: Vec::new(),
+    })
 }
 
 /// Qualified action names and whether they take a numeric actor ID.

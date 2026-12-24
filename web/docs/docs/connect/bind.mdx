@@ -118,12 +118,12 @@ You know most of this from [the shape of a model](../learn/shape.mdx). These par
 
 An action can also have parameters, such as `take(n: 1..2)` to take one or two cookies at once. Give the parameter of your method the same name, `n`. Then the order does not matter.
 
-Some parts of the language do not work with `qedo bind` yet:
+Names work too. With `type Name = ana | ben` and `actor Kid in Name`, your method gets the name of the kid as text, or as an `enum` in Java and Kotlin.
+
+A test calls one method at a time, so some parts of the language do not work with `qedo bind`. It then tells you what to do instead:
 
 - a `var` inside an actor (put it at the top of the model instead)
-- an actor that has names instead of numbers, such as `actor Kid in Kids`
 - a [`process`](../generated/language/actors.md#processes) or a [channel](../generated/messaging.md)
-- a parameter that is not a number, `true` or `false`
 
 A line that starts with `@` is an **annotation**. It tells Qedo about the code, and changes nothing about the model.
 

@@ -12,7 +12,9 @@ impl Host {
     pub fn find(lang: &str, code: &[&str], name: &str) -> Result<Option<Self>, String> {
         let mut files = Vec::new();
         let mut names = Names {
+            host: name.to_owned(),
             go: lang == "go",
+            jvm: matches!(lang, "java" | "kt"),
             ..Names::default()
         };
         for src in code {
@@ -186,7 +188,12 @@ fn generic(ty: &str) -> (&str, Vec<&str>) {
 struct Names {
     /// Classes, structs, enums and the like: no number is one of them.
     own: BTreeSet<String>,
+    /// Java and Kotlin: enums, with the types around them.
+    enums: BTreeSet<String>,
+    /// The type that is bound.
+    host: String,
     go: bool,
+    jvm: bool,
     /// Other names for a type. `None` if one name stands for several.
     same: BTreeMap<String, Option<String>>,
     /// Rust: names for `Result<T, …>` and `Option<T>` whose first parameter is
@@ -201,6 +208,23 @@ struct Names {
 }
 
 impl Names {
+    /// Java and Kotlin: the enum that this type means in the type that is bound.
+    fn choice(&self, ty: &str) -> Option<&str> {
+        let ends = |path: &str, end: &str| {
+            let before = path.strip_suffix(end);
+            before.is_some_and(|before| before.is_empty() || before.ends_with('.'))
+        };
+        let all: Vec<_> = self.enums.iter().filter(|path| ends(path, ty)).collect();
+        let host = &self.host;
+        let own = [format!("{host}.{ty}"), format!("{host}.Companion.{ty}")];
+        let own = all
+            .iter()
+            .find(|path| own.iter().any(|own| ends(path, own)));
+        let found = own.or_else(|| all.iter().find(|path| **path == ty));
+        let only = all.first().filter(|_| all.len() == 1);
+        found.or(only).map(|path| path.as_str())
+    }
+
     fn add(&mut self, n: Node, src: &str) {
         let own = match n.kind() {
             "struct_item"
@@ -222,6 +246,23 @@ impl Names {
         if own {
             let name = field(n, "name", src).unwrap_or_default();
             self.own.insert(name.to_owned());
+            // `enum class Kid` in Kotlin.
+            let word = |c: Node| &src[c.byte_range()] == "enum";
+            let marked =
+                |c: Node| word(c) || c.kind() == "modifiers" && children(c).into_iter().any(word);
+            if self.jvm && (n.kind() == "enum_declaration" || children(n).into_iter().any(marked)) {
+                let mut path = name.to_owned();
+                let mut parent = n.parent();
+                while let Some(around) = parent {
+                    let companion = around.kind() == "companion_object";
+                    if companion || around.kind().ends_with("_declaration") {
+                        let name = field(around, "name", src);
+                        path = format!("{}.{path}", name.unwrap_or("Companion"));
+                    }
+                    parent = around.parent();
+                }
+                self.enums.insert(path);
+            }
         }
         let target = match n.kind() {
             "type_alias" => n
@@ -798,13 +839,13 @@ fn param_names(lang: &str, p: Node, src: &str) -> Vec<String> {
 /// What a parameter of this type can take, and whether it is the very type that
 /// the adapter gives.
 fn holds(lang: &str, written: &str, names: &Names) -> (Holds, bool) {
-    let (boolean, int) = match lang {
-        "java" => ("boolean", "int"),
-        "kt" => ("Boolean", "Int"),
+    let given = match lang {
+        "java" => ["boolean", "int", "String"],
+        "kt" => ["Boolean", "Int", "String"],
         // Go and Rust have one method of a name, so there it does not matter.
-        _ => ("boolean", "number"),
+        _ => ["boolean", "number", "string"],
     };
-    let exact = short(written) == boolean || short(written) == int;
+    let exact = given.contains(&short(written));
     if lang != "ts" {
         return (one(lang, written, names), exact);
     }
@@ -822,10 +863,14 @@ fn holds(lang: &str, written: &str, names: &Names) -> (Holds, bool) {
     let boolean = first(|kind| *kind == Holds::Bool);
     let number = first(|kind| *kind == Holds::Number("number".to_owned()))
         .or_else(|| first(|kind| matches!(kind, Holds::Number(_))));
+    let name = first(|kind| matches!(kind, Holds::Text(_)));
     let holds = match (first(|kind| *kind == Holds::Other), boolean, number) {
         (Some(other), ..) => other,
         (None, Some(_), Some(_)) => Holds::Other,
-        (None, boolean, number) => boolean.or(number).unwrap_or(Holds::Never),
+        (None, boolean, number) => match (boolean.or(number), name) {
+            (Some(other), Some(_)) => Holds::OrText(Box::new(other)),
+            (only, name) => only.or(name).unwrap_or(Holds::Never),
+        },
     };
     (holds, exact)
 }
@@ -839,7 +884,10 @@ fn one(lang: &str, written: &str, names: &Names) -> Holds {
         "kt" => resolved = names.resolve(resolved.trim_end_matches('?')),
         _ => {}
     }
-    let ty = short(&resolved);
+    let ty = match short(&resolved) {
+        "std::string::String" => "String",
+        ty => ty,
+    };
     let starts = |all: &[&str]| all.iter().any(|start| ty.starts_with(start));
     let never = match lang {
         "go" => starts(&["*", "[", "map[", "func(", "chan", "<-", "struct{"]),
@@ -864,7 +912,7 @@ fn one(lang: &str, written: &str, names: &Names) -> Holds {
                 )
         }
         _ => {
-            starts(&["{", "[", "\"", "'", "`"])
+            starts(&["{", "[", "`"])
                 || ty.ends_with("[]")
                 || ty.contains("=>")
                 // Branded: `number & { readonly brand: "Coins" }`
@@ -875,21 +923,32 @@ fn one(lang: &str, written: &str, names: &Names) -> Holds {
                         "Array" | "ReadonlyArray" | "Set" | "ReadonlySet" | "Map" | "ReadonlyMap"
                             | "Record" | "Promise"
                     )
-                || matches!(ty, "Date" | "symbol" | "object" | "never" | "void")
+                || matches!(ty, "Date" | "String" | "symbol" | "object" | "never" | "void")
                 || ty.parse::<f64>().is_ok()
         }
     };
-    if matches!(ty, "bool" | "boolean" | "Boolean") {
+    let text = match lang {
+        "rs" => {
+            matches!(ty, "String" | "impl Into<String>" | "impl AsRef<str>")
+                // `&'a str`
+                || ty.starts_with('&') && ty.ends_with("str") && !ty.contains("mut ")
+        }
+        // The values of a type such as `"ana" | "ben"`.
+        "ts" => ty == "string" || starts(&["\"", "'"]),
+        "go" => ty == "string",
+        _ => ty == "String",
+    };
+    if let Some(path) = names.choice(ty) {
+        Holds::Enum(path.to_owned())
+    } else if text {
+        Holds::Text(ty.to_owned())
+    } else if matches!(ty, "bool" | "boolean" | "Boolean") {
         Holds::Bool
     } else if number(lang, ty) {
         Holds::Number(ty.to_owned())
     } else if lang == "go" && ty == "context.Context" {
         Holds::Context
-    } else if never
-        || matches!(ty, "string" | "String")
-        || character(ty)
-        || names.own.contains(local(ty))
-    {
+    } else if never || character(ty) || names.own.contains(local(ty)) {
         Holds::Never
     } else {
         Holds::Other
@@ -1495,6 +1554,7 @@ mod tests {
 
     const NOTHING: Call = Call {
         actor: None,
+        copy: Kind::Int,
         args: &[],
     };
 
@@ -1521,6 +1581,7 @@ mod tests {
             .collect();
         let call = Call {
             actor: call.starts_with("Kid").then_some("Kid"),
+            copy: Kind::Int,
             args: &args,
         };
         let (_, passed) = host
@@ -1894,6 +1955,7 @@ mod tests {
         let one = [("n".to_owned(), Kind::Int)];
         let one = Call {
             actor: None,
+            copy: Kind::Int,
             args: &one,
         };
         let java = "class A { void a() throws Full {} void b() {} boolean b(int n) { return true; }
@@ -1996,6 +2058,7 @@ mod tests {
         // The same for the number of a copy.
         let quit = Call {
             actor: Some("Kid"),
+            copy: Kind::Int,
             args: &[],
         };
         for (java, fine) in [
@@ -2018,6 +2081,7 @@ mod tests {
         // One without the number of the copy calls the other.
         let kid = Call {
             actor: Some("Kid"),
+            copy: Kind::Int,
             args: &[("n".to_owned(), Kind::Int)],
         };
         for java in [
@@ -2031,6 +2095,7 @@ mod tests {
         // But an unnamed or unclear parameter is only taken for it if it must be.
         let nothing = Call {
             actor: Some("Kid"),
+            copy: Kind::Int,
             args: &[],
         };
         for (java, count) in [
@@ -2069,6 +2134,7 @@ mod tests {
         }
         let yes = Call {
             actor: None,
+            copy: Kind::Int,
             args: &[("b".to_owned(), Kind::Bool)],
         };
         for (lang, src) in [

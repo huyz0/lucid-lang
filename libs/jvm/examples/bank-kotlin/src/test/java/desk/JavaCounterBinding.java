@@ -16,10 +16,10 @@ final class JavaCounterBinding implements Adapter {
   public void run(Step s) {
     String key = s.actor() == null ? s.step() : s.actor() + "." + s.step();
     boolean accepted = switch (key) {
+      case "Kid.join" -> target.join(Kid.valueOf((String) s.id()));
       case "call" -> target.call();
       case "close" -> target.close();
       case "finish" -> target.finish();
-      case "join" -> target.join(Math.toIntExact((Long) s.arg("kid")));
       default -> throw new IllegalArgumentException(key);
     };
     if (accepted == s.refuse()) {

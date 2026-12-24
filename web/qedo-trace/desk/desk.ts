@@ -1,17 +1,19 @@
 /** `examples/desk.qed` in TypeScript: a class without methods for tests. */
 
+export type Kid = "ana" | "ben";
+
 // @qedo.package desk
 // @qedo.model Help_desk Desk
 // @qedo.field now helping
-// @qedo.action join join
+// @qedo.action Kid.join join
 // @qedo.action call call
 // @qedo.action finish finish
 // @qedo.action close close
 export class Desk {
   private _open = true;
-  private readonly line: number[] = [];
-  protected helping: number | null = null;
-  protected readonly helped = new Set<number>();
+  private readonly line: Kid[] = [];
+  protected helping: Kid | null = null;
+  protected readonly helped = new Set<Kid>();
 
   /** Whether kids can still join. */
   get open(): boolean {
@@ -19,7 +21,7 @@ export class Desk {
   }
 
   /** Puts a kid at the end of the line. */
-  join(kid: number): boolean {
+  join(kid: Kid): boolean {
     if (!this._open || this.line.includes(kid)) return false;
     this.line.push(kid);
     return true;

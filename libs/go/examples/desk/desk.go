@@ -1,31 +1,34 @@
 // Package desk is `examples/desk.qed` in Go: a type without methods for tests.
 package desk
 
+// Kid is the name of a kid.
+type Kid string
+
 // Desk helps one kid at a time.
 //
 // @qedo.model Help_desk Desk
 // @qedo.field now helping
-// @qedo.action join Join
+// @qedo.action Kid.join Join
 // @qedo.action call Call
 // @qedo.action finish Finish
 // @qedo.action close Close
 type Desk struct {
 	closed  bool
-	line    []int
-	helping *int
-	helped  map[int]struct{}
+	line    []Kid
+	helping *Kid
+	helped  map[Kid]struct{}
 	// Buggy: a kid that leaves is not noted.
 	forgetful bool
 }
 
 // NewDesk opens a desk.
-func NewDesk() *Desk { return &Desk{helped: map[int]struct{}{}} }
+func NewDesk() *Desk { return &Desk{helped: map[Kid]struct{}{}} }
 
 // IsOpen says whether kids can still join.
 func (d *Desk) IsOpen() bool { return !d.closed }
 
 // Join puts a kid at the end of the line.
-func (d *Desk) Join(kid int) bool {
+func (d *Desk) Join(kid Kid) bool {
 	if d.closed {
 		return false
 	}
