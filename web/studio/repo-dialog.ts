@@ -28,9 +28,12 @@ export function installRepos({
 }) {
   let last: Repo | undefined;
   let request = new AbortController();
+  let asking = new AbortController();
   dialog.addEventListener("close", () => {
     // The event comes late, when a link may have opened the dialog again.
-    if (!dialog.open) request.abort();
+    if (dialog.open) return;
+    request.abort();
+    asking.abort();
   });
 
   function show(start?: { at: Address; model?: string }) {
@@ -64,7 +67,7 @@ export function installRepos({
     request.abort();
     function report(message: string, bad = false) {
       // GitHub can ask for an approval, on a page of its own.
-      const page = /^(.* )(https:\/\/github\.com\/\S+)$/.exec(message);
+      const page = /^(.* )(https:\/\/github\.com\/\S+?)\.?$/.exec(message);
       status.textContent = page?.[1] ?? message;
       if (page?.[2]) {
         const link = document.createElement("a");
@@ -205,28 +208,28 @@ export function installRepos({
       // The button that had the focus is gone.
       elementOf($("repoAddress"), HTMLInputElement).focus();
     };
-    const closed = new AbortController();
-    dialog.addEventListener(
-      "close",
-      () => {
-        closed.abort();
-      },
-      { once: true },
-    );
+    asking.abort();
+    const { signal } = (asking = new AbortController());
     let text: string;
     try {
-      const { state, login } = await account(closed.signal);
+      const { state, login } = await account(signal);
+      if (signal.aborted) return;
       if (state === "ready") {
         place.textContent =
           "Signed in" + (login ? " as " + login : "") + " with gh.";
         return;
       }
       text =
-        state === "missing"
-          ? "To open private repositories, install gh from cli.github.com and run gh auth login in a terminal."
-          : "To open private repositories, run gh auth login in a terminal.";
+        "To open private repositories, " +
+        {
+          missing: "install gh from cli.github.com and run gh auth login",
+          outdated:
+            "update gh, which is too old for Studio, and run gh auth login",
+          "signed out": "run gh auth login",
+        }[state] +
+        " in a terminal.";
     } catch (error) {
-      if (closed.signal.aborted) return;
+      if (signal.aborted) return;
       text = message(error);
     }
     const note = document.createElement("span");

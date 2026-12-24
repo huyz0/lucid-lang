@@ -21,8 +21,16 @@ const { answer } = fakeGitHub({
 
 await withServer(answer, async (upstream) => {
   let signIn: Result = "failed";
+  let slow = 0;
   let trouble: Refusal | undefined;
-  const github = createGitHub(() => Promise.resolve(signIn), upstream);
+  const github = createGitHub(
+    async () => {
+      const answer = signIn;
+      await new Promise((resolve) => setTimeout(resolve, slow));
+      return answer;
+    },
+    { api: upstream },
+  );
   const api: Api = (path, asked, signal) =>
     trouble
       ? Promise.reject(trouble)
@@ -102,11 +110,42 @@ await withServer(answer, async (upstream) => {
     assert.equal(reached, false);
     assert.match(problems.join(), /github\.com.*Content Security Policy/s);
 
+    // A link closes the dialog and opens it again at once.
+    slow = 300;
+    await page.click("#openRepo");
+    await page.evaluate(() => {
+      location.hash = "#repo=a%2Fb";
+    });
+    await status.getByText("1 model in a/b").waitFor();
+    await account.getByText("Signed in as mira").waitFor();
+    slow = 0;
+    // A file that was in the list is not simply missing.
+    trouble = new Refusal(404, "");
+    await page.locator("#repoList button").last().click();
+    await status.getByText("GitHub does not show bank.qed to you").waitFor();
+    trouble = new Refusal(403, "Approve at https://github.com/orgs/x/sso?a=B");
+    await page.locator("#repoList button").last().click();
+    await status.getByText("Approve at").waitFor();
+    assert.match((await link.getAttribute("href")) ?? "", /a=B$/);
+    await page.keyboard.press("Escape");
+
     server.closeAllConnections();
     await new Promise((done) => server.close(done));
     await page.click("#openRepo");
     await open("a/b");
     await status.getByText("Studio has stopped on your computer").waitFor();
+    // Another Studio at the same address has another key.
+    const next = await serve(html, Number(new URL(address).port), api);
+    try {
+      await status.evaluate((element) => {
+        element.textContent = "";
+      });
+      await open("a/b");
+      await status.getByText("Studio has stopped on your computer").waitFor();
+    } finally {
+      next.server.closeAllConnections();
+      next.server.close();
+    }
   } finally {
     await browser.close();
     server.close();

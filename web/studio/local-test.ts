@@ -152,6 +152,7 @@ async function testServer() {
     );
     assert.equal(headers["content-type"], "text/plain; charset=utf-8");
     assert.equal(headers["x-content-type-options"], "nosniff");
+    assert.equal(headers["x-qedo-studio"], protocol);
     assert.equal(headers["cache-control"], "no-store");
     assert.equal(headers["access-control-allow-origin"], undefined);
     assert.equal((await ask(origin + "/x/y")).status, 404);

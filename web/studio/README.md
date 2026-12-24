@@ -116,7 +116,9 @@ and so does `owner/name@branch`.
 
 - The browser reads the files straight from GitHub. GitHub sees your IP address
   and what you open. Studio asks it for nothing until you open a repository or
-  follow a link to one.
+  follow a link to one. In a [local Studio](#run-studio-on-your-own-computer) the
+  program in your terminal reads them instead, and also asks GitHub who you are
+  when you choose **GitHub**.
 - A model that [refines another file](../../design/refinement.md) is checked
   against that file from the same commit.
 - Models open as drafts. Studio cannot write to GitHub, so use **Save** to keep
@@ -191,7 +193,7 @@ Studio opens in your browser. Press `Ctrl C` in the terminal to stop it.
   address, and use the one that the terminal shows.
 - Only programs on your computer can reach Studio, and only with the key.
 - The local Studio also opens private GitHub repositories. Install
-  [`gh`](https://cli.github.com) and run `gh auth login` once. Studio asks `gh`
+  [`gh`](https://cli.github.com) and run `gh auth login` once. An old `gh` may need an update. Studio asks `gh`
   for its token when it needs it, only reads with it, and never shows it to the
   page or saves it. The site opens only public repositories.
 - `npm start -- owner/name` opens a repository at once.

@@ -126,6 +126,8 @@ export async function serve(
       // Whatever a file holds, a browser that opens it here runs none of it.
       "content-security-policy": "default-src 'none'; sandbox",
       "content-type": "text/plain; charset=utf-8",
+      // Another Studio may run here by now, which does not know the old key.
+      "x-qedo-studio": protocol,
       "content-length": Buffer.byteLength(body),
     });
     response.end(body);

@@ -8,13 +8,10 @@ import {
 } from "./local-api.ts";
 import type { Run } from "./local-command.ts";
 
-/** How long GitHub may take for one answer, in milliseconds. */
-const patience = 60_000;
-
 interface Token {
   /** Without a token GitHub shows only what is public. */
   value: string | null;
-  problem?: "missing" | "signed out";
+  problem?: keyof typeof advice;
 }
 interface Reply {
   response: Response;
@@ -22,8 +19,22 @@ interface Reply {
 }
 
 const signIn = "run gh auth login in a terminal";
+const advice = {
+  missing: "install gh from cli.github.com and " + signIn,
+  outdated: "update gh, which is too old for Studio, and " + signIn,
+  "signed out": signIn,
+};
+const adviceFor = ({ problem }: Token) => advice[problem ?? "signed out"];
 
-export function createGitHub(run: Run, api = "https://api.github.com"): Api {
+export function createGitHub(
+  run: Run,
+  {
+    api = "https://api.github.com",
+    raw = "https://raw.githubusercontent.com",
+    /** How long GitHub may take for one answer, in milliseconds. */
+    patience = 60_000,
+  } = {},
+): Api {
   let token: Promise<Token> | undefined;
   let asking = false;
 
@@ -35,7 +46,8 @@ export function createGitHub(run: Run, api = "https://api.github.com"): Api {
       "--hostname",
       "github.com",
     ]);
-    if (result === "missing") return { value: null, problem: "missing" };
+    if (result === "missing" || result === "outdated")
+      return { value: null, problem: result };
     const value = result === "failed" ? "" : result.output.trim();
     return /^[\x21-\x7e]+$/.test(value)
       ? { value }
@@ -80,27 +92,31 @@ export function createGitHub(run: Run, api = "https://api.github.com"): Api {
       await response.body?.cancel();
       const target = new URL(next, at);
       // The token must not follow to any other server.
-      if (target.origin !== new URL(api).origin)
+      if (target.origin !== new URL(url).origin)
         throw new Refusal(502, "GitHub sent Studio to another site.");
       at = target.href;
     }
   }
 
-  /** Asks GitHub, and once more with a new token if it refuses the old one. */
+  /**
+   * Asks GitHub, and once more if it refuses and gh has another token by now.
+   * The person may have signed in, or changed the account, since the last time.
+   */
   async function ask(
-    path: string,
+    address: string | ((known: Token) => string),
     accept: string,
     signal: AbortSignal,
-    limit = Infinity,
+    { limit = Infinity, renewFor = [401] } = {},
   ) {
     let mine = currentToken();
     for (let retried = false; ; retried = true) {
       const known = await mine;
+      const url = typeof address === "string" ? api + address : address(known);
       const slow = AbortSignal.timeout(patience);
       let reply: Reply;
       try {
         reply = await send(
-          api + path,
+          url,
           accept,
           known,
           AbortSignal.any([signal, slow]),
@@ -115,21 +131,23 @@ export function createGitHub(run: Run, api = "https://api.github.com"): Api {
             : "Cannot reach GitHub. Check your connection.",
         );
       }
-      if (reply.response.status !== 401 || !known.value)
+      if (retried || !renewFor.includes(reply.response.status))
         return { ...reply, known };
-      if (retried)
-        throw new Refusal(
-          401,
-          "GitHub does not accept the sign-in of gh any more. To renew it, " +
-            signIn +
-            ".",
-        );
       mine = currentToken(mine);
+      const { value } = await mine;
+      if (value === known.value) return { ...reply, known: await mine };
     }
   }
 
   function refusal({ response, body, known }: Reply & { known: Token }) {
     const { status, headers } = response;
+    if (status === 401 && known.value)
+      return new Refusal(
+        401,
+        "GitHub does not accept the sign-in of gh any more. To renew it, " +
+          signIn +
+          ".",
+      );
     const sso = /\burl=(https:\/\/github\.com\/[^\s;,]+)/.exec(
       headers.get("x-github-sso") ?? "",
     )?.[1];
@@ -154,7 +172,9 @@ export function createGitHub(run: Run, api = "https://api.github.com"): Api {
                 minute: "2-digit",
               })
             : "later") +
-          (known.value ? "." : ", or " + signIn + " for a higher limit."),
+          (known.value
+            ? "."
+            : ", or " + adviceFor(known) + " for a higher limit."),
       );
     if (status === 403) {
       const why = field(body, "message");
@@ -179,6 +199,9 @@ export function createGitHub(run: Run, api = "https://api.github.com"): Api {
     const login = reply.response.ok ? field(reply.body, "login") : undefined;
     return { state: "ready", ...(login ? { login } : {}) };
   }
+
+  // Whoever opens a repository again may have followed the advice above.
+  const opening = { renewFor: [401, 403, 404, 429] };
 
   return async (path, asked, signal): Promise<Answer> => {
     if (path === "account")
@@ -206,7 +229,7 @@ export function createGitHub(run: Run, api = "https://api.github.com"): Api {
               "/" +
               name +
               ". To open a private one, " +
-              signIn +
+              adviceFor(known) +
               ".",
       );
     if (path === "commit") {
@@ -217,6 +240,7 @@ export function createGitHub(run: Run, api = "https://api.github.com"): Api {
         repo + "/commits/" + encodeURIComponent(ref),
         "application/vnd.github.sha",
         signal,
+        opening,
       );
       const { status, ok } = reply.response;
       if (ok) return { status: 200, body: reply.body };
@@ -230,6 +254,7 @@ export function createGitHub(run: Run, api = "https://api.github.com"): Api {
         repo + "/git/trees/" + question.commit + "?recursive=1",
         "application/vnd.github+json",
         signal,
+        opening,
       );
       if (reply.response.ok) return { status: 200, body: reply.body };
       if (reply.response.status !== 404) throw refusal(reply);
@@ -239,16 +264,24 @@ export function createGitHub(run: Run, api = "https://api.github.com"): Api {
       const at = question.path.split("/").map(encodeURIComponent).join("/");
       const accept = "application/vnd.github.raw+json";
       const reply = await ask(
-        repo + "/contents/" + at + "?ref=" + question.commit,
+        // Without a token the API allows 60 requests an hour, which the sources
+        // of one model can use up. The other address does not count them.
+        ({ value }) =>
+          value
+            ? api + repo + "/contents/" + at + "?ref=" + question.commit
+            : raw + "/" + [owner, name, question.commit, at].join("/"),
         accept,
         signal,
-        largest,
+        { limit: largest },
       );
       const { ok, status, headers } = reply.response;
       if (status === 404) throw new Refusal(404, "");
       if (!ok) throw refusal(reply);
       // A folder or a submodule comes as a description of it.
-      if (headers.get("content-type")?.split(";")[0] !== accept)
+      if (
+        reply.known.value &&
+        headers.get("content-type")?.split(";")[0] !== accept
+      )
         throw new Refusal(404, "");
       return { status: 200, body: reply.body };
     }

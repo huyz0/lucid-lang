@@ -2,7 +2,8 @@
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 
-export type Result = { output: string } | "missing" | "failed";
+/** `outdated` is a program that does not know the command yet. */
+export type Result = { output: string } | "missing" | "outdated" | "failed";
 export type Run = (program: string, args: string[]) => Promise<Result>;
 
 /**
@@ -25,9 +26,13 @@ export const run: Run = (program, args) =>
         },
         windowsHide: true,
       },
-      (error, output) => {
+      (error, output, complaint) => {
         if (!error) resolve({ output });
-        else resolve(error.code === "ENOENT" ? "missing" : "failed");
+        else if (error.code === "ENOENT") resolve("missing");
+        else
+          resolve(
+            /^unknown (command|flag)/m.test(complaint) ? "outdated" : "failed",
+          );
       },
     );
     child.stdin?.end();

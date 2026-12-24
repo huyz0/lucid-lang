@@ -19,6 +19,12 @@ export function fakeGitHub(files: Record<string, string>) {
       "http://localhost",
     );
     const signed = request.headers.authorization;
+    // Files that everyone may see, at the address that needs no token.
+    if (pathname.startsWith("/raw/")) {
+      const open = pathname === "/raw/a/open/" + commit + "/x%20y/z";
+      response.writeHead(!signed && open ? 200 : 404).end("public");
+      return;
+    }
     requests.push(pathname);
     const reply = (status: number, body = "{}", headers = {}) =>
       response.writeHead(status, headers).end(body);
@@ -36,20 +42,28 @@ export function fakeGitHub(files: Record<string, string>) {
       return;
     }
     const last = decodeURIComponent(rest.join("/"));
+    // GitHub takes `feature/status` for a question about `feature`.
     if (question === "commits")
-      if (["HEAD", "main", "feature/x"].includes(last)) reply(200, commit);
+      if (rest.length > 1) reply(404);
+      else if (last === "empty") reply(409);
+      else if (["HEAD", "main", "feature/x"].includes(last)) reply(200, commit);
       else reply(422);
     else if (question === "git")
       reply(
         200,
         JSON.stringify({
           truncated: false,
-          tree: Object.entries(files).map(([path, text]) => ({
-            path,
-            mode: "100644",
-            type: "blob",
-            size: text.length,
-          })),
+          tree: Object.entries(files)
+            .map(([path, text]) => ({
+              path,
+              mode: "100644",
+              type: "blob",
+              size: text.length,
+            }))
+            .filter(
+              ({ path }) =>
+                searchParams.has("recursive") || !path.includes("/"),
+            ),
         }),
       );
     else if (searchParams.get("ref") === commit && files[last] !== undefined)
@@ -109,7 +123,7 @@ const token = { output: "secret\n" };
 export async function testGitHub() {
   const { answer, requests } = fakeGitHub({ "my specs/#1?.qed": "ä" });
   await withServer(answer, async (address) => {
-    const signed = createGitHub(says(token), address);
+    const signed = createGitHub(says(token), { api: address });
     assert.deepEqual(await outcome(signed, "account"), [
       200,
       '{"state":"ready","login":"mira"}',
@@ -118,6 +132,10 @@ export async function testGitHub() {
       assert.deepEqual(await outcome(signed, "commit", { ref }), [200, commit]);
     for (const ref of ["gone", "", "..", "../../../user", "a//b", "."])
       assert.deepEqual(await outcome(signed, "commit", { ref }), [422, ""]);
+    assert.deepEqual(await outcome(signed, "commit", { ref: "empty" }), [
+      409,
+      "This repository is empty.",
+    ]);
     const [, tree] = await outcome(signed, "tree", { commit });
     assert.match(String(tree), /"my specs\/#1\?\.qed"/);
     const path = "my specs/#1?.qed";
@@ -159,12 +177,16 @@ export async function testGitHub() {
     // Without a sign-in only public repositories are there.
     for (const [result, state] of [
       ["missing", "missing"],
+      ["outdated", "outdated"],
       ["failed", "signed out"],
       [{ output: "\n" }, "signed out"],
       [{ output: "two words" }, "signed out"],
       [{ output: "a\r\nx: y" }, "signed out"],
     ] as const) {
-      const api = createGitHub(says(result), address);
+      const api = createGitHub(says(result), {
+        api: address,
+        raw: address + "/raw",
+      });
       assert.deepEqual(await outcome(api, "account"), [
         200,
         JSON.stringify({ state }),
@@ -172,19 +194,32 @@ export async function testGitHub() {
       const [status, message] = await outcome(api, "commit", { ref: "main" });
       assert.equal(status, 404);
       assert.match(String(message), /No public repository.*gh auth login/);
+      const asked = { name: "open", commit, path: "x y/z" };
+      assert.deepEqual(await outcome(api, "file", asked), [200, "public"]);
       const [, unseen] = await outcome(api, "tree", { commit });
       assert.match(String(unseen), /public repository a\/b.*gh auth login/);
     }
 
     // A token that ran out is replaced once.
-    const renewed = createGitHub(says({ output: "old" }, token), address);
+    const renewed = createGitHub(says({ output: "old" }, token), {
+      api: address,
+    });
     assert.equal((await outcome(renewed, "commit", { ref: "main" }))[0], 200);
     requests.length = 0;
-    const ended = createGitHub(says({ output: "old" }), address);
+    const ended = createGitHub(says({ output: "old" }), { api: address });
     const [status, message] = await outcome(ended, "commit", { ref: "main" });
     assert.equal(status, 401);
     assert.match(String(message), /gh auth login/);
-    assert.equal(requests.length, 2);
+    assert.equal(requests.length, 1);
+
+    // Whoever signs in, or changes the account, only has to try again.
+    for (const before of ["failed", { output: "old" }] as const)
+      for (const asked of [{ ref: "main" }, { commit }]) {
+        const question = "ref" in asked ? "commit" : "tree";
+        const api = createGitHub(says(before, before, token), { api: address });
+        assert.notEqual((await outcome(api, question, asked))[0], 200);
+        assert.equal((await outcome(api, question, asked))[0], 200);
+      }
   });
 
   await testCommand();
@@ -203,7 +238,7 @@ async function testCommand() {
     return token;
   };
   await withServer(fakeGitHub({}).answer, async (address) => {
-    const api = createGitHub(slow, address);
+    const api = createGitHub(slow, { api: address });
     await Promise.all([
       outcome(api, "commit", { ref: "main" }),
       outcome(api, "account"),
@@ -224,6 +259,8 @@ async function testCommand() {
     await run(process.execPath, ["-e", "process.exit(3)"]),
     "failed",
   );
+  const old = "console.error('unknown flag: --hostname'); process.exit(1)";
+  assert.equal(await run(process.execPath, ["-e", old]), "outdated");
   assert.deepEqual(
     await run(process.execPath, [
       "-e",
@@ -295,7 +332,7 @@ async function testAnswers() {
         await withServer(
           (_, response) => response.writeHead(sent, headers).end(body),
           async (address) => {
-            const api = createGitHub(says(token), address);
+            const api = createGitHub(says(token), { api: address });
             for (const question of ["commit", "tree", "file"]) {
               const asked = { ref: "main", commit, path: "x" };
               const [found, message] = await outcome(api, question, asked);
@@ -314,7 +351,7 @@ async function testAnswers() {
       else response.writeHead(301, { location: "/repositories/7" }).end();
     },
     async (address) => {
-      const api = createGitHub(says(token), address);
+      const api = createGitHub(says(token), { api: address });
       const found = await outcome(api, "commit", { ref: "main" });
       assert.deepEqual(found, [200, commit]);
     },
@@ -322,7 +359,7 @@ async function testAnswers() {
   await withServer(
     (_, response) => response.writeHead(301, { location: "/again" }).end(),
     async (address) => {
-      const api = createGitHub(says(token), address);
+      const api = createGitHub(says(token), { api: address });
       const [status] = await outcome(api, "commit", { ref: "main" });
       assert.equal(status, 502);
     },
@@ -337,11 +374,20 @@ async function testAnswers() {
     await withServer(
       (_, response) => response.writeHead(200, headers).end(body),
       async (address) => {
-        const api = createGitHub(says(token), address);
+        const api = createGitHub(says(token), { api: address });
         const [found] = await outcome(api, "file", { commit, path: "x" });
         assert.equal(found, status);
       },
     );
+  await withServer(
+    () => undefined,
+    async (address) => {
+      const api = createGitHub(says(token), { api: address, patience: 50 });
+      const [status, message] = await outcome(api, "tree", { commit });
+      assert.equal(status, 502);
+      assert.match(String(message), /took too long/);
+    },
+  );
   let closed = "";
   await withServer(
     () => undefined,
@@ -351,7 +397,7 @@ async function testAnswers() {
     },
   );
   const [status, message] = await outcome(
-    createGitHub(says(token), closed),
+    createGitHub(says(token), { api: closed }),
     "tree",
     { commit },
   );

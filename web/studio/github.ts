@@ -39,8 +39,12 @@ export class Unreadable extends Error {}
 const encoded = (path: string) =>
   path.split("/").map(encodeURIComponent).join("/");
 
+const stopped =
+  "Studio has stopped on your computer. Save your models, run npm start again if no newer one runs, and open the address in the terminal.";
+
 async function request(url: string, signal?: AbortSignal, accept?: string) {
   const limit = AbortSignal.timeout(wait);
+  let reply: Reply;
   try {
     const response = await fetch(url, {
       signal: signal ? AbortSignal.any([signal, limit]) : limit,
@@ -49,17 +53,21 @@ async function request(url: string, signal?: AbortSignal, accept?: string) {
       ...(accept ? { headers: { accept } } : {}),
     });
     // A connection can also drop while the body arrives.
-    return { response, body: await response.arrayBuffer() };
+    reply = { response, body: await response.arrayBuffer() };
   } catch (error) {
     if (signal?.aborted) throw error;
     throw Error(
       local
-        ? "Studio has stopped on your computer. Run npm start again, and open the address that it shows. Save your models first."
+        ? stopped
         : limit.aborted
           ? "GitHub took too long to answer. Try again."
           : "Cannot reach GitHub. Check your connection.",
     );
   }
+  // A newer Studio at the same port does not know the key of this page.
+  if (local && !reply.response.headers.has("x-qedo-studio"))
+    throw Error(stopped);
+  return reply;
 }
 
 interface Reply {
@@ -243,7 +251,16 @@ async function download(repo: Repo, path: string) {
     ),
   );
   const { response, body } = reply;
-  if (response.status === 404) throw new Unreadable(missing);
+  if (response.status === 404) {
+    // It was in the list, so the sign-in must have changed since.
+    if (local && size !== undefined)
+      throw Error(
+        "GitHub does not show " +
+          path +
+          " to you any more. Check your sign-in.",
+      );
+    throw new Unreadable(missing);
+  }
   if (response.status === 413) throw new Unreadable(large);
   if (!response.ok) throw refusal(reply);
   if (body.byteLength > largest) throw new Unreadable(large);
@@ -318,7 +335,7 @@ export const linkTo = ({ repo, path }: Origin) =>
   }).toString();
 
 const accountSchema = v.object({
-  state: v.picklist(["ready", "missing", "signed out"]),
+  state: v.picklist(["ready", "missing", "outdated", "signed out"]),
   login: v.exactOptional(v.string()),
 });
 /** Whether the local server is signed in to GitHub. */
