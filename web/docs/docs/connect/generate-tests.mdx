@@ -1,0 +1,411 @@
+---
+slug: /connect/generate-tests
+sidebar_label: 2. Generate tests
+---
+
+import Tabs from "@theme/Tabs";
+import TabItem from "@theme/TabItem";
+
+# Generate tests
+
+Which tests does a cookie jar need? You could think of a few. Qedo knows the model, so it can write one for everything that can happen.
+
+This lesson goes on with the jar from [Bind your code](bind.mdx).
+
+## Make the tests
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+qedo tests --negative cookie-jar.qed -o tests.json
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+qedo tests --negative cookie-jar.qed -o tests/generated/tests.json
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```sh
+qedo tests --negative cookie-jar.qed -o tests.json
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```sh
+mkdir -p src/test/resources
+qedo tests --negative cookie-jar.qed -o src/test/resources/tests.json
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```sh
+mkdir -p src/test/resources
+qedo tests --negative cookie-jar.qed -o src/test/resources/tests.json
+```
+
+</TabItem>
+</Tabs>
+
+```text
+6 tests written
+```
+
+Each test is a little story from the model: what happens, and how the jar must look after each step. In words, one of them says:
+
+1. Start with 3 cookies.
+2. Kid 1 takes one. Now there are 2.
+3. Kid 1 takes one. Now there is 1.
+4. Kid 2 takes one. Now the jar is empty.
+
+Four of the tests are like this. The other two come from `--negative`. They try something that must **not** work: a kid reaches into the empty jar. Your code must say no, and nothing may change.
+
+## Run them
+
+This small test file reads the stories and plays each one with a new jar:
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```go title="jar_test.go"
+package jar
+
+import (
+	"testing"
+
+	qedo "github.com/huyz0/qedo/libs/go"
+)
+
+func TestJar(t *testing.T) {
+	file, err := qedo.LoadTests("tests.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newJar := func() qedo.Adapter { return JarBinding{&CookieJar{}} }
+	qedo.ForEach(t, file, newJar, qedo.Options{})
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust title="tests/jar.rs"
+use jar::{CookieJar, Jar};
+use qedo_trace::testing::{run, TestFile};
+
+include!("generated/binding.rs");
+
+#[test]
+fn the_jar_follows_the_model() {
+    let file = TestFile::parse(include_str!("generated/tests.json")).unwrap();
+    let new_jar = || JarBinding(Box::new(CookieJar { cookies: 3, eaten: 0 }));
+    run(&file, new_jar).assert_passed();
+}
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```ts title="jar.test.ts"
+import { readFileSync } from "node:fs";
+import { forEachTest, parseTests } from "@qedo/trace";
+import { it } from "vitest";
+import { JarBinding } from "./binding";
+import { Jar } from "./jar";
+
+const tests = parseTests(readFileSync("tests.json", "utf8"));
+forEachTest(tests, () => new JarBinding(new Jar()), it);
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java title="src/test/java/JarTest.java"
+import io.github.huyz0.qedo.QedoTests;
+import io.github.huyz0.qedo.TestFile;
+import java.nio.file.Path;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.TestFactory;
+
+class JarTest {
+  @TestFactory
+  Stream<DynamicTest> theJarFollowsTheModel() throws Exception {
+    var file = TestFile.load(Path.of("src/test/resources/tests.json"));
+    return QedoTests.dynamicTests(file, () -> new JavaJarBinding(new Jar()));
+  }
+}
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```kotlin title="src/test/kotlin/JarTest.kt"
+import io.github.huyz0.qedo.QedoTests
+import io.github.huyz0.qedo.TestFile
+import org.junit.jupiter.api.TestFactory
+import java.nio.file.Path
+
+class JarTest {
+    @TestFactory
+    fun theJarFollowsTheModel() =
+        QedoTests.dynamicTests(TestFile.load(Path.of("src/test/resources/tests.json"))) {
+            KotlinJarBinding(Jar())
+        }
+}
+```
+
+</TabItem>
+</Tabs>
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+go test .
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+cargo test
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```sh
+npx vitest run
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```sh
+gradle test
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```sh
+gradle test
+```
+
+</TabItem>
+</Tabs>
+
+All six pass. The real jar does what the model says, in every one of these stories.
+
+## Break the jar
+
+A test is only useful if it can fail. In `take`, delete the check for an empty jar and run the tests again:
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```go
+if j.cookies == 0 {
+	return false
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust
+if self.cookies == 0 {
+    return false;
+}
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```ts
+if (this.cookies === 0) return false;
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+if (cookies == 0) return false;
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```kotlin
+if (cookies == 0) return false
+```
+
+</TabItem>
+</Tabs>
+
+Two tests fail, and each says what went wrong. Without the parts that each test tool adds, the first one is:
+
+```text
+refuse Kid[1].take at state 3
+step 4 (Kid[1] take): refusal check failed: accepted disabled action
+```
+
+Read it like this: three cookies were taken, and at step 4 kid 1 took another. The action was **disabled**, because its `when cookies > 0` was not true. The code **accepted** it anyway. The jar now holds -1 cookies!
+
+Put the check back, and everything passes again.
+
+## All in one command
+
+You have now done every step by hand. This command does them all: it writes the tests and the adapter, and then runs what comes after `--`.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+qedo tests --negative cookie-jar.qed -o tests.json \
+  --bind binding_test.go -- go test .
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+qedo tests --negative cookie-jar.qed -o tests/generated/tests.json \
+  --bind tests/generated/binding.rs -- cargo test
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```sh
+qedo tests --negative cookie-jar.qed -o tests.json \
+  --bind binding.ts -- npx vitest run
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```sh
+qedo tests --negative cookie-jar.qed -o src/test/resources/tests.json \
+  --bind src/test/java/JavaJarBinding.java -- gradle test --rerun
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```sh
+qedo tests --negative cookie-jar.qed -o src/test/resources/tests.json \
+  --bind src/test/kotlin/KotlinJarBinding.kt -- gradle test --rerun
+```
+
+</TabItem>
+</Tabs>
+
+When all is well, the last line counts the tests:
+
+```text
+6 of 6 tests in tests.json ran and passed
+```
+
+Use it whenever the model or the code changes.
+
+If that line is missing, the jar was not fully tested. Qedo then says [what to look for](../generated/real-code.md#when-tests-did-not-run).
+
+To let your build server watch over the jar, commit both files and add `--check` before `--`. Then Qedo writes nothing. It fails if the model has changed and somebody forgot to make the files again. [One command from model to result](../generated/real-code.md#one-command-from-model-to-result) has the details.
+
+## What the tests can’t tell you
+
+- They play one step at a time. Two kids who reach into the jar **at the same moment** are a different kind of problem. [Finding a race](../generated/real-code.md#finding-a-race) shows how to catch those.
+- They try what the model knows about. If the model forgets the dog, so do the tests.
+- They cover the size of the model: here two kids and three cookies.
+
+## Use it in your own project
+
+Your test needs Qedo’s library for your language. The libraries are not in the package registries yet, so take them from the repository:
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+go get github.com/huyz0/qedo/libs/go@main
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+cargo add --dev --git https://github.com/huyz0/qedo qedo-trace
+cargo add --dev serde_json
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+Clone the repository beside your project, and build the library once:
+
+```sh
+git clone https://github.com/huyz0/qedo ../qedo
+(cd ../qedo/web && npm ci && npm run build -w qedo-trace)
+npm install --save-dev ../qedo/web/qedo-trace vitest
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+This needs Java 17 or 21, and Gradle 8. Clone the repository beside your project:
+
+```sh
+git clone https://github.com/huyz0/qedo ../qedo
+```
+
+Add this to `settings.gradle.kts`:
+
+```kotlin
+includeBuild("../qedo/libs/jvm")
+```
+
+And this to the dependencies in `build.gradle.kts`, beside JUnit 5:
+
+```kotlin
+testImplementation("io.github.huyz0.qedo:qedo-trace")
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+This needs Java 17 or 21, and Gradle 8. Clone the repository beside your project:
+
+```sh
+git clone https://github.com/huyz0/qedo ../qedo
+```
+
+Add this to `settings.gradle.kts`:
+
+```kotlin
+includeBuild("../qedo/libs/jvm")
+```
+
+And this to the dependencies in `build.gradle.kts`, beside JUnit 5:
+
+```kotlin
+testImplementation("io.github.huyz0.qedo:qedo-trace")
+```
+
+</TabItem>
+</Tabs>
+
+A large model can have very many stories. `--cover steps` writes fewer. Qedo writes at most 1000; if your model needs more, raise the limit with `--max`.
+
+A web service can be tested without an adapter: [`qedo service`](../generated/attached-models.md#external-http-services) sends it the same stories over HTTP.
+
+## Next
+
+Full details: [the format of the tests and how much they cover](../generated/real-code.md#generated-tests), and [the command line](../command-line.md#check-real-code).

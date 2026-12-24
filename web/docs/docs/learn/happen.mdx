@@ -1,0 +1,123 @@
+---
+slug: /learn/making-things-happen
+sidebar_label: 4. Making things happen
+---
+
+# Making things happen
+
+Ana and Ben may now take one or two cookies at once. But whoever eats three gets a tummy ache!
+
+## One action for everybody
+
+You could write four actions: Ana takes one, Ana takes two, Ben takes one, Ben takes two. One is enough:
+
+```qedo title="tummy-ache.qed"
+model "Tummy ache"
+
+type Kid = ana | ben
+
+var jar: 0..3 = 3
+var eaten: map Kid to 0..3 = {ana: 0, ben: 0}
+var ache: set of Kid = {}
+
+action Take(who: Kid, n: 1..2):
+    when jar >= n
+    jar -= n
+    eaten[who] += n
+    if eaten[who] > 2:
+        ache = with(ache, who)
+
+done when jar == 0
+
+expect "nobody gets a tummy ache": always ache == {}
+```
+
+`Take(who: Kid, n: 1..2)` has two **parameters** in brackets: who takes, and how many. You don’t choose them. Qedo tries every kid with every number, so this one action stands for all four.
+
+Then read what it does, line by line:
+
+1. `when jar >= n`: it can only happen if there are enough cookies. `>=` means “at least”.
+2. `jar -= n` and `eaten[who] += n`: the cookies move from the jar to the kid.
+3. `if eaten[who] > 2:` asks a question. The line that belongs to it happens only when the answer is yes.
+
+The lines run from top to bottom, and each one sees what the lines before it did. So the `if` already counts the cookies that were just eaten.
+
+`done when jar == 0` says that an empty jar is a good ending. Without it, Qedo would report a [deadlock](first-file.mdx#say-when-it-can-happen), because nothing can happen any more.
+
+## Ouch
+
+<div className="story">
+
+```text
+✗ "nobody gets a tummy ache" fails after 2 steps:
+  0. initial state: jar = 3, eaten = {ana: 0, ben: 0}, ache = {}
+  1. Take: jar = 2, eaten = {ana: 1, ben: 0}
+  2. Take: jar = 0, eaten = {ana: 3, ben: 0}, ache = {ana}
+```
+
+</div>
+
+Ana took one cookie, and then two more. Let’s stop that before it happens. `<=` means “at most”:
+
+```qedo title="tummy-ache.qed" {10}
+model "Tummy ache"
+
+type Kid = ana | ben
+
+var jar: 0..3 = 3
+var eaten: map Kid to 0..3 = {ana: 0, ben: 0}
+var ache: set of Kid = {}
+
+action Take(who: Kid, n: 1..2):
+    when jar >= n and eaten[who] + n <= 2
+    jar -= n
+    eaten[who] += n
+    if eaten[who] > 2:
+        ache = with(ache, who)
+
+done when jar == 0
+
+expect "nobody gets a tummy ache": always ache == {}
+```
+
+<div className="story">
+
+```text
+✓ "nobody gets a tummy ache" holds
+✓ no runtime errors
+✓ no deadlock
+```
+
+</div>
+
+## `when` or `if`?
+
+They look alike, but they do different jobs:
+
+|                | When the answer is no                                      | Say it like this                         |
+| -------------- | ---------------------------------------------------------- | ---------------------------------------- |
+| `when jar > 0` | The whole action can’t happen.                             | “You can only do this if there is one.”  |
+| `if jar > 0:`  | The action happens, but skips the lines that belong to it. | “And if there is one left, do this too.” |
+
+After an `if` you can write `else:` for what happens otherwise.
+
+## Try it yourself
+
+1. In the second model, delete the line `done when jar == 0`. What does Qedo say?
+2. In the first model, delete the line `when jar >= n`. What goes wrong?
+3. In the first model, change `n: 1..2` to `n: 1..1`, so that everybody takes one at a time. Can somebody still get a tummy ache?
+
+<details>
+<summary>Answers</summary>
+
+1. It finds a deadlock: once the jar is empty, nobody can take anything.
+2. Somebody takes a cookie that isn’t there. The number in the jar would drop below 0, and Qedo reports a runtime error.
+3. Yes. It just takes longer: one kid takes a cookie three times.
+
+</details>
+
+## Next
+
+Most of our rules said `always`. There are other kinds: [saying what must be true](true.mdx).
+
+Full details: [actions](../generated/language.md#actions) and [everything you can write in one](../generated/language.md#statements-in-an-action-handler-or-process-step).

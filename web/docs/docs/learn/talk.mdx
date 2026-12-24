@@ -1,0 +1,215 @@
+---
+slug: /learn/talking-to-each-other
+sidebar_label: 7. Talking to each other
+---
+
+# Talking to each other
+
+The jar is empty, and Grandma lives far away. So Ana writes her a letter: “Cookie, please!” Grandma sends one back.
+
+## Letters
+
+```qedo title="letters.qed"
+model "Letters to Grandma"
+
+type Letter = CookiePlease | HereYouGo
+
+channel to_grandma: Letter max 1
+channel to_ana: Letter max 1
+
+actor Ana:
+    var asked: bool = false
+    var cookies: 0..1 = 0
+
+    action Ask:
+        when not asked
+        send CookiePlease on to_grandma
+        asked = true
+
+    on HereYouGo from to_ana:
+        cookies += 1
+
+actor Grandma:
+    on CookiePlease from to_grandma:
+        send HereYouGo on to_ana
+
+done when Ana.cookies == 1
+
+expect "Ana gets her cookie": eventually Ana.cookies == 1
+```
+
+- `type Letter` lists the letters that they can write.
+- A `channel` is a mailbox. `to_grandma` holds the letters on their way to Grandma. `max 1` means that there is room for one.
+- `send` puts a letter in a mailbox.
+- `on CookiePlease from to_grandma:` says what Grandma does when that letter arrives.
+- `eventually` means that it must happen at some moment, sooner or later.
+
+Nobody knows how long the post takes. But here every letter arrives in the end:
+
+<div className="story">
+
+```text
+✓ "Ana gets her cookie" holds
+```
+
+</div>
+
+## The post loses a letter
+
+Real post is not perfect. Add `(lossy)` to a mailbox, and it may lose letters:
+
+```qedo title="letters.qed" {5}
+model "Letters to Grandma"
+
+type Letter = CookiePlease | HereYouGo
+
+channel to_grandma: Letter max 1 (lossy)
+channel to_ana: Letter max 1
+
+actor Ana:
+    var asked: bool = false
+    var cookies: 0..1 = 0
+
+    action Ask:
+        when not asked
+        send CookiePlease on to_grandma
+        asked = true
+
+    on HereYouGo from to_ana:
+        cookies += 1
+
+actor Grandma:
+    on CookiePlease from to_grandma:
+        send HereYouGo on to_ana
+
+done when Ana.cookies == 1
+
+expect "Ana gets her cookie": eventually Ana.cookies == 1
+```
+
+<div className="story">
+
+```text
+✗ "Ana gets her cookie" fails after 3 steps (a run that repeats forever):
+  0. initial state: Ana.asked = false, Ana.cookies = 0, to_grandma = [], to_ana = []
+  1. Ana.Ask, sent CookiePlease: Ana.asked = true, to_grandma = [CookiePlease]
+  2. lose a message from to_grandma: to_grandma = []
+  3. nothing more happens (the run stays here) (back to step 2; repeats forever)
+```
+
+</div>
+
+Ana waits for a cookie, and Grandma has no idea. Qedo also reports a deadlock: Ana has asked already, so nothing can happen any more.
+
+## Ask again
+
+What would you do? Write another letter! Now Ana keeps asking until she has a cookie:
+
+```qedo title="letters.qed" {12}
+model "Letters to Grandma"
+
+type Letter = CookiePlease | HereYouGo
+
+channel to_grandma: Letter max 1 (lossy)
+channel to_ana: Letter max 1
+
+actor Ana:
+    var cookies: 0..1 = 0
+
+    action Ask:
+        when cookies == 0
+        send CookiePlease on to_grandma
+
+    on HereYouGo from to_ana:
+        cookies += 1
+
+actor Grandma:
+    on CookiePlease from to_grandma:
+        send HereYouGo on to_ana
+
+done when Ana.cookies == 1
+
+expect "Ana gets her cookie": eventually Ana.cookies == 1
+```
+
+She gets her cookie, but look what else can happen:
+
+<div className="story">
+
+```text
+✗ no runtime errors fails after 5 steps:
+  0. initial state: Ana.cookies = 0, to_grandma = [], to_ana = []
+  1. Ana.Ask, sent CookiePlease: to_grandma = [CookiePlease]
+  2. Grandma received CookiePlease, sent HereYouGo: to_grandma = [], to_ana = [HereYouGo]
+  3. Ana.Ask, sent CookiePlease: to_grandma = [CookiePlease]
+  4. Ana received HereYouGo: Ana.cookies = 1, to_ana = []
+  5. Grandma received CookiePlease, sent HereYouGo: to_grandma = [], to_ana = [HereYouGo]
+  Ana.on HereYouGo tried a step and hit an error: `cookies` would become 2; its type is 0..1
+```
+
+</div>
+
+Nothing was lost this time. Grandma’s answer was only slow, so Ana asked again. Grandma answers both letters, and Ana gets two cookies! Ana may like that. But if the letter says “please pay 10 dollars”, you don’t want it to count twice.
+
+## Count it only once
+
+Ana can’t know whether a letter or its answer is lost or just slow, so it is right to ask again. But she must be ready for a second answer:
+
+```qedo title="letters.qed" {16,17}
+model "Letters to Grandma"
+
+type Letter = CookiePlease | HereYouGo
+
+channel to_grandma: Letter max 1 (lossy)
+channel to_ana: Letter max 1
+
+actor Ana:
+    var cookies: 0..1 = 0
+
+    action Ask:
+        when cookies == 0
+        send CookiePlease on to_grandma
+
+    on HereYouGo from to_ana:
+        if cookies == 0:
+            cookies = 1
+
+actor Grandma:
+    on CookiePlease from to_grandma:
+        send HereYouGo on to_ana
+
+done when Ana.cookies == 1
+
+expect "Ana gets her cookie": eventually Ana.cookies == 1
+```
+
+<div className="story">
+
+```text
+✓ "Ana gets her cookie" holds
+✓ no runtime errors
+✓ no deadlock
+```
+
+</div>
+
+Computers that talk over the internet have the same trouble, and many use the same two tricks: **ask again**, and **count it only once**.
+
+## Try it yourself
+
+1. In the last model, make the way back lossy too. Does Ana still get her cookie?
+2. In the last model, write `action Ask (unfair):`, so that Ana may stop asking. What happens?
+
+<details>
+<summary>Answers</summary>
+
+1. Yes. If an answer gets lost, Ana asks again. Qedo assumes that if Ana keeps asking, an answer gets through sooner or later.
+2. The rule fails. Ana may never write a letter at all, and then no cookie comes.
+
+</details>
+
+## Next
+
+You now know the main parts of a model. In the last lesson, [check and prove](prove.mdx), you find out how to be sure about a jar of any size.
+
+Full details: [messages, faults and time](../generated/messaging.md).

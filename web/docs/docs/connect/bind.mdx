@@ -1,0 +1,386 @@
+---
+slug: /connect/bind
+sidebar_label: 1. Bind your code
+---
+
+import Tabs from "@theme/Tabs";
+import TabItem from "@theme/TabItem";
+
+# Bind your code
+
+In [the basics](../learn/first-file.mdx) the cookie jar was only a model. Now somebody has built a real one, in a real programming language. Does it do what the model says?
+
+To find out, Qedo must know which part of the code belongs to which part of the model. Making that link is called **binding**.
+
+## Does my code fit?
+
+Today, `qedo bind` needs code that can answer three questions. Your class rarely looks like this already, so you may have to write a small **wrapper** around it, for tests only.
+
+| Qedo asks                  | Your code needs                                                                          |
+| -------------------------- | ---------------------------------------------------------------------------------------- |
+| “Can you start from here?” | A method that puts it in a given state, such as `reset(cookies, eaten)`                  |
+| “How do you look now?”     | A method that tells its state, such as `observe()`                                       |
+| “Can this happen? Do it.”  | A method for each action. It returns `true` when it did it, and `false` when it refused. |
+
+The model has a limit too: its variables must be numbers or `true` and `false`. The code can be in Go, Rust, TypeScript, Java or Kotlin.
+
+If your code does not fit, you can still [write the adapter by hand](../generated/real-code.md#generated-tests), or [check its logs](../generated/real-code.md) instead.
+
+## Get the example
+
+You need the [`qedo` command](../command-line.md#install). The jar is in Qedo’s repository, ready to run:
+
+```sh
+git clone https://github.com/huyz0/qedo
+```
+
+Choose your language here. All the other code on these pages then switches to that language too.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+cd qedo/examples/cookie-jar/go
+```
+
+You need [Go](https://go.dev) 1.22 or newer.
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+cd qedo/examples/cookie-jar/rust
+```
+
+You already have Rust if you installed `qedo` with it.
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```sh
+cd qedo/examples/cookie-jar/typescript
+```
+
+The example uses Qedo’s TypeScript library from the same repository, so build that once. It needs [Node.js](https://nodejs.org) 22.12 or newer:
+
+```sh
+(cd ../../../web && npm ci && npm run build -w qedo-trace)
+npm install --no-package-lock
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```sh
+cd qedo/examples/cookie-jar/java
+```
+
+You need Java 17 or 21, and [Gradle](https://gradle.org/install/) 8. Newer versions do not work yet.
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```sh
+cd qedo/examples/cookie-jar/kotlin
+```
+
+You need Java 17 or 21, and [Gradle](https://gradle.org/install/) 8. Newer versions do not work yet.
+
+</TabItem>
+</Tabs>
+
+## The model
+
+```qedo title="cookie-jar.qed"
+@location("jar.go")
+model "Jar"
+
+var cookies: 0..3 = 3
+var eaten: 0..3 = 0
+
+actor Kid count 2:
+    action take:
+        when cookies > 0
+        cookies -= 1
+        eaten += 1
+
+done when cookies == 0
+
+expect "no cookie goes missing": always cookies + eaten == 3
+```
+
+You know most of this from [the shape of a model](../learn/shape.mdx). These parts are new:
+
+- `actor Kid count 2` means that there are two kids, `Kid[1]` and `Kid[2]`. Both can `take`.
+- `done when` says that an empty jar is a fine way to end, so it is not a deadlock.
+- `@location` on the first line says where the real code is. The path starts at the folder of the model. In the other languages only this line is different.
+
+An action can also have parameters, such as `take(n: 1..2)` to take one or two cookies at once. Your method gets them after the number of the kid.
+
+Some parts of the language do not work with `qedo bind` yet:
+
+- a `var` inside an actor (put it at the top of the model instead)
+- an actor that has names instead of numbers, such as `actor Kid in Kids`
+- a [`process`](../generated/language.md#processes) or a [channel](../generated/messaging.md)
+- a parameter that is not a number, `true` or `false`
+
+A line that starts with `@` is an **annotation**. It tells Qedo about the code, and changes nothing about the model.
+
+## The real jar
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```go title="jar.go"
+package jar
+
+// CookieJar is the real jar.
+type CookieJar struct {
+	cookies, eaten int
+}
+
+// Take gives a kid one cookie, or says no when the jar is empty.
+func (j *CookieJar) Take(kid int) bool {
+	if j.cookies == 0 {
+		return false
+	}
+	j.cookies--
+	j.eaten++
+	return true
+}
+
+func (j *CookieJar) Reset(cookies, eaten int) {
+	j.cookies, j.eaten = cookies, eaten
+}
+
+func (j *CookieJar) Observe() (int, int) {
+	return j.cookies, j.eaten
+}
+
+// Jar lists the methods that Qedo needs.
+type Jar interface {
+	Take(kid int) bool
+	Reset(cookies, eaten int)
+	Observe() (cookies, eaten int)
+}
+```
+
+Go needs the `interface` at the end. It lists what Qedo may call, and the test decides which jar to use.
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust title="src/lib.rs"
+/// The real jar.
+pub struct CookieJar {
+    pub cookies: i64,
+    pub eaten: i64,
+}
+
+impl Jar for CookieJar {
+    /// Gives a kid one cookie, or says no when the jar is empty.
+    fn take(&mut self, _kid: u32) -> bool {
+        if self.cookies == 0 {
+            return false;
+        }
+        self.cookies -= 1;
+        self.eaten += 1;
+        true
+    }
+
+    fn reset(&mut self, cookies: i64, eaten: i64) {
+        self.cookies = cookies;
+        self.eaten = eaten;
+    }
+
+    fn observe(&self) -> (i64, i64) {
+        (self.cookies, self.eaten)
+    }
+}
+
+/// The methods that Qedo needs.
+pub trait Jar {
+    fn take(&mut self, kid: u32) -> bool;
+    fn reset(&mut self, cookies: i64, eaten: i64);
+    fn observe(&self) -> (i64, i64);
+}
+```
+
+Rust needs the `trait` at the end. It lists what Qedo may call, and the test decides which jar to use.
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```ts title="jar.ts"
+export class Jar {
+  private cookies = 3;
+  private eaten = 0;
+
+  /** Gives a kid one cookie, or says no when the jar is empty. */
+  take(kid: number): boolean {
+    if (this.cookies === 0) return false;
+    this.cookies--;
+    this.eaten++;
+    return true;
+  }
+
+  reset(cookies: number, eaten: number) {
+    this.cookies = cookies;
+    this.eaten = eaten;
+  }
+
+  observe(): [number, number] {
+    return [this.cookies, this.eaten];
+  }
+}
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java title="src/main/java/Jar.java"
+class Jar {
+  private int cookies = 3;
+  private int eaten = 0;
+
+  /** Gives a kid one cookie, or says no when the jar is empty. */
+  boolean take(int kid) {
+    if (cookies == 0) return false;
+    cookies--;
+    eaten++;
+    return true;
+  }
+
+  void reset(int cookies, int eaten) {
+    this.cookies = cookies;
+    this.eaten = eaten;
+  }
+
+  int[] observe() {
+    return new int[] {cookies, eaten};
+  }
+}
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```kotlin title="src/main/kotlin/Jar.kt"
+class Jar {
+    private var cookies = 3
+    private var eaten = 0
+
+    /** Gives a kid one cookie, or says no when the jar is empty. */
+    fun take(kid: Int): Boolean {
+        if (cookies == 0) return false
+        cookies--
+        eaten++
+        return true
+    }
+
+    fun reset(cookies: Int, eaten: Int) {
+        this.cookies = cookies
+        this.eaten = eaten
+    }
+
+    fun observe() = Pair(cookies, eaten)
+}
+```
+
+</TabItem>
+</Tabs>
+
+`take` gets the number of the kid who asks. This jar treats all kids alike, so it does not use it.
+
+## Bind them
+
+First see what Qedo finds:
+
+```sh
+qedo bindings cookie-jar.qed --resolve
+```
+
+It prints which method belongs to which action. Here `Kid.take` belongs to the method `take`, or `Take` in Go. Nobody had to say so, because the names are the same:
+
+- the model `Jar` and the type `Jar`
+- the action `take` and the method `take`
+- the methods `reset` and `observe`
+
+Now let Qedo write the code in between, the **adapter**:
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+qedo bind cookie-jar.qed -o binding_test.go
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+mkdir -p tests/generated
+qedo bind cookie-jar.qed -o tests/generated/binding.rs
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```sh
+qedo bind cookie-jar.qed -o binding.ts
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```sh
+qedo bind cookie-jar.qed -o src/test/java/JavaJarBinding.java
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```sh
+qedo bind cookie-jar.qed -o src/test/kotlin/KotlinJarBinding.kt
+```
+
+</TabItem>
+</Tabs>
+
+Open the new file if you are curious. It turns “`Kid[1]` takes” into a call of your method. You never edit it. When the model changes, run the same command again. `qedo bind` replaces only files that it wrote itself, never one of yours.
+
+That is all. Your jar and your model are now connected, and Qedo can [write tests](generate-tests.mdx) for it.
+
+## When the names are different
+
+Real code has its own names. Say them with annotations in the model:
+
+```qedo
+@location("shelf.go")
+@bind("Shelf")
+@reset("Fill")
+@observe("Count")
+# Here comes the model, as before.
+```
+
+- `@bind("Shelf")` before `model` names the type. Before an action, it names the method, as in `@bind("Grab")`.
+- `@reset` and `@observe` name the other two methods.
+
+The adapter is named after the type, so it is now called `ShelfBinding` (in Java `JavaShelfBinding`, in Kotlin `KotlinShelfBinding`). Use that name in your test too.
+
+[Native annotations](../generated/native-annotations.md#syntax) lists them all.
+
+## Two other ways
+
+Annotations in the model are the best start, because everything is in one file and your code needs no comments. There are two other ways:
+
+| Way                                                                               | Choose it when                                                                     |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| [Comments in the code](../generated/implementation-bindings.md#phase-1--contract) | The people who change the code should see the link to the model right there        |
+| [A separate file](../generated/attached-models.md)                                | You may change neither the model nor the code, for example because others own them |
+
+Use one way for a model, not two.
+
+## Next
+
+[Generate tests](generate-tests.mdx): let Qedo write the tests for your jar, and then break the jar to see them fail.
