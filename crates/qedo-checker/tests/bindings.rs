@@ -49,6 +49,31 @@ fn example_bindings_are_current() {
             "libs/jvm/examples/bank-kotlin/src/test/java/wallet/JavaPocketBinding.java",
         ),
         (
+            "examples/stand.qed",
+            "crates/qedo-trace/stand/stand.rs",
+            "crates/qedo-trace/stand/binding.rs",
+        ),
+        (
+            "examples/stand.qed",
+            "libs/go/examples/stand/stand.go",
+            "libs/go/examples/stand/binding_test.go",
+        ),
+        (
+            "examples/stand.qed",
+            "web/qedo-trace/stand/stand.ts",
+            "web/qedo-trace/stand/binding.ts",
+        ),
+        (
+            "examples/stand.qed",
+            "libs/jvm/examples/bank-kotlin/src/main/kotlin/stand/Stand.kt",
+            "libs/jvm/examples/bank-kotlin/src/test/kotlin/stand/KotlinStandBinding.kt",
+        ),
+        (
+            "examples/stand.qed",
+            "libs/jvm/examples/bank-kotlin/src/test/java/stand/Booth.java",
+            "libs/jvm/examples/bank-kotlin/src/test/java/stand/JavaBoothBinding.java",
+        ),
+        (
             "examples/bank.qed",
             "crates/qedo-trace/tests/bank.rs",
             "crates/qedo-trace/tests/generated/bank.rs",
@@ -560,4 +585,215 @@ fn arguments_of_other_kinds_are_refused_by_name() {
         generate("bool, k: bool").unwrap_err(),
         "put: two parameters are called k; give them different names"
     );
+}
+
+/// The adapter for a type `Jar`, whose method `put` is declared like this.
+fn put(lang: &str, declaration: &str) -> Result<String, String> {
+    let m = model("model \"Cookie jar\"\nvar n: 0..9 = 0\naction put(k: 1..2):\n    n = k\n");
+    let source = "// @qedo.model Cookie_jar Jar\n// @qedo.state n\n// @qedo.reset reset\n\
+                  // @qedo.observe see\n// @qedo.action put put\n// @qedo.package jars\n";
+    bind::generate(&m, lang, &format!("{source}{declaration}"))
+}
+
+/// What the adapter does for the action `put`.
+fn call(lang: &str, declaration: &str) -> String {
+    let code = put(lang, declaration).unwrap();
+    let from = code.find("\"put\"").expect(&code);
+    let to = code[from..]
+        .find("unknown action")
+        .or(code[from..].find("nknown"));
+    let to = to.or(code[from..].find("default ->")).unwrap();
+    code[from..from + to].to_owned()
+}
+
+#[test]
+fn refusals_follow_the_declared_result() {
+    let go = |result: &str| {
+        let source =
+            format!("type Jar struct{{}}\nfunc (j *Jar) put(k int) {result} {{ panic(0) }}");
+        call("go", &source)
+    };
+    let arg = "int(s.Arg(\"k\").(float64))";
+    assert!(go("bool").contains(&format!("\n\t\taccepted = a.target.put({arg})\n")));
+    let error = go("error");
+    assert!(error.contains(&format!("\n\t\terr := a.target.put({arg})\n")));
+    assert!(error.contains("refused enabled action: %w"), "{error}");
+    assert!(error.contains("\n\t\taccepted = err == nil\n"), "{error}");
+    assert!(!error.contains("ok"), "{error}");
+    assert!(go("(int, Coin, error)").contains("\n\t\t_, _, err := a.target.put("));
+    assert!(go("(int, bool)").contains("\n\t\t_, accepted = a.target.put("));
+    let both = go("(bool, error)");
+    assert!(both.contains("\n\t\tok, err := a.target.put("), "{both}");
+    assert!(
+        both.contains("if ok && err != nil {\n\t\t\treturn"),
+        "{both}"
+    );
+    assert!(
+        both.contains("if err != nil && !s.Refuse {\n\t\t\treturn"),
+        "{both}"
+    );
+    assert!(both.contains("\n\t\taccepted = ok\n"), "{both}");
+    assert!(go("(int, bool, error)").contains("\n\t\t_, ok, err := a.target.put("));
+    for silent in ["", "int"] {
+        let code = go(silent);
+        assert!(code.contains("only the state is compared.\n\t\ta.target.put("));
+        assert!(code.contains("\n\t\taccepted = !s.Refuse\n"), "{code}");
+    }
+
+    let rust = |result: &str| {
+        let source = format!("struct Jar;\nimpl Jar {{ fn put(&mut self, k: i64) {result} {{}} }}");
+        call("rs", &source).replace("s.arg(\"k\")?.as_i64().ok_or(\"expected a number\")?", "k")
+    };
+    assert!(rust("-> bool").starts_with("\"put\" => self.0.put(k),\n"));
+    assert!(rust("-> Result<(), Full>").starts_with("\"put\" => self.0.put(k).is_ok(),\n"));
+    assert!(rust("-> Option<i64>").starts_with("\"put\" => self.0.put(k).is_some(),\n"));
+    assert!(rust("-> Result<bool, Full>")
+        .starts_with("\"put\" => matches!(self.0.put(k), Ok(true)),\n"));
+    let silent = rust("");
+    assert!(
+        silent.contains("                self.0.put(k);\n"),
+        "{silent}"
+    );
+    assert!(silent.contains("                !s.refuse\n"), "{silent}");
+}
+
+#[test]
+fn exceptions_are_refusals_only_without_a_boolean_result() {
+    let boolean = put("java", "class Jar { boolean put(int k) { return true; } }").unwrap();
+    assert!(boolean.contains("public void run(Step s) {"), "{boolean}");
+    assert!(!boolean.contains("attempt"), "{boolean}");
+    let throws = put(
+        "java",
+        "class Jar { boolean put(int k) throws Full { return true; } }",
+    );
+    let throws = throws.unwrap();
+    assert!(throws.contains("public void run(Step s) throws Exception {"));
+    assert!(!throws.contains("attempt"), "{throws}");
+    let java = put("java", "class Jar { void put(int k) {} }").unwrap();
+    assert!(java.contains("public void run(Step s) throws Exception {"));
+    assert!(java.contains(
+        "case \"put\" -> { var a0 = Math.toIntExact((Long) s.arg(\"k\")); \
+         yield attempt(s, () -> target.put(a0)); }"
+    ));
+    assert!(
+        java.contains("boolean attempt(Step s, Attempt call)"),
+        "{java}"
+    );
+
+    let kotlin = put("kt", "class Jar { fun put(k: Int) {} }").unwrap();
+    assert!(kotlin.contains(
+        "\"put\" -> { val a0 = Math.toIntExact(s.arg(\"k\") as Long); \
+         attempt(s) { target.put(a0) } }"
+    ));
+    assert!(kotlin.contains("private fun attempt("), "{kotlin}");
+    let kotlin = put("kt", "class Jar { fun put(k: Int): Boolean = true }").unwrap();
+    assert!(!kotlin.contains("attempt"), "{kotlin}");
+
+    for result in ["", ": void", ": Promise<void>"] {
+        let ts = put(
+            "ts",
+            &format!("class Jar {{ put(k: number){result} {{}} }}"),
+        )
+        .unwrap();
+        assert!(ts.contains(
+            "case \"put\": { const a0 = arg(s, \"k\") as number; \
+             accepted = await attempt(s, () => this.target.put(a0)); break; }"
+        ));
+        assert!(ts.contains("async function attempt("), "{ts}");
+    }
+    let ts = put(
+        "ts",
+        "class Jar { put(k: number): boolean { return true } }",
+    )
+    .unwrap();
+    assert!(!ts.contains("attempt"), "{ts}");
+}
+
+#[test]
+fn a_struct_is_held_directly() {
+    let held = |lang: &str, declaration: &str| put(lang, declaration).unwrap();
+    assert!(held("go", "type Jar struct{}").contains("struct{ target *Jar }"));
+    assert!(held("go", "type Jar interface{}").contains("struct{ target Jar }"));
+    assert!(held("rs", "struct Jar;").contains("struct JarBinding(Jar);"));
+    // The type may also be in a file that was not given.
+    for declaration in ["trait Jar {}", ""] {
+        let code = held("rs", declaration);
+        assert!(code.contains("struct JarBinding(Box<dyn Jar>);"), "{code}");
+    }
+}
+
+#[test]
+fn types_and_methods_that_do_not_fit_are_refused_with_advice() {
+    for (lang, declaration, message) in [
+        (
+            "go",
+            "type Jar[T any] struct{}",
+            "Jar has type parameters. Bind a type without them, such as a small one that holds it",
+        ),
+        ("rs", "struct Jar<'a>(&'a str);", "Jar has type parameters"),
+        ("kt", "class Jar<T>", "Jar has type parameters"),
+        (
+            "go",
+            "type Jar struct{}\nfunc (j *Jar) put(k int) Coin { panic(0) }",
+            "put: Jar.put returns Coin, which does not say whether the code refused. \
+             Return true or false or an error, or bind a small method that does",
+        ),
+        (
+            "rs",
+            "struct Jar; impl Jar { fn put(&mut self, k: i64) -> Coin { todo!() } }",
+            "Return true or false, a Result or an Option, or bind a small method that does",
+        ),
+        (
+            "java",
+            "class Jar { Coin put(int k) { return null; } }",
+            "Jar.put returns Coin, which does not say whether the code refused. \
+             Return true or false, or bind a small method that does",
+        ),
+        (
+            "rs",
+            "struct Jar; impl Jar { async fn put(&mut self, k: i64) {} }",
+            "put: Jar.put is asynchronous. Bind a small method that waits for its result",
+        ),
+        (
+            "rs",
+            "struct Jar; impl Jar { fn see(&mut self) -> i64 { 0 } }",
+            "Jar.see takes `&mut self`, but observing must not change the code. Take `&self`",
+        ),
+        (
+            "kt",
+            "class Jar { fun put(): Boolean = true\n fun put(k: Int) {} }",
+            "there are several methods called put with different results",
+        ),
+    ] {
+        let error = put(lang, declaration).unwrap_err();
+        assert!(error.contains(message), "{declaration}: {error}");
+    }
+    // TypeScript and Java have defaults for type parameters.
+    assert!(put("java", "class Jar<T> {}").is_ok());
+    assert!(put("ts", "class Jar<T = string> {}").is_ok());
+}
+
+#[test]
+fn the_package_is_read_from_the_source() {
+    let m = model("model \"Jar\"\nvar n: 0..9 = 0\naction put:\n    n = 1\n");
+    let source = "// @qedo.model Jar Jar\n// @qedo.state n\n// @qedo.reset reset\n\
+                  // @qedo.observe see\n// @qedo.action put put\n";
+    for (lang, declaration, package) in [
+        ("go", "package jars\ntype Jar struct{}", "package jars\n"),
+        (
+            "java",
+            "package jars.big;\nclass Jar {}",
+            "package jars.big;\n",
+        ),
+        ("kt", "package jars.big\nclass Jar", "package jars.big\n"),
+    ] {
+        let generated = |directive: &str| {
+            let source = format!("{declaration}\n{source}{directive}");
+            bind::generate(&m, lang, &source).unwrap()
+        };
+        assert!(generated("").contains(package), "{lang}");
+        assert!(generated("// @qedo.package other\n").contains("package other"));
+        assert!(!generated("// @qedo.package other\n").contains(package));
+    }
+    assert!(bind::generate(&m, "go", source).is_err());
 }

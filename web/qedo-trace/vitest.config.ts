@@ -6,7 +6,7 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
-    include: ["test/**/*.test.ts", "examples/**/*.test.ts", "wallet/*.test.ts"],
+    include: ["test/**/*.test.ts", "examples/**/*.test.ts", "wallet/*.test.ts", "stand/*.test.ts"],
     coverage: {
       provider: "v8",
       include: ["src/**"],

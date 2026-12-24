@@ -1,6 +1,5 @@
 //! Prepare host bindings: the model, and the source text that names its parts.
 use super::{compile_source, model, read, Args, ExitCode};
-use std::path::PathBuf;
 
 #[cfg(not(target_family = "wasm"))]
 fn binding_project(
@@ -22,21 +21,26 @@ fn binding_project(
 pub(super) fn adapter(args: &Args, path: &str, source: &str) -> Result<String, ExitCode> {
     let selected = args.value("--model");
     #[cfg(not(target_family = "wasm"))]
-    let merged = binding_project(path, source, selected)?.map(|p| (p.model, p.bindings, p.path));
+    let merged = binding_project(path, source, selected)?.map(|p| {
+        let code = (0..p.files.len()).map(|i| p.text(i).to_owned()).collect();
+        (p.model, p.bindings, p.path, code)
+    });
     #[cfg(target_family = "wasm")]
-    let merged: Option<(String, String, PathBuf)> = None;
-    let (compiled, text, host): (_, _, PathBuf) = if let Some((model, bindings, root)) = merged {
-        (compile_source(path, model), bindings, root)
+    let merged: Option<(String, String, std::path::PathBuf, Vec<String>)> = None;
+    let (compiled, text, host, code) = if let Some((model, bindings, root, code)) = merged {
+        (compile_source(path, model), bindings, root, code)
     } else {
         let text = read(source)?;
-        (model(path, selected), text, source.into())
+        let code = vec![text.clone()];
+        (model(path, selected), text, source.into(), code)
     };
     let (_, m) = compiled?;
     let ext = host
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or_default();
-    qedo_checker::conform::bind::generate(&m, ext, &text).map_err(|e| {
+    let code: Vec<_> = code.iter().map(String::as_str).collect();
+    qedo_checker::conform::bind::generate_for(&m, ext, &text, &code).map_err(|e| {
         eprintln!("{source}: {e}");
         ExitCode::from(2)
     })

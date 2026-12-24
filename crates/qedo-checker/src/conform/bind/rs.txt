@@ -1,4 +1,4 @@
-struct $HostBinding(Box<dyn $Host>);
+struct $HostBinding($holder);
 
 impl qedo_trace::testing::Adapter for $HostBinding {
     fn reset(&mut self, s: &qedo_trace::testing::Step) {

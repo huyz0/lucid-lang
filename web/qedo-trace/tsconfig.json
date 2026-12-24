@@ -14,5 +14,5 @@
     "types": ["vitest/globals", "node"],
     "noEmit": true
   },
-  "include": ["src", "test", "examples", "wallet"]
+  "include": ["src", "test", "examples", "wallet", "stand"]
 }

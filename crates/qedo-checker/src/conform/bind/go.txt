@@ -4,7 +4,7 @@ import (
 	qedo "github.com/huyz0/qedo/libs/go"
 )
 
-type $HostBinding struct{ target $Host }
+type $HostBinding struct{ target $holder }
 
 func (a $HostBinding) Reset(s qedo.Step) {
 	a.target.$reset($args)

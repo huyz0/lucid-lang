@@ -1,0 +1,13 @@
+
+// These methods do not declare a Boolean result. An exception is a refusal, and
+// otherwise only the state is compared. Mistakes in the code are not refusals.
+async function attempt(s: Step, call: () => unknown): Promise<boolean> {
+  try {
+    const result = await call();
+    return typeof result === "boolean" ? result : !s.refuse;
+  } catch (e) {
+    const mistake = e instanceof TypeError || e instanceof ReferenceError || e instanceof RangeError;
+    if (mistake || !s.refuse) throw e;
+    return false;
+  }
+}

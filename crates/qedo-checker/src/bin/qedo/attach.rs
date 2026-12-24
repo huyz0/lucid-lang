@@ -247,7 +247,12 @@ fn generate(
     let config = if discover {
         let source = args.value("--to").unwrap();
         let go = source.ends_with(".go");
-        let host = args.value("--host").unwrap_or(&m.name);
+        let one_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        let host = match args.value("--host") {
+            Some(host) => host,
+            None if m.name.chars().all(one_word) => &m.name,
+            None => return Err("name the type with --host, as the model has another name".into()),
+        };
         let reset = args
             .value("--reset")
             .unwrap_or(if go { "Reset" } else { "reset" });

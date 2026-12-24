@@ -118,7 +118,8 @@ qedo instrument examples/native-bank.qed --impl Bank --action Teller.transfer --
 
 Generated adapters require a single host and complete reset, observation,
 state and action mappings. Reset arguments and observation arrays follow
-model slot order. Field aliases identify direct fields for sequential
+model slot order. The [results of the methods](implementation-bindings.md#refusals)
+say whether the code refused. Field aliases identify direct fields for sequential
 proofs and trace emission, and JSON keys for services. Proofs and staged
 instrumentation select one action and use the existing direct-field
 recognizer. They can work without reset or observe methods. The only

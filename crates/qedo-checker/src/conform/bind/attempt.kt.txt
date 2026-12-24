@@ -1,0 +1,11 @@
+    // These methods do not declare a Boolean result. An exception is a refusal, and
+    // otherwise only the state is compared. Mistakes in the code are not refusals.
+    private fun attempt(s: Step, call: () -> Any?): Boolean = try {
+        call() as? Boolean ?: !s.refuse()
+    } catch (e: Exception) {
+        val mistake = e is NullPointerException || e is ClassCastException ||
+            e is IndexOutOfBoundsException || e is ArithmeticException
+        if (mistake || !s.refuse()) throw e
+        false
+    }
+

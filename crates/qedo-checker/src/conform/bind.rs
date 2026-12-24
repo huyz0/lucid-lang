@@ -1,4 +1,5 @@
 //! Source-comment bindings. No host expressions are interpolated into templates.
+use super::host::{Gives, Host};
 use super::testgen::{different_names, parameters};
 use super::verify::short_name;
 use crate::ir::{Model, Unit, UnitKind};
@@ -50,7 +51,7 @@ pub(super) fn parse_contract<'a>(
             ["default" | "include" | "part" | "yield" | "commit" | "var" | "actor" | "enabled"
             | "ensures" | "unchanged" | "done" | "invariant" | "possible", ..] => continue,
             ["model", name, host] if c.host.is_empty() && ident(host) => {
-                if *name != model.name {
+                if *name != model.name && *name != word(&model.name) {
                     return Err(format!("line {}: expected model {}", i + 1, model.name));
                 }
                 c.host = host;
@@ -101,11 +102,32 @@ pub(super) fn parse_contract<'a>(
     Ok(c)
 }
 
+/// The model's name as one word, for names such as `Cookie jar`.
+pub(super) fn word(name: &str) -> String {
+    let part = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    name.replace(|c| !part(c), "_")
+}
+
 /// Produce a native Adapter. The host compiler checks its calls against the implementation.
 pub fn generate(m: &Model, lang: &str, source: &str) -> Result<String, String> {
+    generate_for(m, lang, source, &[source])
+}
+
+/// [`generate`], for a type that one of the files in `code` declares.
+pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Result<String, String> {
     #[cfg(not(target_family = "wasm"))]
-    let source = &source[super::project::scope(lang, source, &m.name)?];
-    let c = parse(m, source)?;
+    let source = &source[super::project::scope(lang, source, &word(&m.name))?];
+    let mut c = parse(m, source)?;
+    let host = Host::find(lang, code, c.host)?.unwrap_or_default();
+    if host.generic && matches!(lang, "go" | "rs" | "kt") {
+        return Err(format!(
+            "{} has type parameters. Bind a type without them, such as a small one that holds it",
+            c.host
+        ));
+    }
+    if let (true, "go" | "java" | "kt", Some(name)) = (c.package.is_empty(), lang, &host.package) {
+        c.package = name;
+    }
     const RUST_ID: &str = concat!(
         "u32::try_from(s.id.as_ref().and_then(serde_json::Value::as_u64)",
         ".ok_or(\"missing ID\")?).map_err(|_| \"invalid ID\")?"
@@ -137,7 +159,19 @@ pub fn generate(m: &Model, lang: &str, source: &str) -> Result<String, String> {
             c.actions.keys()
         ));
     }
+    let result = |name: &str| -> Result<Gives, String> {
+        let method = host.method(name)?;
+        Ok(method.map_or(Gives::Bool, |method| method.gives.clone()))
+    };
+    if host.method(c.observe)?.is_some_and(|method| method.changes) {
+        return Err(format!(
+            "{}.{} takes `&mut self`, but observing must not change the code. Take `&self`",
+            c.host, c.observe
+        ));
+    }
     let mut dispatch = Vec::new();
+    let mut attempts = false;
+    let mut throws = false;
     let mut takes_arguments = false;
     for (key, counted) in actions {
         let mut args = Vec::new();
@@ -148,15 +182,29 @@ pub fn generate(m: &Model, lang: &str, source: &str) -> Result<String, String> {
             args.push(argument(lang, &name, kind));
         }
         takes_arguments |= args.len() > usize::from(counted);
-        let call = format!("{}({})", c.actions[key.as_str()], args.join(", "));
-        let k = format!("{key:?}");
-        dispatch.push(match lang {
-            "java" => format!("      case {k} -> target.{call};"),
-            "kt" => format!("            {k} -> target.{call}"),
-            "rs" => format!("            {k} => self.0.{call},"),
-            "go" => format!("\tcase {k}:\n\t\taccepted = a.target.{call}"),
-            _ => format!("      case {k}: accepted = await this.target.{call}; break;"),
-        });
+        let method = c.actions[key.as_str()];
+        let gives = result(method)?;
+        let problem = match &gives {
+            Gives::Other(ty) => format!(
+                "returns {ty}, which does not say whether the code refused. \
+                 Return true or false{}, or bind a small method that does",
+                match lang {
+                    "go" => " or an error",
+                    "rs" => ", a Result or an Option",
+                    _ => "",
+                }
+            ),
+            Gives::Async => {
+                "is asynchronous. Bind a small method that waits for its result".to_owned()
+            }
+            _ => String::new(),
+        };
+        if !problem.is_empty() {
+            return Err(format!("{key}: {}.{method} {problem}", c.host));
+        }
+        throws |= host.method(method)?.is_some_and(|method| method.throws);
+        attempts |= gives != Gives::Bool;
+        dispatch.push(take(lang, &gives, &format!("{key:?}"), method, &args));
     }
     let mut init = Vec::new();
     let mut vars = Vec::new();
@@ -211,6 +259,11 @@ pub fn generate(m: &Model, lang: &str, source: &str) -> Result<String, String> {
         "kt" | "go" if !c.package.is_empty() => format!("package {}\n\n", c.package),
         _ => String::new(),
     };
+    let holder = match (lang, host.is_struct) {
+        ("go", true) => format!("*{}", c.host),
+        ("rs", false) => format!("Box<dyn {}>", c.host),
+        _ => c.host.to_owned(),
+    };
     let sep = match lang {
         "rs" => "\n        ",
         "java" => "\n    ",
@@ -227,6 +280,16 @@ pub fn generate(m: &Model, lang: &str, source: &str) -> Result<String, String> {
                     "import type { Adapter, Step } from \"@qedo/trace\";"
                 },
             )
+            .replace("$holder", &holder)
+            .replace(
+                "$throws",
+                if attempts || throws {
+                    " throws Exception"
+                } else {
+                    ""
+                }
+            )
+            .replace("$attempt", if attempts { attempt(lang) } else { "" })
             .replace("$module", c.package)
             .replace("$Host", c.host)
             .replace("$reset", c.reset)
@@ -236,6 +299,89 @@ pub fn generate(m: &Model, lang: &str, source: &str) -> Result<String, String> {
             .replace("$fields", &fields.join(sep))
             .replace("$actions", &dispatch.join("\n"))
     ))
+}
+
+/// Calls the method of the action `k` and sets whether the code accepted it.
+fn take(lang: &str, gives: &Gives, k: &str, method: &str, args: &[String]) -> String {
+    let call = format!("{method}({})", args.join(", "));
+    // An argument that the test does not have must not look like a refusal, so
+    // it is read before the attempt.
+    let names: Vec<_> = (0..args.len()).map(|i| format!("a{i}")).collect();
+    let keyword = match lang {
+        "java" => "var",
+        "kt" => "val",
+        _ => "const",
+    };
+    let read: String = names
+        .iter()
+        .zip(args)
+        .map(|(name, arg)| format!("{keyword} {name} = {arg}; "))
+        .collect();
+    let attempted = format!("{method}({})", names.join(", "));
+    let blanks = |n: &usize| "_, ".repeat(*n);
+    let failed = "if err != nil && !s.Refuse {\n\t\t\t\
+                  return fmt.Errorf(\"refused enabled action: %w\", err)\n\t\t}";
+    let silent = "// The method does not say if it refused: only the state is compared.";
+    match (lang, gives) {
+        ("java", Gives::Bool) => format!("      case {k} -> target.{call};"),
+        ("java", _) if args.is_empty() => {
+            format!("      case {k} -> attempt(s, () -> target.{call});")
+        }
+        ("java", _) => {
+            format!("      case {k} -> {{ {read}yield attempt(s, () -> target.{attempted}); }}")
+        }
+        ("kt", Gives::Bool) => format!("            {k} -> target.{call}"),
+        ("kt", _) if args.is_empty() => {
+            format!("            {k} -> attempt(s) {{ target.{call} }}")
+        }
+        ("kt", _) => {
+            format!("            {k} -> {{ {read}attempt(s) {{ target.{attempted} }} }}")
+        }
+        ("rs", Gives::Bool) => format!("            {k} => self.0.{call},"),
+        ("rs", Gives::Result) => format!("            {k} => self.0.{call}.is_ok(),"),
+        ("rs", Gives::ResultBool) => {
+            format!("            {k} => matches!(self.0.{call}, Ok(true)),")
+        }
+        ("rs", Gives::Option) => format!("            {k} => self.0.{call}.is_some(),"),
+        ("rs", _) => format!(
+            "            {silent}\n            {k} => {{\n                \
+             self.0.{call};\n                !s.refuse\n            }}"
+        ),
+        ("go", Gives::Bool) => format!("\tcase {k}:\n\t\taccepted = a.target.{call}"),
+        ("go", Gives::ValueBool(n)) => {
+            format!("\tcase {k}:\n\t\t{}accepted = a.target.{call}", blanks(n))
+        }
+        ("go", Gives::Error(n)) => format!(
+            "\tcase {k}:\n\t\t{}err := a.target.{call}\n\t\t{failed}\n\t\taccepted = err == nil",
+            blanks(n)
+        ),
+        ("go", Gives::BoolError(n)) => format!(
+            "\tcase {k}:\n\t\t{}ok, err := a.target.{call}\n\t\tif ok && err != nil {{\n\t\t\t\
+             return fmt.Errorf(\"accepted with an error: %w\", err)\n\t\t}}\n\t\t{failed}\n\t\t\
+             accepted = ok",
+            blanks(n)
+        ),
+        ("go", _) => {
+            format!("\tcase {k}:\n\t\t{silent}\n\t\ta.target.{call}\n\t\taccepted = !s.Refuse")
+        }
+        (_, Gives::Bool) => format!("      case {k}: accepted = await this.target.{call}; break;"),
+        _ if args.is_empty() => {
+            format!("      case {k}: accepted = await attempt(s, () => this.target.{call}); break;")
+        }
+        _ => format!(
+            "      case {k}: {{ {read}accepted = await attempt(s, () => this.target.{attempted}); break; }}"
+        ),
+    }
+}
+
+/// For methods without a Boolean result: the function that calls them.
+fn attempt(lang: &str) -> &'static str {
+    match lang {
+        "java" => include_str!("bind/attempt.java.txt"),
+        "kt" => include_str!("bind/attempt.kt.txt"),
+        "ts" => include_str!("bind/attempt.ts.txt"),
+        _ => "",
+    }
 }
 
 /// The kinds of values that code in every language can take.
