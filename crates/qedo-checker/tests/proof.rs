@@ -889,7 +889,7 @@ fn linked_log_shows_the_end_of_a_run() {
     fs::write(
         &log,
         r#"{"qedo":{"init":true}}
-{"qedo":{"actor":"Teller","id":1,"step":"transfer"}}
+{"qedo":{"actor":"Teller","id":1,"step":"transfer","state":{"alice":20}}}
 {"qedo":{"end":true,"state":{"alice":10}}}"#,
     )
     .unwrap();

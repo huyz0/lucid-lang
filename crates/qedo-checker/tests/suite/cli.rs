@@ -424,10 +424,70 @@ fn verify_exit_codes() {
 }
 
 #[test]
+fn verify_tells_about_steps_without_values() {
+    let model = TempFile::new(
+        "blind.qed",
+        r#"model "Blind"
+var x: 0..9 = 0
+var limit: 0..9 = 0
+type Msg = Ping | Pong
+channel net: Msg max 5
+action add:
+  x = x + 1
+action same:
+  x = x
+action maybe:
+  pick v from 0..1
+  x = x + v
+actor Worker count 2:
+  var own: 0..9 = 0
+  action mine:
+    own = own + 1
+    send Ping on net
+  action both:
+    own = own + 1
+    x = x + 1
+    limit = 5
+monitor "pings":
+  var pings: 0..9 = 0
+  on Worker.mine:
+    pings = pings + 1
+"#,
+    );
+    let notes = |name: &str, steps: &[&str]| {
+        let line = |fields: &&str| format!("{{\"qedo\":{{\"step\":{fields}}}}}\n");
+        let log = TempFile::new(name, &steps.iter().map(line).collect::<String>());
+        let (code, out, err) = qedo(&["verify", model.path(), log.path()]);
+        assert_eq!(code, 0, "{out}{err}");
+        err
+    };
+    let mine = r#""mine","actor":"Worker","id":1"#;
+    let both =
+        |state: &str| format!(r#""both","actor":"Worker","id":1,"run":"2","state":{{{state}}}"#);
+    // It shows a value that it changes, may change none, or changes only what no other actor can.
+    let fine = [
+        r#""add","state":{"x":1}"#,
+        r#""same""#,
+        r#""maybe""#,
+        mine,
+        &both(r#""limit":5"#),
+    ];
+    assert_eq!(notes("fine.log", &fine), "");
+    let blind = [
+        r#""add""#,
+        r#""add","run":"2""#,
+        r#""add","state":{"limit":0}"#,
+        &both(r#""own":1"#),
+    ];
+    assert_eq!(notes("blind.log", &blind), "note: `add` was logged 3 times and `both` was logged once without any of the shared variables that the step changes, so a lost update may not show. Log their values with the step\n");
+}
+
+#[test]
 fn verify_complete_logs() {
     let bank = "../../examples/bank.qed";
     let event = |fields: &str| format!("{{\"qedo\":{{{fields}}}}}\n");
-    let step = "\"step\":\"transfer\",\"actor\":\"Teller\",\"id\":1,\"seq\":1";
+    let step =
+        "\"step\":\"transfer\",\"actor\":\"Teller\",\"id\":1,\"seq\":1,\"state\":{\"alice\":20}";
     let run = |last: usize| {
         event("\"init\":true,\"seq\":0")
             + &event(step)
