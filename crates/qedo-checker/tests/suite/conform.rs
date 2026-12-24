@@ -113,6 +113,80 @@ fn events_must_be_numbered_in_the_order_of_the_steps() {
 }
 
 #[test]
+fn the_end_of_a_run_has_a_state() {
+    let end = |state: &str| format!("{{\"qedo\":{{\"end\":true,\"state\":{{{state}}}}}}}\n");
+    let first = ev("transfer", "Teller", "1", "\"alice\":20,\"bob\":10");
+    let fits = format!("{first}{}", end("\"alice\":20,\"bob\":10"));
+    assert!(text(BANK, &fits).ends_with("✓ the run conforms (2 events)\n"));
+    // The second transfer was not logged.
+    let log = format!("{first}{}", end("\"alice\":10,\"bob\":20"));
+    let out = text(BANK, &log);
+    assert!(
+        out.contains("  ✗ the run does not conform at run.log line 2: the end\n")
+            && out.ends_with(
+                "    1. Teller[1].transfer: alice = 20, bob = 10
+    then the log has the end, but no logged step explains the last state: the model has alice = 20, the log has 10; the model has bob = 10, the log has 20\n"
+            ),
+        "{out}"
+    );
+    let gap = Options {
+        gap: 1,
+        ..Options::default()
+    };
+    assert!(text_with(BANK, &log, &gap).contains("✓"));
+    // Nothing comes after the end, not even another run.
+    for next in [first.clone(), end(""), "{\"qedo\":{\"init\":true}}".into()] {
+        let out = text(BANK, &format!("{fits}{next}"));
+        assert!(
+            out.contains("at run.log line 3: ")
+                && out.ends_with("but the run was over: the event before is an `end`\n"),
+            "{out}"
+        );
+    }
+    // A run without steps, and a state with a mistake.
+    assert!(text(BANK, &end("\"alice\":30")).contains("✓"));
+    assert!(text(BANK, &end("\"carol\":1")).contains("the model has no variable `carol`"));
+    // The note that was sent last may be lost before the end.
+    let sent = ev("start", "Worker", "", "") + &ev("write", "Worker", "", "");
+    for net in ["[]", "[{\"Note\":{\"n\":1}}]"] {
+        let out = text(
+            "process.qed",
+            &format!("{sent}{}", end(&format!("\"net\":{net}"))),
+        );
+        assert!(out.contains("✓"), "{out}");
+    }
+}
+
+#[test]
+fn a_run_that_must_be_complete() {
+    let complete = Options {
+        complete: true,
+        ..Options::default()
+    };
+    let log = |last: usize| {
+        format!(
+            "{{\"qedo\":{{\"init\":true,\"seq\":0}}}}\n{}{{\"qedo\":{{\"end\":true,\"seq\":{last}}}}}\n",
+            ev("transfer", "Teller", "1", "").replace("}}\n", ",\"seq\":1}}\n")
+        )
+    };
+    assert!(text_with(BANK, &log(2), &complete).contains("✓ the run conforms (3 events)"));
+    assert!(text(BANK, &log(4)).contains("✓"));
+    assert_eq!(
+        text_with(BANK, &log(4), &complete),
+        "Bank: 1 run checked, 1 failed\n  ✗ the run may lack events, though the 3 it has fit the model: no event has the `seq` 2 to 3\n"
+    );
+    // What does not fit is worse, and said first.
+    let wrong = log(4).replace("\"seq\":1", "\"seq\":1,\"state\":{\"alice\":0}");
+    assert!(text_with(BANK, &wrong, &complete).contains("does not conform"));
+    let m = model(BANK);
+    let report = verify::report(&m, &results(&m, &log(4), &complete));
+    assert!(matches!(
+        report.results[0].verdict,
+        qedo_checker::explore::Verdict::Unknown(_)
+    ));
+}
+
+#[test]
 fn a_step_the_model_does_not_allow() {
     let three = ev("transfer", "Teller", "1", "").repeat(3);
     let log = format!("{three}{}", ev("transfer", "Teller", "2", ""));
@@ -353,6 +427,7 @@ fn too_many_states_is_unknown() {
     let opts = Options {
         gap: 3,
         max_states: 2,
+        ..Options::default()
     };
     let out = text_with(BANK, &ev("transfer", "Teller", "1", ""), &opts);
     assert!(
@@ -363,12 +438,14 @@ fn too_many_states_is_unknown() {
     let at_limit = Options {
         gap: 3,
         max_states: 4,
+        ..Options::default()
     };
     assert!(text_with(BANK, &ev("transfer", "Teller", "1", ""), &at_limit).contains("✓"));
     // The count can jump past the limit in one go.
     let jump = Options {
         gap: 1,
         max_states: 3,
+        ..Options::default()
     };
     let out = text_with("choice.qed", "{\"qedo\":{\"step\":\"Up\"}}\n", &jump);
     assert!(
@@ -421,6 +498,7 @@ fn reports_for_the_renderer() {
         &Options {
             gap: 3,
             max_states: 1,
+            ..Options::default()
         },
     );
     let mut all = good;
@@ -777,6 +855,7 @@ fn event_phrases() {
         verify::describe_event(&e(r#"{"init":true}"#)),
         "the initial state"
     );
+    assert_eq!(verify::describe_event(&e(r#"{"end":true}"#)), "the end");
     assert_eq!(verify::describe_event(&e(r#"{"step":"go"}"#)), "go");
     assert_eq!(
         verify::describe_event(&e(r#"{"step":"go","actor":"A"}"#)),

@@ -49,9 +49,11 @@ If you used the repository before this release, these names, results and rules c
 - A message that names a copy of an `actor A in S` only by its element, as in `on Hi(red) from net`, `S sends Hi(from: red)`, `case red:` or `ignore red`, now matches the copy `A[red]`. It never matched, so the handler never ran and `never` rules held whatever was sent.
 - A `match` on a parameter of an action, or on the name of a `pick` or `for` that goes through a type, a constant or a variable, with a case for every value is now complete, as for a variable. When every case ended in `then`, a `when` after it was an error, and a loop took one more step that did nothing.
 - The documents disagreed on when code should log a step. It is before the lock is released, not after: two events that are logged later can swap, so a correct run may fail `qedo verify` and a mistake may pass.
+- Studio opens the report of `qedo verify --studio` for a log with an `init` event, a single actor or an action outside actors. It used to refuse the file.
 
 ### Mistakes that are now errors
 
+- `qedo verify` refuses an event with more than one of `step`, `init` and `end`. `init` used to win. `end` is new: a record that already had a field of that name in its `qedo` object needs another name for it.
 - `qedo verify` refuses a run in which two events have the same `seq` or only some steps have one (exit 2). It used to guess the order, so a correct run could fail and a wrong one pass. Share one tracer in a run, and name the runs if a log holds several. An `init` event may go without `seq`: it comes before the numbered steps.
 - Comparisons that can never be true (`light == 3`), and patterns that never match (`on Pong` from a channel that only carries `Ping`).
 - `p is at label` and `P.step` when the step belongs to another actor.
@@ -70,6 +72,7 @@ If you used the repository before this release, these names, results and rules c
 
 ### Added
 
+- Logs can show when an event is missing. An event `{"end": true, "state": …}` ends a run and gives its final state, which the logged steps must explain. The libraries write it with `end()` (`End()` in Go). `qedo verify --complete` fails a run without `init` or `end`, or with a number left out of its `seq`. Without the flag, such a number is a note.
 - Checks of large models need less memory. The steps between states are stored only when a rule follows them: temporal rules, `always possible`, scenarios, patterns such as `never (A then B)`, and `conserved` when runs start with different values. Raft with 5 million states takes 443 MB instead of 762 MB without its `always possible` rule.
 - `--disk` now saves memory: it keeps states and steps in files. For rules about single states and steps, only a hash table of 11 to 21 bytes per state grows in memory. The same Raft check finishes with 260 MB of memory. It used to need as much memory as without `--disk`.
 - `skip orders on` in a `check` block, or `qedo check --skip-orders`, follows steps that have nothing to do with each other in one order only (partial-order reduction). It works for rules about single states, deadlocks and errors. Five workers that each prepare alone before taking a lock need 132 states instead of 14,256. Models where every step touches shared state gain little, so it is off unless you ask for it.

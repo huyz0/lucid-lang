@@ -669,6 +669,15 @@ fn logs_of_a_program() {
     assert!(verify(&jump, json!(1)).unwrap().contains('✓'));
     let none = verify(&empty, json!(0)).unwrap_err();
     assert!(none.contains("no Qedo step events"), "{none}");
+    let mut complete = |yes: bool| {
+        c.call(
+            "verify",
+            json!({"path": path, "logs": [good], "complete": yes}),
+        )
+    };
+    assert!(complete(false).unwrap().contains('✓'));
+    let lacks = complete(true).unwrap();
+    assert!(lacks.contains("does not finish with an `end`"), "{lacks}");
     c.close();
     fs::remove_dir_all(dir).unwrap();
 }

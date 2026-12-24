@@ -2,20 +2,41 @@
 //! a `qedo` object (or a string of one) at any depth (§8.5 of the spec).
 
 use super::jsonv::{self, Json};
+use std::cmp::Ordering;
 
-/// One step event found in a log.
+/// What an event says about its run.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind {
+    /// The initial state.
+    Init,
+    /// The named step was taken.
+    Step(String),
+    /// The run is over: no step was taken since the event before.
+    End,
+}
+
+/// One event found in a log.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
     /// Which input it came from, and the line where its record starts.
     pub file: usize,
     pub line: usize,
-    pub init: bool,
-    pub step: Option<String>,
+    pub kind: Kind,
     pub actor: Option<String>,
     pub id: Option<Json>,
     pub state: Vec<(String, Json)>,
     pub run: Option<String>,
     pub seq: Option<i64>,
+}
+
+impl Event {
+    /// The name of the step, if the event is one.
+    pub fn step(&self) -> Option<&str> {
+        match &self.kind {
+            Kind::Step(name) => Some(name),
+            Kind::Init | Kind::End => None,
+        }
+    }
 }
 
 /// A malformed event: where it is and what is wrong.
@@ -126,19 +147,30 @@ pub fn event(j: &Json, file: usize, line: usize) -> Result<Event, EventError> {
             Some(_) => Err(error(file, line, &format!("`{key}` must be a string"))),
         }
     };
-    let init = match j.get("init") {
-        None | Some(Json::Null) | Some(Json::Bool(false)) => false,
-        Some(Json::Bool(true)) => true,
-        Some(_) => return Err(error(file, line, "`init` must be true or false")),
+    let flag = |key: &str| match j.get(key) {
+        None | Some(Json::Null) | Some(Json::Bool(false)) => Ok(false),
+        Some(Json::Bool(true)) => Ok(true),
+        Some(_) => Err(error(file, line, &format!("`{key}` must be true or false"))),
     };
-    let step = text("step")?;
-    if step.is_none() && !init {
-        return Err(error(
-            file,
-            line,
-            "an event needs a `step` (or `\"init\": true`)",
-        ));
-    }
+    let kind = match (flag("init")?, text("step")?, flag("end")?) {
+        (true, None, false) => Kind::Init,
+        (false, Some(step), false) => Kind::Step(step),
+        (false, None, true) => Kind::End,
+        (false, None, false) => {
+            return Err(error(
+                file,
+                line,
+                "an event needs a `step` (or `\"init\": true` or `\"end\": true`)",
+            ))
+        }
+        _ => {
+            return Err(error(
+                file,
+                line,
+                "an event has only one of `step`, `init` and `end`",
+            ))
+        }
+    };
     let run = match j.get("run") {
         Some(Json::Int(i)) => Some(i.to_string()),
         _ => text("run")?,
@@ -156,8 +188,7 @@ pub fn event(j: &Json, file: usize, line: usize) -> Result<Event, EventError> {
     Ok(Event {
         file,
         line,
-        init,
-        step,
+        kind,
         actor: text("actor")?,
         id: j.get("id").filter(|v| **v != Json::Null).cloned(),
         state,
@@ -193,9 +224,9 @@ pub fn runs(events: Vec<Event>) -> Result<Runs, OrderError> {
     Ok(out)
 }
 
-/// Orders one run. An `init` event without `seq` comes before all numbered
-/// steps. Any other doubt is an error, because a wrong order can make a
-/// correct run fail and a wrong one pass.
+/// Orders one run. Without `seq`, an `init` event comes before all numbered
+/// steps and an `end` event after them. Any other doubt is an error, because a
+/// wrong order can make a correct run fail and a wrong one pass.
 fn order(list: &mut [Event]) -> Result<(), OrderError> {
     let unknown = |a: &Event, b: &Event, why: String| OrderError {
         places: [(a.file, a.line), (b.file, b.line)],
@@ -204,7 +235,10 @@ fn order(list: &mut [Event]) -> Result<(), OrderError> {
             None => format!("the order of these events is unknown: {why}"),
         },
     };
-    let step = |numbered: bool| list.iter().find(|e| !e.init && e.seq.is_some() == numbered);
+    let step = |numbered: bool| {
+        list.iter()
+            .find(|e| e.step().is_some() && e.seq.is_some() == numbered)
+    };
     match (step(true), step(false)) {
         (Some(a), Some(b)) => {
             return Err(unknown(
@@ -213,22 +247,27 @@ fn order(list: &mut [Event]) -> Result<(), OrderError> {
                 "the first has `seq` and the second has none".into(),
             ))
         }
-        (None, _) => return Ok(()),
-        (Some(_), None) => list.sort_by_key(|e| e.seq),
+        (None, Some(_)) => return Ok(()),
+        (_, None) => list.sort_by_key(|e| match (&e.kind, e.seq) {
+            (Kind::End, None) => (1, None),
+            (_, seq) => (0, seq),
+        }),
     }
     for w in list.windows(2) {
         if let (Some(a), Some(b)) = (w[0].seq, w[1].seq) {
-            // Also for an initial state: the step of the same number is then
-            // from another tracer, so the other numbers say nothing either.
+            // Also for an `init` or `end` event: the step of the same number
+            // is then from another tracer, so no number says anything.
             if a == b {
-                let init = match w[0].init != w[1].init {
-                    true => ", or leave `seq` out of the `init` event",
-                    false => "",
+                let other = match (&w[0].kind, &w[1].kind) {
+                    (a, b) if a == b => "",
+                    (Kind::Init, _) | (_, Kind::Init) => ", or leave `seq` out of the `init` event",
+                    (Kind::End, _) | (_, Kind::End) => ", or leave `seq` out of the `end` event",
+                    _ => "",
                 };
                 return Err(unknown(
                     &w[0],
                     &w[1],
-                    format!("both have `seq` {a}. Share one tracer in a run{init}, and give each run a name (`run`) if the logs hold several, as after a restart"),
+                    format!("both have `seq` {a}. Share one tracer in a run{other}, and give each run a name (`run`) if the logs hold several, as after a restart"),
                 ));
             }
         }
@@ -236,14 +275,41 @@ fn order(list: &mut [Event]) -> Result<(), OrderError> {
     Ok(())
 }
 
+/// The first numbers that an ordered run leaves out, as a phrase: "3" or
+/// "3 to 5". An event with such a number was probably lost.
+pub fn hole(list: &[Event]) -> Option<String> {
+    list.windows(2).find_map(|w| {
+        let (from, to) = (w[0].seq?.checked_add(1)?, w[1].seq?.checked_sub(1)?);
+        match from.cmp(&to) {
+            Ordering::Less => Some(format!("{from} to {to}")),
+            Ordering::Equal => Some(from.to_string()),
+            Ordering::Greater => None,
+        }
+    })
+}
+
+/// Why an ordered run may lack events, if it may.
+pub fn incomplete(list: &[Event]) -> Option<String> {
+    if list.first().is_none_or(|e| e.kind != Kind::Init) {
+        return Some("it does not start with an `init` event".into());
+    }
+    if list.last().is_none_or(|e| e.kind != Kind::End) {
+        return Some("it does not finish with an `end` event".into());
+    }
+    if list.iter().any(|e| e.seq.is_none()) {
+        return Some("some of its events have no `seq`, so a lost one would not show".into());
+    }
+    hole(list).map(|h| format!("no event has the `seq` {h}"))
+}
+
 /// Whether the order in which the files were given decides the order of some
 /// run: its steps have no `seq` and its events come from several files. An
 /// initial state that is first is in its place whatever the files.
 pub fn ordered_by_files(runs: &Runs) -> bool {
     runs.iter().any(|(_, list)| {
-        let numbered = list.iter().any(|e| !e.init && e.seq.is_some());
-        let rest = &list[usize::from(list[0].init)..];
-        !numbered && rest.iter().any(|e| e.file != rest[0].file)
+        let unnumbered = list.iter().any(|e| e.step().is_some() && e.seq.is_none());
+        let rest = &list[usize::from(list[0].kind == Kind::Init)..];
+        unnumbered && rest.iter().any(|e| e.file != rest[0].file)
     })
 }
 
@@ -264,13 +330,13 @@ mod tests {
         assert_eq!(v.len(), 2);
         assert_eq!(v[0].line, 3);
         assert_eq!(v[0].file, 4);
-        assert_eq!(v[0].step.as_deref(), Some("send"));
+        assert_eq!(v[0].step(), Some("send"));
         assert_eq!(v[0].actor.as_deref(), Some("T"));
         assert_eq!(v[0].id, Some(Json::Int(1)));
         assert_eq!(v[0].state, vec![("x".to_string(), Json::Int(1))]);
         assert_eq!(v[0].run.as_deref(), Some("a"));
         assert_eq!(v[0].seq, Some(3));
-        assert!(v[1].init);
+        assert_eq!(v[1].kind, Kind::Init);
         assert_eq!(v[1].line, 4);
     }
 
@@ -284,11 +350,11 @@ mod tests {
     fn reads_otlp_attributes() {
         let log = r#"{"resourceSpans":[{"events":[{"attributes":[{"key":"other","value":{"stringValue":"x"}},{"key":"qedo","value":{"stringValue":"{\"step\":\"go\",\"run\":7}"}}]}]}]}"#;
         let e = one(log);
-        assert_eq!(e.step.as_deref(), Some("go"));
+        assert_eq!(e.step(), Some("go"));
         assert_eq!(e.run.as_deref(), Some("7"));
         // A `key: qedo` entry without a string value is searched like any object.
         let odd = r#"{"key":"qedo","value":{"intValue":3},"qedo":{"step":"s"}}"#;
-        assert_eq!(one(odd).step.as_deref(), Some("s"));
+        assert_eq!(one(odd).step(), Some("s"));
     }
 
     #[test]
@@ -300,6 +366,10 @@ mod tests {
             (r#"{"qedo": {}}"#, "needs a `step`"),
             (r#"{"qedo": {"step": 1}}"#, "`step` must be a string"),
             (r#"{"qedo": {"init": 1}}"#, "`init` must be"),
+            (r#"{"qedo": {"end": 1}}"#, "`end` must be"),
+            (r#"{"qedo": {"step": "s", "init": true}}"#, "only one of"),
+            (r#"{"qedo": {"step": "s", "end": true}}"#, "only one of"),
+            (r#"{"qedo": {"init": true, "end": true}}"#, "only one of"),
             (r#"{"qedo": {"step": "s", "seq": "x"}}"#, "`seq` must be"),
             (r#"{"qedo": {"step": "s", "state": []}}"#, "`state` must be"),
             (r#"{"qedo": {"step": "s", "run": true}}"#, "`run` must be"),
@@ -314,16 +384,20 @@ mod tests {
     #[test]
     fn optional_fields_may_be_null() {
         let e = one(
-            r#"{"qedo":{"step":"s","init":false,"actor":null,"id":null,"state":null,"seq":null,"run":null}}"#,
+            r#"{"qedo":{"step":"s","init":false,"end":false,"actor":null,"id":null,"state":null,"seq":null,"run":null}}"#,
         );
         assert_eq!(e.actor, None);
         assert_eq!(e.id, None);
         assert!(e.state.is_empty());
-        assert!(!e.init);
+        assert_eq!(e.kind, Kind::Step("s".into()));
     }
 
     fn named(log: &str) -> Vec<(Option<String>, Vec<String>)> {
-        let name = |e: Event| e.step.unwrap_or("init".into());
+        let name = |e: Event| match e.kind {
+            Kind::Init => "init".to_string(),
+            Kind::Step(name) => name,
+            Kind::End => "end".to_string(),
+        };
         runs(scan(0, log).unwrap())
             .unwrap()
             .into_iter()
@@ -414,6 +488,91 @@ mod tests {
     }
 
     #[test]
+    fn an_end_comes_last() {
+        let steps = |log: &str| named(log).remove(0).1.join(" ");
+        assert_eq!(
+            steps(
+                r#"{"qedo":{"end":true}}
+{"qedo":{"step":"b","seq":2}}
+{"qedo":{"init":true}}
+{"qedo":{"step":"a","seq":1}}"#
+            ),
+            "init a b end"
+        );
+        // A run without steps.
+        assert_eq!(
+            steps(r#"{"qedo":{"end":true,"seq":1}} {"qedo":{"init":true,"seq":0}}"#),
+            "init end"
+        );
+        // With a number it is sorted like a step, so that `verify` sees a
+        // step that comes after it.
+        assert_eq!(
+            steps(r#"{"qedo":{"step":"b","seq":2}} {"qedo":{"end":true,"seq":1}}"#),
+            "end b"
+        );
+        let e = runs(
+            scan(
+                0,
+                r#"{"qedo":{"step":"b","seq":2}} {"qedo":{"end":true,"seq":2}}"#,
+            )
+            .unwrap(),
+        )
+        .unwrap_err();
+        assert!(
+            e.message
+                .contains("in a run, or leave `seq` out of the `end` event, and"),
+            "{}",
+            e.message
+        );
+        let twice = r#"{"qedo":{"step":"a","seq":0}} {"qedo":{"end":true,"seq":2}} {"qedo":{"end":true,"seq":2}}"#;
+        let e = runs(scan(0, twice).unwrap()).unwrap_err();
+        assert!(e.message.contains("in a run, and"), "{}", e.message);
+        let twice = twice.replace("end", "init");
+        let e = runs(scan(0, &twice).unwrap()).unwrap_err();
+        assert!(e.message.contains("in a run, and"), "{}", e.message);
+    }
+
+    #[test]
+    fn finds_what_a_run_lacks() {
+        // Kinds and numbers, as in "init0 a1 end2".
+        let run = |text: &str| -> Vec<Event> {
+            let event = |word: &str| {
+                let name = word.trim_end_matches(|c: char| c.is_ascii_digit());
+                let kind = match name {
+                    "init" | "end" => format!("\"{name}\":true"),
+                    step => format!("\"step\":\"{step}\""),
+                };
+                let seq = match &word[name.len()..] {
+                    "" => "null",
+                    n => n,
+                };
+                format!("{{\"qedo\":{{{kind},\"seq\":{seq}}}}}\n")
+            };
+            scan(0, &text.split(' ').map(event).collect::<String>()).unwrap()
+        };
+        let lost = |text: &str| hole(&run(text));
+        assert_eq!(lost("a0 b1 c2"), None);
+        assert_eq!(lost("a5 b6"), None);
+        assert_eq!(lost("a b"), None);
+        assert_eq!(lost("a0 b1 c3 d9"), Some("2".into()));
+        assert_eq!(lost("init a4 b7 end"), Some("5 to 6".into()));
+        let max = i64::MAX;
+        assert_eq!(lost(&format!("a{max} b{max}")), None);
+        let why = |text: &str| incomplete(&run(text)).unwrap_or_default();
+        assert_eq!(why("init0 a1 end2"), "");
+        assert_eq!(why("init7 end8"), "");
+        assert_eq!(why("a0 end1"), "it does not start with an `init` event");
+        assert_eq!(why("init0 a1"), "it does not finish with an `end` event");
+        let unnumbered = "some of its events have no `seq`, so a lost one would not show";
+        for text in ["init a1 end2", "init0 a1 end", "init a end"] {
+            assert_eq!(why(text), unnumbered);
+        }
+        assert_eq!(why("init0 a2 end3"), "no event has the `seq` 1");
+        assert_eq!(why("init0 a1 end4"), "no event has the `seq` 2 to 3");
+        assert!(incomplete(&[]).is_some());
+    }
+
+    #[test]
     fn sees_when_the_files_give_the_order() {
         let given = |logs: [&str; 2]| {
             let mut all = scan(0, logs[0]).unwrap();
@@ -435,5 +594,6 @@ mod tests {
         );
         assert!(!given([one, two]));
         assert!(!given([one, init]));
+        assert!(!given([one, r#"{"qedo":{"end":true}}"#]));
     }
 }
