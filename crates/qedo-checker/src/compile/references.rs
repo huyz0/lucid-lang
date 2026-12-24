@@ -761,6 +761,7 @@ impl Index {
             I::Monitor(m) => {
                 self.owner = format!("#{}", m.name.span.start);
                 for member in &m.items {
+                    cx.push();
                     match member {
                         MonitorItem::Var(v) => self.var(cx, v),
                         MonitorItem::Handler(h) => self.handler(cx, h),
@@ -768,6 +769,7 @@ impl Index {
                             self.expr(cx, e);
                         }
                     }
+                    cx.pop();
                 }
                 self.owner.clear();
             }

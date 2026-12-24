@@ -462,6 +462,31 @@ monitor "own":
 }
 
 #[test]
+fn each_member_of_a_monitor_has_its_own_names() {
+    let source = r#"type M = Hi(n: 1..2)
+channel c: M max 1
+actor A count 2:
+    action Send:
+        send Hi(n: 1) on c
+monitor "v":
+    var p: 1..2 = 1
+    assert last step is A receives Hi(n: p) implies p > 0
+    assert p != 0
+    on A[p] receives _:
+        assert p < 3
+"#;
+    let groups = resolve(source).unwrap();
+    let uses = |at: usize| {
+        let s = groups.iter().find(|s| s.declaration.start as usize == at);
+        s.map(|s| s.uses.iter().map(|u| u.start as usize).collect::<Vec<_>>())
+    };
+    let find = |s: &str| source.find(s).unwrap();
+    assert_eq!(uses(find("(n: p") + 4), Some(vec![find("p > 0")]));
+    assert_eq!(uses(find("p: 1..2")), Some(vec![find("p != 0")]));
+    assert_eq!(uses(find("A[p]") + 2), Some(vec![find("p < 3")]));
+}
+
+#[test]
 fn a_name_in_one_event_is_not_for_the_others() {
     let source = r#"type M = Hi(n: 0..1)
 channel c: M max 1
