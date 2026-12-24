@@ -158,6 +158,14 @@ check:
     assert_eq!(example(src, "wrong"), want);
 }
 
+#[test]
+fn examples_show_the_real_sets() {
+    let src = "type C = red | green\nvar v: set of (C or none) = any\n\
+               var w: set of (C or none) = any\nexpect \"e\": always v != {red} or w != {none}\n";
+    let text = example(src, "e");
+    assert!(text.contains("v = {red}, w = {none}"), "{text}");
+}
+
 /// A model with one number and these steps. The rules fix the state before
 /// the step, so there is one example.
 fn small(steps: &str, rules: &str) -> String {
