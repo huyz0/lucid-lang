@@ -33,6 +33,7 @@ use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fmt::{Display, Write as _};
 use std::io::Write as _;
+use std::mem::ManuallyDrop;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
@@ -48,6 +49,11 @@ const MUST_REPEAT: &str = "The code must do the same each time, so it cannot dep
 
 /// How many steps of the model a call took. A `bool` is one step or none,
 /// `()` is one step, a number is itself, and an `Err` is none.
+#[diagnostic::on_unimplemented(
+    message = "a call must return whether it took its step, not `{Self}`",
+    note = "return a `bool`, for example with `.is_ok()` or `.is_some()` at the end, or a `usize` if it takes several steps",
+    note = "run async code with the `block_on` of your runtime"
+)]
 pub trait Steps {
     fn steps(&self) -> usize;
 }
@@ -77,7 +83,7 @@ impl<T: Steps, E> Steps for Result<T, E> {
 }
 
 type Run<T> = Box<dyn FnOnce(&T) -> usize + Send>;
-type State<T> = Box<dyn Fn(&T) -> Value + Send + Sync>;
+type State<T> = Box<dyn Fn(&T) -> serde_json::Result<Value> + Send + Sync>;
 
 /// One fresh copy of the code under test, and the calls that happen at the
 /// same time.
@@ -95,7 +101,7 @@ impl<T: Send + Sync + 'static> System<T> {
     pub fn new<S: Serialize>(code: T, state: impl Fn(&T) -> S + Send + Sync + 'static) -> Self {
         System {
             code: Arc::new(code),
-            state: Arc::new(Box::new(move |code| crate::to_value(state(code)))),
+            state: Arc::new(Box::new(move |code| serde_json::to_value(state(code)))),
             names: Vec::new(),
             calls: Vec::new(),
         }
@@ -158,6 +164,9 @@ impl Default for Options {
 /// same order always gives the same run. So a call must not wait for something
 /// that only another call does, and threads that the code starts itself must
 /// not reach a checkpoint.
+///
+/// Since only one call runs at a time, it cannot find an atomic `Ordering`
+/// that is too weak. Test for those with a tool such as `loom`.
 ///
 /// It needs the `qedo` command: the one that the environment variable `QEDO`
 /// names, or `qedo` on the `PATH`.
@@ -433,7 +442,12 @@ fn random(state: &mut u64) -> u64 {
 
 fn parse_order(only: &str) -> Result<Vec<usize>, String> {
     only.split(',')
-        .map(|call| call.parse::<usize>().ok().and_then(|c| c.checked_sub(1)))
+        .map(|call| {
+            call.trim()
+                .parse::<usize>()
+                .ok()
+                .and_then(|c| c.checked_sub(1))
+        })
         .collect::<Option<_>>()
         .ok_or_else(|| format!("{only:?} is not an order of calls, such as \"1,2,2,1\""))
 }
@@ -559,13 +573,14 @@ fn read<T: Send + Sync + 'static>(
     thread::spawn(move || {
         conductor.shared().reader = Some(thread::current().id());
         let values = guard(|| state(&code));
-        drop(code); // As below.
+        drop((code, state)); // As below.
         let _ = send.send(values);
     });
     let Ok(read) = receive.recv_timeout(timeout) else {
         return Err(format!("the state could not be read within {timeout:?}. It may wait for a lock that a call never released. If it is only slow, raise `timeout`"));
     };
-    match read.map_err(|why| format!("reading the state {why}"))? {
+    let values = read.map_err(|why| format!("reading the state {why}"))?;
+    match values.map_err(|why| format!("the state cannot be written as JSON: {why}"))? {
         Value::Object(values) if values.is_empty() => {
             Err(format!("the state has no variables. {NO_VALUES}"))
         }
@@ -615,6 +630,9 @@ fn run_order<T: Send + Sync + 'static>(
         names,
         calls,
     } = new_system(tracer);
+    // Dropped only if the order ends: after a failure its `drop` may panic,
+    // which would hide what happened.
+    let code = ManuallyDrop::new(code);
     let count = calls.len();
     if count < 2 {
         return Err("the system needs two calls or more: a call on its own has no race".into());
@@ -632,12 +650,12 @@ fn run_order<T: Send + Sync + 'static>(
         lock(&conductor.gates).push(Arc::new(Mutex::new(gate)));
     }
     for (i, run) in calls.into_iter().enumerate() {
-        let (conductor, code) = (conductor.clone(), code.clone());
+        let (conductor, code) = (conductor.clone(), Arc::clone(&code));
         thread::spawn(move || {
             conductor.shared().threads[i] = Some(thread::current().id());
             conductor.wait(i);
             let end = guard(|| run(&code)).map_or_else(Signal::Problem, Signal::Done);
-            // So that the code is dropped before the next order begins.
+            // So that nothing of this order is left when the next one begins.
             drop(code);
             let _ = conductor.signals.send(end);
         });
@@ -686,7 +704,7 @@ fn run_order<T: Send + Sync + 'static>(
             Signal::Done(steps) => {
                 if logged[call] != steps {
                     return Err(wrong(&format!(
-                        "took {}, but it logged {}",
+                        "returned that it took {}, but it logged {}. `true`, `()` and `Ok(())` mean one step, `false` and an `Err` none. For several, return a `usize`",
                         plural(steps),
                         logged[call]
                     )));
@@ -710,6 +728,7 @@ fn run_order<T: Send + Sync + 'static>(
     run.events.push(json!({"init": true, "state": first}));
     run.events.extend(events);
     run.events.push(json!({"end": true, "state": last}));
+    drop(ManuallyDrop::into_inner(code));
     Ok(run)
 }
 

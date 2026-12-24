@@ -116,9 +116,10 @@ Other orders that fail: 1,2,1,2  2,1,1,2  2,1,2,1";
 fn names_what_it_cannot_check() {
     let why = failure("no-such.qed", bank(true, 30), &Options::default());
     assert!(
-        why.contains(" verify could not check the runs (exit status: 2): no-such.qed: "),
+        why.contains(" verify could not check the runs (exit "),
         "{why}"
     );
+    assert!(why.contains(": 2): no-such.qed: "), "{why}");
     // The model starts with 30.
     let why = failure(&examples("bank.qed"), bank(true, 20), &Options::default());
     assert!(why.starts_with("explore: 6 of 6 orders fail."), "{why}");

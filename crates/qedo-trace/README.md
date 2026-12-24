@@ -48,11 +48,13 @@ fn no_race() {
 
 In the code, call `tracer.checkpoint(id)` where another thread may come in between, outside any lock. Between two checkpoints a call runs alone, so a race shows only if a checkpoint is where it happens. `explore` ignores the number, so any will do. With another tracer a checkpoint does nothing.
 
-A call takes one step of the model if it returns `true`, `()` or `Ok(())`, and none if it returns `false` or an `Err`. For a call that takes several, return how many as a `usize`. The function given to `System::new` returns every variable of the model. One that it leaves out is checked only where a step logs it.
+A call takes one step of the model if it returns `true`, `()` or `Ok(())`, and none if it returns `false` or an `Err`. For a call that takes several, return how many as a `usize`. For any other result, end with `.is_ok()` or `.is_some()`, and run async code with `block_on`. The function given to `System::new` returns every variable of the model. One that it leaves out is checked only where a step logs it.
 
 The test fails with one order that breaks the model and the steps up to there. It also fails if it could not try the orders or trust the logs: a call that succeeded without logging its step, a checkpoint inside a lock, more than `max` orders (1000), no checkpoint at all. It does not check whether a call that was refused should have been allowed.
 
 Calls that wait for each other, such as a sender and a receiver on a channel, cannot be explored, and threads that the code starts itself must not reach a checkpoint. Both fail the test with a message. A call must wait for the threads it starts: one that goes on after the calls returned may be missed.
+
+Only one call runs at a time, so `explore` cannot find an atomic `Ordering` that is too weak, such as a `Relaxed` that should be `SeqCst`. Test for those with a tool such as [`loom`](https://docs.rs/loom).
 
 Remove `only` when the race is fixed. `cargo test -- --nocapture` shows how many orders ran and which calls were refused. `explore` needs the `qedo` command on the `PATH` or in `QEDO`.
 

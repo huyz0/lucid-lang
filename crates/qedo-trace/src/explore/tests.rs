@@ -118,7 +118,7 @@ fn needs_something_to_check() {
     let more = "there are more than 5 orders; the first 5 follow the model";
     refuses(&ok, &max(5), more);
 
-    let step = "in the order 1,1, call 1 (a) took ";
+    let step = "in the order 1,1, call 1 (a) returned that it took ";
     refuses(
         two(0, 1),
         &default,
@@ -232,6 +232,17 @@ fn needs_the_values() {
         &default,
         "in the order 1,1,2, the state must be an object with the variables by name, not [1]",
     );
+    let keys = |t| {
+        let map = std::collections::BTreeMap::from([((1, 2), 3)]);
+        System::new(t, move |_| map.clone())
+            .call("", idle)
+            .call("", idle)
+    };
+    refuses(
+        keys,
+        &default,
+        "the state cannot be written as JSON: key must be a string",
+    );
     let never = |t| System::new(t, |_| json!({})).call("", idle).call("", idle);
     refuses(never, &default, "the state has no variables");
     let late = |t| {
@@ -249,6 +260,71 @@ fn needs_the_values() {
         late,
         &default,
         "in the order 1,2, an event was logged after the calls had returned",
+    );
+}
+
+/// Counts the copies that live.
+struct Live(&'static AtomicUsize);
+
+impl Live {
+    fn new(count: &'static AtomicUsize) -> Self {
+        assert_eq!(
+            count.fetch_add(1, Ordering::SeqCst),
+            0,
+            "the last system still lives"
+        );
+        Live(count)
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Code may hold a port or a folder that the next system needs.
+#[test]
+fn drops_a_system_before_the_next() {
+    static CODE: AtomicUsize = AtomicUsize::new(0);
+    static STATE: AtomicUsize = AtomicUsize::new(0);
+    static CALL: AtomicUsize = AtomicUsize::new(0);
+    let new = |t| {
+        let (state, call) = (Live::new(&STATE), Live::new(&CALL));
+        System::new((t, Live::new(&CODE)), move |_: &(Tracer, Live)| {
+            let _ = &state;
+            json!({"x": 1})
+        })
+        .call("", |c| logs(1, 1)(&c.0))
+        .call("", move |c| {
+            let _ = &call;
+            logs(1, 1)(&c.0)
+        })
+    };
+    check(new, &sample(2000), fine).unwrap();
+}
+
+/// A `drop` that fails after a failure does not hide it.
+#[test]
+fn tells_the_failure_not_that_of_a_drop() {
+    struct Fussy(Mutex<()>);
+    impl Drop for Fussy {
+        fn drop(&mut self) {
+            drop(self.0.lock().unwrap());
+        }
+    }
+    let new = |_| {
+        System::new(Fussy(Mutex::new(())), some)
+            .call("", idle)
+            .call::<()>("", |f| {
+                let _held = f.0.lock();
+                panic!("ouch")
+            })
+    };
+    refuses(
+        new,
+        &Options::default(),
+        "in the order 1,2, call 2 panicked: ouch",
     );
 }
 
@@ -564,7 +640,7 @@ fn counts_what_it_runs() {
     );
     assert_eq!(systems, 53);
     assert_eq!(
-        check(system, &only("1,2,1"), fine).unwrap(),
+        check(system, &only("1, 2, 1"), fine).unwrap(),
         "orders of 2 calls that follow the model: 1, because `only` is set. The others were not tried"
     );
     assert_eq!(check(system, &max(3), fine).unwrap(), all);
