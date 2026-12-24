@@ -139,6 +139,9 @@ export function createDebugger(options: Options) {
     // Between the two, a session begins and nothing else may be asked.
     starting = false,
     running = false,
+    // How many moves the person asked for, and how many the run has made.
+    wanted = 0,
+    made = 0,
     // The breakpoints are not those that the debugger knows.
     changed = false,
     said: string[] = [],
@@ -293,6 +296,7 @@ export function createDebugger(options: Options) {
     stopped = null;
     if (running) options.mark(null);
     starting = running = false;
+    made = wanted;
     frames = [];
     total = frame = 0;
   }
@@ -355,6 +359,7 @@ export function createDebugger(options: Options) {
     starting = true;
     if (state === "broken") state = "ready";
     const mine = turn;
+    const active = document.activeElement;
     options.show();
     panel.replaceChildren(el("small", "Starting…", "debugNote"), stopButton());
     try {
@@ -381,7 +386,10 @@ export function createDebugger(options: Options) {
       stopped = null;
       then(refresh);
       await queue;
-      panel.querySelector<HTMLElement>("[data-command=next]")?.focus();
+      // Not if the person went on with something else.
+      const now = document.activeElement;
+      if (now === active || now === document.body || panel.contains(now))
+        panel.querySelector<HTMLElement>("[data-command=next]")?.focus();
     } catch (error) {
       if (mine === turn) end(why(error), true);
     }
@@ -389,6 +397,7 @@ export function createDebugger(options: Options) {
 
   /** Moves the run, one request after the other. */
   function move(command: string, args: Record<string, unknown> = {}) {
+    wanted++;
     then(async () => {
       turn++;
       const mine = turn;
@@ -398,6 +407,7 @@ export function createDebugger(options: Options) {
         said.push(why(error));
       }
       if (mine !== turn) return;
+      made++;
       notice = stopped?.text ?? said.join("").trim();
       trouble = stopped?.reason === "exception";
       said = [];
@@ -536,6 +546,7 @@ export function createDebugger(options: Options) {
   }
 
   async function possible() {
+    const here = made;
     const { steps } = v.parse(answers.steps, await ask("qedo/steps"));
     const list = el("div", "", "debugList");
     for (const step of steps.slice(0, MOST)) {
@@ -550,8 +561,11 @@ export function createDebugger(options: Options) {
           step.error == null ? "" : "bad",
         ),
       );
-      node.onclick = () => {
-        move("qedo/take", { step: step.id });
+      node.onclick = (event) => {
+        // The number of a step counts in the state that is shown. After
+        // another move, or at a double click, it would be another step.
+        if (here === wanted && event.detail < 2)
+          move("qedo/take", { step: step.id });
       };
       list.append(node);
     }
@@ -710,8 +724,11 @@ export function createDebugger(options: Options) {
       node.append(el("span", each.name));
       if (each.line) node.append(el("small", "Line " + each.line));
       node.onclick = () => {
-        frame = i;
-        redraw();
+        then(async () => {
+          const at = frames.findIndex(({ id }) => id === each.id);
+          if (at >= 0) frame = at;
+          await draw();
+        });
       };
       list.append(node);
     });

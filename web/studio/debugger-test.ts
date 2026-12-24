@@ -174,6 +174,22 @@ export async function testDebugger(page: Page) {
   await section("Choose every step").waitFor();
   assert.equal(await marked.count(), 0);
 
+  // A double click takes one step, and so does a click before the next page.
+  await own.getByRole("button").click();
+  await at("0. initial state");
+  await next.first().dblclick();
+  await at("1. Transfer[1] ran step start");
+  await page.waitForTimeout(100);
+  await at("1. Transfer[1] ran step start");
+  await next.first().evaluate((button: HTMLElement) => {
+    button.click();
+    button.click();
+  });
+  await at("2. Transfer[1] ran step read_bob");
+  await page.waitForTimeout(100);
+  await at("2. Transfer[1] ran step read_bob");
+  await press("stop");
+
   // The line of a step is never folded, and its mark does not stay behind.
   await own.getByRole("button").click();
   await at("0. initial state");
