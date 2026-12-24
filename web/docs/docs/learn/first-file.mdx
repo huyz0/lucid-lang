@@ -1,0 +1,142 @@
+---
+slug: /learn/first-file
+sidebar_label: 1. Your first file
+---
+
+import { JarStates } from "@site/src/components/Cookies";
+
+# Your first file
+
+There is a jar with three cookies in it. Somebody keeps eating them. What could go wrong?
+
+Let’s write that down for Qedo and ask.
+
+## One file, one little world
+
+A Qedo **model** describes a small world and what can happen in it. It is a plain text file with a name that ends in `.qed`. This is the whole file:
+
+```qedo title="cookie-jar.qed"
+model "Cookie jar"
+
+var cookies: 0..3 = 3
+
+action Eat:
+    cookies -= 1
+```
+
+Read it from top to bottom:
+
+- `model "Cookie jar"` gives the world a name.
+- `var cookies: 0..3 = 3` is something the world remembers. The number of cookies can be anything from 0 to 3, and it starts at 3.
+- `action Eat:` is something that can happen. The line below it is pushed in by four spaces, so it belongs to `Eat`. It takes one cookie away.
+
+You don’t say when `Eat` happens, or how often. Qedo tries everything that could happen.
+
+## Ask Qedo to check it
+
+Choose **Open in Studio** under the model. Studio runs in your browser, so there is nothing to install. It checks the file straight away and finds a problem. Choose **fails** beside **no runtime errors**, then press the play button to watch what goes wrong. Written down, it looks like this:
+
+<div className="story">
+
+```text
+✗ no runtime errors fails after 3 steps:
+  0. initial state: cookies = 3
+  1. Eat: cookies = 2
+  2. Eat: cookies = 1
+  3. Eat: cookies = 0
+  Eat tried a step and hit an error: `cookies` would become -1; its type is 0..3
+```
+
+</div>
+
+This is a story, one step on each line. Three cookies get eaten, and then somebody tries to eat a cookie from an empty jar! We never said they couldn’t.
+
+We didn’t ask about this either. Qedo always looks for accidents like this one.
+
+## Say when it can happen
+
+You can only eat a cookie if there is one. The word `when` says that:
+
+```qedo title="cookie-jar.qed"
+model "Cookie jar"
+
+var cookies: 0..3 = 3
+
+action Eat:
+    when cookies > 0
+    cookies -= 1
+```
+
+Now nobody can eat from an empty jar. But Qedo finds something else:
+
+<div className="story">
+
+```text
+✗ no deadlock fails after 3 steps:
+  0. initial state: cookies = 3
+  1. Eat: cookies = 2
+  2. Eat: cookies = 1
+  3. Eat: cookies = 0
+  no step is possible here, and this is not a finished state
+```
+
+</div>
+
+The jar is empty, and nothing can ever happen again. Being stuck like this is called a **deadlock**.
+
+## Bake some more
+
+Let’s add a second action. When the jar is empty, somebody bakes three new cookies:
+
+```qedo title="cookie-jar.qed"
+model "Cookie jar"
+
+var cookies: 0..3 = 3
+
+action Eat:
+    when cookies > 0
+    cookies -= 1
+
+action Bake:
+    when cookies == 0
+    cookies = 3
+```
+
+One `=` puts a value in the jar. Two, `==`, ask a question: is the jar empty?
+
+This time everything is fine:
+
+<div className="story">
+
+```text
+✓ no runtime errors
+✓ no deadlock
+All 2 properties hold in all 4 reachable states.
+```
+
+</div>
+
+A **state** is how the world looks at one moment. This world has only four, and Qedo looked at every one:
+
+<JarStates />
+
+## Try it yourself
+
+Change the model in Studio and guess what will happen before you look.
+
+1. Make `Bake` put in 5 cookies. What does Qedo say, and why?
+2. Let `Bake` happen when there is one cookie left, with `when cookies == 1`. Can the jar still be empty? Can the world still get stuck?
+
+<details>
+<summary>Answers</summary>
+
+1. Qedo stops you: the jar only has room for 0 to 3 cookies. Change `0..3` to `0..5` to get a bigger jar.
+2. Yes to both. At one cookie, two things can happen: somebody bakes, or somebody eats the last cookie. Qedo tries both. If the last cookie is eaten, nobody can bake, and the world is stuck.
+
+</details>
+
+## Next
+
+You now know what a file looks like. Next, see [the shape of a model](shape.mdx): the three parts that most models are made of.
+
+Full details: [files](../generated/language.md#files) and [actions](../generated/language.md#actions) in the language reference.

@@ -119,8 +119,9 @@ pub fn target(ty: &str) -> Option<&str> {
     ty.strip_prefix("*const ")
         .or_else(|| ty.strip_prefix("*mut "))
         .or_else(|| {
-            let pointer = ["Box", "Unique", "NonNull"].contains(&base(ty));
-            pointer.then(|| arguments(ty).first().copied().unwrap_or(""))
+            ["Box", "NonNull"]
+                .contains(&base(ty))
+                .then(|| arguments(ty).first().copied().unwrap_or(""))
         })
 }
 
