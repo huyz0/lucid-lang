@@ -537,3 +537,89 @@ expect \"rule\": always (times < 3 or (holder {to} was holder and {broken}))
         assert_eq!(text.contains("zero"), to == "==", "{text}");
     }
 }
+
+/// Where the state of the graph depends on the names of the copies, a run must
+/// still take real steps.
+#[test]
+fn runs_through_states_with_other_names() {
+    let holds = "expect \"rule\": never ";
+    // Two groups that refer to each other.
+    let servers = format!(
+        "actor Server count 3
+actor Client count 2:
+    var now: Server or none = none
+    var before: Server or none = none
+    action Move(to: Server):
+        before = now
+        now = to
+done when true
+{holds}(some c, d in Client where c != d: c.before != none and c.before == d.before and c.now != d.now)
+"
+    );
+    // More orders of the copies than are tried.
+    let peers = format!(
+        "var n: 0..2 = 0
+actor P count 8:
+    var peer: P or none = none
+    action Join(q: P):
+        when n < 2 and peer == none and q != me
+        n += 1
+        peer = q
+done when true
+{holds}(some p, q in P where p != q: p.peer != none and q.peer != none and p.peer != q.peer and p.peer.peer == none and q.peer.peer == none)
+"
+    );
+    for (src, steps) in [(servers, 4), (peers, 2)] {
+        traces_replay(&src, steps);
+        let result = |src: &str| {
+            let text = render(&qedo_checker::check(src).unwrap()[0]);
+            text.lines().nth(1).unwrap().to_string()
+        };
+        assert_eq!(
+            result(&src),
+            result(&format!("{src}check:\n    symmetry off\n"))
+        );
+    }
+}
+
+/// Copies that are keys of a map look the same whatever their numbers are.
+#[test]
+fn keys_of_maps() {
+    let src = "var state: map Worker to 0..1 = map w in Worker: 0
+var last: Worker or none = none
+actor Worker count 3:
+    action Work:
+        when state[me] == 0
+        state[me] = 1
+        last = me
+done when true
+expect \"one at a time\": always (count w in Worker: state[w] == 1) <= 1
+";
+    traces_replay(src, 2);
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    assert!(text.contains("4 reachable states"), "{text}");
+}
+
+/// `ignore` leaves the values of a variable out of the states of the graph, but
+/// a run shows those that it really has.
+#[test]
+fn runs_show_ignored_variables() {
+    let src = "var n: 0..2 = 0
+var history: list of 0..2 max 3 = []
+action Up:
+    when n < 2
+    n += 1
+    history = append(history, n)
+action Reset:
+    when n == 2
+    n = 0
+    history = [0]
+done when true
+expect \"no reset\": never (n < was n)
+check:
+    ignore history
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    let run = "2. Up: n = 2, history = [1, 2]\n    3. Reset: n = 0, history = [0]\n";
+    assert!(text.contains(run), "{text}");
+}
