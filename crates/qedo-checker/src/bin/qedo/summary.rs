@@ -343,7 +343,7 @@ pub(super) fn search(asked: &Asked, found: &[Searched], most: usize, time: u64) 
         false => "",
     };
     summary.push(format!(
-        "Not looked for: {within}deadlocks and runtime errors in steps. A run ends at such an \
+        "Not looked for: {within}deadlocks and runtime errors. A run ends at such an \
          error."
     ));
 
@@ -355,7 +355,7 @@ pub(super) fn search(asked: &Asked, found: &[Searched], most: usize, time: u64) 
         );
     }
     if range {
-        next.push("Give `int` a larger range under `check:`, as in `int in -100..100`.".to_owned());
+        next.push("Give `int` a larger range under `check:`, with `int in LOW..HIGH`.".to_owned());
     }
     if other {
         next.extend(more_time(asked.timeout, |timeout| {
@@ -364,7 +364,7 @@ pub(super) fn search(asked: &Asked, found: &[Searched], most: usize, time: u64) 
     }
     if !held.is_empty() {
         next.push(format!(
-            "{} looks for a proof for runs of any length.",
+            "{} looks for a proof for runs of any length, if it covers the rule.",
             asked.proof(None, asked.timeout)
         ));
     }
@@ -649,13 +649,13 @@ mod tests {
             "  Not sure: 2 rules. There is no run that the checker confirms, but some runs were \
              not decided.",
             "  Not covered, so still unknown: 1 rule.",
-            "  Not looked for: deadlocks and runtime errors in steps. A run ends at such an error.",
+            "  Not looked for: deadlocks and runtime errors. A run ends at such an error.",
             "Next steps",
             "  - Compare the last state of the run with the rule, then correct the model or the rule.",
-            "  - Give `int` a larger range under `check:`, as in `int in -100..100`.",
+            "  - Give `int` a larger range under `check:`, with `int in LOW..HIGH`.",
             "  - If `UNKNOWN` says that there was no time or no answer, more time may help: `qedo \
              induct --steps 8 --time-limit 360s --timeout-ms 40000 'my models/a.qed'`.",
-            "  - `qedo induct 'my models/a.qed'` looks for a proof for runs of any length.",
+            "  - `qedo induct 'my models/a.qed'` looks for a proof for runs of any length, if it covers the rule.",
             &check,
         ];
         assert_eq!(lines(&text), want);
@@ -664,8 +664,8 @@ mod tests {
             ..asked(&[])
         };
         let text = search(&asked_within, &all, 8, 90);
-        let not = "  Not looked for: runs that leave `explore only where`, deadlocks and runtime \
-                   errors in steps. A run ends at such an error.";
+        let not = "  Not looked for: runs that leave `explore only where`, deadlocks and runtime errors. \
+ A run ends at such an error.";
         assert_eq!(lines(&text)[7], not);
         // Only a broken rule: the mistake is the next thing to look at.
         let text = search(&asked(&[]), &all[..1], 1, TIME);
