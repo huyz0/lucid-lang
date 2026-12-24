@@ -10,6 +10,8 @@ def is_holder(p: int) = p == holder
 def is_typed(p: 1..2) = p == holder
 def sent(p: P) = p.id == holder
 def first(p: P) = p == 1
+def among(p: P) = p in Few
+type Few = 1..2
 action A:
     for i in 1..2:
         if i == holder:
@@ -18,6 +20,13 @@ action B:
     for q in P:
         if q == x:
             x = 5
+action E:
+    for i in {1, 2}:
+        if i == holder:
+            x = i
+    for i in [1, 2]:
+        if i == holder:
+            x = i
 action C:
     let j = 1
     if j == holder:

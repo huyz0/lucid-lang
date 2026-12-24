@@ -54,6 +54,9 @@ action Loop:
         for o in {rec.who}:
             if o == holder and o == x:
                 x = 3
+    for o in {Boss}:
+        if o == holder and o == x:
+            x = 3
     for a, b in Pairs:
         if a == holder or b == x:
             x = 2

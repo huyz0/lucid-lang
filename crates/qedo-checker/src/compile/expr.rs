@@ -874,7 +874,6 @@ impl Compiler<'_> {
                         _ => true,
                     }
             }
-            ExprKind::Binary { op, .. } => *op == BinaryOp::Range,
             _ => false,
         };
         let ty = self.loose_ty_of(cx, d).and_then(infer::element_ty)?;
