@@ -70,6 +70,19 @@ pub fn check_with(src: &str, opts: &explore::Options) -> Result<Vec<Report>, Vec
     }
     let models = compile::compile(src, &parsed.model)?;
     let n = models.len();
+    let folder = |d: &explore::DiskOptions, k: usize| match n {
+        1 => d.dir.clone(),
+        _ => d.dir.join(format!("model-{}", k + 1)),
+    };
+    #[cfg(unix)]
+    if let Some(d) = opts.disk.as_ref().filter(|d| !d.resume) {
+        // This run may end before it reaches every model. Resuming it must
+        // not find what an older run left for the others.
+        (0..n).for_each(|k| disk::forget(&folder(d, k)));
+    }
+    // Whether a model of this sweep continued from its checkpoint, which
+    // shows that the directory belongs to the same source and settings.
+    let mut resumed = false;
     let mut reports: Vec<Report> = models
         .into_iter()
         .enumerate()
@@ -79,9 +92,10 @@ pub fn check_with(src: &str, opts: &explore::Options) -> Result<Vec<Report>, Vec
             // are for.
             Some(d) => {
                 let mut d = d.clone();
-                if n > 1 {
-                    d.dir = d.dir.join(format!("model-{}", k + 1));
-                }
+                d.dir = folder(&d, k);
+                let saved = d.dir.join(checkpoint::FILE).exists();
+                // The earlier run ended before it reached this model.
+                d.resume &= saved || !resumed;
                 let version = env!("CARGO_PKG_VERSION");
                 // With what `refines` stands for.
                 let outline = qedo_core::outline(&parsed.model);
@@ -91,7 +105,9 @@ pub fn check_with(src: &str, opts: &explore::Options) -> Result<Vec<Report>, Vec
                     disk: Some(d),
                     ..opts.clone()
                 };
-                report::run_with(m, &opts)
+                let report = report::run_with(m, &opts);
+                resumed |= saved && report.error.is_none();
+                report
             }
             None => report::run_with(m, opts),
         })

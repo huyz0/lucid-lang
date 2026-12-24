@@ -157,6 +157,14 @@ pub fn claim(dir: &Path) -> std::io::Result<Claim> {
     }
 }
 
+/// Removes the checkpoint in `dir`, unless a run is using it. A checkpoint
+/// that cannot be removed is reported by the run that starts there.
+pub fn forget(dir: &Path) {
+    if let Ok(_claim) = claim(dir) {
+        let _ = std::fs::remove_file(dir.join(crate::checkpoint::FILE));
+    }
+}
+
 /// The file full segments are moved to.
 pub struct Spill {
     file: File,

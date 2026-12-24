@@ -23,10 +23,10 @@ fn render(src: &str, opts: &Options) -> String {
     }
 }
 
-/// The report without the note that says the run was resumed.
+/// The report without the note that says the run was resumed or started over.
 fn without_resume_note(r: &str) -> String {
     r.lines()
-        .filter(|l| !l.contains("resumed from a checkpoint"))
+        .filter(|l| !l.contains("resumed from a checkpoint") && !l.contains(STARTED_OVER))
         .map(|l| format!("{l}\n"))
         .collect()
 }
@@ -42,6 +42,8 @@ fn disk(dir: &Path, resume: bool, every: Duration) -> Options {
         ..Options::default()
     }
 }
+
+const STARTED_OVER: &str = "started over, because the earlier run had not saved any";
 
 /// Stops after `n` batches.
 fn stop_after(n: usize, mut o: Options) -> Options {
@@ -159,7 +161,10 @@ fn checkpoints_when_due_and_failures_once() {
     let dir = temp_dir("due");
     let r = render(GRID, &disk(&dir, false, Duration::from_secs(3600)));
     assert_eq!(r, render(GRID, &Options::default()));
-    assert!(!dir.join("checkpoint.bin").exists());
+    // Only the one from the start is there, and it is enough to resume.
+    let again = render(GRID, &disk(&dir, true, Duration::from_secs(3600)));
+    assert!(again.contains(STARTED_OVER), "{again}");
+    assert_eq!(without_resume_note(&again), r);
     std::fs::remove_dir_all(&dir).unwrap();
     // The temporary file is in the way: every write fails.
     let dir = temp_dir("blocked");
@@ -218,10 +223,7 @@ fn resuming_needs_a_matching_checkpoint() {
     std::fs::remove_file(&file).unwrap();
 }
 
-/// Each model of a sweep gets its own directory.
-#[test]
-fn sweeps_keep_each_model_apart() {
-    let src = "const N = 2
+const SWEEP: &str = "const N = 2
 var x: 0..5 = 0
 action Up:
     when x < N
@@ -230,6 +232,11 @@ expect \"small\": always x <= N
 check:
     N in 2..3
 ";
+
+/// Each model of a sweep gets its own directory.
+#[test]
+fn sweeps_keep_each_model_apart() {
+    let src = SWEEP;
     let dir = temp_dir("sweep");
     let whole = render(src, &Options::default());
     let first = render(src, &disk(&dir, false, Duration::ZERO));
@@ -240,5 +247,72 @@ check:
     let resumed = render(src, &disk(&dir, true, Duration::ZERO));
     assert_eq!(without_resume_note(&resumed), whole);
     assert_eq!(resumed.matches("resumed from").count(), 2);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Models that ended before a checkpoint was due, and models that the earlier
+/// run never reached, do not stop a sweep from being resumed.
+#[test]
+fn a_sweep_resumes_whatever_each_model_had_reached() {
+    let hour = Duration::from_secs(3600);
+    let src = SWEEP.replace("2..3", "2..4");
+    let whole = render(&src, &Options::default());
+    let dir = temp_dir("sweep-parts");
+    let fresh = || assert_eq!(render(&src, &disk(&dir, false, hour)), whole);
+    let resume = |src: &str| render(src, &disk(&dir, true, hour));
+    // As after a run that was killed in model `k`.
+    let unreached = |k: usize| {
+        for k in k + 1..=3 {
+            std::fs::remove_dir_all(dir.join(format!("model-{k}"))).unwrap();
+        }
+    };
+    // All of them ended.
+    fresh();
+    let r = resume(&src);
+    assert_eq!(without_resume_note(&r), whole);
+    assert_eq!(r.matches(STARTED_OVER).count(), 3, "{r}");
+    // The later ones were not reached.
+    for k in [2, 1] {
+        fresh();
+        unreached(k);
+        let r = resume(&src);
+        assert_eq!(without_resume_note(&r), whole);
+        assert_eq!(r.matches(STARTED_OVER).count(), k, "{r}");
+        // Now they can be resumed as well.
+        assert_eq!(resume(&src).matches(STARTED_OVER).count(), 3);
+    }
+    // With another model or other settings, nothing is explored.
+    fresh();
+    unreached(1);
+    let r = resume(&src.replace("0..5", "0..6"));
+    assert_eq!(r.matches("for another model").count(), 1, "{r}");
+    assert_eq!(r.matches("cannot resume from").count(), 3, "{r}");
+    assert!(!dir.join("model-2").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+    // Nor in a directory without any run.
+    let r = resume(&src);
+    assert_eq!(r.matches("cannot resume from").count(), 3, "{r}");
+    assert!(!dir.exists());
+}
+
+/// A new run forgets the checkpoints of an older one, also for the models it
+/// does not reach.
+#[test]
+fn a_new_sweep_forgets_older_checkpoints() {
+    let hour = Duration::from_secs(3600);
+    let dir = temp_dir("sweep-old");
+    render(SWEEP, &disk(&dir, false, hour));
+    let new = SWEEP.replace("0..5", "0..6");
+    // Ends in its first model, as if it were killed there.
+    let killed = Options {
+        progress: Some(Arc::new(|_| panic!("killed"))),
+        ..disk(&dir, false, hour)
+    };
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| render(&new, &killed)));
+    assert!(r.is_err());
+    assert!(dir.join("model-1/checkpoint.bin").exists());
+    assert!(!dir.join("model-2/checkpoint.bin").exists());
+    let r = render(&new, &disk(&dir, true, hour));
+    assert_eq!(without_resume_note(&r), render(&new, &Options::default()));
     std::fs::remove_dir_all(&dir).unwrap();
 }
