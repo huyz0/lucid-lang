@@ -3,12 +3,18 @@ import { spawn } from "node:child_process";
 import http from "node:http";
 import tls from "node:tls";
 import { parseArgs } from "node:util";
+import { parseAddress } from "./address.ts";
+import { Refusal, type Api } from "./local-api.ts";
+import { run } from "./local-command.ts";
+import { createGitHub } from "./local-github.ts";
 import { findPage } from "./local-page.ts";
 import { serve, type Local } from "./local-server.ts";
 
 const usage = `Runs Qedo Studio on this computer.
 
-  npm start -- [options]
+  npm start -- [options] [repository]
+
+  repository       owner/name or an address on github.com to open first
 
   --port <number>  use this port instead of 7333
   --no-open        do not open the browser
@@ -58,9 +64,17 @@ function useNetworkSettings() {
   }
 }
 
+const github = createGitHub(run);
+const api: Api = async (path, asked, signal) => {
+  const [host, question, ...rest] = path.split("/");
+  if (host !== "github" || !question || rest.length)
+    throw new Refusal(404, "Studio does not know this question.");
+  return await github(question, asked, signal);
+};
+
 async function start(page: string, port: number | undefined): Promise<Local> {
   try {
-    return await serve(page, port ?? usual);
+    return await serve(page, port ?? usual, api);
   } catch (error) {
     // Windows reserves some ports and then refuses access to them.
     const taken =
@@ -72,12 +86,13 @@ async function start(page: string, port: number | undefined): Promise<Local> {
       throw Error("Port " + port + " is not free. Choose another one.", {
         cause: error,
       });
-    return serve(page, 0);
+    return serve(page, 0, api);
   }
 }
 
 async function main() {
-  const { values } = parseArgs({
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
     options: {
       port: { type: "string" },
       "no-open": { type: "boolean" },
@@ -89,10 +104,18 @@ async function main() {
     return;
   }
   const port = values.port === undefined ? undefined : readPort(values.port);
+  const [wanted, ...more] = positionals;
+  if (more.length || (wanted !== undefined && !parseAddress(wanted)))
+    throw Error("Name one repository: owner/name or an address on github.com.");
   useNetworkSettings();
   console.log("Looking for the newest Studio…");
   const page = await findPage(import.meta.dirname);
-  const { address } = await start(page.text, port);
+  const started = await start(page.text, port);
+  const address =
+    started.address +
+    (wanted === undefined
+      ? ""
+      : "#" + new URLSearchParams({ repo: wanted }).toString());
   console.log("Page: " + page.from);
   console.log("Studio runs at " + address);
   console.log("Press Ctrl+C to stop it.");
