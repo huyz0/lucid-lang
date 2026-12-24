@@ -59,6 +59,15 @@ export interface Report {
 const isObject = (v: unknown): v is { [key: string]: Json } =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** A number that reading the JSON may have rounded. */
+function tooLarge(v: Json | undefined): number | undefined {
+  if (typeof v === "number") return Math.abs(v) > Number.MAX_SAFE_INTEGER ? v : undefined;
+  if (typeof v !== "object" || v === null) return undefined;
+  return Object.values(v)
+    .map(tooLarge)
+    .find((n) => n !== undefined);
+}
+
 /** Reads a file written by `qedo tests`. Throws if it is not one. */
 export function parseTests(text: string): TestFile {
   let doc: unknown;
@@ -73,6 +82,13 @@ export function parseTests(text: string): TestFile {
     if (!isObject(t) || !Array.isArray(t.steps)) throw new Error("a test needs `steps`");
     const steps = t.steps.map((s): Step => {
       if (!isObject(s)) throw new Error("a step must be an object");
+      const large = [s.id, s.args, s.state].map(tooLarge).find((n) => n !== undefined);
+      if (large !== undefined) {
+        throw new Error(
+          `a test has a number of about ${large}, but JavaScript holds whole numbers only up to 2^53 - 1. ` +
+            "Use smaller numbers in the model",
+        );
+      }
       return {
         init: s.init === true,
         step: typeof s.step === "string" ? s.step : undefined,
@@ -123,14 +139,15 @@ function describe(step: Step): string {
   return w === undefined ? name : `${w} ${name}`;
 }
 
-/** Equal as values of a type: sets in any order, numbers by value. */
+/** Equal as values of a type: sets in any order but with each value once, numbers by value. */
 export function same(type: Json | undefined, a: Json, b: Json): boolean {
   const inner = (key: string): Json | undefined => (isObject(type) ? type[key] : undefined);
   const set = inner("set");
   if (set !== undefined) {
     if (!Array.isArray(a) || !Array.isArray(b)) return false;
     const has = (zs: Json[], x: Json) => zs.some((z) => same(set, x, z));
-    return a.every((x) => has(b, x)) && b.every((y) => has(a, y));
+    // The model has each value once, so code that has one twice is wrong.
+    return a.length === b.length && a.every((x) => has(b, x)) && b.every((y) => has(a, y));
   }
   const map = inner("map");
   if (Array.isArray(map) && isObject(a) && isObject(b)) {

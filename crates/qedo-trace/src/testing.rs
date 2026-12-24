@@ -400,6 +400,9 @@ mod tests {
         assert!(!same(Some(&set), &json!([1, 2]), &json!([2, 3])));
         assert!(!same(Some(&set), &json!([1, 2]), &json!([1])));
         assert!(!same(Some(&set), &json!([1]), &json!([1, 2])));
+        assert!(!same(Some(&set), &json!([1]), &json!([1, 1])));
+        assert!(!same(Some(&set), &json!([1, 2]), &json!([1, 1])));
+        assert!(!same(Some(&set), &json!([1, 1]), &json!([1, 2])));
         assert!(!same(Some(&set), &json!([1]), &json!({"a": 1})));
         let nested = json!({"set": {"set": "int"}});
         assert!(same(

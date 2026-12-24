@@ -167,7 +167,7 @@ An action with parameters, as in `action take(n: 1..2):`, becomes one step for e
 
 `id` is a hash of the rest of the file. It changes when the tests do.
 
-An adapter has three operations: `reset(initial step)` puts the code in the initial state, `run(step)` makes the code take the step (fail or throw if the code refuses it), `observe()` returns variables by model name. Variables not observed are not compared. Read an argument with `step.arg("n")` (Go: `step.Arg("n")`, TypeScript: `arg(step, "n")`), which fails if the test file is older than the parameter.
+An adapter has three operations: `reset(initial step)` puts the code in the initial state, `run(step)` makes the code take the step (fail or throw if the code refuses it), `observe()` returns variables by model name. Variables not observed are not compared. A set can have any order, but a value that it has twice fails the test. Go and TypeScript refuse tests with whole numbers beyond 2^53 - 1, which they cannot hold exactly: use smaller numbers in the model. Read an argument with `step.arg("n")` (Go: `step.Arg("n")`, TypeScript: `arg(step, "n")`), which fails if the test file is older than the parameter.
 
 ## One command from model to result
 

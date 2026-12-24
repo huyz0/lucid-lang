@@ -1,5 +1,6 @@
 package io.github.huyz0.qedo;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -112,15 +113,18 @@ public final class Runner {
     return null;
   }
 
-  /** Equal as parsed JSON values of a type from a test file: sets in any order, numbers by value. */
+  /** Equal as parsed JSON values of a type from a test file: sets in any order but with each value once, numbers by value. */
   public static boolean same(Object type, Object a, Object b) {
     Map<?, ?> t = type instanceof Map<?, ?> m ? m : Map.of();
     if (a instanceof Number x && b instanceof Number y) {
-      return x.doubleValue() == y.doubleValue();
+      // A double cannot hold every long, and a decimal no infinity.
+      return x.doubleValue() == y.doubleValue()
+          && (Double.isInfinite(x.doubleValue()) || exact(x).compareTo(exact(y)) == 0);
     }
     if (t.containsKey("set")) {
       return a instanceof List<?> xs && b instanceof List<?> ys
-          && within(t.get("set"), xs, ys) && within(t.get("set"), ys, xs);
+          // The model has each value once, so code that has one twice is wrong.
+          && xs.size() == ys.size() && within(t.get("set"), xs, ys) && within(t.get("set"), ys, xs);
     }
     if (t.get("map") instanceof List<?> kv && kv.size() == 2
         && a instanceof Map<?, ?> xs && b instanceof Map<?, ?> ys) {
@@ -162,6 +166,10 @@ public final class Runner {
 
   private static boolean within(Object elem, List<?> xs, List<?> ys) {
     return xs.stream().allMatch(x -> ys.stream().anyMatch(y -> same(elem, x, y)));
+  }
+
+  private static BigDecimal exact(Number n) {
+    return n instanceof Double d ? new BigDecimal(d) : new BigDecimal(n.toString());
   }
 
   private static boolean sameFields(Map<?, ?> xs, Map<?, ?> ys, Function<Object, Object> typeOf) {
