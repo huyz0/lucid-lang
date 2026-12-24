@@ -1,0 +1,140 @@
+---
+slug: /learn/what-must-be-true
+sidebar_label: 5. Saying what must be true
+---
+
+# Saying what must be true
+
+Ana gets hungry, eats a cookie, and gets hungry again. Grandma bakes a new one when the jar is empty. It is a tiny jar, with room for one cookie.
+
+What do we want to be sure of?
+
+## Four kinds of rules
+
+| You want to say            | Write          | For example                                  |
+| -------------------------- | -------------- | -------------------------------------------- |
+| This is true all the time  | `always …`     | No cookie goes missing.                      |
+| This never happens         | `never …`      | Two kids never hold the same cookie.         |
+| This can happen            | `possible …`   | The jar can get empty.                       |
+| After this, that must come | `… leads to …` | When Ana is hungry, she gets a cookie later. |
+
+You know `always`, and `never` is its opposite. The last two are new:
+
+```qedo title="hungry-ana.qed"
+model "Hungry Ana"
+
+var jar: 0..1 = 1
+var hungry: bool = false
+
+action GetHungry:
+    when not hungry
+    hungry = true
+
+action Eat:
+    when hungry and jar > 0
+    jar -= 1
+    hungry = false
+
+action Bake:
+    when jar == 0
+    jar = 1
+
+expect "the jar can get empty": possible jar == 0
+expect "Ana gets a cookie": hungry leads to not hungry
+```
+
+## Something that can happen
+
+`possible` asks for one story in which it happens. Qedo finds the shortest one and prints it:
+
+<div className="story">
+
+```text
+✓ "the jar can get empty" holds; it is reached in 2 steps:
+  0. initial state: jar = 1, hungry = false
+  1. GetHungry: hungry = true
+  2. Eat: jar = 0, hungry = false
+```
+
+</div>
+
+Write a rule like this for every important thing that should be able to happen. No cookie goes missing from a jar that nobody can open. But it is not much of a jar!
+
+## Something that must come later
+
+`hungry leads to not hungry` means: whenever Ana is hungry, there comes a moment when she is not. Perhaps not now, but some day.
+
+<div className="story">
+
+```text
+✓ "Ana gets a cookie" holds
+```
+
+</div>
+
+How can Qedo be so sure? Grandma could sit down and never bake again. Qedo assumes that she doesn’t: an action that stays possible happens sooner or later. This is called **fairness**.
+
+## When Grandma goes on holiday
+
+Sometimes you can’t count on somebody. Say so with `(unfair)`:
+
+```qedo title="hungry-ana.qed" {15}
+model "Hungry Ana"
+
+var jar: 0..1 = 1
+var hungry: bool = false
+
+action GetHungry:
+    when not hungry
+    hungry = true
+
+action Eat:
+    when hungry and jar > 0
+    jar -= 1
+    hungry = false
+
+action Bake (unfair):
+    when jar == 0
+    jar = 1
+
+expect "the jar can get empty": possible jar == 0
+expect "Ana gets a cookie": hungry leads to not hungry
+```
+
+Now `Bake` may happen, or it may never happen:
+
+<div className="story">
+
+```text
+✗ "Ana gets a cookie" fails after 4 steps (a run that repeats forever):
+  0. initial state: jar = 1, hungry = false
+  1. GetHungry: hungry = true
+  2. Eat: jar = 0, hungry = false
+  3. GetHungry: hungry = true
+  4. nothing more happens (the run stays here) (back to step 3; repeats forever)
+```
+
+</div>
+
+The jar is empty, Grandma is away, and Ana waits for ever. In a real program, Grandma could be a person who should press a button, or another computer that may be switched off.
+
+## Try it yourself
+
+Use the first model.
+
+1. Is Ana ever hungry while the jar is empty? Add the rule `expect "never hungry with an empty jar": never hungry and jar == 0`.
+2. Can the jar hold two cookies? Add `expect "two cookies": possible jar == 2`.
+
+<details>
+<summary>Answers</summary>
+
+1. Yes, so the rule fails, after three steps. The world is fine, but the rule asks for too much: Ana may be hungry for a moment, as long as a cookie comes. `leads to` says that better.
+2. No. Qedo looked everywhere, and answers `no reachable state satisfies it`.
+
+</details>
+
+## Next
+
+So far, one thing happened at a time. In [many at once](many.mdx), two kids reach into the jar together.
+
+Full details: [every kind of rule](../generated/properties.md), and [fairness](../generated/properties.md#fairness-what-liveness-assumes).

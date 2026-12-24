@@ -199,7 +199,16 @@ export const menu = [
   { label: "Start here", items: ["getting-started"] },
   {
     label: "Learn the basics",
-    items: ["learn/first-file", "learn/shape", "learn/prove"],
+    items: [
+      "learn/first-file",
+      "learn/shape",
+      "learn/remember",
+      "learn/happen",
+      "learn/true",
+      "learn/many",
+      "learn/talk",
+      "learn/prove",
+    ],
   },
   {
     label: "Connect your code",

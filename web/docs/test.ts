@@ -75,7 +75,7 @@ for (const file of readdirSync(join(here, "docs"), { recursive: true, encoding: 
     }
   }
 }
-assert.ok(outputs >= 8, `Only ${outputs} printed results found`);
+assert.ok(outputs >= 20, `Only ${outputs} printed results found`);
 
 // The code in the lessons is that of the example, whose test.sh runs it.
 const jar = join(here, "../../examples/cookie-jar");
@@ -149,6 +149,11 @@ try {
       "docs/getting-started/",
       "docs/learn/first-file/",
       "docs/learn/shape/",
+      "docs/learn/remembering/",
+      "docs/learn/making-things-happen/",
+      "docs/learn/what-must-be-true/",
+      "docs/learn/many-at-once/",
+      "docs/learn/talking-to-each-other/",
       "docs/learn/check-and-prove/",
       "docs/command-line/",
       "docs/connect/bind/",
