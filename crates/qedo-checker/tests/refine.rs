@@ -1768,3 +1768,95 @@ fn a_function_with_the_name_of_one_of_the_language() {
     let error = refines(simple, detailed).unwrap_err();
     assert!(error.contains("`len` where the detailed"), "{error}");
 }
+
+/// Values that are one in the simpler model may be a copy and its member of
+/// `S` in the detailed one. A set, or the keys of a map, would have two.
+#[test]
+fn a_copy_and_its_member_in_one_collection() {
+    let head = "const Ids = {ana, ben, cat}\nvar n: 0..2 = 0\n";
+    let actor = "actor W in Ids:\n    var up: bool = me.id == ana\n";
+    for (vars, value, means) in [
+        ("one: Ids = ana", "len({one, ana})", "one means W[ana]"),
+        (
+            "one: Ids = ana",
+            "len({one: 1, ana: 2})",
+            "one means W[ana]",
+        ),
+        (
+            "own: map 1..2 to Ids = {1: ana, 2: ana}",
+            "len({own[i] for i in 1..2})",
+            "own means {1: W[ana], 2: ana}",
+        ),
+        (
+            "own: map 1..2 to Ids = {1: ana, 2: ana}",
+            "len({own[i]: i for i in 1..2})",
+            "own means {1: W[ana], 2: ana}",
+        ),
+        (
+            "waits: set of (Ids, Ids) = {(ana, ben), (ben, ana)}",
+            "2 if len(closure(waits)) == 2 else 1",
+            "waits means {(ana, W[ben]), (ben, W[ana])}",
+        ),
+        (
+            "busy: set of Ids = {ana}",
+            "len(busy)",
+            "busy means {c for c in W if c.up} | {ana}",
+        ),
+        (
+            "busy: list of (set of Ids, 0..1) max 1 = [({ana}, 1)]",
+            "len(busy[0][0])",
+            "busy means [({c for c in W if c.up} | {ana}, 1)]",
+        ),
+        (
+            "busy: map 1..1 to set of Ids = {1: {ana}}",
+            "len(busy[1])",
+            "busy means {1: {c for c in W if c.up} | {ana}}",
+        ),
+    ] {
+        let simple = format!("{head}var {vars}\naction Go:\n    n = {value}\n");
+        assert_eq!(refines(&simple, &simple), Ok([true, true]), "{simple}");
+        for n in 1..=2 {
+            let detailed = format!(
+                "{head}{actor}action Go:\n    n = {n}\nrefines \"simple.qed\" where {means}\n"
+            );
+            let all = reports(&simple, &detailed).unwrap();
+            let failed = all[0]
+                .results
+                .iter()
+                .find(|r| matches!(r.verdict, Verdict::Fails(_)));
+            let failed = failed.unwrap_or_else(|| panic!("{simple}{detailed}"));
+            let why = format!("{failed:?}");
+            assert!(
+                why.contains("compares ana with W[") && why.contains("different kinds"),
+                "{why}"
+            );
+        }
+    }
+}
+
+/// The type of a value does not say if it is a copy that was given for a name.
+#[test]
+fn a_match_on_a_value_that_may_be_a_copy() {
+    let model = |value: &str| {
+        format!(
+            "const Names = {{ana, ben}}\nvar n: 0..2 = 0\ndef same(x: Names) = x\n\
+             actor Client in Names:\n    action Go:\n        match {value}:\n            \
+             case ana:\n                n = 1\n            case _:\n                n = 2\n"
+        )
+    };
+    for value in [
+        "same(me)",
+        "(same(me), 1)[0]",
+        "(choose c in {same(me)}: true)",
+        "(fold t from me for x in Names: x)",
+        "(fold t from me.id for x in Client: x)",
+    ] {
+        let simple = model(value);
+        let error = refines(&simple, &simple).unwrap_err();
+        assert!(error.contains("may be a copy of an actor"), "{error}");
+    }
+    for value in ["me", "same(me.id)", "(fold t from ana for x in Names: x)"] {
+        let simple = model(value);
+        assert_eq!(refines(&simple, &simple), Ok([true, true]), "{simple}");
+    }
+}

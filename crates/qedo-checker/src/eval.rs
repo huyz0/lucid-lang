@@ -312,6 +312,41 @@ fn alike(env: &Env, op: BinaryOp, a: &Value, b: &Value, span: Span) -> R<()> {
     }
 }
 
+/// Fails if a rule that `refines` made puts values of different kinds in one
+/// set, or in the keys of a map. Equal ones would count once there.
+fn one_kind<'v, I>(env: &Env, values: I, span: Span) -> R<()>
+where
+    I: IntoIterator<Item = &'v Value> + Clone,
+{
+    if !env.m.looks_at(span) || same_kind(values.clone()) {
+        return Ok(());
+    }
+    let mut values = values.into_iter();
+    let first = values.next().unwrap_or(&Value::None);
+    let other = values.find(|v| !same_kind([first, v]));
+    differ(env, first, other.unwrap_or(first), span)
+}
+
+/// Fails if a variable of the simpler model means a set with both a copy and
+/// the element that it becomes there: they would count as two.
+fn once(env: &Env, v: &Value, span: Span) -> R<()> {
+    match v {
+        Value::Tuple(vs) | Value::List(vs) => vs.iter().try_for_each(|v| once(env, v, span)),
+        Value::Map(vs) => vs.values().try_for_each(|v| once(env, v, span)),
+        Value::Set(vs) => {
+            if !same_kind(vs.iter()) {
+                for (i, a) in vs.iter().enumerate() {
+                    if let Some(b) = vs.iter().skip(i + 1).find(|b| settled(env, a, b)) {
+                        differ(env, a, b, span)?;
+                    }
+                }
+            }
+            vs.iter().try_for_each(|v| once(env, v, span))
+        }
+        _ => Ok(()),
+    }
+}
+
 fn differ(env: &Env, a: &Value, b: &Value, span: Span) -> R<()> {
     let (a, b) = (env.show(a), env.show(b));
     err(
@@ -955,11 +990,7 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             for x in xs {
                 v.insert(eval(env, x, frame)?);
             }
-            // Values of a kind are next to each other.
-            let ends = v.iter().next().zip(v.iter().next_back());
-            if let Some((a, b)) = ends.filter(|_| env.m.looks_at(span) && !same_kind(&v)) {
-                differ(env, a, b, span)?;
-            }
+            one_kind(env, &v, span)?;
             Ok(Value::Set(Arc::new(v)))
         }
         K::MapLit(kvs) => {
@@ -969,6 +1000,7 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
                 let x = eval(env, x, frame)?;
                 m.insert(k, x);
             }
+            one_kind(env, m.keys(), span)?;
             Ok(Value::Map(Arc::new(m)))
         }
         K::Comprehension {
@@ -1006,6 +1038,7 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
                     }
                 }
             }
+            one_kind(env, set.iter().chain(map.keys()), span)?;
             Ok(match kind {
                 Comp::List => Value::list(list),
                 Comp::Set => Value::Set(Arc::new(set)),
@@ -1254,7 +1287,10 @@ fn binary<'x>(
     }
     match op {
         BinaryOp::Eq if !env.m.settles(span) => return Ok(Value::Bool(values_eq(env, &a, &b))),
-        BinaryOp::Eq => return Ok(Value::Bool(settled(env, &a, &b))),
+        BinaryOp::Eq => {
+            once(env, &a, span)?;
+            return Ok(Value::Bool(settled(env, &a, &b)));
+        }
         BinaryOp::Ne => return Ok(Value::Bool(!values_eq(env, &a, &b))),
         BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
             return Ok(Value::Bool(compare(env, op, &a, &b, span)?))
@@ -1491,6 +1527,7 @@ fn builtin(env: &Env, b: Builtin, mut args: Vec<Value>, span: Span) -> R<Value> 
                     _ => return err(span, "a relation is a set of pairs (a, b)"),
                 }
             }
+            one_kind(env, edges.iter().flat_map(|(a, b)| [a, b]), span)?;
             loop {
                 let mut added = Vec::new();
                 for (a, b) in &edges {

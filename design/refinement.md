@@ -60,10 +60,12 @@ A path like `patterns/lock` names a [built-in model](patterns.md).
   and a copy of `actor Client count 2` does not. Then a rule fails where the
   simpler model compares values of different kinds, such as a number `me.id`
   with `Boss` where `Boss` means `Server[1]`: it did not mean a comparison that
-  can never be true. A comparison that mixes kinds in the simpler model itself,
-  such as `Limit != unlimited` for a number `Limit`, or a value that can be a
-  client or a server, stays as it is. Only one of copies in a collection with
-  ids, such as `busy == {me}` for `busy: set of Ids`, is refused then.
+  can never be true. So does one that puts such values in one set, or in the
+  keys of one map, which counts equal ones once. A comparison that mixes kinds
+  in the simpler model itself, such as `Limit != unlimited` for a number
+  `Limit`, or a value that can be a client or a server, stays as it is. Only one
+  of copies in a collection with ids, such as `busy == {me}` for `busy: set of
+  Ids`, is refused then.
 - Names are in the order in which the detailed model first writes them. If that
   is another order than in the simpler model, `first`, `last`, `choose` and
   `fold` may give another value than they do in the simpler model alone.
@@ -136,7 +138,8 @@ The simpler model can have variables, definitions, assumptions, actions and
 processes, with or without copies. A step can have parameters over a range,
 `bool`, an actor, a set or an enum. It can use every statement except `for`,
 `stop` in an action, and changes to one item of a list or one field of a value
-that can be `none`.
+that can be `none`. A `case` for a variant with fields needs one of these types
+for each field.
 
 It cannot have channels, timers, pools, `use` or its own `refines`, and an actor
 that may crash cannot have variables or a process. If a loop ends in a `match`

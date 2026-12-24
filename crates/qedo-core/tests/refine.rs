@@ -231,7 +231,7 @@ actor Client count 2:
         ("{x for x in Nodes if x == me} == {}", 0),
         (
             "(fold r from me for x in Nodes: x if r == me else r) == me",
-            2,
+            1,
         ),
         ("alike(me, s)", 0),
         ("same(me)", 1),
@@ -257,7 +257,20 @@ actor Client count 2:
         ("{(n, me)} == {(1, me)}", 3),
         ("{1: me} == {1: s}", 0),
         ("{me: 1} == {s: 1}", 0),
-        ("{1: me, 0: s} == held", 0),
+        ("{1: me, 0: s} == held", 1),
+        ("{me: 1, s: 0} == {}", 0),
+        ("{me: 1, me: 0} == {}", 2),
+        // A set and the keys of a map count equal values once.
+        ("len({x for x in Client}) == 1", 2),
+        ("len({x for x in Nodes}) == 1", 1),
+        ("len([x for x in Client]) == 1", 1),
+        ("len({x: 1 for x in Client}) == 1", 2),
+        ("len({x: 1 for x in Nodes}) == 1", 1),
+        ("len(map x in Client: 1) == 1", 1),
+        ("(fold r from me for x in Client: x) == me", 1),
+        ("(fold r from {me} for x in Client: r) == {s}", 2),
+        ("(fold r from {} for x in Client: {x}) == {s}", 2),
+        ("(fold r from {} for x in {1}: {s}) == {me}", 3),
         ("[[me], [s]] == [ns]", 0),
         ("[{1: me}, {1: s}] == []", 0),
         ("[(1, me), (1, s)] == [pair]", 0),
@@ -296,6 +309,11 @@ actor Client count 2:
         ("reachable(cc, me, me)", 1),
         ("reachable(cc, me, s)", 0),
         ("reachable(nn, me, me)", 0),
+        ("reachable({(1, me)}, me, me)", 1),
+        ("len(closure(cc)) == 1", 2),
+        ("len(closure(nn)) == 1", 1),
+        ("len(closure({(me, me)})) == 1", 3),
+        ("len(closure({(1, me)})) == 1", 2),
     ];
     let detailed =
         format!("{head}actor Zed count 1\nrefines \"simple.qed\" where Other means Zed\n");

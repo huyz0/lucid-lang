@@ -415,6 +415,25 @@ impl Detailed {
                     _ => Kind::Bool,
                 }
             }
+            ExprKind::Fold {
+                result,
+                first,
+                names,
+                domain,
+                body,
+                ..
+            } => {
+                let start = self.kind_of(first, bound, seen)?;
+                let one = self.kind_of(domain, bound, seen).and_then(Kind::inside);
+                let mut next = |so_far: &Kind| {
+                    let mut inner = inner(std::slice::from_ref(result), Some(so_far.clone()));
+                    inner.extend(names.iter().map(|n| (n.name.clone(), one.clone())));
+                    Some(so_far.clone().join(self.kind_of(body, &inner, seen)?))
+                };
+                // `{}` says little about what is in it later.
+                let once = next(&start)?;
+                next(&once).filter(|twice| *twice == once)?
+            }
             _ => return None,
         };
         kind.small()

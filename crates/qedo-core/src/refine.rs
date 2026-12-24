@@ -672,6 +672,18 @@ impl Simple<'_> {
         Ok(true)
     }
 
+    /// Whether the simpler model itself has values of several kinds here.
+    fn varies(&self, e: &Expr, env: &Env) -> bool {
+        self.kind(e, env).is_some_and(|kind| self.own.mixed(&kind))
+    }
+
+    /// The same for both ends of the pairs of a relation.
+    fn ends_vary(&self, edges: &Expr, env: &Env) -> bool {
+        let differ = |ends: &[Kind]| matches!(ends, [a, b] if !a.fits(b) && !b.fits(a));
+        let kind = self.kind(edges, env).and_then(Kind::inside);
+        self.varies(edges, env) || matches!(kind, Some(Kind::Tuple(ends)) if differ(&ends))
+    }
+
     /// Whether some constant or variable is of another kind in the detailed
     /// model, or the ids of an actor are, or the copies of an `actor A in S` do
     /// not equal their members of `S` there.
@@ -1452,22 +1464,20 @@ impl Simple<'_> {
     }
 
     /// Whether a value that is compared with a name in a pattern is a copy of
-    /// an actor. A constant in a pattern is an ordinary value.
+    /// an actor.
     fn is_copy(&self, of: &Of, name: &Ident) -> Res<bool> {
-        if self.own.members.is_empty() || self.consts.contains_key(&name.name) {
+        // A constant in a pattern is an ordinary value, and another name than
+        // the ids of the copies fits none of them.
+        if self.consts.contains_key(&name.name) || !self.own.is_id(&name.name) {
             return Ok(false);
         }
-        // A value of a union or a record type is none.
-        // Neither is a value of ids that the name is not one of.
-        if !self.own.is_id(&name.name) {
-            return Ok(false);
-        }
+        // A value of a union or a record type is no copy.
         let present = of.ty.as_ref().and_then(|ty| self.present(ty));
         if present.is_some_and(|ty| self.resolve(&ty).1.is_some()) {
             return Ok(false);
         }
         let typed = || self.own.typed(of.ty.as_ref()?);
-        match of.kind.clone().or_else(typed) {
+        match of.kind.clone().or_else(typed).filter(|_| !of.guess) {
             Some(Kind::Copy(_)) => Ok(true),
             Some(kind) if !self.own.mixed(&kind) => Ok(false),
             _ => self.unsupported(
@@ -1523,7 +1533,12 @@ impl Simple<'_> {
         for f in &variant.fields {
             let new = self.new_name(&f.name.name);
             fields.push(self.name(&new.name));
-            let domain = self.values(&f.ty)?;
+            let field = &f.name.name;
+            let what = format!(
+                "a `case` for `{}`: its field `{field}` has a type that is no range, name or `bool`",
+                name.name
+            );
+            let domain = self.values_of(&f.ty, pattern.span, &what)?;
             path.parts.push(Part::Some(new, domain));
         }
         let never = self.is_copy(&of, name)?;
@@ -2221,6 +2236,11 @@ impl Simple<'_> {
 
     /// The set of all values of a type.
     fn values(&mut self, ty: &TypeExpr) -> Res<Expr> {
+        self.values_of(ty, ty.span, "a choice from this type")
+    }
+
+    /// The same, with what is not supported if it has no such set.
+    fn values_of(&mut self, ty: &TypeExpr, span: Span, what: &str) -> Res<Expr> {
         let (ty, _) = self.resolve(ty);
         match &ty.kind {
             TypeKind::Range { lo, hi } => {
@@ -2240,7 +2260,7 @@ impl Simple<'_> {
                     false => known,
                 })
             }
-            _ => self.unsupported(ty.span, "a choice from this type"),
+            _ => self.unsupported(span, what),
         }
     }
 
@@ -2549,11 +2569,16 @@ impl Simple<'_> {
                 return Ok(if odd { set } else { self.looked(set) });
             }
             ExprKind::MapLit(pairs) => {
+                let mut odd = pairs.len() < 2;
+                for pair in pairs.windows(2) {
+                    odd |= self.odd(BinaryOp::Eq, &pair[0].0, &pair[1].0, env)?;
+                }
                 let mut new = vec![];
                 for (k, v) in pairs {
                     new.push((self.expr(k, env)?, self.expr(v, env)?));
                 }
-                ExprKind::MapLit(new)
+                let map = self.mk(ExprKind::MapLit(new));
+                return Ok(if odd { map } else { self.looked(map) });
             }
             ExprKind::Comprehension {
                 kind,
@@ -2571,14 +2596,17 @@ impl Simple<'_> {
                     e.transpose()
                 };
                 let (value, filter) = (inside(value)?, inside(filter)?);
-                ExprKind::Comprehension {
+                let odd = *kind == CollectionKind::List || self.varies(element, &inner);
+                let all = ExprKind::Comprehension {
                     kind: *kind,
                     element: self.boxed(element, &inner)?,
                     value,
                     names,
                     domain,
                     filter,
-                }
+                };
+                let all = self.mk(all);
+                return Ok(if odd { all } else { self.looked(all) });
             }
             ExprKind::Quantifier {
                 kind,
@@ -2770,9 +2798,9 @@ impl Simple<'_> {
         // `with(s, e)` looks for `e` in `s`.
         let odd = match (f.name.as_str(), args) {
             ("with" | "without", [s, e]) => self.odd(BinaryOp::In, &e.value, &s.value, env)?,
+            ("closure", [edges]) => self.ends_vary(&edges.value, env),
             ("reachable", [edges, from, to]) => {
-                let kind = self.kind(&edges.value, env);
-                kind.is_some_and(|kind| self.own.mixed(&kind))
+                self.ends_vary(&edges.value, env)
                     || self.odd(BinaryOp::Eq, &from.value, &to.value, env)?
             }
             _ => true,

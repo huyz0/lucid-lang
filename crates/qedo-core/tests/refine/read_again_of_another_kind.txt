@@ -58,7 +58,7 @@ var s: set of (Ids) = {}
 var n: 0..3 = 0
 expect "starts like simple.qed": (and (== s {}) (== n 0))
 expect "each step is a step of simple.qed": (always (or (and (== s (was s)) (== n (was n))) (and (all [x'3 in (set-for c'2 [c'2 in Client])] (in x'3 Ids)) (and (all [x'5 in (set 1)] (in x'5 Ids)) (and (in 1 (set 1)) (and (== s (set 1)) (== n (was n))))))))
-looks at the kinds of values 6 times
+looks at the kinds of values 7 times
 -----
 const Ids = (.. 1 2)
 var s: set of (Ids) = {}
@@ -73,7 +73,7 @@ var s: set of (Ids) = {}
 var n: 0..3 = 0
 expect "starts like simple.qed": (and (== s {}) (== n 0))
 expect "each step is a step of simple.qed": (always (or (and (== s (was s)) (== n (was n))) (and (all [x'3 in (set-for c'2 [c'2 in Client])] (in x'3 Ids)) (and (in 1 (.. 0 3)) (and (== 1 1) (and (== s (set-for c'2 [c'2 in Client])) (== n 1)))))))
-looks at the kinds of values 3 times
+looks at the kinds of values 5 times
 -----
 const Ids = (.. 1 2)
 var s: set of (Ids) = {}
