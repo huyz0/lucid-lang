@@ -150,6 +150,7 @@ impl Tracer {
     }
 
     /// Marks every event with a run name, so one log can hold several runs.
+    /// Make one tracer per run and share it, since each counts on its own.
     pub fn with_run(mut self, run: impl Into<String>) -> Self {
         self.run = Some(run.into());
         self

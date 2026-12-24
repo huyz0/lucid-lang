@@ -214,31 +214,32 @@ fn order(list: &mut [Event]) -> Result<(), OrderError> {
             ))
         }
         (None, _) => return Ok(()),
-        (Some(_), None) => list.sort_by_key(|e| e.seq),
+        // An initial state comes before a step of the same number, which
+        // may be the first of another tracer.
+        (Some(_), None) => list.sort_by_key(|e| (e.seq, !e.init)),
     }
-    match list
-        .windows(2)
-        .find(|w| w[0].seq.is_some() && w[0].seq == w[1].seq)
-    {
-        Some(w) => Err(unknown(
-            &w[0],
-            &w[1],
-            format!(
-                "both have `seq` {}. Share one tracer in a run, and give each run a name (`run`) if the logs hold several, as after a restart",
-                w[1].seq.unwrap_or_default()
-            ),
-        )),
-        None => Ok(()),
+    for w in list.windows(2) {
+        if let (Some(a), Some(b)) = (w[0].seq, w[1].seq) {
+            if a == b && w[0].init == w[1].init {
+                return Err(unknown(
+                    &w[0],
+                    &w[1],
+                    format!("both have `seq` {a}. Share one tracer in a run, and give each run a name (`run`) if the logs hold several, as after a restart"),
+                ));
+            }
+        }
     }
+    Ok(())
 }
 
-/// Whether some run has steps without `seq` in more than one file, so that
-/// the order in which the files were given decides.
+/// Whether the order in which the files were given decides the order of some
+/// run: its steps have no `seq` and its events come from several files. An
+/// initial state that is first is in its place whatever the files.
 pub fn ordered_by_files(runs: &Runs) -> bool {
     runs.iter().any(|(_, list)| {
-        let mut files = list.iter().filter(|e| !e.init && e.seq.is_none());
-        let first = files.next();
-        files.any(|e| Some(e.file) != first.map(|f| f.file))
+        let numbered = list.iter().any(|e| !e.init && e.seq.is_some());
+        let rest = &list[usize::from(list[0].init)..];
+        !numbered && rest.iter().any(|e| e.file != rest[0].file)
     })
 }
 
@@ -356,6 +357,11 @@ mod tests {
         // step comes before it.
         assert_eq!(order([a, r#""init":true,"seq":-1"#, b]), "init b a");
         assert_eq!(order([r#""init":true,"seq":7"#, a, b]), "b a init");
+        // The number of a step does not matter to it, as from another tracer.
+        assert_eq!(order([b, r#""init":true,"seq":0"#, a]), "init b a");
+        // Two without a number are left for `verify` to refuse.
+        let init = r#""init":true"#;
+        assert_eq!(order([init, a, init]), "init init a");
         // Its number alone does not order steps without one.
         let (a, b) = (r#""step":"a""#, r#""step":"b""#);
         assert_eq!(order([a, r#""init":true,"seq":3"#, b]), "a init b");
@@ -388,10 +394,13 @@ mod tests {
             "{}",
             e.message
         );
-        // A step and an initial state may not share a number either.
-        let e =
-            error("{\"qedo\":{\"init\":true,\"seq\":0}}\n{\"qedo\":{\"step\":\"a\",\"seq\":0}}");
-        assert_eq!(e.places, [(2, 1), (2, 2)]);
+        // Two initial states with one number are as unclear.
+        let e = error(
+            r#"{"qedo":{"init":true,"seq":0}}
+{"qedo":{"step":"a","seq":0}}
+{"qedo":{"init":true,"seq":0}}"#,
+        );
+        assert_eq!(e.places, [(2, 1), (2, 3)]);
     }
 
     #[test]
@@ -404,12 +413,17 @@ mod tests {
         let a = r#"{"qedo":{"step":"a"}}"#;
         assert!(given([a, a]));
         assert!(!given([&format!("{a}{a}"), ""]));
-        assert!(!given([r#"{"qedo":{"init":true}}"#, a]));
+        let init = r#"{"qedo":{"init":true}}"#;
+        assert!(!given([init, a]));
+        assert!(!given([init, ""]));
+        assert!(given([a, init]));
+        assert!(given([&format!("{init}{a}"), a]));
         assert!(!given([a, r#"{"qedo":{"step":"a","run":"b"}}"#]));
         let (one, two) = (
             r#"{"qedo":{"step":"a","seq":1}}"#,
             r#"{"qedo":{"step":"a","seq":2}}"#,
         );
         assert!(!given([one, two]));
+        assert!(!given([one, init]));
     }
 }

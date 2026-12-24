@@ -634,7 +634,7 @@ A step event is a JSON object stored under the key `qedo` anywhere inside a JSON
 | `state` | Optional. Variables observed right after the step, by the names traces use: `alice`, `Transfer[1].a`, `net`. Inside an actor's event, a bare name that is not a global means the copy's own variable (in an event of `Transfer[1]`, `a` is `Transfer[1].a`). Any subset may be given; the rest are inferred. |
 | `init` | `true` for an event that gives the initial state (with `state`) instead of a step. |
 | `run` | Optional. Separates independent runs written to the same log, such as one per test. |
-| `seq` | Optional number. When the steps of a run have one, events are checked in `seq` order instead of file order, so lines may be out of order. The numbers must be shared by the whole run; a library's tracer counts only its own events, from 0. An `init` event without `seq` comes first. Equal numbers in a run, or steps with and without one, are an error. |
+| `seq` | Optional number. When the steps of a run have one, events are checked in `seq` order instead of file order, so lines may be out of order. The numbers must be shared by the whole run; a library's tracer counts only its own events, from 0. An `init` event without `seq` comes before numbered steps. Two steps of a run with equal numbers, or steps with and without one, are an error. |
 
 The value under `qedo` may also be a string holding that object, for loggers whose fields are flat strings (Rust `tracing`, SLF4J key-values, OpenTelemetry attributes; the OTLP JSON form `{"key": "qedo", "value": {"stringValue": "…"}}` is recognised). Lines that are not JSON, and JSON without a `qedo` key, are skipped, so `verify` runs on normal application logs.
 
