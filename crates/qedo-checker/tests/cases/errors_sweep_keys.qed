@@ -1,0 +1,15 @@
+# The box of ana is not there when ana is not.
+const Who = {ana, ben}
+const Bad = Box[User[ana]]
+actor User in Who:
+    var y: 0..1 = 0
+actor Box in User:
+    var full: 0..1 = 0
+    action Fill:
+        when me != Bad
+        full = 1
+expect "ben's box fills": possible Box[User[ben]].full == 1
+check:
+    Who in {{ana, ben}, {ben}}
+    Bad in {Box[User[ana]]}
+    deadlock off

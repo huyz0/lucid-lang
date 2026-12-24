@@ -1,0 +1,8 @@
+# The keys are the mistake here: a name is no set.
+const Who = {ana, ben}
+const L = B[ana]
+actor B in Who:
+    var y: 0..1 = 0
+check:
+    Who in {ana, ben}
+    L in {B[ana]}

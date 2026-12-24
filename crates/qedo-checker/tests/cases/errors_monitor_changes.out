@@ -1,0 +1,20 @@
+error: a monitor watches the model without changing it, so it cannot `send`
+  --> 13:9
+   |
+13 |         send Hi on c
+   |         ^^^^^^^^^^^^
+error: a monitor watches the model without changing it, so it cannot `broadcast`
+  --> 15:13
+   |
+15 |             broadcast Lo on each
+   |             ^^^^^^^^^^^^^^^^^^^^
+error: a monitor watches the model without changing it, so it cannot `spawn`
+  --> 17:13
+   |
+17 |             spawn P(y: 1)
+   |             ^^^^^^^^^^^^^
+error: a monitor may read the model's variables but not change them
+  --> 18:9
+   |
+18 |         x = 1
+   |         ^

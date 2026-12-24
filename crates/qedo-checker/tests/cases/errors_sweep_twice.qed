@@ -1,0 +1,16 @@
+# Only one of the two could be meant.
+model "A constant swept twice"
+
+const N = 2
+const M = 1
+var x: 0..5 = 0
+
+action F:
+    x = N + M
+
+check:
+    N in {1, 2}
+    M in {0, 1}
+
+check:
+    N in {3, 4}

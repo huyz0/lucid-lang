@@ -1,0 +1,10 @@
+Checking model (C = { first: A[{ row: 0, col: 1 }], lo: 0, hi: 3 }, D = { first: A[{ row: 0, col: 0 }], lo: 0, hi: 4 })
+  ✓ "x" holds; it is reached in 3 steps:
+    0. initial state: x = 0, A[{ row: 0, col: 0 }].y = 0, A[{ row: 0, col: 1 }].y = 0
+    1. A[{ row: 0, col: 1 }].F: x = 1, A[{ row: 0, col: 1 }].y = 1
+    2. A[{ row: 0, col: 1 }].F: x = 2, A[{ row: 0, col: 1 }].y = 2
+    3. A[{ row: 0, col: 1 }].F: x = 3, A[{ row: 0, col: 1 }].y = 3
+  ✓ "y" holds
+  ✓ no runtime errors
+All 3 properties hold in all 4 reachable states (C = { first: A[{ row: 0, col: 1 }], lo: 0, hi: 3 }, D = { first: A[{ row: 0, col: 0 }], lo: 0, hi: 4 }).
+Never happened: A[{ row: 0, col: 0 }].F.

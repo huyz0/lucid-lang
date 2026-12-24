@@ -2658,3 +2658,41 @@ fn only_a_question_without_an_answer_is_asked_with_lists() {
     assert_eq!(count((false, true)), 0);
     assert_eq!(run(false).0, [false, false]);
 }
+
+#[test]
+fn a_process_that_never_ends_is_never_done() {
+    // `B` waits forever, so with `A` done, no step would be possible.
+    let model = |body: &str| {
+        let body = body.replace('\n', "\n        ");
+        format!(
+            "var n: 0..3 = 0\nactor A:\n    process:\n        {body}\n\
+             actor B:\n    process:\n        when n > 3\n        n = 0\n"
+        )
+    };
+    let never = [
+        "if n <= 3:\n    loop:\n        n = (n + 1) mod 3\n        then\nelse:\n    fail \"x\"",
+        "loop:\n    n = (n + 1) mod 3\n    then",
+        "n = 1\nthen\nloop:\n    if n == 0:\n        n = 1\n    else:\n        n = 0\n    then",
+        "loop:\n    match n:\n        case 0:\n            n = 1\n        case x:\n            n = 0\n    then\n    \
+         for i in 1..2:\n        n = i\n    then",
+    ];
+    let ends = [
+        "loop:\n    for i in 1..2:\n        stop\n    then",
+        "loop:\n    for i in 1..2:\n        for k in 0..1:\n            if n == i + k:\n                stop\n    n = (n + 1) mod 3\n    then",
+        "n = 1",
+        "n = 1\nthen\nn = 2",
+        "loop:\n    if n == 2:\n        stop\n    n = (n + 1) mod 3\n    then",
+        "loop:\n    if n < 2:\n        n = n + 1\n    else:\n        stop\n    then",
+        "loop:\n    match n:\n        case 0:\n            n = 1\n        case x:\n            stop\n    then",
+        "loop:\n    n = 1\n    then\n    match n:\n        case 0:\n            stop\n        case x:\n            n = 0\n    then",
+    ];
+    for (bodies, forever) in [(&never[..], true), (&ends[..], false)] {
+        for body in bodies {
+            let src = model(body);
+            let rules = report(&src).unwrap().rules;
+            let last = rules.last().unwrap();
+            assert_eq!(last.name, "a step is always possible");
+            assert_eq!(last.verdict == Verdict::Proved, forever, "{src}\n{rules:?}");
+        }
+    }
+}

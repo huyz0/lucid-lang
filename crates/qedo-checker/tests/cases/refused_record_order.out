@@ -1,0 +1,8 @@
+Checking model (N = 1)
+  ✓ "client 1 first" holds
+  ✓ no runtime errors
+All 2 properties hold in all 3 reachable states (N = 1).
+Checking model (N = 2)
+  ✓ "client 1 first" holds
+  ✓ no runtime errors
+All 2 properties hold in all 3 reachable states (N = 2).
