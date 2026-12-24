@@ -38,7 +38,7 @@ If you used the repository before this release, these names, results and rules c
 - `==` between copies of two actors, one of them the key of the other, no longer depends on the side.
 - A restart gives a variable with `= any of {me}` the name of the copy again, as at the start, if its type has names.
 - Every message of a `lossy` or `duplicate` channel can be lost or repeated. In `[A, B, A]`, only the first `A` could be.
-- A constant can go through copies of an actor, as in `K in {A[1], A[2]}`. It used to crash the checker.
+- A constant can go through copies of an actor, as in `K in {A[1], A[2]}`. It used to crash the checker. Records in such values keep their fields. A check could mix them up.
 - `ignore x` together with `engine simulate` no longer crashes. Simulated runs now tell states apart by every variable, so each run shown is real.
 - A `then` in one branch of an `if` or `match` no longer ends the names of the other branches. Using such a name there was an error.
 - A `when` after an `if` or `match` whose branches all end their step is no longer an error.

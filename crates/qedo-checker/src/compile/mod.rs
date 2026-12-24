@@ -186,9 +186,12 @@ fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
     }
     let mut combos: Vec<Vec<(String, Value)>> = vec![vec![]];
     let mut meant = Vec::new();
+    // Values go from one compile to another, so all share the numbers of names.
+    let mut syms = Interner::default();
     for (name, domain) in &sweeps {
         // Evaluate the domain with a compile that has no overrides.
         let mut c = Compiler::new(src, model, HashMap::new());
+        c.syms = syms;
         c.collect();
         // The values may be copies of actors.
         c.declare_actors();
@@ -214,6 +217,7 @@ fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
                 format!("there are no values of `{}` to check", name.name),
             )]);
         }
+        syms = c.syms.clone();
         meant.push((domain.span, c));
         let mut next = Vec::new();
         for combo in &combos {
@@ -230,6 +234,7 @@ fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
         let overrides: HashMap<String, Value> = combo.iter().cloned().collect();
         // Another constant may change the copies that there are.
         let mut now = Compiler::new(src, model, overrides.clone());
+        now.syms = syms.clone();
         now.collect();
         now.declare_actors();
         for ((name, value), (span, then)) in combo.iter().zip(&meant) {
@@ -242,6 +247,7 @@ fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
             }
         }
         let mut c = Compiler::new(src, model, overrides);
+        c.syms = syms.clone();
         c.run();
         let errors: Vec<Diagnostic> = c
             .diags

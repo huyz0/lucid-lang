@@ -1,0 +1,19 @@
+# Records keep their fields, whichever of them the model uses first.
+type Key = { row: 0..1, col: 0..1 }
+type Cfg = { first: A, lo: 0..5, hi: 0..5 }
+const Keys = {Key { row: 0, col: 0 }, Key { row: 0, col: 1 }}
+const C = Cfg { first: A[Key { row: 0, col: 0 }], lo: 0, hi: 1 }
+const D = Cfg { first: A[Key { row: 0, col: 0 }], lo: 0, hi: 1 }
+var x: 0..C.hi = 0
+actor A in Keys:
+    var y: 0..D.hi = 0
+    action F:
+        when me == C.first and x < C.hi
+        x += 1
+        y = x - D.lo
+expect "x": possible x == 3
+expect "y": always (all a in A: a.y > 0 implies a == A[Key { row: 0, col: 1 }])
+check:
+    C in {Cfg { hi: 3, first: A[Key { row: 0, col: 1 }], lo: 0 }}
+    D in {Cfg { lo: 0, first: C.first, hi: 4 }}
+    deadlock off
