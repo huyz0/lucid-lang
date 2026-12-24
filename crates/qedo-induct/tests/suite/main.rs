@@ -2783,6 +2783,7 @@ fn when_the_search_at_named_sizes_ends() {
             size: 0,
             named,
             writing,
+            ..Limits::default()
         };
         let rules = prove(src, &parsed.model, limits, &mut ask).unwrap();
         (rules.unwrap().rules[0].verdict.clone(), asked)
@@ -2811,6 +2812,7 @@ fn choosing_among_named_sizes_ends() {
             size: 3,
             named,
             writing,
+            ..Limits::default()
         };
         prove(src, &ast, limits, &mut |scripts| z3().ask(scripts)).unwrap()
     };
@@ -2819,4 +2821,32 @@ fn choosing_among_named_sizes_ends() {
     // Finding out that 4 is excluded has taken more than no time.
     let (why, _) = run(Duration::ZERO).unwrap_err();
     assert_eq!(why, "the model has no initial state at a small size");
+}
+
+#[test]
+fn questions_that_are_too_long() {
+    // More members make the second question longer.
+    let src = "var n: 0..9 = 0\naction Go:\n    when n < 9\n    n = n + 1\n\
+               expect \"a\": always n < 9\nexpect \"b\": always n < 9 or n in {0, 1, 2, 3, 4}\n";
+    let ast = qedo_core::parse(src).model;
+    let run = |text| {
+        let mut lens = vec![];
+        let limits = Limits { text, ..at_most(1) };
+        let mut ask = |scripts: &[String]| {
+            let shown = scripts.iter().filter(|s| s.contains("(get-value"));
+            lens.extend(shown.map(|script| script.len()));
+            z3().ask(scripts)
+        };
+        let rules = prove(src, &ast, limits, &mut ask).unwrap().unwrap().rules;
+        let found = |i: usize| matches!(rules[i].verdict, Verdict::NotInductive(_));
+        ((found(0), found(1)), lens)
+    };
+    let (found, lens) = run(usize::MAX);
+    assert_eq!(found, (true, true));
+    let (short, long) = (*lens.iter().min().unwrap(), *lens.iter().max().unwrap());
+    assert!(short < long);
+    assert_eq!(run(long).0, (true, true));
+    let (found, lens) = run(long - 1);
+    assert_eq!(found, (true, false));
+    assert!(lens.iter().all(|len| *len < long));
 }

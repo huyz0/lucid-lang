@@ -30,6 +30,9 @@ pub struct Limits {
     /// Once choosing from `named` and writing the questions about examples have
     /// taken this long together, the rest of `named` is left out.
     pub writing: Duration,
+    /// A question about an example with more bytes than this stays without an
+    /// answer. The solver has no time limit while it reads one.
+    pub text: usize,
 }
 
 impl Default for Limits {
@@ -38,6 +41,7 @@ impl Default for Limits {
             size: 3,
             named: vec![],
             writing: Duration::from_secs(10),
+            text: 16 << 20,
         }
     }
 }
@@ -695,6 +699,19 @@ impl<'a> Search<'_, 'a> {
         vec![Answer::Unknown("the solver failed".into()); scripts.len()]
     }
 
+    /// Asks the scripts with at most this many bytes.
+    fn ask_short(&mut self, scripts: Vec<String>, most: usize) -> Vec<Answer> {
+        let short = |script: &String| most.checked_sub(script.len()).is_some();
+        let asked: Vec<_> = scripts.iter().map(short).collect();
+        let scripts: Vec<_> = scripts.into_iter().filter(short).collect();
+        let mut answers = self.ask(&scripts).into_iter();
+        let answer = |asked: bool| {
+            let answer = asked.then(|| answers.next()).flatten();
+            answer.unwrap_or_else(|| Answer::Unknown("the question is too long".into()))
+        };
+        asked.into_iter().map(answer).collect()
+    }
+
     fn run(&mut self) -> R<Report> {
         let mut proof = Proof::new(self.m, BTreeMap::new())?;
         self.can_start()?;
@@ -946,7 +963,7 @@ impl<'a> Search<'_, 'a> {
             for q in questions.into_iter().filter(|q| steps.contains(step(q))) {
                 // The solver knows facts about the count of a large set, not
                 // its value, so what it finds can be impossible.
-                match size.exact(&q) {
+                match self.timed(|_| size.exact(&q)) {
                     true => asked.push((*i, q)),
                     false => {
                         inexact.insert(*i);
@@ -1015,11 +1032,14 @@ impl<'a> Search<'_, 'a> {
         let mut settled = BTreeSet::new();
         while !questions.is_empty() {
             let rest = questions.split_off(questions.len().min(BATCH));
-            let scripts: Vec<_> = questions
-                .iter()
-                .map(|(_, q)| proof.script(q, find))
-                .collect();
-            for ((i, q), answer) in questions.into_iter().zip(self.ask(&scripts)) {
+            let write = |(_, q): &(usize, Question)| proof.script(q, find);
+            let write = || questions.iter().map(write).collect::<Vec<_>>();
+            let scripts = match find {
+                true => self.timed(|_| write()),
+                false => write(),
+            };
+            let most = if find { self.limits.text } else { usize::MAX };
+            for ((i, q), answer) in questions.into_iter().zip(self.ask_short(scripts, most)) {
                 if matches!(answer, Answer::Sat(_)) {
                     settled.insert(i);
                 }
