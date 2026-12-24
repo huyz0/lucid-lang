@@ -114,7 +114,9 @@ func (t *Tracer) WithRun(run string) *Tracer {
 	return &Tracer{sink: t.sink, run: run, checkpoint: t.checkpoint}
 }
 
-// Checkpoint yields to Replay. Ordinary tracers continue immediately.
+// Checkpoint lets another call come in between under [Explore] and [Replay].
+// With other tracers it does nothing. Replay needs the number of the call as
+// id. Explore ignores it, so any number will do.
 func (t *Tracer) Checkpoint(id int) {
 	if t.checkpoint != nil {
 		t.checkpoint(id)

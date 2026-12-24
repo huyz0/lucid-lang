@@ -39,7 +39,7 @@ func TestNoRace(t *testing.T) {
 }
 ```
 
-In the code, call `tr.Checkpoint(id)` where another goroutine may come in between, outside any lock. Between two checkpoints a call runs alone, so a race shows only if a checkpoint is where it happens. With another tracer a checkpoint does nothing.
+In the code, call `tr.Checkpoint(id)` where another goroutine may come in between, outside any lock. Between two checkpoints a call runs alone, so a race shows only if a checkpoint is where it happens. `Explore` ignores the number, so any will do. With another tracer a checkpoint does nothing.
 
 `OneStep` is a call that takes one step of the model if it returns true, and none if it returns false. For a call that takes several, write `qedo.Call{Name: "…", Run: …}`, where `Run` returns how many it took. `State` returns every variable of the model. One that it leaves out is checked only where a step logs it.
 

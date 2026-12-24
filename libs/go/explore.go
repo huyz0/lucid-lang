@@ -209,9 +209,13 @@ func explore(newSystem func(*Tracer) System, opts ExploreOptions, verify func(lo
 func describeFailure(runs []orderRun, failed []string, logs map[string]string, verify func(string) (string, []string, error)) error {
 	best, fewest := orderRun{}, 0
 	var others []string
+	fails := map[string]bool{}
+	for _, name := range failed {
+		fails[name] = true
+	}
 	for _, r := range runs {
 		name := token(r.order)
-		if !slices.Contains(failed, name) {
+		if !fails[name] {
 			continue
 		}
 		if n := switches(r.order); best.order == nil || n < fewest {

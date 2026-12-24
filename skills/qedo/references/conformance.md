@@ -88,7 +88,7 @@ qedo.Explore(t, "bank.qed", func(tr *qedo.Tracer) qedo.System {
 ```
 
 1. Log each step as above, with the tracer that the function gets.
-2. Call `tr.Checkpoint(id)` in the code where another thread may come in between: between a read and the write that relies on it, before taking a lock, around a slow call. Never inside a lock. Other tracers ignore it.
+2. Call `tr.Checkpoint(id)` in the code where another thread may come in between: between a read and the write that relies on it, before taking a lock, around a slow call. Never inside a lock. `Explore` ignores the number, so any will do. With another tracer a checkpoint does nothing.
 3. A `OneStep` call returns `true` if it took its step and `false` if the code refused. For a call that takes several steps, write `qedo.Call{Name: "…", Run: …}`, where `Run` returns how many it took.
 4. `State` returns every variable of the model from the code. One that it leaves out is checked only where a step logs it, so a lost update could look right.
 
