@@ -66,8 +66,7 @@ pub(super) fn run(rest: &[String]) -> ExitCode {
     let ms = args.value("--timeout-ms").map(str::parse::<u32>);
     let ms = ms.unwrap_or(Ok(summary::TIMEOUT));
     let size = args.value("--max-size").unwrap_or("3").parse::<i64>();
-    let ([path], Ok(ms @ 1..), Ok(size @ 1..=summary::LARGEST)) = (args.files.as_slice(), ms, size)
-    else {
+    let ([path], Ok(ms @ 1..), Ok(size @ 1..=8)) = (args.files.as_slice(), ms, size) else {
         return usage();
     };
     let src = match read(path) {

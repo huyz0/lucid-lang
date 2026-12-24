@@ -2,36 +2,34 @@
 //! certain, and what to do next.
 //!
 //! Each sentence must be true for every model. What another command will find
-//! is not known here, so the text says what it looks for.
+//! is not known here, so there are few suggestions, and each says when it helps.
 
 use qedo_core::ast;
-use qedo_induct::{Found, Outcome, Searched, Verdict, NO_DEADLOCK, NO_FAILURE};
+use qedo_induct::{Found, Outcome, Searched, Verdict, NO_FAILURE};
 
-/// The largest number that `--max-size` takes.
-pub(super) const LARGEST: i64 = 8;
 /// The usual time for one question in milliseconds, and for a search in seconds.
 pub(super) const TIMEOUT: u32 = 10_000;
 pub(super) const TIME: u64 = 60;
 
 /// The rules with one kind of result.
 #[derive(Default)]
-struct Group {
+struct Group<'a> {
     /// How many are in the model.
     rules: usize,
     /// Those that come with every proof.
-    own: Vec<&'static str>,
+    built_in: Vec<&'a str>,
 }
 
-impl Group {
-    fn add(&mut self, name: &str) {
-        match [NO_FAILURE, NO_DEADLOCK].into_iter().find(|n| *n == name) {
-            Some(name) => self.own.push(name),
-            None => self.rules += 1,
+impl<'a> Group<'a> {
+    fn add(&mut self, name: &'a str, built_in: bool) {
+        match built_in {
+            true => self.built_in.push(name),
+            false => self.rules += 1,
         }
     }
 
     fn is_empty(&self) -> bool {
-        self.rules == 0 && self.own.is_empty()
+        self.rules == 0 && self.built_in.is_empty()
     }
 
     /// A line about them, unless there are none.
@@ -41,8 +39,8 @@ impl Group {
             1 => Some("1 rule".to_owned()),
             n => Some(format!("{n} rules")),
         };
-        let own = self.own.iter().map(|name| format!("`{name}`"));
-        let names: Vec<_> = rules.into_iter().chain(own).collect();
+        let built_in = self.built_in.iter().map(|name| format!("`{name}`"));
+        let names: Vec<_> = rules.into_iter().chain(built_in).collect();
         let (last, first) = names.split_last()?;
         let names = match first {
             [] => last.clone(),
@@ -180,25 +178,34 @@ pub(super) fn proof(
     constant: Option<&str>,
 ) -> String {
     let [mut proved, mut broken, mut unsure, mut left_out] = [(); 4].map(|_| Group::default());
-    let (mut start, mut state, mut unknown) = (false, false, false);
-    for Outcome { name, verdict } in outcomes {
-        match verdict {
-            Verdict::Proved => proved.add(name),
-            Verdict::Broken(_) => broken.add(name),
-            Verdict::Skipped(_) => left_out.add(name),
+    // The results that come with every proof are the last ones. A rule of the
+    // model can have the same name.
+    let first = outcomes.iter().rposition(|o| o.name == NO_FAILURE);
+    let first = first.unwrap_or(outcomes.len());
+    let safe = outcomes
+        .get(first)
+        .is_none_or(|o| o.verdict == Verdict::Proved);
+    let (mut start, mut state, mut size, mut unknown) = (false, false, false, false);
+    for (i, Outcome { name, verdict }) in outcomes.iter().enumerate() {
+        let group = match verdict {
+            Verdict::Proved => &mut proved,
+            Verdict::Broken(_) => &mut broken,
+            Verdict::Skipped(_) => &mut left_out,
             Verdict::NotInductive(example) => {
-                unsure.add(name);
-                // Without a step, this error is in an initial value.
-                match example.step.is_none() && name == NO_FAILURE {
+                // Without a step, this error comes before the first one.
+                match example.step.is_none() && i == first {
                     true => start = true,
                     false => state = true,
                 }
+                size |= !example.sizes.is_empty();
+                &mut unsure
             }
             Verdict::Unknown(_) => {
-                unsure.add(name);
                 unknown = true;
+                &mut unsure
             }
-        }
+        };
+        group.add(name, i >= first);
     }
     let sizes = match swept {
         [] => "this size".to_owned(),
@@ -215,8 +222,7 @@ pub(super) fn proof(
         },
     );
     summary.extend(proved.line("Proved", ", for runs of any length."));
-    let safe = |o: &Outcome| o.name != NO_FAILURE || o.verdict == Verdict::Proved;
-    if !proved.is_empty() && !outcomes.iter().all(safe) {
+    if !proved.is_empty() && !safe {
         summary.push(format!(
             "  This counts only for runs without a runtime error, because `{NO_FAILURE}` is not \
              proved."
@@ -232,26 +238,22 @@ pub(super) fn proof(
         next.push("Correct the model or the rule that is broken.".to_owned());
     }
     if start {
-        next.push(
-            "There is an error before the first step. Correct it, or exclude that size with an `assume` \
-             before the variable."
-                .to_owned(),
-        );
+        next.push("Look at the error before the first step, on the line that is shown.".to_owned());
     }
     if !unsure.is_empty() || !left_out.is_empty() {
         next.push(asked.check());
     }
-    if unsure.rules > 0 {
-        next.push(format!(
-            "If the check takes too long, {} looks for a short run instead. It covers fewer kinds \
-             of rules.",
-            asked.search(8, TIME, TIMEOUT)
-        ));
-    }
     if state {
         next.push(
-            "If a complete check finds nothing wrong, the state that is shown may never occur. \
-             Add a rule that excludes it, and run this command again."
+            "The state that is shown under `NOT PROVED` may never occur in a run. If so, add a \
+             rule that excludes it, and run this command again."
+                .to_owned(),
+        );
+    }
+    if size {
+        next.push(
+            "If only a size that does not matter has the problem, such as 0, exclude that size \
+             with an `assume` right after the constants."
                 .to_owned(),
         );
     }
@@ -259,13 +261,6 @@ pub(super) fn proof(
         next.extend(more_time(asked.timeout, |timeout| {
             asked.proof(asked.max_size, timeout)
         }));
-        let size = asked.max_size.unwrap_or(3);
-        if size < LARGEST && !swept.is_empty() {
-            next.push(format!(
-                "If `UNKNOWN` says that no example was found, try {}.",
-                asked.proof(Some((size + 2).min(LARGEST)), asked.timeout)
-            ));
-        }
     }
     if let (false, [], Some(name)) = (proved.is_empty(), swept, constant) {
         next.push(format!(
@@ -280,7 +275,8 @@ pub(super) fn proof(
 fn more_time(timeout: u32, command: impl Fn(u32) -> String) -> Option<String> {
     let command = command(timeout.checked_mul(4)?);
     Some(format!(
-        "If `UNKNOWN` says that there was no time or no answer, try {command}."
+        "If `UNKNOWN` says that there was no time or no answer, more time may \
+         help: {command}."
     ))
 }
 
@@ -320,7 +316,7 @@ pub(super) fn search(asked: &Asked, found: &[Searched], most: usize, time: u64) 
     );
     let why = ". The checker confirms each step of the run that is shown.";
     summary.extend(broken.line("Broken", why));
-    let why = ". This is not a proof, because it says nothing about longer runs.";
+    let why = ". This is not a proof for runs of any length.";
     summary.extend(held.line("Holds so far", why));
     let why = ". There is no run that the checker confirms, but some runs were not decided.";
     summary.extend(unsure.line("Not sure", why));
@@ -333,7 +329,8 @@ pub(super) fn search(asked: &Asked, found: &[Searched], most: usize, time: u64) 
     let mut next = vec![];
     if !broken.is_empty() {
         next.push(
-            "Look at the last step of the run, then correct the model or the rule.".to_owned(),
+            "Compare the last state of the run with the rule, then correct the model or the rule."
+                .to_owned(),
         );
     }
     if range {
@@ -346,9 +343,8 @@ pub(super) fn search(asked: &Asked, found: &[Searched], most: usize, time: u64) 
     }
     if !held.is_empty() {
         next.push(format!(
-            "{} looks for a proof for runs of any length, and {} looks at longer runs.",
-            asked.proof(None, asked.timeout),
-            asked.search(most.saturating_mul(2).max(1), time, asked.timeout)
+            "{} looks for a proof for runs of any length.",
+            asked.proof(None, asked.timeout)
         ));
     }
     if found.len() > broken.rules || found.is_empty() {
@@ -360,7 +356,10 @@ pub(super) fn search(asked: &Asked, found: &[Searched], most: usize, time: u64) 
 /// What to say when the command cannot ask about the model, and why.
 pub(super) fn nothing(asked: &Asked, why: &str) -> String {
     let next = match why.contains("no initial state") {
-        true => "Compare `assume` with the sizes and the initial values.".to_owned(),
+        true => {
+            "Compare `assume` with the initial values and with the sizes, also with `--max-size`."
+                .to_owned()
+        }
         false => asked.check(),
     };
     format!("Nothing was checked, so this says nothing about the rules.\n{next}")
@@ -381,6 +380,7 @@ pub(super) fn failed(error: &std::io::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use qedo_induct::NO_DEADLOCK;
     use qedo_induct::{Example, Run, Step};
     use std::collections::BTreeMap;
 
@@ -423,6 +423,7 @@ mod tests {
             after: vec![],
         };
         Verdict::NotInductive(Example {
+            sizes: [("N".to_owned(), 2)].into(),
             step: Some(step),
             ..state()
         })
@@ -501,17 +502,14 @@ mod tests {
             "  Not covered, so still unknown: 1 rule.",
             "Next steps",
             "  - Correct the model or the rule that is broken.",
-            "  - There is an error before the first step. Correct it, or exclude that size with an `assume` \
-             before the variable.",
+            "  - Look at the error before the first step, on the line that is shown.",
             THREE_SIZES,
-            "  - If the check takes too long, `qedo induct --steps 8 'my models/a.qed'` looks for a \
-             short run instead. It covers fewer kinds of rules.",
-            "  - If a complete check finds nothing wrong, the state that is shown may never occur. \
-             Add a rule that excludes it, and run this command again.",
-            "  - If `UNKNOWN` says that there was no time or no answer, try `qedo induct \
-             --timeout-ms 40000 'my models/a.qed'`.",
-            "  - If `UNKNOWN` says that no example was found, try `qedo induct --max-size 5 \
-             'my models/a.qed'`.",
+            "  - The state that is shown under `NOT PROVED` may never occur in a run. If so, add a \
+             rule that excludes it, and run this command again.",
+            "  - If only a size that does not matter has the problem, such as 0, exclude that size \
+             with an `assume` right after the constants.",
+            "  - If `UNKNOWN` says that there was no time or no answer, more time may help: `qedo \
+             induct --timeout-ms 40000 'my models/a.qed'`.",
         ];
         assert_eq!(lines(&text), want);
     }
@@ -527,22 +525,36 @@ mod tests {
     #[test]
     fn each_step_has_a_reason() {
         let check = "`qedo check 'my models/a.qed'`";
-        let short = "If the check takes";
+        let (occur, size) = ("The state that is", "If only a size");
         let one = |name: &str, verdict| steps_for(&[outcome(name, verdict)], Some("N"));
-        assert_eq!(one("a", step()), [check, short, "If a complete check"]);
-        assert_eq!(
-            one("a", unknown()),
-            [check, short, "If `UNKNOWN` says that"]
-        );
+        assert_eq!(one("a", step()), [check, occur, size]);
+        assert_eq!(one("a", unknown()), [check, "If `UNKNOWN` says that"]);
         assert_eq!(one("a", skipped()), [check]);
         let correct = "Correct the model or";
         assert_eq!(one("a", Verdict::Broken(state())), [correct]);
-        // The search for short runs covers neither of these.
-        assert_eq!(one(NO_FAILURE, step()), [check, "If a complete check"]);
+        assert_eq!(one(NO_FAILURE, step()), [check, occur, size]);
         let start = Verdict::NotInductive(state());
-        assert_eq!(one(NO_FAILURE, start.clone()), ["There is an error", check]);
-        assert_eq!(one(NO_DEADLOCK, start), [check, "If a complete check"]);
+        assert_eq!(one(NO_FAILURE, start.clone()), ["Look at the error", check]);
+        assert_eq!(one(NO_DEADLOCK, start), [check, occur]);
         assert_eq!(one("a", Verdict::Proved), ["This proof is for"]);
+    }
+
+    #[test]
+    fn a_rule_with_the_name_of_another_result() {
+        let mut all = vec![
+            outcome(NO_FAILURE, unknown()),
+            outcome(NO_DEADLOCK, Verdict::Proved),
+            outcome(NO_FAILURE, Verdict::Proved),
+            outcome(NO_DEADLOCK, unknown()),
+        ];
+        let text = proof(&asked(&[]), &all, &[], None);
+        let proved = "  Proved: 1 rule and `no step fails`, for runs of any length.";
+        assert_eq!(lines(&text)[3], proved);
+        let unsure = "  Not sure: 1 rule and `a step is always possible`. ";
+        assert!(lines(&text)[4].starts_with(unsure), "{text}");
+        all.swap(0, 2);
+        let text = proof(&asked(&[]), &all, &[], None);
+        assert!(text.contains("without a runtime error"), "{text}");
     }
 
     #[test]
@@ -568,33 +580,22 @@ mod tests {
     #[test]
     fn options_that_were_given() {
         let all = [outcome("a", unknown())];
-        let swept = ["N".to_owned()];
-        let tries = |timeout, max_size, swept: &[String]| {
+        let help = |timeout, max_size| {
             let asked = Asked {
                 path: "a.qed",
                 timeout,
                 max_size,
                 ..asked(&[])
             };
-            let text = proof(&asked, &all, swept, None);
-            let tries = text
-                .lines()
-                .filter_map(|l| l.split_once("try `qedo induct "));
-            let tries = tries.map(|(_, rest)| rest.trim_end_matches(" a.qed`.").to_owned());
-            tries.collect::<Vec<_>>()
+            let text = proof(&asked, &all, &[], None);
+            let help = text.split_once("may help: ");
+            help.map(|(_, command)| command.trim_end().to_owned())
         };
-        let want = [
-            "--max-size 5 --timeout-ms 80",
-            "--max-size 7 --timeout-ms 20",
-        ];
-        assert_eq!(tries(20, Some(5), &swept), want);
-        let want = ["--max-size 7 --timeout-ms 40000", "--max-size 8"];
-        assert_eq!(tries(TIMEOUT, Some(7), &swept), want);
-        // No larger size, or no size at all.
-        assert_eq!(tries(20, Some(8), &swept), ["--max-size 8 --timeout-ms 80"]);
-        assert_eq!(tries(20, None, &[]), ["--timeout-ms 80"]);
+        let want = "`qedo induct --max-size 5 --timeout-ms 80 a.qed`.";
+        assert_eq!(help(20, Some(5)).unwrap(), want);
+        assert_eq!(help(2_500, None).unwrap(), "`qedo induct a.qed`.");
         // No longer time.
-        assert_eq!(tries(u32::MAX, None, &[]), [""; 0]);
+        assert_eq!(help(u32::MAX, None), None);
     }
 
     fn found(found: Found) -> Searched {
@@ -628,19 +629,17 @@ mod tests {
             "Summary",
             "  The question for N in 1..3: does a run of at most 8 steps break a rule?",
             "  Broken: 1 rule. The checker confirms each step of the run that is shown.",
-            "  Holds so far: 1 rule. This is not a proof, because it says nothing about longer \
-             runs.",
+            "  Holds so far: 1 rule. This is not a proof for runs of any length.",
             "  Not sure: 2 rules. There is no run that the checker confirms, but some runs were \
              not decided.",
             "  Not covered, so still unknown: 1 rule.",
             "  Not looked for: deadlocks and runtime errors in steps. A run ends at such an error.",
             "Next steps",
-            "  - Look at the last step of the run, then correct the model or the rule.",
+            "  - Compare the last state of the run with the rule, then correct the model or the rule.",
             "  - Give `int` a larger range under `check:`, as in `int in -100..100`.",
-            "  - If `UNKNOWN` says that there was no time or no answer, try `qedo induct --steps 8 \
-             --time-limit 360s --timeout-ms 40000 'my models/a.qed'`.",
-            "  - `qedo induct 'my models/a.qed'` looks for a proof for runs of any length, and \
-             `qedo induct --steps 16 --time-limit 90s 'my models/a.qed'` looks at longer runs.",
+            "  - If `UNKNOWN` says that there was no time or no answer, more time may help: `qedo \
+             induct --steps 8 --time-limit 360s --timeout-ms 40000 'my models/a.qed'`.",
+            "  - `qedo induct 'my models/a.qed'` looks for a proof for runs of any length.",
             &check,
         ];
         assert_eq!(lines(&text), want);
@@ -677,7 +676,7 @@ mod tests {
         assert!(!text.contains("larger range"), "{text}");
         assert!(text.contains("--steps 0 --timeout-ms 40000 "), "{text}");
         let text = search(&asked(&[]), &all[1..2], 0, TIME);
-        assert!(text.contains("`qedo induct --steps 1 '"), "{text}");
+        assert!(!text.contains("--steps"), "{text}");
         assert!(text.contains("The question"), "{text}");
     }
 
@@ -686,7 +685,7 @@ mod tests {
         let start = "Nothing was checked, so this says nothing about the rules.\n";
         let want = format!("{start}{}", &ONE_SIZE[4..]);
         assert_eq!(nothing(&asked(&[]), "pools"), want);
-        let want = format!("{start}Compare `assume` with the sizes and the initial values.");
+        let want = format!("{start}Compare `assume` with the initial values and with the sizes, also with `--max-size`.");
         let why = "the model has no initial state at a small size";
         assert_eq!(nothing(&asked(&[]), why), want);
         let text = |why: &str| failed(&std::io::Error::other(why));

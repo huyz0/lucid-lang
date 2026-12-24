@@ -80,7 +80,6 @@ fn a_rule_without_a_proof() {
         out.contains("UNKNOWN one at a time: it may fail, but no example at a small size does\n"),
         "{out}"
     );
-    assert!(out.contains("`qedo induct --max-size 3 "), "{out}");
 }
 
 #[test]
