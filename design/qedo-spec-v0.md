@@ -640,7 +640,7 @@ The value under `qedo` may also be a string holding that object, for loggers who
 
 Values are plain JSON: numbers for integers, `true`/`false`, `null` for `none`, strings for enum constants and variants without fields (`"Idle"`), `{"Send": {"to": 2}}` for a variant with fields, strings for actor copies (`"Client[2]"`, `"Server"`), objects for records, arrays for lists, tuples and sets (sets in any order), and objects for maps (keys written as strings: `{"1": true}`, `{"Client[2]": 0}`) or arrays of `[key, value]` pairs.
 
-An event must be numbered in the order the steps happened: emit it after the step's last write and before releasing the lock that protects the state. Emitted later, two events can swap, so a correct run may fail and a step taken too early may pass. For a database transaction, raise one counter row, shared by the whole run, as the last statement of the transaction, and log its value as `seq` after the commit. A database sequence does not follow the order of the commits.
+An event must be numbered in the order the steps happened: emit it after the step's last write and before releasing the lock that protects the state. Emitted later, two events can swap, so a correct run may fail and a step taken too early may pass. Emit it before a message is sent, since the receiver may log first. For a database transaction, raise one counter row, shared by the whole run, as the last statement of the transaction, and log its value as `seq` after the commit. A database sequence does not follow the order of the commits.
 
 #### Trace checking
 

@@ -39,6 +39,8 @@ Log a step after its last write and **before releasing the lock** that protects 
 - a mistake can pass: code that entered before the door was unlocked conforms if the two events swap;
 - values read after the release may be another thread's.
 
+If the step sends a message, emit the event before the send: the receiver does not wait for your lock and may log its step first. If the send can fail, let the receiver take the same lock, and emit after the send.
+
 Share one tracer between all threads of a run. Then the lines may reach the log in any order. Each tracer counts from 0, so events that two tracers or processes write for the same run get equal numbers and cannot be put in order. If one event of a run has no `seq`, even the `init` event, the order in the file counts for the whole run.
 
 A database transaction can still fail when it commits, so log it after the commit, but take its number inside. As the last statement before the commit, raise one counter row that the whole run shares, and log its value as `seq`. The row stays locked until the commit, so the numbers follow the order of the commits. A database sequence (`nextval`, auto-increment) or a version per row does not. Give the `init` event a `seq` too, lower than all others. The libraries number events themselves, so write these events by hand. Use this in tests, not in production: transactions wait for each other on the counter, or fail and must be retried under stricter isolation, and a crash after the commit loses the event.

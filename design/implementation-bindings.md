@@ -167,6 +167,7 @@ Put one standalone marker after all writes in each successful branch, before
 releasing the lock or yielding. Place it after the last operation that can fail.
 A marker does not fit a step that ends with the commit of a database transaction:
 [write that event by hand](../skills/qedo/references/conformance.md#when-to-log).
+If the step sends a message, the same section says where the event goes.
 For a failed guard, return before the marker. A scheduling
 point between the writes and the event can record a different thread's state.
 It can also swap the numbers of two events, since the tracer numbers an event when
