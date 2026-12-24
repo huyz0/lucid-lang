@@ -139,6 +139,11 @@ async function withSite(
   use: (url: string) => Promise<void>,
 ) {
   const server = createServer(answer);
+  // As a proxy it refuses, as one does without the right password.
+  server.on("connect", (_, socket) => {
+    socket.on("error", () => undefined);
+    socket.end("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n");
+  });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   const at = server.address();
   assert.ok(at && typeof at === "object");
@@ -282,7 +287,7 @@ async function testPage() {
 
 /** Starts the program and answers with its first words, or how it ended. */
 function run(args: string[], env: NodeJS.Dict<string> = {}) {
-  const child = spawn(process.execPath, ["local.ts", ...args], {
+  const child = spawn(process.execPath, ["start.js", ...args], {
     cwd: import.meta.dirname,
     env: { ...process.env, ...env },
   });
@@ -303,6 +308,35 @@ function run(args: string[], env: NodeJS.Dict<string> = {}) {
 }
 
 async function testProgram() {
+  await withSite(
+    () => undefined,
+    async (url) => {
+      const proxy = url.replace("//", "//me:secret@");
+      const folder = await mkdtemp(join(tmpdir(), "qedo studio "));
+      const code =
+        'import http from "node:http";' +
+        'import { findPage } from "./local-page.ts";' +
+        "http.setGlobalProxyFromEnv();" +
+        "await findPage(process.argv[1]).catch((e) => console.log(e.message));";
+      const child = spawn(
+        process.execPath,
+        ["--input-type=module", "-e", code, folder],
+        {
+          cwd: import.meta.dirname,
+          env: { ...process.env, HTTPS_PROXY: proxy, https_proxy: proxy },
+        },
+      );
+      let text = "";
+      child.stdout.on("data", (part: Buffer) => (text += part.toString()));
+      await new Promise((done) => child.on("close", done));
+      await rm(folder, { recursive: true });
+      assert.match(
+        text,
+        /Cannot download.*password of the proxy in HTTPS_PROXY/,
+      );
+      assert.ok(!text.includes("secret"), text);
+    },
+  );
   const help = await run(["--help"]).ended;
   assert.match(help, /--no-open[^]*exit 0$/);
   for (const port of ["80", "65536", "1e3", "x"])

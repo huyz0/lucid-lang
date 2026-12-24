@@ -153,7 +153,14 @@ function reason(error: unknown) {
   let { cause } = error;
   // A host with several addresses fails once for each.
   if (cause instanceof AggregateError) cause = cause.errors[0];
-  return cause instanceof Error
-    ? "The connection failed: " + cause.message
-    : error.message;
+  if (!(cause instanceof Error)) return error.message;
+  // Node.js does not tell whether the proxy or the site refused.
+  const { https_proxy, HTTPS_PROXY } = process.env;
+  return (
+    "The connection failed: " +
+    cause.message +
+    (https_proxy || HTTPS_PROXY
+      ? ". Check the address, name and password of the proxy in HTTPS_PROXY."
+      : "")
+  );
 }

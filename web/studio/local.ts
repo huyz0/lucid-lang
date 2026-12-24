@@ -77,11 +77,6 @@ async function start(page: string, port: number | undefined): Promise<Local> {
 }
 
 async function main() {
-  const [major = 0, minor = 0] = process.versions.node.split(".").map(Number);
-  if (major < 24 || (major === 24 && minor < 14))
-    throw Error(
-      "Studio needs Node.js 24.14 or later. This is " + process.version + ".",
-    );
   const { values } = parseArgs({
     options: {
       port: { type: "string" },
