@@ -59,6 +59,8 @@ pub struct Symmetry {
     pub groups: Vec<Group>,
     /// Slots that hold lists kept sorted (channels that reorder).
     sorted: Vec<bool>,
+    /// Slots that are not part of a state's identity (`ignore x`).
+    ignored: Vec<bool>,
 }
 
 /// What the analysis found: the symmetry to use, and what to tell the user.
@@ -101,7 +103,13 @@ pub fn detect(m: &Model, init: &[Vec<Value>]) -> Found {
             })
         })
         .collect();
-    let mut sym = Symmetry { groups, sorted };
+    let ignored = m.settings.ignored();
+    let ignored = (0..m.slots.len() as Slot).map(|s| ignored.contains(&s));
+    let mut sym = Symmetry {
+        groups,
+        sorted,
+        ignored: ignored.collect(),
+    };
     // The initial states must be closed under swapping copies.
     let set: HashSet<&[Value]> = init.iter().map(|s| s.as_slice()).collect();
     let mut gi = 0;
@@ -737,11 +745,17 @@ impl Symmetry {
         let p: Vec<u32> = (0..g.copies).map(|x| u32::from(x != c)).collect();
         let mut out = Vec::new();
         let slots = copy_slots(&g.segs, c).chain(g.refs.iter().copied());
-        for i in slots {
+        for i in slots.filter(|&i| !self.ignored[i as usize]) {
             let v = &s[i as usize];
             out.push(rename(v, g.actor, &p, self.sorted[i as usize]).unwrap_or_else(|| v.clone()));
         }
         out
+    }
+
+    /// The values that are part of the identity of a state.
+    fn seen<'a>(&'a self, s: &'a [Value]) -> impl Iterator<Item = &'a Value> {
+        let all = s.iter().zip(&self.ignored);
+        all.filter(|(_, &ignored)| !ignored).map(|(v, _)| v)
     }
 
     /// The representative of the class of `s`.
@@ -808,7 +822,10 @@ impl Symmetry {
         permutations_of_runs(&mut cand, &runs, 0, &mut |o| {
             let p = place(o);
             let t = self.permute(gi, s, &p);
-            if best.as_ref().is_none_or(|(_, b)| t < *b) {
+            if best
+                .as_ref()
+                .is_none_or(|(_, b)| self.seen(&t).lt(self.seen(b)))
+            {
                 best = Some((p, t));
             }
         });
@@ -842,7 +859,7 @@ type Names = Vec<Vec<u32>>;
 /// is one that does.
 pub fn real_run(m: &Model, t: &Trace, rule: Option<&Instance>) -> Trace {
     let ignored = m.settings.ignored();
-    if m.symmetry.is_none() && ignored.is_empty() || t.loop_start.is_some() {
+    if m.symmetry.is_none() && ignored.is_empty() {
         return t.clone();
     }
     let same = |a: &[Value], b: &[Value]| {
@@ -873,6 +890,14 @@ pub fn real_run(m: &Model, t: &Trace, rule: Option<&Instance>) -> Trace {
             steps.push(step.clone());
             continue;
         }
+        // Nothing more happens.
+        let Some(unit) = step.unit else {
+            steps.push(TraceStep {
+                state: steps[i - 1].state.clone(),
+                ..step.clone()
+            });
+            continue;
+        };
         let last = watched.filter(|_| i + 1 == t.steps.len());
         // The error that a step makes in the rule, if any. `None` if it is not
         // what was found.
@@ -910,12 +935,17 @@ pub fn real_run(m: &Model, t: &Trace, rule: Option<&Instance>) -> Trace {
             }
             all
         };
-        let real = steps_from(&steps[i - 1].state, 0..m.units.len());
+        let mut real = steps_from(&steps[i - 1].state, 0..m.units.len());
+        if m.symmetry.is_none() {
+            // Each copy has its own name, and rules can ask what happened.
+            let taken = (step.unit, &step.events);
+            real.retain(|(x, _)| (x.unit, &x.events) == taken);
+        }
         // The step that the search took, with the names here. It is needed
         // where the state of the graph depends on the names of the copies.
         let taken = || {
-            let unit = step.unit.map_or(0..0, |u| u as usize..u as usize + 1);
-            let all = steps_from(&at, unit).into_iter();
+            let unit = unit as usize;
+            let all = steps_from(&at, unit..unit + 1).into_iter();
             all.map(|(x, _)| (rename(&names, &x.state), x.state))
         };
         // The step, what its state is in the graph, and the names there before
@@ -951,7 +981,7 @@ pub fn real_run(m: &Model, t: &Trace, rule: Option<&Instance>) -> Trace {
     }
     Trace {
         steps,
-        loop_start: None,
+        loop_start: t.loop_start,
         failure,
     }
 }

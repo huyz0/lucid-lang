@@ -367,6 +367,7 @@ const ODD = {1, 3}
 const HIGH = {5, 7}
 const YES = {true}
 const MIX = {(1, true), (2, false)}
+const SOME = {P[1], P[2]}
 type V = Full(n: 0..1) | Bare
 type Rest = Other(n: 0..1)
 type R = { a: 0..1, b: bool }
@@ -386,6 +387,8 @@ actor K in N:
     var x: 0..1 = 0
 actor J in ODD:
     var x: 0..1 = 0
+actor H in P:
+    var x: 0..1 = 0
 var int: int = 0
 var low: 0..1 = 0
 var mid: 1..5 = 1
@@ -403,6 +406,8 @@ var p: P = P[1]
 var q: Q = Q[1]
 var k: K = K[ana]
 var j: J = J[1]
+var h: H = H[P[1]]
+var some_p: SOME = P[1]
 var maybe_p: P or none = none
 var v: V = Bare
 var rest: Rest = Other(n: 0)
@@ -722,6 +727,9 @@ action Stay:
             ("k", "name", false),
             ("j", "low", false),
             ("j", "p", true),
+            ("p", "some_p", false),
+            ("q", "some_p", true),
+            ("h", "some_p", false),
             ("ps", "lows", true),
             ("ps", "ps", false),
             ("ps", "flags", false),
@@ -746,7 +754,12 @@ action Stay:
         // Inside another value a copy of `actor A in S` is not its element.
         let types = Types::new();
         types.check(
-            &[("k", "name", true), ("k", "nothing", false)],
+            &[
+                ("k", "name", true),
+                ("k", "nothing", false),
+                ("p", "some_p", false),
+                ("h", "some_p", true),
+            ],
             |m, a, b| confuses(m, a, b, false),
         );
     }

@@ -623,3 +623,83 @@ check:
     let run = "2. Up: n = 2, history = [1, 2]\n    3. Reset: n = 0, history = [0]\n";
     assert!(text.contains(run), "{text}");
 }
+
+/// Two actions can lead to the same state. The run shows the one that the rule
+/// is about, and the real values in a run that repeats forever too.
+#[test]
+fn runs_with_ignored_variables_keep_their_actions() {
+    let src = "var stock: 0..2 = 2
+var history: list of 0..2 max 3 = []
+actor Client count 2:
+    action Buy:
+        when stock > 0
+        stock -= 1
+        history = append(history, 1)
+    action Steal:
+        when stock > 0
+        stock -= 1
+        history = append(history, 2)
+done when true
+scenario \"steal then buy\": Client[2].Steal then Client[1].Buy
+expect \"never steal twice\": never (Client[1].Steal then Client[2].Steal)
+check:
+    ignore history
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    let runs = [
+        "1. Client[2].Steal: stock = 1, history = [2]\n    \
+         2. Client[1].Buy: stock = 0, history = [2, 1]\n",
+        "1. Client[1].Steal: stock = 1, history = [2]\n    \
+         2. Client[2].Steal: stock = 0, history = [2, 2]\n    the pattern is complete here\n",
+    ];
+    for run in runs {
+        assert!(text.contains(run), "{run}\n{text}");
+    }
+    let src = "var n: 0..3 = 0
+var history: list of 0..3 max 2 = []
+action One:
+    when n == 0
+    n = 1
+    history = append(history, 1)
+action Two:
+    when n == 0
+    n = 2
+    history = append(history, 2)
+action Three:
+    when n == 1 or n == 2
+    n = 3
+    history = append(history, 3)
+done when true
+expect \"back\": n == 2 leads to n == 0
+check:
+    ignore history
+";
+    let report = &qedo_checker::check(src).unwrap()[0];
+    let text = render(report);
+    let run = "1. Two: n = 2, history = [2]\n    2. Three: n = 3, history = [2, 3]\n    \
+               3. nothing more happens (the run stays here) (back to step 2";
+    assert!(text.contains(run), "{text}");
+    let Verdict::Fails(t) = &report.results[0].verdict else {
+        panic!("{text}");
+    };
+    assert_eq!(t.steps[2].state, t.steps[3].state);
+}
+
+/// What an ignored variable holds does not make states different, also if it
+/// holds copies.
+#[test]
+fn copies_in_ignored_variables() {
+    let src = "var log: map A to (A or none) = map i in A: none
+var h: A or none = none
+actor A count 3:
+    action Go:
+        h = me
+    action Note(a: A):
+        log[a] = me
+done when true
+check:
+    ignore log
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    assert!(text.contains("2 reachable states"), "{text}");
+}

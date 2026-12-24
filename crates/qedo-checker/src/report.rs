@@ -216,17 +216,26 @@ fn run_inner(
     }
     let mut results = Vec::new();
     for (pi, p) in m.properties.iter().enumerate() {
-        let mut verdicts: Vec<(String, Verdict)> = Vec::new();
-        for (ii, inst) in p.instances.iter().enumerate() {
-            let (v, _) = found[pi][ii].take().expect("every instance is decided");
-            let v = match v {
-                Verdict::Fails(t) => Verdict::Fails(real_run(&m, &t, Some(inst))),
-                Verdict::Witnessed(t) => Verdict::Witnessed(real_run(&m, &t, Some(inst))),
-                v => v,
-            };
-            verdicts.push((inst.binding.clone(), v));
-        }
-        results.push(combine(&p.name, verdicts));
+        let verdicts = (0..p.instances.len()).map(|ii| {
+            let decided = found[pi][ii].take();
+            decided.expect("every instance is decided").0
+        });
+        let (ii, verdict) = worst(verdicts).unwrap_or((0, Verdict::Holds));
+        let inst = p.instances.get(ii);
+        let verdict = match verdict {
+            Verdict::Fails(t) => Verdict::Fails(real_run(&m, &t, inst)),
+            Verdict::Witnessed(t) => Verdict::Witnessed(real_run(&m, &t, inst)),
+            v => v,
+        };
+        let binding = match (&verdict, inst) {
+            (Verdict::Fails(_) | Verdict::Unknown(_), Some(inst)) => inst.binding.clone(),
+            _ => String::new(),
+        };
+        results.push(PropResult {
+            name: p.name.clone(),
+            binding,
+            verdict,
+        });
     }
     let vacuous = crate::vacuity::notes(&m, &ex, &results, ex.workers);
     m.notes.extend(vacuous);
@@ -362,39 +371,16 @@ fn decide(
     }
 }
 
-/// One verdict for a property from the verdicts of its instances: the first
-/// failure with the shortest trace, else the first witness, else holds.
-fn combine(name: &str, verdicts: Vec<(String, Verdict)>) -> PropResult {
-    let mut best: Option<(String, Verdict)> = None;
+/// The verdict of a rule with `for each`: that of the instance with the
+/// shortest failure, or else the worst, and which one that is.
+fn worst(verdicts: impl Iterator<Item = Verdict>) -> Option<(usize, Verdict)> {
     let rank = |v: &Verdict| match v {
         Verdict::Fails(t) => (0, t.steps.len()),
         Verdict::Unknown(_) => (1, 0),
         Verdict::Witnessed(_) => (2, 0),
         Verdict::Holds => (3, 0),
     };
-    for (b, v) in verdicts {
-        let better = match &best {
-            None => true,
-            Some((_, bv)) => {
-                let (r1, l1) = rank(&v);
-                let (r2, l2) = rank(bv);
-                r1 < r2 || (r1 == r2 && r1 == 0 && l1 < l2)
-            }
-        };
-        if better {
-            best = Some((b, v));
-        }
-    }
-    let (binding, verdict) = best.unwrap_or((String::new(), Verdict::Holds));
-    let binding = match verdict {
-        Verdict::Fails(_) | Verdict::Unknown(_) => binding,
-        _ => String::new(),
-    };
-    PropResult {
-        name: name.to_string(),
-        binding,
-        verdict,
-    }
+    verdicts.enumerate().min_by_key(|(_, v)| rank(v))
 }
 
 /// Whether a slot is shown in traces. Process locals are not; they are laid
