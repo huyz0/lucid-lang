@@ -111,8 +111,8 @@ fn text(n: Node, src: &str) -> String {
 struct Names {
     /// Other names for a type. `None` if one name stands for several.
     same: BTreeMap<String, Option<String>>,
-    /// Go: types of their own that are Boolean below.
-    boolean: Vec<String>,
+    /// Go: types of their own, and the type that each is made from.
+    made: BTreeMap<String, String>,
 }
 
 impl Names {
@@ -125,9 +125,11 @@ impl Names {
                 .or_else(|| children(n).into_iter().rfind(|c| c.is_named())),
             "type_item" => n.child_by_field_name("type"),
             "type_alias_declaration" => n.child_by_field_name("value"),
-            "type_spec" if field(n, "type", src) == Some("bool") => {
-                let name = field(n, "name", src).unwrap_or_default();
-                return self.boolean.push(name.to_owned());
+            "type_spec" => {
+                if let (Some(name), Some(ty)) = (field(n, "name", src), field(n, "type", src)) {
+                    self.made.insert(name.to_owned(), ty.to_owned());
+                }
+                return;
             }
             _ => return,
         };
@@ -171,6 +173,18 @@ impl Names {
             }
         }
         ty
+    }
+
+    /// Go: whether a value of this type can say yes or no.
+    fn answers(&self, ty: &str) -> bool {
+        let mut ty = self.resolve(ty.trim_start_matches('*'));
+        for _ in 0..9 {
+            match self.made.get(&ty) {
+                Some(below) => ty = self.resolve(below),
+                None => break,
+            }
+        }
+        matches!(ty.as_str(), "bool" | "error")
     }
 }
 
@@ -224,7 +238,9 @@ fn method(lang: &str, n: Node, src: &str, host: &str, names: &Names) -> Option<(
                 .iter()
                 .skip_while(|c| c.kind() != "function_value_parameters")
                 .skip(1)
-                .find(|c| c.is_named() && c.kind() != "function_body");
+                .find(|c| {
+                    c.is_named() && !matches!(c.kind(), "function_body" | "type_constraints")
+                });
             let body = parts.iter().find(|c| c.kind() == "function_body");
             match ty {
                 _ if modifiers("suspend") => Gives::Async,
@@ -371,12 +387,7 @@ fn go(result: Option<Node>, src: &str, names: &Names) -> Gives {
     }
     let types: Vec<_> = types.iter().map(String::as_str).collect();
     // A result that is not looked at must not be a yes or no.
-    let values = |rest: &[&str]| {
-        !rest.iter().any(|ty| {
-            let ty = ty.trim_start_matches('*');
-            matches!(ty, "bool" | "error") || names.boolean.iter().any(|b| b == ty)
-        })
-    };
+    let values = |rest: &[&str]| !rest.iter().any(|ty| names.answers(ty));
     match types.as_slice() {
         [rest @ .., "bool", "error"] if values(rest) => Gives::BoolError(rest.len()),
         [rest @ .., "error"] if values(rest) => Gives::Error(rest.len()),
@@ -544,14 +555,14 @@ mod tests {
             ("uint8", Nothing),
             ("rune", Nothing),
             ("float32", Nothing),
-            ("Coin", other("Coin")),
-            ("interval", other("interval")),
             ("(error, bool)", other("(error,bool)")),
             ("(bool, bool)", other("(bool,bool)")),
             ("(bool, int, error)", other("(bool,int,error)")),
             ("(/* added */ bool, error)", BoolError(0)),
             ("(*bool, error)", other("(*bool,error)")),
             ("(*int, error)", Error(1)),
+            ("(Below, error)", other("(Below,error)")),
+            ("(Coin, error)", Error(1)),
             ("Alias", Bool),
             ("(Alias, error)", BoolError(0)),
             ("(Added, error)", other("(Added,error)")),
@@ -559,7 +570,8 @@ mod tests {
             ("*Coin", other("*Coin")),
             ("(int, Coin)", other("(int,Coin)")),
         ];
-        let types = "package jar\ntype Alias = bool\ntype Added bool\n";
+        let types =
+            "package jar\ntype Alias = bool\ntype Added bool\ntype Below Added\ntype Coin int\n";
         let mut src = format!("{types}type A struct{{}}\n");
         let mut interface = format!("{types}type A interface {{\n");
         for (i, (result, _)) in results.iter().enumerate() {
@@ -654,7 +666,7 @@ mod tests {
             suspend fun d(): Boolean = true\n fun e(): Unit {}\n fun f(): Boolean? = null\n \
             fun <T> g(): List<T> = listOf()\n fun Int.a() {}\n fun i(n: Int): Long { return 1 }\n \
             fun j(): /* c */ kotlin.Boolean = true\n fun k() // adds\n {\n }\n \
-            fun l(): Alias = true\n}\ntypealias Alias = Boolean\n";
+            fun l(): Alias = true\n fun <T> m(n: T) where T : Any {}\n}\ntypealias Alias = Boolean\n";
         check(
             "kt",
             kotlin,
@@ -670,6 +682,7 @@ mod tests {
                 Bool,
                 Nothing,
                 Bool,
+                Nothing,
             ],
         );
     }
