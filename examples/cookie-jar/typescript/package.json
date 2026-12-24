@@ -1,0 +1,9 @@
+{
+  "name": "jar",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@qedo/trace": "file:../../../web/qedo-trace",
+    "vitest": "^5.1.2"
+  }
+}

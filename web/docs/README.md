@@ -14,9 +14,9 @@ Build [Studio](../studio/README.md) first to try the links to it. The tests use 
 
 ## Change a page
 
-Most pages are copies, so edit the original. [`pages.ts`](pages.ts) lists each file, its place in the menu and any sections to leave out. [`prepare.ts`](prepare.ts) copies them into `docs/generated` and turns links into site links, or GitHub links for files that the site does not show. A broken link or anchor stops the build.
+Most pages are copies, so edit the original. [`pages.ts`](pages.ts) lists each file, any sections to leave out, and the menu. [`prepare.ts`](prepare.ts) copies them into `docs/generated` and turns links into site links, or GitHub links for files that the site does not show. A broken link or anchor stops the build.
 
-The home page (`src/pages/index.tsx`) and the pages in `docs/`, outside `docs/generated`, are written for the site. The lessons in `docs/learn` teach the basics with one small world, a cookie jar.
+The home page (`src/pages/index.tsx`) and the pages in `docs/`, outside `docs/generated`, are written for the site. The lessons in `docs/learn` teach the basics with one small world, a cookie jar. Those in `docs/connect` show the code of [`examples/cookie-jar`](../../examples/cookie-jar), and the tests compare the two. `sh examples/cookie-jar/test.sh` runs that code.
 
 A `qedo` block that starts with `model "…"` gets an **Open in Studio** link. The tests check each of those models with `qedo check`. On the pages written for the site they also compare each `text` block that starts with ✓ or ✗ with what `qedo check` prints for the model above it.
 

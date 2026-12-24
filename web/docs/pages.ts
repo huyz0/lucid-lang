@@ -3,7 +3,7 @@
 export interface Page {
   /** Path in the repository. */
   from: string;
-  /** Path on the site, without extension. */
+  /** Path on the site, without extension. Links from elsewhere use it, so keep it. */
   to: string;
   label: string;
   title?: string;
@@ -16,110 +16,85 @@ export interface Example {
   about: string;
 }
 
-export const groups: { label: string; pages: Page[] }[] = [
+export const pages: Page[] = [
   {
-    label: "Language",
-    pages: [
-      {
-        from: "skills/qedo/references/language.md",
-        to: "language",
-        label: "Language reference",
-        title: "Language reference",
-      },
-      {
-        from: "skills/qedo/references/properties.md",
-        to: "properties",
-        label: "Properties",
-        title: "Properties",
-      },
-      {
-        from: "skills/qedo/references/messaging.md",
-        to: "messaging",
-        label: "Messages, faults and time",
-        title: "Messages, faults and time",
-      },
-      {
-        from: "skills/qedo/references/checking.md",
-        to: "checking",
-        label: "Checking models",
-        title: "Checking models",
-      },
-      {
-        from: "skills/qedo/references/views.md",
-        to: "views",
-        label: "Views and colours",
-        title: "Views and colours",
-      },
-    ],
+    from: "skills/qedo/references/language.md",
+    to: "language",
+    label: "Language reference",
+    title: "Language reference",
   },
   {
+    from: "skills/qedo/references/properties.md",
+    to: "properties",
+    label: "Properties",
+    title: "Properties",
+  },
+  {
+    from: "skills/qedo/references/messaging.md",
+    to: "messaging",
+    label: "Messages, faults and time",
+    title: "Messages, faults and time",
+  },
+  {
+    from: "skills/qedo/references/checking.md",
+    to: "checking",
+    label: "Checking models",
+    title: "Checking models",
+  },
+  {
+    from: "skills/qedo/references/views.md",
+    to: "views",
+    label: "Views and colours",
+    title: "Views and colours",
+  },
+  {
+    from: "web/studio/README.md",
+    to: "studio-guide",
     label: "Studio",
-    pages: [
-      {
-        from: "web/studio/README.md",
-        to: "studio-guide",
-        label: "Studio guide",
-        title: "Studio guide",
-        omit: ["Publish on GitHub Pages", "Build from a fresh checkout"],
-      },
-    ],
+    title: "Studio guide",
+    omit: ["Publish on GitHub Pages", "Build from a fresh checkout"],
   },
+  { from: "design/modules.md", to: "modules", label: "Modules" },
+  { from: "design/library.md", to: "library", label: "Library" },
+  { from: "design/induction.md", to: "induction", label: "Proofs for every size" },
+  { from: "design/refinement.md", to: "refinement", label: "Refinement" },
+  { from: "design/patterns.md", to: "patterns", label: "Patterns" },
+  { from: "design/tla-export.md", to: "tla-export", label: "Export to TLA+" },
   {
-    label: "Going further",
-    pages: [
-      { from: "design/modules.md", to: "modules", label: "Modules" },
-      { from: "design/library.md", to: "library", label: "Library" },
-      { from: "design/induction.md", to: "induction", label: "Proofs for every size" },
-      { from: "design/refinement.md", to: "refinement", label: "Refinement" },
-      { from: "design/patterns.md", to: "patterns", label: "Patterns" },
-      { from: "design/tla-export.md", to: "tla-export", label: "Export to TLA+" },
-    ],
-  },
-  {
+    from: "skills/qedo/references/conformance.md",
+    to: "real-code",
     label: "Checking real code",
-    pages: [
-      {
-        from: "skills/qedo/references/conformance.md",
-        to: "real-code",
-        label: "Overview",
-        title: "Checking real code",
-      },
-      { from: "crates/qedo-trace/README.md", to: "rust", label: "Rust", title: "Qedo for Rust" },
-      { from: "libs/go/README.md", to: "go", label: "Go" },
-      { from: "libs/jvm/README.md", to: "jvm", label: "Java and Kotlin" },
-      {
-        from: "web/qedo-trace/README.md",
-        to: "typescript",
-        label: "TypeScript",
-        title: "Qedo for TypeScript",
-      },
-      {
-        from: "design/attached-models.md",
-        to: "attached-models",
-        label: "Attached models",
-        omit: ["Release plan", "Delivery tasks"],
-      },
-      {
-        from: "design/native-annotations.md",
-        to: "native-annotations",
-        label: "Native annotations",
-        omit: ["Delivery plan"],
-      },
-      {
-        from: "design/implementation-bindings.md",
-        to: "implementation-bindings",
-        label: "Implementation bindings",
-      },
-      { from: "design/flow-format.md", to: "flow-format", label: "Adding a language" },
-    ],
+    title: "Checking real code",
+  },
+  { from: "crates/qedo-trace/README.md", to: "rust", label: "Rust", title: "Qedo for Rust" },
+  { from: "libs/go/README.md", to: "go", label: "Go" },
+  { from: "libs/jvm/README.md", to: "jvm", label: "Java and Kotlin" },
+  {
+    from: "web/qedo-trace/README.md",
+    to: "typescript",
+    label: "TypeScript",
+    title: "Qedo for TypeScript",
   },
   {
-    label: "Project",
-    pages: [
-      { from: "CHANGELOG.md", to: "changes", label: "Changes" },
-      { from: "CONTRIBUTING.md", to: "contributing", label: "Contributing" },
-    ],
+    from: "design/attached-models.md",
+    to: "attached-models",
+    label: "Mapping file",
+    omit: ["Release plan", "Delivery tasks"],
   },
+  {
+    from: "design/native-annotations.md",
+    to: "native-annotations",
+    label: "Annotations",
+    omit: ["Delivery plan"],
+  },
+  {
+    from: "design/implementation-bindings.md",
+    to: "implementation-bindings",
+    label: "Bindings in depth",
+  },
+  { from: "design/flow-format.md", to: "flow-format", label: "Code proofs and new languages" },
+  { from: "CHANGELOG.md", to: "changes", label: "Changes" },
+  { from: "CONTRIBUTING.md", to: "contributing", label: "Contributing" },
 ];
 
 const skill = "skills/qedo/examples/";
@@ -214,6 +189,63 @@ export const examples: { to: string; title: string; intro: string; models: Examp
         title: "Documents",
         about: "Follows `patterns/permission`.",
       },
+    ],
+  },
+];
+
+/** The menu. It follows the reader: learn the idea, connect it to code, use it
+ * every day, then look things up. The pages above are under generated/. */
+export const menu = [
+  { label: "Start here", items: ["getting-started", "generated/examples"] },
+  {
+    label: "Learn the basics",
+    items: ["learn/first-file", "learn/shape", "learn/prove"],
+  },
+  {
+    label: "Connect your code",
+    items: ["connect/bind", "connect/generate-tests", "generated/real-code"],
+  },
+  {
+    label: "Guides",
+    items: [
+      "generated/studio-guide",
+      "vscode",
+      "debug",
+      "ai",
+      "generated/patterns",
+      "generated/pattern-examples",
+      "generated/modules",
+      "generated/library",
+      "generated/induction",
+      "generated/refinement",
+    ],
+  },
+  {
+    label: "Reference",
+    items: [
+      "command-line",
+      "generated/language",
+      "generated/properties",
+      "generated/messaging",
+      "generated/checking",
+      "generated/views",
+      "generated/native-annotations",
+      "generated/attached-models",
+      "generated/implementation-bindings",
+      "generated/go",
+      "generated/jvm",
+      "generated/rust",
+      "generated/typescript",
+    ],
+  },
+  {
+    label: "More",
+    items: [
+      "comparison",
+      "generated/tla-export",
+      "generated/flow-format",
+      "generated/changes",
+      "generated/contributing",
     ],
   },
 ];

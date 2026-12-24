@@ -77,6 +77,26 @@ for (const file of readdirSync(join(here, "docs"), { recursive: true, encoding: 
 }
 assert.ok(outputs >= 8, `Only ${outputs} printed results found`);
 
+// The code in the lessons is that of the example, whose test.sh runs it.
+const jar = join(here, "../../examples/cookie-jar");
+const sources = readdirSync(jar, { recursive: true, encoding: "utf8" }).filter(
+  (file) => !file.includes("node_modules"),
+);
+let files = 0;
+for (const page of ["bind", "generate-tests"]) {
+  const text = readFileSync(join(here, `docs/connect/${page}.mdx`), "utf8");
+  for (const [, title = "", body] of text.matchAll(/^```\w+ title="([^"]+)"\n([\s\S]*?)^```$/gm)) {
+    const same = sources.some(
+      (file) =>
+        file.replaceAll("\\", "/").endsWith(`/${title}`) &&
+        readFileSync(join(jar, file), "utf8").replaceAll("\r\n", "\n") === body,
+    );
+    assert.ok(same, `${page}.mdx: ${title} differs from examples/cookie-jar`);
+    files++;
+  }
+}
+assert.equal(files, 11);
+
 // The command line page names every command.
 const usage = spawnSync(qedo, ["--help"], { encoding: "utf8" }).stderr;
 const commands = new Set([...usage.matchAll(/^(?:usage:| {6}) qedo ([a-z]+)/gm)].map((m) => m[1]));
@@ -131,6 +151,8 @@ try {
       "docs/learn/shape/",
       "docs/learn/check-and-prove/",
       "docs/command-line/",
+      "docs/connect/bind/",
+      "docs/connect/generate-tests/",
       "docs/examples/",
       "docs/ai/",
       "docs/comparison/",
