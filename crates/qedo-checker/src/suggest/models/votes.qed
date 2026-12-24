@@ -1,0 +1,22 @@
+# Voters send one vote each. The one with votes from more than half of them wins.
+const N = 3
+type Msg = Vote(from: Voter)
+channel box per Runner: Msg max N (reorder)
+actor Runner count 2:
+    var got: set of Voter = {}
+    var won: bool = false
+    on Vote(from: v) from box[me]:
+        got = with(got, v)
+    action Win:
+        when 2 * len(got) > N
+        won = true
+actor Voter count N:
+    var sent: Runner or none = none
+    action Send(to: Runner):
+        when sent == none
+        sent = to
+        send Vote(from: me) on box[to]
+check:
+    N in 2..3
+    deadlock off
+expect "one wins": for each a, b in Runner where a != b: never (a.won and b.won)

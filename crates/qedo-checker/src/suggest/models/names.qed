@@ -1,0 +1,57 @@
+type Day = mon | tue | wed | thu | fri | sat | sun | rest | none_left
+type Few = Range
+type Range = 1..4
+type Pair = { left: Few, right: Up }
+type Up = { up: bool }
+type Deep = Many(p: Few, q: 1..2, r: bool, s: bool, t: bool, u: 1..2, v: bool, w: bool)
+type Other = Late(z: list of int max 1) | Early(day: Few or none)
+const a = 2
+const Rows = 1..2
+const Cols = [1, 2]
+const Pick = {red, blue}
+var day: Day = mon
+var b: int = 0
+var grid: map Rows to map 1..a to 0..1 = map i in Rows: map j in 1..a: 0
+var spare: set of (1..2 or none) = {}
+var liked: Pick = red
+var few: Few = 1
+var perhaps: Few or none = none
+var job: 1..7 = 1
+var some_pair: Pair or none = none
+var turn: Pick or none = none
+channel all_of: Deep max 1
+channel others: Other max 1
+actor c in {1, 2}:
+    var ok: bool = false
+    process:
+        loop:
+            pick w from Rows
+            when grid[w][a] == 0 and liked != red
+            grid[few - 2 if few > 2 else few][1] = 1
+            for k in Rows:
+                if not (few + b <= 3) or b > 3:
+                    ok = true
+            assert few != 4
+            then w
+            match turn:
+                case none:
+                    when 0 < b
+                    ok = false
+                case _:
+                    when b != 5
+            then loop_end
+actor Worker count 7:
+    var idle: bool = true
+actor One:
+    var n: 1..4 = 1
+    action Go(day2: Day):
+        when day2 != day and n >= 4
+        when 4 > n
+        n = 1
+expect "words": always all d in c: d.ok implies (
+    few
+    != 3)
+expect "steps": always few == was few
+expect "live": day == mon leads to day == tue
+expect "never": never (some d, e in c where d != e: d.ok and e.ok)
+expect "nested": always (some x in Rows: grid[x][1] == 0) and b < 7 and true

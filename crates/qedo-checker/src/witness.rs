@@ -376,7 +376,7 @@ fn tries(choices: &[Rc<Vec<Value>>], checks: usize) -> (usize, usize) {
 
 /// The value that an example shows for each part of a state, by the name that
 /// the checker has for it.
-fn shown<'f>(m: &Model, state: &'f [Held]) -> HashMap<String, &'f Found> {
+pub(crate) fn shown<'f>(m: &Model, state: &'f [Held]) -> HashMap<String, &'f Found> {
     let parts = state.iter();
     let parts = parts.filter_map(|held| Some((name(m, held)?, &held.value)));
     parts.collect()
@@ -547,7 +547,7 @@ fn name(m: &Model, held: &Held) -> Option<String> {
 
 /// The value of a type that an example shows, or nothing if a part of it is
 /// hidden or it is not of the type. It can still be outside of a range.
-fn known(m: &Model, ty: &Ty, found: &Found) -> Option<Value> {
+pub(crate) fn known(m: &Model, ty: &Ty, found: &Found) -> Option<Value> {
     let each = |types: &[Ty], items: &[Found]| -> Option<Vec<Value>> {
         let items = types.iter().zip(items).map(|(ty, item)| known(m, ty, item));
         items.collect()

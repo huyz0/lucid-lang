@@ -1,0 +1,13 @@
+seed 1
+always (all a in Phil: a is at eat implies holder[second(a)] == a)
+always (all a in Phil: a is at eat implies holder[first(a)] == a)
+always (all a in Phil: a is at take implies holder[first(a)] == a)
+seed 2
+always (all a in Phil: a is at eat implies holder[second(a)] == a)
+always (all a in Phil: a is at take implies holder[first(a)] == a)
+always (all a in Phil: holder[second(a)] == a implies holder[first(a)] == a)
+seed 3
+always (all a in Phil: a is at eat implies holder[second(a)] == a)
+always (all a in Phil: a is at take implies holder[first(a)] == a)
+always (all a in Phil: a is at eat implies holder[a.id] == a) (not needed)
+always (all a in Phil: a is at eat implies holder[first(a)] == a)

@@ -1,0 +1,18 @@
+# Three philosophers who take the lower fork first, with a map of the forks.
+const N = 3
+var holder: map 1..N to Phil or none = map f in 1..N: none
+def first(p: Phil) = p.id if p.id < N else 1
+def second(p: Phil) = p.id + 1 if p.id < N else N
+actor Phil count N:
+    process:
+        loop:
+            when holder[first(me)] == none
+            holder[first(me)] = me
+            then take
+            when holder[second(me)] == none
+            holder[second(me)] = me
+            then eat
+            holder[first(me)] = none
+            holder[second(me)] = none
+expect "a fork has one holder": for each p, q in Phil where p != q:
+    never (p is at eat and q is at eat and (first(p) == first(q) or second(p) == second(q) or second(p) == first(q)))

@@ -1,0 +1,55 @@
+d in c, e in c not 0, f in Worker, g in Worker not 2, v in Rows, x in 1..a, y in 1..4, z in 1..2
+{} liked == red
+{} few + b <= 3
+{} b > 3 (limit)
+{} few == 4
+{} 0 < b
+{} b == 5
+{} One.n >= 4 (limit)
+{} 4 > One.n (limit)
+{0} d.ok
+{} few == 3
+{1} e.ok
+{} b < 7 (limit)
+{} some_pair == none
+{6, 7} Many(p: y, q: z, r: true, s: true, t: true, u: z, v: true, w: true) in all_of
+{6, 7} Many(p: y, q: z, r: true, s: true, t: true, u: z, v: true, w: false) in all_of
+{6, 7} Many(p: y, q: z, r: true, s: true, t: true, u: z, v: false, w: true) in all_of
+{6, 7} Many(p: y, q: z, r: true, s: true, t: true, u: z, v: false, w: false) in all_of
+{6, 7} Many(p: y, q: z, r: true, s: true, t: false, u: z, v: true, w: true) in all_of
+{6, 7} Many(p: y, q: z, r: true, s: true, t: false, u: z, v: true, w: false) in all_of
+{6, 7} Many(p: y, q: z, r: true, s: true, t: false, u: z, v: false, w: true) in all_of
+{6, 7} Many(p: y, q: z, r: true, s: true, t: false, u: z, v: false, w: false) in all_of
+{6, 7} Many(p: y, q: z, r: true, s: false, t: true, u: z, v: true, w: true) in all_of
+{6, 7} Many(p: y, q: z, r: true, s: false, t: true, u: z, v: true, w: false) in all_of
+{6, 7} Many(p: y, q: z, r: true, s: false, t: true, u: z, v: false, w: true) in all_of
+{6, 7} Many(p: y, q: z, r: true, s: false, t: true, u: z, v: false, w: false) in all_of
+{6, 7} Many(p: y, q: z, r: true, s: false, t: false, u: z, v: true, w: true) in all_of
+{6, 7} Many(p: y, q: z, r: true, s: false, t: false, u: z, v: true, w: false) in all_of
+{6, 7} Many(p: y, q: z, r: true, s: false, t: false, u: z, v: false, w: true) in all_of
+{6, 7} Many(p: y, q: z, r: true, s: false, t: false, u: z, v: false, w: false) in all_of
+{6} Early(day: y) in others
+{} Early(day: none) in others
+{0} d is at w
+{0} d is at loop_end
+{1} e is at w
+{1} e is at loop_end
+{} perhaps == none
+{} turn == none
+{2} f.idle
+{3} g.idle
+{6} few == y (is 6)
+{6} few < y (order of 6)
+{6} y < few (order of 6)
+{6} perhaps == y
+{2} job == f.id
+{3} job == g.id
+{6} One.n == y (is 6)
+{6} One.n < y (order of 6)
+{6} y < One.n (order of 6)
+{} liked == turn
+{} few == perhaps
+{} few == One.n
+{} few < One.n
+{} One.n < few
+{} perhaps == One.n

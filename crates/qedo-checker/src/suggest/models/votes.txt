@@ -1,0 +1,19 @@
+seed 1
+always (all a in Runner: a.won implies 2 * len(a.got) > N)
+always (all a, b in Runner where a != b: not (2 * len(a.got) > N and b.won)) (not needed)
+always (all a in Runner: (all c in Voter: c in a.got implies c.sent == a))
+always (all a in Runner: (all c in Voter: Vote(from: c) in box[a] implies c.sent == a))
+seed 2
+always (all a, b in Runner where a != b: not (2 * len(a.got) > N and b.won)) (not needed)
+always (all a in Runner: a.won implies 2 * len(a.got) > N)
+always (all a, b in Runner where a != b: not (2 * len(a.got) > N and 2 * len(b.got) > N)) (not needed)
+always (all a in Runner: (all c in Voter: Vote(from: c) in box[a] implies c.sent == a))
+always (all a in Runner: (all c in Voter: c in a.got implies c.sent == a))
+seed 3
+always (all a, b in Runner where a != b: not (2 * len(a.got) > N and b.won)) (not needed)
+always (all a in Runner: a.won implies 2 * len(a.got) > N)
+always (all a, b in Runner where a != b: not (2 * len(a.got) > N and 2 * len(b.got) > N)) (not needed)
+always (all a, b in Runner where a != b: (all c, d in Voter where c != d: not (a.won and Vote(from: c) in box[b] and d in b.got))) (not needed)
+always (all a in Runner: (all c in Voter: Vote(from: c) in box[a] implies c.sent == a))
+always (all a, b in Runner where a != b: (all c in Voter: not (c in a.got and c in b.got))) (not needed)
+always (all a in Runner: (all c in Voter: c in a.got implies c.sent == a))
