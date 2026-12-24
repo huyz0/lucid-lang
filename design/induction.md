@@ -131,6 +131,49 @@ question of more than 16 MB, because it has no time limit while it reads. With `
 examples come from sizes up to that number only. The exit code is 0 when every
 covered rule is proved, 1 when an initial state breaks a rule, and 2 otherwise.
 
+## Runs that break a rule
+
+`NOT PROVED` can come from a state that never occurs. `--steps` looks for a real
+mistake instead, a run from the start that breaks a rule:
+
+```sh
+qedo induct --steps 8 transfer.qed
+```
+
+It looks at every run of at most 8 steps, at each size that `check:` names, and
+shows a shortest one that breaks a rule. A line says so if there can be a
+shorter one, because the solver has no answer about it or the checker did not
+confirm it. `qedo check` does the same and more. It is the better tool for most
+models, because it goes through all states and also covers the other kinds of
+rules. The search helps where numbers are large: it does not visit the states
+one by one, so an amount between 1 and 100,000 is no harder for it than one
+between 1 and 3. The number of different steps and the length of the run are
+what make it slow.
+
+| Line | Meaning |
+|---|---|
+| `BROKEN` | The rule is false in the last state of the run that is shown, or has an error there. The checker has repeated each step. |
+| `HOLDS for 8 steps` | No run of at most 8 steps breaks the rule at any of the sizes. A longer one may. |
+| `UNKNOWN` | The solver had no answer, the time was up, or the checker did not confirm the run. The line says up to which length no run breaks the rule. |
+| `not covered` | The search leaves the rule out, with the reason. |
+
+The search stops after 60 seconds. `--time-limit 10m` changes that, and
+`--timeout-ms` is the time for one question. The exit code is 1 when a rule is
+broken, 3 when every covered rule holds for that many steps, and 2 otherwise. It
+is never 0, because longer runs are not covered.
+
+The limits of the checker still count when it repeats a run. `int` goes from -8
+to 8 unless `check:` says more, and the result is `UNKNOWN` if only runs with a
+number outside of that break a rule. It can also be `UNKNOWN` if the rule itself
+makes a value with such a number. A `pick` from more than a million numbers is
+an error.
+
+The search covers rules about the states of a run and about its first state. It
+does not yet cover `was`, `conserved`, `possible`, deadlocks and runtime errors
+in steps. A run ends where a step has an error. Unlike the proof, the search
+respects `explore only where`. It ignores `max depth`, since `--steps` says how
+far to look.
+
 ## What it covers
 
 The proof reads rules of the form `always`, `never`, `for each … always` and

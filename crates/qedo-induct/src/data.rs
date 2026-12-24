@@ -55,8 +55,18 @@ pub struct Step {
     pub name: String,
     /// The copy of an actor that takes it.
     pub by: Option<Value>,
-    pub choices: Vec<(String, Value)>,
+    pub choices: Vec<Choice>,
     pub after: Vec<Held>,
+}
+
+/// A value that a step chooses.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Choice {
+    pub name: String,
+    pub value: Value,
+    /// Whether the model has a `pick` or a parameter for it. It has none for the
+    /// message that arrives next, for example.
+    pub written: bool,
 }
 
 /// A rule by its name and place, because two rules can have the same name.
@@ -82,6 +92,15 @@ pub struct Example {
     pub step: Option<Step>,
     /// The runtime error, if that is what is wrong.
     pub error: Option<String>,
+}
+
+/// A run of the model that breaks a rule in its last state.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Run {
+    /// The values of the constants that `check:` gives several.
+    pub sizes: BTreeMap<String, i64>,
+    pub start: Vec<Held>,
+    pub steps: Vec<Step>,
 }
 
 /// A text and the value in it, of which the text can leave something out.
@@ -224,7 +243,7 @@ impl Display for Example {
         let by: String = by.collect();
         write!(f, "before: {shown}\nstep:   {by}{}", step.name)?;
         let choices = step.choices.iter();
-        let choices: Vec<_> = choices.flat_map(|(name, v)| v.lines(name)).collect();
+        let choices: Vec<_> = choices.flat_map(|c| c.value.lines(&c.name)).collect();
         if !choices.is_empty() {
             write!(f, " with {}", texts(&choices))?;
         }

@@ -7,8 +7,9 @@
 use qedo_checker::explore::{Options, Rng};
 use qedo_checker::witness::Starts;
 use qedo_checker::Verdict as Checked;
-use qedo_induct::{prove, Example, Limits, Named, Verdict, Z3};
+use qedo_induct::{find, prove, Bounds, Example, Found, Limits, Named, Run, Setting, Verdict, Z3};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 /// Writes a model from random parts. Many of the rules are wrong, and some
 /// expressions have a runtime error for some values.
@@ -296,12 +297,15 @@ impl Writer {
     }
 }
 
+/// The sizes at which each rule fails, with the lengths of the runs.
+type Fails = BTreeMap<String, BTreeMap<i64, usize>>;
+
 /// What the checker finds in all sizes: for each rule that fails, the sizes
-/// with the lengths of the runs that show it. Nothing for a model with an
-/// error in itself.
-fn checked(src: &str) -> Option<BTreeMap<String, BTreeMap<i64, usize>>> {
+/// with the lengths of the runs that show it. Then whether it has seen all
+/// states. Nothing for a model with an error in itself.
+fn checked(src: &str) -> Option<(Fails, bool)> {
     let reports = qedo_checker::check_with(src, &Options::default()).ok()?;
-    let mut fails: BTreeMap<String, BTreeMap<i64, usize>> = BTreeMap::new();
+    let mut fails: Fails = BTreeMap::new();
     for (n, report) in (1..).zip(&reports) {
         if report.error.is_some() {
             return None;
@@ -313,7 +317,8 @@ fn checked(src: &str) -> Option<BTreeMap<String, BTreeMap<i64, usize>>> {
             }
         }
     }
-    Some(fails)
+    let all = reports.iter().all(|report| !report.limits.any());
+    Some((fails, all))
 }
 
 #[derive(Debug, Default)]
@@ -328,7 +333,7 @@ struct Seen {
 fn compare(src: &str, seen: &mut Seen) {
     let parsed = qedo_core::parse(src);
     assert!(!parsed.has_errors(), "{:?}\n{src}", parsed.diagnostics);
-    let Some(fails) = checked(src) else {
+    let Some((fails, _)) = checked(src) else {
         return;
     };
     let z3 = Z3 {
@@ -375,6 +380,80 @@ fn compare(src: &str, seen: &mut Seen) {
     }
 }
 
+#[derive(Debug, Default)]
+struct Searched {
+    models: usize,
+    broken: usize,
+    holds: usize,
+    unknown: usize,
+}
+
+/// The search for runs against the checker, which visits the states in the
+/// order of their distance from the start.
+fn compare_runs(src: &str, seen: &mut Searched) {
+    let parsed = qedo_core::parse(src);
+    let Some((fails, all)) = checked(src) else {
+        return;
+    };
+    let z3 = Z3 {
+        program: "z3".into(),
+        timeout: 2000,
+    };
+    let size = |n| Setting {
+        constants: [("N".into(), n)].into(),
+        int: (-8, 8),
+    };
+    let bounds = Bounds {
+        steps: 3,
+        sizes: vec![size(1), size(2)],
+        time: Duration::from_secs(20),
+    };
+    let mut ask = |scripts: &[String], _| z3.ask(scripts);
+    let mut starts = Starts::new(src, &parsed.model);
+    let mut lens = BTreeMap::new();
+    let mut confirm = |rule: Named, run: &Run| {
+        let found = starts.run(rule, run);
+        lens.extend(
+            found
+                .iter()
+                .map(|(steps, _)| (rule.name.to_owned(), *steps)),
+        );
+        found.is_some()
+    };
+    let Ok(rules) = find(src, &parsed.model, &bounds, &mut ask, &mut confirm).unwrap() else {
+        return;
+    };
+    seen.models += 1;
+    for rule in rules {
+        let name = &rule.name;
+        let shortest = fails.get(name).and_then(|sizes| sizes.values().min());
+        match rule.found {
+            Found::Broken { run, doubt } => {
+                let steps = lens[name];
+                let known = doubt.is_none_or(|(n, _)| n >= steps);
+                let missed = !all && shortest.is_none_or(|n| *n > steps);
+                let longer = !known && shortest.is_some_and(|n| *n < steps);
+                assert!(
+                    missed || longer || shortest == Some(&steps),
+                    "{name}\n{run:?}\n{src}"
+                );
+                seen.broken += 1;
+            }
+            Found::Nothing => {
+                let longer = shortest.is_none_or(|steps| *steps > bounds.steps);
+                assert!(longer, "{name} breaks after {shortest:?}\n{src}");
+                seen.holds += 1;
+            }
+            Found::Unknown { steps, why } => {
+                let longer = shortest.is_none_or(|n| steps.is_none_or(|steps| *n > steps));
+                assert!(longer, "{name} breaks after {shortest:?}: {why}\n{src}");
+                seen.unknown += 1;
+            }
+            Found::Skipped(_) => {}
+        }
+    }
+}
+
 fn setting(name: &str, default: u64) -> u64 {
     let text = std::env::var(name).ok();
     text.map_or(default, |text| text.parse().expect("a number"))
@@ -399,6 +478,27 @@ fn the_checker_agrees_with_the_prover() {
     assert!(models < 40 || seen.models as u64 * 2 >= models, "{seen:?}");
     assert!(
         models < 40 || enough(seen.proved) && enough(seen.broken),
+        "{seen:?}"
+    );
+}
+
+#[test]
+fn the_checker_agrees_with_the_search_for_runs() {
+    if std::env::var_os("QEDO_TEST_SOLVER").is_some() {
+        return;
+    }
+    let first = setting("QEDO_RANDOM_SEED", 1);
+    let models = setting("QEDO_RANDOM_MODELS", 40);
+    let mut seen = Searched::default();
+    for seed in first..first + models {
+        compare_runs(&Writer::new(seed).model(), &mut seen);
+    }
+    println!("{seen:?}");
+    assert!(seen.unknown * 10 <= seen.broken + seen.holds, "{seen:?}");
+    let enough = |n: usize| n * 2 >= seen.models;
+    assert!(models < 40 || seen.models as u64 * 2 >= models, "{seen:?}");
+    assert!(
+        models < 40 || enough(seen.holds) && enough(seen.broken),
         "{seen:?}"
     );
 }

@@ -125,7 +125,7 @@ fn conserved(e: &Expr) -> bool {
 }
 
 /// The condition a rule puts on the states, or why it has none.
-fn condition(e: &Expr) -> Result<Expr, &'static str> {
+pub fn condition(e: &Expr) -> Result<Expr, &'static str> {
     let boxed = |op, operand: &Expr| {
         let kind = E::Unary {
             op,
@@ -180,7 +180,7 @@ fn condition(e: &Expr) -> Result<Expr, &'static str> {
 }
 
 /// A formula without `always` is about the first state.
-fn at_start(e: &Expr) -> bool {
+pub fn at_start(e: &Expr) -> bool {
     match &e.kind {
         E::Quantifier {
             kind: QuantKind::ForEach,
@@ -227,7 +227,7 @@ fn error(duty: &Duty) -> Option<String> {
 }
 
 impl Question {
-    fn about(parts: Vec<String>) -> Self {
+    pub fn about(parts: Vec<String>) -> Self {
         Question {
             parts,
             path: None,
@@ -244,7 +244,7 @@ pub struct Proof<'a> {
     pub sys: System<'a>,
     pub now: State,
     /// What the constants and types allow.
-    facts: Vec<String>,
+    pub facts: Vec<String>,
     /// How many of them do not come from an assumption.
     sizes: usize,
     /// Whether an assumption about constants can have an error.
@@ -252,7 +252,7 @@ pub struct Proof<'a> {
 }
 
 impl<'a> Proof<'a> {
-    fn new(m: &'a Model<'a>, fixed: BTreeMap<String, i64>) -> R<Self> {
+    pub fn new(m: &'a Model<'a>, fixed: BTreeMap<String, i64>) -> R<Self> {
         let mut cx = Cx::new(m, fixed);
         let sys = System::new(&mut cx)?;
         let now = sys.state();
@@ -318,7 +318,7 @@ impl<'a> Proof<'a> {
     }
 
     /// The rule as a term, with what it relies on.
-    fn rule(&mut self, rule: &Expr, state: &State, before: Option<&State>) -> R<String> {
+    pub fn rule(&mut self, rule: &Expr, state: &State, before: Option<&State>) -> R<String> {
         let mut env = Env::new(state);
         env.before = before;
         let start = self.cx.duties.len();
@@ -348,11 +348,7 @@ impl<'a> Proof<'a> {
     /// A script for a question. `find` prefers to find values over a proof
     /// that there are none, and prints them.
     fn script(&self, q: &Question, find: bool) -> String {
-        let mut out = String::from("(set-option :produce-models true)\n(set-logic ALL)\n");
-        // Matching patterns helps with proofs only. Without it, the solver
-        // builds a model and checks the quantifiers against that.
-        out.push_str(&format!("(set-option :smt.ematching {})\n", !find));
-        out.push_str(&declarations(&self.cx));
+        let mut out = self.head(find);
         let used = self.totals(q);
         let totals = lemmas(&used, q);
         for name in &self.cx.m.swept {
@@ -369,12 +365,7 @@ impl<'a> Proof<'a> {
                 out.push_str(&format!("(declare-const {name} {sort})\n"));
             }
         }
-        // Old versions of Z3 can only build a tuple or list of a type that
-        // some constant has.
-        let have: BTreeSet<_> = self.sys.slots.iter().map(|s| s.sort(&self.cx)).collect();
-        for (i, sort) in self.cx.built.difference(&have).enumerate() {
-            out.push_str(&format!("(declare-const built!{i} {sort})\n"));
-        }
+        self.built(&mut out);
         for total in &used {
             out.push_str(&format!("(declare-const {} Int)\n", total.name));
         }
@@ -383,11 +374,36 @@ impl<'a> Proof<'a> {
                 out.push_str(&format!("(assert {part})\n"));
             }
         }
-        let before_shown = out.len();
-        let mut ask = match find {
+        let ask = match find {
             true => example::terms(self, q),
             false => vec![],
         };
+        self.ask(&mut out, ask);
+        out
+    }
+
+    /// The start of every script.
+    pub fn head(&self, find: bool) -> String {
+        let mut out = String::from("(set-option :produce-models true)\n(set-logic ALL)\n");
+        // Matching patterns helps with proofs only. Without it, the solver
+        // builds a model and checks the quantifiers against that.
+        out.push_str(&format!("(set-option :smt.ematching {})\n", !find));
+        out.push_str(&declarations(&self.cx));
+        out
+    }
+
+    /// Old versions of Z3 can only build a tuple or list of a type that some
+    /// constant has.
+    pub fn built(&self, out: &mut String) {
+        let have: BTreeSet<_> = self.sys.slots.iter().map(|s| s.sort(&self.cx)).collect();
+        for (i, sort) in self.cx.built.difference(&have).enumerate() {
+            out.push_str(&format!("(declare-const built!{i} {sort})\n"));
+        }
+    }
+
+    /// The end of a script, which asks for the values of some terms.
+    pub fn ask(&self, out: &mut String, mut ask: example::Terms) {
+        let before_shown = out.len();
         // The solver gives no value for a term that binds a name, so a constant
         // stands for it.
         let mut conditions: Vec<String> = vec![];
@@ -421,7 +437,6 @@ impl<'a> Proof<'a> {
             let terms: Vec<_> = ask.into_iter().map(|(term, _)| term).collect();
             out.push_str(&format!("(get-value ({}))\n", terms.join(" ")));
         }
-        out
     }
 }
 
@@ -461,7 +476,7 @@ fn types<'m>(m: &'m Model) -> Vec<&'m TypeExpr> {
 }
 
 /// The copy that takes the step, and its choices.
-fn symbols(cx: &Cx, path: &Path) -> Vec<(String, String)> {
+pub fn symbols(cx: &Cx, path: &Path) -> Vec<(String, String)> {
     let me = path.me.iter().map(|(_, me)| (me.clone(), "Int".to_owned()));
     let picks = path.picks.iter();
     me.chain(picks.map(|p| (p.symbol.clone(), sort(cx.m, &p.ty))))

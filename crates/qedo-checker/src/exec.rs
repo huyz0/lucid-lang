@@ -163,6 +163,8 @@ struct Work<'s> {
     frame: Vec<Value>,
     /// Events after the step's own (which [`Run::step`] holds).
     events: Vec<Event>,
+    /// How many times `pick` has chosen so far.
+    picks: usize,
 }
 
 impl<'s> Work<'s> {
@@ -172,6 +174,7 @@ impl<'s> Work<'s> {
             changes: Vec::new(),
             frame,
             events: Vec::new(),
+            picks: 0,
         }
     }
 
@@ -199,6 +202,7 @@ impl<'s> Work<'s> {
             changes: pool::copy_changes(&self.changes),
             frame: pool::copy(&self.frame),
             events: self.events.clone(),
+            picks: self.picks,
         }
     }
 }
@@ -241,6 +245,36 @@ struct Run<'a> {
     /// The events of the step, for monitor handlers (`last step is`).
     events: &'a [Event],
     int_bound: (i64, i64),
+    only: Option<Only<'a>>,
+}
+
+/// Which values a `pick` takes, when that is fewer than all.
+#[derive(Clone, Copy)]
+pub struct Only<'a> {
+    /// Those to try, out of all, with how many choices the step made before.
+    pub of: &'a dyn Fn(usize, Vec<Value>) -> Vec<Value>,
+    /// Whether to try one more, after this many results of the step.
+    pub more: &'a dyn Fn(usize) -> bool,
+}
+
+/// What a step may do that differs between those who ask for it.
+#[derive(Clone, Copy)]
+struct Bounds<'a> {
+    int: (i64, i64),
+    /// An action takes these for its parameters, or every choice of them if
+    /// there are none.
+    args: &'a [Value],
+    only: Option<Only<'a>>,
+}
+
+impl Bounds<'_> {
+    fn new(m: &Model) -> Self {
+        Bounds {
+            int: m.settings.int_bound,
+            args: &[],
+            only: None,
+        }
+    }
 }
 
 fn env<'a>(r: &'a Run<'a>, state: St<'a>) -> Env<'a> {
@@ -295,8 +329,17 @@ fn key_fn(m: &Model) -> impl Fn(u32, u32) -> Option<Value> + '_ {
 
 /// Every outcome of unit `u` in `state`, after monitors have seen it.
 pub fn successors(m: &Model, state: &[Value], u: usize) -> Vec<Outcome> {
+    some_successors(m, state, u, None)
+}
+
+/// The same for some values of each `pick`.
+pub fn some_successors(m: &Model, state: &[Value], u: usize, only: Option<Only>) -> Vec<Outcome> {
     let mut out = Vec::new();
-    steps(m, state, u, &mut out);
+    let bounds = Bounds {
+        only,
+        ..Bounds::new(m)
+    };
+    bounded_steps(m, state, u, bounds, &mut out);
     outcomes(state, out)
 }
 
@@ -305,7 +348,11 @@ pub fn successors(m: &Model, state: &[Value], u: usize) -> Vec<Outcome> {
 /// parameters allow have the outcomes of [`successors`].
 pub fn call(m: &Model, state: &[Value], u: usize, args: &[Value]) -> Vec<Outcome> {
     let mut out = Vec::new();
-    steps_with(m, state, u, args, &mut out);
+    let bounds = Bounds {
+        args,
+        ..Bounds::new(m)
+    };
+    bounded_steps(m, state, u, bounds, &mut out);
     outcomes(state, out)
 }
 
@@ -348,6 +395,11 @@ pub(crate) fn can_step(env: &Env, pat: &EventPat, frame: &mut Vec<Value>) -> R<b
     let mut out = Vec::new();
     // The search stops at a bound for `int`, but the model does not have it.
     let int_bound = (i64::MIN, i64::MAX);
+    let bounds = Bounds {
+        int: int_bound,
+        args: &[],
+        only: None,
+    };
     let env = &Env {
         m: env.m,
         state: env.state,
@@ -365,7 +417,7 @@ pub(crate) fn can_step(env: &Env, pat: &EventPat, frame: &mut Vec<Value>) -> R<b
                 continue;
             }
         }
-        unit_steps(env.m, &state, u, int_bound, &[], &mut out);
+        unit_steps(env.m, &state, u, bounds, &mut out);
         for step in out.drain(..) {
             let Step::Next { events, .. } = step else {
                 continue;
@@ -382,12 +434,12 @@ pub(crate) fn can_step(env: &Env, pat: &EventPat, frame: &mut Vec<Value>) -> R<b
 
 /// [`successors`], as changes to `state`, appended to `out`.
 pub(crate) fn steps(m: &Model, state: &[Value], u: usize, out: &mut Vec<Step>) {
-    steps_with(m, state, u, &[], out);
+    bounded_steps(m, state, u, Bounds::new(m), out);
 }
 
-fn steps_with(m: &Model, state: &[Value], u: usize, args: &[Value], out: &mut Vec<Step>) {
+fn bounded_steps(m: &Model, state: &[Value], u: usize, bounds: Bounds, out: &mut Vec<Step>) {
     let first = out.len();
-    unit_steps(m, state, u, m.settings.int_bound, args, out);
+    unit_steps(m, state, u, bounds, out);
     if !m.monitors.is_empty() {
         for step in out.split_off(first) {
             run_monitors(m, state, step, out);
@@ -395,16 +447,8 @@ fn steps_with(m: &Model, state: &[Value], u: usize, args: &[Value], out: &mut Ve
     }
 }
 
-/// The steps of unit `u`, before the monitors see them. An action takes `args`
-/// for its parameters, or every choice of them if `args` is empty.
-fn unit_steps(
-    m: &Model,
-    state: &[Value],
-    u: usize,
-    int_bound: (i64, i64),
-    args: &[Value],
-    out: &mut Vec<Step>,
-) {
+/// The steps of unit `u`, before the monitors see them.
+fn unit_steps(m: &Model, state: &[Value], u: usize, bounds: Bounds, out: &mut Vec<Step>) {
     let unit = &m.units[u];
     if let Some((a, c)) = unit.owner {
         let actor = &m.actors[a as usize];
@@ -440,19 +484,20 @@ fn unit_steps(
                 process: false,
                 monitor: false,
                 events: &[],
-                int_bound,
+                int_bound: bounds.int,
+                only: bounds.only,
             };
             let mut frame = new_frame(p.frame);
-            for (ins, v) in p.code.iter().zip(args) {
+            for (ins, v) in p.code.iter().zip(bounds.args) {
                 let I::Pick(l, _) = &ins.i else {
                     unreachable!("an action starts with its parameters")
                 };
                 set_local(&mut frame, *l, v.clone());
             }
-            r.exec(args.len(), Work::new(state, frame));
+            r.exec(bounds.args.len(), Work::new(state, frame));
             *out = r.out;
         }
-        UnitKind::Process => process_step(m, state, unit, int_bound, out),
+        UnitKind::Process => process_step(m, state, unit, bounds, out),
         UnitKind::Ignore {
             chan,
             instance,
@@ -646,13 +691,7 @@ fn delivery_visits_only_the_first_copy_in_queue_order() {
     assert!(delivery_positions(&q, Delivery::Reorder).eq([0, 1, 3]));
 }
 
-fn process_step(
-    m: &Model,
-    state: &[Value],
-    unit: &Unit,
-    int_bound: (i64, i64),
-    out: &mut Vec<Step>,
-) {
+fn process_step(m: &Model, state: &[Value], unit: &Unit, bounds: Bounds, out: &mut Vec<Step>) {
     let (a, c) = unit.owner.expect("a process belongs to a copy");
     let actor = &m.actors[a as usize];
     let p = actor
@@ -690,7 +729,8 @@ fn process_step(
         process: true,
         monitor: false,
         events: &[],
-        int_bound,
+        int_bound: bounds.int,
+        only: bounds.only,
     };
     r.exec(pc, Work::new(state, frame));
     *out = r.out;
@@ -792,6 +832,7 @@ fn run_handler(
         monitor: true,
         events: evs,
         int_bound: m.settings.int_bound,
+        only: None,
     };
     let mut w = Work::new(start, frame);
     w.changes = pool::copy_changes(&changes);
@@ -894,13 +935,21 @@ impl Run<'_> {
                         let en = env(self, st!(w));
                         eval::eval_ref(&en, d, &mut w.frame).and_then(|v| elements(&en, &v, d.span))
                     };
-                    let vals = match r {
+                    let mut vals = match r {
                         Ok(v) => v,
                         Err(e) => return self.error(e),
                     };
+                    let only = self.only;
+                    if let Some(only) = only {
+                        vals = (only.of)(w.picks, vals);
+                        w.picks += 1;
+                    }
                     // The last choice reuses `w`; the others work on copies.
                     let mut vals = vals.into_iter().peekable();
                     while let Some(v) = vals.next() {
+                        if only.is_some_and(|only| !(only.more)(self.out.len())) {
+                            return;
+                        }
                         let mut w2 = if vals.peek().is_none() {
                             std::mem::replace(&mut w, Work::new(&[], Vec::new()))
                         } else {
@@ -1525,6 +1574,7 @@ impl Run<'_> {
                 changes,
                 frame,
                 events,
+                picks: w.picks,
             });
         }
         Ok(out)

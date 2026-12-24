@@ -9,6 +9,7 @@ use qedo_core::ast::{
 };
 use qedo_core::Span;
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Instant;
 
 pub type R<T> = Result<T, Stop>;
 
@@ -110,6 +111,10 @@ pub struct Cx<'a> {
     room: usize,
     /// The last expression looked at.
     pub at: Span,
+    /// The least and the largest number of type `int`, if there are any.
+    pub int: Option<(i64, i64)>,
+    /// No more steps are translated after this time.
+    pub until: Option<Instant>,
 }
 
 pub fn sort(m: &Model, ty: &Ty) -> String {
@@ -164,6 +169,8 @@ impl<'a> Cx<'a> {
             listed: false,
             room: 0,
             at: Span::default(),
+            int: None,
+            until: None,
         }
     }
 
@@ -474,7 +481,11 @@ impl<'a> Cx<'a> {
     /// Whether a term is a value of the type.
     pub fn fits(&mut self, ty: &Ty, term: &str) -> R<String> {
         Ok(match ty {
-            Ty::Bool | Ty::Int => "true".into(),
+            Ty::Bool => "true".into(),
+            Ty::Int => match self.int {
+                Some((lo, hi)) => smt::between(&smt::int(lo), term, &smt::int(hi)),
+                None => "true".into(),
+            },
             Ty::Range(lo, hi) => smt::between(lo, term, hi),
             Ty::OneOf { items, .. } => {
                 let ids: Vec<_> = items.iter().filter_map(|i| smt::number(i)).collect();

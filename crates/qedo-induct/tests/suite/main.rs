@@ -1,6 +1,8 @@
 //! Proofs of whole models with Z3, from its directory in `QEDO_TEST_SOLVER`
 //! or from `PATH`.
 
+mod runs;
+
 use qedo_induct::{prove, Answer, Example, Limits, Named, Report, Verdict, Z3};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
