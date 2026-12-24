@@ -390,6 +390,13 @@ jobs:
   # covered (JaCoCo), and mutation testing with PIT on pull requests.
   jvm:
     runs-on: ubuntu-latest
+    # An old and a new pair of versions. Java 25 needs Gradle 9.1 or newer.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { java: 17, gradle: "8.14.3" }
+          - { java: 25, gradle: "9.9.4" }
     defaults:
       run:
         working-directory: libs/jvm
@@ -402,10 +409,10 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: ${{ matrix.java }}
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.14.3"
+          gradle-version: ${{ matrix.gradle }}
       - name: Build the checker
         run: cargo build --release -p qedo-checker
       - name: Run the code of the lessons
@@ -416,13 +423,20 @@ jobs:
         run: |
           "$QEDO" tests --negative examples/bank-kotlin/src/main/kotlin/bank/Bank.kt -o "$RUNNER_TEMP/bank.json" \
             -- gradle :examples:bank-kotlin:test --rerun --tests bank.BankTest.generatedTestsPassTheLockedBank
+      # The `lower` job does this for every language, with Java 17 only.
+      - name: Proofs from the class files of Java 25
+        if: matrix.java == 25
+        run: |
+          sudo apt-get update && sudo apt-get install -y z3
+          gradle -p ../../tools/lower/cases/kotlin classes
+          python3 ../../tools/lower/check.py "$QEDO" java kotlin
       - name: Mutation testing
         if: github.event_name == 'pull_request'
         run: gradle :qedo-trace:pitest
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: jvm-reports
+          name: jvm-reports-java-${{ matrix.java }}
           path: |
             libs/jvm/qedo-trace/build/reports
             libs/jvm/examples/bank-kotlin/build/reports
