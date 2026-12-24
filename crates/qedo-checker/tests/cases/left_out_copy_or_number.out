@@ -1,0 +1,84 @@
+Checking model (N = 1)
+  ✓ "a constant" holds
+  ✗ "for each" (for v = A[1]) fails after 2 steps:
+    0. initial state: x = 0, c = [], d = []
+    1. A[1].Name, sent Who(w: A[1]): c = [Who(w: A[1])]
+    2. A[1] received Who(w: A[1]): c = []
+    the pattern is complete here
+  ✗ "for each message" (for v = A[1]) fails after 2 steps:
+    0. initial state: x = 0, c = [], d = []
+    1. A[1].Copy, sent A[1]: d = [A[1]]
+    2. A[1] received A[1]: d = []
+    the pattern is complete here
+  ✗ "for each number" (for v = 1) fails after 2 steps:
+    0. initial state: x = 0, c = [], d = []
+    1. A[1].Number, sent Hi(n: 1): c = [Hi(n: 1)]
+    2. A[1] received Hi(n: 1): c = []
+    the pattern is complete here
+  ✗ "all" fails after 2 steps:
+    0. initial state: x = 0, c = [], d = []
+    1. A[1].Name, sent Who(w: A[1]): c = [Who(w: A[1])]
+    2. A[1] received Who(w: A[1]): c = []
+  ✓ "a name" holds
+  ✓ "not a name" holds
+  ✗ "the copy" fails after 2 steps:
+    0. initial state: x = 0, c = [], d = []
+    1. A[1].Copy, sent A[1]: d = [A[1]]
+    2. A[1] received A[1]: d = []
+    the pattern is complete here
+  ✗ "again" fails after 4 steps:
+    0. initial state: x = 0, c = [], d = []
+    1. A[1].Number, sent Hi(n: 1): c = [Hi(n: 1)]
+    2. A[1] received Hi(n: 1): c = []
+    3. A[1].Number, sent Hi(n: 1): c = [Hi(n: 1)]
+    4. A[1] received Hi(n: 1): c = []
+    the pattern is complete here
+  ✓ no runtime errors
+6 reachable states, 14 steps, longest shortest path 2.
+Note: These are never equal on line 22: `w` is a copy of `A`, and `v` is a number; did you mean `A[v]`?
+Note: These are never equal on line 23: the message is a copy of `A`, and `v` is a number; did you mean `A[v]`?
+Note: These are never equal on line 24: `n` is a number, and `v` is a copy of `A`; did you mean `v.id`?
+Checking model (N = 2)
+  ✗ "a constant" fails after 2 steps:
+    0. initial state: x = 0, c = [], d = []
+    1. A[1].Name, sent Who(w: A[1]): c = [Who(w: A[1])]
+    2. A[1] received Who(w: A[1]): c = []
+    the pattern is complete here
+  ✗ "for each" (for v = A[1]) fails after 2 steps:
+    0. initial state: x = 0, c = [], d = []
+    1. A[1].Name, sent Who(w: A[1]): c = [Who(w: A[1])]
+    2. A[1] received Who(w: A[1]): c = []
+    the pattern is complete here
+  ✗ "for each message" (for v = A[1]) fails after 2 steps:
+    0. initial state: x = 0, c = [], d = []
+    1. A[1].Copy, sent A[1]: d = [A[1]]
+    2. A[1] received A[1]: d = []
+    the pattern is complete here
+  ✗ "for each number" (for v = 1) fails after 2 steps:
+    0. initial state: x = 0, c = [], d = []
+    1. A[1].Number, sent Hi(n: 1): c = [Hi(n: 1)]
+    2. A[1] received Hi(n: 1): c = []
+    the pattern is complete here
+  ✗ "all" fails after 2 steps:
+    0. initial state: x = 0, c = [], d = []
+    1. A[1].Name, sent Who(w: A[1]): c = [Who(w: A[1])]
+    2. A[1] received Who(w: A[1]): c = []
+  ✓ "a name" holds
+  ✓ "not a name" holds
+  ✗ "the copy" fails after 2 steps:
+    0. initial state: x = 0, c = [], d = []
+    1. A[1].Copy, sent A[1]: d = [A[1]]
+    2. A[1] received A[1]: d = []
+    the pattern is complete here
+  ✗ "again" fails after 4 steps:
+    0. initial state: x = 0, c = [], d = []
+    1. A[1].Number, sent Hi(n: 1): c = [Hi(n: 1)]
+    2. A[1] received Hi(n: 1): c = []
+    3. A[1].Number, sent Hi(n: 1): c = [Hi(n: 1)]
+    4. A[1] received Hi(n: 1): c = []
+    the pattern is complete here
+  ✓ no runtime errors
+6 reachable states, 28 steps, longest shortest path 2.
+Note: These are never equal on line 22: `w` is a copy of `A`, and `v` is a number; did you mean `A[v]`?
+Note: These are never equal on line 23: the message is a copy of `A`, and `v` is a number; did you mean `A[v]`?
+Note: These are never equal on line 24: `n` is a number, and `v` is a copy of `A`; did you mean `v.id`?

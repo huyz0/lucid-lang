@@ -1,4 +1,4 @@
-# The name `w` in the message hides the copy, which has no value then.
+# The message has the copy that the rule is about.
 type P = A(n: 0..1) | B(who: W)
 channel c: P max 1
 actor W count 2:

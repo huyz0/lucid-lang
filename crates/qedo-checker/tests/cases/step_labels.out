@@ -1,0 +1,26 @@
+Checking "Steps with several names"
+  ✓ "rose" holds
+  ✓ "fell" holds
+  ✓ "last" holds
+  ✓ "first" holds
+  ✓ "second" holds
+  ✓ "apart" holds
+  ✓ "both" holds; it is reached in 4 steps:
+    0. initial state: n = 0, up = false, x = 0, pick_ = 1, A is at start, B[1].got = 0, B[1] is at start, B[2].got = 0, B[2] is at start, C is at start, D is at start
+    1. A ran step start: up = true, A is at rose
+    2. B[1] ran step start: B[1].got = 1, B[1] is at first
+    3. A ran step rose: n = 1, up = false, A is at fell
+    4. B[2] ran step start: B[2].got = 2, B[2] is at second
+  ✓ "p" holds
+  ✓ "q" holds
+  ✓ "r" holds
+  ✓ "s" holds
+  ✓ "again" holds
+  ✓ "up" holds; it is reached in 1 step:
+    0. initial state: n = 0, up = false, x = 0, pick_ = 1, A is at start, B[1].got = 0, B[1] is at start, B[2].got = 0, B[2] is at start, C is at start, D is at start
+    1. D ran step start: D is at up
+  ✓ "not down" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 16 properties hold in all 3,900 reachable states.
+Note: symmetry: the copies of `B` are interchangeable, so states that differ only in which copy is which were checked once (`symmetry off` checks every one).

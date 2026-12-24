@@ -1,0 +1,78 @@
+model "Steps with several names"
+# Both branches end a step, and the same code comes next.
+var n: 0..3 = 0
+var up: bool = false
+actor A:
+    process:
+        loop:
+            up = not up
+            if up:
+                then rose
+            else:
+                n = (n + 1) mod 4
+                then fell
+actor B count 2:
+    var got: 0..2 = 0
+    process:
+        if n == 0:
+            got = 1
+            then first
+        else:
+            got = 2
+            then second
+        got = 0
+        then finished
+expect "rose": always (A is at rose implies up)
+expect "fell": always (A is at fell implies not up)
+expect "last": always (last step is A.rose implies not up)
+expect "first": always (all b in B: b is at first implies b.got == 1)
+expect "second": always (all b in B: b is at second implies b.got == 2)
+expect "apart": never (all b in B: b is at first and b is at second)
+expect "both": possible (some b in B: b is at first) and (some b in B: b is at second)
+# A `then` without a name leads to neither of the names, wherever it is.
+var x: 0..3 = 0
+var pick_: 1..3 = any
+actor C:
+    process:
+        if pick_ == 1:
+            x = 1
+            then p
+        else:
+            if pick_ == 2:
+                x = 2
+                then
+            else:
+                x = 3
+                then q
+        x = 0
+        then
+        if pick_ == 1:
+            x = 1
+            then r
+        else:
+            if pick_ == 2:
+                x = 3
+                then s
+            else:
+                x = 2
+                then
+        x = 0
+        then over
+expect "p": always (C is at p implies x == 1)
+expect "q": always (C is at q implies x == 3)
+expect "r": always (C is at r implies x == 1)
+expect "s": always (C is at s implies x == 3)
+# The start keeps its name for a pass that ends without one.
+actor D:
+    process:
+        loop:
+            if pick_ == 1:
+                then up
+            else:
+                if pick_ == 2:
+                    then down
+                else:
+                    then
+expect "again": always (pick_ == 3 implies D is at start)
+expect "up": possible (D is at up and pick_ == 1)
+expect "not down": always (D is at down implies pick_ == 2)

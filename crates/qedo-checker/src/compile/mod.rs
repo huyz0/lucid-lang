@@ -279,6 +279,8 @@ pub(crate) enum BindKind {
     Scoped,
     /// A `let` or `pick` from an earlier step: using it is an error.
     Expired,
+    /// A name from another event of the same pattern: using it is an error.
+    OtherEvent,
 }
 
 #[derive(Clone, Debug)]
@@ -315,6 +317,13 @@ pub(crate) struct Cx {
     pub effect: bool,
     /// Unresolved names in patterns become bindings.
     pub pattern: bool,
+    /// Whether this is a message in a pattern of events. All local names come
+    /// from the pattern then.
+    pub event: bool,
+    /// Inside the message of `A receives M` or `A sends M`.
+    pub message: bool,
+    /// The name `p` of the event around this message, `A[p] receives M`.
+    pub copy: Option<String>,
     /// Inside `enabled`, where names in patterns are values.
     pub asks: bool,
     /// Nothing has run yet in the current process step.
@@ -337,6 +346,9 @@ impl Cx {
             for_locals: vec![],
             effect: false,
             pattern: false,
+            event: false,
+            message: false,
+            copy: None,
             asks: false,
             fresh: true,
             local_tys: HashMap::new(),
@@ -406,6 +418,16 @@ impl Cx {
                         *k = BindKind::Expired;
                     }
                 }
+            }
+        }
+    }
+
+    /// The events of a pattern happen in different steps, so a name in one
+    /// has no value in the others. Only events have such names in there.
+    pub fn end_event(&mut self) {
+        for (_, b) in self.scopes.iter_mut().flatten() {
+            if let Bind::Local(_, k) = b {
+                *k = BindKind::OtherEvent;
             }
         }
     }

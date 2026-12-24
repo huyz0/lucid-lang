@@ -435,13 +435,29 @@ impl Compiler<'_> {
             links_ast.truncate(62);
         }
         cx.pattern = true;
-        let events = parts.iter().map(|p| self.event(cx, p)).collect();
+        let mut event = |e: &ast::Expr| {
+            // Names in a condition, as in `[last step is A receives Hi(n: k)
+            // and x > k]`, are only for that condition.
+            let condition = matches!(e.kind, ExprKind::List(_));
+            if condition {
+                cx.push();
+            }
+            cx.event = !condition;
+            let out = self.event(cx, e);
+            cx.event = false;
+            if condition {
+                cx.pop();
+            }
+            cx.end_event();
+            out
+        };
+        let events = parts.iter().map(|p| event(p)).collect();
         let links = links_ast
             .iter()
             .map(|k| match k {
                 SeqKind::Then => Link::Then,
                 SeqKind::Immediately => Link::Immediately,
-                SeqKind::Without(w) => Link::Without(self.event(cx, w)),
+                SeqKind::Without(w) => Link::Without(event(w)),
             })
             .collect();
         cx.pattern = false;

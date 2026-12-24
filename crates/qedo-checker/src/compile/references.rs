@@ -26,6 +26,12 @@ struct Index {
     literals: HashSet<String>,
     /// Inside `enabled`, where names in patterns are values.
     asks: bool,
+    /// Inside the message of `A receives M` or `A sends M`.
+    message: bool,
+    /// The name `p` of the event around this message, `A[p] receives M`.
+    copy: Option<String>,
+    /// Inside the event of a monitor's `on`.
+    on: bool,
     locals: Vec<Id>,
     owner: String,
     unknown: HashSet<String>,
@@ -260,10 +266,68 @@ impl Index {
         }
         self.hit(self.get(&self.owner, n).or_else(|| self.get("", n)), n)
     }
+    /// The actor and the name in `A[p]`.
+    fn copy_of<'e>(&self, cx: &Cx, e: &'e Expr) -> Option<(&'e Expr, &'e Ident)> {
+        let ExprKind::Index { base, index } = &e.kind else {
+            return None;
+        };
+        let ExprKind::Name(i) = &index.kind else {
+            return None;
+        };
+        let (b, kind) = match &base.kind {
+            // A monitor's own variable hides an actor.
+            ExprKind::Name(b) if self.owner.is_empty() || self.get(&self.owner, b).is_none() => {
+                (b, "actor")
+            }
+            // What a module has is not known here: `Lock.A[p]`.
+            ExprKind::Field { base, .. } => match &base.kind {
+                ExprKind::Name(b) => (b, "module"),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let is = self.symbols[self.get("", b)?].kind == kind;
+        (is && cx.lookup(&b.name).is_none()).then_some((base, i))
+    }
+    /// The actor of an event. In `A[p]`, an unknown `p` is set by the event.
+    fn who(&mut self, cx: &mut Cx, e: &Expr) -> Ty {
+        if let Some((actor, n)) = self.copy_of(cx, e) {
+            let known = cx.lookup(&n.name).is_some()
+                // `on A[p]` sets a new name, also where a variable has it.
+                || !self.on && self.get(&self.owner, n).is_some()
+                || self.get("", n).is_some()
+                // `red` of `const Names = {red, green}` is only known here.
+                || self.literals.contains(&n.name);
+            if !self.asks && !known {
+                self.bind(cx, n, None, BindKind::Step);
+                return self.expr(cx, actor);
+            }
+        }
+        self.expr(cx, e)
+    }
+    /// `A.Step` or `A[p].Step` as an event, or any other event.
+    fn event(&mut self, cx: &mut Cx, e: &Expr) {
+        match &e.kind {
+            ExprKind::Field { base, field } => {
+                let t = self.who(cx, base);
+                self.capture(cx, field, t.clone());
+                self.member(t, field);
+            }
+            _ => drop(self.expr(cx, e)),
+        }
+    }
     fn pattern(&mut self, cx: &mut Cx, e: &Expr, t: Ty) {
         match &e.kind {
             ExprKind::Name(n) if n.name == "_" => {}
             ExprKind::Name(_) if self.asks => drop(self.expr(cx, e)),
+            // The message is compared with the value of `v` in `for each v`.
+            ExprKind::Name(n)
+                if self.message
+                    && (matches!(cx.lookup(&n.name), Some(Bind::Local(_, BindKind::Scoped)))
+                        || self.copy.as_ref() == Some(&n.name)) =>
+            {
+                drop(self.name(cx, n))
+            }
             ExprKind::Name(n) if !self.literals.contains(&n.name) => {
                 // Capture the surrounding scope before the pattern introduces a binding.
                 self.capture(cx, n, None);
@@ -395,13 +459,23 @@ impl Index {
                 self.expr(cx, operand);
                 self.asks = asks;
             }
-            E::Unary { operand, .. }
-            | E::LastStep(operand)
-            | E::Expired(operand)
-            | E::IsDone(operand) => {
+            E::LastStep(event) => self.event(cx, event),
+            E::Unary { operand, .. } | E::Expired(operand) | E::IsDone(operand) => {
                 self.expr(cx, operand);
             }
-            E::Binary { lhs, rhs, .. } | E::Seq { lhs, rhs, .. } => {
+            E::Seq { kind, lhs, rhs } => {
+                let without = match kind {
+                    SeqKind::Without(w) => Some(&**w),
+                    _ => None,
+                };
+                // Names in one event are not for the others.
+                for event in [Some(&**lhs), without, Some(&**rhs)].into_iter().flatten() {
+                    cx.push();
+                    self.event(cx, event);
+                    cx.pop();
+                }
+            }
+            E::Binary { lhs, rhs, .. } => {
                 let t = self.expr(cx, lhs);
                 if matches!(
                     e.kind,
@@ -413,13 +487,6 @@ impl Index {
                     self.expect_at(rhs, t);
                 }
                 self.expr(cx, rhs);
-                if let E::Seq {
-                    kind: SeqKind::Without(w),
-                    ..
-                } = &e.kind
-                {
-                    self.expr(cx, w);
-                }
             }
             E::Cond {
                 then,
@@ -446,8 +513,12 @@ impl Index {
             E::Message {
                 subject, message, ..
             } => {
-                self.expr(cx, subject);
+                self.who(cx, subject);
+                let copy = self.copy_of(cx, subject).map(|(_, n)| n.name.clone());
+                let copy = std::mem::replace(&mut self.copy, copy);
+                let was = std::mem::replace(&mut self.message, true);
                 self.pattern(cx, message, None);
+                (self.message, self.copy) = (was, copy);
             }
             E::EmptyBraces | E::Int(_) | E::Bool(_) | E::None | E::Str(_) => {}
         }
@@ -604,7 +675,9 @@ impl Index {
             self.expr(cx, c);
             self.pattern(cx, &h.event, None);
         } else {
-            self.expr(cx, &h.event);
+            self.on = true;
+            self.event(cx, &h.event);
+            self.on = false;
         }
         self.block(cx, &h.body);
         cx.pop();
@@ -615,11 +688,11 @@ impl Index {
             I::Model(_) => {}
             I::Const { value, .. }
             | I::Expect { formula: value, .. }
-            | I::Scenario { pattern: value, .. }
             | I::DoneWhen(value)
             | I::Assume(value) => {
                 self.expr(cx, value);
             }
+            I::Scenario { pattern, .. } => self.event(cx, pattern),
             I::Type { def, .. } => match def {
                 TypeDef::Alias(t) => self.ty(cx, t),
                 TypeDef::Record(fs) => {
@@ -689,6 +762,7 @@ impl Index {
             I::Monitor(m) => {
                 self.owner = format!("#{}", m.name.span.start);
                 for member in &m.items {
+                    cx.push();
                     match member {
                         MonitorItem::Var(v) => self.var(cx, v),
                         MonitorItem::Handler(h) => self.handler(cx, h),
@@ -696,6 +770,7 @@ impl Index {
                             self.expr(cx, e);
                         }
                     }
+                    cx.pop();
                 }
                 self.owner.clear();
             }

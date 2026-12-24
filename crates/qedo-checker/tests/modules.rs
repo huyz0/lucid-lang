@@ -249,9 +249,9 @@ monitor \"never asked\":
     on Client[c] sends 1:
         last = c
     assert last == 0 or last == 2, \"asked\"
-expect \"once\": never (Client[a] sends 1 then Client[a] sends 1)
+expect \"once\": never (Client[a] sends 1 then Client[b] sends 1)
 ",
-        "const c = 1\nconst a = 2",
+        "const c = 1\nconst a = 2\nconst b = 2",
         &["never asked: asked", "once"],
     ),
     // Types do not see local names.
@@ -365,7 +365,7 @@ fn a_name_means_the_same_in_a_module() {
     let module = module.replace("last == n", "last == 3 - n");
     let src = format!("use \"m.qed\" as M\n{end}");
     let report = &check_with(&src, &options(&[("m.qed", &module)])).unwrap()[0];
-    assert_eq!(report.result("last (M)").unwrap().binding, "n = 1");
+    assert_eq!(report.result("last (M)").unwrap().binding, "n = 2");
 }
 
 #[test]
