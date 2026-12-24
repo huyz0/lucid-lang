@@ -316,3 +316,44 @@ fn a_new_sweep_forgets_older_checkpoints() {
     assert_eq!(without_resume_note(&r), render(&new, &Options::default()));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Random runs use no files, so they leave those of another run alone.
+#[test]
+fn random_runs_keep_the_checkpoints_of_a_sweep() {
+    let hour = Duration::from_secs(3600);
+    let dir = temp_dir("sweep-random");
+    let whole = render(SWEEP, &disk(&dir, false, hour));
+    let random = Options {
+        engine: Some(qedo_checker::ir::Engine::Simulate),
+        ..disk(&dir, false, hour)
+    };
+    render(SWEEP, &random);
+    let r = render(SWEEP, &disk(&dir, true, hour));
+    assert_eq!(without_resume_note(&r), whole);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// While a sweep runs, no other run touches the files of any of its models.
+#[test]
+fn a_sweep_in_use_is_left_alone() {
+    let hour = Duration::from_secs(3600);
+    let dir = temp_dir("sweep-busy");
+    render(SWEEP, &disk(&dir, false, hour));
+    let saved =
+        || [1, 2].map(|k| std::fs::read(dir.join(format!("model-{k}/checkpoint.bin"))).ok());
+    let before = saved();
+    let other = SWEEP.replace("0..5", "0..6");
+    let claim = qedo_checker::disk::claim(&dir).unwrap();
+    for resume in [false, true] {
+        let r = render(&other, &disk(&dir, resume, hour));
+        assert_eq!(r.matches("another run is using").count(), 2, "{r}");
+    }
+    assert_eq!(saved(), before);
+    drop(claim);
+    // The same for a run that uses the files of one model only.
+    let _claim = qedo_checker::disk::claim(&dir.join("model-2")).unwrap();
+    let r = render(&other, &disk(&dir, false, hour));
+    assert_eq!(r.matches("another run is using").count(), 1, "{r}");
+    assert_eq!(saved()[1], before[1]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

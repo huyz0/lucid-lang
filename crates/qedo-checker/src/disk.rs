@@ -151,7 +151,8 @@ pub fn claim(dir: &Path) -> std::io::Result<Claim> {
         .open(dir.join("lock"))?;
     match file.try_lock() {
         Err(std::fs::TryLockError::WouldBlock) => {
-            Err(std::io::Error::other("another run is using this directory"))
+            let why = "another run is using this directory";
+            Err(std::io::Error::new(std::io::ErrorKind::ResourceBusy, why))
         }
         _ => Ok(Claim(file)),
     }

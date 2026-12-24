@@ -75,11 +75,35 @@ pub fn check_with(src: &str, opts: &explore::Options) -> Result<Vec<Report>, Vec
         _ => d.dir.join(format!("model-{}", k + 1)),
     };
     #[cfg(unix)]
-    if let Some(d) = opts.disk.as_ref().filter(|d| !d.resume) {
-        // This run may end before it reaches every model. Resuming it must
-        // not find what an older run left for the others.
-        (0..n).for_each(|k| disk::forget(&folder(d, k)));
-    }
+    let _claim = match &opts.disk {
+        // Random runs keep nothing on disk.
+        Some(d)
+            if n > 1
+                && models
+                    .iter()
+                    .any(|m| opts.engine.unwrap_or(m.settings.engine) != ir::Engine::Simulate) =>
+        {
+            if !d.resume {
+                // If this fails, each model reports it.
+                let _ = std::fs::create_dir_all(&d.dir);
+            }
+            let claim = disk::claim(&d.dir);
+            if let Err(e) = &claim {
+                if e.kind() == std::io::ErrorKind::ResourceBusy {
+                    let why = format!("cannot keep states in {}: {e}", d.dir.display());
+                    let refuse = |m| report::Report::failed(m, why.clone());
+                    return Ok(models.into_iter().map(refuse).collect());
+                }
+            }
+            if !d.resume {
+                // This run may end before it reaches every model. Resuming it
+                // must not find what an older run left for the others.
+                (0..n).for_each(|k| disk::forget(&folder(d, k)));
+            }
+            claim.ok()
+        }
+        _ => None,
+    };
     // Whether a model of this sweep continued from its checkpoint, which
     // shows that the directory belongs to the same source and settings.
     let mut resumed = false;

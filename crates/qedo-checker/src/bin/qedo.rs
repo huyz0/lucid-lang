@@ -11,8 +11,8 @@
 //!   `--max-depth` replace the model's own limits. `--skip-orders`
 //!   skips orders of steps that cannot matter. `--disk DIR` keeps
 //!   states and steps in DIR instead of memory and writes a checkpoint there
-//!   every `--checkpoint-every` (default 10m) and when the time limit
-//!   stops the search; `--resume` continues from it. The exit code is 0 when
+//!   at the start, every `--checkpoint-every` (default 10m) and when the
+//!   time limit stops the search; `--resume` continues from it. The exit code is 0 when
 //!   every property holds, 1 when one fails, 2 for a mistake in the model or
 //!   the command, and 3 when nothing failed but the check ran out of states
 //!   or time before it was finished, or did not find what a `possible` rule
