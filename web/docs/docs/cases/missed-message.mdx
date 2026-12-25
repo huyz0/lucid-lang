@@ -229,7 +229,7 @@ By hand it works too: let the server read the messages, **then** wait five secon
 <details>
 <summary>Answers</summary>
 
-1. The rule fails. A message that is sent while nobody listens never reaches the app.
+1. The rule fails. A message that is sent after the app has loaded, while nobody listens, never reaches the app.
 2. It must do all its steps again: listen, load, add. In the model, put them into a loop:
 
    ```qedo
