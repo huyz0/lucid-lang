@@ -70,6 +70,7 @@ command does not look for methods by itself here. Run `qedo bind jar.qed shelf.g
 
 **3. A [mapping file](attached-models.md).** The model and the code stay as they are. `qedo attach` writes a
 first version if methods and fields have the names of the actions and variables. Name the type with `--host` if it is not called like the model.
+For TypeScript, also name the module with `--package jar`, for a file `jar.ts`.
 If the other names differ too, write the file by hand. Run `qedo bind jar.qed --attach jar.attach.yaml`.
 
 ```yaml
@@ -103,7 +104,7 @@ Most code needs neither `state` nor `reset` nor `observe` for generated tests: s
 ### Proofs and logs
 
 The rest of this page is about generated tests. A proof needs less code but a more exact binding. The easiest way
-is annotations with [`qedo prove MODEL --lower`](native-annotations.md#proofs-from-compiler-output):
+is annotations with [`qedo prove MODEL --lower --action ACTION`](native-annotations.md#proofs-from-compiler-output):
 
 - Every variable needs a field, not a getter, with exactly its name or the name in `@field`. None can be ignored.
 - The name of the model must be one word, and the model must not take in others with `use`.
