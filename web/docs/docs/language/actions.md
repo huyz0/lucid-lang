@@ -209,7 +209,7 @@ The name `f` lasts until the end of the step. If the `pick` stands in an indente
 
 ### Some choices more often: `weighted` {#weighted}
 
-A normal check tries every choice, so no choice comes more often than another. Only [random stories](../checking.md#simulate) throw a die, and the die is fair. With `weighted`, you make some sides heavier:
+A normal check tries every choice, so no choice comes more often than another. Only [random stories](../checking.md#simulate) throw a die. It has one side for each step that can happen next, and all sides are equally likely. With `weighted`, you make some sides heavier:
 
 ```qedo
 type Snack = cookie | carrot
@@ -237,7 +237,7 @@ check:
 Incomplete: a simulation follows only some runs. Each failure shown is real; a pass is not a proof.
 ```
 
-Here Qedo takes `cookie` nine times as often as `carrot`. So a few of the 1000 stories have thirty cookies in a row. With a fair die, nearly no story would come so far.
+Here Qedo takes `cookie` nine times as often as `carrot`. So a few of the 1000 stories have thirty cookies in a row. Without the weights, nearly no story would come so far.
 
 - A weight is a whole number from 1. A value without a weight has the weight 1.
 - The weights stand in a [map](types.md#map), which can also be a `const`. They are the same in every step, so they can’t use a variable.
