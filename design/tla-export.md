@@ -87,9 +87,9 @@ configuration to be sure.
 
 TLA+ has no way to say `always possible`, `next` or `until`. The command names
 these rules and leaves them out. It does the same with rules that use
-`enabled` or look into a channel (`len(net) < 2`), which
-have no translation yet, and with rules that use a name from `last step is`
-outside of it, as in `last step is A receives Hi(n: k) implies x == k`. A model
+`enabled`, which has no translation yet, and with rules that use a name from
+`last step is` outside of it, as in `last step is A receives Hi(n: k) implies
+x == k`. A model
 with a step that has no translation is refused, with the line (and the file,
 for a part of the model that comes from another one) or the name of the
 variable. That happens for a variable whose type is a constant set that mixes

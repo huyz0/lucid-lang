@@ -773,7 +773,74 @@ impl Writer<'_> {
                 body,
             } => self.fold(*result, first, (binds, domain, filter.as_deref()), body, cx)?,
             K::Enabled(_) => return fail("`enabled` is not supported yet"),
-            K::Queue(..) => return fail("a rule that looks into a channel is not supported yet"),
+            K::Queue(..) => {
+                let queue = self.queue_of(e, cx)?;
+                match (self.is_bag(e), queue.ty.clone()) {
+                    // Those who need to know how often a message waits ask
+                    // `bag` first.
+                    (true, Ty::List(t, _)) => {
+                        X::tight(format!("BagToSet({})", queue.s), Ty::Set(t))
+                    }
+                    _ => queue,
+                }
+            }
+        })
+    }
+
+    /// Whether `e` is a channel whose messages have no order. The compiler
+    /// lets it stand only where a collection is asked for its members, itself
+    /// or in a `was`.
+    fn is_bag(&self, e: &E) -> bool {
+        match &e.k {
+            K::Was(e) => self.is_bag(e),
+            K::Queue(c, _) => {
+                let base = self.m.channels[*c as usize].base;
+                self.vars[self.slots[base as usize].0].bag
+            }
+            _ => false,
+        }
+    }
+
+    /// The bag of the messages, if `e` is a channel without an order.
+    fn bag(&mut self, e: &E, cx: &mut Cx) -> R<Option<X>> {
+        match &e.k {
+            _ if !self.is_bag(e) => Ok(None),
+            K::Was(e) => {
+                let before = cx.view.before();
+                let view = std::mem::replace(&mut cx.view, before);
+                let bag = self.bag(e, cx);
+                cx.view = view;
+                bag
+            }
+            _ => self.queue_of(e, cx).map(Some),
+        }
+    }
+
+    /// The variable for the channel or queue `e`: a sequence, or a bag.
+    fn queue_of(&mut self, e: &E, cx: &mut Cx) -> R<X> {
+        let K::Queue(c, copy) = &e.k else {
+            unreachable!("only a channel has messages");
+        };
+        let ch = &self.m.channels[*c as usize];
+        let (base, per) = (ch.base, ch.per);
+        let (var, _) = self.slots[base as usize];
+        let who = match (copy, per) {
+            (Some(i), Some(a)) => {
+                let i = self.expr(i, cx, None)?;
+                Some((
+                    self.copy_at(a, i, e.span)?,
+                    self.m.actors[a as usize].single,
+                ))
+            }
+            _ => None,
+        };
+        let key = who.as_ref().filter(|(_, single)| !single);
+        let key = key.map(|(who, _)| who.s.as_str());
+        let queue = self.read(var, key, cx.view.cur, &cx.view.changes);
+        // Without copies nothing else would notice a wrong one.
+        Ok(match &who {
+            Some((who, true)) => self.if_there(who, queue),
+            _ => queue,
         })
     }
 
@@ -1026,7 +1093,8 @@ impl Writer<'_> {
                     // Keys, in a set or of a map, have the copies too, but not
                     // the reverse.
                     let copy = matches!(present(&x.ty), Ty::Actor { .. });
-                    let top = copy || matches!(kind, Some(Ty::List(..)));
+                    let list = matches!(kind, Some(Ty::List(..))) || self.is_bag(b);
+                    let top = copy || list;
                     self.joined_in(&x.ty, t, top, span)?;
                 }
                 match kind {
@@ -1292,7 +1360,11 @@ impl Writer<'_> {
         domain: &E,
         cx: &mut Cx,
     ) -> R<(String, String, String, Ty)> {
-        let d = self.expr(domain, cx, None)?;
+        let bag = self.bag(domain, cx)?;
+        let d = match bag.clone() {
+            Some(bag) => bag,
+            None => self.expr(domain, cx, None)?,
+        };
         let kind = types::plain(self.m, &d.ty);
         let count = count(kind.as_ref().map(present), binds.len());
         let (names, set, lets) = match kind.as_ref().map(present) {
@@ -1302,10 +1374,17 @@ impl Writer<'_> {
                 for l in binds {
                     let i = self.binder_around(cx, "i", &d.s);
                     let x = self.bind_around(cx, *l, (**t).clone(), &d.s);
-                    lets += &format!("{x} == {}[{i}] ", d.atom());
+                    lets += &match bag {
+                        Some(_) => format!("{x} == {i}[1] "),
+                        None => format!("{x} == {}[{i}] ", d.atom()),
+                    };
                     names.push(i);
                 }
-                (names, format!("DOMAIN {}", d.atom()), lets + "IN ")
+                let set = match bag {
+                    Some(_) => format!("{}({})", self.helper(Helper::Copies), d.s),
+                    None => format!("DOMAIN {}", d.atom()),
+                };
+                (names, set, lets + "IN ")
             }
             _ => {
                 let (set, ty) = self.as_set(&d, domain.span)?;
@@ -1669,6 +1748,12 @@ impl Writer<'_> {
     ) -> R<X> {
         use Builtin::*;
         let unclear = || super::Why::new(span, "it is not clear what kind of collection this is");
+        if let (Len, [e]) = (b, args) {
+            if let Some(bag) = self.bag(e, cx)? {
+                let most = count(Some(&bag.ty), 1);
+                return Ok(X::tight(format!("BagCardinality({})", bag.s), most));
+            }
+        }
         let xs = self.exprs(args, cx)?;
         let x = &xs[0];
         let kind = types::plain(self.m, &x.ty);

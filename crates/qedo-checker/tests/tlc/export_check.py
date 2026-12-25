@@ -48,12 +48,10 @@ ANSWERS = re.compile(
 # Models that need something without a translation yet. Each has to be refused,
 # or leave out rules, for just this reason. No other model may.
 LATER = {
-    "channels_in_rules.qed": {"a rule that looks into a channel"},
     "enabled.qed": {"`enabled`"},
     "enabled_init.qed": {"`enabled`"},
     "enabled_int.qed": {"`enabled`"},
     "enabled_names.qed": {"`enabled`"},
-    "names_like_channels.qed": {"a rule that looks into a channel"},
     "spanning_tree.qed": {"`enabled`"},
 }
 

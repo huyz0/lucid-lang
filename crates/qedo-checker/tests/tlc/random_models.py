@@ -88,6 +88,8 @@ class Model:
         self.shared, self.shared_defs = [], []
         self.current, self.own, self.own_defs = None, [], []
         self.inside = 0
+        # Only rules and what belongs to them may look into a channel.
+        self.looks = False
         self.build()
 
     # Choosing.
@@ -328,6 +330,8 @@ class Model:
         return t.text
 
     def number(self, scope, d):
+        if d > 0 and self.looks and self.channels and self.often(12):
+            return self.how_many(scope, d - 1)
         have = self.reading(scope, numeric)
         if d <= 0 or self.often(25):
             return self.one(have) if have and self.often(75) else str(self.one([0, 1, 2, 3, -1]))
@@ -477,6 +481,8 @@ class Model:
 
     def bool(self, scope, d):
         """A condition, tried again when it compares a thing with itself."""
+        if d > 0 and self.looks and self.channels and self.often(25):
+            return self.about_messages(scope, d - 1)
         for _ in range(4):
             text = self.condition(scope, d)
             sides = text.strip("()").split(" ")
@@ -707,6 +713,35 @@ class Model:
         if not fields:
             return name
         return self.fields(name, fields, lambda u: self.expr(u, scope, 1), "()")
+
+    def waiting(self, scope, d):
+        """The messages in a channel."""
+        c = self.one(self.channels)
+        return c["name"] + (f"[{self.expr(c['per'], scope, d)}]" if c["per"] else "")
+
+    def about_messages(self, scope, d):
+        """A condition on the messages in a channel, in any order."""
+        c, m = self.waiting(scope, 0), self.local("m", scope)
+        inner = scope.plus(m, self.union)
+        r = self.r.random()
+        if r < 0.3:
+            return f"({self.message(scope)} {self.one(['in', 'not in'])} {c})"
+        if r < 0.65:
+            where = f" where {self.bool(inner, 0)}" if self.often(30) else ""
+            return f"({self.one(['all', 'some'])} {m} in {c}{where}: {self.bool(inner, d)})"
+        if r < 0.8:
+            return f"({{{m} for {m} in {c}}} == {{{self.message(scope)}}})"
+        return f"({self.how_many(scope, d)} {self.one(['<', '==', '>'])} {self.one([0, 1, 2])})"
+
+    def how_many(self, scope, d):
+        c, m = self.waiting(scope, 0), self.local("m", scope)
+        inner = scope.plus(m, self.union)
+        r = self.r.random()
+        if r < 0.4:
+            return f"len({c})"
+        if r < 0.7:
+            return f"(count {m} in {c}: {self.bool(inner, d)})"
+        return f"(sum {m} in {c}: {self.number(inner, d)})"
 
     def send(self, i, scope):
         c = self.one(self.channels)
@@ -957,6 +992,7 @@ class Model:
             self.actor(a, scope)
         if self.often(8):
             self.line(0, f"assume {self.condition(scope, 1)}")
+        self.looks = True
         if self.often(15):
             self.line(0, f"done when {self.bool(scope, 1)}")
         if self.live:

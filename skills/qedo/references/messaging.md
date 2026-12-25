@@ -36,7 +36,7 @@ channel net2: Msg max 2 (lossy, reorder)     # options, comma-separated
 
 Use `_` for a field you do not care about: `on Data(n: _) from net:`. A handler may start with `when` guards like an action. Steps cannot read a channel (`when len(net) == 0` is an error); keep a counter variable if a step needs one.
 
-Rules (`expect`, `def`, `done when`) and monitors can read a channel as the list of its waiting messages, the next one first: `always len(net) <= 1`, `never Ping in inbox[c]`, `net == [] or net[0] == Ping`. On a `reorder` channel only `in`, `len`, `all`, `some`, `count` and `sum` work, since the messages have no order.
+Rules (`expect`, `def`, `done when`) and monitors can read a channel as the list of its waiting messages, the next one first: `always len(net) <= 1`, `never Ping in inbox[c]`, `net == [] or net[0] == Ping`. On a `reorder` channel only `in`, `len`, `all`, `some`, `count`, `sum` and set comprehensions work, since the messages have no order.
 
 Unmatched head message on a FIFO channel: nothing can take it, so the channel is stuck. That shows up as a deadlock or a liveness failure. Add a handler, `ignore`, or `reorder`. (`defer` is not supported yet.)
 
