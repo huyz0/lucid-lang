@@ -78,7 +78,7 @@ Jar: 1 run checked, all conform to the model
 
 If your logger writes plain text and no JSON, put the whole object into the line: `15:00 [main] INFO {"qedo":{…}}`.
 
-**Watch out:** the object must be real JSON. A line that was cut off isn’t, and a number that is `NaN`, which Python writes, isn’t either. Qedo can’t read such a line. If it still finds `"qedo":` there, it goes on without the event and tells you:
+**Watch out:** the object must be real JSON. A line that was cut off isn’t, and a number that is `NaN`, which Python writes, isn’t either. Qedo can’t read such a line. If it still finds `"qedo":{` there, it goes on without the event and tells you:
 
 ```json title="broken.log"
 {"qedo":{"init":true,"state":{"cookies":3}}}
