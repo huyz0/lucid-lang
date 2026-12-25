@@ -146,7 +146,7 @@ the same test adapters as source bindings. Use `qedo prove` for supported
 sequential methods or `qedo instrument` for a separate trace build. To
 exercise a disposable HTTP service, [run generated cases against its API](design/attached-models.md#external-http-services).
 
-For Java, Kotlin, Go, Rust and TypeScript, [source bindings](design/implementation-bindings.md)
+For Java, Kotlin, Go, Rust and TypeScript, [source bindings](design/bindings.md)
 generate typed adapters from `// @qedo.` comments. Run `qedo tests --negative` with
 these adapters to check that disabled actions refuse without changing state.
 [Regenerate the adapters of the examples](examples/bind-bank.sh) from the repository root.

@@ -47,9 +47,9 @@ const reasons = [
   ],
   [
     "No changes to your code",
-    "Bind a model to existing methods from the model itself or from a separate file. Generated tests may need a small test fixture.",
-    "/docs/attached-models/",
-    "Attach a model",
+    "Bind a model to existing methods from the model itself or from a separate file. Most classes and structs work as they are. Others need a small wrapper in the tests.",
+    "/docs/bindings/",
+    "What your code needs",
   ],
   [
     "Or start from your code",

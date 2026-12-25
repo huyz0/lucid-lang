@@ -1,5 +1,9 @@
 # Native annotations
 
+An annotation is a line in a model that starts with `@` and says where the real code is. It changes
+nothing about the model. The lesson [Bind your code](https://huyz0.github.io/qedo/docs/connect/bind/)
+shows the first ones, and [Bindings](bindings.md) says what the code may look like.
+
 ## Delivery plan
 
 Each row is a separate bounded goal and PR. For each phase, run focused tests,
@@ -36,18 +40,21 @@ actor Teller count 2:
         balance -= 10
 ```
 
-Put annotations before a declaration at its indentation. Arguments are quoted
-strings. Each annotation occupies a logical line. Only locations may repeat.
-`@location` accepts a path, a package, a path with a package, or a service URL.
-`@bind` takes a name or a file and name. Both apply to models, actors and
-actions. `@reset` and `@observe` take one method or endpoint on a model or
-actor. `@field` takes a variable's implementation name. `@commit` names the
-commit point of an action. `@ignore` takes no arguments and stands alone on
-an actor, variable or action. It never removes behavior from model checking.
+| Annotation | Before | What it says |
+| --- | --- | --- |
+| `@location("src")`, `@location(package="bank")`, `@location("src", package="bank")` | model, actor, action | Where the code is: a path, a package, or a path with a package |
+| `@location(url="http://localhost:8080")` | model | The URL of a service, for [`qedo service`](#verification-without-application-edits) |
+| `@bind("Bank")`, `@bind("Alt.kt", "Alt.debit")` | model, actor, action | The type or the method, alone or with its file |
+| `@field("available")` | variable | The field or getter that holds the variable. A proof needs the field. |
+| `@ignore` | variable, actor, action | Leave it out of the comparison with the code. `qedo check` still sees it. `qedo bind` needs a method for every action, so there it works for variables only. `qedo prove`, `qedo instrument` and `qedo service` need every variable. |
+| `@reset("set")` | model, actor | The method or endpoint that sets the state. For a service only before the model. |
+| `@observe("balances")` | model, actor | The method or endpoint that returns the state. For a service only before the model. |
+| `@commit("return")` | action | Where the step happens. `"return"` is the only choice, and the default. |
 
-The core parser stores annotations by declaration start offset. Annotations
-have their own spans, so declaration and expression diagnostics keep their
-existing locations. Parsing and model checking do not load implementations.
+Put an annotation on a line of its own before the declaration, with the same indentation.
+Arguments are quoted strings. Only `@location` may repeat, and `@ignore` stands alone.
+
+`qedo check` never reads the code, so it works where the code is missing.
 
 ## Finding local sources
 
@@ -120,9 +127,9 @@ qedo instrument examples/native-bank.qed --impl Bank --action Teller.transfer --
 
 Generated adapters require a single host and complete action mappings. Without
 a method for reset or observation, the adapter
-[reads the fields of the type](implementation-bindings.md#state), by their `@field` names,
+[reads the fields of the type](bindings.md#state), by their `@field` names,
 and leaves out variables with `@ignore`. The parameters of reset and the values of an
-observation follow the order of the variables in the model. The [results of the methods](implementation-bindings.md#refusals)
+observation follow the order of the variables in the model. The [results of the methods](bindings.md#refusals)
 say whether the code refused. Field aliases identify direct fields for sequential
 proofs and trace emission, and JSON keys for services. Proofs and staged
 instrumentation select one action and use the existing direct-field
@@ -156,9 +163,6 @@ var waiting: 0..LIMIT = 0
 action take(k: 0..LIMIT):
     when waiting == 0 and n + k <= LIMIT
     n += k
-
-check:
-    LIMIT in 1..3
 ```
 
 ```sh
@@ -217,7 +221,7 @@ implementation files.
 For example, in Neovim with the built-in LSP client, add this to init.lua.
 
 ```lua
-vim.filetype.add({ extension = { qedo = "qedo" } })
+vim.filetype.add({ extension = { qed = "qedo" } })
 vim.api.nvim_create_autocmd("FileType", {
   pattern = "qedo",
   callback = function()
@@ -233,14 +237,14 @@ vim.api.nvim_create_autocmd("FileType", {
 For Helix, add these entries to languages.toml.
 
 ```toml
-[language-server.qed]
+[language-server.qedo]
 command = "qedo"
 args = ["lsp"]
 
 [[language]]
 name = "qedo"
 scope = "source.qed"
-file-types = ["qedo"]
+file-types = ["qed"]
 roots = [".git"]
 comment-token = "#"
 language-servers = ["qedo"]

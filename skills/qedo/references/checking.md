@@ -39,7 +39,7 @@ Checking "Two transfers"
   ✓ "both transfers can finish" holds; it is reached in 6 steps:
   ✓ no runtime errors
   ✓ no deadlock
-26 reachable states, 30 steps, longest shortest path 6.
+15 reachable states, 18 steps, longest shortest path 6.
 ```
 
 - Each numbered line is one atomic step: who ran what, then only the variables that changed. Message steps read `Server received Request(…), sent Reply(…)`; faults and time read `Server crashes`, `lose a message from net`, `time passes`.
