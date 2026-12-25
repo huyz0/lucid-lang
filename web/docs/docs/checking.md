@@ -481,6 +481,7 @@ Incomplete: a simulation follows only some runs. Each failure shown is real; a p
 
 - `runs 100` says how many stories.
 - `seed 1` is where the dice begin. With the same number, you get the same stories again.
+- Every value of a `pick` is as likely as the others. With [`weighted`](language/actions.md#weighted), a `pick` takes some values more often.
 
 ### A variable that only takes notes: `ignore` {#ignore}
 
