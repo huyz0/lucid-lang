@@ -82,6 +82,8 @@ pub(crate) struct Parser<'a> {
     depth: u32,
     /// Operators seen in the current line, limited by [`MAX_CHAIN`].
     chained: u32,
+    /// Whether the file has a `def next(…)`.
+    defines_next: bool,
 }
 
 /// How deeply expressions and blocks may nest. Deeper input is reported as an
@@ -95,7 +97,13 @@ pub(crate) const MAX_CHAIN: u32 = 1000;
 impl<'a> Parser<'a> {
     fn new(src: &'a str) -> Self {
         let (tokens, diags) = lexer::lex(src);
+        let defines_next = tokens.windows(3).any(|t| {
+            let kinds = [t[0].kind, t[1].kind, t[2].kind];
+            kinds == [TokenKind::Def, TokenKind::Ident, TokenKind::LParen]
+                && &src[t[1].span.range()] == "next"
+        });
         Parser {
+            defines_next,
             annotations: Default::default(),
             src,
             tokens,
@@ -126,6 +134,12 @@ impl<'a> Parser<'a> {
     fn nth_text(&self, n: usize) -> &'a str {
         let i = (self.pos + n).min(self.tokens.len() - 1);
         &self.src[self.tokens[i].span.range()]
+    }
+
+    /// Whether no space comes before the token `n` places on.
+    fn nth_touches(&self, n: usize) -> bool {
+        let i = (self.pos + n).min(self.tokens.len() - 1);
+        i > 0 && self.tokens[i - 1].span.end == self.tokens[i].span.start
     }
 
     pub(crate) fn text(&self) -> &'a str {

@@ -187,7 +187,7 @@ pick possible process receive scenario send set some spawn stop then true type
 until use var view was when where
 ```
 
-Words such as `count`, `max`, `next`, `start`, `timer` and `group` have a meaning in some places only, and can be names.
+Words such as `count`, `max`, `next`, `start`, `timer` and `group` have a meaning in some places only, and can be names. In a file with a `def next(…)`, `next(x)` calls it and `next (x == 1)`, with a space, is about the next step.
 
 ## Not supported yet
 
