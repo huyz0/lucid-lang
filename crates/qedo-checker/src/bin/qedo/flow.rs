@@ -118,7 +118,9 @@ fn builtin(ext: &str, source: &Path) -> Result<Command, String> {
         "go" => {
             let mut c = Command::new("go");
             c.args(["env", "GOVERSION", "GOROOT", "GOHOSTOS", "GOHOSTARCH"]);
-            c.current_dir(source.parent().unwrap_or(Path::new(".")));
+            // Go looks above `PWD` for a go.mod, which can be a link to the folder.
+            let folder = source.parent().unwrap_or(Path::new("."));
+            c.current_dir(folder).env("PWD", folder);
             let answer = output(&mut c)?;
             let [_, root, os, arch] = answer.lines().collect::<Vec<_>>()[..] else {
                 return Err(format!("go env: unexpected answer {answer:?}"));

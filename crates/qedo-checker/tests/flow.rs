@@ -295,7 +295,7 @@ fn the_built_in_go_translator_is_built_once_from_the_embedded_source() {
     // `go env GOVERSION …` in the folder of the code and `go build … -o <tool> .`
     dir.script(
         "bin/go",
-        r#"if [ "$*" = "env GOVERSION GOROOT GOHOSTOS GOHOSTARCH" ] && [ -f acc.go ]; then
+        r#"if [ "$*" = "env GOVERSION GOROOT GOHOSTOS GOHOSTARCH" ] && [ "$PWD" = "$CODE_DIR" ]; then
     printf '%s\n' "${CODE:-go1.30.1}" "$ROOT/${GOROOT:-${CODE:-.}}" linux riscv64
     exit
 fi
@@ -311,6 +311,7 @@ chmod +x "$4""#,
         c.env("PATH", dir.search())
             .env("LOG", &log)
             .env("ROOT", dir.path(""))
+            .env("CODE_DIR", &dir.0)
             .envs([("GOOS", "plan9"), ("GOARCH", "arm"), ("GOWORK", "work")])
             .env("GO111MODULE", "off");
         c
@@ -323,6 +324,18 @@ chmod +x "$4""#,
     );
     assert!(text.contains(PROVED), "{text}");
     assert!(!run(&mut prove(), 0).contains("building"));
+    assert_eq!(builds(), 1);
+    // The folder of the code counts, not the way or the link to it.
+    use std::os::unix::fs::symlink;
+    let [link, other] = ["link", "other"].map(|name| dir.path(name));
+    symlink(&dir.0, &link).unwrap();
+    fs::create_dir(&other).unwrap();
+    for file in ["acc.qed", "acc.go", "right.json"] {
+        symlink(dir.path(file), other.join(file)).unwrap();
+    }
+    for from in [link, other] {
+        run(prove().current_dir(&from).env("PWD", &from), 0);
+    }
     assert_eq!(builds(), 1);
 
     let built = |base: &Path| {
