@@ -15,7 +15,7 @@ use crate::ir::*;
 use crate::ty::Ty;
 use crate::value::{Names, Sym, Value};
 use qedo_core::ast::{self, ExprKind, ItemKind, Multiplicity, TypeDef, TypeKind};
-use qedo_core::modules::can_list;
+use qedo_core::modules::{can_list, Sources};
 use qedo_core::{Diagnostic, LineIndex, Span};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
@@ -116,6 +116,7 @@ impl Model {
             refined: vec![],
             constants: HashSet::new(),
             symmetry: None,
+            sources: Default::default(),
         }
     }
 
@@ -151,10 +152,15 @@ pub fn compile(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
 /// Like `compile`, but what comes from a module keeps its place there, which
 /// `ast::Model::place` understands.
 pub fn compile_unplaced(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnostic>> {
-    compile_all(src, model).map_err(|errors| {
+    let mut models = compile_all(src, model).map_err(|errors| {
         let placed = errors.into_iter().map(|e| model.place(e));
-        placed.collect()
-    })
+        placed.collect::<Vec<_>>()
+    })?;
+    let sources = Arc::new(Sources::new(src, model));
+    for m in &mut models {
+        m.sources = sources.clone();
+    }
+    Ok(models)
 }
 
 fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnostic>> {

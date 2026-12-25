@@ -5,4 +5,6 @@ Checking "Deadlock"
     1. IncX: x = 1
     2. IncX: x = 2
     no step is possible here, and this is not a finished state
+      IncX waits for `x < 2` (line 8), but x = 2 since step 2 (IncX)
+      IncY waits for `x == 1` (line 12), but x = 2 since step 2 (IncX)
 7 reachable states, 6 steps, longest shortest path 4.

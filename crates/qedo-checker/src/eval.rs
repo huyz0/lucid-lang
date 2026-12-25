@@ -898,18 +898,8 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             actor_index(env, *a, &i, span)
         }
         K::Queue(c, copy) => {
-            let ch = &env.m.channels[*c as usize];
-            let copy = match (copy, ch.per) {
-                (Some(i), Some(a)) => {
-                    let i = eval(env, i, frame)?;
-                    match actor_index(env, a, &i, span)? {
-                        Value::Actor(_, c) => c,
-                        _ => unreachable!("actor_index returns a copy"),
-                    }
-                }
-                _ => 0,
-            };
-            read(env, (ch.base + copy) as usize, span)
+            let slot = queue_slot(env, *c, copy.as_deref(), frame)?;
+            read(env, slot, span)
         }
         K::Neg(x) => {
             let v = eval(env, x, frame)?;
@@ -1258,6 +1248,22 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             crate::exec::can_step(env, pat, frame).map(Value::Bool)
         }
     }
+}
+
+/// The slot of the queue `c`, or of the one for `copy`.
+pub(crate) fn queue_slot(env: &Env, c: u32, copy: Option<&E>, frame: &mut Vec<Value>) -> R<usize> {
+    let ch = &env.m.channels[c as usize];
+    let copy = match (copy, ch.per) {
+        (Some(i), Some(a)) => {
+            let v = eval(env, i, frame)?;
+            match actor_index(env, a, &v, i.span)? {
+                Value::Actor(_, c) => c,
+                _ => unreachable!("actor_index returns a copy"),
+            }
+        }
+        _ => 0,
+    };
+    Ok((ch.base + copy) as usize)
 }
 
 fn copy_of(env: &Env, subject: &E, frame: &mut Vec<Value>) -> R<(u32, u32)> {

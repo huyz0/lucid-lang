@@ -1,0 +1,18 @@
+Checking "Waiting for values"
+  ✓ no runtime errors
+  ✗ no deadlock fails after 1 step:
+    0. initial state: turn = 1, flag = {0: true, 1: false, 2: true}, row = { cells: [], n: 0 }, log = [], left = 0, low = {1}
+    1. Start: row = { cells: [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30], n: 3 }
+    no step is possible here, and this is not a finished state
+      Start waits for `row.n == 0` (line 18), but row.n = 3 since step 1 (Start)
+      Changed waits for a value in `{k for k in 1..3 if k > left + turn}` (line 25)
+      Emptied waits for a value in `low` (line 30), but low = {} by then
+      Chosen waits for `flag[turn]` (line 34), but flag[1] = false since the start and turn = 1 since the start
+      Long waits for `row.cells == []` (line 37), but row.cells changed last in step 1 (Start)
+      LongFromTheStart waits for `row == Row { cells: [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22], n: 9 }` (line 40) and `log != []` (line 40), but row changed last in step 1 (Start) and log = [] since the start
+      Many waits for `turn == 0` (line 43), `row.n == 0` (line 43), `left == 1` (line 43) and `total(3) == 9` (line 43), but turn = 1 since the start, row.n = 3 since step 1 (Start) and left = 0 since the start
+      Defined waits for `full` (line 46), but row.n = 3 since step 1 (Start) and left = 0 since the start
+      Branch waits for `(left == 4 if turn == 1 else row.n == 9)` (line 49), but turn = 1 since the start and left = 0 since the start
+      Local waits for `k == 9` (line 53), but k = 4
+2 reachable states, 2 steps, longest shortest path 1.
+Never happened: Changed, Emptied, Chosen, LongFromTheStart, Many, Defined, Branch, Local.

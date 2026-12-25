@@ -582,7 +582,22 @@ action BenKnocks:
   0. initial state: ana_waits = false, ben_waits = false
   1. AnaKnocks: ana_waits = true
   no step is possible here, and this is not a finished state
+    AnaKnocks waits for `not ana_waits` (line 7), but ana_waits = true since step 1 (AnaKnocks)
+    BenKnocks waits for `not ana_waits` (line 11), but ana_waits = true since step 1 (AnaKnocks)
 ```
+
+### Who waits for what? {#waits}
+
+Below the story, there is a line for each action, handler and process that could still do something. It says:
+
+- **Where it stops:** the condition that is false, with its line in the file. If only a part of an `and` is false, you see only that part.
+- **What is there instead:** the value now, which step made it so, and who took that step. Here, both wait because of `ana_waits`, which Ana set in step 1.
+
+A line can also say that a queue is empty or full, which message lies on top, that there is no free copy of a [`pool`](language/actors.md#pool), or that somebody has crashed. After ten lines, Qedo only counts the rest.
+
+The line doesn’t promise that all is well once the value changes. Another condition can come right after this one.
+
+### A good ending: `done when` {#done-when}
 
 If the story may end, tell Qedo what a good ending is, with `done when`:
 

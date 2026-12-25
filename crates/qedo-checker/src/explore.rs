@@ -264,6 +264,8 @@ pub struct Trace {
     pub loop_start: Option<usize>,
     /// What went wrong at the end, e.g. a runtime error message.
     pub failure: Option<String>,
+    /// What each part of the model waits for at the end, in a deadlock.
+    pub waiting: Vec<String>,
 }
 
 impl Trace {
@@ -281,6 +283,7 @@ impl Trace {
                 .collect(),
             loop_start: None,
             failure: None,
+            waiting: vec![],
         }
     }
 }
@@ -643,6 +646,9 @@ pub struct Options {
     /// Reads the file that `refines` names. Without it, `refines` is not
     /// checked.
     pub load: Option<LoadFn>,
+    /// The source was put together from annotations in code. Results then do
+    /// not name its lines, which nobody has seen.
+    pub made: bool,
 }
 
 /// Where and how to keep states and steps on disk (see [`Options::disk`]).

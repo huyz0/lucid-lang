@@ -660,6 +660,8 @@ pub struct Model {
     /// Interchangeable actor copies, when the check uses symmetry reduction
     /// (set by [`crate::report::run_with`]).
     pub symmetry: Option<std::sync::Arc<crate::symmetry::Symmetry>>,
+    /// The text of the model and its modules, to show parts of them.
+    pub sources: std::sync::Arc<qedo_core::modules::Sources>,
 }
 
 impl Model {

@@ -176,6 +176,7 @@ impl Size {
             steps,
             loop_start: None,
             failure,
+            waiting: vec![],
         })
     }
 

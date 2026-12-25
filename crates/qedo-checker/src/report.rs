@@ -299,7 +299,9 @@ fn run_inner(
                 let mut t = Trace::from_path(g, &g.path_to(s));
                 t.failure =
                     Some("no step is possible here, and this is not a finished state".into());
-                Verdict::Fails(real_run(t, "no deadlock", None))
+                let mut t = real_run(t, "no deadlock", None);
+                t.waiting = crate::waiting::waiting(&m, &t.steps);
+                Verdict::Fails(t)
             }
             None => Verdict::Holds,
         };
@@ -366,6 +368,7 @@ fn decide(
             steps: vec![],
             loop_start: None,
             failure: Some(why.into()),
+            waiting: vec![],
         }),
     };
     match check {
@@ -416,7 +419,7 @@ fn visible(m: &Model, slot: usize) -> bool {
 }
 
 /// How a slot's value is written: a process position as its step name.
-fn show_slot(m: &Model, slot: usize, v: &Value) -> String {
+pub(crate) fn show_slot(m: &Model, slot: usize, v: &Value) -> String {
     for (ai, a) in m.actors.iter().enumerate() {
         let Some(pc) = a.pc else { continue };
         for c in 0..a.copies {
@@ -524,6 +527,9 @@ pub fn render_trace(m: &Model, t: &Trace, out: &mut String) {
     }
     if let Some(f) = &t.failure {
         let _ = writeln!(out, "    {f}");
+    }
+    for line in &t.waiting {
+        let _ = writeln!(out, "      {line}");
     }
 }
 

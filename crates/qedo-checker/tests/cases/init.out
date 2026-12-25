@@ -8,4 +8,5 @@ Checking "Initial states"
     0. initial state: c = red, n = 2, k = 0
     1. Step: n = 3
     no step is possible here, and this is not a finished state
+      Step waits for `n < 3` (line 13), but n = 3 since step 1 (Step)
 18 reachable states, 12 steps, longest shortest path 2.

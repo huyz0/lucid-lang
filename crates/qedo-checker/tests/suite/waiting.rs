@@ -1,0 +1,224 @@
+//! What each part of a model waits for in a deadlock. The sentences
+//! themselves are in `tests/cases/waiting_*.out`.
+
+use qedo_checker::explore::Options;
+use std::sync::Arc;
+
+/// The lines after the failure of a model that gets stuck.
+fn waiting_with(src: &str, opts: &Options) -> Vec<String> {
+    let reports = qedo_checker::check_with(src, opts).unwrap_or_else(|e| panic!("{src}\n{e:?}"));
+    let stuck = reports[0].result("no deadlock").expect("is checked");
+    match &stuck.verdict {
+        qedo_checker::Verdict::Fails(trace) => trace.waiting.clone(),
+        _ => panic!("no deadlock in\n{src}"),
+    }
+}
+
+fn waiting(src: &str) -> Vec<String> {
+    waiting_with(src, &Options::default())
+}
+
+#[test]
+fn conditions_of_a_module_and_timers() {
+    let lock =
+        "const N = 1\nvar held: 0..N = 0\n\naction Take:\n    when held < N\n    held += 1\n";
+    let load = move |name: &str| match name {
+        "lock.qed" => Ok(lock.to_owned()),
+        _ => Err("not here".to_owned()),
+    };
+    let src = "use \"lock.qed\" as L with N = 2\nactor Kid:\n    timer nap: 0..1\n    \
+        var tired: bool = true\n    action Sleep:\n        when nap == none\n        \
+        start nap for 1\n    action Wake:\n        when nap expired and not tired\n        \
+        tired = false\n";
+    let mut opts = Options {
+        load: Some(Arc::new(load)),
+        ..Options::default()
+    };
+    let lines = |own: [&str; 2]| {
+        vec![
+            "L.Take waits for `held < N` (lock.qed, line 5), but L.held = 2 since step 2 (L.Take)"
+                .to_owned(),
+            format!(
+                "Kid.Sleep waits for `nap == none`{}, but Kid.nap = 0 since step 4 (time passes)",
+                own[0]
+            ),
+            format!(
+                "Kid.Wake waits for `not tired`{}, but Kid.tired = true since the start",
+                own[1]
+            ),
+        ]
+    };
+    assert_eq!(waiting_with(src, &opts), lines([" (line 6)", " (line 9)"]));
+    // Nobody has seen the text that `qedo` makes from annotations.
+    opts.made = true;
+    assert_eq!(waiting_with(src, &opts), lines(["", ""]));
+}
+
+#[test]
+fn long_lists_are_cut() {
+    let model = |n: usize| {
+        let more = (0..n).map(|i| format!("action A{i}:\n    when x == {i} and x > 100\n"));
+        let more: String = more.collect();
+        format!("var x: 0..200 = 0\n{more}")
+    };
+    assert_eq!(waiting(&model(10)).len(), 10);
+    // One more line takes the room of the note.
+    let eleven = waiting(&model(11));
+    assert_eq!(eleven.len(), 11);
+    assert!(eleven[10].starts_with("A10 waits for `x == 10`"));
+    let twelve = waiting(&model(12));
+    assert_eq!(twelve.len(), 11);
+    assert_eq!(twelve[..10], eleven[..10]);
+    assert_eq!(twelve[10], "and 2 more");
+}
+
+#[test]
+fn few_places_are_named() {
+    let model = |n: usize| {
+        let places = (1..=n).map(|i| format!("    if v == {i}:\n        when x == {i}\n"));
+        let places: String = places.collect();
+        format!("var x: 0..9 = 0\naction A(v: 1..{n}):\n{places}    x = 0\n")
+    };
+    let line = |n| waiting(&model(n)).join("\n");
+    assert_eq!(
+        line(1),
+        "A waits for `x == 1` (line 4), but x = 0 since the start"
+    );
+    assert_eq!(
+        line(2),
+        "A waits for `x == 1` (line 4) or for `x == 2` (line 6)"
+    );
+    let three = "A waits for `x == 1` (line 4), for `x == 2` (line 6)";
+    assert_eq!(line(3), format!("{three} or for `x == 3` (line 8)"));
+    let four = format!("{three}, for `x == 3` (line 8) or something else");
+    assert_eq!(line(4), four);
+    // Several choices that stop in the same place have no values in common.
+    let one = "var x: 0..9 = 0\naction A(v: 1..3):\n    when x == v\n    x = 0\n";
+    assert_eq!(waiting(one), ["A waits for `x == v` (line 3)"]);
+    // Without their lines, two conditions can be the same text.
+    let twice = "var x: 0..9 = 0\naction A(v: 1..3):\n    if v == 1:\n        when x == 1\n    \
+        if v == 2:\n        when x == 2\n    if v == 3:\n        when x == 1\n    x = 0\n";
+    let made = Options {
+        made: true,
+        ..Options::default()
+    };
+    let line = waiting_with(twice, &made);
+    assert_eq!(line, ["A waits for `x == 1` or for `x == 2`"]);
+}
+
+#[test]
+fn few_values_are_shown() {
+    let model = |n: usize| {
+        let vars: String = (1..=n).map(|i| format!("var x{i}: 0..9 = 0\n")).collect();
+        let sum: Vec<String> = (1..=n).map(|i| format!("x{i}")).collect();
+        format!("{vars}action A:\n    when {} == 1\n", sum.join(" + "))
+    };
+    let start = |i: usize| format!("x{i} = 0 since the start");
+    let three = format!("but {}, {} and {}", start(1), start(2), start(3));
+    assert!(waiting(&model(3))[0].ends_with(&three));
+    let four = format!("but {}, {}, {} and more", start(1), start(2), start(3));
+    assert!(waiting(&model(4))[0].ends_with(&four));
+}
+
+/// At most 80 characters of a condition or a value.
+#[test]
+fn long_text_is_cut_or_left_out() {
+    // `x == 1` with spaces does not count, `x + 0` does.
+    let condition = |n: usize| {
+        let long = format!("x{} == {}", " + 0".repeat(17), "1".repeat(n - 73));
+        assert_eq!(long.len(), n);
+        let src = format!("var x: 0..9 = 0\naction A:\n    when  {long} # so\n    x = 0\n");
+        (long, waiting(&src).remove(0))
+    };
+    let (long, line) = condition(80);
+    assert!(
+        line.starts_with(&format!("A waits for `{long}` (")),
+        "{line}"
+    );
+    let (long, line) = condition(81);
+    let cut = &long[..80];
+    assert!(
+        line.starts_with(&format!("A waits for `{cut}…` (")),
+        "{line}"
+    );
+
+    // Also over several lines, with comments between them.
+    let src = "var x: 0..9 = 0\naction A:\n    when (x == 1 # one\n        or\n          x == 2)\n";
+    let line = "A waits for `(x == 1 or x == 2)` (line 3), but x = 0 since the start";
+    assert_eq!(waiting(src), [line]);
+
+    // A value, a local and a message: `v = `, `w = ` and nothing before it.
+    let value = |n: usize| {
+        let long = "a".repeat(n - 4);
+        let src = format!("type T = {long} | b\nvar v: T = {long}\naction A:\n    when v == b\n");
+        (long, waiting(&src).remove(0))
+    };
+    let (long, line) = value(80);
+    assert!(line.ends_with(&format!(", but v = {long} since the start")));
+    assert!(value(81).1.ends_with("`v == b` (line 4)"));
+    let local = |n: usize| {
+        let long = "a".repeat(n - 4);
+        let step = "    let w = v\n    when w == b\n";
+        let src = format!("type T = {long} | b\nvar v: T = {long}\naction A:\n{step}");
+        (long, waiting(&src).remove(0))
+    };
+    let (long, line) = local(80);
+    assert!(line.ends_with(&format!(", but w = {long}")), "{line}");
+    assert!(local(81).1.ends_with("`w == b` (line 5)"));
+    let message = |n: usize| {
+        let long = "a".repeat(n);
+        let src = format!(
+            "type T = {long} | b\nchannel c: T max 1\naction A:\n    send {long} on c\n\
+             actor R:\n    process:\n        receive b from c\n"
+        );
+        (long, waiting(&src).remove(1))
+    };
+    let (long, line) = message(80);
+    assert!(line.ends_with(&format!(", but the next one in c is {long}")));
+    assert!(message(81)
+        .1
+        .ends_with(", but the next one in c does not fit"));
+}
+
+/// A definition that calls itself is read only so far.
+#[test]
+fn definitions_that_call_themselves() {
+    let src = "def f(n: 0..90) = x + (0 if n == 0 else f(n - 1) + 0 * f(n - 1))\n\
+        var x: 0..9 = 0\nvar y: 0..90 = 9\naction A:\n    when f(y) == 1\n";
+    let text =
+        "A waits for `f(y) == 1` (line 5), but y = 9 since the start and x = 0 since the start";
+    assert_eq!(waiting(src), [text]);
+}
+
+#[test]
+fn the_document_has_the_lines_only_for_a_deadlock() {
+    let src = "var x: 0..1 = 0\naction Up:\n    when x == 0\n    x = 1\n\
+        expect \"low\": always x == 0\n";
+    let reports = qedo_checker::check(src).unwrap();
+    let text = qedo_checker::json::document(src, &reports);
+    let line = "\"failure\":\"no step is possible here, and this is not a finished state\",\
+        \"waiting\":[\"Up waits for `x == 0` (line 3), but x = 1 since step 1 (Up)\"],";
+    assert!(text.contains(line), "{text}");
+    assert_eq!(text.matches("\"waiting\"").count(), 1);
+}
+
+/// Symmetry and `ignore` find a stuck state that stands for others. The run
+/// that is shown must agree with the lines after it.
+#[test]
+fn lines_fit_the_run_that_is_shown() {
+    let src = "model \"m\"\nvar first: Kid or none = none\nvar count: 0..9 = 0\nactor Kid count 3:\n    \
+        process:\n        when first == none\n        first = me\n        count += 1\n        then\n        \
+        when first != me\ncheck:\n    ignore count\n";
+    let reports = qedo_checker::check(src).unwrap();
+    let text = qedo_checker::render(&reports[0]);
+    assert!(text.contains("symmetry"), "{text}");
+    let lines = waiting(src);
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    let who = lines.iter().find(|l| !l.contains("start waits"));
+    let who = who.unwrap().split(' ').next().unwrap();
+    assert!(text.contains(&format!("1. {who} ran")), "{text}");
+    for line in &lines {
+        let since = format!("but first = {who} since step 1 ({who})");
+        assert!(line.contains(&since), "{line}\n{text}");
+    }
+}

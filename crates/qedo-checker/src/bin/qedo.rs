@@ -334,6 +334,10 @@ fn check(rest: &[String]) -> ExitCode {
             Err(code) => return code,
         };
         opts.load = Some(std::sync::Arc::new(loader(&path)));
+        #[cfg(not(target_family = "wasm"))]
+        {
+            opts.made = host_source(&path) || std::path::Path::new(&path).is_dir();
+        }
         match qedo_checker::check_with(&src, &opts) {
             Ok(reports) => {
                 broken |= reports.iter().any(|r| r.breaks());

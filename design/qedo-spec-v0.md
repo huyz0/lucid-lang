@@ -10,7 +10,7 @@
 > - **Language:** `sync` channels, `defer`, `urgent`, `state` blocks and `pause when`. A model that uses one of them gets an error.
 > - **Checker settings:** `memory approximate`, the strategies `pct` and `coverage`, and `engine symbolic` or `engine induct` in a `check` block. They give a note, and the check runs without them. [`qedo induct`](induction.md) is a command of its own: it proves many rules for every size at once, and with `--steps N` it is the bounded symbolic engine, for rules about single states.
 > - **Checker:** symmetry for rings and for liveness (§8.3), the proof attempt for `conserved` before the search (`qedo induct` proves such rules), and estimates such as "violated in 0.3% of runs".
-> - **Explanations in results:** the wait-for cycle of a deadlock, the fairness that a result depends on, why a goal cannot be reached, and a warning when a value reaches the edge of its range.
+> - **Explanations in results:** the wait-for cycle of a deadlock (the lines below the run say what each one waits for), the fairness that a result depends on, and why a goal cannot be reached.
 > - **Commands:** `fmt`, `repl`, `graph` and export to ITF. What was planned as `sim` is `qedo check --simulate`, and `qedo check` runs the scenarios that `test` was for.
 > - **Editors and Studio:** the block editor, the action table, the size of the state space before a check, marks for stale reads, the jump to the step that last wrote a value, checking on several cores in the browser, and hover, rename and formatting in the language server. Studio has its own rename.
 >
@@ -142,7 +142,7 @@ Comparisons do not chain (`a < b < c` is an error). **Quantifier-like forms** `a
 
 **`choose x in S: P`** is the first value that fits (TLA+ `CHOOSE`), and a runtime error if none does. **`fold t from e for x in S: b`** goes through `S` in order: `t` starts as `e` and becomes `b` for each `x`.
 
-**Runtime errors are violations, not crashes.** Leaving a declared range, indexing outside a list, `first` of an empty list, division by zero and overflowing `list … max N` each end the run with a counterexample that names the line ("`balance` would become -20; its type is 0..100"). The checker also warns when a value reaches the edge of its range, since the real bug may sit just beyond it.
+**Runtime errors are violations, not crashes.** Leaving a declared range, indexing outside a list, `first` of an empty list, division by zero and overflowing `list … max N` each end the run with a counterexample that names the line ("`balance` would become -20; its type is 0..100").
 
 ### 3.3 Constants and variables
 
@@ -348,7 +348,7 @@ scenario "pay twice" (impossible): ATM[1].Pay then ATM[1].Pay
 
 ### 4.11 Deadlock and termination
 
-A state with no enabled step is a **deadlock**, reported automatically, unless it is a **legitimate end**: every process is done, or the model declares `done when P` and P holds. (`check: deadlock off` disables the check.) Deadlock traces show the wait-for cycle: which actor is waiting for which condition or message.
+A state with no enabled step is a **deadlock**, reported automatically, unless it is a **legitimate end**: every process is done, or the model declares `done when P` and P holds. (`check: deadlock off` disables the check.) Below the run of a deadlock, a line for each action, handler and process says which condition, message or queue it waits for, what is there instead, and which step made it so. Deadlock traces also show the wait-for cycle.
 
 ### 4.12 Conservation laws
 

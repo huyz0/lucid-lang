@@ -133,6 +133,7 @@ Two rules are always there, also if you don’t write them: `no runtime errors` 
 | `no reachable state satisfies it`                               | A `possible` that can’t happen. There is no story to show.                                         |
 | `could not be checked: not found in the part that was explored` | Qedo was [stopped](#incomplete) before it found what a `possible` asks for.                        |
 | `no step is possible here, and this is not a finished state`    | Everybody is stuck. This is a [deadlock](properties.md#deadlock-and-termination).                  |
+| `waits for …, but …`                                            | What somebody needs before it can go on, [when everybody is stuck](properties.md#waits).           |
 | `(back to step 1; repeats forever)`                             | The story [goes round for ever](properties.md#lasso) from here.                                    |
 | `nothing more happens (the run stays here)`                     | The story stops, because nobody has to do anything.                                                |
 | `the pattern is complete here`                                  | The [events](events.md) of a `never (…)` have all happened.                                        |
