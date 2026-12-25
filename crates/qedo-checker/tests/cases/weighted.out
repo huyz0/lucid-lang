@@ -1,0 +1,47 @@
+Checking "Weighted choices"
+  ✓ "gets far" holds; it is reached in 40 steps:
+    0. initial state: n = 0, rested = false
+    1. Go: n = 1
+    2. Go: n = 2
+    3. Go: n = 3
+    4. Go: n = 4
+    5. Go: n = 5
+    6. Go: n = 6
+    7. Go: n = 7
+    8. Go: n = 8
+    9. Go: n = 9
+    10. Go: n = 10
+    11. Go: n = 11
+    12. Go: n = 12
+    13. Go: n = 13
+    14. Go: n = 14
+    15. Go: n = 15
+    16. Go: n = 16
+    17. Go: n = 17
+    18. Go: n = 18
+    19. Go: n = 19
+    20. Go: n = 20
+    21. Go: n = 21
+    22. Go: n = 22
+    23. Go: n = 23
+    24. Go: n = 24
+    25. Go: n = 25
+    26. Go: n = 26
+    27. Go: n = 27
+    28. Go: n = 28
+    29. Go: n = 29
+    30. Go: n = 30
+    31. Go: n = 31
+    32. Go: n = 32
+    33. Go: n = 33
+    34. Go: n = 34
+    35. Go: n = 35
+    36. Go: n = 36
+    37. Go: n = 37
+    38. Go: n = 38
+    39. Go: n = 39
+    40. Go: n = 40
+  ✓ no runtime errors
+  ✓ no deadlock
+Simulated 100 random runs (seed 1): 121 states and 120 steps seen, up to 60 steps deep.
+Incomplete: a simulation follows only some runs. Each failure shown is real; a pass is not a proof.

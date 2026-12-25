@@ -99,7 +99,7 @@ Comprehensions look like Python: `{f(x) for x in S if P}`, `[x * 2 for x in l]`,
 | `x = e`, `x += e`, `x -= e`, `m[k] = e`, `r.f = e`, `A[1].x = e` | assignment |
 | `let x = e`, `let (a, b) = t` | local name for the rest of the step |
 | `when c` | guard: if false, this branch is not a step (in a process: wait). Only before changes |
-| `pick v from S` | branch on every value of S (no step if S is empty). `pick v from S weighted {a: 9, b: 1}` is accepted for future simulation; checking treats it as plain `pick` |
+| `pick v from S` | branch on every value of S (no step if S is empty). `pick v from S weighted {a: 9, b: 1}` makes `engine simulate` take `a` nine times as often as `b`; every other check treats it as plain `pick`. Weights are whole numbers from 1 that do not depend on the state, and a value without one counts as 1 |
 | `if c:` / `elif c:` / `else:` | branching |
 | `match e:` then `case red:`, `case Data(n: k):`, `case _:` | match on enum or union; a plain name in a pattern binds |
 | `for x in S:` | loop over a finite set or list; `for a, b in S:` takes each pair in S apart |
@@ -191,7 +191,7 @@ Words such as `count`, `max`, `next`, `start`, `timer` and `group` have a meanin
 
 ## Not supported yet
 
-The specification describes more than the checker can run. The checker gives an error for `sync` channels, `defer`, `urgent`, `state` blocks and `pause when`. It accepts `weighted`, `memory` and `strategy`, but they do not change a check.
+The specification describes more than the checker can run. The checker gives an error for `sync` channels, `defer`, `urgent`, `state` blocks and `pause when`. `memory approximate` and every `strategy` but `random` only add a note.
 
 ## Example
 

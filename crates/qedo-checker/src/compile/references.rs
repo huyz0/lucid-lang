@@ -554,10 +554,10 @@ impl Index {
                     weights,
                 } => {
                     let t = self.expr(cx, domain);
-                    self.bind(cx, name, t, BindKind::Step);
                     if let Some(w) = weights {
                         self.expr(cx, w);
                     }
+                    self.bind(cx, name, t, BindKind::Step);
                 }
                 S::If {
                     branches,
@@ -851,6 +851,12 @@ mod tests {
             .collect::<Vec<_>>();
         result.sort();
         result
+    }
+    /// `v` in the weights is another name than the one that `pick` gives.
+    #[test]
+    fn weights_do_not_know_the_name_of_the_choice() {
+        let src = "const v = 2\nvar x: 0..3 = 0\naction Step:\n    pick v from 1..3 weighted {v: 9}\n    x = v\n";
+        assert_eq!(groups(src, "v"), vec![vec![1, 4], vec![4, 5]]);
     }
     #[test]
     fn nested_bindings_do_not_leak() {

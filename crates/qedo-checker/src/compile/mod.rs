@@ -1763,7 +1763,7 @@ impl<'a> Compiler<'a> {
             let l = cx.local(&p.name.name, BindKind::Scoped);
             cx.know(&[l], ty);
             code.push(Ins {
-                i: I::Pick(l, E::new(K::Lit(domain), p.ty.span)),
+                i: I::Pick(l, E::new(K::Lit(domain), p.ty.span), None),
                 span: p.name.span,
             });
         }

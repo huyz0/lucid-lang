@@ -148,7 +148,8 @@ pub fn instruction(i: &I, f: &mut dyn FnMut(&E, Option<Slot>)) {
         I::Let(_, e)
         | I::LetTuple(_, e)
         | I::When(e)
-        | I::Pick(_, e)
+        // The weights are fixed, and only a simulation looks at them.
+        | I::Pick(_, e, _)
         | I::JumpIfNot(e, _)
         | I::ForInit(_, e)
         | I::Assert(e, _) => f(e, None),

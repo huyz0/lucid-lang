@@ -5,7 +5,16 @@
 
 **In one line:** describe your system as state plus the steps that change it; Qedo tries every possible order of steps and shows you, step by step, the run where a property breaks.
 
-> **What is built.** This document describes the v1.0 target. The checker in this repository does not have these parts yet: `sync` channels, `defer`, `urgent`, `state` blocks, approximate memory, the bounded symbolic engine, export to ITF, and the commands `sim`, `test`, `fmt` and `repl`. A model that uses one of them gets an error or a note, never a silent pass. The [skill](../skills/qedo/SKILL.md) describes the language as it works today.
+> **What is built.** This document describes the v1.0 target. These parts do not exist yet:
+>
+> - **Language:** `sync` channels, `defer`, `urgent`, `state` blocks and `pause when`. A model that uses one of them gets an error.
+> - **Checker settings:** `memory approximate`, the strategies `pct` and `coverage`, and `engine symbolic` or `engine induct` in a `check` block. They give a note, and the check runs without them. [`qedo induct`](induction.md) is a command of its own: it proves many rules for every size at once, and with `--steps N` it is the bounded symbolic engine, for rules about single states.
+> - **Checker:** symmetry for rings and for liveness (§8.3), the proof attempt for `conserved` before the search (`qedo induct` proves such rules), and estimates such as "violated in 0.3% of runs".
+> - **Explanations in results:** the wait-for cycle of a deadlock, the fairness that a result depends on, why a goal cannot be reached, and a warning when a value reaches the edge of its range.
+> - **Commands:** `fmt`, `repl`, `graph` and export to ITF. What was planned as `sim` is `qedo check --simulate`, and `qedo check` runs the scenarios that `test` was for.
+> - **Editors and Studio:** the block editor, the action table, the size of the state space before a check, marks for stale reads, the jump to the step that last wrote a value, checking on several cores in the browser, and hover, rename and formatting in the language server. Studio has its own rename.
+>
+> The [skill](../skills/qedo/SKILL.md) describes the language as it works today.
 
 ---
 
@@ -697,7 +706,7 @@ A runner takes an adapter with three operations: `reset(initial state)`, `run(st
 | Trace export | Qedo Trace JSON, also Quint ITF-compatible | Quint ITF |
 | TLA+ export (built, [tla-export.md](tla-export.md)) | `qedo export --tla` for TLC, Apalache or TLAPS; also used to cross-check the checker | Quint, PlusCal |
 | Block editor | blocks that map 1:1 to the text syntax (same AST), for classrooms | proposal 03 |
-| Weighted choice | `pick v from S weighted {a: 9, b: 1}` gives `simulate` estimates such as "violated in 0.3% of runs"; exhaustive engines treat it as plain choice | UPPAAL SMC, PRISM (simulation only) |
+| Weighted choice (built, without the estimates) | `pick v from S weighted {a: 9, b: 1}` makes `simulate` take `a` nine times as often as `b`, for estimates such as "violated in 0.3% of runs"; exhaustive engines treat it as plain choice. A weight is a whole number from 1, the same in every step, and a value without one counts as 1. The weights divide the steps of the `pick` among its values and do not make its action more frequent | UPPAAL SMC, PRISM (simulation only) |
 | REPL | `qedo repl`: load a model, run actions by name, evaluate expressions | Quint REPL |
 | Breakpoints | `pause when P` in explore mode stops a simulation when P becomes true | TLA+ debugger |
 | State-graph export | `qedo graph --dot`, `--json` | TLC `-dump dot` |

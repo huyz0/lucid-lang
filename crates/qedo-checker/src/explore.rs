@@ -766,6 +766,8 @@ struct Bufs {
     // Workers write edges in final graph format. MAX means unresolved. Sparse side tables hold
     // only the information still needed by the ordered merge.
     succs: Vec<Edge>,
+    /// How often a simulation takes each of `succs`, if `Ctx::shares`.
+    shares: Vec<f64>,
     unresolved: Vec<Unresolved>,
     pending: Vec<(usize, u64, crate::exec::Events, bool)>,
     step_hits: Vec<StepHits>,
@@ -849,6 +851,7 @@ impl Bufs {
     fn clear(&mut self) {
         self.bytes.clear();
         self.succs.clear();
+        self.shares.clear();
         self.unresolved.clear();
         self.cursor = 0;
         self.prepared = false;
@@ -1016,6 +1019,8 @@ struct Ctx<'a> {
     /// Resolve stored successors immediately during parallel BFS. Simulation
     /// needs their bytes even when the state already exists.
     lookup: bool,
+    /// Note the share of each step, for a simulation.
+    shares: bool,
     /// Out of time: only evaluate, do not expand.
     stopped: AtomicBool,
     /// Says whether the time is up, if that may happen between two states.
@@ -1203,6 +1208,7 @@ fn add_step(
         mut changes,
         events,
         progress,
+        share,
     } = o
     else {
         return None;
@@ -1258,6 +1264,9 @@ fn add_step(
         });
     if !hits.is_empty() {
         b.step_hits.push((edge, hits));
+    }
+    if cx.shares {
+        b.shares.push(share);
     }
     b.succs.push(Edge {
         unit: u as u32,
@@ -1460,6 +1469,7 @@ impl<'m> Builder<'m> {
             layout: self.g.states.layout(),
             graph: &self.g,
             lookup: false,
+            shares: false,
             stopped: AtomicBool::new(stopped),
             stop: None,
             plan: self.plan.as_ref().and_then(|p| p.as_ref().ok()),
@@ -2147,6 +2157,24 @@ impl Rng {
     pub fn below(&mut self, n: usize) -> usize {
         ((self.next_u64() as u128 * n as u128) >> 64) as usize
     }
+
+    /// The place of one of `shares`, each as often as its size says. With
+    /// equal ones it is that of [`Rng::below`].
+    fn weighted(&mut self, shares: &[f64]) -> usize {
+        // The 53 bits that an `f64` holds, from 0 up to but not including 1.
+        place((self.next_u64() >> 11) as f64 / (1u64 << 53) as f64, shares)
+    }
+}
+
+/// Where `part` of the way through `shares`, put one after the other, is.
+fn place(part: f64, shares: &[f64]) -> usize {
+    let mut left = part * shares.iter().sum::<f64>();
+    let at = shares.iter().position(|share| {
+        left -= share;
+        left < 0.0
+    });
+    // Rounding may leave a little after the last one.
+    at.unwrap_or(shares.len() - 1)
 }
 
 /// One step of a simulated run: the state (encoded, with its view length
@@ -2187,7 +2215,7 @@ fn walk(m: &Model, init: &[State], cx: &Ctx, seed: u64, r: usize, depth: usize) 
             &mut Vec::new(),
         );
         let next = (!x.succs.is_empty() && x.error.is_none()).then(|| {
-            let index = x.succs.start + rng.below(x.succs.len());
+            let index = x.succs.start + rng.weighted(&bufs.shares[x.succs.clone()]);
             crate::store::decode(bufs.encoding(index), cx.layout)
         });
         out.push(RunStep {
@@ -2233,6 +2261,7 @@ pub fn simulate(
         let batch = (runs - done).min(16 * workers);
         let mut cx = b.ctx(false);
         cx.stop = opts.stop.as_ref();
+        cx.shares = true;
         let walks = par_map(workers, batch, 1, |k| {
             walk(ms, &starts, &cx, m.settings.seed, done + k, depth)
         });
@@ -3324,5 +3353,211 @@ mod simulation_tests {
         let (ex, _) = explore_with(&m, initial_states(&m).unwrap(), &Options::default()).unwrap();
         assert!(ex.limits.max_states && !ex.limits.time);
         assert!(ex.limits.runs.is_some_and(|n| n < 100));
+    }
+
+    fn simulated(src: &str) -> Model {
+        let mut m = model(src);
+        m.settings.engine = Engine::Simulate;
+        m
+    }
+
+    /// How many of 4,000 simulated runs of `src` start with a step to each
+    /// value of the first variable.
+    fn first_steps(src: &str) -> std::collections::BTreeMap<i64, usize> {
+        let m = simulated(src);
+        let init = initial_states(&m).unwrap();
+        let starts: Vec<State> = init.iter().map(|s| State::from(s.as_slice())).collect();
+        let b = Builder::new(&m, init);
+        let mut cx = b.ctx(false);
+        cx.shares = true;
+        let mut out = std::collections::BTreeMap::new();
+        for r in 0..4000 {
+            let run = walk(&m, &starts, &cx, 1, r, 1);
+            let state = crate::store::decode(&run[1].bytes, cx.layout);
+            let Value::Int(v) = state[0] else {
+                panic!("a number")
+            };
+            *out.entry(v).or_default() += 1;
+        }
+        out
+    }
+
+    /// Whether each value came up about as often as said, in 4,000 runs.
+    fn about(src: &str, want: &[(i64, usize)]) {
+        let got = first_steps(src);
+        assert_eq!(got.len(), want.len(), "{src}: {got:?}");
+        for (v, n) in want {
+            assert!(got[v].abs_diff(*n) < 130, "{src}: {got:?}");
+        }
+    }
+
+    #[test]
+    fn weights_say_how_often_a_simulation_takes_a_value() {
+        let go = |pick: &str| format!("var x: 0..9 = 0\naction Go:\n    {pick}\n    x = v\n");
+        about(&go("pick v from {1, 2}"), &[(1, 2000), (2, 2000)]);
+        about(
+            &go("pick v from {1, 2} weighted {1: 9, 2: 1}"),
+            &[(1, 3600), (2, 400)],
+        );
+        // One without a weight counts as 1.
+        about(
+            &go("pick v from {1, 2, 3} weighted {2: 6}"),
+            &[(1, 500), (2, 3000), (3, 500)],
+        );
+        // Of values that come up twice, each counts.
+        about(
+            &go("pick v from [1, 1, 2] weighted {1: 2, 2: 4}"),
+            &[(1, 2000), (2, 2000)],
+        );
+        // Weights of two choices multiply.
+        about(
+            &go("pick a from {1, 2} weighted {1: 3}\n    pick b from {0, 3} weighted {0: 3}\n    let v = a + b"),
+            &[(1, 2250), (2, 750), (4, 750), (5, 250)],
+        );
+        // What a guard refuses is no step.
+        about(
+            &go("pick v from {1, 2, 3} weighted {1: 90, 2: 3}\n    when v > 1"),
+            &[(2, 3000), (3, 1000)],
+        );
+        // A value with more steps after it does not come up more often.
+        about(
+            &go("pick a from {1, 2} weighted {1: 3}\n    pick b from {0, 2, 4, 6}\n    when a == 1 or b == 0\n    let v = a if a == 2 else a + b"),
+            &[(1, 750), (2, 1000), (3, 750), (5, 750), (7, 750)],
+        );
+    }
+
+    /// A weighted action has as many steps as without weights, whatever the
+    /// size of the weights.
+    #[test]
+    fn weights_do_not_make_an_action_more_frequent() {
+        for weights in ["", " weighted {1: 900, 2: 100}", " weighted {1: 9, 2: 1}"] {
+            let src = format!(
+                "var x: 0..9 = 0\naction A:\n    pick v from {{1, 2}}{weights}\n    x = v\naction B:\n    pick v from {{3, 4}}\n    x = v\n"
+            );
+            let got = first_steps(&src);
+            assert!((got[&1] + got[&2]).abs_diff(2000) < 130, "{got:?}");
+            assert!(got[&3].abs_diff(1000) < 130, "{got:?}");
+        }
+        // Not either when the guard leaves only a light or a heavy value.
+        for weights in ["{9: 100}", "{1: 100}"] {
+            about(
+                &format!("var x: 0..9 = 0\naction A:\n    pick v from 1..9 weighted {weights}\n    when v == 9\n    x = v\naction B:\n    x = 3\n"),
+                &[(3, 2000), (9, 2000)],
+            );
+        }
+    }
+
+    #[test]
+    fn weights_count_in_processes_and_for_copies() {
+        let copies = "type Name = ana | ben\nactor C in Name:\n    var z: 0..1 = 0\n";
+        about(
+            &format!("var x: 0..9 = 0\n{copies}action Go:\n    pick c from C weighted {{ana: 9}}\n    x = 1 if c == C[ana] else 2\n"),
+            &[(1, 3600), (2, 400)],
+        );
+        about(
+            "var x: 0..9 = 0\nactor P:\n    process:\n        pick v from {1, 2} weighted {1: 9}\n        x = v\n        then\n        x = 0\n",
+            &[(1, 3600), (2, 400)],
+        );
+    }
+
+    /// A weight counts for each value that is `==` to it, and for no other,
+    /// and a note names the weights that count for none.
+    #[test]
+    fn weights_of_copies_and_their_names() {
+        let values = ["ana", "B[ana]", "A[B[ana]]", "D[B[ana]]"];
+        let others = ["ben", "B[ben]", "A[B[ben]]", "D[B[ben]]"];
+        for (value, other) in values.iter().zip(others) {
+            for key in values {
+                let src = format!(
+                    "type Name = ana | ben\nactor B in Name:\n    var y: 0..1 = 0\nactor A in B:\n    var y: 0..1 = 0\nactor D in B:\n    var y: 0..1 = 0\nvar x: 0..9 = 0\naction Go:\n    pick v from {{{value}, {other}}} weighted {{{key}: 3}}\n    x = 1\nexpect \"same\": always {value} == {key}\n"
+                );
+                let last = |src: &str| {
+                    let m = simulated(src);
+                    let state = initial_states(&m).unwrap().remove(0);
+                    let mut out = vec![];
+                    let go = m.units.iter().position(|u| u.owner.is_none()).unwrap();
+                    crate::exec::steps(&m, &state, go, &mut out);
+                    let shares: Vec<f64> = out
+                        .iter()
+                        .map(|s| match s {
+                            Step::Next { share, .. } => *share,
+                            other => panic!("{other:?}"),
+                        })
+                        .collect();
+                    (shares, m.notes.iter().any(|n| n.contains("never takes")))
+                };
+                // The compiler refuses some of the rules that never hold.
+                let same = crate::check(&src)
+                    .is_ok_and(|r| matches!(r[0].results[0].verdict, Verdict::Holds));
+                let src = src.split("expect").next().unwrap();
+                let (mut shares, note) = last(src);
+                shares.sort_by(f64::total_cmp);
+                let want = if same { [0.5, 1.5] } else { [1.0, 1.0] };
+                assert_eq!(shares, want, "{value} {key}");
+                assert_eq!(note, !same, "{value} {key}");
+            }
+        }
+    }
+
+    /// The choice of a monitor and the one of the step before it both count.
+    #[test]
+    fn weights_of_monitors_and_steps_multiply() {
+        let shares = shares_after(
+            0,
+            "var x: 0..9 = 0\naction Go:\n    pick v from {1, 2} weighted {1: 3}\n    x = v\nmonitor \"m\":\n    var y: 0..2 = 0\n    on Go:\n        pick w from {1, 2} weighted {1: 3}\n        y = w\n    on Go:\n        when y == 0\n        y = 0\n",
+        );
+        assert_eq!(shares, [2.25, 0.75, 0.75, 0.25]);
+    }
+
+    /// Each message that can come keeps the share of the choice before it.
+    #[test]
+    fn weights_count_before_a_message() {
+        let shares = shares_after(
+            1,
+            "type M = Hi(n: 0..1)\nvar x: 0..9 = 0\nchannel c: M max 2 (reorder)\nactor P:\n    process:\n        send Hi(n: 0) on c\n        send Hi(n: 1) on c\n        then\n        pick v from {1, 2} weighted {1: 3}\n        receive Hi(n: k) from c\n        x = v\n",
+        );
+        assert_eq!(shares, [1.5, 1.5, 0.5, 0.5]);
+    }
+
+    /// The shares of the steps of the first unit, after it took `n` steps.
+    fn shares_after(n: usize, src: &str) -> Vec<f64> {
+        let m = simulated(src);
+        let mut state = initial_states(&m).unwrap().remove(0);
+        for _ in 0..n {
+            let Some(crate::exec::Outcome::Next { state: next, .. }) =
+                crate::exec::successors(&m, &state, 0).pop()
+            else {
+                panic!("a step")
+            };
+            state = next;
+        }
+        let mut out = vec![];
+        crate::exec::steps(&m, &state, 0, &mut out);
+        out.iter()
+            .map(|s| match s {
+                Step::Next { share, .. } => *share,
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_share_is_taken_as_often_as_its_size_says() {
+        let mut rng = Rng::new(3);
+        let mut n = [0usize; 4];
+        for _ in 0..8000 {
+            n[rng.weighted(&[0.5, 1.5, 0.0, 2.0])] += 1;
+        }
+        assert!(n[0].abs_diff(1000) < 150, "{n:?}");
+        assert!(n[1].abs_diff(3000) < 200, "{n:?}");
+        assert_eq!(n[2], 0);
+        for n in 1..9 {
+            let mut other = rng.clone();
+            assert_eq!(rng.weighted(&vec![1.0; n]), other.below(n));
+        }
+        // Each share has its start but not its end.
+        assert_eq!(place(0.0, &[1.0, 3.0]), 0);
+        assert_eq!(place(0.25, &[1.0, 3.0]), 1);
+        assert_eq!(place(1.0, &[1.0, 3.0]), 1);
     }
 }

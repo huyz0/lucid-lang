@@ -68,6 +68,8 @@ pub(crate) enum Step {
         changes: Vec<Change>,
         events: Events,
         progress: bool,
+        /// How often a simulation takes it: 1, unless a `pick` is weighted.
+        share: f64,
     },
     Error(EvalError),
     IntBound,
@@ -364,6 +366,7 @@ fn outcomes(state: &[Value], steps: Vec<Step>) -> Vec<Outcome> {
                 changes,
                 events,
                 progress,
+                ..
             } => Outcome::Next {
                 state: St {
                     base: state,
@@ -385,6 +388,7 @@ fn one_change(slot: usize, v: Value) -> Step {
         changes: vec![(slot as u32, v)],
         events: Events::default(),
         progress: false,
+        share: 1.0,
     }
 }
 
@@ -489,7 +493,7 @@ fn unit_steps(m: &Model, state: &[Value], u: usize, bounds: Bounds, out: &mut Ve
             };
             let mut frame = new_frame(p.frame);
             for (ins, v) in p.code.iter().zip(bounds.args) {
-                let I::Pick(l, _) = &ins.i else {
+                let I::Pick(l, ..) = &ins.i else {
                     unreachable!("an action starts with its parameters")
                 };
                 set_local(&mut frame, *l, v.clone());
@@ -595,6 +599,7 @@ fn unit_steps(m: &Model, state: &[Value], u: usize, bounds: Bounds, out: &mut Ve
                 changes,
                 events: Events::default(),
                 progress: false,
+                share: 1.0,
             }));
         }
         UnitKind::Tick => {
@@ -616,6 +621,7 @@ fn unit_steps(m: &Model, state: &[Value], u: usize, bounds: Bounds, out: &mut Ve
                     changes,
                     events: Events::default(),
                     progress: false,
+                    share: 1.0,
                 });
             }
         }
@@ -743,13 +749,14 @@ fn run_monitors(m: &Model, start: &[Value], o: Step, out: &mut Vec<Step>) {
         changes,
         events,
         progress,
+        share,
     } = o
     else {
         return out.push(o);
     };
     let evs = events.as_slice();
     // What the model may look like so far, one entry per choice made.
-    let mut alts = vec![changes];
+    let mut alts = vec![(changes, share)];
     for h in m.monitors.iter().flat_map(|mon| &mon.handlers) {
         // A `[condition]` handler runs at most once a step, not once per event.
         let watched = match h.event {
@@ -769,28 +776,30 @@ fn run_monitors(m: &Model, start: &[Value], o: Step, out: &mut Vec<Step>) {
                 continue;
             }
             let mut next = Vec::with_capacity(alts.len());
-            for changes in alts {
-                run_handler(m, start, h, ev, evs, changes, &mut next, out);
+            for alt in alts {
+                run_handler(m, start, h, ev, evs, alt, &mut next, out);
             }
             alts = next;
         }
     }
     // The last result takes the events, so the usual single one copies nothing.
     let Some(last) = alts.pop() else { return };
-    out.extend(alts.into_iter().map(|changes| Step::Next {
+    out.extend(alts.into_iter().map(|(changes, share)| Step::Next {
         changes,
         events: events.clone(),
         progress,
+        share,
     }));
     out.push(Step::Next {
-        changes: last,
+        changes: last.0,
         events,
         progress,
+        share: last.1,
     });
 }
 
 /// Runs handler `h` for event `ev` in the state `changes` leads to: adds each
-/// state it may end in to `next`, and each error to `out`.
+/// state it may end in to `next`, with its share, and each error to `out`.
 #[allow(clippy::too_many_arguments)]
 fn run_handler(
     m: &Model,
@@ -798,8 +807,8 @@ fn run_handler(
     h: &MonitorHandler,
     ev: &Event,
     evs: &[Event],
-    changes: Vec<Change>,
-    next: &mut Vec<Vec<Change>>,
+    (changes, share): (Vec<Change>, f64),
+    next: &mut Vec<(Vec<Change>, f64)>,
     out: &mut Vec<Step>,
 ) {
     let prog = &m.programs[h.prog as usize];
@@ -816,7 +825,7 @@ fn run_handler(
         Ok(true) => {}
         Ok(false) => {
             pool::give(frame);
-            return next.push(changes);
+            return next.push((changes, share));
         }
         Err(e) => return out.push(Step::Error(e)),
     }
@@ -839,15 +848,31 @@ fn run_handler(
     r.exec(0, w);
     // A blocked handler leaves the previous changes intact.
     if r.out.is_empty() {
-        return next.push(changes);
+        return next.push((changes, share));
     }
     pool::give_changes(changes);
     for s in r.out {
         match s {
-            Step::Next { changes, .. } => next.push(changes),
+            Step::Next {
+                changes, share: of, ..
+            } => next.push((changes, share * of)),
             other => out.push(other),
         }
     }
+}
+
+/// The shares of those of `steps` that a simulation can take.
+fn shares(steps: &mut [Step]) -> impl Iterator<Item = &mut f64> {
+    steps.iter_mut().filter_map(|step| match step {
+        Step::Next { share, .. } => Some(share),
+        _ => None,
+    })
+}
+
+/// Makes the shares of `steps` add up to `sum`.
+fn scale(steps: &mut [Step], sum: f64) {
+    let now: f64 = shares(steps).map(|s| *s).sum();
+    shares(steps).for_each(|s| *s *= sum / now);
 }
 
 impl Run<'_> {
@@ -874,6 +899,7 @@ impl Run<'_> {
             changes: std::mem::take(&mut w.changes),
             events,
             progress: self.progress,
+            share: 1.0,
         });
     }
 
@@ -930,7 +956,7 @@ impl Run<'_> {
                         Err(e) => return self.error(e),
                     }
                 }
-                I::Pick(l, d) => {
+                I::Pick(l, d, weights) => {
                     let r = {
                         let en = env(self, st!(w));
                         eval::eval_ref(&en, d, &mut w.frame).and_then(|v| elements(&en, &v, d.span))
@@ -939,6 +965,18 @@ impl Run<'_> {
                         Ok(v) => v,
                         Err(e) => return self.error(e),
                     };
+                    // Only a simulation looks at the shares.
+                    let weights = match (weights, self.m.settings.engine) {
+                        (
+                            Some(E {
+                                k: K::Lit(Value::Map(of)),
+                                ..
+                            }),
+                            Engine::Simulate,
+                        ) => Some(eval::Weights::new(&env(self, st!(w)), of)),
+                        _ => None,
+                    };
+                    let first = self.out.len();
                     let only = self.only;
                     if let Some(only) = only {
                         vals = (only.of)(w.picks, vals);
@@ -955,8 +993,23 @@ impl Run<'_> {
                         } else {
                             w.fork()
                         };
+                        let weight = weights
+                            .as_ref()
+                            .map(|weights| weights.get(&env(self, st!(w2)), &v));
                         set_local(&mut w2.frame, *l, v);
+                        let start = self.out.len();
                         self.exec(pc + 1, w2);
+                        // The steps with this value share its weight.
+                        if let Some(weight) = weight {
+                            scale(&mut self.out[start..], weight);
+                        }
+                    }
+                    // Only steps that are possible count, and together they
+                    // are taken as often as without weights.
+                    if weights.is_some() {
+                        let steps = &mut self.out[first..];
+                        let n = shares(steps).count();
+                        scale(steps, n as f64);
                     }
                     return;
                 }

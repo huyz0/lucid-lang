@@ -1316,7 +1316,7 @@ impl<'m> Writer<'m> {
                         "a monitor that makes a choice has no counterpart in TLA+",
                     ))
                 }
-                I::Pick(l, d) => {
+                I::Pick(l, d, _) => {
                     // What went wrong before counts even if there is nothing
                     // to choose.
                     self.settle(&mut path, &mut sink, None)?;

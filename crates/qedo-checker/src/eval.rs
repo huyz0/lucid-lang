@@ -126,7 +126,7 @@ impl<'a> Env<'a> {
         self.m.show(v)
     }
 
-    fn key(&self, a: u32, c: u32) -> Option<Value> {
+    pub fn key(&self, a: u32, c: u32) -> Option<Value> {
         self.m.actors[a as usize]
             .keys
             .as_ref()
@@ -547,19 +547,48 @@ pub fn sequence(v: &Value) -> &'static str {
     }
 }
 
+/// What map `m` has for key `i`. A copy of an `actor A in S` also finds the
+/// value for its element of `S`.
+pub fn value_at<'m>(env: &Env, m: &'m BTreeMap<Value, Value>, i: &Value) -> Option<&'m Value> {
+    m.get(i).or_else(|| match i {
+        Value::Actor(a, c) => m.get(&env.key(*a, *c)?),
+        _ => None,
+    })
+}
+
+/// The weights of a `pick`.
+pub struct Weights<'a> {
+    of: &'a BTreeMap<Value, Value>,
+    /// The weights of copies of an `actor A in S`, by their elements of `S`.
+    of_elements: BTreeMap<Value, &'a Value>,
+}
+
+impl<'a> Weights<'a> {
+    pub fn new(env: &Env, of: &'a BTreeMap<Value, Value>) -> Weights<'a> {
+        let element = |(k, w)| match k {
+            &Value::Actor(a, c) => Some((env.key(a, c)?, w)),
+            _ => None,
+        };
+        let of_elements = of.iter().filter_map(element).collect();
+        Weights { of, of_elements }
+    }
+
+    /// The weight of a value that is `==` to `v`, or 1.
+    pub fn get(&self, env: &Env, v: &Value) -> f64 {
+        let weight = value_at(env, self.of, v);
+        match weight.or_else(|| self.of_elements.get(v).copied()) {
+            Some(Value::Int(n)) => *n as f64,
+            _ => 1.0,
+        }
+    }
+}
+
 /// `x[i]` on a map (by key), a list or a tuple (by position from 0).
 pub fn index(env: &Env, v: &Value, i: &Value, span: Span) -> R<Value> {
     match v {
-        Value::Map(m) => match m.get(i) {
+        Value::Map(m) => match value_at(env, m, i) {
             Some(x) => Ok(x.clone()),
-            None => {
-                if let Value::Actor(a, c) = i {
-                    if let Some(x) = env.key(*a, *c).and_then(|k| m.get(&k).cloned()) {
-                        return Ok(x);
-                    }
-                }
-                err(span, format!("{} is not a key of this map", env.show(i)))
-            }
+            None => err(span, format!("{} is not a key of this map", env.show(i))),
         },
         Value::List(l) | Value::Tuple(l) => {
             let n = as_int(env, i, span)?;
