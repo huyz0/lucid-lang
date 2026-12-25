@@ -5,6 +5,7 @@ use super::{encode, real_edges, Json, Path, Taken};
 use crate::exec::{call, Outcome};
 use crate::explore::{Edge, Graph};
 use crate::fxhash::FxHashMap;
+use crate::ignored::same;
 use crate::ir::{Model, UnitKind, I, K};
 use crate::value::Value;
 use std::cell::RefCell;
@@ -142,20 +143,16 @@ impl<'a> Calls<'a> {
     }
 
     /// Which sets of arguments, whose outcomes are `outcomes`, lead along `e`.
+    /// The graph keeps one state for all that differ only in variables under
+    /// `ignore`, so those may have another value there.
     fn along(&self, outcomes: &[Vec<Outcome>], e: &Edge) -> Vec<usize> {
         let to = self.g.state(e.to);
         let events = &self.g.events[e.ev as usize].0;
-        // The graph keeps one state for all that differ only in variables
-        // under `ignore`, so those may have another value there.
-        let ignored = self.m.settings.ignored();
-        let same = |state: &[Value]| {
-            (0..to.len()).all(|i| state[i] == to[i] || ignored.contains(&(i as u32)))
-        };
         (0..outcomes.len())
             .filter(|&i| {
                 outcomes[i].iter().any(|o| {
                     matches!(o, Outcome::Next { state, events: seen, .. }
-                        if seen == events && same(state))
+                        if seen == events && same(self.m, state, &to))
                 })
             })
             .collect()

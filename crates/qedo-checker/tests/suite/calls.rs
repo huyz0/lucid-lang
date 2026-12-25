@@ -395,3 +395,78 @@ fn arguments_that_send_in_another_order_are_told_apart() {
     let all = testgen::generate(&m, Cover::Transitions, 10).unwrap();
     assert_eq!(all.names.len(), 2, "{}", all.doc.text());
 }
+
+/// The tests of a model that starts with `n`, `m` and `h` at 0 and ignores `h`,
+/// each as its steps with the values of `m` and `h` after them.
+fn with_ignore(actions: &str, negative: bool) -> Result<Vec<String>, String> {
+    let model = inline(&format!(
+        "var n: 0..2 = 0\nvar m: 0..2 = 0\nvar h: 0..2 = 0\n{actions}\
+         done when n == 2\ncheck:\n    ignore h\n"
+    ));
+    let doc = testgen::generate_cases(&model, Cover::Transitions, 20, negative)?.doc;
+    let list = |j: &Json, key: &str| match j.get(key) {
+        Some(Json::Arr(items)) => items.clone(),
+        other => panic!("{other:?}"),
+    };
+    let show = |event: &Json| {
+        let state = event.get("state").unwrap();
+        let [m, h] = ["m", "h"].map(|v| state.get(v).unwrap().text());
+        let step = event.get("step").and_then(Json::as_str).unwrap_or("start");
+        let refused = event.get("refuse").map_or("", |_| "no ");
+        format!("{refused}{step} {m}{h}")
+    };
+    let tests = list(&doc, "tests").into_iter();
+    let mut tests: Vec<_> = tests
+        .map(|t| {
+            let steps: Vec<_> = list(&t, "steps").iter().map(show).collect();
+            steps.join(", ")
+        })
+        .collect();
+    tests.sort();
+    Ok(tests)
+}
+
+#[test]
+fn ignored_variables_have_the_values_that_the_steps_give_them() {
+    let a = "action A:\n    when n == 0\n    n = 1\n    h = 1\n";
+    let b = "action B:\n    when n == 0\n    n = 1\n    h = 2\n";
+    let c = "action C:\n    when n == 1\n    n = 2\n";
+    // The graph has one state after `A` and `B`, with the value of `A`.
+    let tests = with_ignore(&[a, b, c].concat(), false).unwrap();
+    assert_eq!(tests, ["start 00, A 01, C 01", "start 00, B 02"]);
+    // The steps that are refused are asked about in the real state.
+    let d = "action D:\n    when n == 1 and m == 1\n    n = 2\n";
+    let tests = with_ignore(&[b, d].concat(), true).unwrap();
+    assert_eq!(
+        tests,
+        [
+            "start 00, B 02",
+            "start 00, B 02, no B 02",
+            "start 00, B 02, no D 02",
+            "start 00, no D 00"
+        ]
+    );
+}
+
+#[test]
+fn later_steps_tell_which_value_an_ignored_variable_had() {
+    // `C` copies the 1 of `A`, so `B` must have chosen it too, its second choice.
+    let actions = "action A:\n    when n == 0\n    n = 1\n    h = 1\n\
+         action B:\n    when n == 1 and m == 0\n    pick w from 1..2\n    h = 3 - w\n\
+         action C:\n    when n == 1\n    n = 2\n    m = h\n";
+    let tests = with_ignore(actions, false).unwrap();
+    assert_eq!(tests, ["start 00, A 01, B 01, C 11"]);
+}
+
+#[test]
+fn no_tests_that_ignored_variables_make_impossible() {
+    let actions = "action A:\n    when n == 0\n    n = 1\n    h = 1\n\
+         action B:\n    when n == 1 and m == 0\n    h = 2\n\
+         action C:\n    when n == 1 and h == 1\n    n = 2\n";
+    let tests = with_ignore(actions, false);
+    assert_eq!(
+        tests.unwrap_err(),
+        "a test needs `C` as step 3, but it is not possible with the values that the variables \
+         under `ignore` really have; remove `ignore`"
+    );
+}

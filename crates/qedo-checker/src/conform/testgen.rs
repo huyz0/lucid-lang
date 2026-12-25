@@ -13,8 +13,10 @@ use crate::value::Value;
 use std::collections::HashSet;
 
 mod calls;
+mod real;
 pub use calls::{different_names, parameters};
 use calls::{open, Calls};
+use real::Real;
 
 /// What every test together must reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,7 +120,11 @@ pub fn generate_cases(
             .collect(),
     );
     let mut names: Vec<String> = (1..=paths.len()).map(|i| format!("test {i}")).collect();
-    let mut tests: Vec<Vec<Json>> = paths.iter().map(|p| steps(calls, p, &hidden)).collect();
+    let real = &Real::new(calls)?;
+    let mut tests = Vec::new();
+    for path in &paths {
+        tests.push(steps(calls, path, &real.states(path)?, &hidden));
+    }
     if negative {
         if truncated || ex.limits.any() {
             return Err(
@@ -128,14 +134,16 @@ pub fn generate_cases(
         // Refused calls beyond the budget are only counted, to say how many there are.
         let mut needed = tests.len();
         for s in 0..g.states.len() as u32 {
-            let state = g.state(s);
+            let path = calls.path_to(s);
+            let states = real.states(&path)?;
+            let state = states.last().expect("a path has a state");
             for (u, unit) in m.units.iter().enumerate() {
                 if !matches!(unit.kind, UnitKind::Program { event: Some(_), .. }) {
                     return Err("negative tests require ordinary actions".into());
                 }
                 for args in 0..calls.count(u) {
                     let name = || format!("{}{}", unit.name, calls.show(u, args));
-                    let outcomes = call(m, &state, u, calls.args(u, args));
+                    let outcomes = call(m, state, u, calls.args(u, args));
                     if outcomes.iter().any(|o| !matches!(o, Outcome::Next { .. })) {
                         return Err(format!("{} hit an error or integer bound", name()));
                     }
@@ -152,10 +160,10 @@ pub fn generate_cases(
                     if needed > max {
                         continue;
                     }
-                    let mut prefix = steps(calls, &calls.path_to(s), &hidden);
+                    let mut prefix = steps(calls, &path, &states, &hidden);
                     let mut probe = action_fields(calls, u, short_name(m, unit), args);
                     probe.push(("refuse".into(), Json::Bool(true)));
-                    probe.push(("state".into(), state_json(m, &state, &hidden)));
+                    probe.push(("state".into(), state_json(m, state, &hidden)));
                     prefix.push(Json::Obj(probe));
                     names.push(format!("refuse {} at state {s}", name()));
                     tests.push(prefix);
@@ -360,11 +368,17 @@ fn state_json(m: &Model, s: &[Value], hidden: &HashSet<usize>) -> Json {
     )
 }
 
-fn steps(calls: &Calls, path: &Path, hidden: &HashSet<usize>) -> Vec<Json> {
+/// The steps of a test. `states` are the real ones along the path.
+fn steps(
+    calls: &Calls,
+    path: &Path,
+    states: &[explore::State],
+    hidden: &HashSet<usize>,
+) -> Vec<Json> {
     let (m, g) = (calls.m, calls.g);
     let mut out = Vec::new();
-    for (i, (s, step)) in path.iter().enumerate() {
-        let state = state_json(m, &g.state(*s), hidden);
+    for (i, (_, step)) in path.iter().enumerate() {
+        let state = state_json(m, &states[i], hidden);
         let Some(step) = *step else {
             out.push(Json::Obj(vec![
                 ("init".into(), Json::Bool(true)),
@@ -375,8 +389,7 @@ fn steps(calls: &Calls, path: &Path, hidden: &HashSet<usize>) -> Vec<Json> {
         let u = step.unit as usize;
         let mut fields = action_fields(calls, u, step_name(m, g, step), step.args);
         fields.push(("state".into(), state));
-        let from = &g.state(path[i - 1].0);
-        if open(&call(m, from, u, calls.args(u, step.args))) {
+        if open(&call(m, &states[i - 1], u, calls.args(u, step.args))) {
             fields.push(("open".into(), Json::Bool(true)));
         }
         out.push(Json::Obj(fields));
