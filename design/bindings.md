@@ -373,7 +373,7 @@ must fit signed 32-bit values for portability.
 | A variable in an actor | Declare it at the top of the model, as a map if the actor has several copies |
 | An argument, or a variable that a method of reset takes, with names of a type that a module declares | Declare the type in the model, and give it to the module using `with` |
 | A variable in a module | Declare it in the model, and give it to the module using `with` |
-| An action in a module | Bind it with a comment in the code or a mapping file, and with the prefix of the module: `action.L.grab: Grab`. Annotations cannot name it. |
+| An action in a module | Bind it with a comment in the code or a mapping file, and with the prefix of the module: `action.L.grab: Grab`. [Annotations](native-annotations.md#action-an-action-of-a-module) name it before the `use`: `@action("grab", "Grab")`. |
 | Copies or parameters that are tuples, records or other values | Use names or numbers, or write the adapter by hand |
 
 A test that only compares a variable with names of a module expects them as the module has them, such as `L.ana`.

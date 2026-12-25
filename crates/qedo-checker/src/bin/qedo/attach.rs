@@ -15,6 +15,11 @@ use qedo_checker::conform::attach::{self, Attachment};
 use qedo_checker::conform::bind;
 use std::{fs, io::Write, path::Path};
 
+/// The model with the declarations of its modules, once it is known to be right.
+fn whole(path: &str, text: &str) -> qedo_core::ast::Model {
+    qedo_core::refine::parse(text, Some(&super::loader(path))).model
+}
+
 pub(super) fn bindings(rest: &[String]) -> ExitCode {
     let Some(args) = parse_args(rest, &["--resolve"], &[]) else {
         return usage();
@@ -26,14 +31,15 @@ pub(super) fn bindings(rest: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
     let parsed = qedo_core::parse(&source);
+    let whole = whole(path, &source);
     let result = header(&source).and_then(|legacy| {
         if legacy.is_some() {
             return Err("bindings requires native annotations without an attachment header".into());
         }
         if args.flag("--resolve") {
-            native::discover_bindings(Path::new(path), &parsed.model)
+            native::discover_bindings(Path::new(path), &parsed.model, Some(&whole))
         } else {
-            native::bindings(Path::new(path), &parsed.model)
+            native::bindings(Path::new(path), &parsed.model, Some(&whole))
         }
     });
     match result {
@@ -182,6 +188,7 @@ pub(super) fn project(
                     Path::new(path),
                     &text,
                     &ast,
+                    &whole(path, &text),
                     &m,
                     args.value("--action").unwrap(),
                 );
@@ -243,7 +250,7 @@ fn generate(
         if discover {
             return Err("use bindings --resolve for native annotations".into());
         }
-        return native::adapter(Path::new(path), &ast, m);
+        return native::adapter(Path::new(path), &ast, &whole(path, text), m);
     }
     let config = if discover {
         let source = args.value("--to").unwrap();

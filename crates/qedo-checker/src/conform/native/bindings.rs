@@ -1,5 +1,5 @@
 use super::*;
-use qedo_core::ast::{ActionDecl, VarDecl};
+use qedo_core::ast::{ActionDecl, Annotation, Item, VarDecl};
 use serde_json::{json, Value};
 
 #[derive(Clone, Debug, Default)]
@@ -23,7 +23,29 @@ pub struct Bindings {
     pub ignored: BTreeSet<String>,
 }
 
+impl Target {
+    /// `withdraw`, or `Alt.withdraw` for one of another type.
+    fn set_method(&mut self, value: String) {
+        if let Some((host, method)) = value.rsplit_once('.') {
+            self.host = host.to_owned();
+            self.method = Some(method.to_owned());
+        } else {
+            self.method = Some(value);
+        }
+    }
+}
+
 impl Bindings {
+    fn add(&mut self, key: String, t: Target) -> Result<(), String> {
+        if t.files.is_empty() {
+            return Err(format!("missing source for {key}"));
+        }
+        if self.actions.insert(key.clone(), t).is_some() {
+            return Err(format!("duplicate action {key}"));
+        }
+        Ok(())
+    }
+
     pub fn report(&self) -> Value {
         let actions = self
             .actions
@@ -89,21 +111,98 @@ impl Context<'_> {
         let mut t = self.scope(a.span, parent);
         t.host = parent.host.clone();
         if let Some(value) = self.tag(a.span, "bind") {
-            if let Some((host, method)) = value.rsplit_once('.') {
-                t.host = host.to_owned();
-                t.method = Some(method.to_owned());
-            } else {
-                t.method = Some(value);
-            }
+            t.set_method(value);
         }
         t.commit = self.tag(a.span, "commit");
-        if t.files.is_empty() {
-            return Err(format!("missing source for {key}"));
+        out.add(key, t)
+    }
+
+    /// Adds the actions that `whole`, the model with its modules, has from
+    /// them. `@action` before the `use` or the actor names their methods. One
+    /// without a file is found out when its method is looked for, since a module
+    /// can have more than the code does.
+    fn module_actions(
+        &self,
+        out: &mut Bindings,
+        all: &Target,
+        whole: &Model,
+    ) -> Result<(), String> {
+        // For each `use` and each actor: its name, its item and its actions.
+        let mut owners = BTreeMap::<&str, (&Item, BTreeSet<String>)>::new();
+        for item in &self.model.items {
+            let name = match &item.kind {
+                ItemKind::Use { alias: Some(a), .. } => a,
+                ItemKind::Actor(actor) => &actor.name,
+                _ => continue,
+            };
+            owners.insert(&name.name, (item, BTreeSet::new()));
         }
-        if out.actions.insert(key.clone(), t).is_some() {
-            return Err(format!("duplicate action {key}"));
+        let mut add = |of: Option<&str>, a: &ActionDecl| {
+            if whole.locate(a.span).1.is_none() {
+                return;
+            }
+            let prefix = of.map(|of| format!("{of}.")).unwrap_or_default();
+            let key = format!("{prefix}{}", a.name.name);
+            // `Lock.User.take` is in a module, `Client.take` in an actor.
+            let (owner, name) = key.split_once('.').expect("a module has a name");
+            let (item, names) = owners.get_mut(owner).expect("a module is used");
+            names.insert(name.to_owned());
+            if self.tag(item.span, "ignore").is_some() {
+                return;
+            }
+            let mut t = self.scope(item.span, all);
+            if let Some(method) = self.renamed(item.span, name) {
+                t.set_method(method);
+            }
+            out.actions.insert(key, t);
+        };
+        for item in &whole.items {
+            match &item.kind {
+                ItemKind::Action(a) => add(None, a),
+                ItemKind::Actor(actor) => {
+                    for member in &actor.items {
+                        if let ActorItem::Action(a) = member {
+                            add(Some(&actor.name.name), a);
+                        }
+                    }
+                }
+                _ => (),
+            }
+        }
+        for (owner, (item, names)) in owners {
+            let mut seen = BTreeSet::new();
+            for tag in self.renames(item.span) {
+                let name = &tag.args[0].1.value;
+                let wrong = format!("@action at byte {} names {name}", tag.span.start);
+                if !seen.insert(name) {
+                    return Err(format!("{wrong} of {owner} twice"));
+                }
+                if names.contains(name) {
+                    continue;
+                }
+                let mut why = match names.is_empty() {
+                    true => format!("{owner} has no actions from a module"),
+                    false => format!("the actions that {owner} has from a module are {names:?}"),
+                };
+                why += match item.kind {
+                    ItemKind::Actor(_) => ". Those that an actor declares itself have `@bind`",
+                    _ => ". Those of an actor with `is` are named before that actor",
+                };
+                return Err(format!("{wrong}, but {why}"));
+            }
         }
         Ok(())
+    }
+
+    fn renames(&self, span: Span) -> impl Iterator<Item = &Annotation> {
+        let tags = self.model.annotations_for(span).iter();
+        tags.filter(|a| a.name.name == "action")
+    }
+
+    fn renamed(&self, span: Span, action: &str) -> Option<String> {
+        self.renames(span)
+            .find(|tag| tag.args[0].1.value == action)
+            .map(|tag| tag.args[1].1.value.clone())
     }
 
     fn field(&self, out: &mut Bindings, prefix: &str, v: &VarDecl) -> Result<(), String> {
@@ -127,23 +226,25 @@ impl Context<'_> {
 }
 
 /// Lower a parsed, valid model. A file supplied to bind acts as a single
-/// location at that scope, including for descendants.
-pub fn bindings(path: &Path, model: &Model) -> Result<Bindings, String> {
-    workspace_bindings(path, model, None)
+/// location at that scope, including for descendants. `whole` is the model
+/// with its modules put in, whose actions are left out without it.
+pub fn bindings(path: &Path, model: &Model, whole: Option<&Model>) -> Result<Bindings, String> {
+    bindings_in(&Disk, path, model, whole, None)
 }
 pub fn workspace_bindings(
     path: &Path,
     model: &Model,
     workspace: Option<&Path>,
 ) -> Result<Bindings, String> {
-    bindings_in(&Disk, path, model, workspace)
+    bindings_in(&Disk, path, model, None, workspace)
 }
 
-/// [`workspace_bindings`], with files from elsewhere than the disk.
+/// [`bindings`], with files from elsewhere than the disk.
 pub fn bindings_in(
     at: &dyn Sources,
     path: &Path,
     model: &Model,
+    whole: Option<&Model>,
     workspace: Option<&Path>,
 ) -> Result<Bindings, String> {
     let ctx = Context {
@@ -177,8 +278,14 @@ pub fn bindings_in(
                     }
                 }
             }
+            ItemKind::Use { alias: Some(a), .. } if ctx.tag(item.span, "ignore").is_some() => {
+                out.ignored.insert(a.name.clone());
+            }
             _ => (),
         }
+    }
+    if let Some(whole) = whole {
+        ctx.module_actions(&mut out, &defaults, whole)?;
     }
     Ok(out)
 }

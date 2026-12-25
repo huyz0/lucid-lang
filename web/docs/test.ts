@@ -164,7 +164,10 @@ const syntax = notes.slice(notes.indexOf("## Syntax"), notes.indexOf("## Finding
 const kitchen = /^```go\n([\s\S]*?)^```$/m.exec(syntax)?.[1] ?? "";
 const annotatedModels = [...syntax.matchAll(/^```qedo\n([\s\S]*?)^```$/gm)].map((m) => m[1] ?? "");
 const places = [...syntax.matchAll(/^\| `(@location\((?!url).*?\))` \|/gm)].map((m) => m[1] ?? "");
-assert.ok(annotatedModels.length === 7 && places.length === 4, "The page about annotations");
+const [module = ""] = annotatedModels.splice(3, 1);
+assert.ok(module.startsWith('model "Kids"'), module);
+writeFileSync(join(folder, "kids.qed"), module);
+assert.ok(annotatedModels.length === 9 && places.length === 4, "The page about annotations");
 mkdirSync(join(folder, "src"));
 writeFileSync(join(folder, "src/kitchen.go"), kitchen);
 const [simple = ""] = annotatedModels;

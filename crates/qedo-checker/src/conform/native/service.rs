@@ -1,4 +1,4 @@
-use qedo_core::ast::{ActorItem, Annotation, ItemKind, Model};
+use qedo_core::ast::{ActorItem, Annotation, Ident, ItemKind, Model, StrLit};
 
 fn entry(buf: &mut String, key: &str, value: &str) -> Result<(), String> {
     if value.contains(['\r', '\n']) {
@@ -7,10 +7,14 @@ fn entry(buf: &mut String, key: &str, value: &str) -> Result<(), String> {
     buf.push_str(&format!("{key}: {value}\n"));
     Ok(())
 }
-fn endpoint(buf: &mut String, key: &str, method: &str, tag: &Annotation) -> Result<(), String> {
-    let [(_, arg)] = tag.args.as_slice() else {
-        return Err("expected one endpoint".into());
-    };
+type Argument = (Option<Ident>, StrLit);
+fn only(tag: &Annotation) -> Result<&Argument, String> {
+    match tag.args.as_slice() {
+        [arg] => Ok(arg),
+        _ => Err("expected one endpoint".into()),
+    }
+}
+fn endpoint(buf: &mut String, key: &str, method: &str, (_, arg): &Argument) -> Result<(), String> {
     let path = arg
         .value
         .strip_prefix(method)
@@ -37,8 +41,8 @@ pub fn service_config(m: &Model, origin: &str) -> Result<String, String> {
                             }
                             located = true;
                         }
-                        "reset" => endpoint(&mut buf, "reset", "POST ", tag)?,
-                        "observe" => endpoint(&mut buf, "observe", "GET ", tag)?,
+                        "reset" => endpoint(&mut buf, "reset", "POST ", only(tag)?)?,
+                        "observe" => endpoint(&mut buf, "observe", "GET ", only(tag)?)?,
                         _ => return Err("unexpected service model annotation".into()),
                     }
                 }
@@ -56,10 +60,11 @@ pub fn service_config(m: &Model, origin: &str) -> Result<String, String> {
                 }
             }
             ItemKind::Action(a) => action(&mut buf, &a.name.name, tags)?,
+            ItemKind::Use {
+                alias: Some(alias), ..
+            } => from_module(&mut buf, &alias.name, tags)?,
             ItemKind::Actor(actor) => {
-                if !tags.is_empty() {
-                    return Err("service endpoints belong on the model and actions".into());
-                }
+                from_module(&mut buf, &actor.name.name, tags)?;
                 for member in &actor.items {
                     match member {
                         ActorItem::Action(a) => action(
@@ -80,6 +85,19 @@ pub fn service_config(m: &Model, origin: &str) -> Result<String, String> {
     }
     Ok(buf)
 }
+/// `@action("grab", "POST /grab")` for the actions that come from a module.
+fn from_module(buf: &mut String, owner: &str, tags: &[Annotation]) -> Result<(), String> {
+    for tag in tags {
+        match (tag.name.name.as_str(), tag.args.as_slice()) {
+            ("action", [(_, name), at]) => {
+                endpoint(buf, &format!("action.{owner}.{}", name.value), "POST ", at)?;
+            }
+            ("ignore", _) => return Err("a service needs every action".into()),
+            _ => return Err("an endpoint belongs to the model or an action".into()),
+        }
+    }
+    Ok(())
+}
 fn action(buf: &mut String, key: &str, tags: &[Annotation]) -> Result<(), String> {
     let [tag] = tags else {
         return Err(format!("expected one endpoint for {key}"));
@@ -87,5 +105,5 @@ fn action(buf: &mut String, key: &str, tags: &[Annotation]) -> Result<(), String
     if tag.name.name != "bind" {
         return Err(format!("expected @bind for {key}"));
     }
-    endpoint(buf, &format!("action.{key}"), "POST ", tag)
+    endpoint(buf, &format!("action.{key}"), "POST ", only(tag)?)
 }

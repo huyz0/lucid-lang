@@ -67,12 +67,12 @@ fn contract(m: &Ir, b: &Bindings, t: &Target, nested: bool) -> Result<String, St
     ))
 }
 
-pub fn adapter(path: &Path, model: &Model, m: &Ir) -> Result<String, String> {
+pub fn adapter(path: &Path, model: &Model, whole: &Model, m: &Ir) -> Result<String, String> {
     // Why a test cannot follow the model says more than what has no code.
     bind::variables(m)?;
     bind::action_keys(m)?;
-    let b = discover_bindings(path, model)?;
-    let written = bindings(path, model)?;
+    let b = discover_bindings(path, model, Some(whole))?;
+    let written = bindings(path, model, Some(whole))?;
     let first = b.actions.values().next().ok_or("no bound actions")?;
     let file = &first.files[0];
     let lang = ext(file);
@@ -122,10 +122,11 @@ pub fn direct_project(
     path: &Path,
     text: &str,
     model: &Model,
+    whole: &Model,
     m: &Ir,
     key: &str,
 ) -> Result<Project, String> {
-    let b = bindings(path, model)?;
+    let b = bindings(path, model, Some(whole))?;
     let mut target = b
         .actions
         .get(key)
