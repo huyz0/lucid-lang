@@ -16,7 +16,7 @@ mod calls;
 mod real;
 pub use calls::{different_names, parameters};
 use calls::{open, Calls};
-use real::Real;
+use real::{Real, Run};
 
 /// What every test together must reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,18 +98,19 @@ pub fn generate_cases(
     let (ex, _) = explore::explore(m, init);
     let g = &ex.graph;
     let calls = &Calls::new(m, g);
-    let mut paths = match cover {
-        Cover::Transitions => cover_transitions(calls, max),
-        Cover::States => cover_states(calls, max),
-        Cover::Steps => cover_steps(calls),
+    let real = &Real::new(calls);
+    let mut runs = match cover {
+        Cover::Transitions => cover_transitions(calls, real, max),
+        Cover::States => cover_states(calls, real, max),
+        Cover::Steps => cover_steps(calls, real),
     };
-    if paths.is_empty() {
+    if runs.is_empty() {
         // Nothing can happen: the initial state is the whole behaviour.
         let first = g.init.first().ok_or("the model has no initial state")?;
-        paths.push(vec![(*first, None)]);
+        runs.push(real.run_to(*first));
     }
-    let truncated = paths.len() > max;
-    paths.truncate(max);
+    let truncated = runs.len() > max;
+    runs.truncate(max);
     let hidden = hidden_slots(m);
     let types = Json::Obj(
         m.slots
@@ -119,12 +120,11 @@ pub fn generate_cases(
             .map(|(_, s)| (s.name.clone(), describe(m, &s.ty)))
             .collect(),
     );
-    let mut names: Vec<String> = (1..=paths.len()).map(|i| format!("test {i}")).collect();
-    let real = &Real::new(calls)?;
-    let mut tests = Vec::new();
-    for path in &paths {
-        tests.push(steps(calls, path, &real.states(path)?, &hidden));
-    }
+    let mut names: Vec<String> = (1..=runs.len()).map(|i| format!("test {i}")).collect();
+    let mut tests: Vec<Vec<Json>> = runs
+        .iter()
+        .map(|r| steps(calls, real, r, &hidden))
+        .collect();
     if negative {
         if truncated || ex.limits.any() {
             return Err(
@@ -134,7 +134,7 @@ pub fn generate_cases(
         // Refused calls beyond the budget are only counted, to say how many there are.
         let mut needed = tests.len();
         for s in 0..g.states.len() as u32 {
-            let state = &real.state(s)?;
+            let state = &g.state(s);
             for (u, unit) in m.units.iter().enumerate() {
                 if !matches!(unit.kind, UnitKind::Program { event: Some(_), .. }) {
                     return Err("negative tests require ordinary actions".into());
@@ -158,8 +158,8 @@ pub fn generate_cases(
                     if needed > max {
                         continue;
                     }
-                    let path = calls.path_to(s);
-                    let mut prefix = steps(calls, &path, &real.states(&path)?, &hidden);
+                    let run = real.run_to(s);
+                    let mut prefix = steps(calls, real, &run, &hidden);
                     let mut probe = action_fields(calls, u, short_name(m, unit), args);
                     probe.push(("refuse".into(), Json::Bool(true)));
                     probe.push(("state".into(), state_json(m, state, &hidden)));
@@ -228,36 +228,31 @@ fn deepest_first(g: &Graph) -> Vec<u32> {
 }
 
 /// All paths, or the first `max` and one more.
-fn cover_transitions(calls: &Calls, max: usize) -> Vec<Path> {
+fn cover_transitions(calls: &Calls, real: &Real, max: usize) -> Vec<Run> {
     let mut covered: HashSet<(u32, u32, Taken)> = HashSet::new();
-    let mut paths = Vec::new();
+    let mut runs = Vec::new();
     for s in deepest_first(calls.g) {
         for &(to, step) in calls.leaving(s).iter() {
             if covered.contains(&(s, to, step)) {
                 continue;
             }
-            let mut path = calls.path_to(s);
-            path.push((to, Some(step)));
-            mark(&path, &mut covered);
+            let mut run = real.run_with(s, to, step);
+            mark(&run.path, &mut covered);
             // Keep walking along steps no test has taken yet.
             let mut at = to;
-            while let Some((to, step)) = calls
-                .leaving(at)
-                .iter()
-                .copied()
-                .find(|(to, step)| !covered.contains(&(at, *to, *step)))
-            {
+            while let Some((to, step)) = calls.leaving(at).iter().copied().find(|(to, step)| {
+                !covered.contains(&(at, *to, *step)) && real.extend(&mut run, *to, *step)
+            }) {
                 covered.insert((at, to, step));
-                path.push((to, Some(step)));
                 at = to;
             }
-            paths.push(path);
-            if paths.len() > max {
-                return paths;
+            runs.push(run);
+            if runs.len() > max {
+                return runs;
             }
         }
     }
-    paths
+    runs
 }
 
 fn mark(path: &Path, covered: &mut HashSet<(u32, u32, Taken)>) {
@@ -270,21 +265,21 @@ fn mark(path: &Path, covered: &mut HashSet<(u32, u32, Taken)>) {
 }
 
 /// All paths, or the first `max` and one more.
-fn cover_states(calls: &Calls, max: usize) -> Vec<Path> {
+fn cover_states(calls: &Calls, real: &Real, max: usize) -> Vec<Run> {
     let mut covered: HashSet<u32> = HashSet::new();
-    let mut paths = Vec::new();
+    let mut runs = Vec::new();
     for s in deepest_first(calls.g) {
         if covered.contains(&s) {
             continue;
         }
-        let path = calls.path_to(s);
-        covered.extend(path.iter().map(|(x, _)| *x));
-        paths.push(path);
-        if paths.len() > max {
+        let run = real.run_to(s);
+        covered.extend(run.path.iter().map(|(x, _)| *x));
+        runs.push(run);
+        if runs.len() > max {
             break;
         }
     }
-    paths
+    runs
 }
 
 /// The name a step is logged under.
@@ -303,7 +298,7 @@ fn step_name(m: &Model, g: &Graph, step: Taken) -> String {
     }
 }
 
-fn cover_steps(calls: &Calls) -> Vec<Path> {
+fn cover_steps(calls: &Calls, real: &Real) -> Vec<Run> {
     let (m, g) = (calls.m, calls.g);
     let key = |step: Taken| -> StepKey {
         let owner = m.units[step.unit as usize].owner;
@@ -324,19 +319,18 @@ fn cover_steps(calls: &Calls) -> Vec<Path> {
         }
     }
     let mut covered = HashSet::new();
-    let mut paths = Vec::new();
+    let mut runs = Vec::new();
     for k in order.into_iter().rev() {
         if covered.contains(&k) {
             continue;
         }
         let (s, to, step) = first[&k];
-        let mut path = calls.path_to(s);
-        path.push((to, Some(step)));
-        covered.extend(path.iter().filter_map(|(_, step)| step.map(key)));
-        paths.push(path);
+        let run = real.run_with(s, to, step);
+        covered.extend(run.path.iter().filter_map(|(_, step)| step.map(key)));
+        runs.push(run);
     }
-    paths.reverse();
-    paths
+    runs.reverse();
+    runs
 }
 
 /// Process positions and locals: not part of what code can observe.
@@ -367,17 +361,12 @@ fn state_json(m: &Model, s: &[Value], hidden: &HashSet<usize>) -> Json {
     )
 }
 
-/// The steps of a test. `states` are the real ones along the path.
-fn steps(
-    calls: &Calls,
-    path: &Path,
-    states: &[explore::State],
-    hidden: &HashSet<usize>,
-) -> Vec<Json> {
+/// The steps of a test.
+fn steps(calls: &Calls, real: &Real, run: &Run, hidden: &HashSet<usize>) -> Vec<Json> {
     let (m, g) = (calls.m, calls.g);
     let mut out = Vec::new();
-    for (i, (_, step)) in path.iter().enumerate() {
-        let state = state_json(m, &states[i], hidden);
+    for (i, (_, step)) in run.path.iter().enumerate() {
+        let state = state_json(m, &run.states[i], hidden);
         let Some(step) = *step else {
             out.push(Json::Obj(vec![
                 ("init".into(), Json::Bool(true)),
@@ -388,7 +377,12 @@ fn steps(
         let u = step.unit as usize;
         let mut fields = action_fields(calls, u, step_name(m, g, step), step.args);
         fields.push(("state".into(), state));
-        if open(&call(m, &states[i - 1], u, calls.args(u, step.args))) {
+        if open(&call(
+            &real.m,
+            &run.states[i - 1],
+            u,
+            calls.args(u, step.args),
+        )) {
             fields.push(("open".into(), Json::Bool(true)));
         }
         out.push(Json::Obj(fields));

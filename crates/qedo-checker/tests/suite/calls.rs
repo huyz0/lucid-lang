@@ -449,24 +449,53 @@ fn ignored_variables_have_the_values_that_the_steps_give_them() {
 }
 
 #[test]
-fn later_steps_tell_which_value_an_ignored_variable_had() {
-    // `C` copies the 1 of `A`, so `B` must have chosen it too, its second choice.
-    let actions = "action A:\n    when n == 0\n    n = 1\n    h = 1\n\
-         action B:\n    when n == 1 and m == 0\n    pick w from 1..2\n    h = 3 - w\n\
-         action C:\n    when n == 1\n    n = 2\n    m = h\n";
-    let tests = with_ignore(actions, false).unwrap();
-    assert_eq!(tests, ["start 00, A 01, B 01, C 11"]);
+fn tests_end_where_ignored_variables_make_the_next_step_impossible() {
+    // `B` leads back to the state after `A`, where `h` was 1.
+    let a = "action A:\n    when n == 0\n    n = 1\n    h = 1\n";
+    let b = "action B:\n    when n == 1\n    h = 2\n";
+    for c in [
+        "    when n == 1 and h == 1\n    n = 2\n",
+        "    when n == 1\n    n = 2\n    m = h\n",
+    ] {
+        let tests = with_ignore(&format!("{a}{b}action C:\n{c}"), false).unwrap();
+        let m = u8::from(c.contains("m = h"));
+        let last = format!("start 00, A 01, C {m}1");
+        assert_eq!(tests, ["start 00, A 01, B 02", &last]);
+    }
+    // The type of `h` ends at 2.
+    let up = "action Up:\n    n = 1 - n\n    h += 1\n\
+         action Down:\n    n = 1 - n\n    h += 1\n";
+    let tests = with_ignore(up, false).unwrap();
+    assert_eq!(
+        tests,
+        [
+            "start 00, Down 01",
+            "start 00, Up 01, Down 02",
+            "start 00, Up 01, Up 02"
+        ]
+    );
 }
 
 #[test]
-fn no_tests_that_ignored_variables_make_impossible() {
-    let actions = "action A:\n    when n == 0\n    n = 1\n    h = 1\n\
-         action B:\n    when n == 1 and m == 0\n    h = 2\n\
-         action C:\n    when n == 1 and h == 1\n    n = 2\n";
-    let tests = with_ignore(actions, false);
-    assert_eq!(
-        tests.unwrap_err(),
-        "a test needs `C` as step 3, but it is not possible with the values that the variables \
-         under `ignore` really have; remove `ignore`"
+fn ignored_variables_go_on_past_the_bound_for_int() {
+    let model = inline(
+        "var busy: bool = false\nvar served: int = 0\n\
+         action Go(k: 1..20):\n    busy = not busy\n    served += 1\n\
+         check:\n    int in 0..3\n    ignore served\n",
     );
+    let doc = testgen::generate(&model, Cover::Transitions, 20)
+        .unwrap()
+        .doc;
+    let text = doc.text();
+    assert!(text.contains("\"served\":40}"), "{text}");
+}
+
+/// The arguments on the way to a state are those that gave it the values that
+/// the graph keeps.
+#[test]
+fn arguments_that_only_ignored_variables_show() {
+    let actions = "action A(k: 1..2):\n    when n == 0\n    n = 1\n    h = 3 - k\n\
+         action C:\n    when n == 1\n    n = 2\n    m = h\n";
+    let tests = with_ignore(actions, false).unwrap();
+    assert_eq!(tests, ["start 00, A 01", "start 00, A 02, C 22"]);
 }

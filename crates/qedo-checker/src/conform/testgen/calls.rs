@@ -142,17 +142,21 @@ impl<'a> Calls<'a> {
             .collect()
     }
 
-    /// Which sets of arguments, whose outcomes are `outcomes`, lead along `e`.
-    /// The graph keeps one state for all that differ only in variables under
-    /// `ignore`, so those may have another value there.
-    fn along(&self, outcomes: &[Vec<Outcome>], e: &Edge) -> Vec<usize> {
+    /// Which sets of arguments, whose outcomes are `outcomes`, lead along `e`
+    /// to a state that `fits` the one there.
+    fn along(
+        &self,
+        outcomes: &[Vec<Outcome>],
+        e: &Edge,
+        fits: impl Fn(&[Value], &[Value]) -> bool,
+    ) -> Vec<usize> {
         let to = self.g.state(e.to);
         let events = &self.g.events[e.ev as usize].0;
         (0..outcomes.len())
             .filter(|&i| {
                 outcomes[i].iter().any(|o| {
                     matches!(o, Outcome::Next { state, events: seen, .. }
-                        if seen == events && same(self.m, state, &to))
+                        if seen == events && fits(state, &to))
                 })
             })
             .collect()
@@ -177,7 +181,9 @@ impl<'a> Calls<'a> {
                 continue;
             }
             let outcomes = outcomes.entry(u).or_insert_with(|| self.outcomes(&from, u));
-            let ways = self.along(outcomes, e);
+            // The graph keeps one state for all that differ only in variables
+            // under `ignore`, so those may have another value there.
+            let ways = self.along(outcomes, e, |a, b| same(self.m, a, b));
             found.extend(ways.into_iter().map(|args| (e.to, taken(e, args))));
         }
         let found: Rc<[Leaving]> = found.into();
@@ -203,14 +209,15 @@ impl<'a> Calls<'a> {
         path
     }
 
-    /// A step along `e`, with arguments that have one outcome if there are any.
+    /// The step `e` that found a state, with arguments that have one outcome if there are any.
     fn best(&self, from: u32, e: Edge) -> Taken {
         let u = e.unit as usize;
         if !self.has_parameters(u) {
             return taken(&e, 0);
         }
         let outcomes = self.outcomes(&self.g.state(from), u);
-        let ways = self.along(&outcomes, &e);
+        // These arguments made the state that the graph keeps, so all fits.
+        let ways = self.along(&outcomes, &e, |a, b| a == b);
         let certain = ways.iter().find(|i| {
             let next = |o: &Outcome| matches!(o, Outcome::Next { .. });
             !open(&outcomes[**i]) && outcomes[**i].iter().all(next)
