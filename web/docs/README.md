@@ -16,11 +16,12 @@ Build [Studio](../studio/README.md) first to try the links to it. The tests use 
 
 Most pages are copies, so edit the original. [`pages.ts`](pages.ts) lists each file, any sections to leave out, and the menu. [`prepare.ts`](prepare.ts) copies them into `docs/generated` and turns links into site links, or GitHub links for files that the site does not show. A broken link or anchor stops the build.
 
-The language reference is moving to pages of its own in `docs/language`, because the files in `skills/qedo/references` are also the agent skill, which has to be short. `language.replaced` in `pages.ts` says which section of the skill has such a page. A change to the language belongs in both. [`reference.ts`](reference.ts) lists these pages and every element that they explain. `test-reference.ts` checks that each element has an explanation with an example, and runs the examples:
+The language reference is moving to pages of its own in `docs/language`, because the files in `skills/qedo/references` are also the agent skill, which has to be short. `language.replaced` in `pages.ts` says which section of the skill has such a page. A change to the language belongs in both. [`reference.ts`](reference.ts) lists these pages, and the section that explains each row of the tables in the skill. `test-reference.ts` checks that each of those sections has text and an example, and runs the examples:
 
 - Every heading has an anchor (`{#name}`) and starts afresh. A `qedo` block is a whole model, or a fragment that is added to the last model below the same heading, or to an empty one.
-- A `text` block must be part of what `qedo check` prints for the block above it. An example with a mistake in it needs one.
-- In a table with the columns **Write** and **You get**, each row is checked. `error: …` on the right stands for a message.
+- An example has to pass its check. If it fails, has an action that never happens or is `Incomplete`, a `text` block below it must show whole lines of what Qedo prints about that. A fragment without steps may be in a deadlock.
+- In a table with the columns **Write** and **You get**, each row is a rule. `error:` and a message on the right stands for a mistake. In one with the columns **Type** and **A value**, each row is a variable.
+- Any other table needs its first column in `words` in `reference.ts`.
 
 The home page (`src/pages/index.tsx`) and the pages in `docs/`, outside `docs/generated`, are written for the site. The lessons in `docs/learn` teach the basics with one small world, a cookie jar. Those in `docs/connect` show the code of [`examples/cookie-jar`](../../examples/cookie-jar), and the tests compare the two. `sh examples/cookie-jar/test.sh` runs that code. In the same way, two pages in `docs/cases` show the code of [`examples/practical-cases`](../../examples/practical-cases).
 

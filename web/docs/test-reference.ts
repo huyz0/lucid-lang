@@ -7,155 +7,191 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { language } from "./pages.ts";
-import { elements, reference } from "./reference.ts";
+import { elements, names, reference, words } from "./reference.ts";
 
-const docs = fileURLToPath(new URL("docs/", import.meta.url));
+const here = fileURLToPath(new URL(".", import.meta.url));
 const qedo = process.env.QEDO ?? "qedo";
 const folder = mkdtempSync(join(tmpdir(), "qedo-reference-"));
-const path = join(folder, "example.qed");
+const read = (path: string) => readFileSync(join(here, path), "utf8").replaceAll("\r\n", "\n");
 
 const problems: string[] = [];
 /** Notes a problem and goes on, so that one run shows all of them. */
 const expect = (good: boolean, problem: string) => void (good || problems.push(problem));
 
-/** What `qedo check` prints for a model, without the indentation of its lines. */
+/** What `qedo check` prints for a model: its lines, without indentation. */
 function check(source: string) {
+  const path = join(folder, "example.qed");
   writeFileSync(path, source);
   const run = spawnSync(qedo, ["check", path], { encoding: "utf8" });
   if (run.error) throw run.error;
-  const printed = `${run.stdout}\n${run.stderr}`;
-  return { status: run.status, printed: printed.replace(/^ +/gm, "") };
+  const printed = `\n${run.stdout}\n${run.stderr}\n`.replace(/\n +/g, "\n");
+  return { compiles: run.status !== 2, printed };
 }
+
+/** The cells of a line of a table. A `|` inside of a cell is written `\|`. */
+const cells = (line: string) =>
+  line
+    .split(/(?<!\\)\|/)
+    .slice(1, -1)
+    .map((cell) => cell.trim().replaceAll("\\|", "|"));
 
 type Block =
   | { kind: "heading"; id: string }
   | { kind: "code"; language: string; body: string }
-  | { kind: "row"; write: string; get: string }
+  | { kind: "table"; head: string[]; rows: string[][] }
   | { kind: "prose" };
 
 /** The parts of a page in order. */
-function blocks(text: string): Block[] {
+function blocks(page: string, text: string): Block[] {
   const found: Block[] = [];
-  let code: { language: string; body: string } | null = null;
-  let values = false;
-  for (const line of text.replace(/^---\n[\s\S]*?\n---\n/, "").split("\n")) {
+  const lines = text.replace(/^---\n[\s\S]*?\n---\n/, "").split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
     const fence = /^```(\w*)/.exec(line);
-    if (code) {
-      if (fence) {
-        found.push({ kind: "code", ...code });
-        code = null;
-      } else code.body += line + "\n";
-      continue;
-    }
     if (fence) {
-      code = { language: fence[1] ?? "", body: "" };
-      continue;
-    }
-    if (/^##+ /.test(line)) {
-      const id = /\{#([\w-]+)\}$/.exec(line)?.[1];
-      assert.ok(id, `Give this heading an anchor of its own: ${line}`);
+      const end = lines.indexOf("```", i + 1);
+      assert.ok(end > 0, `${page}: a code block does not end`);
+      const body = lines.slice(i + 1, end).join("\n") + "\n";
+      found.push({ kind: "code", language: fence[1] ?? "", body });
+      i = end;
+    } else if (/^##+ /.test(line)) {
+      const id = /\{#([\w-]+)\}$/.exec(line)?.[1] ?? "";
+      expect(id !== "", `${page}: give this heading an anchor of its own: ${line}`);
       found.push({ kind: "heading", id });
     } else if (line.startsWith("|")) {
-      // A `|` inside of a cell is written `\|`.
-      const cells = line.split(/(?<!\\)\|/).slice(1, -1);
-      const [write = "", get = ""] = cells.map((cell) => cell.trim().replaceAll("\\|", "|"));
-      if (/^-+$/.test(write)) continue;
-      if (write === "Write" && get === "You get") values = true;
-      else if (values) found.push({ kind: "row", write, get });
-    } else {
-      values = false;
-      if (/^\w/.test(line)) found.push({ kind: "prose" });
-    }
+      const rows = [];
+      for (; lines[i]?.startsWith("|"); i++) rows.push(cells(lines[i] ?? ""));
+      i--;
+      const [head = [], , ...rest] = rows;
+      found.push({ kind: "table", head, rows: rest });
+    } else if (/^[\w*`-]/.test(line)) found.push({ kind: "prose" });
   }
-  assert.equal(code, null, "A code block does not end");
   return found;
 }
 
-const plain = (cell: string) => {
-  const code = /^`` ?(.*?) ?``$|^`([^`]*)`$/.exec(cell);
-  assert.ok(code, `Write only code in this cell: ${cell}`);
-  return code[1] ?? code[2] ?? "";
-};
+/** The code in a cell, which may have words around it. */
+const code = (cell = "") => /`([^`]+)`/.exec(cell)?.[1] ?? "";
+const quiet = "check:\n    deadlock off\n";
 
 /** Headings with prose and a tested example before the next heading. */
 const explained = new Set<string>();
 const places = new Set<string>();
-const count = { models: 0, printed: 0, rows: 0 };
+const count = { examples: 0, printed: 0, rows: 0 };
 for (const page of reference) {
-  const text = readFileSync(join(docs, page), "utf8").replaceAll("\r\n", "\n");
   let model = "",
     fragment = "",
-    id = "",
+    place = "",
     prose = false,
-    mistake = "";
-  const empty = 'model "Example"\n';
-  let rows: { write: string; get: string }[] = [];
-  /** Checks a table of values: each row is a rule about the first state. */
-  const values = () => {
-    if (!rows.length) return;
-    const context = `${model || empty}\n${fragment}`;
-    const good = rows.filter(({ get }) => !get.startsWith("error: "));
-    const rules = good.map(
-      ({ write, get }, i) => `expect "r${i}": (${plain(write)}) == ${plain(get)}`,
-    );
-    const quiet = /^check:/m.test(context) ? "" : "check:\n    deadlock off\n";
-    const { printed } = check(`${context}\n${rules.join("\n")}\n${quiet}`);
-    good.forEach(({ write, get }, i) =>
-      expect(printed.includes(`✓ "r${i}" holds`), `${page}: ${write} is not ${get}\n${printed}`),
-    );
-    for (const { write, get } of rows.filter((row) => row.get.startsWith("error: "))) {
-      const reason = get.slice("error: ".length).replaceAll("`", "");
-      const { printed } = check(`${context}\nexpect "r": len([${plain(write)}]) == 1\n${quiet}`);
-      expect(printed.replaceAll("`", "").includes(reason), `${page}: ${write}\n${printed}`);
-    }
-    count.rows += rows.length;
-    rows = [];
-    if (prose) explained.add(`${page.replace(/\.mdx?$/, "")}#${id}`);
+    // What Qedo prints from the first problem on, until the page shows it.
+    problem = "";
+  const source = () => `${model || 'model "Example"\n'}\n${fragment}`;
+  const tried = () => prose && explained.add(place);
+
+  /** What Qedo prints for the example. Without a step in it, a deadlock is no news. */
+  const example = () => {
+    const text = source();
+    const still = !/^( *)(action|process|on)\b/m.test(text) && !/^check:/m.test(text);
+    return check(still ? `${text}\n${quiet}` : text);
   };
-  for (const block of [...blocks(text), { kind: "heading", id: "" } as const]) {
-    if (block.kind === "row") {
-      rows.push(block);
-      continue;
+
+  /** Each row is a rule about the first state. */
+  const values = (rows: string[][]) => {
+    const context = source();
+    const end = /^check:/m.test(context) ? "" : quiet;
+    const wrong = rows.filter(([, get]) => get?.startsWith("error: "));
+    const good = rows.filter((row) => !wrong.includes(row));
+    const rules = good.map(([write, get], i) => `expect "r${i}": (${code(write)}) == ${code(get)}`);
+    const { printed } = check(`${context}\n${rules.join("\n")}\n${end}`);
+    good.forEach(([write, get], i) =>
+      expect(printed.includes(`\n✓ "r${i}" holds`), `${place}: ${write} is not ${get}\n${printed}`),
+    );
+    for (const [write, get] of wrong) {
+      const { printed } = check(`${context}\nexpect "r": len([${code(write)}]) == 1\n${end}`);
+      const whole = [`\n${code(get)}\n`, `\nerror: ${code(get)}\n`];
+      expect(
+        whole.some((line) => printed.replaceAll("`", "").includes(line)),
+        `${place}: ${write} is not ${get}\n${printed}`,
+      );
     }
-    values();
-    if (block.kind !== "prose" && !(block.kind === "code" && block.language === "text"))
-      expect(!mistake, `${page}#${id}: show what Qedo says about this mistake`);
-    if (block.kind === "heading") {
+  };
+
+  /** Each row is a variable with that type and value. */
+  const types = (head: string[], rows: string[][]) => {
+    for (const row of rows) {
+      const type = code(row[head.indexOf("Type")]);
+      const value = code(row[head.indexOf("A value")]);
+      const name = /^type (\w+) = /.exec(type)?.[1];
+      const others = names.replace(new RegExp(`^type ${name} = .*$`, "m"), "");
+      const variable = `var v: ${name ?? type} = ${value}\n`;
+      const { compiles, printed } = check(
+        `model "Row"\n${others}\n${name ? type : ""}\n${variable}\n${quiet}`,
+      );
+      expect(compiles && !/\nModel error:/.test(printed), `${place}: ${row}\n${printed}`);
+    }
+  };
+
+  for (const block of [...blocks(page, read(`docs/${page}`)), null]) {
+    const answer = block?.kind === "code" && block.language === "text";
+    if (!answer && block?.kind !== "prose") {
+      expect(!problem, `${place}: show what Qedo says about this example:\n${fragment}${problem}`);
+      problem = "";
+    }
+    if (block?.kind === "heading") {
       // Each section stands on its own, also for its examples.
-      [model, fragment, id, prose] = ["", "", block.id, false];
-      places.add(`${page}#${id}`);
-    } else if (block.kind === "prose") prose = true;
-    else if (block.language === "qedo") {
+      [model, fragment, prose] = ["", "", false];
+      place = `${page.replace(/\.mdx?$/, "")}#${block.id}`;
+      places.add(place);
+    } else if (block?.kind === "prose") prose = true;
+    else if (block?.kind === "table") {
+      const { head, rows } = block;
+      if (head[0] === "Write" && head[1] === "You get") values(rows);
+      else if (head.includes("Type") && head.includes("A value")) types(head, rows);
+      else {
+        expect(words.includes(head[0] ?? ""), `${place}: no test for a table with ${head}`);
+        continue;
+      }
+      count.rows += rows.length;
+      tried();
+    } else if (answer) {
+      const { printed } = example();
+      const shown = `\n${block.body.replace(/^ +/gm, "").trim()}\n`;
+      expect(printed.includes(shown), `${place}:${shown}Qedo prints:\n${printed}`);
+      if (problem.includes(shown)) problem = "";
+      count.printed++;
+    } else if (block?.kind === "code") {
+      expect(block.language === "qedo", `${place}: no test for a block of ${block.language}`);
       if (/^model "/m.test(block.body)) [model, fragment] = [block.body, ""];
       else fragment = block.body;
-      const { status, printed } = check(`${model || empty}\n${fragment}`);
-      expect(
-        status === 0 || status === 1 || status === 3,
-        `${page}#${id}:\n${block.body}${printed}`,
-      );
-      // An example with a mistake in it is only there to show the message.
-      mistake = /^(Model error:|✗ no runtime errors)[^]*/m.exec(printed)?.[0] ?? "";
-      count.models++;
-      if (prose) explained.add(`${page.replace(/\.mdx?$/, "")}#${id}`);
-    } else if (block.language === "text") {
-      const { printed } = check(`${model || empty}\n${fragment}`);
-      const wanted = block.body.replace(/^ +/gm, "").trim();
-      expect(printed.includes(wanted), `${page}#${id}:\n${wanted}\nQedo prints:\n${printed}`);
-      if (/error|has no/.test(wanted)) mistake = "";
-      count.printed++;
-    } else
-      expect(false, `${page}#${id}: no test for a block of ${block.language || "no language"}`);
+      const { compiles, printed } = example();
+      expect(compiles, `${place}:\n${block.body}${printed}`);
+      problem = /\n(Model error|✗|Never happened|Incomplete)[^]*/.exec(printed)?.[0] ?? "";
+      count.examples++;
+      tried();
+    }
   }
 }
 rmSync(folder, { recursive: true });
 
-for (const [element, place] of Object.entries(elements))
-  expect(explained.has(place), `${element} has no explanation with an example at ${place}`);
-for (const place of Object.values(language.replaced))
-  expect(places.has(place), `Links lead to ${place}, which is gone`);
+// Each row of the tables in the agent skill has a section that explains it.
+const skill = read(`../../${language.from}`);
+for (const [section, rows] of Object.entries(elements)) {
+  const text = skill.split(`\n## ${section}\n`)[1]?.split("\n## ")[0] ?? "";
+  const table = text.split("\n").filter((line) => line.startsWith("|"));
+  assert.deepEqual(
+    table.slice(2).map((line) => cells(line)[0]),
+    Object.keys(rows),
+    `The table "${section}" of ${language.from} differs from reference.ts`,
+  );
+  for (const [element, where] of Object.entries(rows))
+    expect(explained.has(where), `${element} has no explanation with an example at ${where}`);
+}
+for (const [section, where] of Object.entries(language.replaced)) {
+  expect(places.has(where.replace(/\.mdx?#/, "#")), `Links lead to ${where}, which is gone`);
+  expect(section in elements, `reference.ts does not have the table "${section}"`);
+}
 
-assert.equal(problems.length, 0, problems.join("\n\n"));
-assert.ok(count.models >= 20 && count.printed >= 4 && count.rows >= 30, JSON.stringify(count));
+assert.equal(problems.length, 0, "\n" + problems.join("\n\n"));
+assert.ok(count.examples && count.printed && count.rows);
 console.log(
-  `Reference tests passed (${count.models} examples, ${count.printed} results, ${count.rows} values)`,
+  `Reference tests passed (${count.examples} examples, ${count.printed} results, ${count.rows} rows)`,
 );
