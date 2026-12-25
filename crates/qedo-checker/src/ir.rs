@@ -189,7 +189,9 @@ pub enum I {
     Let(Local, E),
     LetTuple(Vec<Local>, E),
     When(E),
-    Pick(Local, E),
+    /// One value of the collection, for each of them. With `weighted`, a
+    /// literal map says how often a simulation takes a value.
+    Pick(Local, E, Option<E>),
     JumpIfNot(E, usize),
     Jump(usize),
     /// Matches `value`; binds and continues, or jumps to `otherwise`.

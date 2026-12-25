@@ -9,6 +9,7 @@ use crate::eval::{
     self, as_bool, as_int, elements, eval, match_event, set_local, Env, EvalError, St, R,
 };
 use crate::ir::*;
+use crate::sorted::SortedMap;
 use crate::ty::{Misfit, Ty};
 use crate::value::{Sym, Value};
 use qedo_core::ast::AssignOp;
@@ -68,6 +69,8 @@ pub(crate) enum Step {
         changes: Vec<Change>,
         events: Events,
         progress: bool,
+        /// How often a simulation takes it: 1, unless a `pick` is weighted.
+        share: f64,
     },
     Error(EvalError),
     IntBound,
@@ -165,6 +168,8 @@ struct Work<'s> {
     events: Vec<Event>,
     /// How many times `pick` has chosen so far.
     picks: usize,
+    /// The share of a simulation's steps for the choices so far.
+    share: f64,
 }
 
 impl<'s> Work<'s> {
@@ -175,6 +180,7 @@ impl<'s> Work<'s> {
             frame,
             events: Vec::new(),
             picks: 0,
+            share: 1.0,
         }
     }
 
@@ -203,6 +209,7 @@ impl<'s> Work<'s> {
             frame: pool::copy(&self.frame),
             events: self.events.clone(),
             picks: self.picks,
+            share: self.share,
         }
     }
 }
@@ -364,6 +371,7 @@ fn outcomes(state: &[Value], steps: Vec<Step>) -> Vec<Outcome> {
                 changes,
                 events,
                 progress,
+                ..
             } => Outcome::Next {
                 state: St {
                     base: state,
@@ -385,6 +393,7 @@ fn one_change(slot: usize, v: Value) -> Step {
         changes: vec![(slot as u32, v)],
         events: Events::default(),
         progress: false,
+        share: 1.0,
     }
 }
 
@@ -489,7 +498,7 @@ fn unit_steps(m: &Model, state: &[Value], u: usize, bounds: Bounds, out: &mut Ve
             };
             let mut frame = new_frame(p.frame);
             for (ins, v) in p.code.iter().zip(bounds.args) {
-                let I::Pick(l, _) = &ins.i else {
+                let I::Pick(l, ..) = &ins.i else {
                     unreachable!("an action starts with its parameters")
                 };
                 set_local(&mut frame, *l, v.clone());
@@ -595,6 +604,7 @@ fn unit_steps(m: &Model, state: &[Value], u: usize, bounds: Bounds, out: &mut Ve
                 changes,
                 events: Events::default(),
                 progress: false,
+                share: 1.0,
             }));
         }
         UnitKind::Tick => {
@@ -616,6 +626,7 @@ fn unit_steps(m: &Model, state: &[Value], u: usize, bounds: Bounds, out: &mut Ve
                     changes,
                     events: Events::default(),
                     progress: false,
+                    share: 1.0,
                 });
             }
         }
@@ -743,13 +754,14 @@ fn run_monitors(m: &Model, start: &[Value], o: Step, out: &mut Vec<Step>) {
         changes,
         events,
         progress,
+        share,
     } = o
     else {
         return out.push(o);
     };
     let evs = events.as_slice();
     // What the model may look like so far, one entry per choice made.
-    let mut alts = vec![changes];
+    let mut alts = vec![(changes, share)];
     for h in m.monitors.iter().flat_map(|mon| &mon.handlers) {
         // A `[condition]` handler runs at most once a step, not once per event.
         let watched = match h.event {
@@ -769,28 +781,30 @@ fn run_monitors(m: &Model, start: &[Value], o: Step, out: &mut Vec<Step>) {
                 continue;
             }
             let mut next = Vec::with_capacity(alts.len());
-            for changes in alts {
-                run_handler(m, start, h, ev, evs, changes, &mut next, out);
+            for alt in alts {
+                run_handler(m, start, h, ev, evs, alt, &mut next, out);
             }
             alts = next;
         }
     }
     // The last result takes the events, so the usual single one copies nothing.
     let Some(last) = alts.pop() else { return };
-    out.extend(alts.into_iter().map(|changes| Step::Next {
+    out.extend(alts.into_iter().map(|(changes, share)| Step::Next {
         changes,
         events: events.clone(),
         progress,
+        share,
     }));
     out.push(Step::Next {
-        changes: last,
+        changes: last.0,
         events,
         progress,
+        share: last.1,
     });
 }
 
 /// Runs handler `h` for event `ev` in the state `changes` leads to: adds each
-/// state it may end in to `next`, and each error to `out`.
+/// state it may end in to `next`, with its share, and each error to `out`.
 #[allow(clippy::too_many_arguments)]
 fn run_handler(
     m: &Model,
@@ -798,8 +812,8 @@ fn run_handler(
     h: &MonitorHandler,
     ev: &Event,
     evs: &[Event],
-    changes: Vec<Change>,
-    next: &mut Vec<Vec<Change>>,
+    (changes, share): (Vec<Change>, f64),
+    next: &mut Vec<(Vec<Change>, f64)>,
     out: &mut Vec<Step>,
 ) {
     let prog = &m.programs[h.prog as usize];
@@ -816,7 +830,7 @@ fn run_handler(
         Ok(true) => {}
         Ok(false) => {
             pool::give(frame);
-            return next.push(changes);
+            return next.push((changes, share));
         }
         Err(e) => return out.push(Step::Error(e)),
     }
@@ -836,18 +850,33 @@ fn run_handler(
     };
     let mut w = Work::new(start, frame);
     w.changes = pool::copy_changes(&changes);
+    w.share = share;
     r.exec(0, w);
     // A blocked handler leaves the previous changes intact.
     if r.out.is_empty() {
-        return next.push(changes);
+        return next.push((changes, share));
     }
     pool::give_changes(changes);
     for s in r.out {
         match s {
-            Step::Next { changes, .. } => next.push(changes),
+            Step::Next { changes, share, .. } => next.push((changes, share)),
             other => out.push(other),
         }
     }
+}
+
+/// How often a simulation takes each of `vals`, by their weights: 1 on
+/// average, so that a step with a weighted `pick` is not taken more often than
+/// one without weights. A value that has no weight counts as 1.
+fn shares(env: &Env, weights: &SortedMap<Value, Value>, vals: &[Value]) -> SortedMap<Value, f64> {
+    let weight = |v: &Value| match eval::value_at(env, weights, v) {
+        Some(Value::Int(w)) => *w as f64,
+        _ => 1.0,
+    };
+    let average = vals.iter().map(weight).sum::<f64>() / vals.len() as f64;
+    vals.iter()
+        .map(|v| (v.clone(), weight(v) / average))
+        .collect()
 }
 
 impl Run<'_> {
@@ -874,6 +903,7 @@ impl Run<'_> {
             changes: std::mem::take(&mut w.changes),
             events,
             progress: self.progress,
+            share: w.share,
         });
     }
 
@@ -930,7 +960,7 @@ impl Run<'_> {
                         Err(e) => return self.error(e),
                     }
                 }
-                I::Pick(l, d) => {
+                I::Pick(l, d, weights) => {
                     let r = {
                         let en = env(self, st!(w));
                         eval::eval_ref(&en, d, &mut w.frame).and_then(|v| elements(&en, &v, d.span))
@@ -938,6 +968,16 @@ impl Run<'_> {
                     let mut vals = match r {
                         Ok(v) => v,
                         Err(e) => return self.error(e),
+                    };
+                    let shares = match weights {
+                        Some(E {
+                            k: K::Lit(Value::Map(weights)),
+                            ..
+                        }) => {
+                            let en = env(self, st!(w));
+                            Some(shares(&en, weights, &vals))
+                        }
+                        _ => None,
                     };
                     let only = self.only;
                     if let Some(only) = only {
@@ -955,6 +995,9 @@ impl Run<'_> {
                         } else {
                             w.fork()
                         };
+                        if let Some(share) = shares.as_ref().and_then(|s| s.get(&v)) {
+                            w2.share *= share;
+                        }
                         set_local(&mut w2.frame, *l, v);
                         self.exec(pc + 1, w2);
                     }
@@ -1575,6 +1618,7 @@ impl Run<'_> {
                 frame,
                 events,
                 picks: w.picks,
+                share: w.share,
             });
         }
         Ok(out)

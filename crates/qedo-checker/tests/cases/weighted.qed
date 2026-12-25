@@ -1,0 +1,23 @@
+model "Weighted choices"
+
+# A simulation takes `work` far more often than `rest`, so its runs get to
+# 40 steps. Without the weights, none would come near that.
+type Todo = work | rest
+const Heavy = {work: 100000}
+
+var n: 0..60 = 0
+var rested: bool = false
+
+action Go:
+    when n < 60 and not rested
+    pick next_up from Todo weighted Heavy
+    n += 1
+    rested = next_up == rest
+
+done when rested or n == 60
+
+expect "gets far": possible n == 40
+
+check:
+    engine simulate
+    runs 100

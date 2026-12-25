@@ -382,7 +382,7 @@ impl<'a> Scan<'a, '_> {
     fn binds(&mut self, i: &I) {
         let (local, ty) = match i {
             I::Let(l, e) => (*l, self.ty_of(e)),
-            I::Pick(l, e) => (*l, self.ty_of(e).and_then(infer::element_ty)),
+            I::Pick(l, e, _) => (*l, self.ty_of(e).and_then(infer::element_ty)),
             I::LetTuple(vars, e) => {
                 let parts = self.ty_of(e).and_then(infer::part_types);
                 return self

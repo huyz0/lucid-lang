@@ -1,0 +1,18 @@
+model "Weighted choices, checked completely"
+
+# A complete check follows every value, whatever its weight.
+type Todo = work | rest
+
+var n: 0..60 = 0
+var rested: bool = false
+
+action Go:
+    when n < 60 and not rested
+    pick next_up from Todo weighted {work: 100000, rest: 1}
+    n += 1
+    rested = next_up == rest
+
+done when rested or n == 60
+
+expect "never rests": always not rested
+

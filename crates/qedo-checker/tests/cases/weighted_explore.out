@@ -1,0 +1,7 @@
+Checking "Weighted choices, checked completely"
+  ✗ "never rests" fails after 1 step:
+    0. initial state: n = 0, rested = false
+    1. Go: n = 1, rested = true
+  ✓ no runtime errors
+  ✓ no deadlock
+121 reachable states, 120 steps, longest shortest path 60.

@@ -2,11 +2,13 @@
 
 use super::{BindKind, Compiler, Cx, ProcBuild, G};
 use crate::ir::*;
+use crate::ty::Ty;
 use crate::value::Value;
 use crate::{eval, explore, infer, visit};
 use qedo_core::ast::{self, ExprKind, StmtKind};
 use qedo_core::Span;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 impl Compiler<'_> {
     pub fn block(&mut self, cx: &mut Cx, stmts: &[ast::Stmt], code: &mut Vec<Ins>) {
@@ -63,6 +65,17 @@ impl Compiler<'_> {
             K::Cond(_, a, b) => return self.never_empty(a) && self.never_empty(b),
             _ => {}
         }
+        match self.constant(e) {
+            Some(Ok(Value::Set(s))) => !s.is_empty(),
+            Some(Ok(Value::List(l))) => !l.is_empty(),
+            Some(Ok(Value::Map(m))) => !m.is_empty(),
+            _ => false,
+        }
+    }
+
+    /// The value of an expression that is the same in every state and step, or
+    /// why it has none. `None` if it reads a variable or a name of the step.
+    fn constant(&mut self, e: &E) -> Option<Result<Value, eval::EvalError>> {
         // The names from outside of the expression have no value here.
         let (mut used, mut bound) = (vec![], vec![]);
         visit::walk(e, &mut |e| match &e.k {
@@ -75,15 +88,86 @@ impl Compiler<'_> {
             _ => {}
         });
         if used.iter().any(|l| !bound.contains(l)) || !explore::state_free(&self.m.defs, e) {
-            return false;
+            return None;
         }
         self.synced();
-        match eval::eval_const(&self.m, e, &mut vec![]) {
-            Ok(Value::Set(s)) => !s.is_empty(),
-            Ok(Value::List(l)) => !l.is_empty(),
-            Ok(Value::Map(m)) => !m.is_empty(),
-            _ => false,
+        Some(eval::eval_const(&self.m, e, &mut vec![]))
+    }
+
+    /// The weights of `pick … from domain weighted e`, as a literal map from
+    /// values to numbers from 1. `item` is the type of what is picked, where
+    /// known.
+    fn weights(&mut self, cx: &mut Cx, e: &ast::Expr, domain: &E, item: Option<&Ty>) -> Option<E> {
+        const LIKE: &str = "write a map from values to whole numbers, like `{a: 9, b: 1}`";
+        let errors = self.diags.len();
+        let compiled = self.expr(cx, e);
+        if self.diags.len() > errors {
+            return None;
         }
+        let map = match self.constant(&compiled) {
+            Some(Ok(Value::Map(map))) => map,
+            Some(Ok(v)) => {
+                let shown = self.show(&v);
+                self.error_help(e.span, format!("the weights are {shown}, not a map"), LIKE);
+                return None;
+            }
+            Some(Err(why)) => {
+                self.error(why.span, why.message);
+                return None;
+            }
+            None => {
+                self.error_help(
+                    e.span,
+                    "weights are the same in every step, so they cannot use a variable or a name of the step",
+                    LIKE,
+                );
+                return None;
+            }
+        };
+        let light = map.iter().find(|(_, w)| !matches!(w, Value::Int(1..)));
+        if let Some((v, w)) = light {
+            let (v, w) = (self.show(v), self.show(w));
+            self.error(
+                e.span,
+                format!("the weight of {v} is {w}; a weight is a whole number from 1"),
+            );
+            return None;
+        }
+        // A weight for a value that is never picked is likely a mistake. Only
+        // a note, since a constant may have the value for another size.
+        let all = match self.constant(domain) {
+            Some(Ok(v)) => {
+                let all = eval::elements(&eval::Env::new(&self.m, &[]), &v, domain.span);
+                Some(all.unwrap_or_default())
+            }
+            _ => None,
+        };
+        let picked = |v: &Value| match (&all, item) {
+            (Some(all), _) => {
+                let env = eval::Env::new(&self.m, &[]);
+                let one = std::iter::once((v.clone(), Value::None)).collect();
+                all.iter().any(|x| eval::value_at(&env, &one, x).is_some())
+            }
+            (None, Some(ty)) => {
+                let one = Ty::OneOf(Arc::new(std::iter::once(v.clone()).collect()));
+                infer::may_equal(&self.m, ty, &one)
+            }
+            (None, None) => true,
+        };
+        let never: Vec<String> = map
+            .keys()
+            .filter(|v| !picked(v))
+            .map(|v| self.m.show(v))
+            .collect();
+        if !never.is_empty() {
+            let line = self.line_of(e.span);
+            let note = format!(
+                "The `weighted` on {line} has a weight for {}, which this `pick` never takes.",
+                never.join(", ")
+            );
+            self.m.note(e.span, note);
+        }
+        Some(E::new(K::Lit(Value::Map(map)), e.span))
     }
 
     fn stmt(&mut self, cx: &mut Cx, s: &ast::Stmt, code: &mut Vec<Ins>) {
@@ -143,12 +227,19 @@ impl Compiler<'_> {
                 let c = self.expr(cx, c);
                 Self::emit(code, I::When(c), span);
             }
-            StmtKind::Pick { name, domain, .. } => {
+            StmtKind::Pick {
+                name,
+                domain,
+                weights,
+            } => {
                 let d = self.expr(cx, domain);
-                let l = cx.local(&name.name, BindKind::Step);
                 let item = self.item_ty(cx, domain, &d);
+                let weights = weights
+                    .as_ref()
+                    .and_then(|w| self.weights(cx, w, &d, item.as_ref()));
+                let l = cx.local(&name.name, BindKind::Step);
                 cx.know(&[l], item);
-                Self::emit(code, I::Pick(l, d), span);
+                Self::emit(code, I::Pick(l, d, weights), span);
             }
             StmtKind::If {
                 branches,

@@ -547,19 +547,21 @@ pub fn sequence(v: &Value) -> &'static str {
     }
 }
 
+/// What map `m` has for key `i`. A copy of an `actor A in S` also finds the
+/// value for its element of `S`.
+pub fn value_at<'m>(env: &Env, m: &'m BTreeMap<Value, Value>, i: &Value) -> Option<&'m Value> {
+    m.get(i).or_else(|| match i {
+        Value::Actor(a, c) => m.get(&env.key(*a, *c)?),
+        _ => None,
+    })
+}
+
 /// `x[i]` on a map (by key), a list or a tuple (by position from 0).
 pub fn index(env: &Env, v: &Value, i: &Value, span: Span) -> R<Value> {
     match v {
-        Value::Map(m) => match m.get(i) {
+        Value::Map(m) => match value_at(env, m, i) {
             Some(x) => Ok(x.clone()),
-            None => {
-                if let Value::Actor(a, c) = i {
-                    if let Some(x) = env.key(*a, *c).and_then(|k| m.get(&k).cloned()) {
-                        return Ok(x);
-                    }
-                }
-                err(span, format!("{} is not a key of this map", env.show(i)))
-            }
+            None => err(span, format!("{} is not a key of this map", env.show(i))),
         },
         Value::List(l) | Value::Tuple(l) => {
             let n = as_int(env, i, span)?;

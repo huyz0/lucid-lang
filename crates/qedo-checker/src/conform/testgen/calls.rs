@@ -35,7 +35,7 @@ pub fn parameters(m: &Model, u: usize) -> Vec<(&str, Vec<Value>)> {
     p.code[..p.params]
         .iter()
         .map(|ins| {
-            let I::Pick(l, domain) = &ins.i else {
+            let I::Pick(l, domain, _) = &ins.i else {
                 unreachable!("an action starts with its parameters")
             };
             let K::Lit(Value::Set(values)) = &domain.k else {

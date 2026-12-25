@@ -943,3 +943,74 @@ fn conditions_after_branches() {
         assert_eq!(of(body), result, "{body}");
     }
 }
+
+#[test]
+fn weights() {
+    let mut t = Expect::default();
+    let pick = |weights: &str| {
+        format!("action A:\n    let k = 1\n    pick v from 1..3 weighted {weights}\n    x = v")
+    };
+    t.accepts(&pick("{1: 9, 3: 2}"));
+    t.accepts(&pick("{i: double(i) for i in 1..3}"));
+    t.accepts(&pick("map i in 1..3: i"));
+    t.rejects(
+        &pick("{1: 0}"),
+        "the weight of 1 is 0; a weight is a whole number from 1",
+    );
+    t.rejects(
+        &pick("{1: 9, 2: green}"),
+        "the weight of 2 is green; a weight is a whole number from 1",
+    );
+    t.rejects(&pick("[9, 1]"), "the weights are [9, 1], not a map");
+    t.rejects(&pick("{}"), "the weights are {}, not a map");
+    t.rejects_with_help(
+        &pick("7"),
+        "write a map from values to whole numbers, like `{a: 9, b: 1}`",
+    );
+    t.rejects(&pick("{1: 1 / 0}"), "division by zero");
+    t.rejects(&pick("{oops: 1}"), "`oops` is not defined");
+    // The name of the choice does not exist yet.
+    t.rejects(&pick("{v: 1}"), "`v` is not defined");
+    let varies =
+        "weights are the same in every step, so they cannot use a variable or a name of the step";
+    t.rejects(&pick("{1: x + 1}"), varies);
+    t.rejects(&pick("{k: 2}"), varies);
+    t.rejects(&format!("def now = x\n{}", pick("{1: now}")), varies);
+    t.rejects(
+        "actor P count 2:\n    action A:\n        pick v from 1..3 weighted {me.id: 2}\n        x = v",
+        varies,
+    );
+}
+
+/// A weight for a value that is never picked is likely a mistake.
+#[test]
+fn weights_of_other_values() {
+    let notes = |pick: &str| {
+        let src = format!(
+            "{PRE}actor Named in Colour:\n    var w: 0..1 = 0\nvar few: set of 1..3 = {{1}}\naction A:\n    {pick}\n    x = 1\n"
+        );
+        let notes = qedo_checker::check(&src).unwrap()[0].model.notes.clone();
+        notes
+            .into_iter()
+            .filter(|n| n.contains("weighted"))
+            .collect::<Vec<_>>()
+    };
+    for (pick, never) in [
+        ("pick v from 1..3 weighted {1: 2, 3: 4}", ""),
+        ("pick v from 1..3 weighted {4: 1, 1: 2, 5: 1}", "4, 5"),
+        // Which numbers are in it depends on the state.
+        ("pick v from few weighted {4: 1}", ""),
+        ("pick v from few weighted {green: 1}", "green"),
+        // A copy with a name has the weight of its name, but not of a number.
+        ("pick v from Named weighted {green: 2}", ""),
+        ("pick v from Named weighted {Named[green]: 2}", ""),
+        ("pick v from Node weighted {Node[1]: 2}", ""),
+        ("pick v from Node weighted {1: 2}", "1"),
+    ] {
+        let want: Vec<String> = match never {
+            "" => vec![],
+            _ => vec![format!("The `weighted` on line 19 has a weight for {never}, which this `pick` never takes.")],
+        };
+        assert_eq!(notes(pick), want, "{pick}");
+    }
+}
