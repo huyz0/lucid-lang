@@ -1314,10 +1314,9 @@ impl<'m> Writer<'m> {
 
     /// Computes what `test` decides by, also where both ways are the same.
     fn decide(&mut self, ins: &I, path: &mut Path, sink: &mut Sink) -> R<()> {
-        let (e, truth) = match ins {
-            _ if self.asks.is_none() => return Ok(()),
-            I::JumpIfNot(c, _) => (c, true),
-            I::Match { value, .. } => (value, false),
+        let (e, truth) = match (&self.asks, ins) {
+            (Some(_), I::JumpIfNot(c, _)) => (c, true),
+            (Some(_), I::Match { value, .. }) => (value, false),
             _ => return Ok(()),
         };
         let x = self.expr(e, &mut path.cx.clone(), None)?;

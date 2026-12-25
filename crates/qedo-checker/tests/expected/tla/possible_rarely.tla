@@ -17,8 +17,8 @@ Min(set) ==
 Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
 Guest == {1}
 
-VARIABLES n, l, who, tries, pc, alive, last, was_n, was_l, was_alive
-vars == <<n, l, who, tries, pc, alive, last, was_n, was_l, was_alive>>
+VARIABLES n, l, who, tries, seat, pc, alive, last, was_n, was_l, was_alive
+vars == <<n, l, who, tries, seat, pc, alive, last, was_n, was_l, was_alive>>
 
 Can_Boss_Try ==
     /\ (n = 0 \/ Quot(2, n) = tries + 1) = TRUE
@@ -31,12 +31,17 @@ Was_Can_Call ==
     TRUE
 Was_Can_Let ==
     /\ (\E c \in Guest: ~was_alive[c]) = TRUE
+Can_Guest_start(self) ==
+    /\ alive[self]
+    /\ pc[self] = "start"
+    /\ n = 2
 
 TypeOK ==
     /\ n \in 0..2
     /\ Len(l) <= 2 /\ l \in Seq(0..2)
     /\ who \in {1} \cup {none}
     /\ tries \in 0..1
+    /\ seat \in [Guest -> 0..1]
     /\ alive \in [Guest -> BOOLEAN]
 
 Init ==
@@ -44,6 +49,7 @@ Init ==
     /\ l = <<>>
     /\ who = none
     /\ tries = 0
+    /\ seat \in [Guest -> 0..1]
     /\ pc = [self \in Guest |-> "start"]
     /\ alive = [self \in Guest |-> FALSE]
     /\ last = [events |-> <<>>, ended |-> FALSE]
@@ -63,48 +69,50 @@ Up ==
     /\ n < 2
     /\ n' = n + 1
     /\ l' = <<0, n + 1>>
-    /\ UNCHANGED <<who, tries, pc, alive>>
+    /\ UNCHANGED <<who, tries, seat, pc, alive>>
     /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "Up"]>>, FALSE)
 
 Swap ==
     /\ n = 2
     /\ Assert(2 \in DOMAIN l, "l has no such place")
     /\ l' = [l EXCEPT ![2] = 0]
-    /\ UNCHANGED <<n, who, tries, pc, alive>>
+    /\ UNCHANGED <<n, who, tries, seat, pc, alive>>
     /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "Swap"]>>, FALSE)
 
 Let ==
     /\ (\E c \in Guest: ~alive[c]) = TRUE
     /\ LET new == Min({c \in Guest: ~alive[c]})
        IN  /\ alive' = [alive EXCEPT ![new] = TRUE]
-           /\ UNCHANGED <<n, l, who, tries, pc>>
+           /\ UNCHANGED <<n, l, who, tries, seat, pc>>
            /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "Let"]>>, FALSE)
 
 Call ==
     /\ who' = 1
-    /\ UNCHANGED <<n, l, tries, pc, alive>>
+    /\ UNCHANGED <<n, l, tries, seat, pc, alive>>
     /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "Call"]>>, FALSE)
 
 Twice ==
     /\ n * n > 1
     /\ n' = 0
-    /\ UNCHANGED <<l, who, tries, pc, alive>>
+    /\ UNCHANGED <<l, who, tries, seat, pc, alive>>
     /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "Twice"]>>, FALSE)
 
 Try ==
     /\ (n = 0 \/ Quot(2, n) = tries + 1) = TRUE
     /\ tries' = 1 - tries
-    /\ UNCHANGED <<n, l, who, pc, alive>>
+    /\ UNCHANGED <<n, l, who, seat, pc, alive>>
     /\ Record(<<[kind |-> "step", actor |-> "Boss", id |-> 1, name |-> "Try"]>>, FALSE)
 
 Guest_start(self) ==
     /\ alive[self]
     /\ pc[self] = "start"
     /\ n = 2
-    /\ pc' = [pc EXCEPT ![self] = "start"]
-    /\ alive' = [alive EXCEPT ![self] = FALSE]
-    /\ UNCHANGED <<n, l, who, tries>>
-    /\ Record(<<[kind |-> "step", actor |-> "Guest", id |-> self, name |-> "start"]>>, FALSE)
+    /\ \E seat_1 \in 0..1:
+         /\ seat' = [seat EXCEPT ![self] = seat_1]
+         /\ pc' = [pc EXCEPT ![self] = "start"]
+         /\ alive' = [alive EXCEPT ![self] = FALSE]
+         /\ UNCHANGED <<n, l, who, tries>>
+         /\ Record(<<[kind |-> "step", actor |-> "Guest", id |-> self, name |-> "start"]>>, FALSE)
 
 Guest_process(self) ==
     \/ Guest_start(self)
@@ -130,7 +138,7 @@ Finish ==
     /\ was_n' = n
     /\ was_l' = l
     /\ was_alive' = alive
-    /\ UNCHANGED <<n, l, who, tries, pc, alive>>
+    /\ UNCHANGED <<n, l, who, tries, seat, pc, alive>>
 
 \* A step that would change nothing counts as taken.
 Fairness ==
@@ -157,6 +165,9 @@ a_whole_value == last.ended \/ ((\E e \in Elems(last.events): e.kind = "step" /\
 \* a guest
 a_guest == last.ended \/ ((\E e \in Elems(last.events): e.kind = "step" /\ e.name = "Let" /\ e.actor = none) => Was_Can_Let)
 
+\* a guest leaves
+a_guest_leaves == (\E c \in Guest: Can_Guest_start(c)) => n = 2
+
 \* none tries
 none_tries == (Can_Boss_Try /\ who = 1) => who # none
 
@@ -177,6 +188,7 @@ INVARIANT asked_again
 INVARIANT a_place
 INVARIANT a_whole_value
 INVARIANT a_guest
+INVARIANT a_guest_leaves
 INVARIANT none_tries
 PROPERTY a_product
 PROPERTY in_the_end

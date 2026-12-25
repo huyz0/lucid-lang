@@ -10,6 +10,8 @@ actor Boss:
         when n == 0 or 2 / n == tries + 1
         tries = 1 - tries
 actor Guest pool 1:
+    # Leaving gives it a new value, which is no choice for `enabled`.
+    var seat: 0..1 = any
     process:
         when n == 2
 
@@ -36,6 +38,7 @@ expect "asked again": always (enabled Twice implies n == 2)
 expect "a place": always (last step is Swap implies was enabled Swap)
 expect "a whole value": always (last step is Call implies was enabled Call)
 expect "a guest": always (last step is Let implies was enabled Let)
+expect "a guest leaves": always (enabled Guest.start implies n == 2)
 expect "none tries": always (enabled who.Try implies who != none)
 expect "a product": eventually not enabled Twice
 expect "in the end": enabled Twice leads to not enabled Twice
