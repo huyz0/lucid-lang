@@ -45,7 +45,8 @@ fn disk(dir: &Path, resume: bool, every: Duration) -> Options {
 
 const STARTED_OVER: &str = "started over, because the earlier run had not saved any";
 
-/// Stops after `n` batches.
+/// Stops at question `n`. There is one before each state, more in a step with
+/// many choices, and one after each batch.
 fn stop_after(n: usize, mut o: Options) -> Options {
     let calls = Arc::new(AtomicUsize::new(0));
     o.stop = Some(Arc::new(move || {
@@ -71,7 +72,7 @@ expect \"come back\": always possible z == 0
 expect \"z moves\": eventually z == 5
 ";
 
-/// A run stopped after some batches and resumed reports exactly what an
+/// A run stopped in the middle and resumed reports exactly what an
 /// uninterrupted run does, on one thread or several.
 #[test]
 fn a_resumed_run_reports_the_same() {
@@ -87,12 +88,13 @@ fn resumes(src: &str) {
     let whole = render(src, &Options::default());
     assert!(whole.contains("✗ \"x and y small\""), "{whole}");
     // Checkpoints only when stopped, or after every batch until then.
-    for (workers, batches, every) in [(1, 1, 3600), (1, 2, 0), (3, 1, 0), (3, 2, 3600)] {
-        let dir = temp_dir(&format!("grid-{workers}-{batches}"));
+    for (workers, questions, every) in [(1, 700, 3600), (1, 5000, 0), (3, 700, 0), (3, 8000, 3600)]
+    {
+        let dir = temp_dir(&format!("grid-{workers}-{questions}"));
         let every = Duration::from_secs(every);
         let first = Options {
             workers,
-            ..stop_after(batches, disk(&dir, false, every))
+            ..stop_after(questions, disk(&dir, false, every))
         };
         let cut = render(src, &first);
         assert!(cut.contains("time limit"), "{cut}");
@@ -106,8 +108,96 @@ fn resumes(src: &str) {
             resumed.contains("resumed from a checkpoint with"),
             "{resumed}"
         );
-        assert_eq!(without_resume_note(&resumed), whole, "{workers} {batches}");
+        assert_eq!(
+            without_resume_note(&resumed),
+            whole,
+            "{workers} {questions}"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+/// Steps with many choices, some with several results, errors or the same
+/// result as others.
+const WIDE: &str = "var x: 0..19 = 0
+action jump(a: 0..9, b: 0..9):
+    when a * b != 42
+    x = (x + a * b) mod 20
+action count:
+    for i in 0..69:
+        if i mod 7 == x mod 7:
+            x = i mod 20
+action guess:
+    pick a from 0..99
+    when a > 70
+    assert x < 18
+    x = a mod 20
+monitor \"M\":
+    var seen: 0..3 = 0
+    on jump:
+        when x mod 5 == 0
+        pick s from 0..3
+        seen = s
+expect \"all\": possible x == 19
+expect \"small step\": always x - was x < 15
+expect \"back\": always possible x == 0
+";
+
+/// Wherever the time ends, also in the middle of a step, the state counts as
+/// not explored, and a resumed run finds what a whole one does.
+#[test]
+fn a_step_that_is_cut_is_done_again() {
+    let (states, _) = WIDE.split_once("expect \"small step\"").unwrap();
+    // Orders can be skipped if no rule or monitor watches the steps.
+    let apart = "var x: 0..19 = 0
+var y: 0..9 = 0
+action jump(a: 0..9, b: 0..9):
+    x = (x + a * b) mod 20
+action turn(a: 0..99):
+    when y < 9 and a > 90
+    y += 1
+action rare(a: 0..99):
+    when a > 98 and x == 3
+    assert y > 8
+expect \"all\": possible x == 19
+";
+    for (n, src) in [WIDE, states, apart].into_iter().enumerate() {
+        for skip in [None, Some(true)] {
+            let options = |workers, o| Options {
+                workers,
+                skip_orders: skip,
+                ..o
+            };
+            let whole = render(src, &options(1, Options::default()));
+            assert!(whole.contains("reached in "), "{whole}");
+            assert!(whole.contains("assertion on line"), "{whole}");
+            let skipped = skip.is_some() && !whole.contains("no orders of steps were skipped");
+            assert_eq!(skipped, skip.is_some() && src == apart, "{whole}");
+            // The first ones end in the first state, with several workers too.
+            let early = (2..10).map(|questions| (3, questions));
+            let later = (0..20).map(|k| (1 + k % 3, 2 + k * 19));
+            for (workers, questions) in early.chain(later) {
+                let dir = temp_dir(&format!("wide-{n}-{}", skip.is_some()));
+                let hour = Duration::from_secs(3600);
+                let part = stop_after(questions, disk(&dir, false, hour));
+                let part = render(src, &options(workers, part));
+                assert!(part.contains("time limit"), "{questions}: {part}");
+                let rest = render(src, &options(workers, disk(&dir, true, hour)));
+                assert_eq!(without_resume_note(&rest), whole, "{workers} {questions}");
+                std::fs::remove_dir_all(&dir).unwrap();
+                // Without a disk, it reports the same as with one.
+                let one = options(1, stop_after(questions, Options::default()));
+                let part = stop_after(questions, disk(&dir, false, hour));
+                let one = render(src, &one);
+                assert_eq!(one, render(src, &options(1, part)));
+                std::fs::remove_dir_all(&dir).unwrap();
+                // More workers find the same, except the count of a later batch.
+                let more = stop_after(questions, Options::default());
+                if questions < 10 {
+                    assert_eq!(one, render(src, &options(workers, more)), "{questions}");
+                }
+            }
+        }
     }
 }
 

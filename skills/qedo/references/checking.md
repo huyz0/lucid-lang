@@ -19,14 +19,14 @@ Options of `qedo check`:
 | Option | Effect |
 | --- | --- |
 | `--max-states N`, `--max-depth N` | override `max states` and `max depth` of the `check:` block |
-| `--time-limit T` | stop after `90s`, `10m` or `2h`; the result is then incomplete |
+| `--time-limit T` | stop after `90s`, `10m` or `2h`, also in the middle of a state with very many choices, which then counts as not explored; the result is then incomplete. Rules about whole runs are still checked on the part found, so the command can take longer |
 | `--simulate`, `--runs N`, `--seed N` | follow random runs instead of visiting every state |
 | `--no-symmetry` | the same as `symmetry off` |
 | `--skip-orders` | the same as `skip orders on` |
 | `--workers N` | threads to use (default: every core); the results do not depend on it |
 | `--progress` | progress lines (on by default in a terminal) |
 | `--disk DIR` | keep states and steps in a folder instead of memory, for models that do not fit, with a checkpoint at the start, every 10 minutes (or as `--checkpoint-every T` says) and when the time limit stops the search (not on Windows); use a folder of its own for each run |
-| `--disk DIR --resume` | continue from that checkpoint; with several sizes, each continues from its own, and those not reached yet start from the beginning |
+| `--disk DIR --resume` | continue from that checkpoint; with several sizes, each continues from its own, and those not reached yet start from the beginning. A time limit includes reading the checkpoint, and a state that it cut is done again, so give it time for both |
 | `--model PATTERN`, `--exclude-model PATTERN` | choose models by name when a source has several |
 
 ## Reading results
