@@ -1,0 +1,24 @@
+model "A photo, one step at a time"
+
+var main: 0..1 = 0
+var copy: 0..1 = 0
+var shown: 0..1 = 0
+
+actor Zoe:
+    var saved: 0..1 = 0
+    var looked: bool = false
+
+    action save:
+        main = 1
+        saved = 1
+        looked = false
+
+    action look:
+        shown = copy if copy >= saved else main
+        looked = true
+
+action catch_up:
+    copy = main
+
+expect "Zoe sees her new photo": always (Zoe.looked implies shown == Zoe.saved)
+expect "the new photo can be there": possible shown == 1

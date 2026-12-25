@@ -3,6 +3,9 @@ slug: /cases/just-saved
 sidebar_label: Find what you just saved
 ---
 
+import Tabs from "@theme/Tabs";
+import TabItem from "@theme/TabItem";
+
 # Find what you just saved
 
 **Use this when** your database has copies, and your program reads from them to be faster. They are often called **read replicas**.
@@ -164,7 +167,455 @@ Most people never save anything. They read from the copies as before, so the mai
 
 ## Check your code
 
-On your own computer there is mostly just one database, and so the mistake never shows. Run your tests with a copy that is late on purpose. In PostgreSQL, this setting of the copy does it:
+### With a pretend copy
+
+On your own computer there is mostly just one database, and so the mistake never shows. In a test, two numbers can play the main database and its copy. [Finding a race](../workflows/find-a-race.mdx) then lets the copy catch up at every moment that is possible. Its model has one `action` for each step:
+
+```qedo title="photo-copy.qed"
+model "A photo, one step at a time"
+
+var main: 0..1 = 0
+var copy: 0..1 = 0
+var shown: 0..1 = 0
+
+actor Zoe:
+    var saved: 0..1 = 0
+    var looked: bool = false
+
+    action save:
+        main = 1
+        saved = 1
+        looked = false
+
+    action look:
+        shown = copy if copy >= saved else main
+        looked = true
+
+action catch_up:
+    copy = main
+
+expect "Zoe sees her new photo": always (Zoe.looked implies shown == Zoe.saved)
+expect "the new photo can be there": possible shown == 1
+```
+
+Zoe may save again, but then the new photo starts over: `looked` is `false` until she looks.
+
+You find the code in the folder `examples/practical-cases`. [Get the example](../connect/bind.mdx#get-the-example) tells you what you need for your language. Do what it says, but write `practical-cases` wherever it says `cookie-jar`.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```go title="photo_test.go"
+package cases
+
+import (
+	"sync"
+	"testing"
+
+	qedo "github.com/huyz0/qedo/libs/go"
+)
+
+// An Album has a main database and its copy. Photo 0 is the old one, and 1 is
+// the new one.
+type Album struct {
+	lock              sync.Mutex
+	main, copy, shown int
+	diary             *qedo.Tracer
+}
+
+// Visit is what Zoe does: she saves her new photo, and loads the page twice.
+func (a *Album) Visit() int {
+	a.diary.Checkpoint(1) // The copy may catch up here.
+	saved := a.save()
+	for range 2 {
+		a.diary.Checkpoint(1) // And here.
+		a.look(saved)
+	}
+	return 3
+}
+
+func (a *Album) save() int {
+	a.lock.Lock()
+	defer a.lock.Unlock()
+	a.main = 1
+	a.log(a.diary.Step("save").Single("Zoe"))
+	return a.main
+}
+
+// look reads from the copy if it is new enough.
+func (a *Album) look(saved int) {
+	a.lock.Lock()
+	defer a.lock.Unlock()
+	if a.copy >= saved {
+		a.shown = a.copy
+	} else {
+		a.shown = a.main
+	}
+	a.log(a.diary.Step("look").Single("Zoe"))
+}
+
+// CatchUp gives the copy what is in the main database.
+func (a *Album) CatchUp() {
+	a.diary.Checkpoint(2)
+	a.lock.Lock()
+	defer a.lock.Unlock()
+	a.copy = a.main
+	a.log(a.diary.Step("catch_up"))
+}
+
+func (a *Album) log(entry *qedo.Event) {
+	entry.Set("main", a.main).Set("copy", a.copy).Set("shown", a.shown).Emit()
+}
+
+func TestNewPhoto(t *testing.T) {
+	qedo.Explore(t, "photo-copy.qed", func(diary *qedo.Tracer) qedo.System {
+		album := &Album{diary: diary}
+		return qedo.System{
+			Calls: []qedo.Call{
+				{Name: "Zoe", Run: album.Visit},
+				qedo.OneStep("Copy", func() bool { album.CatchUp(); return true }),
+			},
+			State: func() map[string]any {
+				return map[string]any{"main": album.main, "copy": album.copy, "shown": album.shown}
+			},
+		}
+	}, qedo.ExploreOptions{})
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust title="tests/photo.rs"
+use qedo_trace::explore::{explore, Options, System};
+use qedo_trace::{Event, Tracer};
+use serde_json::json;
+use std::sync::Mutex;
+
+/// The main database, its copy, and what Zoe sees. Photo 0 is the old one,
+/// and 1 is the new one.
+#[derive(Default)]
+struct Photos {
+    main: i64,
+    copy: i64,
+    shown: i64,
+}
+
+struct Album {
+    photos: Mutex<Photos>,
+    diary: Tracer,
+}
+
+impl Album {
+    /// Zoe saves her new photo, and then loads the page twice.
+    fn visit(&self) -> usize {
+        self.diary.checkpoint(1); // The copy may catch up here.
+        let saved = self.save();
+        for _ in 0..2 {
+            self.diary.checkpoint(1); // And here.
+            self.look(saved);
+        }
+        3
+    }
+
+    fn save(&self) -> i64 {
+        let mut photos = self.photos.lock().unwrap();
+        photos.main = 1;
+        log(self.diary.step("save").single("Zoe"), &photos);
+        photos.main
+    }
+
+    /// Reads from the copy if it is new enough.
+    fn look(&self, saved: i64) {
+        let mut photos = self.photos.lock().unwrap();
+        photos.shown = if photos.copy >= saved { photos.copy } else { photos.main };
+        log(self.diary.step("look").single("Zoe"), &photos);
+    }
+
+    /// The copy gets what is in the main database.
+    fn catch_up(&self) {
+        self.diary.checkpoint(2);
+        let mut photos = self.photos.lock().unwrap();
+        photos.copy = photos.main;
+        log(self.diary.step("catch_up"), &photos);
+    }
+}
+
+fn log(entry: Event, photos: &Photos) {
+    let entry = entry.state("main", photos.main).state("copy", photos.copy);
+    entry.state("shown", photos.shown).emit();
+}
+
+#[test]
+fn new_photo() {
+    let new_album = |diary| {
+        let state = |album: &Album| {
+            let photos = album.photos.lock().unwrap();
+            json!({"main": photos.main, "copy": photos.copy, "shown": photos.shown})
+        };
+        System::new(Album { photos: Mutex::default(), diary }, state)
+            .call("Zoe", |album| album.visit())
+            .call("Copy", |album| album.catch_up())
+    };
+    explore("photo-copy.qed", new_album, &Options::default());
+}
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```ts title="photo.test.ts"
+import type { Tracer } from "@qedo/trace";
+import { explore } from "@qedo/trace/explore";
+import { it } from "vitest";
+
+/** A main database and its copy. Photo 0 is the old one, and 1 is the new one. */
+class Album {
+  main = 0;
+  copy = 0;
+  shown = 0;
+  diary: Tracer;
+
+  constructor(diary: Tracer) {
+    this.diary = diary;
+  }
+
+  /** Zoe saves her new photo, and then loads the page twice. */
+  async visit(): Promise<number> {
+    await this.diary.checkpoint(1); // The copy may catch up here.
+    this.main = 1;
+    const saved = this.main;
+    this.log("save", "Zoe");
+    for (let load = 0; load < 2; load++) {
+      await this.diary.checkpoint(1); // And here.
+      this.shown = this.read(saved);
+      this.log("look", "Zoe");
+    }
+    return 3;
+  }
+
+  /** Reads from the copy if it is new enough. */
+  read(saved: number): number {
+    return this.copy >= saved ? this.copy : this.main;
+  }
+
+  /** The copy gets what is in the main database. */
+  async catchUp() {
+    await this.diary.checkpoint(2);
+    this.copy = this.main;
+    this.log("catch_up");
+  }
+
+  log(step: string, actor?: string) {
+    const event = this.diary.step(step);
+    if (actor) event.actor(actor);
+    event.set("main", this.main).set("copy", this.copy).set("shown", this.shown).emit();
+  }
+}
+
+it("shows the photo that was just saved", async () => {
+  await explore("photo-copy.qed", (diary) => {
+    const album = new Album(diary);
+    return {
+      calls: { Zoe: () => album.visit(), Copy: () => album.catchUp() },
+      state: () => ({ main: album.main, copy: album.copy, shown: album.shown }),
+    };
+  });
+});
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java title="src/test/java/PhotoTest.java"
+import io.github.huyz0.qedo.Explore;
+import io.github.huyz0.qedo.Tracer;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class PhotoTest {
+  /** A main database and its copy. Photo 0 is the old one, and 1 is the new one. */
+  static class Album {
+    int main = 0;
+    int copy = 0;
+    int shown = 0;
+    final Tracer diary;
+
+    Album(Tracer diary) {
+      this.diary = diary;
+    }
+
+    /** Zoe saves her new photo, and then loads the page twice. */
+    int visit() {
+      diary.checkpoint(1); // The copy may catch up here.
+      int saved = save();
+      for (int load = 0; load < 2; load++) {
+        diary.checkpoint(1); // And here.
+        look(saved);
+      }
+      return 3;
+    }
+
+    synchronized int save() {
+      main = 1;
+      log(diary.step("save").actor("Zoe"));
+      return main;
+    }
+
+    /** Reads from the copy if it is new enough. */
+    synchronized void look(int saved) {
+      shown = copy >= saved ? copy : main;
+      log(diary.step("look").actor("Zoe"));
+    }
+
+    /** The copy gets what is in the main database. */
+    void catchUp() {
+      diary.checkpoint(2);
+      synchronized (this) {
+        copy = main;
+        log(diary.step("catch_up"));
+      }
+    }
+
+    void log(Tracer.Event entry) {
+      entry.set("main", main).set("copy", copy).set("shown", shown).emit();
+    }
+  }
+
+  @Test
+  void newPhoto() {
+    Explore.explore("photo-copy.qed", diary -> {
+      var album = new Album(diary);
+      return new Explore.Calls(
+              () -> Map.of("main", album.main, "copy", album.copy, "shown", album.shown))
+          .steps("Zoe", () -> album.visit())
+          .call("Copy", () -> { album.catchUp(); return true; });
+    });
+  }
+}
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```kotlin title="src/test/kotlin/PhotoTest.kt"
+import io.github.huyz0.qedo.Explore
+import io.github.huyz0.qedo.Tracer
+import org.junit.jupiter.api.Test
+
+class PhotoTest {
+    /** A main database and its copy. Photo 0 is the old one, and 1 is the new one. */
+    class Album(val diary: Tracer) {
+        var main = 0
+        var copy = 0
+        var shown = 0
+
+        /** Zoe saves her new photo, and then loads the page twice. */
+        fun visit(): Int {
+            diary.checkpoint(1) // The copy may catch up here.
+            val saved = save()
+            repeat(2) {
+                diary.checkpoint(1) // And here.
+                look(saved)
+            }
+            return 3
+        }
+
+        @Synchronized
+        private fun save(): Int {
+            main = 1
+            log(diary.step("save").actor("Zoe"))
+            return main
+        }
+
+        /** Reads from the copy if it is new enough. */
+        @Synchronized
+        private fun look(saved: Int) {
+            shown = if (copy >= saved) copy else main
+            log(diary.step("look").actor("Zoe"))
+        }
+
+        /** The copy gets what is in the main database. */
+        fun catchUp() {
+            diary.checkpoint(2)
+            synchronized(this) {
+                copy = main
+                log(diary.step("catch_up"))
+            }
+        }
+
+        private fun log(entry: Tracer.Event) {
+            entry.set("main", main).set("copy", copy).set("shown", shown).emit()
+        }
+    }
+
+    @Test
+    fun newPhoto() {
+        Explore.explore("photo-copy.qed") { diary ->
+            val album = Album(diary)
+            Explore.Calls { mapOf("main" to album.main, "copy" to album.copy, "shown" to album.shown) }
+                .steps("Zoe") { album.visit() }
+                .call("Copy") { album.catchUp(); true }
+        }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+- The `checkpoint` lines mark where the copy can catch up: before Zoe saves, and before each look.
+- `visit` returns how many steps of the model it took: one to save, and two to look. (In Java and Kotlin, that is why the test says `steps` and not `call`.)
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+go test -run NewPhoto .
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+cargo test --test photo
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```sh
+npx vitest run photo.test.ts
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```sh
+gradle test --tests PhotoTest
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```sh
+gradle test --tests PhotoTest
+```
+
+</TabItem>
+</Tabs>
+
+All 15 orders pass. Now ask the copy without comparing: write `true` instead of `copy >= saved` (with what belongs to it, such as `this.`), and run it again:
+
+```text
+explore: 12 of 15 orders fail.
+```
+
+The test checks how your code **chooses**. The copy in it is only a number, so it can’t tell you whether you asked your real database for the right thing.
+
+### With a real copy
+
+Run your tests with a copy that is late on purpose. In PostgreSQL, this setting of the copy does it:
 
 ```text
 recovery_min_apply_delay = '5s'
@@ -175,7 +626,7 @@ Then save something and load the page twice.
 ## Try it yourself
 
 1. In the second model, let Zoe look at the main database both times. Does the rule hold? Why don’t we always do that?
-2. In the last model, can Zoe’s page ever show the old photo after the new one? Which part of the model makes sure of that?
+2. In the model of [the fix](#the-fix-remember-how-new-it-must-be), can Zoe’s page ever show the old photo after the new one? Which part of the model makes sure of that?
 
 <details>
 <summary>Answers</summary>
