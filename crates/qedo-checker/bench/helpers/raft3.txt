@@ -1,0 +1,28 @@
+# Rules that `qedo induct --suggest` found for `models/raft3.qed`. With them, the
+# main rule has a proof. `tests/benchmarks.rs` checks that.
+check:
+    deadlock off
+
+expect "helper 1": always (all a in Server: a.role == leader implies 2 * len(a.votes) > N)
+expect "helper 2": always (all a, b in Server where a != b: not (b.role == leader and a.role == candidate and a.term == b.term and a.id in b.votes))
+expect "helper 3": always (all a, b in Server where a != b: (all v in 1..MaxTerm: not (b.role == leader and Vote(term: v, from: b.id, granted: true) in inbox[a] and b.term == v)))
+expect "helper 4": always (all a, b in Server where a != b: (all v in 1..MaxTerm: Vote(term: v, from: b.id, granted: true) in inbox[a] implies v < b.term or b.voted_for == a.id))
+expect "helper 5": always (all a in Server: a.role == follower or a.voted_for == a.id)
+expect "helper 6": always (all a in Server: not (a.role == candidate and 2 * len(a.votes) > N))
+expect "helper 7": always (all a, b in Server where a != b: not (a.role == leader and b.id in a.votes and b.term < a.term))
+expect "helper 8": always (all a, b in Server where a != b: (all v in 1..MaxTerm: not (Vote(term: v, from: a.id, granted: true) in inbox[b] and a.term < v)))
+expect "helper 9": always (all a in Server: a.role == candidate implies a.id in a.votes)
+expect "helper 10": always (all a, b in Server where a != b: b.role == leader and a.term == b.term and a.id in b.votes implies a.voted_for == b.voted_for)
+expect "helper 11": always (all a, b in Server where a != b: not (b.voted_for == none and a.term < b.term))
+expect "helper 12": always (all a, b in Server where a != b: (all v in 1..MaxTerm: not (RequestVote(term: v, from: b.id) in inbox[a] and b.term < v)))
+expect "helper 13": always (all a in Server: 2 * len(a.votes) > N implies a.id in a.votes)
+expect "helper 14": always (all a in Server: (all v in 1..MaxTerm: not (RequestVote(term: v, from: a.id) in inbox[a])))
+expect "helper 15": always (all a, b in Server where a != b: not (b.voted_for == a.id and a.term < b.term))
+expect "helper 16": always (all a in Server: not (a.id in a.votes and a.role == follower and a.voted_for == a.id))
+expect "helper 17": always (all a in Server: (all v in 1..MaxTerm: not (Vote(term: v, from: a.id, granted: false) in inbox[a])))
+expect "helper 18": always (all a, b in Server where a != b: a.id in b.votes implies 2 * len(b.votes) > N)
+expect "helper 19": always (all a, b in Server where a != b: (all v in 1..MaxTerm: not (Vote(term: v, from: b.id, granted: false) in inbox[a] and a.term < v)))
+expect "helper 20": always (all a, b in Server where a != b: (all v in 1..MaxTerm: b.term == v and b.voted_for == b.id and a.term < b.term implies RequestVote(term: v, from: b.id) in inbox[a]))
+expect "helper 21": always (all a, b in Server where a != b: (all v in 1..MaxTerm: (all w in 1..N: not (Vote(term: v, from: w, granted: true) in inbox[b] and w in a.votes and a.term == v and a.voted_for == a.id))))
+expect "helper 22": always (all a in Server: (all v in 1..MaxTerm: not (Vote(term: v, from: a.id, granted: true) in inbox[a])))
+expect "helper 23": always (all a, b in Server where a != b: (all v in 1..MaxTerm: (all w in 1..N: not (Vote(term: v, from: w, granted: true) in inbox[a] and Vote(term: v, from: w, granted: true) in inbox[b]))))

@@ -135,6 +135,7 @@ request.
 | `tests/cli.rs` | Exit codes and output of the `qedo` command. |
 | `tests/json.rs` | Qedo View JSON of the examples, the classics and some feature cases, saved as the renderer's fixtures in `web/qedo-react/test/fixtures` (`UPDATE_GOLDEN=1` rewrites them). |
 | `tests/suggest.rs` | Helper rules that `src/suggest/` finds make a proof possible, with the real solver. |
+| `tests/benchmarks.rs` | `qedo induct` proves the main rule of five of the models in `bench/models/`, one with `--suggest` and one with rules that it found before (`bench/helpers/`). |
 | `bench/bench.py` | Times and peak memory of larger models in `bench/models/` (not run in CI). |
 | `tests/tlc/cross_check.py` | Compares state counts and counterexample lengths with TLC: `python3 tests/tlc/cross_check.py tla2tools.jar target/release/qedo`. |
 | `tests/tlc/cross_check_examples.py` | Compares the 29 models in `tests/tlc/examples`, ported from the [official TLA+ examples](https://github.com/tlaplus/Examples), with the originals. It takes the `specifications` folder of that repository as a third argument. |

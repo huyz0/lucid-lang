@@ -198,6 +198,16 @@ fn about_states<'a>(m: &'a Model, rule: &'a Property) -> Vec<(&'a E, usize)> {
     rules.collect()
 }
 
+/// The names of the rules that a search can help, from the model at each size.
+/// Others are about steps or about whole runs.
+pub fn helped(models: &[Model]) -> BTreeSet<String> {
+    let rules = models.iter().flat_map(|m| {
+        let rules = m.properties.iter();
+        rules.filter(|rule| !about_states(m, rule).is_empty())
+    });
+    rules.map(|rule| rule.name.clone()).collect()
+}
+
 /// How many states of this size are kept, out of this many.
 fn fitting(states: usize, of: &Sized) -> usize {
     states.min(MOST_VALUES / of.m.slots.len().max(1))
@@ -1346,6 +1356,18 @@ mod tests {
             assert_eq!([4, 5, 8].map(|x| seen(x, end)), [true, false, false]);
             assert!(!seen(4, Instant::now()));
         });
+    }
+
+    #[test]
+    fn rules_that_a_search_can_help() {
+        let src = "const N = 1\nvar x: 0..9 = 0\naction Go:\n    x = 1\n\
+                   expect \"state\": always x < 9\nexpect \"step\": always x >= was x\n\
+                   expect \"sum\": conserved x\nexpect \"run\": eventually x == 1\n\
+                   expect \"some\": for each i in 2..N: never x == i + 7\ncheck:\n    N in 1..2\n";
+        let models = crate::compile::compile(src, &qedo_core::parse(src).model).unwrap();
+        let names: Vec<String> = helped(&models).into_iter().collect();
+        assert_eq!(names, ["some", "state"]);
+        assert_eq!(helped(&models[..1]).len(), 1);
     }
 
     /// The first rule fails only at the size where the second one says nothing.

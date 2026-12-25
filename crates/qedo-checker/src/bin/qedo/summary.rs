@@ -4,12 +4,50 @@
 //! Each sentence must be true for every model. What another command will find
 //! is not known here, so there are few suggestions, and each says when it helps.
 
+use qedo_checker::suggest::{GivenUp, Suggested};
 use qedo_core::ast;
 use qedo_induct::{Found, Outcome, Searched, Verdict, NO_FAILURE};
+use std::collections::BTreeSet;
 
 /// The usual time for one question in milliseconds, and for a search in seconds.
 pub(super) const TIMEOUT: u32 = 10_000;
 pub(super) const TIME: u64 = 60;
+/// The same for a search for helper rules.
+pub(super) const LONG_TIMEOUT: u32 = 20_000;
+pub(super) const LONG_TIME: u64 = 600;
+
+/// What is known about helper rules.
+pub(super) enum Helped {
+    /// Nobody asked for them.
+    NotAsked,
+    /// There is no rule that they could help.
+    NotNeeded,
+    Searched(Suggested),
+}
+
+/// The place of the first result that comes with every proof. A rule of the model
+/// before it can have the same name.
+pub(super) fn first_built_in(outcomes: &[Outcome]) -> usize {
+    let first = outcomes.iter().rposition(|o| o.name == NO_FAILURE);
+    first.unwrap_or(outcomes.len())
+}
+
+/// The places of the rules of the model without a proof that the search for
+/// helper rules saw to fail in a run.
+pub(super) fn failing(own: &[Outcome], helped: &Helped) -> Vec<usize> {
+    let Helped::Searched(found) = helped else {
+        return vec![];
+    };
+    let fails = |rule: &Outcome| {
+        let one = own.iter().filter(|other| other.name == rule.name).count() == 1;
+        let open = matches!(rule.verdict, Verdict::NotInductive(_) | Verdict::Unknown(_));
+        one && open
+            && found
+                .given_up
+                .contains(&(rule.name.clone(), GivenUp::Broken))
+    };
+    (0..own.len()).filter(|&i| fails(&own[i])).collect()
+}
 
 /// The rules with one kind of result.
 #[derive(Default)]
@@ -28,8 +66,12 @@ impl<'a> Group<'a> {
         }
     }
 
+    fn len(&self) -> usize {
+        self.rules + self.built_in.len()
+    }
+
     fn is_empty(&self) -> bool {
-        self.rules == 0 && self.built_in.is_empty()
+        self.len() == 0
     }
 
     /// A line about them, unless there are none.
@@ -61,6 +103,10 @@ pub(super) struct Asked<'a> {
     pub within: bool,
     /// The value of `--max-size`, if there is one.
     pub max_size: Option<i64>,
+    /// The time for `--suggest` in seconds, if that is asked for.
+    pub suggest: Option<u64>,
+    /// The rules that `--suggest` can help.
+    pub helped: BTreeSet<String>,
 }
 
 /// The sweeps of the `check:` block, such as `N in 1..3`.
@@ -129,6 +175,12 @@ fn quoted(path: &str) -> String {
 }
 
 impl Asked<'_> {
+    /// Whether a search for helper rules can help this rule of the model.
+    pub(super) fn hopes(&self, rule: &Outcome) -> bool {
+        let open = matches!(rule.verdict, Verdict::NotInductive(_) | Verdict::Unknown(_));
+        open && self.helped.contains(&rule.name)
+    }
+
     /// A search for runs of at most `steps` steps that takes `time` seconds.
     fn search(&self, steps: usize, time: u64, timeout: u32) -> String {
         let mut options = format!("--steps {steps} ");
@@ -136,6 +188,18 @@ impl Asked<'_> {
             options += &format!("--time-limit {time}s ");
         }
         self.induct(options, timeout)
+    }
+
+    /// A search for helper rules that takes `time` seconds.
+    fn suggest(&self, time: u64, timeout: u32) -> String {
+        let mut options = "--suggest ".to_owned();
+        if time != LONG_TIME {
+            options += &format!("--time-limit {time}s ");
+        }
+        if timeout != LONG_TIMEOUT {
+            options += &format!("--timeout-ms {timeout} ");
+        }
+        format!("`qedo induct {options}{}`", quoted(self.path))
     }
 
     fn proof(&self, max_size: Option<i64>, timeout: u32) -> String {
@@ -193,12 +257,12 @@ pub(super) fn proof(
     outcomes: &[Outcome],
     swept: &[String],
     constant: Option<&str>,
+    helped: &Helped,
 ) -> String {
-    let [mut proved, mut broken, mut unsure, mut left_out] = [(); 4].map(|_| Group::default());
-    // The results that come with every proof are the last ones. A rule of the
-    // model can have the same name.
-    let first = outcomes.iter().rposition(|o| o.name == NO_FAILURE);
-    let first = first.unwrap_or(outcomes.len());
+    let [mut proved, mut broken, mut fails, mut unsure, mut left_out] =
+        [(); 5].map(|_| Group::default());
+    let first = first_built_in(outcomes);
+    let failing = failing(&outcomes[..first], helped);
     let safe = outcomes
         .get(first)
         .is_none_or(|o| o.verdict == Verdict::Proved);
@@ -208,6 +272,7 @@ pub(super) fn proof(
             Verdict::Proved => &mut proved,
             Verdict::Broken(_) => &mut broken,
             Verdict::Skipped(_) => &mut left_out,
+            _ if failing.contains(&i) => &mut fails,
             Verdict::NotInductive(example) => {
                 // Without a step, this error comes before the first one.
                 match example.step.is_none() && i == first {
@@ -229,15 +294,13 @@ pub(super) fn proof(
         swept => format!("every {}", swept.join(" and ")),
     };
     let mut summary = vec![];
-    summary.push(
-        match proved.is_empty() && broken.is_empty() && unsure.is_empty() {
-            true => NOTHING.to_owned(),
-            false => format!(
+    summary.push(match outcomes.len() == left_out.len() {
+        true => NOTHING.to_owned(),
+        false => format!(
             "The question for {sizes}: is each rule true at the start, and still true after any \
              step?"
         ),
-        },
-    );
+    });
     summary.extend(proved.line("Proved", ", for runs of any length."));
     if !proved.is_empty() && !safe {
         summary.push(format!(
@@ -246,18 +309,54 @@ pub(super) fn proof(
         ));
     }
     summary.extend(broken.line("Broken", ". The checker confirms the start that is shown."));
+    let why = match fails.rules {
+        1 => ". The search for helper rules came to a state where it is not true.",
+        _ => ". The search for helper rules came to states where they are not true.",
+    };
+    summary.extend(fails.line("Broken", why));
     let why = ". There is no proof, but also no run that the checker confirms.";
     summary.extend(unsure.line("Not sure", why));
     summary.extend(left_out.line(NOT_COVERED, "."));
+    let hopes = (0..first).any(|i| !failing.contains(&i) && asked.hopes(&outcomes[i]));
+    let mut late = false;
+    match helped {
+        Helped::NotAsked => {}
+        Helped::NotNeeded => summary.push(
+            "No search for helper rules. They can only help a rule about single states that is \
+             `NOT PROVED` or `UNKNOWN`, and there is none."
+                .to_owned(),
+        ),
+        Helped::Searched(found) => {
+            if !found.rules.is_empty() {
+                summary.push(format!(
+                    "Helper rules: {}. Each is proved, and other proofs here may need them.",
+                    found.rules.len()
+                ));
+            }
+            late = found.late && hopes;
+            if hopes {
+                let what = match late {
+                    true => "for helper rules ran out of time",
+                    false => "found no helper rules that are enough",
+                };
+                summary.push(format!(
+                    "The search {what}. That says nothing against the rules of the model."
+                ));
+            }
+        }
+    }
 
     let mut next = vec![];
-    if !broken.is_empty() {
+    if matches!(helped, Helped::Searched(found) if !found.rules.is_empty()) {
+        next.push("Add the helper rules to the model, so that later proofs have them.".to_owned());
+    }
+    if !broken.is_empty() || !fails.is_empty() {
         next.push("Correct the model or the rule that is broken.".to_owned());
     }
     if start {
         next.push("Look at the error before the first step, on the line that is shown.".to_owned());
     }
-    if !unsure.is_empty() || !left_out.is_empty() {
+    if !fails.is_empty() || !unsure.is_empty() || !left_out.is_empty() {
         next.push(asked.check());
     }
     if state {
@@ -267,6 +366,12 @@ pub(super) fn proof(
                 .to_owned(),
         );
     }
+    if hopes && matches!(helped, Helped::NotAsked) {
+        next.push(format!(
+            "{} looks for rules that a proof may need.",
+            asked.suggest(LONG_TIME, LONG_TIMEOUT)
+        ));
+    }
     if size {
         next.push(
             "If only a size that does not matter has the problem, such as 0, exclude that size \
@@ -274,10 +379,19 @@ pub(super) fn proof(
                 .to_owned(),
         );
     }
-    if unknown {
-        next.extend(more_time(asked.timeout, |timeout| {
+    match asked.suggest {
+        Some(time) if late || unknown => {
+            let (time, timeout) = (time.saturating_mul(4).max(TIME), asked.timeout);
+            let command = asked.suggest(time, timeout.saturating_mul(2));
+            next.push(match late {
+                true => format!("More time may help: {command}."),
+                false => format!("{NO_TIME}{command}."),
+            });
+        }
+        None if unknown => next.extend(more_time(asked.timeout, |timeout| {
             asked.proof(asked.max_size, timeout)
-        }));
+        })),
+        _ => {}
     }
     if let (false, [], Some(name)) = (proved.is_empty(), swept, constant) {
         next.push(format!(
@@ -288,13 +402,12 @@ pub(super) fn proof(
     text(&summary, &next)
 }
 
+const NO_TIME: &str = "If `UNKNOWN` says that there was no time or no answer, more time may help: ";
+
 /// What to do about `UNKNOWN`, with the command for a longer time.
 fn more_time(timeout: u32, command: impl Fn(u32) -> String) -> Option<String> {
     let command = command(timeout.checked_mul(4)?);
-    Some(format!(
-        "If `UNKNOWN` says that there was no time or no answer, more time may \
-         help: {command}."
-    ))
+    Some(format!("{NO_TIME}{command}."))
 }
 
 /// What a search through runs of at most `most` steps says, which had `time`
@@ -405,8 +518,19 @@ mod tests {
             sizes: sizes.iter().map(|s| s.to_string()).collect(),
             timeout: TIMEOUT,
             max_size: None,
+            suggest: None,
+            helped: ["a", "b", "c", "d"].map(str::to_owned).into(),
             within: false,
         }
+    }
+
+    fn proof_alone(
+        asked: &Asked,
+        outcomes: &[Outcome],
+        swept: &[String],
+        constant: Option<&str>,
+    ) -> String {
+        proof(asked, outcomes, swept, constant, &Helped::NotAsked)
     }
 
     fn outcome(name: &str, verdict: Verdict) -> Outcome {
@@ -474,7 +598,7 @@ mod tests {
             "  Proved: 2 rules, `no step fails` and `a step is always possible`, for runs of any \
              length.",
         ];
-        let text = proof(&asked(&["N in 1..3"]), &all, &swept, Some("N"));
+        let text = proof_alone(&asked(&["N in 1..3"]), &all, &swept, Some("N"));
         assert_eq!(lines(&text), want);
         // A model with one size.
         let want = [
@@ -487,9 +611,9 @@ mod tests {
             "  - This proof is for one size. If `Size` is a size, give it a range under `check:` \
              to ask for a proof of every size that `assume` allows.",
         ];
-        let text = proof(&asked(&[]), &all[..1], &[], Some("Size"));
+        let text = proof_alone(&asked(&[]), &all[..1], &[], Some("Size"));
         assert_eq!(lines(&text), want);
-        let text = proof(&asked(&[]), &all[..1], &[], None);
+        let text = proof_alone(&asked(&[]), &all[..1], &[], None);
         assert_eq!(lines(&text), want[..4]);
     }
 
@@ -503,7 +627,7 @@ mod tests {
             outcome("e", skipped()),
             outcome(NO_FAILURE, Verdict::NotInductive(state())),
         ];
-        let text = proof(&asked(&["N in 1..3"]), &all, &["N".to_owned()], Some("N"));
+        let text = proof_alone(&asked(&["N in 1..3"]), &all, &["N".to_owned()], Some("N"));
         let want = [
             "",
             "Summary",
@@ -522,6 +646,7 @@ mod tests {
             THREE_SIZES,
             "  - The state that is shown under `NOT PROVED` may never occur in a run. If so, add a \
              rule that excludes it, and run this command again.",
+            "  - `qedo induct --suggest 'my models/a.qed'` looks for rules that a proof may need.",
             "  - If only a size that does not matter has the problem, such as 0, exclude that size \
              with an `assume` right after the constants.",
             "  - If `UNKNOWN` says that there was no time or no answer, more time may help: `qedo \
@@ -530,9 +655,141 @@ mod tests {
         assert_eq!(lines(&text), want);
     }
 
+    fn helped(rules: usize, given_up: &[(&str, GivenUp)], late: bool) -> Helped {
+        let rules = (1..=rules).map(|i| (format!("helper {i}"), "always x".to_owned()));
+        let given_up = given_up.iter().map(|(name, why)| (name.to_string(), *why));
+        Helped::Searched(Suggested {
+            rules: rules.collect(),
+            report: None,
+            given_up: given_up.collect(),
+            late,
+        })
+    }
+
+    #[test]
+    fn a_search_for_helper_rules() {
+        let asked = |time, timeout| Asked {
+            suggest: Some(time),
+            timeout,
+            ..asked(&["N in 1..3"])
+        };
+        let swept = ["N".to_owned()];
+        let text = |all: &[Outcome], helped: &Helped| {
+            let text = proof(&asked(LONG_TIME, LONG_TIMEOUT), all, &swept, None, helped);
+            lines(&text)[3..].join("\n")
+        };
+        let all = |one: Verdict, dead: Verdict| {
+            [
+                outcome("a", one),
+                outcome("a b", Verdict::Proved),
+                outcome(NO_FAILURE, Verdict::Proved),
+                outcome(NO_DEADLOCK, dead),
+            ]
+        };
+        const SURE: &str = "  Proved: 2 rules, `no step fails` and `a step is always possible`, \
+                            for runs of any length.";
+        const TWO: &str = "  Helper rules: 2. Each is proved, and other proofs here may need them.";
+        const ADD: &str = "Next steps\n  - Add the helper rules to the model, so that later \
+                           proofs have them.";
+        const UNSURE: &str = "  Proved: 1 rule, `no step fails` and `a step is always possible`, \
+                              for runs of any length.\n  Not sure: 1 rule. There is no proof, but \
+                              also no run that the checker confirms.";
+        const EXCLUDE: &str = "  - The state that is shown under `NOT PROVED` may never occur in a \
+                               run. If so, add a rule that excludes it, and run this command again.";
+        let proved = all(Verdict::Proved, Verdict::Proved);
+        assert_eq!(
+            text(&proved, &helped(2, &[], false)),
+            [SURE, TWO, ADD].join("\n")
+        );
+        let none = "  No search for helper rules. They can only help a rule about single states \
+                    that is `NOT PROVED` or `UNKNOWN`, and there is none.";
+        assert_eq!(text(&proved, &Helped::NotNeeded), [SURE, none].join("\n"));
+        // No time left.
+        let open = all(Verdict::NotInductive(state()), Verdict::Proved);
+        let late = "  The search for helper rules ran out of time. That says nothing against the \
+                    rules of the model.";
+        let more =
+            "  - More time may help: `qedo induct --suggest --time-limit 2400s --timeout-ms \
+                    40000 'my models/a.qed'`.";
+        let want = [UNSURE, TWO, late, ADD, THREE_SIZES, EXCLUDE, more].join("\n");
+        assert_eq!(text(&open, &helped(2, &[], true)), want);
+        // Nothing that helps.
+        let enough = "  The search found no helper rules that are enough. That says nothing \
+                      against the rules of the model.";
+        let want = [UNSURE, enough, "Next steps", THREE_SIZES, EXCLUDE].join("\n");
+        let hopeless = helped(0, &[("a", GivenUp::Hopeless)], false);
+        assert_eq!(text(&open, &hopeless), want);
+        // Not true in a run.
+        let want = [
+            "  Proved: 1 rule, `no step fails` and `a step is always possible`, for runs of any \
+             length.",
+            "  Broken: 1 rule. The search for helper rules came to a state where it is not true.",
+            "Next steps",
+            "  - Correct the model or the rule that is broken.",
+            THREE_SIZES,
+        ];
+        let broken = helped(0, &[("a", GivenUp::Broken)], true);
+        for open in [open, all(unknown(), Verdict::Proved)] {
+            let [first, ..] = &open;
+            let unknown = matches!(first.verdict, Verdict::Unknown(_));
+            assert_eq!(failing(&open, &broken), [0]);
+            assert_eq!(text(&open, &broken), want.join("\n"), "{unknown}");
+        }
+        // Only the rules of the model count for the time.
+        let dead = all(Verdict::Proved, Verdict::NotInductive(state()));
+        assert!(!text(&dead, &helped(2, &[], true)).contains("time"));
+        let dead = all(Verdict::Proved, unknown());
+        assert!(text(&dead, &helped(2, &[], false)).contains("If `UNKNOWN` says that there"));
+        // The search was not for this rule.
+        let mut steps = all(Verdict::Proved, Verdict::Proved);
+        steps[1].verdict = Verdict::NotInductive(state());
+        let steps = text(&steps, &helped(0, &[], true));
+        assert!(
+            !steps.contains("The search") && !steps.contains("time"),
+            "{steps}"
+        );
+        // A little time, and the usual one.
+        let text = |time, timeout| {
+            let asked = asked(time, timeout);
+            let text = proof(&asked, &dead, &swept, None, &Helped::NotNeeded);
+            let command = text
+                .split_once("may help: `qedo induct --suggest ")
+                .unwrap()
+                .1;
+            command.split_once("'my").unwrap().0.to_owned()
+        };
+        assert_eq!(text(5, 500), "--time-limit 60s --timeout-ms 1000 ");
+        assert_eq!(text(150, 10_000), "");
+    }
+
+    #[test]
+    fn more_than_one_rule_that_fails() {
+        let all = [outcome("a", unknown()), outcome("b", unknown())];
+        let broken = helped(0, &["a", "b"].map(|name| (name, GivenUp::Broken)), false);
+        let text = proof(&asked(&[]), &all, &[], None, &broken);
+        let want = "Broken: 2 rules. The search for helper rules came to states where they are";
+        assert!(text.contains(want) && !text.contains("found no"), "{text}");
+    }
+
+    /// Which of two rules with the same name fails is not known.
+    #[test]
+    fn rules_that_the_search_saw_to_fail() {
+        let all = [
+            outcome("a", unknown()),
+            outcome("a", Verdict::Proved),
+            outcome("b", Verdict::Proved),
+            outcome("c", unknown()),
+            outcome("d", unknown()),
+        ];
+        let broken = ["a", "b", "c"].map(|name| (name, GivenUp::Broken));
+        let given_up = [&broken[..], &[("d", GivenUp::Hopeless)]].concat();
+        assert_eq!(failing(&all, &helped(0, &given_up, false)), [3]);
+        assert!(failing(&all, &Helped::NotAsked).is_empty());
+    }
+
     /// The first words of each next step for these results.
     fn steps_for(outcomes: &[Outcome], constant: Option<&str>) -> Vec<String> {
-        let text = proof(&asked(&[]), outcomes, &[], constant);
+        let text = proof_alone(&asked(&[]), outcomes, &[], constant);
         let next = text.lines().filter_map(|line| line.strip_prefix("  - "));
         next.map(|line| line.split(' ').take(4).collect::<Vec<_>>().join(" "))
             .collect()
@@ -543,8 +800,12 @@ mod tests {
         let check = "`qedo check 'my models/a.qed'`";
         let (occur, size) = ("The state that is", "If only a size");
         let one = |name: &str, verdict| steps_for(&[outcome(name, verdict)], Some("N"));
-        assert_eq!(one("a", step()), [check, occur, size]);
-        assert_eq!(one("a", unknown()), [check, "If `UNKNOWN` says that"]);
+        let help = "`qedo induct --suggest 'my";
+        assert_eq!(one("a", step()), [check, occur, help, size]);
+        assert_eq!(one("steps", step()), [check, occur, size]);
+        let time = "If `UNKNOWN` says that";
+        assert_eq!(one("a", unknown()), [check, help, time]);
+        assert_eq!(one("steps", unknown()), [check, time]);
         assert_eq!(one("a", skipped()), [check]);
         let correct = "Correct the model or";
         assert_eq!(one("a", Verdict::Broken(state())), [correct]);
@@ -563,20 +824,28 @@ mod tests {
             outcome(NO_FAILURE, Verdict::Proved),
             outcome(NO_DEADLOCK, unknown()),
         ];
-        let text = proof(&asked(&[]), &all, &[], None);
+        let text = proof_alone(&asked(&[]), &all, &[], None);
         let proved = "  Proved: 1 rule and `no step fails`, for runs of any length.";
         assert_eq!(lines(&text)[3], proved);
         let unsure = "  Not sure: 1 rule and `a step is always possible`. ";
         assert!(lines(&text)[4].starts_with(unsure), "{text}");
         all.swap(0, 2);
-        let text = proof(&asked(&[]), &all, &[], None);
+        let text = proof_alone(&asked(&[]), &all, &[], None);
         assert!(text.contains("without a runtime error"), "{text}");
+        // Only a rule of the model gets helper rules.
+        let all =
+            [NO_FAILURE, NO_DEADLOCK].map(|name| outcome(name, Verdict::NotInductive(state())));
+        let text = proof_alone(&asked(&[]), &all, &[], None);
+        assert!(
+            text.contains("may never occur") && !text.contains("--suggest"),
+            "{text}"
+        );
     }
 
     #[test]
     fn a_proof_that_covers_nothing() {
         let all = [outcome("a", skipped()), outcome(NO_FAILURE, skipped())];
-        let text = proof(&asked(&["N in 1..3"]), &all, &["N".to_owned()], None);
+        let text = proof_alone(&asked(&["N in 1..3"]), &all, &["N".to_owned()], None);
         let want = [
             "",
             "Summary",
@@ -586,10 +855,10 @@ mod tests {
             THREE_SIZES,
         ];
         assert_eq!(lines(&text), want);
-        assert_eq!(lines(&proof(&asked(&[]), &[], &[], None)), want[..3]);
+        assert_eq!(lines(&proof_alone(&asked(&[]), &[], &[], None)), want[..3]);
         // The one that is not covered is not about errors.
         let all = [outcome("a", skipped()), outcome("b", Verdict::Proved)];
-        let text = proof(&asked(&[]), &all, &[], None);
+        let text = proof_alone(&asked(&[]), &all, &[], None);
         assert!(!text.contains("runtime"), "{text}");
     }
 
@@ -603,7 +872,7 @@ mod tests {
                 max_size,
                 ..asked(&[])
             };
-            let text = proof(&asked, &all, &[], None);
+            let text = proof_alone(&asked, &all, &[], None);
             let help = text.split_once("may help: ");
             help.map(|(_, command)| command.trim_end().to_owned())
         };
