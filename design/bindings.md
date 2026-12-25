@@ -106,7 +106,7 @@ The rest of this page is about generated tests. A proof needs less code but a mo
 is annotations with [`qedo prove MODEL --lower`](native-annotations.md#proofs-from-compiler-output):
 
 - Every variable needs a field, not a getter, with exactly its name or the name in `@field`. None can be ignored.
-- The name of the model must be one word.
+- The name of the model must be one word, and the model must not take in others with `use`.
 
 The other ways have more rules, and each has its own page:
 
@@ -329,6 +329,7 @@ must fit signed 32-bit values for portability.
 | A variable in an actor | Declare it at the top of the model, as a map if the actor has several copies |
 | An argument, or a variable that a method of reset takes, with names of a type that a module declares | Declare the type in the model, and give it to the module using `with` |
 | A variable in a module | Declare it in the model, and give it to the module using `with` |
+| An action in a module | Bind it with a comment in the code or a mapping file, and with the prefix of the module: `action.L.grab: Grab`. Annotations cannot name it. |
 | Copies or parameters that are tuples, records or other values | Use names or numbers, or write the adapter by hand |
 
 A test that only compares a variable with names of a module expects them as the module has them, such as `L.ana`.

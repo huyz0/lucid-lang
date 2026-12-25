@@ -42,12 +42,13 @@ actor Teller count 2:
 
 | Annotation | Before | What it says |
 | --- | --- | --- |
-| `@location("src")`, `@location(package="bank")`, `@location("src", package="bank")`, `@location(url="http://localhost:8080")` | model, actor, action | Where the code is: a path, a package, a path with a package, or the URL of a service |
+| `@location("src")`, `@location(package="bank")`, `@location("src", package="bank")` | model, actor, action | Where the code is: a path, a package, or a path with a package |
+| `@location(url="http://localhost:8080")` | model | The URL of a service, for [`qedo service`](#verification-without-application-edits) |
 | `@bind("Bank")`, `@bind("Alt.kt", "Alt.debit")` | model, actor, action | The type or the method, alone or with its file |
 | `@field("available")` | variable | The field or getter that holds the variable. A proof needs the field. |
 | `@ignore` | variable, actor, action | Leave it out of the comparison with the code. `qedo check` still sees it. `qedo bind` needs a method for every action, so there it works for variables only. `qedo prove`, `qedo instrument` and `qedo service` need every variable. |
-| `@reset("set")` | model, actor | The method or endpoint that sets the state |
-| `@observe("balances")` | model, actor | The method or endpoint that returns the state |
+| `@reset("set")` | model, actor | The method or endpoint that sets the state. For a service only before the model. |
+| `@observe("balances")` | model, actor | The method or endpoint that returns the state. For a service only before the model. |
 | `@commit("return")` | action | Where the step happens. `"return"` is the only choice, and the default. |
 
 Put an annotation on a line of its own before the declaration, with the same indentation.
