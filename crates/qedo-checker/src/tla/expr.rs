@@ -96,6 +96,9 @@ pub(super) struct Cx {
     pub checked: bool,
 }
 
+/// A set with at most this many elements is written out in its order.
+const WRITTEN_OUT: usize = 12;
+
 /// Whether `e`, written `text`, has a value for sure.
 fn sure(e: &E, text: &str) -> bool {
     match &e.k {
@@ -1382,7 +1385,17 @@ impl Writer<'_> {
                 let ty = Ty::Map(Box::new(kt), Box::new(v.ty));
                 Ok(X::tight(format!("[{name} \\in {set} |-> {}]", v.s), ty))
             }
-            QuantKind::Choose => Err(super::Why::new(body.span, "`choose` is not supported yet")),
+            QuantKind::Choose => {
+                let (seq, ty, _) = self.in_order(binds, domain, cx)?;
+                let x = self.bind_around(cx, binds[0], ty.clone(), &seq);
+                let filter = filter.map(|f| self.text(f, NOT, cx)).transpose()?;
+                let fits = match filter {
+                    Some(f) => format!("{f} /\\ {}", self.text(body, NOT, cx)?),
+                    None => self.text(body, OPEN, cx)?,
+                };
+                let first = self.helper(Helper::First);
+                Ok(X::tight(format!("{first}({seq}, LAMBDA {x}: {fits})"), ty))
+            }
             QuantKind::ForEach => Err(super::Why::new(
                 domain.span,
                 "`for each` only starts a property",
@@ -1475,18 +1488,46 @@ impl Writer<'_> {
         ))
     }
 
-    /// `[f(x) for x in S if P]`: goes through the elements in order.
-    fn list_of(
-        &mut self,
-        element: &E,
-        binds: &[Local],
-        domain: &E,
-        filter: Option<&E>,
-        cx: &mut Cx,
-    ) -> R<X> {
+    /// These values as a sequence, unless that takes too much space.
+    fn written_out(&mut self, all: &[Value], cx: &mut Cx) -> Option<String> {
+        let ints = all.iter().map(|v| match v {
+            Value::Int(i) => Some(*i),
+            _ => None,
+        });
+        let ints: Option<Vec<i64>> = ints.collect();
+        let row = ints.filter(|ns| ns.len() > 3 && ns.windows(2).all(|w| w[1] - w[0] == 1));
+        if let Some(row) = row {
+            let depth = cx.bound.len();
+            let i = self.binder(cx, "i");
+            cx.bound.truncate(depth);
+            let n = match row[0] {
+                1 => i.clone(),
+                from if from > 1 => format!("{i} + {}", from - 1),
+                from => format!("{i} - {}", 1 - from),
+            };
+            return Some(format!("[{i} \\in 1..{} |-> {n}]", row.len()));
+        }
+        if !(1..=WRITTEN_OUT).contains(&all.len()) {
+            return None;
+        }
+        let all: Vec<X> = all.iter().map(|v| self.value(v)).collect();
+        Some(format!("<<{}>>", list(&all)))
+    }
+
+    /// The elements of `domain` as a sequence, in the order Qedo goes through
+    /// them, their type and how many there may be. Several names go through
+    /// tuples.
+    fn in_order(&mut self, binds: &[Local], domain: &E, cx: &mut Cx) -> R<(String, Ty, usize)> {
         let d = self.expr(domain, cx, None)?;
+        // The order of a set that never changes is known now.
+        if let ([_], Ty::Set(ty)) = (binds, &d.ty) {
+            let all = self.fixed(domain).unwrap_or_default();
+            if let Some(seq) = self.written_out(&all, cx) {
+                return Ok((seq, (**ty).clone(), all.len()));
+            }
+        }
         let kind = types::plain(self.m, &d.ty);
-        let (mut seq, ty, most) = match (kind.as_ref().map(present), binds) {
+        Ok(match (kind.as_ref().map(present), binds) {
             (Some(Ty::List(t, n)), [_]) => (d.atom(), (**t).clone(), *n),
             (Some(Ty::List(..)), _) => {
                 return Err(super::Why::new(
@@ -1506,7 +1547,19 @@ impl Writer<'_> {
                 let most = ty.values().map_or(usize::MAX, |vs| vs.len());
                 (self.sorted(&sets, &ty, false, cx, domain.span)?, ty, most)
             }
-        };
+        })
+    }
+
+    /// `[f(x) for x in S if P]`: goes through the elements in order.
+    fn list_of(
+        &mut self,
+        element: &E,
+        binds: &[Local],
+        domain: &E,
+        filter: Option<&E>,
+        cx: &mut Cx,
+    ) -> R<X> {
+        let (mut seq, ty, most) = self.in_order(binds, domain, cx)?;
         // One name per element; several names are places of a tuple.
         let one = |w: &mut Self, cx: &mut Cx, base: &str| match binds {
             [l] => w.bind(cx, *l, ty.clone()),

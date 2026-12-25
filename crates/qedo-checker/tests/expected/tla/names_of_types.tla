@@ -12,10 +12,12 @@ NameOrder == <<"apple", "pear", "nut", "oak", "lea", "kim", "joe", "ian", "hal",
 Before(a, b) ==
     \E i, j \in DOMAIN NameOrder:
         i < j /\ NameOrder[i] = a /\ NameOrder[j] = b
-\* The members of S as a sequence.
-Sorted(S, Less(_, _)) ==
-    [i \in 1..Cardinality(S) |->
-        CHOOSE x \in S: Cardinality({y \in S: Less(y, x)}) = i - 1]
+\* The members of a set as a sequence. TLC may compute an argument again
+\* wherever its name is used, but not what a bound name stands for.
+Sorted(set, Less(_, _)) ==
+    CHOOSE s \in {
+        [i \in 1..Cardinality(S) |->
+            CHOOSE x \in S: Cardinality({y \in S: Less(y, x)}) = i - 1]: S \in {set}}: TRUE
 
 VARIABLES m, p, r, t, o, x, f
 vars == <<m, p, r, t, o, x, f>>

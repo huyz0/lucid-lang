@@ -236,6 +236,10 @@ class Model:
             found = self.picked(scope, lambda u: u == t)
             if found:
                 return found
+        if self.often(6):
+            found = self.chosen(t, scope, d)
+            if found:
+                return found
         if self.often(10):
             c = self.bool(scope, d)
             return f"({self.expr(t, scope, d)} if {c} else {self.expr(t, scope, d)})"
@@ -368,6 +372,26 @@ class Model:
             return None
         text, name, t = self.one(some)
         return f"({text} if len({name}) > 0 else {self.literal(t.of[0])})"
+
+    def chosen(self, t, scope, d):
+        """The first of some values that fits."""
+        some = [n for n, u in scope.reads if u.kind in ("list", "set") and u.of[0] == t]
+        if t.kind in ("range", "names", "ref", "bool"):
+            some.append(self.domain(t))
+        if not some:
+            return None
+        s, x = self.one(some), self.local("x", scope)
+        fits = self.bool(scope.plus(x, t), d)
+        if self.often(30):
+            fits = f"{self.bool(scope.plus(x, t), 0)}: {fits}"
+            choice, there = f"choose {x} in {s} where {fits}", f"some {x} in {s} where {fits}"
+        else:
+            choice, there = f"choose {x} in {s}: {fits}", f"some {x} in {s}: {fits}"
+        # Sometimes nothing fits, but not where the value may go unused, since
+        # TLC does not look at it there.
+        if self.often(10) and not self.unused:
+            return f"({choice})"
+        return f"(({choice}) if ({there}) else {self.literal(t)})"
 
     def members(self, scope, d):
         """A new name, a set or list to take it from, and its type."""

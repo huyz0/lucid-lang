@@ -73,12 +73,13 @@ enum Helper {
     Elems,
     Before,
     Sorted,
+    First,
     Sum,
     Closure,
 }
 
 impl Helper {
-    const ALL: [Helper; 9] = [
+    const ALL: [Helper; 10] = [
         Helper::Abs,
         Helper::Quot,
         Helper::Min,
@@ -86,6 +87,7 @@ impl Helper {
         Helper::Elems,
         Helper::Before,
         Helper::Sorted,
+        Helper::First,
         Helper::Sum,
         Helper::Closure,
     ];
@@ -99,6 +101,7 @@ impl Helper {
             Helper::Elems => "Elems",
             Helper::Before => "Before",
             Helper::Sorted => "Sorted",
+            Helper::First => "First",
             Helper::Sum => "Sum",
             Helper::Closure => "Closure",
         }
@@ -122,10 +125,19 @@ impl Helper {
                  i < j /\\ NameOrder[i] = a /\\ NameOrder[j] = b\n"
             }
             Helper::Sorted => {
-                "\\* The members of S as a sequence.\n\
-                 Sorted(S, Less(_, _)) ==\n    \
-                 [i \\in 1..Cardinality(S) |->\n        \
-                 CHOOSE x \\in S: Cardinality({y \\in S: Less(y, x)}) = i - 1]\n"
+                "\\* The members of a set as a sequence. TLC may compute an argument again\n\
+                 \\* wherever its name is used, but not what a bound name stands for.\n\
+                 Sorted(set, Less(_, _)) ==\n    \
+                 CHOOSE s \\in {\n        \
+                 [i \\in 1..Cardinality(S) |->\n            \
+                 CHOOSE x \\in S: Cardinality({y \\in S: Less(y, x)}) = i - 1]: S \\in {set}}: TRUE\n"
+            }
+            Helper::First => {
+                "\\* The first element of a sequence that fits. SubSeq computes all elements.\n\
+                 First(seq, Fits(_)) ==\n    \
+                 CHOOSE x \\in {\n        \
+                 s[CHOOSE i \\in DOMAIN s: Fits(s[i]) /\\ \\A j \\in 1..(i - 1): ~Fits(s[j])]:\n            \
+                 s \\in {SubSeq(seq, 1, Len(seq))}}: TRUE\n"
             }
             Helper::Sum => {
                 "RECURSIVE SumOver(_, _)\n\

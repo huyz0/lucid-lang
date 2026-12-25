@@ -5,10 +5,12 @@ EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
 CONSTANT none
 
-\* The members of S as a sequence.
-Sorted(S, Less(_, _)) ==
-    [i \in 1..Cardinality(S) |->
-        CHOOSE x \in S: Cardinality({y \in S: Less(y, x)}) = i - 1]
+\* The members of a set as a sequence. TLC may compute an argument again
+\* wherever its name is used, but not what a bound name stands for.
+Sorted(set, Less(_, _)) ==
+    CHOOSE s \in {
+        [i \in 1..Cardinality(S) |->
+            CHOOSE x \in S: Cardinality({y \in S: Less(y, x)}) = i - 1]: S \in {set}}: TRUE
 
 VARIABLES s, t, n, last_2
 vars == <<s, t, n, last_2>>
@@ -36,7 +38,7 @@ Go ==
            /\ last_2' = (IF TRUE \in s THEN TRUE ELSE IF FALSE \in s THEN FALSE ELSE last_2)
            /\ UNCHANGED <<s, t>>
 
-First ==
+First_2 ==
     /\ n' = Sorted(t, LAMBDA a_1, b_1: (~a_1[1] /\ b_1[1]) \/ (a_1[1] = b_1[1] /\ a_1[2] < b_1[2]))[1][2]
     /\ last_2' = Sorted({TRUE} \cup s, LAMBDA a, b: ~a /\ b)[1]
     /\ UNCHANGED <<s, t>>
@@ -44,7 +46,7 @@ First ==
 Next ==
     \/ Add
     \/ Go
-    \/ First
+    \/ First_2
 
 Spec == Init /\ [][Next]_vars
 

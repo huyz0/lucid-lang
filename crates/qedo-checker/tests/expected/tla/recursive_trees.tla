@@ -16,10 +16,12 @@ Elems(s) == {s[i]: i \in DOMAIN s}
 Before(a, b) ==
     \E i, j \in DOMAIN NameOrder:
         i < j /\ NameOrder[i] = a /\ NameOrder[j] = b
-\* The members of S as a sequence.
-Sorted(S, Less(_, _)) ==
-    [i \in 1..Cardinality(S) |->
-        CHOOSE x \in S: Cardinality({y \in S: Less(y, x)}) = i - 1]
+\* The members of a set as a sequence. TLC may compute an argument again
+\* wherever its name is used, but not what a bound name stands for.
+Sorted(set, Less(_, _)) ==
+    CHOOSE s \in {
+        [i \in 1..Cardinality(S) |->
+            CHOOSE x \in S: Cardinality({y \in S: Less(y, x)}) = i - 1]: S \in {set}}: TRUE
 RECURSIVE SumOver(_, _)
 SumOver(f, S) ==
     IF S = {} THEN 0
@@ -49,7 +51,7 @@ wins(x) == Cardinality({y \in kids[x]: ~wins(y)}) > 0
 depth(x) == Max({0} \cup {depth(y) + 1: y \in kids[x]})
 lowest(x) == Min(Elems(<<3>> \o (LET s == Sorted(kids[x], LAMBDA a, b: Before(a, b)) IN [i \in DOMAIN s |-> LET y == s[i] IN lowest(y) - 1])))
 below(x) == {x} \cup {z \in {"a", "b", "c"}: \E y \in kids[x]: z \in below(y)}
-order(x) == <<x>> \o SelectSeq(Sorted({"a", "b", "c"}, LAMBDA a, b: Before(a, b)), LAMBDA y: \E z \in kids[x]: y \in Elems(order(z)))
+order(x) == <<x>> \o SelectSeq(<<"a", "b", "c">>, LAMBDA y: \E z \in kids[x]: y \in Elems(order(z)))
 pairs(x) == <<x, Len(LET s == Sorted(kids[x], LAMBDA a, b: Before(a, b)) IN [i \in DOMAIN s |-> LET y == s[i] IN pairs(y)])>>
 label(x) == [y \in {"a", "b", "c"} |-> IF y \in kids[x] THEN label(y)[y] + 1 ELSE 0]
 halves(k) == IF k < 2 THEN <<k>> ELSE halves(Quot(k, 2)) \o halves(k - Quot(k, 2))

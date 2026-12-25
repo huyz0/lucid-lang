@@ -20,10 +20,12 @@ Elems(s) == {s[i]: i \in DOMAIN s}
 Before(a, b) ==
     \E i, j \in DOMAIN NameOrder:
         i < j /\ NameOrder[i] = a /\ NameOrder[j] = b
-\* The members of S as a sequence.
-Sorted(S, Less(_, _)) ==
-    [i \in 1..Cardinality(S) |->
-        CHOOSE x \in S: Cardinality({y \in S: Less(y, x)}) = i - 1]
+\* The members of a set as a sequence. TLC may compute an argument again
+\* wherever its name is used, but not what a bound name stands for.
+Sorted(set, Less(_, _)) ==
+    CHOOSE s \in {
+        [i \in 1..Cardinality(S) |->
+            CHOOSE x \in S: Cardinality({y \in S: Less(y, x)}) = i - 1]: S \in {set}}: TRUE
 RECURSIVE SumOver(_, _)
 SumOver(f, S) ==
     IF S = {} THEN 0
@@ -139,7 +141,7 @@ pairs_of_names == Cardinality({<<a, b>> \in ({"ana", "ben"}) \X ({"ana", "ben"})
 sum_of_pairs == Sum([<<a, b>> \in (0..1) \X (0..1) |-> a * b]) = 1
 
 \* sorted
-sorted == (LET s == SelectSeq(Sorted({2, 0, 1}, LAMBDA a, b: a < b), LAMBDA n: n > 0) IN [i \in DOMAIN s |-> LET n_1 == s[i] IN n_1 * 2]) = <<2, 4>>
+sorted == (LET s == SelectSeq(<<0, 1, 2>>, LAMBDA n: n > 0) IN [i \in DOMAIN s |-> LET n_1 == s[i] IN n_1 * 2]) = <<2, 4>>
 
 \* pairs sorted
 pairs_sorted == (LET s == Sorted((0..1) \X (0..1), LAMBDA a, b: a[1] < b[1] \/ (a[1] = b[1] /\ a[2] < b[2])) IN [i \in DOMAIN s |-> LET t == s[i] IN t[1] + t[2]]) = <<0, 1, 1, 2>>

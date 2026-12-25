@@ -49,16 +49,14 @@ ANSWERS = re.compile(
 # or leave out rules, for just this reason. No other model may.
 LATER = {
     "channels_in_rules.qed": {"a rule that looks into a channel"},
-    "chameneos.qed": {"`choose`"},
     "enabled.qed": {"`enabled`"},
     "enabled_init.qed": {"`enabled`"},
     "enabled_int.qed": {"`enabled`"},
     "enabled_names.qed": {"`enabled`"},
-    "folds.qed": {"`choose`", "`fold`"},
+    "folds.qed": {"`fold`"},
     "names_like_channels.qed": {"a rule that looks into a channel"},
-    "scheduling_allocator.qed": {"`choose`"},
     "spanning_tree.qed": {"`enabled`"},
-    "write_through_cache.qed": {"`choose`"},
+    "write_through_cache.qed": {"`fold`"},
 }
 
 
@@ -285,9 +283,10 @@ def compare(tlc, folder, module, check, left_out):
         if "tautology" in found:
             continue
         # The module was read, so this is a mistake of TLC. It happens with
-        # some mixes of ENABLED and LET.
+        # some mixes of ENABLED and LET. `First` binds its arguments, so that
+        # it does not happen there.
         if "is either undefined or not an operator" in found:
-            return "skip", "TLC loses a variable"
+            return "error" if "First(" in text else "skip", "TLC loses a variable"
         # Printing the run that breaks a rule can crash TLC.
         if CRASH.search(found):
             if "Temporal properties were violated" not in found:

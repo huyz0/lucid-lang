@@ -998,7 +998,7 @@ impl<'m> Writer<'m> {
     }
 
     /// The elements of a collection that is the same in every state.
-    fn fixed(&self, e: &E) -> Option<Vec<Value>> {
+    pub(super) fn fixed(&self, e: &E) -> Option<Vec<Value>> {
         let (mut used, mut bound) = (BTreeSet::new(), BTreeSet::new());
         crate::visit::walk(e, &mut |x| match &x.k {
             K::Local(l) => {
