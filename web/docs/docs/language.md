@@ -50,11 +50,11 @@ These are all the parts that a file can have:
 | You want to say…                | Write                           | All about it                                                 |
 | ------------------------------- | ------------------------------- | ------------------------------------------------------------ |
 | what the model is called        | `model`                         | [The first line](learn/first-file.mdx)                       |
-| what never changes              | `const`                         | [Variables and constants](generated/language/variables.md)   |
-| which beginnings to try         | `assume`                        | [Variables and constants](generated/language/variables.md)   |
+| what never changes              | `const`                         | [Variables and constants](language/variables.md)             |
+| which beginnings to try         | `assume`                        | [Variables and constants](language/variables.md)             |
 | what kinds of values there are  | `type`                          | [Types and values](language/types.md)                        |
-| what it remembers               | `var`                           | [Variables and constants](generated/language/variables.md)   |
-| a name for a calculation        | `def`                           | [Helpers](generated/language/expressions.md#helpers)         |
+| what it remembers               | `var`                           | [Variables and constants](language/variables.md)             |
+| a name for a calculation        | `def`                           | [Helpers](language/expressions.md#helpers)                   |
 | what can happen                 | `action`                        | [Actions and statements](generated/language/actions.md)      |
 | who does it                     | `actor`                         | [Actors and processes](generated/language/actors.md)         |
 | how they send messages          | `channel`                       | [Messages, faults and time](generated/messaging.md)          |
@@ -90,7 +90,7 @@ type Weather = sunny | rainy
 var weather: Weather = any
 ```
 
-[All ways to start](generated/language/variables.md)
+[All ways to start](language/variables.md)
 
 ## Calculate and compare {#operators-tightest-first}
 
@@ -102,11 +102,11 @@ some k in Kid: k.eaten == 0
 sum k in Kid: k.eaten
 ```
 
-[All operators](generated/language/expressions.md#operators-tightest-first)
+[All operators](language/expressions.md#operators-tightest-first)
 
 ### Functions that are built in {#built-ins}
 
-Such as `len`, `min`, `max` and `append`. [All functions](generated/language/expressions.md#built-ins)
+Such as `len`, `min`, `max` and `append`. [All functions](language/functions.md)
 
 ### Your own names {#helpers}
 
@@ -116,7 +116,7 @@ Such as `len`, `min`, `max` and `append`. [All functions](generated/language/exp
 def total = sum k in Kid: k.eaten
 ```
 
-[More about helpers](generated/language/expressions.md#helpers)
+[More about helpers](language/expressions.md#helpers)
 
 ## Actions: what can happen? {#actions}
 

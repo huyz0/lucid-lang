@@ -701,4 +701,4 @@ var parent: map Folder to Folder or none = {home: none, photos: home, summer: ph
 
 ## Next {#next}
 
-[Variables and constants](../generated/language/variables.md) shows every way to start. [Expressions](../generated/language/expressions.md) lists everything that you can calculate with these values.
+[Variables and constants](variables.md) shows every way to start. [Expressions](expressions.md) lists everything that you can calculate with these values.

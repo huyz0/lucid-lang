@@ -35,18 +35,13 @@ export const language = {
    * place there. The agent skill keeps its short tables. */
   replaced: {
     "Types and values": "language/types.md#types-and-values",
+    "Variables, constants, initial states":
+      "language/variables.md#variables-constants-initial-states",
+    "Operators, tightest first": "language/expressions.md#operators-tightest-first",
+    "Built-ins": "language/functions.md#overview",
+    Helpers: "language/expressions.md#helpers",
   } as Record<string, string>,
   parts: [
-    {
-      to: "language/variables",
-      label: "Variables and constants",
-      sections: ["Variables, constants, initial states"],
-    },
-    {
-      to: "language/expressions",
-      label: "Expressions",
-      sections: ["Operators, tightest first", "Built-ins", "Helpers"],
-    },
     {
       to: "language/actions",
       label: "Actions and statements",
@@ -336,8 +331,9 @@ export const menu: { label: string; items: (string | Group)[] }[] = [
     items: [
       "language",
       "language/types",
-      "generated/language/variables",
-      "generated/language/expressions",
+      "language/variables",
+      "language/expressions",
+      "language/functions",
       "generated/language/actions",
       "generated/language/actors",
       "generated/language/modules",

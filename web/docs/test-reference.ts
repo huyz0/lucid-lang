@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { language } from "./pages.ts";
-import { elements, names, reference, words } from "./reference.ts";
+import { elements, keywords, lists, names, reference, words } from "./reference.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const qedo = process.env.QEDO ?? "qedo";
@@ -207,9 +207,26 @@ for (const [section, rows] of Object.entries(elements)) {
   for (const [element, where] of Object.entries(rows))
     expect(explained.has(where), `${element} has no explanation with an example at ${where}`);
 }
+// So has each keyword and each function that the source knows.
+const lexer = read("../../crates/qedo-core/src/lexer.rs");
+const known = [...lexer.matchAll(/^ {4}\("(\w+)", TokenKind::/gm)].map((m) => m[1]);
+assert.deepEqual(Object.keys(keywords), known, "The keywords in reference.ts and lexer.rs differ");
+for (const [keyword, where] of Object.entries(keywords))
+  expect(
+    !where || explained.has(where),
+    `${keyword} has no explanation with an example at ${where}`,
+  );
+const compiler = read("../../crates/qedo-checker/src/compile/expr.rs");
+const functions = Object.keys(elements["Built-ins"] ?? {}).join();
+for (const [, name] of compiler.matchAll(/^ {4}\("(\w+)", Builtin::/gm))
+  expect(functions.includes(`${name}(`), `The function ${name} is not in reference.ts`);
+
 for (const [section, where] of Object.entries(language.replaced)) {
   expect(places.has(where.replace(/\.mdx?#/, "#")), `Links lead to ${where}, which is gone`);
-  expect(section in elements, `reference.ts does not have the table "${section}"`);
+  expect(
+    section in elements || lists.includes(section),
+    `reference.ts does not have the table "${section}"`,
+  );
 }
 
 assert.equal(problems.length, 0, "\n" + problems.join("\n\n"));
