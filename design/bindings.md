@@ -353,7 +353,7 @@ constructors, other objects that yours needs and cleaning up belong in the test.
 package of the file that declares the type, unless `// @qedo.package` or `package:` names another. In TypeScript the adapter
 imports the file with the type, such as `./my-bank` for `my-bank.ts`, so it goes in the same folder. To import another module
 of that folder, name it without its extension: `// @qedo.package bank` or `package: bank`. Comments must do so
-if none of the files with them has the type. The name can have only letters, digits, `_`, `-` and `.`.
+if none of the files with them has the type, or several have one of its name. The name can have only letters, digits, `_`, `-` and `.`.
 
 A type in Go, Kotlin, Rust or TypeScript cannot have type
 parameters, except those with defaults. Rust uses the surrounding

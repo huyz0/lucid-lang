@@ -214,7 +214,7 @@ fn an_adapter_for_typescript_finds_its_module() {
     let action = "// @qedo.action take take\n// @qedo.enabled n > 0\n\
                   // @qedo.ensures n == old(n) - 1\n";
     let class = "export class Jar { n = 3; take(): boolean { return this.n-- > 0 } }\n";
-    for (root, part) in [(class, ""), ("", class)] {
+    for (root, part) in [(class, ""), ("", class), (class, class)] {
         let p = Project::new("module");
         p.write(
             "my-jar.ts",
@@ -224,6 +224,11 @@ fn an_adapter_for_typescript_finds_its_module() {
             "the-rest.ts",
             &format!("// @qedo.part My_jar\n{vars}{part}"),
         );
+        if root == part {
+            let error = p.error(&["bind", "."], 2);
+            assert!(error.contains("the module of Jar is not known"), "{error}");
+            continue;
+        }
         let out = p.run(&["bind", "."], 0);
         let file = if part.is_empty() {
             "my-jar"

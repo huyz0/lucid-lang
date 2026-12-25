@@ -258,7 +258,9 @@ pub fn generate_for(
     #[cfg(any(not(target_family = "wasm"), feature = "sources"))]
     let file = {
         let declares = |code| matches!(Host::find(lang, &[code], c.host), Ok(Some(_)));
-        files.iter().zip(code).find(|(_, code)| declares(**code))
+        let mut found = files.iter().zip(code).filter(|(_, code)| declares(**code));
+        // Of several, only the user knows which one the comments mean.
+        found.next().filter(|_| found.next().is_none())
     };
     #[cfg(all(target_family = "wasm", not(feature = "sources")))]
     let (file, _) = (None::<(&&Path, &&str)>, files);
