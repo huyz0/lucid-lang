@@ -59,15 +59,10 @@ export const language = {
 export const written: Record<string, { page: string; label: string }> = {
   "skills/qedo/references/properties.md": { page: "properties", label: "Rules" },
   "skills/qedo/references/messaging.md": { page: "messaging", label: "Messages, faults and time" },
+  "skills/qedo/references/checking.md": { page: "checking", label: "Checking models" },
 };
 
 export const pages: Page[] = [
-  {
-    from: "skills/qedo/references/checking.md",
-    to: "checking",
-    label: "Checking models",
-    title: "Checking models",
-  },
   {
     from: "skills/qedo/references/views.md",
     to: "views",
@@ -329,7 +324,7 @@ export const menu: { label: string; items: (string | Group)[] }[] = [
       "properties",
       "events",
       "messaging",
-      "generated/checking",
+      "checking",
       "generated/real-code",
       "generated/views",
       "command-line",

@@ -230,7 +230,7 @@ check:
     Size in 1..3
 ```
 
-Qedo checks the model three times, with `Size` 1, 2 and 3, and prints the results of each. It uses these values instead of the one in the `const` line. [The check block](../generated/checking.md#the-check-block) has more about this.
+Qedo checks the model three times, with `Size` 1, 2 and 3, and prints the results of each. It uses these values instead of the one in the `const` line. [The check block](../checking.md#the-check-block) has more about this.
 
 This differs from `any`: a constant keeps its value during a whole check, and it can be used in types and for the number of copies.
 

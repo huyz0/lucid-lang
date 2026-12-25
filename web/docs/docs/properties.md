@@ -723,4 +723,4 @@ monitor "arrivals are served":
 
 ## Next {#next}
 
-[Events, scenarios and monitors](events.md) are for rules about the order of things. [Checking models](generated/checking.md) says what Qedo does with your rules, and how to read its answers.
+[Events, scenarios and monitors](events.md) are for rules about the order of things. [Checking models](checking.md) says what Qedo does with your rules, and how to read its answers.

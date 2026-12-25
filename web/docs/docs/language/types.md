@@ -680,7 +680,7 @@ type Maybe = Flavour or none
 | `len(Queue)`   | `13`    | 1 empty list, 3 with one flavour, 9 with two |
 | `len(Jar)`     | `64`    | 4 for each flavour: 4 × 4 × 4                |
 
-Qedo only visits the values that your model can reach, which are often far fewer. If a check is slow, [Checking models](../generated/checking.md#keeping-the-state-space-small) helps you to make the model smaller.
+Qedo only visits the values that your model can reach, which are often far fewer. If a check is slow, [Checking models](../checking.md#keeping-the-state-space-small) helps you to make the model smaller.
 
 ## What you can’t write {#not-types}
 

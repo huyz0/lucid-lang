@@ -190,4 +190,4 @@ Some words are planned, but Qedo doesn’t know them yet, and gives an error if 
 | `state` blocks | group what an actor does by the state it is in   | a variable with [a few choices](types.md#enum), and `when` lines            |
 | `pause when`   | stop a simulation at a certain moment            | a rule such as `never jar == 1`. Qedo shows how it comes to that.           |
 
-These are accepted, but do not change a check for now: `weighted` after [`pick`](actions.md#pick), and `memory`, `strategy` and `engine explicit` in [the check block](../generated/checking.md#the-check-block). For the settings, Qedo prints a note.
+These are accepted, but do not change a check for now: `weighted` after [`pick`](actions.md#pick), and `memory`, `strategy` and `engine explicit` in [the check block](../checking.md#the-check-block). For the settings, Qedo prints a note.

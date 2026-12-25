@@ -13,6 +13,7 @@ export const reference = [
   "properties.md",
   "events.md",
   "messaging.md",
+  "checking.md",
 ];
 
 /** Where each row of a table in the references of the agent skill is explained, by
@@ -101,6 +102,21 @@ export const elements: Record<string, Record<string, Record<string, string>>> = 
       "`ignore Ping, Other`": "messaging#ignore",
     },
   },
+  "skills/qedo/references/checking.md": {
+    "The `check:` block": {
+      "`N in 1..3`, `Top in {2, 3}`": "checking#sweep",
+      "`int in -8..8`": "checking#int",
+      "`max depth 40`": "checking#max-depth",
+      "`max states 100000`": "checking#max-states",
+      "`explore only where P`": "checking#explore-only-where",
+      "`deadlock off` / `deadlock on`": "checking#deadlock-off",
+      "`symmetry auto` / `symmetry off`": "checking#symmetry",
+      "`skip orders on` / `skip orders off`": "checking#skip-orders",
+      "`engine explore` / `engine simulate`": "checking#simulate",
+      "`ignore x`": "checking#ignore",
+      "`memory`, `strategy`": "checking#the-check-block",
+    },
+  },
   "skills/qedo/references/properties.md": {
     "Safety (invariants and steps)": {
       "`always P`": "properties#always",
@@ -147,7 +163,7 @@ export const keywords: Record<string, string> = {
   expect: "properties#expect",
   scenario: "events#scenarios",
   view: "",
-  check: "",
+  check: "checking#the-check-block",
   use: "language/modules#modules",
   assume: "language/variables#assume",
   process: "language/actors#processes",
@@ -215,6 +231,14 @@ export const lists = [
   "Vacuity",
   "Faults",
   "Discrete time",
+  "Commands",
+  "Reading results",
+  "Proofs for every size",
+  "A second opinion from TLC",
+  "Following a simpler model",
+  "Common model errors",
+  "Keeping the state space small",
+  "JSON and pictures",
   "Example",
 ];
 
@@ -235,6 +259,10 @@ export const words = [
   "In the module",
   "In the parentheses",
   "Timer",
+  "Command",
+  "Exit code",
+  "Qedo prints",
+  "Part of the JSON",
   "Part",
   "Not yet",
   "Qedo",
@@ -245,3 +273,169 @@ export const names = `
 type Flavour = vanilla | lemon
 actor Kid count 2
 `;
+
+/** Models with a mistake, for the tables with the column Qedo says. */
+export const mistakes = [
+  `
+var jar: 0..3 = 3
+action Eat:
+    jar -= 1
+    when jar > 0
+`,
+  `
+var jar: 0..3 = 3
+actor Kid:
+    process:
+        let before = jar
+        then eat
+        jar = before
+`,
+  `
+var jar: 0..3 = 3
+action Eat:
+    jar -= 1
+    then rest
+    jar -= 1
+`,
+  `
+var jar: 0..3 = 3
+action Eat:
+    jra -= 1
+`,
+  `
+var jar: 0..3 = 3
+actor Kid count 2:
+    var eaten: 0..3 = 0
+expect "a": always eaten < 3
+`,
+  `
+var jar: int = any
+`,
+  `
+type Msg = Order(n: 1..2) | Bye
+channel post: Msg max 1
+action A:
+    send Order on post
+`,
+  `
+type Msg = Order(n: 1..2) | Bye
+channel post: Msg max 1
+action A:
+    send Bye() on post
+`,
+  `
+type Msg = Order(n: 1..2) | Bye
+channel post: Msg max 1
+actor Kid:
+    on Bye:
+        assert true
+`,
+  `
+type Msg = Order(n: 1..2) | Bye
+channel box per Kid: Msg max 1
+actor Kid:
+    on Bye from box:
+        assert true
+`,
+  `
+type Msg = Order(n: 1..2) | Bye
+channel post: Msg max 1
+action A:
+    when len(post) == 0
+    send Bye on post
+`,
+  `
+type Msg = Order(n: 1..2) | Bye
+channel post: Msg max 2 (reorder)
+expect "a": always post[0] == Bye
+`,
+  `
+var jar: 0..3 = 3
+actor Kid:
+    process:
+        jar -= 1
+    process:
+        jar -= 1
+`,
+  `
+type Light = red | green
+var light: Light = red
+expect "a": always light == 3
+`,
+  `
+type Light = red | green
+var light: Light = red
+var jar: 0..3 = 3
+type Msg = Order | Bye
+action A:
+    match light:
+        case Order:
+            jar = 1
+`,
+  `
+var jar: 0..3 = 3
+actor Kid:
+    process:
+        jar -= 1
+        then rest
+        jar -= 1
+expect "a": never Kid is at bed
+`,
+  `
+var jar: 0..3 = 3
+expect "a": possible jar < was jar
+`,
+  `
+var jar: 0..3 = 3
+def top = jar
+type T = 0..top
+`,
+  `
+var jar: 0..3 = any
+assume jar > 2
+assume jar < 2
+`,
+  `
+var jar: 0..3 = 3
+check:
+    max deep 3
+`,
+  `
+var jar: 0..3 = 3
+action Eat:
+  jar -= 1
+    jar -= 1
+`,
+  `
+var jar: 0..3 = 3
+action Eat
+    jar -= 1
+`,
+  `
+var jar: 0..3 = 3
+expect "a": jar = 3
+`,
+  `
+var jar: 0..3 = 3
+var jar: 0..3 = 3
+`,
+  `
+var jar: 0..3 = 5
+`,
+  `
+type Msg = Order(n: 1..2) | Bye
+channel post: Msg max 1
+type C = red | green
+actor Kid:
+    on red from post:
+        assert true
+`,
+  `
+type Msg = Order | Bye
+channel post: Msg max 1 (sync)
+`,
+  `
+var jar: 0..3 = 3
+expect "a": always 0 < jar < 3
+`,
+];

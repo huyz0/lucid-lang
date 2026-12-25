@@ -7,12 +7,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { language, written } from "./pages.ts";
-import { elements, keywords, lists, names, reference, words } from "./reference.ts";
+import { elements, keywords, lists, mistakes, names, reference, words } from "./reference.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const qedo = process.env.QEDO ?? "qedo";
 const folder = mkdtempSync(join(tmpdir(), "qedo-reference-"));
 const read = (path: string) => readFileSync(join(here, path), "utf8").replaceAll("\r\n", "\n");
+
+const { stdout, stderr } = spawnSync(qedo, ["--help"], { encoding: "utf8" });
+const help = stdout + stderr;
 
 const problems: string[] = [];
 /** Notes a problem and goes on, so that one run shows all of them. */
@@ -55,6 +58,8 @@ function blocks(page: string, text: string): Block[] {
       const body = lines.slice(i + 1, end).join("\n") + "\n";
       found.push({ kind: "code", language: fence[1] ?? "", title: fence[2] ?? "", body });
       i = end;
+      // Commands are not run.
+      if (fence[1] === "sh") found.splice(-1, 1, { kind: "prose" });
     } else if (/^##+ /.test(line)) {
       const id = /\{#([\w-]+)\}$/.exec(line)?.[1] ?? "";
       expect(id !== "", `${page}: give this heading an anchor of its own: ${line}`);
@@ -194,6 +199,20 @@ for (const page of reference) {
     }
   };
 
+  /** Each row is a message that Qedo prints for one of the models with a mistake. */
+  const errors = (rows: string[][]) => {
+    for (const [message, written] of rows) {
+      const from = mistakes.filter((model) => model.includes(code(written)));
+      const good = from.some((model) =>
+        check(`model "Mistake"${model}`).printed.replaceAll("`", "").includes(code(message)),
+      );
+      expect(good, `${place}: no model with ${written} gives ${message}`);
+    }
+  };
+
+  for (const [option] of read(`docs/${page}`).matchAll(/(?<=^\|.*`.*)--[a-z][a-z-]+/gm))
+    expect(help.includes(option), `${page}: qedo --help does not have ${option}`);
+
   for (const block of [...blocks(page, read(`docs/${page}`)), null]) {
     const answer = block?.kind === "code" && block.language === "text";
     if (!answer && block?.kind !== "prose") {
@@ -222,6 +241,7 @@ for (const page of reference) {
         );
       else if (head[0] === "Event")
         rules(rows.map(([event]) => [`\`never last step is ${code(event)}\``, "✗ fails"]));
+      else if (head[0] === "Qedo says" && head[1] === "You may have written") errors(rows);
       else if (head.includes("Type") && head.includes("A value")) types(head, rows);
       else {
         expect(words.includes(head[0] ?? ""), `${place}: no test for a table with ${head}`);

@@ -121,4 +121,4 @@ A model can find the mistake in a protocol, and a verified language can then pro
 
 - TLA+: [the tools](https://github.com/tlaplus/tlaplus), [Web Explorer](https://docs.tlapl.us/using:tla_web_explorer), [Apalache features](https://apalache-mc.org/docs/apalache/features.html), [TLAPS](https://github.com/tlaplus/tlapm)
 - Rattle: [README](https://github.com/anthropics/rattle), [guide](https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md)
-- Qedo: [Checking models](generated/checking.md), [Proofs for every size](generated/induction.md), [What a proof shows](generated/flow-format.md#what-a-proof-shows)
+- Qedo: [Checking models](checking.md), [Proofs for every size](generated/induction.md), [What a proof shows](generated/flow-format.md#what-a-proof-shows)

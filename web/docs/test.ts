@@ -263,6 +263,7 @@ try {
       "docs/properties/",
       "docs/events/",
       "docs/messaging/",
+      "docs/checking/",
       "docs/glossary/",
       "docs/views/",
       "docs/studio-guide/",

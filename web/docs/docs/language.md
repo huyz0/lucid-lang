@@ -60,7 +60,7 @@ These are all the parts that a file can have:
 | how they send messages          | `channel`                       | [Messages, faults and time](messaging.md)                    |
 | what must be true               | `expect`, `scenario`, `monitor` | [Rules](properties.md) and [events, scenarios and monitors](events.md) |
 | where it may end                | `done when`                     | [Deadlock](properties.md#deadlock-and-termination)                     |
-| what to try                     | `check`                         | [The check block](generated/checking.md#the-check-block)               |
+| what to try                     | `check`                         | [The check block](checking.md#the-check-block)               |
 | how to draw it                  | `view`                          | [Views and colours](generated/views.md)                                |
 | that it uses another file       | `use`                           | [Modules](language/modules.md#modules)                                 |
 | that it follows a simpler model | `refines`                       | [Refinement](generated/refinement.md)                                  |

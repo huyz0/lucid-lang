@@ -168,7 +168,7 @@ code {
    is often the point of it. Other text blocks may hold drawings, which must not wrap. */
 .story pre code,
 html[class*="docs-doc-id-language/"] .language-text pre code,
-html:is(.docs-doc-id-properties, .docs-doc-id-events, .docs-doc-id-messaging)
+html:is(.docs-doc-id-properties, .docs-doc-id-events, .docs-doc-id-messaging, .docs-doc-id-checking)
   .language-text
   pre
   code {

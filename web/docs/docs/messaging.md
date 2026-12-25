@@ -786,4 +786,4 @@ expect "a restart forgets": possible (Server.handled == 0 and (some c in Client:
 
 ## Next {#next}
 
-You have seen nearly everything that can be in a model. What is missing are the settings of a check and the colours of a drawing. [Checking models](generated/checking.md) is about what Qedo does with it.
+You have seen nearly everything that can be in a model. What is missing are the settings of a check and the colours of a drawing. [Checking models](checking.md) is about what Qedo does with it.
