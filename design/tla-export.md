@@ -122,8 +122,12 @@ Some differences remain, because TLC works in another way:
 
 - A `fold` or `sum` over about 100 elements needs more memory for calls than
   Java gives by default, and so do shorter ones that use the results of each
-  other. TLC then stops with a `StackOverflowError`. Start it with
+  other, or a loop inside one step with more than about 20 rounds that build on
+  each other. TLC then stops with a `StackOverflowError`. Start it with
   `java -Xss64m`.
+- The rounds of a loop inside one step are written out one by one. With some
+  hundred rounds that each have a `when`, the module takes megabytes, and TLC
+  may need too long for it.
 - TLC computes a value only when it needs it. Qedo reports that `let z = 3 / y`
   divides by zero even if nothing uses `z`, or if a later `when` stops the
   step. The same goes for a value that the step replaces later on, and for the
