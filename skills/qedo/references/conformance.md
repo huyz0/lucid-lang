@@ -9,7 +9,7 @@ Both use the model's first sweep combination.
 
 ## Step events
 
-A step event is a JSON object under the key `qedo` anywhere in a JSON log line. Other text, also before the JSON as in `12:00 [main] INFO {…}`, and JSON without `qedo` are skipped, so normal application logs work.
+A step event is a JSON object under the key `qedo` anywhere in a JSON log line. Other text, also before the JSON as in `12:00 [main] INFO {…}`, and JSON without `qedo` are skipped, so normal application logs work. An event in a record that is not valid JSON (`NaN` from Python, a line that was cut off) is skipped with a note that names the line.
 
 ```json
 {"level":"INFO","msg":"qedo step","qedo":{"init":true,"state":{"alice":30,"bob":0}}}
@@ -65,7 +65,7 @@ A log can miss a step because the code has no event there, or because a line was
 
 - Log the values with the step. If a step was logged without any of the shared variables (those outside an actor) that it changes, a note says so: two threads that overwrote each other's work look the same as two that did not. Ignore it for a step that only takes or releases a lock: a second owner fails anyway, because the model does not allow it.
 - End each run with an `end` event that holds the final state, read from the code when all threads are done. A missing step then often shows, because the logged steps do not lead to that state. Not always: a step that changed nothing, or overwrote another's work, leaves the state that the log explains.
-- `--complete` fails a run (exit 1) unless it starts with an `init` event, finishes with an `end` event, and every event has a `seq` with no number left out. This finds lost lines, not steps without an event in the code, nor a run that is missing entirely. Without the flag, a number left out is only a note.
+- `--complete` fails a run (exit 1) unless it starts with an `init` event, finishes with an `end` event, and every event has a `seq` with no number left out. This finds lost lines, not steps without an event in the code, nor a run that is missing entirely. It also refuses a log with an event that it cannot read (exit 2). Without the flag, both are only a note.
 
 A run that stops early still conforms: `verify` checks safety only.
 

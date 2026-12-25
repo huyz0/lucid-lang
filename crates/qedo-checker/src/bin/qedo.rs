@@ -462,18 +462,41 @@ fn verify_cmd(rest: &[String]) -> ExitCode {
         Err(code) => return code,
     };
     let mut all = Vec::new();
+    let mut unread = Vec::new();
     for (i, path) in logs.iter().enumerate() {
         let text = match read(path) {
             Ok(t) => t,
             Err(code) => return code,
         };
-        match events::scan(i, &text) {
-            Ok(found) => all.extend(found),
+        match events::read(i, &text) {
+            Ok(log) => {
+                all.extend(log.events);
+                unread.extend(log.unread.into_iter().map(|u| (path, u)));
+            }
             Err(e) => {
                 eprintln!("{path} line {}: {}", e.line, e.message);
                 return ExitCode::from(2);
             }
         }
+    }
+    if let Some((path, first)) = unread.first() {
+        let why = match &first.why {
+            Some(why) => format!(": {why}"),
+            None => String::new(),
+        };
+        let more = match unread.len() - 1 {
+            0 => String::new(),
+            n => format!(" ({n} more like it)"),
+        };
+        let what = format!(
+            "{path} line {}: cannot read the record of this event{why}{more}",
+            first.line
+        );
+        if args.flag("--complete") {
+            eprintln!("{what}");
+            return ExitCode::from(2);
+        }
+        eprintln!("note: {what}. It is skipped, so a wrong step may not show; `--complete` makes this an error");
     }
     if all.is_empty() {
         eprintln!("no Qedo step events found in {}", logs.join(", "));

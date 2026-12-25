@@ -110,14 +110,15 @@ pub fn parse(text: &str) -> Result<Json, String> {
 }
 
 /// Parses one JSON value at the start of `text` and returns it with the number
-/// of bytes it took.
-pub fn parse_prefix(text: &str) -> Result<(Json, usize), String> {
+/// of bytes it took, or else the place where it could not go on (which is past
+/// the end if the text stops after a `\\`).
+pub fn parse_prefix(text: &str) -> Result<(Json, usize), usize> {
     let mut p = Parser {
         s: text.as_bytes(),
         i: 0,
     };
-    let v = p.value(0)?;
-    Ok((v, p.i))
+    let v = p.value(0);
+    v.map(|v| (v, p.i)).map_err(|_| p.i)
 }
 
 /// Deeper nesting than this is refused rather than overflowing the stack.
