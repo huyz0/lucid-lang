@@ -12,6 +12,7 @@ export const reference = [
   "language/modules.md",
   "properties.md",
   "events.md",
+  "messaging.md",
 ];
 
 /** Where each row of a table in the references of the agent skill is explained, by
@@ -81,6 +82,25 @@ export const elements: Record<string, Record<string, Record<string, string>>> = 
       "`closure(R)`, `reachable(R, a, b)`": "language/functions#closure-reachable",
     },
   },
+  "skills/qedo/references/messaging.md": {
+    Channels: {
+      "(none) / `fifo`": "messaging#fifo",
+      "`reorder`": "messaging#reorder",
+      "`lossy`": "messaging#lossy",
+      "`unfair loss`": "messaging#unfair-loss",
+      "`duplicate`": "messaging#duplicate",
+      "`drop when full`": "messaging#drop-when-full",
+    },
+    "Sending and receiving": {
+      "`send Ping on net`, `send Reply(n: k) on inbox[c]`": "messaging#send",
+      "`broadcast Ping on inbox`": "messaging#per",
+      "`on Request(from: c, n: k) from net:`": "messaging#on",
+      "`on Ping from inbox[me]:`": "messaging#per",
+      "`receive Reply(n: k) from inbox[me]`": "messaging#receive",
+      "`receive m from inbox[me]` then `match m:`": "messaging#receive",
+      "`ignore Ping, Other`": "messaging#ignore",
+    },
+  },
   "skills/qedo/references/properties.md": {
     "Safety (invariants and steps)": {
       "`always P`": "properties#always",
@@ -122,7 +142,7 @@ export const keywords: Record<string, string> = {
   def: "language/expressions#helpers",
   action: "language/actions#actions",
   actor: "language/actors#actors",
-  channel: "",
+  channel: "messaging#channels",
   monitor: "events#monitors",
   expect: "properties#expect",
   scenario: "events#scenarios",
@@ -147,10 +167,10 @@ export const keywords: Record<string, string> = {
   stop: "language/actors#stop",
   fail: "language/actions#fail",
   assert: "language/actions#assert",
-  send: "",
-  broadcast: "",
+  send: "messaging#send",
+  broadcast: "messaging#per",
   on: "events#monitors",
-  receive: "",
+  receive: "messaging#receive",
   spawn: "language/actors#pool",
   and: "language/expressions#logic",
   or: "language/expressions#logic",
@@ -193,6 +213,8 @@ export const lists = [
   "Deadlock and termination",
   "Monitors",
   "Vacuity",
+  "Faults",
+  "Discrete time",
   "Example",
 ];
 
@@ -211,6 +233,8 @@ export const words = [
   "Inside an actor",
   "In the other file",
   "In the module",
+  "In the parentheses",
+  "Timer",
   "Part",
   "Not yet",
   "Qedo",

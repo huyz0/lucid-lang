@@ -262,6 +262,7 @@ try {
       "docs/language/tour/",
       "docs/properties/",
       "docs/events/",
+      "docs/messaging/",
       "docs/glossary/",
       "docs/views/",
       "docs/studio-guide/",

@@ -57,7 +57,7 @@ These are all the parts that a file can have:
 | a name for a calculation        | `def`                           | [Helpers](language/expressions.md#helpers)                             |
 | what can happen                 | `action`                        | [Actions and statements](language/actions.md)                          |
 | who does it                     | `actor`                         | [Actors and processes](language/actors.md)                             |
-| how they send messages          | `channel`                       | [Messages, faults and time](generated/messaging.md)                    |
+| how they send messages          | `channel`                       | [Messages, faults and time](messaging.md)                    |
 | what must be true               | `expect`, `scenario`, `monitor` | [Rules](properties.md) and [events, scenarios and monitors](events.md) |
 | where it may end                | `done when`                     | [Deadlock](properties.md#deadlock-and-termination)                     |
 | what to try                     | `check`                         | [The check block](generated/checking.md#the-check-block)               |

@@ -58,15 +58,10 @@ export const language = {
  * more length. That page has an anchor for each section of the reference. */
 export const written: Record<string, { page: string; label: string }> = {
   "skills/qedo/references/properties.md": { page: "properties", label: "Rules" },
+  "skills/qedo/references/messaging.md": { page: "messaging", label: "Messages, faults and time" },
 };
 
 export const pages: Page[] = [
-  {
-    from: "skills/qedo/references/messaging.md",
-    to: "messaging",
-    label: "Messages, faults and time",
-    title: "Messages, faults and time",
-  },
   {
     from: "skills/qedo/references/checking.md",
     to: "checking",
@@ -333,7 +328,7 @@ export const menu: { label: string; items: (string | Group)[] }[] = [
       "generated/language/tour",
       "properties",
       "events",
-      "generated/messaging",
+      "messaging",
       "generated/checking",
       "generated/real-code",
       "generated/views",

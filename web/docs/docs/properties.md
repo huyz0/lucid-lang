@@ -593,7 +593,7 @@ done when jar == 0
 
 - `done when jar == 0` says that it is fine to stop when the jar is empty. It doesn’t stop anything: if a step is still possible, it can happen.
 - If a model has [processes](language/actors.md#processes), it is also a good ending when all of them are done. You don’t have to write that.
-- A usual reason for a deadlock is a message that nobody takes. [Messages](generated/messaging.md#sending-and-receiving) says what to do.
+- A usual reason for a deadlock is a message that nobody takes. [Messages](messaging.md#sending-and-receiving) says what to do.
 - With `deadlock off` below `check:`, Qedo doesn’t look for deadlocks at all. Use it only if stopping is always fine.
 
 **Watch out:** an action with `(unfair)` counts as possible here. It is only a deadlock if nobody **can** do anything.

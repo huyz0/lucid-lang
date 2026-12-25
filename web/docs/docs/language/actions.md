@@ -103,13 +103,13 @@ You can use these in an action, in a step of a process and when a message arrive
 
 These have pages of their own. Most of them work only in certain places:
 
-| Statement                      | Where, or what it does                                     | Read more                                                                |
-| ------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `then`, `loop`                 | in a process                                               | [Processes](actors.md#processes)                                         |
-| `stop`                         | ends a process. In an action, it skips the lines below it. | [Stop early](actors.md#stop)                                             |
-| `send`, `broadcast`, `receive` | with a channel                                             | [Sending and receiving](../generated/messaging.md#sending-and-receiving) |
-| `spawn`                        | with a pool of actors                                      | [Actors that come and go](actors.md#pool)                                |
-| `start retry for 2`            | with a timer, in an actor                                  | [Discrete time](../generated/messaging.md#discrete-time)                 |
+| Statement                      | Where, or what it does                                     | Read more                                                      |
+| ------------------------------ | ---------------------------------------------------------- | -------------------------------------------------------------- |
+| `then`, `loop`                 | in a process                                               | [Processes](actors.md#processes)                               |
+| `stop`                         | ends a process. In an action, it skips the lines below it. | [Stop early](actors.md#stop)                                   |
+| `send`, `broadcast`, `receive` | with a channel                                             | [Sending and receiving](../messaging.md#sending-and-receiving) |
+| `spawn`                        | with a pool of actors                                      | [Actors that come and go](actors.md#pool)                      |
+| `start retry for 2`            | with a timer, in an actor                                  | [Discrete time](../messaging.md#discrete-time)                 |
 
 The lines run from top to bottom. Each one sees what the lines above it did:
 

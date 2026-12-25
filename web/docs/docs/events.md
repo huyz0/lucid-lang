@@ -334,4 +334,4 @@ If you can say it with `leads to`, do that: `hungry leads to not hungry` is shor
 
 ## Next {#next}
 
-How do kids and bakers talk to each other? [Messages, faults and time](generated/messaging.md) explains it.
+How do kids and bakers talk to each other? [Messages, faults and time](messaging.md) explains it.

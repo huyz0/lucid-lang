@@ -38,17 +38,17 @@ expect "no cookie goes missing": always jar + (sum k in Kid: k.eaten) == 4
 
 These things can stand in an actor:
 
-| Inside an actor                                             | What it is                                              |
-| ----------------------------------------------------------- | ------------------------------------------------------- |
-| [`var`](variables.md#actor-variables)                       | something that each copy remembers                      |
-| [`action`](actions.md#actions)                              | something that each copy can do                         |
-| [`process`](#processes)                                     | a list of steps that each copy does one after another   |
-| [`def`](expressions.md#helpers)                             | a name for a calculation with the variables of the copy |
-| [`on`](../generated/messaging.md#sending-and-receiving)     | what the copy does when a message arrives               |
-| [`ignore`](../generated/messaging.md#sending-and-receiving) | messages that the copy throws away                      |
-| [`timer`](../generated/messaging.md#discrete-time)          | a clock that counts down                                |
+| Inside an actor                                   | What it is                                              |
+| ------------------------------------------------- | ------------------------------------------------------- |
+| [`var`](variables.md#actor-variables)             | something that each copy remembers                      |
+| [`action`](actions.md#actions)                    | something that each copy can do                         |
+| [`process`](#processes)                           | a list of steps that each copy does one after another   |
+| [`def`](expressions.md#helpers)                   | a name for a calculation with the variables of the copy |
+| [`on`](../messaging.md#sending-and-receiving)     | what the copy does when a message arrives               |
+| [`ignore`](../messaging.md#sending-and-receiving) | messages that the copy throws away                      |
+| [`timer`](../messaging.md#discrete-time)          | a clock that counts down                                |
 
-An actor can also break down or stop for a while. For this it has [options](../generated/messaging.md#faults), as in `actor Server (may crash):`.
+An actor can also break down or stop for a while. For this it has [options](../messaging.md#faults), as in `actor Server (may crash):`.
 
 ### How many are there? {#copies}
 
@@ -362,4 +362,4 @@ expect "the kid can eat": possible jar == 0
 
 ## Next {#next}
 
-Actors can also [send messages](../generated/messaging.md) to each other. And the lesson [Many at once](../learn/many.mdx) shows what goes wrong with two quick kids.
+Actors can also [send messages](../messaging.md) to each other. And the lesson [Many at once](../learn/many.mdx) shows what goes wrong with two quick kids.
