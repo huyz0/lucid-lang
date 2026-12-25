@@ -134,9 +134,7 @@ pub fn generate_cases(
         // Refused calls beyond the budget are only counted, to say how many there are.
         let mut needed = tests.len();
         for s in 0..g.states.len() as u32 {
-            let path = calls.path_to(s);
-            let states = real.states(&path)?;
-            let state = states.last().expect("a path has a state");
+            let state = &real.state(s)?;
             for (u, unit) in m.units.iter().enumerate() {
                 if !matches!(unit.kind, UnitKind::Program { event: Some(_), .. }) {
                     return Err("negative tests require ordinary actions".into());
@@ -160,7 +158,8 @@ pub fn generate_cases(
                     if needed > max {
                         continue;
                     }
-                    let mut prefix = steps(calls, &path, &states, &hidden);
+                    let path = calls.path_to(s);
+                    let mut prefix = steps(calls, &path, &real.states(&path)?, &hidden);
                     let mut probe = action_fields(calls, u, short_name(m, unit), args);
                     probe.push(("refuse".into(), Json::Bool(true)));
                     probe.push(("state".into(), state_json(m, state, &hidden)));

@@ -31,6 +31,15 @@ impl<'a> Real<'a> {
         Ok(Real { calls, init })
     }
 
+    /// The last of the states along the path to state `s` of the graph.
+    pub fn state(&self, s: u32) -> Result<State, String> {
+        if self.calls.m.settings.ignored().is_empty() {
+            return Ok(self.calls.g.state(s));
+        }
+        let mut states = self.states(&self.calls.path_to(s))?;
+        Ok(states.pop().expect("a path has a state"))
+    }
+
     /// The states along a path. An error if no run takes these steps.
     pub fn states(&self, path: &Path) -> Result<Vec<State>, String> {
         let Calls { m, g, .. } = self.calls;
