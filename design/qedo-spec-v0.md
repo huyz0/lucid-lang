@@ -348,7 +348,7 @@ scenario "pay twice" (impossible): ATM[1].Pay then ATM[1].Pay
 
 ### 4.11 Deadlock and termination
 
-A state with no enabled step is a **deadlock**, reported automatically, unless it is a **legitimate end**: every process is done, or the model declares `done when P` and P holds. (`check: deadlock off` disables the check.) Below the run of a deadlock, a line for each action, handler and process says which condition, message or queue it waits for, what is there instead, and which step made it so. Deadlock traces also show the wait-for cycle.
+A state with no enabled step is a **deadlock**, reported automatically, unless it is a **legitimate end**: every process is done, or the model declares `done when P` and P holds. (`check: deadlock off` disables the check.) Below the run of a deadlock, a line for each action, handler and process says which condition, message or queue it waits for, what is there instead, and for a value which step set it. Deadlock traces also show the wait-for cycle.
 
 ### 4.12 Conservation laws
 

@@ -10,7 +10,7 @@ Checking "Many"
       One waits for `(x == 2 or r.a == 2)` (line 14), but x = 0 since the start and r.a = 1 since the start
       Pk waits for a value in `s` (line 18), but s = {} since the start
       Two waits for `x == 9` (line 22) or for `x == 8` (line 24)
-      Cnt waits for `(count w in W: w is done) == 7` (line 27)
+      Cnt waits for `(count w in W: w is done) == 7` (line 27), but W[1] is at c since step 2 (W[1]) and W[2] is at start since the start
       S.on Ping waits for `ready` (line 32), but S.ready = false since the start
       S.on Pong waits for a message, but the next one in net is `Ping`
       S.on Quit waits for a message, but none of those in bag fits

@@ -1,6 +1,7 @@
 //! Evaluating expressions in a state.
 
 use crate::ir::*;
+use crate::reads::{eval_noted, Reads};
 use crate::sorted::{SortedMap as BTreeMap, SortedSet as BTreeSet};
 use crate::ty::Misfit;
 use crate::value::{Sym, Value};
@@ -106,6 +107,8 @@ pub struct Env<'a> {
     /// The range explored for an `int` without a range.
     pub int_bound: (i64, i64),
     pub depth: Cell<u32>,
+    /// Takes notes of what is read, if somebody asks for them.
+    pub(crate) reads: Option<&'a Reads>,
 }
 
 impl<'a> Env<'a> {
@@ -119,6 +122,7 @@ impl<'a> Env<'a> {
             progress: false,
             int_bound: m.settings.int_bound,
             depth: Cell::new(0),
+            reads: None,
         }
     }
 
@@ -807,6 +811,9 @@ fn get_local(frame: &[Value], l: Local) -> Value {
 /// one, a literal), so reading it touches no reference counts; other
 /// expressions are computed as by [`eval`].
 pub fn eval_ref<'x>(env: &Env<'x>, e: &'x E, frame: &mut Vec<Value>) -> R<Cow<'x, Value>> {
+    if let Some(reads) = env.reads {
+        return eval_noted(env, reads, e, frame).map(Cow::Owned);
+    }
     let span = e.span;
     match &e.k {
         K::Lit(v) => Ok(Cow::Borrowed(v)),
@@ -873,7 +880,16 @@ pub fn eval_ref<'x>(env: &Env<'x>, e: &'x E, frame: &mut Vec<Value>) -> R<Cow<'x
     }
 }
 
+#[inline]
 pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
+    match env.reads {
+        None => eval_plain(env, e, frame),
+        Some(reads) => eval_noted(env, reads, e, frame),
+    }
+}
+
+/// `eval` without a note about `e` itself.
+pub(crate) fn eval_plain(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
     let span = e.span;
     match &e.k {
         K::Lit(v) => Ok(v.clone()),
@@ -1097,6 +1113,7 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             // An error counts only if no other item decides, so that the
             // result does not depend on the order of the items.
             let mut error = None;
+            let start = env.reads.map(Reads::count);
             while items.advance(frame) {
                 let key = if *kind == QuantKind::Map {
                     binds.first().map_or(Value::None, |l| get_local(frame, *l))
@@ -1109,12 +1126,19 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
                 };
                 if let QuantKind::All | QuantKind::Some = kind {
                     let all = *kind == QuantKind::All;
+                    let before = env.reads.map(Reads::count);
                     let decides = match filter.as_deref().map_or(Ok(true), &mut holds) {
                         Ok(true) => holds(body).map(|h| h != all),
                         other => other,
                     };
                     match decides {
-                        Ok(true) => return Ok(Value::Bool(!all)),
+                        Ok(true) => {
+                            if let (Some(reads), Some(a), Some(b)) = (env.reads, start, before) {
+                                // The items before this one decide nothing.
+                                reads.forget(a, b);
+                            }
+                            return Ok(Value::Bool(!all));
+                        }
                         Ok(false) => {}
                         Err(e) => error = error.or(Some(e)),
                     }
@@ -1227,6 +1251,7 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
                 progress: false,
                 int_bound: env.int_bound,
                 depth: Cell::new(env.depth.get()),
+                reads: None,
             };
             eval(&before, x, frame)
         }

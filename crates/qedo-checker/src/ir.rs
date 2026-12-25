@@ -251,6 +251,9 @@ pub(crate) fn lands(code: &[Ins], mut at: usize) -> usize {
 #[derive(Clone, Debug, Default)]
 pub struct Program {
     pub code: Vec<Ins>,
+    /// Where the instructions stand, if `code` says for each only where the
+    /// module is named that it comes from. Otherwise empty.
+    pub spans: Vec<Span>,
     /// Number of locals.
     pub frame: usize,
     /// The names of the locals, as written in the model.

@@ -8,7 +8,7 @@ Checking "Waiting for all kinds of conditions"
       ARecord waits for `row == Row { n: b, on: true }` (line 21), but row = { n: 0, on: false } since the start and b = 2 since the start
       ASet waits for `0 in {a, b}` (line 24), but a = 1 since the start and b = 2 since the start
       ATuple waits for `(a, 1) == (1, b)` (line 27), but a = 1 since the start and b = 2 since the start
-      Every waits for `all k in few: k > a` (line 30), but few = {1} since the start
+      Every waits for `all k in few: k > a` (line 30), but few = {1} since the start and a = 1 since the start
       Minus waits for `-a > 0` (line 33), but a = 1 since the start
       NotBoth waits for `(a == 2 and b == 2) or row.on` (line 36), but a = 1 since the start and row.on = false since the start
       Either waits for `not (a == 1 or b == 2)` (line 39), but a = 1 since the start

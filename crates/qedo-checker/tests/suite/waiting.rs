@@ -54,6 +54,62 @@ fn conditions_of_a_module_and_timers() {
     assert_eq!(waiting_with(src, &opts), lines(["", ""]));
 }
 
+/// The text of these stands in the module too, not where it is named.
+#[test]
+fn messages_of_a_module() {
+    let post = "channel post: 0..3 max 1\nchannel box per Bo: 0..3 max 1\nactor Ana:\n    process:\n        \
+        send 1 on post\n        then ask\n        send 2 on post\nactor Bo count 1:\n    process:\n        \
+        receive 3 from post\naction All:\n    broadcast 0 on box\n";
+    let opts = Options {
+        load: Some(Arc::new(move |_: &str| Ok(post.to_owned()))),
+        ..Options::default()
+    };
+    let lines = [
+        "Mail.All waits to `broadcast 0 on box` (post.qed, line 12), but Mail.box[Mail.Bo[1]] is full",
+        "Mail.Ana at ask waits to `send 2 on post` (post.qed, line 7), but Mail.post is full",
+        "Mail.Bo[1] at start waits to `receive 3 from post` (post.qed, line 10), but the next one in \
+         Mail.post is `1`",
+    ];
+    assert_eq!(waiting_with("\nuse \"post.qed\" as Mail\n", &opts), lines);
+}
+
+/// Only if every choice that stops there has changed something before.
+#[test]
+fn choices_that_stop_after_their_own_changes() {
+    let model = |only: &str| {
+        format!(
+            "channel a: 0..3 max 1\nchannel b: 0..3 max 1\nvar go: bool = true\naction Fill:\n    \
+             when go\n    go = false\n    send 0 on a\naction Send(n: 1..3):\n    when not go\n    \
+             if {only}:\n        send 1 on b\n    if n == 9:\n        send 1 on a\n    \
+             send 2 on {{}}\n"
+        )
+    };
+    let line = |only: &str, on: &str| waiting(&model(only).replace("{}", on)).remove(1);
+    let own = "Send waits to `send 2 on b` (line 14) after changes of its own";
+    assert_eq!(line("n > 0", "b"), own);
+    let some = "Send waits to `send 2 on a` (line 14)";
+    for only in ["n == 1", "n == 2", "n == 3", "n < 3"] {
+        assert_eq!(line(only, "a"), some);
+    }
+    assert_eq!(
+        line("n > 0", "a"),
+        format!("{some} after changes of its own")
+    );
+}
+
+/// So many reads that not all are noted, and calls as deep as they can go.
+#[test]
+fn conditions_that_read_a_lot() {
+    let src = "var a: map 1..900 to 0..9 = map k in 1..900: 0\nvar b: 0..9 = 3\naction A:\n    \
+        when (sum k in 1..900: a[k] + a[k]) + b == 1\n";
+    let line =
+        "but a[1] = 0 since the start, a[2] = 0 since the start, a[3] = 0 since the start and more";
+    assert!(waiting(src)[0].ends_with(line));
+    let src = "def f(n: 0..200) = 0 if n == 0 else f(n - 1)\nvar x: 0..200 = 198\naction A:\n    \
+        when f(x) == 1\n";
+    assert!(waiting(src)[0].ends_with("but x = 198 since the start"));
+}
+
 #[test]
 fn long_lists_are_cut() {
     let model = |n: usize| {

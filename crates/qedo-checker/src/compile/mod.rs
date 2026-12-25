@@ -123,6 +123,9 @@ impl Model {
     /// Moves what a module declares to where `ast` names the module, for
     /// reports about the model's own file.
     fn place(&mut self, ast: &ast::Model) {
+        for p in &mut self.programs {
+            p.spans = p.code.iter().map(|ins| ins.span).collect();
+        }
         let programs = self.programs.iter_mut();
         let code = programs.flat_map(|p| p.code.iter_mut().map(|ins| &mut ins.span));
         let properties = self.properties.iter_mut().map(|p| &mut p.span);
@@ -1781,6 +1784,7 @@ impl<'a> Compiler<'a> {
         let (fairness, progress) = self.unit_modifiers(&a.modifiers);
         let prog = self.m.programs.len() as u32;
         self.m.programs.push(Program {
+            spans: vec![],
             code,
             frame: cx.frame as usize,
             names: std::mem::take(&mut cx.names),
@@ -1906,6 +1910,7 @@ impl<'a> Compiler<'a> {
                         });
                         let prog = self.m.programs.len() as u32;
                         self.m.programs.push(Program {
+                            spans: vec![],
                             code,
                             frame: cx.frame as usize,
                             names: cx.names,

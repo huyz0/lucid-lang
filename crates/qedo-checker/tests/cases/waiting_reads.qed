@@ -1,0 +1,49 @@
+# What a condition reads on its way through collections, copies and keys.
+model "Waiting for what is read"
+
+type Name = ana | ben | cy
+
+actor Voter in Name:
+    var paid: bool = false
+
+actor Helper pool 2:
+    process:
+        when x == 3
+        then later
+
+var x: 0..3 = 1
+var members: set of Name = {ana, ben, cy}
+var yes: map Name to bool = {ana: true, ben: false, cy: false}
+var who: Voter = Voter[ben]
+var row: list of 0..9 max 9 = [1, 2, 3, 4, 5, 6]
+
+action Every:
+    when all v in members: yes[v]
+
+action Any:
+    when some v in members: v == cy and yes[v]
+
+action Filtered:
+    when all v in members where v != ana: yes[v] or x == 2
+
+action Many:
+    when (sum i in 0..5: row[i]) == 9
+
+action Folded:
+    when (fold t from x for k in {1, 2}: t + k) == 9
+
+action AMap:
+    when {1: x} == {1: 2}
+
+action Pointed:
+    when who.paid
+
+action Keyed:
+    when yes[who]
+
+action NotThere:
+    when Helper[1] is at later or Helper[2] is done and x == 2
+
+actor Idle:
+    process:
+        when x == 3

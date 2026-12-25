@@ -519,6 +519,7 @@ pub fn holds<'a>(
         progress,
         int_bound: m.settings.int_bound,
         depth: Cell::new(0),
+        reads: None,
     };
     let mut f = vec![Value::None; frame];
     let v = eval(&env, e, &mut f)?;
@@ -2610,6 +2611,7 @@ fn step_matches(
         progress,
         int_bound: m.settings.int_bound,
         depth: Cell::new(0),
+        reads: None,
     };
     match pat {
         EventPat::State(c) => {

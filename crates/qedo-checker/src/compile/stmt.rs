@@ -704,6 +704,7 @@ impl Compiler<'_> {
         }
         let prog = self.m.programs.len() as u32;
         self.m.programs.push(Program {
+            spans: vec![],
             code,
             frame: frame as usize,
             names: cx.names,

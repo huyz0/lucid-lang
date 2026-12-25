@@ -306,6 +306,8 @@ impl<'a> Patience<'a> {
 #[derive(Clone, Debug)]
 pub(crate) struct Halt {
     pub at: usize,
+    /// Whether every choice that stops here has changed something before.
+    pub changed: bool,
     pub state: Vec<Value>,
     pub frame: Vec<Value>,
 }
@@ -483,6 +485,7 @@ pub(crate) fn can_step(env: &Env, pat: &EventPat, frame: &mut Vec<Value>) -> R<b
         progress: env.progress,
         int_bound,
         depth: Cell::new(env.depth.get()),
+        reads: None,
     };
     for (u, unit) in env.m.units.iter().enumerate() {
         // Most units have one action, which says enough to pass them over.
@@ -988,9 +991,16 @@ impl Run<'_> {
     fn halt(&self, at: usize, w: &Work<'_>) {
         let Some(halts) = self.halts else { return };
         let mut halts = halts.borrow_mut();
-        if halts.len() == 1 || halts.iter().all(|h| h.at != at) {
+        let changed = w.changes.iter().any(|(s, v)| w.base[*s as usize] != *v);
+        let known = halts.iter_mut().find(|h| h.at == at);
+        let new = known.is_none();
+        if let Some(first) = known {
+            first.changed &= changed;
+        }
+        if new || halts.len() == 1 {
             halts.push(Halt {
                 at,
+                changed,
                 state: st!(w).to_vec(),
                 frame: w.frame.clone(),
             });

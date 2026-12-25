@@ -3,12 +3,14 @@
 //! Every sentence says where a step stops now, and what the values it looks at
 //! are. It does not say that the step is possible once they change.
 
-use crate::eval::{self, as_bool, eval, Env};
+use crate::eval::{as_bool, eval, field, index, queue_slot, Env, R};
 use crate::exec::{halts, Halt};
 use crate::explore::TraceStep;
 use crate::ir::*;
+use crate::reads::{Part, Read, Reads};
 use crate::report::show_slot;
-use crate::value::{Sym, Value};
+use crate::value::Value;
+use crate::visit::walk;
 use qedo_core::ast::BinaryOp;
 use qedo_core::Span;
 
@@ -18,8 +20,6 @@ const LINES: usize = 10;
 const FEW: usize = 3;
 /// Longer conditions and values are cut or left out.
 const LONG: usize = 80;
-/// Definitions inside definitions are read this far. One can call itself.
-const DEEP: u32 = 5;
 
 const MESSAGE: &str = "for a message";
 /// After a value that the step has changed before it stops.
@@ -82,18 +82,6 @@ struct Of<'a> {
     prog: &'a Program,
 }
 
-/// A part of the state that a condition looks at.
-struct Look {
-    slot: usize,
-    path: Vec<Part>,
-    text: String,
-}
-
-enum Part {
-    Index(Value),
-    Field(Sym),
-}
-
 impl Of<'_> {
     fn state(&self) -> &[Value] {
         &self.run[self.run.len() - 1].state
@@ -112,9 +100,9 @@ impl Of<'_> {
         // The choices of a step differ in their values.
         let whats = places.iter().take(FEW).map(|halt| {
             let what = self.what(halt.at);
-            match halt.state == self.state() {
-                true => what,
-                false => format!("{what} after changes of its own"),
+            match halt.changed {
+                false => what,
+                true => format!("{what} after changes of its own"),
             }
         });
         let mut whats: Vec<String> = whats.collect();
@@ -156,14 +144,15 @@ impl Of<'_> {
     /// What a step waits for at this instruction, whatever the values are.
     fn what(&self, at: usize) -> String {
         let ins = &self.prog.code[at];
+        let span = *self.prog.spans.get(at).unwrap_or(&ins.span);
         match &ins.i {
             I::When(c) => format!("for {}", self.quote(c.span)),
             I::Pick(_, of, _) => format!("for a value in {}", self.quote(of.span)),
             I::Receive { .. } => match self.unit.kind {
-                UnitKind::Process => format!("to {}", self.quote(ins.span)),
+                UnitKind::Process => format!("to {}", self.quote(span)),
                 _ => MESSAGE.into(),
             },
-            I::Send { .. } => format!("to {}", self.quote(ins.span)),
+            I::Send { .. } => format!("to {}", self.quote(span)),
             I::Spawn { actor, .. } => {
                 format!("for a free copy of {}", self.m.actors[*actor as usize].name)
             }
@@ -193,30 +182,27 @@ impl Of<'_> {
     /// What the step waits for, what is there instead, and whether that is an
     /// empty queue.
     fn explain(&self, halt: &Halt) -> (String, String, bool) {
+        let reads = Reads::default();
         let env = Env {
             me: self.unit.owner,
+            reads: Some(&reads),
             ..Env::new(self.m, &halt.state)
         };
         let mut frame = halt.frame.clone();
-        let mut looks = Looks {
-            env: &env,
-            names: &self.prog.names,
-            slots: vec![],
-            locals: vec![],
-        };
         let what = self.what(halt.at);
         let changed = |slot: usize| halt.state[slot] != self.state()[slot];
         let then = |changed: bool| if changed { THEN } else { "" };
         match &self.prog.code[halt.at].i {
             I::When(c) => {
                 let part = first_false(&env, c, &mut frame);
-                looks.find(part, &mut frame, true);
+                let part = part.ok().flatten().unwrap_or(c);
                 let what = format!("for {}", self.quote(part.span));
-                (what, self.values(&looks, &halt.state), false)
+                (what, self.values(part, reads.take(), &halt.state), false)
             }
             I::Pick(_, of, _) => {
-                looks.find(of, &mut frame, true);
-                (what, self.values(&looks, &halt.state), false)
+                // It has a value, or the step would have failed.
+                let _ = eval(&env, of, &mut frame);
+                (what, self.values(of, reads.take(), &halt.state), false)
             }
             I::Receive { chan, .. } => {
                 let Some(slot) = self.queue(&env, chan, &mut frame) else {
@@ -275,7 +261,7 @@ impl Of<'_> {
 
     /// The slot of a channel that a step names.
     fn queue(&self, env: &Env, chan: &ChanRef, frame: &mut Vec<Value>) -> Option<usize> {
-        eval::queue_slot(env, chan.chan, chan.index.as_ref(), frame).ok()
+        queue_slot(env, chan.chan, chan.index.as_ref(), frame).ok()
     }
 
     /// The text of a condition and where it stands.
@@ -287,10 +273,18 @@ impl Of<'_> {
         }
     }
 
-    /// `x = 2 since step 3 (Up)` for each value that was looked at.
-    fn values(&self, looks: &Looks, now: &[Value]) -> String {
-        let slots = looks.slots.iter().filter_map(|look| self.value(look, now));
-        let mut all: Vec<String> = slots.chain(looks.locals.iter().cloned()).collect();
+    /// `x = 2 since step 3 (Up)` for each value that `e` looks at.
+    fn values(&self, e: &E, reads: Vec<Read>, now: &[Value]) -> String {
+        let bound = bound(e);
+        let all = reads.into_iter().filter_map(|read| match read {
+            Read::Slot(slot, path) => self.value(slot, &path, now),
+            Read::Local(l, _) if bound.contains(&l) => None,
+            Read::Local(l, v) => {
+                let text = format!("{} = {}", self.prog.names[l as usize], self.m.show(&v));
+                (text.chars().count() <= LONG).then_some(text)
+            }
+        });
+        let mut all: Vec<String> = all.take(FEW + 1).collect();
         if all.len() > FEW {
             all.truncate(FEW);
             all.push("more".into());
@@ -298,18 +292,25 @@ impl Of<'_> {
         list(&all, "and").unwrap_or_default()
     }
 
-    fn value(&self, look: &Look, now: &[Value]) -> Option<String> {
-        let read = |state: &[Value]| look.read(self.m, state);
+    fn value(&self, slot: usize, path: &[Part], now: &[Value]) -> Option<String> {
+        let read = |state: &[Value]| read(self.m, state, slot, path);
         let value = read(now)?;
-        let shown = match look.path.is_empty() {
+        let mut name = self.m.slots[slot].name.clone();
+        for part in path {
+            name += &match part {
+                Part::Index(i) => format!("[{}]", self.m.show(i)),
+                Part::Field(f) => format!(".{}", self.m.syms.name(*f)),
+            };
+        }
+        let shown = match path.is_empty() {
             // Also for the place of a process.
-            true => show_slot(self.m, look.slot, &value),
-            false => format!("{} = {}", look.text, self.m.show(&value)),
+            true => show_slot(self.m, slot, &value),
+            false => format!("{name} = {}", self.m.show(&value)),
         };
         let long = shown.chars().count() > LONG;
         if read(self.state()).as_ref() != Some(&value) {
             return Some(match long {
-                true => format!("{} changed{THEN}", look.text),
+                true => format!("{} changed{THEN}", name),
                 false => format!("{shown}{THEN}"),
             });
         }
@@ -317,13 +318,9 @@ impl Of<'_> {
             .rev()
             .find(|&i| read(&self.run[i].state) != read(&self.run[i - 1].state));
         match (changed, long) {
-            (Some(i), true) => Some(format!(
-                "{} changed last in step {i}{}",
-                look.text,
-                self.by(i)
-            )),
+            (Some(i), true) => Some(format!("{} changed last in step {i}{}", name, self.by(i))),
             (Some(i), false) => Some(format!("{shown} since step {i}{}", self.by(i))),
-            (None, true) => Some(format!("{} has been the same since the start", look.text)),
+            (None, true) => Some(format!("{} has been the same since the start", name)),
             (None, false) => Some(format!("{shown} since the start")),
         }
     }
@@ -342,192 +339,49 @@ impl Of<'_> {
     }
 }
 
-impl Look {
-    fn read(&self, m: &Model, state: &[Value]) -> Option<Value> {
-        let env = Env::new(m, state);
-        let mut value = state.get(self.slot)?.clone();
-        for part in &self.path {
-            let span = Span::default();
-            value = match part {
-                Part::Index(i) => eval::index(&env, &value, i, span),
-                Part::Field(f) => eval::field(&env, &value, *f, span),
-            }
-            .ok()?;
-        }
-        Some(value)
-    }
-}
-
-/// The values that an expression looks at.
-struct Looks<'a> {
-    env: &'a Env<'a>,
-    /// The names of the locals of the step.
-    names: &'a [String],
-    slots: Vec<Look>,
-    /// Such as `amount = 3`.
-    locals: Vec<String>,
-}
-
-impl Looks<'_> {
-    fn add(&mut self, look: Look) {
-        let known = |l: &Look| l.slot == look.slot && l.text == look.text;
-        if !self.slots.iter().any(known) {
-            self.slots.push(look);
-        }
-    }
-
-    /// Adds what `e` looks at. `own` says that its locals are those of the
-    /// step, not of a definition. What a name stands for that goes through a
-    /// collection is left out, because it is many values.
-    fn find(&mut self, e: &E, frame: &mut Vec<Value>, own: bool) {
-        if let Some(look) = self.look(e, frame) {
-            self.add(look);
-            return self.keys(e, frame, own);
-        }
-        match &e.k {
-            K::Local(l) if own => {
-                let (Some(name), Some(v)) = (self.names.get(*l as usize), frame.get(*l as usize))
-                else {
-                    return;
-                };
-                let text = format!("{name} = {}", self.env.m.show(v));
-                if text.chars().count() <= LONG && !self.locals.contains(&text) {
-                    self.locals.push(text);
-                }
-            }
-            K::Field(x, _) | K::Neg(x) | K::Not(x) | K::Expired(x) => self.find(x, frame, own),
-            // Only what the step has looked at too: the rest can take long.
-            K::Binary(op @ (BinaryOp::And | BinaryOp::Or | BinaryOp::Implies), a, b) => {
-                let decides = *op == BinaryOp::Or;
-                self.find(a, frame, own);
-                if self.is(a, frame) != Some(decides) {
-                    self.find(b, frame, own);
-                }
-            }
-            K::Index(a, b) | K::Binary(_, a, b) => {
-                self.find(a, frame, own);
-                self.find(b, frame, own);
-            }
-            K::Cond(c, a, b) => {
-                self.find(c, frame, own);
-                match self.is(c, frame) {
-                    Some(true) => self.find(a, frame, own),
-                    Some(false) => self.find(b, frame, own),
-                    None => {}
-                }
-            }
-            K::Call(id, args) => {
-                args.iter().for_each(|a| self.find(a, frame, own));
-                let def = &self.env.m.defs[*id as usize];
-                let args: Result<Vec<Value>, _> =
-                    args.iter().map(|a| eval(self.env, a, frame)).collect();
-                let depth = self.env.depth.get();
-                if let (Ok(mut inner), true) = (args, depth < DEEP) {
-                    inner.resize(def.frame.max(inner.len()), Value::None);
-                    self.env.depth.set(depth + 1);
-                    self.find(&def.body, &mut inner, false);
-                    self.env.depth.set(depth);
-                }
-            }
-            K::Builtin(_, xs) | K::Tuple(xs) | K::List(xs) | K::Set(xs) => {
-                xs.iter().for_each(|x| self.find(x, frame, own));
-            }
-            K::Variant(_, xs) => xs.iter().for_each(|(x, _)| self.find(x, frame, own)),
-            K::Record(xs) => xs.iter().for_each(|(_, x, _)| self.find(x, frame, own)),
-            K::Comprehension { domain, .. } | K::Quant { domain, .. } | K::Fold { domain, .. } => {
-                self.find(domain, frame, own);
-            }
-            K::IsAt(copy, _) | K::IsDone(copy) => {
-                let Ok(Value::Actor(a, c)) = eval(self.env, copy, frame) else {
-                    return;
-                };
-                let actor = &self.env.m.actors[a as usize];
-                if let (Some(pc), true) = (actor.pc, eval::alive(self.env.m, self.env.state, a, c))
-                {
-                    self.slot(actor.slot(c, pc));
-                }
-                self.find(copy, frame, own);
-            }
-            _ => {}
-        }
-    }
-
-    fn is(&self, e: &E, frame: &mut Vec<Value>) -> Option<bool> {
-        let v = eval(self.env, e, frame).ok()?;
-        as_bool(self.env, &v, e.span).ok()
-    }
-
-    fn slot(&mut self, slot: usize) {
-        let text = self.env.m.slots[slot].name.clone();
-        let path = vec![];
-        self.add(Look { slot, path, text });
-    }
-
-    /// Adds the variables that choose a part, such as `turn` in `flag[turn]`.
-    fn keys(&mut self, e: &E, frame: &mut Vec<Value>, own: bool) {
-        match &e.k {
-            K::Field(x, _) => self.keys(x, frame, own),
-            K::ActorIndex(_, i) if !matches!(i.k, K::Local(_)) => self.find(i, frame, own),
-            K::Index(x, i) => {
-                self.keys(x, frame, own);
-                // The key itself is shown, so its name says little.
-                if !matches!(i.k, K::Local(_)) {
-                    self.find(i, frame, own);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// The one part of the state that `e` stands for, if it is written so.
-    fn look(&self, e: &E, frame: &mut Vec<Value>) -> Option<Look> {
-        let m = self.env.m;
-        let whole = |slot: usize| Look {
-            slot,
-            path: vec![],
-            text: m.slots[slot].name.clone(),
+/// The part of a condition, joined by `and`, at which the step stops because
+/// it is false. The notes in `env` are then about this part only.
+fn first_false<'e>(env: &Env, e: &'e E, frame: &mut Vec<Value>) -> R<Option<&'e E>> {
+    if let K::Binary(BinaryOp::And, a, b) = &e.k {
+        return match first_false(env, a, frame)? {
+            None => first_false(env, b, frame),
+            found => Ok(found),
         };
-        match &e.k {
-            K::Global(s) => Some(whole(*s as usize)),
-            K::Own { actor, var } => {
-                let (_, c) = self.env.me?;
-                Some(whole(m.actors[*actor as usize].slot(c, *var)))
-            }
-            K::Field(x, f) => {
-                if let Value::Actor(a, c) = eval(self.env, x, frame).ok()? {
-                    let actor = &m.actors[a as usize];
-                    // Its `id` is no part of the state.
-                    let var = actor.var_index.get(f)?;
-                    return Some(whole(actor.slot(c, *var)));
-                }
-                let mut look = self.look(x, frame)?;
-                look.text += &format!(".{}", m.syms.name(*f));
-                look.path.push(Part::Field(*f));
-                Some(look)
-            }
-            K::Index(x, i) => {
-                let i = eval(self.env, i, frame).ok()?;
-                let mut look = self.look(x, frame)?;
-                look.text += &format!("[{}]", m.show(&i));
-                look.path.push(Part::Index(i));
-                Some(look)
-            }
-            _ => None,
-        }
     }
+    if let Some(reads) = env.reads {
+        reads.take();
+    }
+    let v = eval(env, e, frame)?;
+    Ok((!as_bool(env, &v, e.span)?).then_some(e))
 }
 
-/// The part of a false condition, joined by `and`, at which the step stops.
-/// It does not look at those after it.
-fn first_false<'e>(env: &Env, e: &'e E, frame: &mut Vec<Value>) -> &'e E {
-    let K::Binary(BinaryOp::And, a, b) = &e.k else {
-        return e;
-    };
-    let v = eval(env, a, frame).and_then(|v| as_bool(env, &v, a.span));
-    match v {
-        Ok(true) => first_false(env, b, frame),
-        _ => first_false(env, a, frame),
+/// The locals that `e` binds itself, as in `all x in S: …`.
+fn bound(e: &E) -> Vec<Local> {
+    let mut out = Vec::new();
+    walk(e, &mut |e| match &e.k {
+        K::Quant { binds, .. } | K::Comprehension { binds, .. } => out.extend(binds),
+        K::Fold { binds, result, .. } => {
+            out.extend(binds);
+            out.push(*result);
+        }
+        _ => {}
+    });
+    out
+}
+
+/// This part of a variable in a state.
+fn read(m: &Model, state: &[Value], slot: usize, path: &[Part]) -> Option<Value> {
+    let env = Env::new(m, state);
+    let mut value = state.get(slot)?.clone();
+    for part in path {
+        let span = Span::default();
+        value = match part {
+            Part::Index(i) => index(&env, &value, i, span),
+            Part::Field(f) => field(&env, &value, *f, span),
+        }
+        .ok()?;
     }
+    Some(value)
 }
 
 /// `a, b and c`
