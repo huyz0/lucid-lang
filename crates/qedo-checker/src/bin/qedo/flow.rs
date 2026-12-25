@@ -120,14 +120,17 @@ fn builtin(ext: &str, source: &Path) -> Result<Command, String> {
             c.args(["env", "GOVERSION", "GOROOT", "GOHOSTOS", "GOHOSTARCH"]);
             c.current_dir(source.parent().unwrap_or(Path::new(".")));
             let answer = output(&mut c)?;
-            let [version, root, os, arch] = answer.lines().collect::<Vec<_>>()[..] else {
+            let [_, root, os, arch] = answer.lines().collect::<Vec<_>>()[..] else {
                 return Err(format!("go env: unexpected answer {answer:?}"));
             };
-            install("Go", &GO, version, |to| {
+            // Not the version alone: with a GOROOT in the environment, that is the
+            // one of the `go` on the `PATH`, and another one builds.
+            install("Go", &GO, &answer, |to| {
                 let mut c = Command::new(Path::new(root).join("bin/go"));
                 c.args(["build", "-mod=readonly", "-o"]).arg(to).arg(".");
                 // Settings for the user's code must not decide how this is built.
                 c.env("GOWORK", "off").env("GOOS", os).env("GOARCH", arch);
+                c.env("GO111MODULE", "on");
                 c
             })
             .map(Command::new)

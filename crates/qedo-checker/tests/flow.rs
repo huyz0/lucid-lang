@@ -296,11 +296,11 @@ fn the_built_in_go_translator_is_built_once_from_the_embedded_source() {
     dir.script(
         "bin/go",
         r#"if [ "$*" = "env GOVERSION GOROOT GOHOSTOS GOHOSTARCH" ] && [ -f acc.go ]; then
-    printf '%s\n' "${CODE:-go1.30.1}" "$ROOT/${CODE:-.}" linux riscv64
+    printf '%s\n' "${CODE:-go1.30.1}" "$ROOT/${GOROOT:-${CODE:-.}}" linux riscv64
     exit
 fi
 [ "$1 $2 $3 $5" = "build -mod=readonly -o ." ] && [ -s main.go ] && [ -s go.mod ] && [ -s go.sum ] || exit 9
-[ "$GOWORK $GOOS $GOARCH" = "off linux riscv64" ] || exit 9
+[ "$GOWORK $GOOS $GOARCH $GO111MODULE" = "off linux riscv64 on" ] || exit 9
 echo "$0" >> "$LOG"
 printf '#!/bin/sh\ncat right.json\n' > "$4"
 chmod +x "$4""#,
@@ -311,7 +311,8 @@ chmod +x "$4""#,
         c.env("PATH", dir.search())
             .env("LOG", &log)
             .env("ROOT", dir.path(""))
-            .envs([("GOOS", "plan9"), ("GOARCH", "arm"), ("GOWORK", "work")]);
+            .envs([("GOOS", "plan9"), ("GOARCH", "arm"), ("GOWORK", "work")])
+            .env("GO111MODULE", "off");
         c
     };
     let builds = || fs::read_to_string(&log).unwrap().lines().count();
@@ -368,10 +369,15 @@ chmod +x "$4""#,
     // One of an old Go cannot read the library of a newer one. The code can ask
     // for another Go than the usual one, which then has to build it.
     let script = fs::read_to_string(dir.path("bin/go")).unwrap();
-    for code in ["go1.31rc1", "devel go1.32-a1b2 X:nojsonv2"] {
+    // GOROOT names another Go, but not in the version.
+    for (key, code) in [
+        ("CODE", "go1.31rc1"),
+        ("CODE", "devel go1.32-a1b2 X:nojsonv2"),
+        ("GOROOT", "other"),
+    ] {
         let own = format!("{code}/bin/go");
         dir.script(&own, script.split_once('\n').unwrap().1);
-        let again = || run(prove().env("CODE", code), 0);
+        let again = || run(prove().env(key, code), 0);
         assert!(again().contains("building the Go translator"), "{code}");
         assert!(!again().contains("building"), "{code}");
         let log = fs::read_to_string(&log).unwrap();
