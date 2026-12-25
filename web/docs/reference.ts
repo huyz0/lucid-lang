@@ -114,7 +114,7 @@ export const elements: Record<string, Record<string, Record<string, string>>> = 
       "`skip orders on` / `skip orders off`": "checking#skip-orders",
       "`engine explore` / `engine simulate`": "checking#simulate",
       "`ignore x`": "checking#ignore",
-      "`memory`, `strategy`": "checking#the-check-block",
+      "`memory`, `strategy`": "checking#no-effect",
     },
   },
   "skills/qedo/references/properties.md": {
@@ -261,7 +261,6 @@ export const words = [
   "Timer",
   "Command",
   "Exit code",
-  "Qedo prints",
   "Part of the JSON",
   "Part",
   "Not yet",
@@ -276,6 +275,15 @@ actor Kid count 2
 
 /** Models with a mistake, for the tables with the column Qedo says. */
 export const mistakes = [
+  `
+actor Kid:
+    process:
+        then rest
+actor Baker:
+    process:
+        then bake
+expect "a": never Kid is at bake
+`,
   `
 var jar: 0..3 = 3
 action Eat:
@@ -383,7 +391,7 @@ expect "a": never Kid is at bed
 `,
   `
 var jar: 0..3 = 3
-expect "a": possible jar < was jar
+expect "a": always possible was jar == 3
 `,
   `
 var jar: 0..3 = 3
@@ -417,7 +425,7 @@ expect "a": jar = 3
 `,
   `
 var jar: 0..3 = 3
-var jar: 0..3 = 3
+var jar: 0..3 = 4
 `,
   `
 var jar: 0..3 = 5
@@ -432,7 +440,11 @@ actor Kid:
 `,
   `
 type Msg = Order | Bye
-channel post: Msg max 1 (sync)
+channel post: Msg max 1
+actor Kid:
+    defer A
+    on Bye from post:
+        assert true
 `,
   `
 var jar: 0..3 = 3

@@ -24,7 +24,7 @@ For most models this one command is enough. Here are the others that work with a
 | Command                         | What it does                                                                                                                                   |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `qedo check a.qed b.qed`        | checks several models, one after the other                                                                                                     |
-| `qedo induct a.qed`             | [proves rules for every size](#proofs-for-every-size), not only for the sizes that you name                                                    |
+| `qedo induct a.qed`             | [proves rules for every size](#proofs-for-every-size), not only for a few                                                                      |
 | `qedo induct --steps 8 a.qed`   | looks for a short story that breaks a rule, also with [large numbers](generated/induction.md#runs-that-break-a-rule)                           |
 | `qedo patterns`, `qedo library` | lists the [ready-made models](generated/patterns.md) and [definitions](generated/library.md). With a name, it prints one: `qedo patterns lock` |
 | `qedo export --tla a.qed`       | writes the model [for another checker](#a-second-opinion-from-tlc)                                                                             |
@@ -35,36 +35,41 @@ The commands for real code, such as `qedo verify` and `qedo tests`, are on the p
 
 An option comes after `check`: `qedo check --time-limit 10m cookie-jar.qed`.
 
-| Option                                 | What it does                                                                                                                   |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `--time-limit 10m`                     | stops after this time. Use `s`, `m` or `h`.                                                                                    |
-| `--max-states 1000000`                 | the same as the setting [`max states`](#max-states), only for this time                                                        |
-| `--max-depth 20`                       | the same as [`max depth`](#max-depth)                                                                                          |
-| `--simulate --runs 1000 --seed 7`      | follows [random stories](#simulate) instead of trying everything                                                               |
-| `--no-symmetry`                        | the same as [`symmetry off`](#symmetry)                                                                                        |
-| `--skip-orders`                        | the same as [`skip orders on`](#skip-orders)                                                                                   |
-| `--workers 2`                          | uses 2 processor cores. Without it, Qedo uses all of them. The answer doesn’t depend on it.                                    |
-| `--progress`                           | shows how far it is. In a terminal, it does so by itself.                                                                      |
-| `--disk states/`                       | keeps its work in this folder instead of the memory, for very big models. Not on Windows. Give each check a folder of its own. |
-| `--disk states/ --resume`              | goes on where a check with `--disk` was stopped                                                                                |
-| `--checkpoint-every 5m`                | with `--disk`: how often it saves where it is. Without it, every 10 minutes.                                                   |
-| `--json`                               | prints the answer [for a program](#json-and-pictures) instead of a person, for one file                                        |
-| `--model NAME`, `--exclude-model NAME` | chooses by name, if one file has several models                                                                                |
+| Option                                 | What it does                                                                                                                                                                                     |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--time-limit 10m`                     | stops after this time. Use `s`, `m` or `h`.                                                                                                                                                      |
+| `--max-states 1000000`                 | the same as the setting [`max states`](#max-states), only for this time                                                                                                                          |
+| `--max-depth 20`                       | the same as [`max depth`](#max-depth)                                                                                                                                                            |
+| `--simulate --runs 1000 --seed 7`      | follows [random stories](#simulate) instead of trying everything                                                                                                                                 |
+| `--no-symmetry`                        | the same as [`symmetry off`](#symmetry)                                                                                                                                                          |
+| `--skip-orders`                        | the same as [`skip orders on`](#skip-orders)                                                                                                                                                     |
+| `--workers 2`                          | uses 2 processor cores. Without it, Qedo uses all of them. The answer doesn’t depend on it.                                                                                                      |
+| `--progress`                           | shows how far it is. In a terminal, it does so by itself.                                                                                                                                        |
+| `--disk states/`                       | keeps its work in this folder instead of the memory, for very big models. Not on Windows. Give each check a folder of its own, and raise `--max-states` too.                                     |
+| `--disk states/ --resume`              | goes on from the last time that a check with `--disk` saved. It saves when the time limit is over, and every 10 minutes. Without `--resume`, it begins again and replaces what is in the folder. |
+| `--checkpoint-every 5m`                | with `--disk`: how often it saves where it is. Without it, every 10 minutes.                                                                                                                     |
+| `--json`                               | prints the answer [for a program](#json-and-pictures) instead of a person, for one file                                                                                                          |
+| `--model NAME`, `--exclude-model NAME` | chooses by name, if one file has several models. `"Jar*"` means every name that begins with Jar.                                                                                                 |
+| `--all`                                | checks all models in the file, each by itself. Without it or `--model`, a `.qed` file is read as one model.                                                                                      |
 
 ### How a script can tell {#exit-codes}
 
 Each command ends with a number, the **exit code**. A script, or the check that runs before a change is merged, can look at it:
 
-| Exit code | What it means for `qedo check`                                                                        |
-| --------- | ----------------------------------------------------------------------------------------------------- |
-| 0         | No rule fails.                                                                                        |
-| 1         | A rule fails, or the model can’t start.                                                               |
-| 2         | There is a mistake in the model or in the command.                                                    |
-| 3         | No rule fails, but the check was stopped too early to say more, or a `possible` was not found so far. |
+| Exit code | What it means for `qedo check`                                                                                                      |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | No rule fails.                                                                                                                      |
+| 1         | A rule fails, or the model can’t start.                                                                                             |
+| 2         | There is a mistake in the model or in the command.                                                                                  |
+| 3         | No rule fails, but `max states` or the time limit stopped the check, or a `possible` was not found in the part that Qedo looked at. |
 
-**Watch out:** with a limit such as `max depth`, the exit code can be 0 although Qedo didn’t see everything. Then the answer says [`Incomplete`](#incomplete).
+`qedo induct` uses [the same numbers in another way](command-line.md#exit-codes).
+
+**Watch out:** with `max depth`, `explore only where`, an `int` or random stories, the exit code can be 0 although Qedo didn’t see everything. Then the answer says [`Incomplete`](#incomplete).
 
 ## Reading results {#reading-results}
+
+Here, a label on the jar says how many cookies are in it. Each of two kids takes one. They read the label, and then write a number that is one smaller:
 
 ```qedo
 model "Two kids, one label"
@@ -113,23 +118,27 @@ Here the mistake is in step 2. The second kid reads the label before the first o
 
 The story is the shortest one there is. That is not so for rules about what [must happen in the end](properties.md#temporal-liveness-over-fair-runs), for [random stories](#simulate), with [`skip orders on`](#skip-orders), and if the check was stopped early.
 
+Below that, Qedo prints how many states it looked at, and a `Note` about [copies that are alike](#symmetry).
+
 Two rules are always there, also if you don’t write them: `no runtime errors` ([what counts as one](language/actions.md#errors)) and `no deadlock` ([nobody is stuck](properties.md#deadlock-and-termination)).
 
 ### What a line can say {#result-words}
 
-| Qedo prints                                                 | What it means                                                                                      |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `holds`                                                     | The rule is true in everything that Qedo looked at.                                                |
-| `holds; it is reached in 2 steps`                           | It can happen, and here is a story that shows it.                                                  |
-| `fails after 2 steps`                                       | It can break, and here is a story that shows it.                                                   |
-| `no reachable state satisfies it`                           | A `possible` that can’t happen. There is no story to show.                                         |
-| `(back to step 1; repeats forever)`                         | The story [goes round for ever](properties.md#lasso) from here.                                    |
-| `nothing more happens (the run stays here)`                 | The story stops, because nobody has to do anything.                                                |
-| `the pattern is complete here`                              | The [events](events.md) of a `never (…)` have all happened.                                        |
-| `from here, the condition can never become true again`      | There is no way back. This belongs to [`always possible`](properties.md#always-possible).          |
-| `tried a step and hit an error`                             | Something went wrong in the middle of a step, for example a number got too big.                    |
-| `(for k = Kid[1])`                                          | The rule has a [`for each`](properties.md#for-each), and fails for this one.                       |
-| `lose a message from post`, `time passes`, `Kid[1] crashes` | A step that nobody in the model does. It comes from a [channel, a timer or a fault](messaging.md). |
+| Qedo prints                                                     | What it means                                                                                      |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `holds`                                                         | The rule is true in everything that Qedo looked at.                                                |
+| `holds; it is reached in 2 steps`                               | It can happen, and here is a story that shows it.                                                  |
+| `fails after 2 steps`                                           | It can break, and here is a story that shows it.                                                   |
+| `no reachable state satisfies it`                               | A `possible` that can’t happen. There is no story to show.                                         |
+| `could not be checked: not found in the part that was explored` | Qedo was [stopped](#incomplete) before it found what a `possible` asks for.                        |
+| `no step is possible here, and this is not a finished state`    | Everybody is stuck. This is a [deadlock](properties.md#deadlock-and-termination).                  |
+| `(back to step 1; repeats forever)`                             | The story [goes round for ever](properties.md#lasso) from here.                                    |
+| `nothing more happens (the run stays here)`                     | The story stops, because nobody has to do anything.                                                |
+| `the pattern is complete here`                                  | The [events](events.md) of a `never (…)` have all happened.                                        |
+| `from here, the condition can never become true again`          | There is no way back. This belongs to [`always possible`](properties.md#always-possible).          |
+| `tried a step and hit an error`                                 | Something went wrong in the middle of a step, for example a number got too big.                    |
+| `(for k = Kid[1])`                                              | The rule has a [`for each`](properties.md#for-each), and fails for this one.                       |
+| `lose a message from post`, `time passes`, `Kid[1] crashes`     | A step that nobody in the model does. It comes from a [channel, a timer or a fault](messaging.md). |
 
 ### Did everything happen? `Never happened` {#never-happened}
 
@@ -159,7 +168,7 @@ It is not a failure, but often a mistake. Here, `Eat` should say `jar > 0`. In a
 
 ### Did it look at everything? `Incomplete` {#incomplete}
 
-If Qedo could try everything, the last line is `All 4 properties hold in all 9 reachable states.` or, if a rule failed, the number of states. A state is **reachable** if some story leads to it.
+If Qedo could try everything, there is a line such as `All 4 properties hold in all 9 reachable states.` or, if a rule failed, only the number of states. A state is **reachable** if some story leads to it.
 
 If it had to stop before, it says `Incomplete`:
 
@@ -178,7 +187,7 @@ Incomplete: exploration stopped at the `int` range. Results cover only the explo
 
 An `int` has no end, so Qedo stops at [8](#int). A ✗ is still right: the story it shows can happen. But a ✓ only means that nothing was found so far.
 
-A line that starts with `Note` tells you about a setting that does nothing, or about [a rule that says nothing](properties.md#vacuity).
+A line that starts with `Note` is not a failure. Often it says how Qedo [saved work](#symmetry), that a setting does nothing, or that [a rule says nothing](properties.md#vacuity).
 
 ## The `check:` block {#the-check-block}
 
@@ -503,11 +512,27 @@ All 3 properties hold in all 3 reachable states.
 
 Without `ignore`, there would be over a hundred.
 
-**Watch out:** nothing else may depend on this variable, neither a `when` nor a rule. Otherwise Qedo can miss a mistake. It warns you with a `Note` if something reads the variable.
+**Watch out:** nothing else may depend on this variable, neither a `when` nor a rule. Otherwise Qedo can miss a mistake, or report one that isn’t there. It warns you with a `Note` if something reads the variable.
 
 ### Settings that do nothing yet {#no-effect}
 
-`memory` and `strategy` are accepted, but Qedo has only one kind of each.
+`memory` and `strategy` are accepted, but Qedo has only one kind of each. If you ask for another one, it says so:
+
+```qedo
+var jar: 0..2 = 2
+
+action Eat:
+    when jar > 0
+    jar -= 1
+
+check:
+    memory approximate
+    deadlock off
+```
+
+```text
+Note: Approximate memory is not implemented yet; states were stored exactly.
+```
 
 ## Keeping the state space small {#keeping-the-state-space-small}
 
@@ -522,7 +547,7 @@ If a check takes too long, do this, in this order:
 5. **Fewer steps in a process.** Put a [`then`](language/actors.md#then) only where somebody else can really get in between.
 6. **Fewer starts.** `var jar: 0..3 = any` makes four of them.
 
-Only then use a larger [`max states`](#max-states), [`--disk`](#check-options) or [random stories](#simulate).
+Only then use a larger [`max states`](#max-states), if the memory is too small together with [`--disk`](#check-options), or [random stories](#simulate).
 
 ## Common model errors {#common-model-errors}
 
@@ -542,24 +567,28 @@ error: `jra` is not defined
 
 These are the ones that you will meet most often:
 
-| Qedo says                                                                         | You may have written  | What to do                                                             |
-| --------------------------------------------------------------------------------- | --------------------- | ---------------------------------------------------------------------- |
-| `jra is not defined`                                                              | `jra -= 1`            | Look for a typing mistake.                                             |
-| `eaten is not defined`                                                            | `always eaten < 3`    | The variable belongs to an actor. Say whose: `Kid[1].eaten`.           |
-| `expected the end of the line, found '='`                                         | `expect "a": jar = 3` | One `=` stores a value. To compare, write `==`.                        |
-| `expected ':' after the action's name, found end of line`                         | `action Eat`          | Put a colon at the end: `action Eat:`.                                 |
-| `this line is indented more than the line before it`                              | `jar -= 1`            | Lines that belong together start at the same place.                    |
-| `comparisons do not chain`                                                        | `0 < jar < 3`         | Write `0 < jar and jar < 3`.                                           |
-| `these can never be equal: the left side is {red, green}, the right side is 3`    | `light == 3`          | The two sides have different types. One of them is the wrong variable. |
-| `when must come before any change in a step`                                      | `when jar > 0`        | Move the `when` to the top of the step.                                |
-| `then is only allowed in a process`                                               | `then rest`           | Write [a process](language/actors.md#processes), or two actions.       |
-| `before was set in an earlier step; a let or pick lasts only until the next then` | `let before = jar`    | Keep the value in a `var` of the actor.                                |
-| `an actor may have only one process`                                              | `process:`            | Put both into one, or use actions.                                     |
-| `no process has a step named bed`                                                 | `Kid is at bed`       | Use a name that stands behind a `then`, or `start`.                    |
-| `this case can never match: the value is always one of {red, green}`              | `case Order:`         | The name belongs to another type.                                      |
-| `any needs a type with a small, fixed set of values, but this type is unbounded`  | `int = any`           | Use a range, such as `0..3`.                                           |
-| `constants, types and sizes cannot use the definition top`                        | `type T = 0..top`     | Make `top` a `const`.                                                  |
-| `unknown check setting max deep`                                                  | `max deep 3`          | See [the settings](#the-check-block).                                  |
+| Qedo says                                                                         | You may have written      | What to do                                                             |
+| --------------------------------------------------------------------------------- | ------------------------- | ---------------------------------------------------------------------- |
+| `jra is not defined`                                                              | `jra -= 1`                | Look for a typing mistake.                                             |
+| `eaten is not defined`                                                            | `always eaten < 3`        | The variable belongs to an actor. Say whose: `Kid[1].eaten`.           |
+| `expected the end of the line, found '='`                                         | `expect "a": jar = 3`     | One `=` stores a value. To compare, write `==`.                        |
+| `expected ':' after the action's name, found end of line`                         | `action Eat`              | Put a colon at the end: `action Eat:`.                                 |
+| `this line is indented more than the line before it`                              | `jar -= 1`                | Lines that belong together start at the same place.                    |
+| `comparisons do not chain`                                                        | `0 < jar < 3`             | Write `0 < jar and jar < 3`.                                           |
+| `these can never be equal: the left side is {red, green}, the right side is 3`    | `light == 3`              | The two sides have different types. One of them is the wrong variable. |
+| `when must come before any change in a step`                                      | `when jar > 0`            | Move the `when` to the top of the step.                                |
+| `then is only allowed in a process`                                               | `then rest`               | Write [a process](language/actors.md#processes), or two actions.       |
+| `before was set in an earlier step; a let or pick lasts only until the next then` | `let before = jar`        | Keep the value in a `var` of the actor.                                |
+| `an actor may have only one process`                                              | `process:`                | Put both into one, or use actions.                                     |
+| `no process has a step named bed`                                                 | `Kid is at bed`           | Use a name that stands behind a `then`, or `start`.                    |
+| `Kid has no step named bake`                                                      | `Kid is at bake`          | The step belongs to another actor.                                     |
+| `always possible is about one state, so it cannot use was or last step is`        | `always possible was jar` | Use `always` or `never` for rules about steps.                         |
+| `defer is not supported by the checker yet`                                       | `defer A`                 | See [what doesn’t work yet](language/modules.md#not-supported-yet).    |
+| `jar is declared more than once`                                                  | `var jar: 0..3 = 4`       | Use another name for one of them.                                      |
+| `this case can never match: the value is always one of {red, green}`              | `case Order:`             | The name belongs to another type.                                      |
+| `any needs a type with a small, fixed set of values, but this type is unbounded`  | `int = any`               | Use a range, such as `0..3`.                                           |
+| `constants, types and sizes cannot use the definition top`                        | `type T = 0..top`         | Make `top` a `const`.                                                  |
+| `unknown check setting max deep`                                                  | `max deep 3`              | See [the settings](#the-check-block).                                  |
 
 With messages, these come up too:
 
@@ -583,6 +612,8 @@ Two mistakes show up only when Qedo starts the model. They begin with `Model err
 ## Proofs for every size {#proofs-for-every-size}
 
 `qedo check` tries the sizes that you name. If a jar with 1, 2 and 3 cookies works, does one with 1000? `qedo induct` looks for a proof that covers every size at once. It needs the program [Z3](command-line.md#install).
+
+Name the size below `check:`, such as [`Size in 1..3`](#sweep). The proof is then for every `Size`, not only for these three. Without that line, it is a proof for one size only.
 
 It works for rules with `always`, `never` and `conserved`. The answer `NOT PROVED` doesn’t mean that the rule is wrong: often Qedo needs another rule to help. The lesson [Check and prove](learn/prove.mdx) shows how it goes, and [Proofs for every size](generated/induction.md) has the details.
 
@@ -618,15 +649,17 @@ Each line with `means` explains a word of the simple model in the words of this 
 
 `qedo check --json cookie-jar.qed` prints the answer as **JSON**, a form that programs can read easily. Below `models`, there is one entry for each size. These are the parts that you will need most:
 
-| Part of the JSON   | What is in it                                                                                 |
-| ------------------ | --------------------------------------------------------------------------------------------- |
-| `name`, `sweep`    | the name of the model, and the size                                                           |
-| `check.all_hold`   | `true` if no rule failed                                                                      |
-| `check.incomplete` | why Qedo couldn’t look at everything. If it could, this list is empty.                        |
-| `check.results`    | for each rule its `name`, its `verdict`, such as `holds` or `fails`, and the story as `trace` |
-| `check.coverage`   | for each action whether it `happened`, and on which lines it stands                           |
-| `check.states`     | the number of states                                                                          |
-| `check.graph`      | all states and steps, if there are at most 64 states                                          |
+| Part of the JSON          | What is in it                                                                                                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`, `sweep`           | the name of the model, and the size                                                                                                                          |
+| `check.all_hold`          | `true` if every rule holds, in what Qedo looked at                                                                                                           |
+| `check.incomplete`        | why Qedo couldn’t look at everything. If it could, this list is empty.                                                                                       |
+| `check.results`           | for each rule its `name`, its `verdict`, and the story as `trace`. The verdict is `holds`, `fails`, `witnessed` for a `possible` with a story, or `unknown`. |
+| `check.coverage`          | for each action whether it `happened`, and on which lines it stands                                                                                          |
+| `check.states`            | the number of states                                                                                                                                         |
+| `check.graph`             | all states and steps, if there are at most 64 states and no orders were skipped                                                                              |
+| `check.error`             | why the model could not start                                                                                                                                |
+| `errors`, beside `models` | the mistakes in the text of the model. Then there are no models.                                                                                             |
 
 To get a picture, open the model in [Studio](generated/studio-guide.md). To save one as a file, use the program `qedo-render` in the Qedo repository:
 

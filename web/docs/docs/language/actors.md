@@ -283,6 +283,8 @@ expect "one at a time": never (Kid[1] is at eat and Kid[2] is at eat)
 expect "the first kid can eat twice": possible Kid[1].meals == 2
 ```
 
+`min(meals + 1, 2)` [stops counting at 2](functions.md#min-max), so that the number doesn’t get too big.
+
 Each round ends a step, just as if there were a `then` at the bottom. `loop` works only in a process.
 
 You can also use [`for`](actions.md#for) with a `then` inside. Then each round is a step of its own. In the rule, [`was plates`](../properties.md#was) is the number before the step:

@@ -684,13 +684,13 @@ Qedo only visits the values that your model can reach, which are often far fewer
 
 ## What you can’t write {#not-types}
 
-| You may look for                            | Use instead                                                                                         |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| text, such as `"lemon"`                     | [a choice](#enum): `lemon`. Quotes are only for names of models, rules and files, and for messages. |
-| `1.5`                                       | whole numbers in a smaller unit, such as cents or half cookies                                      |
-| a date or a time                            | a small number that counts days or ticks, or [a timer](../messaging.md#discrete-time)               |
-| a list without `max`                        | a small `max`; two or three are often enough                                                        |
-| a type that contains itself, such as a tree | a map from each thing to its parent, for example `map Folder to Folder or none`                     |
+| You may look for                            | Use instead                                                                                                                          |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| text, such as `"lemon"`                     | [a choice](#enum): `lemon`. Quotes are only for names of models, rules and files, and for what Qedo prints after `assert` or `fail`. |
+| `1.5`                                       | whole numbers in a smaller unit, such as cents or half cookies                                                                       |
+| a date or a time                            | a small number that counts days or ticks, or [a timer](../messaging.md#discrete-time)                                                |
+| a list without `max`                        | a small `max`; two or three are often enough                                                                                         |
+| a type that contains itself, such as a tree | a map from each thing to its parent, for example `map Folder to Folder or none`                                                      |
 
 The tree looks like this:
 

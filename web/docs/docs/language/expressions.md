@@ -396,7 +396,7 @@ actor Kid count 2:
 done when all k in Kid: k.eaten == 2
 ```
 
-**Watch out:** you can use such a helper only inside its actor. `Kid[1].full` in a rule is an error. For rules, write one outside: `def is_full(k: Kid) = k.eaten == 2`. And a `const` or a type can’t use a `def`.
+**Watch out:** such a helper is only about the copy that takes the step. `Kid[1].full` in a rule is an error, and so is `other.full` for another kid. For them, write one outside: `def is_full(k: Kid) = k.eaten == 2`. And a `const` or a type can’t use a `def`.
 
 ## What goes first? {#operators-tightest-first}
 

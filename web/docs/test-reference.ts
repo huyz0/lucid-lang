@@ -21,6 +21,20 @@ const problems: string[] = [];
 /** Notes a problem and goes on, so that one run shows all of them. */
 const expect = (good: boolean, problem: string) => void (good || problems.push(problem));
 
+/** Everything that was printed so far, in general words. */
+let outputs = "";
+const general = (text: string) =>
+  text
+    .replace(/\d+/g, "1")
+    .replace(/ steps\b/g, " step")
+    .replace(/ from \w+/g, " from x");
+
+/** What a page says that Qedo prints in some example. */
+const promised: string[] = [];
+
+/** The models with a mistake that a page shows. */
+const shown = new Set<string>();
+
 /** What `qedo check` prints for a model: its lines, without indentation. */
 function check(source: string) {
   const path = join(folder, "example.qed");
@@ -29,6 +43,7 @@ function check(source: string) {
   if (run.error) throw run.error;
   assert.ok([0, 1, 2, 3].includes(run.status ?? -1), `qedo stopped\n${run.stderr}\n${source}`);
   const printed = `\n${run.stdout}\n${run.stderr}\n`.replace(/\n +/g, "\n");
+  outputs += general(printed);
   return { compiles: run.status !== 2, printed };
 }
 
@@ -94,8 +109,8 @@ const nothing = /^Note: .* holds only because/;
 /** The things that Qedo complains about, each with the lines that belong to it. */
 function complaints(printed: string) {
   const all = printed
-    .split(/\n(?=✓|✗|Model error|Never happened|Incomplete|\d+ reachable|All \d)/)
-    .filter((part) => /^(✗|Model error|Never happened|Incomplete)/.test(part));
+    .split(/\n(?=✓|✗|\?|Model error|Never happened|Incomplete|\d+ reachable|All \d)/)
+    .filter((part) => /^(✗|\?|Model error|Never happened|Incomplete)/.test(part));
   // Qedo stops at an error, so it is no news that later actions never happened.
   const stopped = all.some((part) => /^(✗ no runtime errors|Model error)/.test(part));
   const news = all.filter((part) => !stopped || !part.startsWith("Never happened"));
@@ -199,19 +214,30 @@ for (const page of reference) {
     }
   };
 
-  /** Each row is a message that Qedo prints for one of the models with a mistake. */
+  /** Each row is the message that Qedo prints for one of the models with a mistake. */
   const errors = (rows: string[][]) => {
     for (const [message, written] of rows) {
-      const from = mistakes.filter((model) => model.includes(code(written)));
-      const good = from.some((model) =>
-        check(`model "Mistake"${model}`).printed.replaceAll("`", "").includes(code(message)),
+      const good = mistakes.filter(
+        (model) =>
+          model.includes(code(written)) &&
+          check(`model "Mistake"${model}`)
+            .printed.replaceAll("`", "")
+            .replaceAll("\nerror: ", "\n")
+            .includes(`\n${code(message)}\n`),
       );
-      expect(good, `${place}: no model with ${written} gives ${message}`);
+      good.forEach((model) => shown.add(model));
+      expect(good.length > 0, `${place}: no model with ${written} gives ${message}`);
     }
   };
 
-  for (const [option] of read(`docs/${page}`).matchAll(/(?<=^\|.*`.*)--[a-z][a-z-]+/gm))
-    expect(help.includes(option), `${page}: qedo --help does not have ${option}`);
+  /** Each setting works below `check:`. */
+  const settings = (rows: string[][]) => {
+    const model = "const Size = 2\nvar jar: 0..Size = Size\nvar eaten: int = 0\n";
+    for (const [, setting] of rows) {
+      const { compiles, printed } = check(`model "S"\n${model}check:\n    ${code(setting)}\n`);
+      expect(compiles, `${place}: ${setting}\n${printed}`);
+    }
+  };
 
   for (const block of [...blocks(page, read(`docs/${page}`)), null]) {
     const answer = block?.kind === "code" && block.language === "text";
@@ -242,6 +268,10 @@ for (const page of reference) {
       else if (head[0] === "Event")
         rules(rows.map(([event]) => [`\`never last step is ${code(event)}\``, "✗ fails"]));
       else if (head[0] === "Qedo says" && head[1] === "You may have written") errors(rows);
+      else if (head[1] === "Setting") settings(rows);
+      else if (head[0] === "Qedo prints")
+        for (const [cell = ""] of rows)
+          for (const [, words = ""] of cell.matchAll(/`([^`]+)`/g)) promised.push(words);
       else if (head.includes("Type") && head.includes("A value")) types(head, rows);
       else {
         expect(words.includes(head[0] ?? ""), `${place}: no test for a table with ${head}`);
@@ -253,9 +283,9 @@ for (const page of reference) {
       tried();
     } else if (answer) {
       const { printed } = example();
-      const shown = `\n${block.body.replace(/^ +/gm, "").trim()}\n`;
-      expect(printed.includes(shown), `${place}:${shown}Qedo prints:\n${printed}`);
-      const lines = shown.trim().split("\n");
+      const text = `\n${block.body.replace(/^ +/gm, "").trim()}\n`;
+      expect(printed.includes(text), `${place}:${text}Qedo prints:\n${printed}`);
+      const lines = text.trim().split("\n");
       lines.forEach((line, i) =>
         expect(
           !/^[✓✗].*:$/.test(line) || (lines[i + 1] ?? "").startsWith("0. "),
@@ -285,6 +315,18 @@ for (const page of reference) {
   }
 }
 rmSync(folder, { recursive: true });
+
+// The numbers and names can be others.
+for (const words of promised)
+  expect(outputs.includes(general(words)), `No example prints: ${words}`);
+mistakes.forEach((model) => expect(shown.has(model), `No page shows this mistake:${model}`));
+
+// The page about checking has each option of qedo check, and no other.
+const usage = help.split("qedo models")[0] ?? "";
+const options = (text: string) =>
+  [...new Set([...text.matchAll(/--[a-z][a-z-]*/g)].map(([option]) => option))].sort();
+const section = read("docs/checking.md").split("{#check-options}")[1]?.split("\n### ")[0] ?? "";
+assert.deepEqual(options(section), options(usage), "The options of qedo check in checking.md");
 
 // Each row of the tables in the agent skill has a section that explains it.
 for (const [file, sections] of Object.entries(elements)) {

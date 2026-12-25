@@ -65,7 +65,7 @@ There is no special kind of file for modules. Every model can be one.
 
 | In the other file                                                                                                                       | In your model                                                       |
 | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `const`, `type`, `var`, `def`, `channel`                                                                                                | yours to use, with the name in front                                |
+| `const`, `type`, `var`, `def`, [`channel`](../messaging.md#channels)                                                                    | yours to use, with the name in front                                |
 | `action`, `actor`                                                                                                                       | they take steps in your model too                                   |
 | `assume`                                                                                                                                | leaves out beginnings in your model too                             |
 | `expect`, [`monitor`](../events.md#monitors)                                                                                            | checked again, as `rule (Spoon)`, because your model may break them |
@@ -76,6 +76,8 @@ You can use one file twice, with two names. Then you have two spoons.
 ### Fit it to your model: `with` {#module-with}
 
 `with` gives the module something of yours in place of its own. Here the queue gets another length and other things to put into it:
+
+[`append` and `rest`](functions.md#append) put something at the end and take the first one away.
 
 ```qedo title="queue.qed"
 model "Queue"
@@ -175,6 +177,8 @@ var count: 0..3 = 0
 action Next:
     count = min(count + 1, 3)
 ```
+
+Don’t call a variable `me` either. `me` always means [the copy itself](actors.md#me), and Qedo doesn’t warn you.
 
 If you write a `def next(…)`, then `next(x)` calls it. With a space, `next (x == 1)` is about [the next step](../properties.md#next-step).
 

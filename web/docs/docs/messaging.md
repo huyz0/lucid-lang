@@ -218,7 +218,9 @@ done when Grandma.asked
 expect "Grandma gets the letter": eventually Grandma.asked
 ```
 
-Now the rule holds. A `lossy` channel promises something to each `on`: if letters for it are sent again and again, it gets one of them some day. It doesn’t promise which one. If Ana sends other letters too, that `on` may always get those. In this small model, Ana can see what Grandma knows. In a real one, Grandma has to answer, and that answer can get lost too. [Talking to each other](learn/talk.mdx) shows how that goes.
+Now the rule holds. A `lossy` channel promises something to each `on`: if it could take a letter again and again, it takes one some day. It doesn’t promise which one.
+
+**Watch out:** in a channel that keeps the order, an `on` can only take the first letter. So with `max 2`, a letter that always waits behind another one can still get lost every time. With `reorder`, it doesn’t have to wait. In this small model, Ana can see what Grandma knows. In a real one, Grandma has to answer, and that answer can get lost too. [Talking to each other](learn/talk.mdx) shows how that goes.
 
 ### Lost every time: `unfair loss` {#unfair-loss}
 
@@ -348,14 +350,14 @@ actor Ana:
 
 actor Grandma:
     on Please(cookies: n) from post:
-        assert n <= 2
+        assert n > 0
 
 done when Ana.wrote and post == []
 ```
 
 **Watch out:** two `send`s in one step need room for both. In a mailbox with `max 1`, that never happens.
 
-Name every field of the message. A message without fields has no parentheses: `send Thanks on post`.
+[`assert`](language/actions.md#assert) says what must be true when the letter arrives. Name every field of the message. A message without fields has no parentheses: `send Thanks on post`.
 
 **Watch out:** if the channel is full, the whole step has to wait, not only the line with `send`. If both sides wait for room in the other’s mailbox, both are stuck. Qedo reports that as [a deadlock](properties.md#deadlock-and-termination).
 
@@ -445,7 +447,7 @@ expect "Ana can get a yes": possible Ana.happy
 - `receive answer from to_ana` takes any message and calls it `answer`. After that, [`match`](language/actions.md#match) looks at which one it is.
 - `then wait` is important. A step happens as a whole or not at all. Without the `then`, Ana’s question would only go out together with the answer to it, so never.
 
-**Watch out:** the promise of a [`lossy`](#lossy) channel is only for `on`. If a process waits for a message that is sent again and again, write `process (strongly fair):`.
+**Watch out:** the promise of a [`lossy`](#lossy) channel is only for `on`. If a process waits for a message that is sent again and again, write [`process (strongly fair):`](properties.md#strongly-fair).
 
 ### Messages that nobody takes: `ignore` {#ignore}
 
@@ -520,7 +522,7 @@ You can name several, with commas: `ignore Hello, Thanks`.
 
 - `ignore` works only for channels that this actor reads with `on`, not with `receive`.
 - Don’t name a message that also has an `on`. Then it could be thrown away before the `on` gets it.
-- If everybody else has finished, a message that nobody takes is not reported as a deadlock. Look at the line `Never happened` that Qedo prints, or write a rule with `eventually`.
+- If all processes are done, a message that nobody takes is not reported as a deadlock. To find it, write a rule: `eventually always len(post) == 0`.
 
 ### Look into the mailbox {#look}
 
@@ -551,6 +553,8 @@ actor Grandma:
 | `always len(post) <= 1`                                   | ✗ fails | both can be on their way at once                  |
 | `possible Please in post`                                 | ✓ holds | the question is on its way at some moment         |
 | `always (post == [] or post[0] != Please or Ana is done)` | ✓ holds | the question comes first only after both are sent |
+
+`assert true` in the model does nothing. It is there because something has to stand below an `on`.
 
 In a `reorder` channel, the messages have no order. There you can use `in`, `len`, `all`, `some`, `count` and `sum`, but not `post[0]` or `post == []`. Write `len(post) == 0`.
 
@@ -641,7 +645,7 @@ expect "nothing saved gets lost": always Counter.disk >= was Counter.disk
   5. Counter.Save: Counter.disk = 0
 ```
 
-After the restart, the counter begins with 0 and writes that over the 1 on the disk. It should look at the disk first:
+`was Counter.disk` is the value [before the step](properties.md#was). After the restart, the counter begins with 0 and writes that over the 1 on the disk. It should look at the disk first:
 
 ```qedo
 model "Look at the disk first"
@@ -762,7 +766,7 @@ actor Client count 2:
     action Send:
         when got < 2 and (retry == none or retry expired)
         send Request(from: me, n: got) on to_server
-        start retry for 2                # the global tick counts it down
+        start retry for 2                # "time passes" counts it down
     action Chatter (unfair):
         when got == 0
         send Noise on to_server
@@ -779,7 +783,7 @@ actor Server (may crash, restart resetting handled):
 
 done when all c in Client: c.got == 2
 expect "clients can finish": possible (all c in Client: c.got == 2)
-# `eventually` would fail: the server may crash just before every delivery.
+# `eventually` would fail: the server may crash and never start again.
 expect "clients can always still finish": always possible (all c in Client: c.got == 2)
 expect "a restart forgets": possible (Server.handled == 0 and (some c in Client: c.got > 0))
 ```

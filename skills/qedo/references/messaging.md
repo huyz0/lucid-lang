@@ -15,7 +15,7 @@ channel net2: Msg max 2 (lossy, reorder)     # options, comma-separated
 | --- | --- |
 | (none) / `fifo` | only the head message can be delivered |
 | `reorder` | any message can be delivered |
-| `lossy` | a step that deletes any message ("lose a message from net"). Fair loss: if messages for an `on` are sent again and again, it eventually gets one. For `receive`, write `process (strongly fair)` |
+| `lossy` | a step that deletes any message ("lose a message from net"). Fair loss: an `on` that can take a message again and again eventually takes one. For `receive`, write `process (strongly fair)` |
 | `unfair loss` | lossy without fair loss (every message may be lost forever) |
 | `duplicate` | a step that copies any message |
 | `drop when full` | `send` on a full channel drops the message instead of waiting |
@@ -48,7 +48,7 @@ Events for patterns and monitors: `Client[1] sends Request`, `Server receives Re
 
 - `may crash`: adds a step that crashes the copy; a crashed copy takes no steps and receives nothing.
 - `restart resetting x, y`: adds a step that brings a crashed copy back with x, y at their initial values; other variables persist (like a disk). Needs `may crash`.
-- Liveness rarely holds with crashes, because a copy may crash just before every delivery. Check recovery with `always possible P` instead.
+- Liveness rarely holds with crashes, because a copy may crash and never restart. Check recovery with `always possible P` instead.
 - `may pause`: the copy may stop taking steps, so all its steps are unfair.
 - Crashes, restarts and the loss or duplication of a message are never forced either: a run may stop where only they are possible.
 
@@ -80,7 +80,7 @@ actor Client count 2:
     action Send:
         when got < 2 and (retry == none or retry expired)
         send Request(from: me, n: got) on to_server
-        start retry for 2                # the global tick counts it down
+        start retry for 2                # "time passes" counts it down
     action Chatter (unfair):
         when got == 0
         send Noise on to_server
@@ -97,7 +97,7 @@ actor Server (may crash, restart resetting handled):
 
 done when all c in Client: c.got == 2
 expect "clients can finish": possible (all c in Client: c.got == 2)
-# `eventually` would fail: the server may crash just before every delivery.
+# `eventually` would fail: the server may crash and never start again.
 expect "clients can always still finish": always possible (all c in Client: c.got == 2)
 expect "a restart forgets": possible (Server.handled == 0 and (some c in Client: c.got > 0))
 ```

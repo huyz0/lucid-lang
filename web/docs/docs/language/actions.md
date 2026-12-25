@@ -83,7 +83,7 @@ expect "it gets empty": eventually jar == 0
 
 You can write two of them with a comma: `(unfair, progress)`. The first two matter only for rules about what must happen in the end. `(progress)` adds a check of its own. [Fairness](../properties.md#fairness-what-liveness-assumes) and [Livelock](../properties.md#livelock) have the details.
 
-**Watch out:** the promise is for the action, not for each value of a parameter or a [`pick`](#pick). `Eat(who: Names)` happens some day, but it may be Ana every time. If every kid must get a turn, use [an actor](actors.md): `actor Kid in Names`. Each copy has a promise of its own. If they can take the chance away from each other, as with one jar for all, also write `(strongly fair)`.
+**Watch out:** the promise is for the action, not for each value of a parameter or a [`pick`](#pick). `Eat(who: Names)` happens some day, but it may be Ana every time. If every kid must get a turn, use [an actor](actors.md): `actor Kid in Names`. Each copy has a promise of its own. If they can take the chance away from each other, as with one jar that is filled again and again, also write `(strongly fair)`. If nobody fills the jar, one kid can still eat everything. To forbid that, use a `when`.
 
 ## All statements {#statements-in-an-action-handler-or-process-step}
 
