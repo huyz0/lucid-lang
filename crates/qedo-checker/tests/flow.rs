@@ -291,16 +291,17 @@ fn a_translator_can_be_named_or_found_on_the_path() {
 #[test]
 fn the_built_in_go_translator_is_built_once_from_the_embedded_source() {
     let dir = Dir::new("builtin");
-    // Stands for the Go toolchain: `go env GOVERSION` and `go build … -o <tool> .`
+    // Stands for the Go on the `PATH` and that of the code, if it is another one:
+    // `go env GOVERSION …` in the folder of the code and `go build … -o <tool> .`
     dir.script(
         "bin/go",
-        r#"if [ "$*" = "env GOVERSION" ]; then
-    [ -f acc.go ] && echo "${CODE:-go1.30.1}" || echo go1.30.1
+        r#"if [ "$*" = "env GOVERSION GOROOT GOHOSTOS GOHOSTARCH" ] && [ -f acc.go ]; then
+    printf '%s\n' "${CODE:-go1.30.1}" "$ROOT/${CODE:-.}" linux riscv64
     exit
 fi
 [ "$1 $2 $3 $5" = "build -mod=readonly -o ." ] && [ -s main.go ] && [ -s go.mod ] && [ -s go.sum ] || exit 9
-[ "$GOWORK${GOOS:-}${GOARCH:-}" = off ] || exit 9
-echo "build ${GOTOOLCHAIN:-}" >> "$LOG"
+[ "$GOWORK $GOOS $GOARCH" = "off linux riscv64" ] || exit 9
+echo "$0" >> "$LOG"
 printf '#!/bin/sh\ncat right.json\n' > "$4"
 chmod +x "$4""#,
     );
@@ -309,8 +310,8 @@ chmod +x "$4""#,
         let mut c = dir.prove(&["--lower"]);
         c.env("PATH", dir.search())
             .env("LOG", &log)
-            .envs([("GOOS", "plan9"), ("GOARCH", "arm"), ("GOWORK", "work")])
-            .env_remove("GOTOOLCHAIN");
+            .env("ROOT", dir.path(""))
+            .envs([("GOOS", "plan9"), ("GOARCH", "arm"), ("GOWORK", "work")]);
         c
     };
     let builds = || fs::read_to_string(&log).unwrap().lines().count();
@@ -322,7 +323,6 @@ chmod +x "$4""#,
     assert!(text.contains(PROVED), "{text}");
     assert!(!run(&mut prove(), 0).contains("building"));
     assert_eq!(builds(), 1);
-    assert_eq!(fs::read_to_string(&log).unwrap(), "build \n");
 
     let built = |base: &Path| {
         let dirs: Vec<_> = fs::read_dir(base).unwrap().map(|e| e.unwrap()).collect();
@@ -367,21 +367,15 @@ chmod +x "$4""#,
     }
     // One of an old Go cannot read the library of a newer one. The code can ask
     // for another Go than the usual one, which then has to build it.
-    for (code, chosen) in [
-        ("go1.31rc1", "go1.31rc1+auto"),
-        ("go1.31.0 X:nojsonv2", "go1.31.0+auto"),
-        ("go1.100", "go1.100+auto"),
-        // The usual one can read their library too.
-        ("go1.30.9", ""),
-        ("go1.4.2", ""),
-        ("devel go1.32-a1b2", ""),
-        ("go1.33-custom", ""),
-    ] {
+    let script = fs::read_to_string(dir.path("bin/go")).unwrap();
+    for code in ["go1.31rc1", "devel go1.32-a1b2 X:nojsonv2"] {
+        let own = format!("{code}/bin/go");
+        dir.script(&own, script.split_once('\n').unwrap().1);
         let again = || run(prove().env("CODE", code), 0);
         assert!(again().contains("building the Go translator"), "{code}");
         assert!(!again().contains("building"), "{code}");
         let log = fs::read_to_string(&log).unwrap();
-        assert_eq!(log.lines().last().unwrap(), format!("build {chosen}"));
+        assert!(log.lines().last().unwrap().ends_with(&own), "{log}");
     }
     let mut c = prove();
     clear(&mut c);
@@ -389,6 +383,9 @@ chmod +x "$4""#,
     let text = run(prove().env("QEDO_CACHE", dir.path("log")), 2);
     assert!(text.contains("UNSUPPORTED Acc take: "), "{text}");
 
+    dir.script("bin/go", "echo go1.30.1");
+    let text = run(&mut prove(), 2);
+    assert!(text.contains("go env: unexpected answer"), "{text}");
     dir.script("bin/go", "echo no network >&2; exit 1");
     let text = run(prove().env("QEDO_CACHE", dir.path("empty")), 2);
     assert!(
