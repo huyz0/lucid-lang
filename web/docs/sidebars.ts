@@ -7,7 +7,11 @@ export default {
     label,
     collapsed: label === "Reference" || label === "More",
     items: [
-      ...items,
+      ...items.map((item) =>
+        typeof item === "string"
+          ? item
+          : { type: "category" as const, label: item.label, collapsed: false, items: item.items },
+      ),
       ...(label === "More"
         ? [
             {

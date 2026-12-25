@@ -377,3 +377,27 @@ fn view_keywords_can_still_be_layout_targets() {
     assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
     assert_eq!(qedo_core::outline(&parsed.model), source);
 }
+
+/// `next(…)` right after a name calls the definition, if there is one.
+#[test]
+fn a_definition_named_next() {
+    let outline = |src: &str| {
+        let parsed = qedo_core::parse(src);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        qedo_core::outline(&parsed.model)
+    };
+    let rule = "var x: 0..2 = 0\nexpect \"a\": always (next(x) == 1 or next (x == 1))\n";
+    let with = outline(&format!("def next(i: 0..2) = i\n{rule}"));
+    assert!(
+        with.contains("(== (call next x) 1) (next (== x 1))"),
+        "{with}"
+    );
+    let without = outline(rule);
+    assert!(without.contains("(next (== x 1))"), "{without}");
+    assert!(!without.contains("call"), "{without}");
+    // Another definition, or a variable of that name, changes nothing.
+    let other = outline(&format!(
+        "def last(i: 0..2) = i\nvar next: 0..2 = 0\n{rule}"
+    ));
+    assert!(!other.contains("call"), "{other}");
+}

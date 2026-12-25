@@ -55,6 +55,7 @@ fn usage_lists_all_commands() {
             "prove",
             "induct",
             "induct",
+            "induct",
             "export",
             "patterns",
             "library",
@@ -797,5 +798,42 @@ fn enumerate_and_replay_schedules() {
     assert_eq!(
         qedo(&["schedules", "missing.qed", "--action", "Teller.transfer"]).0,
         2
+    );
+}
+
+/// Nobody reads the output any more, as after `| head`. The exit code stays.
+#[test]
+fn output_that_nobody_reads() {
+    for (model, code) in [
+        ("tests/cases/actions.qed", 0),
+        ("tests/cases/deadlock.qed", 1),
+    ] {
+        let (stdout, stderr) = (std::io::pipe().unwrap(), std::io::pipe().unwrap());
+        drop((stdout.0, stderr.0));
+        let status = Command::new(env!("CARGO_BIN_EXE_qedo"))
+            .args(["check", "--progress", model])
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .stdout(stdout.1)
+            .stderr(stderr.1)
+            .status();
+        assert_eq!(status.unwrap().code(), Some(code), "{model}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn output_that_cannot_be_written() {
+    let full = std::fs::File::options().write(true).open("/dev/full");
+    let out = Command::new(env!("CARGO_BIN_EXE_qedo"))
+        .arg("--version")
+        .stdout(full.unwrap())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stderr.starts_with("qedo: cannot write the output: "),
+        "{stderr}"
     );
 }

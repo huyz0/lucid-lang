@@ -261,7 +261,7 @@ Temporal operators compose like ordinary operators:
 | `eventually always P` | from some point on, P holds forever | `<>[]P` |
 | `P leads to Q` | whenever P holds, Q holds then or later | `P ~> Q` |
 | `P until Q` | P holds until Q does, and Q does happen | `P U Q` |
-| `next P` | P holds after the next step | `X P` |
+| `next P` | P holds after the next step. In a file with a `def next(…)`, `next(…)` without a space calls it | `X P` |
 | `for each x in S: F` | F holds for every value of x | `\A x \in S : F` |
 
 Example:

@@ -521,13 +521,16 @@ export async function testRepositories(page: Page) {
   });
   await status.getByText("commit 0123456").waitFor();
   for (const width of [
-    320, 360, 390, 430, 441, 461, 491, 551, 731, 768, 820, 951, 1440,
+    320, 351, 360, 381, 390, 430, 441, 461, 491, 501, 551, 581, 731, 768, 820,
+    851, 951, 1440,
   ]) {
     await page.setViewportSize({ width, height: 900 });
     const wide = await page.evaluate(
       () => document.documentElement.scrollWidth,
     );
     assert.ok(wide <= width, "Page is " + wide + "px wide at " + width);
+    // The link to the docs gives way only on the narrowest screens.
+    assert.equal(await page.locator("#docs").isVisible(), width > 350);
   }
 
   // Trying a link again opens what it names, after a lost connection too.

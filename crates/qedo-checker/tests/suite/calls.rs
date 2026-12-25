@@ -395,3 +395,107 @@ fn arguments_that_send_in_another_order_are_told_apart() {
     let all = testgen::generate(&m, Cover::Transitions, 10).unwrap();
     assert_eq!(all.names.len(), 2, "{}", all.doc.text());
 }
+
+/// The tests of a model that starts with `n`, `m` and `h` at 0 and ignores `h`,
+/// each as its steps with the values of `m` and `h` after them.
+fn with_ignore(actions: &str, negative: bool) -> Result<Vec<String>, String> {
+    let model = inline(&format!(
+        "var n: 0..2 = 0\nvar m: 0..2 = 0\nvar h: 0..2 = 0\n{actions}\
+         done when n == 2\ncheck:\n    ignore h\n"
+    ));
+    let doc = testgen::generate_cases(&model, Cover::Transitions, 20, negative)?.doc;
+    let list = |j: &Json, key: &str| match j.get(key) {
+        Some(Json::Arr(items)) => items.clone(),
+        other => panic!("{other:?}"),
+    };
+    let show = |event: &Json| {
+        let state = event.get("state").unwrap();
+        let [m, h] = ["m", "h"].map(|v| state.get(v).unwrap().text());
+        let step = event.get("step").and_then(Json::as_str).unwrap_or("start");
+        let refused = event.get("refuse").map_or("", |_| "no ");
+        format!("{refused}{step} {m}{h}")
+    };
+    let tests = list(&doc, "tests").into_iter();
+    let mut tests: Vec<_> = tests
+        .map(|t| {
+            let steps: Vec<_> = list(&t, "steps").iter().map(show).collect();
+            steps.join(", ")
+        })
+        .collect();
+    tests.sort();
+    Ok(tests)
+}
+
+#[test]
+fn ignored_variables_have_the_values_that_the_steps_give_them() {
+    let a = "action A:\n    when n == 0\n    n = 1\n    h = 1\n";
+    let b = "action B:\n    when n == 0\n    n = 1\n    h = 2\n";
+    let c = "action C:\n    when n == 1\n    n = 2\n";
+    // The graph has one state after `A` and `B`, with the value of `A`.
+    let tests = with_ignore(&[a, b, c].concat(), false).unwrap();
+    assert_eq!(tests, ["start 00, A 01, C 01", "start 00, B 02"]);
+    // The steps that are refused are asked about in the real state.
+    let d = "action D:\n    when n == 1 and m == 1\n    n = 2\n";
+    let tests = with_ignore(&[b, d].concat(), true).unwrap();
+    assert_eq!(
+        tests,
+        [
+            "start 00, B 02",
+            "start 00, B 02, no B 02",
+            "start 00, B 02, no D 02",
+            "start 00, no D 00"
+        ]
+    );
+}
+
+#[test]
+fn tests_end_where_ignored_variables_make_the_next_step_impossible() {
+    // `B` leads back to the state after `A`, where `h` was 1.
+    let a = "action A:\n    when n == 0\n    n = 1\n    h = 1\n";
+    let b = "action B:\n    when n == 1\n    h = 2\n";
+    for c in [
+        "    when n == 1 and h == 1\n    n = 2\n",
+        "    when n == 1\n    n = 2\n    m = h\n",
+    ] {
+        let tests = with_ignore(&format!("{a}{b}action C:\n{c}"), false).unwrap();
+        let m = u8::from(c.contains("m = h"));
+        let last = format!("start 00, A 01, C {m}1");
+        assert_eq!(tests, ["start 00, A 01, B 02", &last]);
+    }
+    // The type of `h` ends at 2.
+    let up = "action Up:\n    n = 1 - n\n    h += 1\n\
+         action Down:\n    n = 1 - n\n    h += 1\n";
+    let tests = with_ignore(up, false).unwrap();
+    assert_eq!(
+        tests,
+        [
+            "start 00, Down 01",
+            "start 00, Up 01, Down 02",
+            "start 00, Up 01, Up 02"
+        ]
+    );
+}
+
+#[test]
+fn ignored_variables_go_on_past_the_bound_for_int() {
+    let model = inline(
+        "var busy: bool = false\nvar served: int = 0\n\
+         action Go(k: 1..20):\n    busy = not busy\n    served += 1\n\
+         check:\n    int in 0..3\n    ignore served\n",
+    );
+    let doc = testgen::generate(&model, Cover::Transitions, 20)
+        .unwrap()
+        .doc;
+    let text = doc.text();
+    assert!(text.contains("\"served\":40}"), "{text}");
+}
+
+/// The arguments on the way to a state are those that gave it the values that
+/// the graph keeps.
+#[test]
+fn arguments_that_only_ignored_variables_show() {
+    let actions = "action A(k: 1..2):\n    when n == 0\n    n = 1\n    h = 3 - k\n\
+         action C:\n    when n == 1\n    n = 2\n    m = h\n";
+    let tests = with_ignore(actions, false).unwrap();
+    assert_eq!(tests, ["start 00, A 01", "start 00, A 02, C 22"]);
+}
