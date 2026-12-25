@@ -7,6 +7,8 @@ sidebar_label: Expressions
 
 An **expression** is anything that has a value: `3`, `jar + 1`, `jar > 0 and open`. You write one after `=`, after `when`, in a rule, and wherever a value is needed. Working one out never changes anything.
 
+New to words such as `action` and `when`? See [Words in the examples](types.md#words). It also says how to try an example.
+
 This page shows everything that you can calculate. In the tables, **Write** is the expression and **You get** is its value.
 
 ## What do I need? {#overview}
@@ -81,7 +83,7 @@ A comparison is `true` or `false`.
 
 And don’t write two comparisons in a row, as in `1 < jar < 3`. Write `1 < jar and jar < 3`, or `jar == 2`.
 
-If the two sides can never be the same, Qedo reports that as a mistake. An example is a number and a flavour. It is often a typo.
+If the two sides are different kinds of values, such as a number and a flavour, they can never be the same, and Qedo reports a mistake. But it doesn’t warn you about a number that is out of reach: `jar == 9` is just `false`, even if the jar never holds more than 3.
 
 ## Join conditions: `and`, `or`, `not` {#logic}
 
@@ -202,7 +204,12 @@ var ben: set of Flavour = {lemon, chocolate}
 
 `in` and `not in` also work with a list, with a range and with the keys of a map.
 
-**Watch out:** `|`, `&` and `-` need a set on both sides. To add one thing, write `ana | {chocolate}` or `with(ana, chocolate)`.
+**Watch out:** `|`, `&` and `-` need a set on both sides. To add one thing, write `ana | {chocolate}` or `with(ana, chocolate)`. And put a range in parentheses:
+
+| Write          | You get                        |
+| -------------- | ------------------------------ |
+| `(1..3) - {2}` | `{1, 3}`                       |
+| `1..3 - {2}`   | error: `expected a set, got 3` |
 
 ## All of them, or some: `all` and `some` {#all-some}
 
@@ -244,12 +251,13 @@ The rule that only one can hold something is usually written like this: `all a, 
 
 ### Parentheses {#quantifier-parentheses}
 
-Everything after the `:` belongs to `all`, up to the end. So put parentheses around it if something else follows:
+Everything after the `:` belongs to `all`, up to the end. So it needs parentheses whenever it is only a part of something larger, whether the rest stands before it or after it:
 
-| Write                                           | You get |
-| ----------------------------------------------- | ------- |
-| `(all n in 1..3: n > 0) and 2 > 1`              | `true`  |
-| `len([1, 2]) == 2 and (some n in 1..3: n == 2)` | `true`  |
+| Write                                | You get                                                                   |
+| ------------------------------------ | ------------------------------------------------------------------------- |
+| `(all n in 1..3: n > 0) and 2 > 1`   | `true`                                                                    |
+| `2 > 1 and (some n in 1..3: n == 2)` | `true`                                                                    |
+| `2 > 1 and some n in 1..3: n == 2`   | error: `this needs parentheses because it is part of a larger expression` |
 
 The same is true for `some`, `count`, `sum`, `choose` and `fold`.
 
@@ -327,7 +335,7 @@ action Eat(who: Names):
     hungry[who] = false
 ```
 
-**Watch out:** here the filter is called `if`, but after `all`, `some`, `count`, `sum` and `fold` it is called `where`. And if you know Python: `for a, b in …` makes pairs. It does not take a pair apart.
+**Watch out:** inside `{ }` and `[ ]` the filter is called `if`. Everywhere else, as in `all`, `sum`, `choose`, `fold` and `map … in`, it is called `where`. And if you know Python: `for a, b in …` makes pairs. It does not take a pair apart.
 
 ## Go through and keep a result: `fold` {#fold}
 
@@ -370,7 +378,7 @@ expect "no cookie goes missing": always jar + all_eaten == Size
 | `all_eaten`    | `0`     |
 | `is_full(ana)` | `false` |
 
-- `all_eaten` has no parameters. It is worked out again each time, so it always fits the state of the moment.
+- `all_eaten` is worked out again each time, so it always fits the state of the moment.
 - `is_full(n: Names)` has a **parameter**: a value that you give it when you use it. Write its type after the colon.
 - The type is a note for the reader. Qedo doesn’t stop you if you give the helper a number outside of it.
 - A helper only calculates. It can’t change a variable.
@@ -388,11 +396,11 @@ actor Kid count 2:
 done when all k in Kid: k.eaten == 2
 ```
 
-**Watch out:** you can use such a helper only inside its actor. `Kid[1].full` in a rule is an error. And a `const` or a type can’t use a `def`.
+**Watch out:** you can use such a helper only inside its actor. `Kid[1].full` in a rule is an error. For rules, write one outside: `def is_full(k: Kid) = k.eaten == 2`. And a `const` or a type can’t use a `def`.
 
 ## What goes first? {#operators-tightest-first}
 
-When there are no parentheses, Qedo works from the top of this list to the bottom. Things on the same line go from left to right.
+When there are no parentheses, Qedo works from the top of this list to the bottom. In lines 1 to 9, things on the same line go from left to right. Only comparisons can’t stand in a row. `implies` and `… if … else …` go from right to left, so use parentheses if you have two of them.
 
 | Order | What                                                                              | For example                         |
 | ----- | --------------------------------------------------------------------------------- | ----------------------------------- |
@@ -400,13 +408,14 @@ When there are no parentheses, Qedo works from the top of this list to the botto
 | 2     | minus before a number                                                             | `-jar`                              |
 | 3     | `*`, `/`, `mod`                                                                   | `2 * jar`                           |
 | 4     | `+`, `-`, and `\|`, `&`, `-` for sets                                             | `jar + 1`                           |
-| 5     | `==`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `not in`, `subset of`, `is at`, `is done` | `jar > 0`                           |
-| 6     | `not`                                                                             | `not open`                          |
-| 7     | `and`                                                                             | `open and jar > 0`                  |
-| 8     | `or`                                                                              | `open or jar > 0`                   |
-| 9     | `implies`                                                                         | `eating implies open`               |
-| 10    | `… if … else …`                                                                   | `1 if open else 0`                  |
-| 11    | words about time, [only in rules](../generated/properties.md)                     | `always jar > 0`                    |
+| 5     | `..`                                                                              | `1..Size + 1`                       |
+| 6     | `==`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `not in`, `subset of`, `is at`, `is done` | `jar > 0`                           |
+| 7     | `not`                                                                             | `not open`                          |
+| 8     | `and`                                                                             | `open and jar > 0`                  |
+| 9     | `or`                                                                              | `open or jar > 0`                   |
+| 10    | `implies`                                                                         | `eating implies open`               |
+| 11    | `… if … else …`                                                                   | `1 if open else 0`                  |
+| 12    | words about time, [only in rules](../generated/properties.md)                     | `always jar > 0`                    |
 
 | Write                  | You get  | Because                                  |
 | ---------------------- | -------- | ---------------------------------------- |

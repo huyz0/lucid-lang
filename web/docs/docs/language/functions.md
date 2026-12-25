@@ -9,6 +9,8 @@ A **function** takes one or more values and gives you a new one. You write its n
 
 A function never changes the value that you give it. `append(orders, lemon)` is a new list, and `orders` stays as it was. To keep the new list, store it: `orders = append(orders, lemon)`.
 
+New to words such as `action` and `when`? See [Words in the examples](types.md#words). It also says how to try an example.
+
 ## Which one do I need? {#overview}
 
 | For                   | Functions                                                                                              |

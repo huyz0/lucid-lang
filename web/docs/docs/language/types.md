@@ -18,19 +18,20 @@ Types do two jobs:
 
 The examples on this page are small pieces of a model. If you have never written one, start with [Your first file](../learn/first-file.mdx). These are the words that you meet here:
 
-| Word               | What it does                                                                                                                                                  |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `var`              | something that the model remembers, with its type and its first value                                                                                         |
-| `const`            | a name for a value that never changes                                                                                                                         |
-| `action`           | something that can happen, in one step                                                                                                                        |
-| `when`             | the action can only happen if this is true                                                                                                                    |
-| `=`                | puts a new value into a variable: `jar = 2`                                                                                                                   |
-| `+=` and `-=`      | add to a number or take away from it: `jar -= 1` makes it one less                                                                                            |
-| `==` and `!=`      | ask whether two values are the same, or not the same                                                                                                          |
-| `pick f from …`    | takes one of several values and calls it `f`. Qedo tries each of them.                                                                                        |
-| `done when`        | says what a good ending looks like. If nothing more can happen anywhere else, Qedo reports a [deadlock](../generated/properties.md#deadlock-and-termination). |
-| `expect "a name":` | a rule. Like this, it is only about the start. With `always` before the condition, it must be [true all the time](../generated/properties.md).                |
-| `check:`           | settings for the check                                                                                                                                        |
+| Word                     | What it does                                                                                                                                                  |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `var`                    | something that the model remembers, with its type and its first value                                                                                         |
+| `const`                  | a name for a value that never changes                                                                                                                         |
+| `action`                 | something that can happen, in one step                                                                                                                        |
+| `action Eat(who: Names)` | the action can happen with each of the names. Qedo tries all of them.                                                                                         |
+| `when`                   | the action can only happen if this is true                                                                                                                    |
+| `=`                      | puts a new value into a variable: `jar = 2`                                                                                                                   |
+| `+=` and `-=`            | add to a number or take away from it: `jar -= 1` makes it one less                                                                                            |
+| `==` and `!=`            | ask whether two values are the same, or not the same                                                                                                          |
+| `pick f from …`          | takes one of several values and calls it `f`. Qedo tries each of them.                                                                                        |
+| `done when`              | says what a good ending looks like. If nothing more can happen anywhere else, Qedo reports a [deadlock](../generated/properties.md#deadlock-and-termination). |
+| `expect "a name":`       | a rule. Like this, it is only about the start. With `always` before the condition, it must be [true all the time](../generated/properties.md).                |
+| `check:`                 | settings for the check                                                                                                                                        |
 
 To try an example, write `model "Try it"` above it. If it has no action, Qedo reports a deadlock, because nothing can happen. That says nothing about the type.
 

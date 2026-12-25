@@ -9,6 +9,8 @@ A model has things that change and things that stay the same. A **variable** can
 
 All the variables together, at one moment, are the **state** of the model. Every step leads from one state to the next. The states that a run can begin with are the **initial states**.
 
+New to words such as `action` and `when`? See [Words in the examples](types.md#words). It also says how to try an example.
+
 ## Which line do I need? {#variables-constants-initial-states}
 
 | I want to say…                                        | Write                           |
@@ -103,7 +105,7 @@ done when not open or jar == 0
 expect "never too many": always jar <= 3
 ```
 
-There are 4 values for `jar` and 2 for `open`, so there are 8 beginnings. A rule holds only if it holds from each of them.
+There are 4 values for `jar` and 2 for `open`, so there are 8 beginnings. A rule about what must be true has to hold from each of them. For a rule with [`possible`](../generated/properties.md#reachability), one beginning that gets there is enough.
 
 `any` works for every type that has a small, fixed number of values: also for sets, maps and records.
 
@@ -165,7 +167,7 @@ Model error: no initial state satisfies the `assume` conditions, so there is not
 
 ## One for each copy: a `var` in an actor {#actor-variables}
 
-A `var` inside an actor belongs to one copy. Every copy gets its own, and all of them start in the same way:
+A `var` inside an actor belongs to one copy. Every copy gets its own. Here both of them start with 0:
 
 ```qedo
 var jar: 0..4 = 4
@@ -187,7 +189,22 @@ Inside the actor, `eaten` is the variable of the copy that takes the step. Outsi
 | `Kid[1].eaten`          | `0`     |
 | `sum k in Kid: k.eaten` | `0`     |
 
-With `= any`, Qedo tries every value for every copy, so the copies can also start differently.
+The copies can also start differently. `me` is the copy itself, and `me.id` is its number:
+
+```qedo
+const Start = {1: 0, 2: 3}
+
+actor Kid count 2:
+    var age: 1..2 = me.id
+    var coins: 0..3 = Start[me.id]
+```
+
+| Write          | You get |
+| -------------- | ------- |
+| `Kid[2].age`   | `2`     |
+| `Kid[2].coins` | `3`     |
+
+With `= any`, Qedo tries every value for every copy.
 
 If a variable in an actor has the same name as one outside, the inner one wins inside the actor.
 
@@ -213,7 +230,7 @@ check:
     Size in 1..3
 ```
 
-Qedo checks the model three times, with `Size` 1, 2 and 3, and prints the results of each. The value in the `const` line is then only used by other tools and by readers. [The check block](../generated/checking.md#the-check-block) has more about this.
+Qedo checks the model three times, with `Size` 1, 2 and 3, and prints the results of each. It uses these values instead of the one in the `const` line. [The check block](../generated/checking.md#the-check-block) has more about this.
 
 This differs from `any`: a constant keeps its value during a whole check, and it can be used in types and for the number of copies.
 
