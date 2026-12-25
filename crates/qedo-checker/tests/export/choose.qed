@@ -56,3 +56,4 @@ expect "constant records": always (choose b in Boxes: b.n <= First).c == green
 expect "a set in place": always (choose b in {Box{n: 2, c: red}, Box{n: 1, c: blue}}: true).n == 1
 expect "a long range": always (choose x in -7..9: x > -First) == 1 - First
 expect "a set of many": always (choose x in {i * i for i in 0..14}: x > 100) == 121
+expect "from two up": always (choose x in 4..9: x > First + 3) == First + 4

@@ -163,6 +163,9 @@ a_long_range == First([i \in 1..17 |-> i - 8], LAMBDA x: x > -First_2) = 1 - Fir
 
 \* a set of many
 a_set_of_many == First(Sorted({i * i: i \in 0..14}, LAMBDA a, b: a < b), LAMBDA x: x > 100) = 121
+
+\* from two up
+from_two_up == First([i \in 1..6 |-> i + 3], LAMBDA x: x > First_2 + 3) = First_2 + 4
 ======================================================
 
 ---- choose.cfg
@@ -180,5 +183,6 @@ INVARIANT constant_records
 INVARIANT a_set_in_place
 INVARIANT a_long_range
 INVARIANT a_set_of_many
+INVARIANT from_two_up
 PROPERTY later
 PROPERTY keeps
