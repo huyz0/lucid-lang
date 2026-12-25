@@ -27,9 +27,9 @@ Each case starts with a story, and then goes the same way:
 2. **What Qedo says:** a short story that goes wrong.
 3. **The fix,** often after a first try that isn’t good enough yet.
 4. **In your code:** what people really write, and what they forget.
-5. **Check your code:** how Qedo can look at your program too.
+5. **Check your code:** how Qedo can look at your program too, or why the model is enough.
 
-You need to know what a model is, and what `then` and a channel do. If you don’t yet, begin with [Your first file](../learn/first-file.mdx) and the lessons after it, up to [Talking to each other](../learn/talk.mdx). Is a word in a model new to you? [The language on one page](../language.md) has them all.
+You need to know what a model is, and what `then` and a channel do. If you don’t yet, begin with [Your first file](../learn/first-file.mdx) and the lessons after it, up to [Talking to each other](../learn/talk.mdx). Each case explains the new words that it uses. [The language on one page](../language.md) leads to all the others.
 
 ## Your problem isn’t here?
 

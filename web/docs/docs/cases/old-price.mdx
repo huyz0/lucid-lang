@@ -7,7 +7,7 @@ sidebar_label: 3. Don’t show an old price
 
 **Use this when** you keep a copy to be faster: a cache in front of a database, a page that is saved for later, a list in memory.
 
-**You get** a copy that can’t stay wrong for ever, and you know how long it can be wrong.
+**You get** a copy that can’t stay wrong for ever, and you choose how long a tag may last.
 
 ## What happened
 
@@ -211,7 +211,7 @@ end
 
 - **Compare the version, not the price.** Prices also go down.
 - **Everybody uses the script,** the owner too. Two owners can also be slow.
-- **The time limit is your promise.** With 60 seconds, an old price is gone after about a minute. Choose a time that nobody complains about.
+- **The time limit is your promise.** With 60 seconds, a tag is gone a minute after somebody wrote it. A very slow visitor can still write an old one late, so limit how long a request may take, too.
 - **Don’t trust the tag when it counts.** At the till, look into the book.
 - **Read from the main database** when you fill the cache. A copy of the database may itself be behind.
 

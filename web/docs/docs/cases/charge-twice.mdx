@@ -220,20 +220,23 @@ COMMIT;
 - **Answer the second request like the first:** “Paid”, and not “Error”. The other side only wants to know that it worked.
 - **The same key with another amount** is a mistake of the sender. Refuse it.
 - **Keep the keys** longer than anybody keeps trying.
-- **Does another company take the money?** Then it isn’t in your transaction. Send them the key too. Most payment companies accept one, and remember it for you.
+- **Does another company take the money?** Then it isn’t in your transaction. Send them the key too. Many payment companies accept one, and remember it for some time. Find out how long, and don’t try again after that.
 
 ## Check your code
 
 [Generated tests](../connect/generate-tests.mdx) can send the same purchase twice, and look at how much was taken. Make a second, simple model for them, with one `action` for the method. Say what a repeated request does with `if`, not with `when`:
 
 ```qedo
+var known: set of 1..2 = {}
+var charged: 0..2 = 0
+
 action pay(order: 1..2):
     if order not in known:
         known = with(known, order)
         charged += 1
 ```
 
-`when` would mean that the method must say no the second time. But it should say yes, and do nothing.
+`known` is the set of all purchases that are paid, and `with` adds one to it. `when` would mean that the method must say no the second time. But it should say yes, and do nothing.
 
 For two requests at the same moment, [look for a race](../workflows/find-a-race.mdx).
 

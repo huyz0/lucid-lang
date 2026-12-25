@@ -20,7 +20,7 @@ A tidy worker crosses the job off the list first, and then does it:
 ```qedo title="star-job.qed"
 model "A star for every robot"
 
-type Job = Waiting | Taken | Finished
+type Job = Waiting | Finished
 
 var job: Job = Waiting
 var stars: 0..2 = 0
@@ -219,7 +219,7 @@ The order is there, but no job. It is the same mistake once more: two steps, and
 
 ## Check your code
 
-If your worker logs each step, and the number of stars after it, [Qedo can read the log](../connect/logs.mdx) and tell you whether a star was given twice.
+If your code logs each step of the worker, and also each time that a job is put back, [Qedo can read the log](../connect/logs.mdx) and tell you whether a star was given twice. Write the number of stars into each line. The model is about one job, so give each job a log of its own.
 
 [Generated tests](../connect/generate-tests.mdx) can finish the same job two times. As in [Don’t charge twice](charge-twice.mdx#check-your-code), the second time does nothing and is no mistake.
 
