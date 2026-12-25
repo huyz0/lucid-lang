@@ -273,6 +273,17 @@ export const menu = [
     ],
   },
   {
+    label: "Practical cases",
+    items: [
+      "cases/which",
+      "cases/stuck",
+      "cases/charge-twice",
+      "cases/old-price",
+      "cases/lost-job",
+      "cases/new-column",
+    ],
+  },
+  {
     label: "Guides",
     items: [
       "generated/examples",

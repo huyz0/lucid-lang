@@ -1,0 +1,241 @@
+---
+slug: /cases/lost-job
+sidebar_label: 4. Don’t lose a job
+---
+
+# Don’t lose a job
+
+**Use this when** something is done later by a worker: a queue, a background job, a task that runs every night.
+
+**You get** jobs that are never forgotten and never count twice, even when a worker stops in the middle.
+
+## What happened
+
+Whoever buys a robot gets a star on their customer card. The shop writes a note, “one star for Zoe”, and a worker takes the notes one by one. Most days it works. But some customers get no star, and since the last repair, some get two.
+
+## Make a model of it
+
+A tidy worker crosses the job off the list first, and then does it:
+
+```qedo title="star-job.qed"
+model "A star for every robot"
+
+type Job = Waiting | Taken | Finished
+
+var job: Job = Waiting
+var stars: 0..2 = 0
+
+actor Worker (may crash, restart resetting busy):
+    var busy: bool = false
+
+    process:
+        when job == Waiting
+        job = Finished
+        busy = true
+        then give
+        stars = min(stars + 1, 2)
+        busy = false
+
+done when job == Finished and stars > 0
+
+expect "no lost star": always possible stars >= 1
+expect "no second star": always stars <= 1
+```
+
+- `(may crash, restart resetting busy)` means that the worker can stop at any moment, and start again from the beginning. `busy` is what it forgets then: that it was in the middle of something.
+- `always possible stars >= 1` means that from everywhere, there is still a way to the star. We can’t ask for more, because a worker may crash and never come back.
+- `stars` stops counting at 2, to keep the model small.
+
+<div className="story">
+
+```text
+✗ "no lost star" fails after 2 steps:
+  0. initial state: job = Waiting, stars = 0, Worker.busy = false, Worker is at start, Worker crashed = false
+  1. Worker ran step start: job = Finished, Worker.busy = true, Worker is at give
+  2. Worker crashes: Worker crashed = true
+  from here, the condition can never become true again
+```
+
+</div>
+
+The list says “finished”, but nobody got a star. The worker that comes back finds nothing to do.
+
+## Cross it off at the end
+
+So the worker first says “I am on it”, then does the job, and crosses it off last. If a job stays taken for too long, it goes back on the list:
+
+```qedo title="star-job.qed" {3,13,17,18,21-23}
+model "A star for every robot"
+
+type Job = Waiting | Taken | Finished
+
+var job: Job = Waiting
+var stars: 0..2 = 0
+
+actor Worker (may crash, restart resetting busy):
+    var busy: bool = false
+
+    process:
+        when job == Waiting
+        job = Taken
+        busy = true
+        then give
+        stars = min(stars + 1, 2)
+        then finish
+        job = Finished
+        busy = false
+
+action PutBack:
+    when job == Taken
+    job = Waiting
+
+done when job == Finished and stars > 0
+
+expect "no lost star": always possible stars >= 1
+expect "no second star": always stars <= 1
+```
+
+<div className="story">
+
+```text
+✗ "no second star" fails after 7 steps:
+  0. initial state: job = Waiting, stars = 0, Worker.busy = false, Worker is at start, Worker crashed = false
+  1. Worker ran step start: job = Taken, Worker.busy = true, Worker is at give
+  2. PutBack: job = Waiting
+  3. Worker ran step give: stars = 1, Worker is at finish
+  4. Worker crashes: Worker crashed = true
+  5. Worker restarts: Worker.busy = false, Worker is at start, Worker crashed = false
+  6. Worker ran step start: job = Taken, Worker.busy = true, Worker is at give
+  7. Worker ran step give: stars = 2, Worker is at finish
+```
+
+</div>
+
+The job came back on the list, but the worker wasn’t dead. It was only slow! It gave the star, and then it crashed before it could cross the job off. So the job was done again.
+
+You can wait longer before you put a job back. That makes it rarer, but it doesn’t make it right. If the worker crashes after giving the star, the job has to come back, and nobody knows about the star.
+
+## The fix: do it and cross it off in one step
+
+Look at the list again when you give the star. If the job isn’t finished yet, give the star **and** cross it off, both in one step. Now there are even two workers:
+
+```qedo title="star-job.qed" {8,16-18}
+model "A star for every robot"
+
+type Job = Waiting | Taken | Finished
+
+var job: Job = Waiting
+var stars: 0..2 = 0
+
+actor Worker count 2 (may crash, restart resetting busy):
+    var busy: bool = false
+
+    process:
+        when job == Waiting
+        job = Taken
+        busy = true
+        then give
+        if job != Finished:
+            stars = min(stars + 1, 2)
+            job = Finished
+        busy = false
+
+action PutBack:
+    when job == Taken
+    job = Waiting
+
+done when job == Finished and stars > 0
+
+expect "no lost star": always possible stars >= 1
+expect "no second star": always stars <= 1
+```
+
+<div className="story">
+
+```text
+✓ "no lost star" holds
+✓ "no second star" holds
+✓ no runtime errors
+✓ no deadlock
+```
+
+</div>
+
+Both can work on the same job now. Only one of them gives the star.
+
+## In your code
+
+The star and the list are in the same database, so one transaction can do both:
+
+```sql
+BEGIN;
+UPDATE jobs SET state = 'finished' WHERE id = 12 AND state <> 'finished';
+-- Only if that changed a row:
+UPDATE customers SET stars = stars + 1 WHERE id = 17;
+COMMIT;
+```
+
+- **Is the list somewhere else,** in a queue such as RabbitMQ or SQS? Then keep the numbers of the finished jobs in your database, in the same transaction as the star. Tell the queue that the job is done **after** that.
+- **Does the job do something outside,** such as sending an email? Then it can’t be one step. Send a key that the other side remembers, as in [Don’t charge twice](charge-twice.mdx#in-your-code). If they can’t do that, choose what is worse: no email, or sometimes two.
+- **Count the tries.** A job that crashes every worker comes back for ever. After a few tries, put it aside and tell a person.
+
+## Another way to lose it
+
+Sometimes the job is lost before it was ever on the list. The shop saves the order, and then it makes the job:
+
+```qedo title="order.qed"
+model "An order and its job"
+
+var order_saved: bool = false
+var job_saved: bool = false
+
+actor Shop (may crash):
+    process:
+        order_saved = true
+        then make_job
+        job_saved = true
+
+expect "every order gets its job": always possible (order_saved implies job_saved)
+
+check:
+    deadlock off
+```
+
+`deadlock off` is there because a shop that stopped is no mistake of its own here. We only ask about the job.
+
+<div className="story">
+
+```text
+✗ "every order gets its job" fails after 2 steps:
+  0. initial state: order_saved = false, job_saved = false, Shop is at start, Shop crashed = false
+  1. Shop ran step start: order_saved = true, Shop is at make_job
+  2. Shop crashes: Shop crashed = true
+  from here, the condition can never become true again
+```
+
+</div>
+
+The order is there, but no job. It is the same mistake once more: two steps, and a crash between them. And the same fix helps: save the order and the job in one transaction. If your queue is somewhere else, save the job in a table beside the orders, and let a small program carry it from there to the queue. This table is often called an **outbox**.
+
+## Check your code
+
+If your worker logs each step, [Qedo can read the log](../connect/logs.mdx) and tell you whether a star was given twice.
+
+[Generated tests](../connect/generate-tests.mdx) can finish the same job two times. As in [Don’t charge twice](charge-twice.mdx#check-your-code), the second time does nothing and is no mistake.
+
+## Try it yourself
+
+1. In the second model, take away the action `PutBack`. Which rule fails now?
+2. In the last model, delete the line `then make_job`. What does that stand for?
+
+<details>
+<summary>Answers</summary>
+
+1. “no lost star”. If the worker crashes after it took the job, the job stays taken for ever.
+2. The order and the job are saved in one step, as in a transaction. Now the rule holds.
+
+</details>
+
+## Next
+
+[Change a database while it runs](new-column.mdx): what to do when old and new programs work side by side.

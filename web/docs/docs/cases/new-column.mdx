@@ -1,0 +1,249 @@
+---
+slug: /cases/new-column
+sidebar_label: 5. Change a running database
+---
+
+# Change a database while it runs
+
+**Use this when** you rename a column, split a table or move data to a new place, and your website must not stop for it.
+
+**You get** a plan in small steps, and you know which of them you can still undo.
+
+## What happened
+
+A team renames a column. They copy all names into the new column, and then they update their servers one after another. That takes ten minutes. In these ten minutes, some people change their name, and later their old name is back.
+
+## Make a model of it
+
+```qedo title="new-column.qed"
+model "A new column"
+
+type Version = OldOnly | NewOnly
+
+var old_column: 0..2 = 0
+var new_column: 0..2 = 0
+var latest: 0..2 = 0
+var copied: bool = false
+
+actor Server count 2:
+    var runs: Version = OldOnly
+
+    action Rename:
+        pick name from 1..2
+        latest = name
+        if runs == OldOnly:
+            old_column = name
+        else:
+            new_column = name
+
+    action Update:
+        when runs == OldOnly and copied
+        runs = NewOnly
+
+action Copy:
+    when not copied
+    new_column = old_column
+    copied = true
+
+def shown(s: Server) = old_column if s.runs == OldOnly else new_column
+
+expect "every server shows the latest name": always (all s in Server: shown(s) == latest)
+expect "all servers can be updated": possible (all s in Server: s.runs == NewOnly)
+```
+
+- `latest` is the name that a person typed in last. The program doesn’t have it. It is only there so that the rule can compare.
+- `pick name from 1..2` chooses any new name. We only number them.
+- `def shown` says what a person sees who asks this server.
+
+<div className="story">
+
+```text
+✗ "every server shows the latest name" fails after 3 steps:
+  0. initial state: old_column = 0, new_column = 0, latest = 0, copied = false, Server[1].runs = OldOnly, Server[2].runs = OldOnly
+  1. Copy: copied = true
+  2. Server[1].Rename: old_column = 1, latest = 1
+  3. Server[1].Update: Server[1].runs = NewOnly
+```
+
+</div>
+
+After the copy, an old server still wrote to the old column. The new servers never look there.
+
+It isn’t enough to copy later either. While old and new servers run side by side, each needs what the other writes.
+
+## Write both
+
+So first bring a version that writes to both columns, and copy when **all** servers do that:
+
+```qedo title="new-column.qed" {3,16-19,21-27,30}
+model "A new column"
+
+type Version = OldOnly | WriteBoth | NewOnly
+
+var old_column: 0..2 = 0
+var new_column: 0..2 = 0
+var latest: 0..2 = 0
+var copied: bool = false
+
+actor Server count 2:
+    var runs: Version = OldOnly
+
+    action Rename:
+        pick name from 1..2
+        latest = name
+        if runs != NewOnly:
+            old_column = name
+        if runs != OldOnly:
+            new_column = name
+
+    action UpdateToWriteBoth:
+        when runs == OldOnly
+        runs = WriteBoth
+
+    action UpdateToNewOnly:
+        when runs == WriteBoth and copied
+        runs = NewOnly
+
+action Copy:
+    when not copied and (all s in Server: s.runs == WriteBoth)
+    new_column = old_column
+    copied = true
+
+def shown(s: Server) = new_column if s.runs == NewOnly else old_column
+
+expect "every server shows the latest name": always (all s in Server: shown(s) == latest)
+expect "all servers can be updated": possible (all s in Server: s.runs == NewOnly)
+```
+
+<div className="story">
+
+```text
+✗ "every server shows the latest name" fails after 5 steps:
+  0. initial state: old_column = 0, new_column = 0, latest = 0, copied = false, Server[1].runs = OldOnly, Server[2].runs = OldOnly
+  1. Server[1].UpdateToWriteBoth: Server[1].runs = WriteBoth
+  2. Server[2].UpdateToWriteBoth: Server[2].runs = WriteBoth
+  3. Copy: copied = true
+  4. Server[1].UpdateToNewOnly: Server[1].runs = NewOnly
+  5. Server[1].Rename: new_column = 1, latest = 1
+```
+
+</div>
+
+Now the first server that only writes the new column makes trouble. The other one still reads the old column.
+
+## The fix: one small step at a time
+
+There must be a version in between. It already **reads** the new column, but still **writes** both:
+
+```qedo title="new-column.qed" {3,25-31,38}
+model "A new column"
+
+type Version = OldOnly | WriteBoth | ReadNew | NewOnly
+
+var old_column: 0..2 = 0
+var new_column: 0..2 = 0
+var latest: 0..2 = 0
+var copied: bool = false
+
+actor Server count 2:
+    var runs: Version = OldOnly
+
+    action Rename:
+        pick name from 1..2
+        latest = name
+        if runs != NewOnly:
+            old_column = name
+        if runs != OldOnly:
+            new_column = name
+
+    action UpdateToWriteBoth:
+        when runs == OldOnly
+        runs = WriteBoth
+
+    action UpdateToReadNew:
+        when runs == WriteBoth and copied
+        runs = ReadNew
+
+    action UpdateToNewOnly:
+        when runs == ReadNew and (all s in Server: s.runs in {ReadNew, NewOnly})
+        runs = NewOnly
+
+action Copy:
+    when not copied and (all s in Server: s.runs == WriteBoth)
+    new_column = old_column
+    copied = true
+
+def shown(s: Server) = new_column if s.runs in {ReadNew, NewOnly} else old_column
+
+expect "every server shows the latest name": always (all s in Server: shown(s) == latest)
+expect "all servers can be updated": possible (all s in Server: s.runs == NewOnly)
+```
+
+<div className="story">
+
+```text
+✓ "every server shows the latest name" holds
+```
+
+</div>
+
+A server stops writing the old column only when nobody reads it any more.
+
+## In your code
+
+| Step                                               | Wait until                                       | Can you go back?                                         |
+| -------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------- |
+| 1. Add the new column, empty.                      |                                                  | Yes                                                      |
+| 2. Update to `WriteBoth`.                          | the column is there                              | Yes, until you copy. After that, you have to copy again. |
+| 3. Copy the old column to the new one.             | **every** server writes both                     | Yes                                                      |
+| 4. Compare both columns, then update to `ReadNew`. | the copy is finished, and there is no difference | Yes, to `WriteBoth`                                      |
+| 5. Update to `NewOnly`.                            | **every** server reads the new column            | Only to `ReadNew`. The old column is out of date now.    |
+| 6. Delete the old column.                          | **every** server runs `NewOnly`                  | No                                                       |
+
+Copy inside the database, and in small parts, so that nobody waits long:
+
+```sql
+UPDATE people SET new_name = old_name WHERE id BETWEEN 1 AND 1000;
+```
+
+- **Don’t read the names into a script and write them back.** Somebody can change a name in between, and your script then writes the old one over it.
+- **Don’t copy only the empty ones.** While `OldOnly` and `WriteBoth` run side by side, a name can be in the new column already and be out of date.
+- **Write both columns in one `UPDATE`,** so that never only one of them changes.
+- **Not only servers count.** Night jobs, scripts and reports read and write too. So does an old app on somebody’s phone, if it talks to the database without a server.
+
+## Check your code
+
+Here the plan is what matters, and the model checks the plan. Write your own versions into it before you start. During the change, step 4 is your test on the real data:
+
+```sql
+SELECT count(*) FROM people WHERE new_name IS DISTINCT FROM old_name;
+```
+
+It must say 0. (This is for PostgreSQL.)
+
+## Try it yourself
+
+1. In the last model, let `Copy` run at any time: delete `and (all s in Server: s.runs == WriteBoth)`. What happens?
+2. Somebody is in a hurry, and updates a server to `NewOnly` while another one still runs `WriteBoth`. Delete the condition that forbids this. How many steps does the mistake need?
+3. Add an action to `Server` that goes back from `ReadNew` to `WriteBoth` at any time. When is that dangerous?
+
+<details>
+<summary>Answers</summary>
+
+1. The rule fails. A server that still runs `OldOnly` writes a name after the copy, and the new column misses it.
+2. The condition is `and (all s in Server: s.runs in {ReadNew, NewOnly})`. Without it, the rule fails after 6 steps.
+3. When another server already runs `NewOnly`. It doesn’t write the old column any more, and the server that went back reads just that one.
+
+   ```qedo
+   action GoBack:
+       when runs == ReadNew
+       runs = WriteBoth
+   ```
+
+   With `and (all s in Server: s.runs != NewOnly)` in its `when`, it is safe.
+
+</details>
+
+## Next
+
+These were the practical cases. [Which problem do you have?](which.md) lists more, with the place to look.
