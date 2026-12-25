@@ -556,13 +556,30 @@ pub fn value_at<'m>(env: &Env, m: &'m BTreeMap<Value, Value>, i: &Value) -> Opti
     })
 }
 
-/// The weight of `v` in `weights`: that of a value that is `==` to it, or 1.
-pub fn weight(env: &Env, weights: &BTreeMap<Value, Value>, v: &Value) -> f64 {
-    // A copy among the weights also stands for its element.
-    let equal = || weights.iter().find(|(k, _)| values_eq(env, k, v));
-    match value_at(env, weights, v).or_else(|| Some(equal()?.1)) {
-        Some(Value::Int(n)) => *n as f64,
-        _ => 1.0,
+/// The weights of a `pick`.
+pub struct Weights<'a> {
+    of: &'a BTreeMap<Value, Value>,
+    /// The weights of copies of an `actor A in S`, by their elements of `S`.
+    of_elements: BTreeMap<Value, &'a Value>,
+}
+
+impl<'a> Weights<'a> {
+    pub fn new(env: &Env, of: &'a BTreeMap<Value, Value>) -> Weights<'a> {
+        let element = |(k, w)| match k {
+            &Value::Actor(a, c) => Some((env.key(a, c)?, w)),
+            _ => None,
+        };
+        let of_elements = of.iter().filter_map(element).collect();
+        Weights { of, of_elements }
+    }
+
+    /// The weight of a value that is `==` to `v`, or 1.
+    pub fn get(&self, env: &Env, v: &Value) -> f64 {
+        let weight = value_at(env, self.of, v);
+        match weight.or_else(|| self.of_elements.get(v).copied()) {
+            Some(Value::Int(n)) => *n as f64,
+            _ => 1.0,
+        }
     }
 }
 

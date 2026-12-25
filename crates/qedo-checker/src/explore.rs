@@ -3355,10 +3355,16 @@ mod simulation_tests {
         assert!(ex.limits.runs.is_some_and(|n| n < 100));
     }
 
+    fn simulated(src: &str) -> Model {
+        let mut m = model(src);
+        m.settings.engine = Engine::Simulate;
+        m
+    }
+
     /// How many of 4,000 simulated runs of `src` start with a step to each
     /// value of the first variable.
     fn first_steps(src: &str) -> std::collections::BTreeMap<i64, usize> {
-        let m = model(src);
+        let m = simulated(src);
         let init = initial_states(&m).unwrap();
         let starts: Vec<State> = init.iter().map(|s| State::from(s.as_slice())).collect();
         let b = Builder::new(&m, init);
@@ -3466,7 +3472,7 @@ mod simulation_tests {
                     "type Name = ana | ben\nactor B in Name:\n    var y: 0..1 = 0\nactor A in B:\n    var y: 0..1 = 0\nactor D in B:\n    var y: 0..1 = 0\nvar x: 0..9 = 0\naction Go:\n    pick v from {{{value}, {other}}} weighted {{{key}: 3}}\n    x = 1\nexpect \"same\": always {value} == {key}\n"
                 );
                 let last = |src: &str| {
-                    let m = model(src);
+                    let m = simulated(src);
                     let state = initial_states(&m).unwrap().remove(0);
                     let mut out = vec![];
                     let go = m.units.iter().position(|u| u.owner.is_none()).unwrap();
@@ -3515,7 +3521,7 @@ mod simulation_tests {
 
     /// The shares of the steps of the first unit, after it took `n` steps.
     fn shares_after(n: usize, src: &str) -> Vec<f64> {
-        let m = model(src);
+        let m = simulated(src);
         let mut state = initial_states(&m).unwrap().remove(0);
         for _ in 0..n {
             let Some(crate::exec::Outcome::Next { state: next, .. }) =

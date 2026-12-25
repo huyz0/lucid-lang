@@ -965,11 +965,15 @@ impl Run<'_> {
                         Ok(v) => v,
                         Err(e) => return self.error(e),
                     };
-                    let weights = match weights {
-                        Some(E {
-                            k: K::Lit(Value::Map(weights)),
-                            ..
-                        }) => Some(weights),
+                    // Only a simulation looks at the shares.
+                    let weights = match (weights, self.m.settings.engine) {
+                        (
+                            Some(E {
+                                k: K::Lit(Value::Map(of)),
+                                ..
+                            }),
+                            Engine::Simulate,
+                        ) => Some(eval::Weights::new(&env(self, st!(w)), of)),
                         _ => None,
                     };
                     let first = self.out.len();
@@ -989,8 +993,9 @@ impl Run<'_> {
                         } else {
                             w.fork()
                         };
-                        let weight =
-                            weights.map(|weights| eval::weight(&env(self, st!(w2)), weights, &v));
+                        let weight = weights
+                            .as_ref()
+                            .map(|weights| weights.get(&env(self, st!(w2)), &v));
                         set_local(&mut w2.frame, *l, v);
                         let start = self.out.len();
                         self.exec(pc + 1, w2);

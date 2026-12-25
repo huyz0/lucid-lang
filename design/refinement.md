@@ -157,7 +157,8 @@ that can be `none`, or to a part of a value from a constant set. A `case` for a 
 for each field.
 
 Check the simpler model on its own first. A step that is an error there may
-count as one of its steps here.
+count as one of its steps here. The weights of a `pick` there have no meaning
+here, so a mistake in them shows only in that check.
 
 It cannot have channels, timers, pools, `use` or its own `refines`, and an actor
 that may crash cannot have variables or a process. If a loop ends in a `match`
