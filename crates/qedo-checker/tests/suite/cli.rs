@@ -113,7 +113,7 @@ fn check_on_disk_and_resume() {
     ]);
     assert_eq!(code, 3, "{out}");
     assert!(
-        out.contains("resumed from a checkpoint") && !out.contains("time limit"),
+        out.contains("started over, because") && !out.contains("time limit"),
         "{out}"
     );
     let (code, _, err) = qedo(&["check", "--disk", d, "--resume", "tests/cases/actions.qed"]);

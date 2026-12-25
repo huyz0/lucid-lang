@@ -77,7 +77,7 @@ pub(super) fn list() -> Value {
             json!({
                 "path": path,
                 "source": source,
-                "time_limit": count("Stop exploring after this many seconds and report what was found. 60 if left out. The step in progress is finished first, and rules about whole runs are then checked on that part, so the answer can take longer."),
+                "time_limit": count("Stop exploring after this many seconds and report what was found. 60 if left out. Rules about whole runs are then checked on that part, so the answer can take longer."),
                 "max_states": count("Stop after this many states, instead of the model's own limit"),
                 "simulate": count("Follow this many random runs instead of every state. For models that are too large: a pass proves nothing."),
                 "seed": {"type": "integer", "minimum": 0, "description": "Picks the random runs of `simulate`"},

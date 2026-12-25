@@ -6,8 +6,8 @@
 use crate::checkpoint::{In, Out};
 use crate::column::{Column, Plain};
 use crate::eval::{self, as_bool, eval, Env, EvalError};
-use crate::exec::Step;
-use crate::fxhash::FxHashMap;
+use crate::exec::{Patience, Step};
+use crate::fxhash::{FxHashMap, FxHashSet};
 use crate::ir::*;
 use crate::reduce::Plan;
 use crate::store::StateStore;
@@ -29,7 +29,7 @@ pub const STUTTER: u32 = u32::MAX;
 /// builder makes it the second kind it knows.
 pub(crate) const STAY_EVENTS: u32 = 1;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(C)]
 pub struct Edge {
     pub to: u32,
@@ -40,6 +40,26 @@ pub struct Edge {
 
 // SAFETY: three numbers in a fixed order.
 unsafe impl Plain for Edge {}
+
+/// Tells the steps of one state apart. Looking through them is fastest while
+/// they are few.
+#[derive(Default)]
+struct Distinct(FxHashSet<Edge>);
+
+impl Distinct {
+    const FEW: usize = 64;
+
+    /// Whether `e` is not among the steps `so_far`, to which it is then added.
+    fn is_new(&mut self, so_far: &[Edge], e: Edge) -> bool {
+        if so_far.len() < Self::FEW {
+            return !so_far.contains(&e);
+        }
+        if self.0.is_empty() {
+            self.0.extend(so_far);
+        }
+        self.0.insert(e)
+    }
+}
 
 /// The files of a graph on disk, besides those of its states: how each state
 /// was found, the steps, and where the steps of each state start.
@@ -601,8 +621,9 @@ pub struct Options {
     pub workers: usize,
     /// Called after each batch of states with the numbers so far.
     pub progress: Option<ProgressFn>,
-    /// Asked often: before each state, or with `disk` after each batch. `true`
-    /// stops the exploration (a time limit), and it must stay so.
+    /// Asked often: before each state, and between the choices of a step that
+    /// has many. `true` stops the exploration (a time limit), and it must stay
+    /// so. A state whose steps are not all known by then counts as not explored.
     pub stop: Option<StopFn>,
     /// Settings that replace the model's own (from the command line).
     pub engine: Option<Engine>,
@@ -827,6 +848,7 @@ impl Bufs {
         let mut end = 0;
         for (j, x) in xs.iter_mut().enumerate() {
             let start = end;
+            let mut distinct = Distinct::default();
             for k in x.succs.clone() {
                 let mut edge = self.succs[k];
                 if edge.to == u32::MAX {
@@ -837,7 +859,7 @@ impl Bufs {
                     }
                 }
                 self.fired[edge.unit as usize] += 1;
-                if !self.succs[start..end].contains(&edge) {
+                if distinct.is_new(&self.succs[start..end], edge) {
                     self.succs[end] = edge;
                     end += 1;
                 }
@@ -846,6 +868,29 @@ impl Bufs {
         }
         debug_assert_eq!(ids.len(), 0);
         self.prepared = true;
+    }
+
+    /// How much was found so far, for [`Bufs::back_to`].
+    fn mark(&self) -> [usize; 6] {
+        [
+            self.bytes.len(),
+            self.succs.len(),
+            self.shares.len(),
+            self.unresolved.len(),
+            self.pending.len(),
+            self.step_hits.len(),
+        ]
+    }
+
+    /// Forgets the steps found after the mark.
+    fn back_to(&mut self, mark: [usize; 6]) {
+        let [bytes, succs, shares, unresolved, pending, step_hits] = mark;
+        self.bytes.truncate(bytes);
+        self.succs.truncate(succs);
+        self.shares.truncate(shares);
+        self.unresolved.truncate(unresolved);
+        self.pending.truncate(pending);
+        self.step_hits.truncate(step_hits);
     }
 
     fn clear(&mut self) {
@@ -1023,7 +1068,7 @@ struct Ctx<'a> {
     shares: bool,
     /// Out of time: only evaluate, do not expand.
     stopped: AtomicBool,
-    /// Says whether the time is up, if that may happen between two states.
+    /// Says whether the time is up.
     stop: Option<&'a StopFn>,
     /// Which steps to follow first, when the others may wait.
     plan: Option<&'a Plan>,
@@ -1134,10 +1179,19 @@ fn expand_state(
         }
     }
     debug_assert!(outs.is_empty());
+    let out_of_time = || cx.out_of_time();
+    let patience = Patience::new(&out_of_time);
+    let before = b.mark();
     // The steps of each unit, if some of them may wait.
     let mut waiting: Vec<Vec<Step>> = Vec::new();
     for u in 0..m.units.len() {
-        crate::exec::steps(m, s, u, outs);
+        // A unit without steps can take long to find that out.
+        if !patience.ends() {
+            crate::exec::steps(m, s, u, &patience, outs);
+        }
+        if patience.gave_up.get() {
+            break;
+        }
         for o in outs.iter() {
             if !matches!(o, Step::Next { .. })
                 && m.units[u].fairness != Fairness::Unfair
@@ -1160,17 +1214,23 @@ fn expand_state(
             waiting.push(std::mem::take(outs));
         } else {
             for o in outs.drain(..) {
+                if patience.ends() {
+                    break;
+                }
                 add_step(m, s, parent, u, o, cx, b);
             }
         }
     }
-    if let Some(plan) = cx.plan {
+    if let (Some(plan), false) = (cx.plan, patience.gave_up.get()) {
         if let Some(chosen) = plan.choose(m, s, &waiting) {
             // The others may only wait if one of these steps leads to a state
             // that comes later, and so on: they are taken there at the latest.
             let mut later = false;
             for (u, steps) in waiting.iter_mut().enumerate().filter(|&(u, _)| chosen[u]) {
                 for o in steps.drain(..) {
+                    if patience.ends() {
+                        break;
+                    }
                     later |= add_step(m, s, parent, u, o, cx, b).is_none_or(|to| to > i);
                 }
             }
@@ -1180,9 +1240,19 @@ fn expand_state(
         }
         for (u, steps) in waiting.into_iter().enumerate() {
             for o in steps {
+                if patience.ends() {
+                    break;
+                }
                 add_step(m, s, parent, u, o, cx, b);
             }
         }
+    }
+    if patience.gave_up.get() {
+        // Some steps are missing, so none count. What the state itself says does.
+        outs.clear();
+        b.back_to(before);
+        x.expand = Expand::Stopped;
+        return x;
     }
     // Whether a state with no steps is a proper end (only asked about
     // states with no steps; errors and `deadlock off` are handled later).
@@ -1529,6 +1599,7 @@ impl<'m> Builder<'m> {
                 self.g.edges.extend_from_slice(&b.succs[x.succs]);
             }
         } else {
+            let mut distinct = Distinct::default();
             for k in x.succs {
                 let mut e = b.succs[k];
                 self.fired[e.unit as usize] += 1;
@@ -1553,12 +1624,8 @@ impl<'m> Builder<'m> {
                         self.g.parent.push([i, e.unit, e.ev]);
                     }
                 }
-                if !self
-                    .g
-                    .edges
-                    .slice(first_edge..self.g.edges.len())
-                    .contains(&e)
-                {
+                let so_far = self.g.edges.slice(first_edge..self.g.edges.len());
+                if distinct.is_new(so_far, e) {
                     self.g.edges.push(e);
                     steps += 1;
                 }
@@ -1938,10 +2005,7 @@ pub fn explore_with(
         let mut cx = b.ctx(stopped);
         // Choosing steps asks whether they lead to states known already.
         cx.lookup = workers > 1 || cx.plan.is_some();
-        // A checkpoint needs every state before it to be expanded.
-        if opts.disk.is_none() {
-            cx.stop = opts.stop.as_ref();
-        }
+        cx.stop = opts.stop.as_ref();
         let g = &b.g;
         const RUN: usize = 32;
         let n = (i..batch_end).len().div_ceil(RUN);
@@ -1954,6 +2018,11 @@ pub fn explore_with(
             expand_run(m, g, range, &cx, bufs, |x| xs.push(x));
         });
         let cut = !stopped && cx.stopped.into_inner();
+        if cut && opts.disk.is_some() {
+            // A checkpoint needs every state before it to be expanded, and no
+            // other. The rest of the batch is done again, now or by a later run.
+            drop_after_cut(runs);
+        }
         let numbered = if workers > 1 {
             b.number_new(runs, &mut pool)
         } else {
@@ -2036,6 +2105,22 @@ pub fn explore_with(
         ex.notes.splice(0..0, c.notes);
     }
     Ok((ex, early))
+}
+
+/// Leaves only what was found before the first state that was not expanded for
+/// lack of time.
+fn drop_after_cut(runs: &mut [(Bufs, Vec<Expansion>)]) {
+    let mut cut = false;
+    for (bufs, xs) in runs {
+        if cut {
+            bufs.clear();
+            xs.clear();
+        } else if let Some(at) = xs.iter().position(|x| x.expand == Expand::Stopped) {
+            // One worker took the run in order, so nothing after it has steps.
+            xs.truncate(at);
+            cut = true;
+        }
+    }
 }
 
 /// Writing checkpoints for [`explore_with`].
@@ -3476,7 +3561,7 @@ mod simulation_tests {
                     let state = initial_states(&m).unwrap().remove(0);
                     let mut out = vec![];
                     let go = m.units.iter().position(|u| u.owner.is_none()).unwrap();
-                    crate::exec::steps(&m, &state, go, &mut out);
+                    crate::exec::steps(&m, &state, go, &Patience::new(&|| false), &mut out);
                     let shares: Vec<f64> = out
                         .iter()
                         .map(|s| match s {
@@ -3532,7 +3617,7 @@ mod simulation_tests {
             state = next;
         }
         let mut out = vec![];
-        crate::exec::steps(&m, &state, 0, &mut out);
+        crate::exec::steps(&m, &state, 0, &Patience::new(&|| false), &mut out);
         out.iter()
             .map(|s| match s {
                 Step::Next { share, .. } => *share,
@@ -3559,5 +3644,143 @@ mod simulation_tests {
         assert_eq!(place(0.0, &[1.0, 3.0]), 0);
         assert_eq!(place(0.25, &[1.0, 3.0]), 1);
         assert_eq!(place(1.0, &[1.0, 3.0]), 1);
+    }
+}
+
+#[cfg(test)]
+mod patience_tests {
+    use super::*;
+
+    /// How often a search asks whether to stop, and what it finds if the
+    /// answer is yes from question `n`.
+    fn search(src: &str, n: usize) -> (usize, Exploration) {
+        search_with(src, n, false)
+    }
+
+    fn search_with(src: &str, n: usize, skip: bool) -> (usize, Exploration) {
+        let parsed = qedo_core::parse(src);
+        assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics);
+        let mut m = crate::compile::compile(src, &parsed.model).expect("compiles");
+        m[0].settings.skip_orders = skip;
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = asked.clone();
+        let opts = Options {
+            stop: Some(Arc::new(move || {
+                count.fetch_add(1, Ordering::Relaxed) + 1 >= n
+            })),
+            all_steps: !skip,
+            ..Options::default()
+        };
+        let init = initial_states(&m[0]).unwrap();
+        let (ex, _) = explore_with(&m[0], init, &opts).unwrap();
+        (asked.load(Ordering::Relaxed), ex)
+    }
+
+    #[test]
+    fn long_steps_ask_whether_to_stop() {
+        // One question before each state, and one for each 65
+        // actions and choices in it.
+        for (model, states, asks) in [
+            ("action go(a: 0..62):\n    when a > 99\n", 1, 1),
+            ("action go(a: 0..63):\n    when a > 99\n", 1, 2),
+            ("action go(a: 0..99, b: 0..99):\n    when a > 99\n", 1, 1 + 10100 / 65),
+            (
+                "action go:\n    for a in 0..9999:\n        assert a < 10000\n    when x > 0\n",
+                1,
+                1 + 10001 / 65,
+            ),
+            // The choices of `go`, a step for each, those of the monitor for each,
+            // and the results for the graph.
+            (
+                "action go(a: 0..99):\n    x = 0\nmonitor \"M\":\n    on go:\n        pick b from 0..9\n        when b > 9\n",
+                1,
+                1 + (100 + 100 + 100 + 1000 + 100) / 65,
+            ),
+            // The second monitor runs for each choice of the first.
+            (
+                "action go:\n    x = 0\nmonitor \"M\":\n    var s: 0..9999 = 0\n    on go:\n        pick b from 0..9999\n        s = b\nmonitor \"N\":\n    var t: 0..9 = 0\n    on go:\n        assert t > 0\n",
+                1,
+                1 + (1 + 1 + 10000 + 10000) / 65,
+            ),
+            // Four of seven messages, in every order. One question between the
+            // two states.
+            (
+                "type M = D(n: 0..6)\nchannel net: M max 7 (reorder)\nactor A:\n    process:\n        for i in 0..6:\n            send D(n: i) on net\n        then work\n        receive D(n: a) from net\n        receive D(n: b) from net\n        receive D(n: c) from net\n        receive D(n: d) from net\n        when a > 6\n",
+                2,
+                2 + 1 + (7 + 7 * 6 + 7 * 6 * 5 + 7 * 6 * 5 * 4) / 65,
+            ),
+            // From each of 100 states, a step to one of 100 others, which have
+            // as many choices and as many results. One question between them.
+            (
+                "actor A (may crash, restart resetting v):\n    var v: 0..99 = any\n",
+                200,
+                200 + 100 * 3 + 1,
+            ),
+            (
+                "actor A pool 1:\n    var v: 0..99 = any\n    process:\n        when true\naction go:\n    spawn A()\n",
+                200,
+                200 + 100 * 3 + 1,
+            ),
+        ] {
+            let model = format!("var x: 0..9 = 0\n{model}");
+            let (asked, ex) = search(&model, usize::MAX);
+            assert_eq!((ex.graph.states.len(), asked), (states, asks), "{model}");
+            assert!(!ex.limits.time);
+        }
+    }
+
+    #[test]
+    fn asks_too_when_orders_are_skipped() {
+        let go = "var x: 0..3 = 0\naction go(a: 0..999):\n    when x == 0\n    x = 1 + a mod 3\n";
+        let turn = "var y: 0..1 = 0\naction turn:\n    when y == 0\n    y = 1\n";
+        // The choices of `go` and, once, as many results: alone, and with
+        // `turn`, which waits in the first state. One question for each
+        // round of new states.
+        let first = 2000 / 65;
+        let later = 1000 / 65;
+        for (model, states, asks) in [
+            (go.to_string(), 4, 4 + first + 3 * later + 1),
+            (format!("{go}{turn}"), 7, 7 + first + 6 * later + 2),
+        ] {
+            let (asked, ex) = search_with(&model, usize::MAX, true);
+            assert_eq!((ex.graph.states.len(), asked), (states, asks), "{model}");
+        }
+    }
+
+    #[test]
+    fn a_cut_step_leaves_nothing() {
+        let model = "var x: 0..9 = 0
+action fine:
+    x = 1
+action go(a: 0..99):
+    when a > 50
+    x = a mod 10
+    assert a < 90
+expect \"small\": always x - was x < 9
+expect \"start\": possible x == 0
+";
+        // Before the state, among the choices of `go`, and among its results.
+        for n in 1..=3 {
+            let (_, ex) = search(model, n);
+            assert!(ex.limits.time && ex.deadlock.is_none(), "{n}");
+            assert!(ex.runtime_error.is_none() && ex.fired == [0, 0], "{n}");
+            assert_eq!((ex.graph.states.len(), ex.graph.edges.len()), (1, 0));
+            assert_eq!(ex.graph.expanded, [false]);
+        }
+        let (_, ex) = search(model, usize::MAX);
+        assert_eq!(ex.graph.states.len(), 10);
+        assert!(ex.runtime_error.is_some() && ex.fired[1] > 0);
+    }
+
+    #[test]
+    fn equal_steps_are_kept_once_however_many_there_are() {
+        // 200 results, each 10 times.
+        let model =
+            "var x: 0..199 = 0\naction go(a: 0..1999):\n    when x == 0\n    x = a mod 200\n";
+        let (_, ex) = search(model, usize::MAX);
+        let from_first = ex.graph.out(0);
+        assert_eq!((from_first.len(), ex.fired[0]), (200, 2000));
+        let to: Vec<u32> = from_first.iter().map(|e| e.to).collect();
+        assert_eq!(to, (0..200).collect::<Vec<_>>());
     }
 }

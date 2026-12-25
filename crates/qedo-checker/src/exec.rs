@@ -248,6 +248,7 @@ struct Run<'a> {
     events: &'a [Event],
     int_bound: (i64, i64),
     only: Option<Only<'a>>,
+    patience: Option<&'a Patience<'a>>,
 }
 
 /// Which values a `pick` takes, when that is fewer than all.
@@ -259,6 +260,45 @@ pub struct Only<'a> {
     pub more: &'a dyn Fn(usize) -> bool,
 }
 
+/// Says between the choices of a step whether to give up. Then the steps found
+/// for the state are not all there are, and some may be wrong.
+pub(crate) struct Patience<'a> {
+    stop: &'a dyn Fn() -> bool,
+    /// How many choices go by without a question.
+    left: Cell<u32>,
+    pub gave_up: Cell<bool>,
+}
+
+impl<'a> Patience<'a> {
+    /// Asking costs about as much as a small choice, so most do not.
+    const EVERY: u32 = 64;
+
+    pub fn new(stop: &'a dyn Fn() -> bool) -> Self {
+        Patience {
+            stop,
+            left: Cell::new(Self::EVERY),
+            gave_up: Cell::new(false),
+        }
+    }
+
+    /// Counts one more choice. Once true, it stays so.
+    pub fn ends(&self) -> bool {
+        let left = self.left.get();
+        if left > 0 {
+            self.left.set(left - 1);
+            return false;
+        }
+        if !self.gave_up.get() {
+            if !(self.stop)() {
+                self.left.set(Self::EVERY);
+                return false;
+            }
+            self.gave_up.set(true);
+        }
+        true
+    }
+}
+
 /// What a step may do that differs between those who ask for it.
 #[derive(Clone, Copy)]
 struct Bounds<'a> {
@@ -267,6 +307,7 @@ struct Bounds<'a> {
     /// there are none.
     args: &'a [Value],
     only: Option<Only<'a>>,
+    patience: Option<&'a Patience<'a>>,
 }
 
 impl Bounds<'_> {
@@ -275,7 +316,12 @@ impl Bounds<'_> {
             int: m.settings.int_bound,
             args: &[],
             only: None,
+            patience: None,
         }
+    }
+
+    fn ends(&self) -> bool {
+        self.patience.is_some_and(Patience::ends)
     }
 }
 
@@ -403,6 +449,7 @@ pub(crate) fn can_step(env: &Env, pat: &EventPat, frame: &mut Vec<Value>) -> R<b
         int: int_bound,
         args: &[],
         only: None,
+        patience: None,
     };
     let env = &Env {
         m: env.m,
@@ -436,9 +483,20 @@ pub(crate) fn can_step(env: &Env, pat: &EventPat, frame: &mut Vec<Value>) -> R<b
     Ok(false)
 }
 
-/// [`successors`], as changes to `state`, appended to `out`.
-pub(crate) fn steps(m: &Model, state: &[Value], u: usize, out: &mut Vec<Step>) {
-    bounded_steps(m, state, u, Bounds::new(m), out);
+/// [`successors`], as changes to `state`, appended to `out`, unless the
+/// `patience` ends.
+pub(crate) fn steps(
+    m: &Model,
+    state: &[Value],
+    u: usize,
+    patience: &Patience,
+    out: &mut Vec<Step>,
+) {
+    let bounds = Bounds {
+        patience: Some(patience),
+        ..Bounds::new(m)
+    };
+    bounded_steps(m, state, u, bounds, out);
 }
 
 fn bounded_steps(m: &Model, state: &[Value], u: usize, bounds: Bounds, out: &mut Vec<Step>) {
@@ -446,7 +504,10 @@ fn bounded_steps(m: &Model, state: &[Value], u: usize, bounds: Bounds, out: &mut
     unit_steps(m, state, u, bounds, out);
     if !m.monitors.is_empty() {
         for step in out.split_off(first) {
-            run_monitors(m, state, step, out);
+            if bounds.ends() {
+                return;
+            }
+            run_monitors(m, state, step, bounds.patience, out);
         }
     }
 }
@@ -490,6 +551,7 @@ fn unit_steps(m: &Model, state: &[Value], u: usize, bounds: Bounds, out: &mut Ve
                 events: &[],
                 int_bound: bounds.int,
                 only: bounds.only,
+                patience: bounds.patience,
             };
             let mut frame = new_frame(p.frame);
             for (ins, v) in p.code.iter().zip(bounds.args) {
@@ -588,6 +650,9 @@ fn unit_steps(m: &Model, state: &[Value], u: usize, bounds: Bounds, out: &mut Ve
                 let mut next = Vec::new();
                 for st in &states {
                     for v in &choices {
+                        if bounds.ends() {
+                            return;
+                        }
                         let mut st2 = st.clone();
                         put(&mut st2, actor.slot(c, var), v.clone());
                         next.push(st2);
@@ -737,6 +802,7 @@ fn process_step(m: &Model, state: &[Value], unit: &Unit, bounds: Bounds, out: &m
         events: &[],
         int_bound: bounds.int,
         only: bounds.only,
+        patience: bounds.patience,
     };
     r.exec(pc, Work::new(state, frame));
     *out = r.out;
@@ -744,7 +810,13 @@ fn process_step(m: &Model, state: &[Value], unit: &Unit, bounds: Bounds, out: &m
 
 /// Runs the monitors' handlers after step `o` and appends every result to
 /// `out`: usually one, more when a handler makes a `pick`.
-fn run_monitors(m: &Model, start: &[Value], o: Step, out: &mut Vec<Step>) {
+fn run_monitors(
+    m: &Model,
+    start: &[Value],
+    o: Step,
+    patience: Option<&Patience>,
+    out: &mut Vec<Step>,
+) {
     let Step::Next {
         changes,
         events,
@@ -777,7 +849,10 @@ fn run_monitors(m: &Model, start: &[Value], o: Step, out: &mut Vec<Step>) {
             }
             let mut next = Vec::with_capacity(alts.len());
             for alt in alts {
-                run_handler(m, start, h, ev, evs, alt, &mut next, out);
+                if patience.is_some_and(Patience::ends) {
+                    return;
+                }
+                run_handler(m, start, h, ev, evs, alt, patience, &mut next, out);
             }
             alts = next;
         }
@@ -808,6 +883,7 @@ fn run_handler(
     ev: &Event,
     evs: &[Event],
     (changes, share): (Vec<Change>, f64),
+    patience: Option<&Patience>,
     next: &mut Vec<(Vec<Change>, f64)>,
     out: &mut Vec<Step>,
 ) {
@@ -842,6 +918,7 @@ fn run_handler(
         events: evs,
         int_bound: m.settings.int_bound,
         only: None,
+        patience,
     };
     let mut w = Work::new(start, frame);
     w.changes = pool::copy_changes(&changes);
@@ -876,6 +953,10 @@ fn scale(steps: &mut [Step], sum: f64) {
 }
 
 impl Run<'_> {
+    fn ends(&self) -> bool {
+        self.patience.is_some_and(Patience::ends)
+    }
+
     fn error(&mut self, e: EvalError) {
         if e.int_bound {
             self.out.push(Step::IntBound);
@@ -988,6 +1069,9 @@ impl Run<'_> {
                         if only.is_some_and(|only| !(only.more)(self.out.len())) {
                             return;
                         }
+                        if self.ends() {
+                            return;
+                        }
                         let mut w2 = if vals.peek().is_none() {
                             std::mem::replace(&mut w, Work::new(&[], Vec::new()))
                         } else {
@@ -1053,6 +1137,9 @@ impl Run<'_> {
                     pc += 1;
                 }
                 I::ForNext { iter, vars, exit } => {
+                    if self.ends() {
+                        return;
+                    }
                     // Keep the remaining list in execution order for process
                     // checkpoints. Forked frames copy only on mutation.
                     let first = match w.frame.get_mut(*iter as usize) {
@@ -1144,10 +1231,11 @@ impl Run<'_> {
                         Ok(c) => c,
                         Err(e) => return self.error(e),
                     };
-                    for (w2, ok) in choices.into_iter().map(|c| (c, true)) {
-                        if ok {
-                            self.exec(pc + 1, w2);
+                    for w2 in choices {
+                        if self.ends() {
+                            return;
                         }
+                        self.exec(pc + 1, w2);
                     }
                     return;
                 }
@@ -1203,6 +1291,9 @@ impl Run<'_> {
             let mut next = Vec::with_capacity(ends.len() * vals.len());
             for w in &ends {
                 for v in &vals {
+                    if self.ends() {
+                        return Ok(vec![]);
+                    }
                     let mut w = w.fork();
                     w.set(actor.slot(c, var), v.clone());
                     next.push(w);
