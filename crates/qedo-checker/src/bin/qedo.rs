@@ -462,7 +462,7 @@ fn verify_cmd(rest: &[String]) -> ExitCode {
         Err(code) => return code,
     };
     let mut all = Vec::new();
-    let mut unread = Vec::new();
+    let mut unread: Option<(&str, events::Unread)> = None;
     for (i, path) in logs.iter().enumerate() {
         let text = match read(path) {
             Ok(t) => t,
@@ -471,7 +471,11 @@ fn verify_cmd(rest: &[String]) -> ExitCode {
         match events::read(i, &text) {
             Ok(log) => {
                 all.extend(log.events);
-                unread.extend(log.unread.into_iter().map(|u| (path, u)));
+                match (&mut unread, log.unread) {
+                    (Some((_, first)), Some(u)) => first.more += u.more + 1,
+                    (none, Some(u)) => *none = Some((path, u)),
+                    (_, None) => {}
+                }
             }
             Err(e) => {
                 eprintln!("{path} line {}: {}", e.line, e.message);
@@ -479,12 +483,12 @@ fn verify_cmd(rest: &[String]) -> ExitCode {
             }
         }
     }
-    if let Some((path, first)) = unread.first() {
+    if let Some((path, first)) = unread {
         let why = match &first.why {
             Some(why) => format!(": {why}"),
             None => String::new(),
         };
-        let more = match unread.len() - 1 {
+        let more = match first.more {
             0 => String::new(),
             n => format!(" ({n} more like it)"),
         };
