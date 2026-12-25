@@ -71,6 +71,7 @@ enum Helper {
     Min,
     Max,
     Elems,
+    Copies,
     Before,
     Sorted,
     First,
@@ -80,12 +81,13 @@ enum Helper {
 }
 
 impl Helper {
-    const ALL: [Helper; 11] = [
+    const ALL: [Helper; 12] = [
         Helper::Abs,
         Helper::Quot,
         Helper::Min,
         Helper::Max,
         Helper::Elems,
+        Helper::Copies,
         Helper::Before,
         Helper::Sorted,
         Helper::First,
@@ -101,6 +103,7 @@ impl Helper {
             Helper::Min => "Min",
             Helper::Max => "Max",
             Helper::Elems => "Elems",
+            Helper::Copies => "Copies",
             Helper::Before => "Before",
             Helper::Sorted => "Sorted",
             Helper::First => "First",
@@ -130,6 +133,11 @@ impl Helper {
                  CHOOSE x \\in {CHOOSE m \\in S: \\A n \\in S: m >= n: S \\in {set}}: TRUE\n"
             }
             Helper::Elems => "Elems(seq) == UNION {{s[i]: i \\in DOMAIN s}: s \\in {seq}}\n",
+            Helper::Copies => {
+                "\\* The members of a bag, each with a number for every time it is there.\n\
+                 Copies(bag) ==\n    \
+                 UNION {UNION {{<<m, i>>: i \\in 1..b[m]}: m \\in DOMAIN b}: b \\in {bag}}\n"
+            }
             Helper::Before => {
                 "Before(a, b) ==\n    \
                  \\E i, j \\in DOMAIN NameOrder:\n        \
@@ -777,6 +785,10 @@ impl<'m> Writer<'m> {
                 out.me = true;
             }
             K::Me => out.me = true,
+            K::Queue(c, _) => {
+                let base = m.channels[*c as usize].base;
+                out.vars.insert(self.slots[base as usize].0);
+            }
             K::Quant { kind, .. } => out.each |= matches!(kind, QuantKind::All | QuantKind::Some),
             // A field of an actor's copy is one of its variables.
             K::Field(_, f) => {

@@ -49,7 +49,8 @@ Spec == Init /\ [][Next]_vars
 \* taken
 taken == \A p \in Node: got[p] \in {0, 3}
 
-\* Left out: "channel": a rule that looks into a channel is not supported yet.
+\* channel
+channel == Len(net_2) = 0
 ===================================================================
 
 ---- names_like_channels.cfg
@@ -58,5 +59,4 @@ CONSTANT none = none
 CHECK_DEADLOCK FALSE
 INVARIANT TypeOK
 INVARIANT taken
-
----- left out: channel: a rule that looks into a channel is not supported yet
+INVARIANT channel

@@ -59,7 +59,7 @@ Checking "Two transfers"
 
 ## A second opinion from TLC
 
-`qedo export --tla model.qed --out tla` writes `model.tla`, a `model.cfg` with the rules that must hold, and one `model_<rule>.cfg` for each `possible` rule and scenario. A sweep gives one numbered module for each combination. Run TLC with `java -cp tla2tools.jar tlc2.TLC -config model.cfg model.tla`. For a `possible` rule, TLC must report its invariant as violated: that run shows how it happens. `always possible`, `next` and `until` cannot be said in TLA+, and `enabled` and rules that look into a channel have no translation yet: such rules are left out, with a line `LEFT OUT` for each. TLC may count more states, because the module remembers the last step for rules that ask about it, and because TLC does not follow `symmetry auto` or `skip orders on`.
+`qedo export --tla model.qed --out tla` writes `model.tla`, a `model.cfg` with the rules that must hold, and one `model_<rule>.cfg` for each `possible` rule and scenario. A sweep gives one numbered module for each combination. Run TLC with `java -cp tla2tools.jar tlc2.TLC -config model.cfg model.tla`. For a `possible` rule, TLC must report its invariant as violated: that run shows how it happens. `always possible`, `next` and `until` cannot be said in TLA+, and `enabled` has no translation yet: such rules are left out, with a line `LEFT OUT` for each. TLC may count more states, because the module remembers the last step for rules that ask about it, and because TLC does not follow `symmetry auto` or `skip orders on`.
 
 ## Following a simpler model
 
@@ -142,7 +142,7 @@ The checker stores every reachable state. The product of all variable ranges is 
 | `a message handler needs from channel` | `on Msg(…) from net:` |
 | `this channel has one queue per actor copy; say which` | `inbox[c]`, `inbox[me]` |
 | `` `to_client` is a channel; use it with send … on or from `` | a step cannot read a channel, but a rule can; in a step, keep a counter |
-| `the messages in net have no order, because the channel is reorder` | `m in net`, `len(net)`, `all m in net: …`, `some`, `count` |
+| `the messages in net have no order, because the channel is reorder` | `m in net`, `len(net)`, `all m in net: …`, `some`, `count`, `sum`, `{m.n for m in net}` |
 | `an actor may have only one process` | merge them, or use actions |
 | `these can never be equal` | a typo or the wrong variable: the two sides have different types, such as `light == 3` |
 | `this case can never match`, `… never carries this message` | the name in the pattern belongs to another type |

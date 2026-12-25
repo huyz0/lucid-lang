@@ -1,0 +1,60 @@
+# Rules look into channels: with and without an order, one queue for each copy,
+# and before and after a step.
+model "Waiting"
+type Site = paris | rome
+type Msg = Data(n: 0..2) | Stop
+
+channel line: Msg max 2
+channel heap: Msg max 2 (reorder, duplicate)
+channel desk per Office: Msg max 1
+channel tray per Office: 0..2 max 2 (reorder)
+channel own per Boss: Msg max 1
+
+var n: 0..2 = 0
+var got: bool = false
+
+def busy(s: Site) = len(tray[s]) > 0 or (some m in desk[s]: m != Stop)
+def Copies(k: 0..2) = count m in heap: m == Data(n: k)
+
+action Send(k: 0..2):
+    when n < 2
+    n += 1
+    send Data(n: k) on heap
+    send Data(n: k) on line
+action Same:
+    when n < 2
+    n += 1
+    send 1 on tray[paris]
+    send Stop on own[Boss]
+
+actor Office in Site:
+    on Data(n: k) from line:
+        send Data(n: k) on desk[me]
+    on k from tray[me]:
+        got = true
+    on _ from desk[me]:
+        got = true
+actor Boss:
+    on m from heap:
+        send m on own[me]
+    on _ from own[me]:
+        got = true
+
+monitor "tray":
+    var most: 0..2 = 0
+    on Same:
+        most = max(most, len(tray[paris]))
+    assert most <= 1, "one at a time"
+
+expect "equal ones count": always Copies(1) < 2
+expect "in order": always (line == [] or first(line) != Data(n: 2) or len(line) < 2)
+expect "no order": always (all a, b in heap: a == b)
+expect "sum": always (sum k in tray[rome]: k) == 0
+expect "each": for each s in Site: always (busy(s) implies n < 3)
+expect "boss": always (own[Boss] == [] or own[Boss] == [Stop] or own[Boss][0].n < 3)
+expect "slowly": always len(heap) <= len(was heap) + 1
+expect "kept": always (all m in was line: m in line or desk[paris] == [m] or desk[rome] == [m])
+expect "values": always ({m.n for m in heap if m != Stop} subset of {0, 1, 2})
+expect "never two": possible (len(line) == 2 and Stop not in heap)
+check:
+    deadlock off
