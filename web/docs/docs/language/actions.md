@@ -207,7 +207,41 @@ The name `f` lasts until the end of the step. If the `pick` stands in an indente
 
 **Watch out:** if there is nothing to pick from, the step can’t happen. And `pick` is not luck: Qedo doesn’t throw a die, it looks at all the sides.
 
-You may meet `pick f from Flavour weighted {chocolate: 9, lemon: 1}`. Qedo accepts it, but for now it tries every value just as if the weights were not there.
+### Some choices more often: `weighted` {#weighted}
+
+A normal check tries every choice, so no choice comes more often than another. Only [random stories](../checking.md#simulate) throw a die. It has one side for each step that can happen next, and all sides are equally likely. With `weighted`, you make some sides heavier:
+
+```qedo
+type Snack = cookie | carrot
+
+var jar: 0..30 = 30
+var last: Snack or none = none
+
+action Eat:
+    when jar > 0 and last != carrot
+    pick snack from Snack weighted {cookie: 9, carrot: 1}
+    last = snack
+    jar -= 1
+
+done when jar == 0 or last == carrot
+
+expect "thirty cookies": possible jar == 0 and last == cookie
+
+check:
+    engine simulate
+    runs 1000
+    seed 1
+```
+
+```text
+Incomplete: a simulation follows only some runs. Each failure shown is real; a pass is not a proof.
+```
+
+Here Qedo takes `cookie` nine times as often as `carrot`. So a few of the 1000 stories have thirty cookies in a row. Without the weights, nearly no story would come so far.
+
+- A weight is a whole number from 1. A value without a weight has the weight 1.
+- The weights stand in a [map](types.md#map), which can also be a `const`. They are the same in every step, so they can’t use a variable.
+- **Watch out:** the weights say which choice `Eat` makes, not how often `Eat` happens. And a normal check takes no notice of them: it still tries every choice.
 
 ## Remember for a moment: `let` {#let}
 
