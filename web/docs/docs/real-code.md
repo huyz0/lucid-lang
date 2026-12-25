@@ -76,21 +76,21 @@ Jar: 1 run checked, all conform to the model
   ✓ the run conforms (2 events)
 ```
 
-If your logger can only write text, the event can also be a text with the JSON in it: `"qedo":"{…}"`.
+If your logger writes plain text and no JSON, put the whole object into the line: `15:00 INFO {"qedo":{…}}`.
 
 ### The fields of an event {#fields}
 
 Each event has one of `step`, `init` and `end`. You can leave out the others.
 
-| Field         | Example                 | What it says                                                                                                             |
-| ------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `step`        | `"step":"take"`         | [what happened](#step-names)                                                                                             |
-| `actor`, `id` | `"actor":"Kid","id":1`  | who did it, here `Kid[1]`. For an actor without copies, leave out `id`. For an action outside of actors, leave out both. |
-| `state`       | `"state":{"cookies":2}` | [the values](#values) right after the step. The more you write, the more Qedo can compare.                               |
-| `init`        | `"init":true`           | this is the beginning, and no step                                                                                       |
-| `end`         | `"end":true`            | this is the end, and no step. Write it when all threads are done, with the last values.                                  |
-| `run`         | `"run":"monday"`        | the name of [the run](#runs), if one log holds several                                                                   |
-| `seq`         | `"seq":2`               | [the number of the event](#order) in its run                                                                             |
+| Field         | Example                 | What it says                                                                                                                                                                           |
+| ------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `step`        | `"step":"take"`         | [what happened](#step-names)                                                                                                                                                           |
+| `actor`, `id` | `"actor":"Kid","id":1`  | who did it, here `Kid[1]`. For `actor Kid in Names`, the `id` is the name: `"id":"ana"`. For an actor without copies, leave out `id`. For an action outside of actors, leave out both. |
+| `state`       | `"state":{"cookies":2}` | [the values](#values) right after the step. The more you write, the more Qedo can compare.                                                                                             |
+| `init`        | `"init":true`           | this is the beginning, and no step                                                                                                                                                     |
+| `end`         | `"end":true`            | this is the end, and no step. Write it when all threads are done, with the last values.                                                                                                |
+| `run`         | `"run":"monday"`        | the name of [the run](#runs), if one log holds several                                                                                                                                 |
+| `seq`         | `"seq":2`               | [the number of the event](#order) in its run                                                                                                                                           |
 
 **Threads** are parts of a program that run at the same time, like the kids at the jar.
 
@@ -143,7 +143,7 @@ If you give the steps in the model the names that your program uses, everybody s
 
 ### The values: `state` {#values}
 
-Take the names from the model: `cookies`, or `Kid[1].happy` for a variable of an actor. In an event of Kid 1, `happy` alone means `Kid[1].happy`. You can leave out variables. Then Qedo works them out from the model.
+Take the names from the model: `cookies`, or `Kid[1].happy` for a variable of an actor (with names, `Kid[ana].happy`). In an event of Kid 1, `happy` alone means `Kid[1].happy`. You can leave out variables. Then Qedo works them out from the model.
 
 ```qedo
 type Mood = sad | glad
@@ -169,11 +169,11 @@ actor Kid count 2
 | `map 1..2 to bool`   | `{1: true, 2: false}`           | `{"1":true,"2":false}`     |
 | `map 1..2 to bool`   | `{1: true, 2: false}`           | `[[1,true],[2,false]]`     |
 
-A map needs a value for each key. A channel is written like a list of messages.
+A map needs a value for each key. A channel is written like a list of messages, and one that is `per Kid` has the name `box[Kid[1]]`. Leave out channels with `reorder`: Qedo keeps their messages in an order of its own.
 
 ### Several runs in one log: `run` {#runs}
 
-A **run** is one story from the beginning to the end: one party, one test, one customer. If a log holds several, give each a name. Qedo checks each by itself:
+A **run** is one story from the beginning to the end: one party, one test, one customer. If a log holds several, give each a name. A tracer of a [library](#libraries) then writes it into each event: use `tracer.WithRun("monday")` in Go, `tracer.withRun("monday")` in Java and Kotlin, `tracer.with_run("monday")` in Rust, and `new Tracer(sink, { run: "monday" })` in TypeScript. Qedo checks each run by itself:
 
 ```json title="week.log"
 {"qedo":{"run":"monday","init":true,"state":{"cookies":3}}}
@@ -264,35 +264,36 @@ Read it from top to bottom:
 
 1. The line with `✗` names the first event that doesn’t fit, and its line in the log. Everything before it is fine.
 2. Then comes the story so far, told by the model.
-3. The last line says what the model expects, and what the log has instead.
+3. The last line says what doesn’t fit, for example which value the model expects and which one the log has.
 
 The end of the last line tells you where to look:
 
-| Qedo says                                                  | What it means                                                                          |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `after this step the model has cookies = 1, the log has 2` | The step is allowed, but a value is wrong. Often two threads were in each other’s way. |
-| `the model allows no step here`                            | Nothing more can happen in the model, but your program went on.                        |
-| `the model does not allow it here (possible steps: …)`     | The step comes too early or too late. In the parentheses is what could happen instead. |
-| ``Kid[1] has no step called `grab` (its steps: take)``     | The name of the step is wrong, or the model doesn’t have this step yet.                |
-| ``the model has no actor copy `Cat[1]` ``                  | The name or the `id` is wrong, or the model has too few copies.                        |
-| ``the model has no variable `cokies` ``                    | The name in `state` is wrong.                                                          |
-| `` `cookies`: 9 is not a value of type 0..3 ``             | The value doesn’t fit the type in the model.                                           |
-| `no initial state of the model fits`                       | Your program begins in another way than the model.                                     |
-| `no logged step explains the last state`                   | Something changed between the last step and `end`. An event is missing in your code.   |
+| Qedo says                                                                          | What it means                                                                                                   |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `after this step the model has cookies = 1, the log has 2`                         | The step is allowed, but a value is wrong. Often two threads were in each other’s way.                          |
+| `the model allows no step here`                                                    | Nothing more can happen in the model, but your program went on.                                                 |
+| `the model does not allow it here (possible steps: …)`                             | The step comes too early or too late. In the parentheses is what could happen instead.                          |
+| ``Kid[1] has no step called `grab` (its steps: take)``                             | The name of the step is wrong, or the model doesn’t have this step yet.                                         |
+| ``the model has no actor copy `Cat[1]` ``                                          | The name or the `id` is wrong, or the model has too few copies.                                                 |
+| ``the model has no variable `cokies` ``                                            | The name in `state` is wrong.                                                                                   |
+| `` `cookies`: 9 is not a value of type 0..3 ``                                     | The value doesn’t fit the type in the model.                                                                    |
+| `no initial state of the model fits`                                               | Your program begins in another way than the model.                                                              |
+| `no logged step explains the last state`                                           | Something changed between the last step and `end`. An event is missing in your code.                            |
+| `the run follows the model, but at Kid[1] take it breaks "no cookie goes missing"` | Your program does what the model says, but the model breaks a rule of its own. Run [`qedo check`](checking.md). |
 
 `qedo verify` also checks the rules of the model about one moment, such as `always cookies >= 0`. It doesn’t say that something is missing at the end: a program that stops early still conforms.
 
-**What can happen between two events without one of its own?** Messages can get lost, arrive twice or be ignored, and the clock can tick, if the model allows that. For everything else, use `--gap`.
+**What can happen between two events without one of its own?** If the model allows it, messages can get lost, arrive twice or be ignored, the clock can tick, and an actor can crash and start again. For everything else, use `--gap`.
 
 ### Options {#verify-options}
 
-| Option          | What it does                                                                                                                            |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `--complete`    | also fails if [an event is missing](#complete)                                                                                          |
-| `--gap 2`       | allows up to 2 steps between two events that your program didn’t log. Not together with `--complete`.                                   |
-| `--json`        | prints the answer for a program instead of a person                                                                                     |
-| `--model NAME`  | chooses a model, if the file has several                                                                                                |
-| `--studio FILE` | writes a file that [Studio can play](generated/studio-guide.md#replay-a-run-of-real-code). With `--impl TYPE`, it also shows your code. |
+| Option          | What it does                                                                                                                                                                                                                                                                                       |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--complete`    | also fails if [an event is missing](#complete)                                                                                                                                                                                                                                                     |
+| `--gap 2`       | allows up to 2 steps between two events that your program didn’t log. Not together with `--complete`.                                                                                                                                                                                              |
+| `--json`        | prints the answer for a program instead of a person                                                                                                                                                                                                                                                |
+| `--model NAME`  | chooses a model, if the file has several                                                                                                                                                                                                                                                           |
+| `--studio FILE` | only for a model that stands [in the comments of your code](generated/implementation-bindings.md#phase-5--inline-contracts), and not in a `.qed` file: writes a new file that [Studio can play](generated/studio-guide.md#replay-a-run-of-real-code). With `--impl TYPE`, it also shows your code. |
 
 The exit code, a number that a script can read, is 0 if all runs conform, 1 if one doesn’t, and 2 if there is a mistake in the model or the log.
 
@@ -300,7 +301,7 @@ The exit code, a number that a script can read, is 0 if all runs conform, 1 if o
 
 A log can have holes: a place in your code writes no event, or a line got lost. Three things help you see it:
 
-1. **Write the values with each step.** Without them, two kids who overwrite each other’s number look like two kids who don’t. Qedo prints a note if a step has none of the values that it changes. If a step only takes or gives back a lock, you can ignore this note.
+1. **Write the values with each step.** Without them, two kids who overwrite each other’s number look like two kids who don’t. Qedo prints a note if a step changes values outside of the actors, and the event has none of them. If a step only takes or gives back a lock, you can ignore this note.
 2. **Write `end` with the last values.** If a step is missing, they often don’t fit.
 3. **Use `--complete`.** Then a run fails if it has no `init`, no `end`, or a hole in the numbers.
 
@@ -337,12 +338,12 @@ In the order 1,2,2,1, where each number is a call that runs up to its next check
 
 These are the parts of such a test:
 
-| Part         | What it is                                                                                                                                      |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| the tracer   | writes the events. Each order gets a new one, and a new jar.                                                                                    |
-| a checkpoint | a mark in your code, `tracer.checkpoint(1)`, where somebody else may come in. The number is only for you. In normal use, the mark does nothing. |
-| the calls    | what happens at the same time, such as “Kid 1 takes a cookie”. There must be two or more, and the model needs a copy of the actor for each.     |
-| the state    | a function that returns the values of all variables of the model. If you leave one out, Qedo can miss a mistake in it.                          |
+| Part         | What it is                                                                                                                                                                                                                   |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the tracer   | writes the events. Each order gets a new one, and a new jar. Don’t give it a name for the run.                                                                                                                               |
+| a checkpoint | a mark in your code where somebody else may come in: `tracer.checkpoint(1)`, in Go `tracer.Checkpoint(1)`, and in TypeScript `await tracer.checkpoint(1)`. The number is only for you. In normal use, the mark does nothing. |
+| the calls    | what happens at the same time, such as “Kid 1 takes a cookie”. There must be two or more, and the model needs a copy of the actor for each.                                                                                  |
+| the state    | a function that returns the values of all variables of the model. If you leave one out, Qedo can miss a mistake in it.                                                                                                       |
 
 **Where do checkpoints go?** Where somebody else could come in: between reading a value and writing it, before you take a lock, around something slow. Never put one inside of a lock.
 

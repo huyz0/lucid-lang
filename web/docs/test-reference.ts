@@ -164,6 +164,8 @@ const reserved = Object.keys(keywords).sort().join();
 /** Headings with prose and a tested example before the next heading, in any order. */
 const explained = new Set<string>();
 const places = new Set<string>();
+/** Tables that must be there: with another heading, nobody would test them. */
+const kinds = new Set<string>();
 const count = { examples: 0, printed: 0, rows: 0 };
 for (const page of reference) {
   let model = "",
@@ -297,6 +299,7 @@ view:
 
   /** Each value can stand in a log like this. */
   const logged = (rows: string[][]) => {
+    kinds.add("values in a log");
     for (const [type, value, json] of rows) {
       const text = `model "L"\n${fragment}\nvar value: ${code(type)} = ${code(value)}\n`;
       const event = `{"qedo":{"init":true,"state":{"value":${code(json)}}}}\n`;
@@ -307,6 +310,7 @@ view:
 
   /** Each option gives as many tests as the last cell says. */
   const covers = (rows: string[][]) => {
+    kinds.add("number of tests");
     for (const [option, , number = ""] of rows) {
       const more = number.endsWith("more") ? tests(shared).length : 0;
       const found = tests(shared, ...code(option).split(" ")).length - more;
@@ -422,6 +426,7 @@ view:
     }
   }
 }
+assert.equal(kinds.size, 2, `Only these tables were found: ${[...kinds]}`);
 for (const event of events) verify(jar, "event.log", `${start}\n${event}\n`);
 rmSync(folder, { recursive: true });
 
@@ -441,8 +446,8 @@ assert.deepEqual(options(section), options(usage), "The options of qedo check in
 const explainedIn = (page: string, ids: string[]) =>
   options(
     ids
-      .flatMap((id) => (page.split(`{#${id}}`)[1] ?? "").split(/\n###? /)[0]?.split("\n| ") ?? [])
-      .map((row) => row.split("|")[0])
+      .flatMap((id) => (page.split(`{#${id}}`)[1] ?? "").split(/\n###? /)[0]?.split("\n") ?? [])
+      .map((line) => (line.startsWith("|") ? cells(line)[0] : ""))
       .join(),
   );
 const usageOf = (command: string) =>

@@ -495,6 +495,7 @@ actor Cook:
     action bake:
         when cookies > 1
         cookies -= 1
+expect "no cookie goes missing": always cookies == 1
 `;
 export const start = '{"qedo":{"init":true,"state":{"cookies":1}}}';
 export const events = [
@@ -503,6 +504,7 @@ export const events = [
   '{"qedo":{"step":"bake","actor":"Cook"}}',
   '{"qedo":{"step":"take","actor":"Kid","id":1,"state":{"cokies":0}}}',
   '{"qedo":{"step":"take","actor":"Kid","id":1,"state":{"cookies":9}}}',
+  '{"qedo":{"step":"take","actor":"Kid","id":1,"state":{"cookies":0}}}',
   '{"qedo":{"end":true,"state":{"cookies":0}}}',
   '{"qedo":{"run":"other","init":true,"state":{"cookies":0}}}',
   '{"qedo":{"step":"take","actor":"Kid","id":1,"state":{"cookies":0}}}\n{"qedo":{"step":"take","actor":"Kid","id":2}}',
