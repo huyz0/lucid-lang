@@ -19,7 +19,7 @@ Most pages are copies, so edit the original. [`pages.ts`](pages.ts) lists each f
 The language reference is moving to pages of its own in `docs/language`, because the files in `skills/qedo/references` are also the agent skill, which has to be short. `language.replaced` in `pages.ts` says which section of the skill has such a page. A change to the language belongs in both. [`reference.ts`](reference.ts) lists these pages, and the section that explains each row of the tables in the skill. `test-reference.ts` checks that each of those sections has text and an example, and runs the examples:
 
 - Every heading has an anchor (`{#name}`) and starts afresh. A `qedo` block is a whole model, or a fragment that is added to the last model below the same heading, or to an empty one.
-- An example has to pass its check. If it fails, has an action that never happens or is `Incomplete`, a `text` block below it must show whole lines of what Qedo prints about that. A fragment without steps may be in a deadlock.
+- An example has to pass its check. If it fails, has an action that never happens or is `Incomplete`, a `text` block below it must show at least one whole line about each of these. A fragment without steps may be in a deadlock.
 - In a table with the columns **Write** and **You get**, each row is a rule. `error:` and a message on the right stands for a mistake. In one with the columns **Type** and **A value**, each row is a variable.
 - Any other table needs its first column in `words` in `reference.ts`.
 

@@ -21,6 +21,7 @@ The examples on this page are small pieces of a model. If you have never written
 | Word               | What it does                                                                                                                                                  |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `var`              | something that the model remembers, with its type and its first value                                                                                         |
+| `const`            | a name for a value that never changes                                                                                                                         |
 | `action`           | something that can happen, in one step                                                                                                                        |
 | `when`             | the action can only happen if this is true                                                                                                                    |
 | `=`                | puts a new value into a variable: `jar = 2`                                                                                                                   |
@@ -28,7 +29,7 @@ The examples on this page are small pieces of a model. If you have never written
 | `==` and `!=`      | ask whether two values are the same, or not the same                                                                                                          |
 | `pick f from …`    | takes one of several values and calls it `f`. Qedo tries each of them.                                                                                        |
 | `done when`        | says what a good ending looks like. If nothing more can happen anywhere else, Qedo reports a [deadlock](../generated/properties.md#deadlock-and-termination). |
-| `expect "a name":` | a rule that must be true                                                                                                                                      |
+| `expect "a name":` | a rule. Like this, it is only about the start. With `always` before the condition, it must be [true all the time](../generated/properties.md).                |
 | `check:`           | settings for the check                                                                                                                                        |
 
 To try an example, write `model "Try it"` above it. If it has no action, Qedo reports a deadlock, because nothing can happen. That says nothing about the type.
@@ -197,6 +198,8 @@ action Change:
             light = red
 ```
 
+Each `case` names one of the choices. Mind the spelling: a word that is not a choice, such as `case rde:`, is not an error. It counts as a new name that fits every value, so the cases below it are never used.
+
 The name of the type is also the set of all its choices:
 
 ```qedo
@@ -218,8 +221,6 @@ type Flavour = chocolate
     | vanilla
     | lemon
 ```
-
-The word after `case` is what `light` is compared with.
 
 **Watch out:** a word can belong to one type only. A second type with a choice `lemon` is an error: `` `lemon` is declared more than once ``.
 
@@ -576,7 +577,7 @@ var turn: Kid = Kid[1]
 | `Kid`            | `{Kid[1], Kid[2]}` | without a number: all the kids |
 | `len(Kid)`       | `2`                | how many kids are there?       |
 
-If the copies have names, as in `actor Kid in Names`, then `id` is the name, and you write `Kid[ana]`. An actor with neither `count` nor `in`, such as `actor Grandma:`, is only one. Then its name alone is the value, without a number. [Actors and processes](../generated/language/actors.md) has more.
+If the copies have names, as in `actor Kid in Names`, then `id` is the name, and you write `Kid[ana]`. An actor with nothing but a name, such as `actor Grandma:`, is only one. Then its name alone is the value, without a number. [Actors and processes](../generated/language/actors.md) has more.
 
 **Watch out:** the number is not the kid. `turn == 1` is an error here. Write `turn == Kid[1]` or `turn.id == 1`.
 
@@ -591,7 +592,7 @@ var jar: Amount = 3
 var bowl: Amount = 0
 ```
 
-It is the same type as before, with a shorter name. You can also give a name to a longer one, such as `type Shelf = map 1..3 to Amount`. A type from [a module](../generated/language/modules.md#modules) has the name of the module in front, as in `Lock.Owner`.
+It is the same type as before, with a shorter name. You can also give a name to a longer one, such as `type Shelf = map 1..3 to Amount`. A type from [a module](../generated/language/modules.md#modules) has the name of the module in front, as in `Lock.Owners`.
 
 ## Names that you list in a constant {#constant-set}
 

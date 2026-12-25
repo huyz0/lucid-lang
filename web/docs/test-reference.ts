@@ -24,6 +24,7 @@ function check(source: string) {
   writeFileSync(path, source);
   const run = spawnSync(qedo, ["check", path], { encoding: "utf8" });
   if (run.error) throw run.error;
+  assert.ok([0, 1, 2, 3].includes(run.status ?? -1), `qedo stopped\n${run.stderr}\n${source}`);
   const printed = `\n${run.stdout}\n${run.stderr}\n`.replace(/\n +/g, "\n");
   return { compiles: run.status !== 2, printed };
 }
@@ -64,14 +65,33 @@ function blocks(page: string, text: string): Block[] {
       i--;
       const [head = [], , ...rest] = rows;
       found.push({ kind: "table", head, rows: rest });
+    } else if (/^\s+(```|\|)/.test(line)) {
+      expect(
+        false,
+        `${page}: examples and tables cannot be indented, or they are not tested: ${line}`,
+      );
     } else if (/^[\w*`-]/.test(line)) found.push({ kind: "prose" });
   }
   return found;
 }
 
 /** The code in a cell, which may have words around it. */
-const code = (cell = "") => /`([^`]+)`/.exec(cell)?.[1] ?? "";
+const code = (cell = "") => {
+  const spans = [...cell.matchAll(/`([^`]+)`/g)];
+  expect(spans.length === 1, `Write one piece of code in this cell: ${cell}`);
+  return spans[0]?.[1] ?? "";
+};
 const quiet = "check:\n    deadlock off\n";
+
+/** The things that Qedo complains about, each with the lines that belong to it. */
+function complaints(printed: string) {
+  const all = printed
+    .split(/\n(?=✓|✗|Model error|Never happened|Incomplete|\d+ reachable|All \d)/)
+    .filter((part) => /^(✗|Model error|Never happened|Incomplete)/.test(part));
+  // After an error, it is no news that the action never happened.
+  const errors = all.filter((part) => !part.startsWith("Never happened"));
+  return errors.length ? errors : all;
+}
 
 /** Headings with prose and a tested example before the next heading. */
 const explained = new Set<string>();
@@ -82,8 +102,8 @@ for (const page of reference) {
     fragment = "",
     place = "",
     prose = false,
-    // What Qedo prints from the first problem on, until the page shows it.
-    problem = "";
+    // What Qedo complains about in the example, until the page shows it.
+    open: string[] = [];
   const source = () => `${model || 'model "Example"\n'}\n${fragment}`;
   const tried = () => prose && explained.add(place);
 
@@ -133,8 +153,9 @@ for (const page of reference) {
   for (const block of [...blocks(page, read(`docs/${page}`)), null]) {
     const answer = block?.kind === "code" && block.language === "text";
     if (!answer && block?.kind !== "prose") {
-      expect(!problem, `${place}: show what Qedo says about this example:\n${fragment}${problem}`);
-      problem = "";
+      for (const part of open)
+        expect(false, `${place}: show what Qedo says about this example:\n${fragment}${part}`);
+      open = [];
     }
     if (block?.kind === "heading") {
       // Each section stands on its own, also for its examples.
@@ -156,7 +177,8 @@ for (const page of reference) {
       const { printed } = example();
       const shown = `\n${block.body.replace(/^ +/gm, "").trim()}\n`;
       expect(printed.includes(shown), `${place}:${shown}Qedo prints:\n${printed}`);
-      if (problem.includes(shown)) problem = "";
+      const lines = shown.trim().split("\n");
+      open = open.filter((part) => !part.split("\n").some((line) => lines.includes(line)));
       count.printed++;
     } else if (block?.kind === "code") {
       expect(block.language === "qedo", `${place}: no test for a block of ${block.language}`);
@@ -164,7 +186,7 @@ for (const page of reference) {
       else fragment = block.body;
       const { compiles, printed } = example();
       expect(compiles, `${place}:\n${block.body}${printed}`);
-      problem = /\n(Model error|✗|Never happened|Incomplete)[^]*/.exec(printed)?.[0] ?? "";
+      open = complaints(printed);
       count.examples++;
       tried();
     }
