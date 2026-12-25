@@ -39,6 +39,8 @@ for (const page of examples)
 const sections = new Map([
   [anchor(language.introduced), `../language.md#${anchor(language.introduced)}`],
 ]);
+for (const [name, page] of Object.entries(language.replaced))
+  sections.set(anchor(name), `../${page}`);
 for (const { to, sections: names } of language.parts)
   for (const name of names) sections.set(anchor(name), `${to}.md#${anchor(name)}`);
 
@@ -143,7 +145,11 @@ for (const { from, to, label, title, omit } of pages) {
 const all = [...prose(read(language.from), (line) => line.replace(/^## /, "\0")).split("\0")]
   .slice(1)
   .map((text) => [text.slice(0, text.indexOf("\n")), text] as const);
-const used = [language.introduced, ...language.parts.flatMap((part) => part.sections)];
+const used = [
+  language.introduced,
+  ...Object.keys(language.replaced),
+  ...language.parts.flatMap((part) => part.sections),
+];
 if (
   all
     .map(([name]) => name)

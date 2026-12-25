@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { reference as referencePages } from "./reference.ts";
 import { studioHash } from "./src/studio-link.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -49,6 +50,8 @@ if (!z3) console.warn("Z3 is not installed, so the proofs on the pages were not 
 let outputs = 0;
 for (const file of readdirSync(join(here, "docs"), { recursive: true, encoding: "utf8" })) {
   if (!/\.mdx?$/.test(file) || file.startsWith("generated")) continue;
+  // test-reference.ts tests these, with a fresh start at each heading.
+  if (referencePages.includes(file.replaceAll("\\", "/"))) continue;
   const text = readFileSync(join(here, "docs", file), "utf8");
   let model = "",
     fragment = "";

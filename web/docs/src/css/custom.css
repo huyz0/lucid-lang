@@ -164,8 +164,8 @@ html [class*="copyButtonSuccessIcon"] {
 code {
   font-variant-ligatures: none !important;
 }
-/* What Qedo prints, in the lessons: the end of a line is often the point of it. */
-.story pre code {
+/* What Qedo prints: the end of a line is often the point of it. */
+.language-text pre code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
