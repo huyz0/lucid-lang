@@ -219,7 +219,7 @@ The order is there, but no job. It is the same mistake once more: two steps, and
 
 ## Check your code
 
-If your code logs each step of the worker, and also each time that a job is put back, [Qedo can read the log](../connect/logs.mdx) and tell you whether a star was given twice. Write the number of stars into each line. The model is about one job, so give each job a log of its own.
+If your code logs each step of the worker, and also each time that a job is put back, [Qedo can read the log](../connect/logs.mdx) and tell you whether a star was given twice. The easiest place for that is a test. The model is about one job, so give each job a log of its own and a new customer who has no star yet. Write into each line how many stars that customer has.
 
 [Generated tests](../connect/generate-tests.mdx) can finish the same job two times. As in [Don’t charge twice](charge-twice.mdx#check-your-code), the second time does nothing and is no mistake.
 
