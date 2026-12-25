@@ -264,6 +264,7 @@ try {
       "docs/events/",
       "docs/messaging/",
       "docs/checking/",
+      "docs/views/",
       "docs/glossary/",
       "docs/views/",
       "docs/studio-guide/",

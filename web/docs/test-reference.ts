@@ -230,6 +230,28 @@ for (const page of reference) {
     }
   };
 
+  /** Each line works below `view:`. */
+  const drawings = (rows: string[][]) => {
+    for (const [, line = ""] of rows) {
+      if (line.includes("…")) continue;
+      const text = `model "V"
+type Light = red | green
+var light: Light = red
+var jar: 0..3 = 3
+var likes: map Light to Light = {red: green, green: red}
+var board: map 1..3 to map 1..3 to 0..1 = map r in 1..3: map c in 1..3: 0
+actor Kid count 3
+action Eat:
+    jar = 0
+view:
+    show eaten = 3 - jar
+    ${code(line)}
+`;
+      const { compiles, printed } = check(text.replace(/(    show eaten = 3 - jar\n)\1/, "$1"));
+      expect(compiles, `${place}: ${line}\n${printed}`);
+    }
+  };
+
   /** Each setting works below `check:`. */
   const settings = (rows: string[][]) => {
     const model = "const Size = 2\nvar jar: 0..Size = Size\nvar eaten: int = 0\n";
@@ -269,6 +291,7 @@ for (const page of reference) {
         rules(rows.map(([event]) => [`\`never last step is ${code(event)}\``, "✗ fails"]));
       else if (head[0] === "Qedo says" && head[1] === "You may have written") errors(rows);
       else if (head[1] === "Setting") settings(rows);
+      else if (head[1] === "Line in the block") drawings(rows);
       else if (head[0] === "Qedo prints")
         for (const [cell = ""] of rows)
           for (const [, words = ""] of cell.matchAll(/`([^`]+)`/g)) promised.push(words);
@@ -354,10 +377,7 @@ const lexer = read("../../crates/qedo-core/src/lexer.rs");
 const all = [...lexer.matchAll(/^ {4}\("(\w+)", TokenKind::/gm)].map((m) => m[1]);
 assert.deepEqual(Object.keys(keywords), all, "The keywords in reference.ts and lexer.rs differ");
 for (const [keyword, where] of Object.entries(keywords))
-  expect(
-    !where || explained.has(where),
-    `${keyword} has no explanation with an example at ${where}`,
-  );
+  expect(explained.has(where), `${keyword} has no explanation with an example at ${where}`);
 const compiler = read("../../crates/qedo-checker/src/compile/expr.rs");
 const functions = Object.keys(elements[language.from]?.["Built-ins"] ?? {}).join();
 for (const [, name] of compiler.matchAll(/^ {4}\("(\w+)", Builtin::/gm))

@@ -61,7 +61,7 @@ These are all the parts that a file can have:
 | what must be true               | `expect`, `scenario`, `monitor` | [Rules](properties.md) and [events, scenarios and monitors](events.md) |
 | where it may end                | `done when`                     | [Deadlock](properties.md#deadlock-and-termination)                     |
 | what to try                     | `check`                         | [The check block](checking.md#the-check-block)               |
-| how to draw it                  | `view`                          | [Views and colours](generated/views.md)                                |
+| how to draw it                  | `view`                          | [Views and colours](views.md)                                |
 | that it uses another file       | `use`                           | [Modules](language/modules.md#modules)                                 |
 | that it follows a simpler model | `refines`                       | [Refinement](generated/refinement.md)                                  |
 | where the real code is          | `@location`, `@bind` and others | [Annotations](generated/native-annotations.md)                         |

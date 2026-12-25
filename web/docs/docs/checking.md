@@ -668,7 +668,7 @@ cd web && npm ci && npm run build
 QEDO=../target/release/qedo node qedo-render/dist/bin.js model.qed --view sequence -o story.svg
 ```
 
-`--view` can be `model`, `state`, `timeline`, `sequence` or `graph`. With a [`view:` block](generated/views.md), you choose the colours and shapes.
+`--view` can be `model`, `state`, `timeline`, `sequence` or `graph`. With a [`view:` block](views.md), you choose the colours and shapes.
 
 ## Next {#next}
 

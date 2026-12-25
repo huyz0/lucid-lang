@@ -60,15 +60,10 @@ export const written: Record<string, { page: string; label: string }> = {
   "skills/qedo/references/properties.md": { page: "properties", label: "Rules" },
   "skills/qedo/references/messaging.md": { page: "messaging", label: "Messages, faults and time" },
   "skills/qedo/references/checking.md": { page: "checking", label: "Checking models" },
+  "skills/qedo/references/views.md": { page: "views", label: "Drawings and colours" },
 };
 
 export const pages: Page[] = [
-  {
-    from: "skills/qedo/references/views.md",
-    to: "views",
-    label: "Views and colours",
-    title: "Views and colours",
-  },
   {
     from: "web/studio/README.md",
     to: "studio-guide",
@@ -326,7 +321,7 @@ export const menu: { label: string; items: (string | Group)[] }[] = [
       "messaging",
       "checking",
       "generated/real-code",
-      "generated/views",
+      "views",
       "command-line",
       "generated/bindings",
       "generated/native-annotations",

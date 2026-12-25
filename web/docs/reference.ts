@@ -14,6 +14,7 @@ export const reference = [
   "events.md",
   "messaging.md",
   "checking.md",
+  "views.md",
 ];
 
 /** Where each row of a table in the references of the agent skill is explained, by
@@ -148,8 +149,7 @@ export const elements: Record<string, Record<string, Record<string, string>>> = 
   },
 };
 
-/** Where each keyword of the language is explained, or nothing if its page is
- * still a copy of the skill. The keywords are those of the lexer. */
+/** Where each keyword of the language is explained. They are those of the lexer. */
 export const keywords: Record<string, string> = {
   model: "properties#expect",
   const: "language/variables#const",
@@ -162,7 +162,7 @@ export const keywords: Record<string, string> = {
   monitor: "events#monitors",
   expect: "properties#expect",
   scenario: "events#scenarios",
-  view: "",
+  view: "views#view",
   check: "checking#the-check-block",
   use: "language/modules#modules",
   assume: "language/variables#assume",
@@ -239,6 +239,11 @@ export const lists = [
   "Common model errors",
   "Keeping the state space small",
   "JSON and pictures",
+  "Colours",
+  "Shapes and extra values",
+  "Groups",
+  "Saved layouts",
+  "Rules that change little or nothing",
   "Example",
 ];
 
@@ -259,6 +264,7 @@ export const words = [
   "In the module",
   "In the parentheses",
   "Timer",
+  "Line",
   "Command",
   "Exit code",
   "Part of the JSON",

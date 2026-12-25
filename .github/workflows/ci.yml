@@ -254,6 +254,12 @@ jobs:
           (cd web && npm ci && npm run build -w qedo-trace)
           sh examples/cookie-jar/test.sh go rust typescript
           sh examples/practical-cases/test.sh go rust typescript
+      - name: Compare the pictures on the pages with the drawings of today
+        env:
+          QEDO: ${{ github.workspace }}/target/release/qedo
+        run: |
+          npm run build -w qedo-react -w qedo-render --prefix web
+          node web/docs/draw.ts --check
 
   # The oldest Rust that Cargo.toml promises, and known problems in what the
   # published packages depend on.
