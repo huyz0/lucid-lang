@@ -34,6 +34,22 @@
 use qedo_checker::conform::{events, schedules, testgen, verify};
 use std::process::ExitCode;
 
+/// The macros of the standard library panic when nobody reads the output any
+/// more, as in `qedo check model.qed | head -3`. These go on without output, so
+/// that the exit code is still right.
+macro_rules! print {
+    ($($text:tt)*) => { crate::say(std::io::stdout(), format_args!($($text)*)) };
+}
+macro_rules! println {
+    ($($text:tt)*) => { print!("{}\n", format_args!($($text)*)) };
+}
+macro_rules! eprint {
+    ($($text:tt)*) => { crate::say(std::io::stderr(), format_args!($($text)*)) };
+}
+macro_rules! eprintln {
+    ($($text:tt)*) => { eprint!("{}\n", format_args!($($text)*)) };
+}
+
 #[path = "qedo/args.rs"]
 mod args;
 use args::{binding_inputs, host_source, parse_args, usage, Args};
@@ -77,6 +93,20 @@ mod studio;
 #[cfg(not(target_family = "wasm"))]
 #[path = "qedo/summary.rs"]
 mod summary;
+
+/// Writes `text`. Text that could not be written, for example because the disk is
+/// full, ends the command with exit code 2, unless nobody reads it.
+fn say(mut out: impl std::io::Write, text: std::fmt::Arguments) {
+    let written = out.write_fmt(text).and_then(|()| out.flush());
+    let failed = written
+        .err()
+        .filter(|e| e.kind() != std::io::ErrorKind::BrokenPipe);
+    if let Some(e) = failed {
+        let text = format!("qedo: cannot write the output: {e}\n");
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), text.as_bytes());
+        std::process::exit(2);
+    }
+}
 
 fn main() -> ExitCode {
     run(&std::env::args().skip(1).collect::<Vec<_>>())

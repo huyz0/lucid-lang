@@ -56,6 +56,9 @@ If you used the repository before this release, these names, results and rules c
 - A `match` on a parameter of an action, or on the name of a `pick` or `for` that goes through a type, a constant or a variable, with a case for every value is now complete, as for a variable. When every case ended in `then`, a `when` after it was an error, and a loop took one more step that did nothing.
 - The documents disagreed on when code should log a step. It is before the lock is released, not after: two events that are logged later can swap, so a correct run may fail `qedo verify` and a mistake may pass.
 - Studio opens the report of `qedo verify --studio` for a log with an `init` event, a single actor or an action outside actors. It used to refuse the file.
+- `qedo tests` gives variables under `ignore` the values that the steps of the test lead to. A test could mix the values of different runs, so correct code failed it. If a step of a test is not possible with the real values, it says so.
+- A definition can be called `next`. `next(x)` was always read as a rule about the next step.
+- `qedo check model.qed | head` no longer ends with an error of its own when `head` stops reading.
 
 ### Mistakes that are now errors
 
