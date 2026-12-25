@@ -92,11 +92,12 @@ for (const page of [
   "workflows/find-a-race",
   "cases/charge-twice",
   "cases/old-price",
+  "cases/old-answer",
 ]) {
   const text = readFileSync(join(here, `docs/${page}.mdx`), "utf8");
   for (const [, title = "", body] of text.matchAll(/^```\w+ title="([^"]+)"\n([\s\S]*?)^```$/gm)) {
     // Models that the case itself is about are only on the page.
-    if (/^(robot|price-tag)\.qed$/.test(title)) continue;
+    if (/^(robot|price-tag|typing)\.qed$/.test(title)) continue;
     const same = sources.some(
       (file) =>
         file.replaceAll("\\", "/").endsWith(`/${title}`) &&
@@ -106,7 +107,7 @@ for (const page of [
     files++;
   }
 }
-assert.equal(files, 33);
+assert.equal(files, 35);
 
 // The answers of qedo verify to the diaries on the page about logs.
 const logs = readFileSync(join(here, "docs/connect/logs.mdx"), "utf8");
@@ -228,6 +229,9 @@ try {
       "docs/workflows/start-from-code/",
       "docs/workflows/ci/",
       "docs/cases/",
+      "docs/cases/old-answer/",
+      "docs/cases/same-page/",
+      "docs/cases/missed-message/",
       "docs/cases/stuck/",
       "docs/cases/charge-twice/",
       "docs/cases/old-price/",
