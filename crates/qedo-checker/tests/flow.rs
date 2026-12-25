@@ -300,7 +300,7 @@ fn the_built_in_go_translator_is_built_once_from_the_embedded_source() {
     exit
 fi
 [ "$1 $2 $3 $5" = "build -mod=readonly -o ." ] && [ -s main.go ] && [ -s go.mod ] && [ -s go.sum ] || exit 9
-[ "$GOWORK $GOOS $GOARCH $GO111MODULE" = "off linux riscv64 on" ] || exit 9
+[ "$GOWORK $GOOS $GOARCH $GO111MODULE $GOTOOLCHAIN" = "off linux riscv64 on auto" ] || exit 9
 echo "$0" >> "$LOG"
 printf '#!/bin/sh\ncat right.json\n' > "$4"
 chmod +x "$4""#,
@@ -313,7 +313,7 @@ chmod +x "$4""#,
             .env("ROOT", dir.path(""))
             .env("CODE_DIR", &dir.0)
             .envs([("GOOS", "plan9"), ("GOARCH", "arm"), ("GOWORK", "work")])
-            .env("GO111MODULE", "off");
+            .envs([("GO111MODULE", "off"), ("GOTOOLCHAIN", "go1.9+auto")]);
         c
     };
     let builds = || fs::read_to_string(&log).unwrap().lines().count();
