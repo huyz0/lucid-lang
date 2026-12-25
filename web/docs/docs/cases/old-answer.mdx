@@ -115,7 +115,9 @@ An answer can also get lost. Let the model lose some, with `(reorder, lossy)`:
 channel answers: Letter max 2 (reorder, lossy)
 ```
 
-Now the rule fails again: the answer for “cat” is lost, and the list for “ca” stays below the word “cat”. So empty the list as soon as the word changes. The rule then says that the list fits the word **or** is empty:
+Now the rule fails again. Qedo shows the shortest way: the answer for “ca” is lost, and the list stays empty. That is not so bad. But the answer for “cat” can get lost too, and then the list for “ca” stays below the word “cat”.
+
+So empty the list as soon as the word changes. The rule then says that the list fits the word **or** is empty:
 
 ```qedo title="typing.qed" {6,17,27}
 model "A search box"
@@ -209,6 +211,8 @@ actor Search count 2:
 expect "no older answer over a newer one": always shown >= was shown
 expect "the newest answer can be there": possible shown == 2
 ```
+
+`was shown` is what the page showed before the step.
 
 ```ts title="search.test.ts"
 import type { Tracer } from "@qedo/trace";

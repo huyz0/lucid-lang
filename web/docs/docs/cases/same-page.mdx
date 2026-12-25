@@ -155,7 +155,7 @@ WHERE id = 5 AND version = 3;
 If no row changed, somebody was faster. (Or the page doesn’t exist any more.)
 
 - **The version travels with the page:** to the browser, and back with the save. Don’t look it up again when the save arrives.
-- **On the web there is a ready-made way.** The server sends the version as `ETag`. The browser sends it back as `If-Match`. If it doesn’t fit, the answer is `412 Precondition Failed`.
+- **On the web there are ready-made names for this.** The server sends the version as `ETag`. Your page keeps it, and sends it back as `If-Match` when it saves. (The browser doesn’t do that by itself.) If it doesn’t fit, your server answers `412 Precondition Failed`.
 - **Your database library may do it for you,** often under the name “optimistic locking”. Check that it compares with the version that the **browser** sent. If your code loads the page again before it saves, the library may compare with that new one, and you are back at the second model.
 - **Never throw the person’s text away.** Show it beside the new one, and let them choose.
 - **Every program that changes the page** must raise the version, also a script that runs at night.
@@ -165,23 +165,25 @@ You could also lock the page while somebody edits it. But people go to lunch and
 
 ## Check your code
 
-[Generated tests](../connect/generate-tests.mdx) can save with a wrong version. This small model says when saving is allowed:
+[Generated tests](../connect/generate-tests.mdx) can save with a wrong version. This small model says when saving is allowed. It ends after two saves, because that is enough to try everything:
 
 ```qedo
 model "A page"
 
 var version: 0..2 = 0
 
-action save(seen: 0..2):
-    when seen == version and version < 2
+action save(seen: 0..1):
+    when seen == version
     version += 1
+
+done when version == 2
 ```
 
 With `--negative`, Qedo also writes tests that save with each version that doesn’t fit. Your method must say no to them, and the page must stay as it is.
 
 ## Try it yourself
 
-1. In the last model, let Ben’s program be clever: if the version doesn’t fit, it only takes the new number and tries again with the old text. Put this in place of everything after `then save`:
+1. In the model of [the fix](#the-fix-remember-the-version-that-you-opened), let Ben’s program be clever: if the version doesn’t fit, it only takes the new number and tries again with the old text. Put this in place of the five lines after `then save`, from `if` to `told = true`:
 
    ```qedo
    loop:
@@ -192,7 +194,7 @@ With `--negative`, Qedo also writes tests that save with each version that doesn
        seen = version
    ```
 
-   Does the rule still hold? (`stop` ends the steps of this writer.)
+   Does the rule still hold? (`loop` does the same again and again, and `stop` ends the steps of this writer.)
 
 2. What does the program have to do before it tries again?
 

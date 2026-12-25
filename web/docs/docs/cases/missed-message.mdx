@@ -168,6 +168,8 @@ expect "every message shows up": eventually always App.shown == {1, 2}
 
 </div>
 
+`shown | answer` is everything that is in one of the two sets, or in both.
+
 Nothing can fall into the gap now, because there is none: whatever comes too late for loading comes as news.
 
 Some messages come both ways. Here this does no harm, because a set has each number only once.
@@ -187,13 +189,17 @@ function add(list) {
 async function start() {
   const socket = new WebSocket("wss://example.com/chat");
   socket.onmessage = (event) => add([JSON.parse(event.data)]);
-  await new Promise((open) => (socket.onopen = open));
+  await new Promise((open, fail) => {
+    socket.onopen = open;
+    socket.onerror = fail;
+  });
   const answer = await fetch("/messages");
+  if (!answer.ok) throw new Error("The server said " + answer.status);
   add(await answer.json());
 }
 ```
 
-- **Listening must have begun** before you load. Here the server listens for the page as soon as the socket is open. If your server needs a message such as “subscribe” first, wait until it has said yes.
+- **Listening must have begun** before you load. Here the server sends news to the page as soon as the socket is open. If your server needs a message such as “subscribe” first, wait until it has said yes.
 - **Never replace the list** with what you loaded, and never add a message without looking at its number. Otherwise some show up twice.
 - **Load again after every new connection.** While the connection was gone, nobody told you anything.
 - **Can messages change or be deleted?** Then “which one is newer?” matters too. Give each message a version, and keep the higher one, as in [Don’t show an old price](old-price.mdx).
@@ -203,11 +209,11 @@ async function start() {
 
 A test needs to stop your page at the bad moment. [Finding a race](../workflows/find-a-race.mdx) can do that: put one checkpoint before the page asks for the old messages, and one before it uses the answer. The model for it needs an `action` for each step in place of the `process`.
 
-By hand it works too: let the server wait five seconds before it answers `/messages`, and write a message in that time.
+By hand it works too: let the server read the messages, **then** wait five seconds before it sends them. Write a message in that time.
 
 ## Try it yourself
 
-1. In the last model, the connection can break. Add this action. What happens?
+1. In the model of [the fix](#the-fix-put-both-together), the connection can break. Add this action. What happens?
 
    ```qedo
    action LoseConnection (unfair):
@@ -236,7 +242,7 @@ By hand it works too: let the server wait five seconds before it answers `/messa
            shown = shown | answer
    ```
 
-   The process never ends now, so write `done when sent == 2`. The connection can break again and again, so ask for less: with `always eventually` in place of `eventually always`, the rule holds.
+   The process never ends now, so write `done when sent == 2`. The rule holds again, however often the connection breaks: each time, the app loads what it missed.
 
 </details>
 
