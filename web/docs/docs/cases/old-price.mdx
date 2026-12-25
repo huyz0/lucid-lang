@@ -614,7 +614,8 @@ class PriceTest {
 
 - The `checkpoint` lines mark where the other one may come in between.
 - Both write the tag with `write`, which compares first.
-- The lock stands for the database and for the script in the cache. Nobody holds it for the whole visit, because reading the price and writing the tag are two steps in a real program too.
+- Each call returns how many steps it took. In [Find a race](../workflows/find-a-race.mdx) a whole method was one step. Here it is two, because somebody can come in between, so the model has two actions for it. The visitor returns 0 if there is a tag already. (In Java and Kotlin, such a call needs `steps` in place of `call`.)
+- The lock stands for the database and for the script in the cache. Nobody holds it for the whole visit, because reading the price and writing the tag are two steps in a real program too. TypeScript needs no lock: where there is no `await`, nobody can come in between.
 
 <Tabs groupId="language">
 <TabItem value="go" label="Go">
@@ -664,8 +665,8 @@ In the first of them, the visitor looks into the book, the owner does everything
 
 ## Try it yourself
 
-1. In the last model, let the owner only take the tag away again, and let the visitor write without comparing. Does the rule still hold? So what is the comparing good for?
-2. In the last model, write `action Expire (unfair):`. What does that say, and what happens?
+1. In the model of [the fix](#the-fix-a-tag-that-doesnt-last), let the owner only take the tag away again, and let the visitor write without comparing. Does the rule still hold? So what is the comparing good for?
+2. In the same model, write `action Expire (unfair):`. What does that say, and what happens?
 
 <details>
 <summary>Answers</summary>

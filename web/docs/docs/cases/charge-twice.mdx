@@ -497,7 +497,9 @@ class ClickTest {
 </TabItem>
 </Tabs>
 
-The lock stands for the transaction. Run it:
+The lock stands for the transaction. TypeScript needs none: where there is no `await`, nobody can come in between.
+
+Run it:
 
 <Tabs groupId="language">
 <TabItem value="go" label="Go">
@@ -537,7 +539,7 @@ gradle test --tests ClickTest
 </TabItem>
 </Tabs>
 
-It passes. Now look too early: delete the line with `seen`, and look before the checkpoint instead:
+It passes. Now look too early: delete the line that sets `seen`, and set it before the checkpoint instead:
 
 <Tabs groupId="language">
 <TabItem value="go" label="Go">
@@ -605,7 +607,7 @@ Both clicks saw that nobody had paid yet. This is what happens with a `SELECT` f
 
    What goes wrong now?
 
-2. In the last model, write `restart resetting letters, notebook`, so that the bank keeps the notebook only in its memory. What happens?
+2. In the model of [the fix](#the-fix-both-or-nothing), write `restart resetting letters, notebook`, so that the bank keeps the notebook only in its memory. What happens?
 
 <details>
 <summary>Answers</summary>
