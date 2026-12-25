@@ -90,6 +90,8 @@ class Model:
         self.inside = 0
         # Only rules and what belongs to them may look into a channel.
         self.looks = False
+        # Only rules may ask what is `enabled`, and those of monitors may not.
+        self.asks = False
         self.build()
 
     # Choosing.
@@ -483,6 +485,8 @@ class Model:
         """A condition, tried again when it compares a thing with itself."""
         if d > 0 and self.looks and self.channels and self.often(25):
             return self.about_messages(scope, d - 1)
+        if d > 0 and self.asks and self.often(12):
+            return self.can_happen(scope)
         for _ in range(4):
             text = self.condition(scope, d)
             sides = text.strip("()").split(" ")
@@ -718,6 +722,26 @@ class Model:
         """The messages in a channel."""
         c = self.one(self.channels)
         return c["name"] + (f"[{self.expr(c['per'], scope, d)}]" if c["per"] else "")
+
+    def can_happen(self, scope):
+        """Whether a step of the model is possible."""
+        if self.events and (self.often(60) or not self.actors):
+            event = self.one(self.events)
+            if "[" in event and self.often(40):
+                # Any copy, or some copy with a name.
+                actor, step = event.split("[")[0], event.split("].")[-1]
+                c = self.local("c", scope)
+                return self.one([f"(enabled {actor}.{step})", f"(some {c} in {actor}: enabled {c}.{step})"])
+            return f"(enabled {event})"
+        if not self.actors:
+            return "true"
+        a = self.one(self.actors)
+        who = self.one([a["name"], *(a["ref"].of if a["ref"] else [])])
+        verb = self.one(["sends", "receives"])
+        name, fields = self.one(self.union.of)
+        parts = ", ".join(f"{f}: _" if self.often(60) else f"{f}: {self.expr(t, scope, 0)}" for f, t in fields)
+        what = "_" if self.often(30) else f"{name}({parts})" if fields else name
+        return f"(enabled ({who} {verb} {what}))"
 
     def about_messages(self, scope, d):
         """A condition on the messages in a channel, in any order."""
@@ -1073,6 +1097,7 @@ class Model:
 
     def rules(self, scope):
         n = 0
+        self.asks = True
         for _ in range(self.one([2, 3, 4])):
             n += 1
             r = self.r.random()
@@ -1126,6 +1151,7 @@ class Model:
         return out
 
     def monitor(self, scope):
+        self.asks = False
         self.line(0, 'monitor "watch":')
         self.line(1, "var seen: 0..2 = 0")
         inside = Scope([("seen", between(0, 2))] + scope.reads, [("seen", between(0, 2))])
@@ -1145,6 +1171,7 @@ class Model:
         return f"({self.one(['all', 'some'])} {x} in 1..{last}: {body})"
 
     def temporal(self, scope):
+        self.asks = True
         p = lambda: self.about_step(scope) if self.often(8) else self.over_few(scope)
         r = self.r.random()
         if r < 0.2:

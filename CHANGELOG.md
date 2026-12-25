@@ -119,7 +119,7 @@ If you used the repository before this release, these names, results and rules c
 - `qedo bindings --resolve` skips files that do not mention the type, so a broken one no longer stops it.
 - Studio opens the example named in its address, such as `#example=transfer`, or the model that the address carries.
 - `qedo prove --lower` proves methods that already exist in Go, Java, Kotlin, Rust and TypeScript, from what their compiler makes of them.
-- `qedo export --tla` writes a model for the tools of TLA+, such as TLC, also one with `choose`, `fold` and rules that look into a channel.
+- `qedo export --tla` writes a model for the tools of TLA+, such as TLC, also one with `choose`, `fold`, `enabled` and rules that look into a channel.
 - `qedo induct` proves rules for any number of actors, with messages between them, timers, crashes and restarts. `qedo induct --steps 8` looks for a run of at most 8 steps that breaks a rule, also where numbers are too large for the checker. `qedo induct --suggest` looks for the helper rules that a proof needs, for up to 10 minutes. Each of them ends with a summary that says what was checked, which rules are not sure, and what to try next.
 - Rules can look into a channel: `always len(net) <= 2`, `never Release in inbox[s]`.
 - `use "lock.qed" as Lock with N = 3` puts the declarations of another file into a model, and `actor Client is Lock.Owner` takes the place of an actor in it.

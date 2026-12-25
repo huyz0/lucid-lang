@@ -1,0 +1,25 @@
+# Steps of a copy that a variable names, or that may be `none`.
+model "Possible for whom"
+actor P count 2:
+    var t: P or none = none
+    var v: 0..2 = 0
+    action Go:
+        when v < 2
+        v += 1
+    action Aim:
+        t = P[3 - me.id]
+        v = 0
+    action Off:
+        t = none
+var who: P or none = none
+var l: list of 0..2 max 3 = [0, 1, 2]
+action Set:
+    pick p from P
+    who = p
+expect "a": always (who == none or enabled who.Go or who.v == 2)
+expect "b": always all p in P: (p.t != none implies enabled p.t.Go or p.t.v == 2)
+expect "c": always (enabled P[l[1]].Go or P[1].v == 2)
+expect "d": always (P[1].t == P[2] implies enabled P[1].t.Go)
+expect "e": always (last step is who.Go implies who != none)
+expect "f": never (who.Go then who.Go)
+expect "g": always (enabled (who sends _) implies who != none)

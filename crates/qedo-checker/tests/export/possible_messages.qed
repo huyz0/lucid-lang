@@ -1,0 +1,46 @@
+# Which messages may be sent and received now, and before the last step.
+model "Possible messages"
+type Site = paris | rome
+type Msg = Data(n: 0..2) | Stop
+
+channel line: Msg max 1
+channel tray per Office: 0..2 max 1 (reorder)
+
+var n: 0..2 = 0
+var chosen: Site = paris
+
+action Turn:
+    chosen = rome if chosen == paris else paris
+action Next:
+    when n < 2
+    n += 1
+action Tell:
+    match n:
+        case 0:
+            send Data(n: n * 2) on line
+        case _:
+            send Stop on line
+            n = 0
+
+actor Office in Site:
+    var got: 0..2 = 0
+    action Pass:
+        when got > 0
+        send got on tray[Office[rome]]
+        got = 0
+    on Data(n: k) from line:
+        got = min(k + 1, 2)
+    on k from tray[me]:
+        broadcast 0 on tray
+        got = 0
+
+def free(s: Site) = enabled Office[s].Pass
+def told(k: 0..2) = enabled (Office[rome] receives Data(n: k))
+expect "for some copy": always (enabled Office.Pass == (free(paris) or free(rome)))
+expect "for a chosen copy": always (enabled Office[chosen].Pass implies Office[chosen].got > 0)
+expect "with a value": always all k in 0..2: (told(k) == (line == [Data(n: k)]))
+expect "to anyone": always (enabled (Office sends 0) == (len(tray[paris]) + len(tray[rome]) == 1))
+expect "from a tray": always (enabled (Office[paris] receives n) == (n in tray[paris] and 0 not in tray[rome] and len(tray[rome]) == 0))
+expect "before, in a definition": always (last step is Office[rome].Pass implies was free(rome))
+check:
+    deadlock off

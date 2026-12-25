@@ -10,6 +10,7 @@
 //! What has no counterpart is refused ([`Why`]) when a step needs it, and
 //! left out with a note ([`Export::left_out`]) when only a rule does.
 
+mod enabled;
 mod expr;
 mod module;
 mod step;
@@ -331,6 +332,7 @@ const OWN: &[&str] = &[
     "last",
     "events",
     "progress",
+    "Fits",
 ];
 
 /// `s` as a TLA+ name.
@@ -562,6 +564,15 @@ struct Writer<'m> {
     /// Those marked as progress take a process to another place.
     leaves: bool,
     reached: Vec<(u32, usize)>,
+    /// The step is not taken: a rule asks whether it is possible.
+    asks: Option<step::Asks>,
+    /// It may have a message of the kind that is asked about.
+    found: bool,
+    asked: Vec<enabled::Asked>,
+    /// The places that processes get to.
+    places: HashSet<(u32, usize)>,
+    /// The steps are written, so the types of what processes keep are known.
+    settled: bool,
 }
 
 impl<'m> Writer<'m> {
@@ -601,6 +612,11 @@ impl<'m> Writer<'m> {
             still: true,
             leaves: true,
             reached: vec![],
+            asks: None,
+            found: false,
+            asked: vec![],
+            places: HashSet::new(),
+            settled: false,
         };
         for h in Helper::ALL {
             w.taken.insert(h.name().into());
@@ -806,6 +822,10 @@ impl<'m> Writer<'m> {
                 }
             }
             K::Was(_) | K::LastStep(_) => out.step = true,
+            K::Enabled(p) => {
+                self.asked_reads(p, out);
+                out.each = true;
+            }
             K::Call(id, _) if seen.insert(*id) => {
                 self.reads_of(&m.defs[*id as usize].body, seen, out)
             }
@@ -856,6 +876,14 @@ impl<'m> Writer<'m> {
         }
         self.recursive.truncate(recursive);
         self.definitions.truncate(definitions);
+        let taken = &mut self.taken;
+        self.asked.retain(|a| {
+            let stays = a.definitions <= definitions;
+            if let (false, Some(name)) = (stays, &a.name) {
+                taken.remove(name);
+            }
+            stays
+        });
     }
 
     /// Writes definition `id` for arguments of these types. What a recursive
@@ -1355,11 +1383,13 @@ impl<'m> Writer<'m> {
         let mut inner = vec![];
         crate::visit::walk(e, &mut |x| match &x.k {
             K::Binary(BinaryOp::Mul, ..) => found = true,
-            K::Call(id, _) if seen.insert(*id) => inner.push(*id),
+            K::Call(id, _) if seen.insert(*id) => {
+                inner.push(self.m.defs[*id as usize].body.clone())
+            }
+            K::Enabled(p) => self.asked_about(p, &mut |e| inner.push(e.clone())),
             _ => {}
         });
-        let mut inner = inner.iter().map(|id| &self.m.defs[*id as usize].body);
-        found || inner.any(|e| self.multiplies(e, seen))
+        found || inner.iter().any(|e| self.multiplies(e, seen))
     }
 
     /// How far a pattern has matched after a step (or at the start): the set
@@ -1521,5 +1551,6 @@ pub fn export(m: &Model, name: &str) -> R<Export> {
         units = w.units()?;
     }
     memory.progress |= livelock && w.record;
+    w.settled = true;
     module::write(w, name, &units, &memory, &patterns)
 }

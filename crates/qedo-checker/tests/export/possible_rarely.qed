@@ -1,0 +1,44 @@
+# What a rule needs to know of a step that no other part of the model asks for.
+model "Possible rarely"
+var n: 0..2 = 0
+var l: list of 0..2 max 2 = []
+var who: Boss or none = none
+
+actor Boss:
+    var tries: 0..1 = 0
+    action Try:
+        when n == 0 or 2 / n == tries + 1
+        tries = 1 - tries
+actor Guest pool 1:
+    # Leaving gives it a new value, which is no choice for `enabled`.
+    var seat: 0..1 = any
+    process:
+        when n == 2
+
+action Up:
+    when n < 2
+    n += 1
+    l = [0, n]
+action Swap:
+    when n == 2
+    l[1] = 0
+action Let:
+    spawn Guest()
+action Call:
+    who = Boss
+action Twice:
+    when n * n > 1
+    n = 0
+
+done when enabled Boss.Try and enabled Twice
+
+# This one is left out, after the first half is written.
+expect "no way to say": always (enabled Twice implies next (n == 0))
+expect "asked again": always (enabled Twice implies n == 2)
+expect "a place": always (last step is Swap implies was enabled Swap)
+expect "a whole value": always (last step is Call implies was enabled Call)
+expect "a guest": always (last step is Let implies was enabled Let)
+expect "a guest leaves": always (enabled Guest.start implies n == 2)
+expect "none tries": always (enabled who.Try implies who != none)
+expect "a product": eventually not enabled Twice
+expect "in the end": enabled Twice leads to not enabled Twice

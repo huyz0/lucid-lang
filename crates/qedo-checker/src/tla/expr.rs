@@ -103,7 +103,7 @@ const WRITTEN_OUT: usize = 12;
 const KINDS: usize = 8;
 
 /// Whether `e`, written `text`, has a value for sure.
-fn sure(e: &E, text: &str) -> bool {
+pub(super) fn sure(e: &E, text: &str) -> bool {
     match &e.k {
         K::Lit(_) | K::Global(_) | K::Own { .. } | K::Local(_) | K::Me => true,
         K::Set(xs) | K::List(xs) | K::Tuple(xs) => xs.iter().all(|x| sure(x, text)),
@@ -772,7 +772,7 @@ impl Writer<'_> {
                 filter,
                 body,
             } => self.fold(*result, first, (binds, domain, filter.as_deref()), body, cx)?,
-            K::Enabled(_) => return fail("`enabled` is not supported yet"),
+            K::Enabled(p) => self.enabled(p, cx, span)?,
             K::Queue(..) => {
                 let queue = self.queue_of(e, cx)?;
                 match (self.is_bag(e), queue.ty.clone()) {
@@ -1024,8 +1024,18 @@ impl Writer<'_> {
             }
             _ => {}
         }
-        let x = self.expr(a, cx, None)?;
-        let y = self.expr(b, cx, None)?;
+        let mut x = self.expr(a, cx, None)?;
+        let mut y = self.expr(b, cx, None)?;
+        let set = types::plain(self.m, &y.ty).is_some_and(|t| matches!(present(&t), Ty::Set(_)));
+        if matches!(op, Subset | Intersect) || op == Sub && set {
+            // Where one side is empty, TLC does not look at the other.
+            for side in [&mut x, &mut y] {
+                if let Ty::Optional(ty) = side.ty.clone() {
+                    let test = format!("{} # none", side.at(OPERATOR));
+                    *side = or_fail(&test, side, "there is no set here", *ty);
+                }
+            }
+        }
         let sign = |s: &str| format!("{} {s} {}", x.at(OPERATOR), y.at(OPERATOR));
         let nums = (
             numbers(present(&x.ty)).flatten(),
@@ -2008,7 +2018,9 @@ impl Writer<'_> {
             }
             Who::Expr(e) => {
                 let x = self.expr(e, cx, None)?;
-                let Ty::Actor { actor, .. } = x.ty else {
+                // `none` took no step.
+                let x = self.with_copies(x);
+                let Ty::Actor { actor, .. } = *present(&x.ty) else {
                     return Err(super::Why::new(
                         e.span,
                         "it is not clear which actor this is",

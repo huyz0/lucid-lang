@@ -1,0 +1,86 @@
+# What is `enabled`, for every kind of step: with choices, errors, messages,
+# copies and places of a process, now, before a step and after it.
+model "Possible steps"
+type Site = paris | rome
+channel line: 1..2 max 1
+
+var n: 0..2 = 0
+var far: int = 0
+var log: list of 0..2 max 1 = []
+var chosen: Site = paris
+
+action Choose:
+    pick s from Site
+    when s != chosen
+    chosen = s
+action Next:
+    when n < 2
+    n += 1
+action Back:
+    when n == 2
+    let k = n - 1
+    n = k - 1
+action Checked:
+    when n != 1
+    if n == 2:
+        n = 0
+    else:
+        n = 1
+    assert n != 2, "never two"
+action Far:
+    far += 1
+action Read:
+    when log != []
+    let k = first(log)
+    log = rest(log)
+    n = k
+action Log:
+    when log == []
+    log = append(log, n)
+    n = 0
+action Take:
+    when log != []
+    log = []
+
+actor Boss:
+    process:
+        for i in {1, 2}:
+            when n == i
+            then sign
+            when n != i
+            send i on line
+        then sign
+        when chosen == rome
+
+actor Helper pool 1 (may crash):
+    var job: 0..2 = 0
+    process:
+        when job == n
+        job = 0
+action Hire:
+    spawn Helper(job: 1)
+
+monitor "never far":
+    var most: 0..2 = 0
+    on Next:
+        when most < 2
+        most = max(most, n)
+
+def hired = some h in Helper: enabled h.start
+
+expect "choice": always enabled Choose
+expect "a condition": always (enabled Next == (n < 2))
+expect "two changes": always (enabled Back == (n == 2))
+expect "both sides": always (enabled Checked == (n != 1))
+expect "past the bound": always enabled Far
+expect "a list": always (enabled Read == (log != []))
+expect "a step with two places": always (enabled Boss.sign implies Boss is at sign)
+expect "the first round": possible (enabled (Boss sends 1))
+expect "never a zero, nor two at first": always (n < 2 implies not enabled (Boss sends (2 - 2 * n)))
+expect "before": always (last step is Back implies was enabled Back and not (was enabled Next))
+expect "after": never (Checked then immediately [enabled Back])
+expect "a helper": always (hired implies n in 0..2)
+expect "no helper": possible not hired
+check:
+    deadlock off
+    int in 0..1

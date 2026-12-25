@@ -1,0 +1,25 @@
+# What becomes possible, or stops being it, in the end.
+model "Possible later"
+channel jobs: 0..1 max 1
+
+var n: 0..2 = 0
+
+actor Worker count 2:
+    var busy: bool = false
+    action Begin (fair):
+        when not busy and n < 2
+        busy = true
+        n += 1
+    action Rest (fair):
+        when busy
+        busy = false
+        send me.id - 1 on jobs
+    on k from jobs:
+        n -= 1
+
+expect "begins again": always eventually enabled Worker.Begin
+expect "rests": enabled Worker[1].Rest leads to not enabled Worker[1].Rest
+expect "hears": enabled (Worker[2] receives 1) leads to last step is Worker receives 1
+expect "stays tired": eventually always enabled Worker[2].Rest
+check:
+    deadlock off

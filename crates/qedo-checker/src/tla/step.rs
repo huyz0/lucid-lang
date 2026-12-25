@@ -6,6 +6,7 @@
 //! together again (`IF … THEN … ELSE …` in each value) unless one of them
 //! waits for a choice; then the rest of the step is written once per side.
 
+use super::enabled::Kind;
 use super::expr::{element_text, quoted, Cx, AND, COMPARE, IMPLIES, NOT, OPEN, OPERATOR, TIGHT, X};
 use super::{Changes, Helper, Src, Unit, View, Why, Writer, R};
 use crate::ir::*;
@@ -238,7 +239,7 @@ fn differ(a: &str, b: &str) -> bool {
 }
 
 impl Val {
-    fn new(name: &str) -> Val {
+    pub fn new(name: &str) -> Val {
         Val {
             base: (name.to_string(), TIGHT),
             places: vec![],
@@ -485,10 +486,6 @@ impl Sink {
         self.conds.push(Cond { x, or });
     }
 
-    fn assert(&mut self, s: String) {
-        self.cond(Or::Fail, s, TIGHT);
-    }
-
     /// Names a value. It may make no sense where the step has ended before.
     fn name(&mut self, name: String, value: String) {
         self.push(vec![], name, value);
@@ -504,6 +501,17 @@ impl Sink {
             false => Item::Maybe(name, value, all.join(" /\\ ")),
         });
     }
+}
+
+/// A step is written as a condition: whether it is possible, whatever it
+/// changes, or whether a message of it passes the test `Fits`. A search may
+/// stop at a bound for `int` or at a monitor, but the step stays possible.
+#[derive(Clone)]
+pub(super) struct Asks {
+    pub kind: Kind,
+    /// The variables in the state that the question is about, unless it is
+    /// the current one.
+    pub state: Changes,
 }
 
 /// The program being run.
@@ -538,6 +546,150 @@ impl<'m> Writer<'m> {
         Item::Is(match falls_apart(part, &self.splits) {
             true => format!("({}) = TRUE", x.s),
             false => x.at(AND),
+        })
+    }
+
+    /// What becomes of a step where `c` does not hold, though it has to: an
+    /// error, or no step for a rule that asks what is possible.
+    fn must(&self, c: &X, msg: &str) -> (Or, X) {
+        match self.asks {
+            None => {
+                let s = format!("Assert({}, {})", c.s, quoted(msg));
+                (Or::Fail, X::tight(s, Ty::Bool))
+            }
+            Some(_) => (Or::Wait, c.clone()),
+        }
+    }
+
+    fn insist(&self, sink: &mut Sink, c: &X, msg: &str) {
+        let (or, c) = self.must(c, msg);
+        sink.cond(or, c.s, c.level);
+    }
+
+    /// Computes `x`, which stands for `e`, in a step that is only asked about.
+    /// Nothing there stores it, and a step whose values go wrong does not
+    /// count: without this, TLC would not even notice.
+    fn compute(&mut self, (path, sink): (&mut Path, &mut Sink), e: &E, x: &X) -> R<()> {
+        if self.asks.is_some() && !self.certain(e, &path.cx)? {
+            self.compute_parts((path, sink), e)?;
+            self.force(path, sink, x);
+        }
+        Ok(())
+    }
+
+    /// Computes the parts of `e` that TLC may pass over although it computes
+    /// `e`: what a definition is called with, and collections, of which it
+    /// only looks at what it needs. This leaves out what stands in a definition
+    /// and, as Qedo may not need it either, in a branch or behind `for`.
+    fn compute_parts(&mut self, (path, sink): (&mut Path, &mut Sink), e: &E) -> R<()> {
+        use qedo_core::ast::BinaryOp::*;
+        if self.asks.is_none() {
+            return Ok(());
+        }
+        let (all, parts): (bool, Vec<&E>) = match &e.k {
+            K::Call(_, args) | K::Builtin(_, args) => (true, args.iter().collect()),
+            K::Fold { first, domain, .. } => (true, vec![first, domain]),
+            K::Comprehension { domain, .. } | K::Quant { domain, .. } => (true, vec![domain]),
+            K::Binary(And | Or | Implies, a, _) | K::Cond(a, ..) => (false, vec![a]),
+            K::Binary(_, a, b) | K::Index(a, b) => (false, vec![a, b]),
+            K::Neg(a) | K::Not(a) | K::Field(a, _) | K::ActorIndex(_, a) => (false, vec![a]),
+            K::IsAt(a, _) | K::IsDone(a) | K::Expired(a) => (false, vec![a]),
+            K::Tuple(xs) | K::List(xs) | K::Set(xs) => (false, xs.iter().collect()),
+            K::Variant(_, fs) => (false, fs.iter().map(|f| &f.0).collect()),
+            K::Record(fs) => (false, fs.iter().map(|f| &f.1).collect()),
+            K::MapLit(kvs) => (false, kvs.iter().flat_map(|(k, v)| [k, v]).collect()),
+            _ => return Ok(()),
+        };
+        for part in parts {
+            if self.certain(part, &path.cx)? {
+                continue;
+            }
+            let x = self.expr(part, &mut path.cx.clone(), None)?;
+            let ty = super::types::plain(self.m, &x.ty);
+            let many = |t: &Ty| matches!(t, Ty::Set(_) | Ty::Map(..) | Ty::List(..));
+            match all || ty.is_some_and(|t| many(super::types::present(&t))) {
+                true => self.compute((path, sink), part, &x)?,
+                false => self.compute_parts((path, sink), part)?,
+            }
+        }
+        Ok(())
+    }
+
+    fn force(&mut self, path: &mut Path, sink: &mut Sink, x: &X) {
+        if self.asks.is_none() {
+            return;
+        }
+        let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        let s = match x.s.chars().all(word) {
+            true => format!("{0} = {0}", x.s),
+            false => {
+                let now = self.named(&mut path.cx, "now");
+                format!("LET {now} == {} IN {now} = {now}", x.s)
+            }
+        };
+        // Like an `Assert`, it is true or an error.
+        sink.cond(Or::Fail, s, OPEN);
+    }
+
+    /// `none` is a value for TLC, but not one that a step can go through or
+    /// decide by.
+    fn needs(&self, sink: &mut Sink, x: &X) {
+        if self.asks.is_some() && matches!(x.ty, Ty::Optional(_)) {
+            let there = X::new(format!("{} # none", x.at(OPERATOR)), COMPARE, Ty::Bool);
+            self.insist(sink, &there, "");
+        }
+    }
+
+    /// Whether `e` has a value in every state. What is not known here has
+    /// none, as far as this goes.
+    fn certain(&mut self, e: &E, cx: &Cx) -> R<bool> {
+        use qedo_core::ast::BinaryOp::*;
+        // Only for expressions that are certain themselves.
+        let ty = |w: &mut Self, e: &E| -> R<Option<Ty>> {
+            let x = w.expr(e, &mut cx.clone(), None)?;
+            Ok(super::types::plain(w.m, &x.ty))
+        };
+        let number = |t: &Ty| super::types::numbers(t).is_some();
+        let truth = |t: &Ty| *t == Ty::Bool;
+        let parts: Vec<&E> = match &e.k {
+            // What a name stands for has been computed before.
+            K::Lit(_) | K::Global(_) | K::Own { .. } | K::Local(_) | K::Me => vec![],
+            K::Tuple(xs) | K::List(xs) | K::Set(xs) => xs.iter().collect(),
+            K::Variant(_, fs) => fs.iter().map(|f| &f.0).collect(),
+            K::Record(fs) => fs.iter().map(|f| &f.1).collect(),
+            K::Neg(a) | K::Not(a) | K::Field(a, _) | K::ActorIndex(_, a) => vec![a],
+            K::Binary(_, a, b) | K::Index(a, b) => vec![a, b],
+            K::Cond(a, b, c) => vec![a, b, c],
+            _ => return Ok(false),
+        };
+        for part in parts {
+            if !self.certain(part, cx)? {
+                return Ok(false);
+            }
+        }
+        let mut is = |e: &E, test: &dyn Fn(&Ty) -> bool| -> R<bool> {
+            Ok(ty(self, e)?.is_some_and(|t| test(&t)))
+        };
+        Ok(match &e.k {
+            K::Neg(a) => is(a, &number)?,
+            K::Not(a) | K::Cond(a, ..) => is(a, &truth)?,
+            K::Binary(Eq | Ne, ..) => true,
+            K::Binary(And | Or | Implies, a, b) => is(a, &truth)? && is(b, &truth)?,
+            K::Binary(Add | Sub | Mul | Range | Lt | Le | Gt | Ge, a, b) => {
+                is(a, &number)? && is(b, &number)?
+            }
+            K::Binary(..) => false,
+            K::Field(a, _) => is(a, &|t| matches!(t, Ty::Record(_) | Ty::Actor { .. }))?,
+            K::Index(a, i) => match (ty(self, a)?, ty(self, i)?) {
+                (Some(Ty::Map(k, _)), Some(i)) => !self.may_misfit(&i, &k),
+                _ => false,
+            },
+            // Checked where it is written.
+            K::Variant(..) | K::Record(_) | K::ActorIndex(..) => {
+                let x = self.expr(e, &mut cx.clone(), None)?;
+                !x.s.contains("Assert(")
+            }
+            _ => true,
         })
     }
 
@@ -635,11 +787,10 @@ impl<'m> Writer<'m> {
         for d in now {
             let when = self.all(&d.when);
             let fits = self.has_type(&d.value, &d.ty, &mut path.cx, d.span)?;
-            let msg = quoted(&format!("{} would leave its type", d.name));
-            let s = format!("Assert({}, {msg})", fits.s);
+            let (or, fits) = self.must(&fits, &format!("{} would leave its type", d.name));
             match d.when.is_empty() {
-                true => sink.assert(s),
-                false => sink.cond(Or::Fail, format!("{} => {s}", when.at(NOT)), IMPLIES),
+                true => sink.cond(or, fits.s, fits.level),
+                false => sink.cond(or, format!("{} => {}", when.at(NOT), fits.at(NOT)), IMPLIES),
             }
         }
         Ok(())
@@ -670,7 +821,9 @@ impl<'m> Writer<'m> {
             });
         }
         let bounded = super::types::bounded(ty, self.m.settings.int_bound);
-        if bounded != *ty && self.may_misfit(&value.ty, &bounded) {
+        // Whether a step is possible does not depend on where a search stops.
+        let bound = self.asks.is_none() && bounded != *ty;
+        if bound && self.may_misfit(&value.ty, &bounded) {
             // Whatever went wrong before counts.
             self.settle(path, sink, None)?;
             let fits = self.has_type(&value.atom(), &bounded, &mut path.cx, span)?;
@@ -699,6 +852,7 @@ impl<'m> Writer<'m> {
             Root::ActorVar(..) if path.watching => return Err(Why::new(span, WATCHES)),
             Root::ActorVar(e, f) => {
                 let x = self.expr(e, &mut path.cx, None)?;
+                self.compute((path, sink), e, &x)?;
                 let x = self.with_copies(x);
                 match *super::types::present(&x.ty) {
                     Ty::Actor { actor, .. } => {
@@ -714,13 +868,15 @@ impl<'m> Writer<'m> {
                         for (n, step) in target.path.iter().enumerate() {
                             cur = self.with_copies(cur);
                             if let Some(start) = self.through_copy(&cur, step, sink, span)? {
+                                self.force(path, sink, &cur);
                                 let rest = &target.path[n + 1..];
                                 return self.assign_at((path, sink), start, rest, op, value, span);
                             }
                             cur = match step {
                                 PathStep::Field(f) => self.field(cur, *f, &path.cx, span)?,
-                                PathStep::Index(i) => {
-                                    let i = self.expr(i, &mut path.cx, None)?;
+                                PathStep::Index(e) => {
+                                    let i = self.expr(e, &mut path.cx, None)?;
+                                    self.compute((path, sink), e, &i)?;
                                     self.element(cur, &i, span)?
                                 }
                             };
@@ -738,16 +894,14 @@ impl<'m> Writer<'m> {
     /// A copy whose variable changes has to be there: `EXCEPT` skips `none`.
     fn present(&self, sink: &mut Sink, x: &X) {
         if matches!(x.ty, Ty::Optional(_)) {
-            sink.assert(format!(
-                "Assert({} # none, \"there is no copy here\")",
-                x.at(OPERATOR)
-            ));
+            let there = X::new(format!("{} # none", x.at(OPERATOR)), COMPARE, Ty::Bool);
+            self.insist(sink, &there, "there is no copy here");
         }
     }
 
     /// `x`, known to be a copy of an actor also where its type is a set of
     /// copies.
-    fn with_copies(&self, mut x: X) -> X {
+    pub(super) fn with_copies(&self, mut x: X) -> X {
         let ty = super::types::plain(self.m, &x.ty);
         if let Some(ty) = ty.filter(|t| matches!(super::types::present(t), Ty::Actor { .. })) {
             x.ty = ty;
@@ -794,6 +948,7 @@ impl<'m> Writer<'m> {
         let mut at: Vec<String> = copy.iter().map(|c| format!("[{c}]")).collect();
         let mut cur = self.read(var, copy.as_deref(), Src::Now, &path.cx.view.changes);
         let mut sure = true;
+        let mut there = true;
         // Whether a message is on the way: its fields only lead on to copies.
         let mut fixed = false;
         for (n, step) in steps.iter().enumerate() {
@@ -802,12 +957,15 @@ impl<'m> Writer<'m> {
                 if path.watching {
                     return Err(Why::new(span, WATCHES));
                 }
+                self.force(path, sink, &cur);
                 return self.assign_at((path, sink), start, &steps[n + 1..], op, value, span);
             }
-            sure &= !matches!(cur.ty, Ty::Optional(_));
+            there &= !matches!(cur.ty, Ty::Optional(_));
+            sure &= there;
             let (next, key) = match step {
-                PathStep::Index(i) => {
-                    let mut i = self.expr(i, &mut path.cx, None)?;
+                PathStep::Index(e) => {
+                    let mut i = self.expr(e, &mut path.cx, None)?;
+                    self.compute((path, sink), e, &i)?;
                     if path.grows(&i.s) {
                         i = X::tight(self.place(path, sink, &at, i.s), i.ty);
                     }
@@ -835,8 +993,9 @@ impl<'m> Writer<'m> {
                             _ => key[1..key.len() - 1].into(),
                         };
                         let test = format!("{place} \\in DOMAIN {}", cur.atom());
-                        let msg = quoted(&format!("{} has no such place", self.vars[var].name));
-                        sink.assert(format!("Assert({test}, {msg})"));
+                        let test = X::new(test, COMPARE, Ty::Bool);
+                        let msg = format!("{} has no such place", self.vars[var].name);
+                        self.insist(sink, &test, &msg);
                     }
                     (next, key)
                 }
@@ -859,17 +1018,25 @@ impl<'m> Writer<'m> {
         // Reading back the place itself is shorter than reading through it.
         let val = self.change(path, var);
         let now = val.at(&at);
+        if !there {
+            self.force(path, sink, &cur);
+        }
         let ty = cur.ty;
         path.cx.checked = op == AssignOp::Set;
         let place = (op == AssignOp::Set).then_some(&ty);
         let mut x = self.expr(value, &mut path.cx, place)?;
+        self.compute((path, sink), value, &x)?;
         if op != AssignOp::Set {
             self.number(&x, value.span)?;
+            let whole = [&ty, &x.ty].iter().all(|t| !matches!(t, Ty::Optional(_)));
             let sign = if op == AssignOp::Add { "+" } else { "-" };
             let fixed = matches!(value.k, K::Lit(Value::Int(n)) if n != 0);
             let first = !path.cx.view.changes.contains_key(&var);
             let s = format!("{} {sign} {}", now.atom(), x.atom());
             x = X::new(s, 6, Ty::Int);
+            if !whole {
+                self.force(path, sink, &x);
+            }
             self.put(path, sink, var, at.clone(), &x);
             if fixed && first {
                 path.counted.insert(var);
@@ -889,14 +1056,14 @@ impl<'m> Writer<'m> {
     }
 
     /// The queue a channel reference names, as a place of its variable.
-    fn queue(&mut self, c: &ChanRef, cx: &mut Cx, sink: &mut Sink) -> R<(usize, Vec<String>)> {
+    fn queue(&mut self, c: &ChanRef, path: &mut Path, sink: &mut Sink) -> R<(usize, Vec<String>)> {
         let ch = &self.m.channels[c.chan as usize];
         let var = self.slots[ch.base as usize].0;
         // The one queue of a single actor is not a function.
         let single = ch.per.is_none_or(|a| self.m.actors[a as usize].single);
         let mut at = vec![];
         if let Some(e) = &c.index {
-            let x = self.expr(e, cx, None)?;
+            let x = self.expr(e, &mut path.cx, None)?;
             let mut x = self.with_copies(x);
             match *super::types::present(&x.ty) {
                 Ty::Actor { actor, .. } if Some(actor) != ch.per => {
@@ -908,6 +1075,10 @@ impl<'m> Writer<'m> {
                 _ => x = self.copy_at(ch.per.expect("an index"), x, e.span)?,
             }
             self.present(sink, &x);
+            match x.s.contains("Assert(") {
+                true => self.force(path, sink, &x),
+                false => self.compute((path, sink), e, &x)?,
+            }
             at.push(format!("[{}]", x.s));
         }
         Ok((var, if single { vec![] } else { at }))
@@ -939,7 +1110,8 @@ impl<'m> Writer<'m> {
             sink.name(name.clone(), x.s);
             x = X::tight(name, x.ty);
         }
-        let (var, mut at) = self.queue(c, &mut path.cx, sink)?;
+        self.compute((path, sink), msg, &x)?;
+        let (var, mut at) = self.queue(c, path, sink)?;
         if let Some(to) = at
             .first_mut()
             .filter(|to| to.contains("Assert(") || path.grows(to))
@@ -1033,6 +1205,8 @@ impl<'m> Writer<'m> {
             sink.name(name.clone(), x.s);
             x = X::tight(name, x.ty);
         }
+        self.compute((path, sink), e, &x)?;
+        self.needs(sink, &x);
         let ty = super::types::plain(self.m, &x.ty);
         if let Some(Ty::List(t, n)) = ty.as_ref().map(super::types::present) {
             if *n > LOOP {
@@ -1138,6 +1312,21 @@ impl<'m> Writer<'m> {
         })
     }
 
+    /// Computes what `test` decides by, also where both ways are the same.
+    fn decide(&mut self, ins: &I, path: &mut Path, sink: &mut Sink) -> R<()> {
+        let (e, truth) = match (&self.asks, ins) {
+            (Some(_), I::JumpIfNot(c, _)) => (c, true),
+            (Some(_), I::Match { value, .. }) => (value, false),
+            _ => return Ok(()),
+        };
+        let x = self.expr(e, &mut path.cx.clone(), None)?;
+        self.compute((path, sink), e, &x)?;
+        if truth {
+            self.needs(sink, &x);
+        }
+        Ok(())
+    }
+
     /// Runs one instruction that has a single result and does not decide
     /// where to go. `false`: it is not one of those.
     fn simple(&mut self, ins: &Ins, path: &mut Path, sink: &mut Sink, code: Code) -> R<bool> {
@@ -1147,29 +1336,37 @@ impl<'m> Writer<'m> {
             I::Let(l, e) => {
                 let x = self.expr(e, &mut path.cx, None)?;
                 if x.level == TIGHT && x.s.len() < 12 {
+                    self.compute((path, sink), e, &x)?;
                     path.cx.set(*l, x);
                 } else {
                     let base = path.cx.name(*l);
                     let name = self.named(&mut path.cx, &base);
-                    path.cx.set(*l, X::tight(name.clone(), x.ty));
+                    let known = X::tight(name.clone(), x.ty);
                     sink.name(name, x.s);
+                    self.compute((path, sink), e, &known)?;
+                    path.cx.set(*l, known);
                 }
             }
             I::LetTuple(ls, e) => {
                 let x = self.expr(e, &mut path.cx, None)?;
                 let name = self.named(&mut path.cx, "pair");
                 sink.name(name.clone(), x.s);
-                self.step_loop(path, ls, X::tight(name, x.ty), span)?;
+                let pair = X::tight(name, x.ty);
+                self.compute((path, sink), e, &pair)?;
+                self.needs(sink, &pair);
+                self.step_loop(path, ls, pair, span)?;
             }
             I::When(c) if !code.monitor => {
                 // What went wrong before counts even if the step stops here.
                 self.settle(path, sink, None)?;
+                self.compute_parts((path, sink), c)?;
                 let c = self.expr(c, &mut path.cx, None)?;
                 sink.cond(Or::Wait, c.s, c.level);
             }
             I::Assert(c, msg) => {
+                self.compute_parts((path, sink), c)?;
                 let c = self.expr(c, &mut path.cx, None)?;
-                sink.assert(format!("Assert({}, {})", c.s, quoted(msg)));
+                self.insist(sink, &c, msg);
             }
             I::Send {
                 chan,
@@ -1180,8 +1377,9 @@ impl<'m> Writer<'m> {
                 let x = self.expr(duration, &mut path.cx.clone(), None)?;
                 self.number(&x, duration.span)?;
                 if matches!(x.ty, Ty::Optional(_)) {
-                    let x = x.at(OPERATOR);
-                    sink.assert(format!("Assert({x} # none, \"a number is needed here\")"));
+                    let there = format!("{} # none", x.at(OPERATOR));
+                    let there = X::new(there, COMPARE, Ty::Bool);
+                    self.insist(sink, &there, "a number is needed here");
                 }
                 self.assign(path, sink, target, AssignOp::Set, duration)?
             }
@@ -1217,10 +1415,11 @@ impl<'m> Writer<'m> {
             match &ins.i {
                 I::Jump(t) => pc = *t,
                 I::Fail(msg) => {
-                    sink.assert(format!("Assert(FALSE, {})", quoted(msg)));
+                    self.insist(sink, &X::tight("FALSE", Ty::Bool), msg);
                     return Ok(Some(path));
                 }
                 I::JumpIfNot(..) | I::Match { .. } => {
+                    self.decide(&ins.i, &mut path, sink)?;
                     let mut yes = path.clone();
                     let Some((c, no)) = self.test(&ins.i, &mut yes)? else {
                         unreachable!("both kinds have a test")
@@ -1381,7 +1580,8 @@ impl<'m> Writer<'m> {
                     return Ok(out);
                 }
                 I::Fail(msg) => {
-                    out.push(Item::Is(format!("Assert(FALSE, {})", quoted(msg))));
+                    let (_, never) = self.must(&X::tight("FALSE", Ty::Bool), msg);
+                    out.push(Item::Is(never.s));
                     return Ok(out);
                 }
                 I::Pick(..) if code.monitor => {
@@ -1394,14 +1594,18 @@ impl<'m> Writer<'m> {
                     // What went wrong before counts even if there is nothing
                     // to choose.
                     self.settle(&mut path, &mut sink, None)?;
+                    let from = d;
+                    let d = self.expr(from, &mut path.cx, None)?;
+                    self.compute((&mut path, &mut sink), from, &d)?;
                     self.pour(sink, &mut out);
-                    let d = self.expr(d, &mut path.cx, None)?;
                     let (set, ty) = self.as_set(&d, span)?;
                     let name = self.bind(&mut path.cx, *l, ty);
                     out.push(Item::Some(name, set.at(OPERATOR)));
                     pc += 1;
                 }
                 I::JumpIfNot(..) | I::Match { .. } => {
+                    self.decide(&ins.i, &mut path, &mut sink)?;
+                    self.pour(std::mem::take(&mut sink), &mut out);
                     let mut yes = path.clone();
                     let Some((c, no)) = self.test(&ins.i, &mut yes)? else {
                         unreachable!("both kinds have a test")
@@ -1469,6 +1673,11 @@ impl<'m> Writer<'m> {
                     more.cx.set(*iter, tail);
                     let more = self.run(code, pc + 1, more, then)?;
                     out.push(Item::If(format!("{} = <<>>", rest.atom()), end, more));
+                    return Ok(out);
+                }
+                I::Then { .. } | I::Stop | I::End if self.asks.is_some() => {
+                    self.pour(sink, &mut out);
+                    out.extend(then(self, path)?);
                     return Ok(out);
                 }
                 I::Then { next, clear } => {
@@ -1645,7 +1854,7 @@ impl<'m> Writer<'m> {
     ) -> R<()> {
         let ch = &self.m.channels[chan.chan as usize];
         let mut sink = Sink::default();
-        let (var, at) = self.queue(chan, &mut path.cx, &mut sink)?;
+        let (var, at) = self.queue(chan, path, &mut sink)?;
         self.pour(sink, out);
         let q = self.change(path, var).at(&at);
         path.cx.pending = at.clone();
@@ -1700,7 +1909,9 @@ impl<'m> Writer<'m> {
         for (var, e) in args {
             let ty = &self.m.actors[a as usize].vars[*var as usize].ty;
             path.cx.checked = true;
-            values.push((*var, self.expr(e, &mut path.cx, Some(ty))?));
+            let x = self.expr(e, &mut path.cx, Some(ty))?;
+            self.compute((path, sink), e, &x)?;
+            values.push((*var, x));
         }
         path.cx.pending = values.iter().map(|(_, x)| x.s.clone()).collect();
         let new = self.binder(&mut path.cx, "new");
@@ -1724,7 +1935,7 @@ impl<'m> Writer<'m> {
 
     fn path(&self, me: Option<(u32, String)>, names: &[String]) -> Path {
         Path {
-            cx: Cx::new(View::now(), me, names),
+            cx: Cx::new(self.before_step(), me, names),
             loops: BTreeMap::new(),
             did: vec![],
             heads: vec![],
@@ -1737,8 +1948,20 @@ impl<'m> Writer<'m> {
         }
     }
 
+    /// The state that a step starts from.
+    fn before_step(&self) -> View {
+        let changes = self.asks.as_ref().map(|a| a.state.clone());
+        View {
+            changes: changes.unwrap_or_default(),
+            ..View::now()
+        }
+    }
+
     /// Lets the monitors watch the step, then writes what has changed.
     fn finish(&mut self, mut path: Path, progress: bool) -> R<Vec<Item>> {
+        if let Some(asks) = self.asks.clone() {
+            return self.fits(path, &asks);
+        }
         path.moved |= !path.counted.is_empty() || path.received.difference(&path.sent).count() > 0;
         self.still &= path.moved;
         self.leaves &= path.left || !progress;
@@ -1862,7 +2085,7 @@ impl<'m> Writer<'m> {
         let mut out = vec![];
         if let Some((a, me)) = me {
             let actor = &self.m.actors[*a as usize];
-            let cx = Cx::new(View::now(), None, &[]);
+            let cx = Cx::new(self.before_step(), None, &[]);
             if let Some(alive) = actor.alive {
                 out.push(Item::Is(self.read_own(*a, alive, me, &cx).s));
             }
@@ -1919,17 +2142,20 @@ impl<'m> Writer<'m> {
         Ok(out)
     }
 
+    /// The copy that takes a step: `self`, unless the actor has just one.
+    pub(super) fn whose(&self, unit: &crate::ir::Unit) -> (Option<(u32, String)>, Option<u32>) {
+        let Some((a, _)) = unit.owner else {
+            return (None, None);
+        };
+        match self.m.actors[a as usize].single {
+            true => (Some((a, "1".to_string())), None),
+            false => (Some((a, "self".to_string())), Some(a)),
+        }
+    }
+
     fn unit(&mut self, unit: &crate::ir::Unit) -> R<Option<Unit>> {
         let m = self.m;
-        // The copy is `self`, unless the actor has just one.
-        let mut each = None;
-        let me = unit.owner.map(|(a, _)| match m.actors[a as usize].single {
-            true => (a, "1".to_string()),
-            false => {
-                each = Some(a);
-                (a, "self".to_string())
-            }
-        });
+        let (me, mut each) = self.whose(unit);
         let actor = me
             .as_ref()
             .map(|(a, _)| m.actors[*a as usize].name.as_str());
@@ -2126,6 +2352,103 @@ impl<'m> Writer<'m> {
         }))
     }
 
+    /// The process of actor `a` before the step at `at`, with the names that
+    /// it keeps from earlier steps.
+    fn resume(&self, a: u32, at: usize, copy: &str) -> Path {
+        let actor = &self.m.actors[a as usize];
+        let p = actor.process.as_ref().expect("a process");
+        let me = Some((a, copy.to_string()));
+        let mut path = self.path(me, &self.m.programs[p.prog as usize].names);
+        for (l, var) in &self.frames[a as usize] {
+            if let Some(ty) = self.kept.get(var) {
+                let copy = (!actor.single).then_some(copy);
+                let x = self.read(*var, copy, Src::Now, &path.cx.view.changes);
+                let ty = ty.clone();
+                path.cx.set(*l, X { ty, ..x });
+            }
+        }
+        path.heads.push(at);
+        path
+    }
+
+    /// Whether the process of actor `a` is at the step at `at`.
+    fn is_at(&self, a: u32, at: usize, path: &Path) -> Item {
+        let pc = self.m.actors[a as usize].pc.expect("a process has a pc");
+        let pc = self.read_own(a, pc, &Self::me(path), &path.cx).s;
+        Item::Is(format!("{pc} = {}", quoted(&self.steps[&(a, at)])))
+    }
+
+    /// The conditions for a step of `unit`, at this place of a process, to be
+    /// possible. `None`: it never has a message like that.
+    pub(super) fn possible(
+        &mut self,
+        unit: &crate::ir::Unit,
+        at: Option<usize>,
+        asks: Asks,
+    ) -> R<Option<Vec<Item>>> {
+        let events = asks.kind != Kind::Step;
+        let names = std::mem::take(&mut self.step_names);
+        let before = (self.events, self.fuel, self.still, self.leaves, self.found);
+        let asks = self.asks.replace(asks);
+        (self.events, self.fuel, self.found) = (events, FUEL, !events);
+        let items = self.conditions(unit, at);
+        let found = self.found;
+        (self.events, self.fuel, self.still, self.leaves, self.found) = before;
+        self.asks = asks;
+        self.step_names = names;
+        let items = items?;
+        Ok(found.then(|| used(&items, &mut String::new())))
+    }
+
+    fn conditions(&mut self, unit: &crate::ir::Unit, at: Option<usize>) -> R<Vec<Item>> {
+        let (me, _) = self.whose(unit);
+        let mut items = self.awake(unit, &me);
+        let (prog, path) = match (&unit.kind, &me, at) {
+            (UnitKind::Program { prog, .. }, ..) => {
+                let names = &self.m.programs[*prog as usize].names;
+                (*prog, self.path(me.clone(), names))
+            }
+            (_, Some((a, copy)), Some(at)) => {
+                let path = self.resume(*a, at, copy);
+                items.push(self.is_at(*a, at, &path));
+                let process = self.m.actors[*a as usize].process.as_ref();
+                (process.expect("a process").prog, path)
+            }
+            _ => unreachable!("only programs are asked about"),
+        };
+        let code = Code {
+            prog: &self.m.programs[prog as usize],
+            process: at.and_then(|at| Some((me?.0, at))),
+            monitor: false,
+        };
+        let mut then = |w: &mut Writer, p: Path| w.finish(p, false);
+        items.extend(self.run(code, at.unwrap_or(0), path, &mut then)?);
+        Ok(items)
+    }
+
+    /// The end of a step that is only asked about. As in the action itself,
+    /// what it stores has to be of its type.
+    fn fits(&mut self, mut path: Path, asks: &Asks) -> R<Vec<Item>> {
+        let mut sink = Sink::default();
+        self.settle(&mut path, &mut sink, None)?;
+        let mut out = vec![];
+        self.pour(sink, &mut out);
+        let kind = match asks.kind {
+            Kind::Step => return Ok(out),
+            Kind::Send => "send",
+            Kind::Receive => "receive",
+        };
+        let fits = path.did.iter().filter(|d| d.kind == kind);
+        let fits: Vec<String> = fits.map(|d| format!("Fits({})", d.text)).collect();
+        self.found |= !fits.is_empty();
+        out.push(Item::Is(match fits.as_slice() {
+            [] => "FALSE".into(),
+            [one] => one.clone(),
+            many => format!("({})", many.join(" \\/ ")),
+        }));
+        Ok(out)
+    }
+
     /// A process is one unit whose steps are separate actions.
     fn process(
         &mut self,
@@ -2148,21 +2471,8 @@ impl<'m> Writer<'m> {
                 continue;
             }
             done.push(at);
-            let mut path = self.path(me.clone(), &program.names);
-            for (l, var) in self.frames[a as usize].clone() {
-                if let Some(ty) = self.kept.get(&var) {
-                    let single = actor.single;
-                    let copy = (!single).then_some(copy.as_str());
-                    let x = self.read(var, copy, Src::Now, &Changes::default());
-                    path.cx.set(
-                        l,
-                        X {
-                            ty: ty.clone(),
-                            ..x
-                        },
-                    );
-                }
-            }
+            self.places.insert((a, at));
+            let mut path = self.resume(a, at, &copy);
             let step = self.steps[&(a, at)].clone();
             if self.events {
                 let label = p.label_at.get(&at).map_or("", |s| m.syms.name(*s));
@@ -2170,15 +2480,13 @@ impl<'m> Writer<'m> {
                 path.did.push(did);
             }
             let mut items = awake.clone();
-            let pc = self.read_own(a, actor.pc.expect("pc"), &copy, &path.cx).s;
-            items.push(Item::Is(format!("{pc} = {}", quoted(&step))));
+            items.push(self.is_at(a, at, &path));
             let code = Code {
                 prog: program,
                 process: Some((a, at)),
                 monitor: false,
             };
             let progress = p.progress.contains(&at);
-            path.heads.push(at);
             let mut then = |w: &mut Writer, p: Path| w.finish(p, progress);
             items.extend(self.run(code, at, path, &mut then)?);
             let name = self.global(&format!("{}_{step}", actor.name), None);
@@ -2216,6 +2524,34 @@ fn too_long(span: Span) -> Why {
         span,
         "this has too many different ways to go to write them all out",
     )
+}
+
+/// `items` without names for values that nothing uses. `after` is what comes
+/// after them, and gets their own text.
+fn used(items: &[Item], after: &mut String) -> Vec<Item> {
+    let mut out = vec![];
+    for item in items.iter().rev() {
+        out.push(match item {
+            Item::Let(name, _) | Item::Maybe(name, ..) if !mentions(after, name) => continue,
+            Item::If(c, a, b) => {
+                let (mut x, mut y) = (after.clone(), after.clone());
+                let (a, b) = (used(a, &mut x), used(b, &mut y));
+                *after = format!("{x} {y} {c}");
+                Item::If(c.clone(), a, b)
+            }
+            _ => {
+                match item {
+                    Item::Is(s) | Item::Unless(s) => *after += &format!(" {s}"),
+                    Item::Let(_, s) | Item::Some(_, s) => *after += &format!(" {s}"),
+                    Item::Maybe(_, s, when) => *after += &format!(" {s} {when}"),
+                    Item::If(..) => {}
+                }
+                item.clone()
+            }
+        });
+    }
+    out.reverse();
+    out
 }
 
 /// Where the two sides of a condition meet: the first ends with a jump there.
@@ -2285,6 +2621,31 @@ mod tests {
         assert_eq!(bound(&lets), ["c"]);
         let lets = [("a", "Len(x)"), ("b", "g(a)"), ("c", "Append(b, 1)")];
         assert_eq!(bound(&lets), [""; 0]);
+    }
+
+    #[test]
+    fn names_that_nothing_uses() {
+        let is = |s: &str| Item::Is(s.into());
+        let named = |name: &str, s: &str| Item::Let(name.into(), s.into());
+        let guarded = |name: &str, s: &str| Item::Maybe(name.into(), s.into(), "w".into());
+        let items = [
+            named("w", "x"),
+            named("a", "x"),
+            named("b", "a + 1"),
+            guarded("c", "x"),
+            named("d", "x"),
+            Item::Some("e".into(), "S".into()),
+            Item::If(
+                "d".into(),
+                vec![named("f", "x"), is("c")],
+                vec![named("g", "x"), is("g")],
+            ),
+        ];
+        let mut out = String::new();
+        lines(&used(&items, &mut String::new()), 0, &mut out);
+        let words: Vec<&str> = out.split_whitespace().filter(|w| w.len() == 1).collect();
+        // `w` is the condition for `c`.
+        assert_eq!(words.concat(), "wxcxdxedcgxg");
     }
 
     #[test]
