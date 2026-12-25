@@ -464,7 +464,8 @@ impl<'a> Search<'a> {
             let now = Instant::now();
             let share = visit.saturating_duration_since(now) / left;
             // Half of it is for the visit, and half for what is true in the states.
-            let mut occurring = of.occurring(fitting(effort.states, of), &mut rng, now + share / 2);
+            let mut occurring =
+                of.occurring(fitting(effort.states, of), &mut rng, now + share / 2, end);
             let goals = (0..Row::BITS).zip(&places).flat_map(|(bit, &at)| {
                 let rule = &of.m.properties[at];
                 let about = about_states(&of.m, rule).into_iter();
@@ -1226,7 +1227,7 @@ mod tests {
             let one = sized.last().unwrap();
             let mut rng = Rng::new(11);
             let end = Instant::now() + Duration::from_secs(60);
-            let others = one.occurring(200, &mut rng, end);
+            let others = one.occurring(200, &mut rng, end, end);
             let mut states = vec![others[0].clone()];
             for _ in 0..200 {
                 let from = &states[rng.below(states.len())];
